@@ -1,0 +1,53 @@
+/** Where the result of a finished piece of work is, and whether they have still to see it. */
+
+/** @typedef {{ id: string, kind: string, subject: string, label: string, status: string, endedAt?: string, seen?: boolean, input?: { auto?: boolean } | null, result?: Record<string, unknown> | null }} Item */
+
+const company = (/** @type {string} */ name) => `/companies?company=${encodeURIComponent(name)}`;
+
+/** @param {Pick<Item, "kind" | "subject" | "result">} item @returns {[href: string, label: string] | null} */
+export function resultOf({ kind, subject, result }) {
+  if (result?.report) return [`/applications/${result.report}`, "Open the application"];
+  if (result?.job) return [`/jobs?job=${result.job}`, "See the job"];
+  if (kind === "ask") return [company(String(result?.company)), "Read the message"];
+  if (/^(research|pitch)$/.test(kind)) return [company(subject), "See what I found"];
+  if (/^(morning|find|read|wider)$/.test(kind)) return ["/jobs", "See the jobs"];
+  if (/^(message|offer|reason|pay|settle|test|check)$/.test(kind)) return [`/applications/${Number(subject)}`, "Open the application"];
+  if (kind === "weigh") return ["/applications#beside", "See your offers"];
+  if (kind === "interview") return ["/interviews", "See your interviews"];
+  if (kind === "skills") return ["/you", "See what to learn"];
+  if (kind === "profiles") return ["/you/profiles", "Read them"];
+  return /^[0-9a-f]{12}$/.test(subject) ? [`/jobs?job=${subject}`, "See the job"] : null;
+}
+
+/** What a piece of work is called wherever they read it. @param {Pick<Item, "kind" | "label">} item */
+export const nameOf = ({ kind, label }) => (kind === "prepare" ? label.replace(/^(.+): application$/, "Getting $1 ready") : label);
+
+/** What to show of the work. Filing how an application ended is my own bookkeeping, so it is said only when it fails. @template {Pick<Item, "kind" | "status">} T @param {T[]} work */
+export const worthSaying = (work) => work.filter(({ kind, status }) => kind !== "outcome" || status === "failed");
+
+/** What they asked for and Today says nowhere else. An application, a message and an offer are steps there already. @type {Record<string, (company: string, result: Record<string, unknown>) => string>} */
+const READY = {
+  add: (_, result) => (result?.name ? `I read the job you added: ${result.name}.` : "I read the job you added."), evaluate: (at, { score, was }) => (!was ? `I studied the job at ${at}.` : `I weighed the job at ${at} again, and ${was === score ? `it stays at ${Number(score).toFixed(1)}` : `it went from ${Number(was).toFixed(1)} to ${Number(score).toFixed(1)}`}.`), research: (at) => `I read about ${at}.`, pitch: (at) => `The job you could propose to ${at} is written.`,
+  cv: (at, { kept }) => (kept ? `I wrote your CV for ${at} again. The new one did not read better, so the one you had stays.` : `Your new CV for ${at} is ready.`), review: (at) => `I read your CV as the hiring manager at ${at} would.`, letter: (at) => `Your new letter and answers for ${at} are ready.`,
+  test: (at) => `The plan for the test from ${at} is ready.`, check: (at) => `I compared your work with the task from ${at}.`, skills: () => "I found what to learn next.", profiles: () => "Your profiles for other sites are written.",
+  weigh: () => "I weighed your offers against what you want.",
+  ask: (at) => `Your message to someone at ${at} is written.`,
+};
+/** After this it is old news, and Activity still has it. */
+const NEWS_FOR_MS = 3 * 86_400_000;
+
+/**
+ * Finished work they have not opened yet, newest first.
+ * @param {Item[]} work @param {number} [now]
+ */
+export const newsIn = (work, now = Date.now()) => work.flatMap((item) => {
+  const result = item.status === "done" && READY[item.kind] && !item.input?.auto ? resultOf(item) : null;
+  if (!result || !(now - Date.parse(item.endedAt ?? "") < NEWS_FOR_MS) || item.seen) return [];
+  return [{ key: item.id, at: item.endedAt ?? "", say: READY[item.kind](item.label.split(":")[0], item.result ?? {}), href: result[0], label: result[1] }];
+}).sort((a, b) => b.at.localeCompare(a.at));
+
+/** Are they on the page a link leads to? @param {string} href @param {string} path @param {{ get(name: string): string | null }} search */
+export function isAt(href, path, search) {
+  const [page, query] = href.split("?");
+  return page === path && [...new URLSearchParams(query)].every(([name, value]) => search.get(name) === value);
+}

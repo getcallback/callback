@@ -1,0 +1,145 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { Check } from "lucide-react";
+import { Papers } from "@/components/applications/papers";
+import { Looking } from "@/components/today/looking";
+import { Questions } from "@/components/today/questions";
+import { Stuck } from "@/components/today/stuck";
+import { Fit, Trust } from "@/components/ui/fit";
+import { buttonVariants } from "@/components/ui/button";
+import { KeepPlace } from "@/components/ui/keep-place";
+import { Tile } from "@/components/ui/tile";
+import { findClaude } from "@/lib/agent/claude-account";
+import { kits, readToday, work } from "@/lib/agent/server";
+import { callbackRoot } from "@/lib/callback";
+import { cn } from "@/lib/cn";
+import { newsIn } from "@/lib/work-result.mjs";
+import { youKnow } from "@/lib/you/known-words.mjs";
+import { readUser } from "@/lib/you/server";
+
+export const metadata: Metadata = { title: { absolute: "Today | Callback" } };
+export const dynamic = "force-dynamic";
+
+const WAITING_AT_FIRST = 3;
+const HEADINGS = { new: "New and worth your time", best: "Best jobs you have not started", ready: "Ready for you to send", near: "Close, but under 4.0" };
+
+/** With no job to show, whoever has met me is never asked to start again. */
+const NONE_YET = { title: "I have not found a job for you yet.", why: "Add a place or a kind of work, and I have more jobs to look at.", button: "See what I look for", href: "/you#want" };
+
+/** What is written for the next application, to lay on the page as paper. */
+async function papersFor(href: string) {
+  const n = href.match(/^\/applications\/(\d+)(?:$|[/#?])/)?.[1];
+  const kit = n ? (await kits()).loadKit(n, callbackRoot()) : null;
+  return kit?.cv ? { n: n!, cv: `/api/applications/${n}/file?picture&at=${encodeURIComponent(kit.at)}`, letter: kit.letter ?? null } : null;
+}
+
+export default async function TodayPage({ searchParams }: { searchParams: Promise<{ all?: string }> }) {
+  // Someone new starts with the first meeting. There is nothing to show them here before it.
+  if (readUser() === null) redirect("/start");
+  const [{ next: step, waiting, list, list_is: kind, ready, open, closest, questions, away, stuck, signed, permit }, { listWork }, { all: everything }, claude] = await Promise.all([readToday(), work(), searchParams, findClaude()]);
+  const none = step.href === "/start";
+  const next = step.kind === "find" && none ? NONE_YET : step;
+  const papers = step.kind === "ready" ? await papersFor(next.href) : null;
+  // The Jobs page opens on the good ones, or on the closest when there is none.
+  const all = kind === "ready" ? { href: "/applications", words: `See all ${ready}` } : kind === "near" ? { href: "/jobs?view=weak", words: "See the rest" } : { href: "/jobs", words: open ? `See all ${open} ${open === 1 ? "job" : "jobs"}` : closest === 1 ? "See the closest one" : closest ? `See the ${closest} closest` : null };
+  // What I finished for them comes first. It is read here and not in the browser, so nothing moves once the page is there.
+  const rows: Waiting[] = [
+    ...(signed ? [] : newsIn(listWork(callbackRoot()))).map(({ key, say, href, label }) => ({ key, title: say, href, button: label })),
+    ...waiting.map((item) => ({ key: item.kind + item.href, title: item.company, href: item.href, button: item.button, tile: item.company, about: item.about, closing: item.closing })),
+  ];
+  const shown = everything === undefined ? rows.slice(0, WAITING_AT_FIRST) : rows;
+  return (
+    <div className="page-edge page-top pb-24">
+      <KeepPlace />
+      <div className="max-w-page space-y-10">
+        {away && (
+          <section aria-label="While you were away" className="max-w-reading">
+            <h2 className="text-lg font-semibold">{away.title}</h2>
+            {away.lines.map((line) => <p key={line} className="mt-1 text-pretty text-quiet">{line}</p>)}
+          </section>
+        )}
+        <div className="space-y-4">
+          <Stuck note={stuck} missing={!claude} />
+          <section aria-label="Next" className={cn("panel relative overflow-hidden bg-canvas lg:flex lg:items-center", papers && "lg:min-h-panel")}>
+            <div className="relative z-10 min-w-0 max-w-reading flex-1">
+              <h1 className="text-balance break-words text-3xl font-semibold max-md:text-2xl">{next.title}</h1>
+              <p className="mt-3 max-w-sentence text-pretty text-lg text-quiet">{next.why}</p>
+              <div className="mt-6 flex flex-wrap gap-2 empty:hidden">
+                {next.button && <Link href={next.href} className={buttonVariants()}>{next.button}</Link>}
+                {papers && <Link href={`/applications/${papers.n}/cv`} className={buttonVariants({ variant: "secondary" })}>Read the CV</Link>}
+              </div>
+            </div>
+            {papers && <Papers cv={papers.cv} letter={papers.letter} />}
+          </section>
+        </div>
+        {permit && (
+          <section aria-label="Your work permit" className="max-w-reading">
+            <h2 className="font-medium">{permit.title}</h2>
+            <p className="mt-1 text-pretty text-sm text-quiet">{permit.why} <Link href="/you#visa" className="link">Change the day</Link></p>
+          </section>
+        )}
+        {(rows.length > 0 || !none) && (
+          <section aria-label="Waiting for you">
+            {rows.length > 0 && <>
+              <div className="flex items-baseline justify-between gap-6">
+                <h2 className="text-lg font-semibold">{kind === "ready" ? "Also waiting for you" : "Waiting for you"}</h2>
+                {rows.length > WAITING_AT_FIRST && <Link href={everything === undefined ? "/?all" : "/"} scroll={false} className="link -my-2 shrink-0 py-2 text-sm">{everything === undefined ? `See all ${rows.length}` : `See only ${WAITING_AT_FIRST}`}</Link>}
+              </div>
+              <ul className="-mx-3 mt-1">{shown.map((row) => <WaitingRow key={row.key} row={row} />)}</ul>
+            </>}
+            {!none && <p className={cn("text-sm", rows.length > 0 && "mt-3")}><Link href="/applications?wrote" className="link inline-flex min-h-11 items-center">Paste what a company wrote</Link></p>}
+          </section>
+        )}
+        <Questions questions={questions} />
+        {signed ? <Looking n={signed.n} company={signed.company} /> : !none && <section aria-labelledby="best-jobs">
+          <div className="flex items-baseline justify-between gap-6">
+            <h2 id="best-jobs" className="text-lg font-semibold">{HEADINGS[kind]}</h2>
+            {all.words && <Link href={all.href} className="link -my-2 shrink-0 py-2 text-sm">{all.words}</Link>}
+          </div>
+          {kind === "near" && <p className="mt-1 max-w-reading text-pretty text-sm text-quiet">{list.length === 1 ? "This one scores" : "These score"} a little under 4.0, so I would not push you to {list.length === 1 ? "it" : "them"}. If the reason I give is fine for you, have a look.</p>}
+          {list.length ? (
+            <ul className="-mx-3 mt-1">
+              {list.map(({ job, href, todo }) => (
+                <li key={href}>
+                  <Link href={href} className="row flex items-start gap-3">
+                    <Tile name={job.company} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex justify-between gap-x-6">
+                        <span className="min-w-0 text-sm font-medium">{job.title}</span>
+                        <Fit score={job.score} className="shrink-0 text-sm" />
+                      </span>
+                      <span className="flex justify-between gap-x-6 text-xs text-quiet">
+                        <span className="min-w-0 truncate">{job.company}, {job.place}</span>
+                        <span className="flex shrink-0 gap-2">{job.closing && <span className="font-medium text-careful">{job.closing}</span>}<Trust calm verdict={job.trust.verdict} /></span>
+                      </span>
+                      {job.read && <span className="mt-1 block max-w-reading text-pretty text-sm text-quiet">{kind === "near" ? <><span className="font-medium text-ink">Why it may not fit:</span> {job.read.top_worry}</> : job.read.top_reason}</span>}
+                      {job.known.length > 0 && <span className="mt-1 block text-sm">{youKnow(job.known)}</span>}
+                      {todo && <span className="mt-1 block text-sm font-medium">{todo}</span>}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="mt-3 text-quiet">I have no strong match right now.{closest > 0 && ` Some jobs come close, and each one says why it may not fit.`}</p>}
+        </section>}
+      </div>
+    </div>
+  );
+}
+
+type Waiting = { key: string; title: string; href: string; button: string | null; /** The company it is about. Without one, it is something I finished. */ tile?: string; about?: string; closing?: string | null };
+
+/** What waits, the facts under it in grey, and what to do about it at the right. On a phone that comes under it. */
+const WaitingRow = ({ row: { title, href, button, tile, about, closing } }: { row: Waiting }) => (
+  <li>
+    <Link href={href} className="row flex flex-wrap items-center gap-x-3 gap-y-1">
+      {tile ? <Tile name={tile} /> : <span className="grid size-10 shrink-0 place-items-center"><Check aria-hidden className="size-5 text-good" /></span>}
+      <span className="min-w-0 flex-1 text-xs text-quiet">
+        <span className={cn("block text-sm font-medium text-ink", tile ? "truncate" : "text-pretty")}>{title}</span>
+        {(about || closing) && <span className="block truncate">{closing && <span className="font-medium text-careful">{closing}. </span>}{about}</span>}
+      </span>
+      <span className="text-sm font-medium text-ink max-sm:w-full max-sm:pl-[3.25rem]">{button}</span>
+    </Link>
+  </li>
+);

@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { normalizeAnswers } from "../../../engine/onboard-write.mjs";
+import { buildTitleFilter } from "../../../engine/title-keywords.mjs";
+import { homeCurrency, readPay, sayMoney } from "../../src/lib/money.mjs";
+import { answersFor, contactFrom, notesFor, readForm, tidyLink } from "../../src/lib/you/start.mjs";
+import { changeNote, readNotes } from "../../src/lib/you/notes.mjs";
+
+const form = { name: "Asha Example", email: "asha@example.com", country: "India", cities: ["Pune", "Pune"], remote: true, tracks: ["ai", "backend"], years: "4", goal: "40 LPA", floor: "30 LPA", rules: ["No regular night shifts"], timezone: "Asia/Kolkata" };
+
+test("reads contact lines from the top of a CV", () => {
+  const found = contactFrom("# CV -- Asha Example\n\n**Email:** asha@example.com\n**GitHub:** github.com/asha\n");
+  assert.equal(found.full_name, "Asha Example");
+  assert.equal(found.github, "github.com/asha");
+  assert.equal(found.phone, "");
+});
+
+test("a pasted profile link loses what the share button added, and a name alone becomes the link", () => {
+  assert.equal(tidyLink("https://www.linkedin.com/in/asha-example/?utm_source=share&utm_medium=member_desktop"), "https://www.linkedin.com/in/asha-example");
+  assert.equal(tidyLink("https://github.com/asha?tab=repositories"), "https://github.com/asha");
+  assert.deepEqual([tidyLink("@asha", "github"), tidyLink("asha-example", "linkedin"), tidyLink("asha", "portfolio")], ["github.com/asha", "linkedin.com/in/asha-example", "asha"]);
+  assert.equal(tidyLink("https://asha.example/?page=2", "portfolio"), "https://asha.example/?page=2");
+  assert.equal(contactFrom("**LinkedIn:** [Asha](https://linkedin.com/in/asha/?trk=x)\n**GitHub:** asha\n").linkedin, "[Asha](https://linkedin.com/in/asha)");
+  assert.equal(contactFrom("**GitHub:** asha\n").github, "github.com/asha");
+  assert.equal(contactFrom("# CV\n").github, "");
+});
+
+test("says what is missing instead of writing half a profile", () => {
+  for (const [change, words] of [[{ tracks: [] }, /kind of work/], [{ email: "asha" }, /email/], [{ years: "" }, /years/], [{ remote: false, cities: [] }, /city/], [{ goal: "a lot" }, /pay/]]) {
+    assert.match(readForm({ ...form, ...change }).error, words);
+  }
+});
+
+test("Callback accepts the answers, and the You page can read and change what was written", () => {
+  const { want } = readForm(form);
+  const answers = normalizeAnswers(answersFor(want));
+  assert.equal(answers.compensation.currency, "INR");
+  assert.deepEqual(answers.portals.cities, ["Pune"]);
+  const { profile: notes, brief } = notesFor(want);
+  assert.deepEqual(readNotes("candidate: {}\n", notes).rules, ["No regular night shifts"]);
+  const { files } = changeNote({ profile: 'compensation:\n  minimum: "30 LPA"\n', notes, brief }, "floor", "32 LPA");
+  assert.match(files.notes, /Walk-away:\*\* 32 LPA/);
+  assert.match(files.brief, /Walk-away:\*\* 32 LPA/);
+});
+
+const typed = (said, country) => readPay(said, { home: homeCurrency(country), own: true });
+test("reads pay the way people write it, and says it back their way", () => {
+  for (const [said, country, words] of [
+    ["40 LPA", "India", "₹40 lakh"], ["40L", "India", "₹40 lakh"], ["4000000", "India", "₹40 lakh"], ["40,00,000", "India", "₹40 lakh"], ["45", "India", "₹45 lakh"], ["1.2 cr", "India", "₹1.2 crore"],
+    ["40-45 lakh fixed", "India", "₹40 to 45 lakh fixed"], ["3 lakh a month", "India", "₹36 lakh"], ["$150k", "India", "$150,000"], ["150k", "United States", "$150,000"],
+    ["90.000 €", "Germany", "€90,000"], ["80k-90k", "Germany", "€80,000 to 90,000"], ["7500 per month", "Germany", "€7,500 a month"], ["CHF 140000", "Switzerland", "CHF 140’000"], ["28.000", "Portugal", "€28,000"], ["95", "Germany", "€95,000"], ["AED 30,000 a month", "United Arab Emirates", "AED 30,000 a month"],
+  ]) assert.equal(typed(said, country)?.words, words, said);
+  assert.deepEqual(["sixty five", "one point two crore", "a hundred and twenty thousand", "I have one offer at 40 LPA"].map((said) => typed(said, "India")?.words), ["₹65 lakh", "₹1.2 crore", "₹1.2 lakh", "₹40 lakh"], "said out loud");
+  for (const said of ["a good salary", "100 an hour", "", "₹2 lakh in hand a month", "25000"]) assert.ok(!typed(said, "India")?.low, said);
+  for (const [amount, currency] of [[4_500_000, "INR"], [12_345_000, "INR"], [28_000, "EUR"], [145_500, "USD"], [140_000, "CHF"], [240_000, "PLN"], [650_000, "SEK"], [120_000, "SGD"], [180_000, "BRL"]]) assert.equal(readPay(sayMoney(amount, currency)).low, amount, sayMoney(amount, currency));
+});
+
+test("what they said is kept with its day, what they did not say is not made up, and a new graduate is not passed over", () => {
+  const { want } = readForm({ ...form, tracks: [], own: { role: "iOS Engineer", titles: ["iOS", "Swift"] }, years: 0, goal: "", floor: "", current: "₹6 lakh", leaving: [{ words: "I want to own a product", on: "2026-12-24" }] });
+  const answers = normalizeAnswers(answersFor(want));
+  assert.equal(answers.compensation.target_range, "Not decided yet");
+  assert.equal(answers.compensation.currency, "INR");
+  assert.ok(answers.portals.positive.includes("Swift"));
+  const wanted = buildTitleFilter({ positive: answers.portals.positive });
+  for (const title of ["Graduate Engineer Trainee", "Software Developer Trainee (Freshers)", "Associate Software Engineer", "SDE-1, Payments", "Software Engineer I", "Entry Level Developer", "New Grad 2026"]) assert.ok(wanted(title), title);
+  for (const title of ["Software Engineer II", "SDE 2", "Associate Director", "Retail Staff, Fresher"]) assert.ok(!wanted(title), title);
+  assert.ok(!answersFor({ ...want, years: 4 }).portals.positive.some((title) => /Fresher|SDE/.test(title)));
+  const { profile, brief } = notesFor(want);
+  assert.match(profile, /Said by them on 2026-12-24: "I want to own a product"/);
+  assert.match(profile, /give none/);
+  assert.match(profile, /Current pay:\*\* ₹6 lakh. Private/);
+  assert.match(brief, /never pass one over/);
+});

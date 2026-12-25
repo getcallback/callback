@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { isAt, nameOf, newsIn, worthSaying } from "../../src/lib/work-result.mjs";
+
+const now = Date.parse("2026-12-24T12:00Z");
+const done = (kind, over = {}) => ({ id: `${kind}--x`, kind, subject: "7", label: "Lumen Labs: work", status: "done", endedAt: "2026-12-24T10:00:00Z", ...over });
+
+test("what I finished for them is news until they open it, and what I did by myself never is", () => {
+  const added = done("add", { result: { job: "abc" } });
+  const plan = done("test", { endedAt: "2026-12-24T11:00:00Z" });
+  const news = newsIn([added, plan, done("message"), done("cv", { subject: "0123456789ab", input: { auto: true } }), done("research", { status: "running" }), done("evaluate", { endedAt: "2026-12-01T10:00:00Z", result: { report: "3" } })], now);
+  assert.deepEqual(news.map(({ say, href }) => [say, href]), [["The plan for the test from Lumen Labs is ready.", "/applications/7"], ["I read the job you added.", "/jobs?job=abc"]]);
+  const weighed = (result) => newsIn([done("evaluate", { result: { report: "3", ...result } })], now)[0].say;
+  assert.deepEqual([weighed({ score: 4.2, was: 3.8 }), weighed({ score: 4, was: 4 }), weighed({ score: 4.2, was: null })], ["I weighed the job at Lumen Labs again, and it went from 3.8 to 4.2.", "I weighed the job at Lumen Labs again, and it stays at 4.0.", "I studied the job at Lumen Labs."]);
+  assert.equal(newsIn([{ ...added, result: { job: "abc", name: "ML Engineer at Lumen Labs" } }], now)[0].say, "I read the job you added: ML Engineer at Lumen Labs.");
+  assert.match(newsIn([done("cv", { subject: "0123456789ab", result: { kept: true } })], now)[0].say, /did not read better, so the one you had stays/);
+  assert.deepEqual(newsIn([added, { ...plan, seen: true }], now).map(({ key }) => key), ["add--x"]);
+});
+
+test("they have opened it once they are on its page", () => {
+  assert.equal(isAt("/jobs?job=abc", "/jobs", new URLSearchParams("job=abc&place=new")), true);
+  assert.equal(isAt("/jobs?job=abc", "/jobs", new URLSearchParams("job=other")), false);
+  assert.equal(isAt("/applications/7", "/applications", new URLSearchParams()), false);
+});
+
+test("work has one name everywhere, and my own filing is said only when it fails", () => {
+  assert.equal(nameOf({ kind: "prepare", label: "Lumen Labs: application" }), "Getting Lumen Labs ready");
+  assert.equal(nameOf({ kind: "cv", label: "Lumen Labs: CV" }), "Lumen Labs: CV");
+  const work = [{ kind: "outcome", status: "running" }, { kind: "outcome", status: "failed" }, { kind: "cv", status: "running" }];
+  assert.deepEqual(worthSaying(work), work.slice(1));
+});

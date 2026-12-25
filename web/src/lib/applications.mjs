@@ -1,0 +1,138 @@
+/** What the list of applications and the top of one say: one thing to do at a time, the most pressing first. */
+import { dayWords, lastDay, midSentence } from "./interviews/words.mjs";
+
+/** @typedef {import("./agent/types").Application} Application */
+/** @typedef {import("./agent/types").Kit} Kit */
+
+/** Below this I say to skip it. */
+export const WORTH_APPLYING = 4;
+/** @param {number} n @param {string} one */
+const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** The address in "Noor Haddad <noor@kite.example>", or null. One that nobody reads is no address to write to. @param {string | null | undefined} from */
+export const addressIn = (from) => from?.match(/[^\s<>,;:"'()]+@[^\s<>,;:"'()]+\.[a-z]{2,}/i)?.[0].toLowerCase().replace(/^.*(?:no-?reply|do-?not-?reply|mailer-daemon|notifications?)[^@]*@.*$/, "") || null;
+
+/**
+ * Where a message goes: to the person it is written to, or else to whoever wrote last. Null when I do not have the address.
+ * @param {{ to?: string | null }} message @param {Kit["replies"]} replies newest first @param {{ name: string, email?: string | null }[]} people
+ */
+export function addressFor({ to }, replies, people) {
+  if (to) return people.find((person) => person.name === to)?.email || null;
+  return replies?.filter((reply) => !reply.scam).map((reply) => addressIn(reply.from)).find(Boolean) ?? null;
+}
+
+const MAIL_ONLY = /^(?:gmail|googlemail|outlook|hotmail|live|yahoo|icloud|proton|protonmail|greenhouse|greenhouse-mail|ashbyhq|lever|hire|workablemail|smartrecruiters|calendly|linkedin|myworkday)$/;
+/** The company and the job a message names, for the user to check. Empty when I cannot tell. @param {string} text */
+export function namedIn(text) {
+  const title = text.match(/\b(?:role|position|job|post) of (?:an? |the )?([A-Z][\w/&+()' -]{3,70}?)(?= at | with | in |[.,;:!?\n]|$)/)?.[1] ?? text.match(/\b(?:the|our|an?) ([A-Z][\w/&+(),' -]{3,70}?) (?:role|position|opening|opportunity)\b/)?.[1] ?? "";
+  const site = addressIn(text.match(/^from:.*$/im)?.[0])?.split("@")[1].split(".").slice(-2)[0] ?? "";
+  const company = text.match(/\b(?:at|with|from) ([A-Z][\w&'-]*(?: [A-Z][\w&'-]*){0,3})(?=[.,;:!?\n]| (?:and|as|for|is|has|on|we)\b)/)?.[1] ?? (site && !MAIL_ONLY.test(site) ? site[0].toUpperCase() + site.slice(1) : "");
+  return { company: company.trim(), title: title.trim() };
+}
+
+/** "15:30" as "3:30 pm". @param {string} time */
+export const clock = (time) => {
+  const [h, m] = time.split(":").map(Number);
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
+};
+
+/** "Tomorrow at 3:30 pm", or only the day while no time is known. @param {string} day @param {string | null} time */
+export const callWords = (day, time) => `${dayWords(day)}${time ? ` at ${clock(time)}` : ""}`;
+
+/** The CV, the letter and the answers I wrote, and what is left for them. @param {Kit | null} kit @param {number} unanswered */
+function written(kit, unanswered) {
+  const answers = (kit?.answers?.length ?? 0) - unanswered;
+  return answers > 0 ? `Your CV, a letter and ${plural(answers, "answer")}.` : "Your CV and a letter.";
+}
+
+/**
+ * Before it is sent: what stands at the top, and which button calls.
+ * `form` open theirs, `first` see the other application, `post` see the post, `back` read my answer to someone there, `prepare` get it ready, `again` try once more, `cv` write another CV, `choose` apply or skip, `none` nothing to press.
+ * @param {{ application: Application, kit: Kit | null, ready: boolean, step?: string | null, weighing?: boolean, asks?: boolean, away?: string | null, failed?: string | null }} it `step`: what I am doing on it now, "" before I have begun. `weighing`: I weigh it again with what they told me. `asks`: a question for them above can change what I think of it. `away`: why it waits for Claude. `failed`: why I stopped.
+ * @returns {{ title: string, why: string, act: "form" | "first" | "post" | "back" | "prepare" | "again" | "cv" | "choose" | "none", ask?: string }} `ask`: `why` is a question for the employer
+ */
+export function beforeApplying({ application, kit, ready, step = null, weighing = false, asks = false, away = null, failed = null }) {
+  const { company, score, late, after, found, doubt, check, question, asked, unanswered } = application;
+  const untrue = kit?.cv?.untrue ?? [];
+  if (application.signed_with && step === null) return { title: `You signed with ${application.signed_with}.`, why: `So there is nothing to do here.${kit?.cv || kit?.letter ? " What I wrote stays, if you ever want it." : ""}`, act: "none" };
+  if (!ready) {
+    if (step !== null) return { title: untrue.length ? `I am writing your CV for ${company} again.` : `I am getting ${company} ready.`, why: `${step ? `${step}.` : "I start in a moment."} You can leave this page.`, act: "none" };
+    if (away) return { title: `${company} waits for Claude.`, why: `${away} I start on this by myself once it is back.`, act: "none" };
+    if (failed) return { title: `I could not get ${company} ready.`, why: failed, act: "again" };
+    if (untrue.length) return { title: `${company} needs a new CV.`, why: `You told me this is not true: ${untrue.map(({ line }) => `“${line.replace(/\.$/, "")}”`).join(", ")}. I can write the CV without it, or you can take it out yourself.`, act: "cv" };
+  }
+  if (weighing) return { title: `I am weighing ${company} again.`, why: "What you told me can change what I think of it. This takes about two minutes, and you can leave this page.", act: "none" };
+  if (late) return { title: `${company} may have closed.`, why: `Its closing date has passed, though the page was still up. Open the post before you ${ready ? "send anything" : "spend time on it"}.`, act: "post" };
+  if (!ready) {
+    if (found) return { title: "Check this before you spend time on it.", why: found, act: "choose" };
+    if (doubt || (score !== null && score < WORTH_APPLYING)) return { title: asks ? "As it stands, I would skip this one." : "I would skip this one.", why: `${score !== null && score < WORTH_APPLYING ? `It scores ${score.toFixed(1)}, and I would not apply to anything under ${WORTH_APPLYING.toFixed(1)}.` : "The study below says why."} You decide.`, act: "choose" };
+    if (check && question && !kit?.cv && !kit?.letter) return { title: `${company} fits you, with one thing to ask first.`, why: question, act: "prepare", ask: question };
+    const next = kit?.cv ? "Your CV is written. The letter and the answers come next." : kit?.letter ? "Your letter and answers are written. The CV comes next." : "I write your CV, a letter and the answers to their questions. You check all of it before you send anything.";
+    return { title: score === null ? `Do you want to apply to ${company}?` : `${company} is worth applying to.`, why: next, act: "prepare" };
+  }
+  if (after) {
+    const reason = after.sent ? "Wait for their answer. A second application now makes you look unsure of what you want." : `${after.chosen ? `That is “${after.title}”.` : `“${after.title}” fits you better.`} Several at once make you look unsure of what you want.`;
+    return { title: after.sent ? `You already applied to ${company}.` : after.chosen ? `You chose another job at ${company} first.` : `Send your best one to ${company} first.`, why: reason, act: "first" };
+  }
+  if (found) return { title: "Check this before you send it.", why: found, act: "none" };
+  if (doubt) return question ? { title: "I would ask this before you send it.", why: question, act: "none", ask: question } : { title: "I would not send this one yet.", why: kit?.evaluation?.verdict ?? "The study below says why.", act: "none" };
+  if (asked?.back) return { title: `${asked.name ?? "The one you wrote to there"} answered.`, why: "Send what I wrote back before you apply. Many companies only count a referral that comes first.", act: "back" };
+  if (asked?.wait) return { title: `Give ${asked.name ?? "them"} until ${asked.until}, then apply.`, why: `You wrote to ${asked.name ?? "someone there"} ${asked.when}. Many companies only count a referral that comes first.`, act: "none" };
+  return { title: `${company} is ready.`, why: written(kit, unanswered), act: "form" };
+}
+
+const inPlay = (/** @type {Application} */ { stage }) => /^(applied|interview|offer)$/.test(stage);
+const signed = (/** @type {Application} */ { status }) => /^hired$/i.test(status);
+
+/** The groups of the list, in order. `about`: one line beside the name. @type {{ id: string, title: string, about?: string, folded?: boolean }[]} */
+const GROUPS = [
+  { id: "signed", title: "Signed" },
+  { id: "yours", title: "Waiting for you" },
+  { id: "ready", title: "Ready for you to send" },
+  { id: "theirs", title: "Waiting for them", about: "I tell you when it is time to write." },
+  { id: "doubt", title: "One question first", about: "I would not send these yet." },
+  { id: "behind", title: "Waiting for another one first", about: "A company gets one application at a time, the best one first." },
+  { id: "looked", title: "Not started" },
+  { id: "unsent", title: "Nothing left to do", about: "You signed, so these can rest.", folded: true },
+  { id: "weak", title: "Studied, and I would skip", folded: true },
+  { id: "closed", title: "Closed", folded: true },
+];
+
+/** @param {Application} entry */
+function groupOf(entry) {
+  const { stage, score, doubt, found, after, wrote, yours } = entry;
+  if (signed(entry) && !wrote) return "signed";
+  if (entry.signed_with && !yours) return "unsent";
+  if (wrote || inPlay(entry)) return yours ? "yours" : "theirs";
+  if (after) return "behind";
+  if (stage === "looked" && ((doubt && !found) || (score !== null && score < WORTH_APPLYING))) return "weak";
+  return doubt ? "doubt" : stage;
+}
+
+/** Every application in its group, in the order they came. A group with nothing in it is left out. @param {Application[]} applications */
+export const grouped = (applications) => GROUPS.map((group) => ({ ...group, items: applications.filter((entry) => groupOf(entry) === group.id) })).filter(({ items }) => items.length);
+
+/**
+ * One row: what they do next, only when it is their turn, then the one fact that matters for it. `careful`: a day that runs out, or a clash.
+ * @param {Application} entry @param {string} today @returns {{ act: string | null, fact: string | null, careful: string | null }}
+ */
+export function rowOf(entry, today) {
+  const { stage, next, interview_on: day, interview_at: time, clash, due, message, test, wrote, owes, doubt, late, question, found, after, unanswered, answer_by: by, yours, closing, waits } = entry;
+  const act = yours ? next : null;
+  const say = (/** @type {string | null} */ fact, careful = closing) => ({ act, fact, careful });
+  /** Since when somebody waits, and what else counts. */
+  const since = (/** @type {string | false | null} */ more = null) => say([waits?.since, more].filter(Boolean).join(". ") || null);
+  if (entry.signed_with && !yours) return say(null, null);
+  if (after) return say(next);
+  if (stage === "offer") return say(by && !signed(entry) ? by >= today ? `Answer by ${lastDay(by, new Date(`${today}T12:00`))}` : `They wanted to hear by ${midSentence(dayWords(by))}` : waits?.since ?? null);
+  if (wrote) return since();
+  if (test) return test.due ? say(`Due ${test.due}`) : since();
+  if (day && stage === "interview" && (!message || (owes && day >= today))) return say(callWords(day, time), clash ? `Overlaps with ${clash.company}` : closing);
+  if (inPlay(entry) && !yours) return message && "on" in message && message.on > today ? since(`Nothing to do until ${midSentence(dayWords(message.on))}`) : waits ? since() : say(next);
+  if (inPlay(entry)) return since(!owes && due && due < today && message && "purpose" in message && message.purpose !== "reply" && `Due since ${midSentence(dayWords(due))}`);
+  if (stage === "closed") return say(next);
+  if (late) return say(null);
+  if (stage === "looked") return say(found ?? (/^(Get ready to apply|Decide: apply or skip)$/.test(next) ? null : next));
+  if (doubt) return say(found ?? question);
+  return say(yours ? unanswered ? `${plural(unanswered, "question")} for you` : null : next);
+}

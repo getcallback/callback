@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { byQuestion, clock, dayWords, gradeWords, isMissing, isNear, lastDay, noStop, openTitle, scoreWords, starterOf, testsWords, timeWords, trend } from '../../src/lib/interviews/words.mjs';
+
+test('a score reads as one plain word', () => {
+  assert.deepEqual([4, 3.9, 3, 2.9, 2.2, 2.1].map(scoreWords), ['Strong', 'Good', 'Good', 'Fair', 'Fair', 'Weak']);
+});
+
+test('time and days read the way people say them', () => {
+  assert.equal(clock(75), '1:15');
+  const day = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset); return d.toLocaleDateString('en-CA'); };
+  assert.deepEqual([day(0), day(1), day(-1)].map((d) => dayWords(d)), ['Today', 'Tomorrow', 'Yesterday']);
+  const christmas = new Date(2026, 11, 25);
+  assert.deepEqual([dayWords('2027-01-03', christmas), dayWords('2027-12-03', christmas)].map((words) => /202\d/.test(words)), [false, true], 'nobody asks which January comes after Christmas');
+});
+
+test('a last day says how near it is, beside the date', () => {
+  const christmas = new Date(2026, 11, 25, 22, 30);
+  const said = ['2026-12-25', '2026-12-26', '2026-12-28', '2027-01-07', '2027-01-08', '2026-12-20'].map((day) => lastDay(day, christmas));
+  assert.deepEqual(said, ['today, 25 December', 'tomorrow, 26 December', 'Monday 28 December, in 3 days', 'Thursday 7 January, in 13 days', 'Friday 8 January', 'Sunday 20 December']);
+  assert.deepEqual(['2026-12-24', '2026-12-25', '2026-12-27', '2026-12-28'].map((day) => isNear(day, christmas)), [false, true, true, false]);
+});
+
+test('a story part the agent left for them counts as missing', () => {
+  assert.equal(isMissing('Yours to add'), true);
+  assert.equal(isMissing('I would show scientists sooner.'), false);
+});
+
+test('progress and time read as words, not as marks', () => {
+  const round = (score, verdict = null) => ({ score, verdict });
+  assert.equal(trend([round(1), round(2.5), round(3.4, 'no'), round(4.2)]), 'Fair, then not ready, then strong'); // what the debrief said comes first
+  assert.equal(trend([round(2)]), 'Weak');
+  assert.equal(trend([round(1, 'close'), round(4, 'yes')]), 'Almost ready, then ready');
+  assert.deepEqual([gradeWords({ score: 4.5, works: 'no' }), gradeWords({ score: 4.5, works: 'yes' }), gradeWords({ score: 4.5, works: 'no_code' }), gradeWords({ score: 3 })], ['Breaks', 'Right', 'Strong', 'Good']);
+  assert.deepEqual([timeWords(20, 45), timeWords(12 * 60 + 5, 45), timeWords(52 * 60, 45)], ['Usually 45 min', '12 of 45 min', '52 min, usually 45']);
+});
+
+test('a second try is the same question, and keeps its number', () => {
+  const turns = ['a', 'a', 'b', 'a'].map((question, id) => ({ question, id }));
+  assert.deepEqual(byQuestion(turns).map((tries) => tries.map((turn) => turn.id)), [[0, 1, 3], [2]]);
+});
+
+test('words that bring their own full stop do not get two', () => {
+  assert.deepEqual(['Expression expected.', 'Two pointers ', 'and so on...'].map(noStop), ['Expression expected', 'Two pointers', 'and so on']);
+});
+
+test('how code did on its tests', () => {
+  const [yes, no, waited] = [{ ok: true }, { ok: false }, { ok: false, skipped: true }];
+  assert.deepEqual([[yes], [yes, yes], [yes, yes, yes], [no, no, no], [yes, no, yes], [no, no, waited]].map(testsWords), ['It passes the one test.', 'It passes both tests.', 'It passes all 3 tests.', 'It fails all 3 tests.', 'It fails 1 of 3 tests.', 'It fails 2 of 3 tests.']);
+});
+
+test('the editor starts with the function they are asked to write, and never with an example', () => {
+  const python = 'def pack(\n    passages: list[str],\n    budget: int,\n) -> list[str]:\n    """Pick what fits."""';
+  assert.equal(starterOf(`${python}\n\n\n# Example 1\npack(["a"], 3)\n# Limits: 10`), python);
+  assert.equal(starterOf('def down(outages: list) -> int: ...\n\ndown([(1, 5)])  ->  9'), 'def down(outages: list) -> int: ...');
+  assert.equal(starterOf('function slowest(times, k) {}\n\nslowest([3, 4], 1)  ->  [4]'), 'function slowest(times, k) {}');
+  assert.equal(starterOf('orders\nid | total\n1 | 20'), '');
+  assert.equal(starterOf(''), '');
+});
+
+test('the title of the page names what is open, so two tabs and the way back can be told apart', () => {
+  const lists = {
+    jobs: [{ n: '7', title: 'ML Engineer', company: 'Lumen Labs' }],
+    past: [{ id: 'p1', title: 'Hiring manager', company: null }],
+    rounds: { likely: [{ id: 'coding', name: 'Practical coding' }], others: [] },
+  };
+  const title = (address) => openTitle(new URLSearchParams(address), lists);
+  assert.deepEqual(['application=007', 'past=p1', 'round=coding', 'story=The%20late%20release', 'open=real', 'application=9', ''].map(title), ['ML Engineer, Lumen Labs, Interviews', 'Hiring manager, Interviews', 'Practical coding, Interviews', 'The late release, Interviews', 'Go over what they asked, Interviews', 'Interviews', 'Interviews']);
+});

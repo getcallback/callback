@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- My own copy of how a Lever form is built today: the star is a heavy one, the file box is see-through, and a card's boxes share a name like cards[id][field1]. The company is made up. -->
+<meta charset="utf-8"><title>Northwind - Data Engineer</title>
+<style>.application-question{position:relative}.invisible-resume-upload{position:absolute;opacity:0;top:0;left:0;width:120px;height:30px}ul{list-style:none}</style>
+<form id="application-form" action="/submitted" method="post" enctype="multipart/form-data">
+  <div class="section application-form page-centered"><h4 data-qa="card-name">Submit your application</h4><ul>
+    <li class="application-question resume"><label><div class="application-label">Resume/CV <span class="required">✱</span></div><div class="application-field"><a class="postings-btn template-btn-utility visible-resume-upload"><span class="default-label">ATTACH RESUME/CV</span></a><input type="file" id="resume-upload-input" class="application-file-input invisible-resume-upload" name="resume" tabindex="-1" data-qa="input-resume"><input type="hidden" name="resumeStorageId"></div></label></li>
+    <li class="application-question"><label><div class="application-label">Full name<span class="required">✱</span></div><div class="application-field"><input type="text" data-qa="name-input" name="name" required></div></label></li>
+    <li class="application-question"><label><div class="application-label">Email<span class="required">✱</span></div><div class="application-field"><input type="email" data-qa="email-input" name="email" required></div></label></li>
+  </ul></div>
+  <div class="section application-form page-centered"><h4 data-qa="card-name">About your work</h4><input type="hidden" name="cards[1][baseTemplate]" value="{}"><ul>
+    <li class="application-question custom-question"><label><div class="application-label full-width"><div class="text">What did you build last?<span class="required">✱</span></div></div><div class="application-field full-width required-field"><textarea name="cards[1][field0]" class="card-field-input" required></textarea></div></label></li>
+    <li class="application-question custom-question"><div class="application-label full-width multiple-choice"><div class="text">Which of these have you used?<span class="required">✱</span></div></div><div class="application-field full-width required-field"><ul data-qa="checkboxes">
+      <li><label><input type="checkbox" name="cards[1][field1]" value="Python"><span class="application-answer-alternative">Python</span></label></li>
+      <li><label><input type="checkbox" name="cards[1][field1]" value="Kafka"><span class="application-answer-alternative">Kafka</span></label></li>
+      <li><label><input type="checkbox" name="cards[1][field1]" value="Cobol"><span class="application-answer-alternative">Cobol</span></label></li></ul></div></li>
+    <li class="application-question custom-question"><div class="application-label full-width multiple-choice"><div class="text">Can you travel twice a year?<span class="required">✱</span></div></div><div class="application-field full-width required-field"><ul data-qa="multiple-choice">
+      <li><label><input type="radio" name="cards[1][field2]" value="Yes" required><span class="application-answer-alternative">Yes</span></label></li>
+      <li><label><input type="radio" name="cards[1][field2]" value="No" required><span class="application-answer-alternative">No</span></label></li></ul></div></li>
+  </ul></div>
+  <button id="btn-submit" type="submit" class="postings-btn template-btn-submit">Submit application</button></form>

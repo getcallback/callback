@@ -1,0 +1,332 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { nodeFloor } from '../../engine/lib/node-floor.mjs';
+import { inTheWay, taken, whatToDo } from '../../setup.mjs';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+
+test('an update stops for a file of theirs, and for nothing else', () => {
+  const tracked = new Set(['agent/work.mjs']);
+  const there = (file) => file !== 'data/new.json';
+  const changed = ['agent/work.mjs', 'cv.md', 'data/jobs.json', 'data/new.json', 'setup.mjs'];
+  assert.deepEqual(inTheWay(changed, tracked, ['cv.md', 'data/'], there), ['cv.md', 'data/jobs.json']);
+  assert.deepEqual(inTheWay(['data/.gitkeep'], new Set(['data/.gitkeep']), ['data/'], () => true), [], 'git has this one already');
+});
+
+test('a failed step names the one thing to do', () => {
+  assert.match(whatToDo('npm error code ENOSPC', 'again', 'log'), /disk is full/);
+  assert.match(whatToDo('npm error EACCES: permission denied', 'again', 'log'), /chown/);
+  assert.match(whatToDo('npm error code ENOTFOUND', 'again', 'log'), /internet connection/);
+  const unknown = whatToDo('Type error: nope', 'again', 'the log');
+  assert.match(unknown, /again/);
+  assert.match(unknown, /the log/);
+});
+
+test('signing in is left to the app, because Claude Code crashes on the terminal of a piped installer', () => {
+  const script = readFileSync(path.join(ROOT, 'setup.mjs'), 'utf8');
+  assert.doesNotMatch(script, /'login'/);
+  assert.match(script, /sign in to Claude. Callback has a button for that/);
+});
+
+test('a port in use is seen as taken', async () => {
+  const server = createServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  assert.equal(await taken(port), true);
+  await new Promise((resolve) => server.close(resolve));
+  assert.equal(await taken(port), false);
+});
+
+test('a dry run of removing it removes nothing', () => {
+  const parent = mkdtempSync(path.join(tmpdir(), 'callback-copies-'));
+  const base = path.join(parent, 'Callback backup');
+  const dry = () => execFileSync(process.execPath, ['setup.mjs', '--uninstall', '--dry-run'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, CALLBACK_BACKUP_DIR: base } });
+  try {
+    assert.doesNotMatch(dry(), /The copy in/);
+    mkdirSync(base);
+    assert.ok(dry().includes(`The copy in "${base}" stays either way.`), 'a copy they made is not gone with the app');
+  } finally {
+    rmSync(parent, { recursive: true, force: true });
+  }
+  const printed = dry();
+  assert.match(printed, /^I would remove:/);
+  assert.match(printed, /node_modules/);
+  assert.ok(readFileSync(path.join(ROOT, 'node_modules', 'playwright', 'package.json')));
+});
+
+test('install.sh accepts the same Node versions as setup.mjs', () => {
+  const script = readFileSync(path.join(ROOT, 'install.sh'), 'utf8');
+  const [, body] = script.match(/new_enough\(\) \{ "\$1" -e '(.+?)'/);
+  for (const version of ['18.20.8', '20.19.0', '22.18.0', '22.19.0', '23.3.0', '23.4.0', '24.0.0', '26.1.0']) {
+    let code;
+    new Function('process', body)({ versions: { node: version }, exit: (n) => { code = n; } });
+    assert.equal(code === 0, nodeFloor(version).pass, version);
+  }
+});
+
+test('install.sh leaves a folder with something else in it alone', { skip: process.platform === 'win32' }, () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'callback-install-'));
+  try {
+    mkdirSync(path.join(home, 'callback'));
+    writeFileSync(path.join(home, 'callback', 'thesis.txt'), 'mine');
+    copyFileSync(path.join(ROOT, 'install.sh'), path.join(home, 'install.sh'));
+    const { status, stderr } = spawnSync('sh', [path.join(home, 'install.sh')], { env: { HOME: home, PATH: process.env.PATH }, encoding: 'utf8' });
+    assert.equal(status, 1);
+    assert.match(stderr, /something else in it/);
+    assert.equal(readFileSync(path.join(home, 'callback', 'thesis.txt'), 'utf8'), 'mine');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+const UNIX = { timeout: 110_000, skip: process.platform === 'win32' };
+
+/** The public repository (`from`), somebody's copy that worked (`app`), and one newer version. npm has no internet, and nothing here can reach a real installer. */
+function published(t, address) {
+  const base = mkdtempSync(path.join(tmpdir(), 'callback-update-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const [from, app, home, bin, mine] = ['from', 'app', 'home', 'bin', 'mine'].map((name) => path.join(base, name));
+  for (const dir of [home, bin, mine]) mkdirSync(dir);
+  const standIn = (name, does) => writeFileSync(path.join(bin, name), `#!/bin/sh\n${does}\n`, { mode: 0o755 });
+  for (const [name, does] of [['claude', '[ "$1" = --version ]'], ['launchctl', 'exit 1'], ['curl', 'exit 1']]) standIn(name, does);
+  // The copy knows only the public address, and git on this computer finds the folder behind it.
+  writeFileSync(path.join(home, '.gitconfig'), `[user]\n\tname = t\n\temail = t@example.com\n[url "${from}"]\n\tinsteadOf = ${address}\n`);
+  const env = { ...process.env, HOME: home, CALLBACK_ROOT: mine, PATH: `${bin}:${process.env.PATH}`, npm_config_registry: 'http://127.0.0.1:9', npm_config_fetch_retries: '0' };
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
+  const release = (version) => {
+    const wants = { name: 'callback', version: '1.0.0', dependencies: { quill: version } };
+    writeFileSync(path.join(from, 'package.json'), JSON.stringify({ ...wants, type: 'module' }));
+    writeFileSync(path.join(from, 'package-lock.json'), JSON.stringify({ ...wants, lockfileVersion: 3, requires: true, packages: { '': wants, 'node_modules/quill': { version, resolved: `http://127.0.0.1:9/quill-${version}.tgz`, integrity: `sha512-${'A'.repeat(86)}==` } } }));
+    git(from, 'add', '-A');
+    git(from, 'commit', '-qm', version);
+  };
+  git(base, 'init', '-q', '-b', 'main', from);
+  for (const file of ['setup.mjs', 'install.sh', 'engine', 'LICENSE', '.gitignore', 'agent', 'web/scripts', 'web/src/lib', 'web/package-lock.json']) cpSync(path.join(ROOT, file), path.join(from, file), { recursive: true }); // all that setup.mjs needs
+  writeFileSync(path.join(from, 'only-old.txt'), 'one');
+  release('1.0.0');
+  git(base, 'clone', '-q', '--depth', '1', `file://${from}`, app);
+  git(app, 'remote', 'set-url', 'origin', address);
+  const parts = ['node_modules/quill/package.json', 'web/node_modules/next/package.json', 'web/.next/BUILD_ID'].map((name) => path.join(app, name));
+  for (const part of parts) { mkdirSync(path.dirname(part), { recursive: true }); writeFileSync(part, 'worked'); }
+  const worked = git(app, 'rev-parse', 'HEAD');
+  rmSync(path.join(from, 'only-old.txt'));
+  writeFileSync(path.join(from, 'only-new.txt'), 'two');
+  const run = (command, ...args) => spawnSync(command, args, { cwd: app, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  return {
+    from, app, worked, release, run, env, standIn,
+    git: (...args) => git(app, ...args),
+    setup: (...flags) => run(process.execPath, 'setup.mjs', ...flags),
+    /** All that was published until now becomes one commit without a past. */
+    replaceHistory() {
+      git(from, 'checkout', '-q', '--orphan', 'again');
+      release('3.0.0');
+      git(from, 'branch', '-qM', 'main');
+    },
+    /** The computer went off halfway: these are the facts it finds when it starts again. */
+    cutOff(facts) {
+      mkdirSync(path.join(app, '.callback', 'before'), { recursive: true });
+      for (const name of ['node_modules', 'web/node_modules', 'web/.next']) renameSync(path.join(app, name), path.join(app, '.callback', 'before', name.replace('/', '-')));
+      writeFileSync(path.join(app, '.callback', 'setup.json'), JSON.stringify({ before: worked, ...facts }));
+    },
+    same() {
+      assert.deepEqual(parts.map((part) => existsSync(part) && readFileSync(part, 'utf8')), ['worked', 'worked', 'worked']);
+      assert.equal(git(app, 'rev-parse', 'HEAD'), worked);
+      assert.deepEqual([existsSync(path.join(app, 'only-old.txt')), existsSync(path.join(app, 'only-new.txt'))], [true, false]);
+    },
+  };
+}
+const OFFICIAL = 'https://github.com/getcallback/callback.git';
+/** No process has this number: Linux and macOS stop far below it. */
+const NOBODY = 2 ** 30;
+
+test('an update that loses the connection, or is cut off, leaves the version that worked', UNIX, (t) => {
+  const { app, release, git, setup, cutOff, same } = published(t, OFFICIAL);
+  release('2.0.0');
+  const { status, stdout, stderr } = setup('--update');
+  assert.notEqual(status, 0);
+  assert.match(stderr, /lost the internet connection.*run: sh .*install\.sh --update$/m);
+  assert.match(stdout, /back on the version you had, and works as it did before\.\n$/);
+  assert.ok(existsSync(path.join(app, '.callback', 'npm')), 'what npm keeps is in this folder');
+  same();
+
+  git('reset', '-q', '--keep', '@{upstream}');
+  cutOff({});
+  assert.notEqual(setup().status, 0, 'still no internet');
+  same();
+});
+
+test('what a power cut left of the old parts is never put back over the ones that work', UNIX, (t) => {
+  const { app, setup, same } = published(t, OFFICIAL);
+  const kept = path.join(app, '.callback', 'before', 'node_modules');
+  mkdirSync(kept, { recursive: true });
+  writeFileSync(path.join(app, '.callback', 'setup.json'), JSON.stringify({ before: null, spent: true }));
+  assert.notEqual(setup().status, 0, 'no internet');
+  same();
+  assert.ok(!existsSync(kept));
+});
+
+test('after a power cut, starting at login brings back the version that worked, even when git was cut off too', UNIX, (t) => {
+  const { app, worked, release, git, run, cutOff, same } = published(t, OFFICIAL);
+  release('2.0.0');
+  git('fetch', '-q');
+  const newer = git('rev-parse', '@{upstream}');
+  const file = (name) => path.join(app, name);
+  writeFileSync(file('LICENSE'), 'mine now');
+  rmSync(file('only-old.txt'));
+  writeFileSync(file('only-new.txt'), 'two');
+  writeFileSync(file('package.json'), '{ "na');
+  for (const lock of ['index', 'shallow', 'refs/remotes/origin/main']) writeFileSync(file(`.git/${lock}.lock`), '');
+  cutOff({ moving: [worked, newer], by: NOBODY });
+  const { status, stderr } = run(process.execPath, 'web/scripts/web-service.mjs', 'run');
+  assert.equal(status, 0, stderr);
+  same();
+  assert.equal(git('status', '--porcelain'), 'M LICENSE', 'their own change is the only one left');
+  assert.equal(readFileSync(file('LICENSE'), 'utf8'), 'mine now');
+  release('3.0.0');
+  git('fetch', '-q');
+  assert.notEqual(git('rev-parse', '@{upstream}'), newer, 'git goes on as before');
+  assert.deepEqual(JSON.parse(readFileSync(file('.callback/setup.json'), 'utf8')), { before: null, moving: null, by: null });
+});
+
+// Never with --yes: on a computer where Node and curl are in one folder, that would run the real installer.
+test('Anthropic\'s installer, which can replace another copy of Claude Code, does not run without a yes', UNIX, (t) => {
+  const { app, setup, standIn } = published(t, OFFICIAL);
+  const asked = path.join(app, '..', 'asked');
+  standIn('claude', 'exit 1');
+  standIn('curl', `echo "$*" >> '${asked}'; exit 1`);
+  setup();
+  assert.equal(existsSync(asked), false);
+  assert.match(readFileSync(path.join(ROOT, 'setup.mjs'), 'utf8'), /ask\(`May I run Anthropic's own installer.*may replace another copy that was installed with npm/);
+});
+
+test('two installs at once do not take each other apart', UNIX, (t) => {
+  const { app, cutOff, setup } = published(t, OFFICIAL);
+  const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)', 'setup.mjs'], { stdio: 'ignore' });
+  t.after(() => other.kill());
+  cutOff({ by: other.pid });
+  const { status, stderr } = setup();
+  assert.equal(status, 1);
+  assert.match(stderr, /in another window/);
+  assert.ok(existsSync(path.join(app, '.callback', 'before', 'node_modules')));
+});
+
+test('an update goes on after the public history was replaced, and can still go back', UNIX, (t) => {
+  const { replaceHistory, setup, same } = published(t, OFFICIAL);
+  replaceHistory();
+  for (const time of ['first', 'second']) { // the second time, the new history was fetched already
+    const { stdout, stderr } = setup('--update');
+    assert.match(stdout, /Got the newest version[\s\S]*back on the version you had/, `${time}: ${stderr}`);
+    same();
+  }
+});
+
+test('a replaced history is not taken over their own work, nor from another repository', UNIX, (t) => {
+  const { app, worked, replaceHistory, git, setup, same } = published(t, OFFICIAL);
+  replaceHistory();
+  const refused = (why) => {
+    const { status, stdout, stderr } = setup('--update');
+    assert.equal(status, 1);
+    assert.match(stderr, why);
+    assert.match(stderr, /I changed nothing/);
+    assert.doesNotMatch(stdout, /Got the newest version/);
+  };
+  writeFileSync(path.join(app, 'package.json'), 'mine');
+  refused(/files were changed in this folder.*stash/);
+  assert.equal(readFileSync(path.join(app, 'package.json'), 'utf8'), 'mine');
+
+  git('commit', '-qam', 'mine');
+  refused(/changes of its own.*branch my-changes/);
+  assert.equal(git('show', 'HEAD:package.json'), 'mine');
+  git('reset', '-q', '--hard', worked);
+
+  const elsewhere = git('config', 'remote.origin.url').replace('getcallback/callback', 'somebody/else');
+  git('config', '--global', `url.${path.join(app, '..', 'from')}.insteadOf`, elsewhere);
+  git('remote', 'set-url', 'origin', elsewhere);
+  refused(/not where Callback comes from: https:\/\/github\.com\/somebody\/else\.git/);
+  same();
+});
+
+test('install.sh takes a version from before all this past a replaced history', UNIX, (t) => {
+  const { from, app, release, replaceHistory, git, run, env } = published(t, OFFICIAL);
+  // As setup.mjs was: it only ever goes forward.
+  writeFileSync(path.join(from, 'setup.mjs'), "import { execFileSync } from 'node:child_process';\nfor (const args of [['fetch', '-q'], ['merge', '-q', '--ff-only', '@{upstream}']]) execFileSync('git', args, { stdio: 'inherit' });\n");
+  release('1.0.1');
+  git('pull', '-q', '--ff-only');
+  const old = git('rev-parse', 'HEAD');
+  replaceHistory();
+  copyFileSync(path.join(ROOT, 'install.sh'), path.join(app, '..', 'line.sh'));
+  env.CALLBACK_DIR = app;
+  const line = () => run('sh', path.join(app, '..', 'line.sh'));
+
+  git('commit', '-q', '--allow-empty', '-m', 'mine');
+  assert.notEqual(line().status, 0, 'not over what they committed');
+  git('reset', '-q', '--hard', old);
+
+  const { status, stderr } = line();
+  assert.equal(status, 0, stderr);
+  assert.equal(git('rev-parse', 'HEAD'), git('rev-parse', '@{upstream}'));
+  assert.equal(git('status', '--porcelain', '-uno'), '');
+  release('4.0.0');
+  assert.equal(line().status, 0, 'and the next update is an ordinary one');
+  assert.equal(git('rev-parse', 'HEAD'), git('rev-parse', '@{upstream}'));
+});
+
+test('after a power cut, a version from before the engine had its own folder is put back whole and goes on by itself', UNIX, (t) => {
+  const { from, app, release, git, setup, run, env, cutOff } = published(t, OFFICIAL);
+  const [mover, engine] = ['setup.mjs', 'engine'].map((name) => path.join(from, name));
+  const newer = readFileSync(mover, 'utf8');
+  rmSync(engine, { recursive: true });
+  mkdirSync(path.join(from, 'lib'));
+  writeFileSync(path.join(from, 'lib', 'words.mjs'), "export const words = 'the older one';\n");
+  writeFileSync(mover, "import { words } from './lib/words.mjs';\nconsole.log(words, ...process.argv.slice(2));\n");
+  release('1.0.1');
+  git('pull', '-q', '--ff-only');
+  const before = git('rev-parse', 'HEAD');
+  cpSync(path.join(ROOT, 'engine'), engine, { recursive: true });
+  rmSync(path.join(from, 'lib'), { recursive: true });
+  writeFileSync(mover, newer);
+  release('2.0.0');
+  git('fetch', '-q');
+  git('reset', '-q', '--keep', '@{upstream}');
+  cutOff({ before });
+  const { status, stdout, stderr } = setup('--yes');
+  assert.equal(status, 0, stderr);
+  assert.equal(stdout, 'the older one --yes\n');
+  assert.equal(git('rev-parse', 'HEAD'), before);
+
+  // Git itself was cut off: the files of the older version went first.
+  rmSync(path.join(app, 'lib'), { recursive: true });
+  copyFileSync(path.join(ROOT, 'install.sh'), path.join(app, '..', 'line.sh'));
+  env.CALLBACK_DIR = app;
+  const again = run('sh', path.join(app, '..', 'line.sh'));
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /the older one --update/);
+});
+
+test('what a person added to a folder that moved goes along, and nothing of theirs is written over', UNIX, (t) => {
+  const { app, git, run } = published(t, OFFICIAL);
+  const put = (name, text = 'mine') => { mkdirSync(path.dirname(path.join(app, name)), { recursive: true }); writeFileSync(path.join(app, name), text); };
+  const at = (name) => existsSync(path.join(app, name)) && readFileSync(path.join(app, name), 'utf8');
+  const move = (before) => assert.equal(run(process.execPath, '--input-type=module', '-e', `import { bringAlong } from './setup.mjs'; bringAlong('${before}');`).status, 0);
+  put('.callback/setup.json', '{}');
+  for (const name of ['providers/quill-jobs.mjs', 'providers/_http.mjs', 'fonts/own/quill.woff2', 'lib/.DS_Store']) put(name);
+  move(git('rev-parse', 'HEAD'));
+  assert.equal(at('providers/quill-jobs.mjs'), 'mine', 'the version before had these folders already, so this one is theirs');
+
+  put('providers/_registry.mjs');
+  git('add', '-f', 'providers/_registry.mjs');
+  git('commit', '-qm', 'as it was');
+  const before = git('rev-parse', 'HEAD');
+  git('rm', '-q', 'providers/_registry.mjs');
+  move(before);
+  assert.deepEqual([at('engine/providers/quill-jobs.mjs'), at('templates/fonts/own/quill.woff2')], ['mine', 'mine']);
+  assert.deepEqual(['lib', 'fonts', 'providers/quill-jobs.mjs'].filter((name) => existsSync(path.join(app, name))), []);
+  assert.equal(at('providers/_http.mjs'), 'mine', 'one with the name of a file of ours stays');
+  assert.notEqual(at('engine/providers/_http.mjs'), 'mine');
+});

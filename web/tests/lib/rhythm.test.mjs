@@ -1,0 +1,69 @@
+// One rhythm: every class in the app that sets a size, a space, a width, a corner, a column or a movement is a step of the set in globals.css.
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { listTree } from "../../../engine/lib/walk-tree.mjs";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+const src = new URL("../../src/", import.meta.url);
+const css = readFileSync(new URL("app/globals.css", src), "utf8");
+const steps = (kind) => [...css.matchAll(new RegExp(`--${kind}-([a-z0-9]+):`, "g"))].map(([, step]) => step);
+
+/** What is not a step of the set, and why it may stay. */
+const ALLOWED = {
+  "app/page.tsx": ["Lines up with the words after a logo.", "pl-[3.25rem]"],
+  "app/you/page.tsx": ["An A4 page, drawn at 40%.", "w-[794px] h-[1123px] scale-[0.4] w-[318px] max-w-[318px] h-[225px] h-[450px]"],
+  "app/you/loading.tsx": ["The same page, before it is there.", "w-[318px] h-[225px] h-[450px] grid-cols-[minmax(0,1fr)_318px]"],
+  "components/applications/papers.tsx": ["A letter and a CV, drawn small.", "w-[13.5rem] w-[14.5rem] w-[25rem] text-[5.5px] leading-[1.7]"],
+  "components/cv-page/paper.tsx": ["The line that shows where a dragged part lands on the paper.", "inset-x-[4%] h-[3px]"],
+  "components/start/introduction.tsx": ["Their whole CV in a frame, on any screen.", "h-[60dvh]"],
+  "components/cv-page/cv-screen.tsx": ["As tall as the sheet.", "h-[calc(100dvh-1rem)]"],
+  "components/ui/pick-list.tsx": ["As tall as the sheet.", "h-[calc(100dvh-1rem)]"],
+  "components/shell/menu.tsx": ["The menu, as wide as the room the sheet leaves for it.", "w-[14rem]"],
+  "components/route-progress.tsx": ["The thin line while a page loads.", "h-[2px]"],
+  "components/interviews/round-pane.tsx": ["A row is wider than its text.", "w-[calc(100%+1.5rem)]"],
+  "components/corrections/wrong.tsx": ["Starts where the text does, not where its button did.", "w-[calc(100%-1rem)]"],
+  "components/ui/tile.tsx": ["The ring over a logo has the corner of the logo.", "rounded-[inherit]"],
+  "components/ui/button.tsx": ["Gives a little when pressed.", "scale-[0.98]"],
+  "components/start/ask.tsx": ["Gives a little when pressed.", "scale-[0.98]"],
+  // Three columns, or two that share the room in their own way.
+  "components/applications/applications-screen.tsx": ["A logo, the job, and what is next.", "grid-cols-[auto_minmax(0,1fr)_auto] grid-cols-[auto_minmax(0,1fr)_40%]"],
+  "components/applications/job-part.tsx": ["What they ask for, the proof, and the answer.", "grid-cols-[13rem_minmax(0,1fr)_auto]"],
+  "components/applications/cv-part.tsx": ["The page, as wide as it is, and what I say about it.", "grid-cols-[auto_minmax(0,1fr)]"],
+  "components/start/plan.tsx": ["A name, what they said, and Change. A row is wider than its text.", "grid-cols-[10rem_minmax(0,1fr)_auto] w-[calc(100%+1.5rem)]"],
+};
+
+/** The kinds of class the set covers. A value in brackets is never a step. */
+const KINDS = [
+  [/^-?(?:p[xytrbl]?|m[xytrbl]?|gap(?:-[xy])?|space-[xy]|size|[hw]|(?:min|max)-[hw]|basis|top|right|bottom|left|inset(?:-[xy])?|scroll-[pm][tb]?)-(\[.+|[\d.]+|xs|sm|md|lg|\d?xl|prose)$/, (step) => steps("spacing").includes(step)],
+  [/^text-(\[[\d.].*|xs|sm|base|md|lg|\d?xl)$/, (step) => steps("text").includes(step)],
+  [/^leading-(.+)$/, (step) => steps("leading").includes(step)],
+  [/^tracking-(.+)$/, () => false],
+  [/^font-(thin|\w*light|normal|medium|\w*bold|black|\[.+)$/, (step) => steps("font-weight").includes(step)],
+  [/^rounded(?:-(?:[trbl]|[trbl][lr]))?(?:-(\[.+|none|xs|sm|md|\d?xl))?$/, (step) => steps("radius").includes(step)],
+  [/^grid-cols-(.+)$/, (step) => /^\d$/.test(step) || steps("grid-template-columns").includes(step)],
+  [/^(?:duration|delay|ease)-(.+)$/, () => false],
+  [/^animate-(.+)$/, (step) => steps("animate").includes(step)],
+  [/^scale-(.+)$/, (step) => step === "100"],
+];
+const outside = (name) => KINDS.some(([kind, inSet]) => { const found = name.match(kind); return found && !inSet(found[1]); });
+
+/** Every class of a file, without what comes before its last colon outside brackets: `max-md:min-h-11` is `min-h-11`. */
+const classesOf = (code) => code.split(/[\s"'`]+/).map((word) => word.replace(/^(?:[^:[\]()]|\[[^\]]*\]|\([^)]*\))*:/, "")).filter((word) => /^-?[a-z]/.test(word));
+
+test("the set is read from globals.css", () => {
+  assert.deepEqual(steps("font-weight"), ["normal", "medium", "semibold"]);
+  assert.equal(outside("mt-3"), false);
+  for (const name of ["mt-7", "p-1.5", "mt-[13px]", "max-w-2xl", "text-4xl", "leading-tight", "font-bold", "rounded-md", "duration-300", "grid-cols-[1fr_2fr]"]) assert.equal(outside(name), true, name);
+  assert.deepEqual(classesOf('"max-md:mt-7 [&_:is(a,button)]:pt-1.5 @field:grid-cols-2"'), ["mt-7", "pt-1.5", "grid-cols-2"]);
+});
+
+test("every class is a step of the set, or allowed with a reason", () => {
+  const found = {};
+  for (const file of listTree(fileURLToPath(src), { match: /\.tsx?$/ }).map((name) => path.relative(fileURLToPath(src), name))) {
+    const names = [...new Set(classesOf(readFileSync(new URL(file, src), "utf8")).filter(outside))].sort();
+    if (names.length) found[file] = names;
+  }
+  assert.deepEqual(found, Object.fromEntries(Object.entries(ALLOWED).map(([file, [, names]]) => [file, names.split(" ").sort()])));
+});

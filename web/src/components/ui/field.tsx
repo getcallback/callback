@@ -1,0 +1,56 @@
+import { ChevronDown, Search as SearchIcon } from "lucide-react";
+import { cn } from "@/lib/cn";
+
+/** A list that waits for what was picked stays where the keyboard is, and takes no other choice until then. */
+const waits = ({ disabled, onChange }: React.SelectHTMLAttributes<HTMLSelectElement>) => ({ "aria-disabled": disabled || undefined, onChange: disabled ? () => {} : onChange });
+
+const control = "press w-full rounded-xl border border-edge bg-page px-3 text-base text-ink placeholder:text-quiet hover:border-quiet focus-visible:border-accent focus-visible:outline-4 focus-visible:outline-offset-0 focus-visible:outline-accent/20 disabled:opacity-60 aria-disabled:opacity-60 aria-invalid:border-problem";
+
+/** `empty`: the error is only that nothing is there. The keyboard goes to the field itself, which says it with its name, so it is not said on its own as well. */
+export function Field({ label, hint, error, empty, children, className }: { label: string; hint?: string; error?: string; empty?: boolean; children: React.ReactNode; className?: string }) {
+  return (
+    <label className={cn("block", className)}>
+      <span className="block text-sm font-medium">{label}</span>
+      {hint && <span className="block text-xs text-quiet">{hint}</span>}
+      <span className="mt-2 block">{children}</span>
+      {error && <span role={empty ? undefined : "alert"} className="mt-1 block text-xs font-medium text-problem">{error}</span>}
+    </label>
+  );
+}
+
+export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
+  return <input className={cn(control, "h-11", className)} {...props} />;
+}
+
+export function Textarea({ className, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea className={cn(control, "block min-h-24 resize-y py-3", className)} {...props} />;
+}
+
+export function Select({ className, disabled, onChange, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <span className="relative block">
+      <select className={cn(control, "h-11 cursor-pointer appearance-none truncate pr-10", className)} {...props} {...waits({ disabled, onChange })} />
+      <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-quiet" />
+    </span>
+  );
+}
+
+/** The search box over a list. */
+export function Search({ className, ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <span className={cn("relative block", className)}>
+      <SearchIcon aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-quiet" />
+      <input type="search" className="press h-10 w-full rounded-xl bg-fill pl-10 pr-3 text-sm placeholder:text-quiet hover:bg-fill-strong focus:bg-page focus:hover:bg-page focus-visible:outline-4 focus-visible:outline-offset-0 focus-visible:outline-accent/20 focus-visible:shadow-[inset_0_0_0_1px_var(--accent)] max-md:h-11 max-md:text-base" {...props} />
+    </span>
+  );
+}
+
+/** A choice no wider than its words. It turns green while it is narrowing a list. `wide` is as tall as the button beside it. */
+export function Filter({ on = false, wide = false, className, disabled, onChange, ...props }: React.SelectHTMLAttributes<HTMLSelectElement> & { on?: boolean; wide?: boolean }) {
+  return (
+    <span className={cn("relative inline-block min-w-0", on ? "text-link" : wide ? "text-ink" : "text-quiet", className)}>
+      <select className={cn("press field-sizing-content h-8 max-w-full cursor-pointer appearance-none truncate rounded-lg pl-3 pr-8 text-sm font-medium max-md:h-11", wide && "h-10 rounded-xl pl-4 pr-8", on ? "bg-wash hover:bg-[color-mix(in_srgb,var(--accent)_12%,var(--wash))]" : wide ? "bg-fill hover:bg-fill-strong" : "hover:bg-fill hover:text-ink")} {...props} {...waits({ disabled, onChange })} />
+      <ChevronDown aria-hidden className="pointer-events-none absolute right-2 top-1/2 size-4 -translate-y-1/2" />
+    </span>
+  );
+}

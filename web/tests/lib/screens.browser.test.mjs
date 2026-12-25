@@ -1,0 +1,287 @@
+// Every screen, on the made-up engineer's data, in light, dark and at phone size. Each one has to
+// load without an error, fit its window, name every control and keep its text readable.
+//
+// Run it with `npm run build`, then `npm run test:browser screens`.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { change, freshTurn, startPractice } from "../../../agent/interview.mjs";
+import { liveServerSkip } from "../helpers/live-server.mjs";
+
+const url = process.env.SCREENS_TEST_URL;
+const root = process.env.SCREENS_TEST_ROOT;
+
+const LOOKS = [
+  { name: "light", width: 1440, height: 900, colorScheme: "light" },
+  { name: "dark", width: 1440, height: 900, colorScheme: "dark" },
+  { name: "phone", width: 390, height: 844, colorScheme: "light", hasTouch: true },
+];
+
+/** Runs in the page. @returns {string[]} what is wrong with it */
+function problems({ phone }) {
+  const found = [];
+  const seen = (el) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && el.getBoundingClientRect().width > 1;
+  const words = (el) => `<${el.tagName.toLowerCase()}> "${(el.innerText || el.getAttribute("aria-label") || el.name || el.className || "").toString().trim().slice(0, 40)}"`;
+  const h1 = [...document.querySelectorAll("h1")].filter(seen);
+  if (h1.length !== 1) found.push(`${h1.length} main headings`);
+  if (document.documentElement.scrollWidth > innerWidth) found.push(`${document.documentElement.scrollWidth - innerWidth}px too wide`);
+  // While a page streams in, React holds the arriving half in a hidden block for a moment.
+  const ids = [...document.querySelectorAll("[id]")].filter((el) => !el.closest("[hidden]")).map((el) => el.id);
+  const twice = ids.filter((id, i) => ids.indexOf(id) !== i);
+  if (twice.length) found.push(`ids used twice: ${[...new Set(twice)].join(", ")}`);
+
+  for (const el of document.querySelectorAll("button, a[href], input:not([type=hidden]), select, textarea, [role=button], [role=tab], [role=option]")) {
+    if (!seen(el)) continue;
+    const label = el.getAttribute("aria-label") || (el.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join("") || [...(el.labels ?? [])].map((l) => l.textContent).join("") || el.textContent || el.title;
+    if (!label.trim()) found.push(`no name: ${words(el)}`);
+    const { height } = el.getBoundingClientRect();
+    if (phone && height < 24 && getComputedStyle(el).display !== "inline" && !el.closest("label")) found.push(`${Math.round(height)}px tall, hard to tap: ${words(el)}`);
+  }
+
+  const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const rgba = (css) => {
+    canvas.clearRect(0, 0, 1, 1);
+    canvas.fillStyle = css;
+    canvas.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data;
+    return [r, g, b, a / 255];
+  };
+  const over = (top, under) => top.slice(0, 3).map((c, i) => c * top[3] + under[i] * (1 - top[3]));
+  const behind = (el) => {
+    const layers = [];
+    for (let at = el; at; at = at.parentElement) {
+      const color = rgba(getComputedStyle(at).backgroundColor);
+      if (color[3] > 0) layers.push(color);
+      if (color[3] === 1) break;
+    }
+    return layers.reverse().reduce((under, top) => over(top, under), [255, 255, 255]);
+  };
+  const light = (rgb) => rgb.map((c) => c / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const checked = new Set();
+  while (texts.nextNode()) {
+    const el = texts.currentNode.parentElement;
+    if (!texts.currentNode.data.trim() || checked.has(el) || !seen(el) || el.closest("script, style, iframe, :disabled, [aria-disabled=true]")) continue;
+    checked.add(el);
+    const style = getComputedStyle(el);
+    const back = behind(el);
+    const [hi, lo] = [light(over(rgba(style.color), back)), light(back)].sort((a, b) => b - a);
+    const ratio = (hi + 0.05) / (lo + 0.05);
+    const big = parseFloat(style.fontSize) >= 24 || (parseFloat(style.fontSize) >= 18.66 && Number(style.fontWeight) >= 700);
+    if (ratio < (big ? 3 : 4.5)) found.push(`hard to read (${ratio.toFixed(1)}:1): ${words(el)}`);
+  }
+  return found;
+}
+
+test("every screen works in light, in dark and on a phone", { skip: liveServerSkip("SCREENS_TEST_URL", "SCREENS_TEST_ROOT"), timeout: 240_000 }, async (t) => {
+  const { chromium } = await import("playwright-core");
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  t.after(() => browser.close());
+
+  const applications = fs.readdirSync(path.join(root, "data", "applications")).map((file) => path.parse(file).name).filter((n) => /^\d+$/.test(n));
+  assert.ok(applications.length >= 3, "the demo has applications to open");
+  const { id: practice } = startPractice({ round: "dsa", track: "backend" }, root);
+  const checks = { language: "Python", solution: "def double(n): return n * 2", cases: [{ what: "The example", run: "double(4)", expect: "8", shown: true }] };
+  await change(practice, () => ({ language: "Python", wants_next: false, turns: [freshTurn({ question: "Give me twice the number.", shown: "double(4) -> 8", tests: "Nothing", follow_up: false, checks })] }), root);
+  const screens = [
+    "/", "/jobs", "/companies", "/applications", "/interviews", "/you", "/you/cv", "/settings", "/start", "/activity",
+    ...applications.map((n) => `/applications/${n}`),
+    ...applications.slice(0, 1).map((n) => `/applications/${n}/cv`),
+    `/interviews/${practice}`, "/this-page-does-not-exist",
+  ];
+
+  for (const { name, ...look } of LOOKS) {
+    await t.test(name, async () => {
+      const context = await browser.newContext({ viewport: { width: look.width, height: look.height }, colorScheme: look.colorScheme, hasTouch: Boolean(look.hasTouch), reducedMotion: "reduce" });
+      const bad = [];
+      const queue = [...screens];
+      await Promise.all(Array.from({ length: 4 }, async () => {
+        const page = await context.newPage();
+        let errors = [];
+        page.on("pageerror", (err) => errors.push(err.message));
+        page.on("console", (message) => { if (message.type() === "error" && !message.text().includes("404")) errors.push(message.text()); });
+        for (let screen = queue.shift(); screen; screen = queue.shift()) {
+          errors = [];
+          await page.goto(new URL(screen, url).href, { waitUntil: "load" });
+          await page.locator("h1").first().waitFor({ timeout: 15_000 }).catch(() => {});
+          await page.locator(".skeleton").first().waitFor({ state: "detached", timeout: 15_000 }).catch(() => errors.push("still loading after 15 seconds"));
+          for (const problem of [...errors, ...(await page.evaluate(problems, { phone: name === "phone" }))]) bad.push(`${screen}: ${problem}`);
+        }
+        await page.close();
+      }));
+      await context.close();
+      assert.deepEqual(bad.sort(), []);
+    });
+  }
+
+  await t.test("code in a practice round runs, is kept, and lets the keyboard out", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL(`/interviews/${practice}`, url).href);
+    const editor = page.getByRole("textbox", { name: "Your code" });
+    await editor.click();
+    await page.keyboard.type("def double(n):\nreturn n + 2");
+    await page.getByRole("button", { name: "Run the examples" }).click();
+    await page.locator("main").getByText("It fails the one test.").waitFor({ timeout: 40_000 });
+    await page.reload();
+    await editor.getByText("return n + 2").waitFor();
+    assert.match(await editor.innerText(), /^def double\(n\):\n {4}return n \+ 2$/, "the draft is still there, with the indent the editor gave it");
+    await editor.click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "Run the examples");
+    await page.close();
+  });
+
+  await t.test("a second press sends nothing, also while the page the first one brought is on its way", async () => {
+    const file = path.join(root, "data", "applications", "005.json");
+    const message = { at: new Date().toISOString(), channel: "LinkedIn", purpose: "follow_up", to: null, subject: null, body: "Hello, how is it going?", logged: 0 };
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), messages: [message] }));
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/applications/5", url).href, { waitUntil: "networkidle" });
+    let sent = 0;
+    await page.route("**/api/followups/log", (route) => { sent += 1; return route.continue(); });
+    await page.route(/_rsc=/, async (route) => { await page.waitForTimeout(1_500); await route.continue(); });
+    const button = page.getByRole("button", { name: "I sent it" });
+    await button.dblclick();
+    await page.waitForTimeout(700);
+    if (await button.count()) await button.click();
+    await button.waitFor({ state: "detached" });
+    assert.equal(sent, 1);
+    await page.unrouteAll({ behavior: "wait" }); // Chrome goes down with a page that still has a request held back
+    await page.close();
+  });
+
+  await t.test("words typed while an earlier save comes back stay", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    let saves = 0;
+    const second = Promise.withResolvers();
+    await page.route("**/api/applications/1", async (route) => {
+      if (route.request().method() === "PATCH" && ++saves === 2) { second.resolve(); await page.waitForTimeout(1_500); }
+      await route.continue();
+    });
+    // The page read after the first save arrives while the second one is on its way.
+    await page.route(/_rsc=/, async (route) => { const answer = await route.fetch(); if (saves === 1) await second.promise; await route.fulfill({ response: answer }); });
+    await page.goto(new URL("/applications/1", url).href, { waitUntil: "networkidle" });
+    const letter = page.getByRole("textbox", { name: "Letter", exact: true });
+    const was = await letter.inputValue();
+    await letter.evaluate((box) => { box.focus(); box.setSelectionRange(box.value.length, box.value.length); });
+    await page.keyboard.type(" One.");
+    await page.waitForTimeout(1_000);
+    await page.keyboard.type(" Two.");
+    await second.promise;
+    await page.keyboard.type(" Three.");
+    await page.waitForTimeout(3_500);
+    assert.equal(await letter.inputValue(), `${was} One. Two. Three.`);
+    await page.reload({ waitUntil: "networkidle" });
+    assert.equal(await letter.inputValue(), `${was} One. Two. Three.`, "and the file has them all, though the second save was slower than the third");
+    await page.unrouteAll({ behavior: "wait" });
+    await page.close();
+  });
+
+  await t.test("the keyboard can skip the menu and move through the jobs", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/jobs", url).href);
+    await page.locator("[role=option], [aria-current=true]").first().waitFor();
+    await page.keyboard.press("Tab");
+    assert.match(await page.evaluate(() => document.activeElement.textContent), /skip/i);
+    const heading = () => page.locator("h2").first().textContent();
+    const before = await heading();
+    await page.locator("[role=option][aria-selected=true], [aria-current=true]").first().focus();
+    await page.keyboard.press("ArrowDown");
+    await page.waitForFunction((was) => document.querySelector("h2")?.textContent !== was, before, { timeout: 5_000 });
+    await page.locator("[data-row]").nth(3).focus();
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll("[data-row]")].indexOf(document.activeElement)), 4, "the arrows go on from the row the keyboard is on, not from the one that is open");
+    await page.close();
+  });
+
+  await t.test("the keyboard and a screen reader go on from what came, on another page and on this one", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const on = () => page.evaluate(() => `${document.activeElement.tagName} ${document.activeElement.textContent}`);
+    await page.goto(new URL("/applications", url).href, { waitUntil: "networkidle" });
+    const link = page.locator('main a[href="/applications/1"]').first();
+    await link.focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.activeElement.tagName === "H1");
+    assert.match(await on(), new RegExp(`^H1 ${await page.locator("h1").textContent()}$`));
+    assert.notEqual(await page.title(), "Applications | Callback");
+    // The button goes, and something I am at stands there. Then what came of it.
+    const show = (html) => page.evaluate((html) => { document.getElementById("trial").innerHTML = html; }, html);
+    await page.evaluate(() => { const part = document.createElement("div"); part.id = "trial"; document.querySelector("main article").append(part); part.innerHTML = "<button>Read it</button>"; part.firstChild.focus(); });
+    await show("<div data-wait><h2>I am reading it</h2></div>");
+    await page.waitForFunction(() => document.activeElement.textContent === "I am reading it");
+    await show("<h2>What I read</h2>");
+    await page.waitForFunction(() => document.activeElement.textContent === "What I read");
+    // Elsewhere on the page, they stay where they are and hear it there.
+    await show("<div data-wait><h2>I am reading it again</h2></div>");
+    await page.locator("main a").first().focus();
+    const stays = await on();
+    await show("<h2>What I read this time</h2>");
+    await page.locator("[role=status].sr-only", { hasText: "What I read this time" }).waitFor({ state: "attached" });
+    assert.equal(await on(), stays);
+    // A note that comes with its words is said.
+    const said = page.locator("[role=status].sr-only");
+    await show("<button>Save it</button>");
+    await page.getByRole("button", { name: "Save it" }).focus();
+    await show("<div><p data-said>Saved for later.</p></div>");
+    await said.filter({ hasText: "Saved for later." }).waitFor({ state: "attached" });
+    await show("<div><p data-said>One more.</p></div>");
+    await said.filter({ hasText: "One more." }).waitFor({ state: "attached" });
+    // A press beside everything is no place to come back to.
+    await page.evaluate(() => { document.activeElement.blur(); });
+    await page.waitForTimeout(100);
+    await show("");
+    await page.waitForTimeout(200);
+    assert.match(await on(), /^BODY/);
+    await page.close();
+  });
+
+  await t.test("on a phone Back in the same moment as the tap still shows the list", async () => {
+    const phone = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true });
+    for (const list of ["/jobs", "/companies?list=all", "/interviews"]) {
+      await phone.goto(new URL(list, url).href, { waitUntil: "networkidle" });
+      const row = phone.locator("[data-row]").nth(4);
+      await row.evaluate((link) => { link.click(); history.back(); });
+      await phone.waitForFunction((at) => location.pathname + location.search === at, list);
+      await row.waitFor({ state: "visible", timeout: 5_000 }).catch(() => assert.fail(`the address is ${list} again, and the screen still shows what was opened`));
+    }
+    await phone.close();
+  });
+
+  await t.test("on a phone Back returns to the list where it was left, and a wide screen gets no step for each click", async () => {
+    const phone = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true });
+    const place = () => phone.evaluate(() => [location.pathname + location.search, scrollY]);
+    // A page shows its placeholder first, for as long as this computer is busy.
+    const until = async (want, why) => {
+      await phone.waitForFunction(([at, y]) => location.pathname + location.search === at && scrollY === y, want, { timeout: 15_000 }).catch(() => {});
+      assert.deepEqual(await place(), want, why);
+    };
+    for (const [list, rows] of [["/jobs", "[data-row]"], ["/companies?list=all", "[data-row]"], ["/interviews", "[data-row]"], ["/applications", "a[href^='/applications/']"]]) {
+      await phone.goto(new URL(list, url).href, { waitUntil: "networkidle" });
+      await phone.evaluate(() => scrollTo(0, 240));
+      const was = await place();
+      await phone.locator(rows).nth(4).click();
+      await phone.waitForFunction((at) => location.pathname + location.search !== at, was[0], { timeout: 15_000 });
+      const [opened] = await place();
+      await until([opened, 0], `${opened} opens at its top`);
+      await phone.goBack();
+      await until(was, "Back");
+      await phone.goForward();
+      await phone.waitForURL((now) => now.pathname + now.search === opened);
+      await phone.reload({ waitUntil: "networkidle" });
+      await phone.goBack();
+      await until(was, "Back after a refresh");
+    }
+    await phone.close();
+    const wide = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    for (const list of ["/jobs", "/companies?list=all", "/interviews"]) {
+      await wide.goto(new URL(list, url).href, { waitUntil: "networkidle" });
+      const steps = await wide.evaluate(() => history.length);
+      for (const n of [1, 2, 3]) await wide.locator("[data-row]").nth(n).click();
+      await wide.waitForTimeout(300);
+      assert.equal(await wide.evaluate(() => history.length), steps, list);
+    }
+    await wide.close();
+  });
+});

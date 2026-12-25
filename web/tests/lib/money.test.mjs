@@ -1,0 +1,155 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { currencyIn, homeCurrency, money, moneyAt, moneyIn, moneyOf, namesPay, readPay, sayMoney } from "../../src/lib/money.mjs";
+
+const UNSURE = "not sure";
+const NONE = "no pay";
+/** What the reader makes of a line: a year's figures with their currency, that it is not sure, or that there is no pay in it. */
+const seen = (pay) => (!pay ? NONE : pay.low === null ? UNSURE : `${pay.currency} ${pay.low}${pay.high > pay.low ? ` to ${pay.high}` : ""}${pay.per === "year" ? "" : `, said by the ${pay.per}`}${pay.covers === "unclear" ? "" : `, ${pay.covers}`}`);
+
+/** The place, how pay is written there, and what it is for a year. */
+const WAYS = [
+  // India
+  ["India", "45 LPA", "INR 4500000"],
+  ["India", "40-45 LPA fixed", "INR 4000000 to 4500000, fixed"],
+  ["India", "₹55 to 70 lakh", "INR 5500000 to 7000000"],
+  ["India", "₹55L - ₹70L", "INR 5500000 to 7000000"],
+  ["India", "55-70", "INR 5500000 to 7000000"],
+  ["India", "CTC: 55-70", "INR 5500000 to 7000000, total"],
+  ["India", "Rs. 45,00,000 per annum", "INR 4500000"],
+  ["India", "₹ 45,00,000/- p.a.", "INR 4500000"],
+  ["India", "45,00,000 - 60,00,000 per annum", "INR 4500000 to 6000000"],
+  ["India", "₹1.2 crore", "INR 12000000"],
+  ["India", "Budget: 30-40 LPA, notice 30 days max", "INR 3000000 to 4000000"],
+  ["India", "40 lakh excluding variable", "INR 4000000"],
+  ["India", "₹45 LPA inclusive of bonus", "INR 4500000"],
+  ["India", "₹55-70 LPA (including ₹10L variable)", "INR 5500000 to 7000000"],
+  ["India", "90 lakh to 1.1 cr", "INR 9000000 to 11000000"],
+  ["India", "1 crore 20 lakh", "INR 12000000"],
+  ["India", "₹3.5 lakh per month", "INR 4200000, said by the month"],
+  ["India", "3 LPM", "INR 3600000, said by the month"],
+  ["India", "INR 1,50,000 to 2,00,000 a month", "INR 1800000 to 2400000, said by the month"],
+  ["India", "₹45 LPA fixed + ₹10 LPA variable", "INR 4500000, fixed"],
+  ["India", "Fixed 40 LPA - Variable 5 LPA", "INR 4000000, fixed"],
+  ["India", "₹55 lakh CTC (₹45 lakh fixed, ₹5 lakh variable, ₹5 lakh joining bonus)", "INR 4500000, fixed"],
+  ["India", "₹55 to 70 lakh, paid in 12 months", "INR 5500000 to 7000000"],
+  ["India", "₹55 to 70 lakh CTC with 25 days of leave", "INR 5500000 to 7000000, total"],
+  ["India", "₹45 LPA (₹3.75 lakh per month)", "INR 4500000"],
+  ["India", "5 million INR a year", "INR 5000000"],
+  ["India", "between 30 and 37 lacs, for 4 to 6 years of experience", "INR 3000000 to 3700000"],
+  ["India", "₹50,000 to ₹70,000, period not given", UNSURE],
+  ["India", "₹2 lakh in hand per month", UNSURE],
+  ["India", "₹45 LPA in Pune, ₹60 LPA in Bengaluru", UNSURE],
+  // The euro
+  ["Portugal", "€24,000 to €29,000 gross a year, in 14 payments", "EUR 24000 to 29000"],
+  ["Portugal", "€28.000", "EUR 28000"],
+  ["Portugal", "28.000 € brutos anuais", "EUR 28000"],
+  ["Portugal", "2.000 € por mês x 14", "EUR 28000, said by the month"],
+  ["Portugal", "30 mil euros por ano", "EUR 30000"],
+  ["Spain", "Entre 45.000 y 55.000 € brutos al año", "EUR 45000 to 55000"],
+  ["Spain", "2.500 € brutos al mes en 14 pagas", "EUR 35000, said by the month"],
+  ["France", "28 000 €", "EUR 28000"],
+  ["France", "45-55 k€ brut annuel", "EUR 45000 to 55000"],
+  ["France", "3 500 € brut par mois sur 13 mois", "EUR 45500, said by the month"],
+  ["Germany", "65.000 € bis 80.000 € brutto im Jahr", "EUR 65000 to 80000"],
+  ["Germany", "60.000,00 EUR p.a.", "EUR 60000"],
+  ["Austria", "€ 4.200 brutto pro Monat, 14x", "EUR 58800, said by the month"],
+  ["Italy", "RAL 38.000 - 45.000 €", "EUR 38000 to 45000"],
+  ["Netherlands", "€ 4.500 - € 6.000 bruto per maand", "EUR 54000 to 72000, said by the month"],
+  ["Ireland", "€90k base, 10% bonus, pension 5%", "EUR 90000, fixed"],
+  ["Germany", "€1.50.000", UNSURE],
+  ["Germany", "€3.500", UNSURE],
+  ["Portugal", "€2.000 net a month", UNSURE],
+  ["Germany", "55-70", UNSURE],
+  // The United Kingdom and Switzerland
+  ["United Kingdom", "£65,000 - £80,000 per annum", "GBP 65000 to 80000"],
+  ["United Kingdom", "£65-80k DOE", "GBP 65000 to 80000"],
+  ["United Kingdom", "circa £70,000pa plus 25 days holiday", "GBP 70000"],
+  ["United Kingdom", "£550 per day, 5 days a week", "GBP 143000, said by the day"],
+  ["Switzerland", "CHF 120'000 - 140'000", "CHF 120000 to 140000"],
+  ["Switzerland", "CHF 9'500 x 13", "CHF 123500, said by the month"],
+  // The United States and Canada
+  ["United States", "$145,000", "USD 145000"],
+  ["United States", "$145k", "USD 145000"],
+  ["United States", "$120-150k", "USD 120000 to 150000"],
+  ["United States", "$120,000 to $150,000 a year, 401k match", "USD 120000 to 150000"],
+  ["United States", "$180,000 - $220,000 USD base, plus equity and a $20,000 sign-on bonus", "USD 180000 to 220000, fixed"],
+  ["United States", "$120,000.00/yr - $150,000.00/yr", "USD 120000 to 150000"],
+  ["United States", "$70 - $85 an hour, 40 hours a week", "USD 145600 to 176800, said by the hour"],
+  ["United States", "$65/hr", "USD 135200, said by the hour"],
+  ["United States", "OTE $200,000 ($120,000 base)", "USD 120000, fixed"],
+  ["United States", "$150,000 to $180,000 in Austin; $180,000 to $210,000 in New York", UNSURE],
+  ["United States", "$145", UNSURE],
+  ["United States", "Base $150K-$185K, OTE $250K", "USD 150000 to 185000, fixed"],
+  ["Germany", "75-90k€", "EUR 75000 to 90000"],
+  ["France", "45-55K€ brut annuel, 12 RTT", "EUR 45000 to 55000"],
+  ["Canada", "$120,000 a year", "CAD 120000"],
+  ["Canada", "$120,000 USD", "USD 120000"],
+  // Singapore, the Emirates and others
+  ["Singapore", "S$7,000 to S$10,000 per month", "SGD 84000 to 120000, said by the month"],
+  ["Singapore", "$8,500 monthly, 13th month bonus", "SGD 110500, said by the month"],
+  ["Singapore", "SGD 9,000", UNSURE],
+  ["United Arab Emirates", "AED 25,000 - 30,000 a month", "AED 300000 to 360000, said by the month"],
+  ["United Arab Emirates", "AED 35k per month, tax free", "AED 420000, said by the month"],
+  ["United Arab Emirates", "25,000 dirhams monthly", "AED 300000, said by the month"],
+  ["United Arab Emirates", "AED 30,000", UNSURE],
+  ["Poland", "20 000 - 25 000 zł brutto miesięcznie", "PLN 240000 to 300000, said by the month"],
+  ["Sweden", "55 000 kr per month", "SEK 660000, said by the month"],
+  ["Japan", "¥8,000,000 to ¥10,000,000 a year", "JPY 8000000 to 10000000"],
+  ["Kenya", "350k KES a month", "KES 4200000, said by the month"],
+  ["Kenya", "Ksh 4.2M a year", "KES 4200000"],
+  ["Kenya", "4.2 million KES a year", "KES 4200000"],
+  ["Nigeria", "₦24,000,000 per annum", "NGN 24000000"],
+  ["Pakistan", "Rs 300,000 per month", "PKR 3600000, said by the month"],
+  ["Pakistan", "35 lakh a year", "PKR 3500000"],
+  ["Philippines", "₱120,000 a month", "PHP 1440000, said by the month"],
+  ["Indonesia", "Rp 25.000.000 per month", "IDR 300000000, said by the month"],
+  ["Mexico", "MXN 900,000 a year", "MXN 900000"],
+  // No pay in it
+  ["India", "Backend work in PHP 8, 5 years, 200000 users", NONE],
+  ["India", "Competitive pay for 3+ years of experience", NONE],
+  ["Portugal", "Salary paid in 14 payments, with 22 days of leave and 2 days a week at home", NONE],
+  ["United States", "Great pay, 401k match and a 10% bonus", NONE],
+  ["United States", "We raised $40M in our Series B from 3 funds", NONE],
+  ["United Kingdom", "A £1,000 learning budget and a pension of 8%", NONE],
+  ["India", "A joining bonus of ₹2 lakh", NONE],
+  ["India", "We serve 45 lakh users and process ₹200 crore a month", NONE],
+  ["United States", "You will index 120k records and lead a budget of $500,000", NONE],
+  ["India", "You own a cloud bill of ₹3 crore a year", NONE],
+  ["India", "Our work saved ₹45 lakh a year", NONE],
+  ["India", "Cost to company: ₹45 lakh a year", "INR 4500000, total"],
+  ["India", "SDE 2, 5-8 years, 45 day notice, pay as per industry", NONE],
+  ["Germany", "Our platform pays out €2 billion a year for 30,000 shops", NONE],
+];
+
+test("pay is read the way people write it, and a line that does not say enough gives no figure", () => {
+  assert.ok(WAYS.length >= 60);
+  const wrong = WAYS.flatMap(([place, said, want]) => { const got = seen(readPay(said, { home: homeCurrency(place) })); return got === want ? [] : [{ place, said, want, got }]; });
+  assert.deepEqual(wrong, []);
+});
+
+test("each currency is written the way its own country writes it, and is read back as the same amount", () => {
+  const spaces = (words) => words.replace(/\u00a0/g, " ");
+  for (const [amount, currency, words] of [
+    [145_000, "USD", "$145,000"], [1_055_000, "EUR", "€1,055,000"], [28_000, "EUR", "€28,000"], [120_000, "CHF", "CHF 120’000"], [85_500, "GBP", "£85,500"], [145_000, "INR", "₹1.45 lakh"], [45_000, "INR", "₹45,000"],
+    [12_345_000, "INR", "₹1.2345 crore"], [90_000, "SGD", "S$90,000"], [360_000, "AED", "AED 360,000"], [240_000, "PLN", "PLN 240 000"], [650_000, "SEK", "SEK 650 000"], [180_000, "BRL", "R$ 180.000"], [145_000, "CAD", "C$145,000"], [4_200_000, "KES", "KES 4,200,000"], [25_000_000, "IDR", "Rp 25.000.000"],
+  ]) {
+    assert.equal(spaces(sayMoney(amount, currency)), words);
+    const [read] = moneyIn(sayMoney(amount, currency));
+    assert.deepEqual([read.low, read.currency], [amount, currency], words);
+  }
+  assert.equal(sayMoney(9_000_000, "INR", 11_000_000), "₹90 lakh to ₹1.1 crore");
+  assert.deepEqual([money(null, "EUR"), money(145_000, null), money(0, "EUR")], ["Not stated", "145,000", "€0"], "no sign is guessed");
+});
+
+test("a text names one currency or I do not say which, and a place has its own", () => {
+  assert.deepEqual(["₹45 lakh", "€80,000 or $95,000", "a good salary", "40 LPA CTC"].map((words) => currencyIn(words)), ["INR", null, null, "INR"]);
+  assert.equal(currencyIn("$90,000", "SGD"), "SGD");
+  assert.deepEqual(["Porto, Portugal (hybrid)", "Bengaluru, India", "Remote"].map(moneyAt), ["EUR", "INR", null]);
+  assert.equal(moneyOf("Atlantis"), null);
+});
+
+test("an offer with its pay in it is told from a message that only announces one", () => {
+  assert.equal(namesPay("Fixed pay: ₹38,00,000 a year. Please answer by 31 December."), true);
+  assert.equal(namesPay("We want to hire you. The letter follows on 3 January 2027 at 10:30, and you get 25 days of leave."), false);
+});

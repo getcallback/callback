@@ -1,0 +1,20 @@
+/**
+ * Who gets what. The README and the website say the same, word for word, and tests/agent/site.test.mjs checks it.
+ * A new outside service needs a line here, and so does a new thing sent to one of these.
+ */
+export const LEAVES = [
+  ["Anthropic, through your own Claude Code", "Your CV, your notes, what you want to be paid, job posts, the emails and offers you paste in, what you say when you practise an interview, your public work on GitHub, and the person you want to write to. Claude Code sends requests to Anthropic only. Whether Anthropic may train on it is your choice, at claude.ai/settings/data-privacy-controls."],
+  ["Claude’s web search", "The company and its website, the job title, level and place, the link to the post, the country you live in, and skills that jobs ask for and your CV does not show. Never your CV or your notes."],
+  ["The employer’s own page, while its form is filled in with you", "Your answers and your CV. The page, and anything it loads, can see them before you press Submit."],
+  ["Job boards such as Greenhouse, Lever and Ashby, companies’ own sites, and pages Claude’s web search finds", "Requests for their pages, in Callback’s own name."],
+  ["storage.stapply.ai, GitHub and gov.uk", "Requests for public lists: open jobs, about 90 MB for each search, companies that hire, and employers that can sponsor a visa."],
+  ["GitHub", "Your username, if you give it, to read your public work."],
+  ["Google or Apple, whichever makes your browser", "Your voice, only while you practise an interview out loud."],
+  ["GitHub, npm, Playwright and nodejs.org", "Requests for the parts, only while installing or updating."],
+];
+
+/** What the list alone would leave them wondering about. */
+export const LEAVES_NOTES = [
+  "Sites whose rules keep software out, such as LinkedIn, Naukri and Glassdoor, are never opened. Claude’s web search can still quote them, so every fact about a company shows where it came from.",
+  "Callback has no password, so someone else who can log in to the same computer could open it while it runs.",
+];

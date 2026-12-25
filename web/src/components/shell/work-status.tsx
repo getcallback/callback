@@ -1,0 +1,32 @@
+"use client";
+
+import Link from "next/link";
+import { useNews, useWork } from "@/components/job-list/use-work";
+import { nameOf, worthSaying } from "@/lib/work-result.mjs";
+
+const LINE = "press mx-3 mb-1 block rounded-lg px-2 py-2 text-xs text-quiet hover:bg-fill hover:text-ink";
+
+/** What the agent is doing right now, in one line, and what I finished that they have not opened. Nothing shows when it is idle. */
+export function WorkStatus({ onPick }: { onPick?: () => void }) {
+  const work = worthSaying(useWork());
+  const [news] = useNews();
+  const running = work.filter((item) => item.status === "running");
+  const queued = work.filter((item) => item.status === "queued").length;
+  const more = running.length + queued - 1;
+  const stopped = work.filter((item) => item.status === "failed" && !item.stopped);
+  // It goes on by itself when their Claude account is back, so it asks nothing of them.
+  const waiting = work.filter((item) => item.status === "waiting").length;
+  return <>
+    {news && <Link href={news.href} onClick={onPick} className={LINE}><span className="block font-medium text-ink">{news.say}</span>{news.label}</Link>}
+    {(running.length > 0 || queued > 0 || stopped.length > 0 || waiting > 0) && <Link href="/activity" onClick={onPick} className={LINE}>
+      {running.length ? (
+        <>
+          <span className="flex items-center gap-2 font-medium text-ink"><span aria-hidden className="size-2 shrink-0 animate-breathe rounded-full bg-accent" /><span className="truncate">{nameOf(running[0])}</span></span>
+          <span className="block pl-4">{running[0].step ?? "Starting"}{more > 0 && `. ${more} more ${more === 1 ? "thing" : "things"} after this`}</span>
+        </>
+      ) : queued && !waiting ? `${queued} waiting to start` : stopped.length === 1 ? (
+        <><span className="block truncate font-medium text-ink">{nameOf(stopped[0])}</span>This stopped. See why</>
+      ) : stopped.length ? `${stopped.length} things stopped. See why` : `${waiting + queued} waiting for Claude`}
+    </Link>}
+  </>;
+}

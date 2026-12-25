@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { changeNote, noticeDays, readNotes, startWhen, yearsOf } from "../../src/lib/you/notes.mjs";
+
+const profile = `# About me
+candidate:
+  years_of_experience: 5 # keep
+target_roles:
+  primary:
+    - "Backend Engineer"
+compensation:
+  target_range: "40+ LPA fixed" # goal
+  minimum: "30 LPA fixed"
+  location_flexibility: "Remote"
+narrative:
+  superpowers: ["Ships"]
+`;
+const notes = `# Me
+
+## Your Target Roles
+
+| Archetype |
+|---|
+| Backend |
+
+## Your Comp Targets
+
+- **Target:** 40+ LPA fixed. Ask for 40.
+- **Walk-away:** 30 LPA fixed.
+- **They would happily accept 35 LPA fixed.** Never tell an employer that.
+
+## Dealbreakers (hard no)
+
+Their own rules.
+
+- **Never** a night shift.
+- **Never** a job that needs a PhD.
+- **Walk-away number:** 30 LPA fixed.
+
+## Your Location Policy
+
+- Remote first.
+`;
+const brief = "# Brief\n\n## Target Archetypes\n\nBackend\n\n## Comp Strategy\n\n40+ LPA fixed\n\n## Location Scoring\n- Remote 5\n\n## Hard DQ Criteria — instant FAIL\n- Night shifts\n";
+
+test("reads the notes from both files", () => {
+  const read = readNotes(profile, notes);
+  assert.equal(read.happy, "35 LPA fixed");
+  assert.deepEqual(read.rules, ["Never a night shift.", "Never a job that needs a PhD."]);
+  assert.equal(read.years, 5);
+});
+
+test("a new pay goal reaches every line that names it with its unit, and a bare number is overruled, not changed", () => {
+  const { files, moved } = changeNote({ profile, notes, brief }, "goal", "50+ LPA fixed");
+  assert.match(files.profile, /target_range: "50\+ LPA fixed" # goal/);
+  assert.match(files.notes, /Target:\*\* 50\+ LPA/);
+  assert.match(files.brief, /50\+ LPA/);
+  assert.match(files.notes, /30 LPA/);
+  assert.equal(moved, 2);
+  assert.match(files.notes, /Target:\*\* 50\+ LPA fixed\. Ask for 40\./);
+  assert.match(files.notes, /Pay to ask for now, in place of an older figure here:\*\* 50\+ LPA fixed\./);
+  // A line that already holds the new figure is not one with the old figure.
+  const sure = changeNote({ profile, notes: notes.replace(" Ask for 40.", ""), brief }, "goal", "40 to 50 LPA fixed").files;
+  assert.match(sure.notes, /Target:\*\* 40 to 50 LPA fixed/);
+  assert.doesNotMatch(sure.notes, /older figure/);
+});
+
+test("changing the rules keeps untouched lines and the words around them, and tells the brief", () => {
+  const { files } = changeNote({ profile, notes, brief }, "rules", ["Never a night shift.", "No crypto"]);
+  assert.match(files.notes, /Their own rules\.\n\n- \*\*Never\*\* a night shift\.\n- No crypto\n- \*\*Walk-away number:\*\* 30 LPA fixed\.\n\n## Your Location Policy/);
+  assert.match(files.brief, /- Night shifts\n- \*\*Their hard rules now, in place of older ones here:\*\* Never a night shift; No crypto\./);
+});
+
+test("a second change replaces the first instead of piling up", () => {
+  let files = { profile, notes, brief };
+  for (const value of [["A"], ["B", "C"]]) ({ files } = changeNote(files, "roles", value));
+  assert.equal(files.notes.match(/Job titles they want now/g).length, 1);
+  assert.match(files.brief, /want now:\*\* B, C\./);
+  for (const value of ["36 LPA", "38 LPA fixed"]) ({ files } = changeNote(files, "happy", value));
+  assert.equal(readNotes(files.profile, files.notes).happy, "38 LPA fixed");
+  assert.equal(files.notes.match(/happily accept/g).length, 1);
+});
+
+test("the lowest pay moves only on the lines about it, and is written down when it was not", () => {
+  const same = notes.replace("Ask for 40.", "Ask for 40, and say 30 LPA is what I make now.");
+  const { files } = changeNote({ profile, notes: same, brief }, "floor", "33 LPA fixed");
+  assert.match(files.notes, /Walk-away:\*\* 33 LPA fixed\. Never tell an employer that\./);
+  assert.match(files.notes, /Walk-away number:\*\* 33 LPA/);
+  assert.match(files.notes, /say 30 LPA is what I make now/);
+  const none = changeNote({ profile: profile.replace(/ {2}minimum.*\n/, ""), notes: notes.replace(/- \*\*Walk-away.*\n/g, ""), brief }, "floor", "33 LPA fixed");
+  assert.match(none.files.notes, /Walk-away:\*\* 33 LPA fixed/);
+});
+
+test("new years of experience reach the notes, and a line they say out loud is left alone", () => {
+  const with5 = notes.replace("Remote first.", "Remote first. 5 years so far.\n> I spent 5 years at Acme.");
+  const { files, moved } = changeNote({ profile, notes: with5, brief }, "years", 6);
+  assert.match(files.notes, /6 years so far/);
+  assert.match(files.notes, /> I spent 5 years at Acme\./);
+  assert.equal(moved, 1);
+  assert.match(changeNote({ profile, notes, brief }, "years", 6).files.brief, /Years of experience:\*\* 6\./);
+});
+
+test("the notice period is kept in days, and said in days", () => {
+  const { files } = changeNote({ profile: "candidate:\n  full_name: Tara Quill\n", notes: "", brief: "" }, "notice", 60);
+  assert.match(files.profile, /cover_letter:\n\s+notice_period_days: 60/);
+  assert.equal(readNotes(files.profile, "").notice, "60 days after you sign");
+  assert.equal(noticeDays(readNotes(files.profile, "").notice), 60);
+  assert.equal(readNotes("candidate: {}\n", "").notice, "");
+  assert.equal(noticeDays(readNotes("cover_letter: { notice_period_days: 0 }\n", "").notice), 0, "what the page says about none reads back as none");
+});
+
+test("a month, a day or an event is an answer to when they can start, and takes the place of a notice", () => {
+  const when = ["June 2027", "15 June 2027", "in May", "2027-06-15", "next summer after my defence", "after my exams", "2 months after I hand in, in June"];
+  assert.deepEqual(when.map(startWhen), when);
+  assert.deepEqual(["60 days", "I may start in 2 months", "now", "2 weeks", "5 days, maybe more"].map(startWhen), [60, 60, 0, 14, 5]);
+  assert.deepEqual(["", "soon", "No idea yet", "It depends", "2 years"].map(startWhen), [null, null, null, null, null]);
+  const { files } = changeNote({ profile: "cover_letter:\n  notice_period_days: 60\n", notes: "", brief: "" }, "notice", "June 2027");
+  assert.equal(readNotes(files.profile, "").notice, "June 2027");
+  assert.equal(readNotes(changeNote(files, "notice", 30).files.profile, "").notice, "30 days after you sign");
+});
+
+test("notice and years are read the way people write them", () => {
+  assert.deepEqual(["60", "60 days", "2 months", "a month", "two months", "6 weeks", "3 months notice", "immediate", "Immediately", "0"].map(noticeDays), [60, 60, 60, 30, 60, 42, 90, 0, 0, 0]);
+  assert.deepEqual(["", "soon", "2 years", "20 months", "-5", "in a way", "No idea yet"].map(noticeDays), [null, null, null, null, null, null, null]);
+  for (const said of ["Laid off", "I was laid off two months ago", "not working", "I am between jobs", "no job now", "unemployed", "I can start right away", "I have already left"]) assert.equal(noticeDays(said), 0, said);
+  assert.deepEqual(["5", "5.5 yrs", "five", "6+ years", "1 year", "0"].map(yearsOf), [5, 5.5, 5, 6, 1, 0]);
+  assert.deepEqual(["", "many", "61", "-1", "5 months"].map(yearsOf), [null, null, null, null, null]);
+});

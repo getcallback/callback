@@ -1,0 +1,71 @@
+/** What the pages about an offer say in words: the month, the shares, what a sum leaves out, and one offer beside another. */
+import { capital } from "./typeset.mjs";
+import { lastDay } from "./interviews/words.mjs";
+import { money, moneyName } from "./money.mjs";
+
+/** @typedef {import("./agent/types").OfferFigures} OfferFigures */
+/** @typedef {import("./agent/types").Application} Application */
+
+const and = new Intl.ListFormat("en", { type: "conjunction" });
+/** @param {number} n */
+export const months = (n) => (n % 12 === 0 ? `${n / 12} ${n === 12 ? "year" : "years"}` : `${n} ${n === 1 ? "month" : "months"}`);
+const rupees = (/** @type {number} */ amount) => `₹${(Math.round(amount / 1000) * 1000).toLocaleString("en-IN")}`;
+/** "₹2,13,000", or "₹2,02,000 to ₹2,31,000" when the offer leaves room for both. @param {{ low: number, high: number }} month */
+export const monthly = ({ low, high }) => (high - low < 2000 ? rupees(low) : `${rupees(low)} to ${rupees(high)}`);
+
+/** The whole grant in its own currency: "$100,000 over 4 years". Null when the offer gives it no value. @param {OfferFigures["stock_terms"]} shares */
+export const sharesWorth = (shares) => (shares?.value ? `${money(shares.value.amount, shares.value.currency)}${shares.years ? ` over ${months(shares.years * 12)}` : ""}` : null);
+
+/** What the sum for a full year leaves out, as a sentence, or null when it has everything. @param {OfferFigures} figures */
+export function leftOut({ once, stock, stock_terms: shares, currency }) {
+  const parts = [
+    once.length && "what is paid once",
+    shares && stock === null && (shares.value ? `the shares, which are in ${moneyName(shares.value.currency)}` : `the shares, because the offer gives them no value${currency ? ` in ${moneyName(currency)}` : ""}`),
+  ].filter(Boolean);
+  return parts.length ? `${capital(parts.map((part) => `without ${part}`).join(", and "))}.` : null;
+}
+
+/** What the fixed pay has in it that never arrives as salary. Two offers count it in two ways. @param {OfferFigures} figures */
+function insideFixed({ kept, currency }) {
+  const names = kept.filter(({ counted }) => counted === "in fixed").map(({ kind, name }) => /** @type {Record<string, string>} */ ({ employer_pf: "their PF", gratuity: "gratuity", insurance: "insurance" })[kind] ?? name);
+  if (names.length) return `With ${and.format([...new Set(names)])} inside it`;
+  return currency === "INR" && !kept.some(({ name, quote }) => /\bE?PF\b|provident/i.test(`${name} ${quote}`)) ? "It does not say if PF is inside it" : null;
+}
+
+/** @param {OfferFigures} figures */
+const paidOnce = ({ once }) => {
+  const known = once.filter(({ amount }) => amount !== null).map(({ amount, currency }) => money(amount, currency));
+  return once.length ? `${known.length ? and.format(known) : "More"} on top, paid once${known.length && known.length < once.length ? ", and more they give no figure for" : ""}` : null;
+};
+
+/** What is paid back when they leave: the amount and what it was, then the rule, so the two never stand apart. @param {OfferFigures} figures @returns {[string | null, ...string[]]} */
+function payBack({ once, bond }) {
+  const [first, ...more] = [...once.filter(({ back }) => back !== null).map(({ name, amount, currency, back }) => [amount ? `${name}, ${money(amount, currency)}` : name, /** @type {string} */ (back)]), ...(bond ? [[bond.says]] : [])];
+  return first ? [first[0], ...first.slice(1), ...more.map((part) => part.join(". "))] : [null];
+}
+
+/** @typedef {{ main: string, notes?: (string | null | false)[] } | null} Cell */
+/**
+ * Offers beside each other, in the rows a person decides on. A row where no offer says anything is left out. `null`: this offer does not say.
+ * @param {(Application & { offer: NonNullable<Application["offer"]> })[]} offers
+ * @returns {{ name: string, cells: { main: string, notes: string[] }[] }[]}
+ */
+export function offerRows(offers, today = new Date()) {
+  const say = (/** @type {string | null | undefined} */ main, /** @type {(string | null | false)[]} */ ...notes) => (main ? { main, notes } : null);
+  const rows = /** @type {[string, (entry: (typeof offers)[number]) => Cell, string?][]} */ ([
+    ["In your bank, a month", ({ offer: { figures: f } }) => say(f.month && monthly(f.month)), "Not clear yet"],
+    ["Fixed pay, a year", ({ offer: { figures: f } }) => say(f.fixed && money(f.fixed, f.currency), insideFixed(f))],
+    ["In a full year", ({ offer: { figures: f } }) => say(f.whole && money(f.whole, f.currency), Boolean(f.variable) && `${money(f.variable, f.currency)} of it is variable`, paidOnce(f), f.stock_terms && f.stock === null && "Without the shares")],
+    ["Shares", ({ offer: { figures: f } }) => say(sharesWorth(f.stock_terms) ?? f.stock_terms?.what, Boolean(f.stock_terms?.value && f.stock_terms.first_months) && `The first part after ${months(/** @type {number} */ (f.stock_terms?.first_months))}`), "None named"],
+    ["Answer by", ({ answer_by: by }) => say(by && capital(lastDay(by, today)))],
+    ["Where you work", ({ offer: { figures: f } }) => say(f.place?.match(/^.*?[^.](?=\.(?:\s|$)|$)/)?.[0])],
+    ["Notice to leave them", ({ offer: { figures: f } }) => say(f.notice && `${f.notice.days} days`)],
+    ["What you would pay back", ({ offer: { figures: f } }) => say(...payBack(f)), "Nothing named"],
+    ["Promised, but missing or different", ({ offer: { not_written: n } }) => say(n ? `${n} ${n === 1 ? "thing" : "things"}` : null), "Nothing"],
+    ["How well it fits you", ({ score }) => say(score?.toFixed(1)), "Not scored"],
+  ]);
+  return rows.flatMap(([name, value, nothing = "Not stated"]) => {
+    const cells = offers.map(value);
+    return cells.some(Boolean) ? [{ name, cells: cells.map((cell) => ({ main: cell?.main ?? nothing, notes: /** @type {string[]} */ ((cell?.notes ?? []).filter(Boolean)) })) }] : [];
+  });
+}

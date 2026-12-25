@@ -1,0 +1,31 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "@/lib/use-router";
+import { send } from "@/components/applications/band";
+import { refresh } from "@/components/job-list/use-work";
+import { Button } from "@/components/ui/button";
+import { Note } from "@/components/ui/note";
+
+/** The search rests once they have signed. This starts it again, or lets it rest. */
+export function Looking({ n, company, looking = false }: { n: string; company: string; looking?: boolean }) {
+  const router = useRouter();
+  const [problem, setProblem] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const change = async () => {
+    setSaving(true);
+    const wrong = await send(`/api/applications/${n}/settle`, "PATCH", { looking: !looking });
+    setSaving(false);
+    setProblem(wrong);
+    if (wrong) return;
+    void refresh();
+    router.refresh();
+  };
+  return (
+    <div className="max-w-reading">
+      <p className="text-pretty text-sm text-quiet">{looking ? "I am still looking for jobs for you." : `You signed with ${company}, so I have stopped looking. Everything I have is kept.`}</p>
+      {problem && <Note className="mt-3" kind="problem" title={problem} />}
+      <Button variant="secondary" size="sm" className="mt-4" disabled={saving} onClick={change}>{looking ? "Stop looking" : "Look for jobs again"}</Button>
+    </div>
+  );
+}

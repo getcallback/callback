@@ -1,0 +1,43 @@
+import { NextResponse } from "next/server";
+import { callbackRoot } from "@/lib/callback";
+import { work } from "@/lib/agent/server";
+import { readJsonObject } from "@/lib/json-body";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  return NextResponse.json({ work: (await work()).listWork(callbackRoot()) });
+}
+
+export async function POST(req: Request) {
+  const body = await readJsonObject<{ kind?: unknown; subject?: unknown; label?: unknown; input?: unknown }>(req);
+  const { KINDS, addWork, startWorker, WorkBusyError } = await work();
+  if (typeof body?.kind !== "string" || !KINDS[body.kind] || typeof body.subject !== "string" || !body.subject.trim()) {
+    return NextResponse.json({ error: "Say what to do and which job or company it is for." }, { status: 400 });
+  }
+  const root = callbackRoot();
+  try {
+    const item = addWork({ kind: body.kind, subject: body.subject, label: typeof body.label === "string" ? body.label.slice(0, 200) : undefined, input: body.input }, root);
+    startWorker(root);
+    return NextResponse.json({ work: item }, { status: 202 });
+  } catch (err) {
+    if (err instanceof WorkBusyError) return NextResponse.json({ error: err.message }, { status: 409 });
+    throw err;
+  }
+}
+
+/** They have opened what came of it. */
+export async function PATCH(req: Request) {
+  const { seeWork } = await work();
+  return seeWork(new URL(req.url).searchParams.get("id") ?? "", callbackRoot()) ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "It is already gone." }, { status: 409 });
+}
+
+/** Take work off the list, or with `stop`, end what is running. */
+export async function DELETE(req: Request) {
+  const asked = new URL(req.url).searchParams;
+  const id = asked.get("id") ?? "";
+  const { removeWork, stopWork } = await work();
+  if (asked.has("stop")) return await stopWork(id, callbackRoot()) ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "It had already ended." }, { status: 409 });
+  return removeWork(id, callbackRoot()) ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "It is still running, or it is already gone." }, { status: 409 });
+}

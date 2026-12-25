@@ -1,0 +1,113 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "@/lib/use-router";
+import { Button } from "@/components/ui/button";
+import { Field, Input, Select } from "@/components/ui/field";
+import { send } from "@/components/you/post";
+import { cn } from "@/lib/cn";
+import type { Question as Asked, QuestionAnswer } from "@/lib/agent/types";
+import { ended } from "@/lib/typeset.mjs";
+import { useOnce } from "@/lib/use-once";
+import { useDraft } from "@/lib/use-draft";
+import { focusHere } from "@/lib/use-opener";
+
+/** A form can offer a hundred countries. Past this many answers, buttons are harder to read than a list. */
+const BUTTONS_MAX = 6;
+
+/** The answers to one question: buttons, and a box when only words will do. */
+export function Answers({ question: { id, choices, words, what }, onAnswer, onCancel }: { question: Asked; onAnswer: (answer: QuestionAnswer) => void; onCancel?: () => void }) {
+  // Which box is open: one choice's own, or the free one. A question without choices starts with it.
+  const [open, setOpen] = useState<{ value: string; label: string; date: boolean } | null>(choices.length ? null : { value: "", label: words!.label, date: words!.type === "date" });
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [typed, setTyped] = useDraft(`question-${id}`, undefined, words?.value);
+  const give = async (value: string, said = "") => {
+    setSaving(true);
+    setProblem(null);
+    const { data, error } = await send<Asked>("/api/questions", { id, value, words: said });
+    setSaving(false);
+    if (data) { setTyped(""); onAnswer(data.answer!); }
+    else setProblem(error);
+  };
+  return (
+    <div role="group" aria-label={what}>
+      {open ? (
+        <form className="flex max-w-sentence flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void give(open.value, typed); }}>
+          <Field label={open.label} className="min-w-40 flex-1"><Input value={typed} onChange={(event) => setTyped(event.target.value)} type={open.date ? "date" : "text"} required maxLength={500} autoFocus={choices.length > 0} /></Field>
+          <Button type="submit" variant="secondary" className="min-h-11" disabled={saving}>{saving ? "Saving" : "Save"}</Button>
+          {choices.length > 0 && <Button variant="ghost" className="min-h-11" onClick={() => setOpen(null)}>Back</Button>}
+        </form>
+      ) : choices.length > BUTTONS_MAX ? (
+        <Select aria-label={what} defaultValue="" disabled={saving} className="max-w-field" onChange={(event) => void give(event.target.value)}>
+          <option value="" disabled>Choose an answer</option>
+          {choices.map(({ value, say }) => <option key={value} value={value}>{say}</option>)}
+        </Select>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {choices.map(({ value, say, best, words: more }) => (
+            <Button key={value} variant={best || !choices.some((other) => other.best) ? "secondary" : "ghost"} className="max-w-full whitespace-normal text-left" disabled={saving} onClick={() => (more ? setOpen({ value, label: more.label, date: false }) : void give(value))}>{say}</Button>
+          ))}
+          {words && <Button variant="ghost" disabled={saving} onClick={() => setOpen({ value: "", label: words.label, date: words.type === "date" })}>{words.label}</Button>}
+          {onCancel && <Button variant="ghost" onClick={onCancel}>Cancel</Button>}
+        </div>
+      )}
+      {problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{problem}</p>}
+    </div>
+  );
+}
+
+function Row({ question, answer, onChange }: { question: Asked; answer: QuestionAnswer | null; onChange: (answer: QuestionAnswer | null) => void }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const once = useOnce();
+  const undo = () => once(async () => {
+    const { error } = await send("/api/questions", { id: question.id }, "DELETE");
+    setProblem(error ?? null);
+    if (!error) onChange(null);
+  });
+  return (
+    <li>
+      <p className="max-w-reading text-pretty font-medium">{question.what}</p>
+      {answer ? (
+        <div className="mt-1 flex flex-wrap items-baseline gap-x-4">
+          <p ref={focusHere} tabIndex={-1} className="text-sm text-quiet outline-none"><span className="font-medium text-good">{ended(answer.words || answer.say)}</span> {answer.done}</p>
+          <button type="button" onClick={undo} aria-label={`Undo: ${question.what}`} className="link min-h-11 text-sm">Undo</button>
+        </div>
+      ) : (
+        <>
+          {question.quote && <p className="mt-2 max-w-reading border-l-2 border-line pl-4 text-pretty">{question.quote}</p>}
+          <p className={cn("mb-3 max-w-reading text-pretty text-sm text-quiet", question.quote ? "mt-2" : "mt-1")}>{question.why}{question.link && <> <Link href={question.href} className="link">{question.link}</Link></>}</p>
+          <Answers question={question} onAnswer={onChange} />
+          <p className="mt-3 max-w-reading text-xs text-quiet">Without an answer: {question.otherwise}</p>
+        </>
+      )}
+      {problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{problem}</p>}
+    </li>
+  );
+}
+
+/** What only they can say, one at a time. One they have just answered stays where it is, so it can be taken back. */
+export function Questions({ questions, className }: { questions: Asked[]; className?: string }) {
+  const router = useRouter();
+  const [answered, setAnswered] = useState<{ question: Asked; answer: QuestionAnswer; at: number }[]>([]);
+  const rows: { question: Asked; answer: QuestionAnswer | null }[] = questions.filter(({ id }) => !answered.some((row) => row.question.id === id)).map((question) => ({ question, answer: null }));
+  for (const row of answered) rows.splice(row.at, 0, row);
+  if (!rows.length) return null;
+  const open = rows.filter((row) => !row.answer).length;
+  const shown = open ? rows.slice(0, rows.findIndex((row) => !row.answer) + 1) : rows;
+  return (
+    <section aria-labelledby="questions" className={className}>
+      <h2 id="questions" className="text-lg font-semibold">{open ? "A question only you can answer" : "Thank you, that is all I needed"}</h2>
+      <ul className="rows">
+        {shown.map(({ question, answer }, at) => (
+          <Row key={question.id} question={question} answer={answer} onChange={(next) => {
+            setAnswered((before) => [...before.filter((row) => row.question.id !== question.id), ...(next ? [{ question, answer: next, at }] : [])].sort((a, b) => a.at - b.at));
+            router.refresh();
+          }} />
+        ))}
+      </ul>
+      {open > 1 && <p className="text-sm text-quiet">{open - 1} more after this.</p>}
+    </section>
+  );
+}
