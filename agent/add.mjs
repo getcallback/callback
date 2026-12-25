@@ -33,7 +33,7 @@ export async function addJob({ url = '', text = '' }, { root = getCallbackRoot()
     if (refuses) throw new Error(`${refuses} does not let software read its pages. ${PASTE_IT}`);
     step('Opening the post');
     const page = await open(url);
-    if (page.closed) throw new Error(theySay ? `Its page still looks closed to me. ${PASTE_IT}` : 'This job has closed, so I did not add it. Its page no longer takes applications.');
+    if (page.closed) throw new Error(theySay ? `Its page still looks closed to me. ${PASTE_IT}` : 'I find no open job at this link, so I did not add it. It has closed, or a part of the link is missing. If you can see it, copy the whole post and paste the text here.');
     if (!page.text) throw new Error(await reach() ? `I could not read that page. ${PASTE_IT}` : 'I cannot open that page, because there is no internet connection. Try again once it is back.');
     post = page.text;
     link = page.url ?? url;
