@@ -16,7 +16,7 @@ import { run, slug, today } from './evaluate.mjs';
 import { fullWords } from './full-words.mjs';
 import { withDates } from './grow.mjs';
 import { candidateOwnWords, voiceIssues, voiceTellMessage } from '../engine/cv-voice.mjs';
-import { droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, isForeign, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unknownNumber, unlinked } from './grounding.mjs';
+import { CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, isForeign, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unknownNumber, unlinked } from './grounding.mjs';
 import { pagePicture } from './page-picture.mjs';
 import { approvedCv, forbiddenPhrases, hidePrivatePay, houseRules, isBreak, isIntern, pagesOf, privatePay, profileSections } from './person.mjs';
 import { knownOf, theirWords, toldElsewhere } from './told.mjs';
@@ -253,7 +253,7 @@ export const otherNoun = (claim, said, own) => {
 };
 
 /** Whether a verb says that a figure went down, up, or only that it moved. */
-const MOVES = { cut: -1, reduced: -1, lowered: -1, shortened: -1, decreased: -1, raised: 1, increased: 1, grew: 1, lifted: 1, took: 0, brought: 0 };
+const MOVES = { cut: -1, reduced: -1, lowered: -1, shortened: -1, decreased: -1, raised: 1, increased: 1, grew: 1, lifted: 1, took: 0, brought: 0, moved: 0 };
 const SECONDS = { ms: 0.001, millisecond: 0.001, s: 1, sec: 1, second: 1, min: 60, minute: 60, h: 3600, hr: 3600, hour: 3600, day: 86_400, week: 604_800 };
 const secondsIn = (unit = '') => SECONDS[unit] ?? SECONDS[unit.replace(/s$/, '')];
 const SCALE = { k: 1e3, thousand: 1e3, lakh: 1e5, m: 1e6, mn: 1e6, million: 1e6, cr: 1e7, crore: 1e7, b: 1e9, bn: 1e9, billion: 1e9 };
@@ -261,11 +261,13 @@ const scaleOf = (unit = '') => SCALE[unit] ?? SCALE[unit.replace(/s$/, '')];
 /** "S$", "US$" and "Rs" are money as "$" is. */
 const MONEY = String.raw`(?:(?:[a-z]{1,3})?[$€£₹]|rs\.? ?)?`;
 const FROM_TO = new RegExp(String.raw`\bfrom (?:\p{L}+ ){0,2}?${MONEY}(\d[\d.]*)\s?(%|\p{L}+)?[^.;]{0,60}? to (?:\p{L}+ ){0,2}?${MONEY}(\d[\d.]*)\s?(%|\p{L}+)?`, 'iu');
+/** These say the same of a piece of software, so one may stand for another. "Designed", "architected" and "led" each say more. */
+const MADE = /^[-*\s]*(?:i )?(?:built|developed|created|made|implemented)\b/;
 /** "Ticket reassignment down 23%" gives the way without a before and an after. */
 const BY_SHARE = String.raw`\b(down|up) (?:by )?N\s?%|(?<![\d.])N\s?% (lower|fewer|less|down|higher|more|up)\b`;
 const DOWN = /down|lower|fewer|less/;
 /** Words that share the credit. A line that has one keeps its own verb. */
-const NOT_ALONE = /\b(?:involved|participated|helped|assisted|supported|contributed|worked (?:on|with)|under|guidance|we|our|teams?|together|joint(?:ly)?|co-\w+|vendors?|agenc(?:y|ies)|contractors?|outsourced)\b/i;
+const NOT_ALONE = new RegExp(String.raw`\b(?:involved|participated|helped|assisted|supported|contributed|worked (?:on|with)|under|guidance|we|our|teams?|together|joint(?:ly)?|${CO_WORK}|vendors?|agenc(?:y|ies)|contractors?|outsourced)\b`, 'i');
 
 /** Which way the figures of `line` went: 1, -1, or null when `from`, a line of their history, does not give them as a before and an after. */
 function direction(line, from) {
@@ -277,9 +279,12 @@ function direction(line, from) {
   }
   const at = (n) => from.search(new RegExp(`(?<![\\d.])${n.replaceAll('.', '\\.')}(?![.\\d]*\\d)`));
   const [first, second] = [at(before), at(after)];
-  if (first < 0 || second <= first) return null;
-  const between = from.slice(first, second);
-  if (!/->|→|\b(?:now|after)\b/.test(between) && !(/ to /.test(between) && new RegExp(String.raw`\bfrom (?:\p{L}+ ){0,2}${MONEY}$`, 'iu').test(from.slice(0, first)))) return null;
+  if (first < 0 || second < 0 || first === second) return null;
+  const between = from.slice(Math.min(first, second), Math.max(first, second));
+  // "4 minutes against 50 by hand" and "87% (was 0)" give what it was second. "91% against 84% for the older tool" is another tool, and no before.
+  const turned = !/;|\.\s/.test(between) && (/\b(?:instead of|down from|up from)\b|\b(?:was|previously):? $/.test(between) || (/\b(?:against|versus|vs)\b/.test(between) && /^\S+(?: \p{L}+)? (?:by hand|manually|before|earlier|previously)\b/u.test(from.slice(first))));
+  const asSaid = [...from.matchAll(new RegExp(FROM_TO, 'giu'))].some((said) => said[1] === before && said[3] === after);
+  if (!asSaid && (second < first ? !turned : !/->|→|\b(?:now|after)\b/.test(between))) return null;
   // "From 1.1 million to 40,000" names the scale once, and "from 2 to 5 million" means it for both.
   const scaled = [unit, unitAfter].map(scaleOf);
   const units = scaled.some(Boolean) ? [unit, unitAfter] : [unit ?? unitAfter, unitAfter ?? unit];
@@ -293,7 +298,7 @@ function direction(line, from) {
  * a word from the post, says something nobody told me. @param {string[]} own the lines of their history
  */
 export function movedFigures(lines, own) {
-  const plain = (words) => flat(words).replace(/(?<=\d),(?=\d)/g, '');
+  const plain = (words) => flat(words).replace(/(?<=\d),(?=\d)|~(?=\d)/g, '');
   const has = (said, n) => new RegExp(`(?<![\\d.])${n.replaceAll('.', '\\.')}(?![.\\d]*\\d)`).test(said);
   for (const line of lines.flatMap(sentences)) {
     const found = plain(line).match(FROM_TO);
@@ -313,7 +318,7 @@ export function movedFigures(lines, own) {
  * @returns {string[]} the verbs their line does not prove
  */
 export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
-  const plain = (words) => flat(words).replace(/(?<=\d),(?=\d)/g, '');
+  const plain = (words) => flat(words).replace(/(?<=\d),(?=\d)|~(?=\d)/g, '');
   const from = own.map(plain).find((said) => sourceLine && said.includes(plain(sourceLine)));
   // "Helped raise coverage" shares the credit itself, so what is left to prove is that coverage was raised.
   const [, next] = plain(line).match(/^helped (?:to )?(\p{L}+)/u) ?? [];
@@ -324,10 +329,13 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   const shared = [...from?.matchAll(new RegExp(NOT_ALONE, 'gi')) ?? []].map(([word]) => word).filter((word) => !(word === 'our' && sameVerb));
   const taken = shared.length && !shared.every((word) => plain(line).includes(word));
   if (!from || (!next && !tookPart && taken) || saysMore(line, from)) return added;
-  const way = direction(plain(line), from);
+  // "62% to 90% exact match" may be a range. Another line of theirs about the same work, their approved CV included, can say that it went from one to the other.
+  const way = direction(plain(line), from) ?? own.filter((other) => !NOT_ALONE.test(plain(other)) && sharedWords(line, other, added) >= 2).map((other) => direction(plain(line), plain(other))).find(Boolean);
   const duty = from.match(/^[-*\s]*(?:responsible for|in charge of|handled) ([^.;:]+)/)?.[1] ?? '';
   const named = (verb) => [...duty.matchAll(/(\p{L}{5,}(?:ment|tion|sion|ance|ing))(?= of\b| and\b|,)/gu)].some(([, word]) => word.slice(0, 5) === verb.slice(0, 5));
-  const proven = (verb) => (way && (MOVES[verb] === 0 || MOVES[verb] === way)) || named(verb);
+  // "From one release per quarter to one per week" has its numbers in words. In their own words it did move, and which way is not for me to say.
+  const moved = plain(line).match(/\bfrom [^,;:]{3,80}? to [^\s,;:(]+(?: [^\s,;:(]+)?/)?.[0];
+  const proven = (verb) => (MOVES[verb] === 0 && (way || (moved && from.includes(moved)))) || (way && MOVES[verb] === way) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said)));
   return added.filter((verb) => !(tookPart && /^t(?:ook|ake)$/.test(verb)) && !(verb === 'helped' && next ? inHistory([next], from) || [next, `${next}d`, `${next}ed`].some(proven) : proven(verb)));
 }
 
@@ -376,10 +384,10 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf()) {
     const since = path.join(path.dirname(html), 'told.md');
     writeFileSync(since, theirWords(toldElsewhere()));
     const found = await factProblems(html, [...theirFiles(), since]).finally(() => rmSync(since, { force: true }));
-    const own = historyLines(known);
+    const approved = approvedCv();
+    const own = [...historyLines(known), ...(approved ? plainLines(approved) : [])];
     const said = inDigits(plainLines(payload).join('\n'));
     const invented = found.invented.filter((claim) => !countedThere(claim, own) && !sameCount(claim, said, inDigits(own.join('\n'))) && !otherNoun(claim, said, inDigits(own.join('\n'))));
-    const approved = approvedCv();
     // Whoever wrote the page: I, or they, by hand. The title of their own CV is theirs already.
     const fault = approved && payload.candidate.title !== approved.candidate.title && headlineFault(payload.candidate.title, approved);
     const claimed = [...(fault ? [{ kind: 'headline', value: payload.candidate.title, ...fault }] : []), ...unheldTitles(payload, `${known} ${JSON.stringify(approved)}`)];
@@ -491,6 +499,12 @@ export function roomForMore(from, written, fill) {
     return !named.has(nameOf(project)) && takes <= lines && (lines -= takes) >= 0;
   });
 }
+/** Three lines that open with "Built" read as one list, and nobody can tell them apart. What to change on such a page, or null. @param {string[]} lines the bullets of its jobs */
+export function sameOpening(lines) {
+  const by = Map.groupBy(lines, (line) => flat(line.replaceAll('**', '')).match(/^\p{L}+/u)?.[0]);
+  const often = [...by].filter(([verb, some]) => verb && some.length > 2);
+  return often.length ? `Opening words: ${often.map(([verb, some]) => `${some.length} lines open with "${verb}"`).join(', and ')}. Two may. Open the others with what changed ("Cut", "Raised", "Replaced"), or with another verb that their history gives that work.` : null;
+}
 /**
  * What is worth another try on a page that passed every check, or null. Room is, when it shows and when the `more` things the writer left out for
  * room alone, at two lines each, could fill it. A line that ends on one word is mended on the way, and is no reason of its own: nobody turns a person down for it.
@@ -574,7 +588,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
           return { ...page, projects: [...page.projects, ...more], left_out: page.left_out.filter(({ what }) => !back.has(flat(what.split(':')[0]))) };
         });
         built = { ...result, fresh: [...new Set([...result.fresh, ...result.unsure])] };
-        const polish = workLeft(result, toldOfRoom ? 0 : result.data.left_out.filter((one) => one.for_room).length || Number(result.fill > 100));
+        const polish = [workLeft(result, toldOfRoom ? 0 : result.data.left_out.filter((one) => one.for_room).length || Number(result.fill > 100)), sameOpening(result.data.experience.flatMap((job) => job.bullets).filter((line) => !theirOwn.has(line)))].filter(Boolean).join(' ');
         toldOfRoom ||= /Page fill:/.test(result.polish ?? '');
         return polish && attempt < TRIES_FOR_POLISH - 1 ? `the page needs a little work: ${polish}` : null;
       },

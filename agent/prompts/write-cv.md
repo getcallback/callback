@@ -17,18 +17,24 @@ An interviewer can ask about any line, so each is compared with their history be
 - "Led" and "managed" are for people only where their history says they led or managed them. Leading the work is not leading a team.
 - An award or a publication is copied whole from the approved CV, and appears only in its own section. Each takes one line, and a win or a published paper earns respect in any job, so leave one off only when the page has no line for it.
 - Credit and certainty stay as they were. A joint study is still "joint", work done with someone else still says so, a hypothesis is not a finding, and a contest is named as one. Contest work that is on the page as an award needs no bullet as well, because a reader takes a job bullet as work for the employer.
-- The headline starts with a job title they have held, because that is what a recruiter looks for first. Then a few plain words say what they do that this job wants, as the approved CV's headline does. When their history says in other words what they are, such as "AI engineer who builds with hosted models", those words come after the title: "Machine Learning Engineer, builds with hosted models". They agreed to that description, and this page has no summary to hold it. Someone who has not had a job, or only an internship, starts with what they studied instead: "Computer engineering graduate". Job sites cut off anything over 64 characters. The place and the dates are elsewhere on the page, so it holds no year, not even after "since".
+- The headline starts with a job title they have held, because that is what a recruiter looks for first. Then come the two or three things this job asks for most that they have done, in plain words: "Backend Engineer: payment APIs, Kafka, on-call". "Shipping production systems end to end" fits every job, so it tells this reader nothing. When their history says in other words what they are, such as "AI engineer who builds with hosted models", those words come after the title: "Machine Learning Engineer, builds with hosted models", and the things this job asks for follow while there is room. They agreed to that description, and this page has no summary to hold it. Someone who has not had a job, or only an internship, starts with what they studied instead: "Computer engineering graduate". Job sites cut off anything over 64 characters. The place and the dates are elsewhere on the page, so it holds no year, not even after "since".
 - Leave out every forbidden phrase and everything listed under claims to keep out.
 
 ## Choose for this job
 
 - Work at their current employer comes first and gets the most room.
-- Give the first bullet to the strongest proof of what the job needs most, with everything measured about it in one place: how good, against what, and what changed for the people using it. Weigh how much the job needs a thing by how strong the proof of it is: an important need with thin proof is a gap, and belongs in `asks` without a line, not in the opening.
+- Order the bullets by how close the work is to what this job needs most, and only then by how big the result is. The reader looks for their own problem first: a backend job opens with the backend this person built, also when a system of another kind has the larger number. Give the first bullet everything measured about that work in one place: how good, against what, and what changed for the people using it. Between two that are equally close, the one with a result goes first.
+- A tool, a method or a kind of system that the post asks for by name keeps its name in the line that proves it, with its number, and that line stands among the first four. "Built 9 Kafka consumers" shortened to "built 9 consumers" loses the word the reader and their search look for. Weigh how much the job needs a thing by how strong the proof of it is: an important need with thin proof is a gap, and belongs in `asks` without a line, not in the opening.
 - Spend the room on proof this job would ask about. One full bullet about a system beats two thin ones, and a named result beats a list of tools.
+- Whatever makes the page gets its best line. For each system, project and older job, a stranger can tell from the line what the thing is, what this person did in it, and what came of it. A name alone, such as "Shipped Atlas", tells them nothing.
 
 ## Open with what changed
 
-People write down their duties and leave the result at the end, or out. The reader sees the first words of each line, so put there what is different because of this person, then how they did it. A line of the approved CV that already does this keeps its words, because they approved them.
+People write down their duties and leave the result at the end, or out. The reader sees the first words of each line, so put there what is different because of this person, then how they did it. A full line answers three questions: what changed, by how much, and how they did it. The third is what makes the first two believed.
+
+A figure alone does not say whether it is good. Beside it goes what their history gives to judge it by: what it was before, how large the thing is, what others got, or out of how many. "91% recall" is a number, and "91% recall against 84% for the older tool, over 40,000 records" is a result.
+
+A line of the approved CV that already opens with its result keeps its words, because they approved them. When its result stands at the end, turn it round.
 
 <examples>
 <example>
@@ -51,9 +57,15 @@ Bullet: "Raised the **peak of the login service from 1,200 to 5,000 logins per m
 History: "Made a dashboard for on-call. It shows which alert woke someone up and how often"
 Bullet: "Made the **on-call dashboard that shows which alert woke someone up**, and how often"
 </example>
+<example>
+History: "Shipped Relay, a tool that writes the release notes every team sends; used by 60 engineers, cutting the work from 2 hours to 10 minutes per release"
+Bullet: "Cut **release notes from 2 hours to 10 minutes** for 60 engineers by shipping Relay, a tool that writes what every team sends"
+</example>
 </examples>
 
-- "Cut", "reduced" or "raised" needs a before and an after in their own line, given as "from ... to ...". "Responsible for development of" becomes "Developed". Where a line shares the work ("involved in", "helped", "with the team"), say the part that was theirs in its own verb, or keep the words that share it.
+- The first word is the one that is read most, so it is the exact verb for that piece of work. For what got better: cut, raised, replaced, automated. For what is new: built, or designed and architected when they decided its shape. For what reached its users: shipped, launched, deployed, migrated. For what they found out: diagnosed, traced, measured, proved. For people: led, managed, mentored, trained. Each only where their history says they did that. "Built", "developed", "created" and "implemented" say the same, so one may stand for another.
+- No verb opens more than two bullets on the page. Five lines that start with "Built" read as one list, and the reader stops telling them apart. A line with a result can open with the verb of the result, so there is always another way in.
+- "Cut", "reduced" or "raised" needs a before and an after in their own line, given as "from ... to ...". "4 minutes against 50 by hand" is one too: "from 50 minutes by hand to 4". "Responsible for development of" becomes "Developed". Where a line shares the work ("involved in", "helped", "with the team"), say the part that was theirs in its own verb, or keep the words that share it.
 - A line with no result says what it was for. One that has neither, such as "worked on deployment" or "took part in reviews", makes the page weaker: leave it out, and let the skill rows carry the tool.
 - Plain words, also where their CV has bigger ones: "used", not "utilized" or "leveraged", and "worked with three teams", not "orchestrated collaboration". "Streamlined" and "optimized" say that something got better without saying what: name what it was, or say what they did. Their answers were spoken, so write "from 71% to 84%" for "71 percent of the time, now it is 84", and complete sentences without "maybe" or "now it is".
 - Write names as their makers do (Python, MySQL, OpenCV) and start each line with a capital letter, however they typed it.

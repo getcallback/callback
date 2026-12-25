@@ -147,12 +147,13 @@ export function bannedPhrase(text, phrases) {
 const words = (text) => flat(text).match(/[\p{L}\p{N}]+(?:[.'%][\p{L}\p{N}]+)*/gu) ?? [];
 const runsOf = (text, size) => { const all = words(fullWords(text)); return all.slice(size - 1).map((_, i) => all.slice(i, i + size).join(' ')); };
 
-/** Eight words in a row that already stand in one of the texts in `used`. */
+/** Eight words in a row that already stand in one of the texts in `used`. An address is the same wherever it stands. */
 export function repeatedRun(text, used, size = 8) {
-  const before = new Set(used.flatMap((other) => runsOf(other, size)));
+  const said = (all) => String(all).replace(/https?:\/\/\S+/g, ' ');
+  const before = new Set(used.flatMap((other) => runsOf(said(other), size)));
   const found = [];
   let last = -2;
-  runsOf(text, size).forEach((run, i) => {
+  runsOf(said(text), size).forEach((run, i) => {
     if (!before.has(run)) return;
     if (i === last + 1) found.push(`${found.pop()} ${run.split(' ').at(-1)}`);
     else found.push(run);
@@ -184,7 +185,9 @@ export function guessedPronoun(text, given) {
   return said && !HE_OR_SHE.test(given) ? `"${said}" is a guess from a name. Use the name, or "they".` : null;
 }
 
-const SHARED = /\bjoint(?:ly)?\b|\bco-(?!pilot)\w+|\btogether with\b|\bwith (?:[\w-]+ ){0,4}(?:colleagues?|engineers?|scientists?|researchers?|students?|university|lab|institute)\b/i;
+/** "Co-led" and "co-author" share the credit. An "AI co-scientist" is a tool, and "co-located" says where. */
+export const CO_WORK = String.raw`\bco-(?!pilot|scientist|locat|ordinat|operat|op\b|occur|exist|process|routine)\w+`;
+const SHARED = new RegExp(String.raw`\bjoint(?:ly)?\b|${CO_WORK}|\btogether with\b|\bwith (?:[\w-]+ ){0,4}(?:colleagues?|engineers?|scientists?|researchers?|students?|university|lab|institute)\b`, 'i');
 // What the history says, and what a line made from it has to say too.
 const CREDITS = [[SHARED, SHARED], [/\b(?:[Cc]ontest|[Hh]ackathon|[Cc]ompetition|Challenge)\b/, /contest|hackathon|competition|challenge/i]];
 // "Involved in migration of the billing system" is a part in it. "Migrated the billing system" is all of it.

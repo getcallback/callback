@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { awardsForRoom, buildCv, withAwards, countedThere, headlineProblem, cvPayload, cvSchema, factFixes, joined, largerType, mixed, movedFigures, otherNoun, overTwoLines, publishCv, roomFor, roomForMore, sameNeeds, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withoutLines, withoutLong, withTold, workLeft, writeCv } from '../../agent/cv.mjs';
+import { awardsForRoom, buildCv, withAwards, countedThere, headlineProblem, cvPayload, cvSchema, factFixes, joined, largerType, mixed, movedFigures, otherNoun, overTwoLines, publishCv, roomFor, roomForMore, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withoutLines, withoutLong, withTold, workLeft, writeCv } from '../../agent/cv.mjs';
 import { withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
 import { goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
@@ -231,6 +231,35 @@ test('a number they gave without its noun is theirs, when the same line speaks o
   assert.equal(countedThere('40 screens', ['Built the screens, 40 in total.']), true);
   assert.equal(countedThere('200 users', ['Cut the wait for users to under 200, measured in ms.']), false, 'nothing calls it the total');
   assert.deepEqual([['12 engineers', 'Runs the rota with two other engineers, and cut the wait from 50 minutes to 12.'], ['4000 engineers', 'Built it for 6 engineers; daily users are now around 4000.']].map(([claim, line]) => countedThere(claim, [line])), [false, false], 'they have a number of their own');
+});
+
+test('a result against the old way, one that another line of theirs settles, and an equal verb open a line', () => {
+  const own = ['- Built the reply agent: it drafts an answer in 4 minutes against 50 by hand', '- Owned name matching for clinics, 62% to 90% exact match across 40 sources', 'Owned name matching for clinics, from 62% to 90% exact match across 40 sources',
+    '- Search quality for shops: 91% recall against 84% for the older tool', '- Shipped the export tool, with the vendor team, 40% to 60% of files', '- Reviewed a parser made by a vendor', '- Shipped Relay, which writes release notes, cutting prep from ~2.5 days to 20 minutes per month'];
+  const left = (line, sourceLine, ...added) => unprovenVerbs({ line, sourceLine, added }, own);
+  assert.deepEqual(left('Cut the draft of an answer from 50 minutes by hand to 4 with the reply agent', own[0].slice(2), 'cut'), []);
+  assert.deepEqual(left('Raised the draft of an answer from 50 minutes by hand to 4 with the reply agent', own[0].slice(2), 'raised'), ['raised']);
+  assert.deepEqual(left('Raised exact match in name matching for clinics from 62% to 90% across 40 sources', own[1].slice(2), 'raised'), [], 'the first line may be a range, and the second one is none');
+  assert.deepEqual(left('Raised recall of the search for shops from 84% to 91%', own[3].slice(2), 'raised'), ['raised'], 'the older tool is another tool');
+  assert.deepEqual(left('Raised files in the export tool from 40% to 60%', own[4].slice(2), 'raised'), ['raised'], 'the vendor had a part in it');
+  assert.deepEqual(left('Moved the draft of an answer from 50 minutes by hand to 4 with the reply agent', own[0].slice(2), 'moved'), []);
+  assert.deepEqual(left('Developed the reply agent that drafts an answer', own[0].slice(2), 'developed'), []);
+  assert.deepEqual(left('Architected the reply agent that drafts an answer', own[0].slice(2), 'architected'), ['architected']);
+  assert.deepEqual(left('Built a parser', own[5].slice(2), 'built'), ['built']);
+  own.push('- Ran the rota. Level 1 alarms went from 8 in 2020 to 1 in 2023', '- Owned the ranker: LoRA-fine-tuned a small model');
+  assert.deepEqual(left('Reduced level 1 alarms from 8 in 2020 to 1 in 2023 by running the rota', 'Ran the rota', 'reduced'), [], 'the 1 in "level 1" comes before the 8');
+  assert.deepEqual(left('Fine-tuned a small model for the ranker', own[8].slice(2), 'fine-tuned'), []);
+  own.push('- Shop orders filled with no call: 81% of orders (was 7, all by phone)', '- Wrote the release bot. Shops went from one release per month to one per day');
+  assert.deepEqual(left('Raised orders filled with no call from 7 to 81%', own[9].slice(2), 'raised'), []);
+  assert.deepEqual(left('Cut orders filled with no call from 7 to 81%', own[9].slice(2), 'cut'), ['cut']);
+  assert.deepEqual(left('Moved shops from one release per month to one per day with the release bot', 'Shops went from one release per month to one per day', 'moved'), []);
+  assert.deepEqual(left('Moved shops from one release per year to one per day with the release bot', 'Shops went from one release per month to one per day', 'moved'), ['moved']);
+  assert.deepEqual(left('Reduced prep of release notes from ~2.5 days to 20 minutes per month by shipping Relay', own[6].slice(2), 'reduced'), []);
+});
+
+test('a page whose lines open with the same word is sent back once, and two may', () => {
+  assert.equal(sameOpening(['Built a queue', '**Built** a cache', 'Cut the wait from 9 seconds to 2', 'Ran the rota']), null);
+  assert.match(sameOpening(['Built a queue', '**Built** a cache', 'built a parser', 'Ran the rota']), /3 lines open with "built"/);
 });
 
 test('a line can open with the result when their own words give the before and the after', () => {

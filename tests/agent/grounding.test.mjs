@@ -76,6 +76,7 @@ test('eight words from another letter are named once, however long the copy is',
   const before = ['I built a search service that answers in under a second for every customer we have.'];
   assert.match(repeatedRun('At Loom I built a search service that answers in under a second, alone.', before), /: "i built a search service that answers in under a second"\. /);
   assert.equal(repeatedRun('I built a search service that is fast.', before), null);
+  assert.equal(repeatedRun('Read it: https://example.com/a/long/way/to/one/small/page/of/mine', ['See https://example.com/a/long/way/to/one/small/page/of/mine now']), null);
 });
 
 test('shared work and contest work keep saying so', () => {
@@ -83,6 +84,8 @@ test('shared work and contest work keep saying so', () => {
   assert.match(droppedCredit(['Tested how readers find old maps'], history), /leaves out "Joint"/);
   assert.match(droppedCredit(['Planned bus routes reaching 84% on-time trips in winter'], history), /leaves out "Challenge"/);
   assert.equal(droppedCredit(['Joint trial of how readers find old maps', 'Planned bus routes for an open transit contest, 84% on-time trips in winter', 'Built the billing service in Go'], history), null);
+  assert.equal(droppedCredit(['Built an assistant that books lab time'], ['- Built an AI co-scientist, an assistant that books lab time']), null, 'a co-scientist is a tool');
+  assert.match(droppedCredit(['Led the search rewrite for 40 shops'], ['- Co-led the search rewrite for 40 shops']), /leaves out "Co-led"/);
   const part = ['- Involved in migration of the billing monolith to services, wrote the rollback scripts', '- Contributed to the search service by building its cache', '- Built the login service, which supported three million people'];
   assert.match(droppedCredit(['Migrated the billing monolith to services'], part), /leaves out "Involved in"/);
   assert.match(droppedCredit(['Owned the search service cache'], part), /leaves out "Contributed to"/);
