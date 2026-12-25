@@ -1,0 +1,27 @@
+"use client";
+
+import { useState } from "react";
+import { Note } from "@/components/ui/note";
+import { Section } from "@/components/ui/page";
+import type { BrokenBoard } from "@/lib/agent/types";
+import type { Search } from "@/lib/you/types";
+import { Claude } from "./claude";
+import { Leaves } from "./leaves";
+import { Look } from "./look";
+import { Morning, type Schedule } from "./morning";
+import { NoSearch } from "./want";
+import { Watching } from "./watching";
+
+export function SettingsScreen({ search: loaded, schedule, signed, broken }: { broken: BrokenBoard[]; search: Search | null | { error: string }; schedule: Schedule; /** The company they signed with: I do not look then. */ signed: string | null }) {
+  const [search, setSearch] = useState(loaded);
+  return (
+    <div className="max-w-reading">
+      <Section id="claude" title="Claude"><Claude /></Section>
+      <Section id="morning" title="Each morning"><Morning schedule={schedule} signed={signed} /></Section>
+      <Section id="where" title="Where I look">{!search ? <NoSearch /> : "error" in search ? <Note kind="problem" title={search.error} /> : <Watching search={search} broken={broken} onChange={setSearch} />}</Section>
+      <Section title="Light or dark"><Look /></Section>
+      <Section title="What I send out" intro="Your files stay here, and there is no tracking."><details><summary className="font-medium">Everything that goes out, and to whom</summary><Leaves /></details></Section>
+      <p className="border-t border-line pt-6 text-sm text-quiet">Callback is open source, under the MIT licence.</p>
+    </div>
+  );
+}
