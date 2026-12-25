@@ -1,0 +1,52 @@
+/** What the agent finished each day, as sentences. */
+
+/** @param {number} n @param {string} one @param {string} [many] */
+const count = (n, one, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+
+/** @typedef {{ read?: number, researched?: number, studied?: number, cvs?: number, letters?: number, messages?: number, practised?: number }} Finished */
+
+const list = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** The local calendar day, as 2026-12-31. @param {string | number | Date} at */
+export function dayOf(at) {
+  const date = new Date(at);
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+}
+
+/** @param {string} day @param {number} now */
+export function dayName(day, now) {
+  const today = new Date(now);
+  if (day === dayOf(today)) return "Today";
+  if (day === dayOf(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1))) return "Yesterday";
+  return new Date(`${day}T12:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+}
+
+/** @param {number} ms */
+export function howLong(ms) {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 1) return "less than a minute";
+  if (minutes < 60) return count(minutes, "minute");
+  const hours = Math.floor(minutes / 60);
+  return [count(hours, "hour"), minutes % 60 ? count(minutes % 60, "minute") : ""].filter(Boolean).join(" ");
+}
+
+/** @param {Finished} finished */
+function didWords({ read, researched, studied, cvs, letters, messages, practised }) {
+  const wrote = [cvs && count(cvs, "CV"), letters && count(letters, "letter")].filter(Boolean).join(" and ");
+  const sentence = list.format(/** @type {string[]} */ ([
+    read && `read ${count(read, "job")}`,
+    researched && `researched ${count(researched, "company", "companies")}`,
+    studied && (studied === 1 ? "read one job closely" : `read ${count(studied, "job")} closely`),
+    wrote && `wrote ${wrote}`,
+    messages && `drafted ${count(messages, "message")}`,
+    practised && `practised with you ${practised === 1 ? "once" : `${practised} times`}`,
+  ].filter(Boolean)));
+  return sentence && `${sentence[0].toUpperCase()}${sentence.slice(1)}.`;
+}
+
+/**
+ * What was finished, newest day first.
+ * @param {Record<string, Finished>} finished
+ * @returns {{ day: string, did: string }[]}
+ */
+export const daysDone = (finished) => Object.entries(finished).map(([day, done]) => ({ day, did: didWords(done) })).filter(({ did }) => did).sort((a, b) => b.day.localeCompare(a.day));

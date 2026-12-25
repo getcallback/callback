@@ -1,0 +1,98 @@
+import { NextResponse } from "next/server";
+import { readJsonObject } from "@/lib/json-body";
+import { movedOn } from "@/lib/kept-words.mjs";
+import { readPay, sayMoney } from "@/lib/money.mjs";
+import { DETAILS, KEYS, LISTS, startWhen, yearsOf } from "@/lib/you/notes.mjs";
+import { tooLoose } from "@/lib/you/search.mjs";
+import { followWish, listBusy, payCurrency, readUser, saveDetail, saveNote } from "@/lib/you/server";
+import { tidyLink } from "@/lib/you/start.mjs";
+import type { DetailKey, NoteKey, Notes, SearchWas } from "@/lib/you/types";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const line = (value: unknown) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 500) : "");
+const no = (error: string) => NextResponse.json({ error }, { status: 400 });
+
+const isLink = (value: string) => /^\S+\.\S+$/.test(value) && URL.canParse(/^https?:/.test(value) ? value : `https://${value}`);
+
+/** What is wrong with a contact detail, or null. A phone and the links may be left out. */
+function wrongDetail(key: DetailKey, value: string): string | null {
+  if (key === "name" || key === "location") return value ? null : "Write something first.";
+  if (key === "email") return /^\S+@\S+\.\S+$/.test(value) ? null : "That email address does not look right.";
+  if (!value) return null;
+  if (key === "phone") return /^\+?[\d\s().-]+$/.test(value) && value.replace(/\D/g, "").length >= 7 ? null : "That phone number does not look right.";
+  return isLink(value) ? null : "That does not look like a web address.";
+}
+
+/** What is wrong with a pay figure, or null. */
+function wrongPay(key: "goal" | "floor" | "happy", value: string, now: Notes): string | null {
+  const read = (words: string) => readPay(words, { home: payCurrency(), own: true });
+  const said = read(value);
+  if (!said) return `Write it as a number, such as ${payCurrency() === "INR" ? "₹40 lakh" : sayMoney(80_000, payCurrency() ?? "USD")} a year.`;
+  if (!said.low) return "I cannot tell what that comes to in a year before tax. Write the pay before tax with its currency, and add “a month” if it is for a month.";
+  const [ask, least] = [key === "goal" ? value : now.goal, key === "floor" ? value : now.floor];
+  const [most, lowest] = [read(ask), read(least)];
+  if (key === "happy" || !most?.low || !lowest?.low || most.currency !== lowest.currency || most.high >= lowest.low) return null;
+  return key === "goal" ? `That is less than the lowest you would take, ${least}. Change that one first.` : `That is more than you ask for, ${ask}. Change that one first.`;
+}
+
+/** Save the titles or the places they want, and change what the search looks for with them. The search goes first: when it is busy, nothing is saved, and they can try the same again. */
+async function saveWish(now: Notes, change: { roles: string[] } | { places: string }, back?: SearchWas) {
+  try {
+    const searched = await followWish(now, change, back);
+    const [[key, value]] = Object.entries(change);
+    return NextResponse.json({ ...saveNote(key as NoteKey, value), searched });
+  } catch (err) {
+    if (listBusy(err)) return NextResponse.json({ error: listBusy(err) }, { status: 503 });
+    throw err;
+  }
+}
+
+/** The lists of the search as they were before a change, which the page got with it and sends to take the change back. */
+function listsIn(value: unknown): SearchWas | undefined {
+  const lists = ["titles", "block", "places"].flatMap((name) => { const list = (value as Record<string, unknown> | null)?.[name]; return Array.isArray(list) ? [[name, [...new Set(list.map(line).filter(Boolean))].slice(0, 200)]] : []; });
+  const back = Object.fromEntries(lists) as SearchWas;
+  // An empty list would let every job through.
+  return (back.titles ?? back.places)?.length ? back : undefined;
+}
+
+/** Change one thing the agent knows about the user. `from`: what their window showed when they began. */
+export async function POST(req: Request) {
+  const body = await readJsonObject<{ key?: unknown; value?: unknown; from?: unknown; back?: unknown }>(req);
+  const key = body?.key as NoteKey;
+  if (!KEYS.includes(key)) return no("I do not keep a note like that.");
+  const now = readUser();
+  if (!now) return NextResponse.json({ error: "Set up your profile first, on the start page." }, { status: 409 });
+  const other = movedOn(body?.from, now[key], body?.value);
+  if (other) return NextResponse.json(other, { status: 409 });
+  if (key === "years") {
+    const years = yearsOf(line(body?.value));
+    if (years === null) return no("Give your years of experience as a number.");
+    return NextResponse.json(saveNote(key, years));
+  }
+  if (key === "notice") {
+    const when = startWhen(line(body?.value));
+    if (when === null) return no("Write your notice, such as 60 days or 2 months, or when you can start, such as June 2027. If you have no job now, write “not working”.");
+    return NextResponse.json(saveNote(key, when));
+  }
+  if (LISTS.includes(key)) {
+    const list = Array.isArray(body?.value) ? [...new Set(body.value.map(line).flatMap((text) => (key === "roles" ? text.split(/\s*[,;]\s*/) : text)).filter(Boolean))].slice(0, 30) : null;
+    if (!list || (!list.length && key === "roles")) return no("Keep at least one, so I know what to look for.");
+    if (key !== "roles") return NextResponse.json(saveNote(key, list));
+    const loose = tooLoose(list);
+    return loose ? no(`I cannot search for “${loose}”. Write the whole job title.`) : saveWish(now, { roles: list }, listsIn(body?.back));
+  }
+  const value = tidyLink(line(body?.value), key);
+  if (DETAILS.includes(key)) {
+    const wrong = wrongDetail(key as DetailKey, value);
+    return wrong ? no(wrong) : NextResponse.json(await saveDetail(key as DetailKey, value));
+  }
+  if (!value) return no("Write something first.");
+  if (key === "places") return saveWish(now, { places: value }, listsIn(body?.back));
+  if (key === "goal" || key === "floor" || key === "happy") {
+    const wrong = wrongPay(key, value, now);
+    if (wrong) return no(wrong);
+  }
+  return NextResponse.json(saveNote(key, value));
+}
