@@ -20,12 +20,12 @@ import { guessedPronoun, inventedQuote, plainPauses, problems } from './groundin
 import { ROUNDS } from './interview.mjs';
 import { loadPost } from './job-reads.mjs';
 import { loadKit, saveKit } from './kits.mjs';
-import { writeMessage } from './message.mjs';
+import { TIME_GAP, writeMessage } from './message.mjs';
 import { houseRules, hidePrivatePay, profileSections, readProfile } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { filesLate, permitEnds, workRights } from './sponsor.mjs';
 import { addTest } from './test-task.mjs';
-import { workingDayAfter } from './timeline.mjs';
+import { dayWords, workingDayAfter } from './timeline.mjs';
 import { addWork } from './work.mjs';
 import { addressIn } from '../web/src/lib/applications.mjs';
 import { holdsOffer } from '../web/src/lib/money.mjs';
@@ -52,6 +52,7 @@ const REPLY_SCHEMA = shape({
     ...WHEN, date: maybe('YYYY-MM-DD, only once one time is set. Null when they offer several or ask the engineer to choose'),
     off: { type: 'boolean', description: 'They take a call off that was set before, or have to move it, and name no new time yet' },
     was: maybe('YYYY-MM-DD. The day of the call they take off, when the message names it'),
+    times: { ...list(8, shape({ date: text('YYYY-MM-DD'), time: text('HH:MM, 24 hours') })), description: 'Every start time they offer when the engineer can choose from several, in their time zone. Empty when one time is set, when they name only a part of a day, and when they send a page to choose on' },
     minutes: { type: ['integer', 'null'] }, round: { enum: [...Object.keys(ROUNDS).filter((round) => round !== 'full'), null], description: `The closest kind of round, or null when the message gives no clue. ${Object.entries(ROUNDS).filter(([id]) => id !== 'full').map(([id, { name }]) => `${id}: ${name}`).join('. ')}` }, with: { type: 'array', maxItems: 5, items: text('The name of someone who will be there, as written') },
   }),
   test: orNull('A task or online test to do alone', { what: text('What they have to do, in one sentence'), ...WHEN, hand_in: { enum: ['link', 'file', 'video', null], description: 'What they send back, when it is said' } }),
@@ -67,8 +68,9 @@ const REPLY_SCHEMA = shape({
 
 
 export function checkReply(data, said) {
-  const days = [data.interview?.date, data.interview?.was, data.test?.date, data.hear_by, data.answer_by, data.permit_by?.date].filter(Boolean);
-  const times = [data.interview?.time, data.test?.time, data.answer_at].filter(Boolean);
+  const offered = data.interview?.times ?? [];
+  const days = [data.interview?.date, ...offered.map(({ date }) => date), data.interview?.was, data.test?.date, data.hear_by, data.answer_by, data.permit_by?.date].filter(Boolean);
+  const times = [data.interview?.time, ...offered.map(({ time }) => time), data.test?.time, data.answer_at].filter(Boolean);
   const zones = [data.interview?.zone, data.test?.zone].filter(Boolean);
   const people = data.interview?.with.find((name) => inventedQuote([name], said));
   return problems(
@@ -77,6 +79,7 @@ export function checkReply(data, said) {
     guessedPronoun([data.meaning, ...(data.asks ?? []), ...(data.against ?? []).map(({ says }) => says)].join('\n'), said),
     days.some((day) => !isDay(day)) && 'every date must be a real day, written YYYY-MM-DD, or null.',
     times.some((time) => !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) && 'every time must be HH:MM on a 24 hour clock, or null.',
+    offered.length > 0 && data.interview.date && '`date` is null while they still offer several `times`.',
     // Node reads "BST" as Dhaka, so a short name is never good enough.
     zones.some((zone) => !(zone === 'UTC' || (zone.includes('/') && isValidZone(zone)))) && 'a time zone must be an IANA name such as Europe/Paris, or null.',
     data.kind === 'test' && !data.test && '`test` must say what they have to do.',
@@ -108,6 +111,12 @@ export function momentOf({ date, time, zone }, home, lastMinute = false) {
   return { on: here.date, at: time ? here.time : null, starts: new Date(starts).toISOString() };
 }
 
+/** The times they offer that are still ahead, each in the user's own time and in the company's words. */
+const offeredTimes = ({ times = [], zone = null } = {}, home, today) => times.map((time) => ({ ...momentOf({ ...time, zone }, home), theirs: `${dayWords(time.date)} at ${time.time}${zone && zone !== home ? ` ${zone.split('/').at(-1).replaceAll('_', ' ')} time` : ''}` })).filter(({ on }) => on >= today);
+
+/** Put the time they picked where the answer leaves room for it. */
+const withTime = (message, picked) => (picked && message.purpose === 'reply' ? { ...message, body: message.body.replaceAll(TIME_GAP, picked) } : message);
+
 const WARNINGS = {
   'no-ai': 'They say not to use AI during it.', recorded: 'It will be recorded.', 'no-recording': 'They ask you not to record it.', 'camera-required': 'Your camera has to be on.',
   'test-link': 'Try the link before the day.', 'id-required': 'Have your photo ID with you.', panel: 'More than one person will be there.',
@@ -135,11 +144,11 @@ export async function readReply({ company, title, status, received, wrong = '', 
   });
   const scam = data.scam === true && !real; // nothing it asks for is a next step
   const against = scam ? [] : [filesLate(data.permit_by?.date, permitEnds(location)), ...(data.against ?? []).map(({ says }) => plainPauses(says))].filter(Boolean);
-  const interview = data.kind === 'interview' && !scam ? { ...momentOf(data.interview ?? {}, home), off: data.interview?.off === true, was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, home), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
+  const interview = data.kind === 'interview' && !scam ? { ...momentOf(data.interview ?? {}, home), off: data.interview?.off === true, times: offeredTimes(data.interview ?? {}, home, today), was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, home), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
   const test = data.kind === 'test' && !scam ? { what: data.test.what, hand_in: data.test.hand_in, ...momentOf(data.test, home, true) } : null;
   return {
     at: new Date().toISOString(), text: said, from: letter.from || null, kind: data.kind, scam, status: scam ? null : statusAfter(data.kind, status), meaning: plainPauses(data.meaning), quote: data.quote,
-    interview, test, hear_by: scam ? null : data.hear_by, answer_by: scam ? null : data.answer_by ?? null, ...(!scam && data.answer_by && data.answer_at && { answer_at: data.answer_at }), asks: scam ? [] : data.asks.map(plainPauses), against, answer: data.answer && !scam, clash: scam ? null : dayClash(data.interview?.date ?? data.test?.date, said), kept: null,
+    interview, test, hear_by: scam ? null : data.hear_by, answer_by: scam ? null : data.answer_by ?? null, ...(!scam && data.answer_by && data.answer_at && { answer_at: data.answer_at }), asks: scam ? [] : data.asks.map(plainPauses), against, answer: data.answer && !scam, clash: scam ? null : [data.interview?.date ?? data.test?.date, ...(data.interview?.times ?? []).map(({ date }) => date)].map((day) => dayClash(day, said)).find(Boolean) ?? null, kept: null,
   };
 }
 
@@ -171,8 +180,10 @@ export async function answerReply(n, kit, step, { text: received, wrong, instead
   if (!reply.answer) return;
   step('Writing your answer');
   const { clash } = await here();
-  const message = await writeMessage({ job: { ...kit, ...without(kit, instead), clash, against: reply.against }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, purpose: 'reply', channel: 'Email', received: reply.text, ask });
-  saveKit(n, ({ messages = [] }) => ({ messages: [{ ...message, logged: sent.length }, ...messages] }));
+  const asRead = (now) => now?.replies?.find((entry) => entry.at === reply.at)?.interview;
+  const message = await writeMessage({ job: { ...kit, ...without(kit, instead), clash, against: reply.against, choice: asRead(loadKit(n)) }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, purpose: 'reply', channel: 'Email', received: reply.text, ask });
+  // They may have picked a time while I wrote. When none works for them, the answer that says so is on its way.
+  saveKit(n, (now) => (asRead(now)?.none && !message.none ? {} : { messages: [{ ...withTime(message, asRead(now)?.picked), logged: sent.length }, ...(now.messages ?? [])] }));
 }
 
 const rowOf = (n, root) => loadTrackerRows(root).rows.find((entry) => Number(entry.report?.match(/\[(\d+)\]/)?.[1]) === Number(n));
@@ -185,25 +196,28 @@ function carriedOver(before, now) {
   return { ...now, minutes: now.minutes ?? before.minutes, link: now.link ?? before.link, round: now.round ?? before.round, round_name: now.round_name ?? before.round_name, with: now.with.length ? now.with : before.with, notes: now.notes.length ? now.notes : before.notes };
 }
 
-/** Save what a message set: the interview, the test and the day to write again. The status is saved apart, through the tracker's own route. */
-export async function keepReply(n, at, { date = null, time = null } = {}, root = getCallbackRoot()) {
+/** Save what a message set: the interview, the test and the day to write again. `none`: none of the times they offer works. The status is saved apart, through the tracker's own route. */
+export async function keepReply(n, at, { date = null, time = null, none = false } = {}, root = getCallbackRoot()) {
   const kit = loadKit(n, root);
   const read = kit?.replies?.find((entry) => entry.at === at);
   if (!read) throw new Error('That message is no longer here. Paste it again.');
   // The day as they left it on the screen, which may not be the one I read.
   const part = read.interview ? 'interview' : 'test';
-  const reply = read[part] && date ? { ...read, [part]: { ...read[part], ...momentOf({ date, time, zone: null }, resolveDisplayZone().zone, part === 'test') } } : read;
+  const picked = date && read.interview?.times?.find((one) => one.on === date && one.at === time);
+  const set = none ? { none } : picked ? { on: picked.on, at: picked.at, starts: picked.starts, picked: picked.theirs } : date ? momentOf({ date, time, zone: null }, resolveDisplayZone().zone, part === 'test') : null;
+  const reply = read[part] && set ? { ...read, [part]: { ...read[part], ...set } } : read;
   const row = rowOf(n, root);
   if (reply.hear_by && reply.kind !== 'rejection' && row) await waitFor(row, reply.hear_by, root);
   else if (kit.hear_by && row && reply.status) await clearNextPin(Number(row.num), { followupsPath: path.join(root, 'data', 'follow-ups.md') });
   if (reply.test) await addTest(n, reply.test, root);
   const { on, off, was, link } = reply.interview ?? {};
   const ahead = kit.interview_on >= localToday();
-  return saveKit(n, {
-    replies: loadKit(n, root).replies.map((entry) => (entry.at === at ? { ...reply, kept: new Date().toISOString() } : entry)),
+  return saveKit(n, (now) => ({
+    replies: now.replies.map((entry) => (entry.at === at ? { ...reply, kept: new Date().toISOString() } : entry)),
+    ...(picked && now.messages && { messages: now.messages.map((message) => (message.at > at ? withTime(message, picked.theirs) : message)) }),
     ...(on ? { interview_on: on, interview: carriedOver(kit.interview, reply.interview) } : off && ahead && (!was || was === kit.interview_on) ? { interview_on: null, interview: null } : link && ahead && kit.interview ? { interview: { ...kit.interview, link } } : {}),
     ...(reply.hear_by || reply.status ? { hear_by: reply.hear_by } : {}), // a receipt leaves an earlier promise standing
-  }, root);
+  }), root);
 }
 
 /**

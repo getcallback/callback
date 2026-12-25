@@ -25,6 +25,18 @@ test('a note asking for news knows what happened, and never has a gap in it', as
   assert.equal((await asked('thank_you', 'Hello Mina,\n\nThank you. I can talk on [Tuesday 29 or Thursday 31, and the times].'))[1], null, 'a gap claims nothing');
 });
 
+test('an answer to several times leaves one gap for the one they pick, then says it, and asks for others when none works', async () => {
+  const times = [{ on: '2027-01-06', at: '15:30', theirs: 'Wednesday 6 January at 16:30 London time' }];
+  const about = async (choice, body) => { let said; const made = await writeMessage({ job: { company: 'Sol', title: 'AI Engineer', choice: { times, ...choice } }, purpose: 'reply', channel: 'Email', received: 'Could you do Wednesday 6 January at 4:30 pm?', ask: async ({ prompt, check }) => { said = [prompt, check({ subject: null, note: null, body })]; return { subject: null, body }; } }); return [...said, made]; };
+  assert.equal((await about({}, 'Hello,\n\n[the time you pick] works for me.'))[1], null);
+  assert.match((await about({}, 'Hello,\n\nWednesday works for me.'))[1], /\[the time you pick\], exactly once/);
+  const [prompt, wrong] = await about({ picked: times[0].theirs }, 'Hello,\n\nWednesday 6 January at 16:30 London time works for me.');
+  assert.match(prompt, /takes Wednesday 6 January at 16:30 London time\. Say yes/);
+  assert.equal(wrong, null);
+  assert.match((await about({ none: true }, 'Hello,\n\nNone of these times works for me.'))[1], /Ask for others/);
+  assert.equal((await about({ none: true }, 'Hello,\n\nNone of these works for me. Could we do [times that suit you]?'))[2].none, true);
+});
+
 test('an answer knows what the company wrote before, and never a scam', async () => {
   let asked;
   const job = { company: 'Quillstack', title: 'AI Engineer', replies: [{ text: 'Can we talk on Monday?' }, { text: 'The team is six people.' }, { text: 'Pay a fee first.', scam: true }] };

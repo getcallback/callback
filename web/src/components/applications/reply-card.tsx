@@ -9,7 +9,7 @@ import { Note } from "@/components/ui/note";
 import type { Application, Interview, Reply } from "@/lib/agent/types";
 import { statusName } from "@/lib/statuses.mjs";
 import { useDraft } from "@/lib/use-draft";
-import { Band, clock, onDay, send } from "./band";
+import { Band, callWords, clock, onDay, send } from "./band";
 
 function headline({ kind, scam, interview, test }: Reply, company: string) {
   if (scam) return `A message from ${company} reads like a job scam.`;
@@ -62,8 +62,25 @@ export function OnHold({ n, company, reply, why, saving, onLetGo, onDone }: { n:
   );
 }
 
+/** The times they offer. One press says yes to one, here, in the answer and in what I plan around it. */
+const Times = ({ times, disabled, onPick }: { times: NonNullable<Application["times"]>; disabled: boolean; onPick: (time: { on: string; at: string }) => void }) => (
+  <div className="max-w-field">
+    <h3 className="text-sm font-semibold">Pick a time</h3>
+    <ul className="mt-2 space-y-2">
+      {times.map((time) => (
+        <li key={`${time.on} ${time.at}`}>
+          <Button variant="secondary" disabled={disabled} onClick={() => onPick(time)} className="h-auto min-h-11 w-full flex-wrap justify-between gap-x-4 gap-y-0 py-2 text-left">
+            <span>{callWords(time.on, time.at)}</span>
+            {(time.taken || time.theirs.endsWith(" time")) && <span className="text-sm font-normal text-quiet">{time.taken ? `You meet ${time.taken} then` : time.theirs.split(" at ")[1]}</span>}
+          </Button>
+        </li>
+      ))}
+    </ul>
+  </div>
+);
+
 /** What they wrote, read and waiting for one press. */
-export function ReplyCard({ n, company, reply, clash, status, onStatus, onDone }: { n: string; company: string; reply: Reply; clash: Application["clash"]; status: string; onStatus: (next: string) => Promise<boolean>; onDone: () => void }) {
+export function ReplyCard({ n, company, reply, clash, times, status, onStatus, onDone }: { n: string; company: string; reply: Reply; clash: Application["clash"]; times: Application["times"]; status: string; onStatus: (next: string) => Promise<boolean>; onDone: () => void }) {
   const set = reply.interview ?? reply.test;
   const [[date, time], setWhen] = useState([set?.on ?? "", set?.at ?? ""]);
   const [changing, setChanging] = useState(false);
@@ -75,14 +92,15 @@ export function ReplyCard({ n, company, reply, clash, status, onStatus, onDone }
   const [saving, setSaving] = useState(false);
   const calendar = Boolean(reply.interview && date && time && !clash);
   const moves = reply.status && reply.status !== status ? statusName(reply.status) : null;
-  const keep = async () => {
+  /** `picked`: one of the times they offer. `none`: no time they offer works, so the answer asks for others. */
+  const keep = async ({ picked, none }: { picked?: { on: string; at: string }; none?: boolean } = {}) => {
     setSaving(true);
     const moved = !moves || (await onStatus(reply.status!));
-    const wrong = moved ? await send(`/api/applications/${n}/reply`, "POST", { at: reply.at, ...(changing ? { date, time } : {}) }) : null;
+    const wrong = moved ? await send(`/api/applications/${n}/reply`, "POST", { at: reply.at, none, ...(picked ? { date: picked.on, time: picked.at } : changing ? { date, time } : {}) }) ?? (none ? await askAgent("message", n, `${company}: draft a message`, { purpose: "reply", channel: "Email", received: reply.text }) : null) : null;
     setSaving(false);
     setProblem(wrong);
     if (!moved || wrong) return;
-    if (calendar) window.location.assign(`/api/applications/${n}/calendar`);
+    if (calendar && !picked) window.location.assign(`/api/applications/${n}/calendar`);
     onDone();
   };
   const drop = async () => {
@@ -116,6 +134,7 @@ export function ReplyCard({ n, company, reply, clash, status, onStatus, onDone }
       {reply.against && reply.against.length > 0 && <Note title="This goes against what you told me.">{reply.against.map((line) => <p key={line}>{line}</p>)}</Note>}
       {clash && <Overlap clash={clash} />}
       {reply.clash && <Note title="Their date does not add up.">{reply.clash}</Note>}
+      {times && <Times times={times} disabled={saving} onPick={(picked) => keep({ picked })} />}
       {set && changing && (
         <div className="flex max-w-field gap-3">
           <Field label="Day" className="flex-1"><Input type="date" value={date} onChange={(e) => setWhen([e.target.value, time])} /></Field>
@@ -125,12 +144,13 @@ export function ReplyCard({ n, company, reply, clash, status, onStatus, onDone }
       {failed && <Note kind="problem" title={failed} />}
       <div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="primary" disabled={saving} onClick={keep}>{saving ? "Saving" : calendar ? "Save it and add it to my calendar" : reply.status || set ? "Save it" : "Got it"}</Button>
-          {set && !changing && <Button variant="ghost" onClick={() => setChanging(true)}>{set.on ? "Change the day" : "Set the day"}</Button>}
+          {times ? <Button variant="ghost" disabled={saving} onClick={() => keep({ none: true })}>{saving ? "Saving" : "None of these work"}</Button>
+            : <Button variant="primary" disabled={saving} onClick={() => keep()}>{saving ? "Saving" : calendar ? "Save it and add it to my calendar" : reply.status || set ? "Save it" : "Got it"}</Button>}
+          {set && !times && !changing && <Button variant="ghost" onClick={() => setChanging(true)}>{set.on ? "Change the day" : "Set the day"}</Button>}
           {reply.scam ? <NotTheirs n={n} company={company} reply={reply} variant="ghost" saving={saving} onDone={onDone} onProblem={setProblem} />
             : <Button variant="ghost" disabled={saving} onClick={() => setFixing(true)}>Something is wrong</Button>}
         </div>
-        <p className="mt-3 text-sm text-quiet">{reply.answer ? "Next comes your answer to them. " : moves ? `This then says “${moves}”. ` : ""}They wrote &ldquo;{reply.quote}&rdquo;</p>
+        <p className="mt-3 text-sm text-quiet">{times ? "The time you pick goes into your answer. " : reply.answer ? "Next comes your answer to them. " : moves ? `This then says “${moves}”. ` : ""}They wrote &ldquo;{reply.quote}&rdquo;</p>
       </div>
     </Band>
   );

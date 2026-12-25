@@ -35,6 +35,31 @@ test('an invite becomes a day, a time here, a link and what to have ready', asyn
   assert.equal(reply.clash, null);
 });
 
+test('they offer three times, one press picks one, and it stands in the answer in the words of the company', async () => {
+  const said = 'Hi Tara,\nWe would like to meet you. Could you do Wednesday 6 January at 10:00, Thursday 7 January at 16:30 or Friday 1 January at 9:00, London time?\nImran';
+  const offer = { date: null, time: null, zone: 'Europe/London', minutes: 45, round: 'manager', with: ['Imran'], times: [{ date: '2027-01-06', time: '10:00' }, { date: '2027-01-07', time: '16:30' }, { date: '2027-01-01', time: '09:00' }] };
+  const made = { ...nothing, kind: 'interview', meaning: 'They want to meet you.', quote: 'We would like to meet you', interview: offer, answer: true };
+  const reply = await read(said, made);
+  assert.deepEqual(reply.interview.times.map(({ on, at, theirs }) => [on, at, theirs]), [['2027-01-06', '15:30', 'Wednesday 6 January at 10:00 London time'], ['2027-01-07', '22:00', 'Thursday 7 January at 16:30 London time']], 'the one that is over is left out');
+  assert.equal(reply.interview.on, null);
+  assert.match(checkReply({ ...made, interview: { ...offer, date: '2027-01-06', time: '10:00' } }, said), /`date` is null/);
+
+  const { n } = loadApplications(root).find((entry) => entry.company === 'Saltmarsh');
+  const { replies, messages, interview_on, interview } = loadKit(n, root);
+  const answer = { purpose: 'reply', at: '2027-01-02T10:00:00Z', body: 'Hello Imran,\n\n[the time you pick] works for me.\n\nTara' };
+  const fresh = () => saveKit(n, { replies: [{ ...reply, at: '2027-01-02T09:00:00Z' }], messages: [answer, { ...answer, at: '2027-01-01T10:00:00Z' }], interview_on: null, interview: null }, root);
+  fresh();
+  await keepReply(n, '2027-01-02T09:00:00Z', { date: '2027-01-07', time: '22:00' }, root);
+  const now = loadKit(n, root);
+  assert.deepEqual([now.interview_on, now.interview.at, now.interview.starts, now.interview.picked], ['2027-01-07', '22:00', '2027-01-07T16:30:00.000Z', 'Thursday 7 January at 16:30 London time']);
+  assert.match(now.messages[0].body, /^Hello Imran,\n\nThursday 7 January at 16:30 London time works for me\./);
+  assert.match(now.messages[1].body, /the time you pick/, 'an answer from before is left alone');
+  fresh();
+  await keepReply(n, '2027-01-02T09:00:00Z', { none: true }, root);
+  assert.deepEqual([loadKit(n, root).interview_on, loadKit(n, root).replies[0].interview.none], [null, true]);
+  saveKit(n, { replies, messages, interview_on, interview }, root);
+});
+
 test('one person on the call is not a panel, and two are', async () => {
   const said = 'Subject: Interview with Lumen Labs\n\nHi Tara,\nYou will speak with Asha Rao, Head of Data, and Noor Ashby on Wednesday 6 January at 10:00.';
   const notes = async (people) => (await read(said, { kind: 'interview', meaning: 'They want to meet you.', quote: 'You will speak with', interview: { date: '2027-01-06', time: '10:00', zone: null, minutes: null, round: null, with: people } })).interview.notes.join(' ');
@@ -278,7 +303,7 @@ test('from the day it goes out to the offer, Today and the application say who w
 
   await setStatus(row, 'Applied');
   assert.deepEqual(await now(), [them('You applied today'), 'Wait, then follow up', 'Write to Imran Vale at Quillstack.', false]);
-  on(8);
+  on(9); // a week, and the weekend it may end on
   await draft('follow_up');
   assert.deepEqual(await now(), [them(`You applied ${words(0)}`), 'Follow up', `Your follow-up to ${company} is ready.`, true]);
   send('Your follow-up');
@@ -301,13 +326,13 @@ test('from the day it goes out to the offer, Today and the application say who w
   send('Your thank-you');
   assert.deepEqual(await now(), [them('You wrote today'), 'Wait for their answer', 'Nothing needs you today.', false]);
 
-  on(18);
+  on(20);
   await draft('chase');
   assert.deepEqual(await now(), [them(`You wrote ${words(14)}`), 'Ask for news', `Your note to ${company} is ready.`, true]);
   send('Asking for news');
-  on(20);
+  on(21);
   await wrote({ kind: 'receipt' });
-  assert.equal((await now())[0], them(`You wrote ${words(18)}`), 'an automatic note is no word from them');
+  assert.equal((await now())[0], them(`You wrote ${words(20)}`), 'an automatic note is no word from them');
   await wrote({ kind: 'question', hear_by: date(25) });
   assert.equal((await now())[0], them(`They said they would write by ${words(25).replace('on ', '')}`));
 
