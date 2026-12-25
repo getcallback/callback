@@ -1,0 +1,17 @@
+# What comes from where
+
+The [README](README.md#credits) says what Callback is built on, and [LICENSE](LICENSE) covers all of its code. These parts come from others, under their own licences:
+
+| Part | From | Licence |
+|---|---|---|
+| `templates/fonts/` | Barlow, by its authors | SIL Open Font License, in `templates/fonts/barlow-OFL.txt` |
+| `engine/posting-guard.mjs` and `engine/robots-check.mjs` | Rewritten from [ai-job-search](https://github.com/MadsLorentzen/ai-job-search) by Mads Lorentzen | MIT, in `engine/robots-check.mjs` |
+
+The packages Callback installs keep their own licences. These two are the ones interview practice is built on:
+
+| Package | What it does here | Licence |
+|---|---|---|
+| [Pyodide](https://pyodide.org) | Runs the Python and SQL written in interview practice, on this computer | [MPL 2.0](https://github.com/pyodide/pyodide/blob/main/LICENSE) |
+| [CodeMirror](https://codemirror.net) | The box you write code in | [MIT](https://github.com/codemirror/dev/blob/main/LICENSE) |
+
+Callback uses [Claude Code](https://claude.com/claude-code), which you install and sign in to yourself. It is not part of this repository, and Anthropic does not endorse Callback.

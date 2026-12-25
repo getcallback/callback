@@ -1,0 +1,214 @@
+# Personal data (user fills these)
+cv.md
+article-digest.md
+# A CV exported or saved at the repo root (cv.pdf, resume.docx). The repo
+# tracks no PDF or DOCX anywhere; the rules are root-anchored so a fixture or
+# doc added under a subdirectory later is not silently ignored. The
+# brackets match any casing (CV.PDF), which git compares case-sensitively on a
+# case-sensitive filesystem.
+/*.[pP][dD][fF]
+/*.[dD][oO][cC][xX]
+local/
+# Data-root marker (DATA_CONTRACT.md "Custom Data Directory"). It holds a path
+# on this machine only, so committing it would point every other clone at a
+# directory that does not exist there.
+/.callback-data
+# Everything under data/ is generated or personal at runtime — only .gitkeep
+# placeholders are tracked (verify with `git ls-files data/`). A blanket rule
+# means a new generated file (e.g. a future log/cache addition) is covered
+# for every user automatically, with no per-filename .gitignore update needed.
+# Match the root entry itself as well as its contents: the user data root may
+# be a symlink to storage outside the checkout, which child globs cannot reach.
+/data
+!/data/
+data/*
+!data/.gitkeep
+!data/offers/
+!data/parser-output/
+# Received offers/contracts, promise notes, prep reports (PII — never commit)
+data/offers/*   
+!data/offers/.gitkeep
+data/parser-output/**
+!data/parser-output/**/
+!data/parser-output/.gitkeep
+!data/parser-output/**/.gitkeep
+reports/*.md
+# Single-level glob above misses subdirectories (e.g. reports/superseded/).
+reports/**/*.md
+# The two globs above cover markdown only, but anything else in reports/ is
+# the same evaluation: an exported PDF or HTML copy, a superseded/ folder of
+# them.
+reports/*
+!reports/.gitkeep
+/output
+!/output/
+output/*
+!output/.gitkeep
+# batch/ holds files Callback makes on its way, which can carry a person's CV.
+batch/*
+# No trailing slash, so git descends into the directory.
+!batch/tracker-additions
+# tracker-additions never had a blanket child rule, only the **/*.tsv one below,
+# so a non-.tsv file dropped straight into it was stageable.
+batch/tracker-additions/*
+batch/batch-state.tsv
+batch/batch-state-recovery.d/
+batch/batch-input.tsv
+batch/tracker-additions/**/*.tsv
+!batch/tracker-additions/.gitkeep
+# Worker scratch: prefetched JD text plus whatever compile cache the worker CLI
+# drops here. Fetched postings are user data — never stage them.
+batch/tmp/
+/jds
+!/jds/
+jds/*
+!jds/.gitkeep
+
+# Personal documents — never commit scans or copies of these (PII).
+# Catches common identity/credential filenames so they can't be staged by accident.
+*passport*
+*diploma*
+*简历*
+*学位*
+*成绩单*
+
+# Interview prep (accumulated STAR+R stories — user data)
+interview-prep/*
+!/interview-prep/
+!interview-prep/.gitkeep
+
+# Writing samples (user's personal files — never committed)
+/writing-samples
+
+# User config and customization (never auto-updated)
+config/profile.yml
+config/cv-facts.json
+config/benchmarks.yml
+portals.yml
+modes/_profile.md
+modes/_custom.md
+modes/_brief.md
+voice-dna.md
+
+# Secrets (never commit — use .env.example as template)
+.env
+# Universal safety net — protects ALL checkouts/branches, incl. untracked subprojects
+# (e.g. web/ before it graduates to main). Never commit local env files or TS build caches.
+**/.env.local
+**/.env*.local
+**/*.tsbuildinfo
+
+# Generated
+.resolved-prompt-*
+node_modules
+bun.lock
+# Working copy the test suite makes under the repo root (test-all.mjs
+# `mkdtempSync(join(ROOT, '.tmp-script-test-'))`). A clean run deletes it; a
+# run interrupted mid-way leaves ~650MB of duplicated repo behind, which a
+# reflexive `git add .` would then stage as ~1000 new files.
+.tmp-script-test-*/
+
+# Report-number reservation sentinels (ephemeral, created by reserve-report-num.mjs)
+reports/*-RESERVED.md
+
+# Backup files. Two shapes exist: `{file}.bak` (tracker-utils.mjs) and `{file}.bak-{ISO timestamp}`
+# (web/src/lib/core/safe-write.ts). A plain `*.bak` glob misses the timestamped
+# form, which for cv.md or portals.yml leaves a file holding the same PII as the
+# original sitting untracked in the repo root. Trailing `*` covers both.
+*.bak*
+
+# Atomic-write temp files, the sibling of the backups above and from the same
+# two writers: `.{name}.{pid}.{ts}.{uuid}.tmp` (tracker-utils.mjs
+# writeFileAtomic, web/src/lib/core/safe-write.ts atomicWrite). They exist only
+# between the write and the rename — but a rename that throws (Windows
+# destination-handle contention, ENOSPC, a read-only mount) leaves one behind
+# holding a byte-for-byte copy of cv.md / profile.yml / portals.yml, under a
+# name the `*.bak*` rule does not match. Same PII, same reflexive `git add .`.
+*.tmp*
+
+# The tracker and its follow-ups file in the LEGACY ROOT LAYOUT. resolveTrackerPath()
+# documents its own fallback chain — CALLBACK_TRACKER > <root>/data/applications.md
+# > <root>/applications.md — and that third entry is a supported install shape, not a
+# mistake. data/ is covered by the blanket rule at the top of this file; the root
+# spelling was not covered by anything.
+#
+# The content is the user's whole job search: company, role, score, status, notes.
+# cv.md, portals.yml, article-digest.md and voice-dna.md are all ignored at the root
+# already, and an earlier change ignores the derived .db index on the argument that it "holds the
+# same PII as the tracker" — while the tracker itself sat beside it, unignored.
+#
+# Unanchored, like the .db rule below and for the same reason: getCallbackRoot()
+# resolves a relative CALLBACK_ROOT (or .callback-data marker) against the
+# codebase directory, so a data root configured as `career-data` puts these inside
+# the checkout, where an anchored rule would not reach them. The test fixtures
+# that share these names stay tracked via the `!tests/fixtures/**` rule further down,
+# which is a later pattern and therefore wins.
+applications.md
+follow-ups.md
+
+# A database holds the same personal details as the tracker it was made from.
+*.db
+*.db-wal
+*.db-shm
+
+# OS
+.DS_Store
+*.mov
+*.mp4
+
+# IDE-specific local config
+.idea/
+.vscode/
+
+# direnv local environment cache (machine-local, never shared)
+.direnv/
+
+# CLI-specific local config
+.claude/settings.local.json
+.claude/memory/
+.opencode/settings.local.json
+.opencode/memory/
+# OpenCode project config (often holds personal MCP/model/per-machine prefs).
+opencode.json
+# Claude Code project-level MCP server config — commonly ends up holding
+# personal server credentials once a user adds
+# an MCP server, same risk class as .env.
+.mcp.json
+
+# Playwright MCP server run artifacts (ephemeral, machine-local)
+.playwright-mcp/
+test-results/
+playwright-report/
+
+# Planning (local scratchpad)
+plan/
+
+# Web — runtime cache/history the dashboard writes locally; nothing here is tracked.
+.callback-web/
+
+# Fictional test data. Re-include it past the unanchored user-layer patterns
+# above (cv.md, portals.yml).
+!tests/fixtures/**
+
+# An older version kept private details, tokens and plugins here. Nothing reads them now, but the files may still be there.
+config/privacy.yml
+config/plugins.yml
+.pii-token-map.json
+plugins.local/
+
+# Their own documents: a CV, diplomas, references. Never commit them.
+/documents
+
+# User folders under data/, whose names match the scaffold rules above.
+data/jds/
+data/output/
+data/documents/
+data/interview-prep/
+
+# Web UI local runtime and environment
+.callback.env
+**/.callback.env
+.callback/
+.next/
+web/.next/
+web/out/

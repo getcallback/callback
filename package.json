@@ -1,0 +1,36 @@
+{
+  "name": "callback",
+  "version": "0.20.0",
+  "description": "A job search agent that runs on your own computer: it finds jobs, judges how well you fit, prepares every application, and never sends one",
+  "private": true,
+  "engines": {
+    "node": "^22.19.0 || >=23.4.0"
+  },
+  "scripts": {
+    "doctor": "node engine/doctor.mjs",
+    "lint": "node scripts/check-syntax.mjs",
+    "scan": "node engine/scan.mjs",
+    "scan:full": "node engine/scan-ats-full.mjs",
+    "validate:portals": "node engine/validate-portals.mjs",
+    "verify:portals": "node engine/verify-portals.mjs",
+    "jd-archive": "node engine/check-jd-archive.mjs",
+    "archive": "node engine/archive-posting.mjs",
+    "postinstall": "node -e \"process.exit(['','0','false'].includes((process.env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD||'').toLowerCase())?1:0)\" || npx playwright install chromium || npx playwright install chromium || node -e \"console.warn('\\ncallback: could not install Playwright Chromium. Everything else is installed; PDF generation and browser checks need it. Run: npx playwright install chromium')\""
+  },
+  "keywords": [
+    "ai",
+    "job-search",
+    "career",
+    "agent",
+    "claude",
+    "local-first"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "dotenv": "^18.0.4",
+    "js-yaml": "^5.3.0",
+    "pdfjs-dist": "6.5.438",
+    "playwright": "1.65.2",
+    "undici": "^8.13.1"
+  }
+}
