@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, oneEach, oraclePost, readPost, saysClosed, waitingJobs, worthAnotherTry, sortTitles } from '../../agent/read-jobs.mjs';
@@ -211,4 +211,10 @@ test('a page where no post was found is closed when it says so, read when the po
   assert.equal((await fetchPost(link, 'AI Engineer', () => ({ text: `Job type: Full time\nPosted: 2026-12-10\n\n${post}`, at: link }))).posted, '2026-12-10', 'the day above the post needs no second look');
   assert.deepEqual(await fetchPost(link, 'AI Engineer', page(`${post}\n…\n${post}`)), {}, 'half a post could hide the line that rules it out');
   assert.deepEqual(await fetchPost(link, 'AI Engineer', page('Checking your browser', 'https://apply.example.com/check')), {}, 'a bot check says nothing about the job');
+});
+
+test('the signs of a scam are listed once, in the prompt, with what is no sign', () => {
+  const prompt = readFileSync(new URL('../../agent/prompts/read-job.md', import.meta.url), 'utf8');
+  for (const said of ['a cheque to pass on', 'other people to bring in', 'pay that does not fit the work', 'a short take-home task', 'checks after an offer']) assert.ok(prompt.includes(said), said);
+  assert.match(readFileSync(new URL('../../agent/read-jobs.mjs', import.meta.url), 'utf8'), /scam_sign: nullable\('string'\),/, 'a second list in the schema has to be kept in step by hand');
 });

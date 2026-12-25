@@ -89,7 +89,7 @@ const READ_SCHEMA = {
     dealbreakers: { type: 'array', items: quoted },
     no_real_opening: nullable('string'), asks_for_money: nullable('string'), off_platform_contact: nullable('string'),
     aimed_at_ai: nullable('string'),
-    scam_sign: { type: ['string', 'null'], description: 'The one passage, copied exactly from the post, that shows a stranger could be after the applicant rather than hiring them. It wants something an employer has no business wanting at this stage: their money, accounts, codes, identity or bank papers, original certificates, a bond, weeks of unpaid work, software run on their computer, or other people brought in. Or it skips what a real employer does: an interview in person or by voice, or pay that fits the work. Null when there is none. A warning about scams, a paid trial, a short take-home task, checks after an offer, and words about the product itself are not signs' },
+    scam_sign: nullable('string'),
     other_employer: { type: ['string', 'null'], description: 'The exact words that describe a different company as the employer, when the post was copied from somebody else and their name was left in. Null for a parent company, a brand of the same group, a client, a partner or a product' },
     ask_first: { type: 'array', maxItems: 3, items: { type: 'string' } },
     fit: { type: 'object', additionalProperties: false, required: ['work', 'skills', 'level', 'place', 'company'], properties: { work: rating, skills: rating, level: rating, place: rating, company: rating } },
