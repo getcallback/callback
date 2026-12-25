@@ -84,14 +84,14 @@ test('when the work cannot be written down, nothing new begins, and the queue is
   const pid = path.join(root, 'data', 'work', 'worker.pid');
   const [held, begun] = [[], []];
   const work = async ({ id, subject }) => {
-    begun.push(subject);
+    const first = begun.push(subject) === 1; // all were added in the same moment, so any of them may be the first
     await new Promise((done) => setTimeout(done, 10));
-    if (subject === 'a') { rmSync(path.join(root, 'data', 'work', `${id}.json`)); mkdirSync(path.join(root, 'data', 'work', `${id}.json`)); return; } // so it cannot be saved, as on a full disk
+    if (first) { rmSync(path.join(root, 'data', 'work', `${id}.json`)); mkdirSync(path.join(root, 'data', 'work', `${id}.json`)); return; } // so it cannot be saved, as on a full disk
     await new Promise((done) => setTimeout(done, 40));
     held.push(existsSync(pid));
   };
   await assert.rejects(runQueue(work, root, { idleMs: 1 }), { code: 'EISDIR' });
-  assert.deepEqual([begun.sort(), held, existsSync(pid)], [['a', 'b', 'c', 'd', 'e'], [true, true, true, true], false]);
+  assert.deepEqual([begun.length, held, existsSync(pid)], [5, [true, true, true, true], false]);
 });
 
 test('work that met a full disk goes on when there is room again, and after three times it says what is wrong', async (t) => {

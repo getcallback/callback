@@ -376,7 +376,7 @@ test('every kind of question can be answered and taken back, and changes the rea
       assert.deepEqual(applications.find((a) => a.n === n).in_hand, { company: offer.company, by: offer.answer_by });
       assert.equal(listWork(root).some((item) => item.subject === n && item.input?.purpose === 'sooner'), !later, company);
     }
-    const [first] = q.to.all.filter(({ later }) => !later);
+    const [first] = q.to.all.filter(({ n, later }) => !later && !applications.find((a) => a.n === n).test); // a test with its last hours running comes before the note
     assert.equal(applications.find((a) => a.n === first.n).next, 'Ask them to answer faster');
     assert.equal(openQuestions({ applications: applications.map((a) => (a.n === offer.n ? { ...a, status: 'Discarded' } : a)), jobs: [] }, root).some((other) => other.kind === 'sooner'), false, 'and only while there is an offer');
     await takeBack(q.id, root);

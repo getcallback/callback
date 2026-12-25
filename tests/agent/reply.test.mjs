@@ -201,7 +201,7 @@ test('an answer I wrote is owed until it goes out, and settles nothing once the 
   const at = (days) => localToday(new Date(Date.now() + days * 86_400_000));
   const now = async (interview_on, over = {}) => { saveKit(n, { interview_on, messages: [{ purpose: 'reply', body: 'x', channel: 'Email', at: new Date().toISOString() }], ...over }, root); const { owes, next } = (await applicationsNow(root)).find((entry) => entry.n === n); return [owes, next]; };
   assert.deepEqual(await now(at(4)), [true, 'Reply to them']);
-  assert.deepEqual(await now(at(0), { interview: { on: at(0), at: '23:00' } }), [true, 'Practise for the interview']);
+  assert.deepEqual(await now(at(0), { interview: { on: at(0), at: '23:59', starts: new Date(new Date().setHours(23, 59)).toISOString() } }), [true, 'Practise for the interview']);
   assert.deepEqual(await now(at(-1), { messages: [{ purpose: 'reply', body: 'x', channel: 'Email', at: new Date(Date.now() - 3 * 86_400_000).toISOString() }] }), [false, 'Thank them']);
   assert.deepEqual(await now(at(4), { messages: [{ purpose: 'intro', body: 'x', channel: 'Email', at: new Date().toISOString() }] }), [false, 'Practise for the interview']);
 });
