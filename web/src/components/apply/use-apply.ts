@@ -1,0 +1,76 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ApplyState } from "@/lib/apply/types";
+import { STOPPED } from "@/lib/stopped";
+
+type Action = { do: "open" | "fill" | "show" | "close" | "leave" } | { do: "answer"; id: string; value: string };
+const RESTING = ["ready", "filled", "stopped"];
+
+const send = (n: string, action: Action) =>
+  fetch(`/api/apply/${n}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(action), keepalive: action.do === "leave" });
+
+/** Follows the form the server has open, and opens it when there is none. Leaving the page closes it. */
+export function useApply(n: string) {
+  const [state, setState] = useState<ApplyState | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const look = useRef(() => {});
+  const done = useRef(false);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    let here = true;
+    done.current = false;
+    look.current = async () => {
+      clearTimeout(timer);
+      if (!here || done.current) return;
+      let next: ApplyState | null = null;
+      try {
+        next = ((await (await fetch(`/api/apply/${n}`, { cache: "no-store" })).json()) as { state: ApplyState | null }).state;
+        if (!next && here && !done.current) next = ((await (await send(n, { do: "open" })).json()) as { state: ApplyState | null }).state;
+        if (here) {
+          if (next) setState(next);
+          setProblem((old) => (old === STOPPED ? null : old));
+        }
+      } catch {
+        if (here) setProblem(STOPPED);
+      }
+      clearTimeout(timer);
+      if (here && !done.current) timer = setTimeout(look.current, next && RESTING.includes(next.phase) ? 10_000 : 1_000);
+    };
+    const leave = () => void send(n, { do: "leave" }).catch(() => {});
+    const back = (event: PageTransitionEvent) => event.persisted && look.current();
+    look.current();
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("pageshow", back);
+    return () => {
+      here = false;
+      clearTimeout(timer);
+      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("pageshow", back);
+      leave();
+    };
+  }, [n]);
+
+  /** One at a time and in order, so an answer is saved before the form is filled. Resolves to what went wrong, or null. */
+  const act = useCallback((action: Action): Promise<string | null> => {
+    const turn = queue.current.then(async () => {
+      if (action.do === "close") done.current = true;
+      try {
+        const res = await send(n, action);
+        const body = (await res.json()) as { state?: ApplyState | null; error?: string };
+        if (!res.ok) return body.error ?? "That did not work. Try again.";
+        if (body.state) setState(body.state);
+        look.current();
+        return null;
+      } catch {
+        return STOPPED;
+      }
+    });
+    queue.current = turn;
+    return turn;
+  }, [n]);
+
+  return { state, problem, setProblem, act };
+}

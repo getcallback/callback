@@ -1,0 +1,204 @@
+// The apply page's server side, from opening the form to handing it over. Everyone here is made up.
+//
+// Run from web/: node --experimental-strip-types --test tests/lib/apply-run.test.mjs
+// With a real browser and a form served from this machine: APPLY_UPLOAD_BROWSER_TEST=1 in front.
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { register } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, before, beforeEach, describe, test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import "../helpers/web-ts-alias-loader.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const session = pathToFileURL(join(here, "../../src/lib/apply/session.ts")).href;
+
+// Everything real except how the form is opened: the URL guard rightly refuses this machine's own addresses.
+register(`data:text/javascript,${encodeURIComponent(`
+  const opener = 'export * from ${JSON.stringify(session)}; export const openSession = (...args) => globalThis.__openForm(...args);';
+  export function resolve(specifier, context, nextResolve) {
+    if (specifier === "server-only") return { url: "data:text/javascript,", shortCircuit: true };
+    if (specifier === "./session" && context.parentURL?.endsWith("/run.ts")) return { url: "data:text/javascript," + encodeURIComponent(opener), shortCircuit: true };
+    return nextResolve(specifier, context);
+  }
+`)}`, import.meta.url);
+
+process.chdir(join(here, "../..")); // the app finds the engine from the folder it runs in
+const root = mkdtempSync(join(tmpdir(), "apply-run-"));
+const CV = "output/cv-ada-test.pdf";
+const answers = [{ question: "Why do you want to work here?", answer: "Your forms\nare honest.", needs_you: false, options: [] }, { question: "What is your expected pay?", answer: "What the role pays", needs_you: false, options: [] }];
+const kitFile = join(root, "data/applications/007.json");
+const before_env = { root: process.env.CALLBACK_ROOT, path: process.env.PATH };
+for (const dir of ["config", "data/applications", "output", "bin"]) mkdirSync(join(root, dir), { recursive: true });
+writeFileSync(join(root, "config/profile.yml"), "candidate:\n  full_name: Ada Person\n  email: ada@example.test\nlocation:\n  city: Testville\n  needs_sponsorship: false\n");
+writeFileSync(join(root, "data/applications.md"), "| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|---|---|---|---|---|---|---|---|\n| 3 | 2026-01-01 | Acme | Test Engineer | 4.5/5 | Evaluated | ✅ | [7](../reports/007-acme-2026-01-01.md) | |\n");
+writeFileSync(join(root, CV), "%PDF-1.4\n");
+writeFileSync(join(root, "bin/claude"), "#!/bin/sh\nexit 1\n", { mode: 0o755 }); // no real Claude, so matching by meaning fails and the page asks instead
+process.env.CALLBACK_ROOT = root;
+process.env.PATH = `${join(root, "bin")}:${process.env.PATH}`;
+after(() => {
+  if (before_env.root === undefined) delete process.env.CALLBACK_ROOT;
+  else process.env.CALLBACK_ROOT = before_env.root;
+  process.env.PATH = before_env.path;
+  rmSync(root, { recursive: true, force: true });
+});
+
+const { GET, POST } = await import("../../src/app/api/apply/[n]/route.ts");
+const params = Promise.resolve({ n: "7" });
+const post = async (body) => {
+  const res = await POST(new Request("http://localhost/api/apply/7", { method: "POST", body: JSON.stringify(body) }), { params });
+  return res.status === 204 ? null : { status: res.status, ...(await res.json()) };
+};
+const state = async () => (await (await GET(new Request("http://localhost/api/apply/7"), { params })).json()).state;
+async function until(...phases) {
+  for (;;) {
+    const now = await state();
+    if (phases.includes(now.phase)) return now;
+    assert.notEqual(now.phase, "stopped", JSON.stringify(now.stop));
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+  }
+}
+
+beforeEach(async () => {
+  await post({ do: "close" });
+  writeFileSync(kitFile, JSON.stringify({ n: "007", company: "Acme", url: "https://jobs.example.test/7", letter: "I build test forms.", answers, cv: { pdf: CV } }));
+});
+
+test("a site the app may not fill in stops with its name and everything to copy", async () => {
+  globalThis.__openForm = async () => ({ unsupported: { vendor: "workday", label: "Workday" }, message: "" });
+  await post({ do: "open" });
+  const { stop, copy, cv } = await until("stopped");
+  assert.deepEqual(stop, { code: "own-account", name: "Workday" });
+  assert.deepEqual(copy.map((row) => row.label).slice(-3), ["Letter", ...answers.map((a) => a.question)]);
+  assert.equal(cv.name, "Ada-Person-Test-Engineer-CV.pdf");
+});
+
+test("a site that keeps software out says so, not that they need an account there", async () => {
+  globalThis.__openForm = async () => ({ unsupported: { vendor: "refused", label: "LinkedIn" }, message: "" });
+  await post({ do: "open" });
+  assert.deepEqual((await until("stopped")).stop, { code: "refused", name: "LinkedIn" });
+});
+
+test("an engine error keeps its reason, and trying again starts over", async () => {
+  globalThis.__openForm = async () => { throw Object.assign(new Error("sign in first"), { code: "login-wall" }); };
+  await post({ do: "open" });
+  assert.equal((await until("stopped")).stop.code, "login-wall");
+  globalThis.__openForm = async () => { throw new Error("page.goto: net::ERR_NAME_NOT_RESOLVED"); };
+  assert.equal((await post({ do: "open" })).state.phase, "opening");
+  assert.equal((await until("stopped")).stop.code, "unreachable");
+});
+
+test("nothing is filled before the form is open, and no action submits", async () => {
+  assert.equal((await post({ do: "fill" })).status, 409);
+  assert.equal((await post({ do: "submit" })).status, 400);
+  assert.equal(await state(), null);
+});
+
+describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, concurrency: 1 }, () => {
+  let browser;
+  let page;
+  let server;
+  let submitted = 0;
+  before(async () => {
+    const html = readFileSync(join(here, "../fixtures/apply-form.html"));
+    server = createServer((req, res) => {
+      if (req.url === "/submitted") submitted += 1;
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(html);
+    });
+    await new Promise((resolve) => { server.listen(0, "127.0.0.1", resolve); });
+    const { chromium } = await import("playwright-core");
+    const { extractForm } = await import("../../src/lib/apply/extract.ts");
+    browser = await chromium.launch({ channel: "chrome", headless: true });
+    globalThis.__openForm = async (_url, onPageOpen) => {
+      const context = await browser.newContext();
+      context.setDefaultTimeout(2000);
+      page = await context.newPage();
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      onPageOpen();
+      const { title, fields } = await extractForm(page.mainFrame());
+      globalThis.__coApplySessions.set("local", { id: "local", url: page.url(), title, fields, context, page, frame: page.mainFrame(), createdAt: Date.now(), handoffHosts: [] });
+      return { id: "local", title, fields, issues: [] };
+    };
+  });
+  after(async () => {
+    await post({ do: "close" });
+    clearTimeout(globalThis.__coIdleTimer);
+    await browser.close();
+    server.close();
+  });
+
+  test("it fills in everything it knows, attaches the CV, and never presses Submit", async () => {
+    await post({ do: "open" });
+    let now = await until("ready");
+    const find = (label) => now.questions.find((q) => q.label.startsWith(label));
+    assert.equal(find("First name").value, "Ada");
+    assert.deepEqual([find("Will you require").value, find("Will you require").must], ["", true], "it names no country, so only the user can answer it");
+    assert.deepEqual([find("Expected salary").value, find("Expected salary").suggestion, find("Expected salary").must], ["", "What the role pays", true]);
+    assert.deepEqual([find("I agree").by_hand, find("Privacy notice").by_hand], ["consent", "consent"]);
+    assert.deepEqual([find("Can you work"), find("Which of these")].map(({ type, required, options }) => [type, required, options]), [["radio", true, ["Yes", "No"]], ["checkbox", true, ["Queues", "Caching"]]]);
+    assert.equal(find("Portfolio").by_hand, "file");
+    assert.match((await post({ do: "fill" })).error, /needed/, "a question the form needs is asked first");
+
+    for (const [label, value] of [["Expected salary", "What the role pays"], ["Which office", "testville"], ["Tell me about", "yes"], ["Can you work", "No"], ["Which of these", "Caching"], ["Will you require", "No"]]) assert.equal((await post({ do: "answer", id: find(label).id, value })).status, 200);
+    assert.match((await post({ do: "answer", id: find("Which office").id, value: "The Moon" })).error, /will not take/);
+    const saved = JSON.parse(readFileSync(kitFile, "utf8")).answers;
+    assert.deepEqual(saved.slice(2).map(({ question, answer, from_you }) => [question, answer, from_you]), [["Expected salary", "What the role pays", true], ["Which office would you work from?", "Testville", true], ["Tell me about other jobs", "yes", true], ["Can you work from our office three days a week?", "No", true], ["Which of these have you run in production?", "Caching", true], ["Will you require visa sponsorship?", "No", true]]);
+
+    assert.equal((await post({ do: "fill" })).state.phase, "filling");
+    now = await until("filled");
+    assert.deepEqual([now.shown, now.cv.state, now.questions.filter((q) => q.missed)], [true, "attached", []]);
+    const inForm = await page.evaluate(() => {
+      const form = document.forms[0];
+      return { ...Object.fromEntries([...new FormData(form)].map(([name, value]) => [name, value.name ?? value])), presses: window.presses, pressed: form.querySelector('[aria-pressed="true"]').textContent };
+    });
+    assert.deepEqual(inForm, { first: "Ada", last: "Person", email: "ada@example.test", cv: "Ada-Person-Test-Engineer-CV.pdf", portfolio: "", why: "Your forms\nare honest.", letter: "Hi Acme team,\n\nI build test forms.\n\nAda Person", office: "Testville", visa: "no", pay: "What the role pays", news: "1", Caching: "on", presses: 0, pressed: "No" });
+    assert.equal(submitted, 0);
+  });
+
+  test("a form whose own script submits on a change is stopped, and works again for the user", async () => {
+    await post({ do: "open" });
+    let now = await until("ready");
+    await page.evaluate(() => { for (const type of ["submit", "requestSubmit"]) document.addEventListener("change", () => document.forms[0][type]()); });
+    for (const q of now.questions.filter((one) => one.must && !one.value)) await post({ do: "answer", id: q.id, value: q.options[0] ?? "1" });
+    await post({ do: "fill" });
+    now = await until("filled");
+    assert.equal(submitted, 0);
+    if (!now.shown) await post({ do: "show" });
+    assert.equal(await page.evaluate(() => window.__coSubmitBlock ?? null), null, "the block is gone once the window is the user's");
+    await page.evaluate(() => { document.forms[0].noValidate = true; });
+    await page.getByRole("button", { name: "Submit application" }).click();
+    await page.waitForURL("**/submitted", { waitUntil: "commit" });
+    assert.equal(submitted, 1);
+    submitted = 0;
+  });
+
+  test("what the user typed is there the next time", async () => {
+    writeFileSync(kitFile, JSON.stringify({ company: "Acme", url: "https://jobs.example.test/7", answers: [{ question: "Expected salary", answer: "As advertised", from_you: true, options: [] }], cv: { pdf: CV } }));
+    await post({ do: "open" });
+    const now = await until("ready");
+    assert.deepEqual(now.questions.filter((q) => q.from === "you").map((q) => q.value), ["As advertised"]);
+  });
+
+  test("a form that refuses the CV is not put in front of the user before they are told", async () => {
+    await post({ do: "open" });
+    let now = await until("ready");
+    await page.evaluate(() => document.querySelector("#cv").replaceWith("Upload is broken"));
+    for (const q of now.questions.filter((one) => one.must && !one.value)) await post({ do: "answer", id: q.id, value: q.options[0] ?? "1" });
+    await post({ do: "fill" });
+    now = await until("filled");
+    assert.deepEqual([now.shown, now.cv.state], [false, "refused"]);
+    assert.equal(await page.evaluate(() => document.querySelector("#portfolio").files.length), 0, "the CV went nowhere else");
+    assert.equal((await post({ do: "show" })).state.shown, true);
+  });
+
+  test("closing the form's window is noticed", async () => {
+    await post({ do: "open" });
+    await until("ready");
+    await page.close();
+    await state();
+    assert.equal((await until("stopped")).stop.code, "closed");
+  });
+});
