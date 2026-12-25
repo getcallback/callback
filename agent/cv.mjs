@@ -353,7 +353,9 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   const named = (verb) => [...duty.matchAll(/(\p{L}{5,}(?:ment|tion|sion|ance|ing))(?= of\b| and\b|,)/gu)].some(([, word]) => word.slice(0, 5) === verb.slice(0, 5));
   // "From weekly releases to daily ones" has no numbers. In their own words it did move, and which way is not for me to say.
   const moved = plain(line).match(/\bfrom [^,;:]{3,80}? to [^\s,;:(]+(?: [^\s,;:(]+)?/)?.[0];
-  const proven = (verb) => (MOVES[verb] === 0 && (way || (moved && from.includes(moved)))) || (way && MOVES[verb] === way) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said)));
+  // "The exercise done with the SRE team" is their "exercise with the SRE team".
+  const withWhom = plain(line).match(/\bdone (with (?:\p{L}+ ){1,2}\p{L}+)/u)?.[1];
+  const proven = (verb) => (verb === 'done' && withWhom && from.includes(withWhom)) || (MOVES[verb] === 0 && (way || (moved && from.includes(moved)))) || (way && MOVES[verb] === way) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said)));
   return added.filter((verb) => !(tookPart && /^t(?:ook|ake)$/.test(verb)) && !(verb === 'helped' && next ? inHistory([next], from) || [next, `${next}d`, `${next}ed`].some(proven) : proven(verb)));
 }
 
@@ -365,7 +367,7 @@ export const joined = ({ kind, value, line, added }, own) => {
   if (kind !== 'drift' && kind !== 'tool') return false;
   if (!added || !line) return inHistory(added ?? value.match(/[\p{L}\p{N}]+/gu) ?? [], own);
   const lines = historyLines(own);
-  return added.every((word) => lines.some((other) => inHistory([word], other) && sharedWords(line, other, added) >= 2));
+  return added.every((word) => lines.some((other) => sharedWords(line, other, added) >= 2 && (inHistory([word], other) || !unprovenVerbs({ line, sourceLine: other, added: [word] }, lines).length)));
 };
 
 /** Without the browser that draws the pages no draft can pass, so I say that before anybody writes one. */

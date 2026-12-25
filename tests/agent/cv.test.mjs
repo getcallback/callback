@@ -135,6 +135,12 @@ test('two true lines in one are theirs to check, and a stronger verb is not', ()
   const told = '- Sharding the ledger: I wrote the plan myself. The cutover was done by me and 2 SREs over 4 nights\n- Led weekly calls with 3 banks about the eval set';
   assert.equal(joined({ kind: 'drift', line: 'Wrote the plan for sharding the ledger; did the cutover with 2 SREs over 4 nights', added: ['did'] }, told), true, '"done by me" says that they did it');
   assert.equal(joined({ kind: 'drift', line: 'Led the backend engineers of the ledger', added: ['led'] }, told), false, 'a verb from a line about other work proves nothing');
+  const work = '- Responsible for development and maintenance of booking services in Go for a ferry client\n- Handled the queue consumer for scan events, about 6 million events per day\n- Wrote the release service. ML teams went from one model release per quarter to one per week\n- Release service: it started as an experiment that one team used';
+  const two = (line, ...added) => joined({ kind: 'drift', line, added }, work);
+  assert.equal(two('Developed and maintained booking services in Go for a ferry client and handled the queue consumer for scan events', 'developed', 'maintained'), true);
+  assert.equal(two('Raised model releases from one per quarter to one per week for ML teams with a release service that started as an experiment', 'raised'), true);
+  assert.equal(two('Cut model releases from one per quarter to one per week for ML teams with a release service', 'cut'), false, 'the other way');
+  assert.equal(two('Led booking services in Go for a ferry client and handled the queue consumer for scan events', 'led'), false);
 });
 
 test('figures stay with what they measured, and a number with the noun beside it', () => {
@@ -157,6 +163,8 @@ test('a result in another currency, a share, and work on "our" system open a lin
   assert.deepEqual(left('Raised ticket reassignment 23% in an A/B test', own[1], 'raised'), ['raised']);
   assert.deepEqual(left('Cut failover time from 47 minutes to 6 minutes, with the SRE team', own[2], 'cut'), [], 'it still says with whom');
   assert.deepEqual(left('Cut failover time from 47 minutes to 6 minutes', own[2], 'cut'), ['cut']);
+  assert.deepEqual(left('Cut failover time from 47 minutes to 6 minutes in the yearly exercise done with the SRE team', own[2], 'cut', 'done'), []);
+  assert.deepEqual(left('Cut failover time from 47 minutes to 6 minutes in the yearly exercise done with the vendor', own[2], 'done'), ['done']);
   assert.deepEqual(unprovenVerbs({ line: 'Took part in the Oracle to PostgreSQL migration', sourceLine: 'Oracle to PostgreSQL migration of the rating database, participated', added: ['took'] }, ['- Oracle to PostgreSQL migration of the rating database, participated']), []);
 });
 
