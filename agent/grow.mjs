@@ -162,7 +162,7 @@ export const covered = (title, searched) => searched.some((line) => line.toLower
 
 /** Job titles their history supports and the search does not look for yet. Proposes only. */
 export async function suggestTitles(searched, root = getCallbackRoot()) {
-  const about = [profileSections(['Your Target Roles', 'Your Cross-cutting Advantage', 'Your Location Policy'], root), knownOf(root)].join('\n\n');
+  const about = [profileSections(['Your Target Roles', 'Your Cross-cutting Advantage', 'Dealbreakers (hard no)', 'Your Location Policy'], root), knownOf(root)].join('\n\n');
   const { titles } = await askClaude({
     task: 'message', schema: TITLES_SCHEMA, system: `${promptText('titles.md')}\n\n<engineer>\n${about}\n</engineer>`,
     prompt: `The search already keeps titles with any of these in them. A + means both words must be there.\n${searched.map((line) => `- ${line}`).join('\n')}`,
@@ -285,7 +285,7 @@ export function onPage(page, was, now) {
 }
 
 const ENTRIES = {
-  entries: list(6, shape({ section: text, role: { type: ['string', 'null'] }, title: text, entry: text, instead: { type: ['string', 'null'], description: 'The line of the CV that this entry takes the place of, copied exactly, when what they gave is one more fact for that line, such as the grade of a degree that is there. The entry then says everything that line says, and the new fact. Otherwise null' }, facts: { type: 'array', minItems: 1, maxItems: 8, items: shape({ fact: text, quote: text }) } })),
+  entries: list(6, shape({ section: text, role: { type: ['string', 'null'] }, title: text, entry: text, instead: { type: ['string', 'null'], description: 'The line of the CV that this entry takes the place of, copied exactly, when what they gave is one more fact for that line, such as the grade of a degree that is there. The entry then says everything that line says, and the new fact. A line in a job is never replaced, so this is null when `role` is set. Otherwise null' }, facts: { type: 'array', minItems: 1, maxItems: 8, items: shape({ fact: text, quote: text }) } })),
   questions: list(4),
 };
 const ENTRY_SCHEMA = shape(ENTRIES);
