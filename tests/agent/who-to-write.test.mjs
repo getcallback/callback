@@ -90,6 +90,19 @@ test('on LinkedIn a short note goes with the invitation, and everywhere else the
   assert.match(await wrong('LinkedIn', null, 'follow_up', 'a '.repeat(120)), /LinkedIn allows 200/);
 });
 
+test('years in a message are all their years, or a time they gave', async () => {
+  mkdirSync(path.join(root, 'config'), { recursive: true });
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'candidate:\n  years_of_experience: 4.5\n');
+  const wrong = async (body, note = '') => {
+    let said;
+    await writeMessage({ job: { company: 'Sol', title: 'AI Engineer' }, post: 'Our 4 teams run on trust, built over 20 years.', purpose: 'intro', channel: 'Email', note, ask: async ({ check }) => { said = check({ subject: 'x', note: null, body }); return { subject: 'x', note: null, body }; } });
+    return said ?? '';
+  };
+  assert.match(await wrong('I am 4 years into building search.'), /"4 years" is not a time they gave/);
+  for (const body of ['I have 4.5 years in search.', 'I have 4+ years in search.', 'You built this over 20 years.']) assert.doesNotMatch(await wrong(body), /not a time they gave/, body);
+  assert.doesNotMatch(await wrong('I ran search for 3 years.', 'I ran search for 3 years at Hilltop.'), /not a time they gave/);
+});
+
 test('the name of the job they apply for is no claim about them', async () => {
   const body = 'I am applying for Machine Learning Engineer at Databricks. I know Kubernetes.';
   const { doubts } = await writeMessage({ job: { company: 'Databricks', title: 'Machine Learning Engineer' }, purpose: 'intro', channel: 'Email', ask: async () => ({ subject: 'x', note: null, body }) });

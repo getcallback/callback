@@ -6,7 +6,7 @@ import { askClaude } from './claude.mjs';
 import { asksLess, bannedPhrase, borrowedNumber, employerLinks, guessedPronoun, inventedLink, inventedMotive, inventedNumber, leakedPay, nameIn, plainPauses, problems, toCheck, withoutGaps } from './grounding.mjs';
 import { marketRules } from './market.mjs';
 import { namesPay } from '../web/src/lib/money.mjs';
-import { forbiddenPhrases, hidePrivatePay, neverSay, noticeWords, privatePay, profileSections, TEMPLATE, voice, whyLooking } from './person.mjs';
+import { forbiddenPhrases, hidePrivatePay, neverSay, noticeWords, privatePay, profileSections, TEMPLATE, voice, whyLooking, yearsOfExperience } from './person.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { dayWords } from './timeline.mjs';
 
@@ -29,6 +29,15 @@ const soFar = ({ interview_on: on, interview, test, hear_by: by, offered }) => [
   test?.sent && `They sent the test on ${dayWords(test.sent)}.`, by && `The company said it would write by ${dayWords(by)}.`,
   offered && 'The company made them an offer.',
 ].filter(Boolean).join('\n');
+
+/** Years they say they have done something, when it is neither all their years nor a figure they gave. Any other 4 in their history would back it. */
+function wrongYears(text, own) {
+  const years = yearsOfExperience();
+  const told = (n) => new RegExp(`(?<![\\d.])${n.replace('.', '\\.')}\\+?[ -]years?\\b`, 'i').test(own);
+  const bad = !years ? null : text.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => /\b(?:I|my)\b/i.test(sentence) && !/\byour?\b|\bpost\b/i.test(sentence))
+    .flatMap((sentence) => [...sentence.matchAll(/(?<![\d.])(\d+(?:\.\d+)?)(\+?)[ -]years?\b/gi)]).find(([, n, more]) => Number(n) !== years && !(more && Number(n) === Math.floor(years)) && !told(n));
+  return bad && `"${bad[0]}" is not a time they gave. They have ${years} years in all, so say that or leave the years out.`;
+}
 
 /** `job` is the kit, with the letter and messages this company already has. `received`: what the company wrote, when this answers it. */
 /** `others`: what colleagues of this person have had from the engineer. */
@@ -73,6 +82,7 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
       hand && (nameIn(hand.company).test(`${subject ?? ''} ${body}`) || namesPay(body)) && 'it gives away the other offer. Leave out who made it and every amount of money.',
       channel === 'LinkedIn' && !invites && purpose !== 'reply' && body.length > LINKEDIN_LIMIT && `the message is ${body.length} characters. LinkedIn allows ${LINKEDIN_LIMIT} with an invitation, and they may not be connected yet.`,
       invitation?.length > LINKEDIN_LIMIT && `the note is ${invitation.length} characters. LinkedIn allows ${LINKEDIN_LIMIT}.`,
+      wrongYears(`${invitation ?? ''}\n${body}`, said),
       ...[`${subject ?? ''}\n${invitation ?? ''}\n${body}`].flatMap((all) => [leakedPay(all, privatePay()), bannedPhrase(all, [...forbiddenPhrases(), ...TEMPLATE]), inventedNumber({ 'the message': withoutGaps(all) }, `${facts} ${prompt}`), inventedLink(all, `${said} ${job.url ?? ''} ${employerLinks(`${post} ${before} ${received}`, job.company)}`),
         // A time or a day in their email can be agreed to. A share in it ("87%") is no result of the engineer's.
         borrowedNumber(withoutGaps(all), `${said} ${`${before} ${received}`.replace(/\d[\d,.]*\s*(?:%|percent)/gi, '')}`), inventedMotive(all, `${note} ${carries}`), guessedPronoun(all, `${facts} ${prompt}`)]),
