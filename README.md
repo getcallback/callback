@@ -28,7 +28,9 @@ gh repo clone getcallback/callback ~/callback
 sh ~/callback/install.sh
 ```
 
-Then Callback opens in your browser and asks for your CV. Without one, you can tell it about your work instead. If step 3 stops, it says why. Run step 3 again, and it goes on from there.
+Then Callback opens in your browser and asks for your CV. Without one, you can tell it about your work instead. It asks a few short questions and looks for jobs meanwhile. In a trial on 25 December 2026, the first real job was ready about 10 minutes after the CV, with its own CV, letter and answers.
+
+If step 3 stops, it says why. Run step 3 again, and it goes on from there.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/img/jobs-wide-dark.webp">
@@ -91,6 +93,8 @@ Everything Callback makes and downloads is in `~/callback`, except this:
 | Claude Code, if you let Callback install it | `~/.local` and `~/.claude` |
 
 Removing Callback asks whether to keep your CV, jobs and applications in `~/callback`, and keeps them unless you say no. It removes the rest of this table, except the copies of your files, and Claude Code, which is a program of its own. The browser stays when another program uses it too.
+
+When something does not work, [open an issue](https://github.com/getcallback/callback/issues) and say what you did and what you saw. Leave out your CV, names and pay.
 
 ## Look around first
 
