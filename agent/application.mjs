@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { askClaude } from './claude.mjs';
-import { companyKey } from './companies.mjs';
+import { sameCompany } from './companies.mjs';
 import { formQuestions } from './form.mjs';
 import { bannedPhrase, borrowedNumber, employerLinks, flat, inventedLink, inventedMotive, inventedNumber, leakedPay, plainPauses, problems, repeatedRun } from './grounding.mjs';
 import { pageText } from './cv-text.mjs';
@@ -88,7 +88,7 @@ export const swapRewrite = (n, root) => saveKit(n, (kit) => {
 
 /** What this company already has from them, so it does not get the same letter twice. Another company reads none of it, and a fact well said stays well said. */
 function alreadyUsed(job) {
-  const same = allKits().filter((kit) => kit.job_id !== (job.job_id ?? job.id) && kit.letter && companyKey(kit.company) === companyKey(job.company)).sort((a, b) => b.at.localeCompare(a.at));
+  const same = allKits().filter((kit) => kit.job_id !== (job.job_id ?? job.id) && kit.letter && sameCompany(kit.company, job.company)).sort((a, b) => b.at.localeCompare(a.at));
   const reason = profileSections(['Your Exit Narrative']);
   return {
     letters: [reason, ...same.map((kit) => kit.letter)], answers: [reason, ...same.flatMap(openAnswers).map((a) => a.answer)],

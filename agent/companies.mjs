@@ -10,7 +10,7 @@ import { withPipelineLock } from '../engine/pipeline-lock.mjs';
 import { asciiFold } from '../engine/lib/ascii-fold.mjs';
 import { canonicalCountryName, hasWholeWord, isCountryKeyword } from '../engine/providers/_country.mjs';
 import { locationNameVariants } from '../engine/providers/_location-names.mjs';
-import { GENERIC_DESCRIPTORS, LEGAL_SUFFIXES, normalizeCompany } from '../engine/tracker-utils.mjs';
+import { GENERIC_DESCRIPTORS, LEGAL_SUFFIXES, companiesMatchIgnoringCorporateForm, normalizeCompany } from '../engine/tracker-utils.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { wherePerson } from './person.mjs';
 
@@ -26,6 +26,9 @@ function loadPeople(root = getCallbackRoot()) {
 
 /** "Acme (listed as Beta)" is Acme. */
 export const companyKey = (name) => normalizeCompany(String(name ?? '').replace(/\s*\([^()]*\)\s*$/, '')) || normalizeCompany(String(name ?? ''));
+/** "Private Limited" as the engine knows it. "Private" alone can be part of a name. */
+const shortForm = (name) => String(name ?? '').replace(/\bprivate\s+(?=(?:limited|ltd)\b)/i, 'Pvt ');
+export const sameCompany = (a, b) => companyKey(a) === companyKey(b) || companiesMatchIgnoringCorporateForm(shortForm(a), shortForm(b));
 
 export const CITY = /\b(?:bengaluru|bangalore|mumbai|hyderabad|gurugram|gurgaon|noida|delhi|pune|chennai|kolkata|ahmedabad|kochi|jaipur|coimbatore|indore|nagpur|chandigarh|gandhinagar|trivandrum|thiruvananthapuram)\b/i;
 
@@ -72,7 +75,7 @@ const LOOSE = new Set([...GENERIC_DESCRIPTORS, 'ai', 'global', 'labs', 'software
 
 /** Shorter names this one may be written as: "Acme Technologies India" is also "Acme Technologies" and "Acme". */
 function shorterKeys(name) {
-  const words = String(name ?? '').replace(/\s*\([^()]*\)\s*$/, '').split(/[\s,]+/).map((word) => word.replace(/\./g, '').toLowerCase()).filter(Boolean);
+  const words = shortForm(name).replace(/\s*\([^()]*\)\s*$/, '').split(/[\s,]+/).map((word) => word.replace(/\./g, '').toLowerCase()).filter(Boolean);
   const keys = [];
   let onlyLegal = true;
   while (words.length > 1 && words.at(-2) !== '&' && (LEGAL.has(words.at(-1)) || LOOSE.has(words.at(-1)) || isCountryKeyword(words.at(-1)))) {

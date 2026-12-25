@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { nameBook } from '../../agent/companies.mjs';
+import { nameBook, sameCompany } from '../../agent/companies.mjs';
 import { aboutPermit, bestFirst, viewOf } from '../../agent/jobs.mjs';
 import { quality } from '../../agent/quality.mjs';
 import { openings, plainTitle, titleKey } from '../../agent/same-job.mjs';
@@ -48,6 +48,10 @@ test('a company is one company under its longer names, and only when the short o
   assert.equal(book('scopicsoftware'), book('Scopic'));
   assert.equal(book('Mondelēz'), book('Mondelez'));
   assert.notEqual(book('Adept Labs'), book('Adept'));
+  const india = nameBook([], ['Adept Labs Private Limited', 'Adept Labs', 'Quill Private']);
+  assert.equal(india('Adept Labs Private Limited'), india('Adept Labs'));
+  assert.notEqual(india('Quill Private'), india('Quill'), 'the word alone can be part of a name');
+  assert.deepEqual([['Adept Labs Private Limited', 'Adept Labs'], ['Acme Inc.', 'Acme'], ['Adept Labs', 'Adept Foods']].map(([a, b]) => sameCompany(a, b)), [true, true, false], 'one company never gets the same letter twice');
 });
 
 test('help with moving house is not what a post says about a work permit', () => {

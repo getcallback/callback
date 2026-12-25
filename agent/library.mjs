@@ -4,8 +4,7 @@
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { companiesMatchIgnoringCorporateForm } from '../engine/tracker-utils.mjs';
-import { companyKey } from './companies.mjs';
+import { sameCompany } from './companies.mjs';
 import { readText } from './kits.mjs';
 
 const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'library', 'interviews.json');
@@ -18,7 +17,6 @@ export function loadLibrary(file = FILE) {
 
 // The whole interview is a mix of these.
 const IN_FULL = ['projects', 'design', 'depth', 'behaviour', 'manager'];
-const sameCompany = (a, b) => companyKey(a) === companyKey(b) || companiesMatchIgnoringCorporateForm(a, b);
 const fits = (rounds, round) => (round === 'full' ? IN_FULL.some((id) => rounds.includes(id)) : rounds.includes(round));
 
 /** The questions for one round of one kind of work: first those asked at this company, then the ones asked anywhere. */
