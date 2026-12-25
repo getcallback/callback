@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { askClaude } from './claude.mjs';
+import { pageText } from './cv-text.mjs';
 import { inventedQuote } from './grounding.mjs';
 import { shape } from './schema.mjs';
 
@@ -16,16 +17,9 @@ const REVIEW_SCHEMA = shape({
   first_question: text,
 });
 
-/** The words on the page, in reading order. */
-export function pageText(cv) {
-  const lines = [cv.candidate.title];
-  for (const job of cv.experience) lines.push([job.role, job.company, job.dates].filter(Boolean).join(', '), job.context ?? '', ...job.bullets.map((bullet) => `- ${bullet}`));
-  for (const project of cv.projects ?? []) lines.push([`${project.name}${project.badge ? ` (${project.badge})` : ''}`, project.description].filter(Boolean).join(': '));
-  for (const award of cv.awards ?? []) lines.push([award.title, award.org].filter(Boolean).join(', '));
-  for (const { title, org, year, description } of [...(cv.education ?? []), ...(cv.certifications ?? [])]) lines.push([title, org, year, description].filter(Boolean).join(', '));
-  for (const skill of cv.skills ?? []) lines.push([skill.category, skill.items].filter(Boolean).join(': '));
-  return lines.filter(Boolean).join('\n').replace(/\*\*/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
-}
+/** What somebody hiring there knows of their own company. What the web says of its pay, its interviews and its troubles is for the engineer to weigh: a reader who held it would judge more than the page. */
+const KNOWN_INSIDE = ['what_they_do', 'stage', 'india', 'ai_work', 'good_signs'];
+export const companyAsKnown = (research) => KNOWN_INSIDE.flatMap((part) => research?.[part] ?? []).map(({ fact }) => `- ${fact}`).join('\n');
 
 const ANSWERS = ['no', 'maybe', 'yes'];
 /** Would the person hiring sooner pass on the new page than on the one before it? */
@@ -35,7 +29,7 @@ export async function reviewCv({ job, post, research, cv }) {
   const page = pageText(cv);
   const review = await askClaude({
     task: 'review', schema: REVIEW_SCHEMA, system: readFileSync(PROMPT, 'utf8'),
-    prompt: `The job: ${job.title} at ${job.company}.\n\n<research>\n${JSON.stringify(research)}\n</research>\n\n<post>\n${post}\n</post>\n\n<cv>\n${page}\n</cv>`,
+    prompt: `<post>\n${post}\n</post>\n\n<your_company>\n${companyAsKnown(research)}\n</your_company>\n\n<cv>\n${page}\n</cv>\n\nThe job: ${job.title} at ${job.company}.`,
     check: (data) => inventedQuote([...data.convinced, ...data.doubts].map((item) => item.quote), page)?.replace('in the post', 'on the CV') ?? null,
   });
   return { ...review, at: new Date().toISOString() };

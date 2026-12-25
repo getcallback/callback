@@ -40,12 +40,12 @@ export function visaAnswers({ authorized_in: can, needs_visa_in: needs } = {}) {
   return [...cans, ...needed.filter((name) => !has(cans, name))].map((name) => ({ name, where: inWords(name), can: has(cans, name), needs: has(needed, name) })).sort((a, b) => a.where.localeCompare(b.where));
 }
 
-/** The profile's fields after one answer. `right`: an id of RIGHTS. `needs_sponsorship` is the engine's own, for its scoring: true while any country needs a sponsor. `open_permit_in`: where the permit is their own, and still ends one day. Without a permit, the last day of one is gone too. */
-export function answerVisa({ authorized_in: cans, needs_visa_in: needed, open_permit_in: opened, country: home, permit_ends: ends } = {}, country, right) {
+/** The profile's fields after one answer. `right`: an id of RIGHTS. `needs_sponsorship` is the engine's own, for its scoring: true while any country needs a sponsor. `open_permit_in`: where the permit is their own, and still ends one day. Without a permit, the last day of one is gone too. `permit_guessed`: what is there for where they live came from me, until they answer. */
+export function answerVisa({ authorized_in: cans, needs_visa_in: needed, open_permit_in: opened, country: home, permit_ends: ends, permit_guessed: guessed } = {}, country, right) {
   const { can, needs } = RIGHTS.find(({ id }) => id === right);
   const after = (list, on) => [...named(list).filter((name) => !sameCountry(name, country)), ...(on ? [country] : [])];
   const sponsored = after(needed, needs);
-  return { authorized_in: after(cans, can), needs_visa_in: sponsored, needs_sponsorship: sponsored.length > 0, ...((opened || right === 'open') && { open_permit_in: after(opened, right === 'open') }), ...(ends && sameCountry(country, home ?? '') && /^(?:free|need)$/.test(right) && { permit_ends: '' }) };
+  return { authorized_in: after(cans, can), needs_visa_in: sponsored, needs_sponsorship: sponsored.length > 0, ...((opened || right === 'open') && { open_permit_in: after(opened, right === 'open') }), ...(ends && sameCountry(country, home ?? '') && /^(?:free|need)$/.test(right) && { permit_ends: '' }), ...(guessed && sameCountry(country, home ?? '') && { permit_guessed: false }) };
 }
 
 /**

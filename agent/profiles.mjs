@@ -12,7 +12,7 @@ import { askClaude } from './claude.mjs';
 import { bannedPhrase, flat, inventedLink, inventedNumber, leakedPay, plainPauses, problems, standsIn, toCheck } from './grounding.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { readJson, writeWhole } from './kits.mjs';
-import { approvedCv, forbiddenPhrases, hidePrivatePay, isBreak, privatePay, profileSections, wherePerson, yearsOfExperience } from './person.mjs';
+import { approvedCv, forbiddenPhrases, hidePrivatePay, isBreak, privatePay, profileSections, voice, wherePerson, yearsOfExperience } from './person.mjs';
 import { shape } from './schema.mjs';
 import { jobNow } from './settle.mjs';
 
@@ -98,7 +98,7 @@ export async function writeProfiles({ root = getCallbackRoot(), ask = askClaude 
   const next = hidePrivatePay(profileSections(['Your Target Roles'], root), root);
   const made = await ask({
     task: 'write', schema: profilesSchema(cv), check: (data) => wrong(data, cv, root),
-    system: `${readFileSync(PROMPT, 'utf8')}${out ? `\n\n<keep_out>\nNever claim any of this:\n${out}\n</keep_out>` : ''}`,
+    system: `${readFileSync(PROMPT, 'utf8')}\n\n<their_voice>\n${voice(root)}\n</their_voice>${out ? `\n\n<keep_out>\nNever claim any of this:\n${out}\n</keep_out>` : ''}`,
     prompt: `<cv>\n${JSON.stringify(cv, null, 1)}\n</cv>${before ? `\n\n<texts_now>\n${JSON.stringify(before.texts, null, 1)}\n</texts_now>` : ''}${next ? `\n\n<work_they_want>\n${next}\n</work_they_want>` : ''}`,
   });
   const texts = JSON.parse(plainPauses(JSON.stringify(made)));

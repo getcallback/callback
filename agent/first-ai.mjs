@@ -12,12 +12,12 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { homeCurrency, inDigits, moneyOf, readPay } from '../web/src/lib/money.mjs';
 import { startWhen } from '../web/src/lib/you/notes.mjs';
 import { isDay, RIGHTS, TRACKS, yearsWords } from '../web/src/lib/you/start.mjs';
-import { askClaude, ClaudeLimitError } from './claude.mjs';
+import { askClaude } from './claude.mjs';
 import { change, factsOf, KINDS, loadMeeting, payGuess, questionsOf, startLooking } from './first-meeting.mjs';
 import { flat, inventedNumber, inventedQuote, plainPauses, problems } from './grounding.mjs';
-import { firstCv, importCv, leftOff } from './grow.mjs';
+import { firstCv, fullYears, importCv, leftOff } from './grow.mjs';
 import { list, shape } from './schema.mjs';
-import { reasonFor } from './work.mjs';
+import { problemOf } from './work.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -78,16 +78,17 @@ export function yearsWorked(jobs, now = new Date()) {
 /** How many of those years were a doctorate, or null without one. */
 export const doctorateIn = (jobs) => { const own = jobs.filter(({ what }) => what === 'doctorate'); return own.length ? yearsWorked(own) : null; };
 
-/** What is wrong with an introduction, in words the model can act on, or null. */
-export function checkIntro(intro, source) {
+/** What is wrong with an introduction, in words the model can act on, or null. `theirs`: what they said about their CV, which can put a date on it right. */
+export function checkIntro(intro, cv, theirs = '') {
+  const source = `${cv}\n${theirs}`;
   const unsaid = yearsIn(`${intro.text} ${intro.proof}`).find((years) => !yearsIn(source).includes(years));
-  const off = intro.jobs.flatMap(({ dates, from, to }) => [from, to].filter(Boolean).map((day) => [day, dates])).find(([day, dates]) => !/^\d{4}(?:-\d\d)?$/.test(day) || !dates.includes(day.slice(2, 4)));
-  const open = intro.jobs.find(({ dates, from, to }) => from && !to && dates.match(/\b(?:19|20)\d\d\b/g)?.length > 1);
-  const gendered = `${intro.text} ${intro.proof}`.match(GENDERED)?.[0];
+  const off = intro.jobs.flatMap(({ dates, from, to }) => [from, to].filter(Boolean).map((day) => [day, dates])).find(([day, dates]) => !/^\d{4}(?:-\d\d)?$/.test(day) || !`${dates}\n${theirs}`.includes(day.slice(2, 4)));
+  const open = !theirs && intro.jobs.find(({ dates, from, to }) => from && !to && dates.match(/\b(?:19|20)\d\d\b/g)?.length > 1);
+  const gendered = [intro.text, intro.proof, ...intro.questions.map((q) => q.ask), ...intro.unsure.map((u) => u.what)].join(' ').match(GENDERED)?.[0];
   return problems(
-    inventedNumber({ text: intro.text, proof: intro.proof, ...Object.fromEntries(intro.questions.map((q) => [q.name, `${q.ask} ${q.options.join(' ')}`])) }, source),
+    inventedNumber({ text: intro.text, proof: intro.proof, ...Object.fromEntries(intro.questions.map((q) => [q.name, `${q.ask} ${q.options.join(' ')}`])) }, `${source}\n${fullYears(source)}`),
     inventedQuote([...intro.jobs.map((job) => job.dates), ...intro.unsure.map((u) => u.quote), ...intro.questions.map((q) => q.about), intro.permit?.quote ?? null], source)?.replace('the post', 'the CV'),
-    gendered && `the introduction says "${gendered}". Say "they", or repeat the name.`,
+    gendered && `you wrote "${gendered}". Say "they", or repeat the name.`,
     off && `${off[0]} is not in "${off[1]}". Give the month as YYYY-MM, or the year alone.`,
     open && `\`to\` is null, and "${open.dates}" names an end.`,
     unsaid !== undefined && `the introduction says "${unsaid} years", and the CV does not. Leave the number out, because code counts the years.`,
@@ -124,25 +125,28 @@ export function checkAnswer(read, said, country, { today = localToday(), known =
   );
 }
 
+/** What they said about the introduction, with the questions of mine that stood beside the box: "seven" says nothing without them. */
+const theirWords = (fixes) => fixes.map(({ asked = [], words }) => (asked.length ? `You asked: ${asked.join(' ')}\nThey said: ${words}` : words)).join('\n');
+
 export async function copy(root, ask = askClaude) {
   const { source, fixes, cv: before } = loadMeeting(root);
   // What they put right since the last copy. It goes into that copy, which may hold changes they made by hand.
-  const theirs = before ? fixes.slice(before.fixed ?? 0).map((fix) => fix.words).join('\n') : '';
+  const theirs = before ? theirWords(fixes.slice(before.fixed ?? 0)) : '';
   // A cv.md in our own layout is a copy already.
   const made = theirs ? await importCv(before.markdown, ask, theirs) : /^# CV -- \S/.test(source) && firstCv(source) ? { markdown: source, check: [] } : await importCv(source, ask);
   const cv = { ...made, fixed: fixes.length, check: [...made.check, ...leftOff(theirs ? made.markdown : source, made.markdown, made.check)] };
   // The first application is written from a job or a project, so without one I would only get stuck later.
   if (!firstCv(cv.markdown)) throw Object.assign(new Error('I need one job, project or piece of coursework to write your CV from. Tell me one, and what you used for it.'), { more: true });
-  await change((m) => (m.source === source && m.cv?.markdown === before?.markdown ? { cv } : null), root);
+  await change((m) => (m.source === source && m.cv?.markdown === before?.markdown ? { cv, fixes: m.fixes.map((fix) => ({ on: localToday(), ...fix })) } : null), root);
 }
 
 async function introduce(root) {
   const { source, fixes } = loadMeeting(root);
-  const theirs = fixes.map((fix) => fix.words).join('\n');
+  const theirs = theirWords(fixes);
   const intro = await askClaude({
     task: 'first_meeting', system: readFileSync(path.join(HERE, 'prompts', 'first-introduce.md'), 'utf8'), schema: INTRO_SCHEMA,
     prompt: `Today is ${new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}. The kinds of work:\n${TRACKS.map(({ id, name, about }) => `- ${id}: ${name}. ${about}`).join('\n')}\n\n<cv>\n${source}\n</cv>${theirs ? `\n\n<their_words>\n${theirs}\n</their_words>` : ''}`,
-    check: (made) => checkIntro(made, `${source}\n${theirs}`),
+    check: (made) => checkIntro(made, source, theirs),
   });
   await change((m) => (m.source === source ? { intro: { ...intro, text: plainPauses(intro.text), proof: plainPauses(intro.proof), years: yearsWorked(intro.jobs), doctorate: doctorateIn(intro.jobs) } } : null), root);
 }
@@ -153,9 +157,13 @@ async function understand(id, root) {
   const answer = m.answers[id];
   const { country, years, doctorate } = factsOf(m);
   const pay = moneyOf(country) ? m.intro.pay.map((amount) => payGuess(amount, country)) : [];
+  const named = (q, picked) => picked.map((value) => q.options.find((o) => o.value === value)?.name ?? value);
+  // What they said to the other questions, so that a second question never asks for it again.
+  const earlier = questionsOf(m).filter((q) => q.id !== id && m.answers[q.id] && !m.answers[q.id].skipped).map((q) => [q.ask, [...named(q, m.answers[q.id].picked), m.answers[q.id].said].filter(Boolean).join('; ')]).filter(([, words]) => words);
   const known = [m.intro.text, m.intro.proof, years !== null && `They have ${yearsWords({ years, doctorate })}.`,
-    pay.length > 0 && `Pay: my own rough estimate of what good employers in ${country || 'their country'} pay for work and years like theirs is ${pay.join(', ')} a year.`].filter(Boolean).join('\n');
-  const ticked = answer.picked.map((value) => question.options.find((o) => o.value === value)?.name ?? value);
+    pay.length > 0 && `Pay: my own rough estimate of what good employers in ${country || 'their country'} pay for work and years like theirs is ${pay.join(', ')} a year.`,
+    earlier.length > 0 && `Earlier in this talk:\n${earlier.map(([ask, words]) => `- ${ask} They answered: ${words}`).join('\n')}`].filter(Boolean).join('\n');
+  const ticked = named(question, answer.picked);
   const read = await askClaude({
     task: 'first_answer', system: readFileSync(path.join(HERE, 'prompts', 'first-answer.md'), 'utf8'), schema: ANSWER_SCHEMA,
     prompt: `Today is ${localToday()}. The kinds of work:\n${TRACKS.map(({ id: key, name, about }) => `- ${key}: ${name}. ${about}`).join('\n')}\n\nThey live in ${country || 'a country they have not named'}.\n\n<question>\n${question.ask}\n</question>${ticked.length ? `\n\nThey also tapped: ${ticked.join('; ')}. That is noted already.` : ''}\n\n<answer>\n${answer.said}\n</answer>\n\n<known>\n${known}\n</known>`,
@@ -172,17 +180,15 @@ const stepFor = (name) => (name.startsWith('answer:') ? (root) => understand(nam
 
 /** Take one step, and leave the reason in the file when it fails. */
 export async function take(name, root = getCallbackRoot()) {
-  let problem = null;
+  let wrong = null;
   try {
     await stepFor(name)(root);
   } catch (err) {
     console.error(new Date().toISOString(), name, err);
-    problem = err instanceof ClaudeLimitError
-      ? { limit: true, resets: err.resets, at: new Date().toISOString(), message: `This Claude account is used up${err.resets ? ` until ${err.resets}` : ''}. I go on by myself when it is back.` }
-      : { limit: false, message: reasonFor(err), ...(err.more && { more: true }) };
+    wrong = err;
   }
   // They may have given another CV meanwhile. The step is then someone else's, and this end of it says nothing.
-  await change((m) => (m.working[name]?.pid === process.pid ? { working: { ...m.working, [name]: null }, problems: { ...m.problems, [name]: problem } } : null), root);
+  await change((m) => (m.working[name]?.pid === process.pid ? { working: { ...m.working, [name]: null }, problems: { ...m.problems, [name]: wrong && problemOf(wrong, m.working[name].held) } } : null), root);
 }
 
 if (isMainModule(import.meta.url)) {

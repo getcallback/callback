@@ -5,7 +5,7 @@ import { companyTokens, findHeaderRow, matchCompany, parseConnections, parseCsv 
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { loadCompanies, loadNameBook } from './companies.mjs';
-import { jobsOf } from './cv-text.mjs';
+import { goesOn, jobsOf } from './cv-text.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { approvedCv } from './person.mjs';
 import { plus } from './timeline.mjs';
@@ -45,12 +45,10 @@ function loadConnections(root) {
   return { at: localToday(stat.mtime), total: read.connections.length };
 }
 
-const STILL_THERE = /\b(now|present|current|today|ongoing|till date|to date)\W*$|[-–—]\s*$/i;
-
 /** Where they work now. Nobody there is ever suggested: a manager could hear of it. */
 export function currentEmployers(root = getCallbackRoot()) {
   const jobs = [...(approvedCv(root)?.experience ?? []), ...jobsOf(readText(path.join(root, 'cv.md'))).filter((job) => job.role)];
-  return [...new Set(jobs.filter((job) => STILL_THERE.test(job.dates)).map((job) => job.company))];
+  return [...new Set(jobs.filter((job) => goesOn(job.dates)).map((job) => job.company))];
 }
 
 // Titles only sort the list: anyone who works there can be asked.

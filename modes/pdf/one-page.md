@@ -12,7 +12,7 @@ The page has no room for a claim made twice, so there is no summary and no compe
 | `summary`, `competencies` | Leave both out. Add a summary of at most 3 lines only when the bullets cannot show why this person fits, such as a career change |
 | Most relevant role | 5-8 bullets, plus a one-line `context` when the employer is not well known and `cv.md` describes it |
 | Other roles | 1-4 bullets each, fewer as they get older. Never drop a role if that opens a gap in the dates |
-| `projects` | 0-5, one or two lines each. Put the dates in `badge`. Link only the name: `"name": "[Tool](https://…): what it is"` |
+| `projects` | 0-5, one or two lines each. Put the dates in `badge`. The name is the one in `cv.md` and nothing more, with its link: `"name": "[Tool](https://…)"` |
 | `skills` | 5-7 rows that fit one line each, most relevant row first |
 | `education`, `certifications`, `awards` | One line each. Publications can use `awards` with `"sections": {"awards": "Publications"}` |
 

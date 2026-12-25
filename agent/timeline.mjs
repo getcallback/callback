@@ -16,6 +16,8 @@ const CADENCE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'e
 const THANKS_WITHIN = 3;
 /** Nobody has to write to one company more often than this while it stays quiet. */
 const MOST_UNANSWERED = 3;
+/** What the log calls the note that says they are out. */
+const GOODBYE = /^Withdrawing your application$/;
 /** What the log says about a note that asked them to decide sooner, and about a thank-you (`NAMES` in message.tsx). */
 const SOONER = /^Asking them to (?:answer faster|decide sooner)$/; // the second is what an earlier version wrote
 const THANKS = 'Your thank-you';
@@ -102,14 +104,17 @@ export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test,
   if (at === 'responded' && !word) return you(null);
   const meet = at === 'interview' ? kit?.interview_on : null;
   if (meet && !been) return { on: null, since: `You meet ${when(meet)}`, line: 'Nobody is waiting until you meet.' }; // the card under it has the day
-  if (at === 'interview' && !meet && !answered) return null; // they have not told me the day
   const mine = !word || answered ? sent.at(-1)?.date : null;
   const promised = kit?.hear_by && !(mine > kit.hear_by) ? `They said they would write by ${day(kit.hear_by)}` : null;
+  if (at === 'interview' && !meet && !answered && !promised && !calledOff(kit)) return null; // they have not told me the day
   // The last thing that happened. On one day, what stands later here came later.
   const [last, what] = [[applied, 'You applied'], [word && dayOf(word.at), 'They wrote'], [meet, 'You met'], [kit?.test?.sent, 'You sent the test in'], [mine, 'You wrote']].filter(([date]) => date).sort(([a], [b]) => a.localeCompare(b)).at(-1);
   const since = promised ?? `${what} ${when(last)}`;
   return { on: 'them', since, line: `You are waiting for them. ${since}.` };
 }
+
+/** They took the interview off and have named no new day. */
+export const calledOff = (kit) => Boolean(!kit?.interview_on && kit?.replies?.find(({ interview }) => interview)?.interview.off);
 
 /**
  * The next message to send, with the day for it, or why there is none.
@@ -120,7 +125,7 @@ export function nextMessage({ status, entry, kit, offer = null, today }) {
   const at = status.toLowerCase();
   const { sent, word, owes } = standing(kit, entry);
   const last = sent.at(-1)?.date ?? null;
-  if (kit?.out_since && /^(applied|responded|assessment|interview|offer)$/.test(at)) return last && last >= kit.out_since ? { stop: 'You told them you are no longer applying.', out: true } : { purpose: 'withdraw', on: kit.out_since, why: 'You took another job, and they may be holding a place for you.' };
+  if (kit?.out_since && /^(applied|responded|assessment|interview|offer)$/.test(at)) return sent.some(({ date, notes }) => date >= kit.out_since && GOODBYE.test(notes)) ? { stop: 'You told them you are no longer applying.', out: true } : { purpose: 'withdraw', on: kit.out_since, why: 'You took another job, and they may be holding a place for you.' };
   // A thank-you sent before the day they promised does not settle the promise, though the engine drops its own date for it.
   const asks = kit?.hear_by && (entry?.nextOverride ?? (last && last <= kit.hear_by ? workingDayAfter(kit.hear_by) : null));
   const promise = asks ? { purpose: 'chase', on: asks, why: `They said they would write by ${dayWords(kit.hear_by)}. If they have not, you can send a short note.` } : null;
@@ -147,7 +152,8 @@ export function nextMessage({ status, entry, kit, offer = null, today }) {
   if (at === 'assessment') return sooner ?? (kit?.test?.sent ? promise ?? (entry?.nextFollowupDate ? ask(kit.test.sent, sent.filter(({ date }) => date > kit.test.sent), 'A week is long enough to read a test. Ask what they thought.', last && plus(last, 7)) : null) : null);
   if (at === 'interview') {
     const day = kit?.interview_on;
-    if (!day || day > today) return sooner;
+    if (!day) return sooner ?? promise ?? (calledOff(kit) && !owes ? ask(heard, sentSince(sent, word), 'They took the interview off and named no new day. Ask for one.') : null);
+    if (day > today) return sooner;
     // On the day itself, an answer about the time or the place is no thank-you.
     const after = sent.filter(({ date, notes }) => date > day || (date === day && (!notes || notes === THANKS)));
     if (!after.length && today <= plus(day, THANKS_WITHIN)) return { purpose: 'thank_you', on: day, why: 'Send it within a day. Name one thing you talked about.' };

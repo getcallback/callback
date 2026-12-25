@@ -19,11 +19,14 @@ export function inventedQuote(quotes, source) {
 
 const numbers = (text) => String(text).match(/\d[\d,.]*\d|\d/g) ?? [];
 const plainNumber = (n) => n.replaceAll(',', '').replace(/^0+(?=\d)/, '');
+/** "12k tickets" is 12,000 of them, whichever way it is written. */
+const thousands = (text) => String(text).replace(/(?<![\p{L}\d.,])(\d+(?:\.\d+)?)\s?k\b/giu, (_, n) => String(Math.round(Number(n) * 1000)));
 /** "Three days" in a source backs a 3. */
-const knownNumbers = (source) => new Set([...numbers(source), ...numbers(inDigits(source))].map(plainNumber));
+const knownNumbers = (source) => new Set([...numbers(source), ...numbers(inDigits(source)), ...numbers(thousands(source)), ...numbers(digitsOnly(String(source).split('\n').filter(isForeign).join('\n')))].map(plainNumber));
 // An hour can be right in another time zone, and no rule here can tell.
 const CLOCK = /\b\d{1,2}:\d{2}(?:\s?[ap]m)?\b|\b\d{1,2}\s?[ap]m\b/gi;
-const claimed = (text) => numbers(String(text).replace(CLOCK, ' '));
+/** The numbers a text gives. One written as "12k" counts when either way of writing it is known. */
+const claimed = (text) => { const said = String(text).replace(CLOCK, ' '); const full = numbers(thousands(said)); return numbers(said).map((n, i) => ({ n, also: full[i] ?? n })); };
 
 /** Every amount a text can mean, however it writes them. */
 const amountsIn = (text) => new Set([text, inDigits(text)].flatMap((form) => moneyIn(form)).flatMap(({ could }) => could));
@@ -33,7 +36,7 @@ function unbacked(text, numbered, amounts) {
   const sums = moneyIn(text).filter((one) => !one.bare);
   const wrong = sums.filter((one) => one.unit && !backed(one, amounts));
   const rest = sums.reduceRight((left, one) => (wrong.includes(one) || backed(one, amounts) ? left.slice(0, one.at) + left.slice(one.at).replace(one.said, ' ') : left), String(text));
-  return [...wrong.map(({ said }) => said), ...claimed(rest).filter((n) => !numbered.has(plainNumber(n)))];
+  return [...wrong.map(({ said }) => said), ...claimed(rest).filter(({ n, also }) => !numbered.has(plainNumber(n)) && !numbered.has(plainNumber(also))).map(({ n }) => n)];
 }
 
 /** Whole numbers only: a source that says 2017 does not back a 7. @param {Record<string, string>} fields */
@@ -41,6 +44,13 @@ export function inventedNumber(fields, source) {
   const [known, amounts] = [knownNumbers(source), amountsIn(source)];
   const bad = Object.entries(fields).flatMap(([field, text]) => unbacked(text, known, amounts).map((n) => `${field} uses the number ${n}`));
   return bad.length ? `${[...new Set(bad)].join(', and ')}, which is in none of the sources you were given. Use a number from them, or none.` : null;
+}
+
+/** The same for a CV, line by line: a figure their history never gives is nobody's, whatever stands beside it. @param {string[]} lines */
+export function unknownNumber(lines, source) {
+  const [known, amounts] = [knownNumbers(source), amountsIn(source)];
+  const bad = lines.flatMap((line) => unbacked(line, known, amounts).map((n) => `"${n}" in "${line}"`));
+  return bad.length ? `${[...new Set(bad)].join(', and ')} is a number their history never gives. Use its figures as they stand there, or say it without one.` : null;
 }
 
 /** The same for money alone, in words where another number may be a count of its own. @param {Record<string, string | null>} fields */
@@ -71,14 +81,60 @@ export const employerLinks = (text, company, known = loadKnown(getCallbackRoot()
 const aboutThem = (sentence) => /\b(?:I|[Mm]e|[Mm]y|[Mm]ine|[Ww]e|[Oo]ur|us)\b/.test(sentence) || /^\W*(?:built|led|cut|ran|made|wrote|grew|won|took|brought|\w{3,}ed)\b/i.test(sentence);
 export const sentences = (text) => String(text).split(/(?<=[.!?])\s+|\n+/).filter(Boolean);
 
+/** "I want to make it fast for a person over 60" says what they would do, with the company's own figure. It claims nothing they did, have or run. */
+const WISH = /\bI\s+(?:(?:also|really|still|just)\s+)?(?:want|would|will|hope|aim|plan|intend|look forward|am (?:applying|looking|keen|ready)|can)\b/;
+const onlyAWish = (sentence) => WISH.test(sentence) && !saysTheyDid(sentence) && !/\b(?:[Mm]y|[Mm]ine|[Ww]e|[Oo]ur|I (?:have|had|am (?:running|leading|building)|run|lead|built|own))\b/.test(sentence.replace(WISH, ' '));
+
 /** A post can hold a number that reads like a result ("cut costs by 87%"). One said of the person has to be in what we know about them. */
 export function borrowedNumber(text, own) {
   const [theirs, amounts] = [knownNumbers(own), amountsIn(own)];
-  for (const sentence of sentences(text)) {
-    const bad = aboutThem(sentence) && unbacked(sentence, theirs, amounts)[0];
-    if (bad) return `"${sentence}" speaks of the engineer and uses the number ${bad}, which their own notes do not have. If it is about the company, say it in a sentence about the company only. If it is about the engineer, take it out.`;
-  }
-  return null;
+  const bad = sentences(text).filter((sentence) => aboutThem(sentence) && !onlyAWish(sentence)).flatMap((sentence) => unbacked(sentence, theirs, amounts).slice(0, 1).map((n) => `"${sentence}" speaks of the engineer and uses the number ${n}, which their own notes do not have.`));
+  return bad.length ? `${bad.join(' ')} If it is about the company, say it in a sentence about the company only. If it is about the engineer, take it out.` : null;
+}
+
+const PERSON = '(?:person|people|employees|engineers|developers|designers|reviewers|analysts|scientists|colleagues|staff)';
+const EACH = '(?:a|per|each|every)';
+const SHORT_FORM = { seconds: '(?:s|secs?)', minutes: '(?:m|mins?)', hours: '(?:h|hrs?)', requests: '(?:req/s|rps|r/s)', queries: '(?:qps|q/s)' };
+const OTHER_LANGUAGE = /[^\x00-\x7f\p{P}\p{S}\p{Z}]|(?<!\p{L})(?:und|mit|auf|von|der|das|eine|pour|avec|des|les|une|dans|para|los|las|del|dos|das|voor|het|een|della|och)(?!\p{L})/iu;
+const ENGLISH = /\b(?:the|and|of|for|with|to|that|from)\b/i;
+/** Whether a line of their history is in another language than the page I write. */
+export const isForeign = (line) => OTHER_LANGUAGE.test(line) && !ENGLISH.test(line);
+/** "900.000" and "1,4" there are 900,000 and 1.4 here. */
+const digitsOnly = (text) => text.replace(/(?<=\d)[.,\u00a0\u202f ](?=\d{3}(?!\d))/g, '').replace(/(?<=\d),(?=\d)/g, '.');
+/**
+ * A history in another language has a word beside its number that the fact check cannot read: "900.000 Verträge" for "900,000 contracts".
+ * The number decides here. Whether the English word is the right one is theirs to say, and every line of such a page goes to them for that.
+ */
+const abroad = (claim, own) => {
+  const [, n] = digitsOnly(claim).match(/^(\d+(?:\.\d+)?) \p{L}+$/u) ?? [];
+  return Boolean(n) && own.split('\n').some((line) => isForeign(line) && new RegExp(`(?<![\\d.])${n.replace('.', '\\.')}(?!\\.?\\d)`).test(digitsOnly(line)));
+};
+
+/**
+ * The fact check compares the words around a number. So it doubts "20 people" where their history says "20-person
+ * team", "14 a month" where it says "from 14 to 3 a month", "95 minutes" where it says "5 minutes against 95" or "95 min", "45 requests" where it says "45 req/s",
+ * "84%" where it says "71 percent of the time, now it is 84",
+ * "25 kg a day" where it says "40 kg a day, now 25 kg", "15 tickets" where it says "200 tickets a week, after this 15", and "12 people" in "12 languages that help people".
+ */
+export function sameCount(claim, text, own) {
+  if (abroad(claim, own)) return true;
+  const [, share] = claim.match(/^(\d[\d.]*) ?(?:%|per ?cent)$/i) ?? [];
+  if (share) return new RegExp(`\\d ?(?:%|per ?cent\\b)[^\\n.;]{0,60}(?<![\\d.,])${share.replaceAll('.', '\\.')}(?![\\d.,]*\\d| ?[%\\p{L}])`, 'iu').test(own);
+  const [, n, unit, thing, period, counted] = claim.match(/^(\d(?:[\d,.]*\d)?)(?: (people|seconds|minutes|hours|days|weeks|months)|(?: (\p{L}+))? (?:a|per|each|every) (day|week|month|year)| (\p{L}+))$/u) ?? [];
+  if (!n) return false;
+  const number = `(?<![\\d.,])${n.replaceAll('.', '\\.')}\\+?`;
+  const next = unit && text.match(new RegExp(`${number}[ -](\\p{L}+)`, 'iu'))?.[1];
+  const said = [
+    thing && `\\d ${thing} ${EACH} ${period}\\b[^\\n]{0,60}(?:\\bnow\\b|\\bafter\\b|\\bto\\b|->|→)[^\\n]{0,30}${number} ${thing}\\b`,
+    counted && `\\d ${counted}\\b[^\\n.;]{0,60}(?:\\bnow\\b|\\bafter\\b|->|→)[^\\n.;]{0,30}${number}(?=[,;.)]|\\s*(?:\\n|$))`,
+    period && !thing && `${number} (?:[\\w-]+ )?(?:to [\\d.,]+ (?:[\\w-]+ )?)?${EACH} ${period}\\b`,
+    next && next.toLowerCase() !== unit && `${number}[ -]${next}\\b`,
+    unit === 'people' && `${number}[ -](?:[\\w-]+ )?${PERSON}\\b|\\b(?:team|group) of ${number}(?![\\d.,]*\\d)`,
+    unit && unit !== 'people' && `\\b${unit} (?:against|versus|vs\\.?|instead of|down from) ${number}(?![\\d.,%]*\\d)|\\bfrom ${number} to [\\d.,]+ ${unit}\\b`,
+  ];
+  // As it is written: "30 sec" is a time, and "30 SEC reports" is none.
+  const short = SHORT_FORM[unit ?? counted];
+  return Boolean(short && new RegExp(`${number} ?${short}\\b`).test(own)) || said.some((way) => way && new RegExp(way, 'i').test(own));
 }
 
 export function bannedPhrase(text, phrases) {
@@ -109,7 +165,8 @@ const NEVER_SAID = [
   /\bI(?:'ve| have)?(?: \w+)? (?:read|saw|noticed|came across|come across|watched|followed|been following|listened to) (?:your|about|that|how|the)\b(?! (?:job|role|opening|position)\b)/i,
   /\b(?:after )?(?:reading|seeing|watching|following) (?:your|about your)\b/i,
   /\b(?:caught|got|grabbed|held) my (?:eye|attention)\b|\b(?:stood out to|struck|drew|pulled|stuck with|stayed with) me\b/i,
-  /\bwhy (?:I am|I) (?:writing|applying|wrote|applied)\b|\b(?:writing|applying) because of\b|\b(?:made|makes) me (?:want|apply|write)\b/i,
+  // "That is why I wrote the checking tool as well" is about their work, and no reason for writing in.
+  /\bwhy (?:I am|I) (?:writing|applying)\b|\bwhy I (?:wrote|applied)(?= (?:to you|to your|for|in|here|now|today)\b|[.,:;!?]|$)|\b(?:writing|applying) because of\b|\b(?:made|makes) me (?:want|apply|write)\b/i,
   /\b(?:post|paper|essay|blog|article|talk)\b[^.!?]{0,60}\bis (?:why|what|the reason)\b/i,
 ];
 
@@ -130,7 +187,22 @@ export function guessedPronoun(text, given) {
 const SHARED = /\bjoint(?:ly)?\b|\bco-(?!pilot)\w+|\btogether with\b|\bwith (?:[\w-]+ ){0,4}(?:colleagues?|engineers?|scientists?|researchers?|students?|university|lab|institute)\b/i;
 // What the history says, and what a line made from it has to say too.
 const CREDITS = [[SHARED, SHARED], [/\b(?:[Cc]ontest|[Hh]ackathon|[Cc]ompetition|Challenge)\b/, /contest|hackathon|competition|challenge/i]];
+// "Involved in migration of the billing system" is a part in it. "Migrated the billing system" is all of it.
+const PART = /\b(?:involved|participated|took part|assisted|contributed) (?:in|to|with)\b|^(?:[-*]\s+)?(?:helped|assisted|supported)\b/i;
+/** A line may open with a verb their own line has for this work: "Involved in the move to Go, wrote the scripts" makes "Wrote the scripts" true, and "by building" makes "Built" true. */
+const ownVerb = (line, from) => {
+  const [verb = ''] = flat(line).match(/\p{L}+/u) ?? [];
+  const rest = flat(from).replace(PART, ' ');
+  return words(rest).includes(verb) || new RegExp(`\\bby (?:\\p{L}+ly )?${verb.slice(0, 4)}\\p{L}*ing\\b`, 'u').test(rest);
+};
 const telling = (text) => new Set(words(text).filter((word) => word.length > 3));
+const OTHERS = '(?:teams?|engineers?|developers?|designers?|scientists?|analysts?|sres?|colleagues?|managers?|vendors?|agenc(?:y|ies)|contractors?|clients?|people|friends?|interns?)';
+/** "It found 3,100 duplicates and the support team merged them": merging was the team's. A line that opens with that verb takes it, unless it says with whom. */
+const theirsToDo = (line, from) => {
+  const [verb = ''] = flat(line).match(/\p{L}+/u) ?? [];
+  const [, others, who] = (verb.length > 3 && flat(from).match(new RegExp(`\\b((?:the |a |an |one |two |three |\\d+ )?(?:[\\p{L}-]+ )?(${OTHERS})) (?:\\p{L}+ly )?${verb}\\b`, 'u'))) || [];
+  return others && !new RegExp(`\\b(?:with|and|alongside|together)\\b[^.;]{0,40}\\b${who}`, 'i').test(line) ? `${others} ${verb}` : null;
+};
 
 /** A line that takes sole credit for shared work, or shows contest work as a result of the job. @param {string[]} history its lines */
 export function droppedCredit(lines, history) {
@@ -139,8 +211,23 @@ export function droppedCredit(lines, history) {
     const mine = [...telling(line)];
     const share = ({ has }) => mine.filter((word) => has.has(word)).length / Math.max(1, mine.length);
     const from = known.reduce((best, one) => (share(one) > share(best) ? one : best), { line: '', has: new Set() });
-    const credit = share(from) >= 0.5 && CREDITS.map(([shared, said]) => !said.test(line) && from.line.match(shared)?.[0]).find(Boolean);
+    const credit = share(from) >= 0.5 && (CREDITS.map(([shared, said]) => !said.test(line) && from.line.match(shared)?.[0]).find(Boolean)
+      || (!/\b(?:help|assist|support|contribut|participat|involve|t(?:ook|ake) part)/i.test(line) && !ownVerb(line, from.line) && from.line.match(PART)?.[0].replace(/^[-*]\s+/, ''))
+      || theirsToDo(line, from.line));
     if (credit) return `"${line}" leaves out "${credit}", which its line in their history says. Put it back: "${from.line.replace(/^[-*]\s+/, '')}"`;
+  }
+  return null;
+}
+
+const LEADS = '(?:led|leads?|leading|managed|manages?|managing|headed|heads?|ran|runs?|running|supervised|directed)';
+const LED = '(?:teams?|engineers?|developers?|designers?|scientists?|analysts?|people|reports|staff|interns?|juniors?|squads?|department|organi[sz]ation)';
+/** Leading the work is not leading people. "Led the ML teams" needs a line of theirs that says they led, managed or ran such people. @param {string[]} history its lines */
+export function ledNobody(lines, history) {
+  for (const line of lines) {
+    // "Led calls with 3 teams" and "run with the SRE team" lead no team: a word such as "with" in between ends it.
+    const [, verb, whom] = line.match(new RegExp(`\\b(led|managed|headed|supervised|directed)\\s+(?:(?!(?:with|for|by|to|of|in|on|at|from|across|between)\\b)[\\p{L}\\d-]+\\s+){0,3}?(${LED})\\b`, 'iu')) ?? [];
+    const known = whom && history.some((own) => new RegExp(`\\b${LEADS}\\b`, 'i').test(own) && new RegExp(`\\b${whom.replace(/s$/i, '')}`, 'i').test(own));
+    if (whom && !known) return `"${line}" says they ${verb.toLowerCase()} ${whom.toLowerCase()}, and no line of their history says so. Say what they led in the history's own words, or leave it out.`;
   }
   return null;
 }
@@ -153,8 +240,8 @@ export const historyLines = (text) => String(text).split(/\n\s*\n|\n(?=\s*(?:[-*
 /** A project, an award or a certificate is theirs when a line of their history begins with its name. A tool named inside a line is not. @param {string[]} own */
 export function foreignName(names, own) {
   const starts = own.map((line) => flat(unlinked(line.replace(/^(?:[\s#>*-]|\d+[.)]\s)+/, ''))));
-  const bad = names.find((name) => { const said = flat(unlinked(name)); return !starts.some((line) => said && line.startsWith(said) && !/^[\p{L}\p{N}]/u.test(line.slice(said.length))); });
-  return bad === undefined ? null : `"${unlinked(bad)}" is not a project, award or certificate in their history. Use one of theirs, under the name it has there.`;
+  const bad = names.filter((name) => { const said = flat(unlinked(name)); return !starts.some((line) => said && line.startsWith(said) && !/^[\p{L}\p{N}]/u.test(line.slice(said.length))); });
+  return bad.length ? `${bad.map((name) => `"${unlinked(name)}"`).join(', and ')} is not a project, award or certificate in their history. Use one of theirs, under the name it has there.` : null;
 }
 
 const TOKEN = /[\p{L}\p{N}]+(?:[.'%][\p{L}\p{N}]+)*/gu;
@@ -213,7 +300,9 @@ export function toCheck(draft, own, given = null) {
   ])];
 }
 
-const stem = (word) => word.replace(/(?:ing|ed|es|s|e)$/, '');
+/** "The cutover was done by me" says that they did it. */
+const SAME_VERB = { did: 'do', done: 'do', wrote: 'writ', written: 'writ', ran: 'run', took: 'tak', taken: 'tak', gave: 'giv', given: 'giv', drove: 'driv', driven: 'driv', grew: 'grow', grown: 'grow', began: 'begin', begun: 'begin' };
+const stem = (word) => SAME_VERB[word] ?? word.replace(/(?:ing|ed|es|s|e)$/, '');
 /** Whether every one of these words is in their history, in this form or another: "removed" is in "by removing a lock". */
 export const inHistory = (some, own) => { const known = new Set(words(own).map(stem)); return some.every((word) => known.has(stem(flat(word)))); };
 
@@ -236,6 +325,12 @@ export function saysMore(sentence, behind, least = 2) {
   const more = told.filter((word) => !known.has(word));
   return more.length >= least && more.length >= told.length / 2;
 }
+/** How many words that say something two lines share, whatever their endings. `but`: words not to count. */
+export const sharedWords = (line, other, but = []) => {
+  const told = (text) => new Set(words(text).filter((word) => word.length > 3 && !CARRIES.has(word)).map(start));
+  const [mine, theirs, not] = [told(line), told(other), told(but.join(' '))];
+  return [...mine].filter((word) => theirs.has(word) && !not.has(word)).length;
+};
 /** A history in the parts its headings and bold lines make: one job, or one project of a job. */
 export const historyParts = (text) => String(text).split(/\n(?=#{1,6} |\*\*[^*\n]+\*\* *(?:\n|$))/);
 /**
@@ -274,7 +369,7 @@ export function inFull(answer, given, exact = []) {
 }
 
 /** Whether a text is only an empty shape Claude writes for "nothing here", such as "[]", "null" or {"_": null}. */
-export const saysNothing = (text) => typeof text === 'string' && /[[\]{}]|null|undefined/i.test(text) && !/[\p{L}\p{N}\p{S}]/u.test(text.replace(/(["'])[^"']*\1\s*:/g, '').replace(/\b(?:null|none|undefined)\b/gi, ''));
+export const saysNothing = (text) => typeof text === 'string' && /[[\]{}]|null|undefined/i.test(text) && !/[\p{L}\p{N}\p{S}]/u.test(text.replace(/"\$null"\s*:\s*true/g, '').replace(/(["'])[^"']*\1\s*:/g, '').replace(/\b(?:null|none|undefined)\b/gi, ''));
 const NO_WORD = /^[^\p{L}\p{N}\p{S}]*(?:(?:none|n\/a)[^\p{L}\p{N}\p{S}]*)?$/iu;
 const mayBeNull = ({ type = [], anyOf = [] }) => type.includes('null') || anyOf.some((one) => one.type === 'null');
 const isEmpty = (value) => value === null || value === '' || (typeof value === 'object' && Object.values(value).every(isEmpty));

@@ -3,16 +3,20 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localToday } from '../engine/lib/local-today.mjs';
+import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { askClaude } from './claude.mjs';
 import { companyKey } from './companies.mjs';
 import { formQuestions } from './form.mjs';
 import { bannedPhrase, borrowedNumber, employerLinks, flat, inventedLink, inventedMotive, inventedNumber, leakedPay, plainPauses, problems, repeatedRun } from './grounding.mjs';
-import { allKits, sameQuestion, saveKit } from './kits.mjs';
+import { pageText } from './cv-text.mjs';
+import { allKits, readJson, sameQuestion, saveKit } from './kits.mjs';
+import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
 import { claimsWithoutProof } from './letter.mjs';
 import { marketRules } from './market.mjs';
-import { aboutThem, forbiddenPhrases, privatePay, profileSections, readProfile, underMinimum, voice } from './person.mjs';
+import { forbiddenPhrases, privatePay, profileSections, readProfile, underMinimum, voice } from './person.mjs';
 import { tellable } from './research.mjs';
 import { shape } from './schema.mjs';
+import { aboutThem, theirWords } from './told.mjs';
 import { rightToWork } from '../web/src/lib/apply/match-answers.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 
@@ -26,7 +30,8 @@ const APPLICATION_SCHEMA = shape({ letter: { type: 'string' }, answers: ANSWERS 
 const LEFT_OUT = { type: 'array', maxItems: 5, items: { type: 'string', description: 'A few words, such as "the team of 25"' }, description: 'What they asked you to say that nothing about them shows is true, so it is not in the letter or the answers. Empty when you used everything' };
 const REWRITE_SCHEMA = shape({ ...APPLICATION_SCHEMA.properties, left_out: LEFT_OUT });
 
-const listed = (questions) => questions.map((q, i) => `${i + 1}. ${q.question}${q.options.length ? ` [options: ${q.options.join(' | ')}]` : ''}${q.maxLength ? ` [${q.maxLength} letters at most]` : ''}`).join('\n');
+/** A writer cannot count letters, and its texts come out longer than it thinks. So a limit is also given in words, at seven letters each. `mine`: the questions I answer myself. */
+const listed = (questions, mine = []) => questions.map((q, i) => `${i + 1}. ${q.question}${q.options.length ? ` [options: ${q.options.join(' | ')}]` : ''}${q.maxLength ? ` [${q.maxLength} letters at most, which is about ${Math.max(5, Math.floor(q.maxLength / 35) * 5)} words]` : ''}${mine[i] ? ' [I fill this one in myself: leave the answer empty and set `needs_you`]' : ''}`).join('\n');
 
 const COUNT = '(?:\\d|one|two|three|four|five|every|all)';
 /** How often they would come in: "On-site 3 days a week?" */
@@ -40,19 +45,22 @@ const GIVES_DAYS = new RegExp(`\\b${COUNT}\\b[^.\\n]{0,30}\\bdays?\\b[^.\\n]{0,4
 export function checkApplication(data, { questions, sources, own = sources, company = '', forbidden, secretPay = [], used = { letters: [], answers: [] }, theirs = '' }) {
   if (data.answers.length !== questions.length) return `there are ${questions.length} questions and you answered ${data.answers.length}. Answer each once, in order.`;
   const written = [data.letter, ...data.answers.map((a) => a.answer)].join('\n');
-  const long = data.answers.findIndex((a, i) => questions[i].maxLength && a.answer.length > questions[i].maxLength);
-  const off = data.answers.findIndex((a, i) => questions[i].options.length && a.answer && !questions[i].options.includes(a.answer));
   const words = data.letter.split(/\s+/).length;
-  const asks = data.answers.findIndex((a, i) => !questions[i].options.length && /\?(?:\s|$)/.test(a.answer));
-  const office = GIVES_DAYS.test(`${own}\n${theirs}`) ? -1 : data.answers.findIndex((a, i) => a.answer && !a.needs_you && ASKS_DAYS.test(questions[i].question));
+  const daysKnown = GIVES_DAYS.test(`${own}\n${theirs}`);
   const open = data.answers.map((a) => a.answer).filter((answer) => answer.split(/\s+/).length > OPEN_ANSWER).join('\n');
   return problems(
-    off >= 0 && `"${questions[off].question}" must be answered with one of: ${questions[off].options.join(', ')}.`,
-    long >= 0 && `the answer to "${questions[long].question}" is ${data.answers[long].answer.length} letters. The form takes ${questions[long].maxLength} at most.`,
-    asks >= 0 && `the answer to "${questions[asks].question}" asks a question. A form cannot answer back, so take it out.`,
-    office >= 0 && `their notes give no number of days in an office, so only they can answer "${questions[office].question}". Set \`needs_you\` and leave the answer empty.`,
+    ...data.answers.flatMap(({ answer, needs_you: theirsToSay }, i) => {
+      const { question, options, maxLength } = questions[i];
+      return [
+        options.length && answer && !options.includes(answer) && `"${question}" must be answered with one of: ${options.join(', ')}.`,
+        maxLength && answer.length > maxLength && `the answer to "${question}" is ${answer.length} letters. The form takes ${maxLength} at most.`,
+        !options.length && /\?(?:\s|$)/.test(answer) && `the answer to "${question}" asks a question. A form cannot answer back, so take it out.`,
+        !daysKnown && answer && !theirsToSay && ASKS_DAYS.test(question) && `their notes give no number of days in an office, so only they can answer "${question}". Set \`needs_you\` and leave the answer empty.`,
+      ];
+    }),
     words > LETTER_WORDS && `the letter is ${words} words. Cut it to 220 or fewer.`,
-    leakedPay(written, secretPay), bannedPhrase(written, [...forbidden, ...TELLS]), inventedNumber({ 'the application': written }, sources), borrowedNumber(written, `${own} ${theirs} ${listed(questions)}`), inventedLink(written, `${own} ${theirs} ${employerLinks(sources, company)}`), inventedMotive(written, theirs),
+    // Each on its own: "30 days" of notice under an answer about pay is no pay.
+    [data.letter, ...data.answers.map((a) => a.answer)].map((part) => leakedPay(part, secretPay)).find(Boolean), bannedPhrase(written, [...forbidden, ...TELLS]), inventedNumber({ 'the application': written }, sources), borrowedNumber(written, `${own} ${theirs} ${listed(questions)}`), inventedLink(written, `${own} ${theirs} ${employerLinks(sources, company)}`), inventedMotive(written, theirs),
     repeatedRun(data.letter, used.letters), repeatedRun(open, used.answers),
   );
 }
@@ -103,7 +111,10 @@ function forWriter({ needs = [], strengths = [] } = {}, research) {
   return `<evaluation>\n${JSON.stringify({ needs: needs.filter((need) => need.proof), strengths: strengths.filter((line) => !repeats(line)) })}\n</evaluation>\n\n<research>\n${facts.filter(tellable).map(({ fact }) => `- ${fact}`).join('\n')}\n</research>`;
 }
 
-const systemWith = (about) => `${readFileSync(PROMPT, 'utf8')}\n\n<their_voice>\n${voice()}\n</their_voice>\n\n<engineer>\n${about}\n</engineer>\n\n${marketRules('form')}\n\nForbidden phrases: ${forbiddenPhrases().join('; ')}`;
+/** The page that goes out with it, so the two add to each other. */
+const withPage = (page) => (page ? `\n\n<cv_that_goes_with_it>\n${page}\n</cv_that_goes_with_it>` : '');
+/** `letter`: false when only answers are asked for, so the part about the letter is left out. */
+const systemWith = (about, letter = true) => `${letter ? readFileSync(PROMPT, 'utf8') : readFileSync(PROMPT, 'utf8').replace(/## The letter\n[\s\S]*?(?=## The answers)/, '')}\n\n<their_voice>\n${voice()}\n</their_voice>\n\n<engineer>\n${about}\n</engineer>\n\n${marketRules('form')}\n\nForbidden phrases: ${[...forbiddenPhrases(), ...TELLS].join('; ')}`;
 /** What to put beside a question about pay when the job pays more than they planned to ask for, or the most in the post is less. Which number to give is theirs to weigh. */
 const payNote = ({ pay } = {}) => {
   const { target_range: goal, currency } = readProfile().compensation ?? {};
@@ -111,17 +122,25 @@ const payNote = ({ pay } = {}) => {
   return pay?.stated && goal && underMinimum(pay.stated, { minimum: goal, currency }) ? `Their post says ${pay.stated.replace(/\.$/, '')}, and you planned to ask for ${goal}. Say what you would ask for here.` : null;
 };
 
+/** What I answer myself, whatever the writer says: pay when this job pays other than they planned, and where they may work. Null for a question that is the writer's. */
+function mine({ question, options }, { evaluation, company }) {
+  const note = payNote(evaluation);
+  // What they earn now is a fact, whatever this job pays.
+  if (note && sensitiveCategory(question) === 'salary' && (/expect|desire/i.test(question) || !/current|present|previous|last/i.test(question))) return { answer: '', needs_you: true, note };
+  // They told me where they may work. What they did not tell is theirs to say, whatever was written here.
+  const permit = rightToWork({ label: question, options }, { profile: readProfile(), kit: { evaluation, company } });
+  return permit.about ? { answer: permit.answer ?? '', needs_you: permit.answer === null, ...(permit.answer === null && permit.note && { note: permit.note }) } : null;
+}
+/** A draft without what it wrote where the answer is mine: nothing there goes out, so nothing there is checked. */
+const withoutMine = (data, own) => ({ ...data, answers: data.answers.map((a, i) => (own[i] ? { ...a, answer: '', needs_you: true } : a)) });
+
 /** Each answer as the form has it, with what in it they should check. */
 async function asSaved(answers, questions, { evaluation, company }, about) {
   const saved = [];
-  const note = payNote(evaluation);
   for (const [i, a] of answers.entries()) {
     const { question, options } = questions[i];
-    // What they earn now is a fact, whatever this job pays.
-    if (note && sensitiveCategory(question) === 'salary' && (/expect|desire/i.test(question) || !/current|present|previous|last/i.test(question))) { saved.push({ question, options, answer: '', needs_you: true, note }); continue; }
-    // They told me where they may work. What they did not tell is theirs to say, whatever was written here.
-    const permit = rightToWork({ label: question, options }, { profile: readProfile(), kit: { evaluation, company } });
-    if (permit.about) { saved.push({ question, options, answer: permit.answer ?? '', needs_you: permit.answer === null, ...(permit.answer === null && permit.note && { note: permit.note }) }); continue; }
+    const own = mine(questions[i], { evaluation, company });
+    if (own) { saved.push({ question, options, ...own }); continue; }
     const answer = options.length ? a.answer : plainPauses(a.answer);
     const doubts = answer && !options.length ? await claimsWithoutProof(answer, about) : [];
     saved.push({ ...a, answer, question, options, ...(doubts.length && { doubts }) });
@@ -134,12 +153,17 @@ async function asSaved(answers, questions, { evaluation, company }, about) {
  * @param {{ kit: object, post: string, questions: { question: string, options: string[], maxLength?: number }[] }} input
  */
 export async function writeAnswers({ kit, post, questions, ask = askClaude }) {
+  const page = kit.cv ? pageText(readJson(path.join(getCallbackRoot(), kit.cv.json))) : '';
   const about = aboutThem();
+  const facts = theirWords(about);
   const used = alreadyUsed(kit);
-  const prompt = `Answer these questions for ${kit.title} at ${kit.company}. The letter is written already: do not write another, and do not repeat it.\n\n<questions>\n${listed(questions)}\n</questions>\n\n<letter>\n${kit.letter ?? ''}\n</letter>\n\n${forWriter(kit.evaluation, kit.research)}\n\n<post>\n${post}\n</post>`;
+  const own = questions.map((question) => mine(question, kit));
+  // The long material first, and what to do with it last.
+  const given = `<post>\n${post}\n</post>\n\n${forWriter(kit.evaluation, kit.research)}${withPage(page)}\n\n<letter>\n${kit.letter ?? ''}\n</letter>`;
+  const task = `Answer these questions for ${kit.title} at ${kit.company}. The letter is written already and stays as it is.\n\n<questions>\n${listed(questions, own)}\n</questions>`;
   const { answers } = await ask({
-    task: 'answer_form', schema: shape({ answers: ANSWERS }), prompt: `${prompt}${used.text}`, retries: 2, system: systemWith(about),
-    check: (data) => checkApplication({ letter: '', ...data }, { questions, sources: `${about} ${prompt}`, own: about, company: kit.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), used, theirs: kit.letter }),
+    task: 'answer_form', schema: shape({ answers: ANSWERS }), prompt: `${given}${used.text}\n\n${task}`, retries: 2, system: systemWith(about, false),
+    check: (data) => checkApplication({ letter: '', ...withoutMine(data, own) }, { questions, sources: `${facts} ${given} ${task}`, own: facts, company: kit.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), used, theirs: kit.letter }),
   });
   return asSaved(answers, questions, kit, { kit, post });
 }
@@ -147,20 +171,24 @@ export async function writeAnswers({ kit, post, questions, ask = askClaude }) {
 /** With no public form, what the post asks applicants to answer comes before what most forms ask. Only questions that really stand in the post count. */
 export function questionsFor(usual, asked = [], post = '') {
   const inPost = asked.filter((question) => flat(post).includes(flat(question))).map((question) => ({ question, required: false, options: [] }));
-  return [...inPost, ...usual.filter((q) => !inPost.some((own) => sameQuestion(own.question) !== null && sameQuestion(own.question) === sameQuestion(q.question)))];
+  return [...inPost, ...usual.filter((q) => !inPost.some((own) => (asksFigure(own.question) && asksFigure(q.question)) || (sameQuestion(own.question) !== null && sameQuestion(own.question) === sameQuestion(q.question))))];
 }
 
-/** @param {{ job: object, post: string, evaluation: object, research: object, wish?: string | null }} input */
-export async function writeApplication({ job, post, evaluation, research, wish = null, now = null }) {
+/** @param {{ job: object, post: string, evaluation: object, research: object, page?: string, wish?: string | null }} input `page`: the words of the CV that goes with it. */
+export async function writeApplication({ job, post, evaluation, research, page = '', wish = null, now = null, ask = askClaude }) {
   const { real, questions: usual } = await formQuestions(job.url);
   const questions = real ? usual : questionsFor(usual, evaluation.to_answer, post);
   const about = aboutThem();
+  const facts = theirWords(about);
   const used = alreadyUsed(job);
-  const prompt = `Write the application for ${job.title} at ${job.company}, ${job.place}.\n\n<questions>\n${listed(questions)}\n</questions>\n\n${forWriter(evaluation, research)}\n\n<post>\n${post}\n</post>${now ? `\n\n<application_now>\n${JSON.stringify(now)}\n</application_now>` : ''}${wish ? `\n\nThe engineer asked for this change: ${wish}${now ? '\nStart from <application_now>, which holds their own edits. Change only what they asked for.' : ''}` : ''}`;
-  const written = await askClaude({
-    task: 'write', schema: wish ? REWRITE_SCHEMA : APPLICATION_SCHEMA, prompt: now ? prompt : `${prompt}${used.text}`, retries: 3,
+  const own = questions.map((question) => mine(question, { evaluation, company: job.company }));
+  // The long material first, and what to do with it last.
+  const given = `<post>\n${post}\n</post>\n\n${forWriter(evaluation, research)}${withPage(page)}`;
+  const task = `${now ? `<application_now>\n${JSON.stringify(now)}\n</application_now>\n\n` : ''}Write the application for ${job.title} at ${job.company}, ${job.place}.\n\n<questions>\n${listed(questions, own)}\n</questions>${wish ? `\n\nThe engineer asked for this change: ${wish}${now ? '\nStart from <application_now>, which holds their own edits. Change only what they asked for.' : ''}` : ''}`;
+  const written = await ask({
+    task: 'write', schema: wish ? REWRITE_SCHEMA : APPLICATION_SCHEMA, prompt: `${given}${now ? '' : used.text}\n\n${task}`, retries: 3,
     system: systemWith(about),
-    check: (data) => checkApplication(data, { questions, sources: `${about} ${prompt}`, own: about, company: job.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: JSON.stringify([wish, now]) }),
+    check: (data) => checkApplication(withoutMine(data, own), { questions, sources: `${facts} ${given} ${task}`, own: facts, company: job.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: JSON.stringify([wish, now]) }),
   });
   const known = { kit: { ...job, research }, post, said: wish ?? '' };
   const letter = plainPauses(written.letter);

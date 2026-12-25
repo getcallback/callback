@@ -15,7 +15,8 @@ import { loadPost } from './job-reads.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { readText } from './kits.mjs';
 import { idOf, keepAsk, knownAt, loadAsks, personKey, stepOf, whatFollows } from './network.mjs';
-import { forbiddenPhrases, hidePrivatePay, history, privatePay, profileSections, voice, whyLooking, yearsOfExperience } from './person.mjs';
+import { forbiddenPhrases, hidePrivatePay, privatePay, profileSections, voice, whyLooking, yearsOfExperience } from './person.mjs';
+import { knownOf, theirWords } from './told.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'ask.md');
 const employer = (name, root) => companyNamed(loadCompanies([], root), name) ?? emptyCompany(name);
@@ -68,7 +69,8 @@ export async function writeAsk({ company, name, how = '', last = null, n = null,
   const known = before ? before.how : how.trim();
   const step = remind ? stepOf(before) : before ? next.then : !known ? 'view' : last === 'years' || (!last && person.old) ? 'hello' : 'ask';
   const job = jobAt(company, n ?? before?.n, root);
-  const about = hidePrivatePay([whyLooking(root), profileSections(['Claims To Keep Out'], root), history(root)].join('\n\n'), root);
+  const about = hidePrivatePay([whyLooking(root), profileSections(['Claims To Keep Out'], root), knownOf(root)].join('\n\n'), root);
+  const facts = theirWords(about);
   const stage = !job ? 'There is no open job there right now.' : `The job: ${job.title} at ${company}. ${job.applied ? `They applied on ${job.applied}.` : 'They have not applied yet.'}`;
   const talked = before ? soFar(before, said.trim()) : '';
   const prompt = `To: ${person.name}${person.title ? `, ${person.title}` : ''} at ${company}.\nThis message: ${KIND[step]}${remind ? ' It is a reminder, because the last one got no answer.' : ''}\n${stage}\n\n<how_they_know_each_other>\n${known || `Connected on LinkedIn. ${before ? 'They had never talked before these messages.' : 'They have never really talked.'}`}\n</how_they_know_each_other>${talked && `\n\n<so_far>\n${talked}\n</so_far>`}\n\n<post>\n${(job?.id && loadPost(job.id, root) || '').slice(0, 9000)}\n</post>`;
@@ -83,7 +85,7 @@ export async function writeAsk({ company, name, how = '', last = null, n = null,
         step === 'hello' && FAVOUR.test(all) && `a greeting after years does not speak of "${all.match(FAVOUR)?.[0]}". It says hello and waits for an answer.`,
         remind && message.split(/\s+/).length > REMINDER_WORDS && 'a reminder is two or three sentences.',
         leakedPay(all, privatePay(root)), bannedPhrase(all, [...forbiddenPhrases(root), 'I hope this', 'reach out', 'pick your brain']),
-        inventedNumber({ 'the message': all }, `${about} ${prompt}`), borrowedNumber(all, `${about} ${theirs} ${stage}`), inventedLink(all, theirs), inventedMotive(all, theirs),
+        inventedNumber({ 'the message': all }, `${facts} ${prompt}`), borrowedNumber(all, `${facts} ${theirs} ${stage}`), inventedLink(all, theirs), inventedMotive(all, theirs),
       );
     },
   });
@@ -93,7 +95,7 @@ export async function writeAsk({ company, name, how = '', last = null, n = null,
     step, reminder: remind, over: Boolean(said.trim()) && written.over, name, company, n: job ? n ?? before?.n ?? null : null, message: `${plainPauses(written.message).trim()}${link}`,
     // What they can paste into the form is still good once they have said yes.
     forward: remind || step === 'thanks' ? (written.over ? null : before.forward) : written.forward && plainPauses(written.forward),
-    doubts: toCheck(`${written.message}\n${written.forward ?? ''}`, `${about} ${theirs} ${stage}`, prompt), how: known, said: remind ? '' : said.trim(), at: new Date().toISOString(), sent: null, last: before,
+    doubts: toCheck(`${written.message}\n${written.forward ?? ''}`, `${facts} ${theirs} ${stage}`, prompt), how: known, said: remind ? '' : said.trim(), at: new Date().toISOString(), sent: null, last: before,
   };
   keepAsk(id, draft, root);
   return { company };

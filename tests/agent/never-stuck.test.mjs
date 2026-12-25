@@ -1,0 +1,128 @@
+/**
+ * However Claude fails, nobody is left stuck: what was made stays, one plain sentence says why, and the work goes on by itself when it can.
+ * The real queue and the real work, with a program that stands in for Claude. Nothing here needs the internet or an account.
+ */
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { standIn } from './stand-in.mjs';
+
+const root = mkdtempSync(path.join(os.tmpdir(), 'callback-stuck-'));
+process.env.CALLBACK_ROOT = root;
+const { makeDemo } = await import('../../agent/demo.mjs');
+await makeDemo(root, { pdfs: false });
+const { addWork, listWork, runQueue, watchWork } = await import('../../agent/work.mjs');
+const { can, doWork } = await import('../../agent/tasks.mjs');
+const { loadJobs } = await import('../../agent/jobs.mjs');
+const { allKits, loadKit, saveKit } = await import('../../agent/kits.mjs');
+const { answerQuestion, loadAsked } = await import('../../agent/questions.mjs');
+const { askInTalk } = await import('../../agent/talk.mjs');
+test.after(() => rmSync(root, { recursive: true, force: true }));
+
+const idOf = (company) => loadJobs(root, { years: 5 }).find((job) => job.company === company).id;
+const quill = allKits(root).find((kit) => kit.company === 'Quillstack');
+const offer = (fixed) => ({ at: '2026-12-20T09:00:00Z', text: `We offer you ${fixed} rupees.`, says: [], checks: [], clauses: [], promised: [{ state: 'open', promise: 'A budget for books' }], pay: { currency: 'INR', fixed } });
+const POST = `AI Engineer, Search\nFernbank, Remote, India\n\n${'Build the search that people at Fernbank trust, and keep it running. '.repeat(6)}`;
+
+/** What each kind of work is asked for. */
+const ASKS = {
+  add: ['a post', { text: POST }], prepare: [idOf('Lumen Labs')], evaluate: [idOf('Quillstack')], cv: [idOf('Quillstack'), { wish: 'Open with the search work' }], review: [idOf('Quillstack')], letter: [idOf('Quillstack'), { wish: 'Shorter' }],
+  research: ['Fernbank'], pitch: ['Marrow Works'], message: ['4', { purpose: 'follow_up', channel: 'Email' }], ask: ['a friend', { company: 'Quillstack', name: 'Noor Ashby', how: 'We worked on search together in 2021.' }],
+  reply: ['4', { text: 'Hi Tara, thank you for applying. Could we talk on Monday at 11:00? Best, Sana' }], test: ['9'], check: ['9', { brief: 'Build a small service that reads a receipt.', ai: 'allowed', given: 'def main():\n    return read(photo)\n'.repeat(20) }],
+  offer: ['7', { offer: 'We offer you 52 lakh rupees fixed as AI Engineer at Brindle. Please answer by Friday.' }], pay: ['4'], settle: ['7'], skills: ['all'], profiles: ['all'], talk: ['your work', { auto: true }], lines: ['your work'],
+};
+/** These ask Claude nothing, or only through one of the others, or read the web first. */
+const OTHERS = ['backup', 'contact', 'find', 'first', 'look', 'morning', 'outcome', 'read', 'reason', 'restore', 'weigh', 'wider'];
+
+const PLAIN = /^[A-Z][^{}<>]+\.$/;
+const TECHNICAL = /\b(?:undefined|null|NaN|JSON|exit code|stderr|E[A-Z]{4,}|TypeError|Error:|\w+\.m?js)\b/;
+
+const itemOf = (kind) => listWork(root).find((item) => item.kind === kind && item.subject === ASKS[kind][0]);
+/** This work through the queue, as the worker does it. What waits is there already. */
+async function run(...kinds) {
+  for (const kind of kinds) if (itemOf(kind)?.status !== 'waiting') addWork({ kind, subject: ASKS[kind][0], input: ASKS[kind][1] ?? null }, root);
+  await runQueue(doWork, root, { idleMs: 1 });
+  for (const { kind, error } of listWork(root)) if (error) assert.ok(PLAIN.test(error) && !TECHNICAL.test(error), `${kind} says: ${error}`);
+  return itemOf(kinds[0]);
+}
+
+/** The waits between two tries are a hundred times shorter. */
+function quick(t) {
+  const real = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) => real(fn, ms >= 1_000 && ms <= 60_000 ? ms / 100 : ms, ...args));
+  t.mock.method(console, 'error', () => {});
+}
+
+test('every kind of work waits for an account that is used up, goes on by itself, and says once that Claude refused', async (t) => {
+  quick(t);
+  const claude = standIn(t);
+  assert.deepEqual([...Object.keys(ASKS), ...OTHERS].sort(), [...can].sort(), 'a new kind of work belongs in one of the two lists');
+  saveKit('7', { offer: offer(5_200_000) }, root);
+  saveKit(quill.n, { cv: { json: 'data/cv-approved.json', told: [] } }, root);
+  await askInTalk([{ ask: 'How many people used it?' }], root);
+  await answerQuestion(Object.entries(loadAsked(root)).find(([, { turn }]) => turn)[0], { value: 'typed', words: 'About 40 people.' }, root);
+  const kinds = Object.keys(ASKS);
+  const all = (key) => Object.fromEntries(kinds.map((kind) => [kind, itemOf(kind)[key]]));
+  const same = (value) => Object.fromEntries(kinds.map((kind) => [kind, value]));
+  claude.now('limit');
+  await run(...kinds);
+  assert.deepEqual([all('status'), all('error')], [same('waiting'), same('Your Claude account is used up until 3:30am.')]);
+  claude.now('refuses');
+  await run(...kinds);
+  assert.deepEqual(all('error'), same("Claude's own safety checks stopped this one, and asking again will not change that."));
+  assert.deepEqual([all('status'), all('final')], [same('failed'), same(true)]);
+  assert.equal(claude.told().length, kinds.length + 2, 'each asked once, and an offer and the courses ask for two things at the same time');
+});
+
+test('Claude signed out, busy or out of reach is waited for, and answers that cannot be used end it after a few tries', async (t) => {
+  quick(t);
+  const claude = standIn(t);
+  const before = loadKit(quill.n, root);
+  for (const [does, says] of [['signed out', 'Claude is signed out.'], ['busy', 'Claude is busy right now.'], ['offline', 'I cannot reach Claude. Check your internet connection.']]) {
+    claude.now(does);
+    assert.deepEqual([(await run('letter')).status, itemOf('letter').error], ['waiting', says]);
+  }
+  for (const [does, says] of [['made up', /^I tried \d times and each draft failed one of my own checks/], ['broken', /^Claude stopped before it finished/], ['nothing', /^Claude stopped before it finished/]]) {
+    claude.now(does);
+    const { status, error, final } = await run('letter');
+    assert.deepEqual([status, final], ['failed', undefined], does);
+    assert.match(error, says);
+    assert.ok(claude.told().length <= 4);
+  }
+  assert.deepEqual(loadKit(quill.n, root), before, 'the letter they have stays');
+});
+
+test('what was finished before Claude stopped is not asked for again', async (t) => {
+  quick(t);
+  const claude = standIn(t);
+  const found = { what_they_do: [{ fact: 'A made-up company.', source: 'https://example.com', figures: [] }], legal_name: [], stage: [], india: [], ai_work: [], pay: [], interviews: [], good_signs: [], warnings: [], role_seen_elsewhere: [] };
+  claude.now(['answers', 'limit'], [found]);
+  assert.equal((await run('prepare')).status, 'waiting');
+  assert.deepEqual(claude.told().map(({ web }) => web), [true, false], 'the company, then the job');
+  claude.now('refuses');
+  await run('prepare');
+  assert.deepEqual(claude.told().map(({ web }) => web), [false], 'only the job');
+});
+
+test('a worker that is killed in the middle is noticed, and the work goes on without anybody asking', { skip: process.platform === 'win32' }, async (t) => {
+  const claude = standIn(t);
+  const until = async (is) => { for (let i = 0; i < 400; i += 1) { if (is()) return; await new Promise((done) => { setTimeout(done, 25); }); } assert.fail(`it stays ${JSON.stringify(itemOf('research'))}`); };
+  const worker = () => { const child = spawn(process.execPath, [fileURLToPath(new URL('../../agent/work.mjs', import.meta.url)), 'run'], { cwd: root, detached: true, stdio: 'ignore' }); const ended = new Promise((done) => { child.once('exit', done); }); t.after(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* it has ended */ } }); return { child, ended }; };
+  claude.now('too slow');
+  addWork({ kind: 'research', subject: 'Fernbank' }, root);
+  const { child, ended } = worker();
+  await until(() => claude.told().length === 1);
+  process.kill(-child.pid, 'SIGKILL');
+  await ended;
+  assert.equal(itemOf('research').status, 'running', 'nobody has written down that it ended');
+  claude.now('refuses');
+  let next = null;
+  await watchWork(root, { start: () => { next = worker(); }, everyMs: 60_000 })();
+  await until(() => itemOf('research').status === 'failed');
+  assert.deepEqual([itemOf('research').final, claude.told().length], [true, 1]);
+  await next.ended;
+});

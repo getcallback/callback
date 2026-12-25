@@ -6,7 +6,7 @@ import { loadApplications } from './applications.mjs';
 import { buildCv, draftFiles, publishCv } from './cv.mjs';
 import { site } from './grow.mjs';
 import { loadKit, readJson } from './kits.mjs';
-import { approvedCv } from './person.mjs';
+import { approvedCv, pagesFor } from './person.mjs';
 
 const LABELS = { email: 'Email', phone: 'Phone', location: 'Location', linkedin: 'LinkedIn', github: 'GitHub', portfolio: 'Portfolio' };
 const LINKS = new Set(['linkedin', 'github', 'portfolio']);
@@ -52,12 +52,12 @@ function outdated(root) {
   const approved = approvedCv(root);
   if (!approved) return [];
   const now = contactOf(approved.candidate);
-  const first = existsSync(pdf) && statSync(json).mtimeMs > statSync(pdf).mtimeMs ? [{ files: { json, html, pdf }, cv: approved, name: 'Your main CV' }] : [];
+  const first = existsSync(pdf) && statSync(json).mtimeMs > statSync(pdf).mtimeMs ? [{ files: { json, html, pdf }, cv: approved, name: 'Your main CV', most: pagesFor(null) }] : [];
   return [...first, ...loadApplications(root).filter((entry) => entry.stage === 'ready' || entry.stage === 'looked').flatMap((entry) => {
     const made = loadKit(entry.n, root)?.cv;
     const cv = made && readJson(file(made.json));
     if (!cv || contactOf(cv.candidate) === now) return [];
-    return [{ files: { json: file(made.json), html: file(made.html), pdf: file(made.pdf) }, cv: withDetails(cv, approved), name: `Your CV for ${entry.company}` }];
+    return [{ files: { json: file(made.json), html: file(made.html), pdf: file(made.pdf) }, cv: withDetails(cv, approved), name: `Your CV for ${entry.company}`, most: pagesFor(made) }];
   })];
 }
 
@@ -68,13 +68,13 @@ export async function refreshCvs(step, root = getCallbackRoot()) {
   const failed = new Map();
   let done = 0;
   for (let next; (next = outdated(root).filter(({ files }) => !failed.has(files.json))).length;) {
-    const [{ files, cv, name }] = next;
+    const [{ files, cv, name, most }] = next;
     step(`Putting your new details on your CVs, ${next.length} to go`);
     const before = readFileSync(files.json, 'utf8');
     const draft = draftFiles(root);
     try {
-      const { wrong, needs } = await buildCv(cv, draft);
-      if (wrong) failed.set(files.json, needs ?? (/pages; the allowed maximum/.test(wrong) ? `${name} runs over one page with your new details. Open it, take a line out and save it.` : `${name} did not pass my checks with your new details. Open it, change a line and save it, and I say what is wrong.`));
+      const { wrong, needs } = await buildCv(cv, draft, most);
+      if (wrong) failed.set(files.json, needs ?? (/pages; the allowed maximum/.test(wrong) ? `${name} no longer fits with your new details. Open it, take a line out and save it.` : `${name} did not pass my checks with your new details. Open it, change a line and save it, and I say what is wrong.`));
       // Someone who edited this CV in the meantime keeps their edit, and it is printed on the next turn.
       else if (readFileSync(files.json, 'utf8') === before) await publishCv(draft, files, { root, format: cv.page_format });
       done += wrong ? 0 : 1;

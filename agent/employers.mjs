@@ -1,9 +1,11 @@
 /**
- * The best employers for engineers in India, and for remote work, whose openings can be read without a login.
+ * The best employers for engineers, in India and in other countries, whose openings can be read without a login.
  *
  * employers/list.json has one entry per company, in order of preference: tier 1 is a dream job, 2 strong, 3 good.
  * Each has its public job boards and where every fact came from. Its cities, remote regions and kinds of work
  * are what those boards listed on the day in `checked`.
+ * `remote` is where its remote jobs can be done from. For an employer without an office in India it is also where its
+ * offices with engineering jobs are, but then never as Asia Pacific or Worldwide: a person in India would take that for a remote job.
  * `owner` on a board is how I know it is theirs, in the shape data/board-owners.json keeps: `linked` when their own site
  * shows its jobs, and `how` when I know it another way. `slow` marks a board that takes over 25 seconds to read.
  * employers/no-board.json has good employers a program cannot read, with the careers page a person can open.
@@ -34,10 +36,15 @@ export const CITIES = Object.entries({
 });
 export const citiesIn = (text) => CITIES.filter(([, re]) => re.test(text)).map(([city]) => city);
 
-/** Where a remote job may be done from, in the words job posts use. A country is in the regions its own name finds. */
+/**
+ * Where a remote job may be done from, in the words job posts use. A country is in the regions its own name finds.
+ * Australia and Singapore are also there by themselves, for jobs in an office there, which nobody can do from India.
+ */
 export const REGIONS = Object.entries({
   India: /\bindia\b|bengaluru|bangalore|hyderabad|\bpune\b|mumbai|chennai|gurugram|noida/i,
   'Asia Pacific': /\bapac\b|\basia\b|asia.?pacific|\bindia\b|pakistan|bangladesh|sri lanka|nepal|\bchina\b|singapore|japan|tokyo|korea|malaysia|indonesia|philippines|thailand|vietnam|taiwan|hong kong|australia|new zealand|sydney|melbourne/i,
+  Australia: /australia|sydney|melbourne|brisbane/i,
+  Singapore: /singapore/i,
   Europe: /\bemea\b|europe|\beu\b|united kingdom|\buk\b|england|london|germany|france|spain|poland|portugal|netherlands|ireland|italy|sweden|denmark|norway|finland|austria\b|switzerland|belgium|romania|bulgaria|czech|greece|hungary|serbia|croatia|estonia|lithuania|latvia|ukraine|berlin|paris|amsterdam|dublin|munich|madrid|barcelona|warsaw|lisbon|stockholm/i,
   'North America': /north america|\bnamer\b|\bu\.?s\.?a?\b|united states|canada|toronto|vancouver|montreal|san francisco|new york|seattle|austin|boston|chicago|denver|atlanta|bay area|california|texas|washington|east coast|west coast|, (?:CA|NY|WA|TX|MA|IL|CO|GA|NC|VA|FL|AZ|OR|UT|DC|NJ|PA)\b/i,
   'Latin America': /latam|latin america|brazil|mexico|argentina|colombia|chile|peru|costa rica|uruguay/i,

@@ -12,15 +12,15 @@ import { resolveTrackerPath } from '../engine/tracker-utils.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 import { askClaude } from './claude.mjs';
 import { run } from './evaluate.mjs';
-import { jobsOf, partsOf, plain } from './cv-text.mjs';
-import { flat, inventedLink, inventedNumber, inventedQuote, newWording, standsIn } from './grounding.mjs';
+import { jobsOf, LISTED, partsOf, plain } from './cv-text.mjs';
+import { droppedCredit, flat, historyLines, inventedLink, inventedNumber, inventedQuote, newNames, newWording, plainPauses, standsIn, unknownName, unlinked } from './grounding.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { get } from './logos.mjs';
 import { history, isBreak, isIntern, profileSections, yearsOfExperience } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { howFar, whereItStops } from './stuck.mjs';
-import { everythingTold, theirWords } from './told.mjs';
+import { everythingTold, knownOf, theirWords } from './told.mjs';
 
 const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const promptText = (name) => readFileSync(path.join(CODE_ROOT, 'agent', 'prompts', name), 'utf8');
@@ -64,7 +64,7 @@ export function countGaps(jobs, known, most = WORTH_NAMING) {
 }
 
 export function readGaps(root = getCallbackRoot(), most, jobs = loadJobs(root, { years: yearsOfExperience() })) {
-  return countGaps(jobs.filter((job) => ['best', 'stretch'].includes(viewOf(job))), knownSkillsText(history(root), readText(getProfilePath(root))), most);
+  return countGaps(jobs.filter((job) => ['best', 'stretch'].includes(viewOf(job))), knownSkillsText(theirWords(knownOf(root)), readText(getProfilePath(root))), most);
 }
 
 /** One of the engine's reports on the tracker, as JSON. */
@@ -115,7 +115,7 @@ async function opens({ url, title }, fetchPage) {
 export async function findCourses(names, { ask = askClaude, fetchPage = get } = {}) {
   const found = new Map();
   await ask({
-    task: 'research', schema: COURSES_SCHEMA, exact: ['title', 'by'], system: promptText('courses.md'), prompt: names.map((name) => `- ${name}`).join('\n'),
+    task: 'research', schema: COURSES_SCHEMA, exact: ['title', 'by'], system: promptText('courses.md'), prompt: `Today is ${new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}.\n\n${names.map((name) => `- ${name}`).join('\n')}`,
     check: async ({ skills }, attempt) => {
       const gone = [];
       for (const { skill, courses } of skills) {
@@ -146,11 +146,11 @@ export async function planLearning(step = () => {}, root = getCallbackRoot()) {
   const { gaps } = readGaps(root);
   if (!gaps.length) throw new Error('No skill is missing from more than one job that fits you, so there is nothing to plan yet.');
   step('Finding free courses and a project for each');
-  const about = [profileSections(['Your Target Roles', 'Your Cross-cutting Advantage'], root), history(root)].join('\n\n');
+  const about = [profileSections(['Your Target Roles', 'Your Cross-cutting Advantage'], root), knownOf(root)].join('\n\n');
   const prompt = gaps.map((gap) => `## ${gap.skill}: ${gap.jobs.length} jobs\n${gap.jobs.slice(0, 8).map((job) => `- ${job.title}, ${job.company}: ${job.words}`).join('\n')}`).join('\n\n');
   const names = gaps.map((gap) => gap.skill);
   const [courses, { plan }] = await Promise.all([findCourses(names), askClaude({
-    task: 'evaluate', schema: PLAN_SCHEMA, prompt, system: `${promptText('learn.md')}\n\n<engineer>\n${about}\n</engineer>`,
+    task: 'learn', schema: PLAN_SCHEMA, prompt, system: `${promptText('learn.md')}\n\n<engineer>\n${about}\n</engineer>`,
     check: ({ plan: made }) => planProblem(made, names, `${about} ${prompt}`),
   })]);
   writeWhole(planFile(root), JSON.stringify({ at: new Date().toISOString(), plan: plan.map((entry) => ({ ...entry, course: courses.get(entry.skill) ?? null })) }, null, 1));
@@ -162,7 +162,7 @@ export const covered = (title, searched) => searched.some((line) => line.toLower
 
 /** Job titles their history supports and the search does not look for yet. Proposes only. */
 export async function suggestTitles(searched, root = getCallbackRoot()) {
-  const about = [profileSections(['Your Target Roles', 'Your Cross-cutting Advantage', 'Your Location Policy'], root), history(root)].join('\n\n');
+  const about = [profileSections(['Your Target Roles', 'Your Cross-cutting Advantage', 'Your Location Policy'], root), knownOf(root)].join('\n\n');
   const { titles } = await askClaude({
     task: 'message', schema: TITLES_SCHEMA, system: `${promptText('titles.md')}\n\n<engineer>\n${about}\n</engineer>`,
     prompt: `The search already keeps titles with any of these in them. A + means both words must be there.\n${searched.map((line) => `- ${line}`).join('\n')}`,
@@ -175,7 +175,7 @@ export async function suggestTitles(searched, root = getCallbackRoot()) {
 }
 
 /** Each job on the CV, as "Company -- Place | Title", and each project inside one as "Company -- Place | Title | Project". */
-const rolesOf = (cv) => blocks(cv).filter(({ own }) => own).map((block) => block.role);
+export const rolesOf = (cv) => blocks(cv).filter(({ own }) => own).map((block) => block.role);
 /** A name in bold on a line of its own. "**Environment:** React" is a fact about the one above it. */
 const NAMED = /^\*\*([^*]+[^*:])\*\*\s*(?:\([^)]*\))?$/;
 function blocks(cv) {
@@ -247,20 +247,26 @@ export function placeEntry(cv, { section, role, title, entry, instead = null }) 
 
 /**
  * The approved CV with what an entry brought to cv.md, in the job and beside the line it stands beside there. What they wrote on that page themselves stays.
- * The same page comes back when it has no place for the entry, such as a job they took off it.
+ * The same page comes back when it has no place for the entry, such as a job they took off it, or a line in place of one they have put in other words there.
  */
 export function onPage(page, was, now) {
   const [old, fresh] = [firstCv(was), firstCv(now)];
   if (!fresh) return page;
-  const same = (a, b) => flat(JSON.stringify(a)) === flat(JSON.stringify(b));
+  const words = (a) => flat(JSON.stringify(a).replaceAll('**', ''));
+  const same = (a, b) => words(a) === words(b);
+  // On a page with bold words, a new line keeps its own.
+  const lines = JSON.stringify(page).includes('**') ? now.split('\n').map((line) => line.replace(/^[-*] (?:\*\*[^*]+\*\*\s*(?:\([^)]*\))?\s*(?:--|\u2014)\s*)?/, '')) : [];
+  const inBold = (text) => lines.find((line) => line.replaceAll('**', '').trim() === text) ?? text;
   const more = (list) => (fresh[list] ?? []).filter((one) => !(old?.[list] ?? []).some((other) => same(one, other)));
   const jobIn = (jobs, { company, role }) => jobs?.find((job) => same([job.company, job.role], [company, role]));
   const experience = page.experience.map((job) => {
     const [before, after] = [jobIn(old?.experience, job)?.bullets ?? [], jobIn(fresh.experience, job)?.bullets ?? []];
     return { ...job, bullets: after.reduce((bullets, line, i) => {
       if (before.includes(line) || bullets.some((other) => same(other, line))) return bullets;
+      // A line that says more now stands where the old one stood, and only there.
+      if (before.length === after.length && !after.includes(before[i])) return bullets.map((other) => (same(other, before[i]) ? inBold(line) : other));
       const beside = bullets.findLastIndex((other) => after.slice(0, i).some((earlier) => same(earlier, other)));
-      return bullets.toSpliced(beside < 0 ? bullets.length : beside + 1, 0, line);
+      return bullets.toSpliced(beside < 0 ? bullets.length : beside + 1, 0, inBold(line));
     }, job.bullets) };
   });
   const jobs = more('experience').filter((job) => !jobIn(old?.experience, job) && !jobIn(experience, job));
@@ -271,11 +277,9 @@ export function onPage(page, was, now) {
     return !added.length ? all : at < 0 ? [...all, { category, items: added.join(' | ') }] : all.with(at, { ...all[at], items: [...known, ...added].join(' | ') });
   }, page.skills ?? []);
   const rest = Object.fromEntries(['projects', 'awards', 'certifications', 'education'].flatMap((list) => {
-    const [add, gone] = [more(list), (old?.[list] ?? []).filter((one) => !(fresh[list] ?? []).some((other) => same(one, other)))];
+    const [add, gone] = [more(list).map((one) => (one.description ? { ...one, description: inBold(one.description) } : one)), (old?.[list] ?? []).filter((one) => !(fresh[list] ?? []).some((other) => same(one, other)))];
     if (!add.length) return [];
-    // A line that says more now stands where the old one stood.
-    const at = add.length === 1 && gone.length === 1 ? (page[list] ?? []).findIndex((one) => same(one, gone[0])) : -1;
-    return [[list, at < 0 ? [...(page[list] ?? []), ...add] : page[list].with(at, add[0])]];
+    return [[list, add.length === 1 && gone.length === 1 ? (page[list] ?? []).map((one) => (same(one, gone[0]) ? add[0] : one)) : [...(page[list] ?? []), ...add]]];
   }));
   return { ...page, ...rest, sections: { ...fresh.sections, ...page.sections }, experience: [...jobs, ...experience], skills };
 }
@@ -329,12 +333,73 @@ export async function findMissing(link, root = getCallbackRoot(), { ask = askCla
   return { ...made, page: page && { ...page, url: found.pages.find(({ name }) => name === page.name).url }, problem };
 }
 
-/** Lines from what they answered. The questions are mine, so no fact may come from one. */
-export function proposeFromAnswers(answers, root = getCallbackRoot(), ask = askClaude) {
-  return proposeEntries({
-    given: answers.map(({ question, answer }) => `I asked: ${question}\nThey answered: ${answer}`).join('\n\n'),
-    from: 'their answers to my questions', source: answers.map(({ answer }) => answer).join('\n\n'),
-  }, root, ask);
+/** Two printed lines of a CV, without the marks for bold. */
+const TWO_LINES = 265;
+const ROUGH = 'about|around|roughly|approx(?:imately)?|nearly|almost|some|maybe|perhaps|probably|i think|i guess|close to|up to|more than|less than|over|under|at least|at most|~';
+const roughAt = (text, n) => new RegExp(`(?:(?<![\\p{L}])(?:${ROUGH}))\\W{0,3}(?:[\\p{L}]+\\W+){0,2}${n}(?![\\d])|(?<![\\d.,])${n}(?:\\W+[\\p{L}]+)?\\W{1,3}(?:or so|or more|more or less|i think|i guess|maybe|roughly|approx)`, 'iu').test(text);
+
+/** A figure they gave as a rough one stays a rough one. @returns {string | null} */
+export function hardened(entry, theirs) {
+  const [line, said] = [entry, theirs].map((text) => inDigits(unlinked(text)).replaceAll('**', '').replace(/(?<=\d),(?=\d{2,3}\b)/g, ''));
+  const bad = (line.match(/(?<![\d.\p{L}-])\d+(?:\.\d+)?/gu) ?? []).find((n) => {
+    const own = said.split(/(?<=[.!?;])\s+|\n+/).filter((part) => new RegExp(`(?<![\\d.])${n.replace('.', '\\.')}(?![\\d])`).test(part));
+    return own.length && own.every((part) => roughAt(part, n.replace('.', '\\.'))) && !roughAt(line, n.replace('.', '\\.'));
+  });
+  return bad ? `they gave ${bad} as a rough figure, and your line gives it as an exact one: "${entry}". Write "about ${bad}", or the words they used.` : null;
+}
+
+/** Words that make someone the one in charge, or the only one. They have to come from the person. */
+const IN_CHARGE = [['led', /\bled\b|\blead(?:ing|s)?\b|\bheaded\b/i], ['managed', /\bmanag(?:ed|es|ing)\b/i], ['owned', /\bown(?:ed|s|ing)\b/i], ['architected', /\barchitect(?:ed|s|ing)?\b/i], ['drove', /\bdr(?:ove|iven|iving)\b|\bspearhead/i], ['founded', /\bfound(?:ed|er|ing)\b/i], ['alone', /\bsingle-?handed|\bsolely\b|\balone\b|\bby myself\b/i]];
+/** The line claims a part in the work that they never said they had. */
+export const promoted = (entry, theirs) => { const [word] = IN_CHARGE.find(([, re]) => re.test(entry) && !re.test(theirs)) ?? []; return word ? `"${entry}" says they ${word === 'alone' ? 'did it alone' : `${word} it`}, and they never said so. Use the verb they used.` : null; };
+
+const figures = (line) => inDigits(line).replace(/(?<=\d),(?=\d{2,3}\b)/g, '').match(/\d+(?:\.\d+)?/g) ?? [];
+/** What the line of today says and the new one lost: a figure, or the name of a tool. */
+export function dropped(entry, instead) {
+  const gone = [...figures(instead).filter((n) => !figures(entry).includes(n)), ...newNames(instead.replace(/^[-*]\s+/, ''), entry)];
+  return gone.length ? `"${entry}" leaves out ${gone.map((one) => `"${one}"`).join(' and ')}, which the line it takes the place of has: "${instead}". Keep every figure and every name of that line.` : null;
+}
+
+const LINES_SCHEMA = shape({ entries: list(8, shape({
+  about: { type: 'integer', description: 'The number of the first answer it comes from' },
+  instead: { type: ['string', 'null'], description: 'The line of the CV that it takes the place of, copied exactly. Null for work that no line of the CV is about yet' },
+  section: text, role: { type: ['string', 'null'] }, title: text, entry: text, facts: { type: 'array', minItems: 1, maxItems: 8, items: shape({ fact: text, quote: text }) },
+})) });
+
+/**
+ * New lines from what they answered about their work, most of them in the place of a line that says less. Proposes only.
+ * The questions are mine, so no fact may come from one.
+ * @param {{ question: string, answer: string, work?: string | null, line?: string | null }[]} answers `line`: the line of their CV that I asked about
+ */
+export async function proposeFromAnswers(answers, root = getCallbackRoot(), ask = askClaude) {
+  const cv = readFileSync(path.join(root, 'cv.md'), 'utf8');
+  const [sections, roles, lines] = [[...cv.matchAll(/^## (.+)$/gm)].map((m) => m[1].trim()), rolesOf(cv), cv.split('\n')];
+  const said = answers.map(({ answer }) => answer).join('\n');
+  // What they said before backs a line too, and so does the CV itself.
+  const theirs = `${said}\n${cv}\n${theirWords(everythingTold(root, { practice: false }))}`;
+  const { entries } = await ask({
+    task: 'message', schema: LINES_SCHEMA, exact: ['instead', 'section', 'role', 'quote'], system: promptText('talk-lines.md'),
+    prompt: `Sections on the CV: ${sections.join('; ')}\nJobs on the CV:\n${roles.map((role) => `- ${role}`).join('\n') || '- none'}\n\n<cv>\n${cv}\n</cv>\n\n<answers>\n${answers.map(({ question, answer, work, line }, i) => `${i + 1}. ${[work && `About: ${work}`, line && `The line on the CV: ${line}`, `I asked: ${question}`, `They answered: ${answer}`].filter(Boolean).join('\n')}`).join('\n\n')}\n</answers>`,
+    check: ({ entries: made }) => {
+      for (const { entry, instead, role, facts, about } of made) {
+        const own = `${instead ?? ''}\n${answers.filter((one) => one.line && one.line === answers[about - 1]?.line || one.work === answers[about - 1]?.work).map((one) => one.answer).join('\n')}`;
+        const long = unlinked(entry).replaceAll('**', '').replace(/^[-*]\s+/, '').length;
+        const wrong = (entry.match(BLANKS) && `"${entry}" has a blank in square brackets. Write the line without that part.`)
+          || (instead && !lines.includes(instead) && `"${instead}" is not a line of the CV. Copy the line exactly, with its "- " and its bold marks, or use null.`)
+          || (role && !roles.includes(role) && `"${role}" is not one of the jobs on the CV. Copy one from the list exactly, or use null.`)
+          || (entry.trim().includes('\n') && `"${entry}" is more than one line. Give one line for each entry.`)
+          || (long > TWO_LINES && `"${entry}" has ${long} characters, and two printed lines hold ${TWO_LINES}. Say it shorter.`)
+          || promoted(entry, own) || hardened(entry, said) || (instead && dropped(entry, instead))
+          || droppedCredit([entry], historyLines(own))
+          || inventedQuote(facts.map(({ quote }) => quote), theirs)?.replace('the post', 'what they said')
+          || inventedNumber({ 'the line': entry }, theirs) || inventedLink(entry, theirs) || unknownName([entry], theirs);
+        if (wrong) return wrong;
+      }
+      const twice = made.find(({ instead }, i) => instead && made.findIndex((other) => other.instead === instead) !== i);
+      return twice ? `two entries take the place of "${twice.instead}". Make them one.` : null;
+    },
+  });
+  return { entries: entries.map(({ about, ...entry }) => ({ ...entry, entry: plainPauses(entry.entry).trim() })).filter(({ entry, instead }) => flat(entry) !== flat(instead ?? '') && !flat(cv).includes(flat(entry))) };
 }
 
 const GITHUB = 'https://api.github.com';
@@ -392,6 +457,9 @@ export async function githubWork(link, cv, fetchFn = fetch) {
 
 const CV_SCHEMA = shape({ markdown: text, check: list(5) });
 
+/** A text with the years it gives in two digits written out: "Jan'22" is "Jan 2022", "03/19" is "03/2019" and "2014-18" is "2014-2018". My copy writes them so, because the programs that read its dates know no other form. */
+export const fullYears = (text) => text.replace(/(\b(\d\d)\d\d\s?[-\u2013/]\s?|['\u2019]|\b\d{1,2}[/.])(\d\d)\b/g, (_, before, century, year) => `${/^['\u2019]/.test(before) ? ' ' : before}${century ?? (Number(year) > (new Date().getFullYear() % 100) + 1 ? 19 : 20)}${year}`);
+
 /** A CV in any form as cv.md. The user reads it before it is saved. `theirs`: what they told me is wrong in it. */
 export function importCv(source, ask = askClaude, theirs = '') {
   const given = `${source}\n${theirs}`;
@@ -402,7 +470,7 @@ export function importCv(source, ask = askClaude, theirs = '') {
       ?? (attempt === 0 ? jobsOf(markdown).filter((job) => !job.role).map(({ company }) => `"${company}" has no title in bold under it. Use the CV's own words for that work.`)[0] : null)
       // An open end would read as the job they have now.
       ?? (jobsOf(markdown).some((job) => isBreak(job) && /(?:now|present|current|today|[-\u2013\u2014])\s*$/i.test(job.dates)) ? 'a career break that goes on has "Since" and the month it began as its dates.' : null)
-      ?? inventedNumber({ 'the CV': markdown }, given) ?? inventedLink(markdown, given)
+      ?? inventedNumber({ 'the CV': markdown }, `${given}\n${fullYears(given)}`) ?? inventedLink(markdown, given)
       ?? (flat(markdown).length < flat(source).length * 0.6 ? 'a large part of the CV is missing. Keep every job, line and figure.' : null),
   });
 }
@@ -417,15 +485,15 @@ export const DOUBTS_SELF = /^\W*(?:(?:but|and|so|well|honestly|to be honest)\b[\
 const SECTION = /^(?:(?:about|academics?|accomplishments?|achievements?|additional|and|awards?|background|career|certificat(?:es?|ions?)|competenc(?:e|es|ies)|contact|core|courses?|details|education|employment|expertise|experience|history|hobbies|honou?rs?|information|interests?|key|languages?|licen[cs]es?|me|objective|other|patents?|personal|professional|profile|projects?|publications?|qualifications?|references?|relevant|selected|skills?|summary|talks|technical|technolog(?:y|ies)|tools|trainings?|volunteering|work)(?:[\s,/&:]+|$))+$/i;
 
 /**
- * What of theirs is not where they would look for it, in words for them: lines my copy of their CV lost, and lines
- * the page made from that copy has no place for. `said`: what they are told about it already.
+ * What of theirs my copy of their CV lost, in words for them. `said`: what they are told about it already.
  */
 export function leftOff(source, markdown, said = []) {
   const missing = (from, into) => newWording(from.split('\n').map((line) => line.replace(/^[\s•*-]+/, '')).filter((line) => /\p{Ll}/u.test(line) && !line.startsWith('#') && !SECTION.test(line.trim()) && /\s/.test(line.trim())), [into, ...said], 1).filter((line) => !DOUBTS_SELF.test(line));
   const quoted = (lines) => lines.map((line) => `“${line.length > 120 ? `${line.slice(0, 117)}...` : line}”`).join(', ');
-  const [lost, off] = [missing(source, markdown), missing(markdown, JSON.stringify(firstCv(markdown) ?? ''))];
+  // A line whose years my copy wrote out is still there.
+  const lost = missing(source, markdown).filter((line) => missing(fullYears(line), markdown).length);
   const undated = jobsOf(markdown).filter((job) => job.role && !job.dates && !said.some((line) => line.includes(job.company))).map(({ company }) => company);
-  return [undated.length && `Tell me when you were at ${undated.join(' and at ')}. Employers look for that first, so I cannot finish a CV without it. A rough time is fine.`, lost.length && `My copy does not have this. Put it back if it matters: ${quoted(lost)}`, off.length && `This stays in your history, and the page I send has no place for it: ${quoted(off)}`].filter(Boolean);
+  return [undated.length && `Tell me when you were at ${undated.join(' and at ')}. Employers look for that first, so I cannot finish a CV without it. A rough time is fine.`, lost.length && `My copy leaves this out: ${quoted(lost)}. Should I put it back?`].filter(Boolean);
 }
 
 const SCHOOL = /universi|institut|college|school|academ|polytech|hochschule|facul|\b(?:IIT|NIT|IIIT|IISc|BITS|MIT|ETH|EPFL)\b/i;
@@ -434,6 +502,18 @@ function degreeOf(words) {
   const parts = words.split(', ');
   const at = Math.max(1, parts.findIndex((part, i) => i > 0 && SCHOOL.test(part)));
   return { title: parts.slice(0, at).join(', '), org: parts.slice(at).join(', ') };
+}
+
+/** Each line of a section, with what stands indented under it, such as a thesis under its degree. */
+function nested(cv, re) {
+  const [rows, lines] = [[], cv.split(/^## /m).slice(1).filter((part) => re.test(part.split('\n')[0])).flatMap((part) => part.split('\n').slice(1)).filter((line) => line.trim())];
+  const listed = lines.some((line) => LISTED.test(line.trim()));
+  for (const line of lines.filter((words) => !listed || /^\s/.test(words) || LISTED.test(words))) {
+    const [words, deep] = [plain(line.trim().replace(LISTED, '')), line.search(/\S/)];
+    if (rows.length && deep > rows.at(-1).deep) rows.at(-1).under.push(words);
+    else rows.push({ words, deep, under: [] });
+  }
+  return rows;
 }
 
 const AWARDS = /publication|talk|award|honou?r|achievement|patent/i;
@@ -445,7 +525,7 @@ export function firstCv(cv) {
   const parts = partsOf(cv);
   const named = (re) => Object.keys(parts).filter((name) => re.test(name));
   // Some people list their skills on one plain line.
-  const bullets = (re) => named(re).flatMap((name) => { const marked = parts[name].filter((line) => /^[-*] /.test(line)); return (marked.length ? marked : parts[name]).map((line) => line.replace(/^[-*] /, '')); });
+  const bullets = (re) => named(re).flatMap((name) => { const marked = parts[name].filter((line) => LISTED.test(line)); return (marked.length ? marked : parts[name]).map((line) => line.replace(LISTED, '')); });
   const contact = (name) => cv.match(new RegExp(`^\\*\\*${name}:\\*\\*\\s*(.+)$`, 'im'))?.[1].trim();
   const experience = jobsOf(cv).filter((job) => job.role); // one with no title cannot stand on a page, and `leftOff` says so
   const jobs = experience.filter((job) => !isBreak(job));
@@ -467,15 +547,22 @@ export function firstCv(cv) {
     skills: [...bullets(/skill/i), ...(spoken ? [`**Languages:** ${spoken}`] : [])].map((line) => { const [, category = '', items] = line.match(/^\*\*(.+?):?\*\*:?\s*(.*)$/) ?? [null, '', line]; return { category, items: plain(items).split(/,\s*(?![^(]*\))/).join(' | ') }; }),
     awards: bullets(AWARDS).map((line) => ({ title: plain(line), org: '' })),
     certifications: bullets(/certif/i).map((line) => ({ title: plain(line), url: line.match(/\((https?:[^)]+)\)/)?.[1] ?? '' })),
-    education: bullets(/education/i).map((line) => { const [, words, year = '', description = ''] = plain(line).replace(/\s+(?:--|[\u2013\u2014])\s+/g, ', ').match(/^(.*?)(?:\s*\(([^)]*\d{4}[^)]*)\)(?:,\s*(.+))?)?$/); return { ...degreeOf(words), year, description }; }),
+    education: nested(cv, /education/i).map(({ words: line, under }) => { const [, words, year = '', description = ''] = line.replace(/\s+(?:--|[\u2013\u2014])\s+/g, ', ').match(/^(.*?)(?:\s*\(((?:[^()]|\([^()]*\))*\d{4}(?:[^()]|\([^()]*\))*)\)(?:,\s*(.+))?)?$/); return { ...degreeOf(words), year, description: [description, ...under].filter(Boolean).join('. ') }; }),
   };
+}
+
+/** Their CV, where a job with no dates has the ones they wrote in cv.md since. */
+export function withDates(cv, markdown) {
+  if (cv.experience.every((job) => job.dates)) return cv;
+  const own = firstCv(markdown)?.experience ?? [];
+  return { ...cv, experience: cv.experience.map((job) => (job.dates ? job : { ...job, dates: own.find((other) => other.role === job.role && other.company === job.company)?.dates ?? '' })) };
 }
 
 /** The first approved CV. An older cv.md in another layout is copied into ours first, unless the caller has that `copy`. */
 export async function approveFirstCv(root = getCallbackRoot(), copy = null) {
   const cv = copy ?? readFileSync(path.join(root, 'cv.md'), 'utf8');
   const made = firstCv(cv) ?? (copy ? null : firstCv((await importCv(cv)).markdown));
-  if (!made) throw new Error("I could not find a job or a project on your CV. Check that cv.md lists what you worked on.");
+  if (!made) throw new Error("I could not find a job or a project on your CV. Open Your CV under You and check that it lists what you worked on.");
   const file = path.join(root, 'data', 'cv-approved.json');
   if (!existsSync(file)) writeWhole(file, JSON.stringify(made, null, 1));
 }

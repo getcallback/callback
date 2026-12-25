@@ -13,7 +13,7 @@ import { promisify } from 'node:util';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { claudeEnv } from './account.mjs';
-import { claudeIsAway, ClaudeLimitError, inParallel, OUT, signedOut } from './claude.mjs';
+import { awayIn, claudeIsAway, inParallel } from './claude.mjs';
 import { bestEmployers } from './employers.mjs';
 import { change, factsOf, loadMeeting, lookFor, placeWords, wantOf, writeSetup } from './first-meeting.mjs';
 import { loadPost, loadReads, saveRead } from './job-reads.mjs';
@@ -27,7 +27,7 @@ import { KEEP_OUT } from './refused.mjs';
 import { researchCompany } from './research.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { scanList } from './sources.mjs';
-import { addWork, limitIn, listWork, NO_LINE, startWorker, workId } from './work.mjs';
+import { addWork, limitIn, listWork, startWorker, workId } from './work.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CODE_ROOT = path.dirname(HERE);
@@ -222,8 +222,8 @@ async function firstReady(jobs, root, { wait = 1_500 } = {}) {
       const kit = kitOf(now.find((entry) => entry.ids.includes(job.id)), root);
       if (kit?.cv && kit.evaluation.score >= WORTH_APPLYING) return job;
     }
-    const limit = items.find(({ item }) => item?.status === 'waiting')?.item;
-    if (limit) throw limit.error === OUT ? signedOut() : new ClaudeLimitError(`resets ${limit.resets ?? 'later'}`);
+    const waits = items.find(({ item }) => item?.status === 'waiting');
+    if (waits) throw awayIn(waits.item.error);
     if (items.every(({ item }) => !item || ['done', 'failed'].includes(item.status))) return null;
     await new Promise((resolve) => { setTimeout(resolve, wait); });
   }
@@ -251,7 +251,8 @@ export async function firstJob(step = () => {}, root = getCallbackRoot()) {
     // Reading about the employers goes on while the best jobs are studied: each study waits only for its own.
     readAbout(ranked(root, years).filter(canBeFirst), root).catch((err) => console.error('research:', err));
     await Promise.all([readAgain(root, step), findLogos(root).catch((err) => console.error('logos:', err))]);
-    const good = ranked(root, years).filter((job) => canBeFirst(job) && loadPost(job.id, root));
+    const best = ranked(root, years).filter((job) => canBeFirst(job) && loadPost(job.id, root));
+    const good = best.filter(({ company }, i) => best.findIndex((job) => job.company === company) === i); // two to one employer read as unsure
     stage(root, 'prepare', { good: good.length });
     step('Getting the best one ready');
     let ready = null;
@@ -281,8 +282,7 @@ function followOn(root) {
 export function viewLook(root = getCallbackRoot()) {
   const now = readJson(progressFile(root));
   const items = listWork(root).filter((item) => item.kind === 'look' || item.kind === 'first').sort((a, b) => b.addedAt.localeCompare(a.addedAt));
-  const stopped = items[0]?.status === 'running' && items[0].step === NO_LINE ? { limit: true, message: `${NO_LINE}. I go on by myself when it is back.` }
-    : items[0] && ['failed', 'waiting'].includes(items[0].status) ? { limit: items[0].status === 'waiting', message: items[0].status === 'waiting' ? `${items[0].error ?? 'Your Claude account is used up.'} I go on by myself when it is back.` : items[0].error } : null;
+  const stopped = items[0] && ['failed', 'waiting'].includes(items[0].status) ? { limit: items[0].status === 'waiting', final: items[0].final, message: items[0].status === 'waiting' ? `${items[0].error} I go on by myself when it is back.` : items[0].error } : null;
   const preparing = listWork(root).filter((item) => item.kind === 'prepare' && item.status === 'running').map(({ label, step }) => ({ company: label.replace(/: application$/, ''), step }));
   if (!now) return { stage: items.length ? 'search' : null, best: [], found: 0, chosen: 0, read: 0, good: 0, boards: null, now: null, quiet: 0, preparing, stopped };
   const good = ranked(now.carried ? root : lookDir(root)).filter(canBeFirst);

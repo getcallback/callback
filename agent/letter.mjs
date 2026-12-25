@@ -1,16 +1,17 @@
 /** The letter as a one-page PDF in the CV's own type, for forms that want a file. */
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { kebab } from '../engine/lib/output-names.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { factProblems } from './cv.mjs';
-import { inventedPay, toCheck } from './grounding.mjs';
+import { factProblems, theirFiles } from './cv.mjs';
+import { inventedPay, sameCount, toCheck } from './grounding.mjs';
 import { loadKit } from './kits.mjs';
-import { aboutThem, readProfile } from './person.mjs';
+import { readProfile } from './person.mjs';
+import { aboutThem, theirWords } from './told.mjs';
 import { tellable } from './research.mjs';
 import { inDigits, moneyIn } from '../web/src/lib/money.mjs';
 
@@ -34,34 +35,13 @@ export function letterHtml({ company, title, letter }, { full_name: name, email,
 /** Whether a question asks for their own terms. What they type there is the answer itself, and their history cannot confirm it. */
 export const asksTerms = (question) => /\b(?:pay|salary|ctc|compensation|remuneration|package|rate|notice|start|join|joining|availab\w*|when|hours?|time|time ?zone|how soon|timelines?|deadlines?)\b/i.test(question);
 
-const PERSON = '(?:person|people|employees|engineers|developers|designers|reviewers|analysts|scientists|colleagues|staff)';
-const EACH = '(?:a|per|each|every)';
-/**
- * The fact check compares the words around a number. So it doubts "20 people" where their history says "20-person
- * team", "14 a month" where it says "from 14 to 3 a month", "95 minutes" where it says "5 minutes against 95", and
- * "12 people" in "12 languages that help people".
- */
-function sameCount(claim, text, own) {
-  const [, n, unit, period] = claim.match(/^(\d(?:[\d,.]*\d)?)(?: (people|seconds|minutes|hours|days|weeks|months)| (?:a|per|each|every) (day|week|month|year))$/) ?? [];
-  if (!n) return false;
-  const number = `(?<![\\d.,])${n.replaceAll('.', '\\.')}\\+?`;
-  const next = unit && text.match(new RegExp(`${number} (\\p{L}+)`, 'iu'))?.[1];
-  const said = [
-    period && `${number} (?:[\\w-]+ )?(?:to [\\d.,]+ (?:[\\w-]+ )?)?${EACH} ${period}\\b`,
-    next && next.toLowerCase() !== unit && `${number}[ -]${next}\\b`,
-    unit === 'people' && `${number}[ -](?:[\\w-]+ )?${PERSON}\\b|\\b(?:team|group) of ${number}(?![\\d.,]*\\d)`,
-    unit && unit !== 'people' && `\\b${unit} (?:against|versus|vs\\.?|instead of|down from) ${number}(?![\\d.,%]*\\d)|\\bfrom ${number} to [\\d.,]+ ${unit}\\b`,
-  ];
-  return said.some((way) => way && new RegExp(way, 'i').test(own));
-}
-
 /**
  * Claims about themselves that their history does not hold, in words they or I wrote, for them to check: what
  * `toCheck` finds, and for numbers the CV's own fact check, which here may also lean on the post, the research and
  * what they told this form. `said`: what else they told me for this one.
  */
 export async function claimsWithoutProof(text, { kit, post = '', said = '' }, root = getCallbackRoot()) {
-  const own = [aboutThem(root), said, ...(kit.answers ?? []).filter((a) => a.from_you).map((a) => a.answer)].join('\n');
+  const own = [theirWords(aboutThem(root)), said, ...(kit.answers ?? []).filter((a) => a.from_you).map((a) => a.answer)].join('\n');
   const wanted = readProfile(root).compensation?.target_range ?? '';
   const given = [kit.company, kit.title, kit.place, post, ...Object.values(kit.research ?? {}).flatMap((facts) => (Array.isArray(facts) ? facts.filter(tellable).map(({ fact }) => fact) : [])), ...(kit.answers ?? []).map((a) => a.question)].join('\n');
   // "₹62L" is the "62 LPA" they told me. The fact check compares the letters of it, so pay is compared here.
@@ -73,7 +53,7 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
     const [page, all] = [path.join(folder, 'words.html'), path.join(folder, 'given.md')];
     writeFileSync(page, `<html><body>${text.split(/\n{2,}/).map((part) => `<p>${escape(part)}</p>`).join('')}</body></html>`);
     writeFileSync(all, `${own}\n${given}`);
-    const { invented, unsupportedFacts } = await factProblems(page, [...['cv.md', 'article-digest.md'].map((file) => path.join(root, file)).filter(existsSync), all]);
+    const { invented, unsupportedFacts } = await factProblems(page, [...theirFiles(root), all]);
     const years = Number(readProfile().candidate?.years_of_experience) || 0; // time in one job comes from its dates
     // "A team of six. People" is two sentences, so only the number in it is a claim.
     const claims = invented.flatMap((claim) => { const [, n] = claim.match(/^(\d[\d,]*)\. /) ?? []; return !n ? [claim] : new RegExp(`(?<![\\d.,])${n}(?![\\d.,]*\\d)`).test(inDigits(own)) ? [] : [n]; });

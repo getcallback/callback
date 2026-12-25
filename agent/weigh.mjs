@@ -25,11 +25,12 @@ function toWeigh(applications, root) {
   if (offers.length < 2 || applications.some(({ status }) => /^hired$/i.test(status))) return null;
   const rows = offerRows(offers).filter(({ name }) => name !== 'Answer by');
   const told = offers.map((entry, i) => {
-    const { offer, evaluation } = loadKit(entry.n, root) ?? {};
+    const { offer, evaluation, signs } = loadKit(entry.n, root) ?? {};
     const name = offers.some((other) => other !== entry && other.company === entry.company) ? `${entry.company}, ${entry.title}` : entry.company;
     return { name, n: entry.n, company: entry.company, says: [
       `The job: ${entry.title}`, ...rows.map((row) => `${row.name}: ${[row.cells[i].main, ...row.cells[i].notes].join('. ')}`), entry.answer_by && `Answer by: ${entry.answer_by}`,
       ...(offer?.clauses ?? []).map(({ about, says }) => `${about}: ${says}`), ...(offer?.promised ?? []).filter(({ state }) => state !== 'in the offer').map(({ promise, note }) => `Promised and not settled: ${promise}. ${note}`),
+      signs?.signs.length && `What happened in their interviews there: ${signs.signs.map(({ what }) => what).join(' ')}`,
       evaluation?.verdict && `What I made of the job before: ${evaluation.verdict}`,
     ].filter(Boolean).join('\n') };
   });

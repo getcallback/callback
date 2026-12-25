@@ -46,22 +46,25 @@ export function avoider(blacklist, keyOf = normalizeCompany) {
 }
 
 /** Tracker rows by link, and by company and title for a job whose tracked link is on no list. */
-function trackerByJob(rows, openingKey, listed) {
+function trackerByJob(rows, openingKey, listed, changed) {
   const byJob = new Map();
   for (const row of rows) {
     const url = extractCellUrl(row.url) || '';
     const report = soleMarkdownLink(row.report)?.text ?? row.report?.match(/\[(\d+)\]/)?.[1];
-    const entry = { n: String(row.num), report: report ? String(Number.parseInt(report, 10)) : null, status: row.status, score: parseScore(row.score), date: row.date, url };
+    const entry = { n: String(row.num), report: report ? String(Number.parseInt(report, 10)) : null, status: row.status, score: parseScore(row.score), date: row.date, changed: changed.get(String(row.num)) ?? row.date, url };
     if (!url || !listed.has(jobId(url))) byJob.set(openingKey({ company: row.company, title: row.role }), entry);
     if (url) byJob.set(jobId(url), entry);
   }
   return byJob;
 }
 
+/** The day each row last changed its status. */
+const lastChanges = (root) => new Map(readText(path.join(root, 'data', 'status-log.tsv')).split('\n').map((line) => line.split('\t')).filter(([row, day]) => /^\d+$/.test(row) && day).map(([row, day]) => [row, day.trim()]));
+
 /** A post put up after the last one ended is a new opening, though the company and title are the same. */
 const ENDED = /^(rejected|discarded|skip|hired)$/i;
 const UNDER_WAY = /^(applied|responded|assessment|interview|offer|hired)$/i;
-const sameOpening = (row, post) => (row && !(row.url && ENDED.test(row.status) && String(post.posted ?? '') > row.date) ? row : null);
+const sameOpening = (row, post) => (row && !(row.url && ENDED.test(row.status) && String(post.posted ?? '') > row.changed) ? row : null);
 
 /** "Neon (listed as Databricks)" is a note about the listing, not part of the name. */
 const LEGAL_FORM = /[\s,]+(?:incorporated|inc|corporation|limited|ltd|llc|llp|plc|gmbh|(?:pvt|private|pte|pty)\.?(?:\s+(?:ltd|limited))?|b\.?v)\.?$/i;
@@ -151,7 +154,7 @@ export function loadJobs(root = getCallbackRoot(), { years = 0, now = new Date()
   const rules = ruler(root);
   const { country } = wherePerson(root);
   const cityNames = new Set(entries.flatMap(({ read }) => parts(cityName(read?.city))).map((name) => name.split(',')[0].trim().toLowerCase()));
-  const tracker = trackerByJob(rows, openingKey, new Set(entries.flatMap((entry) => [entry.id, ...(entry.listed ? [jobId(entry.listed)] : [])])));
+  const tracker = trackerByJob(rows, openingKey, new Set(entries.flatMap((entry) => [entry.id, ...(entry.listed ? [jobId(entry.listed)] : [])])), lastChanges(root));
   const known = loadKnown(root);
   const today = now.toLocaleDateString('en-CA');
   const { compensation: least = {}, location } = readProfile(root);
@@ -192,9 +195,13 @@ export function loadJobs(root = getCallbackRoot(), { years = 0, now = new Date()
     .sort(bestFirst);
 }
 
+/** From here down, what I found about the employer is a warning, and is said however little it takes from the score. */
+const POOR_EMPLOYER = 2.5;
+const catchOf = (study, before) => [...new Set([mostAgainst(study) ?? before, study.fit?.company <= POOR_EMPLOYER && study.fit_why?.company])].filter(Boolean).join(' ');
+
 /** What a study says of a job, in place of what the post alone made me think. The post's own words, such as its pay and its summary, stay. */
 const asStudied = (read, study) => ({
-  ...read, fit: study.fit, dealbreakers: study.dealbreakers, top_reason: study.strengths?.[0] ?? read.top_reason, top_worry: mostAgainst(study) ?? read.top_worry,
+  ...read, fit: study.fit, dealbreakers: study.dealbreakers, top_reason: study.strengths?.[0] ?? read.top_reason, top_worry: catchOf(study, read.top_worry),
   must_have: study.needs.filter(({ match }) => match === 'strong').map(({ need }) => need), missing: study.gaps.map(({ gap }) => gap), ask_first: study.ask_first,
 });
 

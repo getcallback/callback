@@ -16,11 +16,13 @@ import { inventedNumber, inventedPay, inventedQuote, problems } from './groundin
 import { loadKit, saveKit, writeWhole } from './kits.mjs';
 import { marketRules } from './market.mjs';
 import { paidIn } from './pay-range.mjs';
-import { aboveGoal, hidePrivatePay, history, houseRules, mostToAsk, profileSections, readProfile, theirPay, underMinimum } from './person.mjs';
+import { aboveGoal, hidePrivatePay, houseRules, mostToAsk, profileSections, readProfile, theirPay, underMinimum } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { workRights } from './sponsor.mjs';
 import { fitScore } from './score.mjs';
-import { toldElsewhere } from './told.mjs';
+import { passedBecause } from './corrections.mjs';
+import { lessons } from './outcome.mjs';
+import { knownOf, theirWords } from './told.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CODE_ROOT = path.dirname(HERE);
@@ -39,8 +41,12 @@ const EVALUATION_SCHEMA = shape({
   decision: { enum: ['Apply', 'Consider', 'Research first', 'Skip'] },
   verdict: text,
   closes_on: maybe,
-  archetype: text,
-  role: shape({ domain: text, function: text, seniority: text, team: text, place: text }),
+  archetype: { ...text, description: 'The kind of job in a few words, such as "Applied AI engineer at a startup"' },
+  // The pay look-up searches the web with `seniority` and `place`, so they say nothing about the engineer.
+  role: shape({ domain: { ...text, description: 'The field the work is in' }, function: { ...text, description: 'What the job does there' },
+    seniority: { ...text, description: 'The level the post asks for, with the years it names, such as "Senior, 5+ years". About the job alone, with no word about the engineer' },
+    team: { ...text, description: 'The team they would join, as far as the post says' },
+    place: { ...text, description: 'Where the work is done, such as "Bengaluru, 3 days a week in the office" or "Remote, India". About the job alone, with no word about the engineer' } }),
   where: shape({
     quote: { ...maybe, description: 'Where the work is done, in the words of the post, copied exactly. Null when the post names no place' },
     countries: { ...list(8), description: 'The English name of every country the job can be done from. For a city, its country. Empty when it is remote and names no country' },
@@ -122,7 +128,8 @@ function tooMuch({ stated, ask }, home) {
 /** @param {{ job: { company: string, title: string, url: string, place: string, posted?: string | null }, post: string, research: object, openOn?: string | null, sponsor?: { says: string, next: string } | null }} input `openOn`: the day its page last loaded without a closing notice. `sponsor`: what a public list says about an employer that would have to sponsor them. */
 export async function evaluateJob({ job, post, research, openOn = null, sponsor = null }) {
   // Writers read what comes out of here, so it never sees where they would walk away.
-  const about = hidePrivatePay(`${profileSections()}\n\n# Work visas\n\n${workRights(readProfile().location)}\n\n# Their house rules\n\n${houseRules()}\n\n# Their history\n\n${history()}\n\n# What they answered elsewhere\n\n${toldElsewhere()}`);
+  const ended = lessons(undefined, false);
+  const about = hidePrivatePay(`${profileSections()}\n\n# Work visas\n\n${workRights(readProfile().location)}\n\n# Their house rules\n\n${houseRules()}\n\n# Their history\n\n${knownOf()}\n\n${passedBecause()}${ended.length ? `\n\n# Why other companies said no\n\n${ended.map((why) => `- ${why}`).join('\n')}` : ''}`);
   let pay_below_floor = Boolean(job.read?.pay_below_floor);
   const found = researchText(research);
   const visa_record = sponsor && `${sponsor.says} ${sponsor.next}`;
@@ -131,7 +138,7 @@ export async function evaluateJob({ job, post, research, openOn = null, sponsor 
     system: `${readFileSync(path.join(HERE, 'prompts', 'evaluate.md'), 'utf8')}\n\n<engineer>\n${about}\n</engineer>\n\n${marketRules('study')}`,
     prompt: `${job.title} at ${job.company}, ${job.place}. Posted: ${job.posted ?? 'not given'}. Today: ${today()}.${openOn ? ` You opened its page on ${openOn} and saw no notice that the job is closed.` : ''}${pay_below_floor ? ' The pay it states is below what they would take.' : ''}\n\n<research>\n${found}\n</research>${visa_record ? `\n\n<visa_record>\n${visa_record}\n</visa_record>` : ''}\n\n<post>\n${post}\n</post>`,
     // Research can find pay the post left out. The writer cannot know it is too low, so I say so once.
-    check: (data, attempt) => checkEvaluation(data, { post, about, found, pay_below_floor }) ?? (attempt < 2 ? talksOfInput(data) : null) ?? (attempt === 0 && !pay_below_floor && underMinimum(data.pay.stated) ? 'the pay you found is below what they would take. Weigh that in `decision`, and say in `verdict` that the pay is too low, without naming a limit of theirs.' : null),
+    check: (data, attempt) => checkEvaluation(data, { post, about: theirWords(about), found, pay_below_floor }) ?? (attempt < 2 ? talksOfInput(data) : null) ?? (attempt === 0 && !pay_below_floor && underMinimum(data.pay.stated) ? 'the pay you found is below what they would take. Weigh that in `decision`, and say in `verdict` that the pay is too low, without naming a limit of theirs.' : null),
   });
   pay_below_floor ||= underMinimum(judged.pay.stated);
   // A figure of theirs that is not below it, or in another currency, stays the one to give. A range that starts under it and goes well above counts.

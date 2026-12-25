@@ -18,12 +18,13 @@ import { planLearning } from './grow.mjs';
 import { keepEdit } from './habits.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { loadPost, loadReads, saveRead } from './job-reads.mjs';
+import { pageText } from './cv-text.mjs';
 import { fromLastTime, holdsUp, loadKit, readJson, readText, saveKit, studyDoubt, whereFound } from './kits.mjs';
 import { readProfile, yearsOfExperience } from './person.mjs';
 import { writeMessage } from './message.mjs';
 import { morning } from './morning.mjs';
 import { readPackage } from './ctc.mjs';
-import { payToAsk, readOffer, reasonToGive, replyWithReason } from './offer.mjs';
+import { backing, payToAsk, readOffer, reasonToGive, replyWithReason } from './offer.mjs';
 import { fileOutcome } from './outcome.mjs';
 import { answerReply } from './reply.mjs';
 import { checkTest } from './test-check.mjs';
@@ -39,8 +40,10 @@ import { setStatus } from './questions.mjs';
 import { writeProfiles } from './profiles.mjs';
 import { planFirstDays } from './settle.mjs';
 import { lookBack } from './redflags.mjs';
-import { pageText, readsWorse, reviewCv } from './review.mjs';
+import { readsWorse, reviewCv } from './review.mjs';
+import { WORTH_APPLYING } from './score.mjs';
 import { sponsorOf } from './sponsor.mjs';
+import { planTalk, writeLines } from './talk.mjs';
 import { openedOn } from './trust.mjs';
 import { withoutThem } from './untrue.mjs';
 import { weighAgain, weighOffers } from './weigh.mjs';
@@ -56,12 +59,15 @@ const script = (name, args = [], heard = () => {}) => {
   return going.catch((err) => { throw limitIn(err); });
 };
 
+/** What asking again cannot change, so the screen offers no other try. */
+const final = (message) => Object.assign(new Error(message), { final: true });
+
 function findJob(id) {
   // One opening can be listed twice; either listing leads to it.
   const job = loadJobs(getCallbackRoot(), { years: yearsOfExperience() }).find((entry) => entry.ids.includes(id));
-  if (!job) throw new Error('This job is no longer on the list.');
+  if (!job) throw final('This job is no longer on the list.');
   const post = [id, ...job.ids].map((entry) => loadPost(entry)).find(Boolean);
-  if (!post) throw new Error("I could not read this post, so there is nothing to work from. Open it and paste the text.");
+  if (!post) throw final("I could not read this post, so there is nothing to work from. Open it, and paste its text under “Add a job”.");
   return { job, post };
 }
 
@@ -92,11 +98,12 @@ async function study(id, step, { again = false } = {}) {
 /** The kit of a job in the tracker, or its bare facts when nothing was prepared here. */
 async function tracked(n) {
   const row = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
-  if (!row) throw new Error('This application is no longer in your list.');
+  if (!row) throw final('This application is no longer in your list.');
   return { job_id: row.job_id, url: row.url, company: row.company, title: row.title, ...loadKit(n), applied: ['ready', 'looked'].includes(row.stage) ? null : row.applied, offered: row.stage === 'offer', clash: row.clash, answer_by: row.answer_by, in_hand: row.in_hand, asks: payToAsk(loadKit(n), row.row) };
 }
 
-async function cv({ n, job, post, evaluation, cv: made }, step, asked) {
+/** `mine`: the change is my own idea, not theirs. */
+async function cv({ n, job, post, evaluation, cv: made }, step, asked, mine = false) {
   step('Writing the CV');
   const told = (made?.told ?? []).filter((said) => !said.done);
   const wish = withoutThem(made?.untrue ?? [], withTold(told, asked));
@@ -104,7 +111,7 @@ async function cv({ n, job, post, evaluation, cv: made }, step, asked) {
   const file = made && path.join(getCallbackRoot(), made.json);
   const before = file ? readText(file) : '';
   const now = wish && before ? JSON.parse(before) : null;
-  const written = await writeCv({ number: n, job, post, evaluation, step, wish, now, asks: made?.asks, stillWanted: () => !file || readText(file) === before });
+  const written = await writeCv({ number: n, job, post, evaluation, step, wish, byThem: Boolean(wish) && !(mine && wish === asked), now, asks: made?.asks, stillWanted: () => !file || readText(file) === before });
   if (!written) return false;
   // What was said about a page stands for as long as the page does.
   const same = before && pageText(JSON.parse(before)) === pageText(readJson(path.join(getCallbackRoot(), written.json)));
@@ -145,7 +152,7 @@ async function improve(kit, step) {
   const kept = draftFiles();
   try {
     for (const [kind, file] of Object.entries(at(before))) copyFileSync(file, kept[kind]);
-    const mine = await cv({ ...kit, ...loadKit(n) }, step, `Answer these doubts from someone hiring for this job. Use only true facts from their history, and leave a doubt alone when nothing true answers it.\n${doubts.map((d) => `- ${d.doubt} ${d.fix}`).join('\n')}`);
+    const mine = await cv({ ...kit, ...loadKit(n) }, step, `Someone who hires for such a job read the page and had these doubts. Answer them. Use only true facts from their history, and leave a doubt alone when nothing true answers it.\n${doubts.map((d) => `- ${d.doubt} ${d.fix}`).join('\n')}`, true);
     const { cv: after } = loadKit(n);
     if (after.review) return void over(true); // it came out the same
     const page = readText(at(after).json);
@@ -160,9 +167,10 @@ async function improve(kit, step) {
   }
 }
 
-async function application({ n, job, post, evaluation, research, letter, answers }, step, wish) {
+async function application({ n, job, post, evaluation, research, letter, answers, cv: made }, step, wish) {
   step('Writing the letter and answers');
-  const { left_out, ...written } = await writeApplication({ job, post, evaluation, research, wish, now: wish && letter ? { letter, answers } : null });
+  const page = made ? pageText(readJson(path.join(getCallbackRoot(), made.json))) : '';
+  const { left_out, ...written } = await writeApplication({ job, post, evaluation, research, page, wish, now: wish && letter ? { letter, answers } : null });
   const live = loadKit(n);
   if (wish && letter) keepEdit({ key: `${n}:letter:asked`, what: `a cover letter, written again after they asked: ${wish.replace(/["\s]+/g, ' ').slice(0, 300)}`, company: job.company, before: letter, after: written.letter });
   saveKit(n, { ...written, ...(wish && letter && { letter_before: { ...beforeRewrite(live), left_out } }), ...(live.letter === letter ? {} : { letter: live.letter, letter_doubts: live.letter_doubts }), answers: answeredBefore(fromLastTime(whereFound(keepTyped(written.answers, live.answers, wish && answers), job)), { kit: live, profile: readProfile() }) });
@@ -191,17 +199,19 @@ const WORK = {
       const { read, score, trust, state, tries, why, ...entry } = loadReads().get(job.id);
       const found = await jobReader(getCallbackRoot())(entry, { pasted: post, reading: read && { read, score }, step });
       if (input?.auto && found.trust.verdict !== 'verified') return { stopped: true };
-      if (findJob(id).job.trust.verdict === 'closed') throw new Error('They have closed this job, so I wrote nothing for it.');
+      if (findJob(id).job.trust.verdict === 'closed') throw final('They have closed this job, so I wrote nothing for it.');
     }
     const kit = await study(id, step);
     if (!job.tracked && findJob(id).job.let_go) return void await setStatus(getCallbackRoot(), '--report', String(Number(kit.n)), 'SKIP');
     if (input?.auto && !holdsUp(kit)) return { report: String(Number(kit.n)), stopped: kit.evaluation.score >= WORTH_APPLYING && kit.evaluation.decision !== 'Skip' && !studyDoubt(kit) ? 'ask' : true };
-    // The letter does not read the CV, so both are written at once. When one fails, what the other finished is kept.
-    const writing = [(async () => {
-      if (!kit.cv || kit.cv.untrue?.length) await cv(kit, step);
+    // The letter goes with the page, so it is written once there is one, while the page is read as the hiring manager. When one fails, what the other finished is kept.
+    let wrong = null;
+    if (!kit.cv || kit.cv.untrue?.length) await cv(kit, step).catch((err) => { wrong = err; });
+    if (wrong && claudeIsAway(wrong)) throw wrong;
+    const writing = [wrong ? Promise.reject(wrong) : (async () => {
       if (toImprove(loadKit(kit.n).cv)) await improve(kit, step);
       if (!loadKit(kit.n).letter) step('Writing the letter and answers');
-    })(), kit.letter ? null : application(kit, () => {})];
+    })(), kit.letter ? null : application({ ...kit, cv: loadKit(kit.n).cv }, () => {})];
     const failed = (await Promise.allSettled(writing)).flatMap(({ reason }) => reason ?? []);
     if (failed.length) throw failed.find(claudeIsAway) ?? failed[0];
     return { report: String(Number(kit.n)) };
@@ -236,7 +246,7 @@ const WORK = {
     const kit = await tracked(n);
     if (input.purpose === 'sooner' && !kit.in_hand) return; // the offer has gone since, or they took it back
     step('Writing the message');
-    const message = await writeMessage({ job: { ...kit, against: kit.replies?.[0]?.against }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, ...input });
+    const message = await writeMessage({ job: { ...kit, against: kit.replies?.[0]?.against }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, ...(input.purpose === 'more_time' && kit.offer && { received: kit.offer.text }), ...input });
     const { sent } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
     saveKit(n, ({ messages = [] }) => ({ messages: [{ ...message, logged: sent.length }, ...messages] }));
   },
@@ -285,14 +295,13 @@ const WORK = {
   async offer(n, step, input) {
     const kit = await tracked(n);
     step('Reading the offer');
-    const [read, parts] = await Promise.all([readOffer({ company: kit.company, title: kit.title, stated: kit.evaluation?.pay?.stated, asks: kit.asks, ...input }), readPackage({ company: kit.company, title: kit.title, offer: input.offer })]);
+    const [read, parts] = await Promise.all([readOffer({ company: kit.company, title: kit.title, stated: kit.evaluation?.pay?.stated, place: loadJobs().find(({ ids }) => ids.includes(kit.job_id))?.place, asks: kit.asks, proof: backing(kit), ...input }), readPackage({ company: kit.company, title: kit.title, offer: input.offer })]);
     const { sent } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
     // Read again as it was, it is the same version, and the one before it stays the one before.
     saveKit(n, ({ offer: last, offer_before: before }) => ({ offer: { at: new Date().toISOString(), logged: sent.length, text: input.offer, ...read, package: parts }, ...(last && { offer_before: last.text.trim() === input.offer.trim() ? before : last }) }));
     if (kit.offer?.lever) await WORK.reason(n, step); // they agreed to it, and this is a new reply to the same company
-    weighAgain();
     step('Looking back at your interviews');
-    await lookBack(n);
+    await lookBack(n).finally(() => weighAgain()); // what they saw there is part of the weighing
   },
   async weigh(_, step) {
     step('Weighing your offers against what you want');
@@ -314,7 +323,7 @@ const WORK = {
   },
   async pitch(name, step) {
     const company = companyNamed(loadCompanies([]), name) ?? emptyCompany(name);
-    if (company.client) throw new Error(`This ${company.client === 'maybe' ? 'may be' : 'is'} a client of your employer, so I will not write to them.`);
+    if (company.client) throw final(`This ${company.client === 'maybe' ? 'may be' : 'is'} a client of your employer, so I will not write to them.`);
     step('Searching the web');
     const research = await researchCompany({ company: name });
     step('Finding the job they need');
@@ -333,6 +342,12 @@ const WORK = {
   },
   async skills(_, step) {
     await planLearning(step);
+  },
+  async talk(_, step) {
+    await planTalk(step);
+  },
+  async lines(_, step) {
+    return writeLines(step);
   },
   async look(_, step) {
     await look(step);

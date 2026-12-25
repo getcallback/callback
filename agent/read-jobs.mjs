@@ -12,6 +12,7 @@ import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { atsVendorOf } from '../engine/ats-vendor.mjs';
 import { leftPosting } from '../engine/browser-extract.mjs';
 import { loadTrackerRows } from '../engine/company-history.mjs';
 import { boardOfPosting, titleTokens } from '../engine/confirm-at-employer.mjs';
@@ -35,7 +36,8 @@ import { readText } from './kits.mjs';
 import { marketRules } from './market.mjs';
 import { findOwners } from './owners.mjs';
 import { isNew, yearsWords } from '../web/src/lib/you/start.mjs';
-import { experienceOf, history, readProfile, underMinimum, wherePerson } from './person.mjs';
+import { experienceOf, hidePrivatePay, profileSections, readProfile, underMinimum, wherePerson } from './person.mjs';
+import { knownOf } from './told.mjs';
 import { KEEP_OUT, refusesSoftware } from './refused.mjs';
 import { fitScore } from './score.mjs';
 import { postSigns, saysPosted } from './signs.mjs';
@@ -56,7 +58,7 @@ const POST_CAP = 24_000;
 const IN_A_ROW = 5;
 export const KEEPS_FAILING = 'I stopped, because Claude kept failing. What I finished is saved, so try again later.';
 /** This failure is about Claude or this computer, whatever the post. */
-const beyondThePost = (err) => claudeIsAway(err) || err.offline || err.syscall;
+const beyondThePost = (err) => claudeIsAway(err) || err.syscall;
 // The parts of modes/_profile.md that decide fit. The rest is for writing CVs and letters.
 const PROFILE_SECTIONS = ['Your Target Roles', 'Your Natural Level & Company-Stage Calibration', 'Dealbreakers (hard no)', 'Companies They Want', 'Your Location Policy'];
 
@@ -111,7 +113,8 @@ export function profileNotes(root = getCallbackRoot()) {
   const brief = readFileSync(path.join(root, 'modes', '_brief.md'), 'utf8');
   const profile = readFileSync(path.join(root, 'modes', '_profile.md'), 'utf8');
   const sections = profile.split(/^(?=## )/m).filter((s) => PROFILE_SECTIONS.includes(s.match(/^## (.+)/)?.[1].trim()));
-  return [brief, sections.join('\n'), passedBecause(root), `## Work visas\n\n${workRights(readProfile().location)}`, `## Their CV\n\n${history(root)}`].filter(Boolean).join('\n\n');
+  // They never need it: whether a job pays too little is worked out here, from the post.
+  return hidePrivatePay([brief, sections.join('\n'), passedBecause(root), `## Work visas\n\n${workRights(readProfile().location)}`, `## Their CV\n\n${knownOf(root)}`].filter(Boolean).join('\n\n'), root);
 }
 
 export function waitingJobs(pipeline) {
@@ -173,8 +176,9 @@ export async function oraclePost(url, get = fetch) {
 export async function firstPosted(url, { facts = boardFacts, list = boardReader() } = {}) {
   const said = (await facts(url))?.posted;
   if (said) return said;
-  // Some systems, Keka and Darwinbox among them, give the date only on the list of all their jobs.
-  const jobs = isJobBoard(url) ? null : await list(boardOfPosting(url) || url, '');
+  // Some systems, Keka and Darwinbox among them, give the date only on the list of all their jobs. Workday's list
+  // has thousands, takes minutes, and says no more than the post does.
+  const jobs = isJobBoard(url) || atsVendorOf(url) === 'workday' ? null : await list(boardOfPosting(url) || url, '');
   const postedAt = jobs?.find?.((job) => jobId(job.url) === jobId(url))?.postedAt;
   return postedAt ? new Date(postedAt).toISOString().slice(0, 10) : null;
 }
@@ -263,14 +267,18 @@ export function oneEach(jobs) {
   return [...best.values()];
 }
 
-/** The openings worth reading, best first, chosen by title, employer, place and age. */
-export async function choose(jobs, { work, place, ...them }, { ask = askClaude, limit = A_LOOK } = {}) {
+/** One title that Claude will not look at is no reason to read none of them. */
+const ifRefused = (instead) => (err) => { if (err.refused) return instead; throw err; };
+
+/** The openings worth reading, best first, chosen by title, employer, place and age. `avoid`: what they ruled out, so that none of it takes a place. When Claude refuses the list for one odd title, the first ones on it, because it would refuse it each time. */
+export async function choose(jobs, { work, place, avoid = '', ...them }, { ask = askClaude, limit = A_LOOK } = {}) {
   const { best } = await ask({
     task: 'first_pick', system: readFileSync(path.join(HERE, 'prompts', 'first-pick.md'), 'utf8'),
     schema: { type: 'object', additionalProperties: false, required: ['best'], properties: { best: { type: 'array', maxItems: limit, items: { type: 'integer' } } } },
-    prompt: `They want: ${work}\nWhere: ${place}\nExperience: ${isNew(them) ? 'a new graduate' : yearsWords(them)}\nReturn up to ${limit} numbers, best first.\n\n${jobs.map((job, i) => `${i + 1}. ${job.title} | ${job.company} | ${job.place || 'place not given'} | ${job.posted ? `${Math.max(0, Math.floor((Date.now() - Date.parse(job.posted)) / 864e5))} days ago` : 'no date'}`).join('\n')}`,
+    // The list can have thousands of lines, so it comes first and the question last.
+    prompt: `<openings>\n${jobs.map((job, i) => `${i + 1}. ${job.title} | ${job.company} | ${job.place || 'place not given'} | ${job.posted ? `${Math.max(0, Math.floor((Date.now() - Date.parse(job.posted)) / 864e5))} days ago` : 'no date'}`).join('\n')}\n</openings>\n\nThey want: ${work}\nWhere: ${place}\nExperience: ${isNew(them) ? 'a new graduate' : yearsWords(them)}${avoid ? `\n\n<they_said_no_to>\n${avoid}\n</they_said_no_to>` : ''}\n\nReturn up to ${limit} numbers, best first.`,
     check: ({ best: made }) => (made.some((n) => n < 1 || n > jobs.length) ? `use only the numbers 1 to ${jobs.length}.` : new Set(made).size < made.length ? 'a number is there twice.' : null),
-  });
+  }).catch(ifRefused({ best: jobs.slice(0, limit).map((_, i) => i + 1) }));
   return best.map((n) => jobs[n - 1]);
 }
 
@@ -281,20 +289,22 @@ export async function bestToRead({ tracked = [], waiting }, limit, options) {
   if (own.length === limit) return own;
   const { target_roles: roles, compensation } = readProfile();
   const newest = oneEach(waiting).sort((a, b) => String(b.posted ?? '').localeCompare(String(a.posted ?? ''))).slice(0, TITLES_IN_ALL);
-  return [...own, ...await choose(newest, { work: (roles?.primary ?? []).join(', '), place: compensation?.location_flexibility ?? wherePerson().country, ...experienceOf() }, { ...options, limit: limit - own.length })];
+  const avoid = [profileSections(['Dealbreakers (hard no)']).trim(), passedBecause()].filter(Boolean).join('\n\n');
+  return [...own, ...await choose(newest, { work: (roles?.primary ?? []).join(', '), place: compensation?.location_flexibility ?? wherePerson().country, avoid, ...experienceOf() }, { ...options, limit: limit - own.length })];
 }
 
-async function sortTitles(jobs, notes) {
+/** The titles that are not for them, by job. */
+export async function sortTitles(jobs, notes, { ask = askClaude } = {}) {
   const system = `${forCountry('sort-titles.md', wherePerson().country)}\n${engineer(notes)}`;
   const batches = [];
   for (let i = 0; i < jobs.length; i += TITLES_AT_ONCE) batches.push(jobs.slice(i, i + TITLES_AT_ONCE));
   const dropped = new Map();
   await inParallel(batches, 4, async (batch) => {
-    const { drop } = await askClaude({
+    const { drop } = await ask({
       task: 'sort_titles', system, schema: SORT_SCHEMA,
       prompt: `Which of these should be dropped?\n\n${batch.map((j, i) => `${i + 1}. ${j.title} | ${j.company} | ${j.place || 'place not given'}`).join('\n')}`,
       check: (data) => (data.drop.some((d) => d.n < 1 || d.n > batch.length) ? `use only the numbers 1 to ${batch.length}.` : null),
-    });
+    }).catch(ifRefused({ drop: [] }));
     for (const { n, why } of drop) dropped.set(batch[n - 1].id, why);
   });
   return dropped;
@@ -330,7 +340,7 @@ export async function readPost(job, text, { country = wherePerson().country, sys
 
 const engineer = (notes) => `<engineer>\n${notes}\n</engineer>`;
 const forCountry = (prompt, country) => readFileSync(path.join(HERE, 'prompts', prompt), 'utf8').replaceAll('{country}', country || 'their own country');
-export const readerPrompt = (country) => `${forCountry('read-job.md', country)}\n\n${marketRules('study')}`;
+export const readerPrompt = (country) => `${forCountry('read-job.md', country)}\n\n${marketRules('read')}`;
 
 const REFUSED = "This site does not let me read it. Paste the text of the post and I will read that";
 
@@ -394,7 +404,7 @@ export function jobReader(root, { ask, open = fetchPost, find, askSite } = {}) {
         result = read.one_job === false ? { state: 'unread', why: 'The page is not one job post', empty: true, tries: TRIES } : { state: 'read', read, score };
       } catch (err) {
         if (beyondThePost(err)) throw err;
-        if (failing.push(entry.id) >= IN_A_ROW) {
+        if (!err.refused && failing.push(entry.id) >= IN_A_ROW) {
           for (const id of failing) if (reads.get(id)?.state === 'unread') save({ ...reads.get(id), tries: 0 }); // it was not the posts
           throw new Error(KEEPS_FAILING, { cause: err });
         }

@@ -7,10 +7,10 @@
  *   node agent/work.mjs run                            work through the queue, then stop
  *   node agent/work.mjs list
  *
- * status: queued, running, done, failed, or waiting (the Claude account is used up, or nobody is signed in: `error` says which).
+ * status: queued, running, done, failed, or waiting (Claude cannot be asked for now: `error` says why, and claude.mjs lists the reasons).
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, openSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, mkdirSync, openSync, readdirSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -18,10 +18,10 @@ import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { acquireDirLock, releaseOrWarn } from '../engine/lib/dir-lock.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
-import { signedIn } from './account.mjs';
-import { claudeIsAway, ClaudeLimitError, OUT, SIGNED_OUT, signedOut, whyAway } from './claude.mjs';
-import { readJson, readText, writeWhole } from './kits.mjs';
-import { OFFLINE } from './online.mjs';
+import { signedIn, wasRefused } from './account.mjs';
+import { awayIn, BUSY, claudeIsAway, ClaudeLimitError, MISSING, OUT, whyAway } from './claude.mjs';
+import { isUnsaved, readJson, readText, writeWhole } from './kits.mjs';
+import { isOnline, NO_LINE } from './online.mjs';
 
 const AT_ONCE = 5;
 const HERE = fileURLToPath(import.meta.url);
@@ -53,6 +53,8 @@ export const KINDS = Object.freeze({
   check: 'Check a test before it goes out',
   outcome: 'Save how it ended',
   skills: 'Find what to learn next',
+  talk: 'Choose what to ask about your work',
+  lines: 'Write new lines for your CV',
   offer: 'Read the offer',
   reason: 'Use your other offer as a reason',
   weigh: 'Weigh your offers',
@@ -137,8 +139,8 @@ export function seeWork(id, root) {
 /** The application is out, so the pages I wrote for it are news no longer. */
 export const seePages = (job, root) => ['cv', 'review', 'letter'].forEach((kind) => seeWork(workId(kind, job), root));
 
-/** Is this number still a worker of ours, or the morning run? After a restart another program can have it. */
-function alive(pid) {
+/** Is this number still a program of ours: `mine`, or else a worker or the morning run? After a restart another program can have it. */
+export function alive(pid, mine = /\bnode\b.*(work|morning)/) {
   if (pid === process.pid) return true;
   try {
     process.kill(pid, 0);
@@ -146,7 +148,7 @@ function alive(pid) {
     if (err.code !== 'EPERM') return false;
   }
   try {
-    return /\bnode\b.*(work|morning)/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }));
+    return mine.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }));
   } catch {
     return false;
   }
@@ -172,6 +174,8 @@ async function endProgram(name, root) {
   return true;
 }
 const goOn = (root, start) => { if (listWork(root).some((item) => LIVE.test(item.status))) start(root); };
+/** What else the worker was on when it had to end for this. That is no fault of the work, so it does not count as cut off. */
+const putBack = (root) => { for (const item of listWork(root)) if (item.status === 'running') save({ ...item, status: 'queued', step: null }, root); };
 
 /** Stop what is running. */
 export async function stopWork(id, root, { start = startWorker } = {}) {
@@ -179,6 +183,7 @@ export async function stopWork(id, root, { start = startWorker } = {}) {
   if (!running() || !await endProgram('worker', root)) return false;
   const item = running(); // it may have finished in that moment
   if (item) save({ ...item, status: 'failed', step: null, stopped: true, error: BY_THEM, endedAt: new Date().toISOString() }, root);
+  putBack(root);
   goOn(root, start);
   return Boolean(item);
 }
@@ -193,6 +198,7 @@ export async function restWork(root, { start = startWorker } = {}) {
   if (!await endProgram('worker', root)) return false;
   mkdirSync(restingDir(root), { recursive: true });
   for (const { id } of looking()) renameSyncWithRetry(fileOf(id, root), path.join(restingDir(root), `${id}.json`));
+  putBack(root);
   goOn(root, start);
   return true;
 }
@@ -221,44 +227,55 @@ async function claimWorker(root) {
 
 /** A failure in a sentence for the user. Anything that is not one of ours stays in the worker's log. */
 export function reasonFor(err) {
-  if (err.code === 'ENOENT' && err.syscall === 'spawn claude') return "Claude Code is not on this computer. The Settings page says how to add it.";
+  if (err instanceof ClaudeLimitError) return whyAway(err);
+  if (/^(ENOSPC|EDQUOT)$/.test(err.code)) return 'There is no room left on this computer, so I could not save my work. Make some room, then try again.';
+  if (/^(EACCES|EPERM|EROFS)$/.test(err.code)) return 'This computer does not let me write in my own folder, so I could not save my work. Restart it, then try again.';
   return err.name === 'Error' && !err.code && !err.cmd ? err.message : 'It stopped before the end. What I finished is saved, so try again.';
+}
+
+/**
+ * Why a step they sit and wait for stopped, as an interview and the first meeting keep it. `limit`: Claude is away, so I go on by myself (`resumeSteps`).
+ * `held`: how often in a row it was, up to now.
+ */
+export function problemOf(err, held = 0) {
+  if (!claudeIsAway(err) || held >= TOO_OFTEN) return { limit: false, message: reasonFor(err), ...(err.final && { final: true }), ...(err.more && { more: true }) };
+  const error = whyAway(err);
+  return { limit: true, error, resets: err.resets ?? null, held: err.busy || err.offline ? held + 1 : 0, at: new Date().toISOString(), message: `${error} I go on by myself when it is back.` };
 }
 
 /** A script ends with why it stopped, so that the work that ran it can say so too (`limitIn`). */
 export function sayWhy(err) {
   console.error(err);
-  console.error(err instanceof ClaudeLimitError ? `This Claude account is used up${err.resets ? ` until ${err.resets}` : ''}.` : `Stopped: ${reasonFor(err)}`);
+  console.error(`Stopped: ${reasonFor(err)}`);
   process.exitCode = 1;
 }
 
-/** Why a script stopped, for the work that ran it. A used-up account, nobody signed in and a lost connection are waited for like anywhere else. */
+/** Why a script stopped, for the work that ran it. What passes by itself is waited for like anywhere else. */
 export function limitIn(err) {
-  const said = String(err.stderr ?? '');
-  const [hit, until] = said.match(/This Claude account is used up(?: until (.+?))?\.\s*$/m) ?? [];
-  if (hit) return new ClaudeLimitError(until ? `resets ${until}` : hit);
-  if (said.includes(OFFLINE)) return Object.assign(new Error(OFFLINE), { offline: true });
-  if (said.includes(SIGNED_OUT)) return signedOut(err);
-  const why = said.match(/^Stopped: (.+)$/m)?.[1];
-  return why ? new Error(why, { cause: err }) : err;
+  const why = String(err.stderr ?? '').match(/^Stopped: (.+)$/m)?.[1];
+  return why ? awayIn(why, err) ?? new Error(why, { cause: err }) : err;
 }
 
-/** What a piece of work says while there is no way to Claude: a closed lid, a train, a café. */
-export const NO_LINE = 'Waiting for your internet connection';
-const TRIES_WITHOUT_A_LINE = 20; // about ten minutes awake. A computer that sleeps does not use them up
+/** Work that the worker ended in the middle of this often may be what ends it, so it is not begun again by itself. */
+const CUT_OFF = 3;
+/** So often in a row Claude may be too busy, with longer waits between, before I say so and stop: most of a night. */
+const TOO_OFTEN = 10;
 
 /**
  * @param {(item: object, step: (text: string, kept?: object) => void) => Promise<object | void>} doWork
  *   `kept`: what is finished already. It is in `item.kept` when the work goes on after a wait or a crash.
  */
-export async function runQueue(doWork, root, { idleMs = 1_000, lineMs = 30_000 } = {}) {
+export async function runQueue(doWork, root, { idleMs = 1_000 } = {}) {
   const release = await claimWorker(root);
   if (!release) return false;
   try {
     for (const item of listWork(root)) {
-      if (item.status === 'running' || item.status === 'waiting') save({ ...item, status: 'queued', step: null }, root);
+      const cut = (item.cut ?? 0) + (item.status === 'running');
+      if (item.status === 'running' && cut >= CUT_OFF) save({ ...item, status: 'failed', step: null, error: `I was cut off in the middle of this ${cut} times, so I left it. What I finished is saved, so try again.`, endedAt: new Date().toISOString() }, root);
+      else if (item.status === 'running' || item.status === 'waiting') save({ ...item, status: 'queued', step: null, ...(cut && { cut }) }, root);
     }
     let limit = null;
+    let stuck = null; // I cannot write down where the work is, so none of it begins until I can
     const busy = new Set();
     // A pay look-up writes one field of its own, so nothing they asked for waits behind it.
     const lane = (item) => (item.kind === 'pay' ? `pay:${item.subject}` : item.subject);
@@ -270,7 +287,7 @@ export async function runQueue(doWork, root, { idleMs = 1_000, lineMs = 30_000 }
     };
     const hold = (item) => save({ ...item, status: 'waiting', step: null, error: whyAway(limit), resets: limit.resets ?? null, endedAt: new Date().toISOString() }, root);
     const one = async () => {
-      for (;;) {
+      while (!stuck) {
         const item = next();
         if (!item) {
           if (!busy.size || limit) return;
@@ -282,32 +299,25 @@ export async function runQueue(doWork, root, { idleMs = 1_000, lineMs = 30_000 }
         save(current, root);
         const step = (text, kept) => { current = { ...current, step: text, ...(kept && { kept: { ...current.kept, ...kept } }) }; save(current, root); };
         try {
-          let result;
-          for (let left = TRIES_WITHOUT_A_LINE; ; left -= 1) {
-            try {
-              result = await doWork({ ...item, kept: current.kept }, step);
-              break;
-            } catch (err) {
-              if (!err.offline || !left) throw err;
-              step(NO_LINE);
-              await new Promise((resolve) => setTimeout(resolve, lineMs));
-              current = { ...current, startedAt: new Date().toISOString() };
-            }
-          }
-          save({ ...current, status: 'done', step: null, kept: undefined, result: result ?? null, endedAt: new Date().toISOString() }, root);
+          const result = await doWork(item, step);
+          save({ ...current, status: 'done', step: null, kept: undefined, cut: undefined, held: undefined, result: result ?? null, endedAt: new Date().toISOString() }, root);
         } catch (err) {
-          if (claudeIsAway(err)) {
+          const held = err.busy || err.offline ? (item.held ?? 0) + 1 : undefined;
+          if (isUnsaved(err) && (item.cut ?? 0) + 1 < CUT_OFF) throw err; // as if cut off: it goes on by itself when I can save again (`watchWork`)
+          if (claudeIsAway(err) && !(held > TOO_OFTEN)) {
             limit = err;
-            hold(current);
+            hold({ ...current, cut: undefined, held });
           } else {
             console.error(new Date().toISOString(), item.id, err);
-            save({ ...current, status: 'failed', step: null, error: reasonFor(err), endedAt: new Date().toISOString() }, root);
+            save({ ...current, status: 'failed', step: null, error: reasonFor(err), ...(err.final && { final: true }), endedAt: new Date().toISOString() }, root);
           }
         }
         busy.delete(lane(item));
       }
     };
-    await Promise.all(Array.from({ length: AT_ONCE }, one));
+    // The others end what they are on before I let go of the queue, or another worker would do the same again beside them.
+    await Promise.all(Array.from({ length: AT_ONCE }, () => one().catch((err) => { stuck ??= err; })));
+    if (stuck) throw stuck;
     // What had not begun waits for the same reason, so no screen says that it is starting.
     if (limit) listWork(root).filter((item) => item.status === 'queued').forEach(hold);
     return true;
@@ -316,9 +326,44 @@ export async function runQueue(doWork, root, { idleMs = 1_000, lineMs = 30_000 }
   }
 }
 
-/** Pick up what a crash or a restart left behind. */
+/** Pick up what a crash or a restart left behind, and try at once what waits for Claude. */
 export function resumeWork(root = getCallbackRoot()) {
   goOn(root, startWorker);
+}
+
+/** With less room than this, a page or its browser may not fit any more. */
+const LEAST_ROOM = 100 * 2 ** 20;
+/** Why nothing I make can be saved now, in a sentence for them, or null. */
+export function cannotSave(root = getCallbackRoot()) {
+  try {
+    accessSync(path.join(root, 'data'), constants.W_OK);
+    const { bavail, bsize } = statfsSync(root);
+    return bavail * bsize < LEAST_ROOM ? 'There is almost no room left on this computer, so I cannot save my work. Make some room, such as by emptying the Trash.' : null;
+  } catch (err) {
+    return err.code === 'ENOENT' ? null : 'This computer does not let me write in my own folder, so I cannot save my work. Restarting it may help.';
+  }
+}
+
+/** No step of any work lasts this long, with every try at it. */
+const QUIET_MS = 90 * 60_000;
+/**
+ * While the app is open, work goes on without anybody asking: a worker that was killed is started again, and one that hangs is ended first.
+ * Quiet time is counted in looks, because a computer that sleeps does not look either. @returns one look
+ */
+export function watchWork(root = getCallbackRoot(), { start = startWorker, everyMs = 30_000, quietMs = QUIET_MS } = {}) {
+  let last = '';
+  let quiet = 0;
+  const atWork = (name) => { const pid = Number(readText(path.join(workDir(root), `${name}.pid`))); return pid > 0 && alive(pid); };
+  const look = async () => {
+    const live = listWork(root).filter((item) => LIVE.test(item.status));
+    const now = JSON.stringify(live);
+    quiet = now === last && live.some((item) => item.status === 'running') ? quiet + everyMs : 0;
+    last = now;
+    if (quiet >= quietMs) await endProgram('worker', root);
+    if (live.length && !atWork('worker') && !atWork('waiting') && !cannotSave(root)) start(root);
+  };
+  setInterval(() => look().catch((err) => console.error('The agent’s work was not looked after:', err)), everyMs).unref();
+  return look;
 }
 
 /** Start the worker in the background. It stops by itself when the queue is empty. */
@@ -347,20 +392,22 @@ export function waitFor(resets, now = new Date()) {
   return left > LONGEST_MS ? HOUR_MS : left > 0 ? left : TRY_AGAIN_MS; // only just past, so it should be back
 }
 
-const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const MINUTE_MS = 60_000;
 /**
- * Until Claude can be asked again. A sign-in is seen within seconds. Someone Claude calls signed in and still turns away is asked for again every few minutes.
- * `mine`: whether this worker is still the one that waits. False comes back when it is not, and then it has nothing left to do.
+ * Is what this waits for over? It asks Claude itself nothing. A sign-in, Claude Code and the internet are seen as soon as they are there; for the rest there is
+ * only the time. Someone Claude calls signed in and still turns away is asked for again after minutes. `held`: how often in a row it had to stop for the same.
  */
-export async function claudeBack({ error, resets }, { isIn = signedIn, everyMs = 20_000, wait = sleep, now = Date.now, mine = () => true } = {}) {
-  const out = error === OUT;
-  if (out && !(await isIn())) {
-    do await wait(everyMs); while (mine() && !(await isIn()));
-    return mine();
-  }
-  // In short steps by the clock, because a timer stands still while the computer sleeps.
-  const back = now() + (out ? TRY_AGAIN_MS : waitFor(resets, new Date(now())));
-  while (mine() && now() < back) await wait(Math.min(everyMs, back - now()));
+export async function isBack({ error, resets = null, held = 1, endedAt }, { isIn = signedIn, refused = wasRefused, reach = isOnline, now = Date.now } = {}) {
+  const waited = now() - Date.parse(endedAt); // by the clock, because a timer stands still while the computer sleeps
+  if (error === OUT || error === MISSING) return await isIn() && (waited >= TRY_AGAIN_MS || !refused());
+  if (error === NO_LINE) return waited >= (held - 1) * MINUTE_MS && await reach();
+  return waited >= (error === BUSY ? Math.min(TRY_AGAIN_MS * 2 ** (held - 1), HOUR_MS) : waitFor(resets, new Date(endedAt)));
+}
+
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+/** Until Claude can be asked again. `mine`: whether this worker is still the one that waits. False comes back when it is not, and then it has nothing left to do. */
+export async function claudeBack(item, { everyMs = 20_000, wait = sleep, mine = () => true, ...look } = {}) {
+  do await wait(everyMs); while (mine() && !(await isBack(item, look)));
   return mine();
 }
 
@@ -383,10 +430,10 @@ async function main([command, ...args]) {
   } else if (command === 'run') {
     await import('./keep-out.mjs');
     const { doWork } = await import('./tasks.mjs');
-    // Work that met a used-up account, or nobody signed in, is tried again until Claude is back.
+    // Work that Claude was away for is begun again when it is back.
     while (await runQueue(doWork)) {
       const left = listWork();
-      const waiting = left.find((item) => item.status === 'waiting');
+      const [waiting] = left.filter((item) => item.status === 'waiting').sort((a, b) => (b.held ?? 0) - (a.held ?? 0));
       if (waiting) {
         if (!await claudeBack(waiting, { mine: waitAlone() })) break;
       } else if (!left.some((item) => item.status === 'queued')) break; // asked for in the moment this one was stopping

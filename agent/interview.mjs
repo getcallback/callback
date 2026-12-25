@@ -17,12 +17,14 @@ import { parseStories, splitStoryBlocks, STORY_FIELDS } from '../engine/lib/stor
 import { loadApplications } from './applications.mjs';
 import { flat, saysNothing } from './grounding.mjs';
 import { loadPost } from './job-reads.mjs';
-import { loadLibrary, reported, turnedDown } from './library.mjs';
+import { loadLibrary, turnedDown } from './library.mjs';
+import { pageText } from './cv-text.mjs';
 import { loadKit, readJson, readText, writeWhole } from './kits.mjs';
 import { approvedCv, history, onBreak, readProfile } from './person.mjs';
 import { checksFor, runTests } from './interview-code.mjs';
 import { payToAsk } from './offer.mjs';
 import { languageFor, languagesFor, levelOf, likelyRounds, ROUNDS, roundFor, startWith, trackOf, TRACKS } from './rounds.mjs';
+import { alive, isBack, TRY_AGAIN_MS } from './work.mjs';
 import { byQuestion } from '../web/src/lib/interviews/words.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -108,10 +110,10 @@ export function removeSession(id, root) {
 
 const WEIGHTS = { answered: 0.4, proof: 0.35, structure: 0.15, length: 0.1 };
 
-/** An answer that misses the question cannot be rescued by being well told. */
-export function answerScore(scores) {
+/** An answer that misses the question, or gets something wrong, cannot be rescued by being well told. */
+export function answerScore(scores, wrong = null) {
   const total = Object.entries(WEIGHTS).reduce((sum, [part, weight]) => sum + scores[part] * weight, 0);
-  return Math.round(Math.min(total, scores.answered + 0.9) * 10) / 10;
+  return Math.round(Math.min(total, scores.answered + 0.9, wrong ? 2.9 : 5) * 10) / 10;
 }
 
 const BETWEEN = { no: [0, 2.9], close: [3, 3.9], yes: [4, 5] };
@@ -129,13 +131,15 @@ export function sessionScore({ turns = [], debrief }) {
 const HOUR = String.raw`\d{1,2}:\d{2}(?::\d{2})?(?:\s?[ap]\.?m\b)?|\d{1,2}(?:\s?[ap]\.?m\b|\s?o['’]clock\b| (?:in the (?:early )?(?:morning|afternoon|evening)|at night)\b)`;
 // "1 in 9" is one figure, and the number in "GPT-4", "p99" or "k8s" is part of a name.
 const FIGURE = String.raw`(?:\d+ (?:in|out of) (?=\d))?\$?\d(?:[\d,.]*\d)?[%+]?[a-z]*`;
-const NUMBER = new RegExp(String.raw`(?<![\p{L}\d.,:]|\p{L}-)(?:(?<hour>${HOUR})|(?<figure>${FIGURE})(?:[ -]+(?!(?:an?|and|at|by|for|from|in|is|it|of|on|or|per|the|to|was|with)\b)[a-z]+)?)`, 'giu');
+const NUMBER = new RegExp(String.raw`(?<![\p{L}\d.,:]|\p{L}-)(?:(?<hour>${HOUR})|(?<figure>${FIGURE})(?:[ -]+(?!(?:after|an?|and|as|at|because|before|but|by|for|from|if|in|instead|is|it|of|on|or|per|since|so|than|that|the|then|to|was|when|where|which|while|who|with)\b)[a-z]+)?)`, 'giu');
 export const TO_CONFIRM = '[number to confirm]';
 
+/** "3 percent" and "3%" are one figure. */
+const signs = (text) => flat(text).replace(/(\d) ?per ?cent\b/g, '$1%');
 /** `story` with `tell` in place of each number their CV does not have next to the same word. */
 function eachUnconfirmed(story, known, tell) {
-  const facts = flat(known);
-  const has = (found) => new RegExp(`(?<!\\d[.,]?)${flat(found).replace(/[$+.]/g, '\\$&')}(?!\\d)`).test(facts);
+  const facts = signs(known);
+  const has = (found) => new RegExp(`(?<!\\d[.,]?)${signs(found).replace(/[$+.]/g, '\\$&')}(?!\\d)`).test(facts);
   return story.replace(NUMBER, (found, ...rest) => { const { hour, figure } = rest.at(-1); return hour || has(found) ? found : tell(found, figure); });
 }
 
@@ -204,6 +208,9 @@ export function loadTarget(n, root) {
     // An offer I have read, for the call about it, and a test I have checked, for the talk about it.
     offer: /^offer$/i.test(entry.status) && kit?.offer ? { text: kit.offer.text, open: [...kit.offer.promised.filter((p) => p.state !== 'in the offer').map((p) => p.promise), ...(kit.offer.settle ?? []).map((s) => s.what)] } : null,
     asks: payToAsk(kit, entry.row, root),
+    ask_first: kit?.evaluation?.ask_first ?? [],
+    // What lies in front of the interviewer: the page and the letter for this job, and what its first reader doubted.
+    cv: kit?.cv ? pageText(readJson(path.join(root ?? getCallbackRoot(), kit.cv.json))) : '', letter: kit?.letter ?? '', doubts: kit?.cv?.review ? [...kit.cv.review.doubts.map(({ doubt }) => doubt), `They would ask first: ${kit.cv.review.first_question}`] : [],
     test: kit?.test?.check ? { brief: kit.test.brief, ...kit.test.check } : null,
     research: kit?.research ?? null, notes: kit?.evaluation ? '' : reportSection(entry.n, 'F)', root), post: (entry.job_id && loadPost(entry.job_id, root)) || '',
   };
@@ -223,8 +230,7 @@ export function roundsFor({ target = null, track = null }, root) {
   const library = loadLibrary();
   const show = (id) => {
     const { ask, who: _, ...about } = roundFor(id, { ...who, offer: target?.offer });
-    // An invented problem trains a technique in these rounds, so no reported question goes in.
-    const round = { ...about, reported: !about.patterns && reported({ round: id, track: who.track, company: target?.company }, library).length > 0, turned_down: turnedDown({ round: id, company: target?.company }, library) };
+    const round = { ...about, turned_down: turnedDown({ round: id, company: target?.company }, library) };
     return round.code ? { ...round, language: languageFor(round, theirs), languages: languagesFor(round) } : round;
   };
   const start = target?.offer ? { id: 'pay', why: 'They made you an offer, so this is the talk that is left.' } : carry && !booked ? { id: carry.round, why: 'You stopped partway through it.' } : startWith(likely, { booked, unnamed: target?.unnamed, held: held.map((round) => round.id), practised });
@@ -244,18 +250,9 @@ function roundAfter({ round, date, job, track, level }, root) {
 
 /* What is running */
 
-const LONGEST_MS = 12 * 60_000;
 export const mark = (pid) => ({ pid, at: new Date().toISOString() });
-
-function running(work, now) {
-  if (!work || now - Date.parse(work.at) > LONGEST_MS) return false;
-  try {
-    process.kill(work.pid, 0);
-    return true;
-  } catch (err) {
-    return err.code === 'EPERM';
-  }
-}
+/** The time it began says nothing: a computer that slept for hours goes on with the same step when it wakes up. */
+const running = (work) => Boolean(work) && alive(work.pid, /\bnode\b.*(first|interview)-ai/);
 
 /** The name their stories have for one a debrief offered, or null. The source holds the session, so a new title does not lose it. An earlier version saved only the title. */
 function keptAs({ id, debrief }, root) {
@@ -265,17 +262,37 @@ function keptAs({ id, debrief }, root) {
 
 /** The session as the app shows it: what is running now, and what stopped before it finished. */
 export function viewSession(session, root) {
-  const now = Date.now();
   const working = {};
   const problems = { ...session.problems };
   for (const [name, work] of Object.entries(session.working)) {
-    working[name] = running(work, now);
+    working[name] = running(work);
     if (work && !working[name]) problems[name] = { limit: false, message: 'I stopped before I finished.' };
   }
   // The tests and the interviewer's own solution stay here. `runs` is the language I can run their answer in.
   const turns = session.turns?.map(({ checks: _, ...turn }, i) => ({ ...turn, runs: checksFor(session.turns, i).language }));
   return { ...session, ...(turns && { turns, next: session.next && { question: session.next.question } }), working, problems, score: sessionScore(session), kept: keptAs(session, root) };
 }
+
+/**
+ * Go on with what a stop cut off, once, and with what Claude was away for, once it is back. They sit and look at it, so I ask every few minutes at the latest.
+ * @param {object} saved a session, or the first meeting @param {(edit: (now: object) => object | null) => Promise<unknown>} write @param {(names: string[]) => Promise<unknown>} start
+ */
+export async function resumeSteps(saved, write, start) {
+  const { working } = viewSession(saved);
+  const same = (now, name) => JSON.stringify([now.working[name], now.problems[name]]) === JSON.stringify([saved.working[name], saved.problems[name]]);
+  const over = ({ at = 0, ...problem }) => Date.now() - Date.parse(at) > TRY_AGAIN_MS || isBack({ ...problem, endedAt: at });
+  const names = [];
+  for (const [name, work] of Object.entries(saved.working)) {
+    const problem = saved.problems[name];
+    if (work ? !working[name] && !work.again : problem?.limit && await over(problem)) names.push(name);
+  }
+  if (!names.length) return;
+  let mine = [];
+  // Taken under the lock, so two pages that ask at once do not both start it.
+  await write((now) => { mine = names.filter((name) => same(now, name)); return { working: { ...now.working, ...Object.fromEntries(mine.map((name) => [name, { ...mark(process.pid), again: true, held: now.problems[name]?.held }])) } }; });
+  if (mine.length) await start(mine);
+}
+export const resumeSession = async (id, root = getCallbackRoot(), start = startSteps) => { const saved = loadSession(id, root); return saved && resumeSteps(saved, (edit) => change(id, edit, root), (names) => start(id, names, root)); };
 
 /* What the app asks for. These return at once; the caller starts the steps that follow. */
 
@@ -292,7 +309,7 @@ export function startPractice({ round: picked, after = null, n = null, story = n
   const round = held ? roundAfter(held, root) : picked;
   if (!ROUNDS[round]) throw new Error('Pick a round to practise.');
   const target = n ? loadTarget(n, root) : null;
-  if (n && !target) throw new Error('That application is no longer on your list.');
+  if (n && !target) throw new Error('That application is no longer on your list. Pick another one, or practise without a job.');
   if (round === 'full' && !target) throw new Error('The whole interview needs a job. Pick one, or pick a single round.');
   const who = target ? { track: target.track, level: target.level, ...(round === 'pay' && target.offer && { offer: true }) } : someone(track, root);
   const { code, ...rules } = roundFor(round, who);
@@ -330,7 +347,7 @@ export const planId = (n) => `plan-${String(n).padStart(3, '0')}`;
 
 export function startPlan({ n, date, round, hours, notes = '' }, root) {
   const target = loadTarget(n, root);
-  if (!target) throw new Error('That application is no longer on your list.');
+  if (!target) throw new Error('That application is no longer on your list. Pick another one to plan for.');
   const id = planId(target.n);
   return save({ plan: null, ...loadSession(id, root), id, kind: 'plan', at: new Date().toISOString(), job: jobOf(target), date, round, hours, notes, working: {}, problems: {} }, root);
 }
@@ -409,6 +426,6 @@ export async function startSteps(id, names, root = getCallbackRoot()) {
   const log = openSync(path.join(dir(root), 'steps.log'), 'a');
   const child = spawn(process.execPath, [path.join(HERE, 'interview-ai.mjs'), id, ...names], { cwd: root, detached: true, stdio: ['ignore', log, log] });
   child.unref();
-  return change(id, (s) => ({ working: { ...s.working, ...Object.fromEntries(names.map((name) => [name, mark(child.pid)])) }, problems: { ...s.problems, ...Object.fromEntries(names.map((name) => [name, null])) } }), root);
+  return change(id, (s) => ({ working: { ...s.working, ...Object.fromEntries(names.map((name) => [name, { ...(s.working[name]?.again && s.working[name]), ...mark(child.pid) }])) }, problems: { ...s.problems, ...Object.fromEntries(names.map((name) => [name, null])) } }), root);
 }
 

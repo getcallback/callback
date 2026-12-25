@@ -28,7 +28,7 @@ import { addTest } from './test-task.mjs';
 import { workingDayAfter } from './timeline.mjs';
 import { addWork } from './work.mjs';
 import { addressIn } from '../web/src/lib/applications.mjs';
-import { namesPay } from '../web/src/lib/money.mjs';
+import { holdsOffer } from '../web/src/lib/money.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'reply.md');
@@ -51,11 +51,13 @@ const REPLY_SCHEMA = shape({
   interview: orNull('The next call or meeting', {
     ...WHEN, date: maybe('YYYY-MM-DD, only once one time is set. Null when they offer several or ask the engineer to choose'),
     off: { type: 'boolean', description: 'They take a call off that was set before, or have to move it, and name no new time yet' },
+    was: maybe('YYYY-MM-DD. The day of the call they take off, when the message names it'),
     minutes: { type: ['integer', 'null'] }, round: { enum: [...Object.keys(ROUNDS).filter((round) => round !== 'full'), null], description: `The closest kind of round, or null when the message gives no clue. ${Object.entries(ROUNDS).filter(([id]) => id !== 'full').map(([id, { name }]) => `${id}: ${name}`).join('. ')}` }, with: { type: 'array', maxItems: 5, items: text('The name of someone who will be there, as written') },
   }),
   test: orNull('A task or online test to do alone', { what: text('What they have to do, in one sentence'), ...WHEN, hand_in: { enum: ['link', 'file', 'video', null], description: 'What they send back, when it is said' } }),
   hear_by: maybe('YYYY-MM-DD. The last day by which the company says it will write again'),
   answer_by: maybe('YYYY-MM-DD. The last day by which they want the engineer to answer an offer'),
+  answer_at: maybe('HH:MM, 24 hours. The hour of that day, only when the message names one'),
   permit_by: orNull('When they say by which day they file or apply for a visa or a permit for the engineer. Null when they name no day', { date: maybe('YYYY-MM-DD. The last day it can be: "by the end of February" is the last day of February'), quote: text('Their words for it, copied exactly') }),
   against: list(3, shape({ says: text('What in the message goes against one of <their_limits>, and which limit that is, in one short sentence to them'), quote: text('The words of the message, copied exactly') })),
   asks: { type: 'array', maxItems: 6, items: text('One thing the company needs from the engineer, starting with a verb') },
@@ -65,8 +67,8 @@ const REPLY_SCHEMA = shape({
 
 
 export function checkReply(data, said) {
-  const days = [data.interview?.date, data.test?.date, data.hear_by, data.answer_by, data.permit_by?.date].filter(Boolean);
-  const times = [data.interview?.time, data.test?.time].filter(Boolean);
+  const days = [data.interview?.date, data.interview?.was, data.test?.date, data.hear_by, data.answer_by, data.permit_by?.date].filter(Boolean);
+  const times = [data.interview?.time, data.test?.time, data.answer_at].filter(Boolean);
   const zones = [data.interview?.zone, data.test?.zone].filter(Boolean);
   const people = data.interview?.with.find((name) => inventedQuote([name], said));
   return problems(
@@ -133,11 +135,11 @@ export async function readReply({ company, title, status, received, wrong = '', 
   });
   const scam = data.scam === true && !real; // nothing it asks for is a next step
   const against = scam ? [] : [filesLate(data.permit_by?.date, permitEnds(location)), ...(data.against ?? []).map(({ says }) => plainPauses(says))].filter(Boolean);
-  const interview = data.kind === 'interview' && !scam ? { ...momentOf(data.interview ?? {}, home), off: data.interview?.off === true, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, home), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
+  const interview = data.kind === 'interview' && !scam ? { ...momentOf(data.interview ?? {}, home), off: data.interview?.off === true, was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, home), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
   const test = data.kind === 'test' && !scam ? { what: data.test.what, hand_in: data.test.hand_in, ...momentOf(data.test, home, true) } : null;
   return {
     at: new Date().toISOString(), text: said, from: letter.from || null, kind: data.kind, scam, status: scam ? null : statusAfter(data.kind, status), meaning: plainPauses(data.meaning), quote: data.quote,
-    interview, test, hear_by: scam ? null : data.hear_by, answer_by: scam ? null : data.answer_by ?? null, asks: scam ? [] : data.asks.map(plainPauses), against, answer: data.answer && !scam, clash: scam ? null : dayClash(data.interview?.date ?? data.test?.date, said), kept: null,
+    interview, test, hear_by: scam ? null : data.hear_by, answer_by: scam ? null : data.answer_by ?? null, ...(!scam && data.answer_by && data.answer_at && { answer_at: data.answer_at }), asks: scam ? [] : data.asks.map(plainPauses), against, answer: data.answer && !scam, clash: scam ? null : dayClash(data.interview?.date ?? data.test?.date, said), kept: null,
   };
 }
 
@@ -163,7 +165,7 @@ export async function answerReply(n, kit, step, { text: received, wrong, instead
   if (!again) saveKit(n, (now) => { const { replies, messages } = without(now, instead); return { company: kit.company, title: kit.title, job_id: kit.job_id, replies: [{ ...reply, logged: sent.length }, ...replies.filter(({ text: before }) => before !== reply.text)], messages }; });
   if (reply.kind === 'offer' && !reply.scam) {
     // What to write back comes with reading the offer. Once I have read one, only they say that a new version replaces it.
-    if (!kit.offer && namesPay(reply.text)) addWork({ kind: 'offer', subject: String(Number(n)), label: `${kit.company}: read the offer`, input: { offer: reply.text, promised: '' } });
+    if (!kit.offer && holdsOffer(reply.text)) addWork({ kind: 'offer', subject: String(Number(n)), label: `${kit.company}: read the offer`, input: { offer: reply.text, promised: '' } });
     return;
   }
   if (!reply.answer) return;
@@ -195,11 +197,11 @@ export async function keepReply(n, at, { date = null, time = null } = {}, root =
   if (reply.hear_by && reply.kind !== 'rejection' && row) await waitFor(row, reply.hear_by, root);
   else if (kit.hear_by && row && reply.status) await clearNextPin(Number(row.num), { followupsPath: path.join(root, 'data', 'follow-ups.md') });
   if (reply.test) await addTest(n, reply.test, root);
-  const { on, off, link } = reply.interview ?? {};
+  const { on, off, was, link } = reply.interview ?? {};
   const ahead = kit.interview_on >= localToday();
   return saveKit(n, {
     replies: loadKit(n, root).replies.map((entry) => (entry.at === at ? { ...reply, kept: new Date().toISOString() } : entry)),
-    ...(on ? { interview_on: on, interview: carriedOver(kit.interview, reply.interview) } : off && ahead ? { interview_on: null, interview: null } : link && ahead && kit.interview ? { interview: { ...kit.interview, link } } : {}),
+    ...(on ? { interview_on: on, interview: carriedOver(kit.interview, reply.interview) } : off && ahead && (!was || was === kit.interview_on) ? { interview_on: null, interview: null } : link && ahead && kit.interview ? { interview: { ...kit.interview, link } } : {}),
     ...(reply.hear_by || reply.status ? { hear_by: reply.hear_by } : {}), // a receipt leaves an earlier promise standing
   }, root);
 }

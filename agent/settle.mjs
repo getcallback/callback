@@ -9,11 +9,13 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { loadApplications } from './applications.mjs';
 import { askClaude } from './claude.mjs';
+import { goesOn } from './cv-text.mjs';
 import { bannedPhrase, inventedNumber, leakedPay, plainPauses, problems } from './grounding.mjs';
 import { listSessions, ROUNDS } from './interview.mjs';
 import { loadKit, saveKit } from './kits.mjs';
 import { leavingRules, ruleCountry, RULES_CHECKED } from './leaving-rules.mjs';
-import { approvedCv, history, isBreak, privatePay, readProfile } from './person.mjs';
+import { approvedCv, isBreak, privatePay, readProfile } from './person.mjs';
+import { knownOf, theirWords } from './told.mjs';
 import { shape } from './schema.mjs';
 import { howFar } from './stuck.mjs';
 import { restWork, wakeWork } from './work.mjs';
@@ -29,12 +31,12 @@ const fullDay = (day, locale = 'en-GB') => utc(day).toLocaleDateString(locale, {
 
 /** The job they leave: the first on their CV that has no end. */
 export function jobNow(cv) {
-  const job = cv?.experience?.find(({ role, dates }) => !isBreak({ role }) && /(?:-|–|—|\bto\b)\s*(?:now|present|current|today|heute)\s*$/i.test(dates));
+  const job = cv?.experience?.find(({ role, dates }) => !isBreak({ role }) && goesOn(dates));
   return job ? { company: job.company, role: job.role, dates: job.dates } : null;
 }
 /** Whole years since "Mar 2024 - Now" began, or null. */
 function yearsThere({ dates }, today) {
-  const from = Date.parse(`1 ${dates.split(/\s*[-–—]\s*/)[0]} UTC`);
+  const from = Date.parse(`1 ${dates.replace(/^\W*since\s+/i, '').split(/\s*[-–—]\s*/)[0]} UTC`);
   return Number.isNaN(from) ? null : (Date.parse(today) - from) / (365.25 * DAY);
 }
 
@@ -85,7 +87,7 @@ function letters({ country, now, company, name, dates: { last_day: last, gap }, 
       note: german ? 'Print it and sign it by hand. German law does not accept a resignation by email. It says you resign on time, asks them to confirm the date, and asks for a full reference.' : 'It does not say where you are going or why. You do not owe them either.',
       body: german
         ? `${name}\n[Ihre Adresse]\n\n${now.company}\n[Adresse der Firma]\n\n[Ort], [Datum]\n\nKündigung meines Arbeitsverhältnisses\n\nSehr geehrte Damen und Herren,\n\nhiermit kündige ich mein Arbeitsverhältnis fristgerecht zum ${last ? fullDay(last, 'de-DE') : '[Datum]'}, hilfsweise zum nächstmöglichen Termin.\n\nBitte bestätigen Sie mir den Erhalt dieses Schreibens und das Datum meines letzten Arbeitstags schriftlich. Außerdem bitte ich um ein qualifiziertes Arbeitszeugnis.\n\nVielen Dank für die gute Zusammenarbeit.\n\nMit freundlichen Grüßen\n\n\n${name}`
-        : `Hi ${manager},\n\nI am resigning from my role as ${now.role}. ${last ? `Going by my notice period, my last working day is ${fullDay(last)}.` : 'Please tell me what my last working day will be, going by my notice period.'}\n\nI will hand my work over properly before then. Tell me who should take over what, and I will start with that.\n\nCould you ask HR to confirm the date in writing, and to tell me how and when I will get ${papers}?\n\nThank you for the time here. I have liked working with you.\n\n${name}`,
+        : `Hi ${manager},\n\nI am resigning from my role as ${now.role}. ${last ? `Going by my notice period, my last working day is ${fullDay(last)}.` : 'Please tell me what my last working day will be, going by my notice period.'}\n\nI will hand my work over properly before then. Tell me who should take over what, and I will start with that.\n\nCould you ask HR to confirm the date in writing, and to tell me how and when I will get ${papers}?\n\nThank you for the time here.\n\n${name}`,
     },
     gap !== null && gap < 0 && {
       id: 'early', to: now.company, name: `Ask ${now.company} to let you go earlier`, subject: 'My last working day',
@@ -205,7 +207,8 @@ export async function planFirstDays(n, { root = getCallbackRoot(), ask = askClau
   const kit = loadKit(n, root) ?? {};
   const notes = notesOnThem(kit, listSessions(root).filter((session) => session.kind === 'real' && session.job?.n === String(Number(n)) && session.debrief));
   if (!notes.length) throw new Error('I have nothing on this job yet. Tell me about your interviews, and I will plan from those.');
-  const about = history(root);
+  const about = knownOf(root);
+  const facts = theirWords(about);
   const prompt = `${kit.title} at ${kit.company}.\n\n<notes>\n${notes.map(({ from, note, quote }, i) => `${i + 1}. [${from}] ${note}${quote ? ` "${quote}"` : ''}`).join('\n')}\n</notes>`;
   const made = await ask({
     task: 'interview', schema: FIRST_DAYS_SCHEMA, prompt, system: `${readFileSync(PROMPT, 'utf8')}\n\n<engineer>\n${about}\n</engineer>`,
@@ -216,7 +219,7 @@ export async function planFirstDays(n, { root = getCallbackRoot(), ask = askClau
         plan.parts.some((part, i) => part.when !== PARTS[i]) && `give the four parts once each, in this order: ${PARTS.join(', ')}.`,
         steps.some(({ from }) => from !== null && !(from >= 1 && from <= notes.length)) && `use only the note numbers 1 to ${notes.length}.`,
         steps.filter(({ from }) => from !== null).length < steps.length / 2 && 'most steps should come from a note, because a step that fits any job helps nobody.',
-        inventedNumber({ 'the plan': words }, `${about}\n${prompt}\n${PARTS.join(' ')} 30 60 90 1 2 3 4 5`), leakedPay(words, privatePay(root)), bannedPhrase(words, ['quick win', 'hit the ground running', 'low-hanging']),
+        inventedNumber({ 'the plan': words }, `${facts}\n${prompt}\n${PARTS.join(' ')} 30 60 90 1 2 3 4 5`), leakedPay(words, privatePay(root)), bannedPhrase(words, ['quick win', 'hit the ground running', 'low-hanging']),
       );
     },
   });

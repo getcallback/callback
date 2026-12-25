@@ -9,7 +9,7 @@ import { askClaude } from './claude.mjs';
 import { run } from './evaluate.mjs';
 import { inventedNumber, plainPauses, problems } from './grounding.mjs';
 import { loadKit, readText, saveKit, writeWhole } from './kits.mjs';
-import { history } from './person.mjs';
+import { knownOf, theirWords } from './told.mjs';
 import { list, shape } from './schema.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -63,13 +63,14 @@ export async function planTest({ n, kit, post = '', root = getCallbackRoot(), as
   const hours = openTests(root).get(String(Number(n)))?.hoursLeft ?? null;
   const most = mostMinutes(hours);
   const brief = briefOf(kit);
-  const about = history(root);
+  const about = knownOf(root);
+  const facts = theirWords(about);
   const prompt = `${kit.title} at ${kit.company}. ${hours === null ? 'They gave no deadline.' : `${Math.floor(hours)} hours are left.`} The engineer has ${most} minutes at most for all of it.\n\n<their_test>\n${brief}\n</their_test>\n\n<post>\n${post.slice(0, 9000)}\n</post>`;
   const plan = await ask({
     task: 'interview', schema: PLAN_SCHEMA, prompt, system: `${readFileSync(path.join(HERE, 'prompts', 'test-plan.md'), 'utf8')}\n\n<engineer>\n${about}\n</engineer>`,
     check: (made) => problems(
       made.steps.reduce((sum, step) => sum + step.minutes, 0) > most && `the steps add up to more than ${most} minutes. Cut the work, not the minutes.`,
-      inventedNumber({ 'the plan': [made.win, ...made.explain].join('\n') }, `${about} ${prompt}`),
+      inventedNumber({ 'the plan': [made.win, ...made.explain].join('\n') }, `${facts} ${prompt}`),
     ),
   });
   return JSON.parse(plainPauses(JSON.stringify(plan)));

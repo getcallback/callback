@@ -66,7 +66,12 @@ export async function findPay(kit, { root = getCallbackRoot(), post = '', ask = 
   for (const entry of found.found) {
     const page = pages.get(entry.url);
     const seen = page && figuresOn(page);
-    if (!seen?.length) { links.set(siteOf(entry.url), entry.url); continue; } // refused, or the figures only show in a browser
+    if (!seen?.length) { // refused, or the figures only show in a browser
+      // One link for each site: this company's page before another company's.
+      const site = siteOf(entry.url);
+      if (!links.has(site) || (links.get(site).who !== 'company' && entry.who === 'company')) links.set(site, entry);
+      continue;
+    }
     if (![entry.low, entry.high ?? entry.low].every((amount) => seen.some((shown) => about(shown, amount)))) continue;
     const times = { year: 1, month: 12, hour: HOURS_A_YEAR }[entry.per];
     const named = flat(page).includes(companyKey(kit.company)) || flat(page).includes(flat(kit.company));
@@ -82,7 +87,7 @@ export async function findPay(kit, { root = getCallbackRoot(), post = '', ask = 
   const all = [...theirs.filter(({ url }) => !listed.has(jobId(url))), ...mine, ...figures.filter(({ url }) => !known.has(jobId(url)))];
   const law = found.must_tell;
   const lawful = law && pages.get(law.url) && !inventedQuote([law.quote], pages.get(law.url)) ? law : null;
-  return { on: localToday(), place, currency, post_says, figures: all, links: [...links].map(([site, url]) => ({ site, url })), must_tell: lawful };
+  return { on: localToday(), place, currency, post_says, figures: all, links: [...links].map(([site, { url }]) => ({ site, url })), must_tell: lawful };
 }
 
 /** The currency of the place the job is in, for a "$" or a figure without a sign. Null when it can be done from several countries. */

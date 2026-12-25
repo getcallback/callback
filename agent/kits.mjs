@@ -3,7 +3,7 @@
  * setup.mjs needs this before the parts are here, so nothing it imports may come from node_modules.
  */
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DirLockTimeoutError, releaseOrWarn, tryAcquireDirLockSync } from '../engine/lib/dir-lock.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
@@ -46,6 +46,9 @@ export function readJson(file) {
   }
 }
 
+/** The disk is full, or I may not write there. */
+export const isUnsaved = (err) => /^(ENOSPC|EDQUOT|EACCES|EPERM|EROFS)$/.test(err.code);
+
 /** Write a file of ours whole or not at all. The app and the worker can both be saving. @param {string | Buffer} content */
 export function writeWhole(file, content) {
   mkdirSync(path.dirname(file), { recursive: true });
@@ -63,10 +66,12 @@ export function writeWhole(file, content) {
 /** Read, change and write a file as one step. The app and the worker write the same ones, and neither may undo the other. */
 export function asOneStep(file, step) {
   const lockDir = `${file}.lock`;
+  mkdirSync(path.dirname(file), { recursive: true });
+  accessSync(path.dirname(file), constants.W_OK); // or it would wait for a lock that nobody may make
   const started = Date.now();
   let lock;
   // The other one is done within a few thousandths of a second, so this waits in place.
-  while (!(lock = tryAcquireDirLockSync(lockDir, { staleMs: 2_000, createParent: true }))) {
+  while (!(lock = tryAcquireDirLockSync(lockDir, { staleMs: 2_000 }))) {
     if (Date.now() - started > 5_000) throw new DirLockTimeoutError(lockDir, 5_000);
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
   }

@@ -51,6 +51,6 @@ export async function fileOutcome(n, { row, status }, root = getCallbackRoot()) 
   return true;
 }
 
-/** Why the last few ended, for practice to push on. "They did not say" teaches nothing. */
-export const lessons = (root = getCallbackRoot()) => allKits(root).filter((kit) => kit.outcome?.reason in REASONS.Rejected && (kit.outcome.said || kit.outcome.reason !== "They did not say"))
-  .sort((a, b) => b.outcome.at.localeCompare(a.outcome.at)).slice(0, 5).map(({ company, title, outcome }) => `${title} at ${company}, at "${outcome.stage}": ${outcome.reason}.${outcome.said ? ` They wrote: "${outcome.said}"` : ''}`);
+/** Why the last few ended, for practice to push on and a study to weigh. `named`: false for a text whose reader writes to employers. "They did not say" teaches nothing. */
+export const lessons = (root = getCallbackRoot(), named = true) => allKits(root).filter((kit) => kit.outcome?.reason in REASONS.Rejected && (kit.outcome.said || kit.outcome.reason !== "They did not say"))
+  .sort((a, b) => b.outcome.at.localeCompare(a.outcome.at)).slice(0, 5).map(({ company, title, outcome }) => `${title}${named ? ` at ${company}` : ''}, at "${outcome.stage}": ${outcome.reason}.${outcome.said ? ` They wrote: "${outcome.said}"` : ''}`);

@@ -21,7 +21,7 @@ import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { applicationsNow } from './applications.mjs';
-import { claudeIsAway, OUT, SIGNED_OUT } from './claude.mjs';
+import { awayIn, claudeIsAway, OUT, whyAway } from './claude.mjs';
 import { lookForHabits, lookForLimits } from './habits.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { loadReads } from './job-reads.mjs';
@@ -30,6 +30,7 @@ import { loadJobs, viewOf } from './jobs.mjs';
 import { yearsOfExperience } from './person.mjs';
 import { prepareBest } from './prepare-best.mjs';
 import { openQuestions } from './questions.mjs';
+import { NO_LINE } from './online.mjs';
 import { KEEPS_FAILING, leftToRead } from './read-jobs.mjs';
 import { askEmployers, findEmployers, recheck } from './recheck.mjs';
 import { WORTH_APPLYING } from './score.mjs';
@@ -52,7 +53,7 @@ const SAID_FOR_DAYS = 14;
 /** Not opened for this long, they are taking a break. Only something with a day of its own is worth an alert then. */
 const BREAK_DAYS = 3;
 /** What can wait until they open the app, however long that is. */
-const CAN_WAIT = /^(asked|ready|looked|late|job|find|quiet|follow-ups?|chase|signed)$/;
+const CAN_WAIT = /^(first|asked|ready|looked|late|job|find|quiet|follow-ups?|chase|signed)$/;
 /**
  * One sentence worth being interrupted for, or null. Interviews and offers come before new jobs, and nothing is said twice.
  * `ask`: a question about leaving one job for the next, which has a day it is too late. `ready`: the companies I found and wrote for this morning. `newJobs`: good ones with nothing written yet.
@@ -100,7 +101,10 @@ export async function install(root = getCallbackRoot()) {
   mkdirSync(path.join(root, 'data', 'work'), { recursive: true });
   writeWhole(plistFile(), launchdPlist({ node: stableNodePath(process.execPath, { exists: existsSync, realpath: realpathSync }), script: HERE, workDir: CODE_ROOT, root: path.resolve(root), log: path.join(root, 'data', 'work', 'morning.log') }));
   await run('launchctl', ['bootout', `${domain()}/${LABEL}`]).catch(() => {});
-  await run('launchctl', ['bootstrap', domain(), plistFile()]);
+  await run('launchctl', ['bootstrap', domain(), plistFile()]).catch((err) => {
+    rmSync(plistFile(), { force: true }); // the file alone would read as switched on
+    throw new Error('Your Mac did not accept this, so it is still off. Restart your Mac, then try again.', { cause: err });
+  });
 }
 
 export async function uninstall(root = getCallbackRoot()) {
@@ -135,7 +139,7 @@ export async function throughQueue(work, root, { start = startWorker, everyMs = 
   start(root);
   for (const until = Date.now() + forMs; Date.now() < until;) {
     const item = listWork(root).find((entry) => entry.id === id);
-    if (item?.status === 'waiting') throw new Error(item.error === OUT ? SIGNED_OUT : `${item.error} I carry on when it is back.`);
+    if (item?.status === 'waiting') throw awayIn(item.error);
     if (item?.status === 'failed') throw new Error(item.error ?? 'It stopped without saying why.');
     if (!['queued', 'running'].includes(item?.status)) return item?.result ?? null;
     await new Promise((resolve) => setTimeout(resolve, everyMs));
@@ -147,7 +151,7 @@ export async function throughQueue(work, root, { start = startWorker, everyMs = 
 export async function online({ find = lookup, everyMs = 20_000, forMs = 10 * 60_000 } = {}) {
   for (const until = Date.now() + forMs; ;) {
     if (await find('claude.ai').then(() => true, () => false)) return;
-    if (Date.now() >= until) throw new Error('This computer is not online.');
+    if (Date.now() >= until) throw awayIn(NO_LINE);
     await new Promise((resolve) => setTimeout(resolve, everyMs));
   }
 }
@@ -204,7 +208,10 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
     } catch (err) {
       if (asked && (name === FINDING || claudeIsAway(err))) throw err; // the queue says why, and goes on when Claude is back
       console.error(new Date().toISOString(), name, err);
-      problems.push(`${name}: ${reasonFor(err)}`);
+      // The search goes on in the queue: it waits there for Claude already, and without a connection it has not begun.
+      const waits = name === FINDING && claudeIsAway(err);
+      if (waits && !listWork(root).some((item) => item.status === 'waiting')) addWork({ kind: 'morning', subject: 'all', input: { auto: true } }, root);
+      problems.push(`${name}: ${waits ? `${whyAway(err)} I go on by myself when it is back.` : reasonFor(err)}`);
       return null;
     }
   };
@@ -241,7 +248,7 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   const text = alertText({
     next: screenNow({ applications, jobs }, root).next, ask: rests ? openQuestions({ applications, jobs }, root).find((q) => q.kind === 'settle')?.what : null, ready: applications.filter((a) => a.stage === 'ready' && !a.doubt && !a.after && found.has(a.job_id)), newJobs: newJobs().filter((job) => !job.tracked),
     said: said.map((alerted) => alerted.text), away: daysSinceVisit(root, day) > BREAK_DAYS,
-    signedOut: problems.some((line) => line.includes(SIGNED_OUT)),
+    signedOut: problems.some((line) => line.includes(OUT)),
   });
   if (!text) return result;
   await part('Sending the alert', () => alert(text));

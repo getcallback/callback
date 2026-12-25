@@ -11,10 +11,10 @@ import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileS
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { claudeEnv, setRefused, signedIn } from './account.mjs';
+import { claudeEnv, notRefused, setRefused } from './account.mjs';
 import { emptied, inFull, problems } from './grounding.mjs';
 import { modelFor } from './models.mjs';
-import { OFFLINE, whileOnline } from './online.mjs';
+import { NO_LINE, OFFLINE, whileOnline } from './online.mjs';
 
 // Claude Code tells every call the account's email. A search goes to the search engine only; opening a
 // page would let a hostile one ask for an address with that email in it, so no task may open pages.
@@ -32,11 +32,23 @@ export class ClaudeLimitError extends Error {
   }
 }
 
-/** Claude cannot be asked anything until the account is back or somebody signs in, so work waits for that. */
-export const claudeIsAway = (err) => err instanceof ClaudeLimitError || Boolean(err.signedOut);
 export const OUT = 'Claude is signed out.';
 export const SIGNED_OUT = `${OUT} Sign in, then try again.`; // on the screen, "Sign in" is the link (`Said`)
-export const whyAway = (err) => (err.signedOut ? OUT : `Your Claude account is used up${err.resets ? ` until ${err.resets}` : ''}.`);
+export const BUSY = 'Claude is busy right now.';
+export const MISSING = 'Claude Code is not on this computer.';
+/** Why Claude cannot be asked anything for now, besides a used-up account: what the error is called, what is said while work waits, and what is said when nothing waits. */
+const AWAY = [['signedOut', OUT, SIGNED_OUT], ['offline', NO_LINE, OFFLINE], ['busy', BUSY, `${BUSY} Try again in a few minutes.`], ['missing', MISSING, `${MISSING} The Settings page says how to add it.`]];
+const away = (name, cause) => Object.assign(new Error(AWAY.find(([known]) => known === name)[2], { cause }), { [name]: true });
+/** The same reason again from words that hold it: what a script said last, or what a piece of work waits for. Null when it is another one. */
+export function awayIn(text, cause) {
+  const [used, until] = text.match(/Claude account is used up(?: until (.+?))?\.\s*$/m) ?? [];
+  if (used) return new ClaudeLimitError(until ? `resets ${until}` : used);
+  const [name] = AWAY.find(([, ...words]) => words.some((said) => text.includes(said))) ?? [];
+  return name ? away(name, cause) : null;
+}
+/** This passes, or they can put it right in one place, whatever I was doing. So work waits for it and goes on by itself. */
+export const claudeIsAway = (err) => err instanceof ClaudeLimitError || AWAY.some(([name]) => err[name]);
+export const whyAway = (err) => AWAY.find(([name]) => err[name])?.[1] ?? `Your Claude account is used up${err.resets ? ` until ${err.resets}` : ''}.`;
 
 function isLimitMessage(text) {
   return LIMIT_RE.test(String(text ?? ''));
@@ -54,7 +66,7 @@ function runCli(args, input, { env, timeoutMs, signal, spawnFn = spawn }) {
     signal?.addEventListener('abort', () => { clearTimeout(timer); child.kill('SIGTERM'); reject(signal.reason); }, { once: true });
     child.stdout.on('data', (chunk) => { out += chunk; });
     child.stderr.on('data', (chunk) => { err += chunk; });
-    child.on('error', (e) => { clearTimeout(timer); reject(e); });
+    child.on('error', (e) => { clearTimeout(timer); reject(e.code === 'ENOENT' ? away('missing', e) : e); });
     child.on('close', (code) => { clearTimeout(timer); resolve({ code, out, err }); });
     child.stdin.on('error', () => {}); // a child that exits early closes stdin; `close` reports why
     child.stdin.end(input);
@@ -94,24 +106,22 @@ function logRun(entry) {
   appendFileSync(path.join(dir, 'agent-runs.jsonl'), `${JSON.stringify(entry)}\n`);
 }
 
-export const signedOut = (cause) => Object.assign(new Error(SIGNED_OUT, { cause }), { signedOut: true });
-
 /** What to tell the user when Claude stops. Its own words go in the worker's log, as the cause. */
 function claudeProblem(text) {
   const refused = REFUSED_RE.test(text);
-  if (!refused && /log ?in|logged out|oauth|authenticat|401/i.test(text)) return signedOut(text.slice(0, 1_000));
-  const said = refused ? "Claude's own safety checks stopped this one, and asking again will not change that."
-    : /overloaded|529|high load|rate.?limit|temporarily/i.test(text) ? 'Claude is busy right now. Try again in a few minutes.'
-    : /ENOTFOUND|ECONN|ETIMEDOUT|network|fetch failed|connection/i.test(text) ? OFFLINE
-    : 'Claude stopped before it finished. Try again.';
-  return Object.assign(new Error(said, { cause: text.slice(0, 1_000) }), { refused });
+  const cause = text.slice(0, 1_000);
+  if (refused) return Object.assign(new Error("Claude's own safety checks stopped this one, and asking again will not change that.", { cause }), { refused, final: true });
+  if (/log ?in|logged out|oauth|authenticat|401/i.test(text)) return away('signedOut', cause);
+  if (/overloaded|529|high load|rate.?limit|temporarily/i.test(text)) return away('busy', cause);
+  if (/ENOTFOUND|ECONN|ETIMEDOUT|network|fetch failed|connection/i.test(text)) return away('offline', cause);
+  return new Error('Claude stopped before it finished. Try again.', { cause });
 }
 
 /** Claude sometimes escapes a quotation mark twice, which leaves a backslash in the text. */
 export const plainQuotes = (answer) => JSON.parse(JSON.stringify(answer).replaceAll('\\\\\\"', '\\"'));
 
 /** One rule for everything Claude writes here, whatever the task. `inFull` makes sure of it. */
-const WORDS = `The engineer you work for may be tired, or English may be their third language. In what you say to them, use short sentences with one idea each, and words people use every day. Leave out idioms: "what they may ask you about", never "where they will press you". Write every word in full in what a person will read, as in "do not", "I would" and "it is", so that it is clear to readers of every kind of English. Keep it warm and natural: where a full form sounds stiff, say it another way. This also holds when their own notes ask for short forms. Words you copy from somewhere stay as they are.`;
+const WORDS = `The engineer you work for may be tired, or English may be their third language. So in what you say to them, use short sentences with one idea each and words people use every day, without idioms: "what they may ask you about", not "where they will press you". Text that goes out in their name, such as a CV, a letter or a message, is not said to them: it follows their own voice and the rules given for it. Write every word in full in what a person will read, as in "do not", "I would" and "it is", so that it is clear to readers of every kind of English. Keep it warm and natural: where a full form sounds stiff, say it another way. This also holds when their own notes ask for short forms. Words you copy from somewhere stay as they are.`;
 
 /**
  * @param {{ task: string, system: string, prompt: string, schema: object, check?: (data: any, attempt: number) => string | null | Promise<string | null>,
@@ -135,7 +145,7 @@ async function askUntilRight({ task, system, systemFile, prompt, schema, check, 
     '--tools', web ? WEB_TOOLS : '', ...(web ? ['--allowedTools', WEB_TOOLS] : []), '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', '--system-prompt-file', systemFile];
   let problem = null;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
-    if (attempt > 0) await wait(2_000 * 4 ** (attempt - 1));
+    if (attempt > 0 && !problem.fix) await wait(2_000 * 4 ** (attempt - 1)); // Claude may be busy. An answer that failed a check has nothing to wait for.
     const started = Date.now();
     let result;
     try {
@@ -156,7 +166,7 @@ async function askUntilRight({ task, system, systemFile, prompt, schema, check, 
       const { answer, unsure } = inFull(emptied(plainQuotes(result.structured_output), schema, exact), `${system}\n${prompt}\n${JSON.stringify(schema)}`, exact);
       const wrong = problems(await check?.(answer, attempt), attempt === 0 && retries > 0 && unsure);
       if (log) {
-        setRefused(false);
+        notRefused();
         logRun({ at: new Date().toISOString(), task, model, effort, ok: !wrong, ...(wrong ? { why: wrong.slice(0, 500) } : {}), attempt, ms: Date.now() - started,
           tokens_in: (result.usage?.input_tokens ?? 0) + (result.usage?.cache_creation_input_tokens ?? 0),
           tokens_cached: result.usage?.cache_read_input_tokens ?? 0, tokens_out: result.usage?.output_tokens ?? 0 });
@@ -164,8 +174,8 @@ async function askUntilRight({ task, system, systemFile, prompt, schema, check, 
       if (!wrong) return answer;
       problem = Object.assign(new Error(`I tried ${attempt + 1} times and each draft failed one of my own checks, so I threw them away. Try again.`), { fix: wrong, answer });
     } catch (err) {
-      if (log && err.signedOut && await signedIn()) setRefused(true);
-      if (claudeIsAway(err) || err.code === 'ENOENT' || err.refused || err.offline || err.theirs || (err.slow && problem?.slow)) throw err; // slow once can be a laptop that slept
+      if (log && err.signedOut) await setRefused();
+      if ((claudeIsAway(err) && !err.busy) || err.refused || err.theirs || (err.slow && problem?.slow)) throw err; // slow once can be a laptop that slept
       problem = err;
     }
   }

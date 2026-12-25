@@ -27,7 +27,7 @@ const PACKAGE_SCHEMA = shape({
   currency: { type: ['string', 'null'], description: 'Three letter code, such as INR' },
   total: maybe(shape({ amount: { type: 'number', description: 'The yearly figure the offer calls the whole package, such as the CTC' }, quote })),
   lines: list(20, shape({
-    kind: { enum: ['basic', 'allowance', 'fixed', 'employer_pf', 'gratuity', 'insurance', 'benefit'], description: 'basic and allowance are salary paid every month. fixed is one figure for all the fixed pay. The others are paid for you or kept for later' },
+    kind: { enum: ['basic', 'allowance', 'fixed', 'employer_pf', 'gratuity', 'insurance', 'benefit'], description: 'basic and allowance are salary paid every month. fixed is one figure for all the fixed pay. The others are paid for you or kept for later. employer_pf is only the share an employer in India pays into the provident fund: a pension or a 401(k) payment elsewhere is a benefit' },
     name: text('What the offer calls it'), amount: number('As stated'), per: { enum: ['month', 'year'] },
     counted: { enum: ['in fixed', 'in total', 'on top'], description: 'in fixed: part of the fixed pay figure. in total: beside the fixed pay, inside the yearly total. on top: in neither' }, quote,
   })),
@@ -36,7 +36,7 @@ const PACKAGE_SCHEMA = shape({
   stock: maybe(shape({ what: text('What it is, such as "2,000 stock options at ₹10 each"'), amount: number('The value of the whole grant, only when the offer states one, in the currency its quote names'), in_total: inTotal, years: number('Years until all of it is theirs'), first_months: number('Months until the first part is theirs'), leaving: { type: ['string', 'null'], description: 'What happens to it when they leave, in one sentence' }, quote })),
   salaries_a_year: { type: ['integer', 'null'], description: 'How many monthly salaries the offer pays in a year, such as 13 or 14, only when it says so' },
   start_on: { type: ['string', 'null'], description: 'The joining date as YYYY-MM-DD' },
-  answer_by: { type: ['string', 'null'], description: 'The last day to accept, as YYYY-MM-DD' },
+  answer_by: { type: ['string', 'null'], description: 'The last day to accept, as YYYY-MM-DD. When the offer counts days from another date, count them on the calendar before you answer' },
   notice: maybe(shape({ days: { type: 'integer', description: 'Notice they must give this company, in days. A month is 30' }, quote })),
   probation: maybe(shape({ months: { type: 'number' }, says: text('What is different while it lasts, in one sentence'), quote })),
   place: maybe(shape({ says: text('Where they work and how many days in the office, in under ten words, such as "Pune, two days a week in the office"'), quote })),
@@ -116,7 +116,8 @@ export function packageSums(offer, today = localToday()) {
   const basic = said || (fixed ?? (split || offer.total?.amount) ?? 0) / 2;
   // "12% of basic" beside a basic pay is a figure. "PF" alone is not, so its amount is a guess.
   const guess = ({ kind, amount, quote: words }) => kind === 'employer_pf' && amount === null && !(said && /\b12\s?%/.test(words));
-  const kept = only(...KEPT).map((line) => ({ ...line, yearly: yearly(line) ?? (line.kind === 'employer_pf' ? basic * INDIA.pf : null), guess: guess(line) }));
+  // The 12% is the rule in India. Elsewhere a share without a figure stays out of the sums.
+  const kept = only(...KEPT).map((line) => ({ ...line, yearly: yearly(line) ?? (line.kind === 'employer_pf' && offer.currency === 'INR' ? basic * INDIA.pf : null), guess: guess(line) }));
   const keptIn = (...where) => add(kept.filter((line) => where.includes(line.counted)).map((line) => line.yearly));
   const variable = offer.variable && (offer.variable.amount ?? (offer.variable.percent_of_fixed && fixed ? (fixed * offer.variable.percent_of_fixed) / 100 : null));
   // Another currency never goes into a sum of this one. The page shows it beside the sum.
@@ -214,12 +215,14 @@ export function offerChanges(before, now) {
   const both = (read) => [read(was) ?? null, read(is) ?? null];
   const fixed = ({ lines, paid }) => { const line = lines.find(({ kind }) => kind === 'fixed'); return line?.amount ? line.amount * (line.per === 'month' ? 12 : 1) : paid; };
   const once = (offer) => (offer.once.some(({ amount }) => amount) ? offer.once.reduce((sum, { amount }) => sum + (amount ?? 0), 0) : null);
-  /** Where a part names another currency, both amounts side by side and no verdict. False when they are all in one. */
+  /** Where a part names another currency than the pay, both amounts side by side, with a verdict only when the two share one. False when all are in the pay's own. */
   const apart = (what, read) => {
     const [a, b] = [was, is].map((offer) => read(offer).filter((part) => part?.amount).map((part) => ({ ...part, currency: currencyOf(part, offer.currency) })));
     if ([...a, ...b].every(({ currency }) => currency === is.currency)) return false;
     const say = (list) => list.map(({ amount, currency, years }) => `${sayMoney(amount, currency)}${years ? ` over ${years} years` : ''}`).join(' and ');
-    if (say(a) !== say(b)) add(what, `${b.length ? say(b) : 'This version does not say'}. ${!a.length ? 'The last version did not say.' : `It was ${say(a)}.${b.length ? ' They are in two currencies, so I do not say which is more.' : ''}`}`, !a.length ? 'New' : !b.length ? 'Gone' : 'Different', b.map(({ quote }) => quote));
+    const one = new Set([...a, ...b].map(({ currency }) => currency)).size === 1;
+    const [before, now] = [a, b].map((list) => list.reduce((sum, { amount, years }) => sum + amount / (years || 1), 0));
+    if (say(a) !== say(b)) add(what, `${b.length ? say(b) : 'This version does not say'}. ${!a.length ? 'The last version did not say.' : `It was ${say(a)}.${b.length && !one ? ' They are in two currencies, so I do not say which is more.' : ''}`}`, !a.length ? 'New' : !b.length ? 'Gone' : !one || before === now ? 'Different' : now > before ? 'Better' : 'Worse', b.map(({ quote }) => quote));
     return true;
   };
   if (was.currency === is.currency) {

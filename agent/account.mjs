@@ -61,12 +61,25 @@ const refusedFile = (root) => path.join(root, 'data', 'claude-refused.json');
 const signInUsed = (root) => claudeEnv(process.env, root).CLAUDE_CONFIG_DIR ?? null;
 /** Whether Claude turned the sign-in in use away, which Claude Code itself does not notice. True until a call goes through or they sign in again. */
 export const wasRefused = (root = getCallbackRoot()) => { const refused = readJson(refusedFile(root)); return refused !== null && refused.dir === signInUsed(root); };
-export function setRefused(refused, root = getCallbackRoot()) {
-  if (refused) writeWhole(refusedFile(root), `${JSON.stringify({ at: new Date().toISOString(), dir: signInUsed(root) })}\n`);
-  else if (wasRefused(root)) rmSync(refusedFile(root), { force: true });
+export function notRefused(root = getCallbackRoot()) {
+  if (wasRefused(root)) rmSync(refusedFile(root), { force: true });
 }
 
-/** Whether somebody is signed in to Claude, as far as Claude Code knows. It asks Claude Code on this computer, and nothing is sent. */
-export const signedIn = () => new Promise((resolve) => {
-  execFile('claude', ['auth', 'status', '--json'], { env: claudeEnv(), timeout: 15_000, windowsHide: true }, (_err, out) => resolve(/"loggedIn":\s*true/.test(out)));
+/** What Claude Code knows of the sign-in in use: whether there is one, and when it ends. It asks Claude Code on this computer, and nothing is sent. */
+const signIn = (root) => new Promise((resolve) => {
+  execFile('claude', ['auth', 'status', '--json'], { env: claudeEnv(process.env, root), timeout: 15_000, windowsHide: true }, (_err, out) => {
+    try { const { loggedIn, loginExpiresAt = null } = JSON.parse(out); resolve({ on: loggedIn === true, ends: loginExpiresAt }); } catch { resolve({ on: false, ends: null }); }
+  });
 });
+export const signedIn = async () => (await signIn()).on;
+
+/** Claude did not take the sign-in in use. When Claude Code still calls it good, that is kept. */
+export async function setRefused(root = getCallbackRoot()) {
+  const { on, ends } = await signIn(root);
+  if (on) writeWhole(refusedFile(root), `${JSON.stringify({ at: new Date().toISOString(), dir: signInUsed(root), ends })}\n`);
+}
+/** Whether they signed in again since, from Terminal for example. Each sign-in ends at a time of its own. */
+export async function signedInAgain(root = getCallbackRoot()) {
+  const { on, ends } = await signIn(root);
+  return on && ends !== null && ends !== readJson(refusedFile(root))?.ends;
+}

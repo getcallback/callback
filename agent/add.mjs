@@ -4,6 +4,7 @@ import path from 'node:path';
 import { appendPendingRow, captureJd, validatePastedText } from '../engine/capture-jd.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { cleanPost, jobId, loadReads } from './job-reads.mjs';
+import { isOnline } from './online.mjs';
 import { fetchPost, jobReader, profileNotes, readPost } from './read-jobs.mjs';
 import { refusesSoftware } from './refused.mjs';
 import { saidOf } from './trust.mjs';
@@ -12,7 +13,7 @@ const cell = (text) => String(text ?? '').replace(/[|\s]+/g, ' ').trim();
 const PASTE_IT = 'Open it yourself, copy the whole post and paste the text here.';
 
 /** @returns {Promise<{ job: string, known?: boolean }>} the job's id, as the Jobs page knows it */
-export async function addJob({ url = '', text = '' }, { root = getCallbackRoot(), step = () => {}, open = fetchPost, ask, find } = {}) {
+export async function addJob({ url = '', text = '' }, { root = getCallbackRoot(), step = () => {}, open = fetchPost, reach = isOnline, ask, find } = {}) {
   if (!existsSync(path.join(root, 'modes', '_brief.md'))) throw new Error('Give me your CV first. I need it to tell you how well a job fits you.');
   const reads = loadReads(root);
   const seen = url ? reads.get(jobId(url)) : null;
@@ -33,7 +34,7 @@ export async function addJob({ url = '', text = '' }, { root = getCallbackRoot()
     step('Opening the post');
     const page = await open(url);
     if (page.closed) throw new Error(theySay ? `Its page still looks closed to me. ${PASTE_IT}` : 'This job has closed, so I did not add it. Its page no longer takes applications.');
-    if (!page.text) throw new Error(`I could not read that page. ${PASTE_IT}`);
+    if (!page.text) throw new Error(await reach() ? `I could not read that page. ${PASTE_IT}` : 'I cannot open that page, because there is no internet connection. Try again once it is back.');
     post = page.text;
     link = page.url ?? url;
     posted = page.posted ?? null;

@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { moneyIn, readPay } from '../web/src/lib/money.mjs';
-import { yearsWords } from '../web/src/lib/you/start.mjs';
 import { hidePay } from './grounding.mjs';
 import { readJson, readText } from './kits.mjs';
 
@@ -18,6 +17,14 @@ export function wherePerson(root) {
 export const yearsOfExperience = () => Number(readProfile().candidate?.years_of_experience) || 0;
 /** Those years, and how many of them were a doctorate: null without one. */
 export const experienceOf = ({ candidate } = readProfile()) => ({ years: Number(candidate?.years_of_experience) || 0, doctorate: candidate?.doctoral_years ?? null });
+
+/** Two pages are offered from here on. With fewer years the second page has nothing to add. */
+export const LONG_CAREER = 10;
+/** How many pages a CV for a job may take: one, or two when they chose that and have the years for it. */
+export const pagesOf = (profile = readProfile()) => (experienceOf(profile).years > LONG_CAREER && Number(profile.cv?.max_pages) >= 2 ? 2 : 1);
+
+/** The most a CV that is there already may take: it stays as long as it is. Their own CV, `made` null, is no page for a job, so it may run on. @param {{ fill?: number | null } | null} made */
+export const pagesFor = (made) => (made ? Math.max(pagesOf(), made.fill > 100 ? 2 : 1) : 9);
 
 /** The parts of modes/_profile.md under these headings, or all of it. */
 export function profileSections(titles, root = getCallbackRoot()) {
@@ -111,10 +118,3 @@ export const hidePrivatePay = (text, root = getCallbackRoot()) => hidePay(text, 
 
 /** When they can start, as Claude is told it. 0 days: they have no job to leave, or can leave it at once, and where they need a permit first that is all it means. */
 export const noticeWords = ({ cover_letter: letter, location } = readProfile()) => (letter?.start_from ? `They can start from then, in their own words: "${letter.start_from}". They named no notice period.` : letter?.notice_period_days === 0 ? (location?.needs_visa_in?.length ? `They have no notice to serve. For a job in ${location.needs_visa_in.join(' or ')} say only that: a permit comes first there, so never write that they can start at once or right away.` : 'They have no notice to serve and can start at once.') : `Notice period: ${letter?.notice_period_days ? `${letter.notice_period_days} days` : 'not given'}.`);
-
-/** Everything a letter or a form may say about them. */
-export function aboutThem(root = getCallbackRoot()) {
-  const profile = readProfile(root);
-  const { candidate = {} } = profile;
-  return hidePrivatePay([whyLooking(root), profileSections(['Your Negotiation Scripts', 'Your Location Policy', 'Claims To Keep Out'], root), houseRules(root), `${noticeWords(profile)} Based in ${candidate.location}. Experience: ${yearsWords(experienceOf(profile))}.${candidate.doctoral_years ? ' Never write the years of doctoral research as years of experience without saying what they were.' : ''}`, history(root)].join('\n\n'), root);
-}
