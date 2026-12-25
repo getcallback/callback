@@ -215,6 +215,7 @@ export async function keepReply(n, at, { date = null, time = null, none = false 
   return saveKit(n, (now) => ({
     replies: now.replies.map((entry) => (entry.at === at ? { ...reply, kept: new Date().toISOString() } : entry)),
     ...(picked && now.messages && { messages: now.messages.map((message) => (message.at > at ? withTime(message, picked.theirs) : message)) }),
+    ...(none && now.messages && { messages: now.messages.filter((message) => message.purpose !== 'reply' || message.at < at) }), // it said yes
     ...(on ? { interview_on: on, interview: carriedOver(kit.interview, reply.interview) } : off && ahead && (!was || was === kit.interview_on) ? { interview_on: null, interview: null } : link && ahead && kit.interview ? { interview: { ...kit.interview, link } } : {}),
     ...(reply.hear_by || reply.status ? { hear_by: reply.hear_by } : {}), // a receipt leaves an earlier promise standing
   }), root);

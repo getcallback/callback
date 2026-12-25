@@ -46,7 +46,7 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
   const open = times.length > 0 && !picked && !none;
   const choice = !times.length ? '' : picked ? `Of the times the company offers, the engineer takes ${picked}. Say yes to that one, in these words.\n`
     : none ? 'None of the times the company offers works for the engineer. Say so in one short sentence without a reason, and ask for others, with a gap in square brackets for the times that suit them.\n'
-      : `The engineer picks one of the offered times after you have written. Say yes to it with the gap ${TIME_GAP}, exactly once and in these words, and name no time yourself. Leave no other gap for the time.\n`;
+      : `The engineer picks one of the offered times after you have written. Say yes to it with the gap ${TIME_GAP}, exactly once and in these words. It turns into words such as "${times[0].theirs}", so write no day, hour or time zone beside it, and leave no other gap for the time.\n`;
   const before = purpose === 'reply' ? wroteBefore(job, received) : '';
   const against = purpose === 'reply' && job.against?.length ? `What they propose goes against what the engineer needs: ${job.against.join(' ')} Do not agree to that part. Ask for what would work instead.\n` : '';
   const told = answers.filter((a) => a.needs_you && a.answer).map((a) => `- ${a.question} ${a.answer}`).join('\n');
@@ -64,6 +64,7 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
       purpose === 'reply' && asksLess(body, job.asks, `${before}\n${received}`),
       taken && !/\[[^\]]+\]/.test(body) && 'they are already taken at the time of this interview. Do not say yes to it: ask for another time, with a gap in square brackets for the times that suit them.',
       open && body.split(TIME_GAP).length !== 2 && `it has to say yes to the time they pick with ${TIME_GAP}, exactly once.`,
+      open && /pick\],? \(?(?:[A-Z][\w ]*|your|local|my) time\b/.test(body) && `${TIME_GAP} already says whose time it is, so leave the time zone beside it out.`,
       none && !/\[[^\]]+\]/.test(body) && 'none of the times works for them. Ask for others, with a gap in square brackets for the times that suit them.',
       more && !new RegExp(`\\b${Number(until.slice(8))}(?!\\d)`).test(body) && `it has to ask for until ${dayWords(until)}.`,
       more && /\b(?:an)?other (?:offer|compan|process|interview|role|job)/i.test(body) && 'it tells them about another company. Say only that the engineer wants to decide with care.',

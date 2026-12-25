@@ -56,7 +56,7 @@ test('they offer three times, one press picks one, and it stands in the answer i
   assert.match(now.messages[1].body, /the time you pick/, 'an answer from before is left alone');
   fresh();
   await keepReply(n, '2027-01-02T09:00:00Z', { none: true }, root);
-  assert.deepEqual([loadKit(n, root).interview_on, loadKit(n, root).replies[0].interview.none], [null, true]);
+  assert.deepEqual([loadKit(n, root).interview_on, loadKit(n, root).replies[0].interview.none, loadKit(n, root).messages.length], [null, true, 1], 'the answer that said yes is gone');
   saveKit(n, { replies, messages, interview_on, interview }, root);
 });
 

@@ -30,6 +30,7 @@ test('an answer to several times leaves one gap for the one they pick, then says
   const about = async (choice, body) => { let said; const made = await writeMessage({ job: { company: 'Sol', title: 'AI Engineer', choice: { times, ...choice } }, purpose: 'reply', channel: 'Email', received: 'Could you do Wednesday 6 January at 4:30 pm?', ask: async ({ prompt, check }) => { said = [prompt, check({ subject: null, note: null, body })]; return { subject: null, body }; } }); return [...said, made]; };
   assert.equal((await about({}, 'Hello,\n\n[the time you pick] works for me.'))[1], null);
   assert.match((await about({}, 'Hello,\n\nWednesday works for me.'))[1], /\[the time you pick\], exactly once/);
+  assert.match((await about({}, 'Hello,\n\nYes, I can do [the time you pick], London time.'))[1], /already says whose time/);
   const [prompt, wrong] = await about({ picked: times[0].theirs }, 'Hello,\n\nWednesday 6 January at 16:30 London time works for me.');
   assert.match(prompt, /takes Wednesday 6 January at 16:30 London time\. Say yes/);
   assert.equal(wrong, null);

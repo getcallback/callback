@@ -130,11 +130,11 @@ export function ReplyCard({ n, company, reply, clash, times, status, onStatus, o
   return (
     <Band title={headline(reply, company)} why={reply.meaning}>
       {reply.interview && <Meeting interview={reply.interview} />}
+      {times && <Times times={times} disabled={saving} onPick={(picked) => keep({ picked })} />}
       {reply.asks.length > 0 && <div className="max-w-reading"><h3 className="text-sm font-semibold">They ask you to</h3><ul className="mt-1 list-disc space-y-1 pl-5 text-sm marker:text-quiet">{reply.asks.map((ask) => <li key={ask}>{ask}</li>)}</ul></div>}
       {reply.against && reply.against.length > 0 && <Note title="This goes against what you told me.">{reply.against.map((line) => <p key={line}>{line}</p>)}</Note>}
       {clash && <Overlap clash={clash} />}
       {reply.clash && <Note title="Their date does not add up.">{reply.clash}</Note>}
-      {times && <Times times={times} disabled={saving} onPick={(picked) => keep({ picked })} />}
       {set && changing && (
         <div className="flex max-w-field gap-3">
           <Field label="Day" className="flex-1"><Input type="date" value={date} onChange={(e) => setWhen([e.target.value, time])} /></Field>
