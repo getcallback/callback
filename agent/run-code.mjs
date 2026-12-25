@@ -1,0 +1,132 @@
+/**
+ * Runs the code someone writes in interview practice, on tests, and says what came out.
+ *
+ * It runs in the browser Callback already has for making PDFs: a headless page of its own with no
+ * network, no files and nothing of theirs in it, closed when the tests end. JavaScript is the
+ * browser's, Python is CPython built for browsers (Pyodide), and SQL is the SQLite inside that.
+ */
+import { execFile } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { browserLaunchOptions } from '../engine/lib/browser-launch.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const WEB = path.join(HERE, '..', 'web', 'node_modules');
+
+/** The languages I can run, and what whoever writes a problem in one has to know. */
+export const RUNS = Object.freeze({
+  Python: 'Python 3.14 with its standard library and nothing else.',
+  JavaScript: 'JavaScript as a browser runs it, with no page to draw on and no packages. A test of something that waits is an async function called on the spot, and what it resolves to is checked.',
+  TypeScript: 'TypeScript, run as JavaScript with no page to draw on and no packages. A test of something that waits is an async function called on the spot, and what it resolves to is checked.',
+  SQL: 'SQLite 3.39. Window functions and WITH work, and dates are text such as 2026-03-14.',
+});
+
+const BOOT_MS = 30_000;
+const PAGE = 'https://run.invalid'; // a name that can never exist, answered from the files below
+const RULES = `default-src 'none'; script-src ${PAGE} 'unsafe-eval'; connect-src ${PAGE}; worker-src ${PAGE}`;
+const file = (type, ...at) => [type, path.join(...at)];
+const FILES = {
+  '/worker.js': file('text/javascript', HERE, 'sandbox', 'worker.js'), '/cases.py': file('text/plain', HERE, 'sandbox', 'cases.py'),
+  ...Object.fromEntries([['pyodide.mjs', 'text/javascript'], ['pyodide.asm.mjs', 'text/javascript'], ['pyodide.asm.wasm', 'application/wasm'], ['python_stdlib.zip', 'application/zip'], ['pyodide-lock.json', 'application/json']]
+    .map(([name, type]) => [`/${name}`, file(type, WEB, 'pyodide', name)])),
+};
+
+/** Runs inside the page, and tells each result as it comes. A worker that goes quiet for too long is stopped, and the next test starts in a new one. */
+function runInPage({ job, bootMs, eachMs }) {
+  return new Promise((resolve) => {
+    const told = [];
+    const tell = (i, result) => { told.push(self.tell(i, result)); };
+    let stopped = 0;
+    const start = (from) => {
+      const worker = new Worker('/worker.js');
+      let at = from;
+      let timer;
+      const end = (result) => {
+        clearTimeout(timer);
+        worker.terminate();
+        if (result) tell(at, result);
+        if (result?.stopped) stopped += 1;
+        if (at + 1 >= job.cases.length || stopped === 2) Promise.all(told).then(() => resolve());
+        else start(at + 1);
+      };
+      const wait = (ms) => {
+        clearTimeout(timer);
+        timer = setTimeout(end, ms, { ok: false, stopped: Math.ceil(ms / 1000) });
+      };
+      worker.onerror = (event) => end({ ok: false, error: event.message });
+      worker.onmessage = ({ data }) => {
+        if ('next' in data) at = data.next;
+        else tell(at = data.i, data.result);
+        if (data.i === job.cases.length - 1) end();
+        else wait(Math.max(eachMs, 10 * (data.right ?? 0))); // a busy computer slows a right answer down too
+      };
+      wait(bootMs);
+      worker.postMessage({ job, from });
+    };
+    start(0);
+  });
+}
+
+/** Take the types away with the compiler the app is built with. A line it cannot read is their mistake, said with its number. */
+async function withoutTypes({ code, solution, cases }) {
+  const dir = mkdtempSync(path.join(tmpdir(), `callback-${process.pid}-`));
+  const parts = { code, ...(solution !== null && { solution }), ...Object.fromEntries(cases.map(({ run }, i) => [`test${i}`, run])) };
+  try {
+    for (const [name, text] of Object.entries(parts)) writeFileSync(path.join(dir, `${name}.ts`), text, { mode: 0o600 });
+    const said = await new Promise((resolve) => {
+      execFile(process.execPath, [path.join(WEB, 'typescript', 'bin', 'tsc'), '--ignoreConfig', '--noCheck', '--noResolve', '--noLib', '--target', 'esnext', '--module', 'esnext', '--moduleDetection', 'force', '--outDir', path.join(dir, 'out'), ...Object.keys(parts).map((name) => path.join(dir, `${name}.ts`))], { cwd: dir }, (_, out) => resolve(out));
+    });
+    const [, line, problem] = said.match(/\bcode\.ts\((\d+),\d+\): error TS1\d+: (.+)$/m) ?? [];
+    if (line) return { problem: { ok: false, error: `SyntaxError: ${problem}`, line: Number(line) } };
+    const read = (name) => readFileSync(path.join(dir, 'out', `${name}.js`), 'utf8').replace(/^export \{\};$/m, '');
+    return { code: read('code'), solution: solution === null ? null : read('solution'), cases: cases.map((test, i) => ({ ...test, run: read(`test${i}`) })) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const plain = (source) => source.replace(/^export\s+(?:default\s+)?(?=(?:async|function|class|const|let|var)\b)/gm, '');
+
+/**
+ * Run `code` on every test. With a `solution`, an answer is right when it equals the solution's; without one,
+ * when it equals the test's own `expect`. `run` is code whose last line gives the value, or for SQL the tables.
+ *
+ * @param {{ language: string, code: string, solution?: string | null, cases: { run: string, expect?: string | null }[] }} job
+ * @returns {Promise<{ ok: boolean, got?: string, should?: string, error?: string, line?: number | null, ms?: number, printed?: string,
+ *   stopped?: number, skipped?: boolean, broken?: string }[]>} one for each test, in order. `broken`: the test itself is at fault. `stopped`: the seconds it had.
+ *   `skipped`: I had to stop before it.
+ */
+export async function runCases({ language, code, solution = null, cases }, { eachMs = 5_000, allMs = 120_000 } = {}) {
+  let job = { language, code, solution, cases: cases.map(({ run, expect = null }) => ({ run, expect })) };
+  if (language === 'TypeScript') {
+    const { problem, ...stripped } = await withoutTypes(job);
+    if (problem) return cases.map(() => problem);
+    job = { language, ...stripped };
+  }
+  if (/Script$/.test(language)) job = { ...job, code: plain(job.code), solution: job.solution && plain(job.solution) };
+  const browser = await chromium.launch(browserLaunchOptions({ headless: true, proxy: { server: 'http://127.0.0.1:9' }, args: ['--js-flags=--max-old-space-size=512'] }));
+  try {
+    const context = await browser.newContext({ offline: true, serviceWorkers: 'block' });
+    await context.route('**/*', (route) => {
+      const { origin, pathname } = new URL(route.request().url());
+      const [contentType, at] = (origin === PAGE && FILES[pathname]) || [];
+      if (at) return route.fulfill({ contentType, headers: { 'content-security-policy': RULES }, body: readFileSync(at) });
+      return origin === PAGE && pathname === '/' ? route.fulfill({ contentType: 'text/html', headers: { 'content-security-policy': RULES }, body: '<!doctype html>' }) : route.abort();
+    });
+    const page = await context.newPage();
+    await page.goto(PAGE);
+    const results = []; // kept out here, because too much memory takes the page down with everything in it
+    await page.exposeFunction('tell', (i, result) => { results[i] = result; });
+    const crashed = new Promise((resolve) => { page.once('crash', () => resolve('It used more memory than I give it.')); });
+    const late = new Promise((resolve) => { setTimeout(resolve, allMs, 'All the tests together took too long.').unref(); });
+    const error = await Promise.race([page.evaluate(runInPage, { job, bootMs: BOOT_MS, eachMs }).catch(() => crashed), crashed, late]);
+    if (error) results[results.length] = { ok: false, error }; // the one it was on
+    const all = cases.map((_, i) => results[i] ?? { ok: false, skipped: true });
+    return language === 'TypeScript' ? all.map(({ line, ...rest }) => rest) : all; // without the types, the lines have moved
+  } finally {
+    await browser.close();
+  }
+}

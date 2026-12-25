@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import test from 'node:test';
+import { runCases } from '../../agent/run-code.mjs';
+import { CASES } from './quality-code.mjs';
+
+const oks = (results) => results.map((result) => result.ok);
+
+// One problem in each language here. RUN=all node --test tests/agent/run-code.test.mjs runs the seven.
+test('right answers pass every test, and wrong or nearly right ones fail', { timeout: 300_000 }, async () => {
+  for (const { id, language, cases, ...answers } of CASES.filter((problem) => problem.cases && (process.env.RUN === 'all' || ['outages', 'first-day', 'quiet-customers'].includes(problem.id)))) {
+    const [right, ...others] = await Promise.all(['right', 'wrong', 'subtle'].map((kind) => runCases({ language, code: answers[kind], ...(kind !== 'right' && { solution: answers.right }), cases })));
+    assert.deepEqual(right.filter((r) => !r.ok), [], `${id}: the tests agree with the right answer`);
+    for (const [i, kind] of ['wrong', 'subtle'].entries()) assert.ok(oks(others[i]).includes(false), `${id}: the ${kind} answer fails`);
+  }
+});
+
+test('an endless loop is stopped, and the tests after it still run', async () => {
+  const code = 'function f(n) { while (n) {} return 1; }';
+  const [first, second, third] = await runCases({ language: 'JavaScript', code, cases: ['f(0)', 'f(1)', 'f(0)'].map((run) => ({ run, expect: '1' })) }, { eachMs: 700 });
+  assert.deepEqual([first.ok, second.stopped, third.ok], [true, 1, true]);
+  const all = await runCases({ language: 'JavaScript', code, cases: ['f(1)', 'f(1)', 'f(0)'].map((run) => ({ run, expect: '1' })) }, { eachMs: 700 });
+  assert.equal(all[2].skipped, true, 'after two that never end, the rest wait');
+});
+
+test('running out of memory or time is said once, and what came out before it is kept', { timeout: 120_000 }, async () => {
+  const code = 'async function f(n) { const all = []; while (n === 1) all.push(new Array(1e5).fill(n)); while (n === 2) { await 0; } return 1; }';
+  const cases = (...runs) => runs.map((run) => ({ run, expect: '1' }));
+  const [first, second, third] = await runCases({ language: 'JavaScript', code, cases: cases('f(0)', 'f(1)', 'f(0)') });
+  assert.deepEqual([first.ok, second.error, third], [true, 'It used more memory than I give it.', { ok: false, skipped: true }]);
+  const late = await runCases({ language: 'JavaScript', code, cases: cases('f(0)', 'f(2)', 'f(0)') }, { eachMs: 60_000, allMs: 3_000 });
+  assert.deepEqual([late[0].ok, late[1].error, late[2].skipped], [true, 'All the tests together took too long.', true]);
+});
+
+test('their code cannot reach the network, this computer or the app', async (t) => {
+  const asked = [];
+  const server = createServer((req, res) => { asked.push(req.url); res.setHeader('access-control-allow-origin', '*').end('hello'); });
+  await new Promise((ready) => { server.listen(0, '127.0.0.1', ready); });
+  t.after(() => server.close());
+  const at = `127.0.0.1:${server.address().port}`;
+  const tried = await runCases({ language: 'JavaScript', code: '', cases: [`fetch("http://${at}/a")`, `import("http://${at}/b.js")`, `new Promise((yes, no) => { const s = new WebSocket("ws://${at}/c"); s.onopen = yes; s.onerror = () => no(new Error("closed")); })`, 'fetch("file:///etc/hosts")', 'process.version'].map((run) => ({ run })) });
+  assert.deepEqual(tried.map((result) => Boolean(result.error)), [true, true, true, true, true]);
+  const [python] = await runCases({ language: 'Python', code: `from pyodide.http import open_url\ndef f():\n    return open_url("http://${at}/d").read()`, cases: [{ run: 'f()' }] });
+  assert.ok(python.error);
+  assert.deepEqual(asked, []);
+});
+
+test('a mistake is said with its line, and what they print comes back', async () => {
+  const [js] = await runCases({ language: 'JavaScript', code: 'function f(a) {\n  console.log("got", a);\n  return a.length;\n}', cases: [{ run: 'f(null)', expect: '0' }] });
+  assert.deepEqual([js.line, js.printed, js.ok], [3, 'got null', false]);
+  assert.match(js.error, /^TypeError: /);
+  const [python] = await runCases({ language: 'Python', code: 'def f(a):\n    return a[5]', cases: [{ run: 'f([])', expect: '0' }] });
+  assert.deepEqual([python.error, python.line], ['IndexError: list index out of range', 2]);
+});
+
+test('TypeScript runs with its types, its enums and its short constructors, and a slip has its line', async () => {
+  const code = 'enum Kind { A = 1 }\nexport class Box<T> {\n  constructor(private items: T[]) {}\n  first(): T { return this.items[0]!; }\n}';
+  assert.deepEqual(oks(await runCases({ language: 'TypeScript', code, cases: [{ run: 'const box: Box<number> = new Box([4]); box.first() + Kind.A', expect: '5' }] })), [true]);
+  const [slip] = await runCases({ language: 'TypeScript', code: 'let a = 1;\nfunction f(b: number { }', cases: [{ run: 'f(1)', expect: '1' }] });
+  assert.deepEqual([slip.line, /^SyntaxError: /.test(slip.error)], [2, true]);
+});

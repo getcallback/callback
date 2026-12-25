@@ -1,0 +1,537 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { ClaudeLimitError } from '../../agent/claude.mjs';
+import {
+  addStory, change, answerAgain, answerScore, editStory, finish, loadSession, loadStories, loadTarget, nextQuestion, removeStory, renameStory, roundsFor, saveAnswer, sessionScore, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
+} from '../../agent/interview.mjs';
+import { cannotRun, checkCodeFeedback, checksFor, checkTested, proveTests, UNTESTED } from '../../agent/interview-code.mjs';
+import { loadKit, saveKit } from '../../agent/kits.mjs';
+import { listWork } from '../../agent/work.mjs';
+import { checkDebrief, checkFeedback, checkPlan, checkQuestion, judgeAnswer, debriefReal, onlyKnownNumbers, saidNumbers, thinkOfQuestion, writeDebrief } from '../../agent/interview-ai.mjs';
+
+const CV = '# Sam Example\n\n- Built a search service used by 12 teams, with 91% recall.\n';
+const STORIES = `# Stories
+
+### [Delivery] The search service
+**Source:** cv.md
+**S (Situation):** 12 teams searched by hand and lost 40 hours a week.
+**T (Task):** Make search work.
+**A (Action):** Built the service.
+**R (Result):** 91% recall.
+**Reflection:** Yours to add.
+**Best for questions about:** ownership
+
+### [People] The second story
+**S (Situation):** Something else.
+**A (Action):** Hired two people.
+**R (Result):** Kept them.
+`;
+
+function rootWith(t) {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'callback-interview-'));
+  mkdirSync(path.join(root, 'interview-prep'));
+  writeFileSync(path.join(root, 'cv.md'), CV);
+  writeFileSync(path.join(root, 'interview-prep', 'story-bank.md'), STORIES);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+const asks = (question) => async ({ check }) => {
+  const made = { question, follow_up: false, tests: 'depth' };
+  assert.equal(check(made), null);
+  return made;
+};
+const said = (says, ...from) => ({ says, from });
+const feedback = { wrong: null, unbacked: null, scores: { answered: 4, proof: 3, structure: 3, length: 4 }, quote: 'it was fine', quote_helped: false, quote_why: 'It says nothing.', verdict: 'v', fix: 'f', stronger: { asks_about: 'them', sentences: [said('My search service has 91% recall for 12 teams in 0.5 seconds.', 'search service used by 12 teams, with 91% recall')] } };
+
+test('a score is weighted, and an answer that misses the question cannot be rescued', () => {
+  assert.equal(answerScore({ answered: 5, proof: 4, structure: 4, length: 5 }), 4.5);
+  assert.equal(answerScore({ answered: 1, proof: 5, structure: 5, length: 5 }), 1.9);
+  const turn = (question, score) => ({ question, feedback: { score } });
+  assert.equal(sessionScore({ turns: [turn('a', 1), turn('a', 4), turn('b', 3)] }), 3.5); // the second try counts
+  assert.equal(sessionScore({ turns: [] }), null);
+  assert.equal(sessionScore({ turns: [turn('a', 4.5)], debrief: { move_on: 'no' } }), 2.9); // the debrief has the last word
+});
+
+test('numbers said aloud count as numbers they gave', () => {
+  assert.deepEqual(saidNumbers('ninety three percent of two hundred and sixty thousand records'), [93, 260000]);
+  assert.deepEqual(saidNumbers('from eighty five minutes to three'), [85, 3]);
+  assert.ok(saidNumbers('temperature zero point seven').includes(0.7));
+  assert.equal(onlyKnownNumbers('I set it to 0.7 on GPT-4 for 512 tokens.', 'zero point seven'), 'I set it to 0.7 on GPT-4 for [your number] tokens.');
+});
+
+test('a number only the story bank has never reaches a model as a fact', (t) => {
+  const root = rootWith(t);
+  assert.deepEqual(loadStories(root)[0].unconfirmed, ['40 hours']);
+  assert.deepEqual(unconfirmedNumbers('12 teams, 91% recall', CV), []);
+  assert.equal(withoutUnconfirmed('It lost 40 hours a week for 12 teams.', CV), 'It lost [number to confirm] hours a week for 12 teams.');
+  assert.deepEqual(unconfirmedNumbers('It hit 1 in 9 files.', CV), ['1 in 9 files']);
+  // A time is no claim, a name keeps its number, and a sentence that goes on is not a unit.
+  assert.deepEqual(unconfirmedNumbers('At about 2 in the morning I took GPT-4 off at p99. I had it back by 2:50, and wrote to 50, or so.', CV), ['50']);
+  assert.deepEqual(unconfirmedNumbers('2 teams', CV), ['2 teams']); // not the end of their 12 teams
+  assert.equal(withoutUnconfirmed('It hit 1 in 9 files.', CV), 'It hit [number to confirm] files.');
+});
+
+test('the checks catch a double question, a repeat, a made-up quote and a plan that does not fit', () => {
+  const rules = { asked: ['How did you measure recall for the search service?'], followUps: 0, one: false };
+  assert.match(checkQuestion({ question: 'How did you build it, and what did it cost?', follow_up: false }, rules), /two things/);
+  assert.match(checkQuestion({ question: 'How did you measure recall for that search service?', follow_up: false }, rules), /already asked/);
+  assert.match(checkQuestion({ question: 'What broke first?', follow_up: true }, { ...rules, followUps: 2 }), /Change topic/);
+  assert.match(checkFeedback({ quote: 'I never said this', stronger: feedback.stronger }, { answer: 'it was fine', forbidden: [] }), /not in what they said/);
+  const day = (date, minutes) => ({ date, focus: 'x', tasks: [{ do: 'x', minutes, round: null }] });
+  const plan = (...days) => checkPlan({ days, anchor: { asks_about: 'them', sentences: [said('I am [your line].')] }, likely: [] }, { from: '2026-01-01', to: '2026-01-03', minutes: 60, sources: '', given: '' });
+  assert.equal(plan(day('2026-01-01', 60), day('2026-01-03', 20)), null);
+  assert.match(plan(day('2026-01-04', 20)), /every date/);
+  assert.match(plan(day('2026-01-01', 90)), /more than 60 minutes/);
+});
+
+test('a round goes question, answer, feedback, next, and every step is on disk', async (t) => {
+  const root = rootWith(t);
+  const { id } = startPractice({ round: 'projects' }, root);
+  await thinkOfQuestion(id, root, asks('What did you build?'));
+  await saveAnswer(id, { text: 'it was fine', seconds: 9 }, root);
+  await Promise.all([judgeAnswer(id, root, async ({ check }) => (assert.equal(check(feedback), null), feedback)), thinkOfQuestion(id, root, asks('How did you know it worked?'))]);
+  let session = loadSession(id, root);
+  assert.equal(session.turns.length, 1); // the next question waits until they ask for it
+  assert.equal(session.turns[0].feedback.stronger, 'My search service has 91% recall for 12 teams in [your number] seconds.');
+  await nextQuestion(id, root);
+  await saveAnswer(id, { text: 'it was fine' }, root);
+  await judgeAnswer(id, root, async () => feedback);
+  await answerAgain(id, root);
+  session = await finish(id, root);
+  assert.deepEqual(session.turns.map((turn) => turn.question), ['What did you build?', 'How did you know it worked?']);
+  assert.equal(viewSession(session, root).score, 3.5);
+});
+
+test('a suggested answer says only what they gave, and the rest is left for them', async (t) => {
+  const root = rootWith(t);
+  const { id } = startPractice({ round: 'behaviour' }, root);
+  await thinkOfQuestion(id, root, asks('Tell me about a disagreement.'));
+  await saveAnswer(id, { text: 'He wanted long reviews and I did lighter ones on my own changes.' }, root);
+  const sentences = [
+    said('I wanted lighter reviews on my own changes, and he wanted long ones.', 'He wanted long reviews', 'lighter ones on my own changes'),
+    said('Nobody reports to me, so arguing about process was not working.'),
+    said('I wanted this because [your reason].'),
+  ];
+  const made = { ...feedback, quote: null, stronger: { asks_about: 'them', sentences } };
+  await judgeAnswer(id, root, async ({ check }) => {
+    assert.match(check(made, 0), /"Nobody reports to me[^"]+" says more than they gave you/);
+    assert.match(check({ ...made, stronger: { asks_about: 'them', sentences: [said('I won.', 'I proposed a trial')] } }, 0), /"I proposed a trial" in `from` is not in/);
+    assert.match(check({ ...made, stronger: { asks_about: 'them', sentences: [said('We talked about it, and [what you both said].')] } }, 0), /"We talked about it/);
+    assert.equal(check({ ...made, stronger: { asks_about: 'how', sentences: [said('Attention weighs every word against the others.'), said('I would start with the shortest documents.')] } }, 0), null);
+    assert.match(check({ ...made, stronger: { asks_about: 'how', sentences: [said('Nobody reports to me today.')] } }, 0), /says more than they gave you/);
+    assert.equal(check({ ...made, stronger: { asks_about: 'them', sentences: [said('The effect on every release was [what changed].')] } }, 0), null);
+    assert.equal(check({ ...made, stronger: { asks_about: 'how', sentences: [said('The page runs on that one thread, and it finishes the current task before it starts another.', 'He wanted long reviews')] } }, 0), null, 'how a thing works may start from their words and go further');
+    assert.equal(check({ ...made, stronger: { asks_about: 'them', sentences: [said('What I will miss is [what you give up], and I accept that because [your reason].')] } }, 0), null, 'the claim itself is the gap');
+    assert.equal(check(made, 1), null); // they are waiting, so the second time it is blanked out
+    return made;
+  });
+  assert.equal(loadSession(id, root).turns[0].feedback.stronger, 'I wanted lighter reviews on my own changes, and he wanted long ones. [say this part in your own words] I wanted this because [your reason].');
+});
+
+test('the debrief numbers questions as the screen does, and is shown a title it can give back', async (t) => {
+  const root = rootWith(t);
+  const { id } = startPractice({ round: 'projects' }, root);
+  renameStory('The second story', 'The 40 page file', root);
+  const turn = (question, again) => ({ question, again, tests: 't', follow_up: false, answer: 'it was fine', feedback: { ...feedback, stronger: '', score: 3 } });
+  await change(id, () => ({ turns: [turn('What did you build?', false), turn('What did you build?', true), turn('What broke?', false)], ended: 'now' }), root);
+  const debrief = { move_on: 'no', headline: 'h', ready: [], not_ready: [], improved: [], work_on: [], stories: [{ story: 'The [number to confirm] page file', use_for: 'u', add: null }], new_story: { theme: 'People', title: 'A fine day', situation: 'It was fine.', task: 'Fine.', action: 'I hired three designers and moved the office to Lisbon.', result: 'Fine.', reflection: 'Yours to add', good_for: 'people' } };
+  await writeDebrief(id, root, async ({ prompt, check }) => {
+    assert.match(prompt, /QUESTION 1\. What did you build\?[\s\S]+QUESTION 1, try 2\. The same question again\.[\s\S]+QUESTION 2\. What broke\?/);
+    assert.match(check(debrief, 0), /moved the office to Lisbon/);
+    assert.equal(check(debrief, 1), null);
+    return debrief;
+  });
+  const saved = loadSession(id, root).debrief;
+  assert.equal(saved.stories[0].story, 'The 40 page file');
+  assert.equal(saved.new_story.action, 'Yours to add');
+  assert.match(checkDebrief(debrief, { sources: '', told: '', titles: new Map(), forbidden: [] }), /not one of their saved stories/);
+
+  assert.equal(viewSession(loadSession(id, root), root).kept, null);
+  addStory(saved.new_story, `Practice, ${id}`, root);
+  renameStory('A fine day', 'A better day', root);
+  assert.equal(viewSession(loadSession(id, root), root).kept, 'A better day');
+});
+
+test('a used-up account keeps the answer and says when it comes back', async (t) => {
+  const root = rootWith(t);
+  const { id } = startPractice({ round: 'depth' }, root);
+  await thinkOfQuestion(id, root, asks('Why does dropout work?'));
+  await saveAnswer(id, { text: 'it was fine' }, root);
+  await judgeAnswer(id, root, async () => { throw new ClaudeLimitError('You have hit your limit, resets 4:30pm'); });
+  const session = viewSession(loadSession(id, root), root);
+  assert.equal(session.turns[0].answer, 'it was fine');
+  assert.equal(session.problems.feedback.limit, true);
+  assert.equal(session.working.feedback, false);
+});
+
+test('a step whose process died shows as stopped, not as thinking for ever', () => {
+  const view = viewSession({ turns: [], problems: {}, working: { feedback: { pid: 2 ** 30, at: new Date().toISOString() } } });
+  assert.equal(view.working.feedback, false);
+  assert.equal(view.problems.feedback.message, 'I stopped before I finished.');
+});
+
+test('saving a story changes only that part, and a new one goes at the end', (t) => {
+  const root = rootWith(t);
+  const file = path.join(root, 'interview-prep', 'story-bank.md');
+  assert.equal(editStory({ title: 'The search service', part: 'reflection', text: 'Test earlier.\nMuch earlier.' }, root), true);
+  assert.equal(readFileSync(file, 'utf8'), STORIES.replace('Yours to add.', 'Test earlier. Much earlier.'));
+  assert.equal(editStory({ title: 'The second story', part: 'reflection', text: 'Ask sooner.' }, root), true);
+  assert.equal(loadStories(root)[1].reflection, 'Ask sooner.');
+  assert.equal(loadStories(root)[0].result, '91% recall.');
+  assert.equal(editStory({ title: 'No such story', part: 'result', text: 'x' }, root), false);
+  const story = { theme: 'Failure', title: 'The bad launch', situation: 's', task: 't', action: 'a', result: 'r', reflection: 'l', good_for: 'failure' };
+  assert.equal(addStory(story, 'Practice', root), story.title);
+  assert.equal(addStory(story, 'Practice', root), null);
+  assert.equal(loadStories(root).at(-1).title, 'The bad launch');
+  assert.equal(renameStory('The second story', 'The bad launch', root), null); // that title is taken
+  assert.equal(renameStory('The second story', '[Two] people\nI kept', root), 'Two people I kept');
+  assert.equal(removeStory('The search service', root), true);
+  assert.equal(removeStory('The search service', root), false);
+  assert.deepEqual(loadStories(root).map(({ title, theme }) => [title, theme]), [['Two people I kept', 'People'], ['The bad launch', 'Failure']]);
+  assert.match(readFileSync(file, 'utf8'), /^# Stories\n\n### \[People\] Two people I kept\n/);
+});
+
+test('a coding round gives a problem, reads the code, and remembers the technique that went wrong', async (t) => {
+  const root = rootWith(t);
+  const problem = { question: 'A shop logs the minute of each sale. Give me the minute that saw the most sales, the earliest if two tie.', shown: 'def busiest(minutes):\n\nbusiest([3, 5, 5]) -> 5', follow_up: false, tests: 'Whether you look for a tie' };
+  const read = {
+    traces: [{ input: 'busiest([3, 5, 5])', gives: '5', should: '5' }, { input: 'busiest([])', gives: 'None', should: '-1' }], works: 'no', breaks_at: 2, breaks: 'An empty list gives None.', cost: 'null', wrong: null,
+    scores: { solution: 4, cost: 4, edges: 4, explained: 4 }, verdict: 'v', fix: 'f', adds: 'a', pattern: 'Counting', practise: 'p', solution: 'def busiest(minutes): ...',
+  };
+  const replies = (made) => async ({ check }) => {
+    assert.equal(check(made), null);
+    return made;
+  };
+  const { id } = startPractice({ round: 'dsa', track: 'backend' }, root);
+  await change(id, () => ({ language: 'Go' }), root); // a language I cannot run is read by hand
+  assert.equal(loadSession(id, root).track, 'backend');
+  let asked;
+  await thinkOfQuestion(id, root, async (options) => { asked = options; return replies(problem)(options); });
+  assert.match(asked.system, /needs this technique: counting with a hash map/);
+  assert.match(asked.system, /a Backend engineering role/); // with no job picked, still their own kind of work
+  assert.equal(asked.check({ ...problem, question: `${problem.question} Use a hash map.` }).includes('gives the technique away'), true);
+
+  await saveAnswer(id, { text: '', seconds: null, spent: 130, code: { language: 'Go', text: 'line one\nline two' } }, root);
+  let judged;
+  await judgeAnswer(id, root, async (options) => { judged = options; return replies(read)(options); });
+  assert.match(judged.prompt, /<code language="Go">\n {2}1 {2}line one\n {2}2 {2}line two/);
+  assert.match(judged.prompt, /3 minutes on this/);
+  const [turn] = loadSession(id, root).turns;
+  assert.deepEqual([turn.feedback.score, turn.feedback.cost, turn.feedback.traces.map((trace) => trace.ok), turn.feedback.traces[1].gives], [2.9, null, [true, false], 'None']);
+  assert.equal(loadSession(id, root).language, 'Go');
+  await finish(id, root);
+  let looked;
+  await writeDebrief(id, root, async (options) => { looked = options; return null; });
+  assert.match(looked.prompt, /busiest\(\[3, 5, 5\]\) -> 5/); // it judges by what was on the screen, not only by what was said
+
+  const next = startPractice({ round: 'dsa', track: 'backend' }, root);
+  assert.equal(loadSession(next.id, root).language, 'Go');
+  await thinkOfQuestion(next.id, root, async (options) => { asked = options; return problem; });
+  assert.match(asked.system, /needs this technique: sliding window/);
+});
+
+test('a verdict on code has to agree with what was traced', () => {
+  const said = { traces: [{ input: 'f(1)', gives: '[1, 2]', should: '[1,2]' }, { input: 'f(2)', gives: '3', should: '4' }], works: 'yes', breaks: null, breaks_at: null };
+  assert.match(checkCodeFeedback(said, { code: 'x' }), /gives 3 and should give 4/);
+  assert.match(checkCodeFeedback({ ...said, works: 'yes', traces: said.traces.slice(0, 1) }, { code: 'x' }), /at least two/);
+  assert.match(checkCodeFeedback({ ...said, works: 'no', breaks: 'b', traces: said.traces.slice(0, 1) }, { code: 'x' }), /no trace shows/);
+  assert.match(checkCodeFeedback({ ...said, works: 'no', breaks: 'b', breaks_at: 9 }, { code: 'x' }), /1 lines/);
+  assert.match(checkCodeFeedback({ ...said, works: 'yes' }, { code: '' }), /no_code/);
+  assert.equal(checkCodeFeedback({ ...said, works: 'no', breaks: 'b', breaks_at: 1 }, { code: 'x' }), null);
+});
+
+/** Stands in for the browser: `f(n)` gives what the code says for n, as "3:9 *:n" does. */
+const fakeRun = async ({ code, solution, cases }) => {
+  const value = (source, run) => source.match(new RegExp(`(?:^| )${run.replace(/\D/g, '')}:(\\S+)`))?.[1] ?? '0';
+  return cases.map(({ run, expect }) => {
+    const [got, should] = [value(code, run), solution ? value(solution, run) : expect ?? value(code, run)];
+    return { ok: got === should, got, should };
+  });
+};
+const test3 = (shown) => [{ what: 'The example', run: 'f(1)', expect: '10', shown: true }, { what: 'Nothing', run: 'f(0)', expect: '0', shown: false }, { what: 'A tie', run: 'f(2)', expect: '20', shown: false }, { what: 'Large', run: 'f(9)', expect: null, shown: false }].map((entry) => ({ ...entry, ...shown }));
+
+test('a test is kept only where the solution, when run, agrees with the answer worked out beside it', async () => {
+  const about = { language: 'Python', needed: true };
+  const good = await proveTests({ solution: '1:10 2:20', cases: test3() }, about, fakeRun);
+  assert.equal(good.checks.cases.length, 4);
+  const slip = await proveTests({ solution: '1:10 2:21', cases: test3() }, about, fakeRun);
+  assert.deepEqual(slip.checks.cases.map((entry) => entry.what), ['The example', 'Nothing', 'Large']);
+  const shown = await proveTests({ solution: '1:11 2:20', cases: test3() }, about, fakeRun);
+  assert.equal(shown.checks, null);
+  assert.match(shown.problem, /it gives 11, and you wrote that it should give 10/);
+  assert.match((await proveTests({ solution: null, cases: null }, about, fakeRun)).problem, /needs both/);
+  assert.deepEqual(await proveTests({ solution: null, cases: null }, { ...about, needed: false }, fakeRun), { checks: null, problem: null });
+});
+
+test('a follow-up is tested as the problem was, until it changes the rule', () => {
+  const [first, second] = [{ language: 'Python', cases: [1] }, { language: 'Python', cases: [2] }];
+  const turns = [{ checks: first }, { follow_up: true, checks: null }, { follow_up: true, checks: second }, { again: true, checks: null }, { checks: null }];
+  assert.deepEqual(turns.map((_, i) => checksFor(turns, i)), [first, first, second, second, UNTESTED]);
+});
+
+test('the tests settle whether code is right, and nothing said beyond them is believed until it is run', async () => {
+  const checks = { language: 'Python', solution: '1:10 2:20 5:50', cases: test3() };
+  const found = [];
+  const say = (rest, code, ran) => checkTested({ works: 'yes', breaks: null, breaks_at: null, breaks_with: null, solution: null, ...rest }, { code, changed: true, ran, checks, found }, fakeRun);
+  const failed = [{ what: 'A tie', ok: false, got: '0', should: '20' }];
+  const passed = [{ what: 'A tie', ok: true, got: '20', should: '20' }];
+  assert.match(await say({}, '1:10', failed), /cannot be "yes": it failed 1/);
+  assert.equal(await say({ works: 'no', breaks: 'b', breaks_at: 1 }, '1:10', failed), null);
+  assert.match(await say({ works: 'no', breaks: 'b' }, '1:10 2:20', passed), /passed every test/);
+  assert.match(await say({ works: 'no', breaks: 'b', breaks_with: { run: 'f(2)', expect: '20' } }, '1:10 2:20', passed), /it gives 20, which is right/);
+  assert.match(await say({ works: 'no', breaks: 'b', breaks_with: { run: 'f(2)', expect: '7' } }, '1:10 2:20', passed), /a right answer on `f\(2\)` and it gives 20, not 7/);
+  assert.equal(await say({ works: 'no', breaks: 'b', breaks_with: { run: 'f(5)', expect: '50' } }, '1:10 2:20', passed), null);
+  assert.deepEqual([found[0].got, found[0].should], ['0', '50']);
+  assert.match(await say({ works: 'no', breaks: 'b', solution: '1:10' }, '1:10', failed), /I ran your `solution`/);
+});
+
+test('needing what I do not have is not a wrong answer', () => {
+  const stopped = (error) => [{ error }, { error }];
+  assert.equal(cannotRun(stopped("ModuleNotFoundError: No module named 'numpy'"), 'Python'), 'it needs numpy, which I do not have here');
+  assert.equal(cannotRun(stopped('OperationalError: no such function: DATE_TRUNC'), 'SQL'), 'SQLite said "no such function: DATE_TRUNC"');
+  assert.equal(cannotRun(stopped('NameError: name x is not defined'), 'Python'), null);
+  assert.equal(cannotRun([{ ok: true }, { error: "ModuleNotFoundError: No module named 'numpy'" }], 'Python'), null);
+});
+
+test('a tested round runs the code before it is judged, and keeps the tests to itself', async (t) => {
+  const root = rootWith(t);
+  const { id } = startPractice({ round: 'dsa', track: 'backend' }, root);
+  const problem = { question: 'A shop logs the minute of each sale. Which minute saw the most?', shown: 'def f(n): ...', follow_up: false, tests: 'Ties', changes_task: false, solution: '1:10 2:20', cases: test3() };
+  let asked;
+  await thinkOfQuestion(id, root, async (options) => {
+    asked = options;
+    assert.match(await options.check({ ...problem, solution: '1:9' }, 0), /it gives 9/);
+    assert.equal(await options.check({ ...problem, solution: '1:9' }, 2), null); // the last try is read by hand
+    assert.equal(await options.check(problem, 1), null);
+    return problem;
+  }, fakeRun);
+  assert.match(asked.system, /## Your tests[\s\S]+Python 3\.14/);
+  const shown = viewSession(loadSession(id, root), root);
+  assert.equal(shown.turns[0].runs, 'Python');
+  assert.doesNotMatch(JSON.stringify(shown), /A tie|1:10 2:20/); // the whole solution: a time such as 12:22:20 has "2:20" in it too
+
+  await saveAnswer(id, { text: 'I count them', code: { language: 'Python', text: '1:10' } }, root);
+  const read = { works: 'no', breaks_at: 1, breaks: 'A tie gives 0.', breaks_with: null, cost: null, wrong: null, scores: { solution: 3, cost: 3, edges: 2, explained: 3 }, verdict: 'v', fix: 'f', adds: 'a', pattern: null, practise: 'p', solution: '1:10 2:20' };
+  let judged;
+  await judgeAnswer(id, root, async (options) => {
+    judged = options;
+    assert.equal(loadSession(id, root).turns[0].ran.length, 4); // on their screen before the reading is done
+    assert.equal(await options.check(read, 0), null);
+    return read;
+  }, fakeRun);
+  assert.match(judged.system, /Their code was run before you saw it/);
+  assert.match(judged.prompt, /4 tests, 1 failed\.[\s\S]+FAILED\. A tie: f\(2\) gives 0, and should give 20/);
+  const [turn] = loadSession(id, root).turns;
+  assert.deepEqual([turn.feedback.works, turn.feedback.traces, turn.ran.map((entry) => entry.ok)], ['no', [], [true, true, false, true]]);
+});
+
+const tracked = (root, status) => {
+  mkdirSync(path.join(root, 'data'), { recursive: true });
+  writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-12-10 | Lumen Labs | Engineer | 4.4/5 | ${status} | x | [007](reports/007-x.md) | | https://a.example/1 |\n`);
+};
+
+test('the talk about their work begins with the test I checked for this company', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Assessment');
+  const questions = ['Why no queue?', 'What does it cost?', 'How do you know it is right?'].map((question) => ({ question, about: 'def parse(photo)', why: 'To know.' }));
+  saveKit('7', { company: 'Lumen Labs', title: 'Engineer', test: { what: 'A parser', brief: 'Build a parser with tests.', check: { questions, requirements: [{ what: 'Tests', state: 'missing' }, { what: 'A parser', state: 'met' }] } } }, root);
+  const told = async (round) => {
+    let system;
+    await thinkOfQuestion(startPractice({ round, n: '7' }, root).id, root, async (request) => { system = request.system; return asks('What did you build?')(request); });
+    return system;
+  };
+  const system = await told('projects');
+  assert.match(system, /begin with it[\s\S]+Build a parser with tests\.[\s\S]+- Why no queue\?[\s\S]+may have added it since:\n- Tests\n/);
+  assert.doesNotMatch(system, /- A parser\n/);
+  assert.doesNotMatch(await told('manager'), /Why no queue/);
+});
+
+test('the coach knows the other offer they hold, and the recruiter on the call does not', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Offer');
+  writeFileSync(path.join(root, 'data', 'applications.md'), `${readFileSync(path.join(root, 'data', 'applications.md'), 'utf8')}| 2 | 2026-12-11 | Fernwick | Engineer | 4.1/5 | Offer | x | [008](reports/008-x.md) | | https://a.example/2 |\n`);
+  const offer = (fixed) => ({ text: `Fixed pay: ₹${fixed / 1e5} lakh a year.`, pay: { currency: 'INR', fixed }, clauses: [], promised: [], settle: [] });
+  saveKit('7', { company: 'Lumen Labs', title: 'Engineer', offer: offer(4_800_000) }, root);
+  saveKit('8', { company: 'Fernwick', title: 'Engineer', offer: offer(6_800_000) }, root);
+  const { id } = startPractice({ round: 'pay', n: '7' }, root);
+  await thinkOfQuestion(id, root, async ({ system }) => {
+    assert.doesNotMatch(system, /68|Fernwick/);
+    return { question: 'What do you think of the offer?', follow_up: false, tests: 'pay' };
+  });
+  await nextQuestion(id, root);
+  await saveAnswer(id, { text: 'I have another offer in writing with 68 lakh fixed, so I would like 60.' }, root);
+  await judgeAnswer(id, root, async ({ system, check }) => {
+    assert.match(system, /<their_other_offers>[\s\S]+- ₹68 lakh fixed a year\n/);
+    assert.doesNotMatch(system, /Fernwick/);
+    const made = (says, fix = 'Say it once, then stop.') => ({ ...feedback, quote: null, fix, stronger: { asks_about: 'them', sentences: [said(says, '68 lakh fixed')] } });
+    assert.equal(check(made('I have another offer with ₹68 lakh fixed.', 'Your other offer is real and strong, so say it first.'), 0), null);
+    assert.match(check(made('I have another offer.', 'Nothing in your history shows that other offer. If it is not real, never say it.'), 0), /doubts an offer that is real/);
+    assert.match(check(made('Fernwick gave me another offer with ₹68 lakh fixed.'), 0), /name the company/);
+    return made('I have another offer with ₹68 lakh fixed.');
+  });
+  assert.equal(loadSession(id, root).turns.at(-1).feedback.stronger, 'I have another offer with ₹68 lakh fixed.');
+});
+
+test('the recruiter on the call about an offer knows the offer, and never the lowest they would take', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Offer');
+  mkdirSync(path.join(root, 'config'));
+  mkdirSync(path.join(root, 'modes'));
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'compensation: { target_range: "₹55 lakh", minimum: "₹42 lakh fixed" }\n');
+  writeFileSync(path.join(root, 'modes', '_profile.md'), '## Your Negotiation Scripts\n\n- Ask for ₹55 lakh fixed.\n- **Walk-away:** ₹42 lakh fixed. Never tell an employer that.\n');
+  const offer = { text: 'Fixed pay: ₹48,00,000 a year. Notice: 90 days.', pay: { currency: 'INR', fixed: 4_800_000 }, clauses: [], promised: [{ promise: 'Two days from home', state: 'missing' }, { promise: 'Health cover', state: 'in the offer' }], settle: [{ what: 'A higher fixed pay', why: 'w' }] };
+  const evaluation = { interview: { rounds: [], questions: [] }, gaps: [{ gap: 'Pay', answer: 'They would accept ₹42 lakh fixed.' }] };
+  saveKit('7', { company: 'Lumen Labs', title: 'Engineer', offer, evaluation }, root);
+  const { start, others, likely } = roundsFor({ target: loadTarget('7', root) }, root);
+  assert.equal(start.id, 'pay');
+  assert.equal([...likely, ...others].find((round) => round.id === 'pay').name, 'The call about your offer');
+
+  const { id } = startPractice({ round: 'pay', n: '7' }, root);
+  const ask = (question) => ({ question, follow_up: false, tests: 'pay' });
+  await thinkOfQuestion(id, root, async ({ system, check }) => {
+    assert.match(system, /<the_offer>\nFixed pay: ₹48,00,000 a year[\s\S]+<still_open>\n- Two days from home\n- A higher fixed pay\n<\/still_open>/);
+    assert.doesNotMatch(system, /42/);
+    assert.match(check(ask('Would ₹42 lakh fixed work for you?')), /private pay/);
+    assert.match(check(ask('Could you live with ₹50 lakh?')), /says ₹50 lakh/);
+    assert.equal(check(ask('The base is fixed at ₹48 lakh. What do you think?')), null);
+    return ask('What do you think of the offer?');
+  });
+  const answer = 'I was hoping for more. Honestly I could do 42 lakh if you push me.';
+  await saveAnswer(id, { text: answer }, root);
+  const better = (says) => ({ asks_about: 'how', sentences: [said(says)] });
+  await judgeAnswer(id, root, async ({ check }) => {
+    assert.match(check({ ...feedback, quote: null, stronger: better('I would take ₹42 lakh fixed.') }), /private pay/);
+    const promised = { asks_about: 'them', sentences: [said('You promised me two days from home.', 'Two days from home')] };
+    assert.equal(check({ ...feedback, quote: null, stronger: promised }, 0), null);
+    return { ...feedback, quote: null, stronger: promised };
+  });
+  await nextQuestion(id, root);
+  await thinkOfQuestion(id, root, async ({ check }) => {
+    assert.equal(check(ask('You said 42 lakh. Shall I write that down?')), null, 'what they said themselves is out');
+    return ask('Is that your last word?');
+  });
+  await finish(id, root);
+  const debrief = { move_on: 'no', headline: 'h', ready: [], not_ready: [], improved: [], work_on: [], stories: [], new_story: null };
+  const say = (words, ...answers) => ({ ...debrief, say_better: answers.map((says) => ({ said: words, better: better(says) })) });
+  await writeDebrief(id, root, async ({ schema, check }) => {
+    assert.ok(schema.required.includes('say_better'));
+    assert.match(check(say('I need much more money', 'Which part can move?')), /not in what they said/);
+    assert.match(check(say('I was hoping for more', 'I would take ₹42 lakh fixed.')), /private pay/);
+    const good = say('I was hoping for more', 'The offer has ₹48 lakh fixed. I would like ₹55 lakh, or ₹61 lakh. If that part cannot move, which part can?', '[your reason].');
+    assert.equal(check(good), null);
+    assert.match(check({ ...good, headline: 'You told her too much.' }, 0), /"her" is a guess/);
+    return good;
+  });
+  assert.deepEqual(loadSession(id, root).debrief.say_better, [{ said: 'I was hoping for more', better: 'The offer has ₹48 lakh fixed. I would like ₹55 lakh, or ₹[your number] lakh. If that part cannot move, which part can?' }], 'and one that is all gaps is left out');
+});
+
+test('going over a real interview keeps the day they promised, and writes a thank-you that still has a gap again', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Interview');
+  const day = new Date().toLocaleDateString('en-CA');
+  const later = new Date(Date.now() + 9 * 86_400_000).toLocaleDateString('en-CA');
+  saveKit('7', { company: 'Lumen Labs', title: 'Engineer', interview_on: day, messages: [{ at: new Date().toISOString(), purpose: 'thank_you', channel: 'Email', body: 'Hello,\n\nThank you. I liked [one thing you talked about].' }] }, root);
+  const { id } = startReal({ n: '7', company: '', round: 'manager', date: day, told: 'They asked about search. I promised to send the design note.' }, root);
+  const debrief = { headline: 'It went well.', questions: [{ question: 'How does search work?', said: null, went: 'fair', missing: null, better: null }], they_care_about: [], about_them: [], next_round: [], do_next: ['Send the design note'], thank_you: ['You promised to send the design note.'], hear_by: later, new_story: null };
+  const wrong = [];
+  let started = 0;
+  await debriefReal(id, root, async ({ check }) => { wrong.push(check(debrief), check({ ...debrief, hear_by: '2020-01-01' })); return debrief; }, () => { started += 1; });
+  assert.equal(wrong[0], null);
+  assert.match(wrong[1], /`hear_by` must be a real day from/);
+  const kit = loadKit('7', root);
+  assert.deepEqual([kit.hear_by, kit.review], [later, { on: day, thank_you: debrief.thank_you }]);
+  assert.match(readFileSync(path.join(root, 'data', 'follow-ups.md'), 'utf8'), /next #1 /);
+  assert.deepEqual([listWork(root).map(({ kind, subject, input }) => [kind, subject, input.purpose]), started], [[['message', '7', 'thank_you']], 1]);
+});
+
+test('a question from a real interview is offered once, and the turn keeps who reported it', async (t) => {
+  const root = rootWith(t);
+  const url = 'https://notes.example/a';
+  const entry = (question, more) => ({ question, company: null, rounds: ['behaviour'], tracks: null, source: 'Interview Notes', url, ...more });
+  const library = { questions: [entry('Tell me about a time you changed your mind.'), entry('When was your design rejected?')], reasons: [{ why: 'They told a policy, not an event.', company: null, rounds: ['behaviour'], by: 'a candidate', url }] };
+  const { id } = startPractice({ round: 'behaviour', track: 'backend' }, root);
+  const think = (made, look = () => {}) => thinkOfQuestion(id, root, async (options) => { look(options); return made; }, undefined, library);
+  const made = (question, real) => ({ question, follow_up: false, tests: 't', real });
+  await think(made('Tell me about a time you changed your mind.', 1), ({ system, schema, check }) => {
+    assert.match(system, /1\. Tell me about a time you changed your mind\.\n2\. When was your design rejected\?[\s\S]+They told a policy, not an event\./);
+    assert.ok(schema.required.includes('real'));
+    assert.match(check(made('Who are you?', 3)), /the list goes from 1 to 2/);
+  });
+  assert.deepEqual(loadSession(id, root).turns[0].real, { question: 'Tell me about a time you changed your mind.', company: null, source: 'Interview Notes', url, built: false });
+  await saveAnswer(id, { text: 'it was fine' }, root);
+  await think(made('Tell me about a review of your search service that did not go your way.', 1), ({ system }) => assert.match(system, /<questions_from_real_interviews>\n1\. When was your design rejected\?\n</));
+  await nextQuestion(id, root);
+  assert.deepEqual([loadSession(id, root).turns[1].real.question, loadSession(id, root).turns[1].real.built], ['When was your design rejected?', true]);
+  await saveAnswer(id, { text: 'it was fine' }, root);
+  await think(made('What broke last year?', null), ({ system, schema }) => { // nothing is left to offer, as when there is no library
+    assert.doesNotMatch(system, /questions_from_real_interviews>/);
+    assert.ok(!schema.required.includes('real'));
+  });
+  assert.equal(loadSession(id, root).next.real, null);
+});
+
+test('what was told badly gets better words, and what was never done gets something to build', async (t) => {
+  const root = rootWith(t);
+  const { id } = startPractice({ round: 'projects' }, root);
+  await change(id, () => ({ turns: [{ question: 'How good is the search?', tests: 't', follow_up: false, again: false, answer: 'it was fine', feedback: { ...feedback, stronger: null, score: 2 } }], ended: 'now' }), root);
+  const words = { asks_about: 'them', sentences: [said('My search service is used by 12 teams, with 91% recall.', 'search service used by 12 teams, with 91% recall')] };
+  const badly = { what: 'The recall number', kind: 'told_badly', how: 'Say it out loud three times.', better: words };
+  const never = { what: 'A cost for each search', kind: 'never_done', how: 'Measure what 100 searches cost. An hour.', better: null };
+  const debrief = (...work_on) => ({ move_on: 'no', headline: 'h', ready: [], not_ready: [], improved: [], stories: [], new_story: null, work_on });
+  await writeDebrief(id, root, async ({ check }) => {
+    assert.equal(check(debrief(badly, never), 0), null);
+    assert.match(check(debrief({ ...badly, better: null }), 0), /must hold the words to say/);
+    assert.match(check(debrief({ ...never, better: words }), 0), /never done this, and better words would only be found out/);
+    assert.match(check(debrief({ ...never, how: 'Tell them you care about cost.' }), 0), /something to build or measure/);
+    return debrief(badly, { ...never, better: words });
+  });
+  assert.deepEqual(loadSession(id, root).debrief.work_on.map((w) => w.better), ['My search service is used by 12 teams, with 91% recall.', null]); // never better words, even when the last try still has them
+
+  const real = startReal({ company: 'Lumen Labs', date: '2026-12-10', told: 'They asked what a search costs. I had no number.' }, root);
+  const asked = { question: 'What does a search cost?', said: null, went: 'gap', missing: 'a number', better: words, build: 'Measure what 100 searches cost.' };
+  await debriefReal(real.id, root, async ({ check }) => {
+    const made = { headline: 'h', questions: [asked], they_care_about: [], about_them: [], next_round: [], do_next: [], thank_you: [], hear_by: null, new_story: null };
+    assert.match(check(made, 0), /both `better` and `build`/);
+    return made;
+  });
+  assert.deepEqual([loadSession(real.id, root).debrief.questions[0].better, loadSession(real.id, root).debrief.questions[0].build], [null, asked.build]);
+});
+
+test('after a real interview the next round opens, and starts from what that one showed', async (t) => {
+  const root = rootWith(t);
+  mkdirSync(path.join(root, 'data'));
+  writeFileSync(path.join(root, 'data', 'applications.md'), '| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-12-10 | Lumen Labs | Backend Engineer | 4.4/5 | Interview | x | [007](reports/007-x.md) | | https://a.example/1 |\n');
+  const day = new Date().toLocaleDateString('en-CA');
+  const booked = (round) => saveKit('7', { company: 'Lumen Labs', title: 'Backend Engineer', told_rounds: 'Coding, system design, hiring manager', interview: { on: day, round } }, root);
+  const real = async (about) => {
+    const { id } = startReal({ company: '', date: day, told: 'They asked about queues.', ...about }, root);
+    await change(id, () => ({ debrief: { headline: 'h', questions: [{ question: 'How do you size a queue?', said: null, went: 'gap', missing: 'a number', better: null }], they_care_about: [{ what: 'calm under load', quote: 'we hate pages at night', use: 'The search service.' }], about_them: [], next_round: ['What would you do first here?'], do_next: [], new_story: null } }), root);
+    return id;
+  };
+  booked('design');
+  assert.equal(roundsFor({ target: loadTarget('7', root) }, root).start.id, 'design');
+  // The page of the job and Today point at the same practice: the one for the round that is booked.
+  const [call, open] = ['recruiter', 'design'].map((round) => startPractice({ round, n: '7' }, root).id);
+  await change(call, () => ({ turns: [{ question: 'Why us?' }] }), root);
+  assert.equal(roundsFor({ target: loadTarget('7', root) }, root).carry_on, null);
+  await change(open, () => ({ turns: [{ question: 'How big is it?' }] }), root);
+  assert.equal(roundsFor({ target: loadTarget('7', root) }, root).carry_on, open);
+  const held = await real({ n: '7', round: 'design' });
+  assert.equal(roundsFor({ target: loadTarget('7', root) }, root).start.id, 'manager'); // still the day of the design round, and it is over
+  const next = startPractice({ after: held, n: '7' }, root);
+  assert.equal(next.round, 'manager');
+  await thinkOfQuestion(next.id, root, async ({ system }) => {
+    assert.match(system, /what_the_company_told_them_about_the_rounds>\nCoding, system design, hiring manager\n/);
+    assert.match(system, /System design at Lumen Labs on [\s\S]+How do you size a queue\? \(went: gap, missing: a number\)[\s\S]+cares about: calm under load \("we hate pages at night"\)[\s\S]+Likely to come next: What would you do first here\?/);
+    assert.doesNotMatch(system, /The search service\./); // what to bring up is for them
+    return { question: 'q', follow_up: false, tests: 't' };
+  });
+
+  assert.equal(startPractice({ after: await real({ n: '7', round: null }), n: '7' }, root).round, 'full'); // which round it was is not known, so neither is the next
+  const elsewhere = startPractice({ after: await real({ company: 'Harbour Systems', round: 'coding' }), track: 'backend' }, root);
+  assert.equal(elsewhere.round, 'design');
+  await thinkOfQuestion(elsewhere.id, root, async ({ system }) => { assert.match(system, /at Harbour Systems on/); assert.doesNotMatch(system, /at Lumen Labs on/); return { question: 'q', follow_up: false, tests: 't' }; });
+});

@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { languageFor, levelOf, likelyRounds, nextPattern, roundFor, ROUNDS, roundsIn, startWith, trackOf, TRACKS } from '../../agent/rounds.mjs';
+import { onBreak } from '../../agent/person.mjs';
+
+const ids = (rounds) => rounds.map((round) => round.id);
+
+test('a job title says the kind of work and the level', () => {
+  const titles = {
+    'Senior Backend Engineer': 'backend', 'Frontend Engineer, React': 'frontend', 'Full Stack Developer': 'fullstack', 'Android Engineer': 'mobile', 'Site Reliability Engineer': 'platform',
+    'Data Engineer II': 'data', 'Application Security Engineer': 'security', 'Machine Learning Engineer': 'ai', 'Research Engineer': 'research', 'Forward Deployed Engineer': 'forward', 'Software Engineer': null,
+  };
+  assert.deepEqual(Object.fromEntries(Object.keys(titles).map((title) => [title, trackOf(title)])), titles);
+  assert.deepEqual([levelOf('Software Engineer', 0), levelOf('Software Engineer', 4), levelOf('SDE 1', 4), levelOf('Staff Engineer', 4), levelOf('Member of Technical Staff', 4)], ['early', 'mid', 'early', 'senior', 'mid']);
+});
+
+test('every kind of work has rounds that exist, and pay comes last', () => {
+  for (const track of Object.keys(TRACKS)) for (const level of ['early', 'mid', 'senior']) for (const india of [true, false]) {
+    const likely = likelyRounds({ track, level, india });
+    assert.equal(likely.at(-1).id, 'pay');
+    assert.ok(likely.every((round) => ROUNDS[round.id] && round.from === 'typical'), `${track} ${level}`);
+    assert.ok(likely.every((round) => roundFor(round.id, { track, level }).ask), `${track} ${level}`);
+  }
+});
+
+test('someone coming back from a break practises the first call first, where it comes up', () => {
+  const back = likelyRounds({ track: 'backend', level: 'mid', india: true, away: true });
+  assert.equal(startWith(back).id, 'recruiter');
+  assert.deepEqual(back.slice(1), likelyRounds({ track: 'backend', level: 'mid', india: true }));
+  const dates = (one) => ({ experience: [{ role: 'Career break', dates: one }] });
+  assert.deepEqual(['Since Nov 2022', 'Nov 2022 - Present', 'Jan 2020 - Mar 2021'].map((one) => onBreak(dates(one))), [true, true, false]);
+});
+
+test('for AI work the project round asks about the test cases, a bad result, the cost and whether it needed a model', () => {
+  const { ask, listens } = roundFor('projects', { track: 'ai' });
+  for (const part of [/test cases came from/, /result they did not like/, /100 times the use/, /plain code/]) assert.match(ask, part);
+  assert.match(listens.join(), /test cases/);
+  assert.doesNotMatch(roundFor('projects', { track: 'backend' }).ask, /test cases came from/);
+});
+
+test('what they were told beats everything, then the post and reports, then my guess', () => {
+  const known = { track: 'backend', level: 'mid', india: true };
+  const told = likelyRounds({ ...known, told: '1. Online test on HackerRank\n2. System design with the team\n3. Hiring manager', study: ['Coding', 'Behaviour'] });
+  assert.deepEqual(told.map((round) => [round.id, round.from]), [['test', 'you'], ['design', 'you'], ['manager', 'you'], ['pay', 'typical']]);
+  assert.equal(told[0].said, 'Online test on HackerRank');
+
+  const post = 'You will debug hard incidents and own system design.\n\nOur interview process:\n- A pair programming session\n- System design\n';
+  const likely = likelyRounds({ ...known, post, reports: [{ fact: 'One round was SQL.', source: 'https://example.com/a' }] });
+  assert.deepEqual(ids(likely), ['coding', 'sql', 'design', 'pay']); // "debug" is the work, not a round
+  assert.deepEqual([likely[0].from, likely[1].from, likely[1].link], ['post', 'reports', 'https://example.com/a']);
+});
+
+test('one line names one round, and machine coding depends on the work', () => {
+  assert.deepEqual(ids(roundsIn('Coding round on data structures', 'backend')), ['dsa']);
+  assert.deepEqual(ids(roundsIn('Machine coding', 'backend')), ['lld']);
+  assert.deepEqual(ids(roundsIn('Machine coding', 'frontend')), ['build']);
+  assert.deepEqual(ids(roundsIn('Bar raiser with a director', 'backend')), ['behaviour']);
+  assert.deepEqual(roundsIn('Free lunch and a gym, a team in software-engineering, and time for learning', 'backend'), []);
+  // The names companies give their own rounds.
+  assert.deepEqual(ids(roundsIn('1. Coding\n2. Bug squash\n3. Integration\n4. System design\n5. Experience & goals', 'backend')), ['coding', 'debug', 'design', 'manager']);
+  for (const [line, round] of [['Bug bash with an engineer', 'debug'], ['Re-engineering', 'debug'], ['PR review', 'debug'], ['Integration round', 'coding'], ['A CoderPad session', 'coding'], ['Decomposition', 'design'], ['Googleyness and leadership', 'behaviour']]) assert.deepEqual(ids(roundsIn(line, 'forward')), [round], line);
+});
+
+test('a call with a recruiter is there to practise at every level, and a gap comes up first in it', () => {
+  assert.deepEqual(ids(roundsIn('1. Recruiter screen\n2. System design', 'backend')), ['recruiter', 'design']);
+  for (const level of ['early', 'mid', 'senior']) assert.match(roundFor('recruiter', { track: 'backend', level }).ask, /time with no work, a career break, a layoff or a short job, your first question/);
+});
+
+test('start with the round that is booked, then the next one, then the weakest', () => {
+  const likely = likelyRounds({ track: 'backend', level: 'mid', india: true });
+  assert.deepEqual(ids(likely), ['dsa', 'lld', 'design', 'manager', 'pay']);
+  assert.equal(startWith(likely, { booked: 'manager' }).id, 'manager');
+  assert.equal(startWith(likely).id, 'dsa');
+  assert.deepEqual([startWith(likely).why, startWith(likely, { unnamed: true }).why], ['It usually comes first.', 'They did not say which round it is, so this is my guess.']);
+  // Their message set a day for a round nobody expected.
+  assert.deepEqual(likelyRounds({ track: 'backend', level: 'mid', india: true, booked: 'debug' }).find((round) => round.id === 'debug'), { id: 'debug', from: 'you', said: null, link: null, held: null });
+  assert.equal(startWith(likely, { held: ['dsa'] }).id, 'lld');
+  const all = [{ round: 'dsa', score: 4 }, { round: 'lld', score: 2 }, { round: 'design', score: 3 }, { round: 'manager', score: 4 }];
+  assert.equal(startWith(likely, { practised: all }).id, 'lld');
+  assert.equal(startWith(likely, { practised: [...all, { round: 'lld', score: 4.5 }] }).id, 'design'); // the latest try counts
+});
+
+test('a technique they missed comes back, but not straight away', () => {
+  const [first, second, third] = [nextPattern([], 'mid'), 'sliding window', 'two pointers'];
+  assert.equal(first, 'counting with a hash map');
+  assert.equal(nextPattern([{ pattern: first, works: 'no' }], 'mid'), second);
+  assert.equal(nextPattern([{ pattern: first, works: 'no' }, { pattern: second, works: 'yes' }], 'mid'), first);
+  assert.equal(nextPattern([{ pattern: first, works: 'no_code' }, { pattern: second, works: 'yes' }], 'mid'), third);
+});
+
+test('the editor opens in the language they use', () => {
+  const who = { last: null, cv: '**Languages:** Go, Python, C++', track: 'backend' };
+  assert.equal(languageFor({}, who), 'Go');
+  assert.equal(languageFor({}, { ...who, last: 'Java' }), 'Java');
+  assert.equal(languageFor({ language: 'SQL' }, { ...who, last: 'Java' }), 'SQL');
+  assert.equal(languageFor({ languages: ['TypeScript', 'JavaScript'] }, who), 'TypeScript');
+  assert.equal(languageFor({}, { ...who, cv: 'I like to go places' }), 'Python');
+  assert.equal(languageFor({}, { ...who, cv: '## Work Experience\n\n- Moved 40 services from a Ruby monolith\n\n## Skills\n\nGo, Kotlin, Ruby (reading)' }), 'Go');
+});

@@ -1,0 +1,71 @@
+// Runs inside the page that agent/run-code.mjs opens. Their code can reach only what is in this worker.
+const post = self.postMessage.bind(self);
+const show = (v) => {
+  if (typeof v === 'string') return JSON.stringify(v);
+  if (typeof v === 'function') return 'a function';
+  if (v === null || typeof v !== 'object') return Object.is(v, -0) ? '0' : typeof v === 'bigint' ? `${v}n` : String(v);
+  if (Array.isArray(v)) return `[${v.map(show).join(', ')}]`;
+  if (v instanceof Map || v instanceof Set) return `${v.constructor.name}(${show([...v])})`;
+  if (v instanceof Date || v instanceof RegExp) return String(v);
+  if (v instanceof Error) return `${v.name}: ${v.message}`;
+  return `{ ${Object.entries(v).map(([key, value]) => `${key}: ${show(value)}`).join(', ')} }`.replace('{  }', '{}');
+};
+const short = (text) => (text.length > 300 ? `${text.slice(0, 300)} …` : text);
+
+function same(a, b) {
+  if (typeof a === 'number' && typeof b === 'number') return a === b || Math.abs(a - b) <= Math.max(1e-9, 1e-6 * Math.max(Math.abs(a), Math.abs(b))) || (a !== a && b !== b);
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (a instanceof Map || a instanceof Set || a instanceof Date) return a.constructor === b.constructor && (a instanceof Date ? +a === +b : same([...a], [...b]));
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => key in b && same(a[key], b[key]));
+}
+
+/** Their code and the test share one function, so nothing it declares is there for the next test. */
+async function attempt(source, run) {
+  const printed = [];
+  const say = (...what) => { if (printed.length < 50) printed.push(what.map((v) => (typeof v === 'string' ? v : show(v))).join(' ').slice(0, 500)); };
+  const quiet = { log: say, info: say, warn: say, error: say, debug: say, table: say };
+  const started = performance.now();
+  const done = (rest) => ({ ...rest, printed: printed.join('\n').slice(0, 2000) });
+  try {
+    const value = await (0, eval)(`(async (console, module, exports, theTest) => {${source}\n; return eval(theTest); })\n//# sourceURL=code.js`)(quiet, { exports: {} }, {}, run);
+    return done({ value, ms: Math.round(performance.now() - started) });
+  } catch (error) {
+    return done({ error: short(error instanceof Error ? `${error.name}: ${error.message}` : show(error)), line: Number(error?.stack?.match(/code\.js:(\d+)/)?.[1]) || undefined });
+  }
+}
+
+async function script({ code, solution }, { run, expect }, started) {
+  let wanted;
+  if (solution === null) {
+    try { wanted = { value: expect === null ? undefined : (0, eval)(`(${expect})`) }; } catch (error) { return { ok: false, broken: `\`expect\` cannot be read: ${error.message}` }; }
+  } else {
+    wanted = await attempt(solution, run);
+    if ('error' in wanted) return { ok: false, broken: wanted.error };
+  }
+  started(wanted.ms);
+  const { value, ...got } = await attempt(code, run);
+  const anything = solution === null && expect === null;
+  const result = { ...got, ...(!anything && { should: short(show(wanted.value)) }) };
+  return 'error' in got ? { ...result, ok: false } : { ...result, got: short(show(value)), ok: anything || same(value, wanted.value) };
+}
+
+self.onmessage = async ({ data: { job, from } }) => {
+  let one = (test, started) => script(job, test, started);
+  if (job.language === 'Python' || job.language === 'SQL') {
+    const { loadPyodide } = await import('/pyodide.mjs');
+    const python = await loadPyodide({ indexURL: `${location.origin}/` });
+    python.runPython(await (await fetch('/cases.py')).text());
+    const call = python.globals.get('one');
+    one = (test, started) => JSON.parse(call(job.language, job.code, job.solution ?? undefined, test.run, test.expect ?? undefined, started));
+  }
+  post({ next: from });
+  for (let i = from; i < job.cases.length; i += 1) {
+    try {
+      post({ i, result: await one(job.cases[i], (right = 0) => post({ next: i, right })) });
+    } catch (error) { // an answer that cannot be shown or compared, such as an object that holds itself
+      post({ i, result: { ok: false, error: short(String(error.message).trim().split('\n').at(-1)) } });
+    }
+  }
+};

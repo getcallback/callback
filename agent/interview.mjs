@@ -1,0 +1,414 @@
+/**
+ * Interview practice, plans and debriefs. Each one is a file in data/interviews/, saved at every
+ * step, so a closed window or a used-up Claude account loses nothing: the app only reads the file.
+ *
+ * kind: practice (questions and answers with the agent), real (what happened in a real interview)
+ * or plan (the days before one).
+ */
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { openSync, readdirSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { acquireDirLock, releaseOrWarn } from '../engine/lib/dir-lock.mjs';
+import { localToday } from '../engine/lib/local-today.mjs';
+import { parseStories, splitStoryBlocks, STORY_FIELDS } from '../engine/lib/story-bank.mjs';
+import { loadApplications } from './applications.mjs';
+import { flat, saysNothing } from './grounding.mjs';
+import { loadPost } from './job-reads.mjs';
+import { loadLibrary, reported, turnedDown } from './library.mjs';
+import { loadKit, readJson, readText, writeWhole } from './kits.mjs';
+import { approvedCv, history, onBreak, readProfile } from './person.mjs';
+import { checksFor, runTests } from './interview-code.mjs';
+import { payToAsk } from './offer.mjs';
+import { languageFor, languagesFor, levelOf, likelyRounds, ROUNDS, roundFor, startWith, trackOf, TRACKS } from './rounds.mjs';
+import { byQuestion } from '../web/src/lib/interviews/words.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+export { LANGUAGES, languagesFor, ROUNDS, roundFor, roundsIn, TRACKS } from './rounds.mjs';
+
+/* Files */
+
+const ID = /^[\w-]{1,60}$/;
+const dir = (root) => path.join(root ?? getCallbackRoot(), 'data', 'interviews');
+const fileOf = (id, root) => path.join(dir(root), `${id}.json`);
+
+/** An earlier version kept the "[]" or "null" Claude wrote for nothing, and showed it. */
+const cleaned = (turn) => (turn.feedback ? { ...turn, feedback: Object.fromEntries(Object.entries(turn.feedback).map(([part, value]) => [part, saysNothing(value) ? null : value])) } : turn);
+
+export function loadSession(id, root) {
+  const session = ID.test(id) ? readJson(fileOf(id, root)) : null;
+  return session?.turns ? { ...session, turns: session.turns.map(cleaned) } : session;
+}
+
+function save(session, root) {
+  writeWhole(fileOf(session.id, root), JSON.stringify(session, null, 1));
+  return session;
+}
+
+/** Read, change and write as one step. The app and two answers from Claude write the same file, and none may undo another. */
+export async function change(id, edit, root) {
+  const lock = await acquireDirLock(`${fileOf(id, root)}.lock`, { timeoutMs: 5_000, retryMs: 20, staleMs: 30_000, createParent: true });
+  try {
+    const session = loadSession(id, root);
+    return session && save({ ...session, ...edit(session) }, root);
+  } finally {
+    releaseOrWarn(lock);
+  }
+}
+
+export function listSessions(root) {
+  let names;
+  try {
+    names = readdirSync(dir(root));
+  } catch (err) {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  }
+  return names.filter((name) => name.endsWith('.json')).map((name) => loadSession(name.slice(0, -5), root)).sort((a, b) => b.at.localeCompare(a.at));
+}
+
+/**
+ * The round that is ahead with a company: the one their message named, or else the one they made a plan for.
+ * It is ahead until they tell me how it went, even on its own day. One they gave no name to may have been that one.
+ */
+function roundAhead(sessions, { round, on } = {}) {
+  const over = (one, day) => sessions.some((s) => s.kind === 'real' && s.date >= day && [one, null, 'full'].includes(s.round));
+  if (round && round !== 'full' && on >= localToday() && !over(round, on)) return round;
+  return sessions.findLast((s) => s.kind === 'plan' && s.date >= localToday() && !over(s.round, s.date))?.round ?? null;
+}
+
+/**
+ * The practice to carry on with for each application: the newest they stopped partway, when it is for the round that is ahead.
+ * With no such round known, it is any since the last interview they told me about. One that never got its first question has nothing to carry on with.
+ * @param {object[]} sessions newest first
+ * @param {{ n: string, interview_round?: string | null, interview_on?: string | null }[]} applications
+ */
+export function halfDone(sessions, applications = []) {
+  const found = [...new Set(sessions.flatMap((s) => s.job?.n ?? []).map(String))].map((n) => {
+    const mine = sessions.filter((s) => String(s.job?.n) === n);
+    const { interview_round: round, interview_on: on } = applications.find((a) => a.n === n) ?? {};
+    const ahead = roundAhead(mine, { round, on });
+    const met = mine.findIndex((s) => s.kind === 'real');
+    const open = (ahead || met < 0 ? mine : mine.slice(0, met)).find((s) => s.kind === 'practice' && !s.ended && s.turns.length && (!ahead || s.round === ahead));
+    return [n, open?.id];
+  });
+  return new Map(found.filter(([, id]) => id));
+}
+
+export function removeSession(id, root) {
+  if (!loadSession(id, root)) return false;
+  rmSync(fileOf(id, root));
+  return true;
+}
+
+/* Scores */
+
+const WEIGHTS = { answered: 0.4, proof: 0.35, structure: 0.15, length: 0.1 };
+
+/** An answer that misses the question cannot be rescued by being well told. */
+export function answerScore(scores) {
+  const total = Object.entries(WEIGHTS).reduce((sum, [part, weight]) => sum + scores[part] * weight, 0);
+  return Math.round(Math.min(total, scores.answered + 0.9) * 10) / 10;
+}
+
+const BETWEEN = { no: [0, 2.9], close: [3, 3.9], yes: [4, 5] };
+/** How a session went: the last try at each question counts, and the debrief has the last word. */
+export function sessionScore({ turns = [], debrief }) {
+  const last = byQuestion(turns.filter((turn) => turn.feedback)).map((tries) => tries.at(-1).feedback.score);
+  if (!last.length) return null;
+  const [least, most] = BETWEEN[debrief?.move_on] ?? [0, 5];
+  return Math.min(most, Math.max(least, Math.round((last.reduce((a, b) => a + b, 0) / last.length) * 10) / 10));
+}
+
+/* What the agent knows */
+
+// An hour is no claim: "2:50", "3 am", "2 in the morning".
+const HOUR = String.raw`\d{1,2}:\d{2}(?::\d{2})?(?:\s?[ap]\.?m\b)?|\d{1,2}(?:\s?[ap]\.?m\b|\s?o['’]clock\b| (?:in the (?:early )?(?:morning|afternoon|evening)|at night)\b)`;
+// "1 in 9" is one figure, and the number in "GPT-4", "p99" or "k8s" is part of a name.
+const FIGURE = String.raw`(?:\d+ (?:in|out of) (?=\d))?\$?\d(?:[\d,.]*\d)?[%+]?[a-z]*`;
+const NUMBER = new RegExp(String.raw`(?<![\p{L}\d.,:]|\p{L}-)(?:(?<hour>${HOUR})|(?<figure>${FIGURE})(?:[ -]+(?!(?:an?|and|at|by|for|from|in|is|it|of|on|or|per|the|to|was|with)\b)[a-z]+)?)`, 'giu');
+export const TO_CONFIRM = '[number to confirm]';
+
+/** `story` with `tell` in place of each number their CV does not have next to the same word. */
+function eachUnconfirmed(story, known, tell) {
+  const facts = flat(known);
+  const has = (found) => new RegExp(`(?<!\\d[.,]?)${flat(found).replace(/[$+.]/g, '\\$&')}(?!\\d)`).test(facts);
+  return story.replace(NUMBER, (found, ...rest) => { const { hour, figure } = rest.at(-1); return hour || has(found) ? found : tell(found, figure); });
+}
+
+/** Numbers in `story` that their CV does not have next to the same word. */
+export function unconfirmedNumbers(story, known) {
+  const found = new Set();
+  eachUnconfirmed(story, known, (whole) => { found.add(whole); return whole; });
+  return [...found];
+}
+
+/** Text that is safe to hand to a model writing answers: a number only the story has is taken out. */
+export const withoutUnconfirmed = (story, known) => eachUnconfirmed(story, known, (whole, figure) => TO_CONFIRM + whole.slice(figure.length));
+
+const storyFile = (root) => path.join(root ?? getCallbackRoot(), 'interview-prep', 'story-bank.md');
+
+export function loadStories(root) {
+  const known = history(root);
+  return parseStories(readText(storyFile(root))).map(({ line, ...story }) => ({
+    ...story, unconfirmed: unconfirmedNumbers(['title', 'situation', 'task', 'action', 'result', 'reflection'].map((part) => story[part]).join('\n'), known),
+  }));
+}
+
+export const practicePlan = (root) => readText(path.join(root ?? getCallbackRoot(), 'interview-prep', 'practice-plan.md'));
+
+function reportSection(n, letter, root) {
+  const folder = path.join(root ?? getCallbackRoot(), 'reports');
+  let names = [];
+  try {
+    names = readdirSync(folder);
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+  }
+  const name = names.find((file) => file.startsWith(`${String(n).padStart(3, '0')}-`));
+  const section = name && readText(path.join(folder, name)).split(/^(?=## )/m).find((part) => part.startsWith(`## ${letter}`));
+  // The old table of stories is eight columns wide and repeats the story bank.
+  return section ? section.split('\n').slice(1).filter((line) => !line.startsWith('|')).join('\n').trim() : '';
+}
+
+/** The kind of work they look for, and how far along they are. */
+function person() {
+  const { candidate, target_roles: roles, location } = readProfile();
+  return { track: (roles?.primary ?? []).map(trackOf).find(Boolean) ?? 'backend', years: candidate?.years_of_experience ?? 3, india: /^india$/i.test(location?.country ?? ''), away: onBreak(approvedCv()) };
+}
+
+/** Who they are when there is no job: the kind of work they picked now, picked last time, or look for. */
+function someone(track, root) {
+  const me = person();
+  return { track: [track, listSessions(root).find((s) => s.kind === 'practice' && !s.job)?.track].find((id) => TRACKS[id]) ?? me.track, level: levelOf('', me.years) };
+}
+
+/** One application, with everything known about its interviews. `n` is the report number. */
+export function loadTarget(n, root) {
+  const entry = loadApplications(root).find((application) => application.n === String(Number.parseInt(n, 10)));
+  if (!entry) return null;
+  const kit = loadKit(entry.n, root);
+  const { track, years } = person();
+  const next = kit?.interview;
+  return {
+    // The round their own message named, until its day has passed.
+    booked: next?.on >= localToday() && next.round !== 'full' ? next.round : null,
+    booked_on: next?.on ?? null, unnamed: next?.on >= localToday() && !next.round,
+    // What they corrected, then what the title says. A plain "Software Engineer" is the work they look for.
+    track: kit?.track ?? trackOf(entry.title) ?? track, level: levelOf(entry.title, years), told_rounds: kit?.told_rounds ?? '',
+    n: entry.n, job_id: entry.job_id, company: entry.company, title: entry.title, status: entry.status,
+    rounds: kit?.evaluation?.interview.rounds ?? [], questions: kit?.evaluation?.interview.questions ?? [], gaps: kit?.evaluation?.gaps ?? [],
+    // An offer I have read, for the call about it, and a test I have checked, for the talk about it.
+    offer: /^offer$/i.test(entry.status) && kit?.offer ? { text: kit.offer.text, open: [...kit.offer.promised.filter((p) => p.state !== 'in the offer').map((p) => p.promise), ...(kit.offer.settle ?? []).map((s) => s.what)] } : null,
+    asks: payToAsk(kit, entry.row, root),
+    test: kit?.test?.check ? { brief: kit.test.brief, ...kit.test.check } : null,
+    research: kit?.research ?? null, notes: kit?.evaluation ? '' : reportSection(entry.n, 'F)', root), post: (entry.job_id && loadPost(entry.job_id, root)) || '',
+  };
+}
+
+/** The rounds to practise: the likely ones in order with where I learned each, all the others, and the one to start with. For a job, or for a kind of work. */
+export function roundsFor({ target = null, track = null }, root) {
+  const who = target ?? someone(track, root);
+  const mine = listSessions(root).filter((s) => !target || s.job?.n === target.n).reverse();
+  const booked = target && roundAhead(mine.toReversed(), { round: target.booked, on: target.booked_on });
+  const carry = target && mine.find((s) => s.id === halfDone(mine.toReversed(), [{ n: target.n, interview_round: target.booked, interview_on: target.booked_on }]).get(target.n));
+  const held = mine.filter((s) => target && s.kind === 'real' && s.round && s.round !== 'full').map((s) => ({ id: s.round, date: s.date }));
+  const practised = mine.filter((s) => s.kind === 'practice' && s.ended).map((s) => ({ round: s.round, score: sessionScore(s) })).filter((s) => s.score !== null);
+  const { india, away } = person();
+  const likely = likelyRounds({ ...who, india, away, held, told: who.told_rounds, study: target?.rounds, reports: target?.research?.interviews });
+  const theirs = { last: lastLanguage(root), cv: history(root), track: who.track };
+  const library = loadLibrary();
+  const show = (id) => {
+    const { ask, who: _, ...about } = roundFor(id, { ...who, offer: target?.offer });
+    // An invented problem trains a technique in these rounds, so no reported question goes in.
+    const round = { ...about, reported: !about.patterns && reported({ round: id, track: who.track, company: target?.company }, library).length > 0, turned_down: turnedDown({ round: id, company: target?.company }, library) };
+    return round.code ? { ...round, language: languageFor(round, theirs), languages: languagesFor(round) } : round;
+  };
+  const start = target?.offer ? { id: 'pay', why: 'They made you an offer, so this is the talk that is left.' } : carry && !booked ? { id: carry.round, why: 'You stopped partway through it.' } : startWith(likely, { booked, unnamed: target?.unnamed, held: held.map((round) => round.id), practised });
+  return {
+    track: who.track, level: who.level, likely: likely.map((round) => ({ ...round, ...show(round.id) })), others: Object.keys(ROUNDS).filter((id) => !likely.some((round) => round.id === id)).map(show),
+    start, carry_on: carry?.round === start.id ? carry.id : null,
+  };
+}
+
+/** The round to practise after a real interview. When they did not say which one it was and none is booked, I cannot tell what comes next, so it is a mix of everything. */
+function roundAfter({ round, date, job, track, level }, root) {
+  const target = job.n && loadTarget(job.n, root);
+  if ((!round || round === 'full') && !(target?.booked && target.booked_on > date)) return 'full';
+  if (target) return roundsFor({ target }, root).start.id;
+  return startWith(likelyRounds({ ...person(), track, level, held: [{ id: round, date }] }), { held: [round] }).id;
+}
+
+/* What is running */
+
+const LONGEST_MS = 12 * 60_000;
+export const mark = (pid) => ({ pid, at: new Date().toISOString() });
+
+function running(work, now) {
+  if (!work || now - Date.parse(work.at) > LONGEST_MS) return false;
+  try {
+    process.kill(work.pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
+  }
+}
+
+/** The name their stories have for one a debrief offered, or null. The source holds the session, so a new title does not lose it. An earlier version saved only the title. */
+function keptAs({ id, debrief }, root) {
+  const stories = debrief?.new_story ? loadStories(root) : [];
+  return (stories.find((story) => story.source.includes(id)) ?? stories.find((story) => story.title === titleLine(debrief.new_story.title)))?.title ?? null;
+}
+
+/** The session as the app shows it: what is running now, and what stopped before it finished. */
+export function viewSession(session, root) {
+  const now = Date.now();
+  const working = {};
+  const problems = { ...session.problems };
+  for (const [name, work] of Object.entries(session.working)) {
+    working[name] = running(work, now);
+    if (work && !working[name]) problems[name] = { limit: false, message: 'I stopped before I finished.' };
+  }
+  // The tests and the interviewer's own solution stay here. `runs` is the language I can run their answer in.
+  const turns = session.turns?.map(({ checks: _, ...turn }, i) => ({ ...turn, runs: checksFor(session.turns, i).language }));
+  return { ...session, ...(turns && { turns, next: session.next && { question: session.next.question } }), working, problems, score: sessionScore(session), kept: keptAs(session, root) };
+}
+
+/* What the app asks for. These return at once; the caller starts the steps that follow. */
+
+export const freshTurn = ({ question, tests, follow_up, shown = null, pattern = null, checks = null, real = null }, again = false) => ({ question, real, shown, pattern, tests, checks, follow_up, again, asked_at: new Date().toISOString(), answer: null, code: null, seconds: null, spent: null, feedback: null });
+
+const newId = () => `${localToday()}-${randomBytes(3).toString('hex')}`;
+const jobOf = (target) => target && { n: target.n, company: target.company, title: target.title };
+
+const lastLanguage = (root) => listSessions(root).flatMap((s) => s.turns ?? []).findLast((t) => t.code && t.code.language !== 'SQL')?.code.language;
+
+/** `story` is the title of a saved story they want to practise telling. `track` is the kind of work, when there is no job. `write` is the language they picked for code. `after` is the real interview it follows, in place of a round. */
+export function startPractice({ round: picked, after = null, n = null, story = null, track = null, write = null }, root) {
+  const held = after && loadSession(after, root);
+  const round = held ? roundAfter(held, root) : picked;
+  if (!ROUNDS[round]) throw new Error('Pick a round to practise.');
+  const target = n ? loadTarget(n, root) : null;
+  if (n && !target) throw new Error('That application is no longer on your list.');
+  if (round === 'full' && !target) throw new Error('The whole interview needs a job. Pick one, or pick a single round.');
+  const who = target ? { track: target.track, level: target.level, ...(round === 'pay' && target.offer && { offer: true }) } : someone(track, root);
+  const { code, ...rules } = roundFor(round, who);
+  const language = !code ? null : languagesFor(rules).includes(write) ? write : languageFor(rules, { last: lastLanguage(root), cv: history(root), track: who.track });
+  return save({ id: newId(), kind: 'practice', at: new Date().toISOString(), round, ...who, language, story, ...(held && { after }), job: jobOf(target), turns: [], next: null, wants_next: true, ended: null, debrief: null, working: {}, problems: {} }, root);
+}
+
+/** `seconds` they spoke for, and `spent` on the question in all. `code` is { language, text }. */
+export function saveAnswer(id, { text: said, seconds = null, spent = null, code = null }, root) {
+  return change(id, (s) => ({ turns: s.turns.map((t, i) => (i === s.turns.length - 1 ? { ...t, answer: said, seconds, spent, code } : t)), next: null, ...(code && { language: code.language }) }), root);
+}
+
+/** Run what they have so far on the examples on the screen. Nothing is saved. Null when I cannot run that language here. */
+export async function runExamples(id, { language, text }, root) {
+  const { turns } = loadSession(id, root);
+  const checks = checksFor(turns, turns.length - 1);
+  if (language !== checks.language) return null;
+  const { runCases } = await import('./run-code.mjs'); // only here, so opening the app does not load a browser
+  return runTests(text, { ...checks, cases: checks.cases.filter((test) => test.shown) }, runCases);
+}
+
+/** Show the next question, or note that they are waiting for it. */
+export const nextQuestion = (id, root) => change(id, (s) => (s.next ? { turns: [...s.turns, freshTurn(s.next)], next: null } : { wants_next: true }), root);
+export const answerAgain = (id, root) => change(id, (s) => ({ turns: [...s.turns, freshTurn(s.turns.at(-1), true)] }), root);
+export const finish = (id, root) => change(id, (s) => ({ ended: new Date().toISOString(), turns: s.turns.filter((t) => t.feedback), next: null, wants_next: false }), root);
+
+export function startReal({ n = null, company = '', round = null, date, told }, root) {
+  const target = n ? loadTarget(n, root) : null;
+  const { track, level } = target ?? someone(null, root);
+  if (!target && !company.trim()) throw new Error('Say which company it was.');
+  return save({ id: newId(), kind: 'real', at: new Date().toISOString(), date, round: ROUNDS[round] ? round : null, track, level, told, job: jobOf(target) ?? { n: null, company: company.trim(), title: '' }, debrief: null, working: {}, problems: {} }, root);
+}
+
+export const planId = (n) => `plan-${String(n).padStart(3, '0')}`;
+
+export function startPlan({ n, date, round, hours, notes = '' }, root) {
+  const target = loadTarget(n, root);
+  if (!target) throw new Error('That application is no longer on your list.');
+  const id = planId(target.n);
+  return save({ plan: null, ...loadSession(id, root), id, kind: 'plan', at: new Date().toISOString(), job: jobOf(target), date, round, hours, notes, working: {}, problems: {} }, root);
+}
+
+/* The story bank is theirs. Only the two buttons that say so write to it. */
+
+const oneLine = (value) => value.replace(/\s*\n\s*/g, ' ').trim();
+const writeStories = (content, root) => writeWhole(storyFile(root), content);
+
+/** One story in the file: its lines, and where it starts and ends in them. */
+function findStory(title, root) {
+  const content = readText(storyFile(root));
+  const block = splitStoryBlocks(content).blocks.find((b) => b.title === title);
+  if (!block) return null;
+  const lines = content.split('\n');
+  const end = lines.findIndex((line, i) => i >= block.line && /^(?:#{1,3}\s|\s*\|)/.test(line));
+  return { block, lines, last: end < 0 ? lines.length : end };
+}
+const hasStory = (title, root) => parseStories(readText(storyFile(root))).some((story) => story.title === title);
+
+/** Change one part of one story, and nothing else in the file. */
+export function editStory({ title, part, text: value }, root) {
+  const label = STORY_FIELDS[part]?.[0];
+  if (!label || part === 'source' || part === 'tags' || !oneLine(value)) return false;
+  const found = findStory(title, root);
+  if (!found) return false;
+  const { block, lines, last } = found;
+  const at = lines.findIndex((line, i) => i >= block.line && i < last && STORY_FIELDS[part].some((name) => line.trimStart().startsWith(`**${name}:**`)));
+  const line = `**${label}:** ${oneLine(value)}`;
+  if (at >= 0) lines[at] = line;
+  else lines.splice(block.line, 0, line);
+  writeStories(lines.join('\n'), root);
+  return true;
+}
+
+/** Square brackets mark the theme in front of a title, so a title has none. */
+const titleLine = (text) => oneLine(text).replace(/[[\]]/g, '');
+
+/** Give a story another title. Resolves to the title it has now, or null when it is gone or another story has that title. */
+export function renameStory(title, to, root) {
+  const found = findStory(title, root);
+  const next = titleLine(to);
+  if (!found || !next || (next !== title && hasStory(next, root))) return null;
+  const { block, lines } = found;
+  lines[block.line - 1] = `### ${block.theme ? `[${block.theme}] ` : ''}${next}`;
+  writeStories(lines.join('\n'), root);
+  return next;
+}
+
+export function removeStory(title, root) {
+  const found = findStory(title, root);
+  if (!found) return false;
+  found.lines.splice(found.block.line - 1, found.last - found.block.line + 1);
+  writeStories(found.lines.join('\n'), root);
+  return true;
+}
+
+/** Resolves to the title it was kept under, or null when another story has that title. */
+export function addStory(story, source, root) {
+  const content = readText(storyFile(root));
+  const title = titleLine(story.title);
+  if (hasStory(title, root)) return null;
+  const start = content || readText(path.join(HERE, '..', 'templates', 'story-bank.template.md'));
+  const block = [
+    `### [${titleLine(story.theme)}] ${title}`, `**Source:** ${oneLine(source)}`, `**S (Situation):** ${oneLine(story.situation)}`, `**T (Task):** ${oneLine(story.task)}`,
+    `**A (Action):** ${oneLine(story.action)}`, `**R (Result):** ${oneLine(story.result)}`, `**Reflection:** ${oneLine(story.reflection)}`, `**Best for questions about:** ${oneLine(story.good_for)}`,
+  ].join('\n');
+  writeStories(`${start.trimEnd()}\n\n${block}\n`, root);
+  return title;
+}
+
+/* A step runs in its own process, so it finishes even if the app is closed. */
+
+/** @param {('question' | 'feedback' | 'debrief' | 'plan')[]} names */
+export async function startSteps(id, names, root = getCallbackRoot()) {
+  const log = openSync(path.join(dir(root), 'steps.log'), 'a');
+  const child = spawn(process.execPath, [path.join(HERE, 'interview-ai.mjs'), id, ...names], { cwd: root, detached: true, stdio: ['ignore', log, log] });
+  child.unref();
+  return change(id, (s) => ({ working: { ...s.working, ...Object.fromEntries(names.map((name) => [name, mark(child.pid)])) }, problems: { ...s.problems, ...Object.fromEntries(names.map((name) => [name, null])) } }), root);
+}
+

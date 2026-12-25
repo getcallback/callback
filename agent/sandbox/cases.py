@@ -1,0 +1,107 @@
+"""One test in Python or SQL, run inside the page. worker.js calls one() and gets JSON back."""
+import ast
+import io
+import json
+import math
+import re
+import sqlite3
+import sys
+import time
+import traceback
+import types
+from collections import deque
+
+
+class Printed(io.StringIO):
+    """What their code prints, kept short so a loop that prints for ever cannot fill the memory."""
+
+    def write(self, text):
+        return super().write(text[:max(0, 2000 - self.tell())]) and len(text)
+
+
+def same(a, b):
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a is b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return a == b or math.isclose(a, b, rel_tol=1e-6, abs_tol=1e-9) or (a != a and b != b)
+    if isinstance(a, (list, tuple, deque)) and isinstance(b, (list, tuple, deque)):
+        return len(a) == len(b) and all(map(same, a, b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(same(a[key], b[key]) for key in a)
+    return a == b
+
+
+def python(source, run):
+    """Run their code, then the test after it. The value of the test's last line is the answer."""
+    module = sys.modules['answer'] = types.ModuleType('answer')
+    exec(compile(source, 'code.py', 'exec'), module.__dict__)
+    tree = ast.parse(run)
+    last = tree.body.pop() if tree.body and isinstance(tree.body[-1], ast.Expr) else None
+    exec(compile(tree, 'test.py', 'exec'), module.__dict__)
+    return eval(compile(ast.Expression(last.value), 'test.py', 'eval'), module.__dict__) if last else None
+
+
+def sql(source, tables):
+    """The rows of the last statement that gives any."""
+    base = sqlite3.connect(':memory:')
+    base.executescript(tables)
+    rows, statement = None, ''
+    for piece in [*re.split(r'(?<=;)', source), ';']:
+        statement += piece
+        if sqlite3.complete_statement(statement):
+            cursor = base.execute(statement)
+            rows = [list(row) for row in cursor] if cursor.description else rows
+            statement = ''
+    return rows
+
+
+def in_order(source):
+    """Does the query itself promise an order? One inside brackets does not count."""
+    while (flat := re.sub(r'\([^()]*\)', '', source)) != source:
+        source = flat
+    return bool(re.search(r'\border\s+by\b', source, re.I))
+
+
+def show(value, language):
+    text = json.dumps(value, ensure_ascii=False) if language == 'SQL' else repr(value)
+    return text if len(text) <= 300 else text[:300] + ' …'
+
+
+def attempt(source, run, language):
+    printed, out = Printed(), sys.stdout
+    sys.stdout = printed
+    started = time.perf_counter()
+    try:
+        value = (sql if language == 'SQL' else python)(source, run)
+        return {'value': value, 'ms': round((time.perf_counter() - started) * 1000), 'printed': printed.getvalue()}
+    except BaseException as error:  # SystemExit too: exit() in their code must not end the page
+        lines = [frame.lineno for frame in traceback.extract_tb(error.__traceback__) if frame.filename == 'code.py']
+        line = error.lineno if isinstance(error, SyntaxError) and error.filename == 'code.py' else lines[-1] if lines else None
+        said = error.msg if isinstance(error, SyntaxError) else str(error)
+        return {'error': f'{type(error).__name__}: {said}'.removesuffix(': ')[:300], 'line': line, 'printed': printed.getvalue()}
+    finally:
+        sys.stdout = out
+
+
+def one(language, code, solution, run, expect, started):
+    if solution is None:
+        try:
+            wanted = {'value': None if expect is None else json.loads(expect) if language == 'SQL' else eval(expect, {})}
+        except Exception as error:
+            return json.dumps({'ok': False, 'broken': f'`expect` cannot be read: {error}'})
+    else:
+        wanted = attempt(solution, run, language)
+        if 'error' in wanted:
+            return json.dumps({'ok': False, 'broken': wanted['error']})
+    started(wanted.get('ms', 0))
+    got = attempt(code, run, language)
+    anything = solution is None and expect is None
+    result = {key: got[key] for key in ('error', 'line', 'ms', 'printed') if got.get(key)}
+    if not anything:
+        result['should'] = show(wanted['value'], language)
+    if 'error' in got:
+        return json.dumps({**result, 'ok': False})
+    a, b = got['value'], wanted['value']
+    if language == 'SQL' and a and b and not in_order(solution or code):
+        a, b = sorted(a, key=repr), sorted(b, key=repr)
+    return json.dumps({**result, 'got': show(got['value'], language), 'ok': anything or same(a, b)})
