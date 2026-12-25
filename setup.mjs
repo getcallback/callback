@@ -219,6 +219,11 @@ let cut = false;
 /** Ctrl+C or a closed window ends the step that is running, and what worked is put back before this ends too. */
 const holdOn = () => { for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => { cut = true; stepping?.kill('SIGKILL'); }); };
 
+/** Work that runs would lose the parts it needs, and it goes on when the app is gone. What it was on is saved, and begins again once the app is back. */
+async function endWork() {
+  if (existsSync(path.join(HERE, PARTS[0]))) await import('./agent/work.mjs').then(async ({ pauseWork }) => pauseWork(await personalFolder())).catch(() => {});
+}
+
 function setAside(parts) {
   holdOn();
   if (!busy()) remember({ by: process.pid }); // the version that called this one may be too old to say so itself
@@ -370,8 +375,7 @@ async function install() {
 
   if (state.before) env.PLAYWRIGHT_SKIP_BROWSER_GC = '1'; // the version before may need its own browser again
   if (dry) env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = '1'; // it goes into a folder other programs share
-  // Work that runs would lose the parts it needs. It begins again from what is saved, once the app is back. With nothing here yet, nothing runs.
-  if (!dry && existsSync(path.join(HERE, PARTS[0]))) await import('./agent/work.mjs').then(async ({ pauseWork }) => pauseWork(await personalFolder())).catch(() => {});
+  if (!dry) await endWork();
   setAside(state.before ? PARTS : PARTS.slice(0, 1)); // the same version keeps its build
   await step(['Getting the parts Callback is built from', 'Got the parts'], 'about a minute', 'npm', ['ci', '--no-audit', '--no-fund']);
   await step(['Building the app', 'Built the app'], 'about a minute', process.execPath, [SERVICE, 'prepare']);
@@ -451,6 +455,7 @@ async function uninstall() {
     rmSync(morning);
   }
   await stopRunning();
+  await endWork();
   // Playwright shares its browsers between programs and knows who uses which, so it does this itself, while it is still here.
   const gone = browser && spawnSync(process.execPath, [PLAYWRIGHT, 'uninstall'], { cwd: HERE, env }).status === 0;
   try { rmdirSync(path.join(homedir(), ...(MAC ? ['Library', 'Preferences'] : ['.config']), 'nextjs-nodejs')); } catch { /* Next.js makes this empty folder. Not empty means that another program uses it */ }

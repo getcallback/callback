@@ -8,6 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { nodeFloor } from '../../engine/lib/node-floor.mjs';
 import { inTheWay, taken, whatToDo } from '../../setup.mjs';
+import { addWork, listWork, pauseWork } from '../../agent/work.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -192,6 +193,23 @@ test('after a power cut, starting at login brings back the version that worked, 
   git('fetch', '-q');
   assert.notEqual(git('rev-parse', '@{upstream}'), newer, 'git goes on as before');
   assert.deepEqual(JSON.parse(readFileSync(file('.callback/setup.json'), 'utf8')), { before: null, moving: null, by: null });
+});
+
+test('removing it ends the work that runs, and keeps what it was on', UNIX, async (t) => {
+  const { app, env, setup } = published(t, OFFICIAL);
+  const mine = env.CALLBACK_ROOT;
+  for (const name of ['js-yaml', 'dotenv']) cpSync(path.join(ROOT, 'node_modules', name), path.join(app, 'node_modules', name), { recursive: true }); // what agent/work.mjs needs
+  addWork({ kind: 'cv', subject: 'a' }, mine);
+  const code = `import { runQueue } from './agent/work.mjs'; await runQueue(() => new Promise((go) => setTimeout(go, 60_000)), ${JSON.stringify(mine)}); // work.mjs`;
+  const worker = spawn(process.execPath, ['--input-type=module', '-e', code], { cwd: app, env, detached: true, stdio: 'ignore' });
+  t.after(() => pauseWork(mine));
+  while (listWork(mine)[0].status !== 'running') await new Promise((go) => setTimeout(go, 50));
+  const ended = new Promise((go) => { worker.once('exit', () => go(true)); setTimeout(go, 20_000, false).unref(); });
+  const { status, stderr } = setup('--uninstall');
+  assert.equal(status, 0, stderr);
+  assert.ok(!existsSync(path.join(app, 'node_modules')));
+  assert.equal(await ended, true, 'it does not work on for an app that is gone');
+  assert.equal(listWork(mine)[0].status, 'queued');
 });
 
 // Never with --yes: on a computer where Node and curl are in one folder, that would run the real installer.
