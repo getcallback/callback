@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<!-- callback-template
+name: One Page
+version: 1.0.0
+sections: all
+-->
+<html lang="{{LANG}}">
+<head>
+<meta charset="UTF-8">
+<title>{{NAME}} — CV</title>
+<style>
+  /* ── One Page ────────────────────────────────────────────────────────────
+     A dense single page for candidates with more proof than space. Role,
+     employer and dates share one line, every bullet runs the full width, and
+     bold carries the proof, so the page can be read in six seconds or in five
+     minutes. modes/pdf/one-page.md has the writing rules it is built for.
+
+     Fit is a content decision: cut the weakest bullet, never the type size.
+
+     Barlow is bundled as STATIC files, one per weight. The variable fonts in
+     templates/fonts/ make PDF extractors insert spaces inside words, which is why the
+     other templates use system fonts; static files do not, and
+     tests/one-page-template.test.mjs reads the text back out of a PDF to prove
+     it. Ligatures stay off for the same reason ("veriﬁcation"). */
+  @font-face { font-family: Barlow; font-weight: 400; src: url('./fonts/barlow-400.woff2') format('woff2'); }
+  @font-face { font-family: Barlow; font-weight: 500; src: url('./fonts/barlow-500.woff2') format('woff2'); }
+  @font-face { font-family: Barlow; font-weight: 600; src: url('./fonts/barlow-600.woff2') format('woff2'); }
+  @font-face { font-family: Barlow; font-weight: 700; src: url('./fonts/barlow-700.woff2') format('woff2'); }
+  @font-face { font-family: Barlow; font-weight: 800; src: url('./fonts/barlow-800.woff2') format('woff2'); }
+
+  :root {
+    --accent-color: #008080;
+    --font-family: Barlow, "Liberation Sans", 'Helvetica Neue', Arial, 'DejaVu Sans', 'Arial Unicode MS', sans-serif;
+    /* Every other size is in em, so style.font_size scales the whole page. */
+    --font-size: 8.6pt;
+    --page-margin: 0.38in;
+    --job-break-inside: auto;
+    --project-break-inside: auto;
+  }
+  @page { margin: var(--page-margin); }
+
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-variant-ligatures: none;
+    font-feature-settings: "liga" 0, "clig" 0, "dlig" 0;
+  }
+
+  html {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body {
+    font-family: var(--font-family);
+    text-rendering: geometricPrecision; /* without it, Linux Chromium rounds letter widths and the PDF text splits words */
+    font-size: var(--font-size);
+    line-height: 1.315;
+    color: #111318;
+    background: #ffffff;
+  }
+
+  .page {
+    max-width: {{PAGE_WIDTH}};
+    margin: 0 auto;
+    padding: 0 0.07in;
+  }
+
+  a { color: inherit; text-decoration: none; border-bottom: 0.75pt solid currentColor; }
+  strong { font-weight: 700; }
+
+  /* === HEADER === */
+  .header h1 {
+    font-size: 2.5em;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.012em;
+    color: #050607;
+  }
+
+  .header-title {
+    margin-top: 0.045in;
+    font-size: 1.017em;
+    font-weight: 600;
+    line-height: 1.18;
+    color: var(--accent-color);
+  }
+
+  .contact-row {
+    margin-top: 0.07in;
+    font-size: 0.866em;
+    font-weight: 500;
+    line-height: 1.2;
+    color: #3f444d;
+  }
+
+  .contact-row > * { white-space: nowrap; }
+  .contact-row a { border-bottom: 0; }
+
+  /* Generated on the item BEFORE it, with a no-break space, so a wrap cannot
+     start a line with the separator. See cv-template.html. */
+  .contact-row > *:not(:last-child)::after,
+  .competency-tag:not(:last-child)::after,
+  .cert-item:not(:last-child)::after {
+    content: "\00a0|";
+    margin-inline: 0.05in;
+    font-weight: 400;
+    color: #5e6570;
+  }
+
+  /* === SECTIONS === */
+  .section { margin-top: 0.076in; }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 0.18in;
+    margin-bottom: 0.034in;
+    font-size: 1.163em;
+    font-weight: 800;
+    line-height: 1.15; /* at 1, tall CJK glyphs show on the page before */
+    color: var(--accent-color);
+  }
+
+  .section-title::after {
+    content: "";
+    flex: 1;
+    border-top: 1.4px solid var(--accent-color);
+    transform: translateY(1.75pt);
+  }
+
+  /* === ENTRY LINES: title on the left, dates on the right === */
+  .job, .project, .edu-item, .award-item { margin-top: 0.062in; }
+  .section-title + * { margin-top: 0; }
+
+  .job-header, .project-header, .edu-header, .award-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.2in;
+  }
+
+  .job-heading, .project-title, .edu-title, .award-title {
+    min-width: 0;
+    font-size: 1.035em;
+    font-weight: 700;
+    line-height: 1.18;
+    color: #090a0d;
+  }
+
+  .job-period, .project-badge, .edu-year, .award-meta {
+    flex: none;
+    font-size: 0.886em;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+    color: #3f444d;
+  }
+
+  /* "Role at Company" in English, "Role | Company" in every other language and for time away from work, which has no bullets. */
+  .job-company::before, .edu-org::before { content: "| "; font-weight: 400; }
+  html[lang|="en"] .job:has(li) .job-company::before, html[lang|="en"] .edu-org::before { content: "at "; }
+
+  .job-location, .edu-location { font-weight: 400; }
+  .award-org + .award-year::before { content: "| "; font-weight: 400; }
+
+  /* === BODY TEXT ===
+     --max-lines is read by generate-pdf.mjs, which warns when an element runs
+     past it or ends on a line holding only a word or two. */
+  .summary-text { --max-lines: 3; }
+
+  .job-context { --max-lines: 1; margin-top: 0.012in; }
+
+  .job ul {
+    margin-top: 0.035in;
+    padding-inline-start: 0.2in;
+  }
+
+  .job li {
+    --max-lines: 2;
+    margin-top: 0.031in;
+    padding-inline-start: 0.025in;
+  }
+
+  .project-desc { --max-lines: 2; margin-top: 0.02in; }
+  .project-tech { font-size: 0.886em; color: #3f444d; }
+  .edu-desc { --max-lines: 2; margin-top: 0.02in; }
+
+  /* === ONE-LINE LISTS === */
+  .competencies-grid, .cert-item, .skill-item { font-size: 0.881em; line-height: 1.22; }
+
+  .competency-tag { font-weight: 600; }
+
+  .cert-item { display: inline; }
+  .cert-title { font-weight: 600; }
+
+  .skill-item { --max-lines: 1; margin-top: 0.017in; }
+  .skill-category { font-weight: 700; margin-inline-end: 0.04in; }
+
+  /* === GDPR / RODO CONSENT (footer) === */
+  .cv-consent {
+    margin-top: 0.08in;
+    font-size: 0.8em;
+    line-height: 1.2;
+    color: #5e6570;
+  }
+  .cv-consent:empty { display: none; }
+
+  /* === PAGE BREAK CONTROL (an overflow draft still has to read well) === */
+  .header, .edu-item, .award-item, .skill-item, .job li, .project-desc {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .job {
+    page-break-inside: var(--job-break-inside, auto);
+    break-inside: var(--job-break-inside, auto);
+  }
+
+  .project {
+    page-break-inside: var(--project-break-inside, auto);
+    break-inside: var(--project-break-inside, auto);
+  }
+
+  .section-title, .job-header, .job-context, .project-header, .project-title {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .project-tech {
+    break-before: avoid;
+    page-break-before: avoid;
+  }
+
+  /* === RTL (Arabic) AND CJK === */
+  html[lang="ar"] body {
+    direction: rtl;
+    text-align: right;
+    font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+  }
+  html[lang="ja"] body {
+    font-family: "Liberation Sans", 'Helvetica Neue', Arial, 'Arial Unicode MS', 'Hiragino Sans', 'Yu Gothic',
+      'Noto Sans CJK JP', Meiryo, sans-serif;
+  }
+  html[lang="ko"] body {
+    font-family: "Liberation Sans", 'Helvetica Neue', Arial, 'Arial Unicode MS', 'Apple SD Gothic Neo', 'Malgun Gothic',
+      'Noto Sans CJK KR', sans-serif;
+  }
+  html[lang="zh"] body, html[lang="zh-CN"] body {
+    font-family: "Liberation Sans", 'Helvetica Neue', Arial, 'Arial Unicode MS', 'PingFang SC', 'Microsoft YaHei',
+      'Noto Sans CJK SC', sans-serif;
+    line-break: strict;
+  }
+  html[lang="zh-TW"] body {
+    font-family: "Liberation Sans", 'Helvetica Neue', Arial, 'Arial Unicode MS', 'PingFang TC', 'Microsoft JhengHei',
+      'Noto Sans CJK TC', sans-serif;
+    line-break: strict;
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- HEADER -->
+  <div class="header">
+    <h1>{{NAME}}</h1>
+    {{TITLE_BLOCK}}
+    <div class="contact-row">
+      <a href="tel:{{PHONE}}">{{PHONE}}</a>
+      <a href="mailto:{{EMAIL}}">{{EMAIL}}</a>
+      <a href="{{LINKEDIN_URL}}">{{LINKEDIN_DISPLAY}}</a>
+      <a href="{{PORTFOLIO_URL}}">{{PORTFOLIO_DISPLAY}}</a>
+      <span>{{LOCATION}}</span>
+    </div>
+  </div>
+
+  <!-- PROFESSIONAL SUMMARY -->
+  <div class="section">
+    <div class="section-title">{{SECTION_SUMMARY}}</div>
+    <div class="summary-text">{{SUMMARY_TEXT}}</div>
+  </div>
+
+  <!-- CORE COMPETENCIES -->
+  <div class="section">
+    <div class="section-title">{{SECTION_COMPETENCIES}}</div>
+    <div class="competencies-grid">
+      {{COMPETENCIES}}
+    </div>
+  </div>
+
+  <!-- WORK EXPERIENCE -->
+  <div class="section">
+    <div class="section-title">{{SECTION_EXPERIENCE}}</div>
+    {{EXPERIENCE}}
+  </div>
+
+  <!-- PROJECTS -->
+  <div class="section">
+    <div class="section-title">{{SECTION_PROJECTS}}</div>
+    {{PROJECTS}}
+  </div>
+
+  <!-- EDUCATION -->
+  <div class="section">
+    <div class="section-title">{{SECTION_EDUCATION}}</div>
+    {{EDUCATION}}
+  </div>
+
+  <!-- CERTIFICATIONS -->
+  <div class="section">
+    <div class="section-title">{{SECTION_CERTIFICATIONS}}</div>
+    {{CERTIFICATIONS}}
+  </div>
+
+  <!-- AWARDS -->
+  <div class="section">
+    <div class="section-title">{{SECTION_AWARDS}}</div>
+    {{AWARDS}}
+  </div>
+
+  <!-- SKILLS -->
+  <div class="section">
+    <div class="section-title">{{SECTION_SKILLS}}</div>
+    {{SKILLS}}
+  </div>
+
+  <!-- END -->
+
+  <div class="cv-consent">{{CONSENT}}</div>
+</div>
+</body>
+</html>
