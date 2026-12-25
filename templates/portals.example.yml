@@ -1,0 +1,1144 @@
+# What Callback searches and what it leaves out. scan.mjs reads it on every search.
+#
+# The first meeting writes this file for you, as portals.yml in your folder: your
+# titles, your places and the best employers for you. Settings changes most of it.
+# To change the rest, edit portals.yml by hand. A line that starts with # does
+# nothing: take the # away to switch an example on. `node engine/validate-portals.mjs`
+# then says whether everything in it can be read.
+
+# -- Scan history recheck policy (optional) --
+# By default, URLs recorded in data/scan-history.tsv are deduped forever.
+# Set recheck_after_days to let previously added URLs become eligible again
+# after N days, useful for roles that reopen or are republished at the same URL.
+# Permanent invalid statuses such as blocked host or malformed URL still remain
+# deduped forever.
+#
+# scan_history:
+#   recheck_after_days: 30
+
+# -- Location-aware duplicate roles (optional, opt-in) --
+# By default two postings that share a company and a title are ONE role, however
+# many cities they name: an employer that opens one req per city would otherwise
+# leak a city variant into your pipeline on every scan.
+#
+# Set dedup_include_location: true to keep the city in that comparison, so
+# "Staff Engineer — London" and "Staff Engineer — Dublin" are two entries rather
+# than whichever one the ATS happened to return first. Turn it on when your
+# eligibility is location-bound (work authorization, relocation, an office you
+# must be near): location_filter cannot choose for you when it allows both
+# cities, and the arbitrary survivor may be the one you cannot take.
+# Expect more entries per scan at large multi-country employers.
+#
+# Rows that record no location (a tracker without a Location column, a processed
+# pipeline entry) still match every city, so a role you already applied to never
+# comes back city by city.
+#
+# A posting that names SEVERAL cities in one location field is compared as the
+# set of those cities, so a board that re-orders its own list ("London | Dublin"
+# becoming "Dublin | London") does not re-add a posting you already have.
+#
+# scan_history:
+#   dedup_include_location: true
+
+# -- Language-aware duplicate roles (optional, opt-in) --
+# An employer can publish one requisition in more than one language (for
+# example German and English), with the same title and location in each. By
+# default those are ONE role and the scan keeps whichever version the ATS
+# returned first — usually the posting's default language; to choose which
+# version that is, see preferred_languages below.
+#
+# Set dedup_include_language: true when you read several languages and want
+# every version of a posting, each as its own row. Regional variants count as
+# one language (en-GB equals en), and a posting whose language the ATS does not
+# report is compared as before.
+#
+# Some ATSes (Personio, Recruitee) serve every language version of a posting
+# under one URL. With the switch off they return each posting in its own
+# default language only (plus the preferred_languages versions, below, of
+# which the scan still keeps one); with it on they return every version —
+# Personio at one extra request per further language (at most 5), Recruitee from the
+# response it already fetches.
+#
+# scan_history:
+#   dedup_include_language: true
+
+# -- Preferred posting languages (optional) --
+# The languages you want a posting in, best first: an order of preference,
+# not a filter. Where a posting has versions in some of them, the scan keeps
+# the one in the language that comes first in this list; otherwise it keeps
+# the default one, as before. It never drops a posting: one with no version
+# in these languages still comes back in its default language. Use it when you
+# apply in some languages and discard the rest (for example, you skip JDs
+# written in German): you get the English version of a posting that has one,
+# and still one row per posting, however many languages you list. With
+# dedup_include_language on as well, every version is kept, in every
+# language, and the preferred ones come first. Regional variants count as one
+# language (en-GB equals en).
+#
+# Personio fetches one more careers page per preferred language some posting
+# has (at most 5); Recruitee needs no extra request. To set the language of one company only, put the
+# ATS's own language param on its careers_url — `?language=xx` on Personio,
+# `?lang=xx` on Recruitee; with dedup_include_language off it overrides this
+# list for that entry, and with it on every version comes back anyway.
+#
+# preferred_languages: [en]
+
+# -- Location filter (optional) --
+# Filter scanned jobs by location. Applied AFTER title filter, BEFORE dedup.
+# If this entire block is absent, all locations pass (current default behavior).
+#
+# Semantics (case-insensitive substring, in this order):
+#   - Empty location string on a job → pass (do not penalize missing data)
+#   - Any `block_hard` keyword present → reject (always_allow cannot override it)
+#   - Any `always_allow` keyword present → pass (takes precedence over `block`)
+#   - Any `block` keyword present → reject
+#   - `allow` empty → pass (already cleared block)
+#   - `allow` non-empty → must match at least one keyword
+#
+# A US suburb also counts as its metro for `always_allow` and `allow`: "Austin"
+# admits "Round Rock, TX". Both block tiers are checked first and never read the
+# metro, so listing the suburb in `block` still rejects it. An entry that also
+# names the metro's state ("TX", "New York") does not reach its suburbs.
+#
+# `always_allow` is optional. It rescues multi-location postings that name your
+# home region: with always_allow ["New York"] and block ["India"], a job listed
+# "Remote, New York or India" passes (New York wins), while "Remote, India" is
+# still rejected. Omit always_allow entirely and the filter behaves as before.
+#
+# `block_hard` is optional too, and is the one tier always_allow cannot override.
+# Use it for country-level terms that are never a false rejection for you. It
+# exists because a city name can be a whole word inside a location on another
+# continent: with always_allow ["Porto"], the string "Porto Alegre, Brazil"
+# passes and your own block ["Brazil"] is never consulted. Word-boundary
+# matching does not help — both are genuine whole words. Putting "Brazil" in
+# block_hard fixes that without touching the multi-location rescue above.
+# Do NOT copy your whole `block` list here: a city in block_hard would kill
+# "Stockholm or London" postings, which is exactly what always_allow prevents.
+#
+# `strict: true` (optional) fails CLOSED when a posting has no location at all
+# (empty structured field AND no city in the URL). The default passes such a
+# posting — "do not penalize missing provider data" — which is right for a
+# broad search. But a board that never gives a location then lets every
+# out-of-region posting through: the "only these places" allow list is never
+# consulted. Turn strict on when you do not want those. It only bites when a restricting tier
+# (allow / block / block_hard) is set; `strict: true` alone restricts nothing.
+#
+# `remote_title_fallback` defaults to true (also when omitted). After a nonempty
+# allow list fails to match the structured location or a supported URL hint,
+# an explicit Remote title can still admit the posting. Set false to disable
+# only that last rescue in both scan.mjs and scan-ats-full.mjs. Unlike strict,
+# this does not change missing-location handling, tier precedence, URL hints,
+# or an explicitly allowed Remote location. It is not an eligibility check.
+# Opting out can miss remote roles listed under an unrelated hiring office.
+# For configured scan.mjs targets, field_filters.location.positive plus
+# filter_on: [title, location] is an existing alternative that gates the
+# structured location only. Reverse scans do not consume those field gates;
+# unlike the shared location filter, that alternative does not use URL hints.
+#
+# "Washington" in allow or always_allow means the state: it does not match
+# Washington, DC, so "Seattle, Washington" passes and "Washington, DC" does
+# not. To target DC, list "DC" or "D.C." (either one matches both spellings).
+# In block and block_hard, "Washington" still matches both.
+#
+# A generic allow entry ("Remote", "Remote work", "Work from home", "Anywhere",
+# "Distributed") says nothing about where the role is. When always_allow or
+# allow also names a country ("United States", "Germany") or a US state name,
+# that entry no longer admits a location that names only other places: with
+# the example below, "Remote (Hong Kong)" and "Remote - Toronto" are rejected,
+# and a Remote title cannot rescue them either. "Remote" alone and "Remote -
+# Austin, TX" still pass. A bare two-letter code does not count as a country
+# here, because US lists use them for states. A list with no country, or with a
+# region ("Europe", "EMEA", "Worldwide"), matches as before.
+#
+# Example below targets US-based remote + a couple of US metros, blocking
+# common foreign hubs. Customize to your geography. Keywords match whole words
+# and take no `word:`/`stem:` prefix. One prefix exists: `exact:` matches the
+# WHOLE location and nothing inside it, so `allow: ["exact:United States"]`
+# accepts an employer that writes only the country while "San Francisco, CA,
+# United States" still has to pass on its own (case and trailing punctuation
+# are ignored; the URL hint is never compared). A Chinese or Japanese keyword matches
+# anywhere in the location (北京 matches "北京市海淀区"), because those scripts
+# put no space between words.
+
+# location_filter:
+#   # always_allow is checked BEFORE block — keep this list to your home region only
+#   always_allow:
+#     - "United States"   # also admits City, ST homonyms (Dublin, OH) via USPS states;
+#                         # "Georgia" is also a country, so the name loses to block
+#     - "New York"
+#   # strict: true       # reject postings with no location — see note above
+#   # remote_title_fallback: false  # require allow to match location evidence
+#   allow:
+#     - "Remote"
+#     - "United States"
+#     - "USA"
+#     - "Atlanta"
+#     - "New York"
+#   block:
+#     - "India"
+#     - "Bengaluru"
+#     - "United Kingdom"
+#     - "London"
+#     - "Germany"
+#     - "France"
+#     - "Singapore"
+#     - "Japan"
+#     - "Brazil"
+#     - "Australia"
+
+# Conditional office/hybrid-city + remote-country rules are also opt-in:
+# location_filter.workplace_policy (see docs/WORKPLACE_GEOGRAPHY.md). Unlike
+# an allow entry of "Remote", this checks where remote applicants may work.
+
+# -- Country-eligibility filter (optional, opt-in) --
+# location_filter only reads the ATS provider's STRUCTURED location field
+# (e.g. "Remote"). Many US companies tag every remote requisition "Remote"
+# regardless of which countries are actually eligible — the real
+# restriction ("US-based candidates only" vs. "US or Canada eligible")
+# often lives only in the job description BODY TEXT. This filter reads that
+# text (same field content_filter reads) and cross-references it against
+# your own country from `location.country` in config/profile.yml.
+#
+# Semantics (case-insensitive substring), same "do not penalize missing
+# data" discipline as location_filter:
+#   - Your location.country is "United States" → filter no-ops entirely
+#     (a "US only" restriction can never exclude a US-based candidate)
+#   - No description text available → pass
+#   - No `exclusionary` phrase matched → pass (ambiguous stays ambiguous)
+#   - `exclusionary` phrase matched but an `inclusive` phrase is also
+#     present, or your own country is separately named in the text → pass
+#   - `exclusionary` phrase matched, no `inclusive` phrase, your country
+#     not named → rejected, counted in scan-runs.tsv's
+#     filtered_country_eligibility column
+#
+# If this entire block is absent, behavior is unchanged (no country
+# filtering — same as before this feature existed).
+
+# country_eligibility_filter:
+#   exclusionary:
+#     - "must be located in the united states"
+#     - "us-based candidates only"
+#     - "authorized to work in the us without sponsorship"
+#   inclusive:
+#     - "united states or canada"
+#     - "north america"
+#     - "canada eligible"
+
+# -- Salary filter (optional) --
+# Filter scanned jobs by annual compensation range. Applied AFTER location
+# filter, BEFORE dedup. Only applies when structured salary data exists.
+#
+# Semantics:
+#   - min/max are annual compensation filters (use annualized values)
+#   - max: 0 means "no upper limit"
+#   - If no salary data exists on a job, it passes (conservative behavior)
+#   - If both currencies are known and differ, the job is rejected by the salary filter
+#   - Partial ranges (min only or max only) work correctly
+#   - If this entire block is absent, salary is not filtered (default behavior)
+#
+# Example: target roles paying at least $100k, no upper limit
+# salary_filter:
+#   min: 100000
+#   max: 0
+#   currency: "USD"
+#
+# Searching across markets? A single min + currency cannot do it: currency
+# "USD" rejects every job quoted in another currency, and leaving currency
+# empty compares a EUR figure against a USD floor. Use min_by_currency instead,
+# one annual floor per currency:
+#   - a job is compared only against the floor for its own currency
+#   - a job in a currency you did not list passes
+#   - a job with no salary data passes
+#   - when min_by_currency is set, min/max/currency are not used
+# salary_filter:
+#   min_by_currency:
+#     USD: 100000
+#     EUR: 80000
+#     GBP: 70000
+
+# -- Employment-type filter (optional) --
+# Keep only the employment types you want: full_time, part_time, contract,
+# temporary, internship. Applied right after the salary filter. It reads the
+# type a provider takes from the source's own field, never the title or
+# description. scan-ats-full.mjs applies it too.
+# Providers that set it, and the field each reads:
+#   ashby            employmentType
+#   himalayas        employmentType ("Full Time", "Contractor", ...)
+#   kula             employmentType
+#   lever            categories.commitment (free text per employer;
+#                    "Permanent" does not give the hours, so it stays unknown)
+#   personio         employment_type_slug and schedule_slug (careers page),
+#                    <employmentType> and <schedule> (XML feed); trainee
+#                    (an apprenticeship) stays unknown
+#   recruitee        employment_type_code (fixed term counts as temporary)
+#   weworkremotely   <type>
+#   workable         employment_type (widget), the Type column (markdown
+#                    fallback); an experience level of Internship decides on
+#                    the widget, and the markdown fallback cannot see it
+# Every other provider leaves it unknown.
+#
+# Semantics:
+#   - a type in `allow` → kept; any other known type → removed
+#   - unknown type → kept, unless `include_unknown: false`. Most boards expose
+#     no type, so `false` drops every posting from them.
+#   - a value outside the five above is a config error (scan.mjs exits before
+#     fetching), so a typo like "contractor" cannot silently drop contracts
+#   - removals are counted on the "Filtered by employment type" summary line
+#   - the type is also written to scan-history.tsv's employment_type column
+#   - If this entire block is absent, nothing is filtered on employment type.
+#
+# Example: contract and part-time roles only
+# employment_type_filter:
+#   allow: [contract, part_time]
+#   include_unknown: true
+
+# -- Staffing-agency filter (optional) --
+# Staffing agencies often post a role without naming the employer, so there is
+# nothing for the evaluation to score. List the agencies you want treated that
+# way. This list is yours: it is separate from templates/aggregator-domains.txt
+# (maintained by the project), because an agency also hires for itself and
+# listing it there would drop real jobs.
+#
+# Semantics:
+#   - agencies: the posting's company name, matched WHOLE after ignoring case,
+#     accents and punctuation. "Apex" does not match "Apex Systems"; list each
+#     name an agency posts under.
+#   - hosts: the posting URL's host; a subdomain of a listed host matches too
+#   - at least one of agencies / hosts is required (a block that lists neither is
+#     a config error, since it would switch on and match nothing)
+#   - mode: flag (default) keeps the posting and adds the note "agency, employer
+#     unknown" to its data/pipeline.md line; skip drops it. Removals and flags are
+#     counted on the scan summary. A skipped posting is not marked seen, so
+#     removing the agency from the list brings it back on the next scan.
+#   - If this entire block is absent, nothing changes.
+#
+# Example: note postings from two agencies, and from one agency's own site
+# staffing_agency_filter:
+#   mode: flag             # or: skip
+#   agencies: [Michael Page, Morgan McKinley]
+#   hosts: [michaelpage.com]
+
+# -- Workplace filter (optional) --
+# Filter scanned jobs by workplace model (remote | hybrid | onsite).
+# Set only from the provider's dedicated field (for example Ashby, Lever,
+# a16z speedrun).
+#
+# Semantics:
+#   - allow: list of allowed workplace types ('remote', 'hybrid', 'onsite')
+#   - include_unknown: whether jobs with no workplaceType pass (default: true)
+#   - If this entire block is absent, workplace type is not filtered (default behavior)
+#
+# Example: target remote or hybrid roles, dropping postings that do not state workplace type
+# workplace_filter:
+#   allow:
+#     - remote
+#     - hybrid
+#   include_unknown: false
+
+# Read-only portal housekeeping: `node engine/stats.mjs --prune --summary`.
+# Uses exact-lowercase company names, scan history and recent health evidence.
+# First health observation is a lower bound, not the date config was added.
+# No configuration is removed automatically; review filters/names before pruning.
+# portal_prune_quiet_days: 30
+# Failure suggestions use portal_health_threshold (default 3).
+
+# -- Posting-age filter (optional) --
+# Opt-in freshness gate. Skips offers whose posting date (postedAt, supplied by
+# the provider) is older than N days. Offers from providers that expose no date
+# are never skipped — same "do not penalize missing data" rule as location_filter.
+# Absent, 0, or non-positive → disabled (all ages pass).
+# This applies to every source, including an employer's own ATS board.
+# An old posting date does not prove a role is closed: evergreen roles may
+# remain open for months. Increase the window or disable this filter to include
+# them, then verify the specific posting before applying. There is currently
+# no per-source exemption; disabling this filter affects all sources.
+#
+# max_posting_age_days: 45
+
+# -- Trust filter (optional) --
+# Enriches each scanned job with a trust score (0-100) and flags.
+# Jobs are NEVER dropped — only annotated. The trust score helps you
+# prioritize which postings to evaluate first.
+#
+# Heuristics (V1):
+#   1. URL structure validation (malformed or non-http URLs)
+#   2. Missing application URL
+#   3. Suspicious domain detection (link shorteners, form builders)
+#   4. Company ↔ domain mismatch (with ATS allowlist)
+#
+# If this block is absent or enabled: false, all jobs get score 100.
+#
+# trust_filter:
+#   enabled: true
+
+#   suspicious_domains:
+#     - "bit.ly"
+#     - "tinyurl.com"
+#     - "t.co"
+#     - "forms.gle"
+#     - "goo.gl"
+#     - "shorturl.at"
+#   # Override the built-in ATS allowlist (greenhouse, lever, workday, etc.).
+#   # URLs hosted on these domains skip the company↔domain mismatch check.
+#   # ats_allowlist:
+#   #   - "greenhouse.io"
+#   #   - "ashbyhq.com"
+#   #   - "lever.co"
+#   #   - "custom-ats.example.com"
+
+# -- Content filter (optional) --
+# Filters on the job DESCRIPTION text, not just the title — useful when
+# companies post generic titles ("Software Engineer") with very different
+# stacks. Case-insensitive substring match.
+# Semantics:
+#   - A job with no description always passes (see provider support below)
+#   - Any `negative` keyword present → reject
+#   - `positive` empty → pass (after clearing negatives)
+#   - `positive` non-empty → at least one keyword must be present
+#   - If this entire block is absent, descriptions are not filtered (default)
+#
+# Provider support: the scanner is zero-token and only reads a description when
+# the provider's list API returns it for free — it never fetches each job page.
+# Jobs from a provider that does not supply one always pass this filter (never
+# silently dropped). Check which providers qualify:
+# `grep -l 'description:' engine/providers/*.mjs`.
+#
+# Whole-word / stem matching (opt-in, per entry): a plain keyword is a
+# substring, so a negative "java" also rejects "JavaScript" and "ios" rejects
+# "curiosity". Prefix an entry with `word:` or `stem:` — identical semantics to
+# title_filter (see that section above for the full table):
+#   - `word:java`   whole word only — keeps "JavaScript", still blocks a Java shop
+#   - `stem:ios`    left boundary only — keeps "curiosity", still blocks "iOS"
+# A keyword that STARTS the unwanted word ("java" in "javascript") needs
+# `word:`; one that lands MID-word ("ios" in "curiosity") is closed by `stem:`
+# too. Entries without a prefix are unchanged, so existing configs behave
+# exactly as before.
+#
+# Example: keep roles that mention Rust/Go, drop legacy PHP/WordPress shops
+# content_filter:
+#   positive:
+#     - "rust"
+#     - "golang"
+#   negative:
+#     - "php"
+#     - "wordpress"
+#
+# by_title_keyword (optional): scope a stricter positive/negative pair to only
+# the jobs matched via a specific title_filter.positive keyword (or, for
+# scan-ats-full, a title_filter_full.positive keyword), instead of
+# applying it to every scanned job. Useful when a title keyword is broad
+# enough to need extra confirmation from the description (e.g. "AI Engineer"
+# roles where you want the JD to actually mention a concrete AI tool) without
+# that same requirement leaking onto unrelated categories (Instructional
+# Designer, HR Coordinator, ...). Jobs matched via a keyword with no entry
+# here fall back to the global positive/negative pair above.
+# content_filter:
+#   by_title_keyword:
+#     "AI Engineer":
+#       positive:
+#         - "gpt"
+#         - "llm"
+#         - "claude"
+#
+# min_match (optional): require that many DISTINCT positive entries instead of
+# any one. One generic word ("demo", "customers") is a weak signal; two or
+# three together describe the role. Only in a block that sets min_match:
+#   - " | " (with spaces) separates spellings of ONE trait, so
+#     "pre-sales | presales" counts once however many spellings appear
+#   - duplicate entries ("Demo", "demo") count once
+#   - accents, case and typographic hyphens are folded (customer‑facing with a
+#     non-breaking hyphen matches "customer-facing")
+#   - any `negative` entry still rejects, whatever the count
+# min_match must be an integer from 1 to the number of distinct positive
+# entries; scan.mjs refuses to start otherwise. A by_title_keyword rule can set
+# its own min_match; it does not inherit the global one.
+#
+# rescue_title_misses (optional, default false): a posting whose title matches
+# no title_filter.positive keyword normally never reaches this filter. With
+# true, it still gets one chance on its description: it is kept only when its
+# description is non-empty and passes the global positive/negative pair (with
+# min_match). A title_filter.negative hit is never rescued, by_title_keyword
+# rules never apply to a title miss, and a non-empty `positive` list is
+# required. A title miss that this check does not keep is counted under
+# "Filtered by title" and recorded as skipped_title, as before. The summary
+# adds a "Title misses kept by content" line. Providers without a list
+# description (see above) give a title miss nothing to be rescued on.
+# scan.mjs applies it. scan-ats-full.mjs does not: it skips
+# a board by title before downloading descriptions, so it warns and drops
+# title misses as without the key.
+#
+# Example: select customer-facing technical roles whatever they are called
+# content_filter:
+#   positive:
+#     - "customer-facing"
+#     - "pre-sales | presales"
+#     - "proof of concept | poc"
+#     - "word:demo | demos"
+#   negative:
+#     - "no customer interaction"
+#   min_match: 2
+#   rescue_title_misses: true
+
+# -- Visa / work-authorization filter (optional) --
+# Surfaces roles that sponsor a work visa — US (H-1B / H-1B1 / O-1), Singapore
+# (Employment Pass / S Pass / ONE Pass / Work Pass), EU (Blue Card), UK (Skilled
+# Worker), plus the generic "visa sponsorship" wording — and drops roles that
+# explicitly refuse it. Like content_filter it reads the job DESCRIPTION text, so
+# it only has signal for providers that populate job.description (see the
+# content_filter provider-support note above).
+# Semantics (case-insensitive substring):
+#   - Any `negative` keyword present → reject (an explicit "no sponsorship")
+#   - require_mention: false (default) → after clearing negatives, pass — jobs
+#     with no description included. Use this to only weed out explicit rejections.
+#   - require_mention: true → keep only jobs whose description advertises
+#     sponsorship (contains a `positive` keyword); missing description → reject.
+#   - location_pass (optional, with require_mention: true) → a job whose ATS
+#     LOCATION field matches one of these keywords also passes, even when its
+#     description never mentions sponsorship. For places where you need no
+#     sponsorship (citizen, resident, or an open work permit for that region).
+#     A `negative` keyword in the description still rejects. Matched like
+#     location_filter: whole words, case-insensitive; a two-letter uppercase
+#     entry ("ON") matches only uppercase.
+#   - `positive`/`negative` default to a curated sponsorship vocabulary (US,
+#     Singapore, EU, UK work-visa wording) when
+#     omitted, so `visa_filter: { enabled: true }` works out of the box.
+#   - If this entire block is absent, jobs are not filtered on sponsorship.
+#
+# Minimal: drop only the postings that say they will not sponsor
+# visa_filter:
+#   enabled: true
+#
+# Strict: only surface postings that explicitly advertise sponsorship
+# visa_filter:
+#   enabled: true
+#   require_mention: true
+#   positive:
+#     - "visa sponsorship"
+#     - "h-1b"
+#     - "h1b1"
+#     - "employment pass"
+#     - "eu blue card"
+#     - "skilled worker visa"
+#     - "will sponsor"
+#   negative:
+#     - "no sponsorship"
+#     - "unable to sponsor"
+#
+# Strict, except where you need no sponsorship: postings located in Ontario
+# pass on their location alone
+# visa_filter:
+#   enabled: true
+#   require_mention: true
+#   location_pass:
+#     - "ontario"
+#     - "toronto"
+#     - "ottawa"
+#     - "waterloo"
+
+# -- Experience filter (optional, off unless set) --
+# Reads the years of experience each NEW posting's JD asks for, after every
+# other cut, and marks a posting `above band` when the JD clearly states an
+# overall minimum above your band. By default nothing is dropped: a wrong drop
+# silently costs you a real job, a wrong label costs one glance at a row. Set
+# `action: drop` to remove those postings instead. Your years come from config/profile.yml
+# (candidate.years_of_experience). One JD request per new posting at most, via
+# the ATS's public JSON API: Greenhouse, Lever, Ashby (one request per board),
+# Workday, SmartRecruiters, Workable, Zoho Recruit. Zero LLM tokens. Other hosts
+# fall back to the listing's own description, which is shown but never drops.
+# The first scan with this on reads every new posting's JD, so it runs longer.
+#
+# In band: the JD's minimum is <= your years + stretch_years. A range counts by
+# its floor ("3-5 years" is a 3), and "7 with a BS or 5 with an MS" by its
+# lowest bar, and several required bars by the lowest. Never dropped, only
+# labelled on the pipeline row (`yrs:`): preferred-only and skill-specific
+# figures ("2+ years of SQL"), bars with an "equivalent combination of
+# education and experience" route, JDs that state none, and JDs that could
+# not be read.
+#
+# Independent of skip_tiers: that reads the title, this reads the JD. Use both
+# (skip_tiers drops interns cheaply, before any JD is fetched) or either.
+#
+# experience_filter:
+#   enabled: true
+#   stretch_years: 1     # how far above your years a JD's minimum may go (default 1)
+#   action: label        # label (default: keep every row, mark `above band`) | drop
+#   # years: 4           # overrides candidate.years_of_experience for scanning
+#   # concurrency: 4     # parallel JD requests (1-16)
+#
+# Example, strict: 3 years, stretch_years: 0 keeps "2-4" and "3-5" (floors 2
+# and 3) and marks "4+", "5-7" and "5+" above band (or drops them with
+# `action: drop`).
+
+# -- Title filter --
+# The scanner uses these keywords to decide if a title is relevant.
+# At least 1 positive must match AND 0 negatives must match (case-insensitive).
+#
+# skip_tiers: [intern, entry]  # optional: skip listings by seniority tier (note: unrecognized/plain titles fall back to 'mid')
+#   A tracked_companies / job_boards entry can set its own skip_tiers, which replaces this list for
+#   that entry; skip_tiers: [] turns the tier filter off for it.
+#
+#   A tracked_companies / job_boards entry can carry its own title_filter, which replaces this
+#   global filter for that entry only (including replacing global negatives, so restate any
+#   negatives like junior or intern if that entry still wants them). An entry with negatives
+#   but no positives keeps the global positive keywords and replaces only the negative list.
+
+title_filter:
+  # A `positive` entry is matched case-insensitively as a substring — except a
+  # 2-3 letter keyword ("AI", "ML", "VP"), which is matched on word boundaries
+  # so it does not fire inside another word ("AI" will not match "Maintenance").
+  # A CJK character counts as a boundary, so "AI" does match "AI工程师".
+  # Either way an entry expresses the exact spelling you write, and nothing
+  # else: real titles vary in separator and word order, and every variant your
+  # list does not literally contain is dropped in silence.
+  #
+  # Prefix an entry with `word:` to demand a WHOLE WORD at any length, in either
+  # list. This matters most on the negative side, where a short word hides inside
+  # longer ones: a bare "Intern" also rejects every "Internal" and
+  # "International" title, and if you keep "Internal Tools" as a positive it can
+  # then never match at all, because the negative fires inside the positive's own
+  # text. `word:Intern` rejects "Operations Intern" and leaves both alone.
+  #
+  # Anchoring is opt-in per entry ON PURPOSE. A `word:` prefix also adds the
+  # RIGHT-hand boundary, which a negative usually wants to keep: "Crypto" is
+  # there to catch "Cryptocurrency" too. So anchor the entries that need it and
+  # add the suffix forms you still want gone, the way the negative list below
+  # pairs `word:Intern` with `word:Interns` and a plain `Internship`.
+  #
+  # Prefix an entry with `stem:` for the half in between. A plain keyword is
+  # loose on BOTH sides, and usually only one of them was meant:
+  #
+  #   agent         Agentforce yes   Agents yes   Reagents yes   <- the default
+  #   stem:agent    Agentforce yes   Agents yes   Reagents NO    <- must START a word
+  #   word:agent    Agentforce NO    Agents NO    Reagents NO    <- the whole word
+  #
+  # So `stem:` is for a keyword that begins a longer word you also want — "Crypto"
+  # reaching "Cryptocurrency", "Fellows" reaching "Fellowship" — without it also
+  # landing in the middle of an unrelated one. It is what separates "Rust
+  # Engineer" from "Zero Trust Engineer" while keeping "Rust Engineering".
+  #
+  # It does NOT cover a keyword that ENDS a longer word instead of starting it:
+  # "Automation" inside the German compound "Gebäudeautomation" still needs the
+  # plain form. That side has no prefix, deliberately — the plain default already
+  # serves it, and nothing has been measured that the pair cannot express.
+  #
+  # Nor does it close the MIRROR case, which is worth knowing before reaching for
+  # it: a keyword that genuinely STARTS the unwanted word. "Solana" does begin
+  # "Solanaceae", "Neutron" begins "Neutronics", "DeFi" begins "Defined" — `stem:`
+  # asks for the left boundary only, so it matches all three on purpose, and only
+  # `word:` closes them. Measured over the 675 observed titles in
+  # tests/fixtures/title-recall-corpus.json, that is where the two prefixes divide:
+  #
+  #   stem: closes      Zero Trust Engineer, NASTAR Course Setter        4 titles
+  #   only word: closes Solanaceae, Neutronics, Software Defined (x3),
+  #                     Product Definer, Product Definition              7 titles
+  #
+  # And `word:` is not free on that same corpus: it also drops 4 titles you
+  # probably wanted — "Engineering Manager, Smart Contracts" and "Engineering
+  # Lead - Crypto and DeFi" among them — because it forbids the suffix too. So
+  # reach for `stem:` when a keyword lands MID-word, and for `word:` when it lands
+  # at the START of a word you did not mean, knowing that costs the plural and
+  # compound forms as well.
+  #
+  # Use " + " (with spaces) to require SEVERAL terms in any order:
+  #
+  #   - "director + engineering"   matches "Director of Engineering",
+  #                                "Director - Software Engineering",
+  #                                "Senior Director, Platform Engineering",
+  #                                "Director Engineering (Mobile Platform)"
+  #
+  # One entry replaces the whole {level} x {separator} x {domain word} matrix.
+  # An entry with no " + " behaves exactly as before, and a literal "+" without
+  # surrounding spaces is left alone — "C++" stays the keyword C++.
+  #
+  # A NEGATIVE entry may name exceptions with " unless ", terms separated by "|":
+  #
+  #   - "Alert unless Manager | Director"   drops "Alert Review Analyst",
+  #                                         keeps "Alert Tuning Manager"
+  #
+  # The entry vetoes a title only when no exception term is present. Each side
+  # takes the usual `word:` and `stem:` prefixes. A bare "unless" is still an
+  # ordinary keyword.
+  positive:
+    # [CUSTOMIZE] Add keywords matching YOUR target roles
+    # -- AI/ML roles --
+    - "AI"
+    - "ML"
+    - "LLM"
+    - "Agent"
+    - "Agentic"
+    - "GenAI"
+    - "Generative AI"
+    - "NLP"
+    - "LLMOps"
+    - "MLOps"
+    - "Voice AI"
+    - "Conversational AI"
+    - "Speech"
+    # -- German AI/ML keywords (DACH market) --
+    - "KI"
+    - "Künstliche Intelligenz"
+    - "KI Engineer"
+    - "KI Trainer"
+    # -- Engineering roles --
+    - "Platform Engineer"
+    - "Solutions Architect"
+    - "Solutions Engineer"
+    - "Forward Deployed"
+    - "Deployed Engineer"
+    - "Customer Engineer"
+    - "Integration Engineer"
+    # -- Product roles --
+    - "Product Manager"
+    - "Technical PM"
+    # -- Automation roles --
+    - "Automation"
+    - "Hyperautomation"
+    - "Low-Code"
+    - "No-Code"
+    - "GTM Engineer"
+    - "RevOps"
+    - "Business Systems"
+    - "Internal Tools"
+    - "Transformation"
+  negative:
+    # [CUSTOMIZE] Add keywords for roles you want to exclude
+    - "Junior"
+    # Whole-word: a bare "Intern" is a substring, so it also rejected every
+    # "Internal" and "International" title and made the "Internal Tools"
+    # positive above unmatchable. The next two entries are the other half of
+    # that change, since anchoring stops "Intern" reaching the suffix forms the
+    # loose substring had been catching by accident. "Internship" stays a plain
+    # substring so it also covers "Internships" and "Internship Programme".
+    - "word:Intern"
+    - "word:Interns"
+    - "Internship"
+    # -- Kinds of engineering --
+    # Remove the ones that are yours.
+    - ".NET"
+    - "Java "
+    - "iOS"
+    - "Android"
+    - "PHP"
+    - "Ruby"
+    - "Embedded"
+    - "Firmware"
+    - "FPGA"
+    - "ASIC"
+    - "Blockchain"
+    - "Web3"
+    - "Crypto"
+    - "Salesforce Admin"
+    - "SAP "
+    - "Oracle EBS"
+    - "Mainframe"
+    - "COBOL"
+    # -- German student / apprenticeship postings (DACH market) --
+    # Large DACH employers publish these in volume, and the German AI keywords
+    # in title_filter.positive ("KI", "Künstliche Intelligenz") match them, so
+    # without these a scan of one big employer returns mostly student ads.
+    - "Werkstudent"
+    - "Praktikant"
+    - "Praktikum"
+    - "Masterarbeit"
+    - "Bachelorarbeit"
+    - "Abschlussarbeit"
+    - "PreMaster"
+    - "Duales Studium"
+    - "Ausbildung"
+    # Qualified rather than a bare "Thesis": keywords longer than three
+    # characters match as plain substrings, so "Thesis" would also reject
+    # "Speech Synthesis Engineer" — and "Speech" is a positive keyword above.
+    - "Master Thesis"
+    - "Bachelor Thesis"
+    # -- Support roles that match on "Agent" --
+    # "Customer Care Agent" and its German equivalent otherwise pass the
+    # "AI Agent" / "Agent" side of the positive list.
+    #
+    # The ROLE, not the domain. A bare "Customer Care" is a substring, so it also
+    # rejected senior AI roles that name customer care as the area they serve -
+    # measured on a 2,399-title corpus: "AI Agents Manager: Customer Care" and
+    # "AI Support Delivery Manager: Customer Care". Both are AI roles for a
+    # support organisation, not support-agent jobs. The support titles the bare
+    # form was meant to catch - "Customer Care Onboarding", "Customer Care
+    # Operations" - carry no positive keyword at all, so they were already
+    # excluded and the shorter negative bought nothing for them.
+    - "Customer Care Agent"
+    - "Kundenbetreuung"
+
+# -- Title filter overrides (optional, scan-ats-full.mjs only) --
+# The wide search (scan-ats-full.mjs) applies ONE title_filter to every company it
+# reads. title_filter_overrides gives the companies you name more keywords, for
+# that search only.
+#
+# `companies` holds the name of the company in the address of its job board: for
+# https://jobs.ashbyhq.com/exampleco that is "exampleco".
+# `positive_extra` is added to title_filter.positive above and never replaces it,
+# and the `negative` list still applies. The keywords match as they do there:
+# case, accents and spacing are folded, and AND-groups and `word:`/`stem:`
+# prefixes work.
+#
+# title_filter_overrides:
+#   - companies: ["exampleco", "example-labs"]
+#     positive_extra:
+#       - "Member of Technical Staff"
+#       - "Researcher"
+
+# -- Domain filter (reverse sweep only, opt-in) --
+# Read ONLY by `scan-ats-full.mjs`, the reverse sweep that
+# walks every public ATS board instead of your tracked_companies. Commented out
+# on purpose: absent, the sweep behaves exactly as it always has.
+#
+# Why it exists: `title_filter` runs on the wrong axis out there. It asks the
+# title to answer both "is this the right role" and "is this employer in my
+# industry", and a title cannot answer the second one — "Senior Backend
+# Engineer" is identical at a Solana infrastructure company and at a supermarket
+# chain. scan.mjs never has that problem, because tracked_companies settles the
+# employer before any title is read.
+#
+# So this gates the BOARD before any title is tested: if no posting anywhere on
+# a board matches one of these keywords, the company is not in your industry and
+# the whole board is skipped. One matching posting is enough — that threshold is
+# measured, not cautious: raising it to two kept twelve boards and lost every
+# genuine one, because a repeated false-positive substring is a property of big
+# boards while a real find is one opening at a small company.
+#
+# The payoff is that broad keywords become usable again. Once a board is
+# established as in-domain, "Backend Engineer" on it is a real lead.
+#
+# Write the INDUSTRY half of your filter here, not the role half — the terms
+# that identify what a company does.
+#
+# An entry is matched as a WHOLE WORD by default, which is the opposite of
+# title_filter's plain-substring default, and measured: a plain substring
+# admitted 32 boards on one sweep of which 28 were junk, 25 of them because
+# `defi` sits at the start of "Deficiência", "Defiance", "Software Defined" and
+# "Product Definition". One such match admits that board's entire catalogue,
+# which is why the strict end is the free one here.
+#
+# The cost of that default is real: `blockchain` will not match "Blockchains",
+# `smart contract` will not match "Smart Contracts", and `crypto` will not match
+# "Cryptocurrency". Prefix an entry with `stem:` when a longer form matters, the
+# same prefix title_filter uses — `stem:smart contract` matches "Smart
+# Contracts" and carries no junk risk, since no unrelated word begins with it.
+# `word:` is accepted too and is simply explicit about the default.
+#
+# Known limit: an aggregator board is not one employer. A job aggregator that
+# carries some in-domain roles passes the gate and brings its unrelated
+# postings with it. No threshold fixes that; the gate degrades to the old
+# behaviour there.
+#
+# Skipped boards are counted in the run summary, so a domain term you forgot
+# shows up as boards declined rather than as silence.
+#
+# The list below is [CUSTOMIZE] and deliberately from ONE vertical (crypto), the
+# same one the numbers above were measured on. Replace it with the industry
+# terms of your own search — and note the gate is worth most to a narrow
+# vertical: a domain list of "AI" and "machine learning" admits most boards in
+# 2026, which is no worse than today but buys less.
+#
+# domain_filter:
+#   # Plain entries: whole-word, no longer form to keep.
+#   - "solana"
+#   - "solidity"
+#   - "web3"
+#   - "defi"
+#   - "onchain"
+#   - "ethereum"
+#   - "evm"
+#   # stem: where the plural or compound is the common spelling.
+#   - "stem:blockchain"       # Blockchain, Blockchains
+#   - "stem:smart contract"   # Smart Contract, Smart Contracts
+#   - "stem:digital asset"    # Digital Asset, Digital Assets
+#   # `stem:crypto` would reach "Cryptocurrency" and also "Cryptography" —
+#   # a board of security roles. Whole-word here, and the one below covers
+#   # the form actually wanted.
+#   - "crypto"
+#   - "cryptocurrency"
+
+# -- Declared-field whitelists (optional, scan.mjs) --
+# title_filter judges a posting by its TITLE. Some boards publish a better
+# discriminator as a field of its own — an occupation code, a department —
+# which no title list can stand in for: one title spans several occupations,
+# and one occupation is advertised under countless titles.
+#
+# field_filters holds one whitelist per field, in the same keyword language as
+# title_filter (plain substring, `word:`, `stem:`). A target opts in with
+# `filter_on`; a target without it gates on title exactly as before.
+#
+#   filter_on: noc             # judge this target by `noc` instead of title
+#   filter_on: [title, noc]    # both must match (AND)
+#
+# The provider has to emit the field: e.g. a local_parser script adding
+# "noc": "22221" to each job object it prints. A posting without the field
+# PASSES rather than being dropped, and is counted as "Passed, field absent" in
+# the scan summary; a target that never supplies the field at all gets an
+# end-of-run warning that its whitelist is effectively off. `title` cannot be
+# a key here — title keywords belong in title_filter above.
+#
+# field_filters:
+#   noc:
+#     positive: ["stem:22", "stem:13"]   # occupation codes starting 22 or 13
+#
+# and, as an entry under the tracked_companies: key further down:
+#   - name: Example Occupation-Coded Board
+#     careers_url: https://example.com/jobs
+#     scan_method: local_parser
+#     filter_on: noc
+#     parser:
+#       command: node
+#       script: local/example-board-jobs.js
+#       format: jobs-json-v1
+
+# -- Company aliases (optional) --
+# Map alternate company names to a single canonical label so the scanner's
+# company+role dedup matches your tracker. The scanner keys dedup on the name a
+# provider returns — usually the ATS org (e.g. Greenhouse "Intercom") — which
+# may differ from the brand you track (e.g. "Fin"). Without an alias, the same
+# role is re-scanned and re-evaluated every run because "intercom::role" never
+# matches "fin::role" in data/applications.md.
+#
+# Format: `CanonicalName: [alias, ...]`. Every alias AND the canonical name
+# resolve to the canonical label (case-insensitive). Companies with no entry are
+# unaffected. Combined with title normalization, this suppresses URL-new
+# duplicates caused by requisition URL changes and per-location title splits
+# ("Engineer (Berlin)" vs "Engineer"). It does not classify repost patterns or
+# produce `postingChurn` evidence; detect-reposts.mjs and company-history.mjs own
+# that post-tracking layer.
+#
+# company_aliases:
+#   Fin: [Intercom]
+
+# ── aggregator: true (optional, per entry) ────────────────────────────
+# Marks an entry whose postings all carry the entry's OWN name as the company,
+# while they are really different employers' jobs. The typical case is a
+# recruiting agency or marketplace that posts its clients' roles through its
+# own account on an ordinary ATS. An ATS account belongs to one company, so the
+# ATS feed has no employer field, and the provider sets every posting's company
+# to the entry name. A board whose provider reads each posting's real employer
+# from the feed does not need the flag.
+#
+# Everything in the post-tracking layer assumes "same company + same title = the
+# same opening". On such a board that assumption is false: two identical titles
+# are two different employers' jobs. detect-reposts.mjs therefore skips flagged
+# companies entirely, and company-history.mjs reports
+# `postingChurn: aggregator-not-evaluated` for them — deliberately NOT
+# `none-detected`, which would claim a clean result from a check that never ran.
+#
+# It has to be config rather than something inferred: measured on a real
+# scan-history, an aggregator's clusters are indistinguishable by shape from
+# legitimate ones (both around 2 sightings over 2 dates)..
+#
+# Scanning keeps every posting: on a flagged entry the intra-scan company+role
+# dedup is skipped (two identical titles under the board's name are two jobs)
+# and only the URL dedups. Companies with no flag are untouched, so leaving
+# this out changes nothing.
+#
+# A recruiting agency's own Lever account, where every posting comes back with
+# company "SomeAgency":
+#
+#   - name: SomeAgency
+#     careers_url: https://jobs.lever.co/someagency
+#     aggregator: true
+
+# ── max_response_mb (optional, per entry) ─────────────────────────────
+# The scanner refuses a response body over 10 MB, so a broken or hostile
+# endpoint cannot fill its memory. A board that returns its whole catalogue,
+# descriptions included, in one response can be bigger, and the scan then
+# reports "HTTP body exceeded maxBytes" for it. Raise the cap for that entry
+# only, in megabytes. The value wins over any limit the provider sets; every
+# other entry keeps the default.
+#
+#   - name: BigCo
+#     careers_url: https://jobs.ashbyhq.com/bigco
+#     max_response_mb: 20
+
+# ── timeout_ms (optional, per entry) ──────────────────────────────────
+# A request has a limited time, which also covers reading the response body. A
+# board that returns its whole catalogue in one response can need more, and the
+# scan then reports "This operation was aborted" for it. Raise the timeout for
+# that entry only, in milliseconds. The value wins over any timeout the provider
+# sets; every other entry keeps its timeout.
+#
+#   - name: BigCo
+#     careers_url: https://jobs.lever.co/bigco
+#     timeout_ms: 60000
+
+# ── title_filter (optional, per entry) ─────────────────────────────────
+# When an entry defines its own title_filter, it replaces the top-level
+# title_filter for that entry only. This replaces the global positive and
+# negative lists entirely, allowing you to target titles that a global negative
+# would normally drop, or customize keywords for specific employers.
+# An entry with negatives but no positives keeps the global positive keywords
+# and replaces only the negative list.
+#
+#   - name: Example Co
+#     careers_url: https://job-boards.greenhouse.io/exampleco
+#     title_filter:
+#       positive: ["Research Engineer", "Scientist"]
+#       negative: ["Lab Technician"]
+#
+#   - name: Example Tech
+#     careers_url: https://example.invalid/jobs
+#     title_filter:
+#       negative: ["Contractor", "Intern"]
+
+# -- Job boards --
+# Sites with the jobs of many employers. Callback reads the ones in
+# agent/sources.yml without an entry here; one with the same name here replaces it.
+# Settings turns them on and off. Your own go here:
+#
+#   # A daily index of the boards of over 100 hiring systems. About 120 MB is read.
+#   - name: Open job index
+#     provider: stapply
+#
+#   - name: Himalayas
+#     provider: himalayas
+#     # q: "AI Engineer"               # words to look for
+#     # country: US                    # a code, a name or a slug
+#     # worldwide: true                # only jobs open to the whole world
+#     # exclude_worldwide: false       # with country: leave those out
+#     # seniority: [Mid-level, Senior] # Entry-level, Mid-level, Senior, Manager, Director, Executive
+#     # employment_type: Full Time     # Full Time, Part Time, Contractor, Temporary, Intern, Volunteer, Other
+#     # company: linear                # the company's slug
+#     # timezone: UTC-5
+#     # sort: recent                   # relevant | recent | salaryAsc | salaryDesc | nameAToZ | nameZToA | jobs
+#
+#   - name: Jobicy
+#     provider: jobicy
+#     # geo: latam                     # a geoSlug from https://jobicy.com/api/v2/remote-jobs?get=locations
+#     # industry: engineering          # an industrySlug from https://jobicy.com/api/v2/remote-jobs?get=industries
+#     # tag: python                    # a word in the title
+#
+#   - name: a16z speedrun talent network
+#     provider: a16z-speedrun-talent
+#     # q: machine learning
+#     # a16z_speedrun_talent:
+#     #   filters:
+#     #     scope: everywhere          # speedrun | portfolio | everywhere
+#     #     fn: engineering
+#     #     wp: remote
+#     #     sen: [senior, staff, founding, _]   # _ is a job that names no level
+#     #     posted: 7d                 # 24h | 7d | 30d
+#     #   fetchDetails: false          # true reads each job for its text and the employer's own link
+#
+#   - name: RemoteOK
+#     provider: remoteok
+#
+#   - name: NoDesk
+#     provider: nodesk
+#
+#   - name: We Work Remotely
+#     provider: weworkremotely
+#
+#   - name: Working Nomads
+#     provider: workingnomads
+#
+#   # The monthly "Ask HN: Who is hiring?" thread
+#   - name: Hacker News "Who is hiring?"
+#     provider: hackernews
+
+job_boards: []
+
+# -- Companies --
+# The employers whose own job board is read on every search. Callback puts the
+# best ones for your work here, and the ones you add. To add one by hand, give its
+# name and the address of its job board:
+#
+#   - name: Example Co
+#     careers_url: https://job-boards.greenhouse.io/exampleco
+#     enabled: true
+#
+# The address says which reader to use. docs/SUPPORTED_JOB_BOARDS.md lists every
+# reader, the addresses it knows and the settings it takes. An entry can also have:
+#
+#   provider: <id>    the reader to use, for a board on the company's own domain
+#   api: <address>    where the board itself is, when careers_url is another page
+#   max_pages: <n>    how many pages to read; each reader has its own usual number
+#
+# Boards that need more than their address:
+#
+#   - name: Example Workday Co
+#     careers_url: https://exampleco.wd5.myworkdayjobs.com/en-US/exampleco-careers
+#     keywords: ["Engineer", "Data"]  # optional: asks only for these words, and removes doubles;
+#                                     # leave it out to read the whole board
+#
+#   # SAP SuccessFactors on the company's own domain. api is the board, without a path.
+#   - name: Example SuccessFactors Co
+#     careers_url: https://www.exampleco.com/careers
+#     provider: successfactors
+#     api: https://jobs.exampleco.com
+#
+#   # Oracle Recruiting Cloud, when the link has no /sites/<number>/ in it.
+#   - name: Example Oracle Co
+#     careers_url: https://exampleco.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs
+#     provider: oraclecloud
+#     siteNumber: CX_1
+#     # locationId: 300000000123456   # some companies need it to narrow the results
+#
+#   # Phenom: every company is on its own domain, so provider is always needed.
+#   - name: Example Phenom Co
+#     careers_url: https://careers.exampleco.com
+#     provider: phenom
+#     phenom:                  # optional
+#       lang: en_global        # language of the page (default en_global)
+#       country: global        # country of the page (default global)
+#       urlPrefix: global/en   # start of a job's public address (default: each job's own language)
+#       selectedFields: { country: ["Germany"] }
+#
+#   # Avature on the company's own domain. The filters picked on the site can stay in the address.
+#   - name: Example Avature Co
+#     careers_url: https://jobs.exampleco.com/en_US/careers/SearchJobs
+#     provider: avature
+#     # offset_param: offset   # for a site whose next page is ?offset=N instead of ?jobOffset=N
+#
+#   # Eightfold on the company's own domain, and a search for a board too large to read whole.
+#   - name: Example Eightfold Co
+#     careers_url: https://careers.exampleco.com/careers?domain=exampleco.com
+#     eightfold_host: careers.exampleco.com
+#     eightfold:
+#       queries: ["data engineer", "machine learning"]
+#       location: "United States"
+#
+#   # The list of jobs that a company's own site gives to search engines. Its robots.txt is
+#   # asked first. (?<slug>) is the title, (?<posting_id>) the number of the post.
+#   - name: Example Sitemap Co
+#     careers_url: https://careers.exampleco.com/jobs/
+#     provider: sitemap
+#     sitemap:
+#       url: https://careers.exampleco.com/sitemap.xml
+#       job_path: '^/jobs/(?<posting_id>\d+)/(?<slug>[^/]+)/?$'
+#       index_filter: ''       # which lists to read when there is a list of lists
+#       fetchDetails: false    # true reads each fitting post for its text and date
+#
+#   - name: Google
+#     provider: google
+#     google:
+#       feed: true
+#       location: "United States"   # optional
+#
+#   - name: IBM
+#     provider: ibm
+#     ibm:
+#       country: Germany                      # optional
+#       categories: ["Software Engineering"]  # optional
+#
+# A page that no reader knows can be read by a script of your own, in the local/
+# folder. It prints the jobs as JSON. docs/local-parser-cookbook.md shows how.
+#
+#   - name: Example JS Company
+#     careers_url: https://example.com/careers
+#     scan_method: local_parser
+#     parser:
+#       command: node
+#       script: local/example-js-company-jobs.js
+#       format: jobs-json-v1
+#
+#   - name: Example Python Company
+#     careers_url: https://example.org/jobs
+#     scan_method: local_parser
+#     parser:
+#       command: python3
+#       script: local/example_python_company_jobs.py
+#       format: jobs-json-v1
+
+tracked_companies: []
