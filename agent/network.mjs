@@ -1,0 +1,183 @@
+/** Who the user already knows at a company: people they have a history with, and the LinkedIn connections they may have added. And where each message to them stands. */
+import { readFileSync, rmSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { companyTokens, findHeaderRow, matchCompany, parseConnections, parseCsv } from '../engine/linkedin-join.mjs';
+import { localToday } from '../engine/lib/local-today.mjs';
+import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { loadCompanies, loadNameBook } from './companies.mjs';
+import { jobsOf } from './cv-text.mjs';
+import { readJson, readText, writeWhole } from './kits.mjs';
+import { approvedCv } from './person.mjs';
+import { plus } from './timeline.mjs';
+
+const file = (root, name) => path.join(root, 'data', name);
+const cell = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+
+/** Keep the user's own export where the engine looks for it, without the email addresses in it. Returns how many people it holds. */
+export function saveConnections(csv, root = getCallbackRoot()) {
+  const { connections, quality } = parseConnections(csv);
+  if (quality.noHeader) throw new Error('That is not the connections file. In what LinkedIn sent you, it is the one called Connections.csv.');
+  if (!connections.length) throw new Error('That file has no one in it with a company next to their name.');
+  const all = parseCsv(csv);
+  const rows = all.slice(findHeaderRow(all));
+  const email = rows[0].findIndex((name) => name.trim().toLowerCase() === 'email address');
+  writeWhole(file(root, 'Connections.csv'), `${rows.map((row) => row.filter((_, i) => i !== email).map(cell).join(',')).join('\n')}\n`);
+  return connections.length;
+}
+
+export const forgetConnections = (root = getCallbackRoot()) => rmSync(file(root, 'Connections.csv'), { force: true });
+
+const same = (a, b) => ['exact', 'strong'].includes(matchCompany(a, b));
+/** Two names `matchCompany` calls the same share one of these, so thousands of people can be looked up instead of compared one by one. */
+const keysOf = ({ key, distinctive }) => [key && `is ${key}`, distinctive.length && `has ${[...new Set(distinctive)].sort().join(' ')}`].filter(Boolean);
+
+/** Read again only when the file changes: every company page and the whole job list ask. `at`: the people by the keys of where they work. */
+let read = { stamp: '', connections: [], at: new Map() };
+function loadConnections(root) {
+  const target = file(root, 'Connections.csv');
+  const stat = statSync(target, { throwIfNoEntry: false });
+  if (!stat) return null;
+  const stamp = `${target} ${stat.mtimeMs} ${stat.size}`;
+  if (read.stamp !== stamp) {
+    const { connections } = parseConnections(readFileSync(target, 'utf8'));
+    read = { stamp, connections, at: Map.groupBy(connections.flatMap((person) => keysOf(person.tokens).map((key) => ({ key, person }))), ({ key }) => key) };
+  }
+  return { at: localToday(stat.mtime), total: read.connections.length };
+}
+
+const STILL_THERE = /\b(now|present|current|today|ongoing|till date|to date)\W*$|[-–—]\s*$/i;
+
+/** Where they work now. Nobody there is ever suggested: a manager could hear of it. */
+export function currentEmployers(root = getCallbackRoot()) {
+  const jobs = [...(approvedCv(root)?.experience ?? []), ...jobsOf(readText(path.join(root, 'cv.md'))).filter((job) => job.role)];
+  return [...new Set(jobs.filter((job) => STILL_THERE.test(job.dates)).map((job) => job.company))];
+}
+
+// Titles only sort the list: anyone who works there can be asked.
+const HIRES = /recruit|talent|\bhr\b|human resources|people (ops|operations|partner|team)|staffing|sourcer/i;
+const BUILDS = /engineer|developer|scientist|architect|\bsd[et]\b|\bswe\b|\bml\b|\bai\b|\bdata\b|software|tech|\bcto\b|programmer|devops|\bsre\b|product/i;
+/** Someone who does the work can vouch for the user, so they come first. */
+const canOf = ({ title }) => (HIRES.test(title) ? 'hire' : BUILDS.test(title) ? 'refer' : null);
+const closest = (a, b) => ['refer', 'hire', null].indexOf(canOf(a)) - ['refer', 'hire', null].indexOf(canOf(b));
+
+/** "Imrán Vale, PhD" and "IMRAN VALE" are one person. Accents go from Latin letters only: in Hindi they are vowels. */
+export const personKey = (name) => name.split(',')[0].normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC').toLowerCase().replace(/[\s.]+/g, ' ').trim();
+const HISTORY = /^(internal-referral|interviewer)$/;
+
+/** For many companies at once: gives the people they know at one from `loadCompanies`, each once, whoever can help most first. None at a client, or where they work now. */
+function knower(root) {
+  const at = loadConnections(root) ? read.at : new Map();
+  const mine = currentEmployers(root).map(companyTokens);
+  return ({ name, also = [], client, people = [] }) => {
+    const names = [name, ...also].map(companyTokens);
+    if (client || names.some((tokens) => mine.some((other) => same(tokens, other)))) return [];
+    const connected = [...new Set(names.flatMap((tokens) => keysOf(tokens).flatMap((key) => at.get(key) ?? []).map(({ person }) => person).filter((person) => same(tokens, person.tokens))))]
+      .sort((a, b) => String(b.connectedOn ?? '').localeCompare(String(a.connectedOn ?? '')) || a.name.localeCompare(b.name));
+    const known = new Map();
+    const add = (person) => { const key = personKey(person.name); if (!known.has(key)) known.set(key, person); };
+    for (const { name: who, title, linkedin, connectedOn } of connected) add({ name: who, title, link: /^https:\/\//.test(linkedin) ? linkedin : '', since: connectedOn });
+    for (const { name: who, type, title, link } of people) if (HISTORY.test(type)) add({ name: who, title, link, since: null });
+    return [...known.values()].sort(closest);
+  };
+}
+
+/** The people they know at a company from `loadCompanies`, with the message to each. `old`: they may not have spoken for years. `follows`: what can come after the last message that went out. */
+export function knownAt(company, root = getCallbackRoot()) {
+  const drafts = loadAsks(root);
+  return knower(root)(company).map((person) => {
+    const draft = drafts[idOf(person.name, company.name, root)] ?? null;
+    return { ...person, can: canOf(person), old: longAgo(person.since), draft: draft && { ...draft, step: stepOf(draft), last: draft.last ? { sent: draft.last.sent } : null, follows: whatFollows(draft.sent ? draft : draft.last) } };
+  });
+}
+
+/** The names of the people they know where each job is, by the job's id. A job with nobody is not in it. */
+export function knownByJob(jobs, root = getCallbackRoot()) {
+  if (!loadConnections(root) && !/\t(internal-referral|interviewer)\t/.test(readText(file(root, 'contacts.tsv')))) return new Map();
+  const known = knower(root);
+  return new Map(loadCompanies(jobs, root).filter((company) => company.jobs.length).flatMap((company) => {
+    const names = known(company).map((person) => person.name);
+    return names.length ? company.jobs.map((id) => [id, names]) : [];
+  }));
+}
+
+/** The other people saved for a company, each once: nobody they know already, and nobody twice. */
+export function othersAt(company, root = getCallbackRoot()) {
+  const seen = new Set(knownAt(company, root).map((person) => personKey(person.name)));
+  return company.people.filter((person) => !seen.has(personKey(person.name)) && seen.add(personKey(person.name)));
+}
+
+/** Of these companies, the ones where they know someone, in the order given. */
+export function whereTheyKnowSomeone(companies, root = getCallbackRoot()) {
+  const loaded = loadConnections(root);
+  if (!loaded) return null;
+  const known = knower(root);
+  return { ...loaded, companies: companies.map((company) => ({ name: company.name, people: known(company).map((person) => person.name) })).filter(({ people }) => people.length) };
+}
+
+/** Is a name one of these companies? The same rule as `matchCompany`, once for all of them. @param {string[]} names @returns {(name: string) => boolean} */
+export function oneOf(names) {
+  const keys = new Set(names.flatMap((name) => keysOf(companyTokens(name))));
+  return (name) => keysOf(companyTokens(name)).some((key) => keys.has(key));
+}
+/** What people write where a company belongs, and places to learn. */
+const NO_COMPANY = /\b(?:self.?employed|freelanc\w*|stealth|confidential|student|unemployed|career break|looking for|open to|universit\w*|college|institute|school|academy)\b/i;
+
+/** The companies where they know this many people or more, one of them in work like theirs. As LinkedIn names them, most people first. */
+export function whereMostWork(least, root = getCallbackRoot()) {
+  if (!loadConnections(root)) return [];
+  const known = knower(root);
+  // A company under two spellings shares a key, so it counts once, under the spelling most people use.
+  const seen = new Set();
+  const names = [...Map.groupBy(read.connections, ({ tokens }) => tokens.key).values()].sort((a, b) => b.length - a.length).filter(([{ tokens }]) => {
+    const keys = keysOf(tokens);
+    const once = !keys.some((key) => seen.has(key));
+    for (const key of keys) seen.add(key);
+    return once;
+  });
+  return names.filter(([{ company }]) => !NO_COMPANY.test(company)).map(([{ company }]) => ({ name: company, people: known({ name: company }) }))
+    .filter(({ people }) => people.length >= least && people.some((person) => canOf(person) === 'refer')).sort((a, b) => b.people.length - a.people.length).map(({ name, people }) => ({ name, people: people.length }));
+}
+
+/* Where a message to one of them stands. One at a time, and the person sends each themselves. */
+
+/**
+ * What an answer to each message leads to. view: one question about the work, to someone they have never really talked to. hello: a greeting after years.
+ * talk: a short talk, once that stranger answered. ask: the referral. thanks: for what they did, and who is hiring.
+ */
+const LEADS_TO = { view: 'talk', hello: 'ask', talk: 'ask', ask: 'thanks', thanks: null };
+/** How long someone gets to answer, or to put in a word. A referral mostly counts when it comes before the application. */
+export const GIVE_THEM = 3;
+/** Nobody is asked about a message older than this. */
+const STILL_FRESH = 21;
+/** Connected longer ago than this, they may not have spoken for years. */
+const LONG_AGO = 2 * 365;
+
+const asksFile = (root) => file(root, 'referrals.json');
+export const loadAsks = (root) => readJson(asksFile(root)) ?? {};
+export const keepAsk = (id, draft, root) => writeWhole(asksFile(root), JSON.stringify({ ...loadAsks(root), [id]: draft }, null, 1));
+/** Merck in the job and MSD in the notes are one place, so a draft is kept under the company's key. */
+export const idOf = (name, company, root) => `${personKey(name)}, ${loadNameBook(root)(company)}`;
+/** The company's key in the id of a draft. */
+export const placeOf = (id) => id.slice(id.indexOf(', ') + 2);
+const longAgo = (since) => !since || plus(since, LONG_AGO) <= localToday();
+/** "Noor", or null when it does not read like a first name. */
+export const firstName = (name) => String(name ?? '').split(/[\s,]+/)[0].match(/^\p{Lu}[\p{L}'’-]+$/u)?.[0] ?? null;
+/** An older draft says only how they know each other. */
+export const stepOf = (draft) => draft.step ?? (draft.how ? 'ask' : 'view');
+
+/** What can come after a message they have sent, or null. `over`: what came back closed the door. `remind`: they have waited long enough, and have not reminded them yet. */
+export function whatFollows(draft, today = localToday()) {
+  const then = draft?.sent && !draft.over ? LEADS_TO[stepOf(draft)] : null;
+  return then && { then, remind: !draft.reminder && today >= plus(draft.sent, GIVE_THEM) };
+}
+
+/** The messages that have had their time, and nothing was said about since. */
+export function waitingAsks(root = getCallbackRoot(), today = localToday()) {
+  return Object.entries(loadAsks(root)).filter(([, draft]) => draft.company && whatFollows(draft, today) && today >= plus(draft.sent, GIVE_THEM) && today <= plus(draft.sent, STILL_FRESH)).map(([id, draft]) => ({ ...draft, id, step: stepOf(draft) }));
+}
+
+/** Take back what I wrote after their last message, as long as it has not gone out. */
+export function backToSent(id, root = getCallbackRoot()) {
+  const draft = loadAsks(root)[id];
+  if (draft?.last && !draft.sent) keepAsk(id, draft.last, root);
+}

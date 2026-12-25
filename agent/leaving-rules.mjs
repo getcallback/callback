@@ -1,0 +1,111 @@
+/**
+ * What a country's own pages say about leaving a job. Each rule was read on the page it links to, on RULES_CHECKED.
+ * `unread`: that page refuses software, so I read the rule elsewhere and the person opens it to check.
+ */
+export const RULES_CHECKED = '2026-12-24';
+
+const page = (name, url, unread = false) => ({ name, url, ...(unread && { unread }) });
+const CODE_ON_WAGES = page('Code on Wages 2019, section 17', 'https://egazette.gov.in/WriteReadData/2019/210356.pdf');
+const SOCIAL_SECURITY = page('Code on Social Security 2020, sections 53 and 56', 'https://apps.labour.gov.in/cgit/sites/default/files/Social%20Security%20Code,%202020.pdf');
+const CONTRACT_ACT = page('Indian Contract Act, sections 27 and 74', 'https://indiacode.gov.in/server/api/core/bitstreams/e7571d39-11a7-4a2c-86e3-c515ae43e617/content');
+const GRATUITY_YEARS = 4.5; // near enough to five that they should count the days
+
+/** `when`: 'old' is for them to get from the job they leave, 'before' is to do by the last day, 'new' is what the next employer asks for. */
+const item = (id, when, what, why, link = null) => ({ id, when, what, why, link });
+
+const everywhere = [
+  item('papers', 'before', 'Save your own papers', 'Payslips, your contract and every raise letter. Your login may stop on your last day.'),
+  item('claims', 'before', 'Claim what they owe you', 'Send in your expenses, and ask what happens with the leave you have not taken.'),
+  item('handover', 'before', 'Hand your work over', 'Write down what only you know, and who has it now. It is what they will remember you by.'),
+  item('return', 'before', 'Give back the laptop and badge', 'Take your personal files off first, leave their work behind, and ask for a receipt.'),
+  item('stock', 'before', 'Ask about your stock options, if you have any', 'There is often a last day to buy them after you leave.'),
+];
+const check = (more) => item('check', 'new', 'What a background check asks for', `They compare your CV with your papers. Have your degree certificate and ${more} from each job ready, and check that the dates match.`);
+const visa = { what: 'If you are there on a work visa, ask before you resign what a new employer means for it.', link: null };
+
+const RULES = {
+  india: ({ company, now, years }) => ({
+    papers: [
+      item('letters', 'old', 'Relieving letter and experience letter', `${company} will probably ask for both. I found no law that promises you a relieving letter, so ask when you resign, and get the day they will send it in writing.`),
+      item('settlement', 'old', 'Full and final settlement', 'The law gives them two working days to pay your last wages. Bonus, leave and gratuity can come later, so ask for a sheet with every amount and its date.', CODE_ON_WAGES),
+      item('form130', 'old', 'Form 130, the yearly tax statement', 'It took the place of Form 16 for pay from April 2026. It comes by 15 June after the tax year, so give HR an email address you will still have.', page('Income Tax Department, Form 130', 'https://www.incometaxindia.gov.in/documents/d/guest/form-130-faqs', true)),
+      ...(years >= GRATUITY_YEARS ? [item('gratuity', 'old', 'Gratuity', `It is owed after five years without a break, and you have been at ${now.company} about that long. They have 30 days to pay it.`, SOCIAL_SECURITY)] : []),
+      ...everywhere,
+      item('insurance', 'before', 'Ask which day your health cover ends', 'If the new one starts later, buy your own for the days in between.'),
+      item('ids', 'new', 'PAN, Aadhaar, bank details and your UAN', 'Give them the same UAN, so your PF stays under one number.'),
+      check('the offer and relieving letters'),
+      item('form122', 'new', 'Form 122, with what you have earned this tax year', 'It lets them take the right tax for the whole year. It took the place of Form 12B.', page('Income Tax Department, Form 122', 'https://www.incometaxindia.gov.in/documents/d/guest/form-122-faqs', true)),
+      item('pf', 'new', 'Check that your PF moved', 'Look in the EPFO member portal after your first month. If the old balance has not moved, ask for the transfer there.', page('EPFO, questions and answers', 'https://www.epfo.gov.in/faq-epfo/')),
+      item('exit', 'new', 'Check your exit date in the same portal', `If ${now?.company ?? 'your old employer'} has not entered it two months after you left, you can enter it yourself under Mark Exit.`, page('EPFO booklet for employees', 'https://www.epfo.gov.in/wp-content/themes/epfo-child/assets/pdfs/Employees_Information_Booklet.pdf')),
+    ],
+    careful: [
+      { what: 'Your contract sets the notice. Some states set a least one too: in Delhi it is a month.', link: page('Delhi Shops and Establishments Act, section 30', 'https://indiacode.gov.in/server/api/core/bitstreams/956ac45e-8b35-4a9e-8934-28ceb1f8ae8e/content') },
+      { what: 'If they ask for money under a bond, or for a joining bonus back, get the amount in writing. The law allows them reasonable compensation, up to the amount in the contract. Ask a labour lawyer before you pay.', link: CONTRACT_ACT },
+      { what: 'If they say you cannot join a competitor, ask a labour lawyer. The law makes most promises like that void.', link: CONTRACT_ACT },
+    ],
+  }),
+  'united kingdom': () => ({
+    papers: [
+      item('p45', 'old', 'Your P45', 'It shows your pay and tax so far this year. They give it to you when you leave, and the new payroll needs it.', page('GOV.UK, P45', 'https://www.gov.uk/paye-forms-p45-p60-p11d/p45')),
+      item('final', 'old', 'Your last pay', 'It should come on your normal payday.', page('Acas, final pay', 'https://www.acas.org.uk/final-pay-when-someone-leaves-a-job')),
+      item('holiday', 'old', 'Pay for holiday you have not taken', 'They must pay you for the untaken part of the holiday the law gives you.', page('GOV.UK, holiday when you leave', 'https://www.gov.uk/holiday-entitlement-rights/taking-holiday-before-leaving-a-job')),
+      ...everywhere,
+      item('work', 'new', 'Proof that you may work in the UK', 'They must see it before your first day.', page('GOV.UK, prove your right to work', 'https://www.gov.uk/prove-right-to-work')),
+      item('payroll', 'new', 'Your P45, National Insurance number and bank details', 'Without the P45 you may pay too much tax at first.'),
+      check('the contract'),
+    ],
+    careful: [
+      { what: 'You must give at least a week, and more if your contract says so. It starts the day after you tell them, unless your contract says otherwise.', link: page('GOV.UK, giving notice', 'https://www.gov.uk/handing-in-your-notice/giving-notice') },
+      { what: 'If your contract limits where you can work next, ask Acas or a solicitor what it means before you resign.', link: null }, visa,
+    ],
+  }),
+  germany: () => ({
+    papers: [
+      item('register', 'before', 'Register as looking for work', 'The law asks you to, even with a new contract signed: three months before the end, or within three days once you know the date. It is free, and it protects you if the new job falls through.', page('SGB III, section 38', 'https://www.gesetze-im-internet.de/sgb_3/__38.html')),
+      item('zeugnis', 'old', 'Arbeitszeugnis, your written reference', 'You have a right to one. Ask for the full kind, which covers how you worked.', page('GewO, section 109', 'https://www.gesetze-im-internet.de/gewo/__109.html')),
+      item('leave', 'old', 'A note of the leave you took this year', 'They must give you one. Leave you cannot take any more has to be paid out.', page('BUrlG, sections 6 and 7', 'https://www.gesetze-im-internet.de/burlg/__6.html')),
+      item('tax', 'old', 'Lohnsteuerbescheinigung, your tax statement', 'They send it to the tax office, and you need your copy for your tax return.', page('EStG, section 41b', 'https://www.gesetze-im-internet.de/estg/__41b.html')),
+      ...everywhere,
+      item('ids', 'new', 'Tax ID, date of birth, social insurance number and health insurer', 'With the tax ID they look up how much tax to take.', page('EStG, section 39e', 'https://www.gesetze-im-internet.de/estg/__39e.html')),
+      check('the Arbeitszeugnis'),
+    ],
+    careful: [
+      { what: 'Resign on paper, signed by hand. An email does not count, and leaving earlier than your notice also needs paper with both signatures.', link: page('BGB, section 623', 'https://www.gesetze-im-internet.de/bgb/__623.html') },
+      { what: 'The law asks for four weeks, to the 15th or the end of a month. Your contract can ask for more, so check the date I worked out against it.', link: page('BGB, section 622', 'https://www.gesetze-im-internet.de/bgb/__622.html') },
+      { what: 'If your contract limits where you can work next, ask an employment lawyer before you resign.', link: null }, visa,
+    ],
+  }),
+  'united states': () => ({
+    papers: [
+      item('final', 'old', 'Your last pay', 'Federal law does not say they must pay it at once. Your state’s law may.', page('US Department of Labor, last paycheck', 'https://www.dol.gov/general/topic/wages/lastpaycheck')),
+      item('cobra', 'old', 'The letter about keeping your health plan', 'At a company of 20 people or more, COBRA gives you 60 days to decide, and you pay for it yourself. Ask which day your cover ends.', page('US Department of Labor, COBRA', 'https://www.dol.gov/agencies/ebsa/about-ebsa/our-activities/resource-center/faqs/cobra-continuation-health-coverage-workers')),
+      ...everywhere,
+      item('401k', 'before', 'Decide what happens to your 401(k)', 'If you move it, ask for a direct rollover. When it is paid to you first, 20% is held back for tax.', page('IRS, rollovers', 'https://www.irs.gov/retirement-plans/plan-participant-employee/rollovers-of-retirement-plan-and-ira-distributions')),
+      item('i9', 'new', 'Form I-9 and proof that you may work', 'You sign your part no later than your first day.', page('USCIS, Form I-9', 'https://www.uscis.gov/i-9-central/completing-form-i-9/completing-section-1-employee-information-and-attestation')),
+      item('w4', 'new', 'Form W-4', 'It tells them how much tax to take.', page('IRS, Form W-4', 'https://www.irs.gov/taxtopics/tc753')),
+      check('the offer letters'),
+    ],
+    careful: [
+      { what: 'I found no federal law that sets a notice. Your contract or your state may.', link: null },
+      { what: 'If you signed anything that limits where you can work next, or you hold stock, ask an employment lawyer or a tax adviser before you resign.', link: null }, visa,
+    ],
+  }),
+};
+const ALSO = { uk: 'united kingdom', 'great britain': 'united kingdom', england: 'united kingdom', scotland: 'united kingdom', deutschland: 'germany', usa: 'united states', us: 'united states', 'united states of america': 'united states' };
+/** The country as the rules name it. */
+export const ruleCountry = (name) => { const said = String(name ?? '').trim().toLowerCase(); return ALSO[said] ?? said; };
+
+/** @param {string} country from `ruleCountry` @param {{ company: string, now: { company: string } | null, years: number | null }} job */
+export function leavingRules(country, job) {
+  const known = RULES[country]?.(job);
+  if (known) return { known: true, ...known };
+  return {
+    known: false,
+    papers: [
+      item('letters', 'old', 'A letter with your title and dates', 'The next employer may ask for it, and HR writes it faster while you are still there.'),
+      item('final', 'old', 'Your last pay, and pay for leave you have not taken', 'Ask for each amount and its date in writing.'),
+      ...everywhere, check('the contract'),
+    ],
+    careful: [{ what: 'I have not checked the law on leaving a job where you live. Your contract says how long your notice is. For anything about money or where you may work next, ask an employment lawyer there.', link: null }],
+  };
+}

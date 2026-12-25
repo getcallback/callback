@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+// Some engine modules look the folder up as they load.
+const root = process.env.CALLBACK_ROOT = mkdtempSync(path.join(tmpdir(), 'callback-network-'));
+test.after(() => rmSync(root, { recursive: true, force: true }));
+const put = (name, text) => { mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); writeFileSync(path.join(root, name), text); };
+const get = (name) => readFileSync(path.join(root, name), 'utf8');
+const { companyNamed, emptyCompany, loadCompanies } = await import('../../agent/companies.mjs');
+const { currentEmployers, forgetConnections, backToSent, idOf, keepAsk, knownAt, knownByJob, loadAsks, othersAt, saveConnections, whereTheyKnowSomeone } = await import('../../agent/network.mjs');
+const { markSent, writeAsk } = await import('../../agent/ask.mjs');
+const { companyTokens, matchCompany } = await import('../../engine/linkedin-join.mjs');
+const company = (name) => companyNamed(loadCompanies([], root), name) ?? emptyCompany(name);
+const at = (name) => knownAt(company(name), root);
+
+put('cv.md', '# CV -- Tara Quill\n\n## Work Experience\n\n### Kitebird Labs -- Bengaluru\n\n**Senior Engineer**\nMar 2024 - Now\n\n- Cut wrong answers from 14% to 3%\n\n### Fernway Systems -- Pune\n\n**Engineer**\nJul 2021 - Feb 2024\n\n- Read invoices\n');
+const EXPORT = `Notes:
+"When exporting your connection data, some emails are missing."
+
+First Name,Last Name,URL,Email Address,Company,Position,Connected On
+Omar,Finch,https://www.linkedin.com/in/omar-example,omar@example.com,Quillstack,"Talent Partner, India",03 Aug 2025
+Noor,Ashby,https://www.linkedin.com/in/noor-example,noor@example.com,"Quillstack Technologies Pvt. Ltd.",Staff Engineer,12 Mar 2022
+Ravi,Boss,https://www.linkedin.com/in/ravi-example,ravi@example.com,Kitebird,Engineering Manager,01 Feb 2024
+"Noor","Ashby, PhD",https://www.linkedin.com/in/noor-old,,QUILLSTACK,Engineer,12 Mar 2020
+Mina,Else,https://www.linkedin.com/in/mina-example,,Quill Partners,Lawyer,01 Feb 2020
+No,Company,https://www.linkedin.com/in/none-example,,,,01 Feb 2020
+`;
+
+test('the export is kept without email addresses, and anything else is refused', () => {
+  assert.throws(() => saveConnections('a,b\n1,2', root), /called Connections\.csv/);
+  assert.equal(saveConnections(EXPORT, root), 5);
+  assert.doesNotMatch(get('data/Connections.csv'), /@example\.com|Email/);
+  assert.match(get('data/Connections.csv'), /"Talent Partner, India"/);
+});
+
+test('says who they know at a company, whoever does the work first, and never anyone where they work now', () => {
+  assert.deepEqual(currentEmployers(root), ['Kitebird Labs']);
+  assert.deepEqual(at('Quillstack').map((p) => [p.name.slice(0, 10), p.can]), [['Noor Ashby', 'refer'], ['Omar Finch', 'hire']]);
+  assert.deepEqual(at('Kitebird Labs'), []);
+  assert.deepEqual(knownAt({ ...company('Quillstack'), client: 'maybe' }, root), []);
+  const where = whereTheyKnowSomeone([{ name: 'Kitebird Labs' }, { name: 'Lumen Labs' }, { name: 'Quillstack' }], root);
+  assert.deepEqual([where.total, where.companies.flatMap((c) => [c.name, c.people.length])], [5, ['Quillstack', 2]]);
+});
+
+test('every job says who they know there, by the same rule as the page of its company', () => {
+  const jobs = ['Quillstack', 'QUILLSTACK Technologies', 'Kitebird Labs', 'Quill', 'Quill & Partners', 'Lumen Labs'].map((name, i) => ({ id: `j${i}`, company: name, read: null }));
+  const known = knownByJob(jobs, root);
+  assert.deepEqual([known.get('j0'), known.get('j1')?.length, known.has('j2'), known.has('j5')], [['Noor Ashby', 'Omar Finch'], 2, false, false]);
+  // The quick way finds whoever comparing one by one would.
+  for (const { id, company: name } of jobs.filter(({ company: name }) => !/Kitebird/.test(name))) {
+    const slow = [['Omar Finch', 'Quillstack'], ['Noor Ashby', 'Quillstack Technologies Pvt. Ltd.'], ['Mina Else', 'Quill Partners']].filter(([, at]) => /^(exact|strong)$/.test(matchCompany(companyTokens(name), companyTokens(at)))).map(([who]) => who);
+    assert.deepEqual([...known.get(id) ?? []].sort(), slow.sort(), name);
+  }
+});
+
+test('asks for a referral only when they really know each other, and marks it sent when told', async () => {
+  let wrong;
+  const answer = (message, forward) => async ({ check }) => { wrong = check({ message, forward }); return { message, forward, over: false }; };
+  await writeAsk({ company: 'Quillstack', name: 'Noor Ashby' }, root, answer('Could you refer me?', null));
+  assert.match(wrong, /never really talked/);
+  await writeAsk({ company: 'Quillstack', name: 'Noor Ashby', how: 'We worked together at Fernway', last: 'recent' }, root, answer('Hi Noor — would you refer me? I cut wrong answers from 14% to 3%.', 'Tara builds search.'));
+  assert.equal(wrong, null);
+  await writeAsk({ company: 'Quillstack', name: 'Noor Ashby', how: 'We worked together at Fernway', last: 'recent' }, root, answer('Hi Noor — I led 40 people. See https://example.com', 'x'));
+  assert.match(wrong, /40[\s\S]*link/);
+  await assert.rejects(writeAsk({ company: 'Kitebird Labs', name: 'Ravi Boss' }, root, answer('', null)), /any more/);
+  assert.equal(at('Quillstack')[0].draft.message.startsWith('Hi Noor, '), true);
+  await markSent({ company: 'Quillstack', name: 'Noor Ashby' }, root);
+  assert.match(get('data/contacts.tsv'), /Noor Ashby\tQuillstack\tinternal-referral\tStaff Engineer\t\t\thttps:\/\/www\.linkedin\.com\/in\/noor-example\t'?-\tWrote to them on \d{4}/);
+  assert.match(at('Quillstack')[0].draft.sent, /^\d{4}-\d\d-\d\d$/);
+});
+
+test('after an answer comes the next step, after silence one reminder, and after years a greeting first', async () => {
+  const noor = { company: 'Quillstack', name: 'Noor Ashby' };
+  let seen;
+  const says = (message, more = {}) => async ({ check, prompt }) => { seen = { prompt, wrong: check({ message, forward: null, over: false, ...more }) }; return { message, forward: null, over: false, ...more }; };
+  const draft = () => at('Quillstack')[0].draft;
+  const sentOn = (day) => keepAsk(idOf(noor.name, noor.company, root), { ...loadAsks(root)[idOf(noor.name, noor.company, root)], sent: day }, root);
+  assert.deepEqual(draft().follows, { then: 'thanks', remind: false }, 'someone they asked today still has time');
+  sentOn('2026-01-02');
+  assert.equal(draft().follows.remind, true);
+
+  await writeAsk({ ...noor, remind: true }, root, says('Hi Noor, did you see my message? No answer is fine too.'));
+  assert.deepEqual([draft().step, draft().reminder, draft().sent, draft().last.sent, seen.wrong], ['ask', true, null, '2026-01-02', null]);
+  sentOn('2026-01-06');
+  assert.deepEqual(draft().follows, { then: 'thanks', remind: false });
+  await assert.rejects(writeAsk({ ...noor, remind: true }, root, says('Again')), /nothing more/);
+
+  await writeAsk({ ...noor, said: 'Yes, send me your CV' }, root, says('Thank you, Noor. My CV is with this. Who is hiring for it?'));
+  assert.match(seen.prompt, /Thanking them[\s\S]*They wrote on 2026-01-02[\s\S]*no answer[\s\S]*They wrote on 2026-01-06[\s\S]*What came back: Yes, send me your CV/);
+  assert.deepEqual([draft().step, draft().forward, draft().follows.then], ['thanks', 'x', 'thanks'], 'what goes on their form is still there');
+  backToSent(idOf(noor.name, noor.company, root), root);
+  assert.equal(draft().sent, '2026-01-06', 'an answer taken back leaves what they sent');
+  await writeAsk({ ...noor, said: 'Please do not write to me about jobs' }, root, says('Understood, Noor. Thank you.', { over: true }));
+  sentOn('2026-01-07');
+  assert.deepEqual([draft().follows, draft().forward], [null, null], 'a no ends it');
+
+  const omar = { company: 'Quillstack', name: 'Omar Finch' };
+  await writeAsk({ ...omar, how: 'We shared an office in 2019', last: 'years' }, root, says('Hi Omar, it has been years. Is there a job for me?'));
+  assert.match(seen.wrong, /"job"/);
+  await writeAsk({ ...omar }, root, says('Hi Omar, how do you test search?'));
+  await assert.rejects(writeAsk({ ...omar, said: 'Hello' }, root, says('x')), /first message/);
+  await markSent(omar, root);
+  assert.doesNotMatch(get('data/contacts.tsv'), /Omar/, 'one question to a stranger is no history');
+  await writeAsk({ ...omar, said: 'By hand, mostly' }, root, says('Thanks Omar. Would you refer me?'));
+  assert.match(seen.wrong, /until they have answered/);
+  assert.equal(at('Quillstack')[1].draft.step, 'talk');
+});
+
+test('everyone is listed once, whatever spelling they came with', () => {
+  put('data/contacts.tsv', `${get('data/contacts.tsv')}NOOR ASHBY\tQuillstack Pvt Ltd\tpeer\tEngineer\t\t\t\t\t\nImran Vale\tQuillstack\thiring-manager\tHead of Search\t\t\t\t\t\nImrán Vale\tQuillstack\tpeer\t\t\t\t\t\t\nरवि\tQuillstack\tpeer\t\t\t\t\t\t\nरवा\tQuillstack\tpeer\t\t\t\t\t\t\n`);
+  assert.deepEqual(othersAt(company('Quillstack'), root).map((p) => p.name), ['Imran Vale', 'रवि', 'रवा']);
+});
+
+test('without the connections file, only people they have a history with are left', () => {
+  forgetConnections(root);
+  assert.deepEqual(at('Quillstack').map((p) => p.name), ['Noor Ashby']);
+  assert.equal(whereTheyKnowSomeone([{ name: 'Quillstack' }], root), null);
+});

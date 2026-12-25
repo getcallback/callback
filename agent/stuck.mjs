@@ -1,0 +1,53 @@
+/** At which step applications stop, counted from the furthest one each has reached. Counting only: no model is asked, and few cases say nothing. */
+import path from 'node:path';
+import { loadTrackerRows } from '../engine/company-history.mjs';
+import { funnelStageRank, parseStatusLogStages } from '../engine/funnel-stages.mjs';
+import { localToday } from '../engine/lib/local-today.mjs';
+import { listSessions } from './interview.mjs';
+import { loadKit, readText } from './kits.mjs';
+import { STAGES, stageReached } from './outcome.mjs';
+import { daysFrom } from './timeline.mjs';
+
+/** How far one got: sent, a first call or their test, the later rounds, an offer. */
+const [SENT, CALL, ROUNDS, OFFER] = [0, 1, 2, 3];
+/**
+ * Each step with how many must have come to it before I say anything, and the share getting past it that is low whatever the market.
+ * One in twenty or fewer, one in five or fewer: above that it can be luck, and I do not know what is usual for them.
+ */
+const STEPS = [{ from: SENT, least: 20, low: 0.05 }, { from: CALL, least: 8, low: 0.2 }, { from: ROUNDS, least: 8, low: 0.2 }];
+/** An application that heard nothing for this long is not going to. */
+const QUIET_DAYS = 30;
+
+/**
+ * @param {{ reached: number, over: boolean, unsure?: boolean }[]} applications `over`: nothing more will come of it. `unsure`: I do not know how far past the first call it went.
+ * @returns {{ sent: number, steps: { came: number, passed: number }[], at: 'sent' | 'call' | 'rounds' | null, early: number | null } | null} `at`: the step where most stop. `early`: with too few to say, how many answers I wait for
+ */
+export function whereItStops(applications) {
+  if (!applications.length) return null;
+  const steps = STEPS.map(({ from }) => {
+    const came = applications.filter((a) => a.reached > from || (a.reached === from && a.over && !a.unsure));
+    return { came: came.length, passed: came.filter((a) => a.reached > from).length };
+  });
+  const enough = ({ came }, i) => came >= STEPS[i].least;
+  const at = steps.findIndex((step, i) => enough(step, i) && step.passed / step.came <= STEPS[i].low);
+  return { sent: applications.length, steps, at: at < 0 ? null : ['sent', 'call', 'rounds'][at], early: steps.some(enough) ? null : STEPS[0].least };
+}
+
+/** Every application that went out, with how far it got: what the tracker says now, what it said before, and what was kept with it. */
+export function howFar(root, today = localToday()) {
+  const before = Map.groupBy(parseStatusLogStages(readText(path.join(root, 'data', 'status-log.tsv'))), ({ num }) => num);
+  const sessions = listSessions(root);
+  return loadTrackerRows(root).rows.flatMap((row) => {
+    const report = row.report?.match(/\[(\d+)\]/)?.[1];
+    const kit = report ? loadKit(report, root) : null;
+    // A no is an answer, and not a step further.
+    const rank = Math.max(...[row.status, ...(before.get(Number(row.num)) ?? []).flatMap(({ from, to }) => [from, to])].filter((status) => !/^(rejected|skip)$/i.test(status)).map(funnelStageRank), 0);
+    const no = /^rejected$/i.test(row.status);
+    if (/^skip$/i.test(row.status) || !(rank || no || kit?.outcome)) return [];
+    const stage = STAGES.indexOf(kit?.outcome?.stage ?? stageReached(kit, sessions));
+    const kept = kit?.offer ? OFFER : stage > 2 ? ROUNDS : stage > 0 ? CALL : SENT;
+    const reached = Math.max(kept, rank >= funnelStageRank('Offer') ? OFFER : rank > funnelStageRank('Applied') ? CALL : SENT);
+    const quiet = /^applied$/i.test(row.status) && daysFrom(row.date, today) > QUIET_DAYS;
+    return [{ reached, over: no || quiet || kit?.outcome?.reason === 'They never answered', unsure: reached === CALL && !kit?.outcome?.stage }];
+  });
+}

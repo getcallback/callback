@@ -1,0 +1,87 @@
+/** The user's own contact details: in their history, on the CV they approved, and on every CV not sent yet. */
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { loadApplications } from './applications.mjs';
+import { buildCv, draftFiles, publishCv } from './cv.mjs';
+import { site } from './grow.mjs';
+import { loadKit, readJson } from './kits.mjs';
+import { approvedCv } from './person.mjs';
+
+const LABELS = { email: 'Email', phone: 'Phone', location: 'Location', linkedin: 'LinkedIn', github: 'GitHub', portfolio: 'Portfolio' };
+const LINKS = new Set(['linkedin', 'github', 'portfolio']);
+const FIELDS = ['name', ...Object.keys(LABELS)];
+
+/** One detail changed at the top of cv.md. An empty one leaves it. */
+export function inHistory(cv, field, value) {
+  const lines = cv.split('\n');
+  const title = lines.findIndex((line) => line.startsWith('# '));
+  if (field === 'name') return title < 0 ? cv : lines.with(title, `# CV -- ${value}`).join('\n');
+  const body = lines.findIndex((line) => line.startsWith('## '));
+  const top = lines.slice(0, body < 0 ? undefined : body);
+  const at = top.findIndex((line) => line.toLowerCase().startsWith(`**${LABELS[field].toLowerCase()}:**`));
+  const line = `**${LABELS[field]}:** ${value}`;
+  if (at >= 0) lines.splice(at, 1, ...(value ? [line] : []));
+  else if (value) {
+    const last = top.findLastIndex((entry) => /^\*\*[\w ]+:\*\*/.test(entry));
+    lines.splice((last < 0 ? title : last) + 1, 0, ...(last < 0 ? ['', line] : [line]));
+  }
+  return lines.join('\n');
+}
+
+/** The same change on an approved CV. */
+export function onCv(cv, field, value) {
+  const candidate = { ...cv.candidate, [field]: LINKS.has(field) ? site(value, field) : value };
+  if (LINKS.has(field) && !value) delete candidate[field];
+  return { ...cv, candidate };
+}
+
+/** A CV with their details as they are on the approved one. */
+export function withDetails(cv, approved) {
+  const kept = Object.fromEntries(Object.entries(cv.candidate).filter(([field]) => !FIELDS.includes(field)));
+  const details = Object.fromEntries(FIELDS.filter((field) => approved.candidate[field] !== undefined).map((field) => [field, approved.candidate[field]]));
+  return { ...cv, candidate: { ...kept, ...details } };
+}
+
+const contactOf = (candidate) => JSON.stringify(FIELDS.map((field) => candidate[field] || null));
+
+/** Every CV that still shows older details. One already sent stays as the employer has it. */
+function outdated(root) {
+  const file = (name) => path.join(root, name);
+  const [json, html, pdf] = ['data/cv-approved.json', 'output/approved-cv.html', 'output/approved-cv.pdf'].map(file);
+  const approved = approvedCv(root);
+  if (!approved) return [];
+  const now = contactOf(approved.candidate);
+  const first = existsSync(pdf) && statSync(json).mtimeMs > statSync(pdf).mtimeMs ? [{ files: { json, html, pdf }, cv: approved, name: 'Your main CV' }] : [];
+  return [...first, ...loadApplications(root).filter((entry) => entry.stage === 'ready' || entry.stage === 'looked').flatMap((entry) => {
+    const made = loadKit(entry.n, root)?.cv;
+    const cv = made && readJson(file(made.json));
+    if (!cv || contactOf(cv.candidate) === now) return [];
+    return [{ files: { json: file(made.json), html: file(made.html), pdf: file(made.pdf) }, cv: withDetails(cv, approved), name: `Your CV for ${entry.company}` }];
+  })];
+}
+
+export const countOutdated = (root = getCallbackRoot()) => outdated(root).length;
+
+/** Print them again with the details as they are now. Changes made while this runs are picked up too. */
+export async function refreshCvs(step, root = getCallbackRoot()) {
+  const failed = new Map();
+  let done = 0;
+  for (let next; (next = outdated(root).filter(({ files }) => !failed.has(files.json))).length;) {
+    const [{ files, cv, name }] = next;
+    step(`Putting your new details on your CVs, ${next.length} to go`);
+    const before = readFileSync(files.json, 'utf8');
+    const draft = draftFiles(root);
+    try {
+      const { wrong, needs } = await buildCv(cv, draft);
+      if (wrong) failed.set(files.json, needs ?? (/pages; the allowed maximum/.test(wrong) ? `${name} runs over one page with your new details. Open it, take a line out and save it.` : `${name} did not pass my checks with your new details. Open it, change a line and save it, and I say what is wrong.`));
+      // Someone who edited this CV in the meantime keeps their edit, and it is printed on the next turn.
+      else if (readFileSync(files.json, 'utf8') === before) await publishCv(draft, files, { root, format: cv.page_format });
+      done += wrong ? 0 : 1;
+    } finally {
+      draft.clear();
+    }
+  }
+  if (failed.size) throw new Error([...new Set(failed.values())].join(' '));
+  return { cvs: done };
+}

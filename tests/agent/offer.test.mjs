@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+const root = process.env.CALLBACK_ROOT = mkdtempSync(path.join(tmpdir(), 'callback-offer-'));
+test.after(() => rmSync(root, { recursive: true, force: true }));
+mkdirSync(path.join(root, 'config'));
+writeFileSync(path.join(root, 'config', 'profile.yml'), "location: { country: India }\ncompensation: { minimum: 36 LPA }\ncover_letter: { notice_period_days: 60 }\n");
+const { moreTime, payToAsk, readOffer, reasonToGive, replyWithReason, shortfall, withReason } = await import('../../agent/offer.mjs');
+
+test('an offer is read with the rules of their country, and the reply never gives their limit away', async () => {
+  let asked;
+  const read = (reply, quote = 'You repay the bonus') => readOffer({
+    company: 'Lumen Labs', title: 'Engineer', stated: '₹50 to 65 lakh', offer: 'Fixed pay is 45 LPA. You repay the bonus if you leave.',
+    ask: async (given) => { asked = given; const data = { summary: 'x', clauses: [{ says: 'You pay it back.', quote }], reply }; return { ...data, wrong: given.check(data) }; },
+  });
+  assert.equal((await read('Thank you.')).wrong, null);
+  assert.equal((await read('Subject: The offer\n\nDear Noor,\nThank you.')).reply, 'Dear Noor,\nThank you.', 'it answers their email, so it has no subject');
+  assert.match(asked.system, /<market_rules>[\s\S]*CTC is not take-home pay/);
+  assert.match(asked.prompt, /their last day where they work now is \d{4}-/);
+  assert.match((await read('I would take 36 lakh.')).wrong, /private pay/);
+  assert.match((await read('Thank you.', 'You repay it all twice')).wrong, /not in the/);
+  assert.match((await read('Could you move the 26 December deadline to a week later?')).wrong, /another day to answer by/);
+  assert.match((await read('Could you do ₹4.5 crore?')).wrong, /`reply` says ₹4\.5 crore, which is not in what you were given/);
+  assert.equal((await read('Is the ₹45,00,000 fixed?')).wrong, null, 'the same amount, written another way');
+  assert.equal((await read('Your post said ₹50 to 65 lakh. Could we meet inside that range?')).wrong, null, 'the range in their own post can be quoted');
+});
+
+test('every letter to a company asks for one figure: what they named to it, or what I told them, and never less', async () => {
+  const named = (answer, more) => payToAsk({ answers: [{ question: 'Expected salary', answer }], evaluation: { pay: {} }, ...more }, '1', root);
+  assert.deepEqual(named('55 lakh'), { words: '₹55 lakh', low: 5_500_000, currency: 'INR' });
+  assert.equal(named(''), null, 'nobody has named one, so the script holds');
+  const asked = (question, answer) => payToAsk({ answers: [{ question, answer }], evaluation: { pay: {} } }, '1', root);
+  assert.deepEqual(asked('Expected salary (USD)', '180000'), { words: '$180,000', low: 180_000, currency: 'USD' }, 'the question names the currency');
+  assert.deepEqual([asked('Expected monthly salary', '4.5 lakh'), asked('Expected variable pay', '9 lakh')], [null, null], 'neither is a year of pay');
+  const found = { pay_range: { on: '2027-01-04', currency: 'INR', post_says: { words: '₹45,00,000 to ₹60,00,000 fixed a year' }, figures: [] } };
+  assert.match(named('', found).words, /^₹\d+ lakh fixed a year$/, 'what I told them to say');
+  assert.equal(named('55 lakh', found).words, '₹55 lakh', 'their own word goes first');
+  assert.notEqual(named('36 lakh', found).low, 3_600_000, 'the least they would take is never what I ask for');
+  const wrong = async (reply) => { let said; await readOffer({ company: 'Lumen Labs', title: 'Engineer', offer: 'Fixed pay is 48 LPA. Joining bonus 4 lakh.', asks: named('55 lakh'), ask: async ({ prompt, check }) => { said = prompt; const data = { summary: 'x', clauses: [], reply }; return { ...data, wrong: check(data) }; } }).then((made) => { reply = made.wrong; }); assert.match(said, /They ask this company for ₹55 lakh\./); return reply; };
+  assert.match(await wrong('Could the fixed pay be ₹50 lakh?'), /it names ₹50 lakh, and the figure they ask this company for is ₹55 lakh/);
+  assert.equal(await wrong('The offer has ₹48 lakh fixed and a ₹4 lakh bonus. Could the fixed pay be ₹55 lakh?'), null);
+});
+
+test('an offer under their lowest or under the post says by how much, to them alone', () => {
+  const offer = { paid: 3_800_000, whole: 4_100_000, currency: 'INR' };
+  const floor = { minimum: '₹42 lakh fixed', currency: 'INR' };
+  assert.equal(shortfall(offer, '₹40 to 55 lakh fixed', floor), 'The fixed pay is ₹4 lakh under the lowest you said you would take, and under the ₹40 to 55 lakh fixed in their post.');
+  assert.equal(shortfall(offer, '₹45 to 60 lakh a year', {}), 'Everything they pay in a year is ₹4 lakh under the least their post named, which was ₹45 to 60 lakh.');
+  assert.equal(shortfall(offer, '₹35 to 45 lakh', { minimum: '40 LPA' }), null, 'a figure that may mean everything is held against everything');
+  assert.equal(shortfall({ ...offer, currency: 'EUR' }, null, floor), null, 'two currencies are never compared');
+});
+
+test('more time is worth asking for while another company is still deciding, another offer stands, or a day or two is all there is', () => {
+  const offer = { n: '1', answer_by: '2026-12-30' };
+  const other = (over) => ({ n: '2', company: 'Kite', status: 'Interview', interview_on: null, ...over });
+  const until = (...others) => moreTime(offer, others, '2026-12-24')?.until;
+  assert.equal(until(other()), '2027-01-06', 'a week more');
+  assert.equal(until(other({ interview_on: '2027-01-07' })), '2027-01-11', 'after their interview, on a working day');
+  assert.equal(until(other({ interview_on: '2027-02-20' })), '2027-01-06', 'an interview far away is no reason to wait for it');
+  assert.equal(until(other({ status: 'Rejected' }), other({ status: 'Applied' })), undefined);
+  assert.equal(moreTime({ n: '1', answer_by: '2026-12-20' }, [other()], '2026-12-24'), null);
+  const held = (over) => moreTime(offer, [other({ status: 'Offer', company: 'Fern', ...over })], '2026-12-24');
+  assert.deepEqual([held({ answer_by: '2027-01-15' }).others, held({ answer_by: '2027-01-15' }).offers], [[], ['Fern']]);
+  assert.equal(held({ answer_by: '2026-12-20' }), null, 'that one has run out');
+  assert.equal(moreTime({ n: '1', answer_by: '2026-12-25' }, [], '2026-12-24').until, '2027-01-01', 'one day is not enough to settle anything in writing');
+});
+
+test('another offer is a reason for more, with only what is better in it, and never who made it', async () => {
+  const held = (n, company, figures, over) => ({ n, company, status: 'Offer', answer_by: null, offer: figures && { figures: { currency: 'INR', fixed: null, whole: null, ...figures } }, ...over });
+  const mine = held('1', 'Kite', { fixed: 5_200_000, whole: 5_900_000 });
+  const reason = (...others) => reasonToGive(mine, [mine, ...others]);
+  assert.deepEqual(reason(held('2', 'Fern', { fixed: 4_800_000 }), held('3', 'Lumen Labs', { fixed: 6_800_000, whole: 6_800_000 })), { n: '3', company: 'Lumen Labs', better: '₹68 lakh fixed a year' });
+  assert.equal(reason(held('2', 'Fern', { fixed: 4_800_000, whole: 5_000_000 })).better, null, 'less pay is no figure to say');
+  assert.equal(reason(held('2', 'Fern', { fixed: 90_000, currency: 'EUR' })).better, null, 'two currencies are never compared');
+  assert.equal(reason(held('2', 'Fern', { fixed: 6_800_000 }, { answer_by: '2020-01-01' })), null, 'its day has gone');
+  assert.equal(reason(held('2', 'Kite', { fixed: 6_800_000 })), null, 'their own second offer is no other offer');
+
+  const best = { n: '3', company: 'Lumen Labs', better: '₹68 lakh fixed a year' };
+  const write = (reply, given = best) => replyWithReason({ company: 'Kite', offer: { text: 'Fixed pay is ₹52 lakh.', reply: 'Thank you. Could the fixed pay be ₹60 lakh?' }, reason: given, ask: async (asked) => ({ reply: [asked.check({ reply }) ?? 'fine', /Lumen/.test(asked.system + asked.prompt)].join() }) });
+  assert.equal(await write('Thank you. I hold another offer with ₹68 lakh fixed a year. Could the fixed pay be ₹60 lakh?'), 'fine,false');
+  assert.match(await write('Thank you. Could the fixed pay be ₹60 lakh?'), /does not say that they hold another offer/);
+  assert.equal(await write('I hold another offer. Could I start later than the day in your offer?'), 'fine,false', 'the day they start is not the day they answer');
+  assert.match(await write('I hold another offer. Could I accept your offer a week later?'), /another day to answer by/);
+  assert.match(await write('I hold another offer, from Lumen Labs. Could the fixed pay be ₹60 lakh?'), /names the company/);
+  assert.match(await write('I hold another offer with ₹75 lakh. Could the fixed pay be ₹60 lakh?'), /says ₹75 lakh/);
+  assert.match(await write('I hold another offer with ₹68 lakh. Could you do ₹60 lakh?', { ...best, better: null }), /says ₹68 lakh/);
+
+  const offer = { reply: 'Thank you.', lever: { ...best, reply: 'I hold another offer.' } };
+  assert.equal(withReason(offer, best).reply, 'I hold another offer.');
+  assert.deepEqual([withReason(offer, null), withReason(offer, { ...best, better: '₹70 lakh fixed a year' }), withReason({ reply: 'x' }, best)], [null, null, null], 'a reason that is gone or has changed is not given');
+});

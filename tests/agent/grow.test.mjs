@@ -1,0 +1,335 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, importCv, leftOff, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, thinLines, whatWorked } from '../../agent/grow.mjs';
+
+const CV = `# CV -- Asha Example
+
+## Work Experience
+
+### Northwind -- Pune
+
+**Senior Engineer**
+2024 - Now
+
+- Runs Python services
+
+### Northwind -- Pune
+
+**Engineer**
+2022 - 2024
+
+- Wrote tests
+
+## Projects
+
+- **Kite** (Open Source) -- A small thing
+`;
+
+test('counts each missing skill once a job, leaving out what the CV shows and what one job alone wants', () => {
+  const job = (id, score, ...missing) => ({ id, company: id, title: 'AI Engineer', score, read: { missing } });
+  const { gaps } = countGaps([
+    job('a', 3.6, 'No Kubernetes in production', 'k8s operators', 'Voice products'),
+    job('b', 4.4, 'Has not run K8s', 'Python at scale'),
+    job('c', 4, 'Rust', 'Speech recognition'),
+  ], CV);
+  assert.deepEqual(gaps.map((gap) => [gap.skill, gap.jobs.map((j) => j.id)]), [['Kubernetes', ['b', 'a']], ['Voice and speech', ['c', 'a']]]);
+  assert.equal(gaps[0].jobs[1].words, 'No Kubernetes in production');
+  const ai = [job('a', 4, 'Daily use of AI coding assistants'), job('b', 4, 'Copilot or Cursor'), job('c', 4, 'Database cursors')];
+  assert.deepEqual(countGaps(ai, CV).gaps.map((gap) => [gap.skill, gap.jobs.length]), [['AI coding tools', 2]]);
+});
+
+test('keeps a course only when its page opens and shows its title, and asks once more for the rest', async () => {
+  const pages = { 'https://a.example/k8s': '<title>Learn Kubernetes Basics</title>', 'https://b.example/kafka': 'Page not found', 'https://c.example/kafka': 'Kafka 101 by the makers' };
+  const fetchPage = async (url) => { if (!pages[url]) throw new Error('HTTP 404'); return { bytes: Buffer.from(pages[url]) }; };
+  const course = (title, url) => ({ title, by: 'Makers', url, after: 'Run it.' });
+  const asked = [];
+  const ask = async ({ check, prompt }) => {
+    assert.equal(prompt, '- Kubernetes\n- Kafka\n- Spark');
+    asked.push(await check({ skills: [{ skill: 'Kubernetes', courses: [course('Learn Kubernetes Basics', 'https://gone.example'), course('Learn Kubernetes Basics', 'https://a.example/k8s')] }, { skill: 'Kafka', courses: [course('Kafka 101', 'https://b.example/kafka')] }] }, 0));
+    asked.push(await check({ skills: [{ skill: 'Kafka', courses: [course('Kafka 101', 'https://c.example/kafka')] }] }, 1));
+  };
+  const found = await findCourses(['Kubernetes', 'Kafka', 'Spark'], { ask, fetchPage });
+  assert.deepEqual([...found].map(([skill, { url }]) => [skill, url]), [['Kubernetes', 'https://a.example/k8s'], ['Kafka', 'https://c.example/kafka']]);
+  assert.match(asked[0], /still need a course for Kafka, Spark.*gone\.example, https:\/\/b\.example\/kafka/);
+  assert.equal(asked[1], null);
+});
+
+test('a project ends in a CV line whose results are blank, and no blank reaches the CV', async () => {
+  const entry = (line, more) => ({ skill: 'Kafka', worth_it: true, why: 'a', first_step: 'b', project: 'c', at_work: null, line, proof: 'd', ...more });
+  const wrong = (made) => planProblem([made], ['Kafka'], 'Two jobs ask for it');
+  const line = 'Built a queue on [number of cases] real orders, and lost [result] against [result] for the simple one';
+  assert.equal(wrong(entry(line)), null);
+  assert.match(wrong(entry('Built a queue that loses no order')), /nobody has measured/);
+  assert.match(wrong(entry(`${line}, in 40 ms`)), /number 40/);
+  assert.equal(wrong(entry(null, { worth_it: false })), null, 'nothing to build, so no line');
+  assert.match(wrong(entry(line, { skill: 'Rust' })), /exactly these skills/);
+
+  const place = (text) => placeEntry(CV, { section: 'Projects', role: null, title: 'Lark', entry: `- **Lark** -- ${text}` });
+  assert.throws(() => place('A queue tried on [number] orders'), /Fill in \[number\] first/);
+  assert.match(place('A queue, [on the web](https://lark.example)'), /Lark/, 'a link is not a blank');
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-blank-'));
+  writeFileSync(path.join(root, 'cv.md'), CV);
+  const given = 'A queue tried on [number] orders';
+  const ask = async ({ check }) => check({ entries: [{ section: 'Projects', role: null, title: 'Lark', entry: `- ${given}`, facts: [{ fact: 'x', quote: 'A queue' }] }], questions: [] });
+  assert.match(await proposeEntries({ given, from: 'what they typed' }, root, ask), /\[number\] is a blank they did not fill in/);
+});
+
+test('knows which job titles the search already finds', () => {
+  const search = ['AI + Engineer', 'Machine Learning'];
+  assert.deepEqual(['Applied AI Engineer', 'machine learning scientist', 'AI Researcher', 'Data Engineer'].map((title) => covered(title, search)), [true, true, false, false]);
+});
+
+test('puts a line at the end of the right job, a project in its section, and nothing twice', () => {
+  const inRole = placeEntry(CV, { section: 'Work Experience', role: 'Northwind -- Pune | Engineer', title: 'x', entry: '- Cut build time' });
+  assert.match(inRole, /- Wrote tests\n- Cut build time\n\n## Projects/);
+  assert.match(placeEntry(CV, { section: 'Projects', role: null, title: 'Lark', entry: '- **Lark** -- Another' }), /## Projects[\s\S]*\*\*Lark\*\*/);
+  assert.equal(placeEntry(CV, { section: 'Work Experience', role: 'Northwind -- Pune | Engineer', title: 'x', entry: '- Wrote tests' }), null);
+  assert.throws(() => placeEntry(CV, { section: 'Work Experience', role: 'Gone', title: 'x', entry: '- New' }), /no longer on your CV/);
+});
+
+test('a line about one project of a job goes under that project, and on the approved CV beside the same lines', async () => {
+  const cv = CV.replace('**Senior Engineer**\n2024 - Now\n\n- Runs Python services\n', '**Senior Engineer**\n2024 - Now\n\n**Project 1: Harbour (Client: a shop)**\nEnvironment: React\n\n- Built the order table\n\n**Training (2024)**\n\n- Completed the induction\n');
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-roles-'));
+  writeFileSync(path.join(root, 'cv.md'), cv);
+  const { prompt } = await proposeEntries({ given: 'x', from: 'x' }, root, async (options) => options);
+  const role = 'Northwind -- Pune | Senior Engineer | Project 1: Harbour (Client: a shop)';
+  assert.deepEqual(prompt.match(/(?<=Jobs on the CV:\n)(?:- .*\n)+/)[0].trim().split('\n'), [`- ${role}`, '- Northwind -- Pune | Senior Engineer | Training (2024)', '- Northwind -- Pune | Engineer'], 'a title with nothing but projects under it is no place for a line');
+  const now = placeEntry(cv, { section: 'Work Experience', role, title: 'x', entry: '- Moved 14 screens' });
+  assert.match(now, /- Built the order table\n- Moved 14 screens\n\n\*\*Training/);
+  const page = firstCv(cv);
+  page.experience[0].bullets[0] = 'Built the order table two teams use'; // their own words on the page stay
+  assert.deepEqual(onPage(page, cv, now).experience.map((job) => job.bullets), [['Built the order table two teams use', 'Completed the induction', 'Moved 14 screens'], ['Wrote tests']]);
+  assert.deepEqual(onPage(firstCv(cv), cv, now).experience[0].bullets, ['Built the order table', 'Moved 14 screens', 'Completed the induction']);
+  const add = (section, entry) => onPage(page, cv, placeEntry(cv, { section, role: null, title: entry, entry }));
+  assert.deepEqual([add('Projects', '- **Lark** -- A queue').projects.map(({ name }) => name), add('Patents', '- Ordering events, 2020').awards, add('Patents', '- Ordering events, 2020').sections.awards], [['Kite', 'Lark'], [{ title: 'Ordering events, 2020', org: '' }], 'Patents']);
+  assert.equal(JSON.stringify(add('Interests', '- Chess')), JSON.stringify(page), 'the page has no place for it');
+  page.experience.shift();
+  assert.equal(JSON.stringify(onPage(page, cv, now)), JSON.stringify(page), 'a job they took off the page stays off it');
+});
+
+test('one more fact about a line joins that line, in the history and on the page', async () => {
+  const degree = '- BE computer engineering, Vidarbha College (2026)';
+  const cv = `# CV -- Mira\n\n## Projects\n\n- **Kite** -- A site\n\n## Education\n\n${degree}\n- 12th -- 78%\n`;
+  const page = firstCv(cv);
+  assert.deepEqual([page.candidate.title, page.education[1]], ['BE computer engineering', { title: '12th', org: '78%', year: '', description: '' }]);
+  const now = placeEntry(cv, { section: 'Education', role: null, title: 'CGPA', entry: `${degree}, CGPA 7.4`, instead: degree });
+  assert.deepEqual(onPage(page, cv, now).education.map(({ title, description }) => [title, description]), [['BE computer engineering', 'CGPA 7.4'], ['12th', '']]);
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-joins-'));
+  writeFileSync(path.join(root, 'cv.md'), cv);
+  const propose = (entry) => proposeEntries({ given: 'My CGPA is 7.4', from: 'what they typed' }, root, async ({ check }) => check({ entries: [{ section: 'Education', role: null, title: 'CGPA', entry, instead: degree, facts: [{ fact: 'x', quote: 'CGPA is 7.4' }] }], questions: [] }));
+  assert.equal(await propose(`${degree}, CGPA 7.4`), null);
+  assert.match(await propose('- BE, Vidarbha College (2026), CGPA 7.4'), /does not hold every word/);
+});
+
+test('finds the lines that do not say what came of the work, and never more than three', () => {
+  const cv = (...bullets) => CV.replace('- Runs Python services', bullets.map((bullet) => `- ${bullet}`).join('\n'));
+  const found = (...bullets) => thinLines(cv(...bullets)).filter(({ line }) => bullets.includes(line)).map(({ open }) => open);
+  assert.deepEqual(found('Runs the Python services behind checkout', 'Reads the files that land in S3 since 2024'), ['changed', 'changed'], 'a name or a year is not a result');
+  assert.deepEqual(found('Raised the accuracy of ticket routing by 23%', 'Made the nightly build twice as fast'), ['measured', 'measured']);
+  assert.deepEqual(found('Cut wrong answers from 14% to 3%', 'Raised accuracy by 23% on 400 tickets', 'Cut cost by 30% compared with the old index', 'Taught six engineers to read a report', 'Reduced the yearly cloud bill by 1.1 million euros', 'Moved 1,200 orders a day to the new queue'), []);
+  const four = ['Runs the first of the services', 'Runs the second of the services', 'Runs the third of the services', 'Runs the fourth of the services'];
+  assert.deepEqual(thinLines(cv(...four)).map(({ line }) => line), four.slice(0, 3));
+  assert.deepEqual(thinLines(cv(four[0]), `- ${four[0]}: two teams use it`).map(({ line }) => line).includes(four[0]), false, 'told once is enough');
+  assert.deepEqual(found('Made the shared table component with sorting and export', 'With the new table component, the order page opens in 2 seconds and not in 12'), [], 'another line of the CV says what came of it');
+});
+
+test('reads their own projects and what others merged from public GitHub, and leaves out what the CV names', async () => {
+  const pr = (repo, title, login = 'asha') => ({ user: { login }, repository_url: `https://api.github.com/repos/${repo}`, title, html_url: `https://github.com/${repo}/pull/${title}`, closed_at: '2026-01-02T00:00:00Z', created_at: '2026-01-01T00:00:00Z' });
+  const answers = (url) => {
+    if (url.includes('/readme')) return new Response('Reads mail');
+    if (url.includes('/users/')) return Response.json([{ name: 'mine', html_url: 'https://github.com/asha/mine', fork: false, stargazers_count: 3 }, { name: 'copy', fork: true }, { name: 'kite', html_url: 'https://github.com/asha/kite', fork: false }]);
+    if (url.includes('/search/')) return Response.json({ total_count: 4, items: [pr('big/tool', 'Fix a race'), pr('big/tool', 'Retry on timeout'), pr('some/copyoftool', 'Rename'), pr('big/tool', 'Not theirs', 'other')] });
+    return Response.json({ private: false, fork: url.includes('copyoftool'), stargazers_count: 900 });
+  };
+  const found = await githubWork('https://github.com/asha/', `${CV}\nPython, tool, github.com/asha, github.com/asha/kite`, async (url) => answers(url));
+  assert.match(found.given, /# mine[\s\S]*Reads mail[\s\S]*# big\/tool, someone else's project[\s\S]*\n2 merged pull requests[\s\S]*Fix a race/);
+  assert.doesNotMatch(found.given, /copy|kite|Not theirs/i);
+  assert.deepEqual(found.pages, [{ name: 'kite', url: 'https://github.com/asha/kite', top: 'Reads mail' }], 'the page of the one the CV names is what an employer opens');
+  await assert.rejects(githubWork('github.com/asha/tool', CV, answers), /is not a profile/);
+});
+
+test('whoever asks about their work has read every answer they gave, wherever they gave it', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-told-'));
+  const put = (file, text) => { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), typeof text === 'string' ? text : JSON.stringify(text)); };
+  put('cv.md', CV.replace('- Runs Python services', '- Made the common order table for the shop'));
+  put('config/profile.yml', 'compensation:\n  minimum: "€70,000"\n  currency: EUR\n');
+  put('article-digest.md', '# Results they told their agent\n\n## Screens -- said by them on 2026-01-02\n\nAsked: Was it 60 screens?\n\n- Moved screens to React: 14 of about 40\n');
+  put('modes/_profile.md', '## Your Target Roles\n\nWhat they want more of. Asked "Which work?" Said by them on 2026-01-02: "One hard system"\n');
+  const kept = (kind, what, answer) => ({ q: { kind, what }, answer });
+  put('data/questions.json', { a: kept('skill', 'Have you used Kafka?', { value: 'yes', say: 'Yes', words: 'For the order events' }), b: kept('ended', 'Why did it end?', { value: 'pay', say: 'The pay' }), c: kept('talk', 'Who uses Kite?', { value: 'Nobody yet', say: 'Nobody yet' }) });
+  put('data/applications/001.json', { n: '001', at: '2026-01-03', answers: [{ question: 'Do you write Kotlin at work?', answer: 'Every day, and I go below €70,000 for nobody', from_you: true, options: [] }, { question: 'What is your gender?', answer: 'Woman', from_you: true, options: [] }, { question: 'Why us?', answer: 'I wrote this one', options: [] }] });
+  put('data/interviews/one.json', { id: 'one', at: '2026-01-04T10:00:00Z', kind: 'practice', turns: [{ question: 'Tell me about the order table', answer: 'The common order table for the shop opens in 2 seconds now' }] });
+  const { prompt, check } = await findMissing(undefined, root, { ask: async (call) => ({ ...call, entries: [], questions: [] }) });
+  const told = prompt.match(/<told>\n([\s\S]*)\n<\/told>/)[1];
+  for (const words of ['14 of about 40', 'One hard system', 'Asked "Have you used Kafka?" "For the order events"', 'Nobody yet', 'Every day', 'opens in 2 seconds']) assert.ok(told.includes(words), words);
+  assert.doesNotMatch(told, /70,000|Woman|I wrote this one|The pay/, 'not what they keep private, nor what I wrote');
+  const line = (quote, entry) => check({ entries: [{ section: 'Projects', role: null, title: 'x', entry, facts: [{ fact: 'x', quote }] }], questions: [], page: null });
+  assert.equal(line('14 of about 40', '- Moved 14 screens to React'), null);
+  assert.match(line('60 screens', '- Moved 60 screens'), /60 screens/, 'a question of mine is no proof');
+  assert.match(line('opens in 2 seconds now', '- Made it open in 2 seconds'), /opens in 2 seconds now/, 'nor what they said in a practice, where they also say what they would do');
+  assert.deepEqual(thinLines(readFileSync(path.join(root, 'cv.md'), 'utf8'), told).map(({ line: thin }) => thin).filter((thin) => /order table/.test(thin)), [], 'said in a practice, with its figure');
+});
+
+test('asks its questions even when GitHub is busy, and takes facts from their answers and not from the question', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-missing-'));
+  writeFileSync(path.join(root, 'cv.md'), CV);
+  const seen = await findMissing('github.com/asha', root, { fetchFn: async () => new Response('', { status: 403 }), ask: async (call) => { assert.match(call.prompt, /Jobs ask for: nothing in particular/); return { entries: [], questions: ['Who used it?'] }; } });
+  assert.deepEqual([seen.questions, /60 looks/.test(seen.problem)], [['Who used it?'], true]);
+  const page = (more) => ({ entries: [], questions: [], page: { name: 'kite', lacks: 'It does not say who uses it.', first: 'Say it in one sentence.', ...more } });
+  const judged = await proposeEntries({ given: '', from: 'x', wanted: [], pages: [{ name: 'kite', url: 'u', top: 'Reads mail' }] }, root, async ({ check, prompt }) => { assert.match(prompt, /<pages>\n# kite\nReads mail/); return [page(), page({ name: 'lark' }), page({ first: 'Say that it is right 95% of the time.' })].map((made) => check(made)); });
+  assert.deepEqual([judged[0], /"lark" is not one/.test(judged[1]), /95/.test(judged[2])], [null, true, true]);
+  const line = (quote, entry) => ({ entries: [{ section: 'Projects', role: null, title: 'Kite', entry, facts: [{ fact: 'x', quote }] }], questions: [] });
+  const ask = async ({ check }) => [check(line('about 40 teams', '- 40 teams use Kite')), check(line('30% faster', '- Made it 30% faster'))];
+  const [fine, wrong] = await proposeFromAnswers([{ question: 'Was it 30% faster?', answer: 'Yes, and about 40 teams use it.' }], root, ask);
+  assert.equal(fine, null);
+  assert.match(wrong, /30%/);
+});
+
+test('says what worked only once Callback has enough outcomes to compare', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-worked-'));
+  const track = (rows) => {
+    mkdirSync(path.join(root, 'data'), { recursive: true });
+    writeFileSync(path.join(root, 'data', 'applications.md'), `# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|------|---------|------|-------|--------|-----|--------|-------|\n${rows.map(([score, status], i) => `| ${i + 1} | 2026-11-01 | Demo ${i} | Backend Engineer | ${score}/5 | ${status} | ❌ | - | |`).join('\n')}\n`);
+  };
+  try {
+    assert.equal(await whatWorked(root), null);
+    track([['4.8', 'Interview'], ['4.1', 'Rejected'], ['4.7', 'Applied']]);
+    const few = await whatWorked(root);
+    assert.deepEqual([few.scores, few.bands, few.stops.at, few.stops.early], ['insufficient', [], null, 20], 'too early to say anything');
+    const rows = (n, score, status) => Array.from({ length: n }, () => [score, status]);
+    track([...rows(4, '4.8', 'Interview'), ...rows(2, '4.7', 'Rejected'), ...rows(1, '4.2', 'Interview'), ...rows(5, '4.1', 'Rejected'), ...rows(3, '4.9', 'Applied')]);
+    const { scores, bands, kinds } = await whatWorked(root);
+    assert.deepEqual([scores, bands, kinds], ['separating', [{ band: '>=4.5', sent: 6, interviews: 4 }, { band: '4.0-4.4', sent: 6, interviews: 1 }], []]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('lays out a saved CV as the first approved one, and gives up when it has no job', () => {
+  const cv = firstCv(`# CV -- Asha Example
+
+**Location:** Pune, India
+**Email:** asha@example.com
+**GitHub:** github.com/example
+
+## Professional Summary
+
+Engineer for things that must not break
+
+## Work Experience
+
+### Northwind -- Pune
+
+**Engineer**
+Jan 2022 - Now
+
+- Cut build time from 20 to 4 minutes
+
+## Projects
+
+- **Kite** (Open Source) -- A small thing
+
+## Publications & Talks
+
+- A talk about kites
+
+## Education
+
+- B.Tech in Physics, Example College (2021)
+
+## Skills
+
+- **Tools:** Python, AWS (S3, EC2)
+`);
+  assert.deepEqual(cv.candidate.github, { url: 'https://github.com/example', display: 'github.com/example' });
+  assert.deepEqual(cv.experience, [{ company: 'Northwind', role: 'Engineer', location: 'Pune', dates: 'Jan 2022 - Now', context: '', bullets: ['Cut build time from 20 to 4 minutes'] }]);
+  assert.deepEqual(cv.projects, [{ name: 'Kite', badge: 'Open Source', description: 'A small thing' }]);
+  assert.deepEqual(cv.education, [{ title: 'B.Tech in Physics', org: 'Example College', year: '2021', description: '' }]);
+  assert.equal(cv.skills[0].items, 'Python | AWS (S3, EC2)');
+  assert.deepEqual([cv.awards[0].title, cv.sections.awards], ['A talk about kites', 'Publications & Talks']);
+  assert.equal(firstCv('# CV -- Asha Example\n\n## Skills\n\n- Python'), null);
+  assert.equal(firstCv('# CV --\n\n## Projects\n\n- **Tide Tables** -- Draws tides').candidate.name, '', 'a CV with no name on it is asked about, and not refused');
+});
+
+test('doubt about oneself is left out without a word, and nothing is named twice', () => {
+  const copy = '# CV --\n\n## Projects\n\n- **Hostel portal** -- A React portal for complaints\n';
+  for (const line of ['i dont know much honestly', 'Honestly, I am just a fresher', "I don't have any experience", 'no internship yet', 'sorry if this is too little']) assert.deepEqual(leftOff(`I made a React portal for hostel complaints\n${line}`, copy), [], line);
+  for (const line of ['I taught chess to school children', 'I never missed a release in Kubernetes', 'I only used Python for scraping']) assert.match(leftOff(line, copy).join(), /^My copy does not have this/, line);
+  assert.deepEqual(leftOff('I taught chess to school children', copy, ['You taught chess to school children. I had no place for it.']), []);
+});
+
+test('nothing on a CV goes missing without a word', async () => {
+  const cv = `# CV -- Tara Quill
+
+## Professional Summary
+
+I keep data pipelines honest.
+
+## Work Experience
+
+### Kitebird Labs -- Pune
+
+**Engineer**
+2022 - Now
+
+- Cut the bill
+
+### Freelance web development
+
+2016 - 2018
+
+- Shops and a theatre
+
+## Projects
+
+- **Kite** -- A small thing
+
+## Awards
+
+- 2nd place, coding contest 2024
+
+## Education
+
+- B.E. in Physics, Example College, Pune (2018 - 2022), CGPA 8.1/10
+
+## Skills
+
+Python, Go
+
+## Languages
+
+German (native), English
+
+## Interests
+
+Cricket, chess
+`;
+  const page = firstCv(cv);
+  assert.deepEqual([page.candidate.title, page.experience.length, page.skills, page.awards[0].title, page.sections.awards], ['Engineer', 1, [{ category: '', items: 'Python | Go' }, { category: 'Languages', items: 'German (native) | English' }], '2nd place, coding contest 2024', 'Awards']);
+  assert.deepEqual(page.education, [{ title: 'B.E. in Physics', org: 'Example College, Pune', year: '2018 - 2022', description: 'CGPA 8.1/10' }]);
+  const degree = (line) => { const { title, org } = firstCv(cv.replace(/^- B\.E\..*$/m, `- ${line}`)).education[0]; return [title, org]; };
+  assert.deepEqual(degree('B.Tech, Computer Science, Example Institute of Technology (2013 - 2017)'), ['B.Tech, Computer Science', 'Example Institute of Technology']);
+  assert.deepEqual(degree('Bachelor in Computer Science, Universidade do Exemplo, Campinas (2012 - 2016)'), ['Bachelor in Computer Science', 'Universidade do Exemplo, Campinas']);
+  assert.deepEqual([degree('High School Diploma, Springfield'), degree('Self-taught')], [['High School Diploma', 'Springfield'], ['Self-taught', '']]);
+  assert.deepEqual(leftOff(`${cv}\nVolunteer at the library`, cv), ['My copy does not have this. Put it back if it matters: “Volunteer at the library”', 'This stays in your history, and the page I send has no place for it: “I keep data pipelines honest.”, “Shops and a theatre”, “Cricket, chess”']);
+  assert.deepEqual(leftOff(`${cv}\nTraining and certificates\nWork & Projects:`, cv), leftOff(cv, cv), 'a section has another name in my copy, and nothing is lost');
+  const away = (dates) => cv.replace('### Kitebird Labs', `### Full-time care for a parent\n\n**Career break**\n${dates}\n\n### Kitebird Labs`);
+  const paused = firstCv(away('November 2023 - June 2026'));
+  assert.deepEqual([paused.candidate.title, paused.experience[0]], ['Engineer', { company: 'Full-time care for a parent', role: 'Career break', location: '', dates: 'November 2023 - June 2026', context: '', bullets: [] }]);
+  let check;
+  await importCv(cv, async (input) => { check = input.check; });
+  assert.match(check({ markdown: cv }, 0), /"Freelance web development" has no title/);
+  assert.match(check({ markdown: away('November 2023 - Present') }, 1), /has "Since"/, 'an open end would read as the job they have now');
+  assert.equal(check({ markdown: cv }, 1), null, 'a CV that never says what the job was called still gets in');
+});
+
+test('a job with only its length has that as its dates, and one with no time at all is asked about', () => {
+  const cv = (time) => `# CV -- Asha Example\n\n## Work Experience\n\n### Paper Kite Web\n\n**Internship**\n${time}\n\n- Made React pages`;
+  for (const time of ['2 months', 'about six months', '1 year 3 months', 'Jun 2025 - Aug 2025']) assert.equal(firstCv(cv(time)).experience[0].dates, time);
+  assert.equal(firstCv(cv('A small team of 3 people')).experience[0].dates, '');
+  assert.match(leftOff(cv(''), cv(''))[0], /^Tell me when you were at Paper Kite Web\./);
+  assert.deepEqual(leftOff(cv('2 months'), cv('2 months')), []);
+});

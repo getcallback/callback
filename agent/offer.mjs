@@ -1,0 +1,166 @@
+/** Read an offer with the user: what it says, what it leaves out, what to ask. It never judges. */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { confirmedResults } from '../engine/negotiation-roi.mjs';
+import { localToday } from '../engine/lib/local-today.mjs';
+import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { getStatedObservations, observationsPath, parseObservations } from '../engine/salary-gap.mjs';
+import { openOffers } from './applications.mjs';
+import { askClaude } from './claude.mjs';
+import { leaving } from './ctc.mjs';
+import { currencyIn, readPay, sayMoney } from '../web/src/lib/money.mjs';
+import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
+import { asksLess, bannedPhrase, inventedNumber, inventedPay, inventedQuote, leakedPay, nameIn, plainPauses, problems } from './grounding.mjs';
+import { readText } from './kits.mjs';
+import { ruleCountry } from './leaving-rules.mjs';
+import { marketRules } from './market.mjs';
+import { payTalk } from './pay-range.mjs';
+import { approvedCv, privatePay, profileSections, readProfile, theirPay } from './person.mjs';
+import { list, shape } from './schema.mjs';
+import { dayWords, daysFrom, plus, workingDayAfter } from './timeline.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PROMPT = path.join(HERE, 'prompts', 'offer.md');
+const REASON = path.join(HERE, 'prompts', 'offer-reason.md');
+const VERDICTS = ['safe to sign', 'you should sign', 'do not sign', 'risky', 'red flag', 'enforceable'];
+
+/** The note that asks for more time does this, with a day of its own. Two emails that ask for two days contradict each other. The day they start is another day, and the reply may ask to move it. */
+const LATER = /\b(?:extend|extension|later|postpone|push back)\b/i;
+const asksForTime = (reply) => /\bdeadline\b|\bmore time\b/i.test(reply)
+  || reply.split(/(?<=[.?!])\s+|\n+/).some((sentence) => LATER.test(sentence) && /\b(?:answer|accept|decide|decision|offer)\b/i.test(sentence) && !/\b(?:start|starting|join|joining)\b/i.test(sentence));
+
+const MOST = 14;
+const text = { type: 'string' };
+const amount = { type: ['number', 'null'] };
+const OFFER_SCHEMA = shape({
+  summary: text,
+  pay: shape({ currency: { type: ['string', 'null'] }, fixed: amount, variable: amount, joining: amount, benefits: amount, equity: { type: ['string', 'null'] }, notes: text }),
+  clauses: list(MOST, shape({ about: text, says: text, quote: text })),
+  promised: list(MOST, shape({ promise: text, state: { enum: ['in the offer', 'different', 'missing'] }, note: text })),
+  questions_for_them: list(MOST), lawyer_questions: list(MOST), reply: text,
+  settle: list(MOST, shape({ what: text, why: text })),
+});
+
+/** `stated`: the pay in their post. `asks`: the one figure the reply may ask for, from `payToAsk`. */
+export async function readOffer({ company, title, offer, stated = null, promised = '', asks = null, ask = askClaude }) {
+  const { cover_letter: letters, location } = readProfile();
+  const notice = letters?.notice_period_days ?? null;
+  const free = leaving(null, notice, undefined, ruleCountry(location?.country));
+  const script = profileSections(['Your Negotiation Scripts']);
+  const data = await ask({
+    task: 'evaluate', schema: OFFER_SCHEMA,
+    system: `${readFileSync(PROMPT, 'utf8')}\n\n<negotiation_script>\n${script}\n</negotiation_script>\n\n${marketRules('offer')}`,
+    prompt: `${title} at ${company}. The engineer, who signs the reply, is ${approvedCv()?.candidate?.name ?? 'not named'}.\n\n<promised>\n${promised || 'Nothing noted.'}\n</promised>\n\n${stated ? `Their post said it pays: ${stated}.\n\n` : ''}${asks ? `They ask this company for ${asks.words}. That figure stands in place of the one in the script.\n\n` : ''}<offer>\n${offer}\n</offer>${free ? `\n\nIf they resign today, their last day where they work now is ${free.last_day}. When the offer starts on that day or before it, the reply asks to move the start date. Name both dates in it and do not count the days between them, because code does that beside it. Their notice there is ${notice} days. When the offer gives them so long to answer that a start after serving it is no longer possible, the reply asks for a start that leaves room for the notice.` : ''}${notice === 0 ? '\n\nThey have no job to leave, so say nothing about resigning or serving a notice there.' : ''}${letters?.start_from ? `\n\nThey can start from then, in their own words: "${letters.start_from}". When the offer starts before that, the reply asks to move the start date.` : ''}${location?.permit_ends ? `\n\nThe last day of the work permit they have now is ${dayWords(location.permit_ends)} ${location.permit_ends.slice(0, 4)}. When the offer does not say by which day the company files for the next one, \`questions_for_them\` asks for that day.` : ''}`,
+    // Their own figure is only a secret while the offer and the post do not name it.
+    check: (d) => problems(
+      inventedQuote(d.clauses.map((c) => c.quote), offer), leakedPay(d.reply, privatePay().filter((n) => !leakedPay(`${offer}\n${stated ?? ''}`, [n]))),
+      inventedPay({ '`reply`': d.reply }, `${offer}\n${stated ?? ''}\n${promised}\n${asks?.words ?? ''}\n${script}`),
+      asksLess(d.reply, asks, `${offer}\n${stated ?? ''}\n${promised}`),
+      asksForTime(d.reply) && '`reply` asks for another day to answer by. Leave that day alone, in `settle` too: a note of its own asks for more time.',
+      bannedPhrase([d.summary, ...d.clauses.map((c) => c.says)].join('\n'), VERDICTS),
+    ),
+  });
+  return { ...data, reply: plainPauses(data.reply.replace(/^\s*subject:.*\n+/i, '')) }; // it goes into the thread they started
+}
+
+/** What another offer pays, in words they can say to a company, and never who made it. */
+const pays = ({ fixed, whole, currency, stock_terms: shares }) => [
+  fixed && `${sayMoney(fixed, currency)} fixed a year`, whole && whole !== fixed && `${sayMoney(whole, currency)} in a full year`, shares?.value && `shares worth ${sayMoney(shares.value.amount, shares.value.currency)}${shares.years ? ` over ${shares.years} years` : ''}`,
+].filter(Boolean).join(', ');
+/** The offers of other companies that still stand. A second offer from the same one is no reason to give it. */
+const elsewhere = (applications, n, ...today) => { const here = applications.find((a) => a.n === n)?.company; return openOffers(applications, n, ...today).filter((a) => a.company !== here); };
+/** The other offers that still stand, for a text that may speak of them. `pays` is null while I have not read one. */
+export const inHand = (applications, except = null) => elsewhere(applications, except).map((a) => ({ n: a.n, company: a.company, pays: (a.offer && pays(a.offer.figures)) || null }));
+
+/**
+ * The other offer that says most when they ask this company for more: the best paid one that still stands. `better`: what in it is more
+ * than here, which is all that is worth saying. Null without another offer.
+ */
+export function reasonToGive({ n, offer }, applications) {
+  const here = offer?.figures;
+  const more = ({ figures }, part) => (here && figures.currency === here.currency && here[part] && figures[part] > here[part] ? figures[part] : null);
+  return elsewhere(applications, n).map(({ n: other, company, offer: held }) => ({ n: other, company, better: (held && pays({ currency: held.figures.currency, fixed: more(held, 'fixed'), whole: more(held, 'whole') })) || null, by: held ? more(held, 'fixed') ?? more(held, 'whole') ?? 0 : 0 }))
+    .sort((a, b) => b.by - a.by).map(({ by, ...reason }) => reason)[0] ?? null;
+}
+
+/** The reply with that offer as its reason, once they agreed to say so. The company behind it is not in the prompt. @returns {Promise<string>} */
+export async function replyWithReason({ company, offer: { text: offer, reply: before }, reason, ask = askClaude }) {
+  const known = `${before}\n${reason.better ?? ''}\n${offer}`;
+  const { reply } = await ask({
+    task: 'message', schema: shape({ reply: text }), system: readFileSync(REASON, 'utf8'),
+    prompt: `The reply goes to ${company}.\n\n<reply_now>\n${before}\n</reply_now>\n\n<better_in_the_other_offer>\n${reason.better ?? 'Nothing better.'}\n</better_in_the_other_offer>`,
+    check: ({ reply: made }) => problems(
+      !/\b(?:another|other|second|competing)\b[^.?!]{0,30}\boffer\b/i.test(made) && 'the reply does not say that they hold another offer.',
+      nameIn(reason.company).test(made) && 'the reply names the company behind the other offer. Say "another offer".',
+      inventedPay({ 'the reply': made }, known), inventedNumber({ 'the reply': made }, known), leakedPay(made, privatePay().filter((n) => !leakedPay(known, [n]))),
+      asksForTime(made) && 'the reply asks for another day to answer by. Leave that day alone.',
+    ),
+  });
+  return plainPauses(reply);
+}
+
+/** The reply they gave that reason in, while that offer still stands as it was. A reason that is gone is no longer true. */
+export const withReason = (offer, reason) => (offer?.lever && reason?.n === offer.lever.n && reason.better === offer.lever.better ? offer.lever : null);
+
+const UNDECIDED = /^(responded|assessment|interview)$/i;
+/**
+ * The day to ask for instead, when they have to answer this offer while another company is still deciding or another offer stands,
+ * or in the next two days, which is too short to settle anything in writing: a week more, or a few days after an interview that
+ * is close behind. Null when they have no need for it.
+ */
+export function moreTime({ n, answer_by: by }, applications, today = localToday()) {
+  const others = applications.filter((a) => a.n !== n && !a.scam && UNDECIDED.test(a.status));
+  const offers = elsewhere(applications, n, today);
+  if (!(by >= today) || !(others.length || offers.length || daysFrom(today, by) <= 2)) return null;
+  const last = others.map((a) => a.interview_on).filter((day) => day && day <= plus(by, 14)).sort().at(-1);
+  const until = [plus(by, 6), last && plus(last, 2)].filter(Boolean).sort().at(-1);
+  const names = (list) => [...new Set(list.map((a) => a.company))];
+  return { by, until: workingDayAfter(until), others: names(others), offers: names(offers) };
+}
+
+/**
+ * How far an offer is under the lowest they would take, and under what the post said, in one sentence for them alone. Null when it is under neither, or in another currency.
+ * A figure for fixed pay is held against the fixed pay, and any other against everything the offer pays in a year.
+ */
+export function shortfall({ paid, whole, currency }, stated, { minimum, currency: theirs } = readProfile().compensation ?? {}) {
+  const under = (pay) => {
+    const has = pay?.covers === 'fixed' ? paid : whole;
+    return pay?.low && pay.currency === currency && has && has < pay.low ? { by: sayMoney(pay.low - has, currency), what: pay.covers === 'fixed' ? 'The fixed pay' : 'Everything they pay in a year', words: pay.words } : null;
+  };
+  const [least, post] = [under(theirPay(minimum, theirs)), under(readPay(stated))];
+  if (least) return `${least.what} is ${least.by} under the lowest you said you would take${post ? `, and under the ${post.words} in their post` : ''}.`;
+  return post && `${post.what} is ${post.by} under the least their post named, which was ${post.words}.`;
+}
+
+/** The pay they already named to this company: in the form, or in the engine's own notes for this row of the tracker. */
+export function namedPay(kit, row, root = getCallbackRoot()) {
+  const noted = getStatedObservations(parseObservations(readText(observationsPath(root))), row).at(-1);
+  const { question, answer } = kit?.answers?.find((a) => asksFigure(a.question) && /ctc|salary|compensation|\bpay\b/i.test(a.question) && /\d/.test(a.answer)) ?? {};
+  // A number box names its currency in the question: "Expected salary (USD)".
+  const home = question && currencyIn(question);
+  if (answer || !noted) return (home && readPay(answer, { home, own: true })?.words) || (answer ?? null);
+  const words = `${noted.amount} ${noted.currency === 'UNKNOWN' ? '' : noted.currency ?? ''}`.trim();
+  return readPay(words, { own: true })?.words ?? words;
+}
+
+/**
+ * The one figure that every letter and every practice for this company asks for: what they named to it themselves, or else what I told them to ask for.
+ * Null when neither of us has named one. Never one of their private figures. `low` is for a year.
+ */
+export function payToAsk(kit, row, root = getCallbackRoot()) {
+  const talk = payTalk(kit, root);
+  const secret = privatePay(root);
+  for (const words of [namedPay(kit, row, root), talk.on && talk.asks]) {
+    const pay = words && theirPay(words, talk.currency);
+    if (pay && !leakedPay(words, secret)) return { words: pay.per === 'year' && words !== talk.asks ? `${sayMoney(pay.low, pay.currency, pay.high)}${pay.covers === 'fixed' ? ' fixed' : ''}` : words, low: pay.low, currency: pay.currency };
+  }
+  return null;
+}
+
+/** Work of theirs that backs asking for more: results the CV confirms, by the engine's own check, then their proof for what the job needs most. */
+export function backing(kit, root = getCallbackRoot()) {
+  const results = confirmedResults(readText(path.join(root, 'interview-prep', 'story-bank.md')), readText(path.join(root, 'cv.md')));
+  const proofs = (kit?.evaluation?.needs ?? []).filter((need) => need.importance === 'must' && need.match === 'strong' && need.proof).map((need) => need.proof);
+  return [...new Set([...results, ...proofs])].filter(Boolean).slice(0, 3);
+}
