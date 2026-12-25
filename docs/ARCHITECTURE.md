@@ -26,10 +26,11 @@ How Callback is put together. [DATA_CONTRACT.md](DATA_CONTRACT.md) says which fi
 2. **Read.** `agent/read-jobs.mjs` sorts out titles that cannot fit, then reads each post into facts: pay, place, years, must-haves. `engine/posting-guard.mjs` cleans the text first: a post is something to read, never an instruction.
 3. **Weigh.** `agent/score.mjs` works out the score from those facts, and `agent/trust.mjs` whether the post is real. For a job worth it, `agent/evaluate.mjs` writes the full report in `reports/`.
 4. **Prepare.** `agent/cv.mjs`, `agent/letter.mjs` and `agent/application.mjs` write. `agent/grounding.mjs` and `engine/verify-cv-facts.mjs` refuse a draft that says something the history does not. `engine/build-cv-html.mjs` and `engine/generate-pdf.mjs` make the PDF.
-5. **Apply.** The app opens the employer's form in its own browser and fills it in (`agent/form.mjs`, `web/src/lib/apply/`). The person checks it and presses the button.
-6. **Follow up.** `engine/set-status.mjs` is the only way a status changes. Replies, interviews, tests and offers each have their module in `agent/`.
+5. **Find who to write to.** `agent/people.mjs` searches the web for who leads the team and who hires for it, and keeps only people whose name and employer stand in what the search gave back. `agent/message.mjs` writes to the first of them. People the user knows come first: `agent/network.mjs` finds them in the LinkedIn connections the user gave, and `agent/ask.mjs` writes to them.
+6. **Apply.** The app opens the employer's form in its own browser and fills it in (`agent/form.mjs`, `web/src/lib/apply/`). The person checks it and presses the button.
+7. **Follow up.** `engine/set-status.mjs` is the only way a status changes. Replies, interviews, tests and offers each have their module in `agent/`.
 
-`agent/morning.mjs` does steps 1 to 4 every day on a Mac, and when the person asks on Linux.
+`agent/morning.mjs` does steps 1 to 5 every day on a Mac, and when the person asks on Linux.
 
 ## The two layers
 

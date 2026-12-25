@@ -2,7 +2,7 @@
 
 A talent agent for software and AI engineers. It runs on your own computer.
 
-It finds jobs on companies' own hiring pages, reads the posts, and tells you how well each one fits you and what the catch is. It looks for signs that a job has closed or is fake, and says so when it cannot tell. For the good ones it writes a one-page CV, a letter and the form answers. Then it stays with you through follow-ups, interview practice and the offer. You press Submit yourself, always.
+It finds jobs on companies' own hiring pages, reads the posts, and tells you how well each one fits you and what the catch is. It looks for signs that a job has closed or is fake, and says so when it cannot tell. For the good ones it writes a one-page CV, a letter and the form answers. It also finds who to write to there, and has the message ready. Then it stays with you through follow-ups, interview practice and the offer. You press Submit and Send yourself, always.
 
 You need a Mac or Linux, and a paid Claude plan. The cheapest, Claude Pro, costs [20 dollars a month](https://claude.com/pricing) before tax. The free plan does not work.
 
@@ -47,6 +47,16 @@ One application, from reading about the company to a finished CV, letter and ans
 
 Node.js and Claude Code are installed for you if they are missing, after you say yes. For Claude Code that is Anthropic's own installer, which may replace another copy that was installed with npm. A copy of the Chromium browser is downloaded without asking, into the folder Playwright shares between programs. [install.sh](install.sh) is about 120 lines, if you would rather read it first.
 
+## Who to write to
+
+For each application worth sending, Callback looks up who leads the team, who hires for it, and who would be a colleague there. It names somebody only when a web page it read says that they work there, and it shows you that page. When it is not sure of anybody, it says so.
+
+- **The message is written before you open the job.** There is a short line for the LinkedIn invitation and a message for after they accept, in your own words and from your own history. One press copies it and opens LinkedIn. You send it.
+- **One person at a time.** If nobody answers in three days, it brings you the next one. After two weeks, the follow-up takes over.
+- **People you know come first.** Give it the list of connections that LinkedIn lets you download, once. It then tells you when one of them works where there is a job for you, and helps you ask for a referral step by step.
+- **Someone from your college or a past employer** often answers too. Callback cannot look into LinkedIn, so it gives you the LinkedIn search for that company, ready to open. Tell it who you found and what you share, and it writes the message.
+- **When a company has no job open for you**, it can find what they seem to need, who could say yes, and write that note as well. It tells you when it would not send it.
+
 ## What it never does
 
 - Press Submit, send a message, post anything or make an account for you.
@@ -61,7 +71,7 @@ Your CV, jobs, contacts and pay are kept in the Callback folder, which only your
 | To | What |
 |---|---|
 | Anthropic, through your own Claude Code | Your CV, your notes, what you want to be paid, job posts, the emails and offers you paste in, what you say when you practise an interview, your public work on GitHub, and the person you want to write to. Claude Code sends requests to Anthropic only. Whether Anthropic may train on it is your choice, at claude.ai/settings/data-privacy-controls. |
-| Claude's web search | The company and its website, the job title, level and place, the link to the post, the country you live in, and skills that jobs ask for and your CV does not show. Never your CV or your notes. |
+| Claude's web search | The company and its website, the job title, level and place, what the job is about, the link to the post, the country you live in, and skills that jobs ask for and your CV does not show. Never your CV or your notes, also when it looks for who to write to. |
 | The employer's own page, while its form is filled in with you | Your answers and your CV. The page, and anything it loads, can see them before you press Submit. |
 | Job boards such as Greenhouse, Lever and Ashby, companies' own sites, and pages Claude's web search finds | Requests for their pages, in Callback's own name. |
 | `storage.stapply.ai`, GitHub and gov.uk | Requests for public lists: open jobs, about 90 of the 110 MB of each search, companies that hire, and employers that can sponsor a visa. |
