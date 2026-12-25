@@ -58,9 +58,12 @@ test('every job says who they know there, by the same rule as the page of its co
 
 test('asks for a referral only when they really know each other, and marks it sent when told', async () => {
   let wrong;
-  const answer = (message, forward) => async ({ check }) => { wrong = check({ message, forward }); return { message, forward, over: false }; };
+  let told;
+  const answer = (message, forward) => async ({ check, system }) => { told = system; wrong = check({ message, forward }); return { message, forward, over: false }; };
+  put('config/cv-facts.json', JSON.stringify({ forbidden_phrases: ['world class'] }));
   await writeAsk({ company: 'Quillstack', name: 'Noor Ashby' }, root, answer('Could you refer me?', null));
   assert.match(wrong, /never really talked/);
+  assert.match(told, /Forbidden phrases: world class; I hope this; reach out; pick your brain$/, 'the writer is shown every phrase a draft is refused for');
   await writeAsk({ company: 'Quillstack', name: 'Noor Ashby', how: 'We worked together at Fernway', last: 'recent' }, root, answer('Hi Noor — would you refer me? I cut wrong answers from 14% to 3%.', 'Tara builds search.'));
   assert.equal(wrong, null);
   await writeAsk({ company: 'Quillstack', name: 'Noor Ashby', how: 'We worked together at Fernway', last: 'recent' }, root, answer('Hi Noor — I led 40 people. See https://example.com', 'x'));

@@ -44,6 +44,8 @@ const REFERS = /^(ask|thanks)$/;
 /** A greeting that names the job is a favour with a greeting in front of it. */
 const FAVOUR = /\b(?:job|openings?|vacanc(?:y|ies)|hiring|appl(?:y|ied|ying|ications?)|CV|r[eé]sum[eé])\b/i;
 const REMINDER_WORDS = 70;
+/** What marks a note as a template, whoever sends it. */
+const TEMPLATE = ['I hope this', 'reach out', 'pick your brain'];
 
 /** Everything they have sent this person, oldest first, with what came back. `answer`: what they said to the last one. */
 function soFar(before, answer) {
@@ -75,8 +77,10 @@ export async function writeAsk({ company, name, how = '', last = null, n = null,
   const talked = before ? soFar(before, said.trim()) : '';
   const prompt = `To: ${person.name}${person.title ? `, ${person.title}` : ''} at ${company}.\nThis message: ${KIND[step]}${remind ? ' It is a reminder, because the last one got no answer.' : ''}\n${stage}\n\n<how_they_know_each_other>\n${known || `Connected on LinkedIn. ${before ? 'They had never talked before these messages.' : 'They have never really talked.'}`}\n</how_they_know_each_other>${talked && `\n\n<so_far>\n${talked}\n</so_far>`}\n\n<post>\n${(job?.id && loadPost(job.id, root) || '').slice(0, 9000)}\n</post>`;
   const theirs = `${known} ${talked}`;
+  // The writer is shown every phrase a draft is refused for.
+  const banned = [...forbiddenPhrases(root), ...TEMPLATE];
   const written = await ask({
-    task: 'message', schema: ASK_SCHEMA, prompt, system: `${readFileSync(PROMPT, 'utf8')}\n\n<their_voice>\n${voice(root)}\n</their_voice>\n\n<engineer>\n${about}\n</engineer>`,
+    task: 'message', schema: ASK_SCHEMA, prompt, system: `${readFileSync(PROMPT, 'utf8')}\n\n<their_voice>\n${voice(root)}\n</their_voice>\n\n<engineer>\n${about}\n</engineer>\n\nForbidden phrases: ${banned.join('; ')}`,
     check: ({ message, forward }) => {
       const all = `${message}\n${forward ?? ''}`;
       return problems(
@@ -84,7 +88,7 @@ export async function writeAsk({ company, name, how = '', last = null, n = null,
         (step !== 'ask' || remind) && forward && 'only the message that asks for a referral has a `forward`. It must be null.',
         step === 'hello' && FAVOUR.test(all) && `a greeting after years does not speak of "${all.match(FAVOUR)?.[0]}". It says hello and waits for an answer.`,
         remind && message.split(/\s+/).length > REMINDER_WORDS && 'a reminder is two or three sentences.',
-        leakedPay(all, privatePay(root)), bannedPhrase(all, [...forbiddenPhrases(root), 'I hope this', 'reach out', 'pick your brain']),
+        leakedPay(all, privatePay(root)), bannedPhrase(all, banned),
         inventedNumber({ 'the message': all }, `${facts} ${prompt}`), borrowedNumber(all, `${facts} ${theirs} ${stage}`), inventedLink(all, theirs), inventedMotive(all, theirs),
       );
     },
