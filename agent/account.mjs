@@ -1,0 +1,72 @@
+/**
+ * Which Claude sign-in Callback uses. The accounts the user added are kept in
+ * data/claude-accounts.json as { active: "<config dir>", accounts: [{ dir, email }] }.
+ * No file means the CLI's own default sign-in. The demo sets `shown_as`, so a screenshot never shows a real address.
+ */
+import { execFile } from 'node:child_process';
+import { readdirSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { readJson, writeWhole } from './kits.mjs';
+
+function accountsFile(root = getCallbackRoot()) {
+  return path.join(root, 'data', 'claude-accounts.json');
+}
+
+export function readAccounts(root) {
+  const parsed = readJson(accountsFile(root)) ?? {};
+  const accounts = Array.isArray(parsed.accounts) ? parsed.accounts.filter((a) => typeof a?.dir === 'string') : [];
+  return { active: accounts.some((a) => a.dir === parsed.active) ? parsed.active : null, accounts, ...(parsed.shown_as && { shown_as: parsed.shown_as }) };
+}
+
+/** Only a sign-in that is already on the list can be chosen. */
+export function switchAccount(dir, root) {
+  const saved = readAccounts(root);
+  if (!saved.accounts.some((a) => a.dir === dir)) return false;
+  writeWhole(accountsFile(root), `${JSON.stringify({ ...saved, active: dir }, null, 2)}\n`);
+  return true;
+}
+
+/** Anthropic's own installer for Claude Code: a command and its arguments. */
+export const INSTALL_CLAUDE = ['bash', ['-c', 'set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash']];
+
+/**
+ * The folders Claude Code can be in besides the ones in PATH: a program started at login gets a short PATH, and a copy
+ * that is missed here would be installed a second time. Anthropic's installer, npm in each place it keeps global programs
+ * (beside the Node that runs this, or a folder of its own, or one for each Node of nvm), and the other package managers.
+ */
+export function claudeFolders(home = homedir()) {
+  const nvm = path.join(home, '.nvm', 'versions', 'node');
+  let nodes = [];
+  try { nodes = readdirSync(nvm).map((version) => path.join(nvm, version, 'bin')); } catch { /* no nvm */ }
+  const inHome = ['.local/bin', '.claude/local', '.npm-global/bin', '.npm-packages/bin', '.volta/bin', '.bun/bin', '.deno/bin', 'Library/pnpm', '.local/share/pnpm'];
+  return [...inHome.map((folder) => path.join(home, folder)), '/opt/homebrew/bin', '/usr/local/bin', path.dirname(process.execPath), ...nodes];
+}
+
+/**
+ * Environment for a `claude` child process. An exported CLAUDE_CONFIG_DIR wins over the saved choice.
+ * An API key left in the shell would win over the plan they signed in with, and bill them for every call.
+ */
+export function claudeEnv({ ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, ...env } = process.env, root) {
+  // Without these two, Claude Code also sends a usage log to a logging company. With them it talks to Anthropic only.
+  env = { ...env, DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' };
+  const found = { ...env, PATH: [env.PATH, ...claudeFolders()].filter(Boolean).join(path.delimiter) };
+  if (env.CLAUDE_CONFIG_DIR?.trim()) return found;
+  const { active } = readAccounts(root);
+  return active ? { ...found, CLAUDE_CONFIG_DIR: active } : found;
+}
+
+const refusedFile = (root) => path.join(root, 'data', 'claude-refused.json');
+const signInUsed = (root) => claudeEnv(process.env, root).CLAUDE_CONFIG_DIR ?? null;
+/** Whether Claude turned the sign-in in use away, which Claude Code itself does not notice. True until a call goes through or they sign in again. */
+export const wasRefused = (root = getCallbackRoot()) => { const refused = readJson(refusedFile(root)); return refused !== null && refused.dir === signInUsed(root); };
+export function setRefused(refused, root = getCallbackRoot()) {
+  if (refused) writeWhole(refusedFile(root), `${JSON.stringify({ at: new Date().toISOString(), dir: signInUsed(root) })}\n`);
+  else if (wasRefused(root)) rmSync(refusedFile(root), { force: true });
+}
+
+/** Whether somebody is signed in to Claude, as far as Claude Code knows. It asks Claude Code on this computer, and nothing is sent. */
+export const signedIn = () => new Promise((resolve) => {
+  execFile('claude', ['auth', 'status', '--json'], { env: claudeEnv(), timeout: 15_000, windowsHide: true }, (_err, out) => resolve(/"loggedIn":\s*true/.test(out)));
+});

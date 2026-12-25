@@ -1,0 +1,157 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { PassThrough } from 'node:stream';
+import { claudeEnv, claudeFolders } from '../../agent/account.mjs';
+import { askClaude, ClaudeLimitError, inParallel, plainQuotes, SIGNED_OUT } from '../../agent/claude.mjs';
+import { whileOnline } from '../../agent/online.mjs';
+
+function fakeCli(replies, seen = []) {
+  return (_cmd, args, { env }) => {
+    const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill() {} });
+    let input = '';
+    child.stdin.on('data', (chunk) => { input += chunk; });
+    child.stdin.on('end', () => {
+      seen.push({ args, input, env });
+      const reply = replies.shift();
+      child.stdout.end(typeof reply === 'string' ? reply : JSON.stringify(reply));
+      child.stderr.end();
+      child.stdout.on('end', () => child.emit('close', 0));
+      child.stdout.resume();
+    });
+    return child;
+  };
+}
+const ask = (replies, extra = {}, seen = []) => askClaude({ task: 'read_job', system: 's', prompt: 'p', schema: {}, log: false, sleep: async () => {}, spawnFn: fakeCli(replies, seen), ...extra });
+const good = (data) => ({ is_error: false, structured_output: data, usage: {} });
+
+test('a rejected answer is asked again with the reason', async () => {
+  const seen = [];
+  const data = await ask([good({ n: 1 }), good({ n: 2 })], { check: (d) => (d.n === 1 ? 'n must be 2.' : null) }, seen);
+  assert.equal(data.n, 2);
+  assert.match(seen[1].input, /rejected: n must be 2/);
+  assert.match(seen[1].input, /<your_last_answer>\n\{"n":1\}/);
+});
+
+test('an empty shape counts as nothing, whatever the field is, and code and real words stay', async () => {
+  const text = { type: 'string' };
+  const maybe = { type: ['string', 'null'] };
+  const schema = { properties: { wrong: maybe, proof: maybe, note: maybe, answer: text, code: maybe, rate: maybe, items: { items: text }, story: { anyOf: [{ type: 'null' }, { properties: { title: text, part: text } }] }, rows: { items: { properties: { name: text, why: maybe } } } } };
+  const reply = { wrong: '[]', proof: '{"_": null}', note: 'None.', answer: 'None', code: '[]', rate: '₹', items: ['{}', 'one', ''], story: { title: 'null', part: '' }, rows: [{ name: 'a', why: '[null]' }] };
+  assert.deepEqual(await ask([good(reply)], { schema, exact: ['code'] }), { wrong: null, proof: null, note: null, answer: 'None', code: '[]', rate: '₹', items: ['one', ''], story: null, rows: [{ name: 'a', why: null }] });
+});
+
+test('something only they can fix stops the tries at once', async () => {
+  const seen = [];
+  const check = () => { throw Object.assign(new Error('Your CV has no email address.'), { theirs: true }); };
+  await assert.rejects(ask([good({}), good({}), good({})], { check }, seen), /^Error: Your CV has no email address\.$/);
+  assert.equal(seen.length, 1);
+  await assert.rejects(ask([{ is_error: true, result: 'Not logged in · Please run /login' }, good({})], {}, seen), new RegExp(SIGNED_OUT));
+  assert.equal(seen.length, 2);
+});
+
+test('short forms are written out, and one that can mean two things goes back once', async () => {
+  const seen = [];
+  const data = await ask([good({ letter: "I'm in. Let's talk.", quote: "We're hiring" }), good({ letter: "I'm in. Let's talk.", quote: "We're hiring" })], { check: (d) => (d.letter.startsWith('I am') ? null : 'the check saw a short form.') }, seen);
+  assert.deepEqual(data, { letter: "I am in. Let's talk.", quote: "We're hiring" });
+  assert.equal(seen.length, 2);
+  assert.match(seen[1].input, /rejected: these are short forms: "Let's talk"\. Write them in full/);
+});
+
+test('a used-up account stops at once and says when it comes back', async () => {
+  const seen = [];
+  await assert.rejects(ask([{ is_error: true, result: "You've hit your weekly limit · resets Dec 28 at 3:30am (Europe/Paris)" }, good({})], {}, seen),
+    (err) => err instanceof ClaudeLimitError && err.resets === 'Dec 28 at 3:30am');
+  assert.equal(seen.length, 1);
+});
+
+test('no connection is said at once, and one that goes halfway stops the work', async () => {
+  const seen = [];
+  await assert.rejects(ask([good({})], { reach: async () => false }, seen), /could not reach Claude/);
+  assert.equal(seen.length, 0, 'nothing was started and nothing was asked again');
+  const answers = [true, false, true, false, false, false];
+  const quick = { reach: async () => answers.shift(), everyMs: 1, againMs: 1 };
+  await assert.rejects(whileOnline((signal) => new Promise((_, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); }), quick), (err) => err.offline && /could not reach Claude/.test(err.message));
+  assert.equal(answers.length, 0, 'one miss is not enough');
+  assert.equal(await whileOnline(async () => 'done', { reach: async () => true }), 'done');
+});
+
+test('a refusal is not asked again', async () => {
+  const seen = [];
+  await assert.rejects(ask([{ is_error: true, result: 'Claude Code is unable to respond to this request, which appears to violate our Usage Policy' }, good({})], {}, seen), /safety checks/);
+  assert.equal(seen.length, 1);
+});
+
+test('the model gets no tools and no project settings, and a post cannot name a file to open', async () => {
+  const seen = [];
+  await ask([good({})], {}, seen);
+  const { args, env } = seen[0];
+  assert.equal(args[args.indexOf('--tools') + 1], '');
+  assert.equal(env.CLAUDE_CODE_DISABLE_ATTACHMENTS, '1', 'a file named in a post is never opened');
+  assert.equal(args[args.indexOf('--setting-sources') + 1], '');
+  assert.ok(args.includes('--strict-mcp-config') && args.includes('--disable-slash-commands'));
+  assert.equal(env.CLAUDE_CODE_DISABLE_ATTACHMENTS, '1');
+});
+
+test('the system prompt is never on the command line, and its file is private and gone afterwards', async () => {
+  let file;
+  const look = (data) => { assert.match(readFileSync(file, 'utf8'), /^my CV\n\nThe engineer you work for .* Write every word in full/); assert.equal(statSync(file).mode & 0o777, 0o600); assert.equal(statSync(path.dirname(file)).mode & 0o777, 0o700); return data ? null : 'x'; };
+  const spawnFn = (cmd, args, options) => { assert.ok(!args.includes('my CV')); file = args[args.indexOf('--system-prompt-file') + 1]; return fakeCli([good({})])(cmd, args, options); };
+  await ask([], { system: 'my CV', spawnFn, check: look });
+  assert.equal(existsSync(path.dirname(file)), false);
+});
+
+test('a stopped process leaves no system prompt behind, and a killed one is tidied by the next call', { skip: process.platform === 'win32' }, async () => {
+  const mod = new URL('../../agent/claude.mjs', import.meta.url).href;
+  const stuck = `import { askClaude } from ${JSON.stringify(mod)}; import { spawn } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path'; import { PassThrough } from 'node:stream';
+    askClaude({ task: 'read_job', system: 'my CV', prompt: 'p', schema: {}, log: false, spawnFn: (c, args) => { console.log(args.at(-1)); return Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill() {} }); } });`;
+  const startAndStop = async (signal) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', stuck]);
+    const file = String((await once(child.stdout, 'data'))[0]).trim();
+    assert.equal(existsSync(file), true);
+    child.kill(signal);
+    await once(child, 'exit');
+    return file;
+  };
+  assert.equal(existsSync(await startAndStop('SIGTERM')), false);
+  const left = await startAndStop('SIGKILL');
+  assert.equal(existsSync(left), true);
+  await once(spawn(process.execPath, ['--input-type=module', '-e', stuck.replace('kill() {} });', 'kill() {} }), process.kill(process.pid);')]), 'exit');
+  assert.equal(existsSync(left), false);
+});
+
+test('a limit stops new work', async () => {
+  const done = [];
+  await assert.rejects(inParallel([1, 2, 3, 4], 1, async (n) => { if (n === 2) throw new ClaudeLimitError('hit your limit'); done.push(n); }), ClaudeLimitError);
+  assert.deepEqual(done, [1]);
+});
+
+test('an API key left in the shell never bills someone who signed in with their plan', () => {
+  const env = claudeEnv({ PATH: '/bin', CLAUDE_CONFIG_DIR: '/x', ANTHROPIC_API_KEY: 'k', ANTHROPIC_AUTH_TOKEN: 't' });
+  assert.equal('ANTHROPIC_API_KEY' in env || 'ANTHROPIC_AUTH_TOKEN' in env, false);
+  assert.equal(env.CLAUDE_CONFIG_DIR, '/x');
+  assert.deepEqual([env.DISABLE_TELEMETRY, env.DISABLE_ERROR_REPORTING], ['1', '1'], 'and Claude Code sends no usage log to anyone else');
+});
+
+test('Claude Code is found where npm keeps it for another Node, although a program started at login does not have that in its PATH', (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'callback-home-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const npm = path.join(home, '.nvm', 'versions', 'node', 'v22.19.0', 'bin');
+  assert.equal(claudeFolders(home).includes(npm), false);
+  mkdirSync(npm, { recursive: true });
+  assert.ok(claudeFolders(home).includes(npm));
+  const searched = claudeEnv({ PATH: '/bin', CLAUDE_CONFIG_DIR: '/x' }).PATH.split(path.delimiter);
+  assert.deepEqual(searched, ['/bin', ...claudeFolders()]);
+});
+
+test('a quotation mark escaped twice loses its backslash, and nothing else changes', () => {
+  const fine = { path: 'C:\\new', end: 'back\\', list: ['a "b" c', 4, null] };
+  assert.deepEqual(plainQuotes({ why: 'It says \\"Senior\\" twice', ...fine }), { why: 'It says "Senior" twice', ...fine });
+});

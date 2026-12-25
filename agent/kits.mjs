@@ -1,0 +1,158 @@
+/**
+ * Everything the agent prepared for one application, in data/applications/<report number>.json, and the way every file of ours is read and written.
+ * setup.mjs needs this before the parts are here, so nothing it imports may come from node_modules.
+ */
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { DirLockTimeoutError, releaseOrWarn, tryAcquireDirLockSync } from '../engine/lib/dir-lock.mjs';
+import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
+import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { fullWords } from './full-words.mjs';
+import { WORTH_APPLYING } from './score.mjs';
+import { asksNotice } from '../web/src/lib/apply/told-once.mjs';
+
+const kitNumber = (n) => String(Number.parseInt(n, 10)).padStart(3, '0');
+const fileOf = (n, root) => path.join(root ?? getCallbackRoot(), 'data', 'applications', `${kitNumber(n)}.json`);
+
+/** A file's text, or "" when there is no such file. */
+export function readText(file) {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return '';
+    throw err;
+  }
+}
+
+/**
+ * A JSON file of ours, or null when there is no such file. A computer that went off in the middle of a write can leave one
+ * cut short. That one counts as missing, so nothing stops at it, and stays beside its place if it held anything.
+ */
+export function readJson(file) {
+  if (!existsSync(file)) return null;
+  const text = readText(file);
+  if (!text.trim()) {
+    rmSync(file, { force: true });
+    return null;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    const aside = `${file}.damaged-${Date.now()}`;
+    console.error(`${file} was damaged, so I start it afresh. What it held is in ${aside}`);
+    try { renameSyncWithRetry(file, aside); } catch (err) { if (err.code !== 'ENOENT') throw err; } // another process was quicker
+    return null;
+  }
+}
+
+/** Write a file of ours whole or not at all. The app and the worker can both be saving. @param {string | Buffer} content */
+export function writeWhole(file, content) {
+  mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.${randomUUID()}.tmp`;
+  try {
+    // On the disk before it takes the name, or a computer that goes off could keep the name and lose the words.
+    writeFileSync(temp, content, { mode: statSync(file, { throwIfNoEntry: false })?.mode, flush: true });
+    renameSyncWithRetry(temp, file);
+  } catch (err) {
+    rmSync(temp, { force: true });
+    throw err;
+  }
+}
+
+/** Read, change and write a file as one step. The app and the worker write the same ones, and neither may undo the other. */
+export function asOneStep(file, step) {
+  const lockDir = `${file}.lock`;
+  const started = Date.now();
+  let lock;
+  // The other one is done within a few thousandths of a second, so this waits in place.
+  while (!(lock = tryAcquireDirLockSync(lockDir, { staleMs: 2_000, createParent: true }))) {
+    if (Date.now() - started > 5_000) throw new DirLockTimeoutError(lockDir, 5_000);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+  }
+  try {
+    return step();
+  } finally {
+    releaseOrWarn(lock);
+  }
+}
+
+/** The reasons for how one ended used to be kept in short forms. */
+const readKit = (file) => { const kit = readJson(file); if (kit?.outcome?.reason) kit.outcome.reason = fullWords(kit.outcome.reason); return kit; };
+export const loadKit = (n, root) => readKit(fileOf(n, root));
+
+// These have to be answered afresh each time: how they found the job, what they agree to, whether they may work where this one is, and "if so, which?".
+const EACH_TIME = /\b(hear|heard|learn|learned|find|found)\b.*\b(about|us|this|job|role|position|opportunity)\b|\b(?:visa|sponsor|(?:work|legally) authori[sz]|authori[sz]ed|right to work|eligible to work)|consent|certify|acknowledg|agree|privacy|confirm|^(please|if)\b/i;
+/** The same question on another form. Every form asks for the notice period in its own words. */
+export const sameQuestion = (question) => (EACH_TIME.test(question) ? null : asksNotice(question) ? 'notice period' : question.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
+export const takes = (item, answer) => !item.options?.length || item.options.includes(answer);
+/** Every application prepared so far. */
+export const allKits = (root) => {
+  const folder = path.dirname(fileOf(1, root));
+  return existsSync(folder) ? readdirSync(folder).filter((name) => /^\d+\.json$/.test(name)).map((name) => readKit(path.join(folder, name))).filter(Boolean) : [];
+};
+
+/** Answers only they can give, filled in from the last time they gave them, and marked so they check. */
+export function fromLastTime(answers, root) {
+  if (!answers.some((a) => a.needs_you && !a.answer)) return answers;
+  const given = allKits(root).sort((a, b) => b.at.localeCompare(a.at)).flatMap((kit) => kit.answers ?? []).filter((a) => a.needs_you && a.from_you && a.answer);
+  return answers.map((a) => {
+    // A note means the answer depends on this job, as the pay to ask for does.
+    const same = a.needs_you && !a.answer && !a.note && sameQuestion(a.question);
+    const last = same && given.find((b) => sameQuestion(b.question) === same && takes(a, b.answer));
+    return last ? { ...a, answer: last.answer, from_last: true } : a;
+  });
+}
+
+const HEARD = /\b(?:how|where) did you (?:first )?(?:hear|learn|find|see|come across)\b/i;
+const BOARDS = { 'linkedin.com': 'LinkedIn', 'naukri.com': 'Naukri', 'instahyre.com': 'Instahyre', 'cutshort.io': 'Cutshort', 'wellfound.com': 'Wellfound', 'indeed.com': 'Indeed', 'himalayas.app': 'Himalayas' };
+
+/** "How did you hear about us?" is not a question for them: I found the job, so I know where. */
+export function whereFound(answers, { own, url }) {
+  const board = Object.entries(BOARDS).find(([site]) => URL.canParse(url) && new URL(url).hostname.endsWith(site))?.[1];
+  const fits = own ? /career|(company|your) (web ?)?site/i : board && new RegExp(board, 'i');
+  if (!fits) return answers;
+  return answers.map((a) => {
+    if (a.answer || !HEARD.test(a.question)) return a;
+    const answer = a.options?.length ? a.options.find((option) => fits.test(option)) : own ? 'On your careers page' : `On ${board}`;
+    return answer ? { ...a, answer, needs_you: false } : a;
+  });
+}
+
+/** An answer only they can give, given once, goes to every other application that still asks for it. */
+export function shareAnswer(n, question, answer, root) {
+  const same = sameQuestion(question);
+  if (!same) return;
+  for (const kit of allKits(root)) {
+    if (kit.n === kitNumber(n)) continue;
+    const open = (a) => a.needs_you && !a.note && (!a.answer || a.from_last) && a.answer !== answer && sameQuestion(a.question) === same && takes(a, answer);
+    if (kit.answers?.some(open)) saveKit(kit.n, { answers: kit.answers.map((a) => (open(a) ? { ...a, answer, from_last: true } : a)) }, root);
+  }
+}
+
+/**
+ * What the study found against the employer or the opening, for the badge, the lists and automatic preparation.
+ * An older study kept only its tier, so its own signs are the place to look.
+ * @returns {{ about: 'employer' | 'closed', what: string } | null}
+ */
+export function studyDoubt(kit) {
+  const { tier, doubt } = kit?.evaluation?.legitimacy ?? {};
+  if (doubt !== undefined) return doubt;
+  return !tier || tier === 'High Confidence' ? null : { about: 'employer', what: 'My study found something to check before you spend time on it.' };
+}
+
+/** Did the study find a job worth applying to, with nothing against the employer, the opening or the pay? */
+export const holdsUp = (kit) => kit.evaluation.score >= WORTH_APPLYING && kit.evaluation.decision === 'Apply' && !kit.evaluation.pay_below_floor && !studyDoubt(kit);
+
+/** The message from them that reads like a scam, once they have seen what I say about it and not said I am wrong. One that only used the company's name (`posed`) says nothing about the job. */
+export const scamFrom = (kit) => kit?.replies?.find((reply) => reply.scam && reply.kept && !reply.posed) ?? null;
+
+/** Merge `changes` into the kit. A part that failed to rebuild leaves the last good one in place. To change a list, pass a function: it gets the kit as it is now, so a save made at the same time is not lost. */
+export function saveKit(n, changes, root) {
+  return asOneStep(fileOf(n, root), () => {
+    const now = loadKit(n, root);
+    const kit = { ...now, ...(typeof changes === 'function' ? changes(now ?? {}) : changes), n: kitNumber(n), at: new Date().toISOString() };
+    writeWhole(fileOf(n, root), JSON.stringify(kit, null, 1));
+    return kit;
+  });
+}

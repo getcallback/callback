@@ -1,0 +1,38 @@
+/**
+ * Which Claude model does which job. One table, read by the agent scripts and the app.
+ *
+ * Haiku sorts, Sonnet reads, Opus judges and writes. `effort` is how long the model may think.
+ * `web` lets it search and read the internet, and means the prompt must hold nothing about the user.
+ */
+const MODELS = Object.freeze({
+  haiku: 'claude-haiku-5-5',
+  sonnet: 'claude-sonnet-5-6',
+  opus: 'claude-opus-5-6',
+});
+
+const TASKS = Object.freeze({
+  sort_titles: { model: MODELS.haiku, effort: 'low', timeoutMs: 120_000 },
+  match_answers: { model: MODELS.sonnet, effort: 'low', timeoutMs: 120_000 },
+  read_form: { model: MODELS.sonnet, effort: 'low', timeoutMs: 180_000 },
+  drive_form: { model: MODELS.sonnet, effort: 'low', timeoutMs: 90_000 },
+  first_answer: { model: MODELS.sonnet, effort: 'low', timeoutMs: 60_000 },
+  first_pick: { model: MODELS.sonnet, effort: 'low', timeoutMs: 120_000 },
+  first_meeting: { model: MODELS.opus, effort: 'medium', timeoutMs: 300_000 },
+  read_job: { model: MODELS.sonnet, effort: 'medium', timeoutMs: 180_000 },
+  research: { model: MODELS.sonnet, effort: 'medium', timeoutMs: 600_000, web: true },
+  evaluate: { model: MODELS.opus, effort: 'high', timeoutMs: 1_200_000 },
+  write: { model: MODELS.opus, effort: 'high', timeoutMs: 1_200_000 },
+  answer_form: { model: MODELS.opus, effort: 'medium', timeoutMs: 300_000 },
+  review: { model: MODELS.opus, effort: 'medium', timeoutMs: 300_000 },
+  weigh: { model: MODELS.opus, effort: 'medium', timeoutMs: 300_000 },
+  message: { model: MODELS.opus, effort: 'low', timeoutMs: 180_000 },
+  habits: { model: MODELS.opus, effort: 'medium', timeoutMs: 300_000 },
+  interview: { model: MODELS.opus, effort: 'medium', timeoutMs: 300_000 },
+  interview_question: { model: MODELS.opus, effort: 'low', timeoutMs: 120_000 },
+});
+
+export function modelFor(task) {
+  const entry = TASKS[task];
+  if (!entry) throw new Error(`Unknown agent task "${task}". Known tasks: ${Object.keys(TASKS).join(', ')}`);
+  return entry;
+}

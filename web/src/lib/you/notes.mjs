@@ -1,0 +1,210 @@
+/**
+ * What the agent knows about the user, as the You page shows it and changes it. The facts live in
+ * config/profile.yml; modes/_profile.md and modes/_brief.md are what the agent reads before it
+ * judges a job, so a change has to reach all three or it changes nothing.
+ */
+import * as yaml from "js-yaml";
+import { loadYaml } from "../core/yaml-document.mjs";
+import { inDigits, moneyIn, readPay } from "../money.mjs";
+import { patchProfileText } from "../profile-yaml-edit.mjs";
+
+const RULES = "Dealbreakers (hard no)";
+const ROLES = "Your Target Roles";
+const PLACES = "Your Location Policy";
+const PAY = "Your Comp Targets";
+const HAPPY = /^- .*?\baccept:?\**\s+(.+?)\.?(?:\*\*|\.\s|$)/i;
+// The lowest pay has its own private line on the page, so it is not shown again among the rules.
+const FLOOR_RULE = /^- \**walk-?away/i;
+
+const FIELDS = {
+  roles: ["target_roles", "primary"],
+  places: ["compensation", "location_flexibility"],
+  goal: ["compensation", "target_range"],
+  floor: ["compensation", "minimum"],
+  strengths: ["narrative", "superpowers"],
+  years: ["candidate", "years_of_experience"],
+  notice: ["cover_letter", "notice_period_days"],
+  name: ["candidate", "full_name"],
+  email: ["candidate", "email"],
+  phone: ["candidate", "phone"],
+  location: ["candidate", "location"],
+  linkedin: ["candidate", "linkedin"],
+  github: ["candidate", "github"],
+  portfolio: ["candidate", "portfolio_url"],
+};
+/** The ones that are also printed on every CV. */
+export const DETAILS = ["name", "email", "phone", "location", "linkedin", "github", "portfolio"];
+export const LISTS = ["roles", "rules", "strengths"];
+export const KEYS = [...Object.keys(FIELDS), "happy", "rules"];
+
+const DAYS = { d: 1, w: 7, m: 30, y: 365 };
+/** They have no job to leave, whatever length stands beside it: "laid off two months ago". */
+const NO_JOB = /\b(?:laid off|let go|redundan(?:t|cy)|unemployed|between (?:jobs|roles)|out of work|(?:not|no longer|stopped) (?:currently )?(?:working|employed)|no (?:current )?(?:job|employer)|not have a job|(?:already|have) left|(?:left|quit) my (?:last )?job)\b/i;
+const AT_ONCE = /\b(?:now|immediate(?:ly)?|at once|(?:right|straight) away|any ?time|no notice)\b|^(?:none|nil|no)\b\W*$/i;
+const COUNT = "\\d+(?:[.,]\\d+)?|half an?|an?";
+const LENGTH = new RegExp(`\\b(?:(?:${COUNT})\\s*(?:-|–|to|or)\\s*)?(${COUNT})(\\s+and\\s+a\\s+half)?[\\s-]*(d(?:ays?)?|w(?:eeks?)?|m(?:onths?)?|y(?:ears?)?)\\b`, "i");
+/** Their notice in days, from their own words: the first length they name, and the longer end of a range. 0 when they can start at once or have no job to leave, null when they name none. @param {string} said */
+export function noticeDays(said) {
+  if (NO_JOB.test(said)) return 0;
+  const words = inDigits(said);
+  const [, count, half, unit] = words.match(LENGTH) ?? [];
+  if (!unit && AT_ONCE.test(said)) return 0;
+  const many = /^half/i.test(count ?? "") ? 0.5 : /^an?$/i.test(count ?? "") ? 1 : Number((count ?? words.match(/(?<![-\d.])\d+/)?.[0])?.replace(",", "."));
+  const days = Math.round((many + (half ? 0.5 : 0)) * DAYS[/** @type {keyof typeof DAYS} */ (unit?.[0].toLowerCase() ?? "d")]);
+  return days <= 365 ? days : null;
+}
+const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+/** "June 2027", "15 June", "in May", "2027-06-15". */
+const A_DATE = new RegExp(`\\b\\d{4}-\\d{2}\\b|\\b\\d{1,2}[/.]\\d{1,2}[/.]\\d{2,4}\\b|\\b${MONTH}\\b[.,]?\\s*(?:\\d|$)|\\d(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}\\b|\\b(?:in|by|from|until|till|after|early|mid|late|of)[\\s-]+${MONTH}\\b`, "i");
+/** "next summer", "after my defence", "in 2027". */
+const A_TIME = /\b20\d\d\b|\b(?:spring|summer|autumn|fall|winter)\b|\b(?:after|once|when|until)\s+\w/i;
+/** When they can start, from their own words: their notice in days, or else the month, the day or the event as they said it. Null when it is neither. @param {string} said */
+export const startWhen = (said) => (A_DATE.test(said) ? said.trim() : noticeDays(said) ?? (A_TIME.test(said) ? said.trim() : null));
+/** The two fields that is kept in, one of them empty. @param {number | string} when */
+export const startFields = (when) => (typeof when === "number" ? { notice_period_days: when, start_from: "" } : { notice_period_days: "", start_from: when });
+/** The years someone means by "5.5 yrs", "five" or "6+", or null. @param {string} said */
+export function yearsOf(said) {
+  const years = Number(inDigits(said).match(/^(\d+(?:\.\d+)?)\+?(?: ?(?:years?|yrs?))?(?: of experience)?$/i)?.[1] ?? NaN);
+  return years <= 60 ? years : null;
+}
+
+/** The lines of one "## " section: where it starts, and where the next one does. */
+function sectionAt(lines, heading) {
+  const start = lines.findIndex((line) => line.startsWith("## ") && line.slice(3).trim().startsWith(heading));
+  if (start < 0) return null;
+  const next = lines.findIndex((line, i) => i > start && line.startsWith("## "));
+  return { start, end: next < 0 ? lines.length : next };
+}
+
+const plain = (words) => words.replace(/\*\*|`/g, "").trim();
+const rule = (line) => plain(line.slice(2)).replace(/\s*data\/blacklist\.md holds the names\./, "");
+const bulletsOf = (lines, at) => (at ? lines.slice(at.start, at.end).filter((line) => line.startsWith("- ")) : []);
+
+/** @param {string} profileText @param {string} notes the text of modes/_profile.md */
+export function readNotes(profileText, notes) {
+  const doc = /** @type {Record<string, any>} */ (loadYaml(profileText) ?? {});
+  const at = (key) => doc[FIELDS[key][0]]?.[FIELDS[key][1]];
+  const lines = notes.split(/\r?\n/);
+  const happy = bulletsOf(lines, sectionAt(lines, PAY)).map((line) => line.match(HAPPY)?.[1]).find(Boolean);
+  return {
+    roles: (at("roles") ?? []).map(String), places: String(at("places") ?? ""), goal: String(at("goal") ?? ""), floor: String(at("floor") ?? ""),
+    happy: happy ? plain(happy) : "", strengths: (at("strengths") ?? []).map(String), years: at("years") ?? null, doctorate: doc.candidate?.doctoral_years ?? null, notice: doc.cover_letter?.start_from ? String(doc.cover_letter.start_from) : [null, undefined, ""].includes(at("notice")) ? "" : at("notice") === 0 ? (doc.location?.needs_visa_in?.length ? "No notice to serve" : "Now") : `${at("notice")} days after you sign`,
+    ...Object.fromEntries(DETAILS.map((key) => [key, String(at(key) ?? "")])),
+    rules: bulletsOf(lines, sectionAt(lines, RULES)).filter((line) => !FLOOR_RULE.test(line)).map(rule),
+  };
+}
+
+/** Put one line in a section: over the line that starts with `mark` when there is one, else at its end. */
+export function setLine(text, heading, mark, line) {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(/\r?\n/);
+  const at = sectionAt(lines, heading);
+  if (!at) return `${text.trimEnd()}${eol}${eol}## ${heading}${eol}${eol}${line}${eol}`;
+  const old = lines.findIndex((l, i) => i > at.start && i < at.end && (mark instanceof RegExp ? mark.test(l) : l.startsWith(mark)));
+  if (old >= 0) lines[old] = line;
+  else {
+    let end = at.end;
+    while (end > at.start + 1 && !lines[end - 1].trim()) end -= 1;
+    lines.splice(end, 0, ...(lines[end - 1].startsWith("- ") === line.startsWith("- ") && end > at.start + 1 ? [line] : ["", line]));
+  }
+  return lines.join(eol);
+}
+
+/** The hard rules, with a line the user left alone kept exactly as it was written. */
+function setRules(notes, rules) {
+  const lines = notes.split("\n");
+  const at = sectionAt(lines, RULES);
+  if (!at) return `${notes.trimEnd()}\n\n## ${RULES}\n\n${rules.map((words) => `- ${words}`).join("\n")}\n`;
+  const written = new Map(bulletsOf(lines, at).map((line) => [rule(line), line]));
+  const first = lines.findIndex((line, i) => i > at.start && i < at.end && line.startsWith("- "));
+  const kept = lines.slice(at.start, at.end).filter((line) => !line.startsWith("- "));
+  const block = [...rules.map((words) => written.get(words) ?? `- ${words}`), ...bulletsOf(lines, at).filter((line) => FLOOR_RULE.test(line))];
+  const before = first < 0 ? kept.length : first - at.start;
+  while (kept.length > before && !kept.at(-1).trim()) kept.pop();
+  return [...lines.slice(0, at.start), ...kept.slice(0, before), ...(first < 0 ? [""] : []), ...block, ...kept.slice(before), "", ...lines.slice(at.end)].join("\n");
+}
+
+// A figure can be both the goal and the lowest: each change stays on the lines about its own.
+const LOWEST = /walk-?\s?away|never (?:go )?below|at least|minimum|floor|lowest/i;
+
+/** Where the notes repeat a pay figure, say the new one. A bare number may mean something else, so it is left, and `old` says that one was. */
+function movePay(text, from, to, isAbout) {
+  const [[was], [now]] = [moneyIn(from), moneyIn(to)];
+  if (!was || !now || from === to) return { text, moved: 0, old: false };
+  const bare = new RegExp(`(?<![\\d.,])${from.match(/\d[\d.,]*\d|\d/)[0].replaceAll(".", "\\.")}(?![\\d%]|[.,]\\d)`);
+  // "€2,000 a month" becomes "€30,000 a year" as a whole, or the note would say "€30,000 a month".
+  const [before, after] = [from, to].map((words) => readPay(words, { own: true })?.per);
+  const same = (one) => !one.bare && one.low === was.low && one.high === was.high && before === after;
+  let moved = 0;
+  let old = false;
+  const lines = text.split("\n").map((line) => {
+    if (!isAbout(line)) return line;
+    let next = was.bare ? line : line.replaceAll(from, to);
+    if (next === line) next = moneyIn(line).filter(same).reduceRight((all, one) => all.slice(0, one.at) + now.said + all.slice(one.at + one.said.length), line);
+    if (next !== line) moved += 1;
+    old ||= bare.test(next.replaceAll(to, "").replaceAll(now.said, ""));
+    return next;
+  });
+  return { text: lines.join("\n"), moved, old };
+}
+
+/** Change one field of config/profile.yml and leave every other line as it is.
+ * @param {string} profile @param {string} section @param {string} name @param {string | number | boolean | string[]} value */
+export function setField(profile, section, name, value) {
+  const doc = /** @type {Record<string, any>} */ (loadYaml(profile) ?? {});
+  const expected = { ...doc, [section]: { ...doc[section], [name]: value } };
+  return patchProfileText(profile, { [section]: { [name]: value } }, expected) ?? yaml.dump(expected, { lineWidth: 100, noRefs: true });
+}
+
+const TITLES = "**Job titles they want now:**";
+const WHERE = "- **In their own words, and first when a line here disagrees:**";
+const WALK_AWAY = "- **Walk-away:**";
+const ASK = "- **Pay to ask for now, in place of an older figure here:**";
+const YEARS = "- **Years of experience:**";
+const NEVER = "- **Their hard rules now, in place of older ones here:**";
+
+/**
+ * @param {{ profile: string, notes: string, brief: string }} files `brief` is "" when there is none
+ * @param {string} key @param {string | number | string[]} value
+ * @returns {{ files: { profile: string, notes: string, brief: string }, moved: number }}
+ */
+export function changeNote(files, key, value) {
+  let { profile, notes, brief } = files;
+  const before = readNotes(profile, notes);
+  let moved = 0;
+  if (key === "notice") for (const [name, field] of Object.entries(startFields(/** @type {number | string} */ (value)))) profile = setField(profile, "cover_letter", name, field);
+  else if (FIELDS[key]) profile = setField(profile, FIELDS[key][0], FIELDS[key][1], value);
+  const both = (heading, briefHeading, mark, line) => {
+    notes = setLine(notes, heading, mark, line);
+    if (brief) brief = setLine(brief, briefHeading, mark, line);
+  };
+  if (key === "roles") both(ROLES, "Target Archetypes", TITLES, `${TITLES} ${/** @type {string[]} */ (value).join(", ")}.`);
+  if (key === "places") both(PLACES, "Location Scoring", WHERE, `${WHERE} ${value}`);
+  if (key === "happy") notes = setLine(notes, PAY, HAPPY, `- **They would happily accept ${value}.** Never tell an employer that.`);
+  if (key === "rules") {
+    notes = setRules(notes, /** @type {string[]} */ (value));
+    if (brief) brief = setLine(brief, "Hard DQ Criteria", NEVER, `${NEVER} ${/** @type {string[]} */ (value).map((words) => words.replace(/\.$/, "")).join("; ")}.`);
+  }
+  if (key === "goal" || key === "floor") {
+    const isAbout = (line) => LOWEST.test(line) === (key === "floor");
+    const inNotes = movePay(notes, before[key], String(value), isAbout);
+    const inBrief = movePay(brief, before[key], String(value), isAbout);
+    ({ text: notes } = inNotes);
+    ({ text: brief } = inBrief);
+    moved = inNotes.moved + inBrief.moved;
+    if (key === "goal" && (inNotes.old || inBrief.old)) both(PAY, "Comp Strategy", ASK, `${ASK} ${value}.`);
+    // The agent keeps this figure away from employers by finding it here, so it has to be here.
+    if (key === "floor" && value) notes = setLine(notes, PAY, WALK_AWAY, `${WALK_AWAY} ${value}. Never tell an employer that.`);
+  }
+  if (key === "years" && before.years !== value) {
+    const said = new RegExp(`(?<![\\d.])${String(before.years).replaceAll(".", "\\.")}(?=\\+? years\\b)`, "g");
+    const move = (text) => text.split("\n").map((line) => {
+      if (before.years === null || line.search(said) < 0 || line.startsWith(">")) return line; // ">" is a script they say out loud, perhaps about one job only
+      moved += 1;
+      return line.replace(said, String(value));
+    }).join("\n");
+    [notes, brief] = [move(notes), move(brief)];
+    if (!moved) both(ROLES, "Target Archetypes", YEARS, `${YEARS} ${value}.`);
+  }
+  return { files: { profile, notes, brief }, moved };
+}

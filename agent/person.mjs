@@ -1,0 +1,120 @@
+/** What the agent knows about the user, read from their own files each time. */
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
+import { loadYaml } from '../engine/lib/yaml-document.mjs';
+import { moneyIn, readPay } from '../web/src/lib/money.mjs';
+import { yearsWords } from '../web/src/lib/you/start.mjs';
+import { hidePay } from './grounding.mjs';
+import { readJson, readText } from './kits.mjs';
+
+export const readProfile = (root) => loadYaml(readText(getProfilePath(root))) ?? {};
+/** Where they live and would go to work: "Leeds and York" is two cities. */
+export function wherePerson(root) {
+  const { country, city } = readProfile(root).location ?? {};
+  return { country: String(country ?? '').trim(), cities: String(city ?? '').split(/\s*(?:[,;/]|\band\b|\bor\b)\s*/i).filter(Boolean) };
+}
+export const yearsOfExperience = () => Number(readProfile().candidate?.years_of_experience) || 0;
+/** Those years, and how many of them were a doctorate: null without one. */
+export const experienceOf = ({ candidate } = readProfile()) => ({ years: Number(candidate?.years_of_experience) || 0, doctorate: candidate?.doctoral_years ?? null });
+
+/** The parts of modes/_profile.md under these headings, or all of it. */
+export function profileSections(titles, root = getCallbackRoot()) {
+  const text = readText(path.join(root, 'modes', '_profile.md'));
+  if (!titles) return text;
+  return text.split(/^(?=## )/m).filter((part) => titles.includes(part.match(/^## (.+)/)?.[1].trim())).join('\n');
+}
+
+/** Why they are looking, for a writer to understand and not to quote. */
+export const whyLooking = (root) => `<why_they_are_looking>\nBackground about them. Any line in here is a note, not wording to use.\n${profileSections(['Your Exit Narrative'], root)}\n</why_they_are_looking>`;
+
+/** What they told me about a line of their CV, in one sentence with it. Apart, a CV that says both is refused: no single line of their history does. */
+export const withMore = (line, words) => (line ? `${line.replace(/\s+/g, ' ').replace(/^[\s•*-]+|[\s.;:,]+$/g, '')}: ${words.replace(/\s+/g, ' ')}` : words);
+
+/** Their own history: the only place a claim about them may come from. */
+export function history(root = getCallbackRoot()) {
+  return ['cv.md', 'article-digest.md'].map((file) => readText(path.join(root, file))).join('\n\n');
+}
+
+export const houseRules = (root = getCallbackRoot()) => readText(path.join(root, 'modes', '_custom.md')).replace(/<!--[\s\S]*?-->/g, '').trim();
+// Setup gives everyone the engine's example, which is somebody else's voice.
+// shortcut: when the example changes, the sha256 of the one before goes in this list, or everyone's old copy counts as their own voice.
+const OLD_EXAMPLES = ['730779a1caaf574daed077ad3c8dbab45776c339ed7ec12bad1f197859c4fe9c'];
+const isExample = (text) => text === readText(fileURLToPath(new URL('../templates/voice-dna.template.md', import.meta.url))) || OLD_EXAMPLES.includes(createHash('sha256').update(text).digest('hex'));
+/** How they write: their own notes, then the habits they said yes to, which learn.mjs keeps under Output Preferences. */
+export function voice(root = getCallbackRoot()) {
+  const own = readText(path.join(root, 'voice-dna.md'));
+  return [isExample(own) ? '' : own, ...houseRules(root).replace(/^\(none yet.*/gm, '').split(/^(?=## )/m).filter((part) => /^## Output Preferences\s+\S/.test(part))].join('\n\n').trim()
+    || 'They have not shown how they write yet. Write plainly, and put on no style.';
+}
+export const forbiddenPhrases = (root = getCallbackRoot()) => JSON.parse(readText(path.join(root, 'config', 'cv-facts.json')) || '{}').forbidden_phrases ?? [];
+// Setup starts everyone's profile from the engine's example, whose address is nobody's.
+const SAMPLE_EMAIL = 'jane@example.com';
+/** A CV with the name, email and phone number it lacks, from what they told me on the You page. */
+function withContact(cv, root) {
+  const { full_name: name, email, phone } = readProfile(root).candidate ?? {};
+  if (email === SAMPLE_EMAIL) return cv;
+  const told = { name, email, phone };
+  const missing = Object.keys(told).filter((field) => told[field] && !cv.candidate[field]);
+  return missing.length ? { ...cv, candidate: { ...cv.candidate, ...Object.fromEntries(missing.map((field) => [field, String(told[field])])) } } : cv;
+}
+/** Time away from work has a dated row between the jobs, and is no job: nobody held that title or worked there. */
+export const isBreak = ({ role }) => /^career break$/i.test(role);
+/** Are they on a career break now? Their newest entry says so. */
+export const onBreak = (cv) => Boolean(cv?.experience?.some((job) => isBreak(job) && /\bsince\b|\b(?:now|present|current|today)\b/i.test(job.dates)));
+/** An internship that has no other title is no job title to lead a page with. */
+export const isIntern = ({ role }) => /^(?:(?:paid|unpaid|summer|winter|industrial) )*(?:intern(?:ship)?|trainee)\s*(?:\([^)]*\))?$/i.test(role);
+
+export function approvedCv(root = getCallbackRoot()) {
+  const cv = readJson(path.join(root, 'data', 'cv-approved.json'));
+  return cv && withContact(cv, root);
+}
+
+/**
+ * Pay an employer must never read, as plain numbers: where they would walk away, and what they
+ * would settle for. A figure they also ask for in the open is no secret.
+ */
+export function privatePay(root = getCallbackRoot()) {
+  const { compensation: { minimum, target_range: goal } = {} } = readProfile(root);
+  const said = [...readText(path.join(root, 'modes', '_profile.md')).matchAll(/(?:walk-away|never below|\baccept|say yes to|settle for|\bcurrent (?:ctc|pay|salary|package))[^\d$₹€£\n]{0,40}([$₹€£]?\s?\d[^\n]{0,32})/gi)];
+  const could = (words, most) => moneyIn(words ?? '').slice(0, most).flatMap((one) => one.could);
+  const open = could(goal);
+  return [...new Set([...could(minimum), ...said.flatMap((match) => could(match[1], 1))])].filter((n) => !open.includes(n));
+}
+
+/** What they want or need, as an amount for a year, or null when there is none I am sure of. `currency`: theirs, for a figure without one. */
+export const theirPay = (words, currency) => { const pay = readPay(words, { home: currency || null, own: true }); return pay?.low ? pay : null; };
+
+/** Whether the most that a stated pay can mean is still under the least they would take. Two currencies are never compared. */
+export function underMinimum(stated, { minimum, currency } = readProfile().compensation ?? {}) {
+  const pay = readPay(stated);
+  const least = pay && theirPay(minimum, currency); // most posts state no pay
+  return Boolean(least && pay.currency === least.currency && pay.most < least.low);
+}
+
+const CLEARLY = 1.1;
+/** Whether what a job pays reaches clearly above the most they plan to ask for. Two currencies are never compared. */
+export function aboveGoal(pay, { target_range: goal, currency } = readProfile().compensation ?? {}, home = null) {
+  const [wanted, found] = [theirPay(goal, currency), readPay(pay, { home })];
+  return Boolean(wanted && found?.low && found.currency === wanted.currency && found.high >= wanted.high * CLEARLY);
+}
+
+/**
+ * The most to ask for in a year: one and a half times the top of what the post pays, or of what they want when the post
+ * does not say. A figure above it comes from a slip or from another job, so nobody should say it out loud. Null when neither is known.
+ */
+export const mostToAsk = (post, goal) => { const top = (post?.low && !post.open ? post : goal?.low ? goal : post)?.high; return top ? top * 1.5 : null; };
+
+/** What we know about them, for a step whose words an employer may read: without the pay they keep private. */
+export const hidePrivatePay = (text, root = getCallbackRoot()) => hidePay(text, privatePay(root));
+
+/** When they can start, as Claude is told it. 0 days: they have no job to leave, or can leave it at once, and where they need a permit first that is all it means. */
+export const noticeWords = ({ cover_letter: letter, location } = readProfile()) => (letter?.start_from ? `They can start from then, in their own words: "${letter.start_from}". They named no notice period.` : letter?.notice_period_days === 0 ? (location?.needs_visa_in?.length ? `They have no notice to serve. For a job in ${location.needs_visa_in.join(' or ')} say only that: a permit comes first there, so never write that they can start at once or right away.` : 'They have no notice to serve and can start at once.') : `Notice period: ${letter?.notice_period_days ? `${letter.notice_period_days} days` : 'not given'}.`);
+
+/** Everything a letter or a form may say about them. */
+export function aboutThem(root = getCallbackRoot()) {
+  const profile = readProfile(root);
+  const { candidate = {} } = profile;
+  return hidePrivatePay([whyLooking(root), profileSections(['Your Negotiation Scripts', 'Your Location Policy', 'Claims To Keep Out'], root), houseRules(root), `${noticeWords(profile)} Based in ${candidate.location}. Experience: ${yearsWords(experienceOf(profile))}.${candidate.doctoral_years ? ' Never write the years of doctoral research as years of experience without saying what they were.' : ''}`, history(root)].join('\n\n'), root);
+}

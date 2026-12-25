@@ -1,0 +1,138 @@
+# The job feeds Callback reads, beyond the employers a person follows. Each carries many employers.
+# Single employers belong in agent/employers/list.json.
+#
+# read    the entry scan.mjs takes, in the shape of job_boards in portals.yml
+# every   days between two reads
+# country only for someone who lives there
+# quality 5 is best: links to the employer, true dates. 1 repeats what the others have.
+#
+# A source belongs here only when its robots.txt and its terms let software read it without a
+# login. Both were read on 2026-12-24. The ones that say no are under `refused`, so that nobody
+# adds them again by mistake.
+sources:
+  - name: 'a16z network: India'
+    for: Engineering and research jobs in India at a16z companies and the startups around them. The network offers this feed to programs, and each job carries the employer's own link.
+    country: India
+    every: 1
+    quality: 5
+    read:
+      provider: a16z-speedrun-talent
+      a16z_speedrun_talent:
+        filters: { scope: everywhere, fn: [engineering, research], loc: [Bengaluru, Bangalore, Hyderabad, Pune, Mumbai, Chennai, Gurugram, Gurgaon, Noida, Delhi, New Delhi, India], posted: 30d, sort: new }
+        fetchDetails: true
+        detailLimit: 200
+
+  - name: 'a16z network: remote AI'
+    for: Remote jobs building with AI models, from the same feed.
+    every: 1
+    quality: 5
+    read:
+      provider: a16z-speedrun-talent
+      a16z_speedrun_talent:
+        filters: { scope: everywhere, fn: [engineering, research], wp: remote, ai: true, posted: 30d, sort: new }
+        fetchDetails: true
+        detailLimit: 200
+
+  - name: Open job index
+    for: Openings from the hiring systems employers use most, given to the public domain (CC0) by kalil0321/ats-scrapers. Links lead to the employer.
+    every: 1
+    quality: 4
+    read: { provider: stapply }
+
+  - name: "Hacker News: Who is hiring"
+    for: The monthly thread where founders and engineers post their own openings.
+    every: 3
+    quality: 4
+    read: { provider: hackernews }
+
+  - name: Himalayas India
+    for: Remote jobs open to people in India, from the site's public API. Its date is the last update, never the first posting.
+    country: India
+    every: 1
+    quality: 3
+    read: { provider: himalayas, q: Software Engineer, country: IN }
+
+  - name: We Work Remotely
+    for: Remote jobs, from the site's own feed.
+    every: 1
+    quality: 2
+    read: { provider: weworkremotely }
+
+  - name: Remote OK
+    for: Remote jobs, from the site's public API.
+    every: 1
+    quality: 2
+    read: { provider: remoteok }
+
+  - name: Jobicy
+    for: Remote jobs, from the site's public API.
+    every: 1
+    quality: 2
+    read: { provider: jobicy }
+
+  - name: Working Nomads
+    for: Remote jobs, from the address the site publishes for programs.
+    every: 1
+    quality: 2
+    read: { provider: workingnomads }
+
+  - name: NoDesk
+    for: Remote jobs, from the site's own feed.
+    every: 1
+    quality: 2
+    read: { provider: nodesk }
+
+# The one list of places whose rules keep software out. agent/refused.mjs reads it before anything opens a
+# link, follows a redirect, starts a browser or fills in a form. Such a link stays a link the person opens.
+#
+# name     as the person reads it: "LinkedIn does not let me read it"
+# hosts    the site and everything under it. One without a dot has an address in each country: glassdoor.co.in
+# except   an address under one of them that is open to software
+# provider the connector that reads it, so that an entry of portals.yml or the open index cannot use it either
+refused:
+  - { name: LinkedIn, hosts: [linkedin.com, lnkd.in, licdn.com], why: Its terms forbid software. }
+  - { name: Naukri, hosts: [naukri.com, naukrigulf.com], why: Its terms forbid software. }
+  - { name: Cutshort, hosts: [cutshort.io], why: Its terms forbid software. }
+  - { name: HiringCafe, hosts: [hiring.cafe, hiringcafe.com], why: It answers with a bot check. }
+  - { name: Indeed, hosts: [indeed], why: Its terms forbid software. }
+  - { name: Glassdoor, hosts: [glassdoor], why: Its terms forbid software. }
+  # Investor boards of Accel, Antler, General Catalyst, Khosla, Insight and 3one4.
+  - { name: Getro, provider: getro, hosts: [getro.com, jobs.accel.com, careers.antler.co, jobs.generalcatalyst.com, jobs.khoslaventures.com, jobs.insightpartners.com, jobs.3one4capital.com], why: 'robots.txt on api.getro.com closes every address, and the terms forbid crawling by hand or by machine. Read the companies on their own boards.' }
+  # Investor boards of Peak XV, Lightspeed, Sequoia, a16z, Bessemer and Chiratae.
+  - { name: Consider, provider: consider, hosts: [consider.com, careers.peakxv.com, jobs.lsvp.com, jobs.sequoiacap.com, jobs.a16z.com, jobs.bvp.com, careers.chiratae.com], why: 'Terms, 1.5 (l): no robot or other automated means without written permission. Read the companies on their own boards.' }
+  - { name: Instahyre, provider: instahyre, hosts: [instahyre.com], why: Its terms forbid software that crawls or copies the site. }
+  - { name: Wellfound, provider: wellfound, hosts: [wellfound.com, angel.co], why: Its terms forbid automated collection. }
+  - { name: Y Combinator, provider: ycombinator, hosts: [ycombinator.com, workatastartup.com], except: [news.ycombinator.com], why: The terms of its job pages forbid robots and scraping. Hacker News is open. }
+  - { name: Welcome to the Jungle, provider: wttj, hosts: [welcometothejungle.com], why: Its terms forbid robots. }
+  - { name: Remotive, provider: remotive, hosts: [remotive.com], why: robots.txt closes /api and its terms forbid automated reading. }
+  - { name: TurboHire, provider: turbohire, hosts: [turbohire.co], why: 'robots.txt closes the whole site. Flipkart, Navi and others use it.' }
+  - { name: Pinpoint, provider: pinpoint, hosts: [pinpointhq.com], why: robots.txt closes the whole site. }
+  - { name: SmartRecruiters, provider: smartrecruiters, hosts: [smartrecruiters.com], why: robots.txt on api.smartrecruiters.com closes every address. }
+  - { name: iCIMS, provider: icims, hosts: [icims.com], why: 'Its terms of use forbid any robot, spider or other automatic device.' }
+  - { name: BambooHR, provider: bamboohr, hosts: [bamboohr.com], why: 'Its terms forbid copying content with any robot, spider or other automated device.' }
+  - { name: Apple, provider: apple, hosts: [apple.com], why: The site's terms forbid robots. }
+  - { name: Amazon, provider: amazon, hosts: [amazon.jobs], why: Amazon's terms forbid robots and data mining. }
+  - { name: Meta, provider: meta, hosts: [metacareers.com], why: robots.txt forbids automated collection without written permission. }
+  - { name: Rippling, provider: rippling, hosts: [ats.rippling.com], why: Its job boards answer software with a bot check. }
+  - { name: Uber, provider: uber, hosts: [uber.com, iaziqy.fa.ocs.oraclecloud.com], why: robots.txt closes the address its careers page reads. }
+  - { name: Goldman Sachs, provider: goldman, hosts: [higher.gs.com], why: robots.txt closes the careers site. }
+  - { name: Adobe, hosts: [adobe.com, adobe.wd5.myworkdayjobs.com], why: The website's terms forbid automated reading or copying. }
+  - { name: Cisco, hosts: [cisco.com, cisco.wd5.myworkdayjobs.com], why: The website's terms forbid automated reading or copying. }
+  - { name: Dynatrace, hosts: [dynatrace.com], why: The website's terms forbid automated reading or copying. }
+  - { name: Micron, hosts: [micron.com, micron.eightfold.ai, micron.wd1.myworkdayjobs.com], why: The website's terms forbid automated reading or copying. }
+  - { name: PayPal, hosts: [paypal.com, paypal.eightfold.ai, paypal.wd1.myworkdayjobs.com], why: The website's terms forbid automated reading or copying. }
+  - { name: Netflix, hosts: [netflix.com, netflix.net], why: The website's terms forbid automated reading or copying. }
+  - { name: Qualcomm, hosts: [qualcomm.com, qualcomm.eightfold.ai], why: The website's terms forbid automated reading or copying. }
+  - { name: ServiceNow, hosts: [servicenow.com], why: Its careers page answered software with a refusal or a bot check on 2026-12-24. }
+  - { name: SAP, hosts: [sap.com], why: Its careers page answered software with a refusal or a bot check on 2026-12-24. }
+  - { name: MathWorks, hosts: [mathworks.com], why: Its careers page answered software with a refusal or a bot check on 2026-12-24. }
+  - { name: JPMorgan, hosts: [jpmorganchase.com, jpmc.fa.oraclecloud.com], why: Its careers page answered software with a refusal or a bot check on 2026-12-24. }
+  - { name: Revolut, hosts: [revolut.com], why: Its careers page answered software with a refusal or a bot check on 2026-12-24. }
+  - { name: INDmoney, hosts: [indmoney.com], why: Its careers page answered software with a refusal or a bot check on 2026-12-24. }
+  - { name: Nykaa, hosts: [nykaa.com], why: Its careers page answered software with a refusal or a bot check on 2026-12-24. }
+  - { name: Cyble, hosts: [cyble.com], why: Its careers page answered software with a refusal or a bot check on 2026-12-24. }
+  - { name: CoinDCX, hosts: [coindcx.com], why: Its careers page answered software with a refusal or a bot check on 2026-12-24. }
+  - { name: Spinny, hosts: [spinny.com], why: robots.txt closes the address its careers page reads. }
+  - { name: Quadeye, hosts: [quadeye.com], why: robots.txt closes the address its careers page reads. }
+  - { name: Urban Company, hosts: [urbancompany.com], why: robots.txt closes the address its careers page reads. }
+  - { name: Gupshup, hosts: [gupshup.io], why: robots.txt closes the address its careers page reads. }

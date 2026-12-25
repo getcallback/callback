@@ -1,0 +1,190 @@
+/**
+ * Ask Claude for one checked answer, on the user's own Claude subscription.
+ *
+ * The model gets no project settings and no memory: it sees the text it is given and must answer
+ * in the JSON shape the caller asks for. A job post can therefore never make it do anything,
+ * whatever the post says, and text such as "@/some/file" or "/command" in one stays text. Only a task marked `web` in models.mjs may search the internet, and such a
+ * task must never be given the user's CV or notes.
+ */
+import { spawn } from 'node:child_process';
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { claudeEnv, setRefused, signedIn } from './account.mjs';
+import { emptied, inFull, problems } from './grounding.mjs';
+import { modelFor } from './models.mjs';
+import { OFFLINE, whileOnline } from './online.mjs';
+
+// Claude Code tells every call the account's email. A search goes to the search engine only; opening a
+// page would let a hostile one ask for an address with that email in it, so no task may open pages.
+const WEB_TOOLS = 'WebSearch';
+const LIMIT_RE = /(?:hit|reached) your .{0,40}limit|usage limit reached/i;
+const REFUSED_RE = /usage policy|safeguards flagged|can't help with this|content filtering|unable to respond to this request/i;
+const RESET_RE = /(?:resets?|until)\s+(?:at\s+)?([^·\n.(]+)/i; // without the "(Europe/Paris)" after it: it is this computer's own time
+
+/** The account's allowance is used up. Retrying before `resets` cannot work. */
+export class ClaudeLimitError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'ClaudeLimitError';
+    this.resets = message.match(RESET_RE)?.[1]?.trim() ?? null;
+  }
+}
+
+/** Claude cannot be asked anything until the account is back or somebody signs in, so work waits for that. */
+export const claudeIsAway = (err) => err instanceof ClaudeLimitError || Boolean(err.signedOut);
+export const OUT = 'Claude is signed out.';
+export const SIGNED_OUT = `${OUT} Sign in, then try again.`; // on the screen, "Sign in" is the link (`Said`)
+export const whyAway = (err) => (err.signedOut ? OUT : `Your Claude account is used up${err.resets ? ` until ${err.resets}` : ''}.`);
+
+function isLimitMessage(text) {
+  return LIMIT_RE.test(String(text ?? ''));
+}
+
+function runCli(args, input, { env, timeoutMs, signal, spawnFn = spawn }) {
+  return new Promise((resolve, reject) => {
+    const child = spawnFn('claude', args, { env, cwd: tmpdir(), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); // the folder's path is in the prompt, so not theirs
+    let out = '';
+    let err = '';
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM');
+      reject(Object.assign(new Error('Claude took too long to answer. Try again.'), { slow: true }));
+    }, timeoutMs);
+    signal?.addEventListener('abort', () => { clearTimeout(timer); child.kill('SIGTERM'); reject(signal.reason); }, { once: true });
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    child.stderr.on('data', (chunk) => { err += chunk; });
+    child.on('error', (e) => { clearTimeout(timer); reject(e); });
+    child.on('close', (code) => { clearTimeout(timer); resolve({ code, out, err }); });
+    child.stdin.on('error', () => {}); // a child that exits early closes stdin; `close` reports why
+    child.stdin.end(input);
+  });
+}
+
+const running = (pid) => { try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; } };
+function clearFolders(of) {
+  for (const name of readdirSync(tmpdir())) {
+    const pid = Number(name.match(/^callback-(\d+)-/)?.[1]);
+    try { if (pid && of(pid)) rmSync(path.join(tmpdir(), name), { recursive: true, force: true }); } catch { /* another account's */ }
+  }
+}
+let tidies = false;
+
+/**
+ * The system prompt holds their CV and what pay they would take, and every account on a computer can
+ * read a command line. So it goes in a file only they can open. A stop clears it, and the next call
+ * clears what a killed process left.
+ */
+function privateFile(text) {
+  if (!tidies) {
+    tidies = true;
+    const clearMine = () => clearFolders((pid) => pid === process.pid);
+    process.once('exit', clearMine);
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => { clearMine(); if (!process.listenerCount(signal)) process.kill(process.pid, signal); });
+    clearFolders((pid) => !running(pid));
+  }
+  const file = path.join(mkdtempSync(path.join(tmpdir(), `callback-${process.pid}-`)), 'system.md');
+  writeFileSync(file, text, { mode: 0o600 });
+  return file;
+}
+
+function logRun(entry) {
+  const dir = path.join(getCallbackRoot(), 'data');
+  mkdirSync(dir, { recursive: true });
+  appendFileSync(path.join(dir, 'agent-runs.jsonl'), `${JSON.stringify(entry)}\n`);
+}
+
+export const signedOut = (cause) => Object.assign(new Error(SIGNED_OUT, { cause }), { signedOut: true });
+
+/** What to tell the user when Claude stops. Its own words go in the worker's log, as the cause. */
+function claudeProblem(text) {
+  const refused = REFUSED_RE.test(text);
+  if (!refused && /log ?in|logged out|oauth|authenticat|401/i.test(text)) return signedOut(text.slice(0, 1_000));
+  const said = refused ? "Claude's own safety checks stopped this one, and asking again will not change that."
+    : /overloaded|529|high load|rate.?limit|temporarily/i.test(text) ? 'Claude is busy right now. Try again in a few minutes.'
+    : /ENOTFOUND|ECONN|ETIMEDOUT|network|fetch failed|connection/i.test(text) ? OFFLINE
+    : 'Claude stopped before it finished. Try again.';
+  return Object.assign(new Error(said, { cause: text.slice(0, 1_000) }), { refused });
+}
+
+/** Claude sometimes escapes a quotation mark twice, which leaves a backslash in the text. */
+export const plainQuotes = (answer) => JSON.parse(JSON.stringify(answer).replaceAll('\\\\\\"', '\\"'));
+
+/** One rule for everything Claude writes here, whatever the task. `inFull` makes sure of it. */
+const WORDS = `The engineer you work for may be tired, or English may be their third language. In what you say to them, use short sentences with one idea each, and words people use every day. Leave out idioms: "what they may ask you about", never "where they will press you". Write every word in full in what a person will read, as in "do not", "I would" and "it is", so that it is clear to readers of every kind of English. Keep it warm and natural: where a full form sounds stiff, say it another way. This also holds when their own notes ask for short forms. Words you copy from somewhere stay as they are.`;
+
+/**
+ * @param {{ task: string, system: string, prompt: string, schema: object, check?: (data: any, attempt: number) => string | null | Promise<string | null>,
+ *           exact?: string[], retries?: number, log?: boolean, spawnFn?: typeof spawn, reach?: () => Promise<boolean>, sleep?: (ms: number) => Promise<void> }} request
+ *   `check` returns a sentence saying what is wrong with the answer, or null when it is fine.
+ *   `exact`: the fields that hold code or somebody else's words, which nothing here changes.
+ */
+export async function askClaude(request) {
+  const systemFile = privateFile(`${request.system}\n\n${WORDS}`);
+  try {
+    return await askUntilRight({ ...request, systemFile });
+  } finally {
+    rmSync(path.dirname(systemFile), { recursive: true, force: true });
+  }
+}
+
+async function askUntilRight({ task, system, systemFile, prompt, schema, check, exact, retries = 2, log = true, spawnFn, reach = spawnFn && (async () => true), sleep }) {
+  const { model, effort, timeoutMs, web = false } = modelFor(task);
+  const wait = sleep ?? ((ms) => new Promise((r) => { setTimeout(r, ms); }));
+  const args = ['-p', '--model', model, '--effort', effort, '--output-format', 'json', '--json-schema', JSON.stringify(schema),
+    '--tools', web ? WEB_TOOLS : '', ...(web ? ['--allowedTools', WEB_TOOLS] : []), '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', '--system-prompt-file', systemFile];
+  let problem = null;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    if (attempt > 0) await wait(2_000 * 4 ** (attempt - 1));
+    const started = Date.now();
+    let result;
+    try {
+      const input = problem?.fix ? `${prompt}\n\n<your_last_answer>\n${JSON.stringify(problem.answer)}\n</your_last_answer>\n\nYour last answer was rejected: ${problem.fix} Fix exactly that, keep everything else as it is, and give the whole answer again.` : prompt;
+      const { code, out, err } = await whileOnline((signal) => runCli(args, input, { env: { ...claudeEnv(), CLAUDE_CODE_DISABLE_ATTACHMENTS: '1' }, timeoutMs, signal, spawnFn }), { reach });
+      try {
+        result = JSON.parse(out);
+      } catch {
+        const text = `${out}\n${err}`.trim();
+        if (isLimitMessage(text)) throw new ClaudeLimitError(text);
+        throw claudeProblem(text || `exit code ${code}`);
+      }
+      if (result.is_error || !result.structured_output) {
+        const text = String(result.result ?? result.errors?.join('; ') ?? 'Claude gave no answer');
+        if (isLimitMessage(text)) throw new ClaudeLimitError(text);
+        throw claudeProblem(text);
+      }
+      const { answer, unsure } = inFull(emptied(plainQuotes(result.structured_output), schema, exact), `${system}\n${prompt}\n${JSON.stringify(schema)}`, exact);
+      const wrong = problems(await check?.(answer, attempt), attempt === 0 && retries > 0 && unsure);
+      if (log) {
+        setRefused(false);
+        logRun({ at: new Date().toISOString(), task, model, effort, ok: !wrong, ...(wrong ? { why: wrong.slice(0, 500) } : {}), attempt, ms: Date.now() - started,
+          tokens_in: (result.usage?.input_tokens ?? 0) + (result.usage?.cache_creation_input_tokens ?? 0),
+          tokens_cached: result.usage?.cache_read_input_tokens ?? 0, tokens_out: result.usage?.output_tokens ?? 0 });
+      }
+      if (!wrong) return answer;
+      problem = Object.assign(new Error(`I tried ${attempt + 1} times and each draft failed one of my own checks, so I threw them away. Try again.`), { fix: wrong, answer });
+    } catch (err) {
+      if (log && err.signedOut && await signedIn()) setRefused(true);
+      if (claudeIsAway(err) || err.code === 'ENOENT' || err.refused || err.offline || err.theirs || (err.slow && problem?.slow)) throw err; // slow once can be a laptop that slept
+      problem = err;
+    }
+  }
+  throw problem;
+}
+
+/** Run `work` over `items`, `size` at a time. Starts nothing new after a failure. */
+export async function inParallel(items, size, work) {
+  const queue = items.map((item, index) => ({ item, index }));
+  let failure = null;
+  await Promise.all(Array.from({ length: Math.min(size, queue.length) }, async () => {
+    while (queue.length && !failure) {
+      const { item, index } = queue.shift();
+      try {
+        await work(item, index);
+      } catch (err) {
+        failure ??= err;
+      }
+    }
+  }));
+  if (failure) throw failure;
+}

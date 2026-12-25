@@ -1,0 +1,102 @@
+/** An answer's score in one word. The number never stands alone. @param {number} score */
+export function scoreWords(score) {
+  if (score >= 4) return "Strong";
+  if (score >= 3) return "Good";
+  if (score >= 2.2) return "Fair";
+  return "Weak";
+}
+
+/** @param {number} seconds */
+export const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds) % 60).padStart(2, "0")}`;
+
+/** A day as a date, and how many days away it is. @param {string} day @param {Date} today */
+function placed(day, today) {
+  const [y, m, d] = day.slice(0, 10).split("-").map(Number);
+  const date = new Date(y, m - 1, d);
+  return { date, y, away: Math.round((date.getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86_400_000) };
+}
+
+/** "Thu 24 Dec", read as a calendar day and not as a moment in some time zone. A day in another year only names it when it is far away. @param {string} day */
+export function dayWords(day, today = new Date()) {
+  const { date, y, away } = placed(day, today);
+  if (away === 0) return "Today";
+  if (away === 1) return "Tomorrow";
+  if (away === -1) return "Yesterday";
+  return date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", ...(y === today.getFullYear() || Math.abs(away) < 180 ? {} : { year: "numeric" }) });
+}
+
+/** The last day for something, with how near it is: "tomorrow, 26 December", "Monday 28 December, in 3 days". Two weeks away and more, the date says enough. @param {string} day */
+export function lastDay(day, today = new Date()) {
+  const { date, y, away } = placed(day, today);
+  if (away === 0 || away === 1) return `${away ? "tomorrow" : "today"}, ${date.toLocaleDateString("en-GB", { day: "numeric", month: "long" })}`;
+  const words = date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", ...(y === today.getFullYear() || Math.abs(away) < 180 ? {} : { year: "numeric" }) });
+  return away > 1 && away < 14 ? `${words}, in ${away} days` : words;
+}
+
+/** Is the last day today, tomorrow or the day after? @param {string} day */
+export const isNear = (day, today = new Date()) => { const { away } = placed(day, today); return away >= 0 && away <= 2; };
+
+/** The same in the middle of a sentence: "today". @param {string} words */
+export const midSentence = (words) => (/^(Today|Tomorrow|Yesterday)/.test(words) ? words[0].toLowerCase() + words.slice(1) : words);
+
+/** A part of a story nobody has written yet. @param {string} text */
+export const isMissing = (text) => !text.trim() || /^yours to add/i.test(text.trim());
+
+/** How an answer went, in a word or two. For code, whether it was right comes before how good it was. @param {{ score: number, works?: string }} feedback */
+export const gradeWords = ({ score, works }) => ({ yes: "Right", no: "Breaks", unfinished: "Not finished" }[works ?? ""] ?? scoreWords(score));
+
+const VERDICTS = { yes: "Ready", close: "Almost ready", no: "Not ready" };
+/** How a whole round went: what its debrief said, or how good the answers were when there is no debrief. @param {{ score: number | null, verdict: string | null }} round */
+export const roundWords = ({ score, verdict }) => VERDICTS[/** @type {"yes" | "close" | "no"} */ (verdict)] ?? scoreWords(score ?? 0);
+
+/** The last few tries at a round, oldest first: "Not ready, then nearly ready". @param {{ score: number | null, verdict: string | null }[]} rounds */
+export const trend = (rounds) => rounds.slice(-3).map((round, i) => (i ? roundWords(round).toLowerCase() : roundWords(round))).join(", then ");
+
+/**
+ * The tries at each question, in the order the questions came. A question's place in this list is its number everywhere.
+ * @template {{ question: string }} T @param {T[]} turns @returns {T[][]}
+ */
+export function byQuestion(turns) {
+  /** @type {Map<string, T[]>} */
+  const tries = new Map();
+  for (const turn of turns) tries.set(turn.question, [...(tries.get(turn.question) ?? []), turn]);
+  return [...tries.values()];
+}
+
+/** Somebody's words without a full stop of their own, where the sentence around them has one. @param {string} text */
+export const noStop = (text) => text.trim().replace(/\.+$/, "");
+
+/** How long a round has gone on, against how long it usually is. @param {number} seconds @param {number} usual minutes */
+export function timeWords(seconds, usual) {
+  const gone = Math.floor(seconds / 60);
+  return gone < 1 ? `Usually ${usual} min` : gone <= usual ? `${gone} of ${usual} min` : `${gone} min, usually ${usual}`;
+}
+
+/** The function they are asked to write, from what is on the screen: all that stands before the first example. Empty when there is none, as with tables. @param {string} shown */
+export function starterOf(shown) {
+  const lines = shown.split("\n");
+  const at = lines.findIndex((line) => /^\s*(?:export\s+)?(?:async\s+)?(?:def|function)\s+\w+/.test(line));
+  const name = lines[at]?.match(/(?:def|function)\s+(\w+)/)?.[1];
+  const end = lines.findIndex((line, i) => i > at && new RegExp(`^\\W*(?:(?:example|limit)s?\\b|(?:await )?${name}\\()`, "i").test(line));
+  return name ? lines.slice(at, end < 0 ? undefined : end).join("\n").trimEnd() : "";
+}
+
+/** How code did on its tests, in a sentence. @param {{ ok: boolean, skipped?: boolean }[]} ran */
+export function testsWords(ran) {
+  const failed = ran.filter((test) => !test.ok && !test.skipped).length;
+  const all = ran.length === 1 ? "the one test" : ran.length === 2 ? "both tests" : `all ${ran.length} tests`;
+  return !failed ? `It passes ${all}.` : failed === ran.length ? `It fails ${all}.` : `It fails ${failed} of ${ran.length} tests.`;
+}
+
+/**
+ * The title of the Interviews page, from what its address has open.
+ * @param {URLSearchParams} address
+ * @param {{ jobs: { n: string, title: string, company: string }[], past: { id: string, title: string, company: string | null }[], rounds: { likely: { id: string, name: string }[], others: { id: string, name: string }[] } }} lists
+ */
+export function openTitle(address, { jobs, past, rounds }) {
+  const job = jobs.find(({ n }) => n === String(Number.parseInt(address.get("application") ?? "", 10)));
+  const round = [...rounds.likely, ...rounds.others].find(({ id }) => id === address.get("round"));
+  const before = past.find(({ id }) => id === address.get("past"));
+  const open = job ?? before;
+  return [open ? [open.title, open.company] : round?.name ?? address.get("story") ?? { real: "Go over what they asked", plan: "Practice plan" }[address.get("open") ?? ""], "Interviews"].flat().filter(Boolean).join(", ");
+}

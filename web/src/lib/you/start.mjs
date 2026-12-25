@@ -1,0 +1,227 @@
+/** The first run: from three short answers to the files the engine reads. */
+import { currencyIn, homeCurrency } from "../money.mjs";
+export { inDigits } from "../money.mjs";
+
+/**
+ * `roles` are what the user wants to be called. `titles` are what the search looks for in a job's
+ * title; "+" means both words, in any order.
+ */
+export const TRACKS = [
+  { id: "ai", name: "AI and ML", about: "Agents, LLM products, machine learning in production", roles: ["AI Engineer", "Machine Learning Engineer"], titles: ["AI + Engineer", "ML + Engineer", "Machine Learning", "LLM", "GenAI", "Generative AI", "Applied AI", "Agentic", "MLOps"] },
+  { id: "research", name: "Research", about: "Training, evaluation and papers, in code", roles: ["Research Engineer", "Applied Scientist"], titles: ["Research Engineer", "Research Scientist", "Applied Scientist", "AI Research", "Member of Technical Staff", "Deep Learning"] },
+  { id: "forward", name: "Working at customers (forward deployed)", about: "You build it with the customer, at their place", roles: ["Forward Deployed Engineer", "AI Solutions Engineer"], titles: ["Forward Deployed", "Deployed Engineer", "Deployment Engineer", "Solutions Engineer", "AI + Solutions"] },
+  { id: "backend", name: "Backend", about: "Services, APIs and databases", roles: ["Backend Engineer", "Software Engineer"], titles: ["Backend", "Back-end", "Back End", "Software Engineer", "Software Developer", "API Engineer"] },
+  { id: "frontend", name: "Frontend", about: "What people see and touch", roles: ["Frontend Engineer"], titles: ["Frontend", "Front-end", "Front End", "UI Engineer", "Web + Engineer", "React"] },
+  { id: "fullstack", name: "Full-stack", about: "Both, end to end", roles: ["Full-Stack Engineer", "Product Engineer"], titles: ["Full Stack", "Full-Stack", "Fullstack", "Product Engineer", "Founding + Engineer"] },
+  { id: "mobile", name: "Mobile", about: "Apps for Android and iPhone", roles: ["Mobile Engineer", "Android Engineer", "iOS Engineer"], titles: ["Mobile + Engineer", "Mobile + Developer", "Android", "iOS", "React Native", "Flutter"] },
+  { id: "platform", name: "Keeping systems running (platform, SRE)", about: "Cloud, servers and tools for other developers", roles: ["Platform Engineer", "Site Reliability Engineer"], titles: ["Platform Engineer", "Infrastructure", "DevOps", "Site Reliability", "SRE", "Cloud + Engineer", "Developer Experience"] },
+  { id: "data", name: "Data", about: "Pipelines, warehouses and analysis", roles: ["Data Engineer", "Data Scientist"], titles: ["Data Engineer", "Data Scientist", "Analytics Engineer", "Data Platform", "Data + Engineer"] },
+  { id: "security", name: "Security", about: "Keeping products, clouds and people safe", roles: ["Security Engineer", "Application Security Engineer"], titles: ["Security + Engineer", "Application Security", "Product Security", "Cloud Security", "Penetration Tester", "DevSecOps"] },
+];
+
+const INDIA_RULES = ["No IT services or outsourcing companies", "No bond or training agreement, where leaving early costs money", "No six-day weeks", "No regular night shifts", "No consulting companies"];
+const RULES = ["No consulting or outsourcing companies", "No jobs that need a move to another country", "No regular night or weekend shifts", "No gambling or crypto companies", "No jobs where a PhD is required"];
+/** Limits people often have, to pick from. @param {string} country */
+export const rulesFor = (country) => (country === "India" ? INDIA_RULES : RULES);
+
+/**
+ * How someone may work in a country. Only they know, so I ask and never work it out. `can`: they have permission to
+ * work there. `needs`: a new employer needs one for them first. A permit that goes with the employer is both.
+ */
+export const RIGHTS = [
+  { id: "free", name: "No permit needed", can: true, needs: false },
+  { id: "open", name: "I have one, and can work for anyone", can: true, needs: false },
+  { id: "tied", name: "I have one, and it goes with my employer", can: true, needs: true },
+  { id: "need", name: "I need one", can: false, needs: true },
+];
+/** A country as a sentence says it: "the United States". @param {string} country */
+export const placeName = (country) => (/^(united|netherlands|philippines|czech)/i.test(country) ? `the ${country.replace(/^the /i, '')}` : country);
+/**
+ * Where a new employer has to file or apply before someone on such a permit can start, by the pages of USCIS, gov.uk, the
+ * IND and MOM. In Germany the person applies, and after a year on an EU Blue Card only says so. Anywhere else I do not know.
+ */
+const EMPLOYER_FIRST = /^(?:the )?(?:US|United States|UK|United Kingdom|Netherlands|Singapore)$/;
+/** @param {{ where: string, can?: boolean, needs?: boolean }} row */
+export const rightWords = ({ where, can, needs }) => (can && needs ? `Your permit in ${where} goes with your employer${EMPLOYER_FIRST.test(where) ? ". A new employer has to sponsor you before you can start." : ", so a new job there may need approval before you can start."}`
+  : can ? `You can work in ${where} for any employer.` : needs ? `You need a work permit in ${where}.` : `You have not told me if you need a work permit in ${where}, so I leave that for you on forms.`);
+
+/** A real day, written YYYY-MM-DD. @param {string} day */
+export const isDay = (day) => /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(day)) && new Date(day).toISOString().startsWith(day);
+/** @param {string} day */
+export const longDate = (day) => new Date(`${day}T00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+
+/** @param {number} days the most they would go in, each week */
+export const officeWords = (days) => `at most ${days} ${days === 1 ? "day" : "days"} a week in the office`;
+
+const PROFILES = { linkedin: "linkedin.com/in/", github: "github.com/" };
+/**
+ * A LinkedIn or GitHub link without what a share button adds to it. When it is only their name there, the whole link.
+ * @param {string} link @param {string} [kind] which of the two it was asked for as
+ */
+export const tidyLink = (link, kind = "") => (kind in PROFILES && /^@?[\w-]+$/.test(link) ? `${PROFILES[/** @type {keyof typeof PROFILES} */ (kind)]}${link.replace("@", "")}`
+  : link.replace(/((?:linkedin|github)\.com\/[^\s?#)]*?)\/*(?:[?#][^\s)]*)?(?=[\s)]|$)/gi, "$1"));
+
+/** The source of someone with no CV, who said what they did in their own words. */
+export const TOLD = "what you told me";
+
+/** Name and contact lines, from the top of a CV in the shape import-cv.md writes. @param {string} cv */
+export function contactFrom(cv) {
+  const line = (/** @type {string} */ name) => cv.match(new RegExp(`^\\*\\*${name}:\\*\\*\\s*(.+)$`, "im"))?.[1].trim() ?? "";
+  return {
+    full_name: cv.match(/^# (?!CV\s*(?:--|—|:)\s*$)(?:CV\s*(?:--|—|:)\s*)?(.+)$/m)?.[1].trim() ?? "", email: line("Email"), phone: line("Phone"), location: line("Location"),
+    linkedin: tidyLink(line("LinkedIn"), "linkedin"), github: tidyLink(line("GitHub"), "github"), portfolio_url: line("Portfolio"),
+  };
+}
+
+const text = (/** @type {unknown} */ value, max = 200) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
+const list = (/** @type {unknown} */ value) => (Array.isArray(value) ? [...new Set(value.map((entry) => text(entry)).filter(Boolean))].slice(0, 20) : []);
+/** What someone said, with the day they said it and what they were asked. @typedef {{ words: string, on: string, ask: string }} Said */
+const said = (/** @type {unknown} */ value) => (Array.isArray(value) ? value.flatMap((entry) => (entry?.words ? [{ words: text(entry.words, 2000), on: text(entry.on, 10), ask: text(entry.ask) }] : [])) : []);
+const days = (/** @type {unknown} */ value) => (typeof value === "number" && value >= 0 && value <= 365 ? Math.round(value) : null);
+
+/**
+ * The form as it is used below, or what is missing from it.
+ * @param {Record<string, any>} form
+ */
+export function readForm(form) {
+  const want = {
+    name: text(form.name), email: text(form.email), phone: text(form.phone), linkedin: text(form.linkedin), github: text(form.github), portfolio: text(form.portfolio), location: text(form.location),
+    country: text(form.country), /** Which of RIGHTS they gave for each country. */ permits: /** @type {Record<string, string>} */ (form.permits ?? {}), permitEnds: isDay(text(form.permitEnds)) ? text(form.permitEnds) : null, cities: list(form.cities), remote: form.remote === true, timezone: text(form.timezone) || "UTC",
+    tracks: list(form.tracks).flatMap((id) => TRACKS.filter((track) => track.id === id)), years: Number(form.years), /** How many of them were doctoral research. Null without a doctorate. */ doctorate: typeof form.doctorate === "number" ? form.doctorate : null, goal: text(form.goal), payWords: text(form.payWords, 300), floor: text(form.floor), office: days(form.office),
+    // Worded like the ones habits.mjs adds, so a job is held to it in the same way.
+    rules: [...list(form.rules), ...(form.office ? [`No jobs with ${form.office + 1} or more days in the office`] : [])],
+    current: text(form.current), notice: days(form.notice), start: text(form.start), leaving: said(form.leaving), more: said(form.more), companies: said(form.companies), place: said(form.place), proof: text(form.proof, 500),
+  };
+  // Work outside the eight kinds, in their own words.
+  if (form.own?.role) want.tracks.push({ id: "own", name: text(form.own.role), about: text(form.own.role), roles: [text(form.own.role)], titles: list(form.own.titles).length ? list(form.own.titles) : [text(form.own.role)] });
+  if (!want.tracks.length) return { error: "Pick at least one kind of work." };
+  if (!want.name) return { error: "Tell me your name." };
+  if (!/^\S+@\S+\.\S+$/.test(want.email)) return { error: "That email address does not look right." };
+  if (!want.country) return { error: "Tell me which country you work from." };
+  if (!want.remote && !want.cities.length) return { error: "Add a city, or say you will work remotely." };
+  if (form.years === "" || !Number.isFinite(want.years) || want.years < 0 || want.years > 60) return { error: "Give your years of experience as a number." };
+  if (want.goal && !/\d/.test(want.goal)) return { error: "Tell me the pay you want, as a number. A rough one is fine." };
+  return { want };
+}
+
+/** @typedef {NonNullable<ReturnType<typeof readForm>["want"]>} Want */
+
+const placesOf = (/** @type {Want} */ want) => [want.remote ? `Remote from ${want.country}` : "", want.cities.length ? `an office in ${want.cities.join(" or ")}${want.office ? `, ${officeWords(want.office)}` : ""}` : ""].filter(Boolean).join(", or ").replace(/^an/, "An");
+
+/** Under this, a first job is still what they look for. Someone with a doctorate, or about to have one, is past that. @param {{ years: number, doctorate?: number | null }} them */
+export const isNew = ({ years, doctorate = null }) => years < 1.5 && doctorate === null;
+/** Years of doctoral research are work, and not every employer counts them, so they are always named. @param {{ years: number, doctorate?: number | null }} them */
+export function yearsWords({ years, doctorate = null }) {
+  const count = (/** @type {number} */ n, /** @type {string} */ what) => `${n} ${n === 1 ? "year" : "years"} of ${what}`;
+  if (!doctorate) return `${count(years, "experience")}${doctorate === null ? "" : " and a doctorate"}`;
+  if (years === doctorate) return count(years, "doctoral research");
+  return years > doctorate ? `${count(years, "experience")}, ${doctorate} of them in doctoral research` : `${count(years, "experience")} and ${count(doctorate, "doctoral research")}`;
+}
+/** How a job for someone new is posted. Their kind of work alone finds almost none of these: "Graduate Engineer Trainee", "SDE 1". */
+const FIRST_JOBS = [
+  ...["Junior", "Graduate", "Trainee", "Fresher", "Entry"].flatMap((level) => ["Software", "Engineer", "Developer"].map((work) => `${level} + ${work}`)),
+  "New Grad", "Associate Software", "Associate Engineer", "Associate Developer", "word:Software Engineer I", "word:Software Engineer 1", "word:SDE I", "word:SDE 1", "word:SDE-1",
+];
+const NO_PAY = "Not decided yet";
+
+/** What onboard-write.mjs takes. @param {Want} want */
+export function answersFor(want) {
+  const roles = want.tracks.flatMap((track) => track.roles);
+  return {
+    candidate: { full_name: want.name, email: want.email, location: want.location || [want.cities[0], want.country].filter(Boolean).join(", "), phone: want.phone, linkedin: want.linkedin, github: want.github, portfolio_url: want.portfolio, years_of_experience: want.years },
+    target_roles: roles,
+    compensation: { target_range: want.goal || NO_PAY, currency: currencyIn(want.goal, homeCurrency(want.country)) ?? homeCurrency(want.country), minimum: want.floor, location_flexibility: placesOf(want) },
+    location: { country: want.country, city: want.cities.join(" and "), timezone: want.timezone },
+    // The strongest proof in the introduction they agreed with.
+    narrative: { exit_story: want.leaving.map(({ words }) => words).join(" "), superpowers: want.proof ? [want.proof] : [] },
+    archetypes: want.tracks.map((track, i) => ({ name: track.roles[0], level: "", fit: i === 0 ? "primary" : "secondary" })),
+    portals: { positive: [...new Set([...want.tracks.flatMap((track) => track.titles), ...(isNew(want) ? FIRST_JOBS : [])])], countries: [want.country], cities: want.cities, remote_regions: want.remote ? ["Worldwide", "Global"] : [] },
+  };
+}
+
+/** What stands under "Your Exit Narrative" until they say it. */
+export const NO_REASON_YET = "Not written yet. Never invent a reason for leaving.";
+export const inTheirWords = (/** @type {Said[]} */ all) => all.map(({ words, on, ask }) => `${ask ? `Asked "${ask}" ` : ""}${on ? `Said by them on ${on}: ` : ""}"${words}"`).join("\n\n");
+const experience = (/** @type {Want} */ want) => (isNew(want) ? "New to the work" : yearsWords(want));
+
+/** modes/_profile.md and modes/_brief.md: what the agent reads before it judges any job. @param {Want} want */
+export function notesFor(want) {
+  const roles = want.tracks.flatMap((track) => track.roles);
+  const rules = want.rules.map((rule) => `- ${rule}`).join("\n");
+  const office = want.cities.length ? `- An office in ${want.cities.join(" or ")}${want.office ? `, ${officeWords(want.office)}` : ""}: score **${want.remote ? "4.5" : "5.0"}**.` : "- An office job: score **2.5**. They want to work remotely.";
+  const place = `${want.remote ? `- Remote, open to people living in ${want.country}: score **5.0**.\n` : ""}${office}
+- An office in another city: score **3.0**.
+- Remote with no country given, or "worldwide": score **4.0** and ask whether ${want.country} is allowed.
+- Closed to people living in ${want.country}: score **1.0**.`;
+  const tracks = want.tracks.map((track) => `| **${track.roles.join(" / ")}** | ${track.about} |`).join("\n");
+  const pay = [`- **Target:** ${want.goal || NO_PAY}.`, want.payWords ? `- **In their own words:** "${want.payWords}" Ask for the figure that is for this kind of job.` : "", want.floor ? `- **Walk-away:** ${want.floor}. Never tell an employer that.` : "", want.current ? `- **Current pay:** ${want.current}. Private: never tell an employer.` : "", "- **Pay not stated** is not a mark against a job. Keep it and ask."].filter(Boolean).join("\n");
+  const level = isNew(want) ? `${experience(want)}. A junior, graduate, trainee or fresher job is exactly what they look for, so never pass one over for that. A job that asks for two years or more is a stretch.`
+    : want.doctorate !== null ? `${experience(want)}. A research or applied science job counts a doctorate in full, and a post that asks for a PhD or for years of work means them too. Another employer may count only a part of it: such a job is a fit when the work is, and I say what those years were. A junior, trainee or fresher job is below their level, unless it is for people with a new PhD.`
+    : `${experience(want)}. A job that asks for up to one year more is a natural fit. Two or more is a stretch.`;
+  const profile = `# What the agent knows about ${want.name}
+
+<!-- This file is yours. An update never changes it. The You page edits it in plain words. -->
+
+## Your Target Roles
+
+| Role | The work |
+|------|----------|
+${tracks}
+${want.more.length ? `\nWhat they want more of. ${inTheirWords(want.more)}\n` : ""}${want.companies.length ? `\n## Companies They Want\n\n${inTheirWords(want.companies)}\n` : ""}
+## Your Adaptive Framing
+
+Lead with the work on the CV that is closest to the job.${want.more.length ? ` Where the job has more of it, lead with what they want more of: ${want.more.map(({ words }) => `"${words}"`).join(" ")}` : ""}
+
+## Your Natural Level & Company-Stage Calibration
+
+${level}
+
+## Your Exit Narrative
+
+${want.leaving.length ? `${inTheirWords(want.leaving)}\n\nThis was said to their agent. To an employer, say it kindly and in a sentence.` : NO_REASON_YET}
+
+## Your Cross-cutting Advantage
+
+Not written yet. Take it from what the CV shows most often, never from the job post.
+
+## Your Portfolio / Demo
+
+${want.portfolio || "None given."}
+
+## Your Comp Targets
+
+${pay}
+
+## Dealbreakers (hard no)
+
+${rules}
+
+## Your Negotiation Scripts
+
+- Ask for their range first. ${want.goal ? `When they press for a number, say: ${want.goal}.` : "They have not settled on a number, so give none."}
+
+## Your Location Policy
+
+${place}
+${want.place.length ? `\n${inTheirWords(want.place)}\n` : ""}`;
+  const brief = `# ${want.name}: the short version
+
+## Identity
+${level} Based in ${want.country}.
+
+## Target Archetypes
+
+${roles.map((role) => `- ${role}`).join("\n")}
+
+## Comp Strategy
+
+${pay}
+
+## Location Scoring
+${place}
+${want.place.length ? `${inTheirWords(want.place)}\n` : ""}
+## Hard DQ Criteria — instant FAIL (< 3.0)
+${rules || "- None given."}
+`;
+  return { profile, brief };
+}
