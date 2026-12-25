@@ -1,0 +1,153 @@
+{
+ "text": "Brindle Technologies Private Limited\n24 December 2026\n\nDear Tara,\nWe are pleased to offer you the position of AI Product Engineer, based at our Bengaluru office, with a start date of 1 March 2027.\nCompensation: Your total annual compensation is INR 62,00,000, made up of fixed pay of INR 50,00,000 and variable pay of up to INR 12,00,000. Variable pay is paid at the sole discretion of the Company.\nJoining bonus: INR 3,00,000, paid with your first salary. If you leave for any reason within 24 months, the full amount must be repaid.\nProbation: Six months, during which either side may end employment with 15 days' notice. After probation the notice period is 90 days.\nIntellectual property: All work you create during your employment, whether or not during working hours, belongs to the Company.\nPlease sign and return this letter by 28 December 2026.\n\nRegards,\nPeople Team, Brindle",
+ "summary": "Brindle Technologies Private Limited is offering you the role of AI Product Engineer in Bengaluru, starting 1 March 2027. The yearly total is ₹62 lakh: ₹50 lakh fixed, and up to ₹12 lakh variable that the company decides whether to pay. A ₹3 lakh joining bonus comes on top, and you repay it in full if you leave within 24 months.\n\nThe letter differs from what you were promised. Fixed pay is ₹50 lakh, not ₹52 lakh. ESOPs and the two office days a week are not mentioned.\n\nIf you resign today, your last day is 23 January 2027, so the start date does not need to move. The letter asks you to sign by 28 December 2026, four days from now.\n\nThe reply asks for their fixed pay range first, as your script says. It does not mention ₹55 lakh, which your script keeps for when they press you for a number.",
+ "pay": {
+  "currency": "INR",
+  "fixed": 5000000,
+  "variable": 1200000,
+  "joining": 300000,
+  "benefits": null,
+  "equity": null,
+  "notes": "The headline total is ₹62 lakh a year. Only ₹50 lakh of it is fixed. The other ₹12 lakh is a maximum, paid at the company's sole discretion, so it could be anything from nothing to ₹12 lakh. The ₹3 lakh joining bonus is separate from the ₹62 lakh, is paid once, and must be repaid if you leave within 24 months. The letter does not say whether employer PF, gratuity or insurance sit inside the ₹50 lakh. If they do, less of it is paid to you as salary. Tax and your own PF contribution, if any, also come off before money reaches your account. To work out the tax, use the Income Tax Department's calculator on incometax.gov.in and check which tax regime it is using."
+ },
+ "clauses": [
+  {
+   "about": "Total and fixed pay",
+   "says": "Your yearly total is ₹62 lakh. Of that, ₹50 lakh is fixed and up to ₹12 lakh is variable.",
+   "quote": "Your total annual compensation is INR 62,00,000, made up of fixed pay of INR 50,00,000 and variable pay of up to INR 12,00,000."
+  },
+  {
+   "about": "Variable pay",
+   "says": "The company alone decides whether you get variable pay and how much. The letter gives no targets, minimum or payment date.",
+   "quote": "Variable pay is paid at the sole discretion of the Company."
+  },
+  {
+   "about": "Joining bonus",
+   "says": "You get ₹3 lakh once, with your first salary.",
+   "quote": "INR 3,00,000, paid with your first salary."
+  },
+  {
+   "about": "Joining bonus clawback",
+   "says": "If you leave within 24 months, you pay back the whole ₹3 lakh. The amount does not shrink as time passes. The words are \"for any reason\", and the letter lists no exceptions.",
+   "quote": "If you leave for any reason within 24 months, the full amount must be repaid."
+  },
+  {
+   "about": "Probation",
+   "says": "The first six months are probation. In that time, you or the company can end the job with 15 days' notice.",
+   "quote": "Six months, during which either side may end employment with 15 days' notice."
+  },
+  {
+   "about": "Notice period",
+   "says": "After probation, notice is 90 days. The letter does not mention a buyout, or say in this sentence whether the 90 days applies to both sides.",
+   "quote": "After probation the notice period is 90 days."
+  },
+  {
+   "about": "Who owns your work",
+   "says": "Everything you create while employed belongs to the company, including work done outside working hours. The letter does not carve out personal projects, open source or work unrelated to Brindle.",
+   "quote": "All work you create during your employment, whether or not during working hours, belongs to the Company."
+  },
+  {
+   "about": "Place and start date",
+   "says": "You are based at the Bengaluru office and start on 1 March 2027. The letter does not say how many days you must be in the office, or your working hours.",
+   "quote": "based at our Bengaluru office, with a start date of 1 March 2027"
+  },
+  {
+   "about": "Deadline to sign",
+   "says": "The company asks for the signed letter by 28 December 2026, four days after the letter's date.",
+   "quote": "Please sign and return this letter by 28 December 2026."
+  }
+ ],
+ "promised": [
+  {
+   "promise": "Fixed pay of ₹52 lakh",
+   "state": "different",
+   "note": "The letter says ₹50 lakh fixed, which is ₹2 lakh a year less."
+  },
+  {
+   "promise": "ESOPs",
+   "state": "missing",
+   "note": "The letter does not mention ESOPs or any other equity."
+  },
+  {
+   "promise": "Two office days a week",
+   "state": "missing",
+   "note": "The letter says you are based at the Bengaluru office. It does not say how many days you work from there."
+  }
+ ],
+ "questions_for_them": [
+  "What is your range for fixed pay in this role, and why does the letter say ₹50 lakh when I was told ₹52 lakh?",
+  "How many ESOPs will I get, and what are the exercise price, vesting schedule and cliff? What happens to them if I leave?",
+  "Can you put the two office days a week in the letter? Could that change later?",
+  "What decides my variable pay, when is it paid, and what share of the maximum did you pay out in the last two or three years?",
+  "Is any variable pay guaranteed in my first year, or is it pro-rated?",
+  "Are employer PF, gratuity and insurance inside the ₹50 lakh fixed pay, or on top of it? Can you share a full monthly breakdown?",
+  "Would I repay the joining bonus if you ended my employment, or only if I resigned? Does the amount go down over the 24 months?",
+  "Would I repay the full ₹3 lakh, or the amount I received after tax?",
+  "Is my confirmation after six months automatic, and can you extend probation?",
+  "Does the 90-day notice apply to both of us, and can either of us buy it out?",
+  "Can personal projects, open source work and anything I made before joining be left out of the ownership clause?",
+  "Are there any rules on side work, or on joining a competitor or approaching your clients and staff after I leave?",
+  "What are the working hours, the leave and the health insurance cover?",
+  "Are there other policies or agreements I will have to sign, and can I read them before I accept?"
+ ],
+ "lawyer_questions": [
+  "Can the company make me repay the full joining bonus if I leave within 24 months, even if it is the one ending my employment?",
+  "Can the company take the repayment out of my final salary?",
+  "Can the company own work I create outside working hours, on my own equipment, that has nothing to do with its business?",
+  "Does the ownership clause affect things I made before joining, or my open source contributions? What wording would protect them?",
+  "If variable pay is at the company's sole discretion, do I have any claim to it if I meet my targets?",
+  "Can I be held to the 90-day notice period, and what could happen if I leave sooner?",
+  "If I sign this letter, can I still rely on what I was told about ₹52 lakh fixed, ESOPs and two office days?",
+  "Once I sign, what am I committed to if I change my mind before 1 March 2027?"
+ ],
+ "reply": "Subject: AI Product Engineer offer: a few points before I sign\n\nHello,\n\nThank you for the offer. I am glad to have it. Before I sign, I would like to sort out three things.\n\n1. Fixed pay. The letter says ₹50 lakh, but I was told ₹52 lakh. Could you explain the difference, and tell me the fixed pay range for this role?\n\n2. ESOPs and office days. I was told the role comes with ESOPs and two office days a week. The letter mentions neither. Could you add both, including the number of ESOPs and the vesting schedule?\n\n3. Signing date. The letter asks for my signature by 28 December. Could I have a few days to read the updated letter once you send it?\n\nThe start date of 1 March 2027 works for me. I am happy to talk on a call if that is easier.\n\nRegards,\nTara Quill",
+ "package": {
+  "currency": "INR",
+  "total": {
+   "amount": 6200000,
+   "quote": "Your total annual compensation is INR 62,00,000"
+  },
+  "lines": [
+   {
+    "kind": "fixed",
+    "name": "Fixed pay",
+    "amount": 5000000,
+    "per": "year",
+    "counted": "in fixed",
+    "quote": "fixed pay of INR 50,00,000"
+   }
+  ],
+  "variable": {
+   "amount": 1200000,
+   "percent_of_fixed": null,
+   "in_total": true,
+   "promised": false,
+   "paid": null,
+   "depends_on": "the sole discretion of the Company, up to the stated maximum",
+   "quote": "variable pay of up to INR 12,00,000"
+  },
+  "once": [
+   {
+    "name": "Joining bonus",
+    "amount": 300000,
+    "in_total": false,
+    "back_within_months": 24,
+    "back": "You repay the full amount if you leave for any reason within 24 months.",
+    "quote": "Joining bonus: INR 3,00,000, paid with your first salary. If you leave for any reason within 24 months, the full amount must be repaid."
+   }
+  ],
+  "stock": null,
+  "start_on": "2027-03-01",
+  "answer_by": "2026-12-28",
+  "notice": {
+   "days": 90,
+   "quote": "After probation the notice period is 90 days."
+  },
+  "probation": {
+   "months": 6,
+   "says": "Either you or the company can end the job with 15 days' notice.",
+   "quote": "Six months, during which either side may end employment with 15 days' notice."
+  },
+  "bond": null
+ }
+}

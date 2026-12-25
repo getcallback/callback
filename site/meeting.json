@@ -1,0 +1,65 @@
+{
+ "at": "2026-12-24T13:08:58.591Z",
+ "source": "# CV -- Tara Quill\n\n**Location:** Bengaluru, India\n**Email:** tara@example.com\n**LinkedIn:** linkedin.com/in/example\n**Portfolio:** https://tara.example.com\n\n## Professional Summary\n\nAI engineer with 5 years of building search and document tools that people use at work every day. Strongest at retrieval, evaluation and getting a model from a notebook to a service that stays up.\n\n## Work Experience\n\n### Kitebird Labs -- Bengaluru\n\n**Senior AI Engineer**\nMar 2024 - Now\n\n- Built **the assistant that answers questions over 2.4 million insurance claims**, used by **310 adjusters every week**: it finds the pages that matter, writes a short answer and links each sentence to the line it came from\n- Cut **wrong answers from 14% to 3%** with a hybrid search index, **a reranker trained on 9,000 pairs that adjusters had judged**, and a rule that an answer must quote its source or not be given\n- Wrote **the evaluation set of 1,800 real questions** that every release is now measured against, with two adjusters agreeing on each right answer, so a change that makes search worse is caught **before it ships**\n- Brought **the slowest answers down from 11 seconds to 3** by caching search results, reranking 40 passages instead of 200 and streaming the reply, with no loss on the evaluation set\n- **Halved the cost of each answer** by sending easy questions to a smaller model, and passing a question up when the small model's answer and its source do not agree\n- Moved all 2.4 million claims to a new search index **with no downtime**, by filling it beside the old one and sending both the same questions until **their answers matched for two weeks**\n- Built **the screen where adjusters mark a wrong answer**, which now feeds **200 new test questions a month** and shows the team which kinds of claim still need work\n- Runs the on-call rota for the service with two other engineers, and wrote the guide that took **the usual outage from 50 minutes to 12**\n\n### Fernway Systems -- Pune\n\n**Machine Learning Engineer**\nJul 2021 - Feb 2024\n\n- Built **the model that reads scanned invoices in 6 languages**, replacing manual entry for **40 finance teams**, with a queue that sends a person only the fields the model is unsure about\n- Raised **field accuracy from 88% to 97%** by fine-tuning on 25,000 corrected invoices, picked from the suppliers, languages and page layouts that the model of the day got wrong most often\n- Moved training from one laptop to a scheduled pipeline, so **a new model ships every week instead of every quarter**, and only when it beats the last one on the same 2,000 invoices\n- Wrote the service that serves the model to **9 internal products, at 300 pages a minute on two machines**, with a queue that holds the work when one of them restarts, so no page is ever lost\n- Taught **6 backend engineers** to read an evaluation report, so they could release without waiting for the team\n\n### Example Institute of Technology -- Pune\n\n**Research Intern**\nJan 2021 - Jun 2021\n\n- Measured how 5 table-reading models fail on photographed receipts, and published the 4,000 labelled pictures\n- Showed that straightening the picture first fixed a third of the mistakes, with no new model\n\n## Projects\n\n- **Second Reader** (Open Source) -- A command line tool, with **640 stars**, that checks whether an answer is backed by the text it quotes. It reads the two side by side and names each sentence that has nothing behind it\n- **Ledgerlark** (Open Source) -- A small Python library that finds and explains mistakes in extracted tables, such as a total that does not add up or a row that slipped into the wrong column, and shows the cell on the page where it began\n- **Quiet Hours** (Side Project) -- A paging tool that groups alerts, used by **3 teams at Kitebird Labs**\n- **Tide Tables** (Side Project) -- A site that reads **70 years of scanned harbour records** and draws the tides, built in two weekends\n\n## Publications & Talks\n\n- \"Quote or stay quiet: answers people can check\", talk at a Python meetup in Bengaluru, 2025\n- \"What receipts teach a table model\", workshop paper, 2021\n\n## Certifications\n\n- Example Cloud Practitioner\n\n## Education\n\n- B.Tech in Computer Science, Example Institute of Technology (2021)\n\n## Skills\n\n- **Search:** Hybrid search, reranking, embeddings, pgvector, Elasticsearch\n- **Language models:** RAG, LLM evaluation, fine-tuning, prompt design, LangChain\n- **Machine learning:** PyTorch, Hugging Face, OCR, document layout, scikit-learn\n- **Services:** Python, FastAPI, PostgreSQL, Redis, Celery\n- **Running them:** Docker, AWS, GitHub Actions, Grafana\n",
+ "file": null,
+ "words": 773,
+ "cv": {
+  "markdown": "# CV -- Tara Quill\n\n**Location:** Bengaluru, India\n**Email:** tara@example.com\n**LinkedIn:** linkedin.com/in/example\n**Portfolio:** https://tara.example.com\n\n## Professional Summary\n\nAI engineer with 5 years of building search and document tools that people use at work every day. Strongest at retrieval, evaluation and getting a model from a notebook to a service that stays up.\n\n## Work Experience\n\n### Kitebird Labs -- Bengaluru\n\n**Senior AI Engineer**\nMar 2024 - Now\n\n- Built **the assistant that answers questions over 2.4 million insurance claims**, used by **310 adjusters every week**: it finds the pages that matter, writes a short answer and links each sentence to the line it came from\n- Cut **wrong answers from 14% to 3%** with a hybrid search index, **a reranker trained on 9,000 pairs that adjusters had judged**, and a rule that an answer must quote its source or not be given\n- Wrote **the evaluation set of 1,800 real questions** that every release is now measured against, with two adjusters agreeing on each right answer, so a change that makes search worse is caught **before it ships**\n- Brought **the slowest answers down from 11 seconds to 3** by caching search results, reranking 40 passages instead of 200 and streaming the reply, with no loss on the evaluation set\n- **Halved the cost of each answer** by sending easy questions to a smaller model, and passing a question up when the small model's answer and its source do not agree\n- Moved all 2.4 million claims to a new search index **with no downtime**, by filling it beside the old one and sending both the same questions until **their answers matched for two weeks**\n- Built **the screen where adjusters mark a wrong answer**, which now feeds **200 new test questions a month** and shows the team which kinds of claim still need work\n- Runs the on-call rota for the service with two other engineers, and wrote the guide that took **the usual outage from 50 minutes to 12**\n\n### Fernway Systems -- Pune\n\n**Machine Learning Engineer**\nJul 2021 - Feb 2024\n\n- Built **the model that reads scanned invoices in 6 languages**, replacing manual entry for **40 finance teams**, with a queue that sends a person only the fields the model is unsure about\n- Raised **field accuracy from 88% to 97%** by fine-tuning on 25,000 corrected invoices, picked from the suppliers, languages and page layouts that the model of the day got wrong most often\n- Moved training from one laptop to a scheduled pipeline, so **a new model ships every week instead of every quarter**, and only when it beats the last one on the same 2,000 invoices\n- Wrote the service that serves the model to **9 internal products, at 300 pages a minute on two machines**, with a queue that holds the work when one of them restarts, so no page is ever lost\n- Taught **6 backend engineers** to read an evaluation report, so they could release without waiting for the team\n\n### Example Institute of Technology -- Pune\n\n**Research Intern**\nJan 2021 - Jun 2021\n\n- Measured how 5 table-reading models fail on photographed receipts, and published the 4,000 labelled pictures\n- Showed that straightening the picture first fixed a third of the mistakes, with no new model\n\n## Projects\n\n- **Second Reader** (Open Source) -- A command line tool, with **640 stars**, that checks whether an answer is backed by the text it quotes. It reads the two side by side and names each sentence that has nothing behind it\n- **Ledgerlark** (Open Source) -- A small Python library that finds and explains mistakes in extracted tables, such as a total that does not add up or a row that slipped into the wrong column, and shows the cell on the page where it began\n- **Quiet Hours** (Side Project) -- A paging tool that groups alerts, used by **3 teams at Kitebird Labs**\n- **Tide Tables** (Side Project) -- A site that reads **70 years of scanned harbour records** and draws the tides, built in two weekends\n\n## Publications & Talks\n\n- \"Quote or stay quiet: answers people can check\", talk at a Python meetup in Bengaluru, 2025\n- \"What receipts teach a table model\", workshop paper, 2021\n\n## Certifications\n\n- Example Cloud Practitioner\n\n## Education\n\n- B.Tech in Computer Science, Example Institute of Technology (2021)\n\n## Skills\n\n- **Search:** Hybrid search, reranking, embeddings, pgvector, Elasticsearch\n- **Language models:** RAG, LLM evaluation, fine-tuning, prompt design, LangChain\n- **Machine learning:** PyTorch, Hugging Face, OCR, document layout, scikit-learn\n- **Services:** Python, FastAPI, PostgreSQL, Redis, Celery\n- **Running them:** Docker, AWS, GitHub Actions, Grafana\n",
+  "check": []
+ },
+ "intro": {
+  "text": "Tara builds AI that reads difficult documents and shows people where each answer came from. At Kitebird Labs they built the assistant that 310 insurance adjusters use every week to question 2.4 million claims, and they share the on-call rota that keeps it running. They are ready for a senior AI role that owns a product where a wrong answer matters, from search and evaluation through to the live service.",
+  "proof": "They cut wrong answers on insurance claims from 14% to 3%, with hybrid search, a reranker trained on 9,000 pairs judged by adjusters, and a rule that every answer quotes its source or is not given.",
+  "unsure": [],
+  "tracks": [
+   "ai"
+  ],
+  "own": null,
+  "country": "India",
+  "city": "Bengaluru",
+  "cities": [
+   "Bengaluru",
+   "Hyderabad",
+   "Pune",
+   "Gurugram"
+  ],
+  "years": 5,
+  "employer": "Kitebird Labs",
+  "pay": [
+   5000000,
+   6500000,
+   8500000
+  ],
+  "questions": [
+   {
+    "kind": "proof",
+    "name": "The adjusters' time",
+    "ask": "How much time does the claims assistant save an adjuster, even as a rough guess?",
+    "why": "I will put it beside your accuracy numbers, so employers see what the work changed for people.",
+    "about": "Built **the assistant that answers questions over 2.4 million insurance claims**, used by **310 adjusters every week**: it finds the pages that matter, writes a short answer and links each sentence to the line it came from",
+    "options": []
+   },
+   {
+    "kind": "leaving",
+    "name": "Why you would move",
+    "ask": "The claims assistant is in good shape now, so what would make you leave Kitebird for something new?",
+    "why": "I will look for jobs that give you what is missing now, and tell employers why you are talking to them.",
+    "about": null,
+    "options": [
+     "I want a harder problem",
+     "I want to lead a team",
+     "I want my work to reach more people",
+     "I am just seeing what is out there"
+    ]
+   }
+  ]
+ },
+ "agreed": null,
+ "fixes": [],
+ "answers": {},
+ "details": {},
+ "done": null,
+ "first": null,
+ "working": {},
+ "problems": {}
+}

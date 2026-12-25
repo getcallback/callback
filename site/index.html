@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Callback, a talent agent for engineers</title>
+<meta name="description" content="Callback finds jobs that fit you, tells you the catch in each, and writes the CV for the good ones. It runs on your own computer, with your own Claude plan.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Callback, a talent agent for engineers">
+<meta property="og:description" content="It finds jobs that fit you, tells you the catch in each, and writes the CV for the good ones.">
+<meta property="og:image" content="https://raw.githubusercontent.com/getcallback/callback/main/site/img/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Callback, a talent agent for engineers">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="copy.js" defer></script>
+</head>
+<body>
+<header class="wrap top">
+  <a class="brand" href="/"><img src="icon.svg" width="28" height="28" alt="">Callback</a>
+  <a class="link" href="https://github.com/getcallback/callback#readme">Source on GitHub</a>
+</header>
+
+<main>
+  <section class="wrap hero">
+    <div class="pitch">
+      <h1>A talent agent for engineers</h1>
+      <p class="lead">Callback finds jobs that fit you, tells you the catch in each, and writes the CV, the letter and the form answers for the good ones. You press Submit.</p>
+      <div class="command on-computer">
+        <code id="line">curl -fsSL https://raw.githubusercontent.com/<wbr>getcallback/callback/main/<span>install.sh | sh</span></code>
+        <button type="button" data-copy="line" hidden>Copy</button>
+      </div>
+      <p class="small on-computer">Paste it into Terminal on a Mac or Linux. Callback is free. It thinks with your own paid Claude plan.</p>
+      <button type="button" class="on-phone" data-link hidden>Copy this page’s link</button>
+      <p class="small on-phone">You install Callback on a Mac or Linux computer, so open this page there. It is free, and thinks with your own paid Claude plan.</p>
+    </div>
+
+    <div class="desk">
+      <img class="paper" src="img/cv.webp" width="1270" height="1797" alt="A one-page CV for Tara Quill, a made-up engineer, written for the search job at Quillstack.">
+      <article class="note">
+        <header>
+          <div>
+            <h2>AI Engineer, Search</h2>
+            <p>Quillstack, Bengaluru, 2 days in the office</p>
+          </div>
+          <p class="score"><span class="sr">Match: </span>4.8<span class="sr"> out of 5</span></p>
+        </header>
+        <dl>
+          <dt>Why it fits</dt>
+          <dd>Your reranker work is exactly what the first project needs.</dd>
+          <dt class="careful">Why it may not fit</dt>
+          <dd>Pay is not stated. Ask before the first call.</dd>
+        </dl>
+      </article>
+    </div>
+  </section>
+
+  <section class="wrap step">
+    <div class="words">
+      <h2>First it gets to know you</h2>
+      <p>Give it your CV, and it tells you how it would introduce you. Then it asks what you want next, what you will not go below, and what you never want to see again.</p>
+    </div>
+    <picture>
+      <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="img/meet-phone-dark.webp" width="780" height="1240">
+      <source media="(max-width: 720px)" srcset="img/meet-phone-light.webp" width="780" height="1240">
+      <source media="(prefers-color-scheme: dark)" srcset="img/meet-wide-dark.webp">
+      <img src="img/meet-wide-light.webp" width="2400" height="1500" loading="lazy" alt="The first meeting: how Callback would introduce Tara to an employer, and their strongest proof, for them to agree to or correct.">
+    </picture>
+  </section>
+
+  <section class="wrap step">
+    <div class="words">
+      <h2>Then it reads the posts, so you do not have to</h2>
+      <p>It looks on companies’ own hiring pages and studies each post against your CV. You get a score, a reason and a catch. It also looks for signs that a job has closed or is fake, and when it cannot tell, it says “Check first”.</p>
+    </div>
+    <picture>
+      <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="img/jobs-phone-dark.webp" width="780" height="1240">
+      <source media="(max-width: 720px)" srcset="img/jobs-phone-light.webp" width="780" height="1240">
+      <source media="(prefers-color-scheme: dark)" srcset="img/jobs-wide-dark.webp">
+      <img src="img/jobs-wide-light.webp" width="2400" height="1500" loading="lazy" alt="The Jobs screen, with the best matches on the left and one job on the right: its score, why it fits and the catch.">
+    </picture>
+  </section>
+
+  <section class="wrap no">
+    <div>
+      <h2>It will tell you not to apply</h2>
+      <p>A job that scores under 4 out of 5 is not worth your evening, and it says so. The last one here it marks as likely fake.</p>
+    </div>
+    <ul>
+      <li>
+        <p class="job">Data Scientist, Pricing at Nimbus Freight, ₹32 lakh</p>
+        <blockquote>The pay is lower than you want, and it is not AI work.</blockquote>
+      </li>
+      <li>
+        <p class="job">AI Consultant at Stillwater Energy</p>
+        <blockquote>It is slides more than building.</blockquote>
+      </li>
+      <li>
+        <p class="job">Remote AI Specialist at Global Talent Bridge, ₹1 crore</p>
+        <blockquote>They ask you to pay for training first.</blockquote>
+      </li>
+    </ul>
+  </section>
+
+  <section class="wrap step">
+    <div class="words">
+      <h2>It stays after you sign</h2>
+      <p>It says when to follow up, practises the interview with you, and reads the offer: fixed pay and variable, notice period, bonds, and what they left out. Once you sign, it stops looking and helps you leave well and start well.</p>
+    </div>
+    <picture>
+      <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="img/offer-phone-dark.webp" width="780" height="1240">
+      <source media="(max-width: 720px)" srcset="img/offer-phone-light.webp" width="780" height="1240">
+      <source media="(prefers-color-scheme: dark)" srcset="img/offer-wide-dark.webp">
+      <img src="img/offer-wide-light.webp" width="2400" height="1500" loading="lazy" alt="An offer after Callback read it: what reaches the bank each month, the day they want an answer, and three promises the letter gets wrong or leaves out.">
+    </picture>
+  </section>
+
+  <section class="wrap trust">
+    <h2>Before you hand it your CV</h2>
+    <div class="columns">
+      <div>
+        <h3>What it never does</h3>
+        <ul>
+          <li>Press Submit, send a message or make an account for you.</li>
+          <li>Put a number, a quote or a link in your CV that is not in your own history. Code checks every draft for that.</li>
+          <li>Track you. There are no analytics, and no server that sees your files.</li>
+          <li>Ask for your Claude password. You sign in to Claude Code yourself, with Anthropic.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>What leaves your computer</h3>
+        <dl>
+          <dt>Anthropic, through your own Claude Code</dt>
+          <dd>Your CV, your notes, what you want to be paid, job posts, the emails and offers you paste in, what you say when you practise an interview, your public work on GitHub, and the person you want to write to. Claude Code sends requests to Anthropic only. Whether Anthropic may train on it is your choice, at claude.ai/settings/data-privacy-controls.</dd>
+          <dt>Claude’s web search</dt>
+          <dd>The company and its website, the job title, level and place, the link to the post, the country you live in, and skills that jobs ask for and your CV does not show. Never your CV or your notes.</dd>
+          <dt>The employer’s own page, while its form is filled in with you</dt>
+          <dd>Your answers and your CV. The page, and anything it loads, can see them before you press Submit.</dd>
+          <dt>Job boards such as Greenhouse, Lever and Ashby, companies’ own sites, and pages Claude’s web search finds</dt>
+          <dd>Requests for their pages, in Callback’s own name.</dd>
+          <dt>storage.stapply.ai, GitHub and gov.uk</dt>
+          <dd>Requests for public lists: open jobs, about 90 MB for each search, companies that hire, and employers that can sponsor a visa.</dd>
+          <dt>GitHub</dt>
+          <dd>Your username, if you give it, to read your public work.</dd>
+          <dt>Google or Apple, whichever makes your browser</dt>
+          <dd>Your voice, only while you practise an interview out loud.</dd>
+          <dt>GitHub, npm, Playwright and nodejs.org</dt>
+          <dd>Requests for the parts, only while installing or updating.</dd>
+        </dl>
+      </div>
+    </div>
+    <p class="small">Everything else stays on your computer. Sites whose rules keep software out, such as LinkedIn, Naukri and Glassdoor, are never opened. Claude’s web search can still quote them, so every fact about a company shows where it came from.</p>
+    <p class="small">Callback has no password, so someone else who can log in to the same computer could open it while it runs.</p>
+  </section>
+
+  <section class="wrap last">
+    <h2>One line on your computer, 2 to 5 minutes</h2>
+    <p>Everything goes into one folder, except a copy of the Chromium browser, and it asks before it changes anything else. Then it opens in your browser. The same line updates it later. One command takes it out again, and your files stay.</p>
+    <div class="command on-computer">
+      <code id="line-again">curl -fsSL https://raw.githubusercontent.com/<wbr>getcallback/callback/main/<span>install.sh | sh</span></code>
+      <button type="button" data-copy="line-again" hidden>Copy</button>
+    </div>
+    <button type="button" class="on-phone" data-link hidden>Copy this page’s link</button>
+    <p class="small">You need a paid Claude plan, because the free one does not include Claude Code. On Windows, use Ubuntu in WSL. You can <a href="https://github.com/getcallback/callback/blob/main/install.sh">read the script</a> first.</p>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p>Callback is open source, under the <a href="https://github.com/getcallback/callback/blob/main/LICENSE">MIT licence</a>. Anthropic, who make Claude, do not endorse it.</p>
+  <p>Tara Quill and every company on this page are made up.</p>
+</footer>
+<p class="sr" role="status" id="said"></p>
+</body>
+</html>
