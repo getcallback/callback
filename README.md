@@ -1,14 +1,18 @@
 # Callback
 
-A talent agent for software and AI engineers.
+A talent agent for software and AI engineers. It runs on your own computer.
 
-It finds jobs on companies' own hiring pages, reads the posts, and tells you how well each one fits you and what the catch is. It looks for signs that a job has closed or is fake, and says so when it cannot tell. For the good ones it writes a one-page CV, a letter and the form answers. Then it stays with you through follow-ups, interview practice and the offer.
+It finds jobs on companies' own hiring pages, reads the posts, and tells you how well each one fits you and what the catch is. It looks for signs that a job has closed or is fake, and says so when it cannot tell. For the good ones it writes a one-page CV, a letter and the form answers. Then it stays with you through follow-ups, interview practice and the offer. You press Submit yourself, always.
+
+You need a Mac or Linux, and a paid Claude plan. The cheapest, Claude Pro, costs [20 dollars a month](https://claude.com/pricing) before tax. The free plan does not work.
+
+Open Terminal, paste this line and press Enter:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/getcallback/callback/main/install.sh | sh
 ```
 
-Paste that into Terminal on a Mac or Linux, or run `node setup.mjs` in this folder if you have the code already. It takes 2 to 5 minutes and opens in your browser.
+It takes 2 to 5 minutes. It may ask you a question or two, and Enter means yes. Then Callback opens in your browser and asks for your CV. Without one, you can tell it about your work instead.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/img/jobs-wide-dark.webp">
@@ -17,19 +21,19 @@ Paste that into Terminal on a Mac or Linux, or run `node setup.mjs` in this fold
 
 ## What you need
 
-- **A paid Claude plan.** Callback does its thinking with [Claude Code](https://claude.com/claude-code), signed in as you, and the free plan does not include it. Anthropic allows this today, and could change it. It uses your plan's limits, and costs nothing else. If you would rather pay for each use, sign Claude Code in to an Anthropic Console account with `claude auth login --console`, and Callback uses that.
+- **A paid Claude plan.** Callback does its thinking with [Claude Code](https://claude.com/claude-code), signed in as you, and the free plan does not include it. Anthropic allows this today, and could change it. It uses your plan's limits, and costs nothing else. The price above was read on 25 December 2026. If you would rather pay for each use, sign Claude Code in to an Anthropic Console account with `claude auth login --console`, and Callback uses that.
 - **A Mac or Linux.** On Windows, use Ubuntu in [WSL](https://learn.microsoft.com/windows/wsl/install).
 - **About 2 GB of disk.**
 
 One application, from reading about the company to a finished CV, letter and answers, uses about 8 calls to Claude and takes about 4 minutes. That was measured with three made-up jobs on 25 December 2026, and includes one draft each that the checks sent back. Another draft sent back is another call. Settings shows how much of your plan is left.
 
-Node.js and Claude Code are installed for you if they are missing, after you say yes. For Claude Code that is Anthropic's own installer, which may replace another copy that was installed with npm. A copy of the Chromium browser is downloaded without asking, into the folder Playwright shares between programs. [install.sh](install.sh) is about 120 lines, if you would rather read it first.
+Node.js and Claude Code are installed for you if they are missing, after you say yes. For Claude Code that is Anthropic's own installer, which may replace another copy that was installed with npm. A copy of the Chromium browser is downloaded without asking, into the folder Playwright shares between programs. [install.sh](install.sh) is about 120 lines, if you would rather read it first. If you have the code already, run `node setup.mjs` in its folder.
 
 ## What it never does
 
 - Press Submit, send a message, post anything or make an account for you.
 - Put a number, a quote or a link in your CV, letter or answers that is not in your own history. Code checks every draft for that.
-- Track you. There are no analytics, and no server that sees your files.
+- Track you. There are no analytics, and no server that sees your files. A company's own careers page can hold trackers, and they load when Callback opens that page to read a job, as they would in your browser.
 - Ask for your Claude password. You sign in to Claude Code yourself, with Anthropic.
 
 ## What leaves your computer
@@ -42,9 +46,9 @@ Your CV, jobs, contacts and pay are kept in the Callback folder, which only your
 | Claude's web search | The company and its website, the job title, level and place, the link to the post, the country you live in, and skills that jobs ask for and your CV does not show. Never your CV or your notes. |
 | The employer's own page, while its form is filled in with you | Your answers and your CV. The page, and anything it loads, can see them before you press Submit. |
 | Job boards such as Greenhouse, Lever and Ashby, companies' own sites, and pages Claude's web search finds | Requests for their pages, in Callback's own name. |
-| `storage.stapply.ai`, GitHub and gov.uk | Requests for public lists: open jobs, about 90 MB for each search, companies that hire, and employers that can sponsor a visa. |
+| `storage.stapply.ai`, GitHub and gov.uk | Requests for public lists: open jobs, about 90 of the 110 MB of each search, companies that hire, and employers that can sponsor a visa. |
 | GitHub | Your username, if you give it, to read your public work. |
-| Google or Apple, whichever makes your browser | Your voice, only while you practise an interview out loud. |
+| Google or Apple, whichever makes your browser | Your voice, only after you press Speak. |
 | GitHub, npm, Playwright and nodejs.org | Requests for the parts, only while installing or updating. |
 
 Sites whose rules keep software out, such as LinkedIn, Naukri and Glassdoor, are never opened. Claude's web search can still quote them, so every fact about a company shows where it came from. When any other site refuses software or asks for a bot check, Callback stops there and gives you the link.

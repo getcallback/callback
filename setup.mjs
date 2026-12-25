@@ -368,10 +368,12 @@ async function install() {
   }
 
   if (state.before) env.PLAYWRIGHT_SKIP_BROWSER_GC = '1'; // the version before may need its own browser again
+  if (dry) env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = '1'; // it goes into a folder other programs share
   setAside(state.before ? PARTS : PARTS.slice(0, 1)); // the same version keeps its build
   await step(['Getting the parts Callback is built from', 'Got the parts'], 'about a minute', 'npm', ['ci', '--no-audit', '--no-fund']);
   await step(['Building the app', 'Built the app'], 'about a minute', process.execPath, [SERVICE, 'prepare']);
-  await canDraw().catch(getLibraries).catch(() => notes.push(`Callback cannot make PDFs yet, because the browser that draws them does not start. Run: ${short(process.execPath)} ${short(PLAYWRIGHT)} ${MAC ? 'install' : 'install-deps'} chromium`));
+  if (dry) say('  Would download the Chromium browser that draws PDFs, unless it is there already');
+  else await canDraw().catch(getLibraries).catch(() => notes.push(`Callback cannot make PDFs yet, because the browser that draws them does not start. Run: ${short(process.execPath)} ${short(PLAYWRIGHT)} ${MAC ? 'install' : 'install-deps'} chromium`));
 
   const port = await choosePort(wasUp);
   env.PORT = String(port);

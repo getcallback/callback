@@ -8,7 +8,7 @@ Callback is a talent agent for software and AI engineers. It should feel like sa
 
 ## Colour
 
-The palette is Evergreen: neutral surfaces with a trace of green, and one deep green. Green only ever means real, ready or go, so it covers a few hundredths of a screen. Anything said on most rows of a list is not green: there Verified is a quiet tick, and the next step is plain ink. Tokens live in `web/src/app/globals.css`. Use the names, never a hex value.
+The palette is Evergreen: neutral surfaces with a trace of green, and one deep green. Green only ever means real, ready or go, so it covers a few hundredths of a screen. What is true of most rows of a list is not said there: a row shows what sets it apart, one thing at most, and the job itself says the rest. Tokens live in `web/src/app/globals.css`. Use the names, never a hex value.
 
 | Name | For |
 |---|---|
@@ -44,6 +44,11 @@ The same thing looks the same everywhere, so use the part that is there:
 - **A list** is `rows`: 12px above and below, a line between them. A row that opens something is `row`, and has no lines.
 - **What opens** is `Fold` for a part of a page, with its fact at the far end, and a plain `<details>` for anything smaller. The mark at its left comes by itself.
 - **The one thing a page is about** sits on a `panel`. A quieter one is `rounded-2xl bg-soft px-5 py-4`.
+- **What a page is for** is `foot` when the page is longer than the screen: its button stays at the foot of the screen while they read. On a phone a job does this by itself for as long as there is something to say no to (`Reader`).
+- **The way back** is `Back`. It goes where the browser's own Back goes, so a list is as they left it.
+- **A link** inside a sentence is `link`. One that stands by itself is `link-alone`: its words are in the same place, and on a phone it is as big as a finger.
+- **Words somebody said** stand behind a grey line: `border-l-2 border-line pl-4`.
+- **An empty screen** is `Empty`: what will be here, and the way to start.
 - **Code** is `code`.
 
 ## Shape
@@ -61,6 +66,8 @@ The system font: SF Pro on a Mac or an iPhone. Apple's licence keeps its font fi
 - Give each screen the layout its job needs. Never the same grid of cards twice.
 - One main button per screen. Everything else is a quiet button or a plain link.
 - Every screen works at 390px wide, by keyboard, and in both themes.
+- On a phone people read and decide. The menu is at the bottom, where a thumb is: four places, and the rest under More. Nothing stays at the top.
+- `finger:` is for what is pressed by one: a phone, also on its side, and a tablet. Such a thing is 44 high. What stays at the bottom starts at `--floor`, above the menu and the line at the foot of a phone.
 - The menu and the list take space too, so anything beside them goes by the width of its own pane (`@container`), not of the window. A second column inside a screen starts at 1200px (`lg`).
 - Try a job title of 150 letters and a single word of 90. Text wraps and never pushes the page sideways.
 
@@ -91,6 +98,7 @@ Every question lives in one queue, `agent/questions.mjs`, and is answered on Tod
 - At most three wait at a time. One that holds up something ready is asked at once, the rest one a day. After a week without an answer it leaves Today and stays under You.
 - It is asked once. The answer is kept with its date, used everywhere, and changed or taken back under You.
 - When its reason goes, so does the question.
+- One part of the queue is asked elsewhere: the talk about their work (`agent/talk.mjs`), up to eight questions one after the other at `/you/talk`, when they choose to. They stop at any moment and go on another day. What they said goes on the CV only as a line they have said yes to.
 
 Once they sign, the search rests: no looking, no preparing, no alerts about jobs. I bring up only what other people wait for, the days of leaving one job for the next, and every three months what they finished there. One button starts the search again.
 
@@ -105,7 +113,7 @@ Gradients, glow, glass, sparkles, emoji. Cards in grids. Big-number boxes. Small
 The agent speaks as "I" to "you", like a good agent on the phone: direct, specific, calm.
 
 - Every word in full: "I have read it", "it is ready". This holds in what Claude writes too, and in comments and commits. Other people's words stay as they wrote them. When a full form sounds stiff, say it another way: "Time to find you some jobs".
-- Say what happened and what to do: "Lumen Labs closes Friday. Your CV is ready."
+- Say what happened and what to do: "The job at Lumen Labs closes on Friday. Your CV is ready."
 - A button says what it does, and the result uses the same word.
 - An error names what went wrong and how to fix it. It never apologises and never says "Oops".
 - An empty screen says what will be here and gives the way to start.
