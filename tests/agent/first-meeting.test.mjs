@@ -12,6 +12,8 @@ import { firstOf, hearing, look, quickPortals, viewLook } from '../../agent/firs
 import { jobId, saveRead } from '../../agent/job-reads.mjs';
 import { begin, change, factsOf, loadMeeting, lookFor, resumeMeeting, saveAnswer, settle, viewMeeting, wantOf } from '../../agent/first-meeting.mjs';
 import { noticeWords, privatePay } from '../../agent/person.mjs';
+import { answerQuestion, takeBack, told } from '../../agent/questions.mjs';
+import { viewTalk } from '../../agent/talk.mjs';
 import { addWork, listWork, workId } from '../../agent/work.mjs';
 import { detectColumns, NEW_TRACKER_CONTENT } from '../../engine/tracker-parse.mjs';
 
@@ -41,13 +43,13 @@ const open = (root) => viewMeeting(root).questions.filter((q) => !q.answered).ma
 
 test('seven questions, one at a time, and closing the window loses nothing', async (t) => {
   const root = await meeting(t);
-  assert.deepEqual(open(root), ['work', 'where', 'own1', 'own2', 'pay', 'lowest', 'never']);
+  assert.deepEqual(open(root), ['work', 'where', 'own1', 'pay', 'lowest', 'never', 'start']);
   assert.equal(viewMeeting(root).moment, 'talk');
   assert.deepEqual(await saveAnswer({ id: 'work', picked: ['ai', 'backend'] }, root), []);
   assert.equal(lookFor(loadMeeting(root)), null, 'no search before the place is known');
   await saveAnswer({ id: 'where', skipped: true }, root);
   assert.ok(lookFor(loadMeeting(root)), 'a skipped place goes by the CV');
-  assert.deepEqual(open(root), ['own1', 'own2', 'pay', 'lowest', 'never']);
+  assert.deepEqual(open(root), ['own1', 'pay', 'lowest', 'never', 'start']);
   assert.equal(viewMeeting(root).questions[1].words, 'Remote from India, or Pune');
   await saveAnswer({ id: 'never', skipped: true }, root);
   assert.equal(viewMeeting(root).questions.find((q) => q.id === 'never').words, 'Jobs at Mock Metals', 'nobody means to be sent to their own employer');
@@ -66,6 +68,9 @@ test('pay in Kenya is in shillings, two figures are both kept, and money I have 
   assert.equal(pay().words, `KES 5,500,000. You said: “${said}”`);
   await saveAnswer({ id: 'lowest', said: '350k KES a month' }, root);
   assert.equal(factsOf(loadMeeting(root)).floor, 'KES 350,000 a month');
+  await saveAnswer({ id: 'pay', said: 'My friend at a bank gets KES 4 million, what is normal?' }, root);
+  await understood(root, 'pay', {});
+  assert.equal(factsOf(loadMeeting(root)).payWords, '', 'the pay of a friend is not their goal');
   const elsewhere = viewMeeting(await meeting(t, from('Kazakhstan'))).questions.find((q) => q.id === 'pay');
   assert.deepEqual(elsewhere.options, []);
 });
@@ -90,9 +95,9 @@ test('what they put right goes into the CV every other CV is made from', async (
   const { cv } = loadMeeting(root);
   assert.match(cv.markdown, /Bengaluru, India[\s\S]*98450 12345[\s\S]*Led the work that cut scrap/, 'and a change they made by hand stays');
   assert.deepEqual(cv.check, [], 'the line they corrected is not one my copy lost');
-  await change((m) => ({ fixes: [...m.fixes, { words: 'I studied physics' }] }), root);
+  await change((m) => ({ fixes: [...m.fixes, { words: 'Physics', asked: ['What did you study?'] }] }), root);
   await copy(root, ask);
-  assert.match(asked[1].prompt, /<their_words>\nI studied physics\n<\/their_words>/, 'a correction is made once, so it cannot undo a later change');
+  assert.match(asked[1].prompt, /<their_words>\nYou asked: What did you study\?\nThey said: Physics\n<\/their_words>/, 'a correction is made once, so it cannot undo a later change');
 });
 
 test('a new CV takes over from the one I was still reading', { skip: process.platform === 'win32' }, async (t) => {
@@ -127,7 +132,7 @@ case "$*" in *markdown*) cat copy.json;; *) echo 'You have hit your usage limit.
 
 test('what the first job does not need is left for later', async (t) => {
   const root = await meeting(t, { intro: { ...intro, questions: [{ kind: 'leaving', name: 'Why you would move', ask: 'What would make you move?', why: '', options: ['More ownership'] }, intro.questions[1]] } });
-  assert.deepEqual(open(root), ['work', 'where', 'own2', 'pay', 'lowest', 'never']);
+  assert.deepEqual(open(root), ['work', 'where', 'pay', 'lowest', 'never', 'start']);
 });
 
 test('a free answer fills every field it speaks of, and what it answered in passing is not asked again', async (t) => {
@@ -145,7 +150,7 @@ test('a free answer fills every field it speaks of, and what it answered in pass
   assert.deepEqual(facts.place.map(({ words }) => words), ['remote, or Berlin if it is great'], 'the private figure stays out of the notes on places, and nothing else does');
   const where = () => viewMeeting(root).questions[1];
   assert.deepEqual(where().picked, ['remote', 'city:Berlin'], 'what I understood is ticked when they come back to it');
-  assert.deepEqual(open(root), ['own1', 'own2', 'pay', 'never']);
+  assert.deepEqual(open(root), ['own1', 'pay', 'never', 'start']);
   const lowest = viewMeeting(root).questions.find((q) => q.id === 'lowest');
   assert.deepEqual([lowest.answered, lowest.words, lowest.said], [true, '₹35 lakh', '₹35 lakh'], 'the page they agree to shows it, and it can be changed there');
   await saveAnswer({ id: 'pay', said: '45L' }, root);
@@ -178,7 +183,7 @@ test('a permit the CV names is offered as the answer, and forms get it only once
   const abroad = { ...intro, country: 'Germany', city: 'Berlin', cities: ['Berlin'], permit: { right: 'tied', quote: 'EU Blue Card' } };
   const settled = async (answer, source = `${CV}\nEU Blue Card`, says = 'Your CV says') => {
     const root = await meeting(t, { intro: abroad, source });
-    for (const id of ['work', 'where', 'own1', 'own2', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
+    for (const id of ['work', 'where', 'own1', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
     const { answered, suggested, why } = viewMeeting(root).questions.find((q) => q.id === 'permit:Germany');
     assert.deepEqual([answered, suggested], [false, ['tied']]);
     assert.ok(why.startsWith(`${says} “EU Blue Card”`), why);
@@ -224,7 +229,7 @@ test('a limit on office days, said with their pay in one breath, reaches the pla
   assert.deepEqual([row('pay').words, row('lowest').words], ['₹52 lakh', '₹52 lakh'], 'what they said last counts for both, so I never ask for less than their lowest');
   await saveAnswer({ id: 'lowest', skipped: true }, root);
   await saveAnswer({ id: 'pay', skipped: true }, root);
-  for (const id of ['own1', 'own2', 'never']) await saveAnswer({ id, skipped: true }, root);
+  for (const id of ['own1', 'never']) await saveAnswer({ id, skipped: true }, root);
   await settle({ start: () => {} }, root);
   const file = (name) => readFileSync(path.join(root, name), 'utf8');
   assert.match(file('modes/_profile.md'), /- No jobs with 4 or more days in the office/);
@@ -257,6 +262,20 @@ test('a few lines with nothing to write a CV from are asked for more at once, no
   assert.ok(problems.copy.more && /one job, project or piece of coursework/.test(problems.copy.message));
 });
 
+test('whoever reads an answer knows what they said to the questions before it', { skip: process.platform === 'win32' }, async (t) => {
+  const root = await meeting(t);
+  await saveAnswer({ id: 'pay', said: '28 LPA fixed' }, root);
+  assert.deepEqual(await saveAnswer({ id: 'lowest', said: 'depends, what do you think?' }, root), ['answer:lowest']);
+  const read = { work: [], own: null, remote: null, places: [], office_days: null, country: null, goal: null, floor: null, current: null, rules: [], avoid: [], notice: null, start: null, permit_ends: null, note: 'Depends on the company', follow_up: null };
+  writeFileSync(path.join(root, 'claude'), `#!/bin/sh\n/bin/cat > "${path.join(root, 'asked.txt')}"\nprintf %s '${JSON.stringify({ structured_output: read })}'\n`);
+  chmodSync(path.join(root, 'claude'), 0o755);
+  Object.assign(process.env, { PATH: root, HTTPS_PROXY: 'http://proxy.example', CALLBACK_ROOT: root });
+  t.after(() => { process.env.PATH = ''; delete process.env.HTTPS_PROXY; delete process.env.CALLBACK_ROOT; });
+  await take('answer:lowest', root);
+  assert.match(readFileSync(path.join(root, 'asked.txt'), 'utf8'), /<known>[\s\S]*Earlier in this talk:\n- What pay should I ask for\? They answered: 28 LPA fixed\n<\/known>/);
+  assert.equal(loadMeeting(root).answers.lowest.read.note, 'Depends on the company');
+});
+
 test('one second question for a vague answer, never two, and no search until it is settled', async (t) => {
   const root = await meeting(t);
   await saveAnswer({ id: 'work', picked: ['ai'] }, root);
@@ -283,13 +302,12 @@ test('everything goes to the files Callback reads, marked with who said it, and 
   await saveAnswer({ id: 'work', picked: ['ai'] }, root);
   await saveAnswer({ id: 'where', picked: ['remote', 'city:Pune'] }, root);
   await saveAnswer({ id: 'own1', picked: ['More ownership'] }, root);
-  await saveAnswer({ id: 'own2', said: 'About 40 lakh a year' }, root);
-  await understood(root, 'own2', { note: 'Worth 40 lakh a year' });
   await saveAnswer({ id: 'pay', picked: ['₹45 lakh'] }, root);
   await saveAnswer({ id: 'lowest', picked: ['₹36 lakh'] }, root);
   await saveAnswer({ id: 'never', picked: ['avoid:Mock Metals', 'No six-day weeks'] }, root);
+  await saveAnswer({ id: 'start', picked: ['60'] }, root);
   assert.equal(viewMeeting(root).moment, 'plan');
-  await change((m) => ({ details: { ...m.details, notice: 60, current: '28 LPA' } }), root);
+  await change((m) => ({ details: { ...m.details, current: '28 LPA' } }), root);
   await settle({ timezone: 'Asia/Kolkata', start: () => {} }, root);
 
   const read = (file) => readFileSync(path.join(root, file), 'utf8');
@@ -297,10 +315,9 @@ test('everything goes to the files Callback reads, marked with who said it, and 
   assert.equal(profile.compensation.target_range, '₹45 lakh');
   assert.equal(profile.cover_letter.notice_period_days, 60);
   assert.equal(profile.language.modes_dir, 'modes/in');
-  assert.deepEqual([profile.location.authorized_in, profile.location.needs_visa_in], [['India'], []]);
+  assert.deepEqual([profile.location.authorized_in, profile.location.needs_visa_in, profile.location.permit_guessed], [['India'], [], true], 'nobody said it, so You says where it came from');
   assert.ok(!profile.narrative.exit_story, 'no reason for leaving but their own');
   assert.match(read('modes/_profile.md'), /Said by them on \d{4}-\d\d-\d\d: "More ownership"/);
-  assert.match(read('article-digest.md'), /said by them on \d{4}[\s\S]+\n- Cut scrap by 12%: About 40 lakh a year/);
   assert.match(read('data/blacklist.md'), /\| Mock Metals \|/);
   const { tracked_companies: companies, job_boards: boards, title_filter: titles } = loadYaml(read('portals.yml'));
   assert.ok(companies.some(({ name }) => name === 'Google') && !companies.some(({ name }) => !bestNames.has(name)), 'their list is the best employers, with nothing left from the template');
@@ -313,7 +330,8 @@ test('everything goes to the files Callback reads, marked with who said it, and 
   process.env.CALLBACK_ROOT = root;
   t.after(() => { delete process.env.CALLBACK_ROOT; });
   assert.deepEqual(privatePay(root).sort(), [2_800_000, 3_600_000]);
-  assert.deepEqual(listWork(root).map((item) => item.kind), ['first']);
+  assert.deepEqual(listWork(root).map((item) => item.kind).sort(), ['first', 'talk']);
+  assert.deepEqual(viewTalk(root).questions.map(({ ask, quote, quick }) => [ask, quote, quick]), [['What was that worth in a year?', 'Cut scrap by 12%', true]], 'a result is asked while they wait, and never holds up the first job');
   assert.equal(viewMeeting(root).moment, 'job');
   // Stopped halfway, it can be done again and changes nothing that is there.
   const before = read('modes/_profile.md');
@@ -323,21 +341,38 @@ test('everything goes to the files Callback reads, marked with who said it, and 
   await assert.rejects(begin({ text: 'another CV' }, root), /already set up/);
 });
 
-test('someone who came without a CV gets their answers on it, a pay example for a first job, and their proof to lead with', async (t) => {
-  const told = CV.replace('Cut scrap by 12%', 'Made the hostel complaint pages myself\n- Fixed bugs in the mess menu');
-  const questions = [{ ...intro.questions[1], ask: 'Roughly how many used them?', about: 'made the hostel complaint pages myself' }, { ...intro.questions[1], ask: 'How many bugs?', about: 'Fixed bugs in the mess menu' }];
-  const root = await meeting(t, { file: 'what you told me', cv: { markdown: told, check: [] }, intro: { ...intro, years: 0, pay: [], proof: 'They made the complaint pages of their hostel.', questions } });
-  const asked = (id) => viewMeeting(root).questions.find((q) => q.id === id);
-  assert.deepEqual([asked('pay').box, asked('lowest').box, asked('lowest').options], ['8 LPA', '8 LPA', []], 'no "another number" when I gave none');
-  await saveAnswer({ id: 'own1', said: 'not sure exactly, around 6,000 to 7,000, but i dont know' }, root);
-  await saveAnswer({ id: 'own2', said: 'dont remember' }, root);
-  for (const id of ['work', 'where', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
+test('a street stays off the CV and the forms, and what they said about their CV is kept with its day', async (t) => {
+  const address = CV.replace('Pune, India', '7 Sample Lane, Pune 411001, India');
+  const root = await meeting(t, { cv: { markdown: address, check: ['One thing'] }, fixes: [{ words: 'Laid off in April, the whole team closed. I earned 28 LPA there.' }] });
+  await copy(root, async () => ({ markdown: address, check: ['One thing'] }));
+  assert.deepEqual([viewMeeting(root).intro.unsure, viewMeeting(root).cv.street], [['One thing'], 'Your CV gives your street. I will take it out and write only “Pune, India”, because an employer needs no more before an offer.']);
+  await saveAnswer({ id: 'work', picked: ['ai'] }, root);
+  await saveAnswer({ id: 'where', picked: ['remote'] }, root);
   await settle({ start: () => {} }, root);
   const read = (file) => readFileSync(path.join(root, file), 'utf8');
-  assert.match(read('cv.md'), /\n- Made the hostel complaint pages myself: around 6,000 to 7,000\n- Fixed bugs in the mess menu\n/);
-  assert.match(read('data/cv-approved.json'), /myself: around 6,000 to 7,000/);
-  assert.doesNotMatch(read('article-digest.md'), /dont remember/);
-  assert.deepEqual(loadYaml(read('config/profile.yml')).narrative.superpowers, ['They made the complaint pages of their hostel.']);
+  assert.equal(loadYaml(read('config/profile.yml')).candidate.location, 'Pune, India');
+  assert.match(read('cv.md'), /^\*\*Location:\*\* Pune, India$/m);
+  assert.equal(JSON.parse(read('data/cv-approved.json')).candidate.location, 'Pune, India');
+  assert.match(read('modes/_profile.md'), /Never invent a reason for leaving\.\n\nSaid by them on \d{4}-\d\d-\d\d: "Laid off in April, the whole team closed\."\n/, 'and the pay they named is no part of it');
+  // All of it is under You, to change or to take back.
+  const answers = () => Object.fromEntries(told(root).answers.map((q) => [q.what, q]));
+  const { 'What is not right in how I introduce you?': layoff } = answers();
+  assert.equal(layoff.words.value, 'Laid off in April, the whole team closed.', 'what they said is in the box, so a word of it can be changed');
+  const long = `My team closed in April. ${'I looked after the last customers. '.repeat(30)}`.trim();
+  await answerQuestion(layoff.id, { value: '', words: long }, root);
+  assert.ok(read('modes/_profile.md').includes(`"${long}"`), 'the whole of it, however long');
+  await takeBack(layoff.id, root);
+  assert.doesNotMatch(read('modes/_profile.md'), /team closed in April/);
+  assert.deepEqual(answers(), {});
+});
+
+test('someone who came without a CV gets a pay example for a first job, and their proof to lead with', async (t) => {
+  const root = await meeting(t, { file: 'what you told me', intro: { ...intro, years: 0, pay: [], proof: 'They made the complaint pages of their hostel.' } });
+  const asked = (id) => viewMeeting(root).questions.find((q) => q.id === id);
+  assert.deepEqual([asked('pay').box, asked('lowest').box, asked('lowest').options], ['8 LPA', '8 LPA', []], 'no "another number" when I gave none');
+  for (const id of ['work', 'where', 'own1', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
+  await settle({ start: () => {} }, root);
+  assert.deepEqual(loadYaml(readFileSync(path.join(root, 'config/profile.yml'), 'utf8')).narrative.superpowers, ['They made the complaint pages of their hostel.']);
 });
 
 test('years of doctoral research are work, they are named, and nobody with a doctorate is searched a trainee job', async (t) => {
@@ -348,7 +383,7 @@ test('years of doctoral research are work, they are named, and nobody with a doc
   assert.deepEqual([doctorateIn([internship]), doctorateIn([{ ...phd, dates: '2024', from: '2024', to: '2024' }])], [null, 0.3]);
   const root = await meeting(t, { intro: { ...intro, years: 5, doctorate: 5 } });
   await saveAnswer({ id: 'work', picked: ['research'] }, root);
-  for (const id of ['where', 'own1', 'own2', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
+  for (const id of ['where', 'own1', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
   await settle({ start: () => {} }, root);
   const read = (file) => readFileSync(path.join(root, file), 'utf8');
   assert.doesNotMatch(read('portals.yml'), /Fresher|Trainee/);
@@ -361,26 +396,32 @@ test('the pay example is one of the figures beside it, and "what is normal?" get
   const root = await meeting(t, { intro: { ...intro, pay: [3_500_000, 4_500_000, 6_000_000] } });
   const pay = viewMeeting(root).questions.find(({ id }) => id === 'pay');
   assert.equal(pay.box, pay.options[0].name);
-  assert.match(pay.hint, /guess, of what good employers in India pay/);
+  assert.match(pay.hint, /guess of what good employers in India pay/);
   const back = (ask) => ({ ...NOTHING, follow_up: { ask, options: ['₹35 lakh fixed'] } });
   const known = 'Pay: my own rough estimate is ₹35 lakh fixed, ₹45 lakh fixed, ₹60 lakh fixed a year.';
   assert.equal(checkAnswer(back('My estimate is ₹35 lakh to ₹60 lakh fixed. Which should I ask for?'), 'what is normal?', 'India', { known }), null);
   assert.match(checkAnswer(back('Most get ₹80 lakh. Which should I ask for?'), 'what is normal?', 'India', { known }), /80/);
 });
 
-test('when they can start can be a month, from their CV, their own words or the last page', async (t) => {
+test('when they can start is one tap, or a month from their CV or in their own words', async (t) => {
   const root = await meeting(t, { intro: { ...intro, start: 'June 2027' } });
-  const when = () => { const { notice, start } = viewMeeting(root).facts; return [notice, start]; };
+  const when = () => { const { notice, start } = factsOf(loadMeeting(root)); return [notice, start]; };
+  const row = () => viewMeeting(root).questions.find(({ id }) => id === 'start');
   assert.deepEqual(when(), [null, 'June 2027']);
-  await saveAnswer({ id: 'own2', said: 'I can come next summer after my defence' }, root);
-  await understood(root, 'own2', { start: 'next summer after my defence' });
+  assert.deepEqual([row().known, row().words, row().said], [true, 'June 2027', 'June 2027'], 'nobody is asked what their CV says');
+  await saveAnswer({ id: 'own1', said: 'I can come next summer after my defence' }, root);
+  await understood(root, 'own1', { start: 'next summer after my defence' });
   assert.deepEqual(when(), [null, 'next summer after my defence']);
-  await change((m) => ({ details: { ...m.details, notice: 30, start: '' } }), root);
-  assert.deepEqual(when(), [30, '']);
-  await change((m) => ({ details: { ...m.details, notice: null, start: 'July 2027' } }), root);
-  for (const id of ['work', 'where', 'own1', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
-  const wanted = (employer) => { const { notice, start } = wantOf({ ...loadMeeting(root), details: { ...loadMeeting(root).details, notice: 30, start: '' }, intro: { ...intro, employer } }).want; return [notice, start]; };
-  assert.deepEqual([wanted('Lumen Labs'), wanted(null)], [[30, ''], [null, '1 month after an offer']], 'with no job to leave, a month is no notice period');
+  assert.deepEqual(row().options.map(({ name }) => name), ['Now', 'In 1 month', 'In 2 months', 'In 3 months']);
+  await saveAnswer({ id: 'start', picked: ['30'] }, root);
+  assert.deepEqual([when(), row().words], [[30, ''], 'In 1 month']);
+  assert.deepEqual(await saveAnswer({ id: 'start', said: '45 days' }, root), [], 'a plain length needs no Claude');
+  assert.deepEqual([when(), row().words], [[45, ''], 'In 45 days']);
+  assert.deepEqual(await saveAnswer({ id: 'start', said: 'ask my manager' }, root), ['answer:start']);
+  await saveAnswer({ id: 'start', said: 'July 2027' }, root);
+  for (const id of ['work', 'where', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
+  const wanted = (employer) => { const { notice, start } = wantOf({ ...loadMeeting(root), answers: { ...loadMeeting(root).answers, start: { picked: ['30'], said: '', at: '' } }, intro: { ...intro, employer } }).want; return [notice, start]; };
+  assert.deepEqual([wanted('Lumen Labs'), wanted(null)], [[30, ''], [null, '1 month after you sign']], 'with no job to leave, a month is no notice period');
   await settle({ start: () => {} }, root);
   const { cover_letter: letter } = loadYaml(readFileSync(path.join(root, 'config/profile.yml'), 'utf8'));
   assert.deepEqual([letter.start_from, letter.notice_period_days], ['July 2027', undefined]);
@@ -398,9 +439,9 @@ test('the last day of a permit is kept as a day, wherever they said it, and only
   await saveAnswer({ id: 'where', picked: ['city:Austin'] }, root);
   await understood(root, 'where', { cities: ['Austin'] });
   await saveAnswer({ id: 'permit:United States', picked: ['tied'] }, root);
-  await saveAnswer({ id: 'own2', said: 'anyone who can file for me before Feb 11' }, root);
-  await understood(root, 'own2', { note: 'Anyone who can file in time', permit_ends: { on: '2027-02-11', quote: 'before Feb 11' } });
-  for (const id of ['work', 'own1', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
+  await saveAnswer({ id: 'own1', said: 'anyone who can file for me before Feb 11' }, root);
+  await understood(root, 'own1', { note: 'Anyone who can file in time', permit_ends: { on: '2027-02-11', quote: 'before Feb 11' } });
+  for (const id of ['work', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
   assert.match(viewMeeting(root).questions.find(({ id }) => id === 'permit:United States').words, /goes with your employer.* Its last day is 11 February 2027\.$/);
   await settle({ start: () => {} }, root);
   assert.equal(loadYaml(readFileSync(path.join(root, 'config/profile.yml'), 'utf8')).location.permit_ends, '2027-02-11');
@@ -416,7 +457,7 @@ test('files that are already there are left alone, and a notice period nobody ga
   mkdirSync(path.join(root, 'data'), { recursive: true });
   const theirs = `${NEW_TRACKER_CONTENT}| 1 | 2026-12-01 | Mock Metals | Analyst | 4.0/5 | Applied | ❌ | | | |\n`;
   writeFileSync(path.join(root, 'data/applications.md'), theirs);
-  for (const id of ['work', 'where', 'own1', 'own2', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
+  for (const id of ['work', 'where', 'own1', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
   await settle({ start: () => {} }, root);
   assert.equal(readFileSync(path.join(root, 'cv.md'), 'utf8'), 'mine');
   assert.equal(readFileSync(path.join(root, 'data/applications.md'), 'utf8'), theirs);
@@ -425,13 +466,17 @@ test('files that are already there are left alone, and a notice period nobody ga
 
 test('an introduction is held to the CV', () => {
   assert.equal(checkIntro({ ...intro }, `${CV} 2022`), null);
-  assert.match(checkIntro({ ...intro, text: 'She cut scrap by 30%.' }, CV), /30.*Also: the introduction says "She"/);
+  assert.match(checkIntro({ ...intro, text: 'She cut scrap by 30%.' }, CV), /30.*Also: you wrote "She"/);
+  assert.match(checkIntro({ ...intro, unsure: [{ what: 'Was that with his flatmates?', quote: null }] }, CV), /you wrote "his"/);
+  const since = { ...intro, text: 'Ira has been at Mock Metals since January 2009.' };
+  assert.deepEqual([checkIntro(since, `${CV} Jan'09 - till date`), /uses the number 2009/.test(checkIntro(since, CV))], [null, true], 'a year the CV gives with two digits may be said in full');
   const jobs = [{ dates: 'Aug 2021 - Dec 2026', from: '2021-08', to: '2026-12' }];
   assert.equal(checkIntro({ ...intro, jobs }, `${CV} Aug 2021 - Dec 2026`), null);
   assert.match(checkIntro({ ...intro, jobs }, CV), /"Aug 2021 - Dec 2026" is not in the CV/);
   assert.match(checkIntro({ ...intro, jobs: [{ ...jobs[0], from: '2019-08' }] }, `${CV} Aug 2021 - Dec 2026`), /2019-08 is not in "Aug 2021 - Dec 2026"/);
   assert.match(checkIntro({ ...intro, text: 'Ira has 6 years of experience.', jobs }, `${CV} Aug 2021 - Dec 2026, a team of 6`), /says "6 years", and the CV does not/);
   assert.match(checkIntro({ ...intro, jobs: [{ ...jobs[0], to: null }] }, `${CV} Aug 2021 - Dec 2026`), /`to` is null, and "Aug 2021 - Dec 2026" names an end/);
+  assert.equal(checkIntro({ ...intro, jobs: [{ ...jobs[0], from: '2019-08', to: null }] }, `${CV} Aug 2021 - Dec 2026`, 'I began in 2019, and I still work there'), null, 'they know their own dates better than their CV');
   assert.match(checkIntro({ ...intro, questions: [{ ...intro.questions[1], about: 'Cut waste' }] }, CV), /"Cut waste" is not in the CV/);
   assert.match(checkIntro({ ...intro, employer: 'Acme' }, CV), /"Acme" is not on the CV/);
 });

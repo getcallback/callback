@@ -25,6 +25,8 @@ test('an answer about one country can be changed both ways and says nothing abou
   assert.deepEqual(back, { authorized_in: ['India', 'United Kingdom'], needs_visa_in: [], needs_sponsorship: false });
   assert.equal(visaFor([job('London')], back), null);
   assert.deepEqual(answerVisa({ authorized_in: ['India', 'UK'] }, 'United Kingdom', 'need').authorized_in, ['India'], 'the same country under another name');
+  const mine = { ...india, country: 'India', permit_guessed: true };
+  assert.deepEqual([answerVisa(mine, 'India', 'free').permit_guessed, answerVisa(mine, 'Germany', 'need').permit_guessed], [false, undefined], 'once they answer for where they live, it is no guess');
   assert.match(workRights(uk), /any employer: India\. .*need a permit: United Kingdom\. .*never say/);
 });
 

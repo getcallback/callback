@@ -14,7 +14,7 @@ const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { localToday } = await import('../../engine/lib/local-today.mjs');
 const { keepAsk } = await import('../../agent/network.mjs');
 const { history, profileSections, readProfile } = await import('../../agent/person.mjs');
-const { answerQuestion, bringBack, choose, dayNamed, keepTalk, openQuestions, questionsNow, setStatus, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
+const { answerQuestion, bringBack, choose, dayNamed, openQuestions, questionsNow, setStatus, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
 const { listWork } = await import('../../agent/work.mjs');
 const { saveCorrection } = await import('../../agent/corrections.mjs');
 const { lookForLimits, passPatterns, wrongLimit } = await import('../../agent/habits.mjs');
@@ -38,6 +38,7 @@ test('the day of a call is read from the answer they sent, and only when it name
   const day = (text) => dayNamed(text, '2026-12-25');
   assert.deepEqual([day('Tuesday 29 December at 10 works for me.'), day('January 5th at 4 pm, thank you.'), day('See you on the 3rd of Jan.')], ['2026-12-29', '2027-01-05', '2027-01-03']);
   assert.deepEqual([day('29 December or 30 December both work.'), day('Any day after 3 is fine.'), day('')], [null, null, null]);
+  for (const text of ['I cannot make 29 December.', '29 December does not work for me.', '28-30 December suits me.', 'The 29th or 30th of December.', 'Dec 28 to 30', 'We run 12 marketplaces.', 'Any day except 29 December.']) assert.equal(day(text), null, text);
 });
 
 test('no more than three wait, one new a day when nothing is pressing, and each gets a week', () => {
@@ -228,6 +229,40 @@ test('every kind of question can be answered and taken back, and changes the rea
     await takeBack(q.id, root);
     assert.deepEqual([loadKit(ready.n, root).cv.untrue, /to one new region/.test(history(root))], [[], false]);
     saveKit(ready.n, { cv }, root);
+  });
+
+  await t.test('a LinkedIn link their CV lacks is asked for once an application is ready, and goes everywhere', async () => {
+    assert.equal((await open()).some((q) => q.id === 'linkedin'), false, 'their CV gives it');
+    const files = ['config/profile.yml', 'cv.md'];
+    const [before, { cv }] = [files.map((name) => file(name)), loadKit(written, root)];
+    files.forEach((name, i) => writeFileSync(path.join(root, name), before[i].replace(/^.*linkedin.*\n/gim, '')));
+    const q = await show('linkedin');
+    saveKit(written, { cv: null }, root); // the one made up above has no page to print again
+    await assert.rejects(answerQuestion(q.id, { value: '', words: 'https://example.com/tara' }, root), /linkedin\.com\/in\//);
+    await answerQuestion(q.id, { value: '', words: 'https://www.linkedin.com/in/tara-sample/?utm_source=share' }, root);
+    assert.equal(readProfile(root).candidate.linkedin, 'https://www.linkedin.com/in/tara-sample');
+    assert.match(file('cv.md'), /^\*\*LinkedIn:\*\* https:\/\/www\.linkedin\.com\/in\/tara-sample$/m);
+    await takeBack(q.id, root);
+    assert.doesNotMatch(files.map((name) => file(name)).join(), /tara-sample/);
+    files.forEach((name, i) => writeFileSync(path.join(root, name), before[i]));
+    saveKit(written, { cv }, root);
+  });
+
+  await t.test('a job with no dates is asked about first, and the answer stands on every CV from then on', async () => {
+    const files = ['cv.md', 'data/cv-approved.json'];
+    const before = files.map((name) => file(name));
+    const job = JSON.parse(before[1]).experience[0];
+    writeFileSync(path.join(root, files[0]), before[0].replace(`${job.dates}\n`, ''));
+    writeFileSync(path.join(root, files[1]), JSON.stringify({ ...JSON.parse(before[1]), experience: JSON.parse(before[1]).experience.map((other, i) => (i ? other : { ...other, dates: '' })) }));
+    const q = await show('dates:');
+    await assert.rejects(answerQuestion(q.id, { value: '', words: 'a while ago' }, root), /cannot read dates/);
+    const dates = 'Jul 2020 - Jul 2022 (part-time from Aug 2021)';
+    await answerQuestion(q.id, { value: '', words: dates }, root);
+    assert.deepEqual([JSON.parse(file(files[1])).experience[0].dates, file(files[0]).split('\n').filter((line) => line === dates).length], [dates, 1]);
+    assert.equal((await open()).some((other) => other.id === q.id), false);
+    await takeBack(q.id, root);
+    assert.deepEqual([JSON.parse(file(files[1])).experience[0].dates, file(files[0]).includes(dates)], ['', false]);
+    files.forEach((name, i) => writeFileSync(path.join(root, name), before[i]));
   });
 
   await t.test('a skill they have never written down is added, or never claimed', async () => {
@@ -443,6 +478,9 @@ test('every kind of question can be answered and taken back, and changes the rea
     assert.equal(loadKit(meets.n, root).interview_on, '2099-01-05');
     await takeBack(q.id, root);
     assert.equal(loadKit(meets.n, root).interview_on, null);
+    const at = new Date().toISOString();
+    saveKit(meets.n, ({ replies }) => ({ replies: [{ at, kept: at, kind: 'interview', interview: { off: true } }, ...(replies ?? [])] }), root);
+    assert.ok(!(await open()).some(({ id }) => id === `when:${meets.n}`), 'one they took off has no day to ask for');
   });
 });
 
@@ -486,14 +524,28 @@ test('after five quiet days I ask once whether to look wider, with what I counte
   assert.doesNotMatch(portals(), /Software Engineer/);
 });
 
-test('what they answer about their work is kept, can be changed, and is one answer however often they press', async () => {
-  const story = `Orders were saved twice when people pressed twice. ${'I found it in the logs. '.repeat(40)}`.trim();
-  const said = (answer) => keepTalk([{ question: 'What broke at the shop?', answer }], root);
-  await said('The till');
-  await said(story);
-  assert.equal(file('article-digest.md').split('What broke at the shop?').length, 2);
-  assert.ok(file('article-digest.md').includes(story), 'the whole of it');
-  const { id } = told(root).answers.find(({ what }) => what === 'What broke at the shop?');
-  await takeBack(id, root);
-  assert.doesNotMatch(file('article-digest.md'), /What broke at the shop/);
+test('the talk about their work is offered while it would change something, and one "not now" holds for a good while', async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'callback-ten-'));
+  mkdirSync(path.join(folder, 'data'));
+  const day = (from) => new Date(Date.now() + from * 86_400_000).toLocaleDateString('en-CA');
+  const save = (name, value) => writeFileSync(path.join(folder, name), typeof value === 'string' ? value : JSON.stringify(value));
+  const offered = () => openQuestions({ applications: [], jobs: [] }, folder).find(({ kind }) => kind === 'ten');
+  const talk = (more) => ({ shown: day(0), q: { kind: 'talk', id: 'talk:who-used-it', what: 'Who used it?' }, turn: 1, round: 1, ...more });
+  const line = '- Built the internal screens for the billing team of the company';
+  save('cv.md', `# CV -- Mira\n\n## Work Experience\n\n### Northwind -- Pune\n\n**Engineer**\n2024 - Now\n\n${line}\n`);
+  assert.deepEqual([offered().choices[0].href, offered().choices[1].say], ['/you/talk', 'Not now']);
+  save('data/first-meeting.json', { done: new Date().toISOString() });
+  assert.equal(offered(), undefined, 'not the moment they have finished the first meeting');
+  save('data/first-meeting.json', { done: `${day(-4)}T10:00:00Z` });
+  save('data/questions.json', { 'talk:who-used-it': talk({ passed: day(0) }) });
+  assert.equal(offered(), undefined, 'they have been through it');
+  save('data/questions.json', { a: talk({ answer: { value: 'typed', words: 'Three teams' } }), b: talk({ q: { kind: 'talk', id: 'b', what: 'How many screens?' }, turn: 2 }) });
+  assert.match(offered().what, /finish our talk.* One question is left/);
+  const onToday = (more) => choose([offered()], { a: { shown: day(0), turn: 1, q: { kind: 'result' } }, ...more }, day(1)).length;
+  assert.deepEqual([onToday(), onToday({ c: { shown: day(0), q: { kind: 'result' } } })], [1, 0], 'the day after they stopped partway, and still never two of a kind in a week');
+  const no = (days) => save('data/questions.json', { b: talk({}), 'ten:0': { q: { kind: 'ten', id: 'ten:0' }, answer: { value: 'no', at: `${day(-days)}T10:00:00Z` } } });
+  no(59);
+  assert.equal(offered(), undefined);
+  no(61);
+  assert.ok(offered());
 });

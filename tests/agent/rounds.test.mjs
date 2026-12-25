@@ -58,7 +58,7 @@ test('one line names one round, and machine coding depends on the work', () => {
   assert.deepEqual(roundsIn('Free lunch and a gym, a team in software-engineering, and time for learning', 'backend'), []);
   // The names companies give their own rounds.
   assert.deepEqual(ids(roundsIn('1. Coding\n2. Bug squash\n3. Integration\n4. System design\n5. Experience & goals', 'backend')), ['coding', 'debug', 'design', 'manager']);
-  for (const [line, round] of [['Bug bash with an engineer', 'debug'], ['Re-engineering', 'debug'], ['PR review', 'debug'], ['Integration round', 'coding'], ['A CoderPad session', 'coding'], ['Decomposition', 'design'], ['Googleyness and leadership', 'behaviour']]) assert.deepEqual(ids(roundsIn(line, 'forward')), [round], line);
+  for (const [line, round] of [['Bug bash with an engineer', 'debug'], ['Re-engineering', 'debug'], ['PR review', 'debug'], ['Integration round', 'coding'], ['A CoderPad session', 'coding'], ['We will write some Python code together in a shared editor', 'coding'], ['Decomposition', 'design'], ['Googleyness and leadership', 'behaviour']]) assert.deepEqual(ids(roundsIn(line, 'forward')), [round], line);
 });
 
 test('a call with a recruiter is there to practise at every level, and a gap comes up first in it', () => {

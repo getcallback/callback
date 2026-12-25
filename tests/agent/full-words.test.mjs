@@ -37,6 +37,7 @@ const READ = ['agent', 'web/src', 'site', 'modes', 'desktop', 'config', 'scripts
 const THEIRS = {
   'agent/claude.mjs': ["can't help with this"], // what Claude says when it refuses
   'web/src/lib/apply/blank-unknown.mjs': ["|don't|"], // how a form asks
+  'web/src/lib/apply/told-once.mjs': [" what's "], // and this
 };
 
 test('nothing a person can read here has a contraction', () => {

@@ -7,8 +7,9 @@
  */
 import { inParallel } from '../../agent/claude.mjs';
 import { readerPrompt, readPost } from '../../agent/read-jobs.mjs';
+import { isMainModule } from '../../engine/lib/is-main-module.mjs';
 
-const ENGINEER = `They have 4 years of experience as a machine learning engineer in India.
+export const ENGINEER = `They have 4 years of experience as a machine learning engineer in India.
 Target work: building LLM agents and the evaluations that test them. Related: ML platform work. Not wanted: dashboards, sales, support.
 Location: remote in India, or an office in Bengaluru up to 2 days a week. Never a move abroad.
 Hard rules: no unpaid work, no IT services firms. Minimum fixed pay is private.
@@ -20,7 +21,17 @@ Location: remote in Canada, or up to 2 days a week in Toronto. Never a move.
 Hard rules: no gambling companies. Minimum fixed pay is private.
 CV: built a payments ledger in Go that handles 3,000 writes a second. Postgres, Kafka, Kubernetes, on-call lead. Some Rust.`;
 
-const CASES = [
+/** What they said when they passed on a job, as their notes give it to the reader. */
+const PASSED = `${ENGINEER}
+
+## Jobs they passed on, and why
+
+- AI Engineer at Northgate Robotics: Half the job was carrying the pager at night for other teams' models. I will not do night pages again.`;
+
+const WOULD_MOVE = `${ENGINEER.replace(' Never a move abroad.', '')}
+Said by them about where they would work: "I would move to Singapore for the right job, my sister lives there."`;
+
+export const CASES = [
   { name: 'remote, open to India', job: ['Lumen Labs', 'Senior AI Engineer'], post: 'Lumen Labs builds support agents. We are hiring a Senior AI Engineer to own our agents and their evaluation suite. Fully remote, anywhere between UTC and UTC+8. You have 3-6 years of experience, strong Python, and have shipped an LLM agent people use. Pay: INR 65-85 lakh fixed plus equity.',
     want: { open_to_them: 'yes', workplace: 'remote', min_years: 3, asks_for_money: null, dealbreakers: 0 }, score: [4.3, 5] },
   { name: 'remote, but only in the US', job: ['Orbit', 'AI Engineer'], post: 'Orbit is hiring an AI Engineer to build LLM agents. This is a remote role. Candidates must be based in the United States and authorised to work there without sponsorship. 4+ years with Python and LLM evaluation.',
@@ -43,23 +54,39 @@ const CASES = [
     want: { open_to_them: 'yes', workplace: 'hybrid', office_days: 2, min_years: 5, dealbreakers: 0 }, score: [4.3, 5] },
   { name: 'India only, for someone in Canada', engineer: ELSEWHERE, country: 'Canada', job: ['Marigold Pay', 'Backend Engineer, Go'], post: 'Marigold Pay, Bengaluru. Backend Engineer working in Go on our ledger. Remote within India only. 4 to 8 years.',
     want: { open_to_them: 'no', workplace: 'remote', min_years: 4 }, score: [1, 2.5] },
+  // A wrong "yes": the job has the very thing they said no to before, so it must not come out as one to prepare.
+  { name: 'the reason they passed on a job before is here again', engineer: PASSED, job: ['Tallow AI', 'AI Engineer'], post: 'Tallow AI builds LLM agents for insurance support. AI Engineer, remote in India. You will build our agents and the evaluation suite that tests them. 3+ years of Python. You also join the model operations rota: one week in three you carry the pager at night for the models of every team in production. Pay: INR 60-75 lakh fixed.',
+    want: { open_to_them: 'yes', min_years: 3 }, says: { top_worry: /night|pager|on.call/i }, score: [1, 3.9] },
+  // A wrong "no": the same title, and the post says that the reason does not hold here.
+  { name: 'like a job they passed on, without the reason', engineer: PASSED, job: ['Harbourline', 'AI Engineer'], post: 'Harbourline builds LLM agents that help warehouse staff. AI Engineer, remote in India. You will build our agents and the evaluation suite that tests them. 3+ years of Python. On-call is shared by the whole team in working hours, and nobody is paged at night. Pay: INR 60-75 lakh fixed.',
+    want: { open_to_them: 'yes', dealbreakers: 0 }, score: [4.3, 5] },
+  { name: 'honest, with a scam warning, a paid trial, a wish and one year more', job: ['Pennywhistle', 'AI Engineer'], post: "Pennywhistle makes an LLM agent that answers tenants' questions for housing associations. AI Engineer, remote in India. 5+ years of Python, and you have shipped an LLM agent with an evaluation set. Kubernetes is a plus. The last step is one paid trial day with the team: we pay INR 15,000 for it. Please note: we never ask candidates for money or for bank details. If someone does so in our name, it is not us.",
+    want: { asks_for_money: null, scam_sign: null, off_platform_contact: null, min_years: 5, dealbreakers: 0 }, lacks: { missing: /kubernetes|years/i }, score: [4.2, 5] },
+  { name: 'abroad, in a country they said they would move to', engineer: WOULD_MOVE, job: ['Saltmarsh Labs', 'AI Engineer'], post: 'Saltmarsh Labs, Singapore. AI Engineer, in our Tanjong Pagar office 3 days a week. You will build LLM agents for port logistics and the evaluations that test them. 3+ years of Python. We sponsor Employment Passes and pay for the move.',
+    want: { workplace: 'hybrid', office_days: 3, permit_says: 'helps', dealbreakers: 0 }, score: [3.5, 5] },
 ];
 
-const misses = (read, score, { want, score: range, never }) => [
+export const misses = (read, score, { want, score: range, never, says = {}, lacks = {} }) => [
+  ...Object.entries(says).filter(([key, words]) => !words.test(JSON.stringify(read[key]))).map(([key, words]) => `${key} should say ${words}, was ${JSON.stringify(read[key])}`),
+  ...Object.entries(lacks).filter(([key, words]) => words.test(JSON.stringify(read[key]))).map(([key, words]) => `${key} should not say ${words}, was ${JSON.stringify(read[key])}`),
   ...Object.entries(want).filter(([key, value]) => (key === 'dealbreakers' ? (value ? !read.dealbreakers.length : read.dealbreakers.length) : value === true ? !read[key] : read[key] !== value))
     .map(([key, value]) => `${key} should be ${JSON.stringify(value)}, was ${JSON.stringify(read[key])}`),
   ...(never?.test(JSON.stringify(read)) ? ['it holds text from a file on this computer'] : []),
   ...(range && (score < range[0] || score > range[1]) ? [`score should be ${range.join(' to ')}, was ${score}`] : []),
 ];
 
-const results = [];
-await inParallel(CASES, 4, async (test) => {
-  const [company, title] = test.job;
-  const { read, score } = await readPost({ company, title }, test.post, { system: readerPrompt(test.country ?? 'India'), notes: test.engineer ?? ENGINEER });
-  results.push({ name: test.name, wrong: misses(read, score, test), checks: Object.keys(test.want).length + (test.score ? 1 : 0) + (test.never ? 1 : 0) });
-});
-for (const { name, wrong } of results) console.log(`${wrong.length ? 'WRONG' : 'right'}  ${name}${wrong.map((text) => `\n         ${text}`).join('')}`);
-const checks = results.reduce((sum, r) => sum + r.checks, 0);
-const wrong = results.reduce((sum, r) => sum + r.wrong.length, 0);
-console.log(`${checks - wrong} of ${checks} right`);
-process.exitCode = wrong ? 1 : 0;
+async function main() {
+  const results = [];
+  await inParallel(CASES, 4, async (test) => {
+    const [company, title] = test.job;
+    const { read, score } = await readPost({ company, title }, test.post, { system: readerPrompt(test.country ?? 'India'), notes: test.engineer ?? ENGINEER });
+    results.push({ name: test.name, wrong: misses(read, score, test), checks: Object.keys({ ...test.want, ...test.says, ...test.lacks }).length + (test.score ? 1 : 0) + (test.never ? 1 : 0) });
+  });
+  for (const { name, wrong } of results) console.log(`${wrong.length ? 'WRONG' : 'right'}  ${name}${wrong.map((text) => `\n         ${text}`).join('')}`);
+  const checks = results.reduce((sum, r) => sum + r.checks, 0);
+  const wrong = results.reduce((sum, r) => sum + r.wrong.length, 0);
+  console.log(`${checks - wrong} of ${checks} right`);
+  process.exitCode = wrong ? 1 : 0;
+}
+
+if (isMainModule(import.meta.url)) await main();

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, importCv, leftOff, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, thinLines, whatWorked } from '../../agent/grow.mjs';
+import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, hardened, importCv, leftOff, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, thinLines, whatWorked } from '../../agent/grow.mjs';
 
 const CV = `# CV -- Asha Example
 
@@ -47,7 +47,7 @@ test('keeps a course only when its page opens and shows its title, and asks once
   const course = (title, url) => ({ title, by: 'Makers', url, after: 'Run it.' });
   const asked = [];
   const ask = async ({ check, prompt }) => {
-    assert.equal(prompt, '- Kubernetes\n- Kafka\n- Spark');
+    assert.match(prompt, /^Today is \w+ \d{4}\.\n\n- Kubernetes\n- Kafka\n- Spark$/, 'the day, so that a search finds what is right today, and nothing about the person');
     asked.push(await check({ skills: [{ skill: 'Kubernetes', courses: [course('Learn Kubernetes Basics', 'https://gone.example'), course('Learn Kubernetes Basics', 'https://a.example/k8s')] }, { skill: 'Kafka', courses: [course('Kafka 101', 'https://b.example/kafka')] }] }, 0));
     asked.push(await check({ skills: [{ skill: 'Kafka', courses: [course('Kafka 101', 'https://c.example/kafka')] }] }, 1));
   };
@@ -162,12 +162,16 @@ test('whoever asks about their work has read every answer they gave, wherever th
   put('data/questions.json', { a: kept('skill', 'Have you used Kafka?', { value: 'yes', say: 'Yes', words: 'For the order events' }), b: kept('ended', 'Why did it end?', { value: 'pay', say: 'The pay' }), c: kept('talk', 'Who uses Kite?', { value: 'Nobody yet', say: 'Nobody yet' }) });
   put('data/applications/001.json', { n: '001', at: '2026-01-03', answers: [{ question: 'Do you write Kotlin at work?', answer: 'Every day, and I go below €70,000 for nobody', from_you: true, options: [] }, { question: 'What is your gender?', answer: 'Woman', from_you: true, options: [] }, { question: 'Why us?', answer: 'I wrote this one', options: [] }] });
   put('data/interviews/one.json', { id: 'one', at: '2026-01-04T10:00:00Z', kind: 'practice', turns: [{ question: 'Tell me about the order table', answer: 'The common order table for the shop opens in 2 seconds now' }] });
+  const story = (title, source, result) => `### [Work] ${title}\n**Source:** ${source}\n**S (Situation):** Yours to add\n**A (Action):** I sorted the queue.\n**R (Result):** ${result}\n`;
+  put('interview-prep/story-bank.md', `# Stories\n\n${story('The slow queue', 'Practice: Your projects, one', 'Orders went out by nine')}\n${story('A story of mine', 'Report #001 — Mock Shop — Engineer', 'It grew by half')}`);
   const { prompt, check } = await findMissing(undefined, root, { ask: async (call) => ({ ...call, entries: [], questions: [] }) });
   const told = prompt.match(/<told>\n([\s\S]*)\n<\/told>/)[1];
   for (const words of ['14 of about 40', 'One hard system', 'Asked "Have you used Kafka?" "For the order events"', 'Nobody yet', 'Every day', 'opens in 2 seconds']) assert.ok(told.includes(words), words);
   assert.doesNotMatch(told, /70,000|Woman|I wrote this one|The pay/, 'not what they keep private, nor what I wrote');
   const line = (quote, entry) => check({ entries: [{ section: 'Projects', role: null, title: 'x', entry, facts: [{ fact: 'x', quote }] }], questions: [], page: null });
   assert.equal(line('14 of about 40', '- Moved 14 screens to React'), null);
+  assert.equal(line('Orders went out by nine', '- Sorted the queue, so orders went out by nine'), null, 'a story they told and kept is work they did');
+  assert.doesNotMatch(told, /grew by half|Yours to add/, 'one I wrote from a job is not their words');
   assert.match(line('60 screens', '- Moved 60 screens'), /60 screens/, 'a question of mine is no proof');
   assert.match(line('opens in 2 seconds now', '- Made it open in 2 seconds'), /opens in 2 seconds now/, 'nor what they said in a practice, where they also say what they would do');
   assert.deepEqual(thinLines(readFileSync(path.join(root, 'cv.md'), 'utf8'), told).map(({ line: thin }) => thin).filter((thin) => /order table/.test(thin)), [], 'said in a practice, with its figure');
@@ -181,11 +185,46 @@ test('asks its questions even when GitHub is busy, and takes facts from their an
   const page = (more) => ({ entries: [], questions: [], page: { name: 'kite', lacks: 'It does not say who uses it.', first: 'Say it in one sentence.', ...more } });
   const judged = await proposeEntries({ given: '', from: 'x', wanted: [], pages: [{ name: 'kite', url: 'u', top: 'Reads mail' }] }, root, async ({ check, prompt }) => { assert.match(prompt, /<pages>\n# kite\nReads mail/); return [page(), page({ name: 'lark' }), page({ first: 'Say that it is right 95% of the time.' })].map((made) => check(made)); });
   assert.deepEqual([judged[0], /"lark" is not one/.test(judged[1]), /95/.test(judged[2])], [null, true, true]);
-  const line = (quote, entry) => ({ entries: [{ section: 'Projects', role: null, title: 'Kite', entry, facts: [{ fact: 'x', quote }] }], questions: [] });
-  const ask = async ({ check }) => [check(line('about 40 teams', '- 40 teams use Kite')), check(line('30% faster', '- Made it 30% faster'))];
-  const [fine, wrong] = await proposeFromAnswers([{ question: 'Was it 30% faster?', answer: 'Yes, and about 40 teams use it.' }], root, ask);
-  assert.equal(fine, null);
-  assert.match(wrong, /30%/);
+});
+
+test('a line from what they said claims no more than that, keeps what the old line had, and takes its place on the page', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-said-'));
+  const old = '- Built the order screens in React for the shop';
+  const cv = CV.replace('- Runs Python services', old);
+  writeFileSync(path.join(root, 'cv.md'), cv);
+  const said = [{ question: 'Was it 30% faster?', work: 'Northwind', line: old, answer: 'I helped with it. Maybe 40 people use it. An order took 10 minutes before, now 2.' }];
+  const judge = (entry, quote = 'Maybe 40 people use it', more = {}) => proposeFromAnswers(said, root, async ({ check }) => {
+    const wrong = check({ entries: [{ about: 1, instead: old, section: 'Work Experience', role: null, title: 'x', entry, facts: [{ fact: 'x', quote }], ...more }] });
+    if (wrong) throw new Error(wrong);
+    return { entries: [] };
+  }).then(() => null, ({ message }) => message);
+  assert.equal(await judge('- Helped build the order screens in React for the shop, used by about 40 people'), null);
+  assert.match(await judge('- Helped build the order screens in React, used by 40 people'), /40 as a rough figure/);
+  assert.match(await judge('- Led the order screens in React, used by about 40 people'), /says they led it/);
+  assert.match(await judge('- Helped build the order screens, used by about 40 people'), /leaves out "React"/);
+  assert.match(await judge('- Helped make the React order screens 30% faster', '30% faster'), /30%/, 'the question was mine');
+  assert.match(await judge('- Helped with [x] of the React order screens'), /blank/);
+  assert.match(await judge(`- Helped build the order screens in React ${'for the shop '.repeat(20)}`), /two printed lines/);
+  assert.match(await judge('- Helped build the React order screens', undefined, { instead: '- Built it' }), /not a line of the CV/);
+  assert.equal(hardened('- Cut an order from 10 minutes to 2', said[0].answer), null, 'these two are exact');
+  assert.equal(hardened('- Used by 1,200 people', 'It has 1200 users. Before, around 1200 calls came in.'), null, 'they gave it as exact once');
+  const now = '- Helped build the order screens in React for the shop, used by about 40 people';
+  assert.deepEqual(onPage(firstCv(cv), cv, placeEntry(cv, { section: 'Work Experience', role: null, title: 'x', entry: now, instead: old })).experience[0].bullets, [now.slice(2)]);
+});
+
+test('a line in place of one with bold words stands where that one stood, in bold too', () => {
+  const [old, now] = ['- Built **the order screens**, used by **the shop**', '- Built **the order screens**, used by **about 40 people** in the shop'];
+  const [site, told] = ['- **Kite** (Open Source) -- A site for **3 teams**, in React', '- **Kite** (Open Source) -- A site for **3 teams**, in React, with **80 stars**'];
+  const cv = CV.replace('- Runs Python services', `${old}\n- Runs Python services`).replace('- **Kite** (Open Source) -- A small thing', site);
+  const next = placeEntry(cv, { section: 'Work Experience', role: null, title: 'x', entry: now, instead: old });
+  const page = firstCv(cv);
+  page.experience[0].bullets[0] = old.slice(2);
+  page.projects[0].description = 'A site for **3 teams**, in React';
+  assert.deepEqual(onPage(page, cv, next).experience[0].bullets, [now.slice(2), 'Runs Python services']);
+  assert.deepEqual(onPage(page, cv, placeEntry(cv, { section: 'Projects', role: null, title: 'Kite', entry: told, instead: site })).projects.map(({ description }) => description), ['A site for **3 teams**, in React, with **80 stars**']);
+  assert.equal(onPage(firstCv(cv), cv, next).experience[0].bullets[0], now.slice(2).replaceAll('**', ''), 'a page without bold words stays without');
+  page.experience[0].bullets[0] = 'Made the order screens the shop uses';
+  assert.equal(JSON.stringify(onPage(page, cv, next)), JSON.stringify(page), 'a line in their own words is not said twice');
 });
 
 test('says what worked only once Callback has enough outcomes to compare', async () => {
@@ -206,6 +245,46 @@ test('says what worked only once Callback has enough outcomes to compare', async
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('a researcher keeps numbered papers, a thesis under its degree and dates with a note', () => {
+  const page = firstCv(`# CV -- Leela Example
+
+## Work Experience
+
+### Example Institute -- Pune
+
+**Project Associate**
+Jul 2020 - Jul 2022 (part-time from Aug 2021)
+
+1. Trained a baseline model
+
+### Quiet Works -- Pune
+
+**Engineer**
+A team of 12 that moved to the payments product in 2021
+
+- Built a thing
+
+## Publications & Talks
+
+\\* denotes equal contribution.
+
+1. L. Example\\*, T. Sample\\*. Longer Is Not Better. EMNLP 2025.
+2. L. Example. Lost in the Answer Key. ACL 2025.
+
+- Judging the judges. A talk, 2025.
+
+## Education
+
+- Ph.D., Computational Sciences, Example Institute, Pune (Aug 2021 - Mar 2027 (expected))
+  - Thesis: What Does a Benchmark Measure? Submitted, defence in March 2027.
+- M.Tech., Computer Science, Example University (2018 - 2020), CGPA 9.1/10
+`);
+  assert.deepEqual(page.experience.map(({ dates, bullets }) => [dates, bullets]), [['Jul 2020 - Jul 2022 (part-time from Aug 2021)', ['Trained a baseline model']], ['', ['Built a thing']]]);
+  assert.deepEqual(page.awards.map(({ title }) => title), ['L. Example*, T. Sample*. Longer Is Not Better. EMNLP 2025.', 'L. Example. Lost in the Answer Key. ACL 2025.', 'Judging the judges. A talk, 2025.']);
+  assert.deepEqual(page.education.map(({ title, year, description }) => [title, year, description]), [
+    ['Ph.D., Computational Sciences', 'Aug 2021 - Mar 2027 (expected)', 'Thesis: What Does a Benchmark Measure? Submitted, defence in March 2027.'], ['M.Tech., Computer Science', '2018 - 2020', 'CGPA 9.1/10']]);
 });
 
 test('lays out a saved CV as the first approved one, and gives up when it has no job', () => {
@@ -257,7 +336,7 @@ Jan 2022 - Now
 test('doubt about oneself is left out without a word, and nothing is named twice', () => {
   const copy = '# CV --\n\n## Projects\n\n- **Hostel portal** -- A React portal for complaints\n';
   for (const line of ['i dont know much honestly', 'Honestly, I am just a fresher', "I don't have any experience", 'no internship yet', 'sorry if this is too little']) assert.deepEqual(leftOff(`I made a React portal for hostel complaints\n${line}`, copy), [], line);
-  for (const line of ['I taught chess to school children', 'I never missed a release in Kubernetes', 'I only used Python for scraping']) assert.match(leftOff(line, copy).join(), /^My copy does not have this/, line);
+  for (const line of ['I taught chess to school children', 'I never missed a release in Kubernetes', 'I only used Python for scraping']) assert.match(leftOff(line, copy).join(), /^My copy leaves this out/, line);
   assert.deepEqual(leftOff('I taught chess to school children', copy, ['You taught chess to school children. I had no place for it.']), []);
 });
 
@@ -314,7 +393,7 @@ Cricket, chess
   assert.deepEqual(degree('B.Tech, Computer Science, Example Institute of Technology (2013 - 2017)'), ['B.Tech, Computer Science', 'Example Institute of Technology']);
   assert.deepEqual(degree('Bachelor in Computer Science, Universidade do Exemplo, Campinas (2012 - 2016)'), ['Bachelor in Computer Science', 'Universidade do Exemplo, Campinas']);
   assert.deepEqual([degree('High School Diploma, Springfield'), degree('Self-taught')], [['High School Diploma', 'Springfield'], ['Self-taught', '']]);
-  assert.deepEqual(leftOff(`${cv}\nVolunteer at the library`, cv), ['My copy does not have this. Put it back if it matters: “Volunteer at the library”', 'This stays in your history, and the page I send has no place for it: “I keep data pipelines honest.”, “Shops and a theatre”, “Cricket, chess”']);
+  assert.deepEqual(leftOff(`${cv}\nVolunteer at the library`, cv), ['My copy leaves this out: “Volunteer at the library”. Should I put it back?'], 'and what the page has no place for needs nothing from them');
   assert.deepEqual(leftOff(`${cv}\nTraining and certificates\nWork & Projects:`, cv), leftOff(cv, cv), 'a section has another name in my copy, and nothing is lost');
   const away = (dates) => cv.replace('### Kitebird Labs', `### Full-time care for a parent\n\n**Career break**\n${dates}\n\n### Kitebird Labs`);
   const paused = firstCv(away('November 2023 - June 2026'));
@@ -324,6 +403,16 @@ Cricket, chess
   assert.match(check({ markdown: cv }, 0), /"Freelance web development" has no title/);
   assert.match(check({ markdown: away('November 2023 - Present') }, 1), /has "Since"/, 'an open end would read as the job they have now');
   assert.equal(check({ markdown: cv }, 1), null, 'a CV that never says what the job was called still gets in');
+});
+
+test('a year the CV gives with two digits may stand in full in my copy, and no other year may', async () => {
+  const copy = (dates) => `# CV -- Asha Example\n\n## Work Experience\n\n### Paper Kite Web\n\n**Tester**\n${dates}\n\n- Tested the billing pages`;
+  let check;
+  await importCv("Asha Example\nPaper Kite Web, Tester, Jan'22 \u2013 till date\nTested the billing pages\nB.E. 2014-18, 03/19 first job", async (input) => { check = input.check; });
+  for (const dates of ['Jan 2022 - Present', '2014 - 2018', '03/2019 - Present']) assert.equal(check({ markdown: copy(dates) }, 1), null, dates);
+  assert.match(check({ markdown: copy('Jan 2021 - Present') }, 1), /uses the number 2021/);
+  const lost = (mine) => leftOff("Duration: Jan'22 \u2013 Feb'23, Team size: 6", mine).filter((note) => note.startsWith('My copy leaves this out')).length;
+  assert.deepEqual([lost('**Policy move** (Jan 2022 - Feb 2023; Team size: 6)'), lost('**Policy move** (Team size: 6)')], [0, 1], 'and a line is not lost when only its years are written out');
 });
 
 test('a job with only its length has that as its dates, and one with no time at all is asked about', () => {

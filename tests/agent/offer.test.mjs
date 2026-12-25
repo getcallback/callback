@@ -7,25 +7,37 @@ import test from 'node:test';
 const root = process.env.CALLBACK_ROOT = mkdtempSync(path.join(tmpdir(), 'callback-offer-'));
 test.after(() => rmSync(root, { recursive: true, force: true }));
 mkdirSync(path.join(root, 'config'));
-writeFileSync(path.join(root, 'config', 'profile.yml'), "location: { country: India }\ncompensation: { minimum: 36 LPA }\ncover_letter: { notice_period_days: 60 }\n");
+writeFileSync(path.join(root, 'config', 'profile.yml'), "location: { country: India, city: 'Pune, Mumbai' }\ncompensation: { minimum: 36 LPA }\ncover_letter: { notice_period_days: 60 }\n");
 const { moreTime, payToAsk, readOffer, reasonToGive, replyWithReason, shortfall, withReason } = await import('../../agent/offer.mjs');
 
 test('an offer is read with the rules of their country, and the reply never gives their limit away', async () => {
   let asked;
-  const read = (reply, quote = 'You repay the bonus') => readOffer({
+  const read = (reply, quote = 'You repay the bonus', questions_for_them = [], summary = 'x') => readOffer({
     company: 'Lumen Labs', title: 'Engineer', stated: '₹50 to 65 lakh', offer: 'Fixed pay is 45 LPA. You repay the bonus if you leave.',
-    ask: async (given) => { asked = given; const data = { summary: 'x', clauses: [{ says: 'You pay it back.', quote }], reply }; return { ...data, wrong: given.check(data) }; },
+    ask: async (given) => { asked = given; const data = { summary, clauses: [{ says: 'You pay it back.', quote }], promised: [], reply, settle: [], questions_for_them, lawyer_questions: [] }; return { ...data, wrong: given.check(data) }; },
   });
   assert.equal((await read('Thank you.')).wrong, null);
   assert.equal((await read('Subject: The offer\n\nDear Noor,\nThank you.')).reply, 'Dear Noor,\nThank you.', 'it answers their email, so it has no subject');
   assert.match(asked.system, /<market_rules>[\s\S]*CTC is not take-home pay/);
   assert.match(asked.prompt, /their last day where they work now is \d{4}-/);
   assert.match((await read('I would take 36 lakh.')).wrong, /private pay/);
+  assert.match((await read('Thank you.', undefined, ['Can you go above 36 lakh?'])).wrong, /private pay/, 'they ask the company these too');
   assert.match((await read('Thank you.', 'You repay it all twice')).wrong, /not in the/);
   assert.match((await read('Could you move the 26 December deadline to a week later?')).wrong, /another day to answer by/);
   assert.match((await read('Could you do ₹4.5 crore?')).wrong, /`reply` says ₹4\.5 crore, which is not in what you were given/);
   assert.equal((await read('Is the ₹45,00,000 fixed?')).wrong, null, 'the same amount, written another way');
   assert.equal((await read('Your post said ₹50 to 65 lakh. Could we meet inside that range?')).wrong, null, 'the range in their own post can be quoted');
+  assert.match((await read('Thank you.', undefined, [], 'The fixed pay is ₹45 lakh, which is ₹5 lakh under their post.')).wrong, /`summary` says ₹5 lakh, which is not in what you were given/, 'a sum of mine is refused wherever they read it');
+  assert.match(asked.system, /<their_voice>[\s\S]*<\/their_voice>\n\n<negotiation_script>/, 'the reply is written as they write');
+  assert.doesNotMatch(asked.schema.required.join(), /pay/, 'the pay is taken apart once, by the step whose sums code does');
+});
+
+test('an offer is held against the place in the post and the cities they look in', async () => {
+  let asked;
+  const data = { summary: 'x', clauses: [], promised: [], reply: 'Your post said Pune, 2 days a week. Can the offer say that?', settle: [], questions_for_them: [], lawyer_questions: [] };
+  await readOffer({ company: 'Lumen Labs', title: 'Engineer', offer: 'You will work in Gurugram.', place: 'Pune, 2 days a week in the office', ask: async (given) => { asked = given; return data; } });
+  assert.match(asked.prompt, /Their post said the job is here: Pune, 2 days a week in the office\. The engineer looks for work in: Pune, Mumbai\./);
+  assert.equal(asked.check(data), null);
 });
 
 test('every letter to a company asks for one figure: what they named to it, or what I told them, and never less', async () => {
@@ -39,7 +51,7 @@ test('every letter to a company asks for one figure: what they named to it, or w
   assert.match(named('', found).words, /^₹\d+ lakh fixed a year$/, 'what I told them to say');
   assert.equal(named('55 lakh', found).words, '₹55 lakh', 'their own word goes first');
   assert.notEqual(named('36 lakh', found).low, 3_600_000, 'the least they would take is never what I ask for');
-  const wrong = async (reply) => { let said; await readOffer({ company: 'Lumen Labs', title: 'Engineer', offer: 'Fixed pay is 48 LPA. Joining bonus 4 lakh.', asks: named('55 lakh'), ask: async ({ prompt, check }) => { said = prompt; const data = { summary: 'x', clauses: [], reply }; return { ...data, wrong: check(data) }; } }).then((made) => { reply = made.wrong; }); assert.match(said, /They ask this company for ₹55 lakh\./); return reply; };
+  const wrong = async (reply) => { let said; await readOffer({ company: 'Lumen Labs', title: 'Engineer', offer: 'Fixed pay is 48 LPA. Joining bonus 4 lakh.', asks: named('55 lakh'), ask: async ({ prompt, check }) => { said = prompt; const data = { summary: 'x', clauses: [], promised: [], reply, settle: [], questions_for_them: [], lawyer_questions: [] }; return { ...data, wrong: check(data) }; } }).then((made) => { reply = made.wrong; }); assert.match(said, /They ask this company for ₹55 lakh\./); return reply; };
   assert.match(await wrong('Could the fixed pay be ₹50 lakh?'), /it names ₹50 lakh, and the figure they ask this company for is ₹55 lakh/);
   assert.equal(await wrong('The offer has ₹48 lakh fixed and a ₹4 lakh bonus. Could the fixed pay be ₹55 lakh?'), null);
 });

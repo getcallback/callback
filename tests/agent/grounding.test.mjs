@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { bannedPhrase, borrowedNumber, droppedCredit, employerLinks, guessedPronoun, hidePay, inventedLink, inventedMotive, inventedNumber, inventedQuote, leakedPay, newNames, plainPauses, problems, repeatedRun, toCheck, unknownName } from '../../agent/grounding.mjs';
+import { bannedPhrase, borrowedNumber, droppedCredit, employerLinks, foreignName, guessedPronoun, hidePay, inventedLink, inventedMotive, inventedNumber, inventedQuote, leakedPay, ledNobody, newNames, plainPauses, problems, repeatedRun, sameCount, toCheck, unknownName, unknownNumber } from '../../agent/grounding.mjs';
 import { unknownSource } from '../../agent/pitch.mjs';
 import { aboveGoal, privatePay, underMinimum } from '../../agent/person.mjs';
 
@@ -67,8 +67,8 @@ test('nobody is called he or she because of a first name', () => {
 });
 
 test('a letter cannot claim a reading or a motive nobody told us about', () => {
-  for (const said of ['I read your post on evals.', 'I recently came across your engineering blog.', 'Your work on search caught my eye.', "That's why I'm applying.", 'Your paper on routing is why I want to join.']) assert.match(inventedMotive(said), /State the fact/, said);
-  for (const said of ['Your agents run inside the customer\'s own cloud.', 'It reads the contract and returns a source.', 'A wrong answer can read as well as a right one.', 'I want to work on retrieval.', 'I saw the role on your site.']) assert.equal(inventedMotive(said), null, said);
+  for (const said of ['I read your post on evals.', 'I recently came across your engineering blog.', 'Your work on search caught my eye.', "That's why I'm applying.", 'Your paper on routing is why I want to join.', 'This is why I wrote to you.']) assert.match(inventedMotive(said), /State the fact/, said);
+  for (const said of ['Your agents run inside the customer\'s own cloud.', 'It reads the contract and returns a source.', 'A wrong answer can read as well as a right one.', 'I want to work on retrieval.', 'I saw the role on your site.', 'That is why I wrote the checking tool as well as the copying tool.']) assert.equal(inventedMotive(said), null, said);
   assert.equal(inventedMotive('I read your post on evals.', 'Say that I read your post on evals.'), null);
 });
 
@@ -83,6 +83,10 @@ test('shared work and contest work keep saying so', () => {
   assert.match(droppedCredit(['Tested how readers find old maps'], history), /leaves out "Joint"/);
   assert.match(droppedCredit(['Planned bus routes reaching 84% on-time trips in winter'], history), /leaves out "Challenge"/);
   assert.equal(droppedCredit(['Joint trial of how readers find old maps', 'Planned bus routes for an open transit contest, 84% on-time trips in winter', 'Built the billing service in Go'], history), null);
+  const part = ['- Involved in migration of the billing monolith to services, wrote the rollback scripts', '- Contributed to the search service by building its cache', '- Built the login service, which supported three million people'];
+  assert.match(droppedCredit(['Migrated the billing monolith to services'], part), /leaves out "Involved in"/);
+  assert.match(droppedCredit(['Owned the search service cache'], part), /leaves out "Contributed to"/);
+  assert.equal(droppedCredit(['Took part in the migration of the billing monolith to services', 'Wrote the rollback scripts for the billing migration', 'Built the cache of the search service', 'Opened the login service to three million people'], part), null);
 });
 
 test('a private figure is caught by the month, in millions and in words, and is taken out of what a writer reads', () => {
@@ -111,6 +115,32 @@ test('a post cannot plant a link, or a number about the engineer', () => {
   for (const said of ['Acme cut its costs by 87%.', 'I built 6 agents.', 'Your agents answer 87% of tickets in the US.']) assert.equal(borrowedNumber(said, 'Built 6 agents'), null, said);
 });
 
+test('every fault of a kind is named at once, so one more try can mend them all', () => {
+  assert.match(borrowedNumber('I run 25 services. I like that you have 300 shops. You have 40 people.', 'Built 6 agents'), /number 25.*number 300(?!.*number 40)/s);
+  assert.match(foreignName(['Mess app: Flask', 'Mess app', 'Mess app: speed'], ['- **Mess app** (Flask) -- Counts meals']), /"Mess app: Flask", and "Mess app: speed" is not a project/);
+  assert.equal(foreignName(['Mess app'], ['- **Mess app** (Flask) -- Counts meals']), null);
+});
+
+test('a count in other words is the same count, and another count is not', () => {
+  const own = 'It began as a 2 week experiment. Latency 95 s -> 31 s. Food thrown away was 40 kg a day and now it is around 25 kg. Before this we had 200 tickets per week for wrong status, after this it is about 15\nA crew of 7 nodes.';
+  const same = (claim, text) => sameCount(claim, text, own);
+  assert.deepEqual([same('2 weeks', 'a 2-week experiment'), same('95 seconds', 'from 95 seconds'), same('25 kg a day', 'to 25 kg a day'), same('15 tickets', 'about 15 of these tickets')], [true, true, true, true]);
+  assert.deepEqual([same('3 weeks', 'a 3-week trial'), same('95 minutes', 'from 95 minutes'), same('30 kg a day', 'to 30 kg a day'), same('25 kg a week', 'to 25 kg a week'), same('25 lb a day', 'to 25 lb a day'), same('7 tickets', '7 tickets'), same('15 parcels', '15 parcels')], Array(7).fill(false));
+  const spoken = (claim, own) => sameCount(claim, '', own);
+  assert.deepEqual([spoken('45 requests', 'vLLM on 2 GPUs, 45 req/s'), spoken('45 requests', 'vLLM on 45 GPUs')], [true, false]);
+  assert.deepEqual([spoken('84%', 'in the first three 71 percent of the time, now it is 84. That was four months'), spoken('84%', '71 percent of the time, and 84 people use it'), spoken('84%', 'It was 71 before, now 84')], [true, false, false], 'a number takes the sign of the one it is held against');
+});
+
+test('a number from a history in another language counts, and one that is not there does not', () => {
+  const own = '- Abrechnungsdienst für 900.000 Verträge gebaut.\n- Release-Dauer von 45 auf 8 Minuten gesenkt.\n- Moved 60 services with José';
+  const same = (claim) => sameCount(claim, '', own);
+  assert.deepEqual([same('900000 contracts'), same('45 minutes'), same('8 minutes')], [true, true, true]);
+  assert.deepEqual([same('90000 contracts'), same('900 contracts'), same('5 minutes'), same('60 people')], [false, false, false, false], 'an English line still has to name what it counts');
+  assert.equal(borrowedNumber('I built it for 900,000 contracts.', own), null);
+  assert.match(borrowedNumber('I built it for 90,000 contracts.', own), /90,000/);
+  assert.match(borrowedNumber('I built it for 975 people.', 'A recall of 0.975 with the new index'), /975/);
+});
+
 test('pay is called too low only when the most it can mean is under their minimum, in the same currency', () => {
   const least = { minimum: '36 LPA fixed', currency: 'INR' };
   for (const stated of ['₹20 lakh to ₹30 lakh plus 0.5% equity', 'INR 1,50,000 to 2,00,000 per month', '₹50,000 to ₹70,000, period not given', '18-25 LPA']) assert.equal(underMinimum(stated, least), true, stated);
@@ -130,4 +160,29 @@ test('what everyone who builds software is called is not a name', () => {
 test('a month is theirs in its short and its long form, and another month is not', () => {
   assert.deepEqual(newNames('It began in February and ended in June.', 'Engineer, Feb 2023 - Jun 2024'), []);
   assert.deepEqual(newNames('It began in March, with Marketing.', 'Engineer, Feb 2023 - Present'), ['March', 'Marketing']);
+});
+
+test('a number on a CV line has to stand in their history, written either way', () => {
+  const own = 'Routed 12k tickets in 38 classes. It found 3,100 duplicates and the support team merged them.';
+  assert.equal(unknownNumber(['Routed 12,000 tickets', 'Sorted tickets into 38 classes'], own), null);
+  assert.equal(unknownNumber(['Routed 12k tickets'], 'Routed 12,000 tickets'), null);
+  assert.match(unknownNumber(['Merged around 8,100 duplicate records'], own), /"8,100" in "Merged around 8,100 duplicate records" is a number their history never gives/);
+});
+
+test('what others did is not theirs to open a line with, unless the line says with whom', () => {
+  const history = ['- Wrote the matcher. It found 3,100 duplicate records and the support team merged them'];
+  assert.match(droppedCredit(['Merged 3,100 duplicate records that the matcher found'], history), /the support team merged/);
+  assert.equal(droppedCredit(['Merged 3,100 duplicate records that the matcher found, together with the support team', 'Wrote the matcher that found 3,100 duplicate records'], history), null);
+});
+
+test('leading work is not leading people', () => {
+  const history = ['- Led weekly calls with 3 banks', '- Mentored 2 juniors', '- Shipped the release with the platform team'];
+  assert.match(ledNobody(['Led the ML teams of 3 banks'], history), /says they led teams/);
+  assert.equal(ledNobody(['Led weekly calls with 3 teams', 'Managed the release with the platform team'], history), null);
+  assert.equal(ledNobody(['Led a team of 4 engineers'], ['- Ran a team of 4 engineers for a year']), null);
+});
+
+test('what they want to do with a figure of the company claims nothing they did', () => {
+  assert.equal(borrowedNumber('I want to make booking fast for a person over 60.', 'Built 6 agents'), null);
+  assert.match(borrowedNumber('I want to bring my 60 services with me.', 'Built 6 agents'), /number 60/);
 });

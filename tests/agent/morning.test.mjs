@@ -22,6 +22,7 @@ test('the alert is one sentence, about the most urgent thing', () => {
   assert.equal(alertText({ next: interview, newJobs, said: [interview.title] }), 'One new job is worth your time: Sol.', 'said once is enough');
   assert.deepEqual([alertText({ next: quiet, ready, away: true }), alertText({ next: interview, ready, away: true })], [null, interview.title], 'a break is left alone');
   const out = alertText({ next: quiet, newJobs, signedOut: true });
+  assert.equal(alertText({ next: { kind: 'first', title: 'Lumen waits for Claude.' }, signedOut: true }), out, 'work half done does not hide that they have to sign in');
   assert.match(out, /signed out/);
   assert.equal(alertText({ next: quiet, signedOut: true, said: [out] }), null, 'and that is said once too');
 });
@@ -30,7 +31,7 @@ test('a Mac that has just woken up gets time to come online, and one that stays 
   let tries = 0;
   await online({ find: async () => { tries += 1; if (tries < 3) throw new Error('ENOTFOUND'); }, everyMs: 1 });
   assert.equal(tries, 3);
-  await assert.rejects(online({ find: async () => { throw new Error('ENOTFOUND'); }, everyMs: 1, forMs: 5 }), /is not online/);
+  await assert.rejects(online({ find: async () => { throw new Error('ENOTFOUND'); }, everyMs: 1, forMs: 5 }), /cannot reach Claude/);
 });
 
 test('a company they follow whose jobs all went is worth a line, a busy board is not', () => {
@@ -78,6 +79,9 @@ test('a new Mac account has no LaunchAgents folder yet, and the morning run make
   Object.assign(process.env, { HOME: home, PATH: home }); // only the stand-in can be found, never this Mac's own
   await install(path.join(home, 'callback'));
   assert.equal(schedule(path.join(home, 'callback')).installed, true);
+  writeFileSync(path.join(home, 'launchctl'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  await assert.rejects(install(path.join(home, 'callback')), /still off\. Restart your Mac/, 'said in words, and not as the command that failed');
+  assert.equal(schedule(path.join(home, 'callback')).installed, false, 'what the Mac refused is not shown as on');
 });
 
 test('the last run is read back', (t) => {

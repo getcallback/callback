@@ -23,4 +23,9 @@ test('a task gets only the part it needs', () => {
   const study = marketRules('study', from('India'));
   assert.match(study, /CTC is not take-home pay/);
   assert.doesNotMatch(study, /Negotiation scripts/);
+  const read = (years_of_experience) => marketRules('read', { ...from('India'), candidate: { years_of_experience } });
+  assert.match(read(4), /For every Indian posting[\s\S]*Experience band/);
+  assert.doesNotMatch(read(4), /Freshers|Relieving letter/);
+  assert.match(read(0), /Batch eligibility/);
+  assert.doesNotMatch(read(0), /Experience band/);
 });

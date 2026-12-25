@@ -193,3 +193,13 @@ test('once they have signed, every other company has one next step, and Today sa
   assert.equal(screen.next.title, 'Agree on a later start with Lumen Labs first.');
   assert.deepEqual(screen.waiting.map((entry) => [entry.company, entry.kind]).sort(), [['Oakline Health', 'withdraw'], ['Paperlantern', 'withdraw']]);
 });
+
+test('on the last day to resign Today says today, and a plan is only ready once it is written', () => {
+  const says = (settled) => screenNow({ applications: loadApplications(root, { today: settled, followUps: new Map() }), jobs: [], now: Date.parse(`${settled}T10:00`) }, root).next;
+  tracker([7, 'Lumen Labs', 'Hired']);
+  person({ days: 60, start: '2027-04-01' });
+  assert.equal(says('2027-01-29').title, 'Resign from Kitebird Labs today.');
+  assert.match(says('2027-01-28').title, /^Resign from Kitebird Labs by /);
+  person({ days: 0, jobs: [], start: '2027-04-01' });
+  assert.match(says('2027-01-28').why, /^I can write you a plan/);
+});

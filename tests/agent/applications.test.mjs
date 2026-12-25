@@ -23,6 +23,7 @@ test('the next step names what is missing and never pushes a weak match', () => 
   assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.5 }), 'Check it and apply');
   assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.1, doubt: true }), 'Read what I would check first');
   assert.equal(nextStep({ stage: 'looked', status: 'Evaluated', score: 4.1, doubt: true }), 'Decide: apply or skip');
+  assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.2, doubt: true, skip: true }), 'Decide: apply or skip', 'the study can say skip above 4.0 too');
   assert.equal(nextStep({ stage: 'applied', status: 'Applied' }), 'Wait, then follow up');
   assert.equal(nextStep({ stage: 'applied', status: 'Applied', due: 'follow_up' }), 'Follow up');
   assert.equal(nextStep({ stage: 'applied', status: 'Responded', due: 'reply' }), 'Reply to them');
@@ -65,6 +66,9 @@ test('two listings of one opening are one job that either link opens, and a newe
   assert.equal(jobs.length, 1);
   assert.deepEqual([...jobs[0].ids].sort(), [jobId(a), jobId(b)].sort());
   assert.deepEqual([jobs[0].tracked, viewOf(jobs[0])], [null, 'best']);
+  // Put up after they applied, and before the no: it is the one that said no.
+  writeFileSync(path.join(root, 'data', 'status-log.tsv'), '1\t2026-03-05\tInterview\tRejected\tset-status\n');
+  assert.equal(loadJobs(root)[0].tracked?.status, 'Rejected');
   row('Applied', '2026-01-10');
   assert.equal(viewOf(loadJobs(root)[0]), 'applied');
 });
@@ -201,6 +205,8 @@ test('once a job is studied, its reasons, its catch, its place and its questions
   assert.equal(loadApplications(root, { today: '2026-01-05', jobs: [job] })[0].rescored, job.rescored);
   saveKit('001', (kit) => ({ evaluation: { ...kit.evaluation, before: { score: 3.9, fit: { ...fit, level: 1 }, dealbreakers: [] } } }), root);
   assert.match(loadJobs(root, { now: new Date('2026-01-05T12:00') })[0].rescored.words, /^I gave this 3\.9 the last time I weighed it, and I give it 4\.4 now\.$/);
+  saveKit('001', (kit) => ({ evaluation: { ...kit.evaluation, fit: { ...kit.evaluation.fit, company: 2.5 }, fit_why: { ...kit.evaluation.fit_why, company: 'People who work there give it 2.5 of 5.' } } }), root);
+  assert.equal(loadJobs(root, { now: new Date('2026-01-05T12:00') })[0].read.top_worry, 'It is a lead role, one step above yours. People who work there give it 2.5 of 5.', 'a poor employer is said however little it weighs');
 });
 
 /** The job list of a folder that holds these posts, and what the tracker, the notes and the avoid list say. */
@@ -242,6 +248,31 @@ test('a place names each city once, and leaves out notes in brackets', (t) => {
   assert.equal(jobsIn(t, [['https://a.example/1', 'Acme', 'verified', 'Shaikpet, Telangana'], ['https://a.example/2', 'Acme', 'verified', 'Pune']])[0].place, 'Shaikpet, Telangana or Pune');
 });
 
+test('what they told me about a job, and the least they take, count on every screen', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-word-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data', 'applications'), { recursive: true });
+  const url = 'https://a.example/1';
+  writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-01-02 | Acme | AI Engineer | 4.6/5 | Evaluated |  | [001](reports/001.md) |  | ${url} |\n`);
+  const doubt = (about) => ({ decision: 'Apply', legitimacy: { tier: 'Proceed with Caution', signals: [], doubt: about && { about, what: 'Something to check.' } } });
+  const says = (job, evaluation = doubt(null)) => {
+    saveKit('001', { url, evaluation, cv: {}, letter: 'Hello', decided: job.decided }, root);
+    const [{ next, found }] = loadApplications(root, { today: '2026-01-05', jobs: [{ ids: [jobId(url)], trust: { verdict: 'verified', reasons: [] }, ...job }] });
+    return [next, found];
+  };
+  const check = 'Read what I would check first';
+  assert.deepEqual(says({}), ['Check it and apply', null]);
+  assert.deepEqual(says({ trust: { verdict: 'fake', reasons: ['You told me it is not real'] } }), [check, 'You told me it is not real.']);
+  assert.deepEqual(says({ avoided: true }), [check, 'You asked me to avoid this company.']);
+  assert.deepEqual(says({ said: 'not_them', trust: { verdict: 'check', reasons: ['You told me it is not from Acme'] } }), [check, 'You told me it is not from Acme.'], 'what I wrote names the wrong company');
+  assert.deepEqual(says({ read: { pay_below_floor: true } }), [check, 'It pays less than the lowest you told me you would take.']);
+  assert.deepEqual(says({ avoided: true, decided: 'send' }), ['Check it and apply', null], 'they read it and want it anyway');
+  // "It is still open" and "it is real" each settle the doubt they answer, and not the other one.
+  assert.deepEqual([says({ said: 'open' }, doubt('closed'))[0], says({ said: 'real' }, doubt('employer'))[0], says({ said: 'open' }, doubt('employer'))[0]], ['Check it and apply', 'Check it and apply', check]);
+  const passed = { read: { closes_on: '2026-01-04' } };
+  assert.deepEqual([says(passed)[0], says({ ...passed, said: 'open' })[0]], ['Check that it is still open', 'Check it and apply']);
+});
+
 test('one company sees one application at a time: the one sent, or else the best one written', (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'cb-same-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -257,6 +288,11 @@ test('one company sees one application at a time: the one sent, or else the best
   saveKit(2, { first: true }, root);
   put('Applied');
   assert.deepEqual(after(), { 1: null, 2: ['1', true], 3: null }, 'one that has gone out still leads');
+  // The weaker one closes tomorrow. It stands first in the list, and the best one still leads.
+  put('Evaluated');
+  saveKit(2, { first: undefined }, root);
+  const jobs = [{ ids: [jobId(loadApplications(root).find(({ n }) => n === '1').url)], trust: { verdict: 'verified', reasons: [] }, closing: 'Closes tomorrow' }];
+  assert.deepEqual(loadApplications(root, { today: '2026-01-05', jobs }).map((entry) => [entry.n, entry.after?.n ?? null]).slice(0, 2), [['1', '2'], ['2', null]]);
 });
 
 test('the offer that runs out first is first, and one that ran out or names no day comes after', (t) => {

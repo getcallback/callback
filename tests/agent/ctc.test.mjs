@@ -34,6 +34,12 @@ test('one fixed figure without PF gives a range, and says why', () => {
   assert.match(month.assumed.join(' '), /does not mention PF.*Basic pay is half/s);
 });
 
+test('a pension share without a figure is guessed by the rule of India only there', () => {
+  const lines = [line('fixed', 172_000), line('employer_pf', null, 'on top')];
+  assert.equal(packageSums(offer({ currency: 'USD', lines }), day).whole, 172_000, 'a 401(k) match of "up to 4%" is no 12% of half the salary');
+  assert.equal(packageSums(offer({ lines }), day).whole, 172_000 + 0.12 * 86_000);
+});
+
 test('their PF inside one figure with other benefits is not taken from the fixed pay again', () => {
   const { month } = packageSums(offer({ lines: [line('fixed', 3_800_000), line('basic', 1_520_000), { ...line('benefit', 300_000, 'in total'), name: 'Employer PF, gratuity and insurance' }] }), day);
   // By hand: 38,00,000 less 75,000 is taxed 3,00,000 up to 24 lakh and 30% of the 13,25,000 above it, so 6,97,500, and 7,25,400 with 4% cess.
@@ -134,4 +140,5 @@ test('a new version of an offer says what is better, what is worse, what is new 
   const joining = (amount, quote) => ({ text: quote, clauses: [], promised: [], package: offer({ once: [{ name: 'Joining bonus', amount, quote }] }) });
   const paidOnce = (a, b) => offerChanges(a, b).find(({ what }) => what === 'Paid once');
   assert.deepEqual(paidOnce(joining(5e5, 'Joining bonus ₹5,00,000'), joining(1e4, 'Joining bonus $10,000')), { what: 'Paid once', why: '$10,000. It was ₹5 lakh. They are in two currencies, so I do not say which is more.', state: 'Different' });
+  assert.deepEqual(paidOnce(joining(1e4, 'Joining bonus $10,000'), joining(12e3, 'Joining bonus $12,000')), { what: 'Paid once', why: '$12,000. It was $10,000.', state: 'Better' }, 'both in dollars beside a pay in rupees');
 });

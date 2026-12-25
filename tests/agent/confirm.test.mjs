@@ -97,7 +97,8 @@ test('a job the person brings is read once, found at the employer, and refused w
   const said = (input, over = {}) => addJob(input, { ...with_, ...over }).then(() => '', (err) => err.message);
   assert.match(await said({ url: 'https://www.linkedin.com/jobs/view/1' }), /LinkedIn does not let software read/);
   assert.match(await said({ url: 'https://a.example/1' }, { open: async () => ({ closed: 'gone' }) }), /has closed/);
-  assert.match(await said({ url: 'https://a.example/1' }, { open: async () => ({}) }), /could not read that page/);
+  assert.match(await said({ url: 'https://a.example/1' }, { open: async () => ({}), reach: async () => true }), /could not read that page/);
+  assert.match(await said({ url: 'https://a.example/1' }, { open: async () => ({}), reach: async () => false }), /no internet connection/);
   assert.match(await said({ url: 'https://a.example/1' }, { ask: async () => ({ ...reading, one_job: false }) }), /is not one job post/);
   assert.match(await said({ text: 'AI Engineer' }), /whole post,/);
 });

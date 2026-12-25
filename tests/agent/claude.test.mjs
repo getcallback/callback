@@ -37,11 +37,21 @@ test('a rejected answer is asked again with the reason', async () => {
   assert.match(seen[1].input, /<your_last_answer>\n\{"n":1\}/);
 });
 
+test('only Claude being away is worth a wait, and an answer that failed a check goes back at once', async () => {
+  const waits = [];
+  const sleep = async (ms) => { waits.push(ms); };
+  const busy = { is_error: true, result: 'Overloaded' };
+  await ask([good({ n: 1 }), good({ n: 1 }), good({ n: 2 })], { sleep, check: (d) => (d.n === 1 ? 'n must be 2.' : null) });
+  assert.deepEqual(waits, []);
+  await ask([busy, busy, good({ n: 2 })], { sleep });
+  assert.deepEqual(waits, [2_000, 8_000]);
+});
+
 test('an empty shape counts as nothing, whatever the field is, and code and real words stay', async () => {
   const text = { type: 'string' };
   const maybe = { type: ['string', 'null'] };
   const schema = { properties: { wrong: maybe, proof: maybe, note: maybe, answer: text, code: maybe, rate: maybe, items: { items: text }, story: { anyOf: [{ type: 'null' }, { properties: { title: text, part: text } }] }, rows: { items: { properties: { name: text, why: maybe } } } } };
-  const reply = { wrong: '[]', proof: '{"_": null}', note: 'None.', answer: 'None', code: '[]', rate: '₹', items: ['{}', 'one', ''], story: { title: 'null', part: '' }, rows: [{ name: 'a', why: '[null]' }] };
+  const reply = { wrong: '[]', proof: '{"_": null}', note: 'None.', answer: 'None', code: '[]', rate: '₹', items: ['{}', 'one', '', '{"$null": true}'], story: { title: 'null', part: '' }, rows: [{ name: 'a', why: '[null]' }] };
   assert.deepEqual(await ask([good(reply)], { schema, exact: ['code'] }), { wrong: null, proof: null, note: null, answer: 'None', code: '[]', rate: '₹', items: ['one', ''], story: null, rows: [{ name: 'a', why: null }] });
 });
 
@@ -71,11 +81,11 @@ test('a used-up account stops at once and says when it comes back', async () => 
 
 test('no connection is said at once, and one that goes halfway stops the work', async () => {
   const seen = [];
-  await assert.rejects(ask([good({})], { reach: async () => false }, seen), /could not reach Claude/);
+  await assert.rejects(ask([good({})], { reach: async () => false }, seen), /cannot reach Claude/);
   assert.equal(seen.length, 0, 'nothing was started and nothing was asked again');
   const answers = [true, false, true, false, false, false];
   const quick = { reach: async () => answers.shift(), everyMs: 1, againMs: 1 };
-  await assert.rejects(whileOnline((signal) => new Promise((_, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); }), quick), (err) => err.offline && /could not reach Claude/.test(err.message));
+  await assert.rejects(whileOnline((signal) => new Promise((_, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); }), quick), (err) => err.offline && /cannot reach Claude/.test(err.message));
   assert.equal(answers.length, 0, 'one miss is not enough');
   assert.equal(await whileOnline(async () => 'done', { reach: async () => true }), 'done');
 });

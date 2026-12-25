@@ -62,5 +62,7 @@ test('a number their history holds in other words is not doubted, and one it doe
   assert.deepEqual(await doubts('I led 48 people.'), ['48 people']);
   assert.deepEqual([await doubts('One file took about 25 minutes before.'), await doubts('One file took about 35 minutes before.')], [[], ['35 minutes']], 'they typed "25 min"');
   assert.deepEqual(await doubts('It took 640 minutes by hand.'), ['640 minutes']);
+  writeFileSync(path.join(root, 'cv.md'), '# Tara Quill\n\n## Experience\n\n### Kitebird Labs\n\n- Read 30 SEC reports a week, and answered 12 HR questions a day\n');
+  assert.deepEqual([await doubts('It took 30 seconds.'), await doubts('I read 30 SEC reports a week.')], [['30 seconds'], []], 'the SEC is no unit of time');
   assert.deepEqual(await doubts('Your studio does CAD and 3D engineering work for clients, on the 2nd floor for customers.'), [], 'neither is a count');
 });

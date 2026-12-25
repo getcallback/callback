@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ClaudeLimitError } from '../../agent/claude.mjs';
-import { addWork, listWork, NO_LINE, reasonFor, removeWork, restWork, runQueue, seePages, seeWork, stopWork, waitFor, wakeWork, WorkBusyError } from '../../agent/work.mjs';
+import { awayIn, BUSY, ClaudeLimitError, MISSING, OUT } from '../../agent/claude.mjs';
+import { NO_LINE } from '../../agent/online.mjs';
+import { addWork, listWork, reasonFor, removeWork, restWork, runQueue, seePages, seeWork, stopWork, waitFor, wakeWork, watchWork, WorkBusyError } from '../../agent/work.mjs';
 
 function scratch(t) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'callback-work-'));
@@ -38,23 +39,100 @@ test('a used-up account keeps the work waiting, and the next run finishes it', a
   assert.ok(listWork(root).every((i) => i.status === 'done'));
 });
 
-test('work that loses the connection goes on when it is back, and says what it waits for', async (t) => {
+test('no connection, a busy Claude and no Claude Code are waited for like a used-up account, and what was read is not read again', async (t) => {
+  const root = scratch(t);
+  for (const said of [NO_LINE, BUSY, MISSING, OUT]) {
+    const pages = [];
+    addWork({ kind: 'find', subject: said }, root);
+    const work = async ({ kept }, step) => { pages.push(kept?.pages ?? 0); step('Reading', { pages: 40 }); if (pages.length === 1) throw awayIn(said); };
+    await runQueue(work, root, { idleMs: 1 });
+    assert.deepEqual([listWork(root)[0].status, listWork(root)[0].error], ['waiting', said]);
+    await runQueue(work, root, { idleMs: 1 });
+    assert.deepEqual([listWork(root)[0].status, pages, 'held' in listWork(root)[0]], ['done', [0, 40], false], said);
+  }
+});
+
+test('a Claude that is busy all night is not asked for ever, and a refusal is marked as final', async (t) => {
   const root = scratch(t);
   addWork({ kind: 'cv', subject: 'a' }, root);
-  const gone = () => { throw Object.assign(new Error('I could not reach Claude.'), { offline: true }); };
-  let [tries, said] = [0, null];
-  await runQueue(async () => { tries += 1; if (tries === 3) { said = listWork(root)[0]; return { fine: true }; } return gone(); }, root, { idleMs: 5, lineMs: 5 });
-  assert.deepEqual([said.status, said.step], ['running', NO_LINE]);
-  assert.equal(listWork(root)[0].status, 'done');
-
-  const pages = [];
-  addWork({ kind: 'find', subject: 'all' }, root);
-  await runQueue(async ({ kept }, step) => { pages.push(kept?.pages ?? 0); step('Reading', { pages: 40 }); return pages.length > 1 ? {} : gone(); }, root, { idleMs: 5, lineMs: 5 });
-  assert.deepEqual(pages, [0, 40], 'what was read is not read again');
-
+  let tries = 0;
+  while (listWork(root)[0].status !== 'failed') await runQueue(async () => { tries += 1; throw awayIn(BUSY); }, root, { idleMs: 1 });
+  assert.deepEqual([tries, listWork(root)[0].final], [11, undefined]);
   addWork({ kind: 'cv', subject: 'a' }, root);
-  await runQueue(gone, root, { idleMs: 5, lineMs: 1 });
-  assert.deepEqual([listWork(root)[0].status, listWork(root)[0].error], ['failed', 'I could not reach Claude.'], 'not for ever');
+  await runQueue(async () => { throw Object.assign(new Error('No.'), { final: true }); }, root, { idleMs: 1 });
+  assert.equal(listWork(root)[0].final, true);
+});
+
+test('work that ends the worker each time is left after three times, and says so', async (t) => {
+  const root = scratch(t);
+  const { id } = addWork({ kind: 'cv', subject: 'a' }, root);
+  const file = path.join(root, 'data', 'work', `${id}.json`);
+  let begun = 0;
+  for (let i = 0; i < 5; i += 1) {
+    const item = listWork(root)[0];
+    if (item.status === 'queued') writeFileSync(file, JSON.stringify({ ...item, status: 'running' })); // what a killed worker leaves
+    await runQueue(async () => { begun += 1; writeFileSync(file, JSON.stringify({ ...listWork(root)[0] })); throw awayIn(OUT); }, root, { idleMs: 1 });
+    if (listWork(root)[0].status === 'waiting') writeFileSync(file, JSON.stringify({ ...listWork(root)[0], status: 'running', cut: i + 1 }));
+  }
+  assert.deepEqual([begun, listWork(root)[0].status], [2, 'failed']);
+  assert.match(listWork(root)[0].error, /cut off in the middle of this 3 times/);
+});
+
+test('when the work cannot be written down, nothing new begins, and the queue is let go only once the rest has ended', async (t) => {
+  const root = scratch(t);
+  for (const subject of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']) addWork({ kind: 'cv', subject }, root);
+  const pid = path.join(root, 'data', 'work', 'worker.pid');
+  const [held, begun] = [[], []];
+  const work = async ({ id, subject }) => {
+    begun.push(subject);
+    await new Promise((done) => setTimeout(done, 10));
+    if (subject === 'a') { rmSync(path.join(root, 'data', 'work', `${id}.json`)); mkdirSync(path.join(root, 'data', 'work', `${id}.json`)); return; } // so it cannot be saved, as on a full disk
+    await new Promise((done) => setTimeout(done, 40));
+    held.push(existsSync(pid));
+  };
+  await assert.rejects(runQueue(work, root, { idleMs: 1 }), { code: 'EISDIR' });
+  assert.deepEqual([begun.sort(), held, existsSync(pid)], [['a', 'b', 'c', 'd', 'e'], [true, true, true, true], false]);
+});
+
+test('work that met a full disk goes on when there is room again, and after three times it says what is wrong', async (t) => {
+  const root = scratch(t);
+  t.mock.method(console, 'error', () => {});
+  addWork({ kind: 'cv', subject: 'a' }, root);
+  const full = async () => { throw Object.assign(new Error('write'), { code: 'ENOSPC' }); };
+  for (const cut of [undefined, 1]) {
+    await assert.rejects(runQueue(full, root, { idleMs: 1 }), { code: 'ENOSPC' });
+    assert.deepEqual([listWork(root)[0].status, listWork(root)[0].cut], ['running', cut]);
+  }
+  await runQueue(full, root, { idleMs: 1 });
+  assert.match(listWork(root)[0].error, /^There is no room left on this computer/);
+});
+
+test('while the app is open, a worker that was killed is started again, one that waits is left alone, and one that hangs is ended', { skip: process.platform === 'win32' }, async (t) => {
+  const root = scratch(t);
+  let started = 0;
+  const look = watchWork(root, { start: () => { started += 1; }, everyMs: 60_000, quietMs: 120_000 });
+  await look();
+  assert.equal(started, 0, 'there is nothing to do');
+  const { id } = addWork({ kind: 'cv', subject: 'a' }, root);
+  await look();
+  assert.equal(started, 1);
+  const hangs = path.join(root, 'work.mjs');
+  writeFileSync(hangs, 'setInterval(() => {}, 1000);');
+  const child = spawn(process.execPath, [hangs], { detached: true, stdio: 'ignore' });
+  const ended = new Promise((done) => child.once('exit', done));
+  t.after(() => child.kill('SIGKILL'));
+  const file = (name) => path.join(root, 'data', 'work', name);
+  writeFileSync(file('waiting.pid'), String(child.pid));
+  await look();
+  assert.equal(started, 1, 'it waits for Claude');
+  rmSync(file('waiting.pid'));
+  writeFileSync(file('worker.pid'), String(child.pid));
+  writeFileSync(file(`${id}.json`), JSON.stringify({ ...listWork(root)[0], status: 'running', step: 'Writing' }));
+  for (let i = 0; i < 2; i += 1) await look();
+  assert.deepEqual([started, child.exitCode ?? child.signalCode], [1, null], 'it may still be thinking');
+  await look();
+  await ended;
+  assert.equal(started, 2);
 });
 
 test('work waits until the time the account is back, and an hour when Claude names none', () => {
@@ -178,7 +256,7 @@ test('what is running stops with everything it started, and the rest begins agai
   assert.equal(await stopWork('find--all', root, { start: () => { started += 1; } }), true);
   assert.throws(() => process.kill(Number(readFileSync(said, 'utf8')), 0), 'the script it started ended too');
   const [find, cv] = ['find', 'cv'].map((kind) => listWork(root).find((item) => item.kind === kind));
-  assert.deepEqual([find.status, find.stopped, cv.status, started], ['failed', true, 'running', 1]);
+  assert.deepEqual([find.status, find.stopped, cv.status, started], ['failed', true, 'queued', 1]);
   assert.equal(await stopWork('find--all', root), false, 'nothing left to stop');
   const again = [];
   await runQueue(async ({ kind }) => { again.push(kind); }, root, { idleMs: 5 });
@@ -189,7 +267,9 @@ test('the reason for a failure is a sentence, never a raw error', () => {
   assert.equal(reasonFor(new Error('There is no CV to read yet.')), 'There is no CV to read yet.');
   assert.match(reasonFor(Object.assign(new Error('Command failed: node engine/scan.mjs'), { code: 1, cmd: 'node engine/scan.mjs' })), /^It stopped before the end/);
   assert.match(reasonFor(new TypeError('x is undefined')), /^It stopped before the end/);
-  assert.match(reasonFor(Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT', syscall: 'spawn claude', path: 'claude' })), /Claude Code is not on this computer/);
+  assert.match(reasonFor(awayIn(MISSING)), /Claude Code is not on this computer\. The Settings page/);
+  assert.match(reasonFor(new ClaudeLimitError('resets 5pm')), /used up until 5pm/);
+  assert.match(reasonFor(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })), /no room left on this computer/);
   assert.doesNotMatch(reasonFor(Object.assign(new Error('no such file'), { code: 'ENOENT', syscall: 'open', path: '/home/tara/claude/modes/_brief.md' })), /Claude Code/, 'another missing file says nothing about Claude');
 });
 

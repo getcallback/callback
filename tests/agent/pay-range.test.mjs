@@ -52,6 +52,8 @@ test('a figure stays only when its page shows it, and a page that refuses is onl
   ], { law: 'Pay Act', says: 'They must state it', url: 'https://law.example/act', quote: 'An employer shall state the range of pay' });
   assert.deepEqual(range.figures.map(({ site, who, as_of }) => [site, who, as_of]), [['a.example', 'company', '2026'], ['b.example', 'company', null], ['c.example', 'similar', null]]);
   assert.deepEqual(range.links, [{ site: 'glassdoor.example', url: 'https://glassdoor.example/x' }]);
+  const closed = await find([entry({ who: 'similar', url: 'https://glassdoor.example/other' }), entry({ url: 'https://glassdoor.example/x' }), entry({ who: 'similar', url: 'https://glassdoor.example/third' })]);
+  assert.deepEqual(closed.links, [{ site: 'glassdoor.example', url: 'https://glassdoor.example/x' }], 'of two pages on one site, the link is to this company and not to another one');
   assert.equal(range.must_tell.law, 'Pay Act');
   assert.equal((await find([], { law: 'Pay Act', says: '', url: 'https://law.example/act', quote: 'Employers must always pay more' })).must_tell, null);
 });

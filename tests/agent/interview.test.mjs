@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { ClaudeLimitError } from '../../agent/claude.mjs';
+import { awayIn, BUSY, ClaudeLimitError } from '../../agent/claude.mjs';
 import {
-  addStory, change, answerAgain, answerScore, editStory, finish, loadSession, loadStories, loadTarget, nextQuestion, removeStory, renameStory, roundsFor, saveAnswer, sessionScore, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
+  addStory, change, answerAgain, answerScore, editStory, finish, loadSession, loadStories, loadTarget, nextQuestion, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
 } from '../../agent/interview.mjs';
 import { cannotRun, checkCodeFeedback, checksFor, checkTested, proveTests, UNTESTED } from '../../agent/interview-code.mjs';
 import { loadKit, saveKit } from '../../agent/kits.mjs';
@@ -49,6 +49,7 @@ const feedback = { wrong: null, unbacked: null, scores: { answered: 4, proof: 3,
 test('a score is weighted, and an answer that misses the question cannot be rescued', () => {
   assert.equal(answerScore({ answered: 5, proof: 4, structure: 4, length: 5 }), 4.5);
   assert.equal(answerScore({ answered: 1, proof: 5, structure: 5, length: 5 }), 1.9);
+  assert.equal(answerScore({ answered: 4, proof: 5, structure: 5, length: 5 }, 'A lock does not do that.'), 2.9, 'one with a mistake in it is not good');
   const turn = (question, score) => ({ question, feedback: { score } });
   assert.equal(sessionScore({ turns: [turn('a', 1), turn('a', 4), turn('b', 3)] }), 3.5); // the second try counts
   assert.equal(sessionScore({ turns: [] }), null);
@@ -66,11 +67,13 @@ test('a number only the story bank has never reaches a model as a fact', (t) => 
   const root = rootWith(t);
   assert.deepEqual(loadStories(root)[0].unconfirmed, ['40 hours']);
   assert.deepEqual(unconfirmedNumbers('12 teams, 91% recall', CV), []);
+  assert.deepEqual(unconfirmedNumbers('91 percent recall', CV), [], 'the same figure, said aloud');
   assert.equal(withoutUnconfirmed('It lost 40 hours a week for 12 teams.', CV), 'It lost [number to confirm] hours a week for 12 teams.');
   assert.deepEqual(unconfirmedNumbers('It hit 1 in 9 files.', CV), ['1 in 9 files']);
   // A time is no claim, a name keeps its number, and a sentence that goes on is not a unit.
   assert.deepEqual(unconfirmedNumbers('At about 2 in the morning I took GPT-4 off at p99. I had it back by 2:50, and wrote to 50, or so.', CV), ['50']);
   assert.deepEqual(unconfirmedNumbers('2 teams', CV), ['2 teams']); // not the end of their 12 teams
+  assert.deepEqual(unconfirmedNumbers('It went from 91% to 12 after I left, and to 7 when I came back.', CV), ['7']); // "12 after" is not a thing they counted
   assert.equal(withoutUnconfirmed('It hit 1 in 9 files.', CV), 'It hit [number to confirm] files.');
 });
 
@@ -128,7 +131,40 @@ test('a suggested answer says only what they gave, and the rest is left for them
     assert.equal(check(made, 1), null); // they are waiting, so the second time it is blanked out
     return made;
   });
-  assert.equal(loadSession(id, root).turns[0].feedback.stronger, 'I wanted lighter reviews on my own changes, and he wanted long ones. [say this part in your own words] I wanted this because [your reason].');
+  assert.equal(loadSession(id, root).turns[0].feedback.stronger, 'I wanted lighter reviews on my own changes, and he wanted long ones. [I could not find this part in your history: say what is true] I wanted this because [your reason].');
+});
+
+test('what they sent this company is theirs to say, and the company\'s own words never say what they did', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Interview');
+  mkdirSync(path.join(root, 'config'));
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'compensation: { target_range: "₹55 lakh", minimum: "₹42 lakh fixed" }\n');
+  saveKit('7', { company: 'Lumen Labs', title: 'Engineer', letter: 'I moved the nightly billing run to a queue.', evaluation: { interview: { rounds: [], questions: [] }, gaps: [], ask_first: ['Who is on call at night?'] } }, root);
+  const { id } = startPractice({ round: 'manager', n: '7' }, root);
+  await thinkOfQuestion(id, root, asks('What would you like to know about the job?'));
+  await saveAnswer(id, { text: 'No, nothing.' }, root);
+  const stronger = (...sentences) => ({ ...feedback, quote: null, stronger: { asks_about: 'them', sentences } });
+  await judgeAnswer(id, root, async ({ check }) => {
+    assert.equal(check(stronger(said('I moved the nightly billing run to a queue.', 'I moved the nightly billing run to a queue')), 0), null, 'their letter');
+    assert.equal(check(stronger(said('Who is on call at night?', 'Who is on call at night?'), said('Which team would this be?')), 0), null, 'a question to the interviewer says nothing about them');
+    assert.match(check(stronger(said('I am on call at night.', 'Who is on call at night?')), 0), /is the company's, and "I am on call at night\." is about them/);
+    assert.match(check(stronger(said('I would take ₹42 lakh fixed.')), 1), /private pay/, 'in any round');
+    return stronger(said('Who is on call at night?'));
+  });
+  assert.equal(loadSession(id, root).turns[0].feedback.stronger, 'Who is on call at night?');
+});
+
+test('the interviewer is told which question is the last of the round', async (t) => {
+  const root = rootWith(t);
+  const { id } = startPractice({ round: 'behaviour' }, root);
+  const prompts = [];
+  for (const [i, question] of ['Tell me about a failure.', 'When did you disagree with a lead?', 'Which deadline did you miss?', 'Who did you have to persuade?', 'What changed your mind once?'].entries()) {
+    await thinkOfQuestion(id, root, async (request) => { prompts.push(request.prompt); return asks(question)(request); });
+    if (i) await nextQuestion(id, root);
+    await saveAnswer(id, { text: 'it was fine' }, root);
+  }
+  assert.match(prompts[3], /Ask the next question\.$/);
+  assert.match(prompts[4], /That was question 4 of about 5\.[^\n]+ Ask the next question, which is the last of this round\.$/);
 });
 
 test('the debrief numbers questions as the screen does, and is shown a title it can give back', async (t) => {
@@ -165,6 +201,25 @@ test('a used-up account keeps the answer and says when it comes back', async (t)
   assert.equal(session.turns[0].answer, 'it was fine');
   assert.equal(session.problems.feedback.limit, true);
   assert.equal(session.working.feedback, false);
+});
+
+test('a step goes on by itself when Claude is back, once for every page that asks, and a refusal does not', async (t) => {
+  const root = rootWith(t);
+  const { id } = startPractice({ round: 'depth' }, root);
+  await thinkOfQuestion(id, root, asks('Why does dropout work?'));
+  await saveAnswer(id, { text: 'it was fine' }, root);
+  const started = [];
+  const resume = () => resumeSession(id, root, async (_id, names) => { started.push(...names); });
+  await judgeAnswer(id, root, async () => { throw awayIn(BUSY); });
+  await resume();
+  assert.deepEqual([started, loadSession(id, root).problems.feedback.error], [[], BUSY], 'a moment later it is still busy');
+  await change(id, ({ problems }) => ({ problems: { ...problems, feedback: { ...problems.feedback, at: new Date(Date.now() - 6 * 60_000).toISOString() } } }), root);
+  await Promise.all([resume(), resume()]);
+  assert.equal(await resumeSession('a job with no plan yet', root).catch(() => 'broke'), null);
+  assert.deepEqual(started, ['feedback']);
+  await judgeAnswer(id, root, async () => { throw Object.assign(new Error('No.'), { final: true }); });
+  await resume();
+  assert.deepEqual([started.length, loadSession(id, root).problems.feedback], [1, { limit: false, message: 'No.', final: true }]);
 });
 
 test('a step whose process died shows as stopped, not as thinking for ever', () => {
@@ -506,9 +561,9 @@ test('after a real interview the next round opens, and starts from what that one
   writeFileSync(path.join(root, 'data', 'applications.md'), '| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-12-10 | Lumen Labs | Backend Engineer | 4.4/5 | Interview | x | [007](reports/007-x.md) | | https://a.example/1 |\n');
   const day = new Date().toLocaleDateString('en-CA');
   const booked = (round) => saveKit('7', { company: 'Lumen Labs', title: 'Backend Engineer', told_rounds: 'Coding, system design, hiring manager', interview: { on: day, round } }, root);
-  const real = async (about) => {
+  const real = async (about, also = []) => {
     const { id } = startReal({ company: '', date: day, told: 'They asked about queues.', ...about }, root);
-    await change(id, () => ({ debrief: { headline: 'h', questions: [{ question: 'How do you size a queue?', said: null, went: 'gap', missing: 'a number', better: null }], they_care_about: [{ what: 'calm under load', quote: 'we hate pages at night', use: 'The search service.' }], about_them: [], next_round: ['What would you do first here?'], do_next: [], new_story: null } }), root);
+    await change(id, () => ({ debrief: { headline: 'h', questions: [{ question: 'How do you size a queue?', said: null, went: 'gap', missing: 'a number', better: null }, ...also], they_care_about: [{ what: 'calm under load', quote: 'we hate pages at night', use: 'The search service.' }], about_them: [], next_round: ['What would you do first here?'], do_next: [], new_story: null } }), root);
     return id;
   };
   booked('design');
@@ -530,8 +585,13 @@ test('after a real interview the next round opens, and starts from what that one
     return { question: 'q', follow_up: false, tests: 't' };
   });
 
-  assert.equal(startPractice({ after: await real({ n: '7', round: null }), n: '7' }, root).round, 'full'); // which round it was is not known, so neither is the next
+  assert.equal(startPractice({ after: await real({ n: '7', round: null }, [{ question: 'Why Lumen Labs?', said: null, went: 'gap', missing: null, better: null }]), n: '7' }, root).round, 'full'); // which round it was is not known, so neither is the next
   const elsewhere = startPractice({ after: await real({ company: 'Harbour Systems', round: 'coding' }), track: 'backend' }, root);
   assert.equal(elsewhere.round, 'design');
-  await thinkOfQuestion(elsewhere.id, root, async ({ system }) => { assert.match(system, /at Harbour Systems on/); assert.doesNotMatch(system, /at Lumen Labs on/); return { question: 'q', follow_up: false, tests: 't' }; });
+  // What one company found is practised before the next, and that company stays unnamed.
+  let heard;
+  await thinkOfQuestion(elsewhere.id, root, async ({ system }) => { heard = system; return { question: 'q', follow_up: false, tests: 't' }; });
+  assert.match(heard, /at Harbour Systems on/);
+  assert.match(heard, /at other companies\.[^\n]+never mention those interviews:\n- How do you size a queue\? \(missing: a number\)\n\n/);
+  assert.doesNotMatch(heard, /Lumen Labs/);
 });

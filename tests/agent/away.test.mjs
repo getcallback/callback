@@ -7,9 +7,10 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { askClaude, inParallel, OUT, SIGNED_OUT } from '../../agent/claude.mjs';
+import { askClaude, BUSY, inParallel, MISSING, OUT, SIGNED_OUT } from '../../agent/claude.mjs';
 import { jobId, loadReads } from '../../agent/job-reads.mjs';
 import { morning } from '../../agent/morning.mjs';
+import { NO_LINE } from '../../agent/online.mjs';
 import { jobReader, KEEPS_FAILING, worthAnotherTry } from '../../agent/read-jobs.mjs';
 import { addWork, claudeBack, limitIn, listWork, runQueue } from '../../agent/work.mjs';
 
@@ -59,12 +60,15 @@ test('work goes on soon after they sign in, a refused sign-in is tried again aft
   /** How many seconds it waited, and whether it goes on. `takenOver`: another worker waits instead from then on. */
   const waited = async (inFrom, item = { error: OUT }, takenOver = Infinity) => {
     let [looks, at] = [0, start];
-    const goesOn = await claudeBack({ resets: null, ...item }, { isIn: async () => { looks += 1; return looks >= inFrom; }, wait: async (ms) => { at += ms; }, now: () => at, mine: () => at - start < takenOver });
+    const there = async () => { looks += 1; return looks >= inFrom; };
+    const goesOn = await claudeBack({ endedAt: new Date(start).toISOString(), ...item }, { isIn: there, reach: there, refused: () => inFrom === 1, wait: async (ms) => { at += ms; }, now: () => at, mine: () => at - start < takenOver });
     return [(at - start) / 1000, goesOn];
   };
-  assert.deepEqual([await waited(4), await waited(1)], [[60, true], [300, true]]);
+  assert.deepEqual([await waited(3), await waited(1), await waited(3, { error: MISSING })], [[60, true], [300, true], [60, true]]);
+  assert.deepEqual([await waited(3, { error: NO_LINE }), await waited(1, { error: NO_LINE, held: 4 })], [[60, true], [180, true]], 'a connection that comes and goes is given longer each time');
+  assert.deepEqual([await waited(1, { error: BUSY }), await waited(1, { error: BUSY, held: 3 }), await waited(1, { error: BUSY, held: 9 })], [[300, true], [1200, true], [3600, true]]);
   const used = { error: 'Your Claude account is used up until 5:36pm.' };
-  assert.deepEqual([await waited(9, { ...used, resets: '5:36pm' }), await waited(9, used)], [[125, true], [3600, true]]);
+  assert.deepEqual([await waited(9, { ...used, resets: '5:36pm' }), await waited(9, used)], [[140, true], [3600, true]]);
   assert.deepEqual([await waited(9, used, 60_000), await waited(9, undefined, 60_000)], [[60, false], [60, false]], 'it leaves the waiting to the newer worker');
 });
 
@@ -102,6 +106,20 @@ test('a sign-in that Claude refuses is known as refused until a call goes throug
   writeFileSync(path.join(root, 'said'), '{"is_error":false,"structured_output":{},"usage":{}}');
   assert.deepEqual(await after(root), ['answered', false, false]);
   assert.deepEqual(await after(folder(t, 0, NOT_IN).root), [SIGNED_OUT, false, false], 'when nobody is signed in, Claude Code says so itself');
+
+  // They sign in again from Terminal. That sign-in ends at another time, so nobody has to wait for a call to see it.
+  const { root: again } = folder(t, 0, refusal, true);
+  const status = (text) => writeFileSync(path.join(again, 'bin', 'claude'), readFileSync(path.join(again, 'bin', 'claude'), 'utf8').replace(/\{"loggedIn".*?\}/, text), { mode: 0o755 });
+  const seen = async () => {
+    const code = `import { signedInAgain } from ${JSON.stringify(new URL('../../agent/account.mjs', import.meta.url).href)}; console.log(await signedInAgain());`;
+    const { CLAUDE_CONFIG_DIR: _, ...env } = process.env;
+    return (await promisify(execFile)(process.execPath, ['--input-type=module', '-e', code], { env: { ...env, CALLBACK_ROOT: again, PATH: `${path.join(again, 'bin')}:/usr/bin:/bin` } })).stdout.trim();
+  };
+  status('{"loggedIn": true, "loginExpiresAt": "2026-12-30T09:00:00.000Z"}');
+  assert.deepEqual(await after(again), [SIGNED_OUT, true, false]);
+  assert.equal(await seen(), 'false');
+  status('{"loggedIn": true, "loginExpiresAt": "2027-01-24T09:00:00.000Z"}');
+  assert.equal(await seen(), 'true');
 });
 
 test('when every call fails, a look stops after a few in a row, says so, and blames none of the posts', windows, async (t) => {

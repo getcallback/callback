@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { ClaudeLimitError, SIGNED_OUT } from '../../agent/claude.mjs';
 import { can, canAnswer, toImprove } from '../../agent/tasks.mjs';
 import { OFFLINE } from '../../agent/online.mjs';
-import { readsWorse } from '../../agent/review.mjs';
+import { companyAsKnown, readsWorse } from '../../agent/review.mjs';
 import { countIn, KINDS, limitIn, reasonFor } from '../../agent/work.mjs';
 
 test('the agent can do every kind of work the app may ask for, and nothing unnamed', () => {
@@ -11,12 +11,12 @@ test('the agent can do every kind of work the app may ask for, and nothing unnam
 });
 
 test('a used-up account met by a script waits like any other', () => {
-  const at = limitIn(Object.assign(new Error('x'), { stderr: 'Read 3\nThis Claude account is used up until Dec 28 at 3:30am.\n' }));
+  const at = limitIn(Object.assign(new Error('x'), { stderr: 'Read 3\nStopped: Your Claude account is used up until Dec 28 at 3:30am.\n' }));
   assert.ok(at instanceof ClaudeLimitError);
   assert.equal(at.resets, 'Dec 28 at 3:30am');
   assert.equal(limitIn(new Error('No network')).message, 'No network');
   assert.equal(limitIn(Object.assign(new Error('Command failed'), { cmd: 'node read-jobs.mjs', stderr: `12 jobs to read\nStopped: ${SIGNED_OUT}\n` })).signedOut, true, 'and nobody signed in waits too');
-  assert.equal(limitIn(Object.assign(new Error('Command failed'), { stderr: `12 jobs to read\n${OFFLINE}\n` })).offline, true, 'the work goes on when the connection is back');
+  assert.equal(limitIn(Object.assign(new Error('Command failed'), { stderr: `12 jobs to read\nStopped: ${OFFLINE}\n` })).offline, true, 'the work goes on when the connection is back');
   assert.equal(reasonFor(limitIn(Object.assign(new Error('Command failed'), { cmd: 'node sources.mjs', stderr: 'Error: No board\n    at scan\nStopped: No job board could be read.\n' }))), 'No job board could be read.', 'any other reason reaches them too');
 });
 
@@ -39,4 +39,10 @@ test('a long script says how far it is', () => {
   const heard = countIn(/(\d+)\/(\d+) sources done/g, (done, all) => `Checked ${done} of ${all} hiring pages`, (text) => steps.push(text));
   for (const text of ['[10:00:01] scan: 25/1312 sources done\n[10:00:02] scan: 50/1312 sources done\n', 'a warning\n']) heard(text);
   assert.deepEqual(steps, ['Checked 50 of 1,312 hiring pages']);
+});
+
+test('the reviewer knows the company as someone hiring there would, and nothing of what the web says about its pay', () => {
+  const fact = (said) => [{ fact: said, source: 'https://lumen.example' }];
+  assert.equal(companyAsKnown({ what_they_do: fact('Lumen Labs reads contracts.'), stage: fact('It has 70 people.'), good_signs: fact('Its design notes are open to all.'), pay: fact('Engineers report 30 to 40 lakh.'), interviews: fact('Four rounds.'), warnings: fact('It let 12 people go.') }), '- Lumen Labs reads contracts.\n- It has 70 people.\n- Its design notes are open to all.');
+  assert.equal(companyAsKnown(null), '');
 });

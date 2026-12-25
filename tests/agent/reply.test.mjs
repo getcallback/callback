@@ -215,7 +215,7 @@ test('an email file gives its words, its letters and the invite inside it', () =
 
 test('an offer with its pay in it is read as the offer at once, and only the first one', async () => {
   let kit = loadKit('4', root);
-  const paste = (text) => answerReply('4', kit, () => {}, { text }, async () => ({ kind: 'offer', meaning: 'They want to hire you.', quote: 'We want to hire you', interview: null, test: null, hear_by: null, answer_by: '2027-01-08', asks: [], answer: true, scam: false }));
+  const paste = (text) => answerReply('4', kit, () => {}, { text }, async () => ({ kind: 'offer', meaning: 'They want to hire you.', quote: 'We want to hire you', interview: null, test: null, hear_by: null, answer_by: '2027-01-08', answer_at: '18:00', asks: [], answer: true, scam: false }));
   const reading = () => listWork(root).filter(({ kind }) => kind === 'offer').map(({ subject, input }) => [subject, input.offer]);
   await paste('We want to hire you. The letter follows by 3 January.');
   assert.deepEqual(reading(), [], 'there is nothing in it to read yet');
@@ -223,6 +223,7 @@ test('an offer with its pay in it is read as the offer at once, and only the fir
   await paste(offer);
   assert.deepEqual(reading(), [['4', offer]]);
   assert.equal(loadApplications(root).find(({ n }) => n === '4').answer_by, '2027-01-08');
+  assert.equal(loadApplications(root).find(({ n }) => n === '4').answer_at, '18:00');
   removeWork(listWork(root)[0].id, root);
   kit = { ...kit, offer: { text: offer } };
   await paste('We want to hire you. Fixed pay is now ₹42,00,000.');
@@ -360,6 +361,9 @@ test('a question they never answered, a call taken off and a message after the t
   clockTo(4, 0.5);
   await wrote('Here is the link: https://meet.google.com/abc-defg-hij', talk(null));
   assert.deepEqual([loadKit(n, root).interview.link, (await now())[3]], ['https://meet.google.com/abc-defg-hij', localToday(new Date(zero + 6 * 86_400_000))], 'a link that comes later joins its call');
+  clockTo(4, 0.7);
+  await wrote('The call of last week is off', talk(null, { off: true, was: localToday(in3) }));
+  assert.equal((await now())[3], localToday(new Date(zero + 6 * 86_400_000)), 'another call taken off leaves this one');
   clockTo(4, 1);
   await wrote('We have to move it', { ...talk(null, { off: true }), answer: true });
   assert.equal((await now())[3], null, 'the old day is gone');

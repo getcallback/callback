@@ -1,0 +1,53 @@
+/** A program called `claude` that stands in for the real one. It keeps what each call was told, and does what the test says. */
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const PROGRAM = `#!${process.execPath}
+const { readFileSync, writeFileSync, readdirSync } = require('node:fs');
+const path = require('node:path');
+const say = (it) => process.stdout.write(typeof it === 'string' ? it : JSON.stringify(it));
+const args = process.argv.slice(2);
+const { does: plan, answers } = JSON.parse(readFileSync(path.join(__dirname, 'does.json'), 'utf8'));
+if (args[0] === 'auth') { say({ loggedIn: plan.at(-1) !== 'signed out' }); process.exit(0); }
+const input = readFileSync(0, 'utf8');
+const after = (name) => args[args.indexOf(name) + 1];
+let nth = readdirSync(path.join(__dirname, 'calls')).length;
+const keep = (call) => { for (;; nth += 1) try { return writeFileSync(path.join(__dirname, 'calls', String(nth).padStart(3, '0') + '.json'), call, { flag: 'wx' }); } catch (err) { if (err.code !== 'EEXIST') throw err; } }; // two can ask at once
+keep(JSON.stringify({ system: readFileSync(after('--system-prompt-file'), 'utf8'), prompt: input, web: after('--tools') !== '', schema: after('--json-schema') }));
+const does = plan[Math.min(nth, plan.length - 1)];
+/** The right shape, and nothing in it is true. */
+const made = (s) => s.anyOf ? made(s.anyOf.at(0)) : s.enum ? s.enum[0] : ({ object: () => Object.fromEntries(Object.entries(s.properties ?? {}).map(([key, one]) => [key, made(one)])), array: () => Array.from({ length: s.minItems || 1 }, () => made(s.items ?? {})), number: () => s.minimum ?? 1, integer: () => s.minimum ?? 1, boolean: () => true })[[s.type].flat()[0]]?.() ?? 'Raised 987654 things by 4321%';
+const FAILS = {
+  refuses: 'This request appears to violate our Usage Policy.',
+  limit: "You've hit your session limit · resets 3:30am (Asia/Kolkata)",
+  'signed out': 'Not logged in · Please run /login',
+  busy: 'API Error: 529 overloaded_error',
+  offline: 'API Error: Connection error. ENOTFOUND',
+};
+if (does === 'answers') say({ structured_output: answers[Math.min(nth, answers.length - 1)], usage: {} });
+else if (does === 'made up') say({ structured_output: made(JSON.parse(after('--json-schema'))), usage: {} });
+else if (does === 'broken') say('{"structured_output": {"half');
+else if (does === 'nothing') process.exit(1);
+else if (does === 'too slow') setTimeout(() => {}, 60_000);
+else { say({ is_error: true, result: FAILS[does] }); process.exit(1); }
+`;
+
+/** `does`: what each call does, or a list of it, call by call, and then the last of it again and again.
+ * @returns {{ now: (does: string | string[], answers?: object[]) => void, told: () => { system: string, prompt: string, web: boolean, schema: string }[] }} */
+export function standIn(t, does = 'refuses') {
+  const dir = mkdtempSync(path.join(tmpdir(), 'stand-in-'));
+  const before = { PATH: process.env.PATH, ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL };
+  const now = (what, answers = []) => { rmSync(path.join(dir, 'calls'), { recursive: true, force: true }); mkdirSync(path.join(dir, 'calls')); writeFileSync(path.join(dir, 'does.json'), JSON.stringify({ does: [what].flat(), answers })); };
+  writeFileSync(path.join(dir, 'claude'), PROGRAM);
+  chmodSync(path.join(dir, 'claude'), 0o755);
+  writeFileSync(path.join(dir, 'package.json'), '{"type":"commonjs"}');
+  now(does);
+  // With an address of its own nobody looks whether Anthropic can be reached, so no test needs the internet.
+  Object.assign(process.env, { PATH: [dir, process.env.PATH].join(path.delimiter), ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' });
+  t.after(() => {
+    for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return { now, told: () => readdirSync(path.join(dir, 'calls')).sort().map((name) => JSON.parse(readFileSync(path.join(dir, 'calls', name), 'utf8'))) };
+}

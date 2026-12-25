@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, oneEach, oraclePost, readPost, saysClosed, waitingJobs, worthAnotherTry } from '../../agent/read-jobs.mjs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, oneEach, oraclePost, readPost, saysClosed, waitingJobs, worthAnotherTry, sortTitles } from '../../agent/read-jobs.mjs';
 import { fitScore, fitWords, mostAgainst, scoreChange } from '../../agent/score.mjs';
 import { closingWords, pastClosing } from '../../agent/trust.mjs';
 
@@ -73,6 +76,16 @@ test('one opening is read once, however many cities it is posted in, and only fr
   assert.deepEqual(best.map((job) => job.company), ['Other', 'Mock Metals']);
   assert.match(check({ best: [3] }), /1 to 2/);
   assert.match(check({ best: [1, 1] }), /twice/);
+  let asked;
+  await choose(jobs, { work: 'AI', place: 'Remote', years: 4, avoid: '- No gambling companies' }, { ask: async ({ prompt }) => { asked = prompt; return { best: [1] }; } });
+  assert.match(asked, /^<openings>\n1\. [\s\S]*<\/openings>[\s\S]*<they_said_no_to>\n- No gambling companies\n<\/they_said_no_to>\n\nReturn up to 40 numbers, best first\.$/, 'the long list comes first, then what they ruled out, and the question last');
+  await choose(jobs, { work: 'AI', place: 'Remote', years: 4 }, { ask: async ({ prompt }) => { asked = prompt; return { best: [1] }; } });
+  assert.ok(!asked.includes('they_said_no_to'), 'nothing is said about rules they do not have');
+  // One odd title among thousands would stop each look, for ever.
+  const refuses = async () => { throw Object.assign(new Error('no'), { refused: true }); };
+  assert.deepEqual((await choose(jobs, { work: 'AI', place: 'Remote', years: 4 }, { ask: refuses, limit: 1 })).map((job) => job.company), ['Mock Metals']);
+  assert.equal((await sortTitles(jobs, 'notes', { ask: refuses })).size, 0);
+  await assert.rejects(sortTitles(jobs, 'notes', { ask: async () => { throw new Error('busy'); } }), /busy/);
 });
 
 test('a look reads the best titles of all that wait, never the first on the list, and leaves the rest', async () => {
@@ -85,6 +98,20 @@ test('a look reads the best titles of all that wait, never the first on the list
   assert.match(asked[0], /^90\. ML Engineer/m, 'every title is weighed');
   assert.equal((await bestToRead({ tracked, waiting: waiting.slice(0, 39) }, 40, { ask })).length, 40);
   assert.equal(asked.length, 1, 'and few enough need no choosing');
+});
+
+test('the first pick hears their hard rules, so no place goes to a job the next step would drop', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-pick-'));
+  const before = process.env.CALLBACK_ROOT;
+  process.env.CALLBACK_ROOT = root;
+  t.after(() => { if (before === undefined) delete process.env.CALLBACK_ROOT; else process.env.CALLBACK_ROOT = before; rmSync(root, { recursive: true, force: true }); });
+  mkdirSync(path.join(root, 'modes'));
+  writeFileSync(path.join(root, 'modes', '_profile.md'), '## Your Comp Targets\n\n- **Target:** 50 lakh.\n\n## Dealbreakers (hard no)\n\n- No gambling companies\n');
+  let asked;
+  const waiting = ['Mock Dice', 'Mock Metals'].map((company, i) => ({ url: `https://a.example/${i}`, company, title: 'ML Engineer', posted: null }));
+  await bestToRead({ waiting }, 1, { ask: async ({ prompt }) => { asked = prompt; return { best: [2] }; } });
+  assert.match(asked, /<they_said_no_to>\n## Dealbreakers \(hard no\)\n\n- No gambling companies\n<\/they_said_no_to>/);
+  assert.ok(!asked.includes('50 lakh'), 'and nothing else from their notes');
 });
 
 test('sites that refuse software are never opened by it', async () => {
@@ -130,6 +157,7 @@ test("the day a post was put up comes from the employer's own hiring system", as
   assert.equal(await firstPosted(url, { facts: nothing, list: board }), '2026-09-14', 'the list of all their jobs has it');
   assert.equal(await firstPosted('https://acme.com/jobs/1', { facts: async () => null, list: board }), null);
   assert.equal(await firstPosted('https://himalayas.app/companies/acme/jobs/1', { facts: nothing, list: () => assert.fail("a job board gives the day it was copied") }), null);
+  assert.equal(await firstPosted('https://acme.wd5.myworkdayjobs.com/en-US/External/job/Pune/Engineer_R1', { facts: nothing, list: () => assert.fail('a list of thousands takes minutes and says no more') }), null);
 });
 
 test('a post that says it is over is closed, even when the employer still hands it out', () => {

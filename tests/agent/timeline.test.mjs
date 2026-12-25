@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dueWords, nextMessage, standing } from '../../agent/timeline.mjs';
+import { calledOff, dueWords, nextMessage, standing, whoWaits } from '../../agent/timeline.mjs';
 
 const ask = (status, over = {}) => nextMessage({ status, today: '2027-01-08', ...over });
 
@@ -44,6 +44,22 @@ test('a company they want an answer from sooner is asked once, after what it is 
   assert.equal(purposes('Applied', { today: '2027-01-13' })[0], undefined, 'the day has gone');
   assert.equal(purposes('Applied', { offer: null })[0], undefined, 'and so has the offer');
   assert.doesNotMatch(ask('Applied', { kit, offer: { by: null } }).why, /by/, 'no day is made up');
+});
+
+test('an interview they took off is asked about again, on the day they promised or a week later', () => {
+  const kit = (more) => ({ interview_on: null, replies: [{ at: '2027-01-05T09:00:00Z', kept: '2027-01-05T09:00:00Z', kind: 'interview', interview: { off: true } }], ...more });
+  assert.deepEqual([calledOff(kit()), calledOff(kit({ interview_on: '2027-01-20' })), calledOff({}), calledOff(null)], [true, false, false, false]);
+  const next = ask('Interview', { kit: kit() });
+  assert.deepEqual([next.purpose, next.on], ['chase', '2027-01-12']);
+  assert.equal(ask('Interview', { kit: kit({ hear_by: '2027-01-07' }), entry: { nextOverride: '2027-01-08', followups: [] } }).on, '2027-01-08');
+  assert.match(whoWaits({ status: 'Interview', kit: kit({ hear_by: '2027-01-07' }), applied: '2027-01-01', been: true, today: '2027-01-08' }).line, /^You are waiting for them\./);
+  assert.equal(ask('Interview', { kit: {} }), null, 'one with no day yet is still to come');
+});
+
+test('a company is only told goodbye by the note that says it, and not by whatever went out that day', () => {
+  const out = (notes) => ask('Interview', { kit: { out_since: '2027-01-05' }, entry: { followups: [{ num: 1, date: '2027-01-05', notes }] } });
+  assert.equal(out('Thanking them').purpose, 'withdraw');
+  assert.equal(out('Withdrawing your application').out, true);
 });
 
 test('a reply waits for an answer until one is sent', () => {

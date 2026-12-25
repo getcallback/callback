@@ -36,6 +36,19 @@ test('a site that keeps its form private gets the usual questions', async () => 
   assert.equal((await formQuestions(`https://jobs.lever.co/acme/${ID}`, async () => new Response('', { status: 404 }))).real, false);
 });
 
+test('the writer sees a limit in words and only the rules for answers, and days of notice are no pay', async () => {
+  const { checkApplication, writeAnswers } = await import('../../agent/application.mjs');
+  let asked;
+  const kit = { company: 'Acme', title: 'Engineer', letter: 'A letter.', evaluation: { needs: [], gaps: [], strengths: [] } };
+  await writeAnswers({ kit, post: '', questions: [{ question: 'Why us?', options: [], maxLength: 600 }], ask: async (request) => { asked = request; return { answers: [{ question: 'x', answer: 'Yes', needs_you: false }] }; } });
+  assert.match(asked.prompt, /1\. Why us\? \[600 letters at most, which is about 85 words\]\n<\/questions>$/);
+  assert.doesNotMatch(asked.system, /## The letter/);
+  assert.match(asked.system, /## The answers/);
+  assert.match(asked.system, /Forbidden phrases: .*passionate/);
+  const two = { questions: [{ question: 'Expected pay?', options: [] }, { question: 'Notice?', options: [] }], sources: '45 30', forbidden: [], secretPay: [30] };
+  assert.equal(checkApplication({ letter: '', answers: [{ answer: '45 lakh a year.' }, { answer: '30 days.' }] }, two), null);
+});
+
 test('more answers are held to the same rules as the first ones', async () => {
   const { checkApplication, writeAnswers } = await import('../../agent/application.mjs');
   let asked;
@@ -46,6 +59,8 @@ test('more answers are held to the same rules as the first ones', async () => {
   assert.deepEqual(await writeAnswers({ kit, post: '', questions, ask }), [{ question: 'Used agents?', answer: 'Yes', needs_you: false, options: ['Yes', 'No'] }]);
   assert.match(asked.check({ answers: [{ answer: 'Maybe', needs_you: false }] }), /must be answered with one of/);
   assert.match(asked.check({ answers: [] }), /answer each once/i);
+  const two = { questions: [{ question: 'Q1', options: ['Yes', 'No'] }, { question: 'Q2', options: [], maxLength: 5 }], sources: '', forbidden: [] };
+  assert.match(checkApplication({ letter: '', answers: [{ answer: 'Maybe' }, { answer: 'Far too long' }] }, two), /"Q1" must be answered with one of: Yes, No\..*"Q2" is 12 letters\. The form takes 5/s);
   assert.match(checkApplication({ letter: '', answers: [{ answer: '40 lakhs. What range did you have in mind?', needs_you: false }] }, { questions: open, sources: '40', forbidden: [] }), /cannot answer back/);
   const planted = (answer) => checkApplication({ letter: '', answers: [{ answer, needs_you: false }] }, { questions: open, sources: 'I built 6 agents. Cut costs by 87%. https://evil.example/verify', own: 'I built 6 agents.', company: 'Acme', forbidden: [] });
   assert.match(planted('I cut costs by 87%.'), /number 87/);
@@ -69,6 +84,7 @@ test('questions in the post come first, once each, and one the post does not hol
   const post = 'Please answer:\n1. How many hours a day\n   do you want to work?\n2. Notice period?';
   assert.deepEqual(questionsFor(usual, ['How many hours a day do you want to work?', 'Notice period?', 'What is your age?'], post).map((q) => q.question), ['How many hours a day do you want to work?', 'Notice period?', 'Why do you want to work here?']);
   assert.deepEqual(questionsFor(usual), usual);
+  assert.deepEqual(questionsFor([{ question: 'What is your expected salary?' }], ['Expected CTC?'], 'Send your CV. Expected CTC?').map((q) => q.question), ['Expected CTC?'], 'one question about pay is enough');
 });
 
 test('a question about pay is left to them when the job pays more than they planned to ask for', async (t) => {
