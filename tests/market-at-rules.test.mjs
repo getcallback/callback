@@ -9,7 +9,7 @@
 //   - The minimum pay an Austrian posting states (§ 9 (2) GlBG) is a floor.
 //     Read as a band, it makes a market-rate role look underpaid.
 //   - Thresholds and rates change, so no euro amount or percentage rate is
-//     written into the mode files: the agent verifies figures at runtime.
+//     written into the mode files: the engineer is told where to check.
 //
 // Run:  node --test tests/market-at-rules.test.mjs
 

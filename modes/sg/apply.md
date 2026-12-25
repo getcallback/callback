@@ -1,36 +1,13 @@
 # Application forms in Singapore
 
-<!-- agent/market.mjs puts this section into what Claude reads before it answers a form, by its heading. -->
+<!-- agent/market.mjs puts this section into what Claude reads before it answers a form, by its heading, and says how to mark an answer that only the engineer can give. -->
 
 ## Singapore-specific fields
 
-- **Work authorization / right to work:** read the candidate's Singapore work
-  status from `config/profile.yml` (`sg.work_status`: `citizen` | `pr` |
-  `pass-holder` | `foreign`). When the profile is silent, default to `foreign`
-  ("Employment Pass sponsorship required. I am not currently authorized to
-  work in Singapore.") and say so in the Notes. Never select or imply a
-  status the profile does not support. If the form only offers "Are you
-  authorized to work in Singapore? Yes/No" with no sponsorship nuance,
-  answer from the profile status and add the sponsorship need in a free-text
-  field.
-- **Require sponsorship (now or in the future)?** Answer from the same
-  profile status, never from a default the profile contradicts:
-  `citizen` or `pr` → No. `pass-holder` → ask the candidate, because the
-  answer depends on the pass they hold. `foreign`, or a silent profile → Yes,
-  plainly: this is the field that decides EP feasibility; never soften it.
-- **Expected salary:** monthly base in SGD from `profile.yml`
-  (e.g. "S$20,000/month base"). If the form asks annual, annualise explicitly:
-  monthly x 12, and note AWS/variable separately. Never enter a US-annual
-  figure into an SGD-monthly field.
-- **Notice period:** answer in the unit the form asks (weeks or months),
-  matching the candidate's real availability. Singapore tech contracts commonly
-  specify 1–3 months.
-- **Current location / relocation:** state current location honestly and add
-  "willing to relocate to Singapore" where the form allows free text.
-- **"How did you hear about us?":** use the candidate's actual source. Never
-  select LinkedIn unless it genuinely was the source.
-- **Languages:** state plainly (e.g. "English (fluent)"). No CEFR-style scale
-  is standard in Singapore — do not invent proficiency frameworks.
-- **Cover letter:** business-English tone — direct, concrete, no flattery.
-  Maximum 1 page, PDF matching the CV design, posting quotes mapped to proof
-  points. Include it whenever the form allows.
+- **Work authorization, right to work:** from what their notes say about where they may work. Never choose or hint at a status that their notes do not support, and never claim citizenship or PR. When their notes do not say, only they can answer.
+- **Require sponsorship (now or in the future)?** From the same notes. A citizen or a PR: No. Someone who holds a pass: only they can answer, because it depends on the pass. Someone who needs an Employment Pass: Yes, plainly, because this answer decides whether the employer can hire them.
+- **Expected salary:** the figure they ask for, as monthly base in SGD. Never a yearly figure in a monthly field, and never a sum of your own: when the form asks for a year and their notes give only a month, only they can answer.
+- **Notice period:** in the unit the form asks for (weeks or months), from their notes.
+- **Current location, relocation:** where they live, and "willing to relocate to Singapore" only when their notes say so.
+- **"How did you hear about us?":** how they really found the job, when you were told. Never LinkedIn unless that was the real source.
+- **Languages:** in plain words, such as "English (fluent)", as their history gives them. No scale of levels is usual in Singapore.
