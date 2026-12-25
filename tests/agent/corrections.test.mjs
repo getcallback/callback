@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+const root = mkdtempSync(path.join(os.tmpdir(), 'callback-corrections-'));
+process.env.CALLBACK_ROOT = root;
+const { learned, mistakenFor, passedBecause, removeCorrection, saveCorrection } = await import('../../agent/corrections.mjs');
+const { jobId, saveNote, savePost, saveRead } = await import('../../agent/job-reads.mjs');
+const { loadJobs, viewOf } = await import('../../agent/jobs.mjs');
+const { recheck } = await import('../../agent/recheck.mjs');
+const { doWork } = await import('../../agent/tasks.mjs');
+test.after(() => rmSync(root, { recursive: true, force: true }));
+
+const put = (file, text) => { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), text); };
+test.beforeEach(() => {
+  rmSync(path.join(root, 'data'), { recursive: true, force: true });
+  put('config/profile.yml', 'compensation:\n  minimum: ₹42 lakh fixed\nlocation:\n  country: India\n  city: Bengaluru and Kochi\n');
+});
+
+const READ = {
+  one_job: true, summary: 'Backend work', employer_named: true, employer_type: 'product_company', city: 'Pune', workplace: 'hybrid', office_days: null, pay: '₹60 lakh', pay_below_floor: false, min_years: null,
+  dealbreakers: [], ask_first: ['Which team?'], must_have: ['Go'], missing: [], open_to_them: 'yes', fit: { work: 4, skills: 4, level: 4, place: 2, company: 3 }, top_reason: 'The work', top_worry: 'The place',
+};
+const SCORE = 3.5;
+/** A job read today: on the employer's own hiring page, or on a job board. */
+function putUp(company, { site = null, title = 'Backend Engineer', read = {}, score = SCORE } = {}) {
+  const slug = `${company} ${title}`.toLowerCase().replace(/\W+/g, '-');
+  const url = site ? `https://${site}/job/${slug}` : `https://jobs.lever.co/${company.toLowerCase().replace(/\W+/g, '')}/${slug}`;
+  const now = new Date().toISOString();
+  saveRead({ id: jobId(url), url, company, title, place: 'Pune', posted: now.slice(0, 10), at: now, opened: now, state: 'read', read: { ...READ, ...read }, score, signs: [], reposts: 1 }, root);
+  return () => loadJobs(root).find((job) => job.ids.includes(jobId(url)));
+}
+const tell = (kind, job, line) => saveCorrection({ kind, line, company: job().company, job: job() }, root);
+
+test('a job is put right at once, and comes back when they undo it', () => {
+  const kestrel = putUp('Kestrel');
+  const before = kestrel().trust;
+  const { id } = tell('closed', kestrel);
+  assert.equal(viewOf(kestrel()), 'closed');
+  assert.deepEqual(kestrel().trust.reasons, ["You told me it has closed"]);
+  assert.equal(tell('not_real', kestrel).id, id, 'only one of these can be true of a job');
+  assert.equal(viewOf(kestrel()), 'fake');
+  assert.equal(removeCorrection(id, root), true);
+  assert.deepEqual(kestrel().trust, before);
+  assert.equal(removeCorrection(id, root), false);
+});
+
+test('a job they say is still open comes back, until its page closes in another way', async () => {
+  const kestrel = putUp('Kestrel');
+  const { id } = kestrel();
+  const close = (why) => saveNote(id, { state: 'closed', trust: { verdict: 'closed', reasons: [why] } }, root);
+  close('The page says it is closed');
+  assert.equal(viewOf(kestrel()), 'closed');
+  const { id: word } = tell('open', kestrel);
+  assert.equal(viewOf(kestrel()), 'weak');
+  assert.deepEqual([kestrel().trust, kestrel().state], [{ verdict: 'verified', reasons: ['You told me it is still open'] }, 'read']);
+  const open = (post) => recheck({ root, hours: -1, open: async () => post });
+  assert.equal((await open({ closed: 'The page says it is closed' })).closed.length, 0);
+  assert.equal(viewOf(kestrel()), 'weak', 'they knew that already');
+  await open({ closed: 'Its link now opens another page of theirs' });
+  assert.equal(viewOf(kestrel()), 'closed');
+  tell('open', kestrel);
+  await open({ text: 'We are hiring a Backend Engineer.' });
+  assert.match(kestrel().trust.reasons[0], /The page opened/, 'I see it myself now');
+  await open({ closed: 'The page says it is closed' });
+  assert.equal(viewOf(kestrel()), 'closed');
+  tell('open', kestrel);
+  removeCorrection(word, root);
+  assert.equal(viewOf(kestrel()), 'closed');
+});
+
+test('a job they say is real leaves Likely fake, until the post shows a new sign', () => {
+  const kestrel = putUp('Kestrel');
+  const { id } = kestrel();
+  saveNote(id, { signs: [{ kind: 'money', quote: 'a fee of ₹500' }, { kind: 'bond', quote: 'a service bond' }] }, root);
+  assert.equal(viewOf(kestrel()), 'fake');
+  tell('real', kestrel);
+  assert.equal(viewOf(kestrel()), 'weak');
+  assert.equal(kestrel().trust.reasons[0], 'You told me it is real');
+  assert.match(kestrel().trust.reasons.join(), /bond/, 'what they did not speak to still stands');
+  assert.doesNotMatch(kestrel().trust.reasons.join(), /money/);
+  assert.equal(learned(root)[0].now, 'It is out of Likely fake, and stays out until the post itself changes.');
+  saveNote(id, { signs: [{ kind: 'money', quote: 'a fee of ₹900' }, { kind: 'accounts', quote: 'share the OTP' }] }, root);
+  assert.equal(viewOf(kestrel()), 'fake');
+});
+
+test('stated pay below their lowest takes a job out of the best matches, by the figure they have today', () => {
+  const marrow = putUp('Marrow', { read: { pay: '16 to 19 LPA', fit: { work: 5, skills: 5, level: 5, place: 5, company: 5 } }, score: 5 });
+  assert.deepEqual([viewOf(marrow()), marrow().score, marrow().quality.note], ['weak', 4.5, 'Below your lowest pay']);
+  put('config/profile.yml', 'compensation:\n  minimum: ₹18 lakh fixed\n');
+  assert.deepEqual([viewOf(marrow()), marrow().score, marrow().quality.note], ['best', 5, null], 'a range that reaches it is fine');
+});
+
+test('the right pay and place change the score, by their own cities and lowest figure', () => {
+  const marrow = putUp('Marrow');
+  assert.equal(marrow().score, SCORE);
+  tell('place', marrow, 'Bangalore, 3 days');
+  assert.deepEqual([marrow().place, marrow().city, marrow().read.office_days], ['Bengaluru, 3 days in the office', 'Bengaluru', 3]);
+  assert.ok(marrow().score > 4, String(marrow().score));
+  for (const line of ['3 days a week in Pune', 'Hybrid, 3 days in Pune', 'Pune, 3 days a week in the office']) { tell('place', marrow, line); assert.equal(marrow().city, 'Pune', line); }
+  tell('place', marrow, 'Bangalore, 3 days');
+  tell('pay', marrow, '₹30 lakh');
+  assert.equal(marrow().read.pay_below_floor, true);
+  tell('pay', marrow, '60L');
+  assert.equal(marrow().read.pay, '₹60 lakh');
+  tell('pay', marrow, '60L and equity');
+  assert.equal(marrow().read.pay, '60L and equity');
+  tell('pay', marrow, '$30,000');
+  assert.equal(marrow().read.pay_below_floor, false, 'two currencies are not compared');
+  tell('pay', marrow, '');
+  assert.equal(marrow().read.pay, null);
+  assert.equal(learned(root).length, 2, 'a newer word on the pay takes the place of the older one');
+});
+
+test('a job under the wrong name gets the right one when they know it', () => {
+  const quill = putUp('Quill', { site: 'cutshort.io' });
+  tell('not_them', quill, 'Tidewell');
+  assert.equal(quill().company, 'Tidewell');
+  assert.equal(quill().quality.aside, true);
+  assert.match(quill().trust.reasons[0], /is not from Quill/);
+  tell('not_them', quill, '');
+  assert.equal(quill().company, 'Quill', 'the name it was found under is kept, not the corrected one');
+});
+
+test('a job board that was wrong once is doubted for that company, and twice for everyone', () => {
+  const brindle = putUp('Brindle', { site: 'cutshort.io' });
+  const sameBoard = putUp('Brindle', { site: 'cutshort.io', title: 'Data Engineer' });
+  const own = putUp('Brindle', { title: 'Platform Engineer' });
+  const other = putUp('Saltmarsh', { site: 'cutshort.io' });
+  const reasons = other().trust.reasons.length;
+  tell('closed', brindle);
+  assert.match(sameBoard().trust.reasons[0], /still listed after it closed/);
+  assert.equal(other().trust.reasons.length, reasons);
+  assert.doesNotMatch(own().trust.reasons[0], /still listed/, "the employer's own page is still the best word there is");
+  tell('not_real', putUp('Umbra', { site: 'cutshort.io' }), 'They asked for ₹5,000');
+  assert.match(other().trust.reasons[0], /2 jobs you looked at on cutshort.io/);
+  assert.match(putUp('Umbra', { title: 'Site Engineer' })().trust.reasons[0], /another job from Umbra was not real/);
+  for (const { id } of learned(root)) removeCorrection(id, root);
+  assert.equal(other().trust.reasons.length, reasons);
+});
+
+test("a job closed on the employer's own page says nothing about their other jobs", () => {
+  tell('closed', putUp('Northpier'));
+  assert.doesNotMatch(putUp('Northpier', { title: 'Data Engineer' })().trust.reasons.join(), /closed/);
+  assert.equal(learned(root)[0].now, 'I only changed this one.');
+});
+
+test('a company that is not real takes all its jobs with it, and wrong research is dropped until they undo it', () => {
+  const quick = putUp('QuickHire AI');
+  saveCorrection({ kind: 'not_real', company: 'QuickHire AI' }, root);
+  assert.equal(viewOf(quick()), 'fake');
+  const file = path.join(root, 'data', 'research', 'kestrel.json');
+  put('data/research/kestrel.json', JSON.stringify({ company: 'Kestrel', what_they_do: [{ fact: 'Sells bird seed', source: 'https://example.com' }] }));
+  const { id } = saveCorrection({ kind: 'not_them', company: 'Kestrel', line: 'https://www.kestrel.in/about, the payroll one' }, root);
+  assert.equal(existsSync(file), false);
+  assert.deepEqual(mistakenFor('Kestrel', root), { site: 'www.kestrel.in', other: 'Sells bird seed' });
+  removeCorrection(id, root);
+  assert.match(readFileSync(file, 'utf8'), /bird seed/);
+  assert.deepEqual(mistakenFor('Kestrel', root), { site: null, other: null });
+});
+
+test('research is only dropped once the correction that keeps it is saved', { skip: process.platform === 'win32' }, (t) => {
+  put('data/research/kestrel.json', '{"company":"Kestrel"}');
+  t.after(() => chmodSync(path.join(root, 'data'), 0o755));
+  chmodSync(path.join(root, 'data'), 0o555); // nothing new can be saved there
+  assert.throws(() => saveCorrection({ kind: 'not_them', company: 'Kestrel' }, root), { code: 'EACCES' });
+  assert.ok(existsSync(path.join(root, 'data', 'research', 'kestrel.json')));
+});
+
+test('a job I got ready can be passed on like any other, and brought back', async () => {
+  const glass = putUp('Glasshouse', { score: 4.4 });
+  const { id, url } = glass();
+  const tracked = (status) => put('data/applications.md', `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | ${glass().posted} | Glasshouse | Backend Engineer | 4.4/5 | ${status} | ✅ | [1](reports/001.md) | | ${url} |\n`);
+  tracked('Evaluated');
+  assert.equal(viewOf(glass()), 'best');
+  tell('no', glass, 'Too far');
+  tracked('SKIP');
+  assert.deepEqual([viewOf(glass()), viewOf({ ...glass(), passed: false })], ['passed', 'best']);
+  assert.match(passedBecause(root), /Glasshouse: Too far/);
+  tracked('Applied');
+  assert.equal(viewOf(glass()), 'applied');
+  // Said while the work on it was still waiting to start: the work ends there.
+  rmSync(path.join(root, 'data', 'applications.md'));
+  put('data/pipeline.md', `- [x] ${url} | Glasshouse | Backend Engineer\n`);
+  savePost(id, 'A post.', root);
+  assert.deepEqual(await doWork({ kind: 'prepare', subject: id }, () => assert.fail('nothing to do')), {});
+});
+
+test('why they passed on a job reaches whoever reads the next ones, for as long as it is passed on', () => {
+  const glass = putUp('Glasshouse');
+  tell('no', glass, 'Too much  on-call\nwork');
+  assert.equal(passedBecause(root), '');
+  put('data/pipeline.md', `- [x] ${glass().url} | Glasshouse | Backend Engineer\n`);
+  assert.equal(passedBecause(root), '## Jobs they passed on, and why\n\n- Backend Engineer at Glasshouse: Too much on-call work');
+  assert.throws(() => tell('boring', glass), /Say what is wrong/);
+  assert.throws(() => saveCorrection({ kind: 'closed', company: 'Umbra' }, root), /Say what is wrong/);
+});

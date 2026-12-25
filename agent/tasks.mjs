@@ -1,0 +1,381 @@
+/** What the agent does for each kind of work in the queue. */
+import { copyFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { localToday } from '../engine/lib/local-today.mjs';
+import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { addJob } from './add.mjs';
+import { firstJob, look } from './first-look.mjs';
+import { writeAsk } from './ask.mjs';
+import { beforeRewrite, keepTyped, writeApplication } from './application.mjs';
+import { restoreCopy, saveCopy } from './backup.mjs';
+import { applicationsNow, loadApplications } from './applications.mjs';
+import { companyNamed, emptyCompany, loadCompanies } from './companies.mjs';
+import { draftFiles, publishCv, toldAfter, withTold, writeCv } from './cv.mjs';
+import { claudeIsAway } from './claude.mjs';
+import { evaluateJob, run, saveReport } from './evaluate.mjs';
+import { planLearning } from './grow.mjs';
+import { keepEdit } from './habits.mjs';
+import { loadJobs, viewOf } from './jobs.mjs';
+import { loadPost, loadReads, saveRead } from './job-reads.mjs';
+import { fromLastTime, holdsUp, loadKit, readJson, readText, saveKit, studyDoubt, whereFound } from './kits.mjs';
+import { readProfile, yearsOfExperience } from './person.mjs';
+import { writeMessage } from './message.mjs';
+import { morning } from './morning.mjs';
+import { readPackage } from './ctc.mjs';
+import { payToAsk, readOffer, reasonToGive, replyWithReason } from './offer.mjs';
+import { fileOutcome } from './outcome.mjs';
+import { answerReply } from './reply.mjs';
+import { checkTest } from './test-check.mjs';
+import { planTest } from './test-task.mjs';
+import { writePitch } from './pitch.mjs';
+import { KEEP_OUT } from './refused.mjs';
+import { researchCompany } from './research.mjs';
+import { A_LOOK, jobReader } from './read-jobs.mjs';
+import { addWork, countIn, limitIn } from './work.mjs';
+import { refreshCvs } from './contact.mjs';
+import { findPay } from './pay-range.mjs';
+import { setStatus } from './questions.mjs';
+import { writeProfiles } from './profiles.mjs';
+import { planFirstDays } from './settle.mjs';
+import { lookBack } from './redflags.mjs';
+import { pageText, readsWorse, reviewCv } from './review.mjs';
+import { sponsorOf } from './sponsor.mjs';
+import { openedOn } from './trust.mjs';
+import { withoutThem } from './untrue.mjs';
+import { weighAgain, weighOffers } from './weigh.mjs';
+import { lookWider } from './wider.mjs';
+import { answeredBefore } from '../web/src/lib/apply/match-answers.mjs';
+
+const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+
+/** `heard`: gets what the script prints while it works. */
+const script = (name, args = [], heard = () => {}) => {
+  const going = run(process.execPath, [...KEEP_OUT, path.join(CODE_ROOT, name), ...args], { cwd: getCallbackRoot(), maxBuffer: 32e6 });
+  for (const stream of [going.child.stdout, going.child.stderr]) stream.on('data', heard);
+  return going.catch((err) => { throw limitIn(err); });
+};
+
+function findJob(id) {
+  // One opening can be listed twice; either listing leads to it.
+  const job = loadJobs(getCallbackRoot(), { years: yearsOfExperience() }).find((entry) => entry.ids.includes(id));
+  if (!job) throw new Error('This job is no longer on the list.');
+  const post = [id, ...job.ids].map((entry) => loadPost(entry)).find(Boolean);
+  if (!post) throw new Error("I could not read this post, so there is nothing to work from. Open it and paste the text.");
+  return { job, post };
+}
+
+/** Study a job once. Doing it again needs `again`. */
+async function study(id, step, { again = false } = {}) {
+  const { job, post } = findJob(id);
+  const number = job.tracked?.report ?? null;
+  const kit = number ? loadKit(number) : null;
+  if (kit?.evaluation && !again) return { ...kit, job, post };
+  step(`Researching ${job.company}`);
+  const research = await researchCompany({ company: job.company, title: job.title, url: job.url });
+  const sponsor = await sponsorOf(job, readProfile().location);
+  step('Comparing the job with your CV');
+  const open = loadReads().get(job.id);
+  const openOn = open?.state === 'read' && openedOn(open) ? new Date(openedOn(open)).toLocaleDateString('en-CA') : null;
+  const evaluation = {
+    ...await evaluateJob({ job, post, research, openOn, sponsor }),
+    checked: { on: localToday(), open_on: openOn, own_page: job.own },
+    before: kit?.evaluation && (({ score, fit, dealbreakers, pay_below_floor }) => ({ score, fit, dealbreakers, pay_below_floor }))(kit.evaluation),
+  };
+  // The post did not give a last day but the web did: keep it with the job, so every list shows it.
+  const seen = loadReads().get(job.id);
+  if (evaluation.closes_on && seen?.read && !seen.read.closes_on) saveRead({ ...seen, read: { ...seen.read, closes_on: evaluation.closes_on } });
+  const report = await saveReport({ job, evaluation, research, post, number });
+  return { ...saveKit(report, { job_id: job.id, url: job.url, company: job.company, title: job.title, evaluation, research }), job, post };
+}
+
+/** The kit of a job in the tracker, or its bare facts when nothing was prepared here. */
+async function tracked(n) {
+  const row = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
+  if (!row) throw new Error('This application is no longer in your list.');
+  return { job_id: row.job_id, url: row.url, company: row.company, title: row.title, ...loadKit(n), applied: ['ready', 'looked'].includes(row.stage) ? null : row.applied, offered: row.stage === 'offer', clash: row.clash, answer_by: row.answer_by, in_hand: row.in_hand, asks: payToAsk(loadKit(n), row.row) };
+}
+
+async function cv({ n, job, post, evaluation, cv: made }, step, asked) {
+  step('Writing the CV');
+  const told = (made?.told ?? []).filter((said) => !said.done);
+  const wish = withoutThem(made?.untrue ?? [], withTold(told, asked));
+  // A change is made to the CV as it stands, with the user's own edits in it.
+  const file = made && path.join(getCallbackRoot(), made.json);
+  const before = file ? readText(file) : '';
+  const now = wish && before ? JSON.parse(before) : null;
+  const written = await writeCv({ number: n, job, post, evaluation, step, wish, now, asks: made?.asks, stillWanted: () => !file || readText(file) === before });
+  if (!written) return false;
+  // What was said about a page stands for as long as the page does.
+  const same = before && pageText(JSON.parse(before)) === pageText(readJson(path.join(getCallbackRoot(), written.json)));
+  saveKit(n, (kit) => ({ cv: { ...written, told: toldAfter(kit.cv?.told ?? [], told, written.asks), ...(same && { review: kit.cv?.review }) } }));
+  if (written.untrue.length) return cv({ n, job, post, evaluation, cv: written }, step);
+  await script('engine/sync-pdf-flags.mjs');
+  return true;
+}
+
+/** `improving`: its doubts are answered next. Work that ends before that has not finished this CV. */
+async function review({ n, job, post, research }, step, improving = false) {
+  const { cv: made } = loadKit(n);
+  if (!made) throw new Error('There is no CV to read yet.');
+  step('Reading your CV as the hiring manager');
+  const file = path.join(getCallbackRoot(), made.json);
+  const page = readText(file);
+  const found = await reviewCv({ job, post, research, cv: JSON.parse(page) });
+  // They may have changed the CV meanwhile, and this is about the old one.
+  saveKit(n, (kit) => (readText(file) === page ? { cv: { ...kit.cv, review: improving && found.doubts.length ? { ...found, improving } : found } } : {}));
+  return found;
+}
+
+/** Is this CV still to be read as the hiring manager, or its doubts still to be answered? */
+export const toImprove = ({ review: made }) => !made || Boolean(made.improving);
+
+/** The doubts another wording can answer. What only a new fact settles is asked beside the page, and no rewriting helps it. */
+export const canAnswer = ({ doubts }) => doubts.filter((d) => !d.needs_fact);
+
+/** Read the CV as the hiring manager, answer the doubts that true facts can answer, and read it once more. The page that reads better stays, with what was said about it. */
+async function improve(kit, step) {
+  const { n } = kit;
+  const found = loadKit(n).cv.review ?? await review(kit, step, true);
+  const over = (kept) => saveKit(n, (now) => ({ cv: { ...now.cv, review: now.cv.review && { ...now.cv.review, improving: undefined, kept } } }));
+  const doubts = canAnswer(found);
+  if (!doubts.length) return void over();
+  const { cv: before } = loadKit(n);
+  const at = ({ json, html, pdf }) => Object.fromEntries(Object.entries({ json, html, pdf }).map(([kind, file]) => [kind, path.join(getCallbackRoot(), file)]));
+  const kept = draftFiles();
+  try {
+    for (const [kind, file] of Object.entries(at(before))) copyFileSync(file, kept[kind]);
+    const mine = await cv({ ...kit, ...loadKit(n) }, step, `Answer these doubts from someone hiring for this job. Use only true facts from their history, and leave a doubt alone when nothing true answers it.\n${doubts.map((d) => `- ${d.doubt} ${d.fix}`).join('\n')}`);
+    const { cv: after } = loadKit(n);
+    if (after.review) return void over(true); // it came out the same
+    const page = readText(at(after).json);
+    const again = await review(kit, step);
+    // A line that is not true, or something they told me, is on the new page only.
+    const owed = before.untrue?.length || before.told?.some((said) => !said.done);
+    if (!mine || owed || !readsWorse(again, found) || readText(at(after).json) !== page) return;
+    await publishCv(kept, at(before), { format: readJson(kept.json).page_format });
+    saveKit(n, (now) => ({ cv: { ...before, told: now.cv.told, review: { ...found, improving: undefined, kept: true } } }));
+  } finally {
+    kept.clear();
+  }
+}
+
+async function application({ n, job, post, evaluation, research, letter, answers }, step, wish) {
+  step('Writing the letter and answers');
+  const { left_out, ...written } = await writeApplication({ job, post, evaluation, research, wish, now: wish && letter ? { letter, answers } : null });
+  const live = loadKit(n);
+  if (wish && letter) keepEdit({ key: `${n}:letter:asked`, what: `a cover letter, written again after they asked: ${wish.replace(/["\s]+/g, ' ').slice(0, 300)}`, company: job.company, before: letter, after: written.letter });
+  saveKit(n, { ...written, ...(wish && letter && { letter_before: { ...beforeRewrite(live), left_out } }), ...(live.letter === letter ? {} : { letter: live.letter, letter_doubts: live.letter_doubts }), answers: answeredBefore(fromLastTime(whereFound(keepTyped(written.answers, live.answers, wish && answers), job)), { kit: live, profile: readProfile() }) });
+}
+
+/** After a day the list of open jobs is an old one, and I get it again. */
+const PAGES_HOLD_MS = 24 * 60 * 60_000;
+
+const WORK = {
+  /** A job the person brought. One worth applying to is studied and written up too, like the ones I find. */
+  async add(_, step, input) {
+    const added = await addJob(input ?? {}, { step });
+    const job = loadJobs(getCallbackRoot(), { years: yearsOfExperience() }).find((entry) => entry.ids.includes(added.job));
+    if (!added.known && job && viewOf(job) === 'best' && job.trust.verdict === 'verified') addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: { auto: true } });
+    return { job: added.job, ...(job && { name: `${job.title} at ${job.company}` }) };
+  },
+  /**
+   * Everything needed to apply. Each part is saved as it finishes, and a retry carries on from there.
+   * "Not for me", said while it waits or while I read about the company, ends it.
+   * When the agent chose the job itself (`auto`), a study that ends in anything but Apply, that finds the pay too low, or that doubts the employer or the opening, stops it there.
+   */
+  async prepare(id, step, input) {
+    const { job, post } = findJob(id);
+    if (job.let_go && !job.tracked) return {};
+    if (!job.own && !job.tracked?.report) {
+      const { read, score, trust, state, tries, why, ...entry } = loadReads().get(job.id);
+      const found = await jobReader(getCallbackRoot())(entry, { pasted: post, reading: read && { read, score }, step });
+      if (input?.auto && found.trust.verdict !== 'verified') return { stopped: true };
+      if (findJob(id).job.trust.verdict === 'closed') throw new Error('They have closed this job, so I wrote nothing for it.');
+    }
+    const kit = await study(id, step);
+    if (!job.tracked && findJob(id).job.let_go) return void await setStatus(getCallbackRoot(), '--report', String(Number(kit.n)), 'SKIP');
+    if (input?.auto && !holdsUp(kit)) return { report: String(Number(kit.n)), stopped: kit.evaluation.score >= WORTH_APPLYING && kit.evaluation.decision !== 'Skip' && !studyDoubt(kit) ? 'ask' : true };
+    // The letter does not read the CV, so both are written at once. When one fails, what the other finished is kept.
+    const writing = [(async () => {
+      if (!kit.cv || kit.cv.untrue?.length) await cv(kit, step);
+      if (toImprove(loadKit(kit.n).cv)) await improve(kit, step);
+      if (!loadKit(kit.n).letter) step('Writing the letter and answers');
+    })(), kit.letter ? null : application(kit, () => {})];
+    const failed = (await Promise.allSettled(writing)).flatMap(({ reason }) => reason ?? []);
+    if (failed.length) throw failed.find(claudeIsAway) ?? failed[0];
+    return { report: String(Number(kit.n)) };
+  },
+  async evaluate(id, step) {
+    const { n, evaluation: { score, before } } = await study(id, step, { again: true });
+    return { report: String(Number(n)), score, was: before?.score ?? null };
+  },
+  async cv(id, step, input) {
+    const kit = await study(id, step);
+    const write = async (from, wish) => { if (!await cv(from, step, wish)) throw new Error('You edited this CV while I was working on it, so I kept yours. Ask again and I start from it.'); };
+    if (input?.improve) await improve(kit, step);
+    else if (!input?.untrue && !input?.told) await write(kit, input?.wish);
+    // What they said is not true, and what they told me beside the page, come last, so what they say while I am at work counts too.
+    const more = ({ cv: made }) => made?.told?.some((said) => !said.done);
+    for (let now = loadKit(kit.n); now.cv?.untrue?.length || more(now); now = loadKit(kit.n)) {
+      await write({ ...kit, ...now });
+      if (more(now) && now.cv.review && !loadKit(kit.n).cv.review) await review(kit, step); // does what they told me settle the doubt?
+    }
+    const { review: read, not_done: notDone } = loadKit(kit.n).cv ?? {};
+    if (input?.improve && read?.kept) return { kept: true };
+    if (input?.wish && notDone) return { not_done: notDone };
+  },
+  async review(id, step) {
+    await review(await study(id, step), step);
+  },
+  async letter(id, step, input) {
+    await application(await study(id, step), step, input?.wish);
+  },
+  /** `subject` is a report number: these come after applying, when the post may be gone. */
+  async message(n, step, input) {
+    const kit = await tracked(n);
+    if (input.purpose === 'sooner' && !kit.in_hand) return; // the offer has gone since, or they took it back
+    step('Writing the message');
+    const message = await writeMessage({ job: { ...kit, against: kit.replies?.[0]?.against }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, ...input });
+    const { sent } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
+    saveKit(n, ({ messages = [] }) => ({ messages: [{ ...message, logged: sent.length }, ...messages] }));
+  },
+  async ask(_, step, input) {
+    step('Writing the message');
+    return writeAsk(input);
+  },
+  /** What this job pays, for the first call about it. */
+  async pay(n, step) {
+    const kit = await tracked(n);
+    step('Looking up what this job pays');
+    saveKit(n, { pay_range: await findPay(kit, { post: loadPost(kit.job_id) ?? '' }) });
+  },
+  async settle(n, step) {
+    const { company, title } = await tracked(n);
+    saveKit(n, { company, title });
+    step('Planning your first 90 days');
+    const plan = await planFirstDays(n);
+    saveKit(n, { settle: { ...loadKit(n).settle, plan } });
+  },
+  async profiles(_, step) {
+    step('Writing your profiles from your CV');
+    await writeProfiles();
+  },
+  /** What a company wrote, pasted: read it, then draft the answer. */
+  async reply(n, step, input) {
+    await answerReply(n, await tracked(n), step, input);
+  },
+  async test(n, step) {
+    const kit = await tracked(n);
+    step('Planning the test');
+    const plan = await planTest({ n, kit, post: loadPost(kit.job_id) ?? '' });
+    saveKit(n, { test: { ...loadKit(n).test, plan } });
+  },
+  /** `input`: their task, whether they let AI near it, and where the work is. The files I read are not kept, only what I found. */
+  async check(n, step, input) {
+    const { company, title } = await tracked(n);
+    const check = await checkTest({ company, title, ...input }, { step });
+    saveKit(n, (kit) => ({ test: { ...kit.test, brief: input.brief, ai: input.ai, check } }));
+  },
+  /** How it ended is already on the page; this files it with the engine, with what was sent. */
+  async outcome(n, step) {
+    step('Filing it');
+    await fileOutcome(n, loadApplications().find((entry) => entry.n === String(Number(n))));
+  },
+  async offer(n, step, input) {
+    const kit = await tracked(n);
+    step('Reading the offer');
+    const [read, parts] = await Promise.all([readOffer({ company: kit.company, title: kit.title, stated: kit.evaluation?.pay?.stated, asks: kit.asks, ...input }), readPackage({ company: kit.company, title: kit.title, offer: input.offer })]);
+    const { sent } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
+    // Read again as it was, it is the same version, and the one before it stays the one before.
+    saveKit(n, ({ offer: last, offer_before: before }) => ({ offer: { at: new Date().toISOString(), logged: sent.length, text: input.offer, ...read, package: parts }, ...(last && { offer_before: last.text.trim() === input.offer.trim() ? before : last }) }));
+    if (kit.offer?.lever) await WORK.reason(n, step); // they agreed to it, and this is a new reply to the same company
+    weighAgain();
+    step('Looking back at your interviews');
+    await lookBack(n);
+  },
+  async weigh(_, step) {
+    step('Weighing your offers against what you want');
+    await weighOffers(loadApplications());
+  },
+  /** They agreed to tell this company that they hold another offer. */
+  async reason(n, step) {
+    const applications = loadApplications();
+    const row = applications.find((entry) => entry.n === String(Number(n)));
+    const reason = row?.offer && reasonToGive(row, applications);
+    if (!reason) return; // the other offer has gone since
+    step('Writing your reply again');
+    const reply = await replyWithReason({ company: row.company, offer: loadKit(n).offer, reason });
+    saveKit(n, ({ offer }) => ({ offer: { ...offer, lever: { ...reason, reply } } }));
+  },
+  async research(company, step) {
+    step('Searching the web');
+    await researchCompany({ company }, { again: true });
+  },
+  async pitch(name, step) {
+    const company = companyNamed(loadCompanies([]), name) ?? emptyCompany(name);
+    if (company.client) throw new Error(`This ${company.client === 'maybe' ? 'may be' : 'is'} a client of your employer, so I will not write to them.`);
+    step('Searching the web');
+    const research = await researchCompany({ company: name });
+    step('Finding the job they need');
+    await writePitch({ company, research });
+  },
+  async contact(_, step) {
+    return refreshCvs(step);
+  },
+  async backup(_, step, input) {
+    step('Copying your files');
+    return saveCopy(input ?? {});
+  },
+  async restore(_, step, input) {
+    step('Bringing your files back');
+    return restoreCopy(input ?? {});
+  },
+  async skills(_, step) {
+    await planLearning(step);
+  },
+  async look(_, step) {
+    await look(step);
+  },
+  async first(_, step) {
+    return firstJob(step);
+  },
+  /** What I do each morning, at the moment they ask for it. */
+  async morning(_, step, _input, { kept, addedAt }) {
+    const since = Date.now() - Date.parse(kept?.since) < PAGES_HOLD_MS ? kept.since : addedAt; // started again after a stop, it is the same look
+    step('Starting', { since });
+    const { found, good } = await morning(getCallbackRoot(), { step, since, asked: () => WORK.find('all', step, { since: 14 }, { kept }) });
+    return { found, good };
+  },
+  /** `since`: only posts this many days old, for the run each morning. When Claude stopped me after the pages, I go on with the reading and do not get the pages again. */
+  async find(_, step, input, { kept }) {
+    let pages = kept?.pages;
+    if (!pages || Date.now() - Date.parse(pages.at) > PAGES_HOLD_MS) {
+      step('Checking hiring pages');
+      const { stdout } = await script('agent/sources.mjs', input?.since ? ['--since', String(input.since)] : [], countIn(/(\d+)\/(\d+) sources done/g, (done, all) => `Checked ${done} of ${all} hiring pages`, step));
+      pages = { at: new Date().toISOString(), warnings: stdout.trim().split('\n').slice(0, -1) }; // the last line counts the new jobs
+    }
+    step('Reading the new jobs', { pages });
+    await WORK.read(_, step);
+    return { warnings: pages.warnings };
+  },
+  /** Every company on the three hiring systems the best startups use. Takes about an hour, and carries on where it stopped. */
+  async wider(_, step) {
+    const { postingsKept } = await lookWider(step);
+    if (postingsKept) addWork({ kind: 'read', subject: 'all', label: 'Reading the new jobs' });
+    return { found: postingsKept };
+  },
+  /** The best of what is waiting, whoever asked: a first search can find thousands. The next look reads the next best. */
+  async read(_, step) {
+    step('Choosing the best new jobs');
+    await script('agent/read-jobs.mjs', ['--best', String(A_LOOK), '--parallel', '6'], countIn(/^(\d+)\/(\d+) /gm, (done, all) => `Read ${done} of ${all} new jobs`, step));
+  },
+};
+
+export const can = Object.keys(WORK);
+
+export async function doWork(item, step) {
+  const { kind, subject, input } = item;
+  if (!WORK[kind]) throw new Error(`The agent cannot do "${kind}" yet.`);
+  return WORK[kind](subject, step, input, item);
+}

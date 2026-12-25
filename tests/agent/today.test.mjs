@@ -1,0 +1,221 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { SIGNED_OUT } from '../../agent/claude.mjs';
+import { halfDone } from '../../agent/interview.mjs';
+import { stuck, today, todayNow, whileAway } from '../../agent/today.mjs';
+import { keepTalk } from '../../agent/questions.mjs';
+import { avoider } from '../../agent/jobs.mjs';
+
+const application = (over) => ({ n: '1', yours: true, company: 'Lumen Labs', title: 'AI Engineer', status: 'Evaluated', stage: 'ready', next: 'Check it and apply', score: 4.5, date: '2026-01-02', ...over });
+const job = { id: 'a', ids: ['a'], company: 'Orbit', title: 'ML Engineer', view: 'best', score: 4.6, ageDays: 1, tracked: null, read: { top_reason: 'It is your main work.' } };
+
+test('an offer comes before an interview, and both before new jobs', () => {
+  const { next, waiting } = today({ jobs: [job], applications: [application(), application({ n: '2', company: 'Kite', stage: 'interview', status: 'Interview' }), application({ n: '3', company: 'Sol', stage: 'offer', status: 'Offer' })] });
+  assert.equal(next.kind, 'offer');
+  assert.deepEqual(waiting.map((s) => s.kind), ['interview', 'ready']);
+});
+
+test('with nothing prepared it points at the best job, and with nothing at all it offers to look', () => {
+  assert.equal(today({ jobs: [job], applications: [] }).next.href, '/jobs?job=a');
+  const two = [application({ n: '1', job_id: 'a' }), application({ n: '2', job_id: 'b', company: 'Kite' })];
+  assert.deepEqual([today({ jobs: [], applications: two }).next.company, today({ jobs: [], applications: two, start: 'b' }).next.company], [two[0].company, 'Kite'], 'the job I said I would start with is the one on top');
+  assert.equal(today({ jobs: [], applications: [] }).next.kind, 'find');
+  assert.equal(today({ jobs: [], applications: [] }).next.href, '/start', 'a new user has no list to look at yet');
+  const none = (more) => today({ jobs: [{ ...job, score: 3, view: 'weak' }], applications: [application({ stage: 'looked', score: 3 })], ...more }).next;
+  assert.deepEqual([none().title, none().href], ['Nothing fits you well yet.', '/you#want'], 'never a day off for someone with nothing to send');
+  assert.match(none({ looks: '07:00' }).why, /^I look again at 07:00 (?:today|tomorrow)\./);
+  assert.match(none({ work: [{ kind: 'read', status: 'running' }] }).why, /^I am still looking\./);
+});
+
+test('while I get their first job ready, and while I write one, Today says that and nothing untrue', () => {
+  const work = (kind, status, subject = 'x', error = null) => ({ kind, status, subject, error });
+  const seen = (input) => today({ jobs: [], applications: [], ...input }).next;
+  assert.match(seen({ jobs: [job], work: [work('first', 'running')] }).title, /^I am getting your first job ready/, 'and not the very job I am preparing');
+  assert.equal(seen({ work: [work('first', 'failed', 'x', 'It broke.')] }).why, 'It broke.');
+  const half = application({ stage: 'looked', job_id: 'a', written: 'cv' });
+  assert.match(seen({ applications: [half] }).why, /^Your CV for AI Engineer is written/);
+  assert.match(seen({ applications: [{ ...half, written: null }] }).why, /Nothing is written yet/);
+  assert.match(seen({ applications: [half], jobs: [{ ...job, id: 'b' }], work: [work('prepare', 'running', 'a')] }).title, /^I am getting Lumen Labs ready/, 'and not a new job to read');
+});
+
+test('an application is on Today once, with the one thing to do about it', () => {
+  const { next, waiting } = today({ jobs: [], now: Date.parse('2026-01-03T10:00Z'), applications: [
+    application({ n: '2', company: 'Kite', stage: 'interview', status: 'Interview', interview_on: '2026-01-09' }),
+    application({ n: '3', company: 'Sol', stage: 'applied', status: 'Applied', due: '2026-01-01', message: { purpose: 'follow_up', on: '2026-01-01', why: 'x' } }),
+    application({ n: '4', company: 'Wait Co', stage: 'applied', status: 'Applied', due: null }),
+    application({ n: '5', company: 'Replied Co', stage: 'applied', status: 'Responded', due: '2026-01-02', message: { purpose: 'reply', on: '2026-01-02', why: 'x' } }),
+    application({ n: '6', company: 'Orrery', stage: 'looked' }), application({ n: '7', company: 'Weak Co', stage: 'looked', score: 3.4 }),
+  ] });
+  assert.match(next.title, /Kite interviews you on Friday,? 9 January/);
+  assert.deepEqual(waiting.map((s) => s.kind), ['reply', 'follow-up', 'looked']);
+  const talk = (day) => today({ jobs: [], now: Date.parse('2026-01-08T10:00Z'), applications: [application({ company: 'Kite', stage: 'interview', status: 'Interview', interview_on: day })] }).next.why;
+  assert.match(talk('2026-01-09'), /^One more practice .* rested\.$/);
+  assert.match(talk('2026-01-08'), /likely questions once more, then rest/);
+});
+
+test('once every good job is prepared, Today lists those instead of an empty column', () => {
+  const tracked = ['a', 'b', 'c'].map((id) => ({ ...job, id, ids: [id], tracked: { report: id } }));
+  const applications = ['a', 'b', 'c'].map((id, i) => application({ n: String(i + 1), job_id: id }));
+  const { next, waiting, list, list_is: kind } = today({ jobs: tracked, applications: [...applications, application({ n: '9', company: 'Kite', stage: 'interview', status: 'Interview' })] });
+  assert.equal(next.kind, 'interview');
+  assert.deepEqual([kind, list.map((row) => row.href), waiting], ['ready', ['/applications/1', '/applications/2', '/applications/3'], []]);
+  assert.equal(today({ jobs: [...tracked, job], applications }).list_is, 'best');
+  const open = today({ jobs: tracked, applications: applications.map((entry) => ({ ...entry, unanswered: 2 })) }).next;
+  assert.deepEqual([open.button, open.why.split('. ')[1]], ['Check it and apply', 'Two questions are for you.'], 'and questions only they can answer do not rename the step');
+  const found = (hours) => ['Kite', 'Sol', 'Umbra'].map((company, i) => ({ ...job, id: company, company, foundAt: new Date(Date.now() - (hours + i) * 3_600_000).toISOString() }));
+  assert.deepEqual([found(1), found(30)].map((jobs) => today({ jobs, applications: [] }).list_is), ['new', 'best'], 'new is what I found in the last day');
+});
+
+test('the short list names a company once, with its best job', () => {
+  const jobs = [['a', 'Orbit'], ['b', 'Orbit'], ['c', 'Kite'], ['d', 'Sol']].map(([id, company]) => ({ ...job, id, company }));
+  assert.deepEqual(today({ jobs, applications: [] }).list.map((row) => row.job.id), ['a', 'c', 'd']);
+});
+
+test('a company on the avoid list is matched by name or by its website', () => {
+  const avoids = avoider('# List\n\n| Company | Since | Scope | Reason |\n|---|---|---|---|\n| Lumen Labs, Inc. | 2026-01-01 | company | x |\n| lumen.com | 2026-01-01 | domain | x |\n');
+  assert.ok(avoids('Lumen Labs, Inc', 'https://jobs.lever.co/lumen/1'));
+  assert.ok(avoids('Another name', 'https://careers.lumen.com/1'));
+  assert.ok(!avoids('Lumen Paint', 'https://notlumen.com/1'));
+});
+
+test('an application whose job closes this week comes first and says when', () => {
+  const { next, waiting } = today({ jobs: [], applications: [application({ closing: 'Closes tomorrow' }), application({ n: '2', company: 'Kite', closing: null })] });
+  assert.equal(next.title, 'Lumen Labs closes tomorrow.');
+  assert.equal(waiting[0].title, 'Kite is ready.');
+  assert.deepEqual(today({ jobs: [job, { ...job, id: 'b', company: 'Sol', score: 4.1, closing: 'Closes today' }], applications: [] }).list.map((row) => row.job.id), ['b', 'a']);
+});
+
+test('one I doubt is a question, so Today never says send it', () => {
+  const { next, waiting, ready } = today({ jobs: [], looks: '07:00', applications: [application({ doubt: true, next: 'Read what I would check first' })] });
+  assert.deepEqual([next.title, next.button, waiting, ready], ['Nothing needs you today.', null, [], 0]);
+});
+
+test('a quiet day says so, and only promises to look when it will', () => {
+  const applications = [application({ stage: 'applied', status: 'Applied', due: null })];
+  const old = { ...job, foundAt: '2026-01-01T01:00Z' };
+  const now = Date.parse('2026-01-09T10:00');
+  const quiet = today({ jobs: [old], applications, looks: '07:00', now });
+  assert.match(quiet.next.why, /^Lumen Labs has your application, and it is their turn\. I look for new jobs again at 07:00 tomorrow/);
+  const later = today({ jobs: [], looks: '07:00', now, applications: [application({ stage: 'applied', message: { purpose: 'follow_up', on: '2026-01-12' } })] });
+  assert.match(later.next.why, /If Lumen Labs does not answer, we write again on Monday,? 12 January\./);
+  assert.equal(quiet.list.length, 1, 'the job is still on the page, just not a chore');
+  assert.equal(today({ jobs: [old], applications, now }).next.kind, 'job', 'without a morning run nobody else gets it ready');
+  assert.equal(today({ jobs: [], applications, now }).next.href, '/settings#morning');
+  assert.equal(today({ jobs: [{ ...old, foundAt: '2026-01-09T01:00Z' }], applications, looks: '07:00', now }).next.kind, 'job', 'a new one is news');
+});
+
+test('an empty day shows at most three jobs a little under the line, each with its catch, and no other day does', () => {
+  const near = (id, over = {}) => ({ id, ids: [id], company: `Co ${id}`, title: 'AI Engineer', view: 'weak', score: 3.8, tracked: null, stretch: false, quality: { aside: false }, trust: { verdict: 'verified' }, foundAt: '2026-01-01T01:00Z', read: { top_worry: 'It asks for Go.', dealbreakers: [] }, ...over });
+  const jobs = [near('a'), near('b', { score: 3.9 }), near('c'), near('d', { score: 3.7 }), near('e', { company: 'Co b' }), near('low', { score: 3.6 }), near('aside', { quality: { aside: true } }), near('check', { trust: { verdict: 'check' } }), near('rule', { read: { top_worry: 'x', dealbreakers: [{}] } })];
+  const applications = [application({ stage: 'applied', status: 'Applied', due: null })];
+  const quiet = today({ jobs, applications, looks: '07:00' });
+  assert.deepEqual([quiet.next.kind, quiet.list_is, quiet.list.map((row) => row.job.id)], ['quiet', 'near', ['b', 'a', 'c']]);
+  assert.equal(today({ jobs: [...jobs, { ...job, foundAt: '2026-01-01T01:00Z' }], applications, looks: '07:00' }).list_is, 'best');
+  assert.deepEqual(today({ jobs, applications: [application()], looks: '07:00' }).list, [], 'with something to do, that is the day');
+});
+
+test('a message I have written is said to be ready, and many that only ask for news are one thing to do', () => {
+  const chase = (n, over) => application({ n: String(n), company: `Co ${n}`, stage: 'applied', status: 'Applied', due: '2026-01-01', next: 'Follow up', drafted: true, message: { purpose: 'follow_up', on: '2026-01-01', why: 'x' }, ...over });
+  const now = Date.parse('2026-01-05T10:00Z');
+  const show = (applications, at = now) => today({ jobs: [], looks: '07:00', now: at, applications });
+  const one = show([chase(1)]).next;
+  assert.deepEqual([one.title, one.button], ['Your follow-up to Co 1 is ready.', 'Read it and send it']);
+  const { next, waiting } = show([chase(1), chase(2), chase(3)]);
+  assert.deepEqual([next.title, waiting.length], ['Three follow-ups are ready to send.', 0]);
+  assert.match(show([chase(1), chase(2), chase(3, { drafted: false })]).next.title, /can go out/);
+  assert.equal(show([chase(1)], Date.parse('2026-01-20T10:00Z')).next.kind, 'quiet', 'too late to be worth sending');
+});
+
+test('after a while away they get one calm summary, true to what is there', () => {
+  const applications = [application({ n: '1', date: '2026-01-10' }), application({ n: '2', company: 'Gone Co', stage: 'closed', status: 'Evaluated', job_id: 'g' }), application({ n: '3', stage: 'applied', drafted: true })];
+  const jobs = [{ ...job, foundAt: '2026-01-10T05:00Z' }, { ...job, id: 'g', ids: ['g'], view: 'closed', foundAt: '2025-12-01T05:00Z', opened: '2026-01-12' }];
+  const { title, lines } = whileAway({ since: '2026-01-05', day: '2026-01-15', applications, jobs, resting: [{}] });
+  assert.equal(title, 'You were away for 10 days. Nothing is lost.');
+  assert.deepEqual(lines, ['I found 1 new job worth your time, and got it ready to send.', 'Gone Co closed before you sent yours. What I wrote is kept.', 'One message is written and waiting for you. None went out.', 'I stopped asking one question, and continued without the answer.']);
+});
+
+test('when I am stuck I say what still works and when I go on', () => {
+  const now = Date.parse('2026-01-09T10:00Z');
+  assert.equal(stuck({ work: [{ status: 'done' }], last: null, now }), null);
+  assert.match(stuck({ work: [{ status: 'waiting', error: 'Your Claude account is used up until 3pm.' }], last: null, now }).title, /until 3pm/);
+  const last = { at: '2026-01-09T01:30Z', problems: ['Finding logos: x', 'Finding and reading jobs: No network.'] };
+  assert.match(stuck({ work: [], last, looks: '07:00', now }).why, /^No network\. I try again at 07:00 tomorrow\./);
+  assert.match(stuck({ work: [], last: { ...last, problems: [`Finding and reading jobs: ${SIGNED_OUT}`] }, looks: '07:00', now }).why, /^Claude was signed out then\. I try again at 07:00/);
+  assert.equal(stuck({ work: [], last: { ...last, at: '2026-01-01T01:30Z' }, now }), null, 'an old problem is not news');
+});
+
+test('an application whose closing date has passed asks for a look at the post first', () => {
+  const { next } = today({ jobs: [], applications: [application({ late: true, doubt: true, closing: 'Its closing date has passed', next: "Check that it is still open" })] });
+  assert.deepEqual([next.title, next.button], ['Lumen Labs may have closed.', "Check that it is still open"]);
+});
+
+test('a test due within two days comes before an interview, and one with time left comes after it', () => {
+  const meets = application({ n: '2', company: 'Kite', stage: 'interview', status: 'Interview', interview_on: '2026-01-09' });
+  const doing = (hours) => application({ stage: 'interview', status: 'Assessment', next: 'Do their test', test: { what: 'Build a search box', due: `in ${hours} hours`, hours_left: hours, soon: hours <= 48 } });
+  const { next } = today({ jobs: [], applications: [meets, doing(30)] });
+  assert.match(next.title, /^Lumen Labs's test is due in 30 hours\.$/);
+  assert.equal(today({ jobs: [], applications: [meets, doing(90)] }).next.kind, 'interview');
+});
+
+test('an interview says its time, and one that overlaps with another says that first', () => {
+  const now = Date.parse('2026-01-05T04:00Z');
+  const meets = (over) => today({ jobs: [], now, applications: [application({ company: 'Kite', stage: 'interview', status: 'Interview', interview_on: '2026-01-09', interview_at: '15:30', ...over })] }).next;
+  assert.match(meets({}).title, /on Friday,? 9 January at 3:30 pm\.$/);
+  const both = meets({ clash: { n: '2', company: 'Sol', say: 'Sol is at 3 pm the same day.' } });
+  assert.deepEqual([both.why, both.about], ['Sol is at 3 pm the same day.', 'Overlaps with Sol']);
+});
+
+test('an answer they wait for tops its company, except on the day of the interview', () => {
+  const now = Date.parse('2026-01-05T10:00Z');
+  const kinds = (over) => { const { next, waiting } = today({ jobs: [], now, applications: [application({ company: 'Kite', stage: 'interview', status: 'Interview', owes: true, ...over })] }); return [next, ...waiting].map((s) => s.kind); };
+  assert.deepEqual(kinds({ interview_on: '2026-01-09' }), ['reply', 'interview']);
+  assert.deepEqual(kinds({ interview_on: '2026-01-05' }), ['interview', 'reply']);
+  assert.deepEqual(kinds({ status: 'Assessment', test: { due: 'in 5 hours', hours_left: 5, soon: true } }), ['reply', 'test']);
+  assert.deepEqual(kinds({ stage: 'applied', status: 'Applied', due: '2026-01-04', message: { purpose: 'follow_up', on: '2026-01-04', why: 'x' } }), ['reply'], 'and nobody asks for news before answering');
+});
+
+test('one I doubt is never in the list to send, and a second one to a company waits', () => {
+  const tracked = ['a', 'b', 'c', 'd'].map((id) => ({ ...job, id, ids: [id], tracked: { report: id } }));
+  const { list, waiting, ready } = today({ jobs: tracked, applications: [
+    application({ n: '1', job_id: 'a' }), application({ n: '2', job_id: 'b', company: 'Sol' }),
+    application({ n: '3', job_id: 'c', company: 'Kite', doubt: true, question: 'What is the pay range?', next: 'Read what I would check first' }), application({ n: '4', job_id: 'd', after: { n: '1' } }),
+  ] });
+  assert.deepEqual([list.map((row) => row.href), ready, waiting], [['/applications/2'], 2, []]);
+});
+
+test('a practice left halfway for a coming interview is carried on, not started again', () => {
+  const job = { n: '1' };
+  const sessions = [{ id: 'new', kind: 'practice', ended: null, turns: [{}], job }, { id: 'old', kind: 'practice', ended: null, turns: [{}], job }, { id: 'empty', kind: 'practice', ended: null, turns: [], job: { n: '2' } }, { id: 'over', kind: 'practice', ended: '2026-01-07', turns: [{}], job: { n: '3' } }];
+  assert.deepEqual([...halfDone(sessions)], [['1', 'new']]);
+  const { next } = today({ jobs: [], now: Date.parse('2026-01-08T10:00Z'), practising: halfDone(sessions), applications: [application({ n: '1', company: 'Kite', stage: 'interview', status: 'Interview', interview_on: '2026-01-14' })] });
+  assert.deepEqual([next.button, next.href], ['Continue your practice', '/interviews/new']);
+  assert.match(next.why, /You stopped in the middle/);
+});
+
+test('on a day when nothing waits I offer to ask about work the CV does not mention, until they have told me', async (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'callback-quiet-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const now = Date.parse('2026-01-09T10:00Z');
+  const show = (applications, installed = true) => todayNow({ applications, jobs: [], schedule: { installed, time: '07:00', last: null } }, root, { now }).next;
+  const sent = application({ stage: 'applied', status: 'Applied', due: null });
+  assert.deepEqual([show([sent]).kind, show([sent]).href, show([sent], false).href], ['quiet', '/you#add', '/you#add']);
+  assert.equal(show([application()]).kind, 'ready', 'a job to send comes first');
+  await keepTalk([{ question: 'Who used the page you built?', answer: 'Two other teams at the client.' }], root);
+  assert.deepEqual([show([sent]).button, show([sent], false).href], [null, '/settings#morning']);
+});
+
+test('one booked interview has one next step: only a practice for that round is carried on', () => {
+  const day = (from) => new Date(Date.now() + from * 86_400_000).toLocaleDateString('en-CA');
+  const practice = (id, round) => ({ id, kind: 'practice', round, ended: null, turns: [{}], job: { n: '1' } });
+  const real = { id: 'real', kind: 'real', round: 'recruiter', date: day(-2), turns: [], job: { n: '1' } };
+  const carried = (sessions, round, on = day(3)) => halfDone(sessions, [{ n: '1', interview_round: round, interview_on: on }]).get('1');
+  const sessions = [practice('design', 'design'), practice('call', 'recruiter')];
+  assert.deepEqual([carried(sessions, 'design'), carried(sessions, 'recruiter'), carried(sessions, 'manager'), carried(sessions, null)], ['design', 'call', undefined, 'design']);
+  assert.equal(carried([real, practice('call', 'recruiter')], null), undefined, 'that practice was for the interview they have had');
+  assert.equal(carried([practice('after', 'design'), real, practice('call', 'recruiter')], null), 'after');
+  assert.equal(carried([{ id: 'plan', kind: 'plan', round: 'design', date: day(3), job: { n: '1' } }, ...sessions], null), 'design', 'the round they planned for');
+});

@@ -1,0 +1,292 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { beforeRewrite, keepTyped, swapRewrite } from '../../agent/application.mjs';
+import { loadApplications, nextStep, openOffers, stageOf } from '../../agent/applications.mjs';
+import { jobId } from '../../agent/job-reads.mjs';
+import { loadJobs, plainName, viewOf } from '../../agent/jobs.mjs';
+import { loadKit, saveKit } from '../../agent/kits.mjs';
+import { today } from '../../agent/today.mjs';
+import { localToday } from '../../engine/lib/local-today.mjs';
+
+test('a tracker status and the prepared files decide where an application stands', () => {
+  assert.equal(stageOf('Evaluated', false), 'looked');
+  assert.equal(stageOf('Evaluated', true), 'ready');
+  assert.equal(stageOf('Applied', true), 'applied');
+  assert.equal(stageOf('Assessment', true), 'interview');
+  assert.equal(stageOf('SKIP', false), 'closed');
+});
+
+test('the next step names what is missing and never pushes a weak match', () => {
+  assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.5 }), 'Check it and apply');
+  assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.1, doubt: true }), 'Read what I would check first');
+  assert.equal(nextStep({ stage: 'looked', status: 'Evaluated', score: 4.1, doubt: true }), 'Decide: apply or skip');
+  assert.equal(nextStep({ stage: 'applied', status: 'Applied' }), 'Wait, then follow up');
+  assert.equal(nextStep({ stage: 'applied', status: 'Applied', due: 'follow_up' }), 'Follow up');
+  assert.equal(nextStep({ stage: 'applied', status: 'Responded', due: 'reply' }), 'Reply to them');
+  assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.5, after: { sent: false } }), 'Send the better one first');
+  assert.equal(nextStep({ stage: 'looked', status: 'Evaluated', score: 3.4 }), 'Decide: apply or skip');
+});
+
+test('an answer the engineer typed survives a rewrite, unless they asked for the change', () => {
+  const before = [{ question: 'Why us?', answer: 'Mine', from_you: true }, { question: 'Notice period?', answer: '30 days', from_you: true }, { question: 'Remote?', answer: 'Yes' }];
+  const fresh = [{ question: 'Why us?', answer: 'New' }, { question: 'Remote?', answer: 'No' }];
+  assert.deepEqual(keepTyped(fresh, before).map((a) => a.answer), ['Mine', 'No', '30 days']);
+  assert.deepEqual(keepTyped(fresh, before, before).map((a) => a.answer), ['New', 'No', '30 days']);
+  // Typed while the agent was writing, or a question only they can answer: theirs stays.
+  assert.equal(keepTyped(fresh, before, [{ question: 'Why us?', answer: 'Older', from_you: true }])[0].answer, 'Mine');
+  assert.equal(keepTyped([{ question: 'Why us?', answer: '', needs_you: true }], before, before)[0].answer, 'Mine');
+});
+
+test('a rewrite can be taken back and forth, and what they typed in between stays', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-rewrite-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const old = { letter: 'Old', letter_doubts: ['x'], answers: [{ question: 'Why us?', answer: 'Mine', from_you: true }, { question: 'Notice?', answer: '' }] };
+  saveKit('1', { letter: 'New', answers: [{ question: 'Why us?', answer: 'Theirs' }, { question: 'Notice?', answer: '30 days', from_you: true }], letter_before: beforeRewrite(old) }, root);
+  const now = () => { const { letter, letter_doubts: doubts, answers } = loadKit('1', root); return [letter, doubts?.length ?? 0, ...answers.map((a) => a.answer)]; };
+  swapRewrite('1', root);
+  assert.deepEqual(now(), ['Old', 1, 'Mine', '30 days']);
+  swapRewrite('1', root);
+  assert.deepEqual([now()[0], now()[1], now()[3]], ['New', 0, '30 days']);
+});
+
+test('two listings of one opening are one job that either link opens, and a newer post is a new opening', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'jobs-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const read = (url, over = {}) => JSON.stringify({ id: jobId(url), url, company: 'Acme', title: 'AI Engineer', posted: '2026-03-01', at: '2026-03-02T00:00Z', state: 'read', score: 4.2, trust: { verdict: 'verified', reasons: [] }, read: { workplace: 'remote' }, ...over });
+  const [a, b, old] = ['https://a.example/1', 'https://b.example/2', 'https://a.example/0'];
+  writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${read(a)}\n${read(b)}\n`);
+  const row = (status, date) => writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | ${date} | Acme | AI Engineer | 4.0/5 | ${status} | x | [001](reports/001-acme.md) | | ${old} |\n`);
+  row('Rejected', '2026-01-10');
+  const jobs = loadJobs(root);
+  assert.equal(jobs.length, 1);
+  assert.deepEqual([...jobs[0].ids].sort(), [jobId(a), jobId(b)].sort());
+  assert.deepEqual([jobs[0].tracked, viewOf(jobs[0])], [null, 'best']);
+  row('Applied', '2026-01-10');
+  assert.equal(viewOf(loadJobs(root)[0]), 'applied');
+});
+
+test('one job number under two names for the employer is one job, and the same number with another title is not', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-numbers-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const post = (url, company, title) => JSON.stringify({ id: jobId(url), url, company, title, state: 'read', score: 4.4, trust: { verdict: 'verified' }, at: '2026-01-02T00:00:00Z', read: { company, title } });
+  writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), [
+    post('https://acme.wd5.myworkdayjobs.com/jobs/AI-Engineer_R407903-1', 'Acme Holdings', 'AI Engineer'),
+    post('https://jobs.acme-labs.com/en/job/R407903?src=feed', 'ACL', 'AI Engineer'),
+    post('https://jobs.other.com/job/R407903', 'Other', 'Data Scientist'),
+  ].join('\n'));
+  assert.deepEqual(loadJobs(root).map((job) => job.copies).sort(), [1, 2]);
+});
+
+test('the same city under its old and new name is said once', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-cities-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const post = (n, city) => JSON.stringify({ id: jobId(`https://a.com/${n}`), url: `https://a.com/${n}`, company: 'Acme', title: 'AI Engineer', state: 'read', score: 4.4, trust: { verdict: 'verified' }, at: '2026-01-02T00:00:00Z', read: { company: 'Acme', title: 'AI Engineer', city, workplace: 'unknown' } });
+  writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), [post(1, 'Mumbai or Bangalore'), post(2, 'Bengaluru'), post(3, 'Pune/Mumbai')].join('\n'));
+  assert.equal(loadJobs(root)[0].place, 'Mumbai, Bengaluru or Pune');
+});
+
+test('one job is one row when only one listing adds a name in brackets', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-names-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const post = (n, company) => JSON.stringify({ id: jobId(`https://a.com/${n}`), url: `https://a.com/${n}`, company, title: 'AI Engineer', state: 'read', score: 4.4, trust: { verdict: 'verified' }, at: '2026-01-02T00:00:00Z', read: { company, title: 'AI Engineer', city: 'Pune', workplace: 'unknown' } });
+  writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), [post(1, 'Acme (AC)'), post(2, 'Acme'), post(3, 'Other')].join('\n'));
+  assert.deepEqual(loadJobs(root).map((job) => job.copies).sort(), [1, 2]);
+});
+
+test('one saved job with a rating missing waits to be read again, and the rest of the list still opens', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-ratings-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const fit = { work: 5, skills: 5, place: 5, level: 5, company: 5 };
+  const post = (n, over) => JSON.stringify({ id: jobId(`https://a.com/${n}`), url: `https://a.com/${n}`, company: 'Acme Inc.', title: `AI Engineer ${n}`, state: 'read', score: 5, trust: { verdict: 'verified' }, at: '2026-01-02T00:00:00Z', read: { company: 'Acme Inc.', title: `AI Engineer ${n}`, dealbreakers: [], pay_below_floor: true, fit: { ...fit, ...over } } });
+  writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), [post(1), post(2, { level: undefined }), post(3, { company: 9 })].join('\n'));
+  const jobs = loadJobs(root).sort((a, b) => a.title.localeCompare(b.title));
+  assert.deepEqual(jobs.map((job) => [job.state, job.read === null, viewOf(job)]), [['read', false, 'best'], ['unread', true, 'unread'], ['unread', true, 'unread']]);
+});
+
+test('a company name never ends in a full stop, so a sentence about it has one', () => {
+  assert.deepEqual(['Acme Inc.', 'Merck & Co.', 'Acme Pvt. Ltd.', 'J.P. Morgan', 'Inc.'].map(plainName), ['Acme', 'Merck & Co', 'Acme', 'J.P. Morgan', 'Inc']);
+});
+
+test('an application I doubt never says apply, and comes after the ones I would send', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-doubt-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data', 'applications'), { recursive: true });
+  const row = (n, score) => `| ${n} | 2026-01-02 | Acme ${n} | AI Engineer | ${score}/5 | Evaluated |  | [00${n}](reports/00${n}.md) |  | https://a.example/${n} |`;
+  writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n${row(1, '4.5')}\n${row(2, '4.1')}\n${row(3, '4.0')}\n`);
+  const kit = (n, decision) => saveKit(`00${n}`, { url: `https://a.example/${n}`, company: `Acme ${n}`, title: 'AI Engineer', evaluation: { decision }, cv: {}, letter: 'Hello' }, root);
+  kit(1, 'Research first'); kit(2, 'Apply'); kit(3, 'Research first');
+  const post = (url, company, over = {}) => ({ id: jobId(url), url, company, title: 'AI Engineer', at: '2026-01-01T00:00Z', state: 'read', trust: { verdict: 'verified', reasons: [] }, read: {}, ...over });
+  const closed = { state: 'closed', trust: { verdict: 'closed', reasons: [] } };
+  const save = (...posts) => writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), posts.map((entry) => JSON.stringify(entry)).join('\n'));
+  const list = () => loadApplications(root, { today: '2026-01-05' }).map((a) => [a.n, a.next, a.closing]);
+  save(post('https://a.example/3', 'Acme 3', { read: { closes_on: '2026-01-06' } }));
+  assert.deepEqual(list(), [['3', 'Read what I would check first', 'Closes tomorrow'], ['2', 'Check it and apply', null], ['1', 'Read what I would check first', null]]);
+  // The post for 2 is gone. 3 is gone too, but another board still has it. The last day for 1 has passed.
+  save(post('https://a.example/2', 'Acme 2', closed), post('https://a.example/3', 'Acme 3', closed), post('https://b.example/3', 'Acme 3'), post('https://a.example/1', 'Acme 1', { read: { closes_on: '2026-01-04' } }));
+  assert.deepEqual(list(), [['3', 'Read what I would check first', null], ['1', "Check that it is still open", 'Its closing date has passed'], ['2', 'The job has closed', null]]);
+  // A page hands over the list it already holds, so it is not built again.
+  const held = loadJobs(root, { now: new Date('2026-01-05T12:00') });
+  assert.deepEqual(loadApplications(root, { today: '2026-01-05', jobs: held }), loadApplications(root, { today: '2026-01-05' }));
+  assert.equal(loadApplications(root, { today: '2026-01-05', jobs: [] }).some(({ stage }) => stage === 'closed'), false);
+});
+
+test('someone they asked gets three days to put in a word, unless the job closes first', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-asked-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data', 'applications'), { recursive: true });
+  const url = 'https://a.example/1';
+  writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-01-02 | Quillstack Pvt Ltd | AI Engineer | 4.5/5 | Evaluated |  | [001](reports/001.md) |  | ${url} |\n`);
+  saveKit('001', { url, company: 'Quillstack', title: 'AI Engineer', evaluation: { decision: 'Apply' }, cv: {}, letter: 'Hello' }, root);
+  const post = (closes_on) => writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), JSON.stringify({ id: jobId(url), url, company: 'Quillstack', title: 'AI Engineer', at: '2026-01-01T00:00Z', state: 'read', trust: { verdict: 'verified', reasons: [] }, read: { closes_on } }));
+  const ask = (name, more = {}) => writeFileSync(path.join(root, 'data', 'referrals.json'), JSON.stringify({ 'noor ashby, quillstack': { sent: '2026-01-02', name, ...more } }));
+  const on = (day) => { const [{ next, yours, asked }] = loadApplications(root, { today: day }); return [next, yours, asked?.when ?? null]; };
+  post(null); ask('Noor Ashby');
+  assert.deepEqual(on('2026-01-02'), ['Give Noor until Monday, then apply', false, 'today']);
+  assert.deepEqual(on('2026-01-04'), ['Give Noor until Monday, then apply', false, 'on Friday']);
+  assert.deepEqual(on('2026-01-05'), ['Check it and apply', true, null]);
+  const { next } = today({ jobs: [], applications: loadApplications(root, { today: '2026-01-03' }) });
+  assert.deepEqual([next.title, next.why.split('.')[0]], ['You wrote to Noor on Friday.', 'Give them until Monday, then apply for AI Engineer']);
+  ask('J. Ashby');
+  assert.equal(on('2026-01-03')[0], 'Give them until Monday, then apply');
+  ask('Noor Ashby', { reminder: true });
+  assert.equal(on('2026-01-03')[0], 'Check it and apply', 'a reminder does not hold it up again');
+  ask('Noor Ashby', { said: 'Yes', sent: null, at: '2026-01-02T12:00' });
+  assert.deepEqual(on('2026-01-03').slice(0, 2), ['Write back to Noor first', true]);
+  assert.match(today({ jobs: [], applications: loadApplications(root, { today: '2026-01-03' }) }).next.why, /^Noor answered\./);
+  assert.equal(on('2026-01-05')[0], 'Check it and apply');
+  post('2026-01-04'); ask('Noor Ashby');
+  assert.deepEqual(on('2026-01-03'), ['Check it and apply', true, 'on Friday']);
+});
+
+test('a study that doubts the employer holds a good job back and says why', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-employer-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data', 'applications'), { recursive: true });
+  writeFileSync(path.join(root, 'data', 'applications.md'), '| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-01-02 | Acme | AI Engineer | 4.6/5 | Evaluated |  | [001](reports/001.md) |  | https://a.example/1 |\n');
+  const found = (legitimacy) => {
+    saveKit('001', { url: 'https://a.example/1', evaluation: { decision: 'Apply', legitimacy }, cv: {}, letter: 'Hello' }, root);
+    const [{ doubt, next, found: why }] = loadApplications(root, { today: '2026-01-05' });
+    return [doubt, next, why];
+  };
+  const what = 'No company of this name is registered at the address they give.';
+  assert.deepEqual(found({ tier: 'Proceed with Caution', signals: [], doubt: { about: 'employer', what } }), [true, 'Read what I would check first', what]);
+  assert.deepEqual(found({ tier: 'Proceed with Caution', signals: ['No pay in the post'], doubt: null }), [false, 'Check it and apply', null]);
+  assert.equal(found({ tier: 'Suspicious', signals: ['An older study'] })[0], true);
+  assert.equal(found({ tier: 'High Confidence', signals: [] })[0], false);
+});
+
+test('once a job is studied, its reasons, its catch, its place and its questions are those of the study', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-study-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const fit = { work: 5, skills: 4.5, level: 4.5, place: 5, company: 3.5 };
+  const url = 'https://a.example/1';
+  writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), JSON.stringify({ id: jobId(url), url, company: 'Acme', title: 'AI Engineer', posted: '2026-01-04', at: '2026-01-04T00:00Z', state: 'read', score: 4.7, trust: { verdict: 'verified', reasons: [] }, read: { pay: null, fit, dealbreakers: [], top_reason: 'From the post', top_worry: 'The post gives no location.', must_have: ['Python'], missing: [], ask_first: ['Where is it?'] } }));
+  writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-01-05 | Acme | AI Engineer | 4.4/5 | Evaluated |  | [001](reports/001.md) |  | ${url} |\n`);
+  saveKit('001', { url, evaluation: { score: 4.4, fit: { ...fit, level: 3, skills: 4.3 }, dealbreakers: [], fit_why: { level: 'It is a lead role, one step above yours.' }, where: { countries: ['Canada', 'United States'] },
+    strengths: ['They need Python, and you ran a service in it.'], needs: [{ need: 'Python', match: 'strong' }, { need: 'Go', match: 'none' }], gaps: [{ gap: 'You have no Go.' }], ask_first: ['Who does it report to?'], decision: 'Apply', legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, pay: { stated: null, market: 'Others pay more.', ask: '', found: '₹35 lakh for this level', more: null } } }, root);
+  const [job] = loadJobs(root, { now: new Date('2026-01-05T12:00') });
+  assert.deepEqual([job.score, job.estimate], [4.4, '₹35 lakh for this level']);
+  const { top_reason, top_worry, must_have, missing, ask_first } = job.read;
+  assert.deepEqual([job.place, top_reason, top_worry, must_have, missing, ask_first], ['Canada or United States', 'They need Python, and you ran a service in it.', 'It is a lead role, one step above yours.', ['Python'], ['You have no Go.'], ['Who does it report to?']]);
+  assert.deepEqual(job.rescored, { why: top_worry, words: 'I gave this 4.7 when I had read only the post, and I give it 4.4 after I studied it.' });
+  assert.equal(loadApplications(root, { today: '2026-01-05', jobs: [job] })[0].rescored, job.rescored);
+  saveKit('001', (kit) => ({ evaluation: { ...kit.evaluation, before: { score: 3.9, fit: { ...fit, level: 1 }, dealbreakers: [] } } }), root);
+  assert.match(loadJobs(root, { now: new Date('2026-01-05T12:00') })[0].rescored.words, /^I gave this 3\.9 the last time I weighed it, and I give it 4\.4 now\.$/);
+});
+
+/** The job list of a folder that holds these posts, and what the tracker, the notes and the avoid list say. */
+const jobsIn = (t, posts, { applied = [], notes = [], avoid = [] } = {}) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-names-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const put = (file, text) => writeFileSync(path.join(root, 'data', file), text);
+  put('job-reads.jsonl', posts.map(([url, company, verdict = 'verified', city = null]) => JSON.stringify({ id: jobId(url), url, company, title: 'AI Engineer', posted: localToday(), at: '2026-01-02T00:00Z', state: verdict === 'closed' ? 'closed' : 'read', score: 4.4, trust: { verdict, reasons: [] }, read: { city, workplace: 'unknown' } })).join('\n'));
+  put('companies.json', JSON.stringify(notes));
+  put('blacklist.md', `| Company | Since | Scope | Reason |\n|---|---|---|---|\n${avoid.map((name) => `| ${name} | 2026-01-01 | company |  |`).join('\n')}\n`);
+  put('applications.md', `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n${applied.map(([url, company, status], i) => `| ${i + 1} | 2026-01-02 | ${company} | AI Engineer | 4.4/5 | ${status} |  | [00${i + 1}](reports/00${i + 1}.md) |  | ${url} |`).join('\n')}\n`);
+  return loadJobs(root);
+};
+const [one, two, three] = ['https://jobs.acme.com/job/R407904', 'https://jobs.hooli.com/job/R407904', 'https://jobs.hooli.com/ai-engineer'];
+
+test('a job I prepared stays open while any listing of it is open, under any name', (t) => {
+  const [job, ...rest] = jobsIn(t, [[one, 'Acme', 'closed'], [two, 'Hooli']], { applied: [[one, 'Acme', 'Evaluated']] });
+  assert.deepEqual([rest.length, job.trust.verdict, job.tracked.report, job.url, viewOf(job)], [0, 'verified', '1', two, 'best']);
+});
+
+test('a listing that matches two groups makes them one, in any order', (t) => {
+  for (const order of [[one, three, two], [three, one, two], [two, one, three]]) assert.equal(jobsIn(t, order.map((url) => [url, url === one ? 'Acme' : 'Hooli'])).length, 1);
+});
+
+test('two units of one group keep their own jobs, and one company under two names does not', (t) => {
+  const units = jobsIn(t, [['https://a.example/1', 'Acme (Pall)']], { applied: [['https://a.example/2', 'Acme (Cytiva)', 'Applied']] });
+  assert.equal(viewOf(units[0]), 'best');
+  const notes = [{ name: 'ACL (Acme & Co)', also: ['Acme & Co.'] }];
+  assert.equal(jobsIn(t, [['https://a.example/1', 'Acme & Co. (ACL)'], ['https://a.example/2', 'ACL'], ['https://a.example/3', 'Acme & Co.']], { notes }).length, 1);
+  assert.equal(jobsIn(t, [['https://a.example/1', 'Acme (GoAcme)'], ['https://a.example/2', 'Acme']]).length, 1);
+  assert.equal(viewOf(jobsIn(t, [['https://a.example/1', 'Acme & Co.']], { notes, avoid: ['ACL'] })[0]), 'passed', 'avoided under its other name');
+  assert.equal(viewOf(jobsIn(t, [['https://a.example/1', 'Acme Consulting Private Limited']], { avoid: ['Acme Consulting'] })[0]), 'passed', 'avoided by the name on the screen');
+});
+
+test('a place names each city once, and leaves out notes in brackets', (t) => {
+  const [job] = jobsIn(t, [['https://a.example/1', 'Acme', 'verified', 'Bangalore, Gurgaon or Mumbai (the post says all)'], ['https://a.example/2', 'Acme', 'verified', 'Mumbai, Bengaluru']]);
+  assert.equal(job.place, 'Bengaluru, Gurugram or Mumbai');
+  assert.equal(jobsIn(t, [['https://a.example/1', 'Acme', 'verified', 'Shaikpet, Telangana'], ['https://a.example/2', 'Acme', 'verified', 'Pune']])[0].place, 'Shaikpet, Telangana or Pune');
+});
+
+test('one company sees one application at a time: the one sent, or else the best one written', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-same-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const put = (first) => writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n${[['Acme', 4.2, first], ['Acme', 4.6, 'Evaluated'], ['Sol', 4.1, 'Evaluated']].map(([company, score, status], i) => `| ${i + 1} | 2026-01-02 | ${company} | Role ${i + 1} | ${score}/5 | ${status} |  | [00${i + 1}](reports/00${i + 1}.md) |  | https://a.example/${i + 1} |`).join('\n')}\n`);
+  for (const n of [1, 2, 3]) saveKit(n, { cv: {}, letter: 'Hello', evaluation: { decision: 'Apply', ask_first: ['Which team?'] } }, root);
+  const after = () => Object.fromEntries(loadApplications(root, { today: '2026-01-05' }).map((entry) => [entry.n, entry.after && [entry.after.n, entry.after.sent]]));
+  put('Evaluated');
+  assert.deepEqual(after(), { 1: ['2', false], 2: null, 3: null });
+  saveKit(1, { first: true }, root);
+  assert.deepEqual(after(), { 1: null, 2: ['1', false], 3: null }, 'the one they chose goes first');
+  saveKit(1, { first: undefined }, root);
+  saveKit(2, { first: true }, root);
+  put('Applied');
+  assert.deepEqual(after(), { 1: null, 2: ['1', true], 3: null }, 'one that has gone out still leads');
+});
+
+test('the offer that runs out first is first, and one that ran out or names no day comes after', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-offers-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const offers = [['Gone', '2026-12-01', 5], ['No day', null, 4.9], ['Later', '2027-01-20', 4.8], ['Soon', '2026-12-28', 3.1]];
+  writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n${offers.map(([company, , score], i) => `| ${i + 1} | 2026-12-10 | ${company} | AI Engineer | ${score}/5 | Offer | x | [00${i + 1}](reports/00${i + 1}-x.md) | | https://a.example/${i} |\n`).join('')}`);
+  const pay = { currency: 'EUR', fixed: 60_000, variable: null, joining: null, benefits: null, equity: null, notes: '' };
+  offers.forEach(([company, answer_by], i) => saveKit(String(i + 1), { company, title: 'AI Engineer', url: `https://a.example/${i}`, offer: { pay, promised: [], package: { currency: 'EUR', total: null, lines: [], variable: null, once: [], stock: null, start_on: null, answer_by, notice: null, probation: null, bond: null } } }, root));
+  const day = '2026-12-24';
+  const list = loadApplications(root, { today: day });
+  assert.deepEqual(list.map(({ company }) => company), ['Soon', 'Later', 'Gone', 'No day']);
+  const { next, waiting } = today({ applications: list, jobs: [], now: Date.parse(`${day}T12:00`) });
+  assert.deepEqual([next, ...waiting].map(({ company, about }) => [company, about]), [['Soon', 'Answer by Monday 28 December, in 4 days'], ['Later', 'Answer by Wednesday 20 January'], ['Gone', 'AI Engineer'], ['No day', 'AI Engineer']]);
+  assert.deepEqual(openOffers(list, '4', day).map(({ company }) => company), ['Later', 'No day'], 'the others that still stand');
+  assert.match(waiting.find(({ company }) => company === 'Gone').why, /They wanted to hear by Tuesday 1 December, so ask if it still stands/);
+  // A later message can give more time, and one from before I read the offer cannot.
+  const answerOf = (at) => { saveKit('4', { offer: { ...loadKit('4', root).offer, at: '2026-12-24T10:00:00Z' }, replies: [{ at, kind: 'other', kept: at, answer_by: '2027-01-08' }] }, root); return loadApplications(root, { today: day }).find(({ company }) => company === 'Soon').answer_by; };
+  assert.deepEqual([answerOf('2026-12-23T10:00:00Z'), answerOf('2026-12-25T10:00:00Z')], ['2026-12-28', '2027-01-08']);
+});
+
+test('after they applied, an open question only counts when their form asked it', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-open-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const left = (status, over) => {
+    writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-01-10 | Acme | AI Engineer | 4.4/5 | ${status} | x | [001](reports/001-x.md) | | https://a.example/1 |\n`);
+    saveKit('001', { url: 'https://a.example/1', company: 'Acme', title: 'AI Engineer', cv: {}, letter: 'Hello', answers: [{ question: 'Notice?', answer: '', needs_you: true }], real_questions: false, form_read: undefined, ...over }, root);
+    return loadApplications(root)[0].unanswered;
+  };
+  assert.deepEqual([left('Evaluated'), left('Applied'), left('Applied', { real_questions: true }), left('Applied', { form_read: true })], [1, 0, 1, 1]);
+});

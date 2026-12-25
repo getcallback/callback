@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { test } from 'node:test';
+import { ClaudeLimitError } from '../../agent/claude.mjs';
+import { alertArgs, alertText, draftMessages, install, lastLook, launchdPlist, morning, online, rootIn, schedule, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
+import { onePerCompanyFirst } from '../../agent/prepare-best.mjs';
+import { dueForRecheck } from '../../agent/recheck.mjs';
+import { listWork, runQueue } from '../../agent/work.mjs';
+
+test('the alert is one sentence, about the most urgent thing', () => {
+  const [ready, newJobs] = [[{ company: 'Orbit' }, { company: 'Kite' }], [{ company: 'Sol' }]];
+  const interview = { kind: 'interview', title: "You are interviewing with Sol." };
+  const quiet = { kind: 'quiet', title: 'Nothing needs you today.' };
+  assert.equal(alertText({ next: interview, ready }), interview.title);
+  assert.equal(alertText({ next: { kind: 'ready', title: 'Lumen is ready.' }, ready, newJobs }), '2 new jobs are ready for you to send, starting with Orbit.');
+  assert.equal(alertText({ next: quiet, newJobs }), 'One new job is worth your time: Sol.');
+  assert.equal(alertText({ next: { kind: 'ready', title: 'Lumen closes tomorrow.', closing: 'Closes tomorrow' } }), 'Lumen closes tomorrow.');
+  for (const next of [quiet, { kind: 'ready', title: 'Lumen is ready.' }, { kind: 'follow-up', title: 'Your follow-up to Sol is ready.' }]) assert.equal(alertText({ next }), null, `${next.kind} can wait until they look`);
+  assert.equal(alertText({ next: interview, newJobs, said: [interview.title] }), 'One new job is worth your time: Sol.', 'said once is enough');
+  assert.deepEqual([alertText({ next: quiet, ready, away: true }), alertText({ next: interview, ready, away: true })], [null, interview.title], 'a break is left alone');
+  const out = alertText({ next: quiet, newJobs, signedOut: true });
+  assert.match(out, /signed out/);
+  assert.equal(alertText({ next: quiet, signedOut: true, said: [out] }), null, 'and that is said once too');
+});
+
+test('a Mac that has just woken up gets time to come online, and one that stays offline says so', async () => {
+  let tries = 0;
+  await online({ find: async () => { tries += 1; if (tries < 3) throw new Error('ENOTFOUND'); }, everyMs: 1 });
+  assert.equal(tries, 3);
+  await assert.rejects(online({ find: async () => { throw new Error('ENOTFOUND'); }, everyMs: 1, forMs: 5 }), /is not online/);
+});
+
+test('a company they follow whose jobs all went is worth a line, a busy board is not', () => {
+  const lines = ['Acme had 50 openings on 2 January and shows none now. Its page may have changed.', "Acme did not answer. I try again next time.", 'Big Feed had 900 openings on 2 January and shows none now. Its page may have changed.'];
+  assert.deepEqual([wentQuiet(lines, [{ name: 'Acme' }]), wentQuiet(lines, undefined)], [[lines[0]], []]);
+});
+
+test('messages are written the day before, and never twice', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const due = (n, on, over) => ({ n, company: `Co ${n}`, drafted: false, message: { purpose: 'follow_up', on }, ...over });
+  assert.equal(draftMessages([due('1', '2026-01-02'), due('2', '2026-01-03'), due('3', '2026-01-01', { drafted: true }), due('4', '2026-01-01', { message: { purpose: 'reply', on: '2026-01-01' } }), due('5', '2026-01-01', { message: { stop: 'Enough.' } }), due('8', '2026-01-01', { owes: true }), { n: '6', message: null }, { n: '7', company: 'Sol', message: null, meets: true, drafted: false }], root, '2026-01-02'), 2);
+  assert.deepEqual(listWork(root).map((item) => [item.subject, item.input.purpose, item.input.auto]).sort(), [['1', 'follow_up', true], ['7', 'thank_you', true]]);
+});
+
+test('the Mac is told to run it at 7, with awkward paths escaped', () => {
+  const plist = launchdPlist({ node: '/opt/n/bin/node', script: '/opt/a & b/morning.mjs', workDir: '/w', log: '/l' });
+  assert.match(plist, /<key>Hour<\/key><integer>7<\/integer>/);
+  assert.match(plist, /\/opt\/a &amp; b\/morning\.mjs/);
+  assert.match(plist, /<string>\/opt\/n\/bin:/);
+  assert.match(plist, /<key>CALLBACK_ROOT<\/key><string>\/w<\/string>/);
+  assert.match(plist, /<key>ProcessType<\/key><string>Interactive</);
+});
+
+test('a demo can neither take over nor switch off the morning run of the real folder', { skip: process.platform !== 'darwin' }, async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'morning & home-'));
+  const was = process.env.HOME;
+  t.after(() => { process.env.HOME = was; rmSync(home, { recursive: true, force: true }); });
+  process.env.HOME = home;
+  const [mine, demo, file] = [path.join(home, 'mine'), path.join(home, 'demo'), path.join(home, 'Library', 'LaunchAgents', 'app.callback.morning.plist')];
+  for (const dir of [mine, demo, path.dirname(file)]) mkdirSync(dir, { recursive: true });
+  writeFileSync(file, launchdPlist({ node: '/n', script: '/s', workDir: '/w', root: mine, log: '/l' }));
+  assert.equal(rootIn(readFileSync(file, 'utf8')), mine);
+  assert.deepEqual([schedule(mine).installed, schedule(demo).installed], [true, false]);
+  await assert.rejects(install(demo), /belongs to .*mine/);
+  await uninstall(demo);
+  assert.ok(existsSync(file));
+});
+
+test('a new Mac account has no LaunchAgents folder yet, and the morning run makes it', { skip: process.platform !== 'darwin' }, async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'morning-home-'));
+  const { HOME, PATH } = process.env;
+  t.after(() => { Object.assign(process.env, { HOME, PATH }); rmSync(home, { recursive: true, force: true }); });
+  writeFileSync(path.join(home, 'launchctl'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  Object.assign(process.env, { HOME: home, PATH: home }); // only the stand-in can be found, never this Mac's own
+  await install(path.join(home, 'callback'));
+  assert.equal(schedule(path.join(home, 'callback')).installed, true);
+});
+
+test('the last run is read back', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.equal(schedule(root).last, null);
+  mkdirSync(path.join(root, 'data'));
+  writeFileSync(path.join(root, 'data', 'morning.json'), '{"good":2}');
+  assert.equal(schedule(root).last.good, 2);
+});
+
+test('a look they ask for is the whole morning, said step by step and without an alert', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  assert.equal(lastLook(root), null);
+  const steps = [];
+  const with_ = { step: (text) => steps.push(text), start: () => {}, alert: () => assert.fail('they are at the screen'), ask: async () => ({ habits: [], limits: [] }) };
+  const job = (id, state) => appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id, state, url: `https://jobs.example.com/${id}`, company: 'Kitebird Labs', title: 'AI Engineer', at: new Date().toISOString(), trust: { verdict: 'closed', reasons: ['It has closed'] } })}\n`);
+  job('old', 'closed');
+  writeFileSync(path.join(root, 'data', 'pipeline.md'), '- [ ] https://jobs.example.com/waits | Kitebird Labs | AI Engineer | Pune\n');
+  // A post I can no longer read takes nothing away from the ones I found.
+  const look = async (_root, part, { asked }) => { const found = await part('Finding and reading jobs', asked); job('old', 'unread'); job('new', 'closed'); return { looked: found !== null, closed: 1 }; };
+  const result = await morning(root, { ...with_, look, asked: async () => ({ warnings: [] }) });
+  assert.deepEqual([result.looked_at, result.closed, result.problems, lastLook(root)], [result.at, 1, [], { at: result.at, left: 1, found: 1, good: 0 }]);
+  assert.deepEqual(steps.slice(0, 2), ['Finding and reading jobs', 'Getting jobs ready']);
+  await assert.rejects(morning(root, { ...with_, look, asked: async () => { throw new ClaudeLimitError('resets 5pm'); } }), ClaudeLimitError, 'the queue carries on when the account is back');
+  const later = await morning(root, { ...with_, since: result.looked_at, look: async () => { job('newer', 'closed'); return { looked: true }; } });
+  const whole = await morning(root, { ...with_, since: new Date(Date.parse(result.at) - 60_000).toISOString(), look: async () => ({ looked: true }) });
+  assert.deepEqual([later.found, whole.found], [1, 2], 'what I read before a wait is found by the same morning');
+  writeFileSync(path.join(root, 'data', 'morning.json'), JSON.stringify(result));
+  await assert.rejects(morning(root, { ...with_, look, asked: async () => { throw new Error('No network'); } }), /No network/, 'the rest is not what they asked for');
+  await morning(root, { ...with_, alert: () => {}, look: (_root, part) => part('Finding and reading jobs', () => { throw new Error('No network'); }).then(() => ({})) });
+  assert.deepEqual(lastLook(root), { at: result.at, left: 1 }, 'it could not look, so the time before stands');
+});
+
+test('each company gets its best job prepared before any gets a second', () => {
+  assert.deepEqual(onePerCompanyFirst([{ id: 1, company: 'A' }, { id: 2, company: 'A' }, { id: 3, company: 'B' }]).map((j) => j.id), [1, 3, 2]);
+});
+
+test('every job on show is opened again: the good ones first, then the longest unopened', () => {
+  const now = Date.parse('2026-01-02T12:00Z');
+  const job = (id, score) => ({ id, company: id, title: 't', url: 'https://acme.com/1', score, state: 'read', trust: { verdict: 'verified' }, read: { min_years: 3 } });
+  const reads = new Map([['old', { at: '2026-01-01T01:00Z' }], ['fresh', { at: '2025-12-01T01:00Z', checked: '2026-01-02T11:00Z' }], ['weak', { at: '2025-12-02T01:00Z' }], ['older', { at: '2025-12-01T01:00Z' }], ['tried', { at: '2025-11-01T01:00Z', tried: '2026-01-02T11:00Z' }], ['gone', { at: '2025-11-01T01:00Z' }]]);
+  assert.deepEqual(dueForRecheck([job('weak', 3.6), job('older', 3.2), job('old', 4.5), job('fresh', 4.5), job('tried', 3), { ...job('gone', 4), trust: { verdict: 'closed' } }, { ...job('old', 4.6), url: 'https://www.linkedin.com/jobs/view/1' }], reads, { now }).map((j) => j.id), ['old', 'older', 'weak']);
+});
+
+test('the morning waits for its turn in the queue, and passes on why it failed', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  // One function for both, as in the app: a worker still finishing the first may take the second as well.
+  let online = true;
+  const work = async () => { if (!online) throw new Error('No network'); };
+  const ask = () => throughQueue({ kind: 'find', subject: 'all', input: { since: 14 } }, root, { start: () => void runQueue(work, root, { idleMs: 1 }), everyMs: 5 });
+  await ask();
+  online = false;
+  await assert.rejects(ask(), /No network/);
+});
+
+test('the name of a company in an alert is only ever words', { skip: process.platform !== 'darwin' }, () => {
+  const said = (text) => execFileSync('osascript', alertArgs(text).map((arg) => arg.replace('display notification (item 1 of argv) with title "Callback"', 'return item 1 of argv')), { encoding: 'utf8' }).trimEnd();
+  for (const name of ['-eproperty x : do shell script "exit 1" --', '-eLabs: the offer runs out today', '--', 'Harbourline']) assert.equal(said(name), name);
+});

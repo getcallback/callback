@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+const root = mkdtempSync(path.join(os.tmpdir(), 'callback-settle-'));
+process.env.CALLBACK_ROOT = root;
+const { dates, followSigning, itTook, lastDay, planFirstDays, saveSettle, settling, signedFor } = await import('../../agent/settle.mjs');
+const { saveKit } = await import('../../agent/kits.mjs');
+const { loadApplications } = await import('../../agent/applications.mjs');
+const { screenNow } = await import('../../agent/today.mjs');
+const { addWork, listWork } = await import('../../agent/work.mjs');
+const { morning } = await import('../../agent/morning.mjs');
+test.after(() => rmSync(root, { recursive: true, force: true }));
+
+const put = (file, content) => { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), typeof content === 'string' ? content : JSON.stringify(content)); };
+const TODAY = '2027-01-04'; // a Monday
+const PAY = { total: null, lines: [], variable: null, once: [], stock: null };
+const JOB = { company: 'Kitebird Labs', role: 'Senior AI Engineer', dates: 'Mar 2024 - Now', bullets: [] };
+function person({ country = 'India', days = 60, jobs = [JOB], start = '2027-04-01', settle } = {}) {
+  put('config/profile.yml', `location:\n  country: ${country}\ncompensation:\n  minimum: ₹42 lakh fixed\n${days !== null ? `cover_letter:\n  notice_period_days: ${days}\n` : ''}`);
+  put('data/cv-approved.json', { candidate: { name: 'Tara Quill' }, experience: jobs });
+  put('cv.md', '# Tara Quill\n\nBuilt an assistant over 2.4 million claims');
+  saveKit('7', { company: 'Lumen Labs', title: 'AI Engineer', offer: { promised: [], package: { ...PAY, start_on: start } }, settle, evaluation: { needs: [{ need: 'Evaluation of language models', quote: 'You will own evaluation', importance: 'must', match: 'strong' }], gaps: [{ gap: 'No Kubernetes' }] } }, root);
+  return () => settling('7', 'Lumen Labs', root, TODAY);
+}
+
+test('the last working day follows the notice, and German law where it applies', () => {
+  assert.equal(lastDay('india', TODAY, 60), '2027-03-05');
+  assert.equal(lastDay('united kingdom', TODAY, 0), '2027-01-11', 'a week is the least');
+  assert.equal(lastDay('germany', TODAY, 28), '2027-02-15');
+  assert.equal(lastDay('germany', '2027-01-20', 28), '2027-02-28');
+  assert.equal(lastDay('germany', TODAY, 90), '2027-04-30');
+  assert.equal(lastDay('germany', '2027-01-31', 90), '2027-04-30', 'three months, not 90 days');
+});
+
+test('the day to resign is a working day that leaves them free before the start', () => {
+  const { resign_by: by } = dates({ country: 'india', today: TODAY, days: 60, start: '2027-04-01' });
+  assert.equal(by, '2027-01-29'); // the 30th is a Saturday
+  assert.ok(lastDay('india', by, 60) < '2027-04-01');
+  assert.deepEqual(dates({ country: 'india', today: TODAY, days: 90, start: '2027-03-15' }), { last_day: '2027-04-04', resign_by: null, gap: -21 });
+  assert.deepEqual(dates({ country: 'india', today: TODAY, days: null, start: '2027-03-15' }), { last_day: null, resign_by: null, gap: null });
+});
+
+test('before they resign there is one letter, and it never says where they are going', () => {
+  const now = person()();
+  assert.equal(now.stage, 'resign');
+  assert.deepEqual(now.letters.map(({ id }) => id), ['resign']);
+  assert.match(now.letters[0].body, /relieving letter/);
+  assert.match(now.letters[0].body, /5 March 2027/);
+  assert.doesNotMatch(JSON.stringify(now.letters[0]), /Lumen/);
+  assert.ok(now.papers.some(({ id }) => id === 'form130') && !now.papers.some(({ id }) => id === 'gratuity'));
+});
+
+test('with no notice to serve there is no job to leave, so nothing speaks of resigning', () => {
+  const none = person({ days: 0 })();
+  assert.deepEqual([none.stage, none.now, none.letters, none.careful], ['start', null, [], []]);
+  assert.ok(none.papers.length && none.papers.every(({ when }) => when === 'new'));
+});
+
+test('a notice longer than the start allows brings the two letters that fix it', () => {
+  const late = person({ days: 90, start: '2027-03-15' })();
+  assert.deepEqual(late.letters.map(({ id }) => id), ['start', 'resign', 'early'], 'in the order to send them');
+  assert.match(late.letters[0].body, /move my start to 5 April 2027/);
+  assert.match(late.letters[0].note, /before you resign/);
+  assert.match(late.letters[2].body, /last working day be 14 March 2027/);
+  saveSettle('7', { resigned_on: TODAY }, root);
+  assert.doesNotMatch(settling('7', 'Lumen Labs', root, TODAY).letters[0].note, /before you resign/);
+});
+
+test('in Germany the letter is on paper, in German, for the right date', () => {
+  const [letter] = person({ country: 'Germany', days: 90, start: '2027-06-01' })().letters;
+  assert.match(letter.body, /fristgerecht zum 30\. April 2027/);
+  assert.match(letter.note, /sign it by hand/);
+});
+
+test('each stage follows from what they told me, and undoing it goes back', () => {
+  const now = person();
+  saveSettle('7', { resigned_on: '2027-01-04' }, root);
+  assert.equal(now().stage, 'notice');
+  saveSettle('7', { last_day: '2027-01-02' }, root);
+  assert.equal(now().stage, 'start');
+  saveSettle('7', { resigned_on: null }, root);
+  assert.equal(now().stage, 'resign');
+  assert.equal(now().last_day, '2027-03-05', 'the day they agreed went with it');
+  saveSettle('7', { done: { id: 'letters', on: true } }, root);
+  saveSettle('7', { done: { id: 'pf', on: true } }, root);
+  assert.deepEqual(saveSettle('7', { done: { id: 'letters', on: false } }, root).settle.done, ['pf']);
+  assert.throws(() => saveSettle('7', { last_day: '2027-02-31' }, root), /as a date/);
+});
+
+test('someone who leaves no job, or lives where I know no rules, gets only what holds for them', () => {
+  const free = person({ jobs: [{ ...JOB, dates: 'Mar 2024 - Dec 2026' }] })();
+  assert.equal(free.stage, 'start');
+  assert.deepEqual([free.letters.length, free.papers.every(({ when }) => when === 'new')], [0, true]);
+  const brazil = person({ country: 'Brazil' })();
+  assert.equal(brazil.checked, null);
+  assert.match(brazil.careful[0].what, /have not checked the law/);
+  assert.ok(person({ jobs: [{ ...JOB, dates: 'Feb 2022 - Now' }] })().papers.some(({ id }) => id === 'gratuity'));
+});
+
+const step = (from) => ({ do: 'Read how they check answers today', from });
+const PLAN = { proof: 'Every release is measured.', parts: ['Before the first day', 'Days 1 to 30', 'Days 31 to 60', 'Days 61 to 90'].map((when) => ({ when, goal: 'You know the system', steps: [step(1), step(null)] })), ask: ['Who decides?', 'What broke last?'] };
+
+test('the first 90 days come from what interviewers said, with their words beside each step', async () => {
+  person();
+  put('data/interviews/one.json', { id: 'one', kind: 'real', at: '2026-12-10T10:00:00Z', date: '2026-12-10', round: 'manager', job: { n: '7' }, debrief: { they_care_about: [{ what: 'Answers nobody can check', quote: 'we cannot tell when it is wrong', use: '' }], about_them: [], questions: [] } });
+  let seen;
+  const plan = await planFirstDays('7', { root, ask: async (input) => { seen = input; assert.equal(input.check(PLAN), null); return PLAN; } });
+  assert.match(seen.prompt, /1\. \[Your hiring manager interview on 10 December\] Answers nobody can check "we cannot tell when it is wrong"/);
+  assert.equal(plan.from_interviews, true);
+  assert.equal(plan.parts[1].steps[0].from.quote, 'we cannot tell when it is wrong');
+  assert.equal(plan.parts[1].steps[1].from, null);
+  assert.match(seen.check({ ...PLAN, parts: PLAN.parts.map((part) => ({ ...part, steps: [step(99), step(1)] })) }), /note numbers/);
+  assert.match(seen.check({ ...PLAN, parts: PLAN.parts.map((part) => ({ ...part, steps: [step(null), step(null)] })) }), /come from a note/);
+  assert.match(seen.check({ ...PLAN, proof: 'You cut errors by 37%' }), /37/);
+  assert.doesNotMatch(readFileSync(path.join(root, 'data', 'applications', '007.json'), 'utf8'), /"plan"/, 'saving is for the worker');
+});
+
+const row = (n, company, status) => `| ${n} | 2027-01-02 | ${company} | AI Engineer | 4.5/5 | ${status} | ✅ | [00${n}](../reports/00${n}.md) | x | [post](https://jobs.example.com/${n}) |`;
+const tracker = (...rows) => put('data/applications.md', `# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|------|---------|------|-------|--------|-----|--------|-------|-----|\n${rows.map((one) => row(...one)).join('\n')}\n`);
+
+test('when they sign, all looking and preparing rests, also the morning run, and undoing it brings the same work back', async () => {
+  person();
+  const how = { start: () => {} };
+  const kinds = () => listWork(root).filter((item) => item.status === 'queued').map((item) => item.kind).sort();
+  tracker([7, 'Lumen Labs', 'Offer'], [8, 'Paperlantern', 'Interview']);
+  for (const kind of ['find', 'prepare', 'message']) addWork({ kind, subject: kind }, root);
+  assert.equal(await followSigning(root, { row: '7', ...how }), false);
+  assert.deepEqual(kinds(), ['find', 'message', 'prepare']);
+
+  // The first morning goes on until they sign in the middle of it.
+  const did = [];
+  const silent = { ...how, alert: () => {}, ask: async () => ({ habits: [], limits: [] }), everyMs: 1 };
+  await morning(root, { ...silent, look: async (_root, part) => {
+    await part('Finding and reading jobs', () => { did.push('found'); });
+    tracker([7, 'Lumen Labs', 'Hired'], [8, 'Paperlantern', 'Interview']);
+    assert.equal(await followSigning(root, { row: '7', ...how }), true);
+    await part('Checking they are still open', () => { did.push('checked'); });
+    for (const item of listWork(root)) rmSync(path.join(root, 'data', 'work', `${item.id}.json`));
+    return { looked: true };
+  } });
+  assert.deepEqual(did, ['found'], 'what had not begun is left out');
+  await morning(root, { ...silent, look: () => assert.fail('someone who has signed is not looking') });
+  assert.deepEqual(kinds(), []);
+
+  tracker([7, 'Lumen Labs', 'Offer'], [8, 'Paperlantern', 'Interview']);
+  assert.equal(await followSigning(root, { row: '7', ...how }), false);
+  assert.deepEqual(kinds(), ['find', 'prepare']);
+
+  // They looked again once. Signing anew ends that too.
+  saveSettle('7', { looking: true }, root);
+  tracker([7, 'Lumen Labs', 'Hired']);
+  assert.equal(signedFor(loadApplications(root), root), null);
+  assert.equal(await followSigning(root, { row: '7', ...how }), true);
+  assert.deepEqual([signedFor(loadApplications(root), root)?.company, kinds()], ['Lumen Labs', []]);
+});
+
+test('what the search took is said only when every company that met them has a round here', () => {
+  person();
+  rmSync(path.join(root, 'data', 'interviews'), { recursive: true, force: true });
+  tracker([7, 'Lumen Labs', 'Hired'], [6, 'Saltmarsh', 'Applied'], [5, 'Northpier', 'Rejected'], [4, 'Quillstack', 'Evaluated']);
+  const took = () => itTook(loadApplications(root), root);
+  const round = (id, n) => put(`data/interviews/${id}.json`, { id, kind: 'real', at: '2027-01-02T10:00:00Z', job: { n }, turns: [], debrief: { move_on: 'yes' } });
+  assert.equal(took(), null);
+  round('1', '7');
+  round('2', '7');
+  assert.deepEqual(took(), { applications: 3, conversations: 2 });
+  // Rounds I know only from their invitations count too. One of them moved to another day.
+  const invited = (on, round) => ({ at: `${on}T09:00:00Z`, kept: `${on}T09:01:00Z`, kind: 'interview', interview: { on, round } });
+  saveKit('5', { company: 'Northpier', title: 'AI Engineer', replies: [invited('2026-01-15', 'design'), invited('2026-01-09', 'recruiter'), invited('2026-01-07', 'recruiter'), invited('2099-01-01', 'manager')] }, root);
+  saveKit('7', { company: 'Lumen Labs', title: 'AI Engineer', replies: [invited('2026-01-08', 'recruiter')] }, root);
+  assert.deepEqual(took(), { applications: 3, conversations: 4 });
+});
+
+test('once they have signed, every other company has one next step, and Today says it in the same order as the page', () => {
+  person({ days: 90, start: '2027-03-15' });
+  tracker([7, 'Lumen Labs', 'Hired'], [8, 'Paperlantern', 'Assessment'], [9, 'Oakline Health', 'Offer'], [6, 'Saltmarsh', 'Applied'], [4, 'Quillstack', 'Evaluated'], [3, 'Northpier', 'Evaluated']);
+  saveKit('4', { company: 'Quillstack', title: 'AI Engineer', cv: { untrue: [] }, letter: 'Hello' }, root);
+  saveKit('8', { company: 'Paperlantern', title: 'AI Engineer', test: { what: 'A search box' }, out_since: TODAY }, root);
+  saveKit('9', { company: 'Oakline Health', title: 'AI Engineer', offer: { promised: [], package: PAY }, out_since: TODAY }, root);
+  const applications = loadApplications(root, { today: TODAY, followUps: new Map([['6', { nextFollowupDate: '2027-01-03', followups: [] }]]) });
+  const next = Object.fromEntries(applications.map((a) => [a.company, a.next]));
+  assert.deepEqual(next, { 'Lumen Labs': 'Signed', Paperlantern: 'Tell them you are no longer applying', 'Oakline Health': 'Tell them you are no longer applying', Saltmarsh: 'Nothing to do here', Quillstack: 'Nothing to do here', Northpier: 'Nothing to do here' });
+  assert.deepEqual(applications.filter((a) => a.signed_with).map((a) => [a.company, a.stage, a.yours]), [['Oakline Health', 'offer', true], ['Paperlantern', 'interview', true], ['Saltmarsh', 'applied', false], ['Quillstack', 'ready', false], ['Northpier', 'looked', false]]);
+  assert.equal(applications.find((a) => a.company === 'Paperlantern').test, null);
+  // Before they say who writes the goodbye, the test and the other offer are no work for them either.
+  for (const n of ['8', '9']) saveKit(n, { out_since: undefined }, root);
+  assert.deepEqual(loadApplications(root, { today: TODAY, followUps: new Map() }).filter((a) => /Oak|Paper/.test(a.company)).map((a) => [a.next, a.yours, a.test]), [['Nothing to do here', false, null], ['Nothing to do here', false, null]]);
+  for (const n of ['8', '9']) saveKit(n, { out_since: TODAY }, root);
+  const screen = screenNow({ applications, jobs: [], now: Date.parse(`${TODAY}T10:00`) }, root);
+  assert.equal(screen.next.title, 'Agree on a later start with Lumen Labs first.');
+  assert.deepEqual(screen.waiting.map((entry) => [entry.company, entry.kind]).sort(), [['Oakline Health', 'withdraw'], ['Paperlantern', 'withdraw']]);
+});
