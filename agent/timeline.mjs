@@ -44,6 +44,8 @@ export const workingDayAfter = (day) => {
   while ([0, 6].includes(new Date(`${after}T12:00Z`).getUTCDay())) after = plus(after, 1);
   return after;
 };
+/** The day itself, or the Monday after when it is on a weekend: nobody reads a note on a Saturday. */
+const onWorkingDay = (day) => workingDayAfter(plus(day, -1));
 export const dayWords = (day) => new Date(`${day}T00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 
 /** "15:30" as "3:30 pm". */
@@ -136,14 +138,15 @@ export function nextMessage({ status, entry, kit, offer = null, today }) {
     ? { purpose: 'sooner', on: last && last >= since ? plus(last, 1) : since, ...(offer.by && { by: offer.by }), why: `${offer.by ? `You have to answer your offer by ${dayWords(offer.by)}` : 'You have an offer'}, and they can only be faster if they know.` } : null;
   if (at === 'applied') {
     if (sooner ?? promise) return sooner ?? promise;
-    if (entry?.nextFollowupDate) return { purpose: 'follow_up', on: entry.nextFollowupDate, why: sent.length ? 'This is the second and last one. After it, stop there.' : 'A week is long enough to wait. Send a short note with something new in it.' };
+    if (entry?.nextFollowupDate) return { purpose: 'follow_up', on: onWorkingDay(entry.nextFollowupDate), why: sent.length ? 'This is the second and last one. After it, stop there.' : 'A week is long enough to wait. Send a short note with something new in it.' };
     return sent.length ? { stop: `You have written ${sent.length === 1 ? 'once' : `${sent.length} times`} with no answer. Stop there, and spend your time on the next one.` } : null;
   }
   // What they wrote last starts the count again: a week for them to act on it, then the engine's days, and an end.
   const heard = word ? dayOf(word.at) : null;
   const ask = (from, since, why, next = entry?.nextFollowupDate) => {
     const [start, notes] = heard > from ? [heard, sentSince(sent, word)] : [from, since];
-    return notes.length >= MOST_UNANSWERED ? { stop: `You have written ${notes.length} times with no answer. Now they have to write.` } : { purpose: 'chase', on: notes.length ? next : plus(start, 7), why };
+    const on = notes.length ? next : plus(start, 7);
+    return notes.length >= MOST_UNANSWERED ? { stop: `You have written ${notes.length} times with no answer. Now they have to write.` } : { purpose: 'chase', on: on && onWorkingDay(on), why };
   };
   if (at === 'responded') {
     if (owes || !word) return { purpose: 'reply', on: today, why: 'Answer them today.' };

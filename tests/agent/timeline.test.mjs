@@ -10,6 +10,12 @@ test('after applying there are two follow-ups, then it is left alone', () => {
   assert.match(ask('Applied', { entry: { nextFollowupDate: null, followups: [{ date: '2027-01-01' }, { date: '2027-01-08' }] } }).stop, /2 times/);
 });
 
+test('a note to write again waits for a Monday when its day is on a weekend', () => {
+  assert.equal(ask('Applied', { entry: { nextFollowupDate: '2027-01-09', followups: [] } }).on, '2027-01-11');
+  assert.equal(ask('Applied', { entry: { nextFollowupDate: '2027-01-08', followups: [] } }).on, '2027-01-08');
+  assert.equal(ask('Interview', { kit: { interview_on: '2027-01-02' }, today: '2027-01-12' }).on, '2027-01-11');
+});
+
 test('a day they promised is chased once it has passed, whatever the cadence says', () => {
   const chase = ask('Applied', { kit: { hear_by: '2027-01-08' }, entry: { nextOverride: '2027-01-11', nextFollowupDate: '2027-01-11', followups: [] } });
   assert.deepEqual([chase.purpose, chase.on], ['chase', '2027-01-11']);

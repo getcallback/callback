@@ -1,7 +1,7 @@
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { findCompany, readDesk } from "@/app/api/companies/load";
-import { agent, questions, readApplications, readJobs, readPost } from "@/lib/agent/server";
+import { agent, kits, questions, readApplications, readJobs, readPost, work } from "@/lib/agent/server";
 import type { AgentJob } from "@/lib/agent/types";
 import { callbackRoot, rootScript } from "@/lib/callback";
 import { setInboxSkip } from "@/lib/inbox-skip.mjs";
@@ -35,9 +35,16 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   const job = (await readJobs()).find((entry) => entry.ids.includes(id));
   if (!job) return NextResponse.json({ error: "This job is no longer on your list." }, { status: 404 });
   const { recordJob } = await agent<{ recordJob(input: { job: AgentJob; post: string | null }, root: string): Promise<string> }>("evaluate");
-  const n = job.tracked?.report ?? String(Number(await recordJob({ job, post: await readAnyPost(job) }, callbackRoot())));
+  const post = await readAnyPost(job);
+  const n = job.tracked?.report ?? String(Number(await recordJob({ job, post }, callbackRoot())));
   const application = (await readApplications()).find((entry) => entry.n === n);
   if (!application) return NextResponse.json({ error: "That did not save. Try again." }, { status: 500 });
+  // They will be asked about it, so I study it now, and not when they press for it.
+  if (post && !(await kits()).loadKit(n, callbackRoot())?.evaluation) {
+    const { addWork, startWorker } = await work();
+    addWork({ kind: "evaluate", subject: id, label: `${job.company}: study the job`, input: { auto: true } }, callbackRoot());
+    startWorker(callbackRoot());
+  }
   const { row, status, report_link } = application;
   return NextResponse.json({ n, row, status, report_link });
 }

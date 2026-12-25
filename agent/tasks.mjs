@@ -233,8 +233,11 @@ const WORK = {
     return { report: n };
   },
   async evaluate(id, step) {
-    const { n, evaluation: { score, before } } = await study(id, step, { again: true });
-    return { report: String(Number(n)), score, was: before?.score ?? null };
+    const { n, company, people, evaluation: { score, before } } = await study(id, step, { again: true });
+    const report = String(Number(n));
+    // They applied without me, so nothing of this was made on the way.
+    if (!people && toLookFor(company) && (await applicationsNow()).find((entry) => entry.n === report)?.stage === 'applied') addWork({ kind: 'people', subject: report, label: `${company}: who to write to`, input: { auto: true } });
+    return { report, score, was: before?.score ?? null };
   },
   async cv(id, step, input) {
     const kit = await study(id, step);
@@ -262,7 +265,7 @@ const WORK = {
     const kit = await tracked(n);
     if (input.purpose === 'sooner' && !kit.in_hand) return; // the offer has gone since, or they took it back
     step('Writing the message');
-    const message = await writeMessage({ job: { ...kit, against: kit.replies?.[0]?.against }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, ...(input.purpose === 'more_time' && kit.offer && { received: kit.offer.text }), ...input });
+    const message = await writeMessage({ job: { ...kit, against: kit.replies?.[0]?.against, choice: kit.replies?.[0]?.interview }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, ...(input.purpose === 'more_time' && kit.offer && { received: kit.offer.text }), ...input });
     const { sent } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
     saveKit(n, ({ messages = [] }) => ({ messages: [{ ...message, logged: sent.length }, ...messages] }));
   },
