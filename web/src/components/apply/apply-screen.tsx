@@ -136,7 +136,7 @@ export function ApplyScreen({ application }: { application: Application }) {
       setBusy(false);
       return setProblem(await whyNotSaved(res));
     }
-    await act({ do: "close" });
+    await act({ do: seen ? "sent" : "close" });
     router.push(`/applications/${n}?applied=${seen ? "seen" : 1}`);
     router.refresh();
   };
@@ -197,7 +197,7 @@ export function ApplyScreen({ application }: { application: Application }) {
     const refused = state.cv.state === "refused";
     const [heading, text] = state.closed ? ["The form’s window is closed", "If you pressed Submit, tell me. If you did not, I can open the form again."]
       : !state.shown ? [refused ? "The form did not take your CV" : "Some answers did not go in", refused ? "The rest is filled in. Attach the CV below yourself, then check the form and press Submit." : "The rest is filled in. Finish what is below in the form, then press Submit there."]
-      : ["Your form is filled", `${/^(unasked|missing)$/.test(state.cv.state) ? "Your CV is not attached. " : ""}Check the form in the other window and press Submit there. When their page thanks you, I save that you applied.`];
+      : ["Your form is filled", `${/^(unasked|missing)$/.test(state.cv.state) ? "Your CV is not attached. " : ""}Check the form in the other window and press Submit there. Keep this page open: when theirs thanks you, I save that you applied.`];
     return (
       <>
         <Header application={application} heading={heading} text={text}>

@@ -1,4 +1,4 @@
-import { answerApply, ApplyProblem, closeApply, fillApply, leaveApply, openApply, readApply, showApply } from "@/lib/apply/run";
+import { answerApply, ApplyProblem, closeApply, fillApply, leaveApply, leaveSent, openApply, readApply, showApply } from "@/lib/apply/run";
 import { readJsonObject } from "@/lib/json-body";
 
 export const runtime = "nodejs";
@@ -22,6 +22,7 @@ export async function POST(req: Request, { params }: Params) {
     else if (body.do === "fill") fillApply(n);
     else if (body.do === "show") await showApply(n);
     else if (body.do === "close") await closeApply(n);
+    else if (body.do === "sent") leaveSent(n);
     else if (body.do === "leave") leaveApply(n);
     else return Response.json({ error: "I could not read that. Reload the page." }, { status: 400 });
   } catch (err) {

@@ -263,6 +263,9 @@ async function handOver(run: Run & { sessionId: string }) {
   run.state.shown = true;
 }
 
+/** Anything a person could still fill in, so the next page of a form counts as the form. A search box does not. */
+const TO_FILL_IN = "[data-co-field], textarea, input:not([type=hidden], [type=search], [type=submit], [type=button], [type=image], [type=reset])";
+
 /** Look, without touching anything, for the page that says the application went in: the form is gone, and they thank the user for it. */
 function watch(run: Run & { sessionId: string }) {
   const page = getSession(run.sessionId)?.page;
@@ -270,7 +273,7 @@ function watch(run: Run & { sessionId: string }) {
   const look = async () => {
     if (run.ended || run.state.sent || page.isClosed()) return;
     try {
-      const frames = await Promise.all(page.frames().map((frame) => frame.evaluate(() => ({ form: [...document.querySelectorAll("[data-co-field], input[type=file]")].some((field) => field.getClientRects().length > 0), text: document.body?.innerText ?? "" })).catch(() => null)));
+      const frames = await Promise.all(page.frames().map((frame) => frame.evaluate((fields) => ({ form: [...document.querySelectorAll(fields)].some((field) => field.getClientRects().length > 0), text: document.body?.innerText ?? "" }), TO_FILL_IN).catch(() => null)));
       // A frame that did not answer is one that is loading, so this look says nothing.
       if (!frames.includes(null) && !frames.some((frame) => frame!.form)) run.state.sent = saysSent(frames.map((frame) => frame!.text).join("\n"));
     } catch {
@@ -291,6 +294,13 @@ export async function closeApply(n: string) {
   const run = RUNS.get(n);
   RUNS.delete(n);
   if (run) await end(run);
+}
+
+/** It is saved as sent. Their page stays open, because it can still say what comes next, and the next time starts from a new form. */
+export function leaveSent(n: string) {
+  const run = RUNS.get(n);
+  RUNS.delete(n);
+  if (run) run.ended = true;
 }
 
 /** The page went away. A reload comes back before the browser is closed. */
