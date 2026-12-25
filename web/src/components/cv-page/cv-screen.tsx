@@ -1,0 +1,198 @@
+"use client";
+
+import { useCallback, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "@/lib/use-router";
+import { useWorkItem } from "@/components/job-list/use-work";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Back } from "@/components/ui/head";
+import { Note } from "@/components/ui/note";
+import { cn } from "@/lib/cn";
+import { useDraft } from "@/lib/use-draft";
+import { useMac } from "@/lib/use-mac";
+import { getAt, linesOf } from "@/lib/cv-page/edits.mjs";
+import { openKept } from "@/lib/cv-page/kept.mjs";
+import { plain } from "@/lib/cv-page/paper.mjs";
+import type { Cv, CvFile, LeftOut, Problem } from "@/lib/cv-page/types";
+import { Paper, type ChangedBy } from "./paper";
+import { SidePanel } from "./side-panel";
+
+type ForJob = { n: string; jobId: string; company: string; title: string; asks: { need: string; line: string | null }[]; leftOut: LeftOut[] };
+
+type State = { cv: Cv; past: Cv[]; future: Cv[]; by: ChangedBy; last: { path: string; at: number } | null };
+type Action = { type: "change"; cv: Cv; path: string | null; at: number } | { type: "undo" } | { type: "redo" };
+
+/** Typing in one line without a pause is one step to undo. */
+function step(state: State, action: Action): State {
+  if (action.type === "change") {
+    const typing = action.path !== null && state.last?.path === action.path && action.at - state.last.at < 900;
+    return { cv: action.cv, past: typing ? state.past : [...state.past.slice(-199), state.cv], future: [], by: action.path ? "typing" : "other", last: action.path ? { path: action.path, at: action.at } : null };
+  }
+  const [from, to] = action.type === "undo" ? [state.past, state.future] : [state.future, state.past];
+  const cv = from.at(-1);
+  if (!cv) return state;
+  const [left, kept] = [from.slice(0, -1), [...to, state.cv]];
+  return { cv, past: action.type === "undo" ? left : kept, future: action.type === "undo" ? kept : left, by: "undo", last: null };
+}
+
+type Failure = { error: string; problems?: Problem[]; stale?: boolean };
+
+export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
+  const router = useRouter();
+  const [state, send] = useReducer(step, { cv: file.cv, past: [], future: [], by: "other", last: null });
+  const { cv } = state;
+  const [saved, setSaved] = useState({ cv: file.cv, version: file.version, hasPdf: file.hasPdf });
+  const [saving, setSaving] = useState(false);
+  const mac = useMac();
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [said, setNotice] = useState<"kept" | "rewritten" | null>(null);
+  /** Edits they had not saved when the CV changed. They stay until they are brought back or discarded, whatever is edited meanwhile. */
+  const [aside, setOlder] = useState<Cv[]>([]);
+  const older = useMemo(() => aside.filter((one) => one !== cv), [aside, cv]); // Undo can put one back on the page
+  const notice = said ?? (older.length ? "outdated" : null);
+  const [picked, setPicked] = useState<{ need: string | null; path: string | null }>({ need: null, path: null });
+  const [fresh, setFresh] = useState<Set<string> | null>(null);
+  const dirty = cv !== saved.cv;
+  const [news, setNews] = useDraft("whats-new");
+
+  const change = useCallback((next: Cv, path: string | null = null) => {
+    send({ type: "change", cv: next, path, at: Date.now() });
+    setFresh(null);
+  }, []);
+  const undo = useCallback(() => send({ type: "undo" }), []);
+  const redo = useCallback(() => send({ type: "redo" }), []);
+
+  // Unsaved edits live in this browser until they are saved, so closing the tab loses nothing.
+  const key = `callback:cv:${job?.n ?? "approved"}`;
+  const [ready, setReady] = useState(false);
+  const bringBack = useEffectEvent(() => {
+    try {
+      const kept = openKept(JSON.parse(localStorage.getItem(key) ?? "null"), file.version);
+      if (kept.cv) change(kept.cv);
+      if (kept.cv && !kept.older.length) setNotice("kept");
+      setOlder(kept.older);
+    } catch {
+      // Storage is off or the draft is broken: start from the saved CV.
+    }
+    setReady(true);
+  });
+  useEffect(() => bringBack(), []);
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      if (dirty || older.length) localStorage.setItem(key, JSON.stringify({ version: saved.version, cv: dirty ? cv : undefined, older }));
+      else localStorage.removeItem(key);
+    } catch {
+      // Storage is off or full: the page still works, it only cannot survive a closed tab.
+    }
+  }, [ready, older, dirty, cv, saved.version, key]);
+
+  // The agent's new version arrives as new props. It goes on the page as one more step, so Undo brings the old one back.
+  const arrive = useEffectEvent(() => {
+    if (file.version === saved.version) return;
+    const before = new Set(linesOf(cv).map(({ text }) => text));
+    if (dirty) setOlder([...older, cv]);
+    change(file.cv);
+    setSaved({ cv: file.cv, version: file.version, hasPdf: file.hasPdf });
+    setFresh(new Set(linesOf(file.cv).filter(({ text }) => !before.has(text)).map(({ path }) => path)));
+    setPicked({ need: null, path: null });
+    setFailure(null);
+    setNotice("rewritten");
+  });
+  useEffect(() => arrive(), [file.version]);
+  const rewrite = useWorkItem("cv", job?.jobId ?? "");
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    const busy = rewrite?.status === "queued" || rewrite?.status === "running";
+    if (wasBusy.current && rewrite?.status === "done") router.refresh();
+    wasBusy.current = busy;
+  }, [rewrite?.status, router]);
+
+  const save = useEffectEvent(async () => {
+    if (saving || (!dirty && saved.hasPdf)) return;
+    setSaving(true);
+    setFailure(null);
+    setNotice(null);
+    const sent = cv;
+    try {
+      const res = await fetch("/api/cv-page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ n: job?.n ?? null, version: saved.version, cv: sent }) });
+      const body = await res.json();
+      if (res.ok) setSaved({ cv: sent, version: body.version, hasPdf: true });
+      else {
+        setFailure(body as Failure);
+        setPicked({ need: null, path: (body as Failure).problems?.find((problem) => problem.path)?.path ?? null });
+      }
+    } catch {
+      setFailure({ error: "The app did not answer, so nothing was saved. Your edits are still here." });
+    }
+    setSaving(false);
+  });
+  const [saveAsked, setSaveAsked] = useState(0);
+  const askSave = useCallback(() => setSaveAsked((n) => n + 1), []);
+  useEffect(() => { if (saveAsked) void save(); }, [saveAsked]);
+
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (!(event.metaKey || event.ctrlKey)) return;
+    const pressed = event.key.toLowerCase();
+    const inField = /^(INPUT|TEXTAREA|SELECT)$/.test((event.target as HTMLElement).tagName);
+    if (pressed === "s") askSave();
+    else if (pressed === "z" && !inField) (event.shiftKey ? redo : undo)();
+    else return;
+    event.preventDefault();
+  });
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => onKey(event);
+    window.addEventListener("keydown", listen);
+    return () => window.removeEventListener("keydown", listen);
+  }, []);
+
+  /** The lines I refused, ready in the box where they can tell me more. */
+  const carry = () => {
+    const lines = failure!.problems!.filter(({ path, why }) => path && !why).map(({ path }) => plain(getAt(cv, path!)));
+    setNews([news, ...new Set(lines)].filter((line, i) => line && (!i || !news.includes(line))).join("\n"));
+  };
+  const pdf = job ? `/api/cv-page?n=${job.n}` : "/api/cv-page";
+  const upToDate = !dirty && saved.hasPdf;
+  return (
+    <div className="flex flex-col lg:h-[calc(100dvh-1rem)]">
+      <header className="flex flex-wrap items-end justify-between page-top gap-x-6 gap-y-3 px-5 pb-4">
+        <div className="min-w-0">
+          <Back href={job ? `/applications/${job.n}` : "/you"} label={job ? `${job.company} application` : "You"} />
+          <h1 className="text-xl font-semibold md:text-2xl">{job ? `Your CV for ${job.company}` : "Your CV"}</h1>
+          <p className="text-sm text-quiet">{job ? job.title : "Every CV I write for a job starts from this one."}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {dirty && !saving && <span className="mr-2 text-sm text-careful">Not saved yet</span>}
+          {saved.hasPdf && <a href={pdf} target="_blank" rel="noreferrer" title={dirty ? "Opens the last version you saved" : undefined} className={buttonVariants({ variant: "secondary" })}>Open the PDF</a>}
+          <Button variant={upToDate ? "ghost" : "primary"} className={cn(upToDate && "aria-disabled:opacity-100")} aria-disabled={saving || upToDate} onClick={askSave} title={mac ? "⌘S" : "Ctrl+S"}>{saving ? "Checking the facts" : upToDate ? "Saved" : "Save PDF"}</Button>
+        </div>
+      </header>
+      {(failure || notice) && (
+        <div className="px-5 pb-4">
+          {failure ? (
+            <Note kind="problem" title={failure.error} action={failure.stale ? <Button size="sm" variant="secondary" onClick={() => router.refresh()}>Show the new version</Button> : <Button size="sm" variant="ghost" onClick={() => { setFailure(null); setPicked({ need: null, path: null }); }}>Close</Button>}>
+              {failure.problems?.some(({ why }) => !why) ? <p>If it is true, <Link href="/you#add" onClick={carry} className="link">add it to your history</Link>. I put the line there for you. If it is not, take it out. Your edits here stay.</p> : null}
+              {failure.problems?.map(({ path, title, why }) => (
+                <p key={title + why} className="mt-1"><span className="font-semibold text-ink">{title}</span> {why} {path && <button type="button" onClick={() => setPicked({ need: null, path })} className="link">Show the line</button>}</p>
+              ))}
+            </Note>
+          ) : notice === "kept" ? dirty && (
+            <Note title="I kept the edits you had not saved." action={<Button size="sm" variant="secondary" onClick={() => { change(saved.cv); setNotice(null); }}>Discard them</Button>}>Save when you are ready.</Note>
+          ) : notice === "outdated" ? (
+            <Note title={dirty ? "I kept other edits you had not saved." : "This CV changed after your last unsaved edits."} action={<span className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => { change(older[0]); setOlder([...older.slice(1), ...(dirty ? [cv] : [])]); }}>Bring my edits back</Button><Button size="sm" variant="ghost" onClick={() => setOlder([])}>Discard them</Button></span>}>{dirty ? "If you bring them back, I also keep the ones on the page now." : "This is the newer version."}</Note>
+          ) : (
+            <Note kind="good" title="The new version is on the page." action={<Button size="sm" variant="secondary" onClick={() => { undo(); setNotice(null); setFresh(null); }}>Undo</Button>}>{fresh?.size ? `${fresh.size === 1 ? "1 line" : `${fresh.size} lines`} changed. ` : ""}Its PDF is saved.</Note>
+          )}
+        </div>
+      )}
+      <div className={cn("min-h-0 flex-1 border-t border-line", job && "lg:grid lg:grid-cols-aside")}>
+        <Paper cv={cv} main={!job} by={state.by} css={file.css} larger={file.larger} shown={picked.path} fresh={fresh} onChange={change} onUndo={undo} onRedo={redo} canUndo={state.past.length > 0} canRedo={state.future.length > 0} onSave={askSave} />
+        {job && (
+          <aside aria-label="About this CV" className="min-h-0 border-line pb-10 max-lg:border-t lg:overflow-y-auto lg:border-l">
+            <SidePanel cv={cv} dirty={dirty} jobId={job.jobId} company={job.company} asks={job.asks} leftOut={job.leftOut} picked={picked.need} onPick={(need, path) => setPicked({ need, path })} onChange={(next, item) => { change(next); setPicked({ need: null, path: item }); }} />
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}

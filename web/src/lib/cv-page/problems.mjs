@@ -1,0 +1,43 @@
+// The engine's fact check in the user's words: which line, and why it cannot stay. Without a `why`, it can once their history has it.
+import { linesOf } from "./edits.mjs";
+import { plain } from "./paper.mjs";
+
+const flat = (text) => plain(text).toLowerCase().replace(/[^\p{L}\p{N}%$.]+/gu, " ").trim();
+
+const REASONS = {
+  metric: (value) => [`"${value}" is not in your history.`],
+  employer: (value) => [`Your history does not mention working with "${value}".`],
+  tool: (value) => [`"${value}" is not in your history.`],
+  title: (value) => [`Your history does not say that you were "${value}".`],
+  award: (value) => [`The award "${value}" is not in your history.`],
+  authorship: (value) => [`Your history does not say you made "${value}".`],
+  scope: (value, source) => [`"${value}" claims more than your history does.`, source ? `Your history says: "${source}"` : "Use the verb from your history."],
+  drift: (value, source) => [`"${value}" is a different claim from the one in your history.`, source ? `Your history says: "${source}"` : "Use the verb from your history."],
+  hidden: (value) => [`Your history marks "${value}" as private.`, "Take it out."],
+  "ask-first": (value) => [`Your history says to ask before using "${value}".`, "Take it out, or change that note in your history."],
+};
+
+/**
+ * @param {{ invented?: string[], unsupportedFacts?: { kind: string, value: string, line?: string, sourceLine?: string, title?: string, why?: string }[], forbidden?: string[] }} facts
+ * @param {import("./types").Cv} cv
+ * @returns {import("./types").Problem[]}
+ */
+export function inWords({ invented = [], unsupportedFacts = [], forbidden = [] }, cv) {
+  const lines = linesOf(cv).map(({ path, text }) => ({ path, text: flat(text) }));
+  const where = (...quotes) => {
+    for (const quote of quotes.map((text) => flat(text ?? "")).filter(Boolean)) {
+      const hit = lines.find(({ text }) => text && (text.includes(quote) || (text.length > 20 && quote.includes(text))));
+      if (hit) return hit.path;
+    }
+    return null;
+  };
+  const say = (kind, value, quote, source) => {
+    const [title, why = ""] = (REASONS[kind] ?? REASONS.metric)(value, source?.replace(/^[-*]\s+/, "").replaceAll("**", ""));
+    return { path: where(quote, value), title, why };
+  };
+  return [
+    ...invented.map((value) => say("metric", value)),
+    ...unsupportedFacts.map(({ kind, value, line, sourceLine, title, why }) => (kind === "headline" ? { path: "candidate.title", title: title ?? "", why: why ?? "" } : say(kind, value, line, sourceLine))),
+    ...forbidden.map((value) => ({ path: where(value), title: `You asked me to keep "${value}" out of your CV.`, why: "Take it out." })),
+  ];
+}

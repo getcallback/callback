@@ -1,0 +1,123 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { callbackRoot } from "@/lib/callback";
+import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
+import { agent, engine, habits, kits, readApplications } from "@/lib/agent/server";
+import { inRoot, readOwn } from "@/lib/you/server";
+import { historyOf, namedIn } from "./left-out.mjs";
+import { withEdits } from "./edits.mjs";
+import { inWords } from "./problems.mjs";
+import type { Cv, CvFile, LeftOut, Problem } from "./types";
+
+type Files = { json: string; html: string; pdf: string };
+type CvModule = {
+  largerType(): CvFile["larger"];
+  buildCv(cv: Cv, files: Files): Promise<{ wrong: string; needs: string | null; facts?: Parameters<typeof inWords>[0] } | { polish: string | null; fill: number | null; unsure: string[] }>;
+  publishCv(from: Files, to: Files): Promise<void>;
+  draftFiles(root: string): Files & { clear(): void };
+};
+type UntrueModule = { says(cv: Cv, line: string): boolean; untrueOn(cv: Cv, root: string): { line: string; instead: string | null }[] };
+
+const TEMPLATE = "templates/one-page/cv-template.one-page.html";
+const APPROVED = "data/cv-approved.json";
+
+const isNumber = (n: string) => /^\d{1,6}$/.test(n);
+
+/** Where a CV's files are: the one made for application `n`, or the approved one when `n` is null. */
+async function filesOf(n: string | null): Promise<Files | null> {
+  if (n === null) return { json: inRoot(APPROVED), html: inRoot("output/approved-cv.html"), pdf: inRoot("output/approved-cv.pdf") };
+  const cv = isNumber(n) ? (await kits()).loadKit(n, callbackRoot())?.cv : null;
+  return cv ? { json: inRoot(cv.json), html: inRoot(cv.html), pdf: inRoot(cv.pdf) } : null;
+}
+
+export const pdfOf = async (n: string | null) => (await filesOf(n))?.pdf ?? null;
+
+/** The PDF says what the page says. A line added since it was made is on the page only. */
+const printed = ({ json, pdf }: Files) => fs.existsSync(pdf) && fs.statSync(pdf).mtimeMs >= fs.statSync(json).mtimeMs;
+
+const versionOf = (json: string) => createHash("sha256").update(json).digest("hex").slice(0, 16);
+const readCv = (file: string) => {
+  const json = readOwn(file);
+  return json === null ? null : { cv: JSON.parse(json) as Cv | null, version: versionOf(json) };
+};
+
+/** The template's own styles and the user's theme, with the fonts served by this app. */
+async function paperStyles(cv: Cv): Promise<string> {
+  const { readStyleTokens, injectThemeStyle } = await engine<{ readStyleTokens(): Record<string, string>; injectThemeStyle(html: string, tokens: Record<string, string>): string }>("theme-style");
+  const template = injectThemeStyle(fs.readFileSync(path.join(/* turbopackIgnore: true */ resolveCodeRoot(process.cwd(), process.env), TEMPLATE), "utf8"), readStyleTokens());
+  return [...template.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(([, css]) => css).join("\n")
+    .replaceAll("./fonts/", "/api/cv-page/fonts/").replaceAll("{{PAGE_WIDTH}}", cv.page_format === "letter" ? "8.5in" : "210mm");
+}
+
+const approved = async () => (await agent<{ approvedCv(root: string): Cv | null }>("person")).approvedCv(callbackRoot());
+
+/** A CV with their contact details as they are now. One already sent stays as the employer has it. */
+async function readNow(n: string | null, file: string) {
+  const found = readCv(file);
+  const main = found?.cv ? await approved() : null;
+  if (!found?.cv || !main) return found;
+  if (n === null) return { ...found, cv: main };
+  const stage = (await readApplications()).find((entry) => entry.n === String(Number(n)))?.stage;
+  if (stage !== "ready" && stage !== "looked") return found;
+  const { withDetails } = await agent<{ withDetails(cv: Cv, approved: Cv): Cv }>("contact");
+  return { ...found, cv: withDetails(found.cv, main) };
+}
+
+export async function openCv(n: string | null): Promise<CvFile | null> {
+  const files = await filesOf(n);
+  const found = files && await readNow(n, files.json);
+  if (!files || !found?.cv) return null;
+  return { cv: found.cv, version: found.version, css: await paperStyles(found.cv), larger: (await agent<CvModule>("cv")).largerType(), hasPdf: printed(files) };
+}
+
+/** Each "left out" note with the thing it names, so the page can put it back in one click. */
+export async function withSources(notes: { what: string; why: string }[], cv: Cv): Promise<LeftOut[]> {
+  const history = historyOf(readOwn(inRoot("cv.md")) ?? "", (await approved()) ?? cv);
+  return notes.flatMap((note) => {
+    const extras = namedIn(note.what, history);
+    return extras.length > 1 ? extras.map((extra) => ({ what: extra.text, why: note.why, extra })) : [{ ...note, extra: extras[0] ?? null }];
+  });
+}
+
+/** The lines a person rewrites on a CV: its summary, its bullets and what each project was. */
+const linesOf = (cv: Cv) => [cv.summary, ...cv.experience.flatMap((job) => job.bullets), ...(cv.projects ?? []).map((project) => project.description)].filter(Boolean).join("\n");
+
+type Saved = { version: string; fill: number | null } | { status: number; error: string; stale?: boolean; problems?: Problem[] };
+
+/** Check the edited CV, and only when it passes put it and its PDF in place of the old ones. */
+export async function saveCv(n: string | null, version: string, sent: Cv): Promise<Saved> {
+  const files = await filesOf(n);
+  const stored = files && await readNow(n, files.json);
+  if (!files || !stored?.cv) return { status: 404, error: "This CV is not here any more. Make it again from the application." };
+  if (stored.version !== version) return { status: 409, stale: true, error: "This CV changed after you opened it, so I did not save over it." };
+  const base = await approved();
+  const certifications = historyOf(readOwn(inRoot("cv.md")) ?? "", base ?? stored.cv).filter((extra) => extra.list === "certifications").map((extra) => extra.entry);
+  const cv = withEdits(stored.cv, sent, [stored.cv, ...(base ? [base] : []), { experience: [], certifications } as unknown as Cv]);
+  const { buildCv, publishCv, draftFiles } = await agent<CvModule>("cv");
+  fs.mkdirSync(inRoot("output"), { recursive: true });
+  const draft = draftFiles(callbackRoot());
+  try {
+    const built = await buildCv(cv, draft);
+    if ("wrong" in built) {
+      if (/pages; the allowed maximum/.test(built.wrong)) return { status: 422, error: "It runs over one page. Take a line out, then save again." };
+      const problems = built.facts && !built.needs ? inWords(built.facts, sent) : [];
+      return { status: 422, error: problems.length ? "I did not save this, because your history does not back it up." : built.needs ?? `The CV did not pass its checks. ${built.wrong}`, problems };
+    }
+    const next = versionOf(fs.readFileSync(draft.json, "utf8"));
+    if (readCv(files.json)?.version !== version) return { status: 409, stale: true, error: "This CV changed while I was checking yours, so I did not save over it." };
+    await publishCv(draft, files);
+    if (n !== null) {
+      const { loadKit, saveKit } = await kits();
+      const kit = loadKit(n, callbackRoot());
+      if (kit) (await habits()).keepEdit({ key: `${kit.n}:cv`, what: "the lines of a CV", company: kit.company, before: linesOf(stored.cv), after: linesOf(cv) }, callbackRoot());
+      const { says, untrueOn } = await agent<UntrueModule>("untrue");
+      // The review was of the old page, and a line they took out themselves needs no answer.
+      if (kit?.cv) saveKit(n, { cv: { ...kit.cv, fill: built.fill, polish: built.polish, review: undefined, new_wording: kit.cv.new_wording?.filter((line) => says(cv, line)), untrue: untrueOn(cv, callbackRoot()) } }, callbackRoot());
+    }
+    return { version: next, fill: built.fill };
+  } finally {
+    draft.clear();
+  }
+}

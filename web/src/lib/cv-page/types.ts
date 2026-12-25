@@ -1,0 +1,18 @@
+type Site = { url: string; display?: string };
+
+export type Cv = {
+  lang?: string; page_format?: "a4" | "letter"; sections?: Record<string, string>; summary?: string; competencies?: string[]; consent?: string;
+  candidate: { name: string; title?: string; phone?: string; email?: string; location?: string; linkedin?: Site; github?: Site; portfolio?: Site };
+  experience: { company: string; role: string; location?: string; dates: string; context?: string; bullets: string[] }[];
+  projects?: { name: string; badge?: string; description?: string; tech?: string }[];
+  education?: { title: string; org?: string; location?: string; year?: string; description?: string }[];
+  certifications?: { title: string; org?: string; year?: string; url?: string }[];
+  awards?: { title: string; org?: string; year?: string; url?: string }[];
+  skills?: { category?: string; items: string }[];
+};
+
+/** A thing in the user's history that is not on this page, ready to go on it. */
+export type Extra = { list: "experience" | "projects" | "awards" | "certifications" | "skills"; job: Cv["experience"][number] | null; text: string; entry: unknown };
+export type LeftOut = { what: string; why: string; extra: Extra | null };
+export type Problem = { path: string | null; title: string; why: string };
+export type CvFile = { cv: Cv; version: string; css: string; /** The type size of a page with less than `under` percent on it. */ larger: { under: number; size: string } | null; hasPdf: boolean };

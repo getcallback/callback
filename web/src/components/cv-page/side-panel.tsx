@@ -1,0 +1,105 @@
+"use client";
+
+import { useState } from "react";
+import { askAgent, useWorkItem } from "@/components/job-list/use-work";
+import { SwitchAccount } from "@/components/settings/claude";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/field";
+import { Note } from "@/components/ui/note";
+import { cn } from "@/lib/cn";
+import { byFacts, getAt, lineSaying } from "@/lib/cv-page/edits.mjs";
+import { putOnPage, standing } from "@/lib/cv-page/left-out.mjs";
+import { plain } from "@/lib/cv-page/paper.mjs";
+import type { Cv, LeftOut } from "@/lib/cv-page/types";
+import { useDraft } from "@/lib/use-draft";
+
+/** The agent starts from the saved CV, so edits that are not saved yet go along with the request. */
+const withEdits = (wish: string, { candidate, experience, projects, skills, awards, certifications }: Cv) => `${wish}\n\nThey have edited the page since it was saved. Start from this version instead of <cv_now>, and keep every line they did not ask about word for word:\n${JSON.stringify({ headline: candidate.title, experience, projects, skills, awards, certifications })}`;
+
+export function SidePanel({ cv, dirty, jobId, company, asks, leftOut, picked, onPick, onChange }: {
+  cv: Cv; dirty: boolean; jobId: string; company: string; asks: { need: string; line: string | null }[]; leftOut: LeftOut[];
+  picked: string | null; onPick: (need: string | null, path: string | null) => void; onChange: (cv: Cv, item: string) => void;
+}) {
+  const [sending, setSending] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const job = useWorkItem("cv", jobId);
+  // Only a change they asked for here takes the words with it when it is done.
+  const [wish, setWish] = useDraft(`cv-wish-${jobId}`, job?.input?.wish ? job.status : undefined);
+  const busy = sending || job?.status === "queued" || job?.status === "running";
+
+  const ask = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!wish.trim() || busy) return;
+    setSending(true);
+    const failed = await askAgent("cv", jobId, `${company}: change the CV`, { wish: dirty ? withEdits(wish.trim(), cv) : wish.trim() });
+    setSending(false);
+    setProblem(failed);
+  };
+  const askFor = (what: string) => {
+    const line = `Put this back: ${what}`;
+    if (!wish.includes(line)) setWish([wish.trim(), line].filter(Boolean).join("\n"));
+    document.getElementById("cv-wish")?.focus();
+  };
+
+  const needs = asks.map(({ need, line }) => ({ need, path: lineSaying(cv, line), facts: byFacts(cv, line) }));
+  const proven = needs.filter(({ path, facts }) => path || facts).length;
+  return (
+    <>
+      <form onSubmit={ask} className="px-5 py-6">
+        <label htmlFor="cv-wish" className="text-lg font-semibold">Ask for a change</label>
+        <Textarea id="cv-wish" value={wish} onChange={(event) => setWish(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void ask(event); }} placeholder="Start with the evaluation work, and take out the oldest project" className="mt-3 text-sm" />
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button type="submit" variant="secondary" aria-disabled={busy || !wish.trim()}>Ask</Button>
+          <p role="status" className="min-w-0 flex-1 text-sm text-quiet">{busy ? `${job?.step ?? "Starting"}. It takes about a minute. The new page then replaces this one, and Undo brings yours back.` : ""}</p>
+        </div>
+        {problem && <Note kind="problem" title={problem} className="mt-4" />}
+        {job?.status === "done" && !busy && !wish && Array.isArray(job.result?.not_done) && <Note title="I did not do all of it." className="mt-4">{(job.result.not_done as string[]).join(" ")}</Note>}
+        {job?.status === "failed" && !busy && <Note kind="problem" title="I could not make that change." className="mt-4">{job.error}</Note>}
+        {job?.status === "waiting" && <Note title={job.error!} className="mt-4" action={<SwitchAccount />}>I will continue with this when it is back.</Note>}
+      </form>
+
+      {needs.length > 0 && (
+        <section className="border-t border-line pt-6">
+          <h2 className="px-5 text-lg font-semibold">What the job asks for</h2>
+          <p className="px-5 text-sm text-quiet">The page proves {proven} of {needs.length}.</p>
+          <ul className="mt-1 px-2">
+            {needs.map(({ need, path, facts }) => {
+              const on = Boolean(path) && picked === need;
+              return (
+                <li key={need}>
+                  {path ? (
+                    <button type="button" aria-pressed={on} onClick={() => onPick(on ? null : need, on ? null : path)} className="row block w-full text-left text-sm aria-pressed:bg-wash">
+                      <span className="font-medium">{need}</span>
+                      <span className="line-clamp-2 text-xs text-quiet">{plain(getAt(cv, path))}</span>
+                    </button>
+                  ) : (
+                    <div className="px-3 py-2 text-sm"><span className="font-medium">{need}</span><span className={cn("block text-xs", facts ? "text-quiet" : "text-careful")}>{facts ? { dates: "Your dates show it", studies: "Your education shows it" }[facts] : "Nothing on the page proves this"}</span></div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
+      {leftOut.length > 0 && (
+        <section className="pt-6">
+          <h2 className="px-5 text-lg font-semibold">What I left out</h2>
+          <ul className="rows px-5">
+            {leftOut.map(({ what, why, extra }) => {
+              const state = standing(cv, what, extra);
+              return (
+                <li key={what} className="text-sm">
+                  <span className="font-medium">{what}</span>
+                  <span className="block text-xs text-quiet">{why}</span>
+                  {state === "on" ? <span className="flex min-h-8 items-center text-quiet">On the page</span>
+                    : <Button variant="ghost" size="sm" className="-ml-3 text-link" aria-label={`${state === "off" ? "Put it on the page" : "Ask for it back"}: ${what}`} onClick={() => { if (state === "detail" || !extra) return askFor(what); const put = putOnPage(cv, extra); onChange(put.cv, put.item); }}>{state === "off" ? "Put it on the page" : "Ask for it back"}</Button>}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}
