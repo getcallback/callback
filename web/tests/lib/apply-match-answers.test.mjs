@@ -167,6 +167,11 @@ test("a start they gave as a month answers when they can start, and never a fiel
   assert.deepEqual([none({}), none({ needs_visa_in: ["United States"] })], ["None, I can start now", "None"], "nobody starts now where a permit comes first");
 });
 
+test("a box for a number gets their notice only where the form says what it counts", () => {
+  const number = (label) => match([field(label, { type: "number" })], { profile: { ...profile, cover_letter: { notice_period_days: 60 } } })[label].value;
+  assert.deepEqual(["Start date", "When can you start (in days)", "When can you start (in months)", "Notice period"].map(number), ["", "60", "2", "60"]);
+});
+
 test("what they told me once answers the same question on a form, in the way that form takes it", () => {
   const told = { ...profile, compensation: { target_range: "₹50 lakh", currency: "INR", minimum: "₹40 lakh", location_flexibility: "Remote from India, or an office in Testville" }, location: { country: "India", authorized_in: ["India"], needs_visa_in: [] }, cover_letter: { notice_period_days: 60 } };
   const job = { company: "Acme", answers: [], evaluation: { where: { countries: ["India"], quote: "Testville, India. Hybrid" } } };

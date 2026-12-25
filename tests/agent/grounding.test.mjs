@@ -51,6 +51,8 @@ test('what is not in the sources is named, so the model can fix it', () => {
 
 test('every problem comes back at once, with the words around it', () => {
   assert.match(bannedPhrase('We are thrilled and passionate here', ['thrilled', 'passionate']), /"thrilled" .*"passionate" .*thrilled and passionate here/);
+  assert.equal(inventedNumber({ a: '5 years 0 months, or 5 years and 0 months' }, '5 years as an engineer'), null, 'the way a form asks for it');
+  assert.match(inventedNumber({ a: '0 months of notice, 5 years 3 months' }, '5 years'), /number 0, and a uses the number 3/);
   assert.match(inventedNumber({ a: '7 and 8' }, 'nine'), /number 7, and a uses the number 8/);
   assert.equal(problems(null, false, 'one.', 'two.'), 'one. Also: two.');
   assert.equal(problems(null, false), null);

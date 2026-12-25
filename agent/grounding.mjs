@@ -25,8 +25,10 @@ const thousands = (text) => String(text).replace(/(?<![\p{L}\d.,])(\d+(?:\.\d+)?
 const knownNumbers = (source) => new Set([...numbers(source), ...numbers(inDigits(source)), ...numbers(thousands(source)), ...numbers(digitsOnly(String(source).split('\n').filter(isForeign).join('\n')))].map(plainNumber));
 // An hour can be right in another time zone, and no rule here can tell.
 const CLOCK = /\b\d{1,2}:\d{2}(?:\s?[ap]m)?\b|\b\d{1,2}\s?[ap]m\b/gi;
+/** A form can ask for years and months, and "5 years 0 months" says no more than 5 years. */
+const NO_MONTHS = /(?<=\d (?:years?|yrs?)(?:,? and|,)? )0 (?:months?|mos?)\b/gi;
 /** The numbers a text gives. One written as "12k" counts when either way of writing it is known. */
-const claimed = (text) => { const said = String(text).replace(CLOCK, ' '); const full = numbers(thousands(said)); return numbers(said).map((n, i) => ({ n, also: full[i] ?? n })); };
+const claimed = (text) => { const said = String(text).replace(CLOCK, ' ').replace(NO_MONTHS, ' '); const full = numbers(thousands(said)); return numbers(said).map((n, i) => ({ n, also: full[i] ?? n })); };
 
 /** Every amount a text can mean, however it writes them. */
 const amountsIn = (text) => new Set([text, inDigits(text)].flatMap((form) => moneyIn(form)).flatMap(({ could }) => could));

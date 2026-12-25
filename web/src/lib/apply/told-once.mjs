@@ -83,6 +83,7 @@ export function noticeAnswer({ label, type, options = [] }, profile, today) {
   }
   if (type === "date") return { suggestion: new Date(Date.parse(today) + notice * 86_400_000).toISOString().slice(0, 10), note: `This is today and your ${days(notice)} of notice.` };
   if (type === "number") {
+    if (start && !/\b(?:days?|weeks?|months?)\b/i.test(label)) return { note: `Your notice is ${days(notice)}. I cannot tell which number they want.` };
     const inUnit = notice / (/\bweeks?\b/i.test(label) ? 7 : /\bmonths?\b/i.test(label) ? 30 : 1);
     return Number.isInteger(inUnit) ? { value: String(inUnit) } : { note: `Your notice is ${days(notice)}.` };
   }
