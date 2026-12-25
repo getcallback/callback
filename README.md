@@ -98,7 +98,7 @@ Everything Callback makes and downloads is in `~/callback`, except this:
 |---|---|
 | The Chromium browser that draws the PDFs, about 600 MB | `~/Library/Caches/ms-playwright`, or `~/.cache/ms-playwright` on Linux |
 | The Mac app, if you want it, and what its window stores | `~/Applications/Callback.app`, and files named `app.callback.desktop` in `~/Library` |
-| Starting at login and the morning search, if you want them | Files named `app.callback` in `~/Library/LaunchAgents`, or `~/.config/systemd/user/callback-web.service` on Linux |
+| Starting at login and the morning search, if you want them | Files named `app.callback` in `~/Library/LaunchAgents`, or files named `callback-` in `~/.config/systemd/user` on Linux |
 | Copies of your files, if you ask for them | `~/Callback backup` |
 | Claude Code, if you let Callback install it | `~/.local` and `~/.claude` |
 

@@ -432,8 +432,10 @@ async function uninstall() {
   const app = state.app ?? (login ? path.join(homedir(), 'Applications', 'Callback.app') : null);
   const window = app ? ['WebKit/app.callback.desktop', 'Caches/app.callback.desktop', 'HTTPStorages/app.callback.desktop', 'Preferences/app.callback.desktop.plist'].map((name) => path.join(homedir(), 'Library', name)) : [];
   const parts = [app, ...window, ...['node_modules', 'web/node_modules', 'web/.next', '.callback'].map((name) => path.join(HERE, name))].filter((file) => file && existsSync(file));
-  const plist = path.join(homedir(), 'Library', 'LaunchAgents', 'app.callback.morning.plist');
-  const morning = existsSync(plist) && readFileSync(plist, 'utf8').includes(`<string>${path.join(HERE, 'agent', 'morning.mjs').replaceAll('&', '&amp;')}</string>`) ? plist : null;
+  const units = path.join(process.env.XDG_CONFIG_HOME || path.join(homedir(), '.config'), 'systemd', 'user', 'callback-morning');
+  const daily = MAC ? path.join(homedir(), 'Library', 'LaunchAgents', 'app.callback.morning.plist') : `${units}.service`;
+  const script = path.join(HERE, 'agent', 'morning.mjs');
+  const morning = existsSync(daily) && readFileSync(daily, 'utf8').includes(MAC ? `<string>${script.replaceAll('&', '&amp;')}</string>` : `"${script}"`) ? daily : null;
   const browser = existsSync(PLAYWRIGHT);
   const mine = await personalFolder();
   const copy = copies();
@@ -451,7 +453,11 @@ async function uninstall() {
   if (login && service('uninstall').status !== 0) throw new Stop(`I could not stop Callback from starting when you log in, so I left everything as it is. The reason is at the end of ${short(LOG)}.`);
   // agent/morning.mjs can do this too, but it needs the parts, and they may be what is missing.
   if (morning) {
-    spawnSync('launchctl', ['bootout', `gui/${process.getuid()}/app.callback.morning`]);
+    if (MAC) spawnSync('launchctl', ['bootout', `gui/${process.getuid()}/app.callback.morning`]);
+    else {
+      spawnSync('systemctl', ['--user', 'disable', '--now', 'callback-morning.timer']);
+      rmSync(`${units}.timer`, { force: true });
+    }
     rmSync(morning);
   }
   await stopRunning();

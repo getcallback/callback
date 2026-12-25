@@ -162,7 +162,7 @@ ${argv}
 // systemd splits an ExecStart line on whitespace, honours C-style quoting inside
 // double quotes, and expands %specifiers and $variables, so each of those has to be
 // neutralised in a value that came from a path.
-const systemdQuote = (s) =>
+export const systemdQuote = (s) =>
   `"${String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%").replace(/\$/g, "$$$$")}"`;
 
 /**

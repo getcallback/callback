@@ -65,9 +65,9 @@ const nextLook = (looks, now) => `${looks} ${new Date(now).toTimeString().slice(
 
 /**
  * One step for each application, so no company is listed twice for the same job. One I doubt is a question, and questions.mjs asks it.
- * @param {{ applications: object[], jobs: object[], looks?: string | null, now?: number, work?: object[] }} input `applications` from applicationsNow, `jobs` with their `view`, `looks`: the hour I look for jobs each day, or null when I do not, `work`: my own queue, `start`: the job I said I would start with, `practising`: the id of the practice they stopped partway, by application
+ * @param {{ applications: object[], jobs: object[], looks?: string | null, now?: number, work?: object[] }} input `applications` from applicationsNow, `jobs` with their `view`, `looks`: the hour I look for jobs each day, or null when I do not, `daily`: whether this computer can do that, `work`: my own queue, `start`: the job I said I would start with, `practising`: the id of the practice they stopped partway, by application
  */
-export function today({ applications, jobs, looks = null, now = Date.now(), work = [], start = null, practising = new Map() }) {
+export function today({ applications, jobs, looks = null, daily = true, now = Date.now(), work = [], start = null, practising = new Map() }) {
   const first = work.find((item) => item.kind === 'first');
   const underWay = (item) => /^(queued|running|waiting)$/.test(item?.status);
   if (underWay(first)) return { next: first.status === 'waiting' ? step('first', 'Your first job waits for Claude.', `${first.error} I start on it by myself once it is back.`, 'See how it is going', '/start') : step('first', 'I am getting your first job ready.', 'It will be here when it is done. You do not have to wait.', 'See how it is going', '/start'), waiting: [], list: [], list_is: 'best', ready: 0 };
@@ -138,7 +138,8 @@ export function today({ applications, jobs, looks = null, now = Date.now(), work
   // Nothing good, nothing written and nothing sent: a day off would be a dead end. The closest jobs are under this on the page.
   if (!steps.length && !best.length && !written.length && !out) steps.push(step('quiet', 'Nothing fits you well yet.', `${work.some((item) => /^(find|read)$/.test(item.kind) && underWay(item)) ? 'I am still looking. ' : looks ? `I look again at ${nextLook(looks, now)}. ` : ''}Add a place or a kind of work, and I have more jobs to look at.`, 'See what I look for', '/you#want'));
   if (!steps.length) steps.push(looks ? step('quiet', 'Nothing needs you today.', `${out}I look for new jobs again at ${nextLook(looks, now)}, and I will tell you if something needs you.`, null, '/jobs')
-    : step('quiet', 'Nothing needs you today.', `${out}I only look for new jobs when you ask. I can do it every morning instead.`, 'Let me look every morning', '/settings#morning'));
+    : daily ? step('quiet', 'Nothing needs you today.', `${out}I only look for new jobs when you ask. I can do it every morning instead.`, 'Let me look every morning', '/settings#morning')
+    : step('quiet', 'Nothing needs you today.', `${out}I look for new jobs when you ask.`, 'See your jobs', '/jobs'));
   const next = steps[0];
   const list = (fresh.length >= 3 ? fresh : onePerCompany(best)).slice(0, ON_SCREEN).map((job) => ({ job, href: `/jobs?job=${job.id}`, todo: null }));
   // Once every good job has its application written, those are the list, best first.
@@ -170,8 +171,8 @@ function signedToday(steps, { n, company, now, stage, start_on: start, resign_by
 }
 
 /** The screen for where they are: looking, or signed. */
-export function screenNow({ applications, jobs, looks = null, now = Date.now() }, root = getCallbackRoot()) {
-  const screen = today({ applications, jobs, looks, now, work: listWork(root), start: readJson(path.join(root, 'data', 'first-meeting.json'))?.first?.id ?? null, practising: halfDone(listSessions(root), applications) });
+export function screenNow({ applications, jobs, looks = null, daily = true, now = Date.now() }, root = getCallbackRoot()) {
+  const screen = today({ applications, jobs, looks, daily, now, work: listWork(root), start: readJson(path.join(root, 'data', 'first-meeting.json'))?.first?.id ?? null, practising: halfDone(listSessions(root), applications) });
   const signed = signedFor(applications, root);
   const day = localToday(new Date(now));
   return signed ? signedToday([screen.next, ...screen.waiting], { ...settling(signed.n, signed.company, root, day), n: signed.n }, day) : screen;
@@ -231,7 +232,7 @@ export function todayNow({ applications, jobs, schedule = null }, root = getCall
   const day = localToday(new Date(now));
   const looks = schedule?.installed ? schedule.time : null;
   const signed = signedFor(applications, root);
-  const screen = screenNow({ applications, jobs, looks, now }, root);
+  const screen = screenNow({ applications, jobs, looks, daily: schedule?.can ?? true, now }, root);
   const since = visit ? lastVisit(root, day) : null;
   const { waiting: questions, resting } = questionsNow({ applications, jobs }, root, day);
   if (screen.next.kind === 'quiet' && questions.length) Object.assign(screen.next, { title: `${count(questions.length, 'question')} for you, and nothing else today.`, why: 'I continue without the answer if you would rather not say.', button: null });

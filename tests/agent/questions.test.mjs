@@ -418,8 +418,9 @@ test('every kind of question can be answered and taken back, and changes the rea
     [process.env.HOME, process.env.PATH] = [home, path.join(home, 'bin')];
     const met = (days) => writeFileSync(path.join(root, 'data', 'first-meeting.json'), JSON.stringify({ done: new Date(Date.now() - days * 86_400_000).toISOString(), intro: { questions: [{ kind: 'leaving', ask: 'What would make you move?', options: ['More ownership'] }, { kind: 'gap', ask: 'What happened in 2023?', options: [] }, { kind: 'proof', ask: 'How much faster?', options: [] }] } }));
     const mine = async () => (await open()).filter((q) => /^(morning|why)$/.test(q.kind)).map((q) => q.id);
-    met(1);
-    assert.deepEqual(await mine(), [], 'not the day after we met');
+    assert.deepEqual(await mine(), [], 'not before we met');
+    met(0);
+    assert.deepEqual(await mine(), ['morning'], 'at once, so that the second day has new jobs; why they would move can wait');
     met(4);
     assert.ok((await mine()).includes('morning'));
 

@@ -30,7 +30,7 @@ How Callback is put together. [DATA_CONTRACT.md](DATA_CONTRACT.md) says which fi
 6. **Apply.** The app opens the employer's form in its own browser and fills it in (`agent/form.mjs`, `web/src/lib/apply/`). The person checks it and presses the button.
 7. **Follow up.** `engine/set-status.mjs` is the only way a status changes. Replies, interviews, tests and offers each have their module in `agent/`.
 
-`agent/morning.mjs` does steps 1 to 5 every day on a Mac, and when the person asks on Linux.
+`agent/morning.mjs` does steps 1 to 5 every day, on a Mac or on Linux with systemd, once the person says yes to it.
 
 ## The two layers
 

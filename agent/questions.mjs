@@ -551,9 +551,9 @@ const KINDS = {
   /** The same switch as in Settings. It adds a task to their computer, so it is theirs to say. */
   morning: {
     weight: 55,
-    from: ({ root }) => (process.platform !== 'darwin' || !metDaysAgo(root) || schedule(root).installed ? [] : [{
-      id: 'morning', by: null, company: '', href: '/settings#morning', what: 'Shall I look for new jobs every morning?', why: 'It adds a task to this Mac, so you decide.',
-      choices: [yes('Yes, every morning', { best: true }), no('Only when I ask')], otherwise: 'I look only when you ask.', done: { yes: `Every day at ${schedule(root).time}, if this Mac is on. You can turn it off in Settings.`, no: 'You can turn it on in Settings.' }, to: {},
+    from: ({ root }) => (!schedule(root).can || !readJson(path.join(root, 'data', 'first-meeting.json'))?.done || schedule(root).installed ? [] : [{
+      id: 'morning', by: null, company: '', href: '/settings#morning', what: 'Shall I look for new jobs every morning?', why: 'Then new jobs are ready when you get up. It adds a task to this computer, so you decide.',
+      choices: [yes('Yes, every morning', { best: true }), no('Only when I ask')], otherwise: 'I look only when you ask.', done: { yes: `Every day at ${schedule(root).time}, if this computer is on. You can turn it off in Settings.`, no: 'You can turn it on in Settings.' }, to: {},
     }]),
     keep: (_, { value }, root) => (value === 'yes' ? install(root).then(() => ({ on: true })) : {}),
     back: (_, { on }, root) => (on ? uninstall(root) : undefined),

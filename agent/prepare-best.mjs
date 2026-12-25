@@ -5,7 +5,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { normalizeCompany } from '../engine/tracker-utils.mjs';
 import { loadPost } from './job-reads.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
-import { loadKit } from './kits.mjs';
+import { holdsUp, loadKit } from './kits.mjs';
 import { yearsOfExperience } from './person.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { addWork, listWork, startWorker } from './work.mjs';
@@ -20,10 +20,13 @@ export function onePerCompanyFirst(jobs) {
   }).sort((a, b) => a.turn - b.turn || a.order - b.order).map(({ job }) => job);
 }
 
+/** A job I only studied is still to be written for, unless the study speaks against it. */
+export const isStarted = (kit) => Boolean(kit) && !(kit.evaluation && holdsUp(kit) && !kit.cv && !kit.letter);
+
 export function prepareBest({ limit = 25, root = getCallbackRoot(), start = startWorker } = {}) {
   const today = new Date().toLocaleDateString('en-CA');
   const waiting = new Set(listWork(root).filter((item) => item.kind === 'prepare' && (item.status !== 'failed' || item.stopped)).map((item) => item.subject));
-  const started = (job) => job.ids.some((id) => waiting.has(id)) || Boolean(job.tracked?.report && loadKit(job.tracked.report, root));
+  const started = (job) => job.ids.some((id) => waiting.has(id)) || Boolean(job.tracked?.report && isStarted(loadKit(job.tracked.report, root)));
   // A job I could not find at the employer waits for the person to say so.
   const good = loadJobs(root, { years: yearsOfExperience() }).filter((job) => viewOf(job) === 'best' && job.trust.verdict === 'verified' && job.score >= WORTH_APPLYING && !(job.read?.closes_on < today));
   good.sort((a, b) => Boolean(b.closing) - Boolean(a.closing));

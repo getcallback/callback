@@ -15,7 +15,7 @@ The app and the agent start these by name, and you can run them yourself. `node 
 | `node engine/validate-profile.mjs` | Checks `config/profile.yml` for values no script can read |
 | `node engine/backup.mjs --dest <folder>` | Copies your files to a folder, or to a cloud drive with `--provider`. Other people's contact details only with `--include-contacts` |
 | `node web/scripts/web-service.mjs status` | The service that starts the app when you log in: also `install`, `restart` and `uninstall` |
-| `node agent/morning.mjs install` | Searches every morning at seven, on a Mac. `uninstall` stops it |
+| `node agent/morning.mjs install` | Searches every morning at seven, on a Mac or on Linux with systemd. `uninstall` stops it |
 
 ## Finding jobs
 

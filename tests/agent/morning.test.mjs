@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
 import { saveKit } from '../../agent/kits.mjs';
-import { alertArgs, alertText, draftMessages, findMissingPeople, install, lastLook, launchdPlist, morning, online, rootIn, schedule, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
+import { alertArgs, alertText, draftMessages, findMissingPeople, install, lastLook, launchdPlist, morning, online, rootIn, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
 import { jobId } from '../../agent/job-reads.mjs';
-import { onePerCompanyFirst } from '../../agent/prepare-best.mjs';
+import { isStarted, onePerCompanyFirst } from '../../agent/prepare-best.mjs';
 import { dueForRecheck } from '../../agent/recheck.mjs';
 import { listWork, runQueue } from '../../agent/work.mjs';
 
@@ -65,6 +65,44 @@ test('the Mac is told to run it at 7, with awkward paths escaped', () => {
   assert.match(plist, /<string>\/opt\/n\/bin:/);
   assert.match(plist, /<key>CALLBACK_ROOT<\/key><string>\/w<\/string>/);
   assert.match(plist, /<key>ProcessType<\/key><string>Interactive</);
+});
+
+test('Linux is told the same, and reads the folder back whatever is in its name', (t) => {
+  const work = '/home/tara/100% "mine"';
+  const { service, timer } = systemdUnits({ node: '/opt/n/bin/node', script: `${work}/agent/morning.mjs`, workDir: work, log: `${work}/log` });
+  assert.match(timer, /OnCalendar=\*-\*-\* 07:00:00\nPersistent=true/);
+  assert.match(service, /ExecStart="\/opt\/n\/bin\/node" "\/home\/tara\/100%% \\"mine\\"\/agent\/morning\.mjs"/);
+  assert.equal(rootIn(service), work);
+  if (process.platform !== 'linux') return t.diagnostic('systemd reads the files itself only on Linux');
+  const dir = mkdtempSync(path.join(tmpdir(), 'units-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const mine = systemdUnits({ node: process.execPath, script: path.join(dir, 'a b.mjs'), workDir: dir, log: path.join(dir, 'log') });
+  for (const kind of ['service', 'timer']) writeFileSync(path.join(dir, `callback-morning.${kind}`), mine[kind]);
+  const { status, stderr, error } = spawnSync('systemd-analyze', ['--user', 'verify', path.join(dir, 'callback-morning.timer')], { encoding: 'utf8' });
+  if (!error) assert.equal(status, 0, stderr);
+});
+
+test('on Linux it goes on and off, and what systemd refuses is not shown as on', { skip: !existsSync('/run/systemd/system') }, async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'morning-home-'));
+  const { HOME, PATH, XDG_CONFIG_HOME } = process.env;
+  t.after(() => { Object.assign(process.env, { HOME, PATH }); if (XDG_CONFIG_HOME) process.env.XDG_CONFIG_HOME = XDG_CONFIG_HOME; rmSync(home, { recursive: true, force: true }); });
+  delete process.env.XDG_CONFIG_HOME;
+  const systemctl = (code) => writeFileSync(path.join(home, 'systemctl'), `#!/bin/sh\nexit ${code}\n`, { mode: 0o755 });
+  Object.assign(process.env, { HOME: home, PATH: home });
+  const root = path.join(home, 'callback');
+  systemctl(0);
+  await install(root);
+  assert.equal(schedule(root).installed, true);
+  await uninstall(root);
+  assert.equal(schedule(root).installed, false);
+  systemctl(1);
+  await assert.rejects(install(root), /still off/);
+  assert.equal(schedule(root).installed, false);
+});
+
+test('a job I studied and never wrote for is written in the morning, and one I advised against is not', () => {
+  const study = { score: 4.4, decision: 'Apply' };
+  assert.deepEqual([null, { evaluation: study }, { evaluation: study, cv: {} }, { evaluation: { ...study, decision: 'Skip' } }, { cv: {} }].map(isStarted), [false, false, true, true, true]);
 });
 
 test('a demo can neither take over nor switch off the morning run of the real folder', { skip: process.platform !== 'darwin' }, async (t) => {

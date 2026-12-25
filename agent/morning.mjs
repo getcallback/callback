@@ -39,7 +39,7 @@ import { signedFor } from './settle.mjs';
 import { daysSinceVisit, screenNow } from './today.mjs';
 import { checkBoards } from './watching.mjs';
 import { addWork, listWork, reasonFor, startWorker } from './work.mjs';
-import { stableNodePath } from '../web/src/lib/web-service.mjs';
+import { stableNodePath, systemdQuote } from '../web/src/lib/web-service.mjs';
 
 const run = promisify(execFile);
 const HERE = fileURLToPath(import.meta.url);
@@ -88,19 +88,44 @@ export function launchdPlist({ node, script, workDir, root = workDir, log, hour 
 `;
 }
 
+const MAC = process.platform === 'darwin';
+const TIMER = 'callback-morning';
+/** The same for Linux, with systemd. `Persistent`: a computer that was off at that hour starts when it is back. `KillMode`: what the run handed to the queue goes on after it. */
+export function systemdUnits({ node, script, workDir, root = workDir, log, hour = HOUR }) {
+  const value = (text) => String(text).replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%');
+  return {
+    service: `[Unit]\nDescription=Callback looks for new jobs\n\n[Service]\nType=oneshot\nKillMode=process\nWorkingDirectory=${String(workDir).replaceAll('%', '%%')}\nEnvironment="PATH=${value(path.dirname(node))}:/usr/local/bin:/usr/bin:/bin" "CALLBACK_ROOT=${value(root)}"\nExecStart=${systemdQuote(node)} ${systemdQuote(script)}\nStandardOutput=append:${String(log).replaceAll('%', '%%')}\nStandardError=inherit\n`,
+    timer: `[Unit]\nDescription=Callback looks for new jobs every morning\n\n[Timer]\nOnCalendar=*-*-* ${String(hour).padStart(2, '0')}:00:00\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n`,
+  };
+}
+
+const unit = (kind) => path.join(process.env.XDG_CONFIG_HOME || path.join(homedir(), '.config'), 'systemd', 'user', `${TIMER}.${kind}`);
 const plistFile = () => path.join(homedir(), 'Library', 'LaunchAgents', `${LABEL}.plist`);
+const systemctl = (...args) => run('systemctl', ['--user', ...args]);
 const domain = () => `gui/${process.getuid()}`;
 
-/** The folder an installed morning run works in. A Mac has one morning run, and a demo must never take over the real one. */
-export const rootIn = (plist) => plist.match(/<key>CALLBACK_ROOT<\/key><string>([^<]*)</)?.[1].replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&') ?? null;
-const owner = () => rootIn(readText(plistFile()));
+/** The folder an installed morning run works in. A computer has one morning run, and a demo must never take over the real one. */
+export const rootIn = (text) => text.match(/<key>CALLBACK_ROOT<\/key><string>([^<]*)</)?.[1].replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
+  ?? text.match(/"CALLBACK_ROOT=((?:[^"\\]|\\.)*)"/)?.[1].replaceAll('%%', '%').replace(/\\(.)/g, '$1') ?? null;
+const owner = () => rootIn(readText(MAC ? plistFile() : unit('timer')) && readText(MAC ? plistFile() : unit('service')));
+/** Whether this computer can start it by itself: a Mac, or Linux with systemd. */
+const canRun = () => MAC || (process.platform === 'linux' && existsSync('/run/systemd/system'));
 
 export async function install(root = getCallbackRoot()) {
-  if (process.platform !== 'darwin') throw new Error('The morning run can only be installed on a Mac for now.');
+  if (!canRun()) throw new Error('This computer cannot start the morning run by itself. It needs a Mac, or Linux with systemd.');
   const other = owner();
-  if (other && other !== path.resolve(root) && existsSync(other)) throw new Error(`The morning run on this Mac belongs to ${other}. Turn it off there first.`);
+  if (other && other !== path.resolve(root) && existsSync(other)) throw new Error(`The morning run on this computer belongs to ${other}. Turn it off there first.`);
   mkdirSync(path.join(root, 'data', 'work'), { recursive: true });
-  writeWhole(plistFile(), launchdPlist({ node: stableNodePath(process.execPath, { exists: existsSync, realpath: realpathSync }), script: HERE, workDir: CODE_ROOT, root: path.resolve(root), log: path.join(root, 'data', 'work', 'morning.log') }));
+  const how = { node: stableNodePath(process.execPath, { exists: existsSync, realpath: realpathSync }), script: HERE, workDir: CODE_ROOT, root: path.resolve(root), log: path.join(path.resolve(root), 'data', 'work', 'morning.log') };
+  if (!MAC) {
+    const units = systemdUnits(how);
+    for (const kind of ['service', 'timer']) writeWhole(unit(kind), units[kind]);
+    return void await systemctl('daemon-reload').then(() => systemctl('enable', '--now', `${TIMER}.timer`)).catch((err) => {
+      for (const kind of ['service', 'timer']) rmSync(unit(kind), { force: true });
+      throw new Error('Your computer did not accept this, so it is still off. Log out and in again, then try once more.', { cause: err });
+    });
+  }
+  writeWhole(plistFile(), launchdPlist(how));
   await run('launchctl', ['bootout', `${domain()}/${LABEL}`]).catch(() => {});
   await run('launchctl', ['bootstrap', domain(), plistFile()]).catch((err) => {
     rmSync(plistFile(), { force: true }); // the file alone would read as switched on
@@ -110,6 +135,11 @@ export async function install(root = getCallbackRoot()) {
 
 export async function uninstall(root = getCallbackRoot()) {
   if (owner() !== path.resolve(root)) return;
+  if (!MAC) {
+    await systemctl('disable', '--now', `${TIMER}.timer`).catch(() => {});
+    for (const kind of ['service', 'timer']) rmSync(unit(kind), { force: true });
+    return void await systemctl('daemon-reload').catch(() => {});
+  }
   await run('launchctl', ['bootout', `${domain()}/${LABEL}`]).catch(() => {});
   rmSync(plistFile(), { force: true });
 }
@@ -118,7 +148,7 @@ export function schedule(root = getCallbackRoot(), now = new Date()) {
   const next = new Date(now);
   next.setHours(HOUR, 0, 0, 0);
   if (next <= now) next.setDate(next.getDate() + 1);
-  const can = process.platform === 'darwin';
+  const can = canRun();
   const installed = can && owner() === path.resolve(root);
   return { can, installed, time: `${String(HOUR).padStart(2, '0')}:00`, last: readJson(morningFile(root)), next: installed ? next.toISOString() : null };
 }
@@ -159,7 +189,7 @@ export async function online({ find = lookup, everyMs = 20_000, forMs = 10 * 60_
 
 /** The words may begin with a company's name, which a stranger wrote. After `--` they are only words, never an option that runs something. */
 export const alertArgs = (text) => ['-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title "Callback"', '-e', 'end run', '--', text];
-const macAlert = async (text) => process.platform === 'darwin' && run('osascript', alertArgs(text));
+const showAlert = async (text) => (MAC ? run('osascript', alertArgs(text)) : run('notify-send', ['--app-name=Callback', '--', 'Callback', text]));
 
 /** What the scan noticed that they would want to know: a company they follow whose jobs are all gone at once. A board that was busy, or a feed of mine, is mine to sort out. */
 export const wentQuiet = (warnings, followed) => warnings.filter((line) => / shows none now\b/.test(line) && (followed ?? []).some(({ name }) => line.startsWith(`${name} had `)));
@@ -207,7 +237,7 @@ async function settled(root, everyMs, forMs = 2 * 60 * 60_000) {
  * `look`, `start`, `alert` and `ask` are the four things that reach outside this folder, so a test can stand in for them.
  * `asked` and `step`: they pressed the button, so they read how far I am, and need no alert. `since`: when they did, for a morning that waited halfway for their Claude plan.
  */
-export async function morning(root = getCallbackRoot(), { look = lookOutside, start = startWorker, alert = macAlert, ask, everyMs = 5_000, asked, since, step = () => {} } = {}) {
+export async function morning(root = getCallbackRoot(), { look = lookOutside, start = startWorker, alert = showAlert, ask, everyMs = 5_000, asked, since, step = () => {} } = {}) {
   const last = readJson(morningFile(root));
   const problems = [];
   const part = async (name, work) => {
