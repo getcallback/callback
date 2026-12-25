@@ -1,0 +1,222 @@
+"use client";
+
+import { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useRouter } from "@/lib/use-router";
+import { askAgent, useWorkItem } from "@/components/job-list/use-work";
+import { Button } from "@/components/ui/button";
+import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { Changed } from "@/components/ui/changed";
+import { Note } from "@/components/ui/note";
+import type { Fact, Kit } from "@/lib/agent/types";
+import { copyText } from "@/lib/copy";
+import { leftBy } from "@/lib/kept-words.mjs";
+import { spoken } from "@/lib/typeset.mjs";
+import { inLine } from "@/lib/unsaved.mjs";
+import { useDraft } from "@/lib/use-draft";
+import { dropWords, keepWords, keptWords } from "@/lib/use-rewrite";
+import { today } from "./band";
+import { Done } from "./done";
+import { siteName } from "@/components/companies/company-row";
+
+const SAVE_AFTER_MS = 700;
+const AGAIN_AFTER_MS = 4_000;
+
+type Left = Exclude<ReturnType<typeof leftBy>, null>;
+
+/**
+ * Text that saves itself a moment after the last key, and before the page closes. While the app is not running it is kept in this browser under
+ * `name`, and it goes when the app is back. `from`: the words this window started from, so the server can see that somebody changed them since.
+ */
+export function useSaved(name: string, initial: string, save: (text: string, from: string) => Promise<Left | null>) {
+  const router = useRouter();
+  const [text, setText] = useState(initial);
+  const [state, setState] = useState<"saved" | "typing" | Left>("saved");
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const dirty = useRef<string | null>(null);
+  const from = useRef(initial);
+  const open = useRef(true);
+  // Every change they type has a number, and `known` is the last one the page on screen was read after.
+  const typed = useRef(0);
+  const [known, setKnown] = useState(0);
+  const [turn] = useState(inLine);
+  const flush = () => turn(async () => {
+    clearTimeout(timer.current);
+    const next = dirty.current;
+    if (next === null) return true;
+    dirty.current = null;
+    const upTo = typed.current;
+    const left = await save(next, from.current);
+    if (left) {
+      // Unsaved words stay on the screen, whatever the page loads next.
+      dirty.current ??= next;
+      setState(left);
+      if (left === "waiting" && open.current) timer.current = setTimeout(() => void latest.current(), AGAIN_AFTER_MS);
+      return false;
+    }
+    from.current = next;
+    dropWords(name, next);
+    // Typing went on while this was saving, and has its own timer.
+    if (dirty.current !== null) return true;
+    setState("saved");
+    // The app keeps pages it has shown. Without this, Back would show the words from before.
+    // The new page and its number arrive together.
+    startTransition(() => { setKnown(upTo); router.refresh(); });
+    return true;
+  });
+  const latest = useRef(flush);
+  latest.current = flush;
+  useEffect(() => {
+    // A page read before their last words were saved knows less than the screen. Saving trims the end, and the space just typed there stays.
+    if (typed.current !== known) return;
+    from.current = initial;
+    setText((now) => (now.trim() === initial.trim() ? now : initial));
+  }, [initial, known]);
+  const change = (next: string) => {
+    setText(next);
+    setState("typing");
+    dirty.current = next;
+    keepWords(name, { text: next, from: from.current });
+    typed.current += 1;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => void latest.current(), SAVE_AFTER_MS);
+  };
+  const bringBack = useEffectEvent(() => {
+    const kept = keptWords(name);
+    if (!kept) return;
+    from.current = kept.from;
+    change(kept.text);
+  });
+  useEffect(() => {
+    open.current = true;
+    bringBack();
+    return () => { open.current = false; void latest.current(); };
+  }, [name]);
+  /** They have seen the other words: `now` goes, or theirs do. */
+  const mine = (now: string) => { from.current = now; void flush(); };
+  const other = (now: string) => {
+    if (dirty.current !== null) dropWords(name, dirty.current);
+    dirty.current = null;
+    from.current = now;
+    setText(now);
+    setState("saved");
+    startTransition(() => { setKnown(typed.current); router.refresh(); });
+  };
+  return { text, state, change, flush, mine, other };
+}
+
+/** Why their words are not saved yet, and what happens next. */
+export function NotSaved({ of: { state, mine, other } }: { of: ReturnType<typeof useSaved> }) {
+  if (state === "saved" || state === "typing") return null;
+  if (state === "waiting") return <p role="alert" className="mt-2 text-sm font-medium text-careful">Not saved yet, because Callback is not running. I keep your words here and save them when it runs again.</p>;
+  if ("now" in state) return <Changed now={state.now} onMine={() => mine(state.now)} onOther={() => other(state.now)} />;
+  return <p role="alert" className="mt-2 text-sm font-medium text-problem">{state.error}</p>;
+}
+
+export async function patch(n: string, body: object) {
+  const res = await fetch(`/api/applications/${n}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: true }).catch(() => null);
+  return leftBy(res?.status ?? null, res && !res.ok ? await res.json().catch(() => null) : null);
+}
+
+/** It keeps saying "Copied", so a list of these shows which ones went in already, until the text changes. */
+export function Copy({ text, label = "Copy", what }: { text: string; label?: string; /** What it copies, for whoever hears the button and does not see what stands above it. */ what?: string }) {
+  const [copied, setCopied] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const copy = async () => { const wrong = await copyText(text); setProblem(wrong); if (!wrong) setCopied(text); };
+  return (
+    <button type="button" className="min-h-8 max-md:min-h-11 link text-sm" onClick={copy}>
+      <span aria-live="polite">{problem ?? (copied === text ? "Copied" : label)}</span>{what && <span className="sr-only">: {what}</span>}
+    </button>
+  );
+}
+
+/** What I cannot find in their history. They may know better, so it only asks. */
+export const Doubts = ({ claims }: { claims?: string[] }) => (claims?.length ? <p role="status" className="mt-2 text-sm text-careful">I cannot find {claims.map((claim) => `“${claim}”`).join(", ")} in your history. Check it before you use it.</p> : null);
+
+const and = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** After a rewrite they asked for: what changed, and the way back to what was there. */
+function Rewritten({ n, kit }: { n: string; kit: Kit }) {
+  const { letter_before: before, answers = [] } = kit;
+  if (before?.on !== today()) return null;
+  const without = (list: { question: string }[], other: { question: string }[]) => list.filter((a) => !other.some((b) => b.question === a.question)).length;
+  const [fresh, gone] = [without(answers, before.answers ?? []), without(before.answers ?? [], answers)];
+  const same = !before.back && !fresh && !gone && kit.letter === before.letter && answers.every((a, i) => a.answer === before.answers?.[i]?.answer);
+  const some = (count: number) => (count === 1 ? "One answer is" : `${count} answers are`);
+  const unproven = !before.back && before.left_out?.length ? `I left out ${and.format(before.left_out)}: nothing you have told me shows it. If it is true, add it to your CV first.` : null;
+  if (same) return <Note className="mb-4" title="I did not change anything.">{unproven ?? "What you asked for was there already."}</Note>;
+  return (
+    <div className="mb-4">
+      <Done title={before.back ? "The letter and answers from before are back." : "The new letter and answers are here."} path={`/api/applications/${n}`} method="PATCH" body={{ swap: true }}>
+        {!before.back && [fresh && `${some(fresh)} new.`, gone && `${some(gone)} gone.`, unproven].filter(Boolean).join(" ")}
+      </Done>
+    </div>
+  );
+}
+
+const grow = "field-sizing-content";
+
+/** Why nothing can be typed here, and for how long. `behind`: another piece of work for this job is done first. */
+export type Lock = "now" | "behind" | null;
+const Locked = ({ lock }: { lock: Lock }) => <p role="status" className="mb-4 text-sm font-medium">{lock === "behind" ? "I write the letter and the answers again as soon as your CV is done, as you asked. You can change them in about two minutes." : "I am writing the letter and the answers again, as you asked. You can change them in about half a minute."}</p>;
+
+export function LetterPart({ n, kit, letter, jobId, company, locked, sources }: { n: string; kit: Kit; letter: string; jobId: string | null; company: string; locked: Lock; sources: Fact[] }) {
+  const saved = useSaved(`letter-${n}`, letter, (words, from) => patch(n, { letter: words, from }));
+  const { text, change, flush } = saved;
+  const [problem, setProblem] = useState<string | null>(null);
+  const rewrite = useWorkItem("letter", jobId ?? "");
+  const [wish, setWish] = useDraft(`wish-${n}`, rewrite?.status);
+  const wrong = problem ?? (rewrite?.status === "failed" ? rewrite.error : null);
+  return (
+    <div className="max-w-reading">
+      {locked ? <Locked lock={locked} /> : <Rewritten n={n} kit={kit} />}
+      <Textarea aria-label="Letter" readOnly={locked !== null} value={text} onChange={(e) => change(e.target.value)} onBlur={flush} className={`${grow} min-h-64 border-line px-5 py-4 read-only:bg-fill`} />
+      <div className="mt-2 flex items-center gap-4"><Copy text={text} what="the letter" /><a href={`/api/applications/${n}/file?letter`} target="_blank" rel="noreferrer" className="inline-flex min-h-8 max-md:min-h-11 items-center link text-sm">Open as a PDF</a><span className="ml-auto text-sm text-quiet">{text.split(/\s+/).filter(Boolean).length} words</span></div>
+      <NotSaved of={saved} />
+      <Doubts claims={kit.letter_doubts} />
+      {sources.length > 0 && (
+        <div className="mt-6">
+          <h3 className="font-semibold">Read this before you send it</h3>
+          <p className="text-sm text-quiet">The letter uses facts from {sources.length === 1 ? "this page" : "these pages"}, so they may ask you about {sources.length === 1 ? "it" : "them"}.</p>
+          <ul className="rows text-sm">{sources.map(({ fact, source }) => <li key={source}>{fact} <a href={source} target="_blank" rel="noreferrer" className="link">{siteName(source)}</a></li>)}</ul>
+        </div>
+      )}
+      {jobId && (
+        <form className="mt-6 flex flex-wrap items-end gap-3" onSubmit={async (e) => { e.preventDefault(); if (await flush()) setProblem(await askAgent("letter", jobId, `${company}: rewrite the letter and answers`, { wish })); }}>
+          <Field label="Ask for a change" hint={locked ? "You can leave this page." : "I will rewrite the letter and the answers, and keep any answer you typed yourself."} className="min-w-64 flex-1"><Input value={wish} readOnly={locked !== null} onChange={(e) => setWish(e.target.value)} maxLength={400} placeholder="Shorter, and start with the evaluation work" /></Field>
+          <Button type="submit" variant="secondary" disabled={!wish.trim() || locked !== null}>{locked ? "Rewriting" : "Rewrite"}</Button>
+          {wrong && <p role="alert" className="w-full text-sm font-medium text-problem">{wrong}</p>}
+        </form>
+      )}
+    </div>
+  );
+}
+
+function Answer({ n, item, locked }: { n: string; item: NonNullable<Kit["answers"]>[number]; locked: Lock }) {
+  const saved = useSaved(`answer-${n}-${item.question}`, item.answer, (answer, from) => patch(n, { question: item.question, answer, from }));
+  const { text, change, flush } = saved;
+  return (
+    <li className="py-6 first:pt-0 last:pb-0">
+      <Field label={spoken(item.question)} hint={item.note ? item.note : item.needs_you && !text ? "Only you can answer this one." : item.from_last && text === item.answer ? "From your last application. Check that it is still true." : undefined}>
+        {item.options.length ? (
+          <Select value={text} disabled={locked !== null} onChange={(e) => change(e.target.value)} onBlur={flush}><option value="">Choose one</option>{item.options.map((option) => <option key={option}>{option}</option>)}</Select>
+        ) : (
+          <Textarea value={text} readOnly={locked !== null} onChange={(e) => change(e.target.value)} onBlur={flush} className={`${grow} min-h-11 read-only:bg-fill`} />
+        )}
+      </Field>
+      <NotSaved of={saved} />
+      <Doubts claims={item.doubts} />
+      {text && <div className="mt-1"><Copy text={text} what={spoken(item.question)} /></div>}
+    </li>
+  );
+}
+
+export function AnswersPart({ n, answers, real, inPost, read, locked }: { n: string; answers: NonNullable<Kit["answers"]>; /** The post asks some of them. */ inPost: boolean; /** The questions are the ones on their form. `read`: I had it open after I wrote these. */ real: boolean; read: boolean; locked: Lock }) {
+  const [yours, mine] = [answers.filter((a) => a.needs_you), answers.filter((a) => !a.needs_you)];
+  return (
+    <div className="max-w-reading">
+      <p className="mb-4 text-sm text-quiet">{real ? "These are the questions on their form." : read ? "I have read their form. What it asks is here, with what I had written before that." : `Their form is not public, so these are the ones ${inPost ? "in the post, and the ones " : ""}most companies ask. I will read the real ones when we fill it in.`}</p>
+      {locked && <Locked lock={locked} />}
+      <ul className="divide-y divide-line">{[...yours, ...mine].map((item) => <Answer key={item.question} n={n} item={item} locked={locked} />)}</ul>
+    </div>
+  );
+}

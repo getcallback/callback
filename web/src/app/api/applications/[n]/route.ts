@@ -1,0 +1,68 @@
+import { NextResponse } from "next/server";
+import { callbackRoot } from "@/lib/callback";
+import { agent, habits, kits, questions, readApplications, readPost } from "@/lib/agent/server";
+import type { Kit } from "@/lib/agent/types";
+import { isRealISODate } from "@/lib/followups";
+import { readJsonObject } from "@/lib/json-body";
+import { movedOn } from "@/lib/kept-words.mjs";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/** Claims in the user's own words that their history does not hold. Without the check, the words are still saved. `question`: the one on the form that this answers. */
+async function doubts(text: string, kit: Kit, question = ""): Promise<string[]> {
+  const post = kit.job_id ? await readPost(kit.job_id) : null;
+  const { asksTerms, claimsWithoutProof } = await agent<{ asksTerms(question: string): boolean; claimsWithoutProof(text: string, about: { kit: Kit; post: string; said: string }, root: string): Promise<string[]> }>("letter");
+  return claimsWithoutProof(text, { kit, post: post ?? "", said: asksTerms(question) ? text : "" }, callbackRoot()).catch(() => []);
+}
+
+/** Save what the user changed in the letter, one answer, a message not sent yet, or the day of the interview. `from`: the words their window started from. `swap`: bring back what was there before I wrote it again. `lever`: leave their other offer out of the reply. */
+export async function PATCH(req: Request, { params }: { params: Promise<{ n: string }> }) {
+  const { n } = await params;
+  const body = await readJsonObject<{ letter?: unknown; question?: unknown; answer?: unknown; interview_on?: unknown; interview_at?: unknown; swap?: unknown; lever?: unknown; message?: unknown; body?: unknown; from?: unknown }>(req);
+  // All of it is here before the kit is read, so two windows that save at once are looked at one after the other.
+  const [{ loadKit, saveKit, shareAnswer }, { keepEdit }] = await Promise.all([kits(), habits()]);
+  if (/^\d{1,6}$/.test(n) && body?.interview_on !== undefined) {
+    const day = body.interview_on || null;
+    // An application made before Callback has no kit yet, so this can start one.
+    const time = body.interview_at || null;
+    if ((day !== null && (typeof day !== "string" || !isRealISODate(day))) || (time !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(time))) || !(await readApplications()).some((entry) => entry.n === n)) return NextResponse.json({ error: "Give the day of the interview." }, { status: 400 });
+    (await agent<{ setInterview(n: string, when: { date: string | null; time: string | null }, root: string): unknown }>("reply")).setInterview(n, { date: day, time: time as string | null }, callbackRoot());
+    return NextResponse.json({ ok: true });
+  }
+  const kit = /^\d{1,6}$/.test(n) ? loadKit(n, callbackRoot()) : null;
+  if (!kit) return NextResponse.json({ error: "There is nothing prepared for this job yet." }, { status: 404 });
+  if (body?.swap === true) (await agent<{ swapRewrite(n: string, root: string): unknown }>("application")).swapRewrite(n, callbackRoot());
+  else if (body?.lever === null) saveKit(n, ({ offer }) => ({ offer: offer && { ...offer, lever: undefined } }), callbackRoot());
+  else if (typeof body?.message === "string" && typeof body.body === "string") {
+    const { message: at, body: words } = body as { message: string; body: string };
+    const saved = kit.messages?.find((message) => message.at === at);
+    if (!saved) return NextResponse.json({ error: "I have written a new message since, so this one is gone. Copy what you typed before you leave this page." }, { status: 404 });
+    const other = movedOn(body.from, saved.body, words);
+    if (other) return NextResponse.json(other, { status: 409 });
+    saveKit(n, ({ messages = [] }) => ({ messages: messages.map((message) => (message.at === at ? { ...message, body: words } : message)) }), callbackRoot());
+  } else if (typeof body?.letter === "string") {
+    const other = movedOn(body.from, kit.letter, body.letter);
+    if (other) return NextResponse.json(other, { status: 409 });
+    // Their words are saved first. What the check finds in them is a warning beside them.
+    if (kit.letter) keepEdit({ key: `${kit.n}:letter`, what: "a cover letter", company: kit.company, before: kit.letter, after: body.letter }, callbackRoot());
+    saveKit(n, { letter: body.letter }, callbackRoot());
+    saveKit(n, { letter_doubts: await doubts(body.letter, kit) }, callbackRoot());
+  } else if (typeof body?.question === "string" && typeof body.answer === "string" && kit.answers?.some((a) => a.question === body.question)) {
+    const { question, answer } = body as { question: string; answer: string };
+    const asked = kit.answers.find((a) => a.question === question)!;
+    const other = movedOn(body.from, asked.answer, answer);
+    if (other) return NextResponse.json(other, { status: 409 });
+    if (!asked.needs_you) keepEdit({ key: `${kit.n}:${question}`, what: "an answer on a form", company: kit.company, before: asked.answer, after: answer }, callbackRoot());
+    saveKit(n, ({ answers = [] }) => ({ answers: answers.map((a) => (a.question === question ? { ...a, answer, from_you: true, from_last: undefined } : a)) }), callbackRoot());
+    const found = await doubts(answer, kit, question);
+    saveKit(n, ({ answers = [] }) => ({ answers: answers.map((a) => (a.question === question && a.answer === answer ? { ...a, doubts: found } : a)) }), callbackRoot());
+    if (answer && asked.needs_you) {
+      shareAnswer(n, question, answer, callbackRoot());
+      (await questions()).toldOnForm({ ...asked, company: kit.company, answer }, callbackRoot());
+    }
+  } else {
+    return NextResponse.json({ error: "That did not save: the question is no longer on the form." }, { status: 400 });
+  }
+  return NextResponse.json({ ok: true });
+}

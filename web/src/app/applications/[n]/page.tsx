@@ -1,0 +1,42 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { ApplicationScreen } from "@/components/applications/application-screen";
+import { readEmployer } from "@/app/api/companies/load";
+import { agent, kits, questions, readApplications } from "@/lib/agent/server";
+import { callbackRoot } from "@/lib/callback";
+import { forReading } from "@/lib/old-study.mjs";
+import { typeset } from "@/lib/typeset.mjs";
+import type { Application, Fact, Kit, MoreTime, OfferFigures, PayTalk, Reason, Settling } from "@/lib/agent/types";
+import { inRoot, readOwn, readUser } from "@/lib/you/server";
+
+type OutcomeModule = { STAGES: string[]; reasonsFor(status: string): string[]; whyEnded(kit: Kit | null, status: string): Kit["outcome"]; stageReached(kit: Kit | null, sessions: unknown[]): string; afterNo(stage: string, applications: Application[]): string };
+type Props = { params: Promise<{ n: string }>; searchParams: Promise<{ applied?: string }> };
+
+const find = async (n: string) => (await readApplications()).find((entry) => entry.n === n) ?? null;
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const application = await find((await params).n);
+  return { title: application ? `${application.company}, ${application.title}` : "Application" };
+}
+
+export default async function ApplicationPage({ params, searchParams }: Props) {
+  const { n } = await params;
+  const application = await find(n);
+  if (!application) notFound();
+  const [{ loadKit }, { loadPost }, { client, people, known }, { applied }, { leansOn }, { STAGES, reasonsFor, whyEnded, stageReached, afterNo }, { listSessions, halfDone }, { namedPay, backing, shortfall, moreTime, reasonToGive, withReason }, { payTalk }, { settling, itTook }] = await Promise.all([kits(), agent<{ loadPost(id: string, root: string): string | null }>("job-reads"), readEmployer(application.company), searchParams, agent<{ leansOn(kit: Kit): Fact[] }>("letter"), agent<OutcomeModule>("outcome"), agent<{ listSessions(root: string): unknown[]; halfDone(sessions: unknown[], applications: Application[]): Map<string, string> }>("interview"), agent<{ namedPay(kit: Kit | null, row: string): string | null; backing(kit: Kit | null): string[]; shortfall(figures: OfferFigures, stated?: string | null): string | null; moreTime(application: Application, applications: Application[]): MoreTime | null; reasonToGive(application: Application, applications: Application[]): Reason | null; withReason(offer: Kit["offer"], reason: Reason | null): (Reason & { reply: string }) | null }>("offer"), agent<{ payTalk(kit: Kit | null, root: string): PayTalk }>("pay-range"), agent<{ settling(n: string, company: string, root: string): Settling; itTook(applications: Application[], root: string): { applications: number; conversations: number } | null }>("settle")]);
+  const applications = await readApplications();
+  const offered = application.stage === "offer";
+  const reasons = reasonsFor(application.status);
+  const kit = loadKit(n, callbackRoot());
+  // A study from before a study had parts is one long text in a file.
+  const report = !kit?.evaluation && !kit?.job_id && application.report_link.match(/\]\((?:\.\.\/)*(reports\/[A-Za-z0-9._-]+\.md)\)/)?.[1];
+  const old = report ? forReading(readOwn(inRoot(report)) ?? "") : null;
+  const sessions = listSessions(callbackRoot());
+  const stage = kit?.outcome?.stage ?? stageReached(kit, sessions);
+  const upNext = applications.find((entry) => entry.n !== n && entry.next === "Check it and apply") ?? null;
+  const reason = offered && application.offer ? reasonToGive(application, applications) : null;
+  // The letter, the answers and the messages are the user's to send, so they show exactly as saved.
+  const ask = typeset((await questions()).studyQuestion(application, callbackRoot()));
+  const shown = kit && { ...kit, outcome: whyEnded(kit, application.status), evaluation: typeset(kit.evaluation), cv: typeset(kit.cv), offer: kit.offer && { ...typeset(kit.offer), reply: kit.offer.reply, lever: withReason(kit.offer, reason) ?? undefined } };
+  return <ApplicationScreen application={application} kit={shown} people={people} client={client} ask={ask} post={kit?.job_id ? loadPost(kit.job_id, callbackRoot()) : old?.post ?? null} study={old?.study ?? null} known={known} upNext={upNext} pay={offered ? readUser() : null} named={namedPay(kit, application.row)} backing={offered ? backing(kit) : []} time={offered ? moreTime(application, applications) : null} reason={reason} beside={applications.some((entry) => entry.n !== n && entry.stage === "offer" && entry.offer)} practice={halfDone(sessions, applications).get(n) ?? null} short={offered && application.offer ? shortfall(application.offer.figures, kit?.evaluation?.pay.stated) : null} ending={reasons.length ? { reasons, stages: STAGES, stage, after: afterNo(stage, applications) } : null} sources={kit ? leansOn(kit) : []} talk={payTalk(kit, callbackRoot())} settling={application.status === "Hired" ? settling(n, application.company, callbackRoot()) : null} took={application.status === "Hired" ? itTook(applications, callbackRoot()) : null} justApplied={applied === "1"} />;
+}

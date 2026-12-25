@@ -1,0 +1,187 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "@/lib/use-router";
+import { askAgent, useWorkItem } from "@/components/job-list/use-work";
+import { Button } from "@/components/ui/button";
+import { Field, Input } from "@/components/ui/field";
+import { Fold } from "@/components/ui/fold";
+import { Note } from "@/components/ui/note";
+import type { FirstDays, Settling } from "@/lib/agent/types";
+import { Band, send, today } from "./band";
+import { longDay } from "./offer-figures";
+import { Looking } from "@/components/today/looking";
+import { Copy } from "./words";
+
+type Save = (change: object) => Promise<boolean>;
+type Rule = Settling["careful"][number]["link"];
+
+const RuleLink = ({ link }: { link: Rule }) => link && <><a href={link.url} target="_blank" rel="noreferrer" className="link">{link.name}</a>{link.unread && <span className="text-quiet"> I could not open this page myself, so check it there.</span>}</>;
+
+/** One date or number, asked for once and saved on its own. */
+function Ask({ label, hint, name, initial = "", type = "date", min, max, primary, focus, onSave }: { label: string; hint?: string; name: string; initial?: string; type?: "date" | "number"; min?: string | number; max?: string | number; primary?: boolean; /** They have just asked for it. */ focus?: boolean; onSave: (value: string) => Promise<boolean> }) {
+  const [value, setValue] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  return (
+    <form onSubmit={async (e) => { e.preventDefault(); setSaving(true); await onSave(value); setSaving(false); }}>
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label={label}><Input name={name} type={type} autoFocus={focus} min={min} max={max} required aria-describedby={hint && `${name}-hint`} value={value} onChange={(e) => setValue(e.target.value)} className="min-w-40" /></Field>
+        <Button type="submit" variant={primary ? "primary" : "secondary"} className="min-h-11" disabled={!value || saving}>{saving ? "Saving" : "Save"}</Button>
+      </div>
+      {hint && <p id={`${name}-hint`} className="mt-2 max-w-field text-sm text-quiet">{hint}</p>}
+    </form>
+  );
+}
+
+/** What is not for this stage is there to look up. */
+const Part = ({ id, title, side, open, children }: { id: string; title: string; side?: string; open: boolean; children: React.ReactNode }) => (
+  <Fold id={id} open={open} title={title} side={side}><div className="max-w-reading">{children}</div></Fold>
+);
+
+/** From a signed offer to being settled in: one thing to do now, and the rest to look up. */
+export function Settle({ n, settling: s }: { n: string; settling: Settling }) {
+  const router = useRouter();
+  const [problem, setProblem] = useState<string | null>(null);
+  const put = async (path: string, method: string, body: object) => {
+    const wrong = await send(path, method, body);
+    setProblem(wrong);
+    if (!wrong) router.refresh();
+    return !wrong;
+  };
+  const save: Save = (change) => put(`/api/applications/${n}/settle`, "PATCH", change);
+  const askNotice = s.now && s.stage === "resign" && !s.notice_days && <Ask name="notice" type="number" min={0} max={365} label="How many days’ notice do you have to give?" hint={`Your contract with ${s.now.company} says. I work out your last day from it.`} onSave={(value) => put("/api/you/note", "POST", { key: "notice", value })} />;
+  const askStart = !s.start_on && <Ask name="start" min={today()} label={`When do you start at ${s.company}?`} hint="The offer did not say, or I have not read it." onSave={(start_on) => save({ start_on })} />;
+  const unknown = [askNotice && "your notice", askStart && "your first day"].filter(Boolean).join(" and ");
+  return (
+    <div className="space-y-10">
+      {problem && <Note kind="problem" title={problem} />}
+      <Now s={s} save={save} onNoJob={() => put("/api/you/note", "POST", { key: "notice", value: "0" })}>{unknown && (s.stage === "resign" ? (
+        <details>
+          <summary className="text-sm font-medium">Tell me {unknown}, and I work out the day to resign by</summary>
+          <div className="flex flex-wrap gap-x-10 gap-y-4 pt-3">{askNotice}{askStart}</div>
+        </details>
+      ) : askStart)}</Now>
+      <div>
+        {s.letters.map((letter) => <Part key={letter.id} id={letter.id} title={letter.name} open={letter.id === (s.gap !== null && s.gap < 0 ? "start" : "resign")}><Letter letter={letter} /></Part>)}
+        {s.stage === "start" && <Plan n={n} s={s} />}
+        <Papers s={s} save={save} />
+        {s.careful.length > 0 && s.stage !== "start" && (
+          <Part id="careful" title="What to be careful with" open={false}>
+            <ul className="rows">{s.careful.map(({ what, link }) => <li key={what}>{what} <span className="text-sm"><RuleLink link={link} /></span></li>)}</ul>
+          </Part>
+        )}
+        {s.stage !== "start" && <Plan n={n} s={s} />}
+      </div>
+      <Looking n={n} company={s.company} looking={s.looking} />
+      {(s.checked || s.now) && <p className="max-w-reading text-sm text-quiet">{s.checked ? `I read these rules on ${longDay(s.checked)}. They are general and can change, and your contract comes first. For anything about money or law, ask a professional.` : `I do not know the rules for leaving a job ${s.country ? `in ${s.country}` : "where you live"}, so your contract comes first. Ask HR, or a labour lawyer, about notice and final pay.`}</p>}
+    </div>
+  );
+}
+
+function Now({ s, save, onNoJob, children }: { s: Settling; save: Save; onNoJob: () => void; children: React.ReactNode }) {
+  const { now, company, last_day: last, resign_by: by, start_on: start, gap } = s;
+  const late = gap !== null && gap < 0;
+  const unpaid = gap !== null && gap > 6 ? `${gap} days lie between the two jobs, most likely without pay.` : "";
+  const [telling, setTelling] = useState(false);
+  const resigned = <Ask name="resigned" max={today()} label="I resigned on" initial={today()} primary={!late} focus={!late} onSave={(resigned_on) => save({ resigned_on })} />;
+  const agreed = <Ask key={start} name="start" min={today()} label={`Your new first day at ${company}`} hint="Once they agree to it." onSave={(start_on) => save({ start_on })} />;
+  if (s.stage === "resign") {
+    return (
+      <Band title={late ? `Agree on a later start with ${company} first.` : by ? (by <= today() ? `Resign from ${now!.company} today.` : `Resign from ${now!.company} by ${longDay(by)}.`) : `Resign from ${now!.company} once both of you have signed.`} why={<>
+        {late ? `With your full notice, your last day is ${longDay(last!)}, and they want you on ${longDay(start!)}. Both letters are below.` : last && !by ? `If you resign today, your last day is ${longDay(last)}.` : start && by ? `That leaves time for your full notice before you start at ${company} on ${longDay(start)}.` : null}{unpaid && ` If you resign today, ${unpaid}`} If they still have a background check to finish, wait for that too.
+      </>}>
+        {late ? <>{agreed}<details className="mt-4 text-sm"><summary className="text-quiet">I have already resigned</summary><div className="pt-3">{resigned}</div></details></> : telling ? resigned : <Button onClick={() => setTelling(true)}>I have resigned</Button>}
+        <div className="space-y-1">
+          {children}
+          <p className="text-sm"><button type="button" className="link min-h-11" onClick={onNoJob}>I have no job to leave</button></p>
+        </div>
+      </Band>
+    );
+  }
+  if (s.stage === "notice") {
+    return (
+      <Band title={last ? `Your last day at ${now!.company} is ${longDay(last)}.` : `Agree on your last day with ${now!.company}.`} why={<>You resigned on {longDay(s.resigned_on!)}.{late ? ` That is after ${company} wants you, ${longDay(start!)}, so agree on one of the two dates now.` : start ? ` You start at ${company} on ${longDay(start)}. ${unpaid}` : ""} <button type="button" className="link" onClick={() => save({ resigned_on: null })}>I have not resigned</button></>}>
+        {children}
+        {late && agreed}
+        <Ask key={last} name="last" min={s.resigned_on!} label={last ? "If you agreed another day" : "Your last day"} initial={last ?? ""} onSave={(last_day) => save({ last_day })} />
+      </Band>
+    );
+  }
+  return <Band title={!start ? `Welcome to ${company}.` : start > today() ? `You start at ${company} on ${longDay(start)}.` : `You started at ${company} on ${longDay(start)}.`} why="Below is a plan for your first 90 days, and the papers they will ask you for.">{children}</Band>;
+}
+
+const Letter = ({ letter: { note, subject, body } }: { letter: Settling["letters"][number] }) => (
+  <>
+    <p className="text-sm text-quiet">A draft for you to send. Fill in what is in brackets. {note}</p>
+    {subject && <p className="mt-4 text-sm"><span className="text-quiet">Subject </span>{subject}</p>}
+    <p className="mt-3 whitespace-pre-line break-words">{body}</p>
+    <Copy text={body} what="the letter" />
+  </>
+);
+
+const WHEN = { old: (s: Settling) => `Get these from ${s.now?.company}`, before: () => "Do these before your last day", new: (s: Settling) => `${s.company} will ask you for these` };
+
+function Papers({ s, save }: { s: Settling; save: Save }) {
+  // Ticked at once, and put back when it did not save.
+  const [ticked, setTicked] = useState<Record<string, boolean>>({});
+  const isDone = (id: string) => ticked[id] ?? s.done.includes(id);
+  const tick = async (id: string, on: boolean) => {
+    setTicked((now) => ({ ...now, [id]: on }));
+    if (!(await save({ done: { id, on } }))) setTicked((now) => ({ ...now, [id]: !on }));
+  };
+  const order = s.stage === "start" ? (["new", "old", "before"] as const) : (["old", "before", "new"] as const);
+  return order.map((when) => ({ when, items: s.papers.filter((paper) => paper.when === when) })).filter(({ items }) => items.length).map(({ when, items }) => (
+    <Part key={when} id={`papers-${when}`} title={WHEN[when](s)} side={`${items.filter(({ id }) => isDone(id)).length} of ${items.length} done`} open={s.stage === "start" ? when === "new" : s.stage === "notice" && when !== "new"}>
+      <ul className="rows">
+        {items.map(({ id, what, why, link }) => (
+          <li key={id}>
+            <label className="flex cursor-pointer gap-3">
+              <input type="checkbox" checked={isDone(id)} onChange={(e) => tick(id, e.target.checked)} className="mt-1" />
+              <span className="min-w-0"><span className={isDone(id) ? "text-quiet line-through" : "font-medium"}>{what}</span><span className="block text-sm text-quiet">{why}</span></span>
+            </label>
+            {link && <p className="pl-8 text-sm"><RuleLink link={link} /></p>}
+          </li>
+        ))}
+      </ul>
+    </Part>
+  ));
+}
+
+function Plan({ n, s }: { n: string; s: Settling }) {
+  const work = useWorkItem("settle", n);
+  const [problem, setProblem] = useState<string | null>(null);
+  const busy = work?.status === "queued" || work?.status === "running";
+  const ask = async () => setProblem(await askAgent("settle", n, `${s.company}: your first 90 days`));
+  return (
+    <Part id="first-days" title="Your first 90 days" open={s.stage === "start"}>
+      {problem && <Note kind="problem" title={problem} className="mb-4" />}
+      {!busy && work?.status === "failed" && <Note kind="problem" title="I could not finish the plan." className="mb-4">{work.error}</Note>}
+      {s.plan ? <Days plan={s.plan} company={s.company} /> : <p>I will plan it from {s.interviews ? "what they said in your interviews" : "the job post and what I know about them"}. It takes about a minute.</p>}
+      <Button variant="secondary" className="mt-4" aria-disabled={busy || undefined} onClick={busy ? undefined : ask}>{busy ? work.step ?? "Starting" : s.plan ? "Plan it again" : "Plan my first 90 days"}</Button>
+    </Part>
+  );
+}
+
+function Days({ plan, company }: { plan: FirstDays; company: string }) {
+  return (
+    <div className="space-y-6">
+      <div>
+        <p className="text-lg leading-relaxed">{plan.proof}</p>
+        {!plan.from_interviews && <p className="mt-2 text-sm text-quiet">You have not told me about your interviews there, so this comes from the post and my study of the job.</p>}
+      </div>
+      {plan.parts.map((part) => (
+        <div key={part.when}>
+          <h3 className="font-semibold">{part.when}</h3>
+          <p className="text-quiet">{part.goal}</p>
+          <ul className="rows">
+            {part.steps.map((step) => <li key={step.do}>{step.do}{step.from && <span className="block text-sm text-quiet">{step.from.from}: {step.from.quote ? <>&ldquo;{step.from.quote}&rdquo;</> : step.from.note}</span>}</li>)}
+          </ul>
+        </div>
+      ))}
+      <div>
+        <h3 className="font-semibold">Ask your manager at {company} in the first week</h3>
+        <ul className="mt-3 list-disc space-y-1 pl-5">{plan.ask.map((question) => <li key={question}>{question}</li>)}</ul>
+      </div>
+    </div>
+  );
+}

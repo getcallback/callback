@@ -1,0 +1,111 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "@/lib/use-router";
+import { useWorkItem } from "@/components/job-list/use-work";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Field, Input } from "@/components/ui/field";
+import { Note } from "@/components/ui/note";
+import type { Application, Kit, Person } from "@/lib/agent/types";
+import { KnownPeople } from "@/components/you/known-people";
+import { Band, clock, onDay, send, today } from "./band";
+import { Done } from "./done";
+import { Send, SentToday, unsent, waitFor, Write } from "./message";
+import { PasteReply } from "./paste-reply";
+import { Meeting, Overlap } from "./reply-card";
+import { TestPart } from "./their-test";
+
+const WRITE: Record<string, (company: string) => string> = {
+  reply: (company) => `Answer ${company}.`, follow_up: (company) => `Follow up with ${company}.`, thank_you: (company) => `Thank ${company} for the interview.`, chase: (company) => `Ask ${company} for news.`, withdraw: (company) => `Tell ${company} you are no longer applying.`, sooner: (company) => `Ask ${company} to answer faster.`,
+};
+
+/** An interview that is coming: when, who, and getting ready for it. */
+function Coming({ application, kit, practice, main }: { application: Application; kit: Kit | null; practice: string | null; main: boolean }) {
+  const { n, company, interview_on: day, clash } = application;
+  const router = useRouter();
+  const call = kit?.interview?.on === day ? kit?.interview : null;
+  const [[date, time], setWhen] = useState([day ?? "", call?.at ?? ""]);
+  const [changing, setChanging] = useState(!day);
+  const [problem, setProblem] = useState<string | null>(null);
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const wrong = await send(`/api/applications/${n}`, "PATCH", { interview_on: date, interview_at: time });
+    setProblem(wrong);
+    if (wrong) return;
+    setChanging(false);
+    router.refresh();
+  };
+  const practise = <Link href={practice ? `/interviews/${practice}` : `/interviews?application=${n}${call?.round ? `&round=${call.round}` : ""}`} className={buttonVariants({ variant: main ? "primary" : "secondary" })}>{practice ? "Continue your practice" : "Practise for it"}</Link>;
+  return (
+    <Band title={day ? `You meet ${company} ${onDay(day)}${call?.at ? ` at ${clock(call.at)}` : ""}.` : `You have an interview with ${company}.`} why={day ? undefined : "Give me the day and I will remind you, and tell you when to thank them."}>
+      {clash && <Overlap clash={clash} />}
+      {call && <Meeting interview={call} />}
+      {changing && (
+        <form onSubmit={save} className="flex max-w-field flex-wrap items-end gap-3">
+          <Field label="Day" className="min-w-40 flex-1"><Input type="date" required value={date} onChange={(e) => setWhen([e.target.value, time])} /></Field>
+          <Field label="Your time" className="min-w-24 flex-1"><Input type="time" value={time} onChange={(e) => setWhen([date, e.target.value])} /></Field>
+          <Button type="submit" variant="secondary" className="min-h-11">Save the day</Button>
+        </form>
+      )}
+      {problem && <Note kind="problem" title={problem} />}
+      <div className="flex flex-wrap items-center gap-2">
+        {practise}
+        {call?.starts && <a href={`/api/applications/${n}/calendar`} className={buttonVariants({ variant: "secondary" })}>Add it to my calendar</a>}
+        {!changing && <Button variant="ghost" onClick={() => setChanging(true)}>Change the day</Button>}
+      </div>
+    </Band>
+  );
+}
+
+/** After applying: the one thing to do now. A test comes first, then the message whose day has come. */
+export function NextPart({ application, kit, people, practice }: { application: Application; kit: Kit | null; people: Person[]; practice: string | null }) {
+  const { n, company, status, message, interview_on: day } = application;
+  const draft = unsent(kit, application);
+  const waiting = message && "on" in message && message.on > today();
+  const now = message && "on" in message && !waiting ? message : null;
+  // A note that asks them to decide sooner can go out while the interview, or the test, is still ahead.
+  const early = message && "on" in message && message.purpose === "sooner";
+  const coming = status === "Interview" && (!message || Boolean(early && !(day && day < today())));
+  const test = application.test && kit?.test ? kit.test : null;
+  const unknown = (application.test && !test) || (now?.purpose === "reply" && !application.owes);
+  // On the day itself the interview comes first. Any other day, they are waiting for this.
+  const meeting = coming && day === today();
+  const words = now && (draft?.purpose === now.purpose && draft.by === now.by ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={!meeting} /> : <Write key={now.purpose} n={n} company={company} purpose={now.purpose} people={people} />);
+  const reading = useWorkItem("reply", n);
+  // I write the answer right after I have read their message.
+  const writing = /^(queued|running)$/.test(reading?.status ?? "");
+  const answer = application.owes && (
+    <Band title={WRITE.reply(company)} why={writing ? "I am writing it now. It takes about half a minute." : draft && application.clash ? `${application.clash.say}${application.clash.asked ? "" : " This answer does not, so change it before you send it."}` : undefined}>
+      {application.drafted && draft ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={!meeting} />
+        : !writing && <Write n={n} company={company} purpose="reply" people={people} received={kit?.replies?.find((reply) => reply.kept && reply.answer)?.text} main={!meeting} />}
+    </Band>
+  );
+  const first = answer || (early && now && (coming || test) && <Band title={WRITE.sooner(company)} why={now.why}>{words}</Band>);
+  const went = status === "Interview" && !coming && day && day <= today();
+
+  return (
+    <div className="space-y-6">
+      {!meeting && first}
+      {kit && test ? <TestPart application={application} kit={kit} test={test} main={!first} />
+        : coming ? <Coming application={application} kit={kit} practice={practice} main={meeting || !first} />
+        : unknown ? <Band title={application.test ? `${company} sent you a test.` : `${company} wrote back.`} why={application.test ? "Paste what they sent. I will find the deadline and plan it with you." : "Paste it here and I will tell you what it means and write your answer."}><PasteReply n={n} company={company} main /></Band>
+        : answer ? null
+        : now ? (
+          <Band title={WRITE[now.purpose](company)} why={now.why}>
+            {words}
+            {went && kit?.review?.on !== day && <p className="text-sm"><Link href={`/interviews?open=real&job=${n}`} className="link">Go over what they asked</Link> while you still remember it.{now.purpose === "thank_you" && " What you promised them then goes into this note."}</p>}
+          </Band>
+        )
+        : message && "stop" in message ? <Band title={`Wait for ${company}.`} why={message.stop} />
+        : <Band title={waiting ? waitFor(message.on, company) : `Now ${company} has to answer.`} why={waiting ? (kit?.hear_by ? message.why : "If they do not answer by then, I will help you write a short note.") : "I will tell you when it is time to write."} />}
+      {meeting && first}
+      {status === "Assessment" && kit?.test?.sent === today() && <Done title="You sent the test in." path={`/api/applications/${n}/test`} />}
+      {!now && <SentToday application={application} />}
+      {status === "Applied" && now?.purpose !== "withdraw" && !(message && "stop" in message && message.out) && <KnownPeople company={company} n={n} />}
+      {!unknown && (waiting || !message || "stop" in message) && !coming && !test
+        ? <PasteReply n={n} company={company} />
+        : !unknown && <details open={reading?.status === "failed"}><summary className="text-sm font-medium">{company} wrote to me</summary><div className="mt-3"><PasteReply n={n} company={company} asked /></div></details>}
+    </div>
+  );
+}

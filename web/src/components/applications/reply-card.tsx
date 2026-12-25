@@ -1,0 +1,136 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { askAgent, useWorkItem } from "@/components/job-list/use-work";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Field, Input, Textarea } from "@/components/ui/field";
+import { Note } from "@/components/ui/note";
+import type { Application, Interview, Reply } from "@/lib/agent/types";
+import { statusName } from "@/lib/statuses.mjs";
+import { useDraft } from "@/lib/use-draft";
+import { Band, clock, onDay, send } from "./band";
+
+function headline({ kind, scam, interview, test }: Reply, company: string) {
+  if (scam) return `A message from ${company} reads like a job scam.`;
+  if (kind === "interview") return interview?.on ? `${company} wants to meet you ${onDay(interview.on)}${interview.at ? ` at ${clock(interview.at)}` : ""}.` : `${company} wants to meet you.`;
+  if (kind === "test") return test?.on ? `${company} sent you a test, due ${onDay(test.on)}.` : `${company} sent you a test.`;
+  return { offer: `${company} wants to hire you.`, rejection: `${company} said no.`, question: `${company} needs something from you.`, receipt: `${company} has your application.`, other: `Nothing changes with ${company} for now.` }[kind];
+}
+
+/** What is known about a call: who, how long, where and what to have ready. */
+export function Meeting({ interview }: { interview: Interview }) {
+  const facts = [["Round", interview.round_name], ["With", interview.with.join(", ")], ["How long", interview.minutes && `${interview.minutes} minutes`], ["Where", interview.link && <a href={interview.link} target="_blank" rel="noreferrer" className="link break-all">{interview.link.replace(/^https?:\/\//, "")}</a>]].filter(([, value]) => value) as [string, React.ReactNode][];
+  if (!facts.length && !interview.notes.length) return null;
+  return (
+    <div className="max-w-reading space-y-4 text-sm">
+      {facts.length > 0 && <dl className="grid grid-cols-dates gap-x-4 gap-y-1">{facts.map(([name, value]) => <div key={name} className="contents"><dt className="text-quiet">{name}</dt><dd>{value}</dd></div>)}</dl>}
+      {interview.notes.length > 0 && <ul className="list-disc space-y-1 pl-5 marker:text-quiet">{interview.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
+    </div>
+  );
+}
+
+/** This interview and another at the same hour. */
+export const Overlap = ({ clash }: { clash: NonNullable<Application["clash"]> }) => <Note title={`This overlaps with ${clash.company}.`} action={<Link href={`/applications/${clash.n}#next`} className={buttonVariants({ size: "sm", variant: "secondary" })}>Open that one</Link>}>{clash.say}</Note>;
+
+/** Where I am wrong about a scam. Somebody else used the company's name, so the job goes on. Or it is real, and I read it again as such. */
+function NotTheirs({ n, company, reply, variant, saving, onDone, onProblem }: { n: string; company: string; reply: Reply; variant: "secondary" | "ghost"; saving: boolean; onDone: () => void; onProblem: (wrong: string | null) => void }) {
+  const apart = async () => {
+    const wrong = await send(`/api/applications/${n}/reply`, "PATCH", { at: reply.at });
+    onProblem(wrong);
+    if (!wrong) onDone();
+  };
+  const real = async () => onProblem(await askAgent("reply", n, `${company}: read what they wrote`, { text: reply.text, instead: reply.at, real: true, wrong: "This is real, not a scam." }));
+  return <><Button variant={variant} disabled={saving} onClick={apart}>It is not from {company}</Button><Button variant="ghost" disabled={saving} onClick={real}>It is real, you read it wrong</Button></>;
+}
+
+/** After a message that reads like a scam: everything waits until they let it go, or say that I am wrong. */
+export function OnHold({ n, company, reply, why, saving, onLetGo, onDone }: { n: string; company: string; reply: Reply; why: string; saving: boolean; onLetGo: () => void; onDone: () => void }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  return (
+    <Band title={`${company} is on hold.`} why={why}>
+      {problem && <Note kind="problem" title={problem} />}
+      <div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="primary" disabled={saving} onClick={onLetGo}>Close it</Button>
+          <NotTheirs n={n} company={company} reply={reply} variant="secondary" saving={saving} onDone={onDone} onProblem={setProblem} />
+        </div>
+        <p className="mt-3 text-sm text-quiet">From &ldquo;{reply.quote}&rdquo;</p>
+      </div>
+    </Band>
+  );
+}
+
+/** What they wrote, read and waiting for one press. */
+export function ReplyCard({ n, company, reply, clash, status, onStatus, onDone }: { n: string; company: string; reply: Reply; clash: Application["clash"]; status: string; onStatus: (next: string) => Promise<boolean>; onDone: () => void }) {
+  const set = reply.interview ?? reply.test;
+  const [[date, time], setWhen] = useState([set?.on ?? "", set?.at ?? ""]);
+  const [changing, setChanging] = useState(false);
+  const [fixing, setFixing] = useState(false);
+  const work = useWorkItem("reply", n);
+  const [wrong, setWrong] = useDraft(`wrong-${reply.at}`, work?.status);
+  const [text, setText] = useDraft(`whole-${reply.at}`, work?.status, reply.text);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const calendar = Boolean(reply.interview && date && time && !clash);
+  const moves = reply.status && reply.status !== status ? statusName(reply.status) : null;
+  const keep = async () => {
+    setSaving(true);
+    const moved = !moves || (await onStatus(reply.status!));
+    const wrong = moved ? await send(`/api/applications/${n}/reply`, "POST", { at: reply.at, ...(changing ? { date, time } : {}) }) : null;
+    setSaving(false);
+    setProblem(wrong);
+    if (!moved || wrong) return;
+    if (calendar) window.location.assign(`/api/applications/${n}/calendar`);
+    onDone();
+  };
+  const drop = async () => {
+    const wrong = await send(`/api/applications/${n}/reply`, "DELETE", { at: reply.at });
+    setProblem(wrong);
+    if (!wrong) onDone();
+  };
+  const again = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setProblem(await askAgent("reply", n, `${company}: read what they wrote`, { text, wrong, instead: reply.at }));
+  };
+  const failed = problem ?? (work?.status === "failed" ? work.error : null);
+  if (fixing) return (
+    <Band title="Tell me what I got wrong.">
+      <form onSubmit={again} className="space-y-4">
+        <Field label="What is wrong"><Input value={wrong} onChange={(event) => setWrong(event.target.value)} autoFocus maxLength={400} placeholder="The call is on Thursday, not Tuesday" /></Field>
+        <Field label={`What ${company} wrote`} hint="If part of it is missing, paste it again."><Textarea value={text} onChange={(event) => setText(event.target.value)} required className="field-sizing-content max-h-64 min-h-24" /></Field>
+        {failed && <Note kind="problem" title={failed} />}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" variant="primary">Read it again</Button>
+          <Button variant="ghost" onClick={() => setFixing(false)}>Go back</Button>
+          <Button variant="ghost" onClick={drop}>Take it off this page</Button>
+        </div>
+      </form>
+    </Band>
+  );
+  return (
+    <Band title={headline(reply, company)} why={reply.meaning}>
+      {reply.interview && <Meeting interview={reply.interview} />}
+      {reply.asks.length > 0 && <div className="max-w-reading"><h3 className="text-sm font-semibold">They ask you to</h3><ul className="mt-1 list-disc space-y-1 pl-5 text-sm marker:text-quiet">{reply.asks.map((ask) => <li key={ask}>{ask}</li>)}</ul></div>}
+      {reply.against && reply.against.length > 0 && <Note title="This goes against what you told me.">{reply.against.map((line) => <p key={line}>{line}</p>)}</Note>}
+      {clash && <Overlap clash={clash} />}
+      {reply.clash && <Note title="Their date does not add up.">{reply.clash}</Note>}
+      {set && changing && (
+        <div className="flex max-w-field gap-3">
+          <Field label="Day" className="flex-1"><Input type="date" value={date} onChange={(e) => setWhen([e.target.value, time])} /></Field>
+          <Field label="Your time" className="flex-1"><Input type="time" value={time} onChange={(e) => setWhen([date, e.target.value])} /></Field>
+        </div>
+      )}
+      {failed && <Note kind="problem" title={failed} />}
+      <div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="primary" disabled={saving} onClick={keep}>{saving ? "Saving" : calendar ? "Save it and add it to my calendar" : reply.status || set ? "Save it" : "Got it"}</Button>
+          {set && !changing && <Button variant="ghost" onClick={() => setChanging(true)}>{set.on ? "Change the day" : "Set the day"}</Button>}
+          {reply.scam ? <NotTheirs n={n} company={company} reply={reply} variant="ghost" saving={saving} onDone={onDone} onProblem={setProblem} />
+            : <Button variant="ghost" disabled={saving} onClick={() => setFixing(true)}>Something is wrong</Button>}
+        </div>
+        <p className="mt-3 text-sm text-quiet">{moves ? `Moves this to “${moves}”. ` : ""}From &ldquo;{reply.quote}&rdquo;</p>
+      </div>
+    </Band>
+  );
+}
