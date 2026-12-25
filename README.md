@@ -10,7 +10,7 @@ You need a Mac or Linux, and a paid Claude plan. The cheapest, Claude Pro, costs
 
 This repository is private, so you need an invitation to it. Accept the one GitHub sent you by email first.
 
-**1. Sign in to GitHub in Terminal.** This uses GitHub's own tool, [gh](https://cli.github.com). Press Enter at each question. It shows a code and opens your browser, where you type that code.
+**1. Sign in to GitHub in Terminal.** This needs GitHub's own tool, `gh`. If you do not have it, install it from [cli.github.com](https://cli.github.com) first. Press Enter at each question. It shows a code and opens your browser, where you type that code.
 
 ```bash
 gh auth login
