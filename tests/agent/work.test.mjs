@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { awayIn, BUSY, ClaudeLimitError, MISSING, OUT } from '../../agent/claude.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
-import { addWork, listWork, reasonFor, removeWork, restWork, runQueue, seePages, seeWork, stopWork, waitFor, wakeWork, watchWork, WorkBusyError } from '../../agent/work.mjs';
+import { addWork, listWork, pauseWork, reasonFor, removeWork, restWork, runQueue, seePages, seeWork, stopWork, waitFor, wakeWork, watchWork, WorkBusyError } from '../../agent/work.mjs';
 
 function scratch(t) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'callback-work-'));
@@ -258,6 +258,19 @@ test('what is running stops with everything it started, and the rest begins agai
   const [find, cv] = ['find', 'cv'].map((kind) => listWork(root).find((item) => item.kind === kind));
   assert.deepEqual([find.status, find.stopped, cv.status, started], ['failed', true, 'queued', 1]);
   assert.equal(await stopWork('find--all', root), false, 'nothing left to stop');
+  const again = [];
+  await runQueue(async ({ kind }) => { again.push(kind); }, root, { idleMs: 5 });
+  assert.deepEqual(again, ['cv']);
+});
+
+test('an update ends the worker, and what it was on begins again after it', { skip: process.platform === 'win32' }, async (t) => {
+  const root = scratch(t);
+  addWork({ kind: 'cv', subject: 'a' }, root);
+  const code = `import { runQueue } from ${JSON.stringify(new URL('../../agent/work.mjs', import.meta.url).href)}; await runQueue(() => new Promise((go) => setTimeout(go, 60_000)), ${JSON.stringify(root)}); // work.mjs`;
+  spawn(process.execPath, ['--input-type=module', '-e', code], { detached: true, stdio: 'ignore' });
+  while (listWork(root)[0].status !== 'running') await new Promise((go) => setTimeout(go, 50));
+  await pauseWork(root);
+  assert.equal(listWork(root)[0].status, 'queued');
   const again = [];
   await runQueue(async ({ kind }) => { again.push(kind); }, root, { idleMs: 5 });
   assert.deepEqual(again, ['cv']);

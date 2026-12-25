@@ -178,6 +178,7 @@ async function getClaude() {
   // It looks beyond PATH too: see claudeFolders(). A copy missed here would be replaced for nothing.
   const { status, error } = claude('--version');
   if (status !== 0) {
+    if (dry) return 'Would ask to install Claude Code, which Callback does its thinking with.';
     say(`Callback does its thinking with Claude Code, which ${error?.code === 'ENOENT' ? `I cannot find on this ${COMPUTER}` : `is on this ${COMPUTER} but does not start`}.`);
     if (!await ask(`May I run Anthropic's own installer, from claude.ai? It puts Claude Code in ~/.local, and may replace another copy that was installed with npm.`)) return 'Callback needs Claude Code to read and write. It can install it for you when you open it.';
     // Without it the rest still works, and the app has a button that tries again.
@@ -369,6 +370,8 @@ async function install() {
 
   if (state.before) env.PLAYWRIGHT_SKIP_BROWSER_GC = '1'; // the version before may need its own browser again
   if (dry) env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = '1'; // it goes into a folder other programs share
+  // Work that runs would lose the parts it needs. It begins again from what is saved, once the app is back. With nothing here yet, nothing runs.
+  if (!dry && existsSync(path.join(HERE, PARTS[0]))) await import('./agent/work.mjs').then(async ({ pauseWork }) => pauseWork(await personalFolder())).catch(() => {});
   setAside(state.before ? PARTS : PARTS.slice(0, 1)); // the same version keeps its build
   await step(['Getting the parts Callback is built from', 'Got the parts'], 'about a minute', 'npm', ['ci', '--no-audit', '--no-fund']);
   await step(['Building the app', 'Built the app'], 'about a minute', process.execPath, [SERVICE, 'prepare']);

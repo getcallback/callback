@@ -4,7 +4,7 @@ Fixes are welcome, and so is a reader for a job board that is missing. For anyth
 
 ## Run it with made-up data
 
-You need Node.js 22.19 or later, and a copy of the code that is not the one you look for jobs with.
+You need Node.js 22.19 or later (of version 23, 23.4 or later), and a copy of the code that is not the one you look for jobs with.
 
 ```bash
 npm ci && npm --prefix web ci

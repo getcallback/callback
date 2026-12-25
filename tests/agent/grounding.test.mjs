@@ -174,6 +174,12 @@ test('a number on a CV line has to stand in their history, written either way', 
   assert.match(unknownNumber(['Merged around 8,100 duplicate records'], own), /"8,100" in "Merged around 8,100 duplicate records" is a number their history never gives/);
 });
 
+test('a number written the European way is read as what it says, not ten or a thousand times something else', () => {
+  assert.equal(unknownNumber(['Cut errors to 1.5%', 'Served 12,000 users'], 'Cut errors to 1,5%. It had 12 000 users.'), null);
+  for (const line of ['Cut errors to 15%', 'Served 12 users']) assert.ok(unknownNumber([line], 'Cut errors to 1,5%. It had 12 000 users.'), line);
+  assert.equal(unknownNumber(['Saved ₹12,00,000 in 2024'], 'Saved ₹12,00,000 in 2024'), null);
+});
+
 test('what others did is not theirs to open a line with, unless the line says with whom', () => {
   const history = ['- Wrote the matcher. It found 3,100 duplicate records and the support team merged them'];
   assert.match(droppedCredit(['Merged 3,100 duplicate records that the matcher found'], history), /the support team merged/);

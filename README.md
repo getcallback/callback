@@ -6,13 +6,29 @@ It finds jobs on companies' own hiring pages, reads the posts, and tells you how
 
 You need a Mac or Linux, and a paid Claude plan. The cheapest, Claude Pro, costs [20 dollars a month](https://claude.com/pricing) before tax. The free plan does not work.
 
-Open Terminal, paste this line and press Enter:
+## Install it
+
+This repository is private, so you need an invitation to it. Accept the one GitHub sent you by email first.
+
+**1. Sign in to GitHub in Terminal.** This uses GitHub's own tool, [gh](https://cli.github.com). Press Enter at each question. It shows a code and opens your browser, where you type that code.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/getcallback/callback/main/install.sh | sh
+gh auth login
 ```
 
-It takes 2 to 5 minutes. It may ask you a question or two, and Enter means yes. Then Callback opens in your browser and asks for your CV. Without one, you can tell it about your work instead.
+**2. Get Callback.** If your Mac offers to install its developer tools, press Install, wait until that is done, and run this line again.
+
+```bash
+gh repo clone getcallback/callback ~/callback
+```
+
+**3. Set it up.** It takes 2 to 5 minutes. It may ask you a question or two, and Enter means yes.
+
+```bash
+sh ~/callback/install.sh
+```
+
+Then Callback opens in your browser and asks for your CV. Without one, you can tell it about your work instead. If step 3 stops, it says why. Run step 3 again, and it goes on from there.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/img/jobs-wide-dark.webp">
@@ -27,7 +43,7 @@ It takes 2 to 5 minutes. It may ask you a question or two, and Enter means yes. 
 
 One application, from reading about the company to a finished CV, letter and answers, uses about 8 calls to Claude and takes about 4 minutes. That was measured with three made-up jobs on 25 December 2026, and includes one draft each that the checks sent back. Another draft sent back is another call. Settings shows how much of your plan is left.
 
-Node.js and Claude Code are installed for you if they are missing, after you say yes. For Claude Code that is Anthropic's own installer, which may replace another copy that was installed with npm. A copy of the Chromium browser is downloaded without asking, into the folder Playwright shares between programs. [install.sh](install.sh) is about 120 lines, if you would rather read it first. If you have the code already, run `node setup.mjs` in its folder.
+Node.js and Claude Code are installed for you if they are missing, after you say yes. For Claude Code that is Anthropic's own installer, which may replace another copy that was installed with npm. A copy of the Chromium browser is downloaded without asking, into the folder Playwright shares between programs. [install.sh](install.sh) is about 120 lines, if you would rather read it first.
 
 ## What it never does
 
@@ -59,10 +75,10 @@ Callback has no password, so someone else who can log in to the same computer co
 
 | To | Run |
 |---|---|
-| Update it, or repair it | The same line as above |
+| Update it, or repair it | `sh ~/callback/install.sh --update` |
 | Remove it | `sh ~/callback/install.sh --uninstall` |
 
-An update that does not finish, because the power or the connection went, leaves you the version you had. When the computer went off in the middle, that version is put back at the next login, or when you run the line again. A copy from before 25 December 2026 gets this protection with its first update. If that one is cut off and Callback does not open, run the line again.
+An update that does not finish, because the power or the connection went, leaves you the version you had. When the computer went off in the middle, that version is put back at the next login, or when you run the update again. A copy from before 25 December 2026 gets this protection with its first update. If that one is cut off and Callback does not open, run the update again.
 
 Everything Callback makes and downloads is in `~/callback`, except this:
 
@@ -82,7 +98,7 @@ Removing Callback asks whether to keep your CV, jobs and applications in `~/call
 node agent/demo.mjs ~/callback-demo && cd web && CALLBACK_ROOT=~/callback-demo npm start -- -p 3199
 ```
 
-Run in the Callback folder with Node.js installed, this opens the app at <http://localhost:3199> as Tara Quill, an engineer who does not exist, with jobs, an interview and an offer.
+Run it in the Callback folder once Callback is installed. It needs Node.js of your own. It opens the app at <http://localhost:3199> as Tara Quill, an engineer who does not exist, with jobs, an interview and an offer.
 
 ## How it is built
 

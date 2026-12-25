@@ -51,7 +51,7 @@ export function useDictation(onWords: (text: string) => void) {
     let base = words.current;
     recognition.continuous = true;
     recognition.interimResults = true;
-    recognition.lang = "en-IN";
+    recognition.lang = /Kolkata|Calcutta/.test(Intl.DateTimeFormat().resolvedOptions().timeZone) ? "en-IN" : navigator.language;
     recognition.onresult = (event) => {
       const said = Array.from(event.results, (result) => result[0].transcript.trim()).join(" ");
       words.current = [base, said].filter(Boolean).join(" ");

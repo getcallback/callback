@@ -201,6 +201,7 @@ test('Anthropic\'s installer, which can replace another copy of Claude Code, doe
   standIn('claude', 'exit 1');
   standIn('curl', `echo "$*" >> '${asked}'; exit 1`);
   setup();
+  setup('--dry-run', '--yes');
   assert.equal(existsSync(asked), false);
   assert.match(readFileSync(path.join(ROOT, 'setup.mjs'), 'utf8'), /ask\(`May I run Anthropic's own installer.*may replace another copy that was installed with npm/);
 });

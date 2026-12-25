@@ -35,8 +35,8 @@ if (!plan.ok) {
 }
 
 // Reported before next is resolved: a user whose install is broken should still
-// learn their run would have been network-reachable, and the required CI job has
-// no web/node_modules, so anything below the resolve is untestable there.
+// learn their run would have been network-reachable, and the engine's tests run
+// without web/node_modules, so anything below the resolve is untestable there.
 if (plan.hostFlagSupplied) {
   // No bind was injected, so next resolves the flag itself and this process does
   // not know the answer. Saying "may be" is the whole point: the alternative is

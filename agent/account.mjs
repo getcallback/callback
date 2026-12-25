@@ -46,9 +46,11 @@ export function claudeFolders(home = homedir()) {
 
 /**
  * Environment for a `claude` child process. An exported CLAUDE_CONFIG_DIR wins over the saved choice.
- * An API key left in the shell would win over the plan they signed in with, and bill them for every call.
+ * What an employer or another project set in the shell would win over the plan they signed in with: a key bills them for
+ * every call, and an address or a cloud of the employer's would be sent their CV.
  */
-export function claudeEnv({ ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, ...env } = process.env, root) {
+export function claudeEnv(from = process.env, root) {
+  let env = Object.fromEntries(Object.entries(from).filter(([name]) => !/^(?:ANTHROPIC_|CLAUDE_CODE_USE_)/.test(name)));
   // Without these two, Claude Code also sends a usage log to a logging company. With them it talks to Anthropic only.
   env = { ...env, DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' };
   const found = { ...env, PATH: [env.PATH, ...claudeFolders()].filter(Boolean).join(path.delimiter) };

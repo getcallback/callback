@@ -32,6 +32,12 @@ const REFUSED_ANYWHERE = {
   id: ["Kirim"],
   hi: ["जमा करें", "सबमिट करें"],
   da: ["Indsend", "Send ansøgning"],
+  fr: ["Valider ma candidature", "Je postule"],
+  es: ["Confirmar candidatura"],
+  sv: ["Skicka ansökan", "Skicka in"],
+  fi: ["Lähetä hakemus"],
+  cs: ["Odeslat přihlášku"],
+  el: ["Υποβολή αίτησης"],
   nb: ["Send søknad", "Send søknaden", "Send inn", "Send inn søknaden", "Fullfør søknad"],
 };
 

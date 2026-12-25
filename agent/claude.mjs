@@ -19,7 +19,7 @@ import { NO_LINE, OFFLINE, whileOnline } from './online.mjs';
 // Claude Code tells every call the account's email. A search goes to the search engine only; opening a
 // page would let a hostile one ask for an address with that email in it, so no task may open pages.
 const WEB_TOOLS = 'WebSearch';
-const LIMIT_RE = /(?:hit|reached) your .{0,40}limit|usage limit reached/i;
+const LIMIT_RE = /(?:hit|reached) your .{0,40}limit|(?:usage|hour|weekly|session) limit reached/i;
 const REFUSED_RE = /usage policy|safeguards flagged|can't help with this|content filtering|unable to respond to this request/i;
 const RESET_RE = /(?:resets?|until)\s+(?:at\s+)?([^·\n.(]+)/i; // without the "(Europe/Paris)" after it: it is this computer's own time
 
@@ -106,11 +106,12 @@ function logRun(entry) {
   appendFileSync(path.join(dir, 'agent-runs.jsonl'), `${JSON.stringify(entry)}\n`);
 }
 
-/** What to tell the user when Claude stops. Its own words go in the worker's log, as the cause. */
-function claudeProblem(text) {
+/** What to tell the user when Claude stops. Its own words go in the worker's log, as the cause. `prose`: it answered in words of its own, which can speak of a login or a network without meaning ours. */
+function claudeProblem(text, prose = false) {
   const refused = REFUSED_RE.test(text);
   const cause = text.slice(0, 1_000);
   if (refused) return Object.assign(new Error("Claude's own safety checks stopped this one, and asking again will not change that.", { cause }), { refused, final: true });
+  if (prose) return new Error('Claude did not answer in the way I asked. Try again.', { cause });
   if (/log ?in|logged out|oauth|authenticat|401/i.test(text)) return away('signedOut', cause);
   if (/overloaded|529|high load|rate.?limit|temporarily/i.test(text)) return away('busy', cause);
   if (/ENOTFOUND|ECONN|ETIMEDOUT|network|fetch failed|connection/i.test(text)) return away('offline', cause);
@@ -161,7 +162,7 @@ async function askUntilRight({ task, system, systemFile, prompt, schema, check, 
       if (result.is_error || !result.structured_output) {
         const text = String(result.result ?? result.errors?.join('; ') ?? 'Claude gave no answer');
         if (isLimitMessage(text)) throw new ClaudeLimitError(text);
-        throw claudeProblem(text);
+        throw claudeProblem(text, result.is_error === false);
       }
       const { answer, unsure } = inFull(emptied(plainQuotes(result.structured_output), schema, exact), `${system}\n${prompt}\n${JSON.stringify(schema)}`, exact);
       const wrong = problems(await check?.(answer, attempt), attempt === 0 && retries > 0 && unsure);

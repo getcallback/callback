@@ -118,11 +118,11 @@ const SUBMIT_TERMS = [
   // en
   "submit", "send application", "finish( application)?", "complete application", "apply (and|&) submit",
   // es
-  "enviar", "finalizar",
+  "enviar", "finalizar", "confirmar candidatura",
   // de
   "absenden", "abschicken", "bewerbung senden", "senden",
   // fr
-  "envoyer", "soumettre",
+  "envoyer", "soumettre", "valider ma candidature", "je postule",
   // it
   "invia",
   // pt
@@ -150,6 +150,14 @@ const SUBMIT_TERMS = [
   // a form-less ATS renders them outside one, the same reason as Danish
   // "send ansøgning". "fullfør" mirrors English "finish".
   "send(e|a)? søknad(en)?", "send(e|a)? inn", "fullfør( søknad(en)?)?",
+  // sv
+  "skicka( in)?( ansökan)?",
+  // fi
+  "lähetä( hakemus)?",
+  // cs, sk
+  "odeslat( přihlášku)?", "odoslať( žiadosť)?",
+  // el
+  "υποβολή( αίτησης)?", "αποστολή",
   // tr
   "gönder", "başvur",
 ];

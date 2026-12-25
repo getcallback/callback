@@ -17,8 +17,9 @@ export function inventedQuote(quotes, source) {
   return bad ? `the quote "${bad}" is not in the post. Copy the words exactly, or use null.` : null;
 }
 
-const numbers = (text) => String(text).match(/\d[\d,.]*\d|\d/g) ?? [];
-const plainNumber = (n) => n.replaceAll(',', '').replace(/^0+(?=\d)/, '');
+// "12 000" and "1,5" are how much of Europe writes 12,000 and 1.5.
+const numbers = (text) => String(text).match(/(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?![\d.,]*\d)|\d[\d,.]*\d|\d/g) ?? [];
+const plainNumber = (n) => n.replace(/^(\d+),(\d{1,2})$/, '$1.$2').replace(/[,\s]/g, '').replace(/^0+(?=\d)/, '');
 /** "12k tickets" is 12,000 of them, whichever way it is written. */
 const thousands = (text) => String(text).replace(/(?<![\p{L}\d.,])(\d+(?:\.\d+)?)\s?k\b/giu, (_, n) => String(Math.round(Number(n) * 1000)));
 /** "Three days" in a source backs a 3. */

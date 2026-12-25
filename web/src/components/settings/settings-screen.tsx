@@ -22,7 +22,7 @@ export function SettingsScreen({ search: loaded, schedule, signed, broken, copy 
       <Section id="copy" title="Keep a copy">{copy}</Section>
       <Section title="Light or dark"><Look /></Section>
       <Section title="What I send out" intro="Your files stay here, and there is no tracking."><details><summary className="font-medium">Everything that goes out, and to whom</summary><Leaves /></details></Section>
-      <p id="update" className="border-t border-line pt-6 text-sm text-quiet">Callback is open source, under the MIT licence. To get the newest version, run <code>sh ~/callback/install.sh --update</code> in Terminal. It also puts back what I need and cannot find, such as the browser that draws your PDFs. Your files stay as they are.</p>
+      <p id="update" className="border-t border-line pt-6 text-sm text-quiet">To get the newest version, run <code>sh ~/callback/install.sh --update</code> in Terminal. It also puts back what I need and cannot find, such as the browser that draws your PDFs. Your files stay as they are.</p>
     </div>
   );
 }

@@ -28,10 +28,6 @@ console.log('\n🔒 lock artifacts: rm contention is contention, not death');
 const ok = (cond, msg) => (cond ? pass(msg) : fail(msg));
 
 const DEFINITION = 'engine/lib/dir-lock.mjs';
-// The web bundle cannot import the core (web/next.config.mjs pins its Turbopack
-// root to web/), so it carries a copy. A copy is a second body only if it can
-// differ, so it is accepted on one condition, checked here as well as in its
-// own parity test (web/tests/lib/dir-lock.test.mjs): byte-for-byte identity.
 const PROTOCOL_FILES = [DEFINITION];
 
 // Every module git ships, minus the suites: test fixtures stamp owner.json by

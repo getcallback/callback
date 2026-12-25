@@ -177,6 +177,9 @@ const goOn = (root, start) => { if (listWork(root).some((item) => LIVE.test(item
 /** What else the worker was on when it had to end for this. That is no fault of the work, so it does not count as cut off. */
 const putBack = (root) => { for (const item of listWork(root)) if (item.status === 'running') save({ ...item, status: 'queued', step: null }, root); };
 
+/** End the worker for a moment, as an update must. What it was on is queued again. */
+export const pauseWork = async (root) => { if (await endProgram('worker', root)) putBack(root); };
+
 /** Stop what is running. */
 export async function stopWork(id, root, { start = startWorker } = {}) {
   const running = () => listWork(root).find((item) => item.id === id && item.status === 'running');
@@ -366,8 +369,12 @@ export function watchWork(root = getCallbackRoot(), { start = startWorker, every
   return look;
 }
 
+/** An update is replacing what the worker runs on. The app starts again after it, and then the work goes on. */
+const updating = () => { const by = readJson(path.join(path.dirname(path.dirname(HERE)), '.callback', 'setup.json'))?.by; return Boolean(by) && alive(by, /setup\.mjs/); };
+
 /** Start the worker in the background. It stops by itself when the queue is empty. */
 export function startWorker(root = getCallbackRoot()) {
+  if (updating()) return;
   mkdirSync(workDir(root), { recursive: true });
   const log = openSync(path.join(workDir(root), 'worker.log'), 'a');
   spawn(process.execPath, [HERE, 'run'], { cwd: root, detached: true, stdio: ['ignore', log, log] }).unref();

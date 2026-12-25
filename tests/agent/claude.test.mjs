@@ -72,8 +72,15 @@ test('short forms are written out, and one that can mean two things goes back on
   assert.match(seen[1].input, /rejected: these are short forms: "Let's talk"\. Write them in full/);
 });
 
+test('an answer in words of its own is asked for again, also when it speaks of a login', async () => {
+  const seen = [];
+  assert.ok(await ask([{ is_error: false, result: 'The post asks for OAuth and network knowledge.' }, good({ letter: 'Fine.' })], {}, seen));
+  assert.equal(seen.length, 2);
+});
+
 test('a used-up account stops at once and says when it comes back', async () => {
   const seen = [];
+  await assert.rejects(ask([{ is_error: true, result: '5-hour limit reached ∙ resets 2pm' }, good({})], {}, []), (err) => err instanceof ClaudeLimitError && err.resets === '2pm');
   await assert.rejects(ask([{ is_error: true, result: "You've hit your weekly limit · resets Dec 28 at 3:30am (Europe/Paris)" }, good({})], {}, seen),
     (err) => err instanceof ClaudeLimitError && err.resets === 'Dec 28 at 3:30am');
   assert.equal(seen.length, 1);
@@ -147,6 +154,8 @@ test('an API key left in the shell never bills someone who signed in with their 
   const env = claudeEnv({ PATH: '/bin', CLAUDE_CONFIG_DIR: '/x', ANTHROPIC_API_KEY: 'k', ANTHROPIC_AUTH_TOKEN: 't' });
   assert.equal('ANTHROPIC_API_KEY' in env || 'ANTHROPIC_AUTH_TOKEN' in env, false);
   assert.equal(env.CLAUDE_CONFIG_DIR, '/x');
+  const work = claudeEnv({ PATH: '/bin', CLAUDE_CONFIG_DIR: '/x', ANTHROPIC_BASE_URL: 'https://proxy.example', CLAUDE_CODE_USE_BEDROCK: '1' });
+  assert.equal('ANTHROPIC_BASE_URL' in work || 'CLAUDE_CODE_USE_BEDROCK' in work, false, 'and their CV does not go through what an employer set up');
   assert.deepEqual([env.DISABLE_TELEMETRY, env.DISABLE_ERROR_REPORTING], ['1', '1'], 'and Claude Code sends no usage log to anyone else');
 });
 

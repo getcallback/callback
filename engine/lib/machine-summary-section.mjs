@@ -21,13 +21,8 @@
  *
  * Every reader takes the block through machineSummaryFence() below, so they
  * all accept the same block: the fence the report writers emit (```yaml;
- * ```yml and an untagged fence are read too). loadMachineSummary() parses it:
- * engine/lib/machine-summary.mjs in core (through loadYaml), and
- * web/src/lib/machine-summary.mjs in the web app.
- *
- * web/src/lib/machine-summary-section.mjs is a byte-identical copy (the web
- * app cannot import core modules); tests/machine-summary-section.test.mjs
- * keeps the two in step.
+ * ```yml and an untagged fence are read too). loadMachineSummary() in
+ * engine/lib/machine-summary.mjs parses it.
  */
 
 const SUMMARY_HEADING = /^##[ \t]*Machine Summary[ \t]*\r?$/i;
