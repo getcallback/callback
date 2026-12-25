@@ -4,7 +4,7 @@
  */
 export const LEAVES = [
   ["Anthropic, through your own Claude Code", "Your CV, your notes, what you want to be paid, job posts, the emails and offers you paste in, what you say when you practise an interview, your public work on GitHub, and the person you want to write to. Claude Code sends requests to Anthropic only. Whether Anthropic may train on it is your choice, at claude.ai/settings/data-privacy-controls."],
-  ["Claude’s web search", "The company and its website, the job title, level and place, the link to the post, the country you live in, and skills that jobs ask for and your CV does not show. Never your CV or your notes."],
+  ["Claude’s web search", "The company and its website, the job title, level and place, what the job is about, the link to the post, the country you live in, and skills that jobs ask for and your CV does not show. Never your CV or your notes, also when it looks for who to write to."],
   ["The employer’s own page, while its form is filled in with you", "Your answers and your CV. The page, and anything it loads, can see them before you press Submit."],
   ["Job boards such as Greenhouse, Lever and Ashby, companies’ own sites, and pages Claude’s web search finds", "Requests for their pages, in Callback’s own name."],
   ["storage.stapply.ai, GitHub and gov.uk", "Requests for public lists: open jobs, about 90 of the 110 MB of each search, companies that hire, and employers that can sponsor a visa."],
