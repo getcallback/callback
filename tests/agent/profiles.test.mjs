@@ -33,6 +33,7 @@ test('a text that lies, runs over or says they are looking is refused', async ()
   const seen = {};
   await write({}, seen);
   const no = (changes, why) => assert.match(seen.check({ ...TEXTS, ...changes }) ?? '', why);
+  assert.match(seen.input.system, /Forbidden phrases: world class$/, 'the writer is shown every phrase a draft is refused for');
   no({ headline: 'x'.repeat(221) }, /headline has 221 characters/);
   no({ about: 'Cut wrong answers by 40%' }, /40/);
   no({ about: 'Open to new roles.' }, /tells their employer/);
