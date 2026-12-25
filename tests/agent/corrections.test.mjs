@@ -197,3 +197,18 @@ test('why they passed on a job reaches whoever reads the next ones, for as long 
   assert.throws(() => tell('boring', glass), /Say what is wrong/);
   assert.throws(() => saveCorrection({ kind: 'closed', company: 'Umbra' }, root), /Say what is wrong/);
 });
+
+test('one opening listed twice, with an application for each: work goes to the one it was asked for', async () => {
+  putUp('Marrow');
+  putUp('Marrow (via Hirely)');
+  const links = ['https://jobs.lever.co/marrow/marrow-backend-engineer', 'https://jobs.lever.co/marrowviahirely/marrow-via-hirely-backend-engineer'];
+  const ids = links.map(jobId);
+  assert.equal(loadJobs(root).length, 1);
+  put('data/applications.md', ['# Applications', '', '| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |', '|---|---|---|---|---|---|---|---|---|---|',
+    ...links.map((url, i) => `| ${i + 1} | 2026-01-02 | Marrow | Backend Engineer | 4.2/5 | Evaluated | ✅ | [00${i + 1}](../reports/00${i + 1}-marrow.md) | | ${url} |`)].join('\n'));
+  for (const [i, id] of ids.entries()) {
+    savePost(id, 'We are hiring a Backend Engineer.', root);
+    put(`data/applications/00${i + 1}.json`, JSON.stringify({ n: `00${i + 1}`, job_id: id, at: '2026-01-02T00:00:00Z', evaluation: { score: 4.2, decision: 'Apply' }, cv: { json: 'output/a.json', review: { doubts: [] } }, letter: 'Hello' }));
+  }
+  assert.deepEqual(await Promise.all(ids.map(async (subject) => (await doWork({ kind: 'prepare', subject }, () => {})).report)), ['1', '2']);
+});

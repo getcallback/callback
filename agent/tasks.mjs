@@ -64,11 +64,15 @@ const final = (message) => Object.assign(new Error(message), { final: true });
 
 function findJob(id) {
   // One opening can be listed twice; either listing leads to it.
-  const job = loadJobs(getCallbackRoot(), { years: yearsOfExperience() }).find((entry) => entry.ids.includes(id));
+  const jobs = loadJobs(getCallbackRoot(), { years: yearsOfExperience() });
+  const job = jobs.find((entry) => entry.ids.includes(id));
   if (!job) throw final('This job is no longer on the list.');
   const post = [id, ...job.ids].map((entry) => loadPost(entry)).find(Boolean);
   if (!post) throw final("I could not read this post, so there is nothing to work from. Open it, and paste its text under “Add a job”.");
-  return { job, post };
+  // Each listing may have an application of its own. The work belongs to the one it was asked for.
+  const own = job.tracked && loadApplications(getCallbackRoot(), { jobs }).find((row) => row.job_id === id);
+  if (!own || own.n === job.tracked.report) return { job, post };
+  return { job: { ...job, id, url: own.url, title: own.title, tracked: { ...job.tracked, report: own.n, status: own.status, date: own.date, score: own.score } }, post };
 }
 
 /** Study a job once. Doing it again needs `again`. */
