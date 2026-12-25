@@ -246,6 +246,10 @@ test('a result against the old way, one that another line of theirs settles, and
   assert.deepEqual(left('Developed the reply agent that drafts an answer', own[0].slice(2), 'developed'), []);
   assert.deepEqual(left('Architected the reply agent that drafts an answer', own[0].slice(2), 'architected'), ['architected']);
   assert.deepEqual(left('Built a parser', own[5].slice(2), 'built'), ['built']);
+  own.push('- Shipped Beacon, which draws the charts every support team sends, cutting the work from 3 days to 20 minutes', '- Shipped Harbor with every support team, cutting triage from 3 days to 20 minutes');
+  assert.deepEqual(left('Cut the charts from 3 days to 20 minutes by shipping Beacon', own.at(-2).slice(2), 'cut'), [], 'the teams use it, and did not make it');
+  assert.deepEqual(left('Cut triage from 3 days to 20 minutes by shipping Harbor', own.at(-1).slice(2), 'cut'), ['cut']);
+  own.splice(-2);
   own.push('- Ran the rota. Level 1 alarms went from 8 in 2020 to 1 in 2023', '- Owned the ranker: LoRA-fine-tuned a small model');
   assert.deepEqual(left('Reduced level 1 alarms from 8 in 2020 to 1 in 2023 by running the rota', 'Ran the rota', 'reduced'), [], 'the 1 in "level 1" comes before the 8');
   assert.deepEqual(left('Fine-tuned a small model for the ranker', own[8].slice(2), 'fine-tuned'), []);

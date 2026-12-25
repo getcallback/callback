@@ -266,8 +266,8 @@ const MADE = /^[-*\s]*(?:i )?(?:built|developed|created|made|implemented)\b/;
 /** "Ticket reassignment down 23%" gives the way without a before and an after. */
 const BY_SHARE = String.raw`\b(down|up) (?:by )?N\s?%|(?<![\d.])N\s?% (lower|fewer|less|down|higher|more|up)\b`;
 const DOWN = /down|lower|fewer|less/;
-/** Words that share the credit. A line that has one keeps its own verb. */
-const NOT_ALONE = new RegExp(String.raw`\b(?:involved|participated|helped|assisted|supported|contributed|worked (?:on|with)|under|guidance|we|our|teams?|together|joint(?:ly)?|${CO_WORK}|vendors?|agenc(?:y|ies)|contractors?|outsourced)\b`, 'i');
+/** Words that share the credit. A line that has one keeps its own verb. "Every delivery team uses it" and "used by 14 teams" name who it is for. */
+const NOT_ALONE = new RegExp(String.raw`\b(?:involved|participated|helped|assisted|supported|contributed|worked (?:on|with)|under|guidance|we|our|(?<!(?<!\bwith )\b(?:every|each|all|\d+) (?:\p{L}+ )?)teams?|together|joint(?:ly)?|${CO_WORK}|vendors?|agenc(?:y|ies)|contractors?|outsourced)\b`, 'iu');
 
 /** Which way the figures of `line` went: 1, -1, or null when `from`, a line of their history, does not give them as a before and an after. */
 function direction(line, from) {
@@ -326,7 +326,7 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   // A line that still says with whom keeps the credit where it was.
   // "Designed the service that compares our ledger" shares nothing, and "by designing the service" still says what they did.
   const sameVerb = inHistory(from?.match(/^[-*\s]*(\p{L}+)/u)?.slice(1) ?? ['-'], line);
-  const shared = [...from?.matchAll(new RegExp(NOT_ALONE, 'gi')) ?? []].map(([word]) => word).filter((word) => !(word === 'our' && sameVerb));
+  const shared = [...from?.matchAll(new RegExp(NOT_ALONE, 'giu')) ?? []].map(([word]) => word).filter((word) => !(word === 'our' && sameVerb));
   const taken = shared.length && !shared.every((word) => plain(line).includes(word));
   if (!from || (!next && !tookPart && taken) || saysMore(line, from)) return added;
   // "62% to 90% exact match" may be a range. Another line of theirs about the same work, their approved CV included, can say that it went from one to the other.
