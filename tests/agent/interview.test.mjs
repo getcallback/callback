@@ -10,6 +10,7 @@ import {
 import { cannotRun, checkCodeFeedback, checksFor, checkTested, proveTests, UNTESTED } from '../../agent/interview-code.mjs';
 import { loadKit, saveKit } from '../../agent/kits.mjs';
 import { listWork } from '../../agent/work.mjs';
+import { notBacked } from '../../agent/suggest.mjs';
 import { checkDebrief, checkFeedback, checkPlan, checkQuestion, judgeAnswer, debriefReal, onlyKnownNumbers, saidNumbers, thinkOfQuestion, writeDebrief } from '../../agent/interview-ai.mjs';
 
 const CV = '# Sam Example\n\n- Built a search service used by 12 teams, with 91% recall.\n';
@@ -594,4 +595,18 @@ test('after a real interview the next round opens, and starts from what that one
   assert.match(heard, /at Harbour Systems on/);
   assert.match(heard, /at other companies\.[^\n]+never mention those interviews:\n- How do you size a queue\? \(missing: a number\)\n\n/);
   assert.doesNotMatch(heard, /Lumen Labs/);
+});
+
+test('the examples the coach is given for a suggested answer are ones the check lets through, and the ones it is warned off are refused', () => {
+  const told = readFileSync(new URL('../../agent/prompts/interview-suggest.md', import.meta.url), 'utf8');
+  const known = { given: 'I was on call that night.', question: 'What would you like to know about us?', job: '' };
+  const alone = (says) => notBacked({ asks_about: 'them', sentences: [{ says, from: [] }] }, known);
+  for (const says of ['Who does the person in this job work with most in a normal week?', 'My part was [what you did yourself].']) {
+    assert.ok(told.includes(says.replace(/\.$/, '')), `the prompt no longer gives "${says}"`);
+    assert.equal(alone(says), null);
+  }
+  for (const says of ['Who would I work with most in a normal week?', 'My second question is who decides.', 'I fixed it by [how].']) {
+    assert.ok(told.includes(says.replace(/\.$/, '')), `the prompt no longer warns off "${says}"`);
+    assert.match(alone(says), /says more than they gave you/);
+  }
 });
