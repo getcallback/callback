@@ -1,0 +1,125 @@
+#!/bin/sh
+# Installs Callback, or updates it if it is already here:
+#
+#   curl -fsSL https://raw.githubusercontent.com/getcallback/callback/main/install.sh | sh
+#
+#   1. Gets the code with git, into ~/callback (or the folder in CALLBACK_DIR).
+#   2. Finds Node.js. If there is none, asks to download it from nodejs.org and keeps it inside that folder.
+#   3. Runs setup.mjs, which does the rest. One download goes outside that folder without asking: the Chromium
+#      browser, into the folder Playwright shares between programs. It asks before it changes anything else.
+#
+# To remove it: sh ~/callback/install.sh --uninstall
+set -eu
+
+REPO=getcallback/callback
+# 24 gets security fixes until 2028, and unlike 26 it runs on a plain Ubuntu or Debian (26 needs libatomic).
+NODE_FROM=https://nodejs.org/dist/latest-v24.x
+
+stop() { printf '\n%s\n' "$1" >&2; exit 1; }
+terminal() { (: < /dev/tty) 2> /dev/null; }
+
+# Asked and answered through the terminal, because this script may itself be arriving on standard input.
+may_i() {
+  case " $ARGS " in *" --yes "*) return 0 ;; esac
+  terminal || return 1
+  printf '%s [Y/n] ' "$1" > /dev/tty
+  read -r answer < /dev/tty
+  case $answer in [Nn]*) return 1 ;; esac
+}
+
+is_callback() { [ -f "$1/setup.mjs" ] && [ -f "$1/agent/work.mjs" ]; }
+new_enough() { "$1" -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit((a === 22 && b >= 19) || (a === 23 && b >= 4) || a > 23 ? 0 : 1)' 2> /dev/null; }
+
+get_git() {
+  if [ "$OS" = darwin ]; then
+    # Until Apple's tools are there, running git only opens Apple's own dialog.
+    apple_git() { [ -x "$(xcode-select -p 2> /dev/null)/usr/bin/git" ]; }
+    if apple_git; then return; fi
+    may_i "Callback needs git, which comes with Apple's command line tools. May I ask macOS to install them? It takes 5 to 10 minutes." ||
+      stop "Install them with: xcode-select --install
+Then run the same line again."
+    xcode-select --install 2> /dev/null || true
+    echo "Press Install in the window that just opened. I will go on by myself when it is done."
+    until apple_git; do sleep 5; done
+  fi
+  command -v git > /dev/null || stop "Callback needs git. Install it (on Ubuntu or Debian: sudo apt install git), then run the same line again."
+}
+
+# The public history can be replaced. setup.mjs knows what to do then, but the ones from before 25 December 2026 stop
+# there for good. For those, the new history is tied to the version that is here, and is an ordinary update again. Only
+# for Callback's own address, and only when the person here committed nothing of their own.
+tie_histories() {
+  if grep -q -- --fork-point "$DIR/setup.mjs"; then return; fi
+  its() { git -C "$DIR" "$@" 2> /dev/null; }
+  [ "$(its config --get remote.origin.url)" = "https://github.com/$REPO.git" ] && its fetch --quiet || return 0
+  old=$(its rev-parse HEAD) && new=$(its rev-parse '@{upstream}') || return 0
+  if its merge-base --is-ancestor "$old" "$new" || [ "$(its merge-base --fork-point '@{upstream}' HEAD)" != "$old" ]; then return; fi
+  its replace --force --graft "$new" "$old" || true
+}
+
+get_node() {
+  case $(uname -m) in
+    arm64 | aarch64) kind=$OS-arm64 ;;
+    x86_64 | amd64) kind=$OS-x64 ;;
+    *) stop "nodejs.org has no Node.js for this kind of computer ($(uname -m)). Install Node.js 22.19 or later yourself, then run the same line again." ;;
+  esac
+  may_i "Callback needs Node.js 22.19 or later, and I cannot find it here. May I download it from nodejs.org? It is about 55 MB and stays inside $SHOWN." ||
+    stop "Install Node.js from https://nodejs.org, then run the same line again."
+  echo "Downloading Node.js"
+  new=$DIR/.callback/node.new
+  rm -rf "$new"
+  mkdir -p "$new"
+  line=$(curl -fsSL "$NODE_FROM/SHASUMS256.txt" | grep -- "-$kind.tar.gz\$") || stop "I could not reach nodejs.org. Check your connection, then run the same line again."
+  file=${line##* }
+  curl -fsSL "$NODE_FROM/$file" -o "$new/$file" || stop "The Node.js download broke off. Run the same line again."
+  if command -v sha256sum > /dev/null; then check=sha256sum; else check="shasum -a 256"; fi
+  (cd "$new" && echo "$line" | $check -c -) > /dev/null 2>&1 || stop "The Node.js download does not match the checksum nodejs.org publishes, so I did not use it. Run the same line again."
+  tar -xzf "$new/$file" -C "$new" --strip-components 1
+  rm "$new/$file"
+  new_enough "$new/bin/node" || stop "The Node.js from nodejs.org does not run on this computer. Install Node.js 22.19 or later yourself, then run the same line again."
+  rm -rf "$DIR/.callback/node"
+  mv "$new" "$DIR/.callback/node"
+}
+
+main() {
+  ARGS=$*
+  case $(uname -s) in
+    Darwin) OS=darwin ;;
+    Linux) OS=linux ;;
+    *) stop "On Windows, Callback runs inside WSL. Open PowerShell, run: wsl --install
+Then open Ubuntu from the Start menu and paste the same line there." ;;
+  esac
+
+  [ "$(id -u)" != 0 ] || [ -z "${SUDO_USER:-}" ] || stop "Callback goes into your own folder, so it does not need sudo. Run the same line without it."
+
+  here=$(cd "$(dirname "$0")" && pwd)
+  DIR=${CALLBACK_DIR:-$HOME/callback}
+  case $DIR in "$HOME"/*) SHOWN="~${DIR#"$HOME"}" ;; *) SHOWN=$DIR ;; esac
+  get_git
+  if is_callback "$here"; then
+    DIR=$here SHOWN=$here
+  elif is_callback "$DIR"; then
+    tie_histories
+    set -- --update "$@"
+  elif [ -e "$DIR" ] && [ -n "$(ls -A "$DIR")" ]; then
+    stop "$SHOWN already has something else in it, so I left it alone. To put Callback somewhere else, end the line with: | CALLBACK_DIR=~/somewhere sh"
+  else
+    echo "Getting Callback into $SHOWN"
+    git clone --quiet --depth 1 "https://github.com/$REPO.git" "$DIR" || stop "I could not download Callback. Check your connection, then run the same line again."
+  fi
+
+  node=$(command -v node || true)
+  if [ -z "$node" ] || ! new_enough "$node" || ! command -v npm > /dev/null; then
+    node=$DIR/.callback/node/bin/node
+    new_enough "$node" || get_node
+  fi
+  cd "$DIR"
+  # Git that was cut off between two versions can leave setup.mjs without a file it starts with. With those back, it does the rest.
+  for file in $(sed -n "s|^import .* from '\./\(.*\)';\$|\1|p" setup.mjs); do
+    [ -f "$file" ] || git ls-files -d -z | git checkout-index -z --stdin
+  done
+  if terminal; then exec "$node" setup.mjs "$@" < /dev/tty; else exec "$node" setup.mjs "$@"; fi
+}
+
+# On the last line, so a download that breaks off halfway runs nothing.
+main "$@"
