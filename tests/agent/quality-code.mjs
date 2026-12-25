@@ -20,7 +20,7 @@ const { judgeAnswer } = await import('../../agent/interview-ai.mjs');
 
 /** `right` comes out right, `wrong` misses the idea, `subtle` looks right and fails on one kind of input, which `breaks` recognises. `cases` are its tests, where I can run the language. */
 export const CASES = [
-  { id: 'outages', round: 'dsa', track: 'backend', language: 'Python', breaks: /inside|within|contain|nested|shrink|cut short|max|earlier end/i,
+  { id: 'outages', round: 'dsa', track: 'backend', language: 'Python', breaks: /inside|within|contain|nested|shrink|cut short|max|earlier end|moves? back/i,
     question: 'A status page keeps a list of outages. Each one has the minute it started and the minute it ended, and the end minute itself is fine again. Outages can overlap, and they arrive in any order. Tell me for how many minutes at least one thing was down.',
     shown: 'def minutes_down(outages: list[tuple[int, int]]) -> int: ...\n\nminutes_down([(1, 5), (3, 8), (10, 12)])  ->  9\nminutes_down([])                          ->  0\n\nUp to 100,000 outages. start < end.',
     cases: [
