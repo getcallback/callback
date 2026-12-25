@@ -245,6 +245,13 @@ export const countedThere = (claim, lines) => {
   return Boolean(n) && lines.some((line) => (total.test(line) || new RegExp(`(?<![\\d.,])${n.replaceAll('.', '\\.')}\\s+(?:in total|in all|altogether|overall)\\b`, 'i').test(line)) && new RegExp(`(?<![\\d.,])${n.replaceAll('.', '\\.')}${after}\\s*(?:[,;:)]|\\.(?!\\d)|$)`, 'i').test(line) && new RegExp(`(?<!\\p{L})${noun}(?!\\p{L})`, 'iu').test(line));
 };
 
+/** "60,000 articles" is their "60k articles", when the word after the number is the same in both. */
+export const inThousands = (claim, said, own) => {
+  const n = Number(claim.match(/^(\d{4,}) /)?.[1]);
+  const next = n ? [...said.matchAll(new RegExp(`(?<![\\d.,])${n}\\s+(\\p{L}+)`, 'gu'))].map(([, word]) => word) : [];
+  return next.length > 0 && next.every((word) => new RegExp(`(?<![\\d.,])${String(n / 1000).replace('.', '\\.')}k\\s+${word}\\b`, 'i').test(own));
+};
+
 /** "Mentored 2 juniors and interviewed candidates" counts juniors. The engine reads "2 candidates" there, which nobody wrote: the page gives the number another noun, and so does their history. */
 export const otherNoun = (claim, said, own) => {
   const [, n, noun] = claim.match(/^(\d[\d.,]*) (\p{L}+)$/u) ?? [];
@@ -254,13 +261,22 @@ export const otherNoun = (claim, said, own) => {
 
 /** Whether a verb says that a figure went down, up, or only that it moved. */
 const MOVES = { cut: -1, reduced: -1, lowered: -1, shortened: -1, decreased: -1, raised: 1, increased: 1, grew: 1, lifted: 1, took: 0, brought: 0, moved: 0 };
-const SECONDS = { ms: 0.001, millisecond: 0.001, s: 1, sec: 1, second: 1, min: 60, minute: 60, h: 3600, hr: 3600, hour: 3600, day: 86_400, week: 604_800 };
+const SECONDS = { ms: 0.001, millisecond: 0.001, s: 1, sec: 1, second: 1, min: 60, minute: 60, h: 3600, hr: 3600, hour: 3600, day: 86_400, week: 604_800, month: 2_629_800, quarter: 7_889_400, year: 31_557_600 };
 const secondsIn = (unit = '') => SECONDS[unit] ?? SECONDS[unit.replace(/s$/, '')];
 const SCALE = { k: 1e3, thousand: 1e3, lakh: 1e5, m: 1e6, mn: 1e6, million: 1e6, cr: 1e7, crore: 1e7, b: 1e9, bn: 1e9, billion: 1e9 };
 const scaleOf = (unit = '') => SCALE[unit] ?? SCALE[unit.replace(/s$/, '')];
 /** "S$", "US$" and "Rs" are money as "$" is. */
 const MONEY = String.raw`(?:(?:[a-z]{1,3})?[$€£₹]|rs\.? ?)?`;
 const FROM_TO = new RegExp(String.raw`\bfrom (?:\p{L}+ ){0,2}?${MONEY}(\d[\d.]*)\s?(%|\p{L}+)?[^.;]{0,60}? to (?:\p{L}+ ){0,2}?${MONEY}(\d[\d.]*)\s?(%|\p{L}+)?`, 'iu');
+const TIMES = { one: 1, once: 1, two: 2, twice: 2, three: 3 };
+const OFTEN = String.raw`(?:about |around )?(\d[\d.]*|${Object.keys(TIMES).join('|')})(?: \p{L}+){0,3}? (?:per|an?|each|every) (hour|day|week|month|quarter|year)\b`;
+/** "From one release per quarter to one per week" went up, though both numbers are one. Null when their line does not say the same. */
+function oftener(line, from) {
+  const [said, theirs] = [line, from].map((words) => words.match(new RegExp(`\\bfrom ${OFTEN} to ${OFTEN}`, 'iu'))?.slice(1));
+  if (!said || said.join() !== theirs?.join()) return null;
+  const [was, is] = [said.slice(0, 2), said.slice(2)].map(([n, period]) => (TIMES[n] ?? Number(n)) / SECONDS[period]);
+  return Math.sign(is - was) || null;
+}
 /** These say the same of a piece of software, so one may stand for another. "Designed", "architected" and "led" each say more. */
 const MADE = /^[-*\s]*(?:i )?(?:built|developed|created|made|implemented)\b/;
 /** "Ticket reassignment down 23%" gives the way without a before and an after. */
@@ -271,6 +287,8 @@ const NOT_ALONE = new RegExp(String.raw`\b(?:involved|participated|helped|assist
 
 /** Which way the figures of `line` went: 1, -1, or null when `from`, a line of their history, does not give them as a before and an after. */
 function direction(line, from) {
+  const often = oftener(line, from);
+  if (often) return often;
   const [, before, unit, after, unitAfter] = line.match(FROM_TO) ?? [];
   if (!after) {
     const share = line.match(/(?<![\d.])(\d[\d.]*)\s?%/)?.[1];
@@ -333,7 +351,7 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   const way = direction(plain(line), from) ?? own.filter((other) => !NOT_ALONE.test(plain(other)) && sharedWords(line, other, added) >= 2).map((other) => direction(plain(line), plain(other))).find(Boolean);
   const duty = from.match(/^[-*\s]*(?:responsible for|in charge of|handled) ([^.;:]+)/)?.[1] ?? '';
   const named = (verb) => [...duty.matchAll(/(\p{L}{5,}(?:ment|tion|sion|ance|ing))(?= of\b| and\b|,)/gu)].some(([, word]) => word.slice(0, 5) === verb.slice(0, 5));
-  // "From one release per quarter to one per week" has its numbers in words. In their own words it did move, and which way is not for me to say.
+  // "From weekly releases to daily ones" has no numbers. In their own words it did move, and which way is not for me to say.
   const moved = plain(line).match(/\bfrom [^,;:]{3,80}? to [^\s,;:(]+(?: [^\s,;:(]+)?/)?.[0];
   const proven = (verb) => (MOVES[verb] === 0 && (way || (moved && from.includes(moved)))) || (way && MOVES[verb] === way) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said)));
   return added.filter((verb) => !(tookPart && /^t(?:ook|ake)$/.test(verb)) && !(verb === 'helped' && next ? inHistory([next], from) || [next, `${next}d`, `${next}ed`].some(proven) : proven(verb)));
@@ -387,7 +405,7 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf()) {
     const approved = approvedCv();
     const own = [...historyLines(known), ...(approved ? plainLines(approved) : [])];
     const said = inDigits(plainLines(payload).join('\n'));
-    const invented = found.invented.filter((claim) => !countedThere(claim, own) && !sameCount(claim, said, inDigits(own.join('\n'))) && !otherNoun(claim, said, inDigits(own.join('\n'))));
+    const invented = found.invented.filter((claim) => !countedThere(claim, own) && !sameCount(claim, said, inDigits(own.join('\n'))) && !otherNoun(claim, said, inDigits(own.join('\n'))) && !inThousands(claim, said.replace(/(?<=\d),(?=\d{3})/g, ''), own.join('\n')));
     // Whoever wrote the page: I, or they, by hand. The title of their own CV is theirs already.
     const fault = approved && payload.candidate.title !== approved.candidate.title && headlineFault(payload.candidate.title, approved);
     const claimed = [...(fault ? [{ kind: 'headline', value: payload.candidate.title, ...fault }] : []), ...unheldTitles(payload, `${known} ${JSON.stringify(approved)}`)];

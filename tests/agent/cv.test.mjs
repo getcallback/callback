@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { awardsForRoom, buildCv, withAwards, countedThere, headlineProblem, cvPayload, cvSchema, factFixes, joined, largerType, mixed, movedFigures, otherNoun, overTwoLines, publishCv, roomFor, roomForMore, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withoutLines, withoutLong, withTold, workLeft, writeCv } from '../../agent/cv.mjs';
+import { awardsForRoom, buildCv, withAwards, countedThere, inThousands, headlineProblem, cvPayload, cvSchema, factFixes, joined, largerType, mixed, movedFigures, otherNoun, overTwoLines, publishCv, roomFor, roomForMore, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withoutLines, withoutLong, withTold, workLeft, writeCv } from '../../agent/cv.mjs';
 import { withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
 import { goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
@@ -143,6 +143,9 @@ test('figures stay with what they measured, and a number with the noun beside it
   assert.equal(movedFigures(['Cut failover time from 47 minutes to 6 minutes', 'Cut build time from 9 minutes to 2'], own), null);
   assert.equal(otherNoun('2 candidates', 'Mentored 2 juniors and interviewed frontend candidates', 'Mentored 2 juniors. Interviewed frontend candidates.'), true);
   assert.equal(otherNoun('2 candidates', 'Hired 2 candidates', 'Mentored 2 juniors'), false);
+  const thousands = (page, theirs) => inThousands('40000 guides', page, theirs);
+  assert.deepEqual([thousands('search over 40000 help pages', 'search over 40k help pages'), thousands('search over 40000 help pages', 'search over 40k tickets'), thousands('search over 40000 help pages', 'search over 4k help pages')], [true, false, false]);
+  assert.equal(inThousands('1500 users', 'used by 1500 users', 'used by 1.5k users'), true);
 });
 
 test('a result in another currency, a share, and work on "our" system open a line as their history gives them', () => {
@@ -249,6 +252,10 @@ test('a result against the old way, one that another line of theirs settles, and
   own.push('- Shipped Beacon, which draws the charts every support team sends, cutting the work from 3 days to 20 minutes', '- Shipped Harbor with every support team, cutting triage from 3 days to 20 minutes');
   assert.deepEqual(left('Cut the charts from 3 days to 20 minutes by shipping Beacon', own.at(-2).slice(2), 'cut'), [], 'the teams use it, and did not make it');
   assert.deepEqual(left('Cut triage from 3 days to 20 minutes by shipping Harbor', own.at(-1).slice(2), 'cut'), ['cut']);
+  own.push('- Wrote the release robot. Deploys went from one deploy per month to one per day', '- Wrote the audit script. Audits went from 10 per year to 2 per week');
+  assert.deepEqual([left('Raised deploys from one per month to one per day by writing the release robot', own.at(-2).slice(2), 'raised'), left('Cut deploys from one per month to one per day by writing the release robot', own.at(-2).slice(2), 'cut'), left('Raised deploys from one per month to two per day by writing the release robot', own.at(-2).slice(2), 'raised')], [[], ['cut'], ['raised']]);
+  assert.deepEqual([left('Raised audits from 10 per year to 2 per week by writing the audit script', own.at(-1).slice(2), 'raised'), left('Cut audits from 10 per year to 2 per week by writing the audit script', own.at(-1).slice(2), 'cut')], [[], ['cut']]);
+  own.splice(-2);
   own.splice(-2);
   own.push('- Ran the rota. Level 1 alarms went from 8 in 2020 to 1 in 2023', '- Owned the ranker: LoRA-fine-tuned a small model');
   assert.deepEqual(left('Reduced level 1 alarms from 8 in 2020 to 1 in 2023 by running the rota', 'Ran the rota', 'reduced'), [], 'the 1 in "level 1" comes before the 8');
