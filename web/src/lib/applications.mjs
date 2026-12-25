@@ -30,6 +30,9 @@ export function namedIn(text) {
   return { company: company.trim(), title: title.trim() };
 }
 
+/** What the study said, after "I would skip this one." has been said already. @param {Kit | null} kit */
+const whySkip = (kit) => kit?.evaluation?.verdict.replace(/^Skip (?:it|this(?: one)?)\.\s*/, "") || "The study below says why.";
+
 /** "15:30" as "3:30 pm". @param {string} time */
 export const clock = (time) => {
   const [h, m] = time.split(":").map(Number);
@@ -47,9 +50,9 @@ function written(kit, unanswered) {
 
 /**
  * Before it is sent: what stands at the top, and which button calls.
- * `form` open theirs, `first` see the other application, `post` see the post, `back` read my answer to someone there, `prepare` get it ready, `again` try once more, `cv` write another CV, `choose` apply or skip, `none` nothing to press.
+ * `form` open theirs, `first` see the other application, `post` see the post, `back` read my answer to someone there, `prepare` get it ready, `again` try once more, `cv` write another CV, `choose` apply or skip, `skip` let it go, `none` nothing to press.
  * @param {{ application: Application, kit: Kit | null, ready: boolean, step?: string | null, weighing?: boolean, asks?: boolean, away?: string | null, failed?: string | null }} it `step`: what I am doing on it now, "" before I have begun. `weighing`: I weigh it again with what they told me. `asks`: a question for them above can change what I think of it. `away`: why it waits for Claude. `failed`: why I stopped.
- * @returns {{ title: string, why: string, act: "form" | "first" | "post" | "back" | "prepare" | "again" | "cv" | "choose" | "none", ask?: string }} `ask`: `why` is a question for the employer
+ * @returns {{ title: string, why: string, act: "form" | "first" | "post" | "back" | "prepare" | "again" | "cv" | "choose" | "skip" | "none", ask?: string }} `ask`: `why` is a question for the employer
  */
 export function beforeApplying({ application, kit, ready, step = null, weighing = false, asks = false, away = null, failed = null }) {
   const { company, score, late, after, found, doubt, check, question, asked, unanswered } = application;
@@ -75,6 +78,7 @@ export function beforeApplying({ application, kit, ready, step = null, weighing 
     return { title: after.sent ? `You already applied to ${company}.` : after.chosen ? `You chose another job at ${company} first.` : `Send your best one to ${company} first.`, why: reason, act: "first" };
   }
   if (found) return { title: "Check this before you send it.", why: found, act: "none" };
+  if (doubt && (kit?.evaluation?.decision === "Skip" || (score !== null && score < WORTH_APPLYING))) return { title: asks ? "As it stands, I would skip this one." : "I would skip this one.", why: whySkip(kit), act: "skip" };
   if (doubt) return question ? { title: "I would ask this before you send it.", why: question, act: "none", ask: question } : { title: "I would not send this one yet.", why: kit?.evaluation?.verdict ?? "The study below says why.", act: "none" };
   if (asked?.back) return { title: `${asked.name ?? "The one you wrote to there"} answered.`, why: "Send what I wrote back before you apply. Many companies only count a referral that comes first.", act: "back" };
   if (asked?.wait) return { title: `Give ${asked.name ?? "them"} until ${asked.until}, then apply.`, why: `You wrote to ${asked.name ?? "someone there"} ${asked.when}. Many companies only count a referral that comes first.`, act: "none" };
@@ -106,6 +110,7 @@ function groupOf(entry) {
   if (wrote || inPlay(entry)) return yours ? "yours" : "theirs";
   if (after) return "behind";
   if (stage === "looked" && ((doubt && !found) || (score !== null && score < WORTH_APPLYING))) return "weak";
+  if (doubt && !found && score !== null && score < WORTH_APPLYING) return "weak";
   return doubt ? "doubt" : stage;
 }
 
@@ -133,6 +138,6 @@ export function rowOf(entry, today) {
   if (stage === "closed") return say(next);
   if (late) return say(null);
   if (stage === "looked") return say(found ?? (/^(Get ready to apply|Decide: apply or skip)$/.test(next) ? null : next));
-  if (doubt) return say(found ?? question);
+  if (doubt) return say(found ?? (groupOf(entry) === "weak" ? null : question));
   return say(yours ? unanswered ? `${plural(unanswered, "question")} for you` : null : next);
 }

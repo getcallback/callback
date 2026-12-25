@@ -282,7 +282,7 @@ const KINDS = {
       const ready = a.stage === 'ready';
       return [{
         id: `doubt:${a.n}`, now: ready, by: closes(a), company: a.company, href: `/applications/${a.n}`, link: 'Read what I found',
-        what: `Do you still want ${a.title} at ${a.company}?`, why: a.found ?? `I would skip this one. ${evaluation?.verdict ?? ''}`.trim(),
+        what: `Do you still want ${a.title} at ${a.company}?`, why: a.found ?? `I would skip this one. ${evaluation?.verdict.replace(/^Skip (?:it|this(?: one)?)\.\s*/, '') ?? ''}`.trim(),
         choices: [{ value: 'skip', say: 'Close it', best: true }, { value: 'send', say: ready ? 'Keep it, I will send it' : 'Get it ready' }], otherwise: 'It stays unsent, and I close it when the job closes.',
         done: { send: ready ? 'It is with the ones ready to send.' : 'I am getting it ready now.', skip: 'It is with the ones you skipped now.' }, to: { n: a.n, job: a.job_id, company: a.company, ready },
       }];

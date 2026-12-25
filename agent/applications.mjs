@@ -50,11 +50,11 @@ export function nextStep({ stage, status, score, due = null, offered = true, rea
   if (stage === 'closed') return { rejected: 'They said no', discarded: 'You closed it', skip: 'You skipped it' }[status.toLowerCase()] ?? 'The job has closed';
   if (late) return "Check that it is still open";
   if (stage === 'ready' && after) return after.sent ? 'Wait for the one you sent' : after.chosen ? 'Send the one you chose first' : 'Send the better one first';
-  if (stage === 'ready' && doubt) return 'Read what I would check first';
+  if (stage === 'ready' && doubt && !(score !== null && score < WORTH_APPLYING)) return 'Read what I would check first';
   if (untrue === 'writing') return 'Wait for the new CV';
   if (stage === 'ready' && asked?.back) return `Write back to ${asked.name ?? 'them'} first`;
   if (stage === 'ready' && asked?.wait) return `Give ${asked.name ?? 'them'} until ${asked.until}, then apply`;
-  if (stage === 'ready') return 'Check it and apply';
+  if (stage === 'ready' && !doubt) return 'Check it and apply';
   return doubt || (score !== null && score < WORTH_APPLYING) ? 'Decide: apply or skip' : 'Get ready to apply';
 }
 

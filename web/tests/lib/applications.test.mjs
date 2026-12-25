@@ -11,6 +11,9 @@ test("the top of an application says one thing, and only calls for the form when
   assert.equal(beforeApplying({ application: entry({ unanswered: 1 }), kit, ready: true }).why, "Your CV, a letter and 2 answers.");
   assert.deepEqual(says({ after: { n: "2", title: "ML Engineer", sent: true, chosen: false } }), ["You already applied to Lumen Labs.", "first"]);
   assert.deepEqual(says({ doubt: true, question: "Is it remote?" }), ["I would ask this before you send it.", "none"]);
+  const no = beforeApplying({ application: entry({ doubt: true, score: 3.8, question: "What is the pay?" }), kit: { ...kit, evaluation: { decision: "Skip", verdict: "Skip this one. They ask for a degree you do not have." } }, ready: true });
+  assert.deepEqual([no.title, no.why, no.act], ["I would skip this one.", "They ask for a degree you do not have.", "skip"], "the full study can turn against a job that is ready");
+  assert.deepEqual(grouped([entry({ doubt: true, score: 3.8 }), entry({ score: 3.8 })]).map(({ id }) => id), ["ready", "weak"], "one they decided to send stays with the ready ones");
   assert.deepEqual(says({ asked: { name: "Noor", back: false, when: "on Friday", until: "Monday", wait: true } }), ["Give Noor until Monday, then apply.", "none"]);
   assert.deepEqual(says({ asked: { name: "Noor", back: false, when: "on Friday", until: "Monday", wait: false } }), ["Lumen Labs is ready.", "form"], "the job closes before Noor may answer");
   assert.deepEqual(says({ signed_with: "Orbit", late: true }), ["You signed with Orbit.", "none"], "nothing calls for the form any more");

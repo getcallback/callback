@@ -29,6 +29,7 @@ export function BeforePart({ application, kit, ready, known, client, step, weigh
     prepare, again: <Button onClick={onPrepare}>Try again</Button>,
     cv: <><Button onClick={onPrepare}>Write a new CV</Button><Link href={cv} className={buttonVariants({ variant: "secondary" })}>Take it out myself</Link></>,
     choose: <>{prepare}<Button variant="secondary" disabled={saving} onClick={onSkip}>Skip it</Button></>,
+    skip: <Button disabled={saving} onClick={onSkip}>Skip it</Button>,
   }[act];
   const working = step !== null || Boolean(away);
   // Said under the buttons, one at a time: it can change when they send this, and it never stops them.
