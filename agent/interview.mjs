@@ -19,7 +19,7 @@ import { flat, saysNothing } from './grounding.mjs';
 import { loadPost } from './job-reads.mjs';
 import { loadLibrary, turnedDown } from './library.mjs';
 import { pageText } from './cv-text.mjs';
-import { loadKit, readJson, readText, writeWhole } from './kits.mjs';
+import { loadKit, openAnswers, readJson, readText, writeWhole } from './kits.mjs';
 import { approvedCv, history, onBreak, readProfile } from './person.mjs';
 import { checksFor, runTests } from './interview-code.mjs';
 import { payToAsk } from './offer.mjs';
@@ -210,7 +210,7 @@ export function loadTarget(n, root) {
     asks: payToAsk(kit, entry.row, root),
     ask_first: kit?.evaluation?.ask_first ?? [],
     // What lies in front of the interviewer: the page and the letter for this job, and what its first reader doubted.
-    cv: kit?.cv ? pageText(readJson(path.join(root ?? getCallbackRoot(), kit.cv.json))) : '', letter: kit?.letter ?? '', doubts: kit?.cv?.review ? [...kit.cv.review.doubts.map(({ doubt }) => doubt), `They would ask first: ${kit.cv.review.first_question}`] : [],
+    cv: kit?.cv ? pageText(readJson(path.join(root ?? getCallbackRoot(), kit.cv.json))) : '', letter: [kit?.letter, ...openAnswers(kit).map((a) => `On the form: ${a.question}\n${a.answer}`)].filter(Boolean).join('\n\n'), doubts: kit?.cv?.review ? [...kit.cv.review.doubts.map(({ doubt }) => doubt), `They would ask first: ${kit.cv.review.first_question}`] : [],
     test: kit?.test?.check ? { brief: kit.test.brief, ...kit.test.check } : null,
     research: kit?.research ?? null, notes: kit?.evaluation ? '' : reportSection(entry.n, 'F)', root), post: (entry.job_id && loadPost(entry.job_id, root)) || '',
   };

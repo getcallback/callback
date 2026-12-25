@@ -318,7 +318,7 @@ const KINDS = {
       id: `line:${slug(line)}`, now: true, by: closes(on[0].a), company: on[0].a.company, href: `/applications/${on[0].a.n}/cv`, quote: line.replace(/\s+(?=[,.;:])/g, ''),
       what: 'Is this true of you?', why: `I put it on your ${on.length > 1 ? 'CVs' : 'CV'} for ${few(on.map(({ a }) => a.company))} in new words, and your history does not say it clearly.`,
       choices: [yes('Yes, it is true'), { value: 'fix', say: 'Not quite', words: { label: 'What is true?' } }, no('No, take it out')], otherwise: 'It stays there, and you can change it before you send it.',
-      done: { yes: 'I keep it with your history, so I will not ask again.', fix: 'I keep that with your history, and I am putting it right on every CV you have not sent.', no: 'I am taking it out of every CV you have not sent.' }, to: { line },
+      done: { yes: 'I keep it with your history, so I will not ask again.', fix: 'I keep that with your history, and I am putting it right in every CV and letter you have not sent.', no: 'I am taking it out of every CV and letter you have not sent.' }, to: { line },
     })),
     keep({ line }, { value, words }, root) {
       const fact = { yes: `- ${line}`, fix: `- ${words}` }[value] ?? null;

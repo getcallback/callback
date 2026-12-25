@@ -13,7 +13,7 @@ const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { history } = await import('../../agent/person.mjs');
 const { answerQuestion, openQuestions, questionsNow, takeBack } = await import('../../agent/questions.mjs');
 const { today } = await import('../../agent/today.mjs');
-const { deniedClaim, says, untrueLines, untrueOn, withoutThem } = await import('../../agent/untrue.mjs');
+const { deniedClaim, deniedWords, says, untrueLines, untrueOn, withoutThem } = await import('../../agent/untrue.mjs');
 const { listWork } = await import('../../agent/work.mjs');
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -78,6 +78,8 @@ test('no draft for any job may say it again, in those words or in near ones', as
   assert.match(deniedClaim(page('Led the move of **search** to a new index with no downtime'), [], root), /is not true of them: "Led the move/);
   assert.match(deniedClaim(page('x'), ['Moved search to a new index without any downtime.'], root), /claim nothing like it/);
   assert.equal(deniedClaim(page('Led the move of search to a new index with no downtime with two others.'), [], root), null, 'what they said instead is fine');
+  assert.match(deniedWords('Dear team. I led the move of search to a new index with no downtime.', 'Led the move of search to a new index.', root), /is not true of them/, 'a letter may not say it either');
+  assert.equal(deniedWords('I led the move of search to a new index with no downtime with two others.', history(root), root), null);
   assert.match(history(root), /with two others/);
   await takeBack(id, root);
   assert.deepEqual([untrueLines(root), /with two others/.test(history(root))], [[], false]);

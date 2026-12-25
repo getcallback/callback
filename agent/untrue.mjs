@@ -2,15 +2,17 @@
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { fullWords } from './full-words.mjs';
-import { flat, newWording, sentences, unlinked } from './grounding.mjs';
+import { flat, historyLines, newWording, sentences, unlinked } from './grounding.mjs';
 import { readJson } from './kits.mjs';
 
 /** A CV's sentences about their work, as they read on the page. */
 export const plainLines = (cv) => [...cv.experience.flatMap((job) => job.bullets), ...(cv.projects ?? []).map((project) => `${project.name}: ${project.description}`)].map((line) => line.replaceAll('**', ''));
 
-const bare = (sentence) => flat(fullWords(sentence)).replace(/[.!?]+$/, '');
+// A letter says "I led" where the CV says "Led".
+const bare = (sentence) => flat(fullWords(sentence)).replace(/^i /, '').replace(/[.!?]+$/, '');
+const among = (lines, line) => lines.flatMap((text) => sentences(unlinked(text))).some((sentence) => bare(sentence) === bare(line));
 /** Does this CV say this line? A longer sentence that begins the same is another claim. @param {object | null} cv the CV's own file, or null when it is gone */
-export const says = (cv, line) => Boolean(cv) && plainLines(cv).flatMap((text) => sentences(unlinked(text))).some((sentence) => bare(sentence) === bare(line));
+export const says = (cv, line) => Boolean(cv) && among(plainLines(cv), line);
 
 /** Every line they said is not true, and what is true `instead` when they told me. Their answers are the only place this is kept, so taking one back is enough. */
 export const untrueLines = (root = getCallbackRoot()) => Object.values(readJson(path.join(root, 'data', 'questions.json')) ?? {})
@@ -19,9 +21,12 @@ export const untrueLines = (root = getCallbackRoot()) => Object.values(readJson(
 export const untrueOn = (cv, root) => untrueLines(root).filter(({ line }) => says(cv, line));
 
 /** What a draft claims that they said is not true: the line itself, or new wording close to it. @param {string[]} fresh what nothing in their history says */
-export function deniedClaim(cv, fresh, root) {
+export const deniedClaim = (cv, fresh, root) => denied(plainLines(cv), fresh, root);
+/** The same for a letter and answers. @param {string} own their history */
+export const deniedWords = (text, own, root) => denied([text], newWording([text], historyLines(own)), root);
+function denied(lines, fresh, root) {
   const untrue = untrueLines(root).map(({ line }) => line);
-  const again = [...untrue.filter((line) => says(cv, line)), ...fresh.filter((sentence) => !newWording([sentence], untrue).length)];
+  const again = [...untrue.filter((line) => among(lines, line)), ...fresh.filter((sentence) => !newWording([sentence], untrue).length)];
   return again.length ? `they said this is not true of them: ${[...new Set(again)].map((line) => `"${line}"`).join(' and ')}. Take it out, and claim nothing like it.` : null;
 }
 

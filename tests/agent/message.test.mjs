@@ -25,6 +25,17 @@ test('a note asking for news knows what happened, and never has a gap in it', as
   assert.equal((await asked('thank_you', 'Hello Mina,\n\nThank you. I can talk on [Tuesday 29 or Thursday 31, and the times].'))[1], null, 'a gap claims nothing');
 });
 
+test('an answer knows what the company wrote before, and never a scam', async () => {
+  let asked;
+  const job = { company: 'Quillstack', title: 'AI Engineer', replies: [{ text: 'Can we talk on Monday?' }, { text: 'The team is six people.' }, { text: 'Pay a fee first.', scam: true }] };
+  const write = (purpose) => writeMessage({ job, purpose, channel: 'Email', received: purpose === 'reply' ? 'Can we talk on Monday?' : '', ask: async (given) => { asked = given.prompt; return { subject: 'x', body: 'Hello,' }; } });
+  await write('reply');
+  assert.match(asked, /<they_wrote_before>\nThe team is six people\.\n<\/they_wrote_before>\n\n<they_wrote>\nCan we talk on Monday\?/);
+  assert.doesNotMatch(asked, /fee/);
+  await write('follow_up');
+  assert.doesNotMatch(asked, /they_wrote_before/);
+});
+
 test('a note asking them to decide sooner tells of the offer, and gives away neither who made it nor a day nobody named', async () => {
   const about = async (by, body) => {
     let said;

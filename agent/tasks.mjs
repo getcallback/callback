@@ -21,7 +21,7 @@ import { loadPost, loadReads, saveRead } from './job-reads.mjs';
 import { pageText } from './cv-text.mjs';
 import { fromLastTime, holdsUp, loadKit, readJson, readText, saveKit, studyDoubt, whereFound } from './kits.mjs';
 import { readProfile, yearsOfExperience } from './person.mjs';
-import { writeMessage } from './message.mjs';
+import { writeMessage, wroteBefore } from './message.mjs';
 import { morning } from './morning.mjs';
 import { readPackage } from './ctc.mjs';
 import { backing, payToAsk, readOffer, reasonToGive, replyWithReason } from './offer.mjs';
@@ -117,6 +117,7 @@ async function cv({ n, job, post, evaluation, cv: made }, step, asked, mine = fa
   const now = wish && before ? JSON.parse(before) : null;
   const written = await writeCv({ number: n, job, post, evaluation, step, wish, byThem: Boolean(wish) && !(mine && wish === asked), now, asks: made?.asks, stillWanted: () => !file || readText(file) === before });
   if (!written) return false;
+  if (made?.untrue?.length) await letterWithout(made.untrue, { ...loadKit(n), n, job, post, evaluation, cv: written }, step);
   // What was said about a page stands for as long as the page does.
   const same = before && pageText(JSON.parse(before)) === pageText(readJson(path.join(getCallbackRoot(), written.json)));
   saveKit(n, (kit) => ({ cv: { ...written, told: toldAfter(kit.cv?.told ?? [], told, written.asks), ...(same && { review: kit.cv?.review }) } }));
@@ -169,6 +170,14 @@ async function improve(kit, step) {
   } finally {
     kept.clear();
   }
+}
+
+/** What they said is not true leaves the letter with the CV. Before the CV is saved, so a retry does both. What they typed on the form stays. */
+export async function letterWithout(untrue, kit, step) {
+  if (!kit.letter) return;
+  step('Taking it out of the letter');
+  const { left_out, ...written } = await writeApplication({ ...kit, page: pageText(readJson(path.join(getCallbackRoot(), kit.cv.json))), wish: `${withoutThem(untrue)}\nIt was on the CV. Where the letter or an answer says it, put that right. Everything else stays word for word.`, now: { letter: kit.letter, answers: kit.answers } });
+  saveKit(kit.n, (now) => (now.letter === kit.letter ? { ...written, letter_before: undefined, answers: keepTyped(written.answers, now.answers) } : {}));
 }
 
 async function application({ n, job, post, evaluation, research, letter, answers, cv: made }, step, wish) {
@@ -299,7 +308,7 @@ const WORK = {
   async offer(n, step, input) {
     const kit = await tracked(n);
     step('Reading the offer');
-    const [read, parts] = await Promise.all([readOffer({ company: kit.company, title: kit.title, stated: kit.evaluation?.pay?.stated, place: loadJobs().find(({ ids }) => ids.includes(kit.job_id))?.place, asks: kit.asks, proof: backing(kit), ...input }), readPackage({ company: kit.company, title: kit.title, offer: input.offer })]);
+    const [read, parts] = await Promise.all([readOffer({ company: kit.company, title: kit.title, stated: kit.evaluation?.pay?.stated, place: loadJobs().find(({ ids }) => ids.includes(kit.job_id))?.place, asks: kit.asks, proof: backing(kit), wrote: wroteBefore(kit, input.offer), ...input }), readPackage({ company: kit.company, title: kit.title, offer: input.offer })]);
     const { sent } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
     // Read again as it was, it is the same version, and the one before it stays the one before.
     saveKit(n, ({ offer: last, offer_before: before }) => ({ offer: { at: new Date().toISOString(), logged: sent.length, text: input.offer, ...read, package: parts }, ...(last && { offer_before: last.text.trim() === input.offer.trim() ? before : last }) }));

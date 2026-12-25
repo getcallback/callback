@@ -21,6 +21,9 @@ const SAID = {
   'their notes': 'taught 23 colleagues to write test sets',
 };
 
+/** A form asked for more than a word, and the interviewer may have read it. */
+const LONG_ANSWER = 'I would move the slowest report first, because everyone waits for it. Then I would ask the two people who use it most what they do with the numbers, take out what nobody reads, and only after that make the rest of it faster.';
+
 /** A line they said is not true: every writer hears that, and no check takes it as proof. */
 const DENIED = 'Led 31 engineers at Quillstack.';
 
@@ -85,14 +88,33 @@ test('one new fact reaches every step that needs it, and never a web search', as
   const page = JSON.parse(readFileSync(path.join(root, 'data', 'cv-approved.json'), 'utf8'));
   page.experience[0].bullets[0] = 'Built the tide table for harbour pilots.';
   writeFileSync(path.join(root, 'data', 'page.json'), JSON.stringify(page));
-  saveKit(n, { cv: { json: 'data/page.json', review: { first_question: 'Who used the tide table?', doubts: [{ doubt: 'No scale is given for it.', needs_fact: true }] } } }, root);
+  saveKit(n, (now) => ({ answers: [...now.answers, { question: 'What would you do first?', answer: LONG_ANSWER }], cv: { json: 'data/page.json', review: { first_question: 'Who used the tide table?', doubts: [{ doubt: 'No scale is given for it.', needs_fact: true }] } } }), root);
   claude.now('refuses');
   await ai.thinkOfQuestion((await practice('manager')).id, root);
   const [asked] = claude.told();
-  for (const words of ['Built the tide table for harbour pilots.', 'Who used the tide table?', 'No scale is given for it.', kit.letter.split('\n')[0]]) assert.ok(asked.system.includes(words), `the interviewer does not have "${words}"`);
+  for (const words of [LONG_ANSWER, 'Built the tide table for harbour pilots.', 'Who used the tide table?', 'No scale is given for it.', kit.letter.split('\n')[0]]) assert.ok(asked.system.includes(words), `the interviewer does not have "${words}"`);
   claude.now('refuses');
   await assert.rejects((await import('../../agent/application.mjs')).writeAnswers({ kit: loadKit(n, root), post, questions: [{ question: 'Why us?', options: [] }] }), /safety checks/);
   assert.ok(claude.told()[0].prompt.includes('Built the tide table for harbour pilots.'), 'form answers are written beside the page');
+
+  // What they say is not true leaves the letter with the CV, and the CV is only saved once both are right.
+  const { letterWithout } = await import('../../agent/tasks.mjs');
+  const mine = { question: 'Tell us about on-call work', answer: 'I typed this myself.', needs_you: true, from_you: true };
+  const was = loadKit(n, root);
+  const before = saveKit(n, { letter: `I built the search.\n\n${DENIED}`, letter_before: { letter: DENIED }, answers: [mine] }, root);
+  const denied = () => letterWithout([{ line: DENIED, instead: null }], { ...before, n, job, post }, () => {});
+  claude.now('refuses');
+  await assert.rejects(denied(), /safety checks/);
+  const [{ prompt }] = claude.told();
+  assert.ok(prompt.includes(`They say this line is not true: "${DENIED}"`) && prompt.includes('Everything else stays word for word.'));
+  const asks = prompt.match(/<questions>\n([\s\S]*?)\n<\/questions>/)[1].split('\n').filter((line) => /^\d+\./.test(line)).length;
+  const wrote = (letter) => ({ letter, answers: Array.from({ length: asks }, () => ({ question: 'x', answer: '', needs_you: true })), left_out: [] });
+  claude.now('answers', [wrote(before.letter), wrote('I built the search.')]);
+  await denied();
+  const { letter, letter_before: older, answers } = loadKit(n, root);
+  assert.deepEqual([claude.told().length, letter, older], [2, 'I built the search.', undefined], 'a letter that still says it is sent back, and the old one does not come back');
+  assert.ok(answers.some((a) => a.answer === mine.answer), 'what they typed stays');
+  saveKit(n, { letter: was.letter, answers: was.answers }, root);
 
   const { knownOf, theirWords } = await import('../../agent/told.mjs');
   const proof = theirWords(knownOf(root));

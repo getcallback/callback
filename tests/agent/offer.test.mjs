@@ -32,6 +32,15 @@ test('an offer is read with the rules of their country, and the reply never give
   assert.doesNotMatch(asked.schema.required.join(), /pay/, 'the pay is taken apart once, by the step whose sums code does');
 });
 
+test('what the company wrote before is held against the offer, and its figures may be named', async () => {
+  let asked;
+  const read = (reply, wrote) => readOffer({ company: 'Lumen Labs', title: 'Engineer', offer: 'Fixed pay is 45 LPA.', wrote, ask: async (given) => { asked = given; const data = { summary: 'x', clauses: [], promised: [], reply, settle: [], questions_for_them: [], lawyer_questions: [] }; return { ...data, wrong: given.check(data) }; } });
+  assert.equal((await read('You wrote that the fixed pay is ₹52 lakh. Could the offer say that?', 'We can do 52 LPA fixed.')).wrong, null);
+  assert.match(asked.prompt, /<they_wrote_before>\nWe can do 52 LPA fixed\.\n<\/they_wrote_before>/);
+  assert.match((await read('You wrote that the fixed pay is ₹52 lakh.', '')).wrong, /52 lakh/);
+  assert.doesNotMatch(asked.prompt, /they_wrote_before/);
+});
+
 test('an offer is held against the place in the post and the cities they look in', async () => {
   let asked;
   const data = { summary: 'x', clauses: [], promised: [], reply: 'Your post said Pune, 2 days a week. Can the offer say that?', settle: [], questions_for_them: [], lawyer_questions: [] };

@@ -9,21 +9,21 @@ import { companyKey } from './companies.mjs';
 import { formQuestions } from './form.mjs';
 import { bannedPhrase, borrowedNumber, employerLinks, flat, inventedLink, inventedMotive, inventedNumber, leakedPay, plainPauses, problems, repeatedRun } from './grounding.mjs';
 import { pageText } from './cv-text.mjs';
-import { allKits, readJson, sameQuestion, saveKit } from './kits.mjs';
+import { allKits, openAnswers, readJson, sameQuestion, saveKit } from './kits.mjs';
 import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
 import { claimsWithoutProof } from './letter.mjs';
 import { marketRules } from './market.mjs';
-import { forbiddenPhrases, privatePay, profileSections, readProfile, underMinimum, voice } from './person.mjs';
+import { forbiddenPhrases, neverSay, privatePay, profileSections, readProfile, underMinimum, voice } from './person.mjs';
 import { tellable } from './research.mjs';
 import { shape } from './schema.mjs';
 import { aboutThem, theirWords } from './told.mjs';
 import { rightToWork } from '../web/src/lib/apply/match-answers.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { deniedWords } from './untrue.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'application.md');
 const TELLS = ['I am excited', 'passionate', 'thrilled', 'leverage', 'delve', 'proven track record', 'fast-paced', 'at the intersection of'];
 const LETTER_WORDS = 240;
-const OPEN_ANSWER = 40; // words: a shorter one, such as a notice period, is the same on every form
 
 const ANSWERS = { type: 'array', items: shape({ question: { type: 'string' }, answer: { type: 'string' }, needs_you: { type: 'boolean' } }) };
 const APPLICATION_SCHEMA = shape({ letter: { type: 'string' }, answers: ANSWERS });
@@ -47,7 +47,7 @@ export function checkApplication(data, { questions, sources, own = sources, comp
   const written = [data.letter, ...data.answers.map((a) => a.answer)].join('\n');
   const words = data.letter.split(/\s+/).length;
   const daysKnown = GIVES_DAYS.test(`${own}\n${theirs}`);
-  const open = data.answers.map((a) => a.answer).filter((answer) => answer.split(/\s+/).length > OPEN_ANSWER).join('\n');
+  const open = openAnswers(data).map((a) => a.answer).join('\n');
   return problems(
     ...data.answers.flatMap(({ answer, needs_you: theirsToSay }, i) => {
       const { question, options, maxLength } = questions[i];
@@ -61,7 +61,7 @@ export function checkApplication(data, { questions, sources, own = sources, comp
     words > LETTER_WORDS && `the letter is ${words} words. Cut it to 220 or fewer.`,
     // Each on its own: "30 days" of notice under an answer about pay is no pay.
     [data.letter, ...data.answers.map((a) => a.answer)].map((part) => leakedPay(part, secretPay)).find(Boolean), bannedPhrase(written, [...forbidden, ...TELLS]), inventedNumber({ 'the application': written }, sources), borrowedNumber(written, `${own} ${theirs} ${listed(questions)}`), inventedLink(written, `${own} ${theirs} ${employerLinks(sources, company)}`), inventedMotive(written, theirs),
-    repeatedRun(data.letter, used.letters), repeatedRun(open, used.answers),
+    repeatedRun(data.letter, used.letters), repeatedRun(open, used.answers), deniedWords(written, own),
   );
 }
 
@@ -90,7 +90,6 @@ export const swapRewrite = (n, root) => saveKit(n, (kit) => {
 function alreadyUsed(job) {
   const same = allKits().filter((kit) => kit.job_id !== (job.job_id ?? job.id) && kit.letter && companyKey(kit.company) === companyKey(job.company)).sort((a, b) => b.at.localeCompare(a.at));
   const reason = profileSections(['Your Exit Narrative']);
-  const openAnswers = (kit) => (kit.answers ?? []).filter((a) => a.answer.split(/\s+/).length > OPEN_ANSWER);
   return {
     letters: [reason, ...same.map((kit) => kit.letter)], answers: [reason, ...same.flatMap(openAnswers).map((a) => a.answer)],
     text: same.length ? `\n\n<already_used>\n${same.slice(0, 5).map((kit) => `For ${kit.title}:\n${kit.letter}\n${openAnswers(kit).map((a) => `${a.question}\n${a.answer}`).join('\n')}\n`).join('\n')}</already_used>` : '',
@@ -111,7 +110,7 @@ function forWriter({ needs = [], strengths = [] } = {}, research) {
 /** The page that goes out with it, so the two add to each other. */
 const withPage = (page) => (page ? `\n\n<cv_that_goes_with_it>\n${page}\n</cv_that_goes_with_it>` : '');
 /** `letter`: false when only answers are asked for, so the part about the letter is left out. */
-const systemWith = (about, letter = true) => `${letter ? readFileSync(PROMPT, 'utf8') : readFileSync(PROMPT, 'utf8').replace(/## The letter\n[\s\S]*?(?=## The answers)/, '')}\n\n<their_voice>\n${voice()}\n</their_voice>\n\n<engineer>\n${about}\n</engineer>\n\n${marketRules('form')}\n\nForbidden phrases: ${[...forbiddenPhrases(), ...TELLS].join('; ')}`;
+const systemWith = (about, letter = true) => `${letter ? readFileSync(PROMPT, 'utf8') : readFileSync(PROMPT, 'utf8').replace(/## The letter\n[\s\S]*?(?=## The answers)/, '')}\n\n<their_voice>\n${voice()}\n</their_voice>\n\n<engineer>\n${about}\n</engineer>\n\n${marketRules('form')}${neverSay(TELLS)}`;
 /** What to put beside a question about pay when the job pays more than they planned to ask for, or the most in the post is less. Which number to give is theirs to weigh. */
 const payNote = ({ pay } = {}) => {
   const { target_range: goal, currency } = readProfile().compensation ?? {};

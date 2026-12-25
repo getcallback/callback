@@ -56,6 +56,10 @@ export function voice(root = getCallbackRoot()) {
     || 'They have not shown how they write yet. Write plainly, and put on no style.';
 }
 export const forbiddenPhrases = (root = getCallbackRoot()) => JSON.parse(readText(path.join(root, 'config', 'cv-facts.json')) || '{}').forbidden_phrases ?? [];
+/** What marks a note as a template, whoever sends it. */
+export const TEMPLATE = ['I hope this', 'reach out', 'pick your brain'];
+/** The end of what a writer is told: what is never said, by their own rule and by `more`. */
+export const neverSay = (more = [], root) => { const all = [...forbiddenPhrases(root), ...more]; return all.length ? `\n\nForbidden phrases: ${all.join('; ')}` : ''; };
 // Setup starts everyone's profile from the engine's example, whose address is nobody's.
 const SAMPLE_EMAIL = 'jane@example.com';
 /** A CV with the name, email and phone number it lacks, from what they told me on the You page. */

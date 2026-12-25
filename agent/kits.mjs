@@ -161,3 +161,6 @@ export function saveKit(n, changes, root) {
     return kit;
   });
 }
+
+/** The answers on a form that say something about them. One of 40 words or fewer, such as a notice period, is the same on every form. */
+export const openAnswers = (kit) => (kit?.answers ?? []).filter((a) => a.answer?.split(/\s+/).length > 40);
