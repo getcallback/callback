@@ -57,6 +57,7 @@ import { isWorkModelOnly } from './providers/greenhouse.mjs';
 import { buildLocation } from './providers/hirehive.mjs';
 import { isZohoRecordClosed, parseZohoDetailPage } from './providers/zoho-recruit.mjs';
 import { extractCandidateOpportunityDetail, extractLocations } from './providers/ultipro.mjs';
+import { postedAtFromDetail } from './providers/workday.mjs';
 import { DEFAULT_USER_AGENT } from './user-agent.mjs';
 import { flagValue, hasFlag, validateFlags } from './lib/cli-flags.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
@@ -268,7 +269,10 @@ export function normalizeWorkdayJob(json, postingUrl, textCap = JD_TEXT_CAP) {
   const meta = [];
   if (locations.length) meta.push(`Location: ${locations.join(' | ')}`);
   if (str(info.timeType)) meta.push(`Job type: ${str(info.timeType)}`);
-  if (str(info.postedOn)) meta.push(`Posted: ${str(info.postedOn)}`);
+  // The day itself where the post gives it: "Posted 30+ Days Ago" dates nothing.
+  const postedAt = postedAtFromDetail(json);
+  const posted = postedAt === undefined ? str(info.postedOn) : new Date(postedAt).toISOString().slice(0, 10);
+  if (posted) meta.push(`Posted: ${posted}`);
   if (str(info.jobReqId)) meta.push(`Req ID: ${str(info.jobReqId)}`);
   const title = compactText(str(info.title), 300);
   const text = body ? compactText([meta.join('\n'), body].filter(Boolean).join('\n\n'), textCap) : '';

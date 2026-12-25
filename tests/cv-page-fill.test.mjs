@@ -15,12 +15,14 @@ const { measurePageFill, pageFillWarning, MIN_PAGE_FILL } = await import(pathToF
 const expectWarning = [
   [0.62, { pageCount: 1, kind: 'cv' }, true],
   [MIN_PAGE_FILL, { pageCount: 1, kind: 'cv' }, false],
-  [0.62, { pageCount: 2, kind: 'cv' }, false],
+  [1.1, { pageCount: 2, kind: 'cv' }, true],
+  [1.4, { pageCount: 2, kind: 'cv' }, false],
+  [2.1, { pageCount: 3, kind: 'cv' }, false],
   [0.62, { pageCount: 1, kind: 'cover' }, false],
   [null, { pageCount: 1, kind: 'cv' }, false],
 ];
 const wrongWarnings = expectWarning.filter(([fill, ctx, want]) => Boolean(pageFillWarning(fill, ctx)) !== want);
-if (wrongWarnings.length === 0) pass('pageFillWarning() warns only for an underfilled one-page CV');
+if (wrongWarnings.length === 0) pass('pageFillWarning() warns only for an underfilled page, or a second page with next to nothing on it');
 else fail(`pageFillWarning() disagrees for ${JSON.stringify(wrongWarnings)}`);
 if (/62% of the page/.test(pageFillWarning(0.62, { pageCount: 1 }))) pass('the warning states the measured share');
 else fail(`warning text: ${pageFillWarning(0.62, { pageCount: 1 })}`);

@@ -323,6 +323,8 @@ const SPELLED_MAGNITUDES = new Map([
   ['thousand', 'k'],
   ['million', 'm'],
   ['billion', 'b'],
+  ['bn', 'b'],
+  ['mn', 'm'],
   // Indian magnitudes, kept as their own suffixes rather than converted: "5
   // crore" and "50 million" are the same amount, but folding one onto the
   // other would make the key depend on arithmetic the rest of this file never
@@ -484,7 +486,8 @@ const NOUN_SYNONYMS = new Map([
 //
 // Currency codes are matched case-sensitively: lowercase "eur" or "gbp" in prose
 // is not a currency. A bare "pound(s)" is left out because it is also a weight.
-const MAGNITUDE_ALT = String.raw`(?:\s?(?:thousand|million|billion|lakhs?|crores?)\b|\s?(?:[kKmMbBL]|Cr)(?![\p{L}]))`;
+// The letter has to end there: the "b" of "$0.09 by caching" is no billion.
+const MAGNITUDE_ALT = String.raw`(?:\s?(?:thousand|million|billion|lakhs?|crores?)\b|\s?(?:[bBmM]n|[kKmMbBL]|Cr)(?![\p{L}]))`;
 // ISO codes read the way USD, EUR and GBP always were. "CHF 3M" and "INR 5
 // crore" produced no claim, so a salary or budget in any other currency was
 // never checked. USD, EUR, GBP and INR fold onto their
@@ -503,7 +506,7 @@ const PERCENT_CLAIM_PATTERNS = [
 
 const SIMPLE_CLAIM_PATTERNS = [
   ...PERCENT_CLAIM_PATTERNS,
-  new RegExp(String.raw`(?<![\w$€£₹¥])[$€£₹¥]\s?\d[\d,.]*(?:\s?(?:thousand|million|billion|lakhs?|crores?)\b|\s?(?:[kKmMbB]|Cr|L(?![\p{L}])))?`, 'gu'),
+  new RegExp(String.raw`(?<![\w$€£₹¥])[$€£₹¥]\s?\d[\d,.]*${MAGNITUDE_ALT}?`, 'gu'),
   new RegExp(String.raw`(?:\b(?:${CURRENCY_CODE_ALT})|\bUS\$)\s?\d[\d,.]*${MAGNITUDE_ALT}?`, 'gu'),
   new RegExp(String.raw`\b\d[\d,.]*${MAGNITUDE_ALT}?\s?-?\s?(?:(?:${CURRENCY_CODE_ALT})\b|(?:[Dd]ollars?|[Ee]uros?)\b)`, 'gu'),
   new RegExp(String.raw`(?<![\p{L}\p{N}.,])\d[\d,.]*(?:\s?[kKmMbB])?\s?(?:${UNIT_ALT})(?![\p{L}\p{N}])`, 'gu'),
@@ -544,7 +547,7 @@ function canonicalMetric(raw) {
   if (multiplier) return `${multiplier[1]}x`;
   const unit = new RegExp(String.raw`^(\d[\d.]*)(?: ?([kmb]))? ?(${UNIT_ALT.toLowerCase()})$`).exec(claim);
   if (unit) return `${unit[1]}${unit[2] ?? ''} ${unit[3].replace('μ', 'µ')}`;
-  const amount = String.raw`(\d[\d.]*)(?: ?(thousand|million|billion|lakhs?|crores?|cr|[kmbl]))?`;
+  const amount = String.raw`(\d[\d.]*)(?: ?(thousand|million|billion|lakhs?|crores?|cr|[bm]n|[kmbl]))?`;
   const lead = new RegExp(String.raw`^(${CURRENCY_KEY_ALT}) ?${amount}$`).exec(claim);
   const trail = lead ? null : new RegExp(String.raw`^${amount} ?-? ?(${CURRENCY_KEY_ALT})$`).exec(claim);
   if (!lead && !trail) return claim;
@@ -706,15 +709,16 @@ export function stripMarkup(text, { keepLineBreaks = false, keepBlankLines = fal
   // reader sees. Left in, either one split a word: "Kuber&shy;netes", or the
   // same word with a zero-width space inside, was never compared with the
   // sources, and an entity's ";" ended a tool list.
-  const visible = String(text)
+  // Nobody sees a comment on a page. Taken out before entities are read, so an escaped "&lt;!--" that is on the page stays.
+  const visible = (/<html\b/i.test(text) ? String(text).replace(/<!--[\s\S]*?-->/g, ' ') : String(text))
     .replace(HTML_ENTITY_RE, (entity, decimal, hex, name) => decodeHtmlEntity(entity, decimal, hex, name, false))
     .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
     // A trademark sign is not part of the name it marks. Left in, it joined
     // the name inside a clause, and normalization turns "\u2122" into "TM".
     .replace(/[\u00ae\u2120\u2122]/g, '');
   return foldDigits(visible)
-    // Someone types "25 min" and the CV says "25 minutes".
-    .replace(/(\d)[ \u00a0]?(min|hr|sec)s?\b/gi, (_, digit, unit) => `${digit} ${SHORT_UNITS[unit.toLowerCase()]}`)
+    // Someone types "25 min" and the CV says "25 minutes". "30 SEC reports" and "12 HR queries" are no times.
+    .replace(/(\d)[ \u00a0]?(min|hr|sec)s?\b/g, (_, digit, unit) => `${digit} ${SHORT_UNITS[unit]}`)
     .replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, ' ')
     .replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, ' ')
     // Only strip things that actually look like tags: `<name …>` or `</name>`.
@@ -813,7 +817,8 @@ export function normalizeClaim(claim) {
 
 /** Normalize a non-metric fact and remove terminal punctuation. */
 function normalizeFact(value) {
-  return normalizeClaim(value).replace(/[.;:,]+$/g, '').trim();
+  // `Doe\*, Roe\*.` leaves a backslash and a space where the star was.
+  return normalizeClaim(String(value).replace(/\\/g, '').replace(/\s+(?=[.,;:](?:\s|$))/g, '')).replace(/[.;:,]+$/g, '').trim();
 }
 
 /** Whether a raw (unnormalized) tool fragment looks like a real product name: Title Case, or carries a digit/version token (e.g. "n8n", "Python 3.11", "GPT-4"). */

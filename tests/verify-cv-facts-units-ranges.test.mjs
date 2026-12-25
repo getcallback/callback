@@ -158,3 +158,10 @@ test('the CLI passes the same document when the source backs it', () => {
   assert.equal(r.status, 0, describeSpawn(r));
   assert.equal(JSON.parse(r.stdout).invented.length, 0);
 });
+
+test('a word after a price is no billion, and a comment in a page is no claim', () => {
+  const source = 'Cut the cost of an application from $0.38 to $0.09 by caching prompts. Saved $5 billion.';
+  const page = (line) => `<!-- version: 1.0.0, 12 sections --><!doctype html><html><body><p>${line}</p></body></html>`;
+  assert.deepEqual(JSON.parse(run({ source, generated: page('Cut the cost of an application from $0.38 to $0.09 by caching prompts. Saved $5bn.') }).stdout).invented, []);
+  assert.deepEqual(JSON.parse(run({ source, generated: page('Cut the cost of an application to $0.07 by caching prompts. &lt;!-- 40 engineers --&gt;') }).stdout).invented.sort(), ['$0.07', '40 engineers']);
+});

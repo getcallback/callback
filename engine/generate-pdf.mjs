@@ -1483,8 +1483,9 @@ async function layOutAsPrinted(page, format) {
 }
 
 /**
- * Share of a one-page document's text area that its content uses, from the top
- * of the area to the bottom of the lowest text or image.
+ * Share of one page's text area that a document uses, from the top of the area
+ * to the bottom of the lowest text or image. Above 1 is a second page: 1.4 is a
+ * second page about 40% full.
  *
  * Measured after page.pdf() in the same page. Returns null when it cannot
  * measure (see layOutAsPrinted, or a failure in the page); a render never fails
@@ -1538,14 +1539,22 @@ export async function measurePageFill(page, format) {
   }
 }
 
+/** A second page with less than this on it looks like a page that ran over. */
+export const MIN_SECOND_PAGE = 0.35;
+
 /**
- * The warning for an underfilled one-page CV, or '' when there is none.
+ * The warning for an underfilled CV of one or two pages, or '' when there is none.
  *
  * @param {number|null|undefined} fill
  * @param {{ pageCount:number, kind?:string }} ctx
  */
 export function pageFillWarning(fill, { pageCount, kind = 'cv' }) {
-  if (kind !== 'cv' || pageCount !== 1 || typeof fill !== 'number' || fill >= MIN_PAGE_FILL) return '';
+  if (kind !== 'cv' || typeof fill !== 'number') return '';
+  if (pageCount === 2) {
+    if (fill >= 1 + MIN_SECOND_PAGE) return '';
+    return `⚠️  Page fill: the second page is only ${Math.max(0, Math.round((fill - 1) * 100))}% used. Fill at least ${Math.round(MIN_SECOND_PAGE * 100)}% of it with proof from cv.md, never invented, or cut the CV to one page.`;
+  }
+  if (pageCount !== 1 || fill >= MIN_PAGE_FILL) return '';
   return `⚠️  Page fill: ${Math.round(fill * 100)}% of the page is used (aim for ${Math.round(MIN_PAGE_FILL * 100)}%+). Add one more relevant item from cv.md, never invented, or leave it and say why.`;
 }
 
@@ -2664,7 +2673,7 @@ async function renderInPage(browser, html, outputPath, opts = {}) {
     const pageCount = countRenderedPdfPages(pdfBuffer);
     // Only a one-page CV is measured: a cover letter is meant to be short, and on
     // a longer CV the blank end of the last page says nothing.
-    const pageFill = pageCount === 1 && artifactKind === 'cv' ? await measurePageFill(page, format) : null;
+    const pageFill = pageCount <= 2 && artifactKind === 'cv' ? await measurePageFill(page, format) : null;
     // Measured at any length: on an overflow these are the lines to tighten first.
     const lineProblems = artifactKind === 'cv' ? await findLineProblems(page, format) : [];
     reportLineProblems(lineProblems);

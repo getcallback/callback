@@ -17,6 +17,7 @@ writeFileSync(source, `# Jane Doe
 Contributor — RFC 9999, Example Benchmarking Terminology
 ## Awards
 Gold Medal, Example Programming Contest
+1. J. Doe\\*, A. Roe\\*. An Example Paper. In Proceedings of Examples 2025.
 `);
 const options = { sourcePaths: [source], configPath: join(tmp, 'absent.json') };
 function build(title) {
@@ -49,6 +50,10 @@ test('explicit allow_facts supports a user-confirmed award', () => {
   const configPath = join(tmp, 'allow.json');
   writeFileSync(configPath, JSON.stringify({ allow_facts: ['Example Industry Award'] }));
   assert.equal(verifyFacts(build('Example Industry Award'), { ...options, configPath }).verdict, 'pass');
+});
+test('a paper whose authors are marked with an escaped star is the one in the source', () => {
+  assert.equal(verifyFacts(build('J. Doe*, A. Roe*. An Example Paper. In Proceedings of Examples 2025.'), options).verdict, 'pass');
+  assert.equal(verifyFacts(build('J. Doe*, A. Roe*. Another Paper. In Proceedings of Examples 2025.'), options).verdict, 'block');
 });
 test('formatting inside an award preserves the credential', () => {
   const result = verifyFacts('<span class="award-title">Author — RFC <span style="white-space:nowrap">9999</span>, Example Benchmarking Terminology</span>', options);

@@ -196,6 +196,13 @@ try {
     fail(`normalizeWorkdayJob => ${JSON.stringify(wd)}`);
   }
 
+  const dated = (startDate) => normalizeWorkdayJob({ jobPostingInfo: { ...wdPayload.jobPostingInfo, startDate } }, 'https://spgi.wd5.myworkdayjobs.com/spgi_careers/job/London-UK/Lead-PM_329276-2')?.text ?? '';
+  if (/^Posted: 2026-11-28$/m.test(dated('2026-11-28')) && /^Posted: Posted 17 Days Ago$/m.test(dated('28/11/2026'))) {
+    pass('a Workday post is dated by its own start date, and by its words where that is no date');
+  } else {
+    fail(`Workday date => ${dated('2026-11-28').slice(0, 200)}`);
+  }
+
   // canApply:false is a closure, returned as one: no JD text a caller could
   // score as live, and the served JD kept apart for the archive.
   const closed = normalizeWorkdayJob(
