@@ -32,7 +32,7 @@ Then Callback opens in your browser and asks for your CV. Without one, you can t
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/img/jobs-wide-dark.webp">
-  <img src="site/img/jobs-wide-light.webp" alt="The Jobs screen: the best matches on the left, and one job on the right with its score, why it fits and the catch. Every name in it is made up.">
+  <img src="site/img/jobs-wide-light.webp" alt="The Jobs screen: the best matches on the left, and one job on the right with its score, why it fits and why it may not. Every name in it is made up.">
 </picture>
 
 ## What you need
