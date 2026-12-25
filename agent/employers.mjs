@@ -1,0 +1,128 @@
+/**
+ * The best employers for engineers in India, and for remote work, whose openings can be read without a login.
+ *
+ * employers/list.json has one entry per company, in order of preference: tier 1 is a dream job, 2 strong, 3 good.
+ * Each has its public job boards and where every fact came from. Its cities, remote regions and kinds of work
+ * are what those boards listed on the day in `checked`.
+ * `owner` on a board is how I know it is theirs, in the shape data/board-owners.json keeps: `linked` when their own site
+ * shows its jobs, and `how` when I know it another way. `slow` marks a board that takes over 25 seconds to read.
+ * employers/no-board.json has good employers a program cannot read, with the careers page a person can open.
+ *
+ * `addEmployers` puts the best ones on this person's search list (portals.yml), next to what is there.
+ */
+import { constants, copyFileSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { dump } from 'js-yaml';
+import { loadDeadBoards, shouldSkipDeadBoard } from '../engine/dead-boards.mjs';
+import { insertIntoTrackedCompanies, partitionBlacklisted, splicedCorrectly } from '../engine/discover-ats.mjs';
+import { backupStamp } from '../engine/lib/portal-entries.mjs';
+import { loadYaml } from '../engine/lib/yaml-document.mjs';
+import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { withPipelineLock } from '../engine/pipeline-lock.mjs';
+import { loadBlacklist } from '../engine/scan.mjs';
+import { companyKey } from './companies.mjs';
+import { writeWhole } from './kits.mjs';
+
+const HERE = import.meta.dirname;
+export const loadEmployers = () => JSON.parse(readFileSync(path.join(HERE, 'employers', 'list.json'), 'utf8'));
+
+/** The names a city goes by in job posts. An employer's cities use the first. */
+export const CITIES = Object.entries({
+  Bengaluru: /bengaluru|bangalore/i, Hyderabad: /hyderabad/i, Pune: /\bpune\b/i, Mumbai: /mumbai|\bthane\b/i, 'Delhi NCR': /delhi|gurugram|gurgaon|noida|faridabad|\bncr\b/i,
+  Chennai: /chennai/i, Kolkata: /kolkata/i, Ahmedabad: /ahmedabad|gandhinagar/i, Kochi: /kochi|cochin/i, Jaipur: /jaipur/i, Coimbatore: /coimbatore/i, Indore: /indore/i,
+  Thiruvananthapuram: /thiruvananthapuram|trivandrum/i, Chandigarh: /chandigarh|mohali/i, Goa: /\bgoa\b/i,
+});
+export const citiesIn = (text) => CITIES.filter(([, re]) => re.test(text)).map(([city]) => city);
+
+/** Where a remote job may be done from, in the words job posts use. A country is in the regions its own name finds. */
+export const REGIONS = Object.entries({
+  India: /\bindia\b|bengaluru|bangalore|hyderabad|\bpune\b|mumbai|chennai|gurugram|noida/i,
+  'Asia Pacific': /\bapac\b|\basia\b|asia.?pacific|\bindia\b|pakistan|bangladesh|sri lanka|nepal|\bchina\b|singapore|japan|tokyo|korea|malaysia|indonesia|philippines|thailand|vietnam|taiwan|hong kong|australia|new zealand|sydney|melbourne/i,
+  Europe: /\bemea\b|europe|\beu\b|united kingdom|\buk\b|england|london|germany|france|spain|poland|portugal|netherlands|ireland|italy|sweden|denmark|norway|finland|austria\b|switzerland|belgium|romania|bulgaria|czech|greece|hungary|serbia|croatia|estonia|lithuania|latvia|ukraine|berlin|paris|amsterdam|dublin|munich|madrid|barcelona|warsaw|lisbon|stockholm/i,
+  'North America': /north america|\bnamer\b|\bu\.?s\.?a?\b|united states|canada|toronto|vancouver|montreal|san francisco|new york|seattle|austin|boston|chicago|denver|atlanta|bay area|california|texas|washington|east coast|west coast|, (?:CA|NY|WA|TX|MA|IL|CO|GA|NC|VA|FL|AZ|OR|UT|DC|NJ|PA)\b/i,
+  'Latin America': /latam|latin america|brazil|mexico|argentina|colombia|chile|peru|costa rica|uruguay/i,
+  'Middle East': /middle east|israel|tel aviv|dubai|\buae\b|united arab emirates|saudi|riyadh/i,
+  Worldwide: /worldwide|anywhere|\bglobal(?:ly)?\b/i,
+});
+const regionsIn = (text) => REGIONS.filter(([, re]) => re.test(text)).map(([region]) => region);
+
+/** Big employers list the whole world. Asking their system for one country takes seconds, not minutes. */
+const IN_COUNTRY = {
+  workday: (country) => ({ keywords: [country] }),
+  google: (country) => ({ google: { location: country } }),
+  phenom: (country) => ({ phenom: { selectedFields: { country: [country] } } }),
+  eightfold: (country) => ({ eightfold: { queries: ['engineer', 'scientist'], location: country } }),
+};
+
+/** The entry portals.yml keeps for one board. A company with two boards has two entries, both in its own name, which the scan allows. `in` on a board is what its own system needs for a country. */
+function entryFor(employer, board, country) {
+  const { in: own, owner: _owner, slow: _slow, ...at } = board;
+  return { name: employer.name, ...at, ...(country && (own?.[country] ?? IN_COUNTRY[board.provider]?.(country))), enabled: true,
+    notes: `${employer.what}. ${employer.stage}. Tier ${employer.tier}: ${employer.why}.` };
+}
+
+const boardId = (url) => String(url ?? '').trim().toLowerCase().replace(/^https?:\/\/(?:www\.)?/, '').replace(/^(?:job-)?boards\.(?:eu\.)?greenhouse/, 'greenhouse').replace(/[/?#]+$/, '');
+
+/**
+ * The boards to search for this person, best employer first, as entries for portals.yml.
+ * `mine` is their own list: a company on it, on or off, by any of its names or boards, is not repeated.
+ * @param {{ country?: string, remote?: boolean, cities?: string[], tracks?: string[], limit?: number, quick?: boolean, mine?: any[], dead?: Map<string, any>, employers?: any[] }} [want]
+ *   `tracks` are the ids in web/src/lib/you/start.mjs. `limit` counts companies, whatever their number of boards.
+ *   `quick` leaves out the boards that take most of a minute or more, for a first search while the person waits. `dead` comes from loadDeadBoards.
+ */
+export function bestEmployers({ country = 'India', remote = false, cities = [], tracks = [], limit = Infinity, quick = false, mine = [], dead = new Map(), employers = loadEmployers() } = {}) {
+  const names = new Set(mine.map((entry) => companyKey(entry?.name)));
+  const boards = new Set(mine.flatMap((entry) => [entry?.careers_url, entry?.api].filter(Boolean).map(boardId)));
+  const near = citiesIn(cities.join(' '));
+  const here = new Set([...regionsIn(country), 'Worldwide']);
+  const india = /^india$/i.test(country.trim());
+  return employers
+    .map((employer) => {
+      const office = india && employer.india.length > 0;
+      const away = employer.remote.some((region) => here.has(region));
+      // Only India's offices are on file. Elsewhere, hiring in the person's region is the best sign there is.
+      if (!office && !(away && (remote || !india))) return null;
+      const place = (office && employer.india.some((city) => near.includes(city))) || (remote && away);
+      // A job done from anywhere does not name India, so asking a board for India would miss it.
+      const ask = office || !india ? country : undefined;
+      return { employer, ask, score: -2 * employer.tier + (tracks.some((track) => employer.tracks.includes(track)) ? 3 : 0) + (place ? 1 : 0) };
+    })
+    .filter((found) => found && ![found.employer.name, ...(found.employer.also ?? [])].some((name) => names.has(companyKey(name))) && !found.employer.boards.some((board) => boards.has(boardId(board.careers_url))))
+    .sort((a, b) => b.score - a.score)
+    .map(({ employer, ask }) => employer.boards.filter((board) => !(quick && board.slow) && !shouldSkipDeadBoard(dead, board.provider, board.careers_url)).map((board) => entryFor(employer, board, ask)))
+    .filter((entries) => entries.length)
+    .slice(0, limit)
+    .flat();
+}
+
+/** An entry of `bestEmployers` as portals.yml writes it. */
+export const renderEmployer = (entry) => `\n${dump([entry], { lineWidth: -1 }).trimEnd().replace(/^/gm, '  ')}\n`;
+
+const deadFile = (root) => path.join(root, 'data', 'dead-boards.tsv');
+const portalsFile = (root) => process.env.CALLBACK_PORTALS || path.join(root, 'portals.yml');
+
+/** `bestEmployers` for someone's own list, without the ones they avoid and the pages that are gone. */
+function pickFor(want, mine, root) {
+  const avoided = loadBlacklist(path.join(root, 'data', 'blacklist.md'));
+  const { allowed } = partitionBlacklisted(loadEmployers(), avoided, (employer) => [employer.website, ...employer.boards.map((board) => board.careers_url)]);
+  return bestEmployers({ ...want, mine, employers: allowed, dead: loadDeadBoards(deadFile(root)) });
+}
+/** How many more companies `addEmployers` would add. @param {Record<string, any>} portals */
+export const moreEmployers = (want, portals, root = getCallbackRoot()) => new Set(pickFor(want, portals.tracked_companies ?? [], root).map(({ name }) => name)).size;
+
+/** Put the best employers on this person's list. Everything already in portals.yml stays as it is, and a copy is kept. */
+export async function addEmployers(want = {}, { root = getCallbackRoot(), dryRun = false } = {}) {
+  const file = portalsFile(root);
+  return withPipelineLock(file, () => {
+    const text = readFileSync(file, 'utf8');
+    const mine = loadYaml(text)?.tracked_companies ?? [];
+    const added = pickFor(want, mine, root);
+    if (dryRun || !added.length) return { added, backup: null };
+    const next = insertIntoTrackedCompanies(text, added.map(renderEmployer));
+    if (!splicedCorrectly(next, mine.length + added.length)) throw new Error('Adding these would break portals.yml, so I left it as it was.');
+    const backup = `${file}.bak-${backupStamp(new Date())}`;
+    copyFileSync(file, backup, constants.COPYFILE_EXCL);
+    writeWhole(file, next);
+    return { added, backup };
+  });
+}
