@@ -480,6 +480,10 @@ test('every kind of question can be answered and taken back, and changes the rea
     await takeBack(q.id, root);
     assert.equal(loadKit(meets.n, root).interview_on, null);
     const at = new Date().toISOString();
+    const { replies: before } = loadKit(meets.n, root);
+    saveKit(meets.n, { replies: [{ at, kept: at, kind: 'interview', interview: { none: true, times: [] } }, ...(before ?? [])] }, root);
+    assert.ok(!(await open()).some(({ id }) => id === `when:${meets.n}`), 'they asked for other times, so there is no day yet');
+    saveKit(meets.n, { replies: before }, root);
     saveKit(meets.n, ({ replies }) => ({ replies: [{ at, kept: at, kind: 'interview', interview: { off: true } }, ...(replies ?? [])] }), root);
     assert.ok(!(await open()).some(({ id }) => id === `when:${meets.n}`), 'one they took off has no day to ask for');
   });

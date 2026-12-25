@@ -48,6 +48,8 @@ test('they offer three times, one press picks one, and it stands in the answer i
   const { replies, messages, interview_on, interview } = loadKit(n, root);
   const answer = { purpose: 'reply', at: '2027-01-02T10:00:00Z', body: 'Hello Imran,\n\n[the time you pick] works for me.\n\nTara' };
   const fresh = () => saveKit(n, { replies: [{ ...reply, at: '2027-01-02T09:00:00Z' }], messages: [answer, { ...answer, at: '2027-01-01T10:00:00Z' }], interview_on: null, interview: null }, root);
+  saveKit(n, { replies: [{ ...reply, at: '2027-01-02T09:00:00Z', interview: { ...reply.interview, times: [{ ...reply.interview.times[0], starts: '2020-01-06T10:00:00.000Z' }, reply.interview.times[1]] } }] }, root);
+  assert.deepEqual(loadApplications(root).find((entry) => entry.n === n).times?.map(({ on }) => on), ['2027-01-07'], 'a time that is over is no choice any more');
   fresh();
   await keepReply(n, '2027-01-02T09:00:00Z', { date: '2027-01-07', time: '22:00' }, root);
   const now = loadKit(n, root);

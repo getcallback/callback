@@ -54,7 +54,7 @@ const SAID_FOR_DAYS = 14;
 /** Not opened for this long, they are taking a break. Only something with a day of its own is worth an alert then. */
 const BREAK_DAYS = 3;
 /** What can wait until they open the app, however long that is. */
-const CAN_WAIT = /^(first|asked|ready|looked|late|job|find|quiet|follow-ups?|chase|signed)$/;
+const CAN_WAIT = /^(first|asked|ready|looked|late|job|find|quiet|person|follow-ups?|chase|signed)$/;
 /**
  * One sentence worth being interrupted for, or null. Interviews and offers come before new jobs, and nothing is said twice.
  * `ask`: a question about leaving one job for the next, which has a day it is too late. `ready`: the companies I found and wrote for this morning. `newJobs`: good ones with nothing written yet.
@@ -223,7 +223,8 @@ export function draftMessages(applications, root, day = localToday(new Date(Date
 const PEOPLE_EACH_MORNING = 5;
 /** Find who to write to for what is ready to send and has nobody yet, the first in the list first. An application I prepare now brings its own. */
 export function findMissingPeople(applications, root, limit = PEOPLE_EACH_MORNING) {
-  const bare = applications.filter(({ n, stage, doubt, after, company }) => stage === 'ready' && !doubt && !after && !loadKit(n, root)?.people && toLookFor(company, root)).slice(0, limit);
+  const stopped = new Set(listWork(root).filter((item) => item.kind === 'people' && item.stopped).map((item) => item.subject));
+  const bare = applications.filter(({ n, stage, doubt, after, company }) => !stopped.has(n) && stage === 'ready' && !doubt && !after && !loadKit(n, root)?.people && toLookFor(company, root)).slice(0, limit);
   for (const { n, company } of bare) addWork({ kind: 'people', subject: n, label: `${company}: who to write to`, input: { auto: true } }, root);
   return bare.length;
 }

@@ -20,7 +20,7 @@ test('the alert is one sentence, about the most urgent thing', () => {
   assert.equal(alertText({ next: { kind: 'ready', title: 'Lumen is ready.' }, ready, newJobs }), '2 new jobs are ready for you to send, starting with Orbit.');
   assert.equal(alertText({ next: quiet, newJobs }), 'One new job is worth your time: Sol.');
   assert.equal(alertText({ next: { kind: 'ready', title: 'Lumen closes tomorrow.', closing: 'Closes tomorrow' } }), 'Lumen closes tomorrow.');
-  for (const next of [quiet, { kind: 'ready', title: 'Lumen is ready.' }, { kind: 'follow-up', title: 'Your follow-up to Sol is ready.' }]) assert.equal(alertText({ next }), null, `${next.kind} can wait until they look`);
+  for (const next of [quiet, { kind: 'ready', title: 'Lumen is ready.' }, { kind: 'follow-up', title: 'Your follow-up to Sol is ready.' }, { kind: 'person', title: 'Write to Asha at Sol.' }]) assert.equal(alertText({ next }), null, `${next.kind} can wait until they look`);
   assert.equal(alertText({ next: interview, newJobs, said: [interview.title] }), 'One new job is worth your time: Sol.', 'said once is enough');
   assert.deepEqual([alertText({ next: quiet, ready, away: true }), alertText({ next: interview, ready, away: true })], [null, interview.title], 'a break is left alone');
   const out = alertText({ next: quiet, newJobs, signedOut: true });
@@ -56,6 +56,9 @@ test('what is ready to send and has nobody to write to gets somebody, a few each
   saveKit('3', { people: { at: '2026-01-01T09:00:00Z', found: [] } }, root);
   assert.equal(findMissingPeople([ready('1'), ready('2', { doubt: true }), ready('3'), ready('4', { stage: 'applied' }), ready('5'), ready('6')], root, 2), 2);
   assert.deepEqual(listWork(root).map((item) => [item.kind, item.subject, item.input.auto]).sort(), [['people', '1', true], ['people', '5', true]]);
+  const one = listWork(root).find((item) => item.subject === '1');
+  writeFileSync(path.join(root, 'data', 'work', `${one.id}.json`), JSON.stringify({ ...one, status: 'failed', stopped: true }));
+  assert.equal(findMissingPeople([ready('1')], root), 0, 'what they stopped stays stopped');
 });
 
 test('the Mac is told to run it at 7, with awkward paths escaped', () => {
