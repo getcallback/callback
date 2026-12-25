@@ -174,3 +174,11 @@ test('a quotation mark escaped twice loses its backslash, and nothing else chang
   const fine = { path: 'C:\\new', end: 'back\\', list: ['a "b" c', 4, null] };
   assert.deepEqual(plainQuotes({ why: 'It says \\"Senior\\" twice', ...fine }), { why: 'It says "Senior" twice', ...fine });
 });
+
+test('a check on a web task sees everything the searches gave back, over all tries', async () => {
+  const steps = (found, answer) => [{ type: 'system' }, { type: 'user', message: { content: [{ type: 'tool_result', content: found }] } }, { type: 'result', ...good(answer) }];
+  const [asked, given] = [[], []];
+  await ask([steps('first page', { n: 1 }), steps('second page', { n: 2 })], { task: 'research', check: (data, attempt, seen) => { given.push(seen.trim()); return attempt ? null : 'Look again.'; } }, asked);
+  assert.deepEqual(given, ['first page', 'first page\nsecond page']);
+  assert.ok(asked[0].args.includes('--verbose'));
+});

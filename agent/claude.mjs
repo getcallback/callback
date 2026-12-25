@@ -125,9 +125,9 @@ export const plainQuotes = (answer) => JSON.parse(JSON.stringify(answer).replace
 const WORDS = `The engineer you work for may be tired, or English may be their third language. So in what you say to them, use short sentences with one idea each and words people use every day, without idioms: "what they may ask you about", not "where they will press you". Text that goes out in their name, such as a CV, a letter or a message, is not said to them: it follows their own voice and the rules given for it. Write every word in full in what a person will read, as in "do not", "I would" and "it is", so that it is clear to readers of every kind of English. Keep it warm and natural: where a full form sounds stiff, say it another way. This also holds when their own notes ask for short forms. Words you copy from somewhere stay as they are.`;
 
 /**
- * @param {{ task: string, system: string, prompt: string, schema: object, check?: (data: any, attempt: number) => string | null | Promise<string | null>,
+ * @param {{ task: string, system: string, prompt: string, schema: object, check?: (data: any, attempt: number, seen: string) => string | null | Promise<string | null>,
  *           exact?: string[], retries?: number, log?: boolean, spawnFn?: typeof spawn, reach?: () => Promise<boolean>, sleep?: (ms: number) => Promise<void> }} request
- *   `check` returns a sentence saying what is wrong with the answer, or null when it is fine.
+ *   `check` returns a sentence saying what is wrong with the answer, or null when it is fine. `seen`: everything its searches gave back, for a `web` task.
  *   `exact`: the fields that hold code or somebody else's words, which nothing here changes.
  */
 export async function askClaude(request) {
@@ -142,9 +142,10 @@ export async function askClaude(request) {
 async function askUntilRight({ task, system, systemFile, prompt, schema, check, exact, retries = 2, log = true, spawnFn, reach = spawnFn && (async () => true), sleep }) {
   const { model, effort, timeoutMs, web = false } = modelFor(task);
   const wait = sleep ?? ((ms) => new Promise((r) => { setTimeout(r, ms); }));
-  const args = ['-p', '--model', model, '--effort', effort, '--output-format', 'json', '--json-schema', JSON.stringify(schema),
+  const args = ['-p', '--model', model, '--effort', effort, '--output-format', 'json', ...(web ? ['--verbose'] : []), '--json-schema', JSON.stringify(schema),
     '--tools', web ? WEB_TOOLS : '', ...(web ? ['--allowedTools', WEB_TOOLS] : []), '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', '--system-prompt-file', systemFile];
   let problem = null;
+  let seen = '';
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     if (attempt > 0 && !problem.fix) await wait(2_000 * 4 ** (attempt - 1)); // Claude may be busy. An answer that failed a check has nothing to wait for.
     const started = Date.now();
@@ -154,6 +155,10 @@ async function askUntilRight({ task, system, systemFile, prompt, schema, check, 
       const { code, out, err } = await whileOnline((signal) => runCli(args, input, { env: { ...claudeEnv(), CLAUDE_CODE_DISABLE_ATTACHMENTS: '1' }, timeoutMs, signal, spawnFn }), { reach });
       try {
         result = JSON.parse(out);
+        if (Array.isArray(result)) { // `--verbose` gives every step, and the answer last
+          seen += result.flatMap((step) => (step.type === 'user' && Array.isArray(step.message?.content) ? step.message.content : [])).filter(({ type }) => type === 'tool_result').map(({ content }) => `\n${typeof content === 'string' ? content : JSON.stringify(content)}`).join('');
+          result = result.findLast(({ type }) => type === 'result') ?? {};
+        }
       } catch {
         const text = `${out}\n${err}`.trim();
         if (isLimitMessage(text)) throw new ClaudeLimitError(text);
@@ -165,7 +170,7 @@ async function askUntilRight({ task, system, systemFile, prompt, schema, check, 
         throw claudeProblem(text, result.is_error === false);
       }
       const { answer, unsure } = inFull(emptied(plainQuotes(result.structured_output), schema, exact), `${system}\n${prompt}\n${JSON.stringify(schema)}`, exact);
-      const wrong = problems(await check?.(answer, attempt), attempt === 0 && retries > 0 && unsure);
+      const wrong = problems(await check?.(answer, attempt, seen), attempt === 0 && retries > 0 && unsure);
       if (log) {
         notRefused();
         logRun({ at: new Date().toISOString(), task, model, effort, ok: !wrong, ...(wrong ? { why: wrong.slice(0, 500) } : {}), attempt, ms: Date.now() - started,
