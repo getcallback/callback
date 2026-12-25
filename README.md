@@ -43,9 +43,18 @@ If step 3 stops, it says why. Run step 3 again, and it goes on from there.
 - **A Mac or Linux.** On Windows, use Ubuntu in [WSL](https://learn.microsoft.com/windows/wsl/install).
 - **About 2 GB of disk.**
 
-One application, from reading about the company to a finished CV, letter and answers, uses about 8 calls to Claude and takes about 4 minutes. That was measured with three made-up jobs on 25 December 2026, and includes one draft each that the checks sent back. Another draft sent back is another call. Settings shows how much of your plan is left.
+One application, from reading about the company to a finished CV, letter and answers, uses about 8 calls to Claude and takes about 4 minutes. Finding who to write to is about 2 more calls and 1 to 2 minutes, in the background. The first was measured with three made-up jobs on 25 December 2026, and includes one draft each that the checks sent back. Another draft sent back is another call. Settings shows how much of your plan is left.
 
 Node.js and Claude Code are installed for you if they are missing, after you say yes. For Claude Code that is Anthropic's own installer, which may replace another copy that was installed with npm. A copy of the Chromium browser is downloaded without asking, into the folder Playwright shares between programs. [install.sh](install.sh) is about 120 lines, if you would rather read it first.
+
+## What it does by itself
+
+- **Every morning at seven**, once you say yes to it, it looks for new jobs, reads the ones that suit you best and gets the best few ready. It alerts you at most once a day, and only when something needs you.
+- **While you fill in a form**, it opens the employer's own page and puts in what it knows. You check it and press Submit. When their page thanks you, it saves that you applied.
+- **After you apply**, it keeps the days: when to write to somebody there, when to follow up, and when to stop. No follow-up falls on a weekend.
+- **When a company writes back**, paste the message. It says what they mean, writes your answer, and turns the times they offer into buttons in your own time zone. One press puts the time into your answer and the interview on its day.
+- **Before an interview**, it knows the CV and letter you sent and practises with you on what they are likely to ask.
+- **When an offer comes**, it reads it line by line, says what is missing and what to ask for.
 
 ## Who to write to
 
