@@ -1,0 +1,121 @@
+/**
+ * What they want on the You page, as the words the search uses. A title or a place said there once is
+ * looked for, and one taken away there is not, unless they added it to the search by hand.
+ */
+import path from 'node:path';
+import { loadYaml } from '../engine/lib/yaml-document.mjs';
+import { buildTitleFilter } from '../engine/title-keywords.mjs';
+import { changeSearch, readSearch } from '../web/src/lib/you/search.mjs';
+import { TRACKS } from '../web/src/lib/you/start.mjs';
+import { citiesIn } from './employers.mjs';
+import { readText } from './kits.mjs';
+import { wherePerson } from './person.mjs';
+
+/** What they look for now, as `bestEmployers` asks for it. @param {Record<string, any>} portals */
+export function lookingFor(portals, root) {
+  const { titles, places } = readSearch(portals);
+  return { ...wherePerson(root), remote: places.some((place) => /^(?:remote|worldwide|global|anywhere)$/i.test(place)), tracks: TRACKS.filter((track) => track.titles.some((word) => has(titles, word))).map(({ id }) => id) };
+}
+
+/** Fewer posts than this in two weeks are not worth one more word in the search. */
+const OFTEN = 3;
+/** The word for their own kind of work that their search does not have, and that most posts in their places had since that day. Counted from what my search passed over, each job once. */
+export function missedTitle(portals, root, since) {
+  const { titles, places } = readSearch(portals);
+  const mine = lookingFor(portals, root).tracks;
+  const words = TRACKS.filter(({ id }) => mine.includes(id)).flatMap((track) => track.titles).filter((word) => !has(titles, word));
+  const [head, ...rows] = words.length ? readText(path.join(root, 'data', 'scan-history.tsv')).split('\n').map((line) => line.split('\t')) : [[]];
+  const [day, title, company, status, location] = ['first_seen', 'title', 'company', 'status', 'location'].map((name) => head.indexOf(name));
+  const passed = new Map(rows.filter((row) => row[status] === 'skipped_title' && row[day] >= since && places.some((place) => says(row[location] ?? '', place))).map((row) => [lower(`${row[company]} ${row[title]}`), row[title]]));
+  return words.map((word) => ({ word, name: word.replace(' + ', ' '), posts: [...passed.values()].filter(buildTitleFilter({ positive: [word], negative: portals.title_filter?.negative ?? [] })).length }))
+    .filter(({ posts }) => posts >= OFTEN).sort((a, b) => b.posts - a.posts)[0] ?? null;
+}
+
+const lower = (text) => text.toLowerCase();
+const has = (list, entry) => list.some((other) => lower(other) === lower(entry));
+const SHORT = [[/machine learning/i, 'ML'], [/site reliability engineer/i, 'SRE']];
+const joined = (text) => lower(text).replace(/[\s-]/g, '');
+/** Whether a search word finds a job title, written in full or short, and as one word or two: "Back End" finds "Backend Engineer". */
+const finds = (word, title) => [title, SHORT.reduce((text, [long, short]) => text.replace(long, short), title)].some(buildTitleFilter({ positive: [word] }))
+  || (joined(word).length > 5 && joined(title).includes(joined(word)));
+
+const NOT_A_KIND = /junior|intern|praktik|student|studium|arbeit|premaster|ausbildung|thesis|care agent|betreuung/i;
+/** The first portals.yml skips "Ruby", "iOS" and other kinds of engineering. One their CV names is work they do, so it stays in: "Backend Engineer, Ruby". */
+export function keepKinds(source, cv) {
+  const text = `${cv.replace(/[^\p{L}\p{N}.+#]+/gu, ' ')} `;
+  const doc = loadYaml(source);
+  const out = doc.title_filter?.negative ?? [];
+  const block = out.filter((word) => NOT_A_KIND.test(word) || buildTitleFilter({ negative: [word] })(text));
+  return block.length < out.length ? changeSearch(source, { titles: readSearch(doc).titles, block }, { byHand: false }) : source;
+}
+
+/** "Backend Engineer" is also posted as "Back-end Developer". Work I have no list for is looked for as they wrote it. */
+function wordsFor(role) {
+  const known = /engineer|developer|scientist/i.test(role) ? TRACKS.flatMap(({ titles }) => titles).filter((word) => finds(word, role)) : [];
+  return known.length ? known : [role];
+}
+
+/** "Staff Backend Engineer" is backend work at a level, and one company posts it as Staff Software Engineer. So a title with a level keeps every word for its kind of work. */
+const LEVEL = /\b(?:junior|jr|mid[- ]level|senior|sr|staff|principal|distinguished|lead)\b\.?\s*/gi;
+const atLevel = (roles) => TRACKS.filter((track) => roles.some((role) => !has(track.roles, role) && has(track.roles, role.replace(LEVEL, '').trim())));
+
+/**
+ * portals.yml after they change the job titles they look for.
+ * shortcut: a word I once suggested for work outside TRACKS stays when that work goes, unless it holds the title itself. Keep which title each word came from if that bothers anyone.
+ * @param {string} source @param {string[]} before @param {string[]} after
+ */
+export function followRoles(source, before, after) {
+  const doc = loadYaml(source);
+  const mine = doc.added_by_hand?.titles ?? [];
+  const kept = atLevel(after);
+  const over = TRACKS.filter((track) => track.roles.some((role) => has(before, role)) && !track.roles.some((role) => has(after, role)) && !kept.includes(track)).flatMap(({ titles }) => titles);
+  const gone = before.filter((role) => !has(after, role) && !kept.some(({ roles }) => has(roles, role)));
+  const stay = readSearch(doc).titles.filter((word) => mine.includes(word) || after.some((role) => finds(word, role)) || !(over.includes(word) || gone.some((role) => finds(word, role) || finds(role, word))));
+  const more = after.filter((role) => !stay.some((word) => finds(word, role))).flatMap(wordsFor);
+  // A word the search leaves out would hide the very job they ask for: "Android" for an Android engineer.
+  const out = doc.title_filter?.negative ?? [];
+  const block = out.filter((word) => after.every(buildTitleFilter({ negative: [word] })));
+  return changeSearch(source, { titles: [...new Set([...stay, ...more])], ...(block.length < out.length && { block }) }, { byHand: false });
+}
+
+const NOT = /\b(?:not|never|no|except|excluding|without|avoid)\b(?! more than)[^,.;]*/gi;
+const REMOTE = /\bremote|\bwfh\b|\bfrom home\b/i;
+const ANYWHERE = ['Worldwide', 'Global']; // how posts say it
+const NAME = /\p{Lu}[\p{L}'-]*(?: (?:(?:de|da|do|del|la|am) )?\p{Lu}[\p{L}'-]*)*/gu;
+const NO_PLACE = /^(?:an?|any|anywhere|at|full|flexible|from|happy|home|hybrid|i|in|no|office|on|on-?site|only|open|or|prefer\w*|remote\w*|the|wfh|will\w*|within|work\w*|yes|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b\s*/i;
+const codes = Array.from({ length: 676 }, (_, i) => String.fromCharCode(65 + Math.floor(i / 26), 65 + (i % 26)));
+const names = new Intl.DisplayNames('en', { type: 'region', fallback: 'none' });
+const STATES = /\b(?:New (?:Jersey|Mexico)|Georgia)\b/gi; // in the US, and each reads like a country
+const COUNTRIES = [...new Set(codes.map((code) => names.of(code)).filter((name) => name && name !== 'Georgia'))];
+const says = (text, place) => new RegExp(`(?<!\\p{L})${place.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\p{L})`, 'iu').test(text);
+
+/** The places a sentence of theirs names. It has no fixed shape, so this goes by capital letters, and by the cities and countries I know. */
+function placesIn(text) {
+  const countries = COUNTRIES.filter((country) => says(text.replace(STATES, ' '), country));
+  const written = (text.match(NAME) ?? []).map((name) => {
+    let rest = countries.reduce((words, country) => words.replace(country, ''), name).trim();
+    while (NO_PLACE.test(rest)) rest = rest.replace(NO_PLACE, '');
+    return rest;
+  });
+  return [...countries, ...citiesIn(text), ...written].filter((name, i, all) => name.length > 1 && !has(all.slice(0, i), name));
+}
+
+/**
+ * portals.yml after they change where they will work. A list left empty would let every place through, so then it stays as it was.
+ * @param {string} source @param {string} before @param {string} after what they said, in their own words @param {string} [home] the country they live in
+ */
+export function followPlaces(source, before, after, home) {
+  const doc = loadYaml(source);
+  const mine = doc.added_by_hand?.places ?? [];
+  const now = readSearch(doc).places;
+  if (!now.length) return source; // the search takes any place
+  const [was, is] = [before, after].map((text) => text.replace(NOT, ' '));
+  const named = placesIn(is);
+  // A post in their own country often names only a city, so the country goes only when they name another one.
+  const gone = (place) => (place === home ? !says(is, home) && named.some((name) => COUNTRIES.includes(name))
+    : ANYWHERE.includes(place) ? REMOTE.test(was) && !REMOTE.test(is) : says(was, place) && !says(is, place) && !named.includes(place));
+  const stay = now.filter((place) => mine.includes(place) || !gone(place));
+  const more = [...named.filter((name) => !says(was, name)), ...(REMOTE.test(is) && !REMOTE.test(was) ? ANYWHERE : [])].filter((name) => !stay.some((place) => says(place, name)));
+  const places = [...stay, ...more];
+  return places.length ? changeSearch(source, { places }, { byHand: false }) : source;
+}

@@ -1,0 +1,175 @@
+/**
+ * What the person does again and again: the kind of job they keep passing on, and how they change what I write.
+ * Seen three times, it is worth one question. Nothing here changes a setting: questions.mjs asks, and only Yes does.
+ */
+import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { readNotes } from '../web/src/lib/you/notes.mjs';
+import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
+import { askClaude } from './claude.mjs';
+import { reasonsToPass } from './corrections.mjs';
+import { flat, inventedNumber } from './grounding.mjs';
+import { readJson, readText, writeWhole } from './kits.mjs';
+import { houseRules, voice } from './person.mjs';
+
+const TIMES = 3;
+const EMPLOYERS = { services_or_consulting: 'services and consulting companies', staffing_firm: 'staffing firms', startup: 'startups', ai_lab: 'AI labs', health_or_biotech: 'health and biotech companies', product_company: 'product companies' };
+const TITLES = ['Founding', 'Staff', 'Principal', 'Lead', 'Manager', 'Architect', 'Consultant', 'Data Scientist', 'Data Engineer', 'Frontend', 'Full Stack', 'Junior', 'Intern'];
+
+/** What a job has that a person may be passing on it for, the narrowest first. `rule` is the line it becomes among their limits. */
+function traitsOf({ company, title, city, read }) {
+  if (!read) return [];
+  const days = read.workplace === 'remote' ? 0 : read.office_days ?? (read.workplace === 'office' ? 5 : 0);
+  return [
+    { id: `company-${company}`, said: `at ${company}`, rule: `No jobs at ${company}`, company },
+    ...[5, 4, 3].filter((n) => days >= n).map((n) => { const words = `${n}${n < 5 ? ' or more' : ''} days in the office`; return { id: `office-${n}`, said: `with ${words}`, rule: `No jobs with ${words}` }; }),
+    ...(EMPLOYERS[read.employer_type] ? [{ id: read.employer_type, said: `at ${EMPLOYERS[read.employer_type]}`, rule: `No jobs at ${EMPLOYERS[read.employer_type]}` }] : []),
+    ...(city && days ? [{ id: `city-${city}`, said: `in ${city}`, rule: `No jobs in ${city}` }] : []),
+    ...TITLES.filter((word) => new RegExp(`\\b${word.replace(' ', '[ -]?')}\\b`, 'i').test(title)).map((word) => ({ id: `title-${word}`, said: `with “${word}” in the title`, rule: `No jobs with “${word}” in the title` })),
+  ];
+}
+
+export const plain = (rule) => rule.trim().replace(/\.$/, '').toLowerCase();
+const readRules = (root) => readNotes(readText(getProfilePath(root)), readText(path.join(root, 'modes', '_profile.md'))).rules;
+
+/** The person's own limit that hides a job, or null. Only a limit I can check without reading: the rest are for whoever scores the job. */
+export function ruler(root = getCallbackRoot()) {
+  const rules = new Set(readRules(root).map(plain));
+  return (job) => traitsOf(job).find((trait) => rules.has(plain(trait.rule)))?.rule ?? null;
+}
+
+/**
+ * What the jobs they passed on share and the rest do not, as rules worth proposing.
+ * One they applied to anyway, or one that most of the list has, says nothing about why they pass.
+ * `explained`: the jobs they gave a reason for. What they said counts there, so I do not guess.
+ * @returns {{ id: string, said: string, rule: string, company?: string, passed: object[], hides: object[] }[]}
+ */
+export function passPatterns(jobs, explained = new Set()) {
+  // I prepare the best ones before they see them, so passing on a job is often skipping its application.
+  const passed = jobs.filter((job) => !job.ids?.some((id) => explained.has(id)) && job.view === 'passed' && !job.avoided && !job.ruled);
+  const kept = jobs.filter((job) => ['best', 'stretch', 'weak'].includes(job.view) && !job.tracked);
+  const applied = jobs.filter((job) => job.tracked && !/^(evaluated|skip|discarded)$/i.test(job.tracked.status));
+  const having = (list, id) => list.filter((job) => traitsOf(job).some((trait) => trait.id === id));
+  const found = [...new Map(passed.flatMap(traitsOf).map((trait) => [trait.id, trait])).values()].map((trait) => ({ ...trait, passed: having(passed, trait.id), hides: having(kept, trait.id) }))
+    .filter(({ id, passed: these, hides }) => these.length >= TIMES && !having(applied, id).length && hides.length / (kept.length || 1) <= these.length / passed.length / 2);
+  // The same jobs say one thing: a second rule for them would ask the same question twice.
+  const said = new Set();
+  return found.sort((a, b) => b.passed.length - a.passed.length).filter(({ passed: these }) => these.some((job) => !said.has(job.id)) && these.forEach((job) => said.add(job.id)) === undefined);
+}
+
+const editsFile = (root) => path.join(root, 'data', 'edits.json');
+const habitsFile = (root) => path.join(root, 'data', 'habits.json');
+
+/** Keep what I wrote beside what they made of it. Saving twice while typing is one edit. `key` names the text: a letter, one answer, one line. */
+export function keepEdit({ key, what, company, before, after }, root = getCallbackRoot()) {
+  if (!before?.trim() || flat(before) === flat(after)) return;
+  const edits = readJson(editsFile(root)) ?? {};
+  const last = edits[key];
+  edits[key] = { what, company, before: last?.after === before ? last.before : before, after, at: new Date().toISOString() };
+  if (flat(edits[key].before) === flat(after)) delete edits[key];
+  writeWhole(editsFile(root), JSON.stringify(edits, null, 1));
+}
+
+const HABITS_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['habits'],
+  properties: { habits: { type: 'array', maxItems: 2, items: {
+    type: 'object', additionalProperties: false, required: ['seen', 'rule', 'examples'],
+    properties: {
+      seen: { type: 'string', description: 'What they did, said to them in one short sentence that starts with "You", such as "You cut the first sentence of three letters."' },
+      rule: { type: 'string', maxLength: 200, description: 'The instruction to follow from now on, as one line for whoever writes for them, about how to write and never about a fact' },
+      examples: { type: 'array', minItems: TIMES, maxItems: 6, items: { type: 'object', additionalProperties: false, required: ['edit', 'before', 'after'], properties: {
+        edit: { type: 'integer', description: 'The number of the edit' }, before: { type: 'string', description: 'The words I wrote that are gone, copied exactly from <before>. Empty when they only added words' }, after: { type: 'string', description: 'The words they put there, copied exactly from <after>. Empty when they only cut words' },
+      } } },
+    },
+  } } },
+};
+const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'habits.md');
+
+const has = (text, words) => flat(text).includes(flat(words));
+/** What is wrong with a habit Claude says it saw, or null. Every example has to be a change they really made: words that went, words that came, or a phrase made shorter or longer. */
+export function wrongHabit({ rule, examples }, edits) {
+  if (new Set(examples.map((e) => e.edit)).size < TIMES) return `"${rule}" needs an example from ${TIMES} different edits. Leave it out if there are not ${TIMES}.`;
+  for (const { edit, before, after } of examples) {
+    const it = edits[edit - 1];
+    if (!it) return `there is no edit ${edit}.`;
+    if (flat(before) === flat(after)) return `the example from edit ${edit} shows no change.`;
+    if (before.trim() && (!has(it.before, before) || (has(it.after, before) && !has(after, before)))) return `"${before}" is not something they took out in edit ${edit}. Copy the words exactly, or drop the example.`;
+    if (after.trim() && (!has(it.after, after) || (has(it.before, after) && !has(before, after)))) return `"${after}" is not something they put in in edit ${edit}. Copy the words exactly, or drop the example.`;
+  }
+  return null;
+}
+
+const LEARN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'engine/learn.mjs');
+/** Put a change to how I write to the engine's own gate, learn.mjs, which refuses a fact, a claim or words from a job post. `said` is null when they have not answered yet. */
+export async function teach(root, change, { quote, said = null }) {
+  const custom = path.join(root, 'modes', '_custom.md');
+  if (!/^## Output Preferences\s*$/m.test(readText(custom))) writeWhole(custom, `${readText(custom).trimEnd()}\n\n## Output Preferences\n`.trimStart());
+  const learn = async (...args) => JSON.parse((await promisify(execFile)(process.execPath, [LEARN, ...args], { env: { ...process.env, CALLBACK_ROOT: root }, timeout: 60_000 })).stdout);
+  const file = path.join(root, 'data', 'learning', 'candidates.json');
+  writeWhole(file, JSON.stringify({ candidates: [{ kind: 'output-pref', change, evidence: { source: 'user-edit', quote: quote.replace(/\s+/g, ' ').trim().slice(0, 400) } }] }));
+  const { pending, candidates: [{ status, reason }] } = await learn('check', file);
+  if (status !== 'ok') return reason === 'duplicate';
+  if (said) await learn('apply', pending, '--accept', '1', '--reply', said);
+  return true;
+}
+
+/** Look for a habit in how they change my words, once there are three new changes. Found ones wait to be asked about. */
+export async function lookForHabits(root = getCallbackRoot(), { ask = askClaude } = {}) {
+  const seen = readJson(habitsFile(root)) ?? { at: '', found: [] };
+  const edits = Object.values(readJson(editsFile(root)) ?? {}).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 12);
+  if (edits.filter((edit) => edit.at > seen.at).length < TIMES) return [];
+  const known = [voice(root), houseRules(root), ...seen.found.map((habit) => `- ${habit.rule}`)].join('\n');
+  const { habits } = await ask({
+    task: 'habits', schema: HABITS_SCHEMA, system: readFileSync(PROMPT, 'utf8'),
+    prompt: `<already_known>\n${known}\n</already_known>\n\n${edits.map((edit, i) => `<edit n="${i + 1}" of="${edit.what}">\n<before>\n${edit.before}\n</before>\n<after>\n${edit.after}\n</after>\n</edit>`).join('\n\n')}`,
+    check: ({ habits: made }) => made.map((habit) => wrongHabit(habit, edits)).find(Boolean) ?? null,
+  });
+  const at = new Date().toISOString();
+  const found = [];
+  for (const { seen: words, rule, examples } of habits) {
+    const habit = { seen: words, rule: rule.replace(/\s+/g, ' ').trim(), at, examples: examples.map(({ edit, before, after }) => ({ company: edits[edit - 1].company, what: edits[edit - 1].what, before, after })) };
+    if (await teach(root, { op: 'add', text: habit.rule }, { quote: examples[0].after.trim() || words })) found.push(habit);
+  }
+  writeWhole(habitsFile(root), JSON.stringify({ ...seen, at, found: [...found, ...seen.found] }, null, 1));
+  return found;
+}
+
+export const habitsFound = (root = getCallbackRoot()) => (readJson(habitsFile(root)) ?? { found: [] }).found;
+
+const LIMITS_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['limits'],
+  properties: { limits: { type: 'array', maxItems: 2, items: { type: 'object', additionalProperties: false, required: ['said', 'rule', 'from'], properties: {
+    said: { type: 'string', maxLength: 80, description: 'What those jobs share, to follow "You passed on three jobs", such as "because of the travel"' },
+    rule: { type: 'string', maxLength: 100, description: 'The limit, starting with "No jobs", such as "No jobs with 5 days in the office" or "No jobs that need regular travel"' },
+    from: { type: 'array', items: { type: 'integer' }, description: 'The numbers of the reasons that say this' },
+  } } } },
+};
+const LIMITS_PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'limits.md');
+
+/** What is wrong with a limit Claude says they keep giving as a reason, or null. */
+export function wrongLimit({ rule, from }, reasons) {
+  if (from.some((n) => !reasons[n - 1])) return `use only the reason numbers 1 to ${reasons.length}.`;
+  if (new Set(from).size < TIMES) return `"${rule}" needs ${TIMES} different reasons behind it. Leave it out if there are not ${TIMES}.`;
+  if (!/^No jobs /.test(rule)) return `"${rule}" has to start with "No jobs".`;
+  return inventedNumber({ 'the limit': rule }, from.map((n) => reasons[n - 1].line).join(' '));
+}
+
+/** Look for one reason behind three jobs they passed on, once there are three new reasons. A found one waits to be asked about. */
+export async function lookForLimits(root = getCallbackRoot(), { ask = askClaude } = {}) {
+  const seen = readJson(habitsFile(root)) ?? {};
+  const reasons = reasonsToPass(root);
+  if (reasons.filter((entry) => entry.at > (seen.limits_at ?? '')).length < TIMES) return [];
+  const { limits } = await ask({
+    task: 'habits', schema: LIMITS_SCHEMA, system: readFileSync(LIMITS_PROMPT, 'utf8'),
+    prompt: `<their_limits>\n${readRules(root).join('\n')}\n</their_limits>\n\n<reasons>\n${reasons.map(({ line, job, company }, i) => `${i + 1}. ${job.title} at ${company}: ${line}`).join('\n')}\n</reasons>`,
+    check: ({ limits: made }) => made.map((limit) => wrongLimit(limit, reasons)).find(Boolean) ?? null,
+  });
+  const found = limits.map(({ said, rule, from }) => ({ said, rule: rule.trim().replace(/\.$/, ''), jobs: [...new Set(from)].map((n) => `${reasons[n - 1].job.title} at ${reasons[n - 1].company}`) }));
+  writeWhole(habitsFile(root), JSON.stringify({ at: '', found: [], ...seen, limits_at: new Date().toISOString(), limits: [...found, ...(seen.limits ?? [])] }, null, 1));
+  return found;
+}
+
+export const limitsFound = (root = getCallbackRoot()) => readJson(habitsFile(root))?.limits ?? [];

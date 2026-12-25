@@ -1,0 +1,453 @@
+#!/usr/bin/env node
+/**
+ * Read every waiting job in data/pipeline.md: sort by title (Haiku), fetch the post, check it is
+ * real, then have Sonnet read it against the user's own rules. Results go to data/job-reads.jsonl.
+ *
+ *   node agent/read-jobs.mjs [--best N | --limit N] [--parallel N] [--again]
+ *
+ * --best chooses the N best titles, and --limit takes the first N as they stand on the list.
+ * --again reads jobs that already have a reading. Safe to stop and run again: finished jobs are skipped.
+ */
+import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { leftPosting } from '../engine/browser-extract.mjs';
+import { loadTrackerRows } from '../engine/company-history.mjs';
+import { boardOfPosting, titleTokens } from '../engine/confirm-at-employer.mjs';
+import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { extractCellUrl } from '../engine/tracker-parse.mjs';
+import { normalizeCompany } from '../engine/tracker-utils.mjs';
+import { detectReposts, parseScanHistory } from '../engine/detect-reposts.mjs';
+import { htmlToText } from '../engine/providers/_html-to-text.mjs';
+import { isRefusal } from '../engine/lib/refusal.mjs';
+import { flagValue, hasFlag, validateFlags } from '../engine/lib/cli-flags.mjs';
+import { classifyLiveness, isClosureEvidence } from '../engine/liveness-core.mjs';
+import { isMainModule } from '../engine/lib/is-main-module.mjs';
+import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
+import { ownersOf } from './boards.mjs';
+import { askClaude, claudeIsAway, inParallel } from './claude.mjs';
+import { boardReader, employerFinder } from './confirm.mjs';
+import { passedBecause } from './corrections.mjs';
+import { inventedNumber, inventedQuote } from './grounding.mjs';
+import { jobId, loadReads, savePost, saveRead } from './job-reads.mjs';
+import { readText } from './kits.mjs';
+import { marketRules } from './market.mjs';
+import { findOwners } from './owners.mjs';
+import { isNew, yearsWords } from '../web/src/lib/you/start.mjs';
+import { experienceOf, history, readProfile, underMinimum, wherePerson } from './person.mjs';
+import { KEEP_OUT, refusesSoftware } from './refused.mjs';
+import { fitScore } from './score.mjs';
+import { postSigns, saysPosted } from './signs.mjs';
+import { boardFacts } from './sources.mjs';
+import { workRights } from './sponsor.mjs';
+import { isJobBoard, judge, loadKnown, ownPage } from './trust.mjs';
+import { sayWhy } from './work.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const CODE_ROOT = path.dirname(HERE);
+const TITLES_AT_ONCE = 40;
+/** The most posts one look reads, the best of what it found: each one is a call to Claude, and a search can find thousands. */
+export const A_LOOK = 40;
+/** As many titles as one call can weigh. The newest go first. */
+const TITLES_IN_ALL = 3_000;
+const POST_CAP = 24_000;
+/** After this many readings in a row that failed, the rest would fail too. */
+const IN_A_ROW = 5;
+export const KEEPS_FAILING = 'I stopped, because Claude kept failing. What I finished is saved, so try again later.';
+/** This failure is about Claude or this computer, whatever the post. */
+const beyondThePost = (err) => claudeIsAway(err) || err.offline || err.syscall;
+// The parts of modes/_profile.md that decide fit. The rest is for writing CVs and letters.
+const PROFILE_SECTIONS = ['Your Target Roles', 'Your Natural Level & Company-Stage Calibration', 'Dealbreakers (hard no)', 'Companies They Want', 'Your Location Policy'];
+
+const nullable = (type) => ({ type: [type, 'null'] });
+const quoted = { type: 'object', additionalProperties: false, required: ['what', 'quote'], properties: { what: { type: 'string' }, quote: nullable('string') } };
+const rating = { type: 'number', minimum: 1, maximum: 5 };
+
+const READ_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['one_job', 'company', 'title', 'title_in_post', 'summary', 'employer_named', 'employer_type', 'legal_name', 'open_to_them', 'permit', 'permit_says', 'workplace', 'office_days', 'city', 'min_years', 'pay',
+    'closes_on', 'must_have', 'missing', 'dealbreakers', 'no_real_opening', 'asks_for_money', 'off_platform_contact', 'aimed_at_ai', 'scam_sign', 'other_employer', 'ask_first', 'fit', 'top_reason', 'top_worry'],
+  properties: {
+    one_job: { type: 'boolean', description: 'True when this is the post of one job and says what the work is. False for a list of jobs, a company page, a careers home page, an application form with no description, a bare title, a cookie notice, an article or a sign-in page' },
+    company: { type: 'string' }, title: { type: 'string', description: 'The job title as the employer writes it, with nothing added' },
+    title_in_post: { type: ['string', 'null'], description: 'The title inside the post, only when it names a different job or level from the listing. Otherwise null' }, summary: { type: 'string' },
+    employer_named: { type: 'boolean' },
+    employer_type: { enum: ['ai_lab', 'startup', 'product_company', 'health_or_biotech', 'services_or_consulting', 'staffing_firm', 'other', 'unclear'] },
+    legal_name: { type: ['string', 'null'], description: 'The full legal name of the employer, when the post gives one that is more than `company` with "Inc" or "Ltd" behind it, copied exactly. Null otherwise' },
+    open_to_them: { enum: ['yes', 'no', 'unclear'], description: 'Whether someone living where the engineer lives can hold this job' },
+    permit: { type: ['string', 'null'], description: 'The sentence of the post about who may legally do this job, copied exactly: visa sponsorship offered or refused, the right to work people must already have, or a limit to citizens, permanent residents, or people whom an export or clearance rule allows. The one that limits most goes first. When a new visa and the transfer of one are treated differently in sentences that stand together, copy both. Help with moving house is not one. Null when it says nothing of the kind' },
+    permit_says: { enum: ['helps', 'refuses', 'asks', null], description: 'helps: `permit` offers sponsorship, even if only for some roles. refuses: it will not sponsor, or takes only citizens, permanent residents or people whom an export or clearance rule allows. asks: it only says that people need the right to work there, or that an export rule may apply. Null when `permit` is null' },
+    workplace: { enum: ['remote', 'hybrid', 'office', 'unstated'] },
+    office_days: nullable('number'), city: nullable('string'), min_years: nullable('number'), pay: nullable('string'),
+    closes_on: { type: ['string', 'null'], description: 'YYYY-MM-DD' },
+    must_have: { type: 'array', maxItems: 8, items: { type: 'string' }, description: 'What the post demands and the engineer has' },
+    missing: { type: 'array', maxItems: 6, items: { type: 'string' }, description: 'What the post demands and the engineer has not shown' },
+    dealbreakers: { type: 'array', items: quoted },
+    no_real_opening: nullable('string'), asks_for_money: nullable('string'), off_platform_contact: nullable('string'),
+    aimed_at_ai: nullable('string'),
+    scam_sign: { type: ['string', 'null'], description: 'The one passage, copied exactly from the post, that shows a stranger could be after the applicant rather than hiring them. It wants something an employer has no business wanting at this stage: their money, accounts, codes, identity or bank papers, original certificates, a bond, weeks of unpaid work, software run on their computer, or other people brought in. Or it skips what a real employer does: an interview in person or by voice, or pay that fits the work. Null when there is none. A warning about scams, a paid trial, a short take-home task, checks after an offer, and words about the product itself are not signs' },
+    other_employer: { type: ['string', 'null'], description: 'The exact words that describe a different company as the employer, when the post was copied from somebody else and their name was left in. Null for a parent company, a brand of the same group, a client, a partner or a product' },
+    ask_first: { type: 'array', maxItems: 3, items: { type: 'string' } },
+    fit: { type: 'object', additionalProperties: false, required: ['work', 'skills', 'level', 'place', 'company'], properties: { work: rating, skills: rating, level: rating, place: rating, company: rating } },
+    top_reason: { type: 'string' }, top_worry: { type: 'string' },
+  },
+};
+
+const SORT_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['drop'],
+  properties: { drop: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['n', 'why'], properties: { n: { type: 'integer' }, why: { type: 'string' } } } } },
+};
+
+/** What is wrong with a reading, in words the model can act on, or null. */
+export function checkRead(read, post, notes) {
+  const { summary, top_reason, top_worry } = read;
+  return inventedQuote([read.no_real_opening, read.asks_for_money, read.off_platform_contact, read.aimed_at_ai, read.scam_sign, read.other_employer, read.permit, ...read.dealbreakers.map((d) => d.quote)], post)
+    ?? inventedNumber({ summary, top_reason, top_worry }, `${post} ${notes}`) ?? inventedNumber({ pay: read.pay ?? '' }, post);
+}
+
+export function profileNotes(root = getCallbackRoot()) {
+  const brief = readFileSync(path.join(root, 'modes', '_brief.md'), 'utf8');
+  const profile = readFileSync(path.join(root, 'modes', '_profile.md'), 'utf8');
+  const sections = profile.split(/^(?=## )/m).filter((s) => PROFILE_SECTIONS.includes(s.match(/^## (.+)/)?.[1].trim()));
+  return [brief, sections.join('\n'), passedBecause(root), `## Work visas\n\n${workRights(readProfile().location)}`, `## Their CV\n\n${history(root)}`].filter(Boolean).join('\n\n');
+}
+
+export function waitingJobs(pipeline) {
+  const seen = new Set();
+  const jobs = [];
+  for (const line of pipeline.split('\n')) {
+    if (!line.startsWith('- [ ] ')) continue;
+    const [url, company = '', title = '', ...rest] = line.slice(6).split('|').map((cell) => cell.trim());
+    const id = jobId(url);
+    if (!/^https?:\/\//.test(url) || seen.has(id)) continue;
+    seen.add(id);
+    const posted = rest.find((cell) => cell.startsWith('posted:'))?.slice(7).trim() ?? null;
+    const place = rest[0] && !/^(posted|trust|note|rank|sal|yrs|closes):/.test(rest[0]) ? rest[0] : '';
+    jobs.push({ id, url, company, title, place, posted });
+  }
+  return jobs;
+}
+
+/** How many posts I found and no look has read yet. */
+export function leftToRead(root) {
+  const reads = loadReads(root);
+  return waitingJobs(readText(path.join(root, 'data', 'pipeline.md'))).filter(({ id }) => !reads.has(id)).length;
+}
+
+/** Jobs already in the tracker that never went through the waiting list. */
+function trackedJobs(rows) {
+  return rows.map((row) => ({ url: extractCellUrl(row.url), company: row.company, title: row.role, posted: row.notes?.match(/posted: (\d{4}-\d{2}-\d{2})/)?.[1] ?? null }))
+    .filter((job) => job.url).map((job) => ({ id: jobId(job.url), place: '', ...job }));
+}
+
+/** A page that would not open, or a reading that failed, gets another chance on a later run. */
+const TRIES = 3;
+export const worthAnotherTry = (read) => read.state === 'unread' && (read.tries ?? 1) < TRIES;
+
+const run = (script, args) => new Promise((resolve) => {
+  execFile(process.execPath, [...KEEP_OUT, path.join(CODE_ROOT, script), ...args], { cwd: getCallbackRoot(), maxBuffer: 8e6, timeout: 60_000 },
+    (err, stdout, stderr) => resolve({ code: err ? err.code ?? 1 : 0, stdout: String(stdout), stderr: String(stderr) }));
+});
+
+/** Oracle's hiring pages draw the post after they load, from a public address on the same site. This reads that address. */
+export async function oraclePost(url, get = fetch) {
+  const { origin, hostname, pathname } = new URL(url);
+  const [, site, id] = pathname.match(/\/sites\/([\w-]+)\/(?:job|requisitions\/preview)\/(\d+)/) ?? [];
+  if (!id || !/\.oraclecloud(?:\d{2})?\.com$/.test(hostname)) return null;
+  try {
+    const res = await get(`${origin}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=ById;Id=%22${id}%22,siteNumber=${site}`, { headers: { 'user-agent': DEFAULT_USER_AGENT }, redirect: 'error', signal: AbortSignal.timeout(30_000) });
+    if (isRefusal(res)) return { refused: true };
+    const { items } = res.ok ? await res.json() : {};
+    if (items?.length === 0) return { closed: "The employer's own hiring system no longer has it" };
+    const [post] = items ?? [];
+    const body = ['ExternalDescriptionStr', 'ExternalResponsibilitiesStr', 'ExternalQualificationsStr', 'CorporateDescriptionStr'].map((part) => htmlToText(post?.[part] ?? '').trim()).filter(Boolean);
+    return body.length ? { text: [post.Title, post.PrimaryLocation, ...body].filter(Boolean).join('\n\n').slice(0, POST_CAP), posted: post.ExternalPostedStartDate?.slice(0, 10) } : null;
+  } catch {
+    return null; // the browser gets its turn
+  }
+}
+
+/** The day the employer first put a post up, from its own hiring system. The list I found it on may give the day it was copied. */
+export async function firstPosted(url, { facts = boardFacts, list = boardReader() } = {}) {
+  const said = (await facts(url))?.posted;
+  if (said) return said;
+  // Some systems, Keka and Darwinbox among them, give the date only on the list of all their jobs.
+  const jobs = isJobBoard(url) ? null : await list(boardOfPosting(url) || url, '');
+  const postedAt = jobs?.find?.((job) => jobId(job.url) === jobId(url))?.postedAt;
+  return postedAt ? new Date(postedAt).toISOString().slice(0, 10) : null;
+}
+
+/** The day a hiring system prints above its own post. The list of all their jobs has the same day, and can take half a minute to come. */
+const dayAbove = (text) => text.slice(0, 600).match(/^Posted: (\d{4}-\d{2}-\d{2})$/m)?.[1];
+
+/** An employer's feed can still hand out a post whose own words say it is over. */
+export const saysClosed = (url, bodyText) => isClosureEvidence(classifyLiveness({ status: 200, requestedUrl: url, finalUrl: url, bodyText }));
+
+const MOVED = 'Its link now opens another page of theirs, so it has closed or moved';
+const TOO_SHORT = 60;
+/** How much of a title's own words a page repeats, from 0 to 1. */
+const repeats = (title, text) => { const words = titleTokens(title).filter((word) => word.length > 2); return words.length ? words.filter((word) => text.toLowerCase().includes(word)).length / words.length : 1; };
+/** A page that never mentions the job, or has only its title and a button, describes no job: a form, a cookie notice, a list. */
+export const describes = (text, title) => text.split(/\s+/).length >= TOO_SHORT && repeats(title, text) >= 0.25;
+
+/** Whether a link to one job ended on another page: the list above it, or one that has lost the job's number and title. */
+export function leftFor(from, to, text, title) {
+  if (!URL.canParse(to ?? '')) return false;
+  const [asked, landed] = [from, to].map((url) => new URL(url));
+  const above = asked.hostname === landed.hostname && asked.pathname !== landed.pathname && asked.pathname.startsWith(landed.pathname.replace(/\/*$/, '/'));
+  return above || (leftPosting(from, to) && repeats(title, text) < 0.5);
+}
+
+/** On some sites these links open the careers home page, and the job is at the same address under /us/en. On others they are the real ones. */
+const GLOBAL_COPY = '/global/en/job/';
+
+/**
+ * What a job's link gives today: `text`, or why there is none. `url` is the address that works when the link itself no longer does.
+ * @returns {Promise<{ text?: string, posted?: string | null, url?: string, closed?: string, refused?: boolean, empty?: boolean }>}
+ */
+export async function fetchPost(url, title = '', look = openPost) {
+  if (refusesSoftware(url)) return { refused: true };
+  const post = await look(url);
+  if (post.seen) return seenOnly(url, post, title);
+  if (!post.text) return post;
+  if (leftFor(url, post.at, post.text, title)) {
+    const there = url.replace(GLOBAL_COPY, '/us/en/job/');
+    if (there === url) return { closed: MOVED };
+    const copy = await fetchPost(there, title, look);
+    return copy.text ? { ...copy, url: there } : copy;
+  }
+  if (saysClosed(url, post.text)) return { closed: "The post says it has closed" };
+  return describes(post.text, title) ? { text: post.text, posted: post.posted ?? dayAbove(post.text) ?? await firstPosted(post.at ?? url) } : { empty: true };
+}
+
+const GONE = /not found|(?:can ?not|can.t|could ?n.t) find|no longer|does ?n.t exist|\b404\b/i;
+/** The reader found no post, only a page: one that says the job is gone, or a post it missed. A page this long arrives with its middle cut out ("…"), so that is no post. */
+async function seenOnly(url, { seen, at }, title) {
+  if (leftFor(url, at, seen, title) && GONE.test(seen)) return { closed: MOVED };
+  return describes(seen, title) && !seen.includes('\n…\n') ? { text: seen, posted: await firstPosted(at ?? url) } : {};
+}
+
+/** The employer's API first, a hidden browser second. A site that says no is not asked a second way. */
+async function openPost(url) {
+  const oracle = await oraclePost(url);
+  if (oracle) return oracle;
+  const api = await run('engine/fetch-jd.mjs', [url]);
+  if (api.code === 0 && api.stdout.trim()) return { text: api.stdout };
+  if (api.code === 3) return { closed: 'The employer says it is closed' };
+  if (api.code === 5) return { refused: true };
+  const page = await run('engine/browser-extract.mjs', [url, '--max-chars', String(POST_CAP)]);
+  try {
+    const { text, closed, code, url: at, body_text: seen } = JSON.parse(page.stdout || page.stderr);
+    if (code === 'access_blocked' || code === 'bot_challenge') return { refused: true };
+    if (closed || code === 'unavailable') return { closed: 'The page says it is closed' };
+    if (text || seen) return { ...(text ? { text } : { seen }), at };
+  } catch {
+    // no readable page: reported below
+  }
+  return {};
+}
+
+const words = (title) => String(title).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+const LEGAL = /[\s,]+(?:inc|llc|ltd|limited|gmbh|ag|se|pvt|private limited|pvt\.? ltd)\.?$/i;
+
+/** One line for each opening, however many cities or boards it is on. The newest copy stays. */
+export function oneEach(jobs) {
+  const best = new Map();
+  for (const job of jobs) {
+    const key = `${normalizeCompany(job.company.replace(LEGAL, ''))}|${words(job.title)}`;
+    if (!best.has(key) || String(job.posted ?? '') > String(best.get(key).posted ?? '')) best.set(key, job);
+  }
+  return [...best.values()];
+}
+
+/** The openings worth reading, best first, chosen by title, employer, place and age. */
+export async function choose(jobs, { work, place, ...them }, { ask = askClaude, limit = A_LOOK } = {}) {
+  const { best } = await ask({
+    task: 'first_pick', system: readFileSync(path.join(HERE, 'prompts', 'first-pick.md'), 'utf8'),
+    schema: { type: 'object', additionalProperties: false, required: ['best'], properties: { best: { type: 'array', maxItems: limit, items: { type: 'integer' } } } },
+    prompt: `They want: ${work}\nWhere: ${place}\nExperience: ${isNew(them) ? 'a new graduate' : yearsWords(them)}\nReturn up to ${limit} numbers, best first.\n\n${jobs.map((job, i) => `${i + 1}. ${job.title} | ${job.company} | ${job.place || 'place not given'} | ${job.posted ? `${Math.max(0, Math.floor((Date.now() - Date.parse(job.posted)) / 864e5))} days ago` : 'no date'}`).join('\n')}`,
+    check: ({ best: made }) => (made.some((n) => n < 1 || n > jobs.length) ? `use only the numbers 1 to ${jobs.length}.` : new Set(made).size < made.length ? 'a number is there twice.' : null),
+  });
+  return best.map((n) => jobs[n - 1]);
+}
+
+/** What one look reads: jobs already in the tracker, then the best titles. The rest stay on the waiting list, for the next look. */
+export async function bestToRead({ tracked = [], waiting }, limit, options) {
+  if (tracked.length + waiting.length <= limit) return [...tracked, ...waiting];
+  const own = tracked.slice(0, limit);
+  if (own.length === limit) return own;
+  const { target_roles: roles, compensation } = readProfile();
+  const newest = oneEach(waiting).sort((a, b) => String(b.posted ?? '').localeCompare(String(a.posted ?? ''))).slice(0, TITLES_IN_ALL);
+  return [...own, ...await choose(newest, { work: (roles?.primary ?? []).join(', '), place: compensation?.location_flexibility ?? wherePerson().country, ...experienceOf() }, { ...options, limit: limit - own.length })];
+}
+
+async function sortTitles(jobs, notes) {
+  const system = `${forCountry('sort-titles.md', wherePerson().country)}\n${engineer(notes)}`;
+  const batches = [];
+  for (let i = 0; i < jobs.length; i += TITLES_AT_ONCE) batches.push(jobs.slice(i, i + TITLES_AT_ONCE));
+  const dropped = new Map();
+  await inParallel(batches, 4, async (batch) => {
+    const { drop } = await askClaude({
+      task: 'sort_titles', system, schema: SORT_SCHEMA,
+      prompt: `Which of these should be dropped?\n\n${batch.map((j, i) => `${i + 1}. ${j.title} | ${j.company} | ${j.place || 'place not given'}`).join('\n')}`,
+      check: (data) => (data.drop.some((d) => d.n < 1 || d.n > batch.length) ? `use only the numbers 1 to ${batch.length}.` : null),
+    });
+    for (const { n, why } of drop) dropped.set(batch[n - 1].id, why);
+  });
+  return dropped;
+}
+
+function repostCounts(root) {
+  const counts = new Map();
+  let history;
+  try {
+    history = readFileSync(path.join(root, 'data', 'scan-history.tsv'), 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return counts;
+    throw err;
+  }
+  for (const { appearances } of detectReposts(parseScanHistory(history))) {
+    for (const { url } of appearances) counts.set(jobId(url), appearances.length);
+  }
+  return counts;
+}
+
+/** Have Claude read one post. The place rule and the score are worked out here, not by Claude. */
+export async function readPost(job, text, { country = wherePerson().country, system = readerPrompt(country), notes, ask = askClaude }) {
+  const clean = text.slice(0, POST_CAP);
+  const read = await ask({
+    task: 'read_job', system: `${system}\n${engineer(notes)}`, schema: READ_SCHEMA, check: (data) => checkRead(data, clean, notes),
+    prompt: `Company: ${job.company}\nTitle: ${job.title}\nPlace on the listing: ${job.place || 'not given'}\nPosted: ${job.posted ?? 'not given'}\n\n<post>\n${clean}\n</post>`,
+  });
+  read.pay_below_floor = underMinimum(read.pay);
+  if (read.legal_name && inventedQuote([read.legal_name], clean)) read.legal_name = null; // the name on the listing, or one it knew: not worth a second reading
+  if (read.open_to_them === 'no' && !read.dealbreakers.length) read.dealbreakers.push({ what: `It is not open to people ${country ? `in ${country}` : 'where you live'}`, quote: null });
+  return { read, score: fitScore(read) };
+}
+
+const engineer = (notes) => `<engineer>\n${notes}\n</engineer>`;
+const forCountry = (prompt, country) => readFileSync(path.join(HERE, 'prompts', prompt), 'utf8').replaceAll('{country}', country || 'their own country');
+export const readerPrompt = (country) => `${forCountry('read-job.md', country)}\n\n${marketRules('study')}`;
+
+const REFUSED = "This site does not let me read it. Paste the text of the post and I will read that";
+
+/** What the code finds in a post without Claude: the words that speak against it, and the date it gives itself. */
+export const factsIn = (text, job) => ({ signs: postSigns(text, job), says_posted: saysPosted(text) });
+
+/** What one run needs to read jobs: whose pages are whose, and the engine's search for an employer's own post. */
+export function jobReader(root, { ask, open = fetchPost, find, askSite } = {}) {
+  find ??= employerFinder(root, { open });
+  const reads = loadReads(root);
+  const notes = profileNotes(root);
+  const reposts = repostCounts(root);
+  const known = loadKnown(root);
+  const { country } = wherePerson(root);
+  const system = readerPrompt(country);
+  const save = (entry) => { reads.set(entry.id, entry); saveRead(entry, root); return entry; };
+  const failing = []; // the readings that failed since the last good one
+  /** Whose page a link is on. When its address leaves a doubt, the employer's own site is asked, once for each board. */
+  const whose = async (url, company, post) => {
+    const page = ownPage(url, company, { ...known, post: () => post });
+    if (page.own || !page.why) return page;
+    await findOwners([{ url, company }], { root, ...(askSite && { askSite }) });
+    known.owners = loadKnown(root).owners;
+    return ownPage(url, company, { ...known, post: () => post });
+  };
+  /** Read one job and keep what was learned. `pasted` is the post's text when I have it, and `reading` is an earlier reading that still holds. */
+  return async function readJob(job, { pasted = null, reading = null, step = () => {} } = {}) {
+    const now = () => new Date().toISOString();
+    step('Opening the post');
+    let post = pasted ? { text: pasted } : await open(job.url, job.title);
+    let entry = { ...job, at: job.at ?? now(), ...(!pasted && post.text && { opened: now() }), ...(post.url && { url: post.url, listed: job.listed ?? job.url }), posted: post.posted ?? job.posted, reposts: reposts.get(job.id) ?? 1 };
+    let page = post.closed ? null : await whose(entry.url, job.company, post.text);
+    if (job.company && job.title && (page ? !page.own : ownPage(job.url, job.company, known).jobBoard)) {
+      step(`Looking for this job on ${ownersOf(job.company)} own site`);
+      const theirs = await find({ ...job, place: [job.place, reading?.read.city].filter(Boolean).join(' ') }, post.text ?? null);
+      if (theirs.url) {
+        const other = jobId(theirs.url) !== job.id; // the employer may list the very post I have
+        if (other) save({ ...job, at: now(), state: 'dropped', why: "The employer's own post took its place", to: jobId(theirs.url) });
+        entry = { ...entry, id: jobId(theirs.url), url: theirs.url, place: theirs.place || job.place, posted: theirs.posted ?? null, listed: job.listed ?? job.url, opened: now() };
+        const before = reads.get(entry.id);
+        if (other && (before?.state === 'read' || before?.state === 'closed')) return save({ ...before, listed: entry.listed });
+        post = { text: theirs.text ?? post.text };
+        page = await whose(entry.url, job.company, post.text);
+      } else {
+        entry = { ...entry, not_found: theirs.why, looked: now() };
+        if (theirs.closed) post = { closed: theirs.why };
+      }
+    }
+    let result;
+    if (post.closed) {
+      result = { state: 'closed', trust: { verdict: 'closed', reasons: [post.closed] } };
+    } else if (!post.text) {
+      result = { state: 'unread', why: post.refused ? REFUSED : post.empty ? "The page does not describe the job" : 'The page could not be read', empty: post.empty };
+    } else {
+      Object.assign(entry, factsIn(post.text, entry)); // from the raw text: savePost takes out what a person cannot see, and that is where a trick would be
+      const text = savePost(entry.id, post.text, root);
+      step('Reading the post');
+      try {
+        const { read, score } = reading ?? await readPost(entry, text, { country, system, notes, ask });
+        failing.length = 0;
+        result = read.one_job === false ? { state: 'unread', why: 'The page is not one job post', empty: true, tries: TRIES } : { state: 'read', read, score };
+      } catch (err) {
+        if (beyondThePost(err)) throw err;
+        if (failing.push(entry.id) >= IN_A_ROW) {
+          for (const id of failing) if (reads.get(id)?.state === 'unread') save({ ...reads.get(id), tries: 0 }); // it was not the posts
+          throw new Error(KEEPS_FAILING, { cause: err });
+        }
+        result = { state: 'unread', why: err.message };
+      }
+    }
+    const before = reads.get(entry.id);
+    entry = { ...entry, ...(before?.said && { said: before.said, said_of: before.said_of }), ...result, ...(result.state === 'unread' && !result.tries && { tries: (before?.tries ?? (before ? 1 : 0)) + 1 }) };
+    const company = entry.read?.company || job.company;
+    if (entry.state !== 'closed' && company !== job.company) page = await whose(entry.url, company, post.text);
+    return save({ ...entry, trust: entry.state === 'closed' ? entry.trust : judge(entry, { company, page }) });
+  };
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const usage = 'Usage: node agent/read-jobs.mjs [--best N | --limit N] [--parallel N] [--again] [--picked]';
+  validateFlags(args, ['--best', '--limit', '--parallel', '--again', '--picked', '--help'], usage, { valueFlags: ['--best', '--limit', '--parallel'], requireOperand: true, rejectPositionals: true });
+  if (hasFlag(args, '--help')) {
+    console.log(usage);
+    return;
+  }
+  const root = getCallbackRoot();
+  const reads = loadReads(root);
+  const notes = profileNotes(root);
+  const again = hasFlag(args, '--again');
+  const waiting = waitingJobs(readText(path.join(root, 'data', 'pipeline.md')));
+  const listed = new Set(waiting.map((job) => job.id));
+  const toRead = (job) => again || !reads.has(job.id) || worthAnotherTry(reads.get(job.id));
+  const tracked = trackedJobs(loadTrackerRows(root).rows).filter((job) => !listed.has(job.id) && toRead(job));
+  const open = waiting.filter(toRead);
+  const orStop = (err) => { throw beyondThePost(err) ? err : new Error(KEEPS_FAILING, { cause: err }); };
+  const best = flagValue(args, '--best');
+  const jobs = best ? await bestToRead({ tracked, waiting: open }, Number(best)).catch(orStop) : [...tracked, ...open].slice(0, Number(flagValue(args, '--limit') ?? Infinity));
+  console.log(`${jobs.length} of ${tracked.length + open.length} jobs to read`);
+  const at = () => new Date().toISOString();
+
+  // `--picked`: the titles were chosen a moment ago, so none of them is judged twice.
+  const dropped = hasFlag(args, '--picked') ? new Map() : await sortTitles(jobs, notes).catch(orStop);
+  for (const job of jobs) if (dropped.has(job.id)) saveRead({ ...job, at: at(), state: 'dropped', why: dropped.get(job.id) }, root);
+  const keep = jobs.filter((job) => !dropped.has(job.id));
+  console.log(`${dropped.size} dropped by title, ${keep.length} to read in full`);
+
+  const readJob = jobReader(root);
+  let done = 0;
+  await inParallel(keep, Number(flagValue(args, '--parallel') ?? 6), async (job) => {
+    console.log(`reading | ${job.company} | ${job.title}`);
+    const result = await readJob(job);
+    done += 1;
+    console.log(`${done}/${keep.length} ${result.state} ${result.score ?? ''} ${result.trust.verdict} | ${job.company} | ${job.title}`);
+  });
+}
+
+if (isMainModule(import.meta.url)) {
+  main().catch(sayWhy);
+}

@@ -1,0 +1,186 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, oneEach, oraclePost, readPost, saysClosed, waitingJobs, worthAnotherTry } from '../../agent/read-jobs.mjs';
+import { fitScore, fitWords, mostAgainst, scoreChange } from '../../agent/score.mjs';
+import { closingWords, pastClosing } from '../../agent/trust.mjs';
+
+const fit = (n) => ({ work: n, skills: n, level: n, place: n, company: n });
+const read = (over = {}) => ({ summary: 'You would build agents.', top_reason: 'You built 6 agents.', top_worry: 'It asks for 7 years.', dealbreakers: [], no_real_opening: null, asks_for_money: null, off_platform_contact: null, aimed_at_ai: null, scam_sign: null, other_employer: null, ...over });
+
+test('the score is the weighted ratings, and a dealbreaker caps it', () => {
+  assert.equal(fitScore({ fit: fit(4), dealbreakers: [], pay_below_floor: false }), 4);
+  assert.deepEqual([4.5, 4, 3.9, 3, 2.9].map(fitWords), ['Excellent match', 'Strong match', 'Weaker match', 'Weaker match', 'Not a match'], 'under 4.0 is never called good');
+  assert.equal(fitScore({ fit: fit(4), dealbreakers: [], pay_below_floor: true }), 3.5);
+  assert.equal(fitScore({ fit: fit(5), dealbreakers: [{ what: 'PhD' }], pay_below_floor: false }), 2.5);
+  assert.equal(fitScore({ fit: fit(5), dealbreakers: [], pay_below_floor: false, legitimacy: { tier: 'Suspicious' } }), 2.5, 'a scam is no match, however well it reads');
+  assert.throws(() => fitScore({ fit: { ...fit(4), work: 9 }, dealbreakers: [] }), /work/);
+});
+
+test('a changed score names what moved it, and the same score says nothing', () => {
+  const post = { score: 4.6, fit: fit(4.6), dealbreakers: [] };
+  const fit_why = { work: 'You would build agents every day.', skills: 'They want four years of Go, and I found none in your history.', level: 'It is one level below yours.', place: 'It is in Pune.', company: 'It is a bank.' };
+  const study = (over) => ({ score: 4.1, fit: fit(4.6), dealbreakers: [], fit_why, ...over });
+  const why = (over) => scoreChange(post, study(over)).why;
+  assert.equal(scoreChange(post, { ...post }), null);
+  assert.equal(scoreChange(post, null), null, 'not studied yet');
+  assert.equal(scoreChange(post, study()).words, 'I gave this 4.6 when I had read only the post, and I give it 4.1 after I studied it.');
+  assert.equal(why({ fit: { ...fit(4.6), skills: 2, place: 4 } }), fit_why.skills);
+  assert.equal(why({ score: 4.7, fit: { ...fit(4.6), work: 5, company: 4 } }), `The work counts for more now. ${fit_why.work}`, 'a part that rose says so first, because its sentence can still name what is missing');
+  assert.equal(scoreChange({ ...post, pay_below_floor: true }, study({ score: 4.9 })).why, null, 'no part rose');
+  assert.equal(why({ score: 2.5, dealbreakers: [{ what: 'It asks for a PhD.' }] }), 'It asks for a PhD.');
+  assert.equal(why({ pay_below_floor: true }), 'The pay is lower than you want.');
+  assert.equal(why({ fit_why: undefined, fit: { ...fit(4.6), skills: 2 }, needs: [{ need: 'Python', importance: 'must', match: 'strong', proof: 'x' }, { need: 'Go', importance: 'must', match: 'none', proof: null }] }), 'Go: I found nothing in your history that shows it.', 'an older study has no sentence for each part');
+  assert.equal(why({ fit_why: undefined, fit: { ...fit(4.6), level: 2 } }), null);
+});
+
+test('the catch of a job is what takes the most from its score', () => {
+  const fit_why = { work: 'w', skills: 's', level: 'l', place: 'p', company: 'c' };
+  const at = (work, skills, level, place, company) => mostAgainst({ fit: { work, skills, level, place, company }, fit_why });
+  assert.deepEqual([at(4.5, 3, 4, 1, 4), at(5, 4, 3, 5, 4), at(4, 4, 4, 5, 3.5), at(5, 5, 5, 5, 5)], ['p', 'l', 'w', null]);
+  assert.equal(mostAgainst({ fit: fit(5), fit_why, dealbreakers: [{ what: 'It asks for a PhD.' }] }), 'It asks for a PhD.');
+});
+
+test('a reading may only quote the post and use numbers from the post or the notes', async () => {
+  const post = 'We need 7 years of Python. Office: 3 days.\nIt’s in “Pune”.';
+  assert.equal(checkRead(read(), post, '6 agents'), null);
+  assert.match(checkRead(read(), post, 'agents'), /number 6/);
+  assert.match(checkRead(read({ asks_for_money: 'Pay a deposit' }), post, '6 agents'), /not in the post/);
+  assert.match(checkRead(read({ permit: 'We sponsor visas' }), post, '6 agents'), /not in the post/, 'what a post says about a work permit is shown in its own words');
+  assert.equal(checkRead(read({ legal_name: 'Lumen Laboratories Corp.' }), post, '6 agents'), null, 'a legal name the post does not have is dropped later, and costs no second reading');
+  assert.equal((await readPost({ company: 'Lumen Labs', title: 'Engineer' }, post, { country: 'India', system: '', notes: '6 agents', ask: async () => read({ fit: fit(4), legal_name: 'Lumen Laboratories Corp.' }) })).read.legal_name, null);
+  assert.equal(checkRead(read({ no_real_opening: 'It\'s in "Pune"' }), post, '6 agents'), null);
+});
+
+test('waiting jobs: only open rows, once each, with place and date', () => {
+  const jobs = waitingJobs([
+    '- [ ] https://a.com/1 | Acme | AI Engineer | Pune | posted: 2026-12-01',
+    '- [ ] https://a.com/1?utm_source=x | Acme | AI Engineer | Pune',
+    '- [x] https://a.com/2 | Acme | Done',
+    '- [ ] https://a.com/3 | Acme | No place | posted: 2026-12-02',
+    '- [ ] local:jds/x.md | Acme | Local',
+  ].join('\n'));
+  assert.deepEqual(jobs.map((j) => [j.title, j.place, j.posted]), [['AI Engineer', 'Pune', '2026-12-01'], ['No place', '', '2026-12-02']]);
+});
+
+test('one opening is read once, however many cities it is posted in, and only from the list', async () => {
+  const jobs = oneEach([
+    { url: 'https://a.example/1', company: 'Mock Metals Inc.', title: 'ML Engineer', posted: '2026-12-01' }, { url: 'https://a.example/2', company: 'Mock Metals', title: 'ML  engineer', posted: '2026-12-20' },
+    { url: 'https://b.example/1', company: 'Other', title: 'ML Engineer', posted: null },
+  ]);
+  assert.deepEqual(jobs.map((job) => job.url), ['https://a.example/2', 'https://b.example/1']);
+  let check;
+  const best = await choose(jobs, { work: 'AI', place: 'Remote', years: 4 }, { ask: async (request) => { check = request.check; return { best: [2, 1] }; } });
+  assert.deepEqual(best.map((job) => job.company), ['Other', 'Mock Metals']);
+  assert.match(check({ best: [3] }), /1 to 2/);
+  assert.match(check({ best: [1, 1] }), /twice/);
+});
+
+test('a look reads the best titles of all that wait, never the first on the list, and leaves the rest', async () => {
+  const waiting = Array.from({ length: 90 }, (_, i) => ({ url: `https://a.example/${i}`, company: `Mock ${i}`, title: 'ML Engineer', posted: null }));
+  const tracked = [{ url: 'https://b.example/1', company: 'Applied', title: 'ML Engineer' }];
+  const asked = [];
+  const ask = async ({ prompt, schema }) => { asked.push(prompt); return { best: Array.from({ length: schema.properties.best.maxItems }, (_, i) => 90 - i) }; };
+  const jobs = await bestToRead({ tracked, waiting }, 40, { ask });
+  assert.deepEqual([jobs.length, jobs[0].company, jobs[1].company, asked.length], [40, 'Applied', 'Mock 89', 1]);
+  assert.match(asked[0], /^90\. ML Engineer/m, 'every title is weighed');
+  assert.equal((await bestToRead({ tracked, waiting: waiting.slice(0, 39) }, 40, { ask })).length, 40);
+  assert.equal(asked.length, 1, 'and few enough need no choosing');
+});
+
+test('sites that refuse software are never opened by it', async () => {
+  for (const url of ['https://in.linkedin.com/jobs/view/1', 'https://www.naukri.com/job-1', 'https://cutshort.io/job/1', 'https://hiring.cafe/job/1', 'https://hiringcafe.com/job/1']) assert.deepEqual(await fetchPost(url), { refused: true });
+});
+
+test('a post that would not open is tried three times', () => {
+  assert.deepEqual([{ state: 'unread' }, { state: 'unread', tries: 2 }, { state: 'unread', tries: 3 }, { state: 'read' }, { state: 'closed' }].map(worthAnotherTry), [true, true, false, false, false]);
+});
+
+test("a post on Oracle's hiring site is read from the address the page itself uses", async () => {
+  const asked = [];
+  const get = (item) => async (url) => { asked.push(url); return { ok: true, json: async () => ({ items: item ? [item] : [] }) }; };
+  const url = 'https://acme.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/2108';
+  const text = await oraclePost(url, get({ Title: 'AI Lead', PrimaryLocation: 'Bengaluru, India', ExternalPostedStartDate: '2026-12-12T00:00:00+00:00', ExternalDescriptionStr: '<p>Build agents.</p><ul><li>In Python</li></ul>' }));
+  assert.match(text.text, /^AI Lead\n\nBengaluru, India\n\nBuild agents\./);
+  assert.match(asked[0], /^https:\/\/acme\.fa\.us2\.oraclecloud\.com\/hcmRestApi\/.*Id=%222108%22,siteNumber=CX_1001$/);
+  assert.equal(text.posted, '2026-12-12');
+  assert.match((await oraclePost(url, get(null))).closed, /no longer has it/);
+  assert.deepEqual(await oraclePost(url, async () => ({ ok: false, status: 403 })), { refused: true }, 'a hiring system that says no is not opened another way');
+  assert.equal(await oraclePost(url, get({ Title: 'Data Scientist' })), null, 'a job with no description is left to the page itself');
+  assert.equal(await oraclePost('https://oraclecloud.com.evil.test/sites/CX_1/job/1', get({ Title: 'x' })), null);
+  assert.equal(asked.length, 3);
+});
+
+test('a page that lost the job is closed, and one that never mentions it describes nothing', () => {
+  const list = 'https://acme.example/apply/jobs';
+  assert.equal(leftFor(`${list}/details/VIkDf4enjx`, list, 'Search Applied AI Engineer Remote', 'Applied AI Engineer'), true, 'the list above it');
+  assert.equal(leftFor('https://acme.example/global/en/job/R-293966/Data-Scientist', 'https://acme.example/us/en', 'Explore job openings and careers', 'Data Scientist'), true);
+  assert.equal(leftFor('https://acme.example/jobs/293966', 'https://acme.example/careers/data-scientist', 'Data Scientist, Pune', 'Data Scientist'), false, 'a new address for the same job');
+  assert.equal(leftFor(list, list, '', 'x'), false);
+  const words = 'You will build and run models with a small team that ships every week. '.repeat(6);
+  assert.equal(describes(`Data Scientist\n${words}`, 'Lead Data Scientist'), true);
+  assert.equal(describes(`All open roles. First name. Email. ${words}`, 'AI Analyst'), false);
+  assert.equal(describes('Data Scientist, Pune. Apply now', 'Data Scientist'), false);
+});
+
+test("the day a post was put up comes from the employer's own hiring system", async () => {
+  const url = 'https://acme.keka.com/careers/jobdetails/88375';
+  const board = async (address) => (/^https:\/\/acme\.keka\.com/.test(address) ? [{ url: 'https://acme.keka.com/careers/jobdetails/1', postedAt: Date.UTC(2026, 0, 1) }, { url, postedAt: Date.UTC(2026, 8, 14) }] : null);
+  const nothing = async () => ({ company: null, posted: null });
+  assert.equal(await firstPosted(url, { facts: async () => ({ posted: '2025-06-25' }), list: () => assert.fail('the post itself gave it') }), '2025-06-25');
+  assert.equal(await firstPosted(url, { facts: nothing, list: board }), '2026-09-14', 'the list of all their jobs has it');
+  assert.equal(await firstPosted('https://acme.com/jobs/1', { facts: async () => null, list: board }), null);
+  assert.equal(await firstPosted('https://himalayas.app/companies/acme/jobs/1', { facts: nothing, list: () => assert.fail("a job board gives the day it was copied") }), null);
+});
+
+test('a post that says it is over is closed, even when the employer still hands it out', () => {
+  const url = 'https://jobs.acme.com/1';
+  const post = 'Lead AI Engineer\nBengaluru\n\nNo longer accepting applications.\n\nYou would build agents for a team of eight, with your own choice of tools and models.';
+  assert.equal(saysClosed(url, post), true);
+  assert.equal(saysClosed(url, post.replace('No longer accepting applications.', 'We are no longer accepting applications from staffing agencies.')), false);
+});
+
+test('a closing date that has passed asks for a look, and never softens a worse verdict', () => {
+  const fine = { verdict: 'verified', reasons: ['Open'] };
+  assert.equal(pastClosing(fine, '2026-01-10', '2026-01-10'), fine, 'the last day still counts');
+  assert.equal(pastClosing(fine, 'soon', '2026-01-10'), fine);
+  assert.deepEqual(pastClosing(fine, '2026-01-09', '2026-01-10'), { verdict: 'check', reasons: ['Its closing date was 9 January, though the page was still up'] });
+  assert.equal(pastClosing({ verdict: 'check', reasons: ['Old'] }, '2026-01-09', '2026-01-10').reasons.length, 2);
+  assert.equal(pastClosing({ verdict: 'fake', reasons: ['Money'] }, '2026-01-09', '2026-01-10').verdict, 'fake');
+});
+
+test('a last day within the week is said in words, and any other is left out', () => {
+  const said = (day) => closingWords(day, '2026-01-07');
+  assert.deepEqual(['2026-01-07', '2026-01-08', '2026-01-11'].map(said), ['Closes today', 'Closes tomorrow', 'Closes on Sunday']);
+  assert.deepEqual(['2026-01-06', '2026-01-14', null, 'soon'].map(said), [null, null, null, null]);
+});
+
+test('sites that refuse software are left for the person to open', async () => {
+  const began = Date.now();
+  assert.deepEqual(await fetchPost('https://in.linkedin.com/jobs/view/1'), { refused: true });
+  assert.ok(Date.now() - began < 100, 'nothing was started to read it');
+});
+
+test('a link that leads to the careers home page is tried at its other address before the job counts as closed', async () => {
+  const post = `AI Engineer. ${'We build agents that settle claims. '.repeat(20)}`;
+  const home = `Search our jobs. ${'Life here, benefits and teams. '.repeat(20)}`;
+  const site = (pages) => async (url) => pages[new URL(url).pathname.split('/')[1]] ?? {};
+  const at = (region) => `https://careers.acme.com/${region}/en`;
+  const link = `${at('global')}/job/R174269/AI-Engineer`;
+  const real = await fetchPost(link, 'AI Engineer', site({ global: { text: post, at: link }, us: { text: home, at: at('global') } }));
+  assert.deepEqual([Boolean(real.text), real.url], [true, undefined], 'this employer uses /global/en itself');
+  const moved = await fetchPost(link, 'AI Engineer', site({ global: { text: home, at: at('us') }, us: { text: post, at: `${at('us')}/job/R174269/AI-Engineer` } }));
+  assert.equal(moved.url, `${at('us')}/job/R174269/AI-Engineer`);
+  assert.ok((await fetchPost(link, 'AI Engineer', site({ global: { text: home, at: at('us') }, us: { closed: 'Gone' } }))).closed);
+  assert.deepEqual(await fetchPost(link, 'AI Engineer', site({ global: { text: home, at: at('us') } })), {}, 'not being able to look is not proof that it closed');
+});
+
+test('a page where no post was found is closed when it says so, read when the post is there, and otherwise left for another try', async () => {
+  const link = 'https://apply.example.com/j/1B3A632586';
+  const page = (seen, at = link) => () => ({ seen, at });
+  const post = `AI Engineer\n${'You build the search that hospitals use every day. '.repeat(12)}`;
+  assert.ok((await fetchPost(link, 'AI Engineer', page('Page not found.\nWe cannot find this page.', 'https://apply.example.com/oops'))).closed);
+  assert.equal((await fetchPost(link, 'AI Engineer', page(post))).text, post);
+  assert.equal((await fetchPost(link, 'AI Engineer', () => ({ text: `Job type: Full time\nPosted: 2026-12-10\n\n${post}`, at: link }))).posted, '2026-12-10', 'the day above the post needs no second look');
+  assert.deepEqual(await fetchPost(link, 'AI Engineer', page(`${post}\n…\n${post}`)), {}, 'half a post could hide the line that rules it out');
+  assert.deepEqual(await fetchPost(link, 'AI Engineer', page('Checking your browser', 'https://apply.example.com/check')), {}, 'a bot check says nothing about the job');
+});

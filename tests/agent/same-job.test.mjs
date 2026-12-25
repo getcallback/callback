@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { nameBook } from '../../agent/companies.mjs';
+import { aboutPermit, bestFirst, viewOf } from '../../agent/jobs.mjs';
+import { quality } from '../../agent/quality.mjs';
+import { openings, plainTitle, titleKey } from '../../agent/same-job.mjs';
+
+const keyOf = nameBook([], ['Acme', 'Acme Technologies', 'Globex']);
+const words = (from, count = 60) => Array.from({ length: count }, (_, i) => `word${from + i}`).join(' ');
+/** Each listing is [url, title, post, company, city]; the answer is how they fall into openings. */
+const sort = (...rows) => {
+  const listings = rows.map(([url, listed, , company = 'Acme', city = null], i) => ({ id: String(i), url: `https://${url}`, listed, company, city }));
+  return openings(listings, { keyOf, post: (id) => rows[Number(id)][2] ?? null }).map((group) => group.map(({ id }) => Number(id)).sort()).sort();
+};
+
+test('one job written two ways is one opening', () => {
+  assert.deepEqual(sort(
+    ['acme.wd1.myworkdayjobs.com/jobs/Sr-AI-Engineer_R123456', 'Sr. AI Engineer (m/f/d)', words(0)],
+    ['careers.acme.com/job/R123456?utm_source=x', 'Senior AI Engineer - Bangalore, India', words(500), 'Acme Technologies', 'Bengaluru'],
+    ['himalayas.app/companies/acme/jobs/senior-ai-engineer', 'AI Engineer, Senior (Remote)', words(0, 58)],
+  ), [[0, 1, 2]]);
+});
+
+test('levels, teams and other companies stay apart', () => {
+  const text = words(0);
+  assert.deepEqual(sort(
+    ['jobs.lever.co/acme/1', 'Data Scientist II', text], ['jobs.lever.co/acme/2', 'Data Scientist III', text],
+    ['jobs.lever.co/acme/3', 'Senior Data Scientist', text], ['jobs.lever.co/globex/4', 'Data Scientist II', text, 'Globex'],
+  ), [[0], [1], [2], [3]], 'the same text never joins two levels or two companies');
+  assert.deepEqual(sort(['jobs.lever.co/acme/1', 'AI Engineer', words(0)], ['jobs.lever.co/acme/2', 'AI Engineer', words(30)]), [[0], [1]], 'one title for two teams on one site');
+  assert.deepEqual(sort(['a.com/x', 'AI Engineer', words(0), 'Acme', 'Pune'], ['b.com/x', 'AI Engineer', words(50), 'Acme', 'Chennai']), [[0], [1]], 'two cities and two texts');
+});
+
+test('two requisitions with one text are one row', () => {
+  assert.deepEqual(sort(['jobs.lever.co/acme/1', 'AI Engineer (R14403)', words(0)], ['jobs.lever.co/acme/2', 'AI Engineer (R14407)', words(0)]), [[0, 1]]);
+});
+
+test('a title says what the job is, and nothing about where or how it was read', () => {
+  assert.deepEqual(plainTitle('Data Scientist (the post body says Senior Data Scientist)'), { title: 'Data Scientist', called: 'Senior Data Scientist' });
+  assert.deepEqual(plainTitle('Research Engineer (Post-Training)'), { title: 'Research Engineer (Post-Training)', called: null });
+  assert.equal(titleKey('Full-Stack Engineer, 5 to 8 years'), titleKey('Fullstack Engineer'));
+  assert.notEqual(titleKey('C++ Engineer'), titleKey('C Engineer'));
+});
+
+test('a company is one company under its longer names, and only when the short one is known', () => {
+  const book = nameBook([{ name: 'Lumen', also: [] }], ['Lumen Technologies India Pvt Ltd', 'Scopic', 'scopicsoftware', 'Adept Labs', 'Mondelēz', 'Mondelez']);
+  assert.equal(book('Lumen Technologies India Pvt Ltd'), book('Lumen'));
+  assert.equal(book('scopicsoftware'), book('Scopic'));
+  assert.equal(book('Mondelēz'), book('Mondelez'));
+  assert.notEqual(book('Adept Labs'), book('Adept'));
+});
+
+test('help with moving house is not what a post says about a work permit', () => {
+  const [move, visa] = ['We offer relocation assistance to new employees', 'We sponsor visas and pay for relocation'];
+  assert.deepEqual([move, visa, null, undefined].map(aboutPermit), [null, visa, null, undefined]);
+});
+
+test('of two jobs that fit the same, the better one leads and the reason is said', () => {
+  const job = (over = {}, read = {}) => ({ score: 4.2, ageDays: 20, trust: { verdict: 'verified' }, read: { employer_named: true, employer_type: 'startup', must_have: ['Python'], missing: [], pay: null, ...read }, ...over });
+  const [fresh, plain, services, old] = [job({ ageDays: 2 }), job(), job({}, { employer_type: 'services_or_consulting' }), job({ ageDays: 300 })].map((entry) => quality(entry, null));
+  assert.ok(fresh.order === plain.order && fresh.up > plain.up, 'good signs never lift a job over a better score');
+  assert.ok(plain.order > services.order && plain.order > old.order);
+  assert.deepEqual([quality(job({ signs: [{ kind: 'recruiter' }] }), null), quality(job({ signs: [{ kind: 'bond' }] }), null)].map(({ aside, note }) => [aside, note]), [[true, 'Recruiter’s ad'], [true, 'Warning in the post']]);
+  assert.equal(viewOf({ ...job(), tracked: null, state: 'read', quality: quality(job({ signs: [{ kind: 'pool' }] }), null) }), 'weak');
+  const refuses = job({}, { permit_says: 'refuses' });
+  assert.deepEqual([quality({ ...refuses, visa: { name: 'Canada' } }, null).aside, quality(refuses, null).aside], [true, false], 'a limit counts only for someone who needs a sponsor there');
+  assert.equal(quality(job(), null).note, null);
+  const [knows, nobody] = [['Noor Ashby'], []].map((known) => quality({ ...job(), known }, null));
+  assert.deepEqual([knows.up - nobody.up, knows.order], [1, nobody.order], 'someone they know there decides between equals only');
+  const named = (id, score, over = {}) => { const entry = job({ score, ...over }); return { id, ...entry, quality: quality(entry, null) }; };
+  const list = [named('older', 4.1, { ageDays: 300 }), named('plain', 4), named('doubted', 4, { trust: { verdict: 'check' } }), named('fresh', 4, { ageDays: 1 })];
+  assert.deepEqual(list.sort(bestFirst).map(({ id }) => id), ['older', 'fresh', 'plain', 'doubted'], 'the list is in the order of the scores it shows');
+  const titled = (title, score, above) => { const entry = job({ title, score }); return { title, ...entry, quality: quality(entry, null, above) }; };
+  const order = (above) => [titled('Senior Backend Engineer', 4, above), titled('Member of Technical Staff', 4, above), titled('Staff Backend Engineer', 4, above), titled('Backend Engineer', 4.1, above)].sort(bestFirst).map(({ title }) => title);
+  assert.deepEqual(order(true), ['Backend Engineer', 'Staff Backend Engineer', 'Senior Backend Engineer', 'Member of Technical Staff'], 'at their level first, among equal scores');
+  assert.equal(order(false)[1], 'Senior Backend Engineer', 'nobody else is steered by the title');
+});

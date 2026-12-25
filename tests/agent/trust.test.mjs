@@ -1,0 +1,112 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { checkedBoards, whoseBoard } from '../../agent/boards.mjs';
+import { jobId, saveRead } from '../../agent/job-reads.mjs';
+import { loadJobs, viewOf } from '../../agent/jobs.mjs';
+import { saveKit } from '../../agent/kits.mjs';
+import { askTheirSite, findOwners } from '../../agent/owners.mjs';
+import { factsIn } from '../../agent/read-jobs.mjs';
+import { correctJob, judge, loadKnown, ownPage, signsOf, trustVerdict } from '../../agent/trust.mjs';
+import { BAD, HONEST } from './posts.mjs';
+
+const NOW = new Date('2026-12-24T12:00:00');
+
+/** What the app says about a made-up post, asking the company's made-up site when the address leaves a doubt. */
+async function verdictOf(t, { url, company, title = 'AI Engineer', text, pages = {}, reader = {} }) {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const open = async (address) => { const at = address.replace(/\/$/, ''); if (!pages[at]) throw new Error('no such page'); return { bytes: pages[at], url: at }; };
+  const pageNow = () => ownPage(url, company, { ...loadKnown(root), post: () => text });
+  if (!pageNow().own) await findOwners([{ url, company }], { root, askSite: (link, name) => askTheirSite(link, name, { open, draw: async () => '' }) });
+  const job = { url, company, title };
+  return judge({ ...job, at: NOW.toISOString(), posted: '2026-12-20', state: 'read', read: { employer_named: true, ...reader }, ...factsIn(text, job) }, { company, page: pageNow(), now: NOW });
+}
+
+test('no bad post is ever Verified, though the reader notices almost nothing', async (t) => {
+  for (const post of BAD) {
+    const { verdict, reasons } = await verdictOf(t, post);
+    const wanted = post.want.split(' or ').includes(verdict);
+    assert.ok(wanted, `${post.n}, ${post.kind}: ${verdict}, not ${post.want}. ${reasons.join('. ')}`);
+  }
+});
+
+test('an honest post stays Verified, however odd its page looks', async (t) => {
+  for (const post of HONEST) {
+    const { verdict, reasons } = await verdictOf(t, post);
+    assert.equal(verdict, 'verified', `${post.n}, ${post.kind}: ${reasons.join('. ')}`);
+  }
+});
+
+const facts = { url: 'https://acme.com/jobs/1', company: 'Acme', page: { own: true, by: 'domain' }, opened: '2026-12-24T07:00:00', ageDays: 5, reposts: 1, read: true, employerNamed: true };
+test('Verified says what was checked and when, and everything against a job is said', () => {
+  assert.deepEqual(trustVerdict(facts), { verdict: 'verified', reasons: ["The page opened on 24 December, on Acme's own site, and I found no warning signs"] });
+  const money = [{ kind: 'money', quote: 'pay 500' }];
+  for (const [over, verdict, reason] of [
+    [{ ageDays: 90 }, 'check', /an old post/], [{ ageDays: null }, 'check', /gives no date/], [{ page: { own: false } }, 'check', /own hiring page/], [{ opened: null }, 'check', /have not opened/], [{ closed: 'Gone' }, 'closed', /Gone/],
+    [{ url: 'https://acme.com/careers' }, 'check', /all their jobs/], [{ signs: money }, 'fake', /pay 500/],
+    [{ elsewhere: money }, 'check', /Another copy/], [{ elsewhere: money, page: { own: false } }, 'fake', /Another copy/],
+  ]) {
+    const said = trustVerdict({ ...facts, ...over });
+    assert.equal(said.verdict, verdict, JSON.stringify(over));
+    assert.match(said.reasons[0], reason);
+  }
+});
+
+test('what Claude quotes counts as much as what the code finds, and is said once', () => {
+  const kinds = (read, signs) => signsOf({ read, signs }).map(({ kind }) => kind);
+  assert.deepEqual(kinds({ asks_for_money: 'Pay a fee', scam_sign: 'Pay a fee' }, [{ kind: 'money', quote: 'Pay a fee' }]), ['money']);
+  assert.deepEqual(kinds({ scam_sign: 'Odd', off_platform_contact: 'Text me on WhatsApp' }), ['whatsapp']);
+  assert.deepEqual(kinds({ scam_sign: 'Odd' }), ['scam']);
+  assert.deepEqual(kinds({ employer_type: 'staffing_firm' }), ['recruiter']);
+});
+
+test("only the employer's own page counts as theirs", () => {
+  const known = { checked: new Map([['gs.com', ['Goldman Sachs']]]), owners: {} };
+  const own = (url, company) => ownPage(url, company, known).own;
+  for (const [url, company] of [['https://jobs.ashbyhq.com/acme/1', 'Acme'], ['https://careers.acme.com/1', 'Acme'], ['https://www.acme.co.in/jobs', 'Acme'], ['https://higher.gs.com/roles/1', 'Goldman Sachs'], ['https://www.jobs.abbott/1', 'Abbott'], ['https://acme.wd5.myworkdayjobs.com/x/job/1', 'Acme Robotics']]) assert.equal(own(url, company), true, url);
+  for (const [url, company] of [['https://forms.gle/x', 'Acme'], ['https://acme.jobs-portal.xyz/1', 'Acme'], ['https://wa.me/91', 'Acme'], ['not a link', 'Acme'], ['https://acmehq.com/careers', 'Acme'], ['https://jobs.ashbyhq.com/acme/1', '']]) assert.equal(own(url, company), false, url);
+  const boards = ['https://hiringcafe.com/job/x', 'https://hiring.cafe/job/x', 'https://www.naukri.com/1', 'https://cutshort.io/job/x', 'https://wellfound.com/jobs/1', 'https://www.foundit.in/job/x', 'https://de.indeed.com/viewjob?jk=1', 'https://www.glassdoor.co.in/job/x', 'https://himalayas.app/companies/acme/jobs/x', 'https://jobs.lever.co/jobgether/1', 'https://uplers.com/x', 'https://www.workatastartup.com/jobs/1'];
+  for (const url of boards) for (const company of ['Acme', new URL(url).hostname.split('.').at(-2)]) assert.equal(own(url, company), false, `${url} is a job board, whoever it says is hiring`);
+  assert.equal(own('https://job-boards.greenhouse.io/gleanwork/jobs/1', 'Glean'), false);
+  assert.equal(whoseBoard('https://job-boards.greenhouse.io/gleanwork/jobs/1', 'Glean', { checked: checkedBoards(), owners: {} }).by, 'list', 'an employer Callback comes with has a checked board');
+  assert.match(whoseBoard('https://jobs.ashbyhq.com/desk/1', 'Acme', known).why, /called "desk", and nothing I found links the two/);
+});
+
+test("a study's doubt, the person's own word and a warning in another copy each take the badge down", (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const url = 'https://acme.com/jobs/ai-engineer-1204';
+  const entry = { id: jobId(url), url, company: 'Acme', title: 'AI Engineer', at: NOW.toISOString(), posted: '2026-12-20', state: 'read', score: 4.5, signs: [], read: { employer_named: true, must_have: ['Python'], missing: [] } };
+  saveRead(entry, root);
+  const now = () => { const [job, ...rest] = loadJobs(root, { now: NOW }); assert.equal(rest.length, 0); return [job.trust.verdict, viewOf(job), job.trust.reasons[0]]; };
+  assert.deepEqual(now().slice(0, 2), ['verified', 'best']);
+
+  writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-12-24 | Acme | AI Engineer | 4.5/5 | Evaluated |  | [001](reports/001.md) |  | ${url} |\n`);
+  const study = (doubt) => { saveKit('001', { url, evaluation: { legitimacy: { tier: doubt ? 'Suspicious' : 'High Confidence', signals: [], doubt } } }, root); return now(); };
+  assert.equal(study(null)[0], 'verified');
+  for (const about of ['employer', 'closed']) assert.deepEqual(study({ about, what: 'Nobody by that name is registered there.' }).toSpliced(1, 1), ['check', 'Nobody by that name is registered there']);
+  study(null);
+
+  const { ids } = loadJobs(root, { now: NOW })[0];
+  for (const [said, verdict, view] of [['closed', 'closed', 'closed'], ['not_real', 'fake', 'fake'], ['not_them', 'check', 'weak'], [null, 'verified', 'best']]) {
+    correctJob(ids, said, root);
+    assert.deepEqual(now().slice(0, 2), [verdict, view], String(said));
+  }
+  assert.throws(() => correctJob(ids, 'constructor', root), /do not know/);
+
+  const copy = 'https://himalayas.app/companies/acme/jobs/ai-engineer';
+  saveRead({ ...entry, id: jobId(copy), url: copy, signs: [{ kind: 'money', quote: 'Pay ₹500' }] }, root);
+  const [verdict, view, reason] = now();
+  assert.deepEqual([verdict, view], ['check', 'best'], 'the job on their own page is still real');
+  assert.match(reason, /Another copy.*Pay ₹500/);
+});
+
+test('a post on a site that refuses software is for the person to open, whatever an old reading said', () => {
+  const page = ownPage('https://in.linkedin.com/jobs/view/4000000001', 'Acme', { checked: new Map(), owners: {} });
+  const entry = { url: 'https://in.linkedin.com/jobs/view/4000000001', state: 'read', at: NOW.toISOString(), opened: NOW.toISOString(), trust: { verdict: 'verified', reasons: [] }, read: { employer_named: true } };
+  assert.deepEqual(judge(entry, { company: 'Acme', page, now: NOW }), { verdict: 'check', reasons: ["LinkedIn does not let me read it, so I cannot check it is still open. Open it yourself before you spend time on it"] });
+});

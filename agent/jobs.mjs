@@ -1,0 +1,228 @@
+/**
+ * Every job as the app shows it: the waiting list, what the agent read, and the tracker, joined
+ * into one record per opening. The files stay the source of truth; this only reads them.
+ */
+import path from 'node:path';
+import { loadTrackerRows } from '../engine/company-history.mjs';
+import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { extractCellUrl, parseScore, soleMarkdownLink } from '../engine/tracker-parse.mjs';
+import { findBlacklistEntry, parseBlacklist } from '../engine/scan.mjs';
+import { canonicalCountryName } from '../engine/providers/_country.mjs';
+import { locationNameVariants } from '../engine/providers/_location-names.mjs';
+import { normalizeCompany } from '../engine/tracker-utils.mjs';
+import { CITY, companyKey, companyRatings, loadNameBook } from './companies.mjs';
+import { corrector } from './corrections.mjs';
+import { ruler } from './habits.mjs';
+import { jobId, loadPost, loadReads } from './job-reads.mjs';
+import { loadKit, readText, studyDoubt } from './kits.mjs';
+import { knownByJob } from './network.mjs';
+import { profileSections, readProfile, underMinimum, wherePerson } from './person.mjs';
+import { isAboveSenior, quality } from './quality.mjs';
+import { employerKey, hostOf, numberInUrl, openings, plainTitle, titleKey } from './same-job.mjs';
+import { fitScore, fitWords, mostAgainst, scoreChange, WORTH_APPLYING } from './score.mjs';
+import { visaNeeded } from './sponsor.mjs';
+import { ageOf, closingWords, judge, loadKnown, openedOn, ownPage, pastClosing, saidOf, signsOf } from './trust.mjs';
+
+/** Above this many years asked for, a job is a stretch for most people two levels below it. */
+const STRETCH_YEARS_OVER = 1.5;
+/** A job asking for more years loses points for it, so the stretch list starts lower. */
+const GOOD_STRETCH = 3.5;
+
+/** Links the user passed on: rows of the waiting list ticked off without a report number. */
+export function passedIds(pipeline) {
+  const ids = new Set();
+  for (const line of pipeline.split('\n')) {
+    const url = line.match(/^- \[x\] (https?:\/\/\S+|local:jds\/\S+)/)?.[1];
+    if (url) ids.add(jobId(url));
+  }
+  return ids;
+}
+
+/** Whether they avoid a job's company, under any of its names or by its website: the list the engine skips when it looks for jobs. */
+export function avoider(blacklist, keyOf = normalizeCompany) {
+  const rows = parseBlacklist(blacklist);
+  const names = new Set([...rows.values()].filter(({ scope }) => scope !== 'domain').map(({ company }) => keyOf(company)));
+  return (company, url) => names.has(keyOf(company)) || Boolean(findBlacklistEntry(rows, company, url));
+}
+
+/** Tracker rows by link, and by company and title for a job whose tracked link is on no list. */
+function trackerByJob(rows, openingKey, listed) {
+  const byJob = new Map();
+  for (const row of rows) {
+    const url = extractCellUrl(row.url) || '';
+    const report = soleMarkdownLink(row.report)?.text ?? row.report?.match(/\[(\d+)\]/)?.[1];
+    const entry = { n: String(row.num), report: report ? String(Number.parseInt(report, 10)) : null, status: row.status, score: parseScore(row.score), date: row.date, url };
+    if (!url || !listed.has(jobId(url))) byJob.set(openingKey({ company: row.company, title: row.role }), entry);
+    if (url) byJob.set(jobId(url), entry);
+  }
+  return byJob;
+}
+
+/** A post put up after the last one ended is a new opening, though the company and title are the same. */
+const ENDED = /^(rejected|discarded|skip|hired)$/i;
+const UNDER_WAY = /^(applied|responded|assessment|interview|offer|hired)$/i;
+const sameOpening = (row, post) => (row && !(row.url && ENDED.test(row.status) && String(post.posted ?? '') > row.date) ? row : null);
+
+/** "Neon (listed as Databricks)" is a note about the listing, not part of the name. */
+const LEGAL_FORM = /[\s,]+(?:incorporated|inc|corporation|limited|ltd|llc|llp|plc|gmbh|(?:pvt|private|pte|pty)\.?(?:\s+(?:ltd|limited))?|b\.?v)\.?$/i;
+/** The name people use: without a note on the listing, the legal form or a last full stop, which would end a sentence twice. */
+export const plainName = (company) => String(company).replace(/\s*\((?:also )?(?:listed|hiring|recruiting|for|via)\b[^)]*\)/gi, '').replace(LEGAL_FORM, '').trim().replace(/\.$/, '') || company;
+
+/** Posts use a city's old name as often as its new one. */
+export const cityName = (city) => city?.replace(/\s*\([^()]*\)/g, '').trim().replace(/\bBangalore\b/gi, 'Bengaluru').replace(/\bGurgaon\b/gi, 'Gurugram') || null;
+/** The cities the list can be narrowed to, each under every name a post may use for it. */
+export const placeFilters = (root) => wherePerson(root).cities.map(cityName).map((name) => ({ name, words: locationNameVariants(name).map((word) => word.toLowerCase()) }));
+const anyOf = new Intl.ListFormat('en-GB', { type: 'disjunction' });
+const parts = (city) => (city ? city.split(/\s*(?:[/;]|\bor\b)\s*/i).filter(Boolean) : []);
+/** A comma parts two cities, and not a city from its state: `known` holds the names other jobs use for a city. */
+const citiesOf = (city, known) => parts(city).flatMap((part) => part.split(/\s*,\s*/).reduce((cities, name) => {
+  if (!cities.length || known.has(name.toLowerCase()) || CITY.test(name)) return [...cities, name];
+  return [...cities.slice(0, -1), `${cities.at(-1)}, ${name}`];
+}, []));
+
+const NO_PLACE = 'Place not given';
+function placeOf(read, given, home) {
+  const listed = given?.split(/\s*,\s*/).filter((part) => !/^(unavailable|[A-Z]{2})$/i.test(part)).join(', '); // iCIMS writes "Gurgaon, UNAVAILABLE, IN, India"
+  if (!read) return listed || NO_PLACE;
+  const city = cityName(read.city);
+  const days = read.office_days ? `${read.office_days} ${read.office_days === 1 ? 'day' : 'days'} in the office` : null;
+  if (read.workplace === 'remote') return city && !/remote/i.test(city) && canonicalCountryName(city) !== canonicalCountryName(home) ? `Remote, ${city}` : 'Remote';
+  if (read.workplace === 'hybrid') return [city, days ?? 'hybrid'].filter(Boolean).join(', ');
+  if (read.workplace === 'office') return [city, days ?? 'in the office'].filter(Boolean).join(', ');
+  return city || listed || NO_PLACE;
+}
+
+/** What the post says about a work permit. An older reading put help with moving house there too. */
+export const aboutPermit = (permit) => (/relocat/i.test(permit) && !/visa|permit|sponsor|immigration|authori[sz]|legal|citizen|right to work/i.test(permit) ? null : permit);
+
+const TRUST_ORDER = { verified: 0, check: 1, fake: 2, closed: 3 };
+
+/** The copy to show: the employer's own link, then the one that can be trusted most, then the newest. */
+function bestCopy(copies) {
+  const order = (a, b) => b.own - a.own || TRUST_ORDER[a.trust.verdict] - TRUST_ORDER[b.trust.verdict] || Boolean(b.tracked) - Boolean(a.tracked) || String(b.posted ?? '').localeCompare(String(a.posted ?? ''));
+  const [first, ...others] = [...copies].sort(order);
+  // The employer closed it. A copy put up on another site after that is a new opening.
+  const again = first.trust.verdict === 'closed' ? others.find((copy) => copy.trust.verdict !== 'closed' && String(copy.posted ?? '') > first.foundAt.slice(0, 10)) : null;
+  return again ?? first;
+}
+
+/** Every listing of one opening, as one job, with what the tracker knows from any of them. */
+function asOneJob(copies, cityNames) {
+  const kept = bestCopy(copies);
+  const own = kept.posted && kept.ageDays !== null ? kept : copies.find((copy) => copy.ageDays !== null) ?? kept;
+  // Tracked twice: an application on its way counts most, then the newest word on it.
+  const rows = [kept, ...copies].map((copy) => copy.tracked).filter(Boolean).sort((x, y) => UNDER_WAY.test(y.status) - UNDER_WAY.test(x.status) || y.date.localeCompare(x.date));
+  const tracked = sameOpening(rows[0], kept);
+  const score = tracked?.score ?? kept.score;
+  const cities = [...new Set(copies.flatMap((copy) => citiesOf(copy.city, cityNames)))];
+  const seats = new Set(copies.filter((copy) => copy.trust.verdict !== 'closed' && hostOf(copy.url) === hostOf(kept.url)).map((copy) => numberInUrl(copy.url) || copy.id));
+  return {
+    ...kept, tracked, score, words: score === null ? null : fitWords(score), ids: [...new Set([kept.id, ...copies.flatMap((copy) => copy.ids)])], copies: copies.length, seats: Math.max(1, seats.size),
+    place: cities.length > 1 && !/^remote$/i.test(kept.place) ? `${/^remote/i.test(kept.place) ? 'Remote, ' : ''}${anyOf.format(cities.slice(0, 3))}` : kept.place,
+    posted: own.ageDays === null ? null : own.posted, ageDays: own.ageDays, trust: verdictWith(kept, copies),
+    passed: tracked ? /^skip$/i.test(tracked.status) : copies.some((copy) => copy.passed), ruled: copies.map((copy) => copy.ruled).find(Boolean) ?? null, let_go: copies.some((copy) => copy.let_go),
+  };
+}
+
+/** The verdict on the copy shown, with what the other copies warn about. A recruiter's or a CV collector's copy says nothing about the employer's own. */
+function verdictWith(kept, copies) {
+  const known = new Set(kept.signs.map(({ kind }) => kind));
+  const elsewhere = [...new Map(copies.filter((copy) => copy !== kept).flatMap((copy) => copy.signs).filter(({ kind }) => !known.has(kind) && !/^(?:recruiter|pool)$/.test(kind)).map((sign) => [sign.kind, sign])).values()];
+  return elsewhere.length && !kept.said && kept.state !== 'closed' ? kept.judged(elsewhere) : kept.trust;
+}
+
+/** By the score they see. A job at their own level, what speaks against a job, what speaks for it and its age only decide between equals, in that order. */
+export const bestFirst = (a, b) => (b.score ?? 0) - (a.score ?? 0) || b.quality.level - a.quality.level || b.quality.order - a.quality.order || b.quality.up - a.quality.up || (a.ageDays ?? 999) - (b.ageDays ?? 999);
+
+/** @param {{ years?: number, now?: Date }} person */
+export function loadJobs(root = getCallbackRoot(), { years = 0, now = new Date() } = {}) {
+  const passed = passedIds(readText(path.join(root, 'data', 'pipeline.md')));
+  const entries = [...loadReads(root).values()].filter((entry) => entry.state !== 'dropped');
+  const rows = loadTrackerRows(root).rows;
+  const said = (entry) => plainName(entry.read?.company || entry.company);
+  const keyOf = loadNameBook(root, [...entries.map(said), ...rows.map((row) => row.company)]);
+  // One company, one name on every screen. A unit in brackets keeps its own.
+  const written = (name) => (/\p{Lu}/u.test(name) ? 2 : 0) + (/\s/.test(name) ? 1 : 0); // "Marrina Decisions" before "marrinadecisions"
+  const plain = new Map(entries.map(said).filter((name) => companyKey(name) === keyOf(name) && !name.includes('(')).sort((a, b) => written(a) - written(b)).map((name) => [keyOf(name), name]));
+  const nameOf = (entry) => { const name = said(entry); return name.includes('(') ? name : plain.get(keyOf(name)) ?? name; };
+  const employer = employerKey(keyOf);
+  const openingKey = ({ company, title }) => `${employer(company)}|${titleKey(title)}`;
+  const avoids = avoider(readText(path.join(root, 'data', 'blacklist.md')), keyOf);
+  const rules = ruler(root);
+  const { country } = wherePerson(root);
+  const cityNames = new Set(entries.flatMap(({ read }) => parts(cityName(read?.city))).map((name) => name.split(',')[0].trim().toLowerCase()));
+  const tracker = trackerByJob(rows, openingKey, new Set(entries.flatMap((entry) => [entry.id, ...(entry.listed ? [jobId(entry.listed)] : [])])));
+  const known = loadKnown(root);
+  const today = now.toLocaleDateString('en-CA');
+  const { compensation: least = {}, location } = readProfile(root);
+  const listings = entries.map((entry) => {
+    // Older readings asked about India. The lowest pay they would take can change after I read a post.
+    const read = entry.read ? { ...entry.read, open_to_them: entry.read.open_to_them ?? entry.read.open_to_india, permit: aboutPermit(entry.read.permit), pay_below_floor: underMinimum(entry.read.pay, least) } : null;
+    const word = saidOf(entry);
+    const company = nameOf(entry);
+    const avoided = avoids(entry.read?.company || entry.company, entry.url) || avoids(company, entry.url); // or by the shorter name they see
+    const page = ownPage(entry.url, company, { ...known, post: () => loadPost(entry.id, root) });
+    const signs = signsOf(entry);
+    const judged = (elsewhere) => { const trust = judge(entry, { company, page, signs, elsewhere, now }); return word === 'open' ? trust : pastClosing(trust, read?.closes_on, today); };
+    const { title, called } = plainTitle(read?.title || entry.title);
+    const ids = [...new Set([entry.id, jobId(entry.url), ...(entry.listed ? [jobId(entry.listed)] : [])])]; // and the link it was found by
+    const listed = plainTitle(entry.title).title || title; // the employer's words, before the reader tidied them
+    const tracked = ids.map((id) => tracker.get(id)).find(Boolean) ?? sameOpening(tracker.get(openingKey({ company, title: listed })) ?? tracker.get(openingKey({ company, title })), entry);
+    const by_post = (read?.fit?.work && read.pay_below_floor !== Boolean(entry.read.pay_below_floor) ? fitScore(read) : entry.score) ?? null;
+    const score = tracked?.score ?? by_post;
+    const letGo = ids.some((id) => passed.has(id)); // they passed on this one themselves
+    const ruled = tracked ? null : rules({ company, title, city: cityName(read?.city), read });
+    return {
+      id: entry.id, ids, url: entry.url, listing: entry.listed ?? entry.url, own: page.own, company, title, listed, called: read?.title_in_post ?? called,
+      place: placeOf(read, entry.place, country), city: cityName(read?.city), posted: entry.posted, ageDays: ageOf(entry, page, now), opened: openedOn(entry),
+      foundAt: entry.at, state: word === 'open' && entry.state === 'closed' ? (read ? 'read' : 'unread') : entry.state, score, by_post, words: score === null ? null : fitWords(score), signs, said: word, judged, trust: judged(), read, closing: closingWords(read?.closes_on, today),
+      stretch: Boolean(read?.min_years && years && read.min_years > years + STRETCH_YEARS_OVER),
+      passed: (letGo || avoided || Boolean(ruled)) && !tracked, let_go: letGo, avoided, ruled, tracked, copies: 1, seats: 1,
+    };
+  });
+  const wanted = companyRatings(root, keyOf);
+  const jobs = openings(listings, { keyOf, post: (id) => loadPost(id, root) })
+    .map((copies) => asOneJob(copies, cityNames))
+    .map(({ listed, judged, by_post, ...job }) => ({ ...job, ...afterStudy(job, by_post, root) }))
+    .map(corrector(root));
+  const people = knownByJob(jobs, root);
+  const above = isAboveSenior(profileSections(['Your Target Roles'], root));
+  return jobs.map((job) => ({ ...job, known: people.get(job.id) ?? [], visa: visaNeeded(job, location) }))
+    .map((job) => ({ ...job, quality: quality(job, wanted.get(keyOf(job.company)) ?? null, above) }))
+    .sort(bestFirst);
+}
+
+/** What a study says of a job, in place of what the post alone made me think. The post's own words, such as its pay and its summary, stay. */
+const asStudied = (read, study) => ({
+  ...read, fit: study.fit, dealbreakers: study.dealbreakers, top_reason: study.strengths?.[0] ?? read.top_reason, top_worry: mostAgainst(study) ?? read.top_worry,
+  must_have: study.needs.filter(({ match }) => match === 'strong').map(({ need }) => need), missing: study.gaps.map(({ gap }) => gap), ask_first: study.ask_first,
+});
+
+/**
+ * A job has one verdict, the newest. A study reads far more than the post, so once there is one, its reasons, its catch and its questions stand beside its score.
+ * When it doubts the employer or finds the job gone, that counts here too. It may also find what a job pays when the post does not say, as an `estimate`,
+ * and where it is, and give another score, which `rescored` explains.
+ */
+function afterStudy({ read, place, trust, tracked, said }, by_post, root) {
+  const kit = tracked?.report ? loadKit(tracked.report, root) : null;
+  const study = kit?.evaluation;
+  const doubt = !said && kit && /^(?:verified|check)$/.test(trust.verdict) ? studyDoubt(kit) : null;
+  return {
+    trust: doubt ? { verdict: 'check', reasons: [doubt.what.replace(/\.$/, ''), ...(trust.verdict === 'check' ? trust.reasons : [])] } : trust,
+    estimate: study?.pay?.found ?? study?.pay?.more ?? null,
+    place: place === NO_PLACE && study?.where?.countries.length ? anyOf.format(study.where.countries.slice(0, 3)) : place,
+    rescored: study?.before ? scoreChange(study.before, study, { studied: true }) : scoreChange({ ...read, score: by_post }, study),
+    read: read && study?.needs ? asStudied(read, study) : read,
+  };
+}
+
+/** Which list a job belongs on. Every job is on exactly one. */
+export function viewOf(job) {
+  if (job.tracked && !/^(evaluated|speculative|skip)$/i.test(job.tracked.status)) return 'applied';
+  if (job.passed) return 'passed';
+  if (job.trust.verdict === 'closed') return 'closed';
+  if (job.trust.verdict === 'fake') return 'fake';
+  if (job.state !== 'read' && !job.tracked) return 'unread';
+  if (job.stretch) return job.score >= GOOD_STRETCH ? 'stretch' : 'weak';
+  return job.score >= WORTH_APPLYING && !job.quality?.aside ? 'best' : 'weak';
+}
