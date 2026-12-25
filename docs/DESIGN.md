@@ -1,0 +1,114 @@
+# How Callback looks and speaks
+
+Callback is a talent agent for software and AI engineers. It should feel like safe hands and ambition: quiet, soft and exact, like a very good private office. The best example of every rule here is the Jobs screen, `web/src/components/job-list/`.
+
+## The one idea
+
+**The work is the picture.** What stands out on a screen is something real: a company's own logo, their CV as a sheet of paper, the letter beside it. The app around it stays almost colourless so those can be seen. Nothing decorates.
+
+## Colour
+
+The palette is Evergreen: neutral surfaces with a trace of green, and one deep green. Green only ever means real, ready or go, so it covers a few hundredths of a screen. Anything said on most rows of a list is not green: there Verified is a quiet tick, and the next step is plain ink. Tokens live in `web/src/app/globals.css`. Use the names, never a hex value.
+
+| Name | For |
+|---|---|
+| `canvas`, `page` | The room, with the menu in it; the sheet you read on |
+| `soft`, `raised` | A quiet panel on the page; a menu or dialog above it |
+| `fill`, `fill-strong` | A field, a quiet button, a row under the pointer; the chosen row |
+| `ink`, `quiet` | Text; less important text |
+| `accent`, `wash` | Links, the chosen filter and Verified where a job is read; the tint behind a chosen filter |
+| `action`, `action-ink` | The one main button |
+| `line`, `edge` | A rule between things; the edge of a tick box |
+| `careful`, `problem` | Check first; went wrong. Always with a word, never colour alone |
+| `code-word`, `code-value` | In the code editor only: the language's own words; strings and numbers |
+
+## One rhythm
+
+One small set of sizes, spaces, widths, corners and movements, used the same way on every page. It lives in `web/src/app/globals.css`. Tailwind's own steps are switched off, so a class outside the set draws nothing, and `web/tests/lib/rhythm.test.mjs` names it. When two steps are both fine, take the calmer one. In pixels:
+
+| What | The set | For |
+|---|---|---|
+| Type | 13, 15, 16, 19, 28, 42 (`xs`, `sm`, `base`, `lg`, `2xl`, `3xl`) | A second line under something larger; lists; reading; the title of a section; of a page; the one thing on Today. A long title is 24 (`xl`) on a phone |
+| Weight | 400, 500, 600 | Reading; what can be pressed; titles |
+| Space | 4, 8, 12, 16, 20, 24 | Inside a thing: 8 between buttons, 12 under a title and in a row, 16 between fields, 24 above the buttons |
+| | 40, 48, 96 | Between the parts of a page; at its edge; at its end |
+| Height | 32, 36, 40, 44, 56 | A small button; a row of the menu; a button; a field, and anything pressed on a phone; the bar on a phone |
+| | 96, 160, 256 | A box for a short text, a long one, a page |
+| Width | 24, 36, 44, 59rem (`field`, `sentence`, `reading`, `page`) | A short field; a few lines; anything read; a whole page |
+| Corner | 3, 6, 10, 12, 16, 22 (`paper`, `sm`, `lg`, `xl`, `2xl`, `3xl`) | Paper; a tick box; a logo or a small button; a button, a field, a row; a quiet panel; the page and its largest panel |
+| Movement | 160ms | An answer to a press. Opening a page of news, once: 420ms. Nothing under reduced motion |
+
+The same thing looks the same everywhere, so use the part that is there:
+
+- **A page** has one left edge and one right edge (`page-edge`, `Page`), and its first line starts 40px from the top, 24px on a phone (`page-top`), so titles do not jump from page to page.
+- **A list** is `rows`: 12px above and below, a line between them. A row that opens something is `row`, and has no lines.
+- **What opens** is `Fold` for a part of a page, with its fact at the far end, and a plain `<details>` for anything smaller. The mark at its left comes by itself.
+- **The one thing a page is about** sits on a `panel`. A quieter one is `rounded-2xl bg-soft px-5 py-4`.
+- **Code** is `code`.
+
+## Shape
+
+- What sits inside is never rounder than what holds it.
+- Depth is a thin ring and a faint shadow (`shadow-ring`, `shadow-sheet`). Only menus and dialogs float (`shadow-float`). Only paper looks like paper (`shadow-paper`), and it lies on `canvas`, never on white. A CV sheet appears once its words are drawn.
+- Space separates first, a line second, a box last.
+
+## Type
+
+The system font: SF Pro on a Mac or an iPhone. Apple's licence keeps its font files out of the app, so never add them. Numbers that line up use `tabular-nums`.
+
+## Layout
+
+- Give each screen the layout its job needs. Never the same grid of cards twice.
+- One main button per screen. Everything else is a quiet button or a plain link.
+- Every screen works at 390px wide, by keyboard, and in both themes.
+- The menu and the list take space too, so anything beside them goes by the width of its own pane (`@container`), not of the window. A second column inside a screen starts at 1200px (`lg`).
+- Try a job title of 150 letters and a single word of 90. Text wraps and never pushes the page sideways.
+
+## Under the pointer
+
+- Everything that can be pressed answers: a row fills, a quiet button deepens, a link gets its line, and a button gives slightly when pressed (`row`, `press`, `link`). Nothing that cannot be pressed changes.
+- The whole of a thing reacts, up to its edge, and nothing moves out from under the pointer.
+- Movement only when something changes because of the user.
+
+## What I do alone, and what I ask
+
+The person should be able to rest. The measure is how little of their day I take, while nothing they would want to decide is decided for them.
+
+**I just do it, and tell them after**, when it is private and can be undone: finding, checking, studying, preparing, drafting a message before its day, looking again at a job, using a fact they already gave me.
+
+**I ask first** for three reasons only:
+
+1. Only they know it, and it cannot be looked up: a notice period, a visa, whether a line about them is true.
+2. It leaves the computer or commits them: send, submit, sign, delete. There the button is the question.
+3. It is a real choice about their life or taste, and the options are close or costly to get wrong.
+
+**I never** ask what is in their files or can be looked up, ask twice, ask to seem careful, ask permission to do my job, or hide a guess where a question belonged.
+
+Every question lives in one queue, `agent/questions.mjs`, and is answered on Today:
+
+- One sentence, why I ask in a few words, and the answers as buttons, my recommendation first. On a fact I recommend nothing, because a nudge invites a guess. A box only when words are needed.
+- It says what I do if they do not answer, and that is what happens. No question stops other work.
+- At most three wait at a time. One that holds up something ready is asked at once, the rest one a day. After a week without an answer it leaves Today and stays under You.
+- It is asked once. The answer is kept with its date, used everywhere, and changed or taken back under You.
+- When its reason goes, so does the question.
+
+Once they sign, the search rests: no looking, no preparing, no alerts about jobs. I bring up only what other people wait for, the days of leaving one job for the next, and every three months what they finished there. One button starts the search again.
+
+What I learn from what they do, I propose as one rule in one sentence, after the third time. Yes changes a setting they can see. No ends it. Nothing is learned silently.
+
+## Never
+
+Gradients, glow, glass, sparkles, emoji. Cards in grids. Big-number boxes. Small capital labels. Coloured pills. An icon beside every line. Arrows on links that stay in the app. Details joined with middle dots. A chat box as the answer to everything. Things fading in as they load. Made-up numbers.
+
+## Words
+
+The agent speaks as "I" to "you", like a good agent on the phone: direct, specific, calm.
+
+- Every word in full: "I have read it", "it is ready". This holds in what Claude writes too, and in comments and commits. Other people's words stay as they wrote them. When a full form sounds stiff, say it another way: "Time to find you some jobs".
+- Say what happened and what to do: "Lumen Labs closes Friday. Your CV is ready."
+- A button says what it does, and the result uses the same word.
+- An error names what went wrong and how to fix it. It never apologises and never says "Oops".
+- An empty screen says what will be here and gives the way to start.
+- Bad news comes with what it means, what is still going and whether anything has to be done, in that order. Questions about it wait a couple of days.
+- No exclamation marks, no "Welcome back", no "AI-powered", no dashes used as pauses.
+- A thing has one name everywhere: job, company, application, interview, CV, letter, answers, agent.

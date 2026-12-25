@@ -1,0 +1,98 @@
+# Callback
+
+A talent agent for software and AI engineers.
+
+It finds jobs on companies' own hiring pages, reads the posts, and tells you how well each one fits you and what the catch is. It looks for signs that a job has closed or is fake, and says so when it cannot tell. For the good ones it writes a one-page CV, a letter and the form answers. Then it stays with you through follow-ups, interview practice and the offer.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/getcallback/callback/main/install.sh | sh
+```
+
+Paste that into Terminal on a Mac or Linux, or run `node setup.mjs` in this folder if you have the code already. It takes 2 to 5 minutes and opens in your browser.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/img/jobs-wide-dark.webp">
+  <img src="site/img/jobs-wide-light.webp" alt="The Jobs screen: the best matches on the left, and one job on the right with its score, why it fits and the catch. Every name in it is made up.">
+</picture>
+
+## What you need
+
+- **A paid Claude plan.** Callback does its thinking with [Claude Code](https://claude.com/claude-code), signed in as you, and the free plan does not include it. Anthropic allows this today, and could change it. It uses your plan's limits, and costs nothing else. If you would rather pay for each use, sign Claude Code in to an Anthropic Console account with `claude auth login --console`, and Callback uses that.
+- **A Mac or Linux.** On Windows, use Ubuntu in [WSL](https://learn.microsoft.com/windows/wsl/install).
+- **About 2 GB of disk.**
+
+One application, from reading about the company to a finished CV, letter and answers, uses about 8 calls to Claude and takes about 4 minutes. That was measured with three made-up jobs on 25 December 2026, and includes one draft each that the checks sent back. Another draft sent back is another call. Settings shows how much of your plan is left.
+
+Node.js and Claude Code are installed for you if they are missing, after you say yes. For Claude Code that is Anthropic's own installer, which may replace another copy that was installed with npm. A copy of the Chromium browser is downloaded without asking, into the folder Playwright shares between programs. [install.sh](install.sh) is about 120 lines, if you would rather read it first.
+
+## What it never does
+
+- Press Submit, send a message, post anything or make an account for you.
+- Put a number, a quote or a link in your CV, letter or answers that is not in your own history. Code checks every draft for that.
+- Track you. There are no analytics, and no server that sees your files.
+- Ask for your Claude password. You sign in to Claude Code yourself, with Anthropic.
+
+## What leaves your computer
+
+Your CV, jobs, contacts and pay are kept in the Callback folder, which only your own account can read, and git ignores them. This is all that goes out:
+
+| To | What |
+|---|---|
+| Anthropic, through your own Claude Code | Your CV, your notes, what you want to be paid, job posts, the emails and offers you paste in, what you say when you practise an interview, your public work on GitHub, and the person you want to write to. Claude Code sends requests to Anthropic only. Whether Anthropic may train on it is your choice, at claude.ai/settings/data-privacy-controls. |
+| Claude's web search | The company and its website, the job title, level and place, the link to the post, the country you live in, and skills that jobs ask for and your CV does not show. Never your CV or your notes. |
+| The employer's own page, while its form is filled in with you | Your answers and your CV. The page, and anything it loads, can see them before you press Submit. |
+| Job boards such as Greenhouse, Lever and Ashby, companies' own sites, and pages Claude's web search finds | Requests for their pages, in Callback's own name. |
+| `storage.stapply.ai`, GitHub and gov.uk | Requests for public lists: open jobs, about 90 MB for each search, companies that hire, and employers that can sponsor a visa. |
+| GitHub | Your username, if you give it, to read your public work. |
+| Google or Apple, whichever makes your browser | Your voice, only while you practise an interview out loud. |
+| GitHub, npm, Playwright and nodejs.org | Requests for the parts, only while installing or updating. |
+
+Sites whose rules keep software out, such as LinkedIn, Naukri and Glassdoor, are never opened. Claude's web search can still quote them, so every fact about a company shows where it came from. When any other site refuses software or asks for a bot check, Callback stops there and gives you the link.
+
+Callback has no password, so someone else who can log in to the same computer could open it while it runs.
+
+## Keep it or remove it
+
+| To | Run |
+|---|---|
+| Update it, or repair it | The same line as above |
+| Remove it | `sh ~/callback/install.sh --uninstall` |
+
+An update that does not finish, because the power or the connection went, leaves you the version you had. When the computer went off in the middle, that version is put back at the next login, or when you run the line again. A copy from before 25 December 2026 gets this protection with its first update. If that one is cut off and Callback does not open, run the line again.
+
+Everything Callback makes and downloads is in `~/callback`, except this:
+
+| What | Where |
+|---|---|
+| The Chromium browser that draws the PDFs, about 600 MB | `~/Library/Caches/ms-playwright`, or `~/.cache/ms-playwright` on Linux |
+| The Mac app, if you want it, and what its window stores | `~/Applications/Callback.app`, and files named `app.callback.desktop` in `~/Library` |
+| Starting at login and the morning search, if you want them | Files named `app.callback` in `~/Library/LaunchAgents`, or `~/.config/systemd/user/callback-web.service` on Linux |
+| Copies of your files, if you ask for them | `~/Callback backup` |
+| Claude Code, if you let Callback install it | `~/.local` and `~/.claude` |
+
+Removing Callback asks whether to keep your CV, jobs and applications in `~/callback`, and keeps them unless you say no. It removes the rest of this table, except the copies of your files, and Claude Code, which is a program of its own. The browser stays when another program uses it too.
+
+## Look around first
+
+```bash
+node agent/demo.mjs ~/callback-demo && cd web && CALLBACK_ROOT=~/callback-demo npm start -- -p 3199
+```
+
+Run in the Callback folder with Node.js installed, this opens the app at <http://localhost:3199> as Tara Quill, an engineer who does not exist, with jobs, an interview and an offer.
+
+## How it is built
+
+**Claude does the reading and writing. Code makes the decisions that must not be wrong.** Haiku sorts titles, Sonnet reads posts and researches companies, and Opus weighs jobs, writes, reviews and coaches. Code works out the score from what Claude read, decides whether a job can be trusted, and rejects any draft with a number, quote or link that is not in your history. A rejected draft goes back with the reason and is fixed, not started again.
+
+| To know | Read |
+|---|---|
+| Where things are, and how a job goes through them | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| Which files are yours | [docs/DATA_CONTRACT.md](docs/DATA_CONTRACT.md) |
+| What you can run yourself in a terminal | [docs/SCRIPTS.md](docs/SCRIPTS.md) |
+| How to change it, and what will not be accepted | [CONTRIBUTING.md](CONTRIBUTING.md) |
+
+## Credits
+
+Callback is built on [career-ops](https://github.com/career-ops-hq/career-ops) by Santiago Fernández de Valderrama, used under the MIT license.
+
+The [license](LICENSE) is Callback's too. [CREDITS.md](CREDITS.md) says what else comes from others. Anthropic does not endorse Callback.

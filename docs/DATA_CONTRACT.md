@@ -1,0 +1,82 @@
+# Data Contract
+
+Which files are yours, and which belong to Callback and are replaced when it is updated.
+
+## User Layer (preserved by updates)
+
+What you wrote, and what Callback found or made for you. The same list, as code, is `USER_PATHS` in `engine/lib/user-paths.mjs`: a backup copies it (`engine/backup.mjs`), and an update never writes over it (`setup.mjs --update`). An update may create or replace only these system-owned `.gitkeep` scaffolds inside user-layer directories: `data/.gitkeep`, `data/offers/.gitkeep`, `data/parser-output/.gitkeep`, `jds/.gitkeep`, `output/.gitkeep`, and `reports/.gitkeep`. It never checks out or modifies any other user file in those directories.
+
+| File | Purpose |
+|------|---------|
+| `cv.md` | Your history, in Markdown. It is what every CV is written from. An entry whose first non-blank line under its heading is `<!-- visibility: hidden -->` never reaches a generated CV; `<!-- visibility: ask -->` only with your OK for that application (`engine/verify-cv-facts.mjs --allow-ask=<id>`, the heading as a slug). The same marker works in `article-digest.md` |
+| `article-digest.md` | Proof that does not fit in a CV: projects, writing, results |
+| `voice-dna.md` | How you write: words to avoid, tone (optional) |
+| `config/profile.yml` | Who you are, what you want and what you want to be paid |
+| `config/cv-facts.json` | Facts the CV check accepts, and phrases it refuses |
+| `config/benchmarks.yml` | Your own market benchmarks (optional; copy `templates/benchmarks.yml`; read by `engine/funnel-velocity.mjs`) |
+| `modes/_profile.md` | What makes a job right for you |
+| `modes/_brief.md` | The same in short, for the first look at a post |
+| `modes/_custom.md` | Your house rules |
+| `portals.yml` | The employers and job boards that are watched, and the title and place filters |
+| `interview-prep/*` | Your interview stories (`story-bank.md`), your practice plan and what was noticed in real rounds |
+| `data/applications.md` | Your tracker: one row per job, with its score and status |
+| `data/pipeline.md` | The jobs found and not read yet |
+| `data/follow-ups.md` | When you followed up, and with whom |
+| `data/active-interviews.md` | The interview processes that are running |
+| `data/scan-history.tsv` | Every post a scan has seen, one row each. Columns are only ever added at the end, so an older row may have fewer; `engine/lib/scan-history-columns.mjs` has the order. A cell that would run as a spreadsheet formula is stored with one extra leading `'`, which `parseScanHistoryLine` removes |
+| `data/scan-runs.tsv` | The counts of each scan (written by `engine/scan.mjs`, read by `engine/stats.mjs`) |
+| `data/portal-health.tsv` | How each watched board answered. `rate_limit` (HTTP 429), and `unverified_zero` (no jobs, and no successful answer seen) count as failures; `partial` (the board was read only in part, see `engine/lib/board-truncation.mjs`) does not |
+| `data/dead-boards.tsv` | Boards that gave three 404 answers in a row. They are tried again after 30 days; safe to delete |
+| `data/cache/*` | Answers kept to save a second request. Safe to delete |
+| `data/pdf-index.tsv` | Which PDF belongs to which report |
+| `data/offers/*` | Offers and contracts you received, and the notes on them |
+| `data/outcomes/*` | What happened to each application, with the CV that was sent and the saved post |
+| `data/salary-observations.tsv` | Pay you were told, asked for or got: `{tracker#}\t{date}\t{desired\|advertised\|actual}\t{amount}\t{currency}\t{source}\t{note}`. Lines are only added. Column 1 is the `#` of the row in the tracker, not a report number (read by `engine/salary-gap.mjs`) |
+| `status-log.tsv` (beside the tracker, so `data/status-log.tsv`) | When each status changed: `{tracker#}\t{date}\t{from}\t{to}\t{source}\t{note}`. Written by `engine/set-status.mjs`; lines are only added, and a correction is a new line with the source `correction`. An unknown state is `-`, never an empty cell. The sources allowed are `VALID_SOURCES` in `engine/funnel-velocity.mjs`; a line with another one is left out of the funnel |
+| `data/assessments.tsv` | Your test tasks: `{date}\t{company}\t{report#\|-}\t{platform}\t{subject}\t{threshold%\|-}\t{score%\|-}\t{stale_note}`, then optionally `{kind}\t{deadline}\t{deliverable}\t{requirements_url}\t{submitted_at}\t{proof}` (written by `engine/assessment-log.mjs`) |
+| `data/blacklist.md` | Companies you will not work for. Only you add to it. `Scope` is `company` (the name) or `domain` (the end of the post's host name). `engine/scan.mjs`, `engine/discover-ats.mjs` and `engine/discover-new-companies.mjs` skip them; it never changes a score |
+| `data/contacts.tsv` | People you know at employers: `{name}\t{company}\t{type}\t{title}\t{phone}\t{email}\t{linkedin}\t{tracker#\|-}\t{notes}`. `type` is recruiter, hiring-manager, peer, interviewer, internal-referral or other. Personal details of other people |
+| `data/Connections.csv` | Your LinkedIn connections, if you add that file (LinkedIn, Settings, Data privacy, Get a copy of your data). Callback reads it on this computer to find who you know at an employer. Personal details of other people |
+| `data/reply-candidates.json` | Employers' replies that an older version kept |
+| `data/learning/*` | What Callback learned from your corrections: the rules you accepted and refused |
+| `data/templates/*` | Your own CV designs, named `cv-template.{name}.html`. `engine/cv-templates.mjs` looks here as well as in `templates/`, and yours wins when both have the name. `engine/doctor.mjs` says when one no longer works |
+| `data/*` | Everything else Callback keeps about your search, one file per subject |
+| `reports/*` | The full reading of each job |
+| `batch/tracker-additions/*.tsv` | New tracker rows that wait for `engine/merge-tracker.mjs` |
+| `output/*` | The CVs and letters made for you, named `{NNN}-{company-slug}-{kind}-{candidate-slug}-{YYYY-MM-DD}[-{variant}].{ext}` (`engine/lib/output-names.mjs`). Working files go in `output/diagnostics/` |
+| `jds/*` | The job posts that were saved |
+| `templates/cv-{candidate}-{company-slug}.html`, `templates/cover-{candidate}-{company-slug}.html` | CVs and letters an old version saved here. They are known by name: anything in `templates/` that starts with `cv-` or `cover-` and is not a template (`isGeneratedTemplateArtifact()` in `engine/lib/user-paths.mjs`) |
+| `templates/cv-template.{name}.html` | Your own design, if you saved it here and `cv.template` in `config/profile.yml` names it (`isUserConfiguredTemplateVariant()` in `engine/lib/user-paths.mjs`). `data/templates/` is the better place |
+| `documents/*` | Your own papers, if you keep them here. Callback does not read them; Git ignores them, and a backup copies them |
+| `writing-samples/*` | The same for things you wrote |
+
+## System Layer (safe to auto-update)
+
+Everything else: the app in `web/`, the agent in `agent/`, the engine in `engine/`, `modes/` except the three files above, `templates/`, `library/`, `docs/`, `tests/`.
+
+## The Rule
+
+**If a file is user-owned, no update process may modify or delete it.** The only files an update writes inside user-layer directories are the `.gitkeep` files listed above.
+
+**If a file is in the System Layer, it can be safely replaced with the latest version.**
+
+`node setup.mjs --update` does this with git, and changes nothing when the new version would write over a file of yours or when a system file was changed in this folder. Put a customization in the user layer (`modes/_profile.md`, `modes/_custom.md`, `config/profile.yml`) rather than in a system file.
+
+## Custom Data Directory
+
+**Git ignore boundary:** the checkout's `.gitignore` covers its own paths only. If your data directory is in another Git repository, add `/data/` to the `.gitignore` there before you keep other people's details in it (`data/contacts.tsv`, `data/Connections.csv`, `data/offers/*`). Ignore rules do not untrack a file that is already committed, and a `data/` that is a link has to be checked where it really is: `git check-ignore -q -- <path>` must succeed there.
+
+By default, a checkout keeps all User Layer files inside the project repository root. You can configure a separate, external directory for your personal data.
+
+### Resolution Precedence:
+1. **Environment Variables (`CALLBACK_ROOT` or `CALLBACK_DATA_DIR`):** Set this to the absolute or relative path of your custom data directory.
+2. **Marker File (`.callback-data`):** A repository-level marker file named `.callback-data` containing the path (absolute or relative) to the user data directory.
+3. **Repository Default:** Otherwise, defaults to the codebase/repository root directory.
+
+When resolved, all User Layer files/directories (e.g. `cv.md`, `config/profile.yml`, `modes/_profile.md`, `modes/_custom.md`, `data/`, `reports/`, `output/`, `portals.yml`, `batch/tracker-additions/`) will be resolved relative to that path. System Layer files (the code and the shipped files in `modes/` and `templates/`; the User Layer table above lists the user files that live in those two directories) continue to be resolved relative to the codebase/repository root, keeping code and personal data completely separate. In code, `engine/path-resolver.mjs` exports the data root as `getDataRoot()` (also under its older name, `getCallbackRoot()`), and a script finds a system file from its own place; the web UI reaches the code root through `web/src/lib/core/code-root.mjs`.
+
+### Tracker Path & Writes:
+- **`CALLBACK_TRACKER`** can be set to override the applications tracker file path directly (a relative path resolves against the repository root: the CLI scripts use the checkout that holds `engine/path-resolver.mjs`, whatever the working directory; the web UI uses `CALLBACK_CODE_ROOT` when set, otherwise the parent of its working directory, which `web/server.mjs` pins to `web/`).
+- **`CALLBACK_BLACKLIST`** overrides the `data/blacklist.md` path read by `engine/discover-new-companies.mjs` and `engine/discover-ats.mjs` (the same pattern as their `CALLBACK_PORTALS` / `CALLBACK_SCAN_HISTORY` overrides); unset, they read `{DATA_ROOT}/data/blacklist.md`.
+- **Read Resolution:** If no tracker override is set, reading resolves to `{DATA_ROOT}/data/applications.md` if it exists; otherwise falls back to `{DATA_ROOT}/applications.md`.
+- **Write Resolution:** Writes, merges included, go to the tracker that read resolution finds. Only when that file does not exist is it created: at the `CALLBACK_TRACKER` path when that is set, otherwise at `{DATA_ROOT}/data/applications.md`.

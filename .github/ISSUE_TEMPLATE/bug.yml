@@ -1,0 +1,26 @@
+name: Something is wrong
+description: Callback did something it should not, or did not do something it should.
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Leave out your CV, your name, your pay and the companies you are applying to.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you got instead. A screenshot helps.
+    validations:
+      required: true
+  - type: dropdown
+    id: computer
+    attributes:
+      label: Your computer
+      options: [Mac, Linux, Windows with WSL]
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: If it was during installing, the last lines of the log
+      description: "Run `tail -40 ~/callback/.callback/setup.log` and paste what it prints. Check it for anything private first."
+      render: text
