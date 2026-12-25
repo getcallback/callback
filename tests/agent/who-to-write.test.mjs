@@ -94,4 +94,6 @@ test('the name of the job they apply for is no claim about them', async () => {
   const body = 'I am applying for Machine Learning Engineer at Databricks. I know Kubernetes.';
   const { doubts } = await writeMessage({ job: { company: 'Databricks', title: 'Machine Learning Engineer' }, purpose: 'intro', channel: 'Email', ask: async () => ({ subject: 'x', note: null, body }) });
   assert.deepEqual(doubts, ['Kubernetes']);
+  const dotted = 'I am applying for SDE - III, LLM at Sol.ai and have one question. I know Kubernetes.';
+  assert.deepEqual((await writeMessage({ job: { company: 'Sol.ai', title: 'SDE - III, LLM' }, purpose: 'intro', channel: 'Email', ask: async () => ({ subject: 'x', note: null, body: dotted }) })).doubts, ['Kubernetes']);
 });

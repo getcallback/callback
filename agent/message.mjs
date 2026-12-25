@@ -78,5 +78,5 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
         borrowedNumber(withoutGaps(all), `${said} ${`${before} ${received}`.replace(/\d[\d,.]*\s*(?:%|percent)/gi, '')}`), inventedMotive(all, `${note} ${carries}`), guessedPronoun(all, `${facts} ${prompt}`)]),
     ),
   });
-  return { subject: written.subject, ...(written.note && { note: plainPauses(written.note) }), body: plainPauses(written.body), doubts: toCheck(`${written.note ?? ''}\n${written.body}`.replace(/\b(apply(?:ing)?) (?:for|to)\b[^.?!\n]*/gi, '$1'), said, prompt), purpose, channel, to: person?.name ?? null, ...((taken || none) && { moves: true }), ...(none && { none }), ...(hand?.by && { by: hand.by }), at: new Date().toISOString() };
+  return { subject: written.subject, ...(written.note && { note: plainPauses(written.note) }), body: plainPauses(written.body), doubts: toCheck(`${written.note ?? ''}\n${written.body}`.replace(/\b(apply(?:ing)?) (?:for|to)\b(?:[^.?!\n]|\.(?=\w))*/gi, '$1'), said, prompt), purpose, channel, to: person?.name ?? null, ...((taken || none) && { moves: true }), ...(none && { none }), ...(hand?.by && { by: hand.by }), at: new Date().toISOString() };
 }
