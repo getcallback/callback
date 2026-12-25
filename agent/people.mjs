@@ -28,17 +28,36 @@ const plain = (words) => flat(words).normalize('NFKD').replace(/\p{M}/gu, '');
 const PROFILE = /https:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/in\/([^/\s?#"'()\]]+)/;
 const whose = (link) => link?.match(PROFILE)?.[1].toLowerCase() ?? null;
 
+/** Names that many companies share, or that are plain words, prove nothing alone. */
+const SHARED = /^(?:.{1,3}|bank|first|american|united|national|global|general|open|scale|data|digital|new|one|next|smart|cloud|health|the)$/;
+const LEGAL = /(?:[\s,]+(?:pvt|private|ltd|limited|inc|llc|llp|plc|corp|corporation|gmbh|co|technologies|india)\b\.?)+[\s)]*$/i;
+const accents = (words) => words.normalize('NFKD').replace(/\p{M}/gu, '');
+/** Is this company named in the words, or in the address? By as much of its name as tells it from others: "Quillstack", but "Bank of America". */
+function names(company, quote, source) {
+  // Either name of "Merck (MSD)" will do.
+  const theirs = accents(company).split('(').map((called) => called.replace(/^the /i, '').replace(LEGAL, '').match(/[\p{L}\p{N}]+/gu) ?? []).filter((parts) => parts.length);
+  return !theirs.length || theirs.some((parts) => {
+    const until = parts.findIndex((part) => !SHARED.test(part.toLowerCase()));
+    const name = parts.slice(0, until < 0 ? parts.length : until + 1).join('[^\\p{L}\\p{N}]*');
+    const [before, after] = ['(?<![\\p{L}\\p{N}])', '(?![\\p{L}\\p{N}])'];
+    // "On" and "on" are not the same word. An address often goes on after the name, as in quillstackhq.com.
+    return [...accents(quote).matchAll(new RegExp(before + name + after, 'giu'))].some(([hit]) => hit[0] !== hit[0].toLowerCase() || parts[0][0] === parts[0][0].toLowerCase())
+      || new RegExp(before + name + (until < 0 ? after : ''), 'iu').test(source);
+  });
+}
+
 /** Why this person cannot stand, or null. A name, a page or a profile that no search gave is a guess, and so is somebody at a company with a similar name. */
 export function notProven({ name, quote, source, profile }, company, seen) {
   const words = plain(quote);
-  // A page may shorten the rest of the name, and either name of "Merck (MSD)" will do.
-  const theirs = plain(company).split('(').flatMap((called) => called.replace(/^the /, '').match(/[\p{L}\p{N}]{2,}/u) ?? []);
   return (!plain(seen).includes(words) && `the quote for ${name} is in no search result. Copy the words exactly.`)
     || (!personKey(name).split(' ').every((part) => words.includes(plain(part))) && `the quote for ${name} does not have their full name in it.`)
-    || (theirs.length > 0 && !theirs.some((word) => `${words} ${source.toLowerCase()}`.includes(word)) && `nothing in the quote for ${name} or its address names ${company}. Show that they work there, or leave them out.`)
+    || (!names(company, quote, source) && `nothing in the quote for ${name} or its address names ${company}. Show that they work there, or leave them out.`)
     || (profile && ![...seen.matchAll(new RegExp(PROFILE, 'g'))].some(([link]) => whose(link) === whose(profile)) && `no search result gave the profile ${profile}. Use the address a result gave, or null.`)
     || inventedLink(source, seen);
 }
+
+/** What the job is, without a word about the user: a summary of mine speaks to them. */
+const workOnly = (summary) => (/\byours?\b/i.test(summary) ? '' : summary.replace(/^You(?: would|'d| will) /, ''));
 
 /** Up to three people, the one to write to first at the top. What cannot be proven after a second look is left out. */
 export async function findPeople({ company, title, url = '', place = '', summary = '' }, { root = getCallbackRoot(), ask = askClaude } = {}) {
@@ -46,7 +65,7 @@ export async function findPeople({ company, title, url = '', place = '', summary
   let proven = [];
   await ask({
     task: 'research', schema: PEOPLE_SCHEMA, exact: ['name', 'title', 'quote'], system: readFileSync(PROMPT, 'utf8'),
-    prompt: `Employer: ${company}\nJob: ${title}${place ? `, ${place}` : ''}\n${summary ? `What the job is: ${summary}\n` : ''}${url ? `Post: ${url}\n` : ''}${site ? `Their own site: ${site}\n` : ''}${other ? `Not this one, which has the same name: ${other}\n` : ''}Today: ${localToday()}`,
+    prompt: `Employer: ${company}\nJob: ${title}${place ? `, ${place}` : ''}\n${workOnly(summary) && `What the job is: ${workOnly(summary)}\n`}${url ? `Post: ${url}\n` : ''}${site ? `Their own site: ${site}\n` : ''}${other ? `Not this one, which has the same name: ${other}\n` : ''}Today: ${localToday()}`,
     check: ({ people }, attempt, seen) => {
       const wrong = people.map((person) => notProven(person, company, seen));
       proven = people.filter((_, i) => !wrong[i]).map(({ profile, ...person }) => ({ ...person, profile: profile?.match(PROFILE)?.[0] ?? null }));
@@ -97,9 +116,11 @@ export async function writeTo(n, kit, { name, title = '', note = '' }, { root = 
   const isThem = (person) => personKey(person.name) === personKey(name);
   const saved = employer(kit.company, root).people.find(isThem);
   const person = found.find(isThem) ?? (saved ? { name: saved.name, title: saved.title, role: Object.keys(TYPE).find((role) => TYPE[role] === saved.type) ?? null, why: '', source: saved.link, profile: saved.link.match(PROFILE)?.[0] ?? null } : { name: name.trim(), title: title.trim(), role: null, why: note.trim(), source: '', profile: null });
-  const about = [ROLE[person.role], person.why || saved?.notes, person.quote && `A page about them says: "${person.quote}"`].filter(Boolean).join(' ');
+  // Of somebody they named, `why` is what they told me themselves, now or the last time.
+  const told = [...new Set([note.trim(), person.role ? '' : person.why])].filter(Boolean).join('\n');
+  const about = [ROLE[person.role], (person.role && person.why) || saved?.notes, person.quote && `A page about them says: "${person.quote}"`].filter(Boolean).join(' ');
   const { subject, note: invitation, body, doubts, at } = await writeMessage({
-    job: kit, post: loadPost(kit.job_id, root) ?? '', purpose: 'intro', channel: 'LinkedIn', person: { name: person.name, title: person.title, notes: about }, note: note === person.why ? '' : note,
+    job: kit, post: loadPost(kit.job_id, root) ?? '', purpose: 'intro', channel: 'LinkedIn', person: { name: person.name, title: person.title, notes: about }, note: told,
     others: found.filter((other) => other.message && !isThem(other)).map((other) => other.message.body).join('\n\n'), ...(ask && { ask }),
   });
   const message = { subject, note: invitation, body, doubts, at, sent: null };

@@ -27,6 +27,14 @@ test('a person stands only on words a search gave, with their whole name, at thi
   assert.ok(wrong({ profile: 'https://www.linkedin.com/in/jose-marin' }), 'a profile nobody saw is a guess');
 });
 
+test('a company with a short or a common name is not found inside other words', () => {
+  const at = (company, quote, source = 'https://example.com/a') => !/names/.test(notProven({ name: 'Asha Rao', quote, source, profile: null }, company, `${quote} ${source}`) ?? '');
+  for (const [company, quote] of [['Arc', 'Asha Rao is a recruiter at Monarch Money'], ['On', 'Asha Rao, Engineering Manager on the Stripe team'], ['AI Squared', 'Asha Rao is Retail Manager at Gap'], ['Bank of America', 'Asha Rao is an engineering manager at Deutsche Bank'], ['Scale AI', 'Asha Rao builds systems at scale']]) assert.equal(at(company, quote), false, company);
+  for (const [company, quote] of [['Arc Technologies Pvt. Ltd.', 'Asha Rao hires for Arc'], ['On', 'Asha Rao, Engineering Manager at On'], ['AI Squared', 'Asha Rao, AI Squared'], ['Bank of America', 'Asha Rao, Bank of America'], ['JP Morgan Chase', 'Asha Rao is at JPMorgan'], ['Scale AI', 'Asha Rao, Recruiter, Scale AI'], ['Merck (MSD)', 'Asha Rao leads data at MSD']]) assert.equal(at(company, quote), true, company);
+  assert.equal(at('Quillstack', 'Asha Rao, Recruiter', 'https://www.quillstackhq.com/team'), true);
+  assert.equal(at('Arc', 'Asha Rao, Recruiter', 'https://arcade.example.com/team'), false);
+});
+
 /** Claude, answering with these one after the other, as `askClaude` checks them. */
 const answers = (...given) => {
   const asked = [];
@@ -39,7 +47,7 @@ const answers = (...given) => {
 
 test('the search is told the job and nothing about the engineer, and keeps only who it can prove', async () => {
   const ask = answers([jose, lena], [jose, lena]);
-  const found = await findPeople({ company: 'Quillstack', title: 'AI Engineer, Search', url: 'https://quillstack.example.com/jobs/1' }, { root, ask });
+  const found = await findPeople({ company: 'Quillstack', title: 'AI Engineer, Search', url: 'https://quillstack.example.com/jobs/1', summary: 'You would build search. It fits your years in Pune.' }, { root, ask });
   assert.deepEqual(found.map(({ name, profile }) => [name, profile]), [['Jose Marin', 'https://in.linkedin.com/in/jose-marin-example']]);
   assert.doesNotMatch(ask.asked[0].prompt + ask.asked[0].system, /Tara|Pune/);
 });
@@ -53,6 +61,8 @@ test('looking again keeps who they wrote to, and everybody found joins the peopl
   assert.match(ask.prompt, /The job's page: https:\/\/quillstack\.example\.com\/jobs\/1/);
   wroteTo('7', 'Jose Marin', true, root);
   await writeTo('7', loadKit('7', root), { name: 'Ada Moor', title: 'Engineer' }, { root, ask });
+  await writeTo('7', loadKit('7', root), { name: 'Ada Moor', title: 'Engineer', note: 'We were both in the 2016 batch at Hilltop.' }, { root, ask });
+  assert.match(ask.prompt, /The engineer adds:? ?.*2016 batch/, 'what they share is theirs to say');
   assert.match(ask.prompt, /<sent_to_others_there>\nThank you for connecting\./);
   assert.doesNotMatch(ask.prompt, /<already_sent>/, 'what a colleague got was not sent to this one');
   await lookForPeople('7', loadKit('7', root), { root, ask: answers([]) });
@@ -66,15 +76,18 @@ test('looking again keeps who they wrote to, and everybody found joins the peopl
 });
 
 test('on LinkedIn a short note goes with the invitation, and everywhere else there is none', async () => {
-  const wrong = async (channel, note) => {
+  const wrong = async (channel, note, purpose = 'intro', words = 'Hello,') => {
     let said;
-    await writeMessage({ job: { company: 'Sol', title: 'AI Engineer' }, purpose: 'intro', channel, ask: async ({ check }) => { said = check({ subject: null, note, body: 'Hello,' }); return { subject: null, note, body: 'Hello,' }; } });
+    await writeMessage({ job: { company: 'Sol', title: 'AI Engineer' }, purpose, channel, ask: async ({ check }) => { said = check({ subject: null, note, body: words }); return { subject: null, note, body: words }; } });
     return said;
   };
   assert.equal(await wrong('LinkedIn', 'Hello, I am applying for AI Engineer.'), null);
   assert.match(await wrong('LinkedIn', null), /holds the line/);
   assert.match(await wrong('LinkedIn', 'a '.repeat(120)), /LinkedIn allows 200/);
-  assert.match(await wrong('Email', 'Hello'), /only for LinkedIn/);
+  assert.match(await wrong('Email', 'Hello'), /only for a first message/);
+  assert.match(await wrong('LinkedIn', 'Hello', 'follow_up'), /only for a first message/);
+  assert.equal(await wrong('LinkedIn', null, 'follow_up'), null, 'a follow-up is one text');
+  assert.match(await wrong('LinkedIn', null, 'follow_up', 'a '.repeat(120)), /LinkedIn allows 200/);
 });
 
 test('the name of the job they apply for is no claim about them', async () => {
