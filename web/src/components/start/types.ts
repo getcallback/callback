@@ -1,0 +1,32 @@
+import type { Evaluation } from "@/lib/agent/types";
+
+export type Option = { value: string; name: string; about: string };
+/** One question of the talk, with what was answered. `words` is what I understood from it. */
+export type Question = {
+  id: string; name: string; ask: string; why: string; box: string; options: Option[]; hint?: string; suggested: string[]; needed: boolean; many?: boolean;
+  /** It asks more about the answer before it. */
+  follows?: boolean;
+  /** I know it from an earlier answer or their CV, so I do not ask it. */
+  known: boolean;
+  answered: boolean; /** When. */ at: string | null; picked: string[]; said: string; words: string; pending: boolean; problem: string | null; /** Their Claude account ran out, and I read it by myself when it is back. */ limit: boolean;
+};
+/** `more`: what they gave me is too little to work from, so trying again would not help. */
+export type Stopped = { limit: boolean; more?: boolean; message: string };
+/** How far the search for the first job is, in true numbers. */
+export type Look = { stage: string | null; found: number; chosen: number; read: number; good: number;
+  /** The boards I have checked, how many jobs they list, and how much of the biggest one is here. */ boards: { done: number; all: number; seen: number; mb: number } | null;
+  /** The job I am on at this moment. */ now: { company: string; title: string } | null; /** The seconds since anything of this moved. */ quiet: number;
+  best: { company: string; title: string }[]; preparing: { company: string; step: string | null }[]; stopped: Stopped | null };
+/** Neither `ready` nor `unfinished`: nothing was good enough, and this is only the closest one. */
+export type First = { id: string; ready: boolean; /** Good, but its CV is not finished. */ unfinished: boolean; n: string | null; company: string; title: string; place: string; pay: string; why: string | null; worry: string | null; cv: string | null; url: string; /** The best list with other jobs on it, and how many it has. */ others: { view: "best" | "stretch" | "weak"; count: number };
+  /** What is written for it, what I am on now, and what stopped me. `yours`: the answers only they can give. */
+  letter: boolean; answers: number; yours: number; doing: string | null; stopped: Stopped | null; study: Pick<Evaluation, "checked" | "legitimacy"> | null };
+
+export type Meeting = {
+  moment: "reading" | "introduction" | "talk" | "plan" | "job"; file: string | null; /** They have no CV, and said what they did. */ told: boolean; count: number; copied: boolean; introduced: boolean; reading: boolean; problem: Stopped | null;
+  cv: { markdown: string; check: string[] } | null; intro: { text: string; proof: string; unsure: { what: string; quote: string | null }[] } | null;
+  questions: Question[]; facts: { contact: { full_name: string; email: string; phone: string }; country: string; years: number | null; /** How many of them were a doctorate. Null without one. */ doctorate: number | null; current: string; /** The days before they can start, or from when they can, in their own words. */ notice: number | null; start: string };
+  missing: string[]; market: string | null; look: Look; first: First | null; nothing: boolean;
+};
+/** `found`: there is a CV here from before. */
+export type View = Meeting | { moment: "settled" | "cv"; found: boolean };
