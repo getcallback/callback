@@ -26,6 +26,8 @@ export type ApplyState = {
   unanswered: string | null;
   /** The form's window is in front of the user. */
   shown: boolean;
+  /** The words of their page that say the application went in, after the user pressed Submit. */
+  sent: string | null;
   /** The user closed that window. */
   closed: boolean;
   stop: { code: string; name?: string } | null;

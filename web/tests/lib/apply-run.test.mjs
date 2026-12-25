@@ -109,7 +109,7 @@ describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, con
     server = createServer((req, res) => {
       if (req.url === "/submitted") submitted += 1;
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      res.end(html);
+      res.end(req.url === "/submitted" ? "<h1>Thank you for applying to Acme.</h1>" : html);
     });
     await new Promise((resolve) => { server.listen(0, "127.0.0.1", resolve); });
     const { chromium } = await import("playwright-core");
@@ -140,7 +140,7 @@ describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, con
     assert.equal(find("First name").value, "Ada");
     assert.equal(now.unanswered, "Claude gave me no answer that I could use.", "it says why more is left to them");
     assert.deepEqual([find("Will you require").value, find("Will you require").must], ["", true], "it names no country, so only the user can answer it");
-    assert.deepEqual([find("Expected salary").value, find("Expected salary").suggestion, find("Expected salary").must], ["", "What the role pays", true]);
+    assert.deepEqual([find("Expected salary").value, find("Expected salary").suggestion, find("Expected salary").must], ["What the role pays", undefined, true], "the pay on the application goes in");
     assert.deepEqual([find("I agree").by_hand, find("Privacy notice").by_hand], ["consent", "consent"]);
     assert.deepEqual([find("Can you work"), find("Which of these")].map(({ type, required, options }) => [type, required, options]), [["radio", true, ["Yes", "No"]], ["checkbox", true, ["Queues", "Caching"]]]);
     assert.equal(find("Portfolio").by_hand, "file");
@@ -172,10 +172,14 @@ describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, con
     assert.equal(submitted, 0);
     if (!now.shown) await post({ do: "show" });
     assert.equal(await page.evaluate(() => window.__coSubmitBlock ?? null), null, "the block is gone once the window is the user's");
-    await page.evaluate(() => { document.forms[0].noValidate = true; });
+    await page.evaluate(() => { document.forms[0].noValidate = true; document.body.prepend("Thank you for your interest in Acme."); });
+    await new Promise((resolve) => { setTimeout(resolve, 2_500); });
+    assert.equal((await state()).sent, null, "a page that thanks them beside its form has not been sent");
     await page.getByRole("button", { name: "Submit application" }).click();
     await page.waitForURL("**/submitted", { waitUntil: "commit" });
     assert.equal(submitted, 1);
+    for (let tries = 0; !(await state()).sent && tries < 60; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 100); });
+    assert.match((await state()).sent, /^Thank you for applying/, "I notice it by myself");
     submitted = 0;
   });
 

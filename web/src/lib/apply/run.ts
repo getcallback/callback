@@ -11,6 +11,7 @@ import { handoffDecision } from "./handoff-gate.mjs";
 import type { ApplyIssue } from "./issue";
 import { answerIndex, copyList, fillValues, fitted, matchByMeaning, matchFields, stillAsked, unwritten, withWritten } from "./match-answers.mjs";
 import { isResumeLabel } from "./resume-label.mjs";
+import { saysSent } from "./sent-words.mjs";
 import { closeSession, extractCurrent, fillSession, finalizeDrivenSession, getSession, handoffSession, isApplicationFormFn, openSession, refusedDestination } from "./session";
 import type { ApplyQuestion, ApplyState, Ask } from "./types";
 import { cvUploadName } from "./upload-name.mjs";
@@ -27,6 +28,8 @@ const RUNS: Map<string, Run> = (globalThis.__applyRuns ??= new Map());
 
 // A reload asks for the state again well within this; a closed page never does.
 const LEAVE_MS = 20_000;
+/** Often enough to see a thank-you page before the user closes it. */
+const WATCH_MS = 2_000;
 const NOTES = ["captcha-present", "multi-step", "ai-interpreted", "unlabeled-fields"];
 
 const NOTHING_USED = "Claude gave me no answer that I could use.";
@@ -82,7 +85,7 @@ export function openApply(n: string): ApplyState {
   const old = RUNS.get(n);
   if (old && old.state.phase !== "stopped" && !old.state.closed) return old.state;
   if (old) void end(old);
-  const run: Run = { state: { phase: "opening", site: "", questions: [], cv: { name: "", state: "waiting" }, notes: [], unanswered: null, shown: false, closed: false, stop: null, copy: [] } };
+  const run: Run = { state: { phase: "opening", site: "", questions: [], cv: { name: "", state: "waiting" }, notes: [], unanswered: null, shown: false, sent: null, closed: false, stop: null, copy: [] } };
   RUNS.set(n, run);
   void read(run, n).catch(async (err) => {
     console.error(`apply ${n}:`, err);
@@ -256,7 +259,26 @@ async function handOver(run: Run & { sessionId: string }) {
   // From here on Submit is the user's to press. Opening the form can have blocked the page around the form's own frame.
   if (session) await Promise.all(session.page.frames().map((frame) => releaseSubmitBlock(frame)));
   await handoffSession(run.sessionId);
+  if (!run.state.shown) watch(run);
   run.state.shown = true;
+}
+
+/** Look, without touching anything, for the page that says the application went in: the form is gone, and they thank the user for it. */
+function watch(run: Run & { sessionId: string }) {
+  const page = getSession(run.sessionId)?.page;
+  if (!page) return;
+  const look = async () => {
+    if (run.ended || run.state.sent || page.isClosed()) return;
+    try {
+      const frames = await Promise.all(page.frames().map((frame) => frame.evaluate(() => ({ form: [...document.querySelectorAll("[data-co-field], input[type=file]")].some((field) => field.getClientRects().length > 0), text: document.body?.innerText ?? "" })).catch(() => null)));
+      // A frame that did not answer is one that is loading, so this look says nothing.
+      if (!frames.includes(null) && !frames.some((frame) => frame!.form)) run.state.sent = saysSent(frames.map((frame) => frame!.text).join("\n"));
+    } catch {
+      // The page is on its way to the next one.
+    }
+    setTimeout(look, WATCH_MS).unref();
+  };
+  setTimeout(look, WATCH_MS).unref();
 }
 
 async function end(run: Run) {

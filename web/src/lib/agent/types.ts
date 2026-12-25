@@ -104,6 +104,8 @@ export type Application = {
   message: NextMessage | { stop: string; out?: true } | null; due: string | null; interview_on: string | null; /** "15:30" in their own time zone. */ interview_at: string | null; interview_round: string | null;
   /** The interview overlaps with this one. `asked`: I wrote to one of them for another time. */
   clash: { n: string; company: string; asked: boolean; say: string } | null;
+  /** The times they offer, while none is picked. `theirs`: in the company's own words. `taken`: who has the user then. */
+  times: { on: string; at: string; theirs: string; taken: string | null }[] | null;
   /** That message is written and waits to be sent. */
   drafted: boolean;
   /** A test not sent in yet. `due` is in words. */
@@ -159,7 +161,7 @@ export type Reply = {
   interview: Interview | null; test: { what: string; hand_in: string | null; on: string | null; at: string | null } | null;
   hear_by: string | null; answer_by?: string | null; answer_at?: string | null; asks: string[]; /** What in it goes against their limits, in sentences. */ against?: string[]; answer: boolean; clash: string | null; kept: string | null;
 };
-export type Interview = { on: string | null; at: string | null; starts: string | null; minutes: number | null; link: string | null; round: string | null; round_name: string | null; with: string[]; notes: string[]; /** They took it off and named no new day. */ off?: boolean };
+export type Interview = { on: string | null; at: string | null; starts: string | null; minutes: number | null; link: string | null; round: string | null; round_name: string | null; with: string[]; notes: string[]; /** They took it off and named no new day. */ off?: boolean; /** None of the times they offered works. */ none?: boolean };
 type TestPlan = { win: string; steps: { do: string; minutes: number }[]; leave_out: string[]; ask_first: string[]; explain: string[] };
 
 /** Their finished test against the task. `where`: the folder or address I read, `left`: what I did not read, `skipped`: lines of the task nothing here stands on. */

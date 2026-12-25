@@ -128,7 +128,8 @@ export function ApplyScreen({ application }: { application: Application }) {
     setBusy(false);
     if (wrong && action.do === "fill") setAsked((times) => times + 1);
   };
-  const submitted = async () => {
+  /** `seen`: what their page said, when I noticed it myself. */
+  const submitted = async (seen?: string) => {
     setBusy(true);
     const res = await fetch("/api/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ n: row, status: "Applied", expectStatus: status, expectReport: report }) }).catch(() => null);
     if (!res?.ok) {
@@ -136,9 +137,18 @@ export function ApplyScreen({ application }: { application: Application }) {
       return setProblem(await whyNotSaved(res));
     }
     await act({ do: "close" });
-    router.push(`/applications/${n}?applied=1`);
+    router.push(`/applications/${n}?applied=${seen ? "seen" : 1}`);
     router.refresh();
   };
+  // Their page says it went in, so nobody has to come back and tell me.
+  const told = useRef(false);
+  const sent = state?.sent;
+  useEffect(() => {
+    if (!sent || told.current) return;
+    told.current = true;
+    void submitted(sent);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sent]);
   const leave = async () => {
     setBusy(true);
     await act({ do: "close" });
@@ -170,7 +180,7 @@ export function ApplyScreen({ application }: { application: Application }) {
         <Header application={application} heading={title} text={text}>
           {again ? main(again, () => void run({ do: "open" })) : !noLink && post(buttonVariants())}
           {again && post(buttonVariants({ variant: "secondary" }))}
-          {other("I submitted it", submitted)}
+          {other("I submitted it", () => void submitted())}
         </Header>
         <Body key={phase}>
           {alert}
@@ -187,11 +197,11 @@ export function ApplyScreen({ application }: { application: Application }) {
     const refused = state.cv.state === "refused";
     const [heading, text] = state.closed ? ["The form’s window is closed", "If you pressed Submit, tell me. If you did not, I can open the form again."]
       : !state.shown ? [refused ? "The form did not take your CV" : "Some answers did not go in", refused ? "The rest is filled in. Attach the CV below yourself, then check the form and press Submit." : "The rest is filled in. Finish what is below in the form, then press Submit there."]
-      : ["Your form is filled", `${/^(unasked|missing)$/.test(state.cv.state) ? "Your CV is not attached. " : ""}Check the form in the other window and press Submit there. Keep this page open until you have.`];
+      : ["Your form is filled", `${/^(unasked|missing)$/.test(state.cv.state) ? "Your CV is not attached. " : ""}Check the form in the other window and press Submit there. When their page thanks you, I save that you applied.`];
     return (
       <>
         <Header application={application} heading={heading} text={text}>
-          {!state.shown && !state.closed ? main("Show me the form", () => void run({ do: "show" })) : main("I submitted it", submitted)}
+          {!state.shown && !state.closed ? main("Show me the form", () => void run({ do: "show" })) : main("I submitted it", () => void submitted())}
           {state.closed ? other("Open it again", () => void run({ do: "open" })) : state.shown && other("Show the window", () => void run({ do: "show" }))}
           {other("I did not apply", leave)}
         </Header>
