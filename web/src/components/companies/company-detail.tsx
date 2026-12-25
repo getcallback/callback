@@ -1,0 +1,294 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "@/lib/use-router";
+import { ArrowUpRight } from "lucide-react";
+import { askAgent, useWorkItem } from "@/components/job-list/use-work";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Facts, Verdict } from "@/components/ui/facts";
+import { Fit } from "@/components/ui/fit";
+import { Head, Reader } from "@/components/ui/head";
+import { ClientNote, Note } from "@/components/ui/note";
+import { Skeleton } from "@/components/ui/skeleton";
+import { PersonLink } from "@/components/ui/person-link";
+import { PutRight, SomethingWrong, takeBack, tell, type Wrong } from "@/components/corrections/wrong";
+import { SwitchAccount } from "@/components/settings/claude";
+import { KnownPeople } from "@/components/you/known-people";
+import { VisaPart } from "@/components/you/visa";
+import type { Correction, Person } from "@/lib/agent/types";
+import { STOPPED } from "@/lib/stopped";
+import { ended } from "@/lib/typeset.mjs";
+import { PitchPart } from "./pitch-part";
+import { dayWords, siteName, type Avoided, type CompanyDetailData, type CompanyJob, type CompanyRow, type Fact, type Research, type Signal } from "./company-row";
+
+const JOBS_AT_FIRST = 6;
+const ROLES: Record<string, string> = { "hiring-manager": "Hiring manager", recruiter: "Recruiter", peer: "Would be a colleague" };
+const FOUND: [Exclude<keyof Research, "at">, string][] = [
+  ["what_they_do", "What they do"], ["warnings", "What to be careful about"], ["good_signs", "Good signs"], ["ai_work", "Their AI work"], ["india", "Where you live"],
+  ["stage", "Money and size"], ["pay", "Pay"], ["interviews", "How they interview"], ["role_seen_elsewhere", "Their jobs, seen elsewhere"],
+];
+const BOARD_HOSTS = /(greenhouse\.io|ashbyhq\.com|lever\.co|myworkdayjobs\.com|keka\.com|smartrecruiters\.com|workable\.com|rippling\.com|recruitee\.com|gem\.com|eightfold\.ai|hirist\.tech|ycombinator\.com)$/;
+
+/** A stage that is short enough stands beside the name. A longer one is among the facts. */
+const inTheTop = (stage: string) => Boolean(stage) && stage !== "unknown" && stage.length < 40;
+
+/** Read from a route, or write to it when there is a `body`. Throws a sentence to show. */
+async function call<T>(path: string, body?: object): Promise<T> {
+  const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" })
+    .catch(() => { throw new Error(STOPPED); });
+  const answer = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (!res.ok || !answer) throw new Error(answer?.error ?? (body ? "That did not save. Try again." : "This company did not load."));
+  return answer;
+}
+
+export function CompanyDetail({ row, country, onAvoid }: { row: CompanyRow; country: string; onAvoid: (id: string, avoid: Avoided | null) => void }) {
+  const [detail, setDetail] = useState<CompanyDetailData | null>(null);
+  /** Why the company did not load, and why the last button they pressed did nothing. */
+  const [problem, setProblem] = useState<string | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const research = useWorkItem("research", row.name);
+  const pitched = useWorkItem("pitch", row.name)?.status;
+  const router = useRouter();
+  const was = useRef(research?.status);
+  useEffect(() => {
+    if (research?.status === "done" && was.current && was.current !== "done") router.refresh(); // its line in the list says what I found
+    was.current = research?.status;
+  }, [research?.status, router]);
+
+  useEffect(() => {
+    let live = true;
+    setProblem(null);
+    call<CompanyDetailData>(`/api/companies?company=${encodeURIComponent(row.name)}`)
+      .then((data) => { if (live) setDetail(data); })
+      .catch((err: Error) => { if (live) setProblem(err.message); });
+    return () => { live = false; };
+  }, [row.name, tries, research?.status, pitched]);
+
+  const lookUp = async () => setRefused(await askAgent("research", row.name, `${row.name}: research the company`));
+  const setAvoid = async (avoid: boolean) => {
+    setSaving(true);
+    setRefused(null);
+    try {
+      onAvoid(row.id, (await call<{ avoid: Avoided | null }>("/api/companies/avoid", { company: row.name, avoid })).avoid);
+    } catch (err) {
+      setRefused((err as Error).message);
+    }
+    setSaving(false);
+  };
+
+  const [right, setRight] = useState<Correction | null>(null);
+  const reload = () => setTries((n) => n + 1);
+  const say = async (kind: Wrong) => {
+    const { data, error } = await tell({ company: row.name }, kind);
+    if (!data) return error;
+    setRight(data);
+    reload();
+    return null;
+  };
+  const unsay = async () => {
+    const wrong = await takeBack(right!.id);
+    setRefused(wrong);
+    if (!wrong) setRight(null);
+    reload();
+  };
+
+  const studied = detail?.research ?? row.studied;
+  const busy = research?.status === "queued" || research?.status === "running";
+  const site = detail?.company.website || (detail && !BOARD_HOSTS.test(siteName(detail.company.url)) ? detail.company.url : "");
+  const board = detail && detail.company.url !== site ? detail.company.url : "";
+  const failed = research?.status === "failed";
+  return (
+    <Reader
+      head={
+        <Head
+          level="h2" tile={row.name} title={row.name} {...(row.bestJob ? { score: row.bestJob.score, words: "Best job there" } : {})}
+          facts={<>
+            {row.segment && <span className="first-letter:uppercase">{row.segment}</span>}
+            {inTheTop(row.stage) && <span className="first-letter:uppercase">{row.stage}</span>}
+            {row.hiresHere && <span>{country ? `Hires in ${country}` : "Hires where you live"}</span>}
+            {!row.segment && !row.hiresHere && <span>{studied ? `Researched on ${dayWords(studied.at)}` : "Not researched yet"}</span>}
+          </>}
+        />
+      }
+      actions={<>
+        {busy
+          ? <Button aria-disabled>{research?.step ?? "Starting"}</Button>
+          : detail && research?.status !== "waiting" && <Button variant={detail.research || row.avoid ? "secondary" : "primary"} onClick={lookUp}>{failed ? "Try again" : detail.research ? "Research it again" : "Research this company"}</Button>}
+        {[[site, "Open their site"], [board, "See their job board"]].filter(([href]) => href).map(([href, label]) => (
+          <a key={href} href={href} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })}>{label} <ArrowUpRight aria-hidden className="size-4" /></a>
+        ))}
+      </>}
+    >
+      {refused && <Note kind="problem" title={refused} />}
+      {failed && <Note kind="problem" title="I could not finish the research.">{research.error}</Note>}
+      {research?.status === "waiting" && <Note title={research.error!} action={<SwitchAccount />}>This starts by itself when it is back.</Note>}
+      {problem && <Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => setTries((n) => n + 1)}>Reload</Button>} />}
+      {row.client && <ClientNote client={row.client} />}
+      {row.avoid && <Note title="You asked me to avoid this company." action={<Button size="sm" variant="secondary" disabled={saving} onClick={() => setAvoid(false)}>Stop avoiding it</Button>}>{[row.avoid.reason && ended(row.avoid.reason), row.avoid.since && `On your list since ${dayWords(row.avoid.since)}.`, "I skip it when I look for jobs."].filter(Boolean).join(" ")}</Note>}
+      {!detail && !problem && <div className="space-y-4" aria-label="Loading the company"><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /><Skeleton className="h-40 w-full" /></div>}
+      {detail && <Reading detail={detail} country={country} avoided={Boolean(row.avoid)} />}
+      {detail && (right ? <PutRight key={right.id} about={{ company: row.name }} kind={right.kind as Wrong} entry={right} title="Saved." onLine={(entry) => { setRight(entry); reload(); }} onUndo={unsay} /> : (
+        <div className="-ml-4 flex flex-wrap gap-x-1">
+          {!row.avoid && <Button variant="ghost" disabled={saving} onClick={() => setAvoid(true)}>Avoid this company</Button>}
+          <SomethingWrong company onSay={say} />
+        </div>
+      ))}
+    </Reader>
+  );
+}
+
+function Reading({ detail: { company, jobs, fake, passed, people, known, visa, research, pitch, watched, application }, country, avoided }: { detail: CompanyDetailData; country: string; avoided: boolean }) {
+  const why = company.why || company.signals.find((signal) => signal.why)?.why;
+  const facts = ([[country ? `In ${country}` : "Where you live", company.india], ["Stage", inTheTop(company.stage) ? "" : company.stage]] as [string, string][]).filter(([, text]) => text && text !== "unknown");
+  return (
+    <>
+      {fake.length > 0 && (
+        <Note kind="problem" title={fake.length === 1 ? "A post from this company looks fake." : `${fake.length} posts from this company look fake.`}>
+          {fake.map((job) => <span key={job.id} className="block">{job.title}. <Link href={`/jobs?job=${job.id}`} className="link">See why</Link></span>)}
+        </Note>
+      )}
+      {company.what && <p className="text-lg leading-relaxed">{company.what}</p>}
+      {(why || company.watch) && <Verdict good={why ? ["Why it fits", why] : undefined} catch={company.watch ? ["What to be careful about", company.watch] : undefined} />}
+      {company.signals.length > 0 && <Signals signals={company.signals} client={company.client} />}
+      {facts.length > 0 && <Facts facts={facts} className="sm:grid-cols-2" />}
+      <Jobs jobs={jobs} fake={fake.length > 0} passed={passed} company={company.name} watched={watched} avoided={avoided} />
+      {!company.client && !avoided && !fake.length && (pitch || !jobs.some((job) => job.view === "best" || job.view === "applied")) && <PitchPart company={company.name} pitch={pitch} />}
+      {!company.client && !avoided && visa && <VisaPart key={`visa-${company.name}`} company={company.name} need={visa} />}
+      {!company.client && !avoided && <KnownPeople key={company.name} company={company.name} n={application} known={known} />}
+      {people.length > 0 && <People people={people} company={company.name} application={company.client ? null : application} />}
+      <Found research={research} />
+    </>
+  );
+}
+
+function Signals({ signals, client }: { signals: Signal[]; client: boolean | "maybe" }) {
+  return (
+    <section>
+      <h3 className="text-lg font-semibold">Why it might be hiring</h3>
+      <p className="mt-1 text-sm text-quiet">This is only a sign. Nobody there has confirmed a job.</p>
+      <ul className="rows">
+        {signals.map((signal) => (
+          <li key={signal.signal}>
+            {signal.signal}
+            <span className="block text-sm text-quiet">
+              {signal.date ? dayWords(signal.date) : "Date not given"}
+              {signal.url && <>, from <Source href={signal.url} /></>}
+              {signal.who && !client && <>, by {signal.whoUrl ? <a href={signal.whoUrl} target="_blank" rel="noreferrer" className="link">{signal.who}</a> : signal.who}</>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Jobs({ jobs, fake, passed, company, watched: loaded, avoided }: { jobs: CompanyJob[]; fake: boolean; passed: boolean; company: string; watched: boolean; avoided: boolean }) {
+  const [all, setAll] = useState(false);
+  return (
+    <section>
+      <h3 className="text-lg font-semibold">Open jobs there</h3>
+      {jobs.length === 0 && <p className="mt-3 text-quiet">{fake ? "None that I trust." : passed ? <>Only what is on your <Link href="/jobs?view=passed" className="link">Not for me</Link> list.</> : "I have not found one."}</p>}
+      {jobs.length > 0 && (
+        <ul className="mt-1">
+          {(all ? jobs : jobs.slice(0, JOBS_AT_FIRST)).map((job) => (
+            <li key={job.id}>
+              <Link href={`/jobs?job=${job.id}`} className="row -mx-3 grid grid-cols-ends gap-x-6 text-sm">
+                <span className="font-medium">{job.title}</span>
+                <Fit score={job.score} className="justify-self-end" />
+                <span className="text-xs text-quiet">{job.place}</span>
+                <span className="justify-self-end text-xs text-quiet">{job.view === "applied" ? "Applied" : job.words}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        {!all && jobs.length > JOBS_AT_FIRST && <Button variant="secondary" onClick={() => setAll(true)}>Show all {jobs.length}</Button>}
+        {!avoided && <Watch company={company} watched={loaded} />}
+      </div>
+    </section>
+  );
+}
+
+/** Adds the company's job board to every scan. A board is found by name, so the user says whether it is theirs first. */
+function Watch({ company, watched: loaded }: { company: string; watched: boolean }) {
+  const [watched, setWatched] = useState(loaded);
+  const [board, setBoard] = useState<{ url: string; jobs: number } | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const ask = async (write: boolean) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      const answer = await call<{ board: { url: string; jobs: number } | null; watched: boolean }>("/api/companies/watch", { company, write });
+      setBoard(answer.board);
+      setWatched(answer.watched);
+    } catch (err) {
+      setProblem((err as Error).message);
+    }
+    setBusy(false);
+  };
+  if (watched) return <p className="text-sm text-quiet">I check their job board every time I look for new jobs.</p>;
+  if (problem) return <Note kind="problem" title={problem} className="w-full" action={<Button size="sm" variant="secondary" onClick={() => ask(false)}>Try again</Button>} />;
+  if (board === null) return <p data-said className="text-sm text-quiet">I could not find a job board of theirs that I can read. Look at their own site.</p>;
+  if (board) {
+    return (
+      <Note title={`I found a job board with ${board.jobs} open ${board.jobs === 1 ? "job" : "jobs"}. Is it theirs?`} className="w-full" action={<Button size="sm" variant="secondary" disabled={busy} onClick={() => ask(true)}>{busy ? "Adding it" : "Yes, watch it"}</Button>}>
+        <a href={board.url} target="_blank" rel="noreferrer" className="break-all link">{board.url.replace(/^https:\/\//, "")}</a>
+      </Note>
+    );
+  }
+  return <Button variant="secondary" disabled={busy} onClick={() => ask(false)}>{busy ? "Looking for their job board" : "Watch this company’s jobs"}</Button>;
+}
+
+function People({ people, company, application }: { people: Person[]; company: string; application: string | null }) {
+  return (
+    <section>
+      <h3 className="text-lg font-semibold">People at {company}</h3>
+      <ul className="rows">
+        {people.map((person) => (
+          <li key={`${person.name} ${person.link}`} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 text-sm">
+            <span>
+              <span className="font-medium">{person.name}</span>
+              <span className="block">{person.title}</span>
+              <span className="block text-xs text-quiet">{[ROLES[person.type], person.notes].filter(Boolean).join(". ")}</span>
+            </span>
+            <span className="flex shrink-0 gap-4">
+              {application && <Link href={`/applications/${application}?to=${encodeURIComponent(person.name)}#follow-up`} aria-label={`Write to ${person.name}`} className="link">Write to them</Link>}
+              <PersonLink person={person} />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const Source = ({ href }: { href: string }) => <a href={href} target="_blank" rel="noreferrer" className="link">{siteName(href)}</a>;
+
+function Found({ research }: { research: Research | null }) {
+  return (
+    <section>
+      <h3 className="text-lg font-semibold">What I found on the web</h3>
+      {!research && <p className="mt-3 text-quiet">Nothing yet. Ask me to research them and I will look for funding news, reviews, pay and interview reports. It takes about a minute.</p>}
+      {research && (
+        <>
+          <p className="mt-1 text-sm text-quiet">Read on {dayWords(research.at)}. Each line links to the page it came from.</p>
+          <div className="mt-6 space-y-6">
+            {FOUND.filter(([part]) => research[part]?.length).map(([part, title]) => (
+              <div key={part}>
+                <h4 className="text-sm font-semibold">{title}</h4>
+                <ul className="rows text-sm">
+                  {research[part]!.map(({ fact, source, figures }: Fact) => <li key={fact}>{fact}{figures?.some(({ whose }) => whose === "not clear") && " The page does not say whose figure this is."} <Source href={source} /></li>)}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

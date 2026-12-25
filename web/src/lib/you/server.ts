@@ -1,0 +1,214 @@
+import "server-only";
+import fs from "node:fs";
+import path from "node:path";
+import { readDesk } from "@/app/api/companies/load";
+import { agent, engine, readJobs, work } from "@/lib/agent/server";
+import type { CompanyRecord } from "@/components/companies/company-row";
+import type { AgentJob, Person } from "@/lib/agent/types";
+import { callbackRoot } from "@/lib/callback";
+import { getProfilePath } from "@/lib/core/profile-path.mjs";
+import { loadYaml } from "@/lib/core/yaml-document.mjs";
+import { atomicWriteWithBackup, resolveUserFileWriteTarget } from "@/lib/core/safe-write";
+import { loadPortalsDocument, portalsConfigPath, PortalsConfigError } from "@/lib/portals-config.mjs";
+import { changeNote, readNotes, setField } from "./notes.mjs";
+import { addBoard, changeSearch, readSearch, switchEntry } from "./search.mjs";
+import type { Copy, DetailKey, Gaps, Known, LearningPlan, Network, NoteKey, Notes, Outcomes, Proposal, Search, Searched, SearchWas, Sponsor, Visa, VisaAnswer } from "./types";
+
+type GrowModule = {
+  readGaps(root: string, most: undefined, jobs: AgentJob[]): Gaps; loadPlan(root: string): LearningPlan | null; whatWorked(root: string): Promise<Outcomes | null>;
+  placeEntry(cv: string, entry: { section: string; role: string | null; title: string; entry: string; instead?: string | null }): string | null;
+  onPage(page: object, was: string, now: string): object;
+  proposeEntries(input: { given: string; from: string }, root: string): Promise<Proposal>;
+  suggestTitles(searched: string[]): Promise<{ title: string; why: string }[]>;
+  findMissing(github: string | undefined, root: string): Promise<Proposal>;
+  proposeFromAnswers(answers: { question: string; answer: string }[], root: string): Promise<Proposal>;
+  importCv(source: string): Promise<{ markdown: string; check: string[] }>;
+  approveFirstCv(root: string): Promise<void>;
+};
+export const grow = () => agent<GrowModule>("grow");
+
+type NetworkModule = {
+  knownAt(company: CompanyRecord, root: string): Known[];
+  othersAt(company: CompanyRecord, root: string): Person[];
+  whereTheyKnowSomeone(companies: CompanyRecord[], root: string): Omit<Network, "more"> | null;
+  saveConnections(csv: string, root: string): number;
+  forgetConnections(root: string): void;
+};
+export const network = () => agent<NetworkModule>("network");
+export const asks = () => agent<{ markSent(who: { company: string; name: string }, root: string): Promise<string> }>("ask");
+
+/** Null when they have not added their connections, which is optional. Only companies with a good open job, or one they applied to, best first. */
+export async function readNetwork(): Promise<Network | null> {
+  const [{ whereTheyKnowSomeone }, { knownCompanies }, { companies, jobs }] = await Promise.all([network(), agent<{ knownCompanies(root: string): Promise<unknown[]> }>("watching"), readDesk()]);
+  const best = new Map<string, number>();
+  for (const job of jobs) if (["best", "stretch", "applied"].includes(job.view)) best.set(job.id, job.score ?? 0);
+  const bestOf = (company: { jobs: string[] }) => Math.max(...company.jobs.map((id) => best.get(id) ?? -1));
+  const known = whereTheyKnowSomeone(companies.filter((company) => !company.avoid && bestOf(company) >= 0).sort((a, b) => bestOf(b) - bestOf(a)), callbackRoot());
+  return known && { ...known, more: (await knownCompanies(callbackRoot())).length };
+}
+
+export const inRoot = (file: string) => path.join(/* turbopackIgnore: true */ callbackRoot(), file);
+
+/** The text of a file of the user's, or null when they do not have it yet. */
+export function readOwn(file: string): string | null {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+}
+
+export const saveOwn = (file: string, text: string) => atomicWriteWithBackup(resolveUserFileWriteTarget(file), text);
+
+const FILES = { notes: "modes/_profile.md", brief: "modes/_brief.md" };
+
+/** Null until the first run has written a profile. */
+export function readUser(): Notes | null {
+  const profile = readOwn(getProfilePath(callbackRoot()));
+  return profile === null ? null : (readNotes(profile, readOwn(inRoot(FILES.notes)) ?? "") as Notes);
+}
+
+/** What they are paid in, for a figure they type without a currency. */
+export const payCurrency = () => ((loadYaml(readOwn(getProfilePath(callbackRoot())) ?? "") ?? {}) as { compensation?: { currency?: string } }).compensation?.currency || null;
+
+export function saveNote(key: NoteKey, value: string | number | string[]) {
+  const profileFile = getProfilePath(callbackRoot());
+  const before = { profile: readOwn(profileFile) ?? "", notes: readOwn(inRoot(FILES.notes)) ?? "", brief: readOwn(inRoot(FILES.brief)) ?? "" };
+  const { files, moved } = changeNote(before, key, value);
+  if (files.profile !== before.profile) saveOwn(profileFile, files.profile);
+  if (files.notes !== before.notes) saveOwn(inRoot(FILES.notes), files.notes);
+  if (files.brief !== before.brief) saveOwn(inRoot(FILES.brief), files.brief);
+  return { notes: readUser()!, moved };
+}
+
+type ContactModule = { inHistory(cv: string, field: string, value: string): string; onCv(cv: object, field: string, value: string): object; countOutdated(root: string): number };
+
+/** Change how employers reach the user, everywhere it is written. `cvs` is how many of theirs are being printed again. */
+export async function saveDetail(key: DetailKey, value: string) {
+  const saved = saveNote(key, value);
+  const { inHistory, onCv, countOutdated } = await agent<ContactModule>("contact");
+  const [history, approved] = [readOwn(inRoot("cv.md")), readOwn(inRoot("data/cv-approved.json"))];
+  if (history !== null) saveOwn(inRoot("cv.md"), inHistory(history, key, value));
+  if (approved !== null) saveOwn(inRoot("data/cv-approved.json"), JSON.stringify(onCv(JSON.parse(approved), key, value), null, 1));
+  const cvs = countOutdated(callbackRoot());
+  if (cvs) {
+    const { addWork, startWorker } = await work();
+    addWork({ kind: "contact", subject: "cvs" }, callbackRoot());
+    startWorker(callbackRoot());
+  }
+  return { ...saved, cvs };
+}
+
+type Location = Record<string, string | boolean | string[]>;
+type SponsorModule = {
+  visaAnswers(location?: Location): VisaAnswer[];
+  answerVisa(location: Location | undefined, country: string, right: string): Location;
+  permitEnds(location?: Location): string | null;
+  visaFor(jobs: AgentJob[], location?: Location): Omit<Visa, "answer"> | null;
+  legalNames(company: string, reads: AgentJob["read"][], root: string): string[];
+  checkSponsor(company: string, country: string, names: string[], root: string): Promise<Sponsor>;
+  sponsorOf(job: AgentJob, location: Location | undefined, root: string): Promise<Sponsor>;
+};
+export const sponsor = () => agent<SponsorModule>("sponsor");
+
+type BackupModule = { shortPath(file: string): string; copies(): Copy[]; nextFolder(): string; compareCopy(folder: string): { missing: string[]; changed: string[] } };
+export const backup = () => agent<BackupModule>("backup");
+
+const profileText = () => readOwn(getProfilePath(callbackRoot())) ?? "";
+export const readLocation = () => (loadYaml(profileText()) as { location?: Location } | null)?.location;
+/** What they told me about work permits, and the country they live in when they told me nothing about it. */
+export async function readVisas(): Promise<VisaAnswer[]> {
+  const { visaAnswers, permitEnds } = await sponsor();
+  const said = visaAnswers(readLocation());
+  const home = String(readLocation()?.country ?? "").trim();
+  const [lives] = visaAnswers({ authorized_in: home ? [home] : [] });
+  const all = !lives || said.some(({ where }) => where === lives.where) ? said : [{ ...lives, can: false }, ...said];
+  return all.map((row) => (row.where === lives?.where ? { ...row, home: true, ends: permitEnds(readLocation()) ?? "" } : row));
+}
+
+/** Keep how they may work in one country. It can be changed the same way. */
+export async function saveVisa(country: string, right: string) {
+  return savePlace((await sponsor()).answerVisa(readLocation(), country, right));
+}
+/** The last day of their permit where they live, or "" when it has none. */
+export const savePermitEnd = (day: string) => savePlace({ permit_ends: day });
+function savePlace(changed: Location) {
+  saveOwn(getProfilePath(callbackRoot()), Object.entries(changed).reduce((text, [name, value]) => setField(text, "location", name, value), profileText()));
+  return readVisas();
+}
+
+export async function readGrowth() {
+  const { readGaps, loadPlan, whatWorked } = await grow();
+  const [outcomes, jobs] = await Promise.all([whatWorked(callbackRoot()), readJobs()]);
+  return { gaps: readGaps(callbackRoot(), undefined, jobs), plan: loadPlan(callbackRoot()), outcomes };
+}
+
+type Entry = Record<string, unknown> & { name: string };
+type Portals = { tracked_companies?: Entry[]; job_boards?: Entry[] };
+const sources = () => agent<{ everyPlace(doc: Portals): Portals; placesIRead(doc: Portals): Promise<Portals> }>("sources");
+
+const portals = () => portalsConfigPath(callbackRoot());
+
+/** What the search uses. Null when there is no portals.yml, an error sentence when it cannot be read. */
+export async function readPortals(): Promise<Search | null | { error: string }> {
+  if (!fs.existsSync(portals())) return null;
+  try {
+    const { placesIRead } = await sources();
+    return readSearch(await placesIRead(loadPortalsDocument(portals(), portals()).doc)) as Search;
+  } catch (err) {
+    if (err instanceof PortalsConfigError) return { error: "Your search settings were changed outside Callback and I cannot read them any more. I have left them as they are. Undo that change, and they come back." };
+    throw err;
+  }
+}
+
+type Lock = { withPipelineLock<T>(file: string, work: () => T, options: { timeoutMs: number; retryMs: number }): Promise<T> };
+
+/** Change portals.yml under the lock the scanner uses. False when `edit` finds nothing to change it in. */
+async function changePortals(edit: (source: string, doc: Portals) => string | null): Promise<boolean> {
+  const { withPipelineLock } = await engine<Lock>("pipeline-lock");
+  return withPipelineLock(portals(), () => {
+    const { source, doc } = loadPortalsDocument(portals(), portals()) as { source: string; doc: Portals };
+    const text = edit(source, doc);
+    if (text === null) return false;
+    if (text !== source) saveOwn(portals(), text);
+    return true;
+  }, { timeoutMs: 5_000, retryMs: 50 });
+}
+
+/** What to say when a search held portals.yml for too long, or null for any other error. */
+export const listBusy = (err: unknown) => ((err as Error).name === "LockTimeoutError" ? "A search is using this list right now. Try again in a minute." : null);
+
+/** False when there is nothing by that name. */
+export async function savePortals(change: { titles?: string[]; places?: string[] } | { list: "tracked_companies" | "job_boards"; name: string; on: boolean }): Promise<boolean> {
+  const { everyPlace } = await sources();
+  return changePortals((source, doc) => {
+    // A feed I read by default is not in their file until they switch it off.
+    const flip = (list: "tracked_companies" | "job_boards", name: string, on: boolean) => {
+      const feed = list === "job_boards" && everyPlace(doc).job_boards?.find((board) => board.name === name);
+      return switchEntry(source, list, name, on) ?? (feed ? addBoard(source, { ...feed, enabled: on }) : null);
+    };
+    return "list" in change ? flip(change.list, change.name, change.on) : changeSearch(source, change);
+  });
+}
+
+type WishesModule = { followRoles(source: string, before: string[], after: string[]): string; followPlaces(source: string, before: string, after: string, home?: string): string };
+
+/**
+ * Make the search follow the titles or the places they want now, before that is saved. Gives what it looks for from then on, what it stopped looking for,
+ * and the lists as they were (`was`), or null when there is no search I can read. With `back`, those lists come back as they were.
+ */
+export async function followWish(now: Notes, change: { roles: string[] } | { places: string }, back?: SearchWas): Promise<Searched | null> {
+  const search = await readPortals();
+  if (!search || "error" in search) return null;
+  const { followRoles, followPlaces } = await agent<WishesModule>("wishes");
+  const was: SearchWas = {};
+  await changePortals((source) => {
+    const doc = loadYaml(source) as { title_filter?: { negative?: string[] } };
+    Object.assign(was, "roles" in change ? { titles: readSearch(doc).titles, block: doc.title_filter?.negative ?? [] } : { places: readSearch(doc).places });
+    return back ? changeSearch(source, back, { byHand: false }) : "roles" in change ? followRoles(source, now.roles, change.roles) : followPlaces(source, now.places, change.places, readLocation()?.country as string | undefined);
+  });
+  const next = (await readPortals()) as Search;
+  const [before, looks] = "roles" in change ? [was.titles!, next.titles] : [was.places!, next.places];
+  return { looks, stopped: before.filter((entry) => !looks.includes(entry)), was };
+}
