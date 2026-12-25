@@ -15,4 +15,4 @@ export type Cv = {
 export type Extra = { list: "experience" | "projects" | "awards" | "certifications" | "skills"; job: Cv["experience"][number] | null; text: string; entry: unknown };
 export type LeftOut = { what: string; why: string; extra: Extra | null };
 export type Problem = { path: string | null; title: string; why: string };
-export type CvFile = { cv: Cv; version: string; css: string; /** The type size of a page with less than `under` percent on it. */ larger: { under: number; size: string } | null; hasPdf: boolean };
+export type CvFile = { cv: Cv; version: string; css: string; /** The type size of a page with less than `under` percent on it. */ larger: { under: number; size: string } | null; hasPdf: boolean; /** The most pages it may take. */ pages: number; /** They have the years for two pages, so the choice is theirs. */ mayChoose: boolean };

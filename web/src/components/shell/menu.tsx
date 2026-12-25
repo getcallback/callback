@@ -1,31 +1,31 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/use-router";
-import { BriefcaseBusiness, Building2, FileText, MessageCircle, SlidersHorizontal, Sun, UserRound, type LucideIcon } from "lucide-react";
-import { MENU, SETTINGS, isHere } from "@/lib/nav-destinations.mjs";
+import { BriefcaseBusiness, Building2, Ellipsis, FileText, MessageCircle, SlidersHorizontal, Sun, UserRound, type LucideIcon } from "lucide-react";
+import { IN_REACH, MENU, SETTINGS, isHere } from "@/lib/nav-destinations.mjs";
 import { isAt, worthSaying } from "@/lib/work-result.mjs";
 import { cn } from "@/lib/cn";
 import { Wordmark } from "@/components/shell/wordmark";
 import { AccountStatus } from "@/components/shell/account-status";
 import { WorkStatus } from "@/components/shell/work-status";
-import { markSeen, useNews, useWork } from "@/components/job-list/use-work";
+import { stepBack } from "@/components/ui/back";
+import { markSeen, useBlocked, useNews, useWork } from "@/components/job-list/use-work";
 
 const ICONS: Record<string, LucideIcon> = { "/": Sun, "/jobs": BriefcaseBusiness, "/companies": Building2, "/applications": FileText, "/interviews": MessageCircle, "/you": UserRound, "/settings": SlidersHorizontal };
 
 // The open page's tab is a small sheet of the page's own colour, so the two read as one surface.
-function Tab({ href, label, onPick }: { href: string; label: string; onPick?: () => void }) {
+function Tab({ href, label }: { href: string; label: string }) {
   const here = isHere(href, usePathname());
   const Icon = ICONS[href];
   return (
     <Link
       href={href}
-      onClick={onPick}
       aria-current={here ? "page" : undefined}
       className={cn(
-        "press flex min-h-9 items-center gap-3 rounded-lg px-2 text-sm max-md:min-h-14 max-md:gap-4 max-md:px-3 max-md:text-lg",
+        "press flex min-h-9 items-center gap-3 rounded-lg px-2 text-sm md:pointer-coarse:min-h-10 max-md:min-h-14 max-md:gap-4 max-md:px-3 max-md:text-lg",
         here ? "bg-page font-semibold text-ink shadow-ring max-md:bg-fill max-md:shadow-none" : "font-medium text-quiet hover:bg-fill hover:text-ink",
       )}
     >
@@ -35,26 +35,19 @@ function Tab({ href, label, onPick }: { href: string; label: string; onPick?: ()
   );
 }
 
-function Contents({ onPick }: { onPick?: () => void }) {
-  return (
-    <>
-      {/* On a phone, or at 200 percent, the end of the menu is below the edge, and what the dot on the button means is there. */}
-      {onPick && <WorkStatus onPick={onPick} />}
-      <nav aria-label="Main" className="mt-6 space-y-1 px-3 max-md:mt-3">
-        {MENU.map((item) => <Tab key={item.href} {...item} onPick={onPick} />)}
-      </nav>
-      <div className="mt-auto pt-6">
-        {!onPick && <WorkStatus />}
-        <AccountStatus />
-        <div className="mt-1 px-3 pb-3"><Tab {...SETTINGS} onPick={onPick} /></div>
-      </div>
-    </>
-  );
+/** The place they are in already takes them to its top, as in other apps on a phone. */
+function goTo(event: React.MouseEvent<HTMLAnchorElement>) {
+  if (window.location.href !== event.currentTarget.href) return stepBack(event);
+  event.preventDefault();
+  window.scrollTo(0, 0);
 }
+
+/** One place on the bar of a phone: a sign with its name under it. */
+const spot = (here: boolean) => cn("press flex flex-auto flex-col items-center justify-center gap-1 text-xs", here ? "font-semibold text-ink [&_svg]:text-link" : "font-medium text-quiet");
 
 /** The three things the button can say, each with a shape of its own, because a colour alone says nothing to some people. */
 const MARKS = {
-  stopped: { say: "something stopped", shape: "rotate-45 rounded-paper bg-problem" },
+  stopped: { say: "something stopped", shape: "rotate-45 bg-problem" },
   ready: { say: "something is ready for you", shape: "rounded-full bg-accent" },
   working: { say: "I am working", shape: "rounded-full border-2 border-accent" },
 };
@@ -67,13 +60,15 @@ function Opened() {
   return null;
 }
 
+const REST = [...MENU.filter(({ href }) => !IN_REACH.includes(href)), SETTINGS];
+
 export function Menu() {
-  const [open, setOpen] = useState(false);
+  const path = usePathname();
   const work = worthSaying(useWork());
   const news = useNews();
   // Work that waits for Claude goes on by itself, so it is not a stop.
-  const mark = work.some((item) => item.status === "failed" && !item.stopped) ? MARKS.stopped : news.length ? MARKS.ready : work.some((item) => item.status === "running") ? MARKS.working : null;
-  const dialog = useRef<HTMLDialogElement>(null);
+  const mark = useBlocked() || work.some((item) => item.status === "failed" && !item.stopped) ? MARKS.stopped : news.length ? MARKS.ready : work.some((item) => item.status === "running") ? MARKS.working : null;
+  const more = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   // Back shows the page as it was. The agent may have changed it since, so read it again.
   useEffect(() => {
@@ -81,27 +76,40 @@ export function Menu() {
     window.addEventListener("popstate", again);
     return () => window.removeEventListener("popstate", again);
   }, [router]);
-  useEffect(() => {
-    if (open) dialog.current?.showModal();
-    else dialog.current?.close();
-  }, [open]);
   return (
     <>
       <Suspense fallback={null}><Opened /></Suspense>
       <aside className="sticky top-0 z-40 hidden h-dvh w-[14rem] shrink-0 flex-col overflow-y-auto md:flex print:hidden">
         <Link href="/" aria-label="Callback, go to Today" className="press ml-5 mt-5 w-fit hover:opacity-70"><Wordmark /></Link>
-        <Contents />
-      </aside>
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-page pl-5 pr-2 md:hidden print:hidden">
-        <Link href="/" aria-label="Callback, go to Today" className="press hover:opacity-70"><Wordmark /></Link>
-        <button type="button" onClick={() => setOpen(true)} className="press flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium hover:bg-fill">{mark && <span aria-hidden className={cn("size-2", mark.shape)} />}Menu{mark && <span className="sr-only">, {mark.say}</span>}</button>
-      </header>
-      <dialog ref={dialog} aria-label="Menu" onClose={() => setOpen(false)} className="m-0 h-dvh max-h-none w-screen max-w-none bg-page text-ink open:flex open:flex-col md:hidden">
-        <div className="flex h-14 items-center justify-between pl-5 pr-2">
-          <Wordmark />
-          <button type="button" onClick={() => setOpen(false)} className="press min-h-11 rounded-lg px-3 text-sm font-medium hover:bg-fill">Close</button>
+        <nav aria-label="Main" className="mt-6 space-y-1 px-3">{MENU.map((item) => <Tab key={item.href} {...item} />)}</nav>
+        <div className="mt-auto space-y-1 px-3 pb-3 pt-6">
+          <WorkStatus />
+          <AccountStatus />
+          <Tab {...SETTINGS} />
         </div>
-        <Contents onPick={() => setOpen(false)} />
+      </aside>
+      <nav aria-label="Main" className="bar sticky bottom-0 z-30 order-last flex border-t border-line bg-page px-1 md:hidden print:hidden">
+        {MENU.filter(({ href }) => IN_REACH.includes(href)).map(({ href, label }) => {
+          const [here, Icon] = [isHere(href, path), ICONS[href]];
+          return <Link key={href} href={href} onClick={goTo} aria-current={here ? "page" : undefined} className={spot(here)}><Icon aria-hidden strokeWidth={1.75} className="size-5" />{label}</Link>;
+        })}
+        <button type="button" aria-haspopup="dialog" aria-label={mark ? `More, ${mark.say}` : undefined} onClick={() => more.current?.showModal()} className={spot(REST.some(({ href }) => isHere(href, path)))}>
+          <span className="relative"><Ellipsis aria-hidden strokeWidth={1.75} className="size-5" />{mark && <span aria-hidden className={cn("absolute -right-2 top-0 size-2", mark.shape)} />}</span>
+          More
+        </button>
+      </nav>
+      <dialog
+        ref={more} aria-label="More"
+        onClick={(event) => { if (event.target === more.current || (event.target as Element).closest("a")) more.current?.close(); }}
+        className="mx-0 mb-0 mt-auto w-screen max-w-none rounded-t-3xl bg-page text-ink shadow-float backdrop:bg-black/40 md:hidden"
+      >
+        <div className="space-y-1 px-3 pt-3">
+          <WorkStatus />
+          <AccountStatus />
+          {REST.map((item) => <Tab key={item.href} {...item} />)}
+        </div>
+        {/* It is where More was, so the thumb stays where it is. */}
+        <div className="bar flex justify-end px-1"><button type="button" onClick={() => more.current?.close()} className="press px-4 text-sm font-medium text-quiet">Close</button></div>
       </dialog>
     </>
   );

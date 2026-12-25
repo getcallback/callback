@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import { NextResponse } from "next/server";
+import { work } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { paperHtml } from "@/lib/cv-page/paper.mjs";
 import { openCv } from "@/lib/cv-page/server";
-import { claudeProblem } from "@/lib/you/document";
 import { grow, inRoot, readOwn } from "@/lib/you/server";
 
 export const runtime = "nodejs";
@@ -25,6 +25,6 @@ export async function POST() {
     await (await grow()).approveFirstCv(callbackRoot());
     return NextResponse.json({ ok: true });
   } catch (err) {
-    return NextResponse.json({ error: claudeProblem(err) }, { status: 502 });
+    return NextResponse.json({ error: (await work()).reasonFor(err) }, { status: 502 });
   }
 }

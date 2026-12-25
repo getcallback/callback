@@ -43,11 +43,11 @@ function Unfinished({ session, name, onGone }: { session: Practice; name: string
   return (
     <Pane
       title={name} tile={session.job?.company}
-      facts={<><span>{session.job ? `${session.job.company}, ${session.job.title}` : "No particular job"}</span><span>{dayWords(new Date(session.at).toLocaleDateString("en-CA"))}</span></>}
+      facts={<>{session.job && <span>{session.job.company}, {session.job.title}</span>}<span>{dayWords(new Date(session.at).toLocaleDateString("en-CA"))}</span></>}
       actions={<><Link href={`/interviews/${session.id}`} className={buttonVariants({ variant: "primary" })}>Continue</Link><DeleteButton url={`/api/interviews/${session.id}`} onDeleted={onGone} onProblem={setProblem} /></>}
     >
       {problem && <Note kind="problem" title={problem} />}
-      <p className="text-lg">{answered.length ? "You stopped before the end, and your answers are saved. Press Continue to answer more, or to finish and see how you did." : "You started this one and have not answered yet."}</p>
+      <p className="text-lg">{answered.length ? "Your answers are saved. Continue to answer more, or to see how you did so far." : "The first question waits for your answer."}</p>
       {answered.length > 0 && (
         <ol className="rows">
           {byQuestion(answered).map((tries, i) => {

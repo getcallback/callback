@@ -14,6 +14,6 @@ export async function POST(req: Request) {
   if (!companyKey(name) || typeof body?.avoid !== "boolean") return NextResponse.json({ error: "Say which company, and whether to avoid it." }, { status: 400 });
   await (body.avoid ? avoidCompany : stopAvoiding)(name, callbackRoot());
   const { avoid } = await findCompany((await readDesk()).companies, name);
-  if (!body.avoid && avoid) return NextResponse.json({ error: `Your list still covers it through "${avoid.company}". Remove that line from data/blacklist.md.` }, { status: 409 });
+  if (!body.avoid && avoid) return NextResponse.json({ error: `I still avoid it, because you asked me to avoid "${avoid.company}". Open that one in Companies and stop avoiding it.` }, { status: 409 });
   return NextResponse.json({ avoid });
 }

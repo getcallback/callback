@@ -1,5 +1,5 @@
 import type { OfferFigures, Signs } from "@/lib/agent/types";
-import { lastDay } from "@/lib/interviews/words.mjs";
+import { answerWords } from "@/lib/applications.mjs";
 import { money } from "@/lib/money.mjs";
 import { leftOut, months, sharesWorth } from "@/lib/offers.mjs";
 import { capital, ended } from "@/lib/typeset.mjs";
@@ -49,11 +49,11 @@ export function Money({ figures: f }: { figures: OfferFigures }) {
 export const tied = ({ leaving, start_on: start, answer_by: answer, notice, probation, bond }: OfferFigures) => Boolean(leaving || start || answer || notice || probation || bond);
 
 /** Getting out of the job they have, and what would tie them to this one. */
-export function Ties({ figures: f, company }: { figures: OfferFigures; company: string }) {
+export function Ties({ figures: f, at, company }: { figures: OfferFigures; at: string | null; company: string }) {
   const { leaving, notice, probation, bond, start_on: start, answer_by: answer } = f;
   return (
     <dl className="rows max-w-reading">
-      {answer && <Row name="They want your answer by" value={capital(lastDay(answer))} />}
+      {answer && <Row name="They want your answer by" value={capital(answerWords({ answer_by: answer, answer_at: at }))} />}
       {start && <Row name="They want you to start on" value={longDay(start)} />}
       {leaving && (
         <Row name="Your notice where you are now" value={`${leaving.mine} days`}>

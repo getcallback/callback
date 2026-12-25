@@ -5,25 +5,35 @@ import { SwitchAccount } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import type { Application, Weighed } from "@/lib/agent/types";
-import { offerRows } from "@/lib/offers.mjs";
+import { apart, offerRows } from "@/lib/offers.mjs";
 import { isRunning, usePageWork } from "./use-page-work";
 
-/** Offers I have read, beside each other: the differences first, then which one I would take. The choice is theirs. */
+const ROW = "py-3 pr-4 last:pr-0 md:pr-6 font-normal text-quiet";
+const Cell = ({ main, notes, colSpan }: { main: string; notes: string[]; colSpan?: number }) => <td colSpan={colSpan} className="py-3 pr-4 last:pr-0 md:pr-6 font-medium">{main}{notes.map((note) => <span key={note} className="block font-normal text-quiet">{note}</span>)}</td>;
+
+/** Offers I have read, beside each other: which one I would take, then where they differ. The choice is theirs. */
 export function CompareOffers({ applications, weighed }: { applications: Application[]; weighed: Weighed | null }) {
   const offers = applications.flatMap(({ offer, ...entry }) => (offer && entry.stage === "offer" ? [{ ...entry, offer }] : []));
   if (offers.length < 2) return null;
+  const { rows, same } = apart(offerRows(offers));
+  const said = weighed?.said;
   return (
-    <section id="beside" aria-labelledby="offers">
-      <h2 id="offers" className="text-lg font-semibold">Your offers beside each other</h2>
+    <details id="beside">
+      <summary className="flex flex-wrap items-baseline justify-between gap-x-6 text-lg font-semibold"><h2>Your offers beside each other</h2>{said && <span className="text-sm font-normal text-quiet">{said.close ? `I would lean to ${said.company}` : `I would take ${said.company}`}</span>}</summary>
+      <div className="mt-3">
+      {weighed && <Weigh said={weighed.said} />}
       {offers.length > 3 && <p className="text-sm text-quiet md:hidden">Slide the table sideways to see all {offers.length}.</p>}
-      <div className="overflow-x-auto" tabIndex={0} role="region" aria-labelledby="offers">
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Your offers beside each other">
       <table className="w-full text-left text-sm">
-        <thead><tr className="border-b border-line"><td className="w-1/4" />{offers.map(({ n, company }) => <th key={n} scope="col" className="py-3 pr-4 last:pr-0 md:pr-6"><Link href={`/applications/${n}`} className="text-link underline-offset-4 hover:underline">{company}</Link></th>)}</tr></thead>
-        <tbody>{offerRows(offers).map(({ name, cells }) => <tr key={name} className="border-b border-line align-baseline"><th scope="row" className="py-3 pr-4 last:pr-0 md:pr-6 font-normal text-quiet">{name}</th>{cells.map(({ main, notes }, i) => <td key={offers[i].n} className="py-3 pr-4 last:pr-0 md:pr-6 font-medium">{main}{notes.map((note) => <span key={note} className="block font-normal text-quiet">{note}</span>)}</td>)}</tr>)}</tbody>
+        <thead><tr className="border-b border-line"><td className="w-1/4" />{offers.map(({ n, company }) => <th key={n} scope="col" className="py-3 pr-4 last:pr-0 md:pr-6"><Link href={`/applications/${n}`} className="-my-3 block py-3 text-link underline-offset-4 hover:underline">{company}</Link></th>)}</tr></thead>
+        <tbody>
+          {rows.map(({ name, cells }) => <tr key={name} className="border-b border-line align-baseline"><th scope="row" className={ROW}>{name}</th>{cells.map((cell, i) => <Cell key={offers[i].n} {...cell} />)}</tr>)}
+          {same.map(({ name, cells: [{ main, notes }] }) => <tr key={name} className="border-b border-line align-baseline"><th scope="row" className={ROW}>{name}</th><Cell main={main} notes={[...notes, offers.length === 2 ? "The same in both" : "The same in all of them"]} colSpan={offers.length} /></tr>)}
+        </tbody>
       </table>
       </div>
-      {weighed && <Weigh said={weighed.said} />}
-    </section>
+      </div>
+    </details>
   );
 }
 
@@ -34,7 +44,7 @@ function Weigh({ said }: { said: Weighed["said"] }) {
   const [problem, setProblem] = useState<string | null>(null);
   const wrong = problem ?? (work?.status === "failed" ? work.error : null);
   return (
-    <div className="mt-8 max-w-reading" aria-live="polite">
+    <div className="mb-6 max-w-reading" aria-live="polite">
       {isRunning(work) ? <p className="text-quiet">I am weighing them against what you told me you want. It takes less than half a minute.</p>
         : said ? (
           <>

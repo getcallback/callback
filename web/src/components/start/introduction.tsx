@@ -19,15 +19,11 @@ const asRead = (cv: string) => cv.replace(/^# CV -- /m, "# ").replaceAll(" -- ",
 
 /** Who I think they are, said as I would say it to an employer, for them to put right. */
 export function Introduction({ view, act, busy, error, onRight, onAnother }: { view: Meeting; act: Act; busy: boolean; error: string | null; onRight: () => void; onAnother: () => void }) {
-  const [fixing, setFixing] = useState(false);
   const [words, setWords] = useDraft("first-fix");
   const [clash, setClash] = useState(false);
   const wrong = clash ? view.problem?.message : error ?? view.problem?.message;
   const intro = view.intro!;
-  const fix = async () => {
-    if (!words.trim() || busy) return;
-    if (await act({ do: "fix", words })) { setFixing(false); setWords(""); }
-  };
+  const fix = async () => { if (words.trim() && !busy && await act({ do: "fix", words })) setWords(""); };
   return (
     <>
       <Title>This is how I would introduce you</Title>
@@ -35,30 +31,25 @@ export function Introduction({ view, act, busy, error, onRight, onAnother }: { v
         <p className="mt-3 text-pretty text-lg leading-relaxed">{intro.text}</p>
         <dl className="mt-6 space-y-4">
           <div><dt className="text-sm font-semibold">Your strongest proof</dt><dd className="text-pretty">{intro.proof}</dd></div>
-          {intro.unsure.length > 0 && <div><dt className="text-sm font-semibold">What I would ask you</dt>{intro.unsure.map((doubt) => <dd key={doubt.what} className="text-pretty">{doubt.what}</dd>)}</div>}
+          {intro.unsure.length > 0 && <div><dt className="text-sm font-semibold">What I would ask you</dt>{intro.unsure.map((doubt) => <dd key={doubt} className="text-pretty [&+dd]:mt-2">{doubt}</dd>)}</div>}
         </dl>
       </div>
-      {view.reading ? <p data-said className="mt-6 text-sm text-quiet">I am correcting that, here and in your CV. It takes up to a minute.</p> : fixing ? (
-        <div className="mt-6">
-          <p className="mb-3 font-medium">What should I change?</p>
-          <Say autoFocus label="What should I change?" placeholder="I led that project, and I am not looking for frontend work" value={words} onChange={setWords} onSend={() => void fix()}>
-            {(finish) => <><Button disabled={busy || !words.trim()} onClick={() => { finish(); void fix(); }}>Correct it</Button><Button variant="ghost" className="order-last" onClick={() => setFixing(false)}>Cancel</Button></>}
+      {view.reading ? <p data-said className="mt-6 text-sm text-quiet">I am putting that in, here and in your CV. It takes up to a minute.</p> : (
+        <div className="mt-4">
+          {/* One button: with nothing written all of it is right, and with words there is something to put right. */}
+          <Say label={intro.unsure.length ? "Your answer, or what I should change" : "What I should change"} placeholder={intro.unsure.length ? "Your answer, or what I should change" : "If something is wrong, say it here"} value={words} onChange={setWords} onSend={() => void fix()}>
+            {(finish) => words.trim() ? <Button disabled={busy} onClick={() => { finish(); void fix(); }}>Save this</Button> : <Button disabled={busy} onClick={() => { finish(); onRight(); }}>That is right</Button>}
           </Say>
         </div>
-      ) : (
-        <div className="mt-6 flex flex-wrap gap-2">
-          <Button disabled={busy} onClick={onRight}>That is right</Button>
-          <Button variant="secondary" disabled={busy} onClick={() => setFixing(true)}>{intro.unsure.length ? "Answer or correct this" : "Something is wrong"}</Button>
-        </div>
       )}
-      {wrong && <Note kind="problem" title={wrong} className="mt-4" action={view.problem && !error ? <Button size="sm" variant="secondary" onClick={() => act({ do: "retry" })}>Try again</Button> : undefined} />}
+      {wrong && <Note kind="problem" title={wrong} className="mt-4" action={view.problem && !view.problem.final && !error ? <Button size="sm" variant="secondary" onClick={() => act({ do: "retry" })}>Try again</Button> : undefined} />}
       <CvAsRead view={view} act={act} busy={busy} clash={clash} onClash={setClash} onAnother={onAnother} />
     </>
   );
 }
 
 function CvAsRead({ view, act, busy, clash, onClash, onAnother }: { view: Meeting; act: Act; busy: boolean; /** The CV was changed in another window, and this one has edits. */ clash: boolean; onClash: (clash: boolean) => void; onAnother: () => void }) {
-  const { markdown, check } = view.cv!;
+  const { markdown, street } = view.cv!;
   const { text: kept, from, write, drop, open, setOpen } = useRewrite("first-cv", markdown);
   const fold = useRef<HTMLDetailsElement>(null);
   useEffect(() => { if (open && fold.current) fold.current.open = true; }, [open]);
@@ -70,11 +61,10 @@ function CvAsRead({ view, act, busy, clash, onClash, onAnother }: { view: Meetin
     onClash(saved === undefined);
   };
   return (
-    <details ref={fold} open={check.length > 0 || undefined} className="mt-10 border-y border-line">
-      <summary className="press rounded-lg py-3 text-sm font-medium hover:text-link">The CV I will work from{check.length > 0 && <span className="font-normal text-careful">, with {check.length} {check.length === 1 ? "thing" : "things"} to check</span>}</summary>
+    <details ref={fold} className="mt-10 border-y border-line">
+      <summary className="press rounded-lg py-3 text-sm font-medium hover:text-link">The CV I will work from</summary>
       <div className="pb-6 pt-1">
-        <p className="text-sm text-quiet">{view.told ? "I made it from what you told me" : "I put it into my format"}, and every number and link in it is from you. Check it: every CV and letter I write comes from this.</p>
-        {check.length > 0 && <Note className="mt-4" title="Check these"><ul className="mt-1 list-disc space-y-1 pl-5">{check.map((line) => <li key={line}>{line}</li>)}</ul></Note>}
+        <p className="text-sm text-quiet">{view.told ? "I made it from what you told me" : "I put it into my format"}, and every number and link in it is from you. Every CV and letter I write comes from this. A one-page CV leaves some of it out, such as a summary. {street}</p>
         <div className="mt-4 overflow-hidden rounded-xl border border-line">
           {text === null ? <div tabIndex={0} role="region" aria-label="Your CV as I read it" className="h-[60dvh] overflow-y-auto px-5 py-4 text-sm"><Prose>{asRead(markdown)}</Prose></div>
             : <Textarea autoFocus aria-label="Your CV" value={text} onChange={(event) => write(event.target.value)} className="h-[60dvh] border-0 px-5 py-4 text-sm" />}

@@ -21,9 +21,6 @@ export function Learn({ at, gaps: { gaps, jobs }, plan }: { at: string; gaps: Ga
   const busy = work?.status === "queued" || work?.status === "running";
   useNewer(at, work);
 
-  if (!gaps.length) {
-    return <p className="max-w-reading">{jobs ? `I read ${count(jobs)} that fit you, and no skill is missing from more than one of them.` : "I count this from the jobs that fit you, and I have not read any yet."} {!jobs && <Link href="/jobs" className="link">Find jobs</Link>}</p>;
-  }
   const adviceFor = (gap: Gap) => plan?.plan.find((entry) => entry.skill === gap.skill);
   const planned = gaps.every((gap) => adviceFor(gap)?.course !== undefined);
   const failed = problem ?? (work?.status === "failed" ? work.error : work?.status === "waiting" ? `${work.error} I will continue when it is back.` : null);

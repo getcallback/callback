@@ -1,6 +1,6 @@
 /** Where the result of a finished piece of work is, and whether they have still to see it. */
 
-/** @typedef {{ id: string, kind: string, subject: string, label: string, status: string, endedAt?: string, seen?: boolean, input?: { auto?: boolean } | null, result?: Record<string, unknown> | null }} Item */
+/** @typedef {{ id: string, kind: string, subject: string, label: string, status: string, endedAt?: string, seen?: boolean, final?: boolean, input?: { auto?: boolean } | null, result?: Record<string, unknown> | null }} Item */
 
 const company = (/** @type {string} */ name) => `/companies?company=${encodeURIComponent(name)}`;
 
@@ -14,7 +14,8 @@ export function resultOf({ kind, subject, result }) {
   if (/^(message|offer|reason|pay|settle|test|check)$/.test(kind)) return [`/applications/${Number(subject)}`, "Open the application"];
   if (kind === "weigh") return ["/applications#beside", "See your offers"];
   if (kind === "interview") return ["/interviews", "See your interviews"];
-  if (kind === "skills") return ["/you", "See what to learn"];
+  if (kind === "skills") return ["/you#learn", "See what to learn"];
+  if (kind === "lines") return result?.lines?.length ? ["/you/talk", "Read them"] : ["/you#told", "See what you told me"];
   if (kind === "profiles") return ["/you/profiles", "Read them"];
   return /^[0-9a-f]{12}$/.test(subject) ? [`/jobs?job=${subject}`, "See the job"] : null;
 }
@@ -22,14 +23,17 @@ export function resultOf({ kind, subject, result }) {
 /** What a piece of work is called wherever they read it. @param {Pick<Item, "kind" | "label">} item */
 export const nameOf = ({ kind, label }) => (kind === "prepare" ? label.replace(/^(.+): application$/, "Getting $1 ready") : label);
 
-/** What to show of the work. Filing how an application ended is my own bookkeeping, so it is said only when it fails. @template {Pick<Item, "kind" | "status">} T @param {T[]} work */
-export const worthSaying = (work) => work.filter(({ kind, status }) => kind !== "outcome" || status === "failed");
+/** What to show of the work. Filing how an application ended and choosing what to ask them are my own bookkeeping, so they are said only when they fail. @template {Pick<Item, "kind" | "status">} T @param {T[]} work */
+export const worthSaying = (work) => work.filter(({ kind, status }) => !/^(outcome|talk)$/.test(kind) || status === "failed");
+
+/** Am I looking for new jobs with this? @param {Pick<Item, "kind" | "status">} item */
+export const isLook = ({ kind, status }) => /^(morning|find|read|look|first)$/.test(kind) && /^(queued|running)$/.test(status);
 
 /** What they asked for and Today says nowhere else. An application, a message and an offer are steps there already. @type {Record<string, (company: string, result: Record<string, unknown>) => string>} */
 const READY = {
   add: (_, result) => (result?.name ? `I read the job you added: ${result.name}.` : "I read the job you added."), evaluate: (at, { score, was }) => (!was ? `I studied the job at ${at}.` : `I weighed the job at ${at} again, and ${was === score ? `it stays at ${Number(score).toFixed(1)}` : `it went from ${Number(was).toFixed(1)} to ${Number(score).toFixed(1)}`}.`), research: (at) => `I read about ${at}.`, pitch: (at) => `The job you could propose to ${at} is written.`,
   cv: (at, { kept }) => (kept ? `I wrote your CV for ${at} again. The new one did not read better, so the one you had stays.` : `Your new CV for ${at} is ready.`), review: (at) => `I read your CV as the hiring manager at ${at} would.`, letter: (at) => `Your new letter and answers for ${at} are ready.`,
-  test: (at) => `The plan for the test from ${at} is ready.`, check: (at) => `I compared your work with the task from ${at}.`, skills: () => "I found what to learn next.", profiles: () => "Your profiles for other sites are written.",
+  test: (at) => `The plan for the test from ${at} is ready.`, check: (at) => `I compared your work with the task from ${at}.`, skills: () => "I found what to learn next.", lines: (_, { lines }) => (lines?.length ? "New lines for your CV wait for your yes." : "I saved what you told me. It gave no new line for your CV."), profiles: () => "Your profiles for other sites are written.",
   weigh: () => "I weighed your offers against what you want.",
   ask: (at) => `Your message to someone at ${at} is written.`,
 };

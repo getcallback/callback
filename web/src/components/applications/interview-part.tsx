@@ -12,7 +12,7 @@ export function InterviewPart({ n, kit, practise }: { n: string; kit: Kit | null
         <>
           <div><h3 className="font-semibold">The rounds</h3><ol className="mt-1 list-decimal space-y-1 pl-5 marker:normal-nums marker:text-quiet">{plan.rounds.map((round) => <li key={round}>{round}</li>)}</ol></div>
           <div>
-            <h3 className="font-semibold">What they will ask</h3>
+            <h3 className="font-semibold">The questions</h3>
             <ul className="divide-y divide-line">
               {plan.questions.map((question) => (
                 <li key={question.question}>

@@ -8,6 +8,8 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import type { Application, Kit, Person } from "@/lib/agent/types";
+import { pasteAt } from "@/lib/applications.mjs";
+import type { Known } from "@/lib/you/types";
 import { KnownPeople } from "@/components/you/known-people";
 import { Band, clock, onDay, send, today } from "./band";
 import { Done } from "./done";
@@ -59,7 +61,7 @@ function Coming({ application, kit, practice, main }: { application: Application
 }
 
 /** After applying: the one thing to do now. A test comes first, then the message whose day has come. */
-export function NextPart({ application, kit, people, practice }: { application: Application; kit: Kit | null; people: Person[]; practice: string | null }) {
+export function NextPart({ application, kit, people, known, practice }: { application: Application; kit: Kit | null; people: Person[]; known: Known[]; practice: string | null }) {
   const { n, company, status, message, interview_on: day } = application;
   const draft = unsent(kit, application);
   const waiting = message && "on" in message && message.on > today();
@@ -68,7 +70,6 @@ export function NextPart({ application, kit, people, practice }: { application: 
   const early = message && "on" in message && message.purpose === "sooner";
   const coming = status === "Interview" && (!message || Boolean(early && !(day && day < today())));
   const test = application.test && kit?.test ? kit.test : null;
-  const unknown = (application.test && !test) || (now?.purpose === "reply" && !application.owes);
   // On the day itself the interview comes first. Any other day, they are waiting for this.
   const meeting = coming && day === today();
   const words = now && (draft?.purpose === now.purpose && draft.by === now.by ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={!meeting} /> : <Write key={now.purpose} n={n} company={company} purpose={now.purpose} people={people} />);
@@ -89,7 +90,7 @@ export function NextPart({ application, kit, people, practice }: { application: 
       {!meeting && first}
       {kit && test ? <TestPart application={application} kit={kit} test={test} main={!first} />
         : coming ? <Coming application={application} kit={kit} practice={practice} main={meeting || !first} />
-        : unknown ? <Band title={application.test ? `${company} sent you a test.` : `${company} wrote back.`} why={application.test ? "Paste what they sent. I will find the deadline and plan it with you." : "Paste it here and I will tell you what it means and write your answer."}><PasteReply n={n} company={company} main /></Band>
+        : pasteAt(application, kit, today()) === "top" ? <Band title={application.test ? `${company} sent you a test.` : `${company} wrote back.`} why={application.test ? "Paste what they sent. I will find the deadline and plan it with you." : "Paste it here and I will tell you what it means and write your answer."}><PasteReply n={n} company={company} main /></Band>
         : answer ? null
         : now ? (
           <Band title={WRITE[now.purpose](company)} why={now.why}>
@@ -101,11 +102,8 @@ export function NextPart({ application, kit, people, practice }: { application: 
         : <Band title={waiting ? waitFor(message.on, company) : `Now ${company} has to answer.`} why={waiting ? (kit?.hear_by ? message.why : "If they do not answer by then, I will help you write a short note.") : "I will tell you when it is time to write."} />}
       {meeting && first}
       {status === "Assessment" && kit?.test?.sent === today() && <Done title="You sent the test in." path={`/api/applications/${n}/test`} />}
-      {!now && <SentToday application={application} />}
-      {status === "Applied" && now?.purpose !== "withdraw" && !(message && "stop" in message && message.out) && <KnownPeople company={company} n={n} />}
-      {!unknown && (waiting || !message || "stop" in message) && !coming && !test
-        ? <PasteReply n={n} company={company} />
-        : !unknown && <details open={reading?.status === "failed"}><summary className="text-sm font-medium">{company} wrote to me</summary><div className="mt-3"><PasteReply n={n} company={company} asked /></div></details>}
+      {!now && !answer && <SentToday application={application} />}
+      {status === "Applied" && now?.purpose !== "withdraw" && !(message && "stop" in message && message.out) && <div className="pt-4 empty:hidden"><KnownPeople company={company} n={n} known={known} /></div>}
     </div>
   );
 }

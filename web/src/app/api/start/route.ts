@@ -5,7 +5,6 @@ import { callbackRoot } from "@/lib/callback";
 import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
 import { readGiven } from "@/lib/you/document";
-import { startWhen } from "@/lib/you/notes.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,7 +46,7 @@ export async function POST(req: Request) {
       case "fix": {
         const words = text(body.words);
         if (!words) return no("Tell me what is not right.");
-        await m.change((now) => ({ fixes: [...now!.fixes, { words }] }), root);
+        await m.change((now) => ({ fixes: [...now!.fixes, { words, asked: m.doubtsOf(now!) }] }), root);
         await m.startSteps(["copy", "introduce"], root);
         break;
       }
@@ -72,9 +71,6 @@ export async function POST(req: Request) {
       }
       case "details": {
         const { contact, country, years, current } = body as { contact?: Record<string, unknown>; country?: unknown; years?: unknown; current?: unknown };
-        const when = typeof body.start === "string" ? startWhen(text(body.start, 100)) : null;
-        if (typeof body.start === "string" && when === null) return no("Write a month or a day, such as June 2027, or what it depends on, such as after my exams.");
-        const notice = when ?? body.notice;
         const named = Object.fromEntries(["full_name", "email", "phone"].flatMap((key) => (typeof contact?.[key] === "string" ? [[key, text(contact[key], 200)]] : [])));
         if (named.full_name === "") return no("I need your name for your CV.");
         if (named.email === "") return no("I need your email address for your CV.");
@@ -87,7 +83,6 @@ export async function POST(req: Request) {
         await m.change((now) => ({ details: {
           ...now!.details, contact: { ...now!.details.contact, ...named },
           ...(typeof country === "string" && { country: text(country, 60) }), ...(typeof years === "number" && { years }), ...(typeof current === "string" && { current: text(current, 100) }),
-          ...(typeof notice === "number" && notice >= 0 && notice <= 365 ? { notice, start: "" } : typeof notice === "string" && { notice: null, start: notice }),
         } }), root);
         m.startLooking(m.loadMeeting(root), root);
         break;

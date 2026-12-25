@@ -9,10 +9,10 @@ const KINDS = {
   plain: { icon: Info, tone: "text-quiet", ground: "bg-fill" },
 } as const;
 
-/** A sentence of mine about what went wrong. When it is about Claude itself, the words that send them to Settings are the way there. */
+/** A sentence of mine about what went wrong. The words that send them to Settings are the way there. */
 export function Said({ children: text }: { children: string }) {
-  const [, before, way, after] = text.match(/^(.*Claude is signed out\. |.*Claude Code is not on this computer\. )(Sign in|The Settings page)(.*)$/s) ?? [];
-  return way ? <>{before}<Link href="/settings#claude" className="link">{way}</Link>{after}</> : text;
+  const [, before, way, after] = text.match(/^(.*Claude is signed out\. (?=Sign in)|.*\. (?=The Settings page))(Sign in|The Settings page)(.*)$/s) ?? [];
+  return way ? <>{before}<Link href={before.includes("Claude") ? "/settings#claude" : "/settings#update"} className="link">{way}</Link>{after}</> : text;
 }
 
 /** Something the user has to know: what happened, then what to do about it. `inText`: part of what they read, or what the keyboard goes to, so it is not said on its own as well. */
@@ -42,7 +42,7 @@ export const ClientNote = ({ client }: { client: true | "maybe" }) => client ===
 /** A screen or list with nothing in it: what belongs here and how to fill it. */
 export function Empty({ title, children, action }: { title: string; children?: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="max-w-sentence py-10">
+    <div className="my-10 max-w-sentence">
       <h2 className="text-lg font-semibold">{title}</h2>
       {children && <p className="mt-1 text-quiet">{children}</p>}
       {action && <div className="mt-6">{action}</div>}

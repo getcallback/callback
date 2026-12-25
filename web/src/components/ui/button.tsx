@@ -8,7 +8,7 @@ const VARIANTS = {
   secondary: "bg-fill text-ink not-disabled:not-aria-disabled:hover:bg-fill-strong",
   ghost: "text-quiet not-disabled:not-aria-disabled:hover:bg-fill not-disabled:not-aria-disabled:hover:text-ink",
 };
-const SIZES = { default: "min-h-10 px-4 py-2 max-md:min-h-11", sm: "min-h-8 rounded-lg px-3 py-1 max-md:min-h-11", icon: "size-10 max-md:size-11" };
+const SIZES = { default: "min-h-10 px-4 py-2 finger:min-h-11", sm: "min-h-8 rounded-lg px-3 py-1 finger:min-h-11", icon: "size-10 finger:size-11" };
 type Look = { variant?: keyof typeof VARIANTS; size?: keyof typeof SIZES; className?: string };
 /** The look alone, for a link that is a button. */
 export const buttonVariants = ({ variant = "primary", size = "default", className }: Look = {}) => cn(BASE, VARIANTS[variant], SIZES[size], className);

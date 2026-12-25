@@ -58,11 +58,9 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
   // An older look that lands after a newer move would put the screen back a step.
   const moves = useRef(0);
 
-  useEffect(() => {
-    let live = true;
-    askAccount().then((body) => { if (live) setAccount(body); }).catch(() => {});
-    return () => { live = false; };
-  }, [checked]);
+  // A step that stopped may have stopped because nobody is signed in any more.
+  const trouble = "problem" in view && view.problem !== null;
+  useEffect(() => { askAccount().then(setAccount, () => {}); }, [checked, trouble]);
   useEffect(() => () => { if (paper) URL.revokeObjectURL(paper); }, [paper]);
   const every = pace(view);
   useEffect(() => {

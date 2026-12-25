@@ -24,7 +24,7 @@ export function Choice({ on, many, className, children, ...props }: React.Button
 }
 
 /** The ways to answer one question: tap, type or speak. */
-export function Ask({ q, busy, button, note = false, onAnswer, children }: { q: Question; note?: boolean; busy: boolean; button: string; onAnswer: (answer: Answer) => ReturnType<Act>; children?: React.ReactNode }) {
+export function Ask({ q, busy, button, onAnswer, children }: { q: Question; busy: boolean; button: string; onAnswer: (answer: Answer) => ReturnType<Act>; children?: React.ReactNode }) {
   const [picked, setPicked] = useState(q.answered ? q.picked : q.suggested);
   // Kept in this browser until it is saved, so a reload in the middle of a sentence loses nothing.
   const [said, setSaid] = useDraft(`first-${q.id}`, undefined, q.said);
@@ -57,7 +57,7 @@ export function Ask({ q, busy, button, note = false, onAnswer, children }: { q: 
       )}
       {q.hint && <p className="-mt-2 mb-4 text-sm text-quiet">{q.hint}</p>}
       {q.box ? (
-        <Say label={q.options.length ? `${q.ask} In your own words` : q.ask} placeholder={q.box} value={said} onChange={setSaid} onSend={give} note={note}>
+        <Say label={q.options.length ? `${q.ask} In your own words` : q.ask} placeholder={q.box} value={said} onChange={setSaid} onSend={give} note={false}>
           {(finish) => <><Button disabled={!given || busy} onClick={() => { finish(); give(); }}>{button}</Button>{children}</>}
         </Say>
       ) : <div className="flex flex-wrap gap-2"><Button disabled={!given || busy} onClick={give}>{button}</Button>{children}</div>}

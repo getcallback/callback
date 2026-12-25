@@ -9,13 +9,15 @@ test("the line about the first search never says I am looking once it has stoppe
   assert.equal(progress({ ...look, stopped: { limit: true, message: "Used up." } }), "Used up.");
 });
 
-test("the line about the first search has something new to say as the search moves, and says so when nothing does", () => {
+test("while they answer, the first search is one calm line, and the waiting screen says what I am on", () => {
   const look = { stage: "search", found: 604, chosen: 16, read: 0, good: 0, best: [], boards: { done: 12, all: 41, seen: 5210, mb: 46 }, now: null, quiet: 0, preparing: [], stopped: null };
   const now = { company: "Lumen Labs", title: "Speech Scientist" };
-  assert.match(progress(look), /checked 12 of 41 job boards, with 5,210 jobs of every kind.*46 MB of it is here/);
-  assert.match(progress({ ...look, boards: { ...look.boards, done: 41 } }), /41 of 41 .* Now I am picking out the ones that fit/);
-  assert.match(progress({ ...look, stage: "read", now }), /chose 16 to read\. I am reading Speech Scientist at Lumen Labs now/);
-  assert.match(progress({ ...look, stage: "research", read: 16, good: 2, now }), /2 look worth your time\. I am reading what the web says about Lumen Labs/);
+  assert.equal(progress(look), "I have started looking. I am going through employers’ own job boards.");
+  assert.equal(progress({ ...look, stage: "read", read: 9, good: 2, now }), "I have started looking. I have read 9 posts so far, and 2 look worth your time.");
+  assert.match(doing(look), /checked 12 of 41 job boards, with 5,210 jobs of every kind.*46 MB of it is here/);
+  assert.match(doing({ ...look, boards: { ...look.boards, done: 41 } }), /41 of 41 .* Now I am picking out the ones that fit/);
+  assert.equal(doing({ ...look, stage: "read", now }), "I am reading Speech Scientist at Lumen Labs now.");
+  assert.equal(doing({ ...look, stage: "research", read: 16, good: 2, now }), "I am reading what the web says about Lumen Labs.");
   assert.deepEqual([0, 19, 45, 60, 80].map((quiet) => doing({ ...look, stage: "choose", quiet })), ["", "", "This one takes longer: 40 seconds so far.", "This one takes longer: 1 minute so far.", "This one takes longer: 1 minute and 20 seconds so far."]);
 });
 

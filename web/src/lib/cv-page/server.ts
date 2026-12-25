@@ -14,7 +14,7 @@ import type { Cv, CvFile, LeftOut, Problem } from "./types";
 type Files = { json: string; html: string; pdf: string };
 type CvModule = {
   largerType(): CvFile["larger"];
-  buildCv(cv: Cv, files: Files): Promise<{ wrong: string; needs: string | null; facts?: Parameters<typeof inWords>[0] } | { polish: string | null; fill: number | null; unsure: string[] }>;
+  buildCv(cv: Cv, files: Files, most?: number): Promise<{ wrong: string; needs: string | null; facts?: Parameters<typeof inWords>[0] } | { polish: string | null; fill: number | null; unsure: string[] }>;
   publishCv(from: Files, to: Files): Promise<void>;
   draftFiles(root: string): Files & { clear(): void };
 };
@@ -51,7 +51,8 @@ async function paperStyles(cv: Cv): Promise<string> {
     .replaceAll("./fonts/", "/api/cv-page/fonts/").replaceAll("{{PAGE_WIDTH}}", cv.page_format === "letter" ? "8.5in" : "210mm");
 }
 
-const approved = async () => (await agent<{ approvedCv(root: string): Cv | null }>("person")).approvedCv(callbackRoot());
+const person = () => agent<{ approvedCv(root: string): Cv | null; pagesFor(made: { fill?: number | null } | null): number; pagesOf(): number; yearsOfExperience(): number; LONG_CAREER: number }>("person");
+const approved = async () => (await person()).approvedCv(callbackRoot());
 
 /** A CV with their contact details as they are now. One already sent stays as the employer has it. */
 async function readNow(n: string | null, file: string) {
@@ -69,7 +70,10 @@ export async function openCv(n: string | null): Promise<CvFile | null> {
   const files = await filesOf(n);
   const found = files && await readNow(n, files.json);
   if (!files || !found?.cv) return null;
-  return { cv: found.cv, version: found.version, css: await paperStyles(found.cv), larger: (await agent<CvModule>("cv")).largerType(), hasPdf: printed(files) };
+  const { pagesFor, pagesOf, yearsOfExperience, LONG_CAREER } = await person();
+  // Their own CV says what fits on the pages of a job, so it is measured against those.
+  const pages = n === null ? pagesOf() : pagesFor((await kits()).loadKit(n, callbackRoot())?.cv ?? {});
+  return { pages, mayChoose: yearsOfExperience() > LONG_CAREER, cv: found.cv, version: found.version, css: await paperStyles(found.cv), larger: (await agent<CvModule>("cv")).largerType(), hasPdf: printed(files) };
 }
 
 /** Each "left out" note with the thing it names, so the page can put it back in one click. */
@@ -99,9 +103,9 @@ export async function saveCv(n: string | null, version: string, sent: Cv): Promi
   fs.mkdirSync(inRoot("output"), { recursive: true });
   const draft = draftFiles(callbackRoot());
   try {
-    const built = await buildCv(cv, draft);
+    const built = await buildCv(cv, draft, (await person()).pagesFor(n === null ? null : (await kits()).loadKit(n, callbackRoot())?.cv ?? {}));
     if ("wrong" in built) {
-      if (/pages; the allowed maximum/.test(built.wrong)) return { status: 422, error: "It runs over one page. Take a line out, then save again." };
+      if (/pages; the allowed maximum/.test(built.wrong)) return { status: 422, error: "It is too long for the page. Take a line out, then save again." };
       const problems = built.facts && !built.needs ? inWords(built.facts, sent) : [];
       return { status: 422, error: problems.length ? "I did not save this, because your history does not back it up." : built.needs ?? `The CV did not pass its checks. ${built.wrong}`, problems };
     }

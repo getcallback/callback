@@ -11,7 +11,7 @@ import { useMac } from "@/lib/use-mac";
 /** What changed the CV last: "undo" puts the caret back at the change, the rest leave it alone. */
 export type ChangedBy = "typing" | "undo" | "other";
 type Box = { top: number; left: number; width: number; height: number };
-type Fit = { fill: number; over: number; room: number; end: number; height: number; long: (Box & { lines: number })[]; shown: Box | null };
+type Fit = { /** In percent of one page: 140 is a second page that is 40% full. */ fill: number; /** Where the second page starts. */ second: number | null; over: number; /** Lines on the second page. */ past: number; /** Lines that still fit on the first. */ room: number; end: number; height: number; long: (Box & { lines: number })[]; shown: Box | null };
 
 // The paper is white in both themes, as it prints, so its two tints are fixed here and not theme tokens.
 const EDITING = `
@@ -58,6 +58,17 @@ function textLines(el: Element) {
   return lines;
 }
 
+// The template keeps a heading with what stands under it, and never splits one of the others.
+const HEADINGS = ".section-title, .job-header, .job-context, .project-header";
+const BLOCKS = `${HEADINGS}, .job li, .project-desc, .edu-item, .award-item, .skill-item`;
+/** Where print starts the second page, when the first ends at `end`. */
+function turnOf(page: Element, end: number) {
+  const blocks = [...page.querySelectorAll(BLOCKS)];
+  let at = blocks.findIndex((el) => el.getBoundingClientRect().bottom > end + 0.5);
+  while (at > 0 && blocks[at - 1].matches(HEADINGS)) at -= 1;
+  return at < 0 ? null : blocks[at].getBoundingClientRect().top - 3;
+}
+
 const lineLimit = (el: Element) => Number(getComputedStyle(el).getPropertyValue("--max-lines")) || 0;
 const boxOf = (el: Element): Box => { const { top, left, width, height } = el.getBoundingClientRect(); return { top, left, width, height }; };
 const length = (el: Element) => el.textContent?.length ?? 0;
@@ -97,9 +108,11 @@ function select(el: HTMLElement, start: number, end = start) {
   selection?.addRange(range);
 }
 
-export function Paper({ cv, main, by, css, larger, shown, onChange, onUndo, onRedo, canUndo, canRedo, onSave, fresh }: {
+export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUndo, onRedo, canUndo, canRedo, onSave, fresh }: {
   /** The CV all the others start from: longer than a page is fine there. */
   main: boolean;
+  /** The most pages it may take. They are drawn as one sheet, with a line where the next one starts. */
+  pages: number;
   cv: Cv; by: ChangedBy; css: string; larger: CvFile["larger"]; shown: string | null; fresh: Set<string> | null;
   onChange: (cv: Cv, typedIn: string | null) => void; onUndo: () => void; onRedo: () => void; canUndo: boolean; canRedo: boolean; onSave: () => void;
 }) {
@@ -139,8 +152,9 @@ export function Paper({ cv, main, by, css, larger, shown, onChange, onUndo, onRe
     const page = doc?.querySelector(".page");
     if (!doc || !page) return;
     const margin = Number.parseFloat(getComputedStyle(doc.body).paddingTop);
-    const end = sheet.height - margin;
-    const used = (all: { bottom: number }[]) => ((Math.max(...all.map((line) => line.bottom)) - margin) / (end - margin)) * 100;
+    const onePage = sheet.height - 2 * margin;
+    const end = margin + pages * onePage;
+    const used = (all: { bottom: number }[]) => ((Math.max(...all.map((line) => line.bottom)) - margin) / onePage) * 100;
     // The type size the PDF gets, chosen as `buildCv` in agent/cv.mjs does.
     const { style } = doc.documentElement;
     style.removeProperty("--font-size");
@@ -161,10 +175,10 @@ export function Paper({ cv, main, by, css, larger, shown, onChange, onUndo, onRe
     });
     const target = shown && (doc.querySelector(`[data-path="${shown}"]`) ?? doc.querySelector(`[data-item="${shown}"]`));
     setFit({
-      fill: Math.round(used(lines)), over, long, end, height: Math.max(sheet.height, over ? last + margin : 0),
-      room: Math.floor((end - last) / Number.parseFloat(getComputedStyle(doc.body).lineHeight)), shown: target ? boxOf(target) : null,
+      fill: Math.round(used(lines)), over, long, end, second: turnOf(page, margin + onePage), height: Math.max(sheet.height, last + margin),
+      past: lines.filter((line) => line.bottom > margin + onePage + 0.5).length, room: Math.floor((margin + onePage - last) / Number.parseFloat(getComputedStyle(doc.body).lineHeight)), shown: target ? boxOf(target) : null,
     });
-  }, [doc, sheet.height, larger, shown]);
+  }, [doc, sheet.height, larger, shown, pages]);
 
   const draw = useCallback((next: Cv) => {
     if (!doc) return;
@@ -419,7 +433,7 @@ export function Paper({ cv, main, by, css, larger, shown, onChange, onUndo, onRe
   const count = place ? (getAt(cv, place.list) as unknown[] | undefined)?.length ?? 0 : 0;
   const at = ({ top, left, width, height }: Box) => ({ top: top * scale, left: left * scale, width: width * scale, height: height * scale });
   const lineWord = (n: number) => (n === 1 ? "1 line" : `${n} lines`);
-  const fits = !fit ? "Measuring the page" : fit.over ? (main ? `${lineWord(fit.over)} over one page. For each job I pick what fits on one` : `Too long by ${lineWord(fit.over)}`) : "Fits on one page";
+  const fits = !fit ? "Measuring the page" : fit.over ? (main ? `${lineWord(fit.over)} over ${pages > 1 ? "two pages" : "one page"}. For each job I pick what fits` : `Too long by ${lineWord(fit.over)}`) : fit.fill > 100 ? "Fits on two pages" : "Fits on one page";
   const mac = useMac();
   const tools = [
     { name: "Undo", keys: mac ? "⌘Z" : "Ctrl+Z", icon: Undo2, can: canUndo, act: onUndo }, { name: "Redo", keys: mac ? "⇧⌘Z" : "Ctrl+Shift+Z", icon: Redo2, can: canRedo, act: onRedo },
@@ -429,23 +443,25 @@ export function Paper({ cv, main, by, css, larger, shown, onChange, onUndo, onRe
   ];
   return (
     <div className="flex min-h-0 min-w-0 flex-col">
-      <div className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-x-6 border-b border-line bg-page px-5 py-1 md:top-2 lg:static">
-        <p className="flex min-h-9 max-md:min-h-11 flex-wrap items-center gap-x-4 text-sm">
-          <span className={cn("inline-flex items-center gap-2", fit?.over && !main ? "font-semibold text-problem" : "text-ink")}>{Boolean(fit?.over) && !main && <TriangleAlert aria-hidden className="size-4" />}<span>{fits}{fit && !fit.over && `, ${fit.fill}% full`}</span></span>
+      <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-x-6 border-b border-line bg-page px-5 py-1 md:top-2 lg:static">
+        <p className="flex min-h-9 finger:min-h-11 flex-wrap items-center gap-x-4 text-sm">
+          <span className={cn("inline-flex items-center gap-2", fit?.over && !main ? "font-semibold text-problem" : "text-ink")}>{Boolean(fit?.over) && !main && <TriangleAlert aria-hidden className="size-4" />}<span>{fits}</span></span>
           {fit && !fit.over && fit.fill < 90 && fit.room > 0 && <span className="text-quiet">Room for about {lineWord(fit.room)} more</span>}
+          {fit && !fit.over && !main && fit.fill > 100 && fit.fill < 135 && <span className="text-careful">Take out {lineWord(fit.past)} and it is one page, or add more to the second</span>}
           {fit && fit.long.length > 0 && <span className="text-careful">{fit.long.length === 1 ? "1 line is" : `${fit.long.length} lines are`} too long</span>}
         </p>
         <span role="status" className="sr-only">{fits}</span>
         <div role="toolbar" aria-label="Edit the page" className="-mx-2 flex max-sm:w-full max-sm:justify-between" onMouseDown={(event) => event.preventDefault()}>
           {tools.map(({ name, keys, icon: Icon, can, act }) => (
-            <button key={name} type="button" aria-label={name} title={`${name} (${keys})`} aria-disabled={!can} onClick={() => can && act()} className={cn("press grid size-9 place-items-center rounded-lg text-quiet hover:bg-fill hover:text-ink max-md:size-11", !can && "opacity-35 hover:bg-transparent hover:text-quiet")}><Icon aria-hidden className="size-5" /></button>
+            <button key={name} type="button" aria-label={name} title={`${name} (${keys})`} aria-disabled={!can} onClick={() => can && act()} className={cn("press grid size-9 place-items-center rounded-lg text-quiet hover:bg-fill hover:text-ink finger:size-11", !can && "opacity-35 hover:bg-transparent hover:text-quiet")}><Icon aria-hidden className="size-5" /></button>
           ))}
         </div>
       </div>
       <div data-desk role="region" aria-label="Your CV" tabIndex={0} className="min-h-0 flex-1 overflow-auto bg-canvas px-3 py-4 md:px-5 md:py-6">
         <div ref={desk} className="relative">
-          <button type="button" onClick={() => setZoomed(!zoomed)} className="mb-2 flex min-h-11 items-center link text-sm sm:hidden">{zoomed ? "Fit the page to the screen" : "Zoom in to edit"}</button>
-          <div className="relative mx-auto overflow-hidden rounded-paper bg-white shadow-paper" style={{ width: sheet.width * scale, height: (fit?.height ?? sheet.height) * scale }}>
+          <button type="button" onClick={() => setZoomed(!zoomed)} className="mb-2 ml-2 flex min-h-11 items-center link text-sm sm:hidden">{zoomed ? "Fit the page to the screen" : "Zoom in to edit"}</button>
+          {/* Its room is kept until I know how wide the sheet can be, so nothing beside it or under it moves. */}
+          <div className={cn("relative mx-auto overflow-hidden rounded-paper bg-white shadow-paper", !room && "invisible")} style={room ? { width: sheet.width * scale, height: (fit?.height ?? sheet.height) * scale } : { maxWidth: sheet.width * 1.5, aspectRatio: sheet.width / sheet.height }}>
             <iframe ref={frame} title="Your CV. Click a line to change it." srcDoc={source} className="absolute left-0 top-0 origin-top-left border-0" style={{ width: sheet.width, height: fit?.height ?? sheet.height, transform: `scale(${scale})` }} />
             <div className="pointer-events-none absolute inset-0">
               {fit?.shown && <div data-shown className="absolute rounded-sm bg-[#cfe6db]/70 shadow-[0_0_0_2px_#cfe6db] mix-blend-multiply" style={at({ ...fit.shown, left: fit.shown.left - 8, width: fit.shown.width + 12 })} />}
@@ -455,6 +471,11 @@ export function Paper({ cv, main, by, css, larger, shown, onChange, onUndo, onRe
                   <span className="absolute right-0 whitespace-nowrap rounded-sm bg-careful px-1 text-xs font-semibold text-page" style={{ top: mark.top * scale }}>{mark.lines} lines</span>
                 </div>
               ))}
+              {fit?.second && (
+                <div className="absolute inset-x-0 border-t border-dashed border-quiet" style={{ top: fit.second * scale }}>
+                  <span className="absolute right-0 top-0 max-sm:hidden rounded-bl-lg bg-fill px-2 py-1 text-xs text-quiet">Page 2</span>
+                </div>
+              )}
               {Boolean(fit?.over) && fit && (
                 <div className="absolute inset-x-0 bottom-0 border-t-2 border-problem bg-problem/10" style={{ top: fit.end * scale }}>
                   <span className="absolute bottom-0 right-0 rounded-tl-lg bg-problem px-2 py-1 text-xs font-semibold text-page">Past the end of the page</span>

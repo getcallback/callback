@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import Form from "next/form";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { Field, Input } from "@/components/ui/field";
+import { Input } from "@/components/ui/field";
 import { send } from "@/components/you/post";
 import type { BrokenBoard } from "@/lib/agent/types";
 import type { Search, Watched } from "@/lib/you/types";
@@ -18,24 +18,16 @@ export function Watching({ search, broken: loaded, onChange }: { search: Search;
   return (
     <div>
       <BrokenBoards boards={broken} onDone={(next) => { setBroken([]); onChange(next); }} />
-      {search.companies.length < FEW && <p className="mb-4 max-w-reading">I know only {search.companies.length} companies by name that hire where you look, so most of your list comes from public job boards. Let me look for more, or add the ones you like.</p>}
-      <LookWider />
-      <WatchCompany />
-      <NewCompanies onDone={onChange} />
-      <div className="mt-6">
+      {search.companies.length < FEW && <p className="mb-4 max-w-reading">{search.companies.length ? `I know only ${search.companies.length === 1 ? "one company by name that hires" : `${search.companies.length} companies by name that hire`} where you look, so most of your list comes from public job boards.` : "I do not know any company by name that hires where you look yet, so your list comes from public job boards."}</p>}
+      <div className="mb-6">
         <SwitchList title="Companies" list="companies" entries={search.companies} onChange={onChange} />
         <SwitchList title="Job boards" list="boards" entries={search.boards} onChange={onChange} />
       </div>
+      <LookWider />
+      <NewCompanies onDone={onChange} />
     </div>
   );
 }
-
-/** Their page has the button that looks for their job board and watches it. */
-const WatchCompany = () => (
-  <Form action="/companies">
-    <Field label="Watch another company" hint="I open its page, and you say there that I should watch it."><span className="flex gap-2"><Input name="company" required placeholder="Company name" /><Button type="submit" variant="secondary">Open it</Button></span></Field>
-  </Form>
-);
 
 function SwitchList({ title, list, entries, onChange }: { title: string; list: "companies" | "boards"; entries: Watched[]; onChange: (search: Search) => void }) {
   const [find, setFind] = useState("");
@@ -55,11 +47,12 @@ function SwitchList({ title, list, entries, onChange }: { title: string; list: "
     setProblem(error ?? null);
     if (data) onChange(data);
   };
+  if (!entries.length) return null;
   return (
     <details className="border-t border-line">
       <summary className="py-3 font-medium">{title} I check ({on} of {entries.length})</summary>
       <div className="mt-1 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
-        <p className="text-sm text-quiet">Remove a tick, and I stop checking that one.</p>
+        <p className="text-sm text-quiet">Remove a tick, and I stop checking that one.{list === "companies" && <> To add one, search for its name under <Link href="/companies" className="link">Companies</Link>.</>}</p>
         {entries.length > SHOWN && <Input type="search" aria-label={`Find in ${title.toLowerCase()}`} placeholder="Find one" value={find} onChange={(e) => setFind(e.target.value)} className="sm:w-1/3" />}
       </div>
       {problem && <p role="alert" className="mt-3 text-sm font-medium text-problem">{problem}</p>}

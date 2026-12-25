@@ -207,3 +207,10 @@ export function paperHtml(cv) {
   <div class="cv-consent">${toHtml((cv.consent ?? "").trim())}</div>
 </div>`;
 }
+
+const MARKS = { "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " ", "&amp;": "&" };
+/** The page as plain text, for a form that has a box and takes no file. @param {import("./types").Cv} cv */
+export const paperText = (cv) => paperHtml(cv).replace(/\s+/g, " ")
+  .replace(/<div class="section">/g, "\n\f").replace(/<li\b[^>]*>/g, "\n- ").replace(/<\/(?:div|h1|ul)>/g, "\n").replace(/<[^>]+>/g, "")
+  .replace(/&(?:lt|gt|quot|#39|nbsp|amp);/g, (mark) => MARKS[mark])
+  .replace(/ {2,}/g, " ").replace(/ *\n[ \n]*/g, "\n").replace(/\f ?/g, "\n").trim();

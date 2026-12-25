@@ -1,4 +1,4 @@
-export type Notes = { roles: string[]; places: string; goal: string; floor: string; happy: string; rules: string[]; strengths: string[]; years: number | null; /** How many of them were a doctorate. Null without one. */ doctorate: number | null; notice: string } & Details;
+export type Notes = { roles: string[]; places: string; goal: string; floor: string; happy: string; rules: string[]; strengths: string[]; years: number | null; /** How many of them were a doctorate. Null without one. */ doctorate: number | null; /** The most a CV for a job may take. */ pages: 1 | 2; notice: string } & Details;
 /** How employers reach them, as their CV says it. */
 type Details = Record<"name" | "email" | "phone" | "location" | "linkedin" | "github" | "portfolio", string>;
 export type NoteKey = Exclude<keyof Notes, "doctorate">;
@@ -22,6 +22,11 @@ export type Entry = { section: string; role: string | null; title: string; entry
 /** `problem`: why their GitHub could not be read, when I looked there. `page`: the project page an employer should not open yet. */
 export type Proposal = { entries: Entry[]; questions: string[]; problem?: string | null; page?: { name: string; url: string; lacks: string; first: string } | null };
 
+/** One question of the talk about their work. `quick`: one of those asked before their first CV. `follows`: it asks more about the answer before it. `known` is for `count`, as in the first meeting. */
+export type TalkQuestion = { id: string; ask: string; quote: string | null; quick: boolean; follows: boolean; known: boolean; state: "open" | "answered" | "unknown" | "passed"; said: string };
+/** Where that talk is. `lines`: what waits for their yes, null when there is nothing. `offer`: there is more to ask, and they have not said "not now". */
+export type TalkView = { questions: TalkQuestion[]; planning: boolean; writing: boolean; lines: Entry[] | null; offer: boolean; problem: { limit: boolean; /** Asking again cannot help. */ final: boolean; message: string; /** I was choosing what to ask. Without it I was writing the lines. */ plan: boolean } | null };
+
 /** A message to someone they know. `how` is how they know each other, "" when they do not really. `sent`: the day they sent it. */
 /** `step`: which message it is. `last`: the one that went out before it. `follows`: what can come after the last one that went out, and whether it is time for a reminder. */
 export type Ask = {
@@ -44,7 +49,7 @@ export type Searched = { looks: string[]; stopped: string[]; was: SearchWas };
 export type Copy = { folder: string; at: string; files: number; missed: number; mine: boolean };
 
 /** How they may work in one country, by the name in their profile, as `can` and `needs` of RIGHTS in start.mjs. Both are false until they say. */
-export type VisaAnswer = { name: string; where: string; can: boolean; needs: boolean; /** They live there. */ home?: boolean; /** The last day of their permit there, or "". */ ends?: string };
+export type VisaAnswer = { name: string; where: string; can: boolean; needs: boolean; /** They live there. */ home?: boolean; /** I took it from where they live, and they have not said it. */ guessed?: boolean; /** The last day of their permit there, or "". */ ends?: string };
 /** One job is in a country where its employer would have to sponsor them. `country` is null where there is no public list to look in. */
 export type VisaNeed = { country: "UK" | "US" | null; name: string; where: string; can: boolean };
 /** What the public list says about an employer. Null when I could not get the list. */

@@ -8,12 +8,13 @@ import { Filter, Search } from "@/components/ui/field";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PickList, PickRow } from "@/components/ui/pick-list";
 import { send } from "@/components/you/post";
+import { cn } from "@/lib/cn";
 import { useAddress } from "@/lib/use-address";
 import { useTitle } from "@/lib/use-title";
 import type { Correction, JobView, Looked } from "@/lib/agent/types";
 import { youKnow } from "@/lib/you/known-words.mjs";
 import { MOVES, PutRight, takeBack, tell, type Wrong } from "@/components/corrections/wrong";
-import { Note } from "@/components/ui/note";
+import { Empty, Note } from "@/components/ui/note";
 import { Looking } from "@/components/today/looking";
 import { JobDetail } from "./job-detail";
 import { countOf, listIn, listOf, openOn, REST, restOf, type JobRow, type Jobs, type List } from "./job-row";
@@ -42,6 +43,14 @@ function matches(row: JobRow, place: string, city: City | undefined, words: stri
   const text = `${row.title} ${row.company} ${row.place}`.toLowerCase().replace("bengaluru", "bengaluru bangalore").replace("gurugram", "gurugram gurgaon");
   if (city && !city.words.some((name) => text.includes(name))) return false;
   return words.every((word) => text.includes(word));
+}
+
+/** The one thing that sets a row apart: what runs out first, then what I did, then what to be careful about. The job itself says the rest. */
+function flagOf({ closing, note, trust }: JobRow, mine: string | null) {
+  if (closing) return <span className="font-medium text-careful">{closing}</span>;
+  if (mine) return <span className="font-medium text-ink">{mine}</span>;
+  if (note && trust !== "fake") return <span className={cn(trust === "check" && "font-medium text-careful")}>{note}</span>;
+  return trust !== "verified" && <Trust verdict={trust} />;
 }
 
 /** All the jobs, as this window last had them, so that Back finds the list whole. */
@@ -190,6 +199,8 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed }:
   const { label, about } = LISTS.find((list) => list.id === view)!;
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const narrowed = Boolean(query) || place !== "any";
+  /** A list they can see whole needs no search. */
+  const many = narrowed || rows.length > AT_FIRST;
   // A search that finds nothing here says where it would.
   const found = shown.length || !narrowed ? [] : rows.filter((row) => matches(row, place, city, words));
   const elsewhere = LISTS.map((list) => ({ ...list, found: found.filter((row) => listOf(row.view) === list.id).length })).filter((list) => list.found);
@@ -212,7 +223,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed }:
       alone={!rows.length && !gone}
       label={label}
       asked={narrowed ? `${query} ${place}` : ""}
-      back="All jobs"
+      back="Jobs"
       parts={parts}
       whole={whole}
       chosenId={chosen?.id}
@@ -227,33 +238,34 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed }:
             {canLook && <Button variant="secondary" size="sm" disabled={busy} onClick={look}>Look for new jobs</Button>}
           </span>
         </div>
-        {signed ? <div className="mt-3"><Looking {...signed} /></div> : <LookLine looking={looking} looked={looked} problem={noLook} size={canLook} />}
+        {signed ? <div className="mt-3"><Looking {...signed} /></div> : <LookLine looking={looking} looked={looked} problem={noLook} />}
         {usual !== "best" && view === usual && <p className="mt-3 text-pretty text-sm">I have no good match for you yet. These come closest, and each one says why it may not fit.</p>}
-        {rows.length > 0 && <><Search aria-label="Search these jobs" placeholder="Search title, company or place" value={query} onChange={(e) => change({ ...here, q: e.target.value, job: null })} className="mt-3" />
-        <div className="mt-2 flex gap-1">
+        {rows.length > 0 && <>{many && <Search aria-label="Search these jobs" placeholder="Search title, company or place" value={query} onChange={(e) => change({ ...here, q: e.target.value, job: null })} className="mt-3" />}
+        <div className={cn("flex gap-1", many ? "mt-2" : "mt-3")}>
           <Filter on aria-label="List" value={view} onChange={(e) => change({ view: inAddress(e.target.value), job: null })}>
-            {LISTS.filter((list) => list.id === "best" || list.id === view || total(list.id)).map((list) => <option key={list.id} value={list.id}>{list.label} ({list.id === view && narrowed ? `${shown.length} of ` : ""}{total(list.id)})</option>)}
+            {LISTS.filter((list) => list.id === "best" || list.id === view || total(list.id)).map((list) => <option key={list.id} value={list.id}>{list.label} ({list.id === view && narrowed && shown.length < total(view) ? `${shown.length} of ` : ""}{total(list.id)})</option>)}
           </Filter>
-          <Filter on={place !== "any"} aria-label="Place" value={place} onChange={(e) => change({ ...here, place: e.target.value === "any" ? null : e.target.value, job: null })}>
+          {many && <Filter on={place !== "any"} aria-label="Place, or new jobs only" value={place} onChange={(e) => change({ ...here, place: e.target.value === "any" ? null : e.target.value, job: null })}>
             <option value="any">Anywhere</option>
             <option value="remote">Remote</option>
             {cities.map(({ name }) => <option key={name} value={name}>{name}</option>)}
-            <option value="new">In the last day</option>
-          </Filter>
+            <hr />
+            <option value="new">New jobs</option>
+          </Filter>}
         </div></>}
       </>}
-      empty={!rows.length ? <>
-        <p className="font-semibold">{looking ? "I am reading the first posts now." : "No jobs yet."}</p>
-        <p className="mt-1 text-sm text-quiet">{looking ? "Each job shows up here as I finish it." : "Add a place or a kind of work, and I have more jobs to look at."}</p>
-        <Link href={looking ? "/activity" : "/you#want"} className={buttonVariants({ variant: looking ? "secondary" : "primary", size: "sm", className: "mt-4" })}>{looking ? "See what I am doing" : "See what I look for"}</Link>
-      </> : !whole ? <p className="text-sm text-quiet">I am going through all of them.</p> : <>
+      empty={!rows.length ? (
+        <Empty title={looking ? "I am reading the first posts now." : "No jobs yet."} action={<Link href={looking ? "/activity" : "/you#want"} className={buttonVariants({ variant: looking ? "secondary" : "primary" })}>{looking ? "See what I am doing" : "See what I look for"}</Link>}>
+          {looking ? "Each job shows up here as I finish it." : "Add a place or a kind of work, and I have more jobs to look at."}
+        </Empty>
+      ) : !whole ? <p className="text-sm text-quiet">I am going through all of them.</p> : <>
         <p className="font-semibold">{query ? `Not found in ${label}.` : place === "new" ? `Nothing new in ${label} in the last day.` : narrowed ? `None in ${label}.` : "Nothing here yet."}</p>
         {(elsewhere.length > 0 || sent.length > 0) && <ul className="mt-1 text-sm">
           {elsewhere.map((list) => <li key={list.id}><button type="button" onClick={() => change({ view: inAddress(list.id), job: null })} className="link min-h-11">{list.found} in {list.label}</button></li>)}
           {sent.length > 0 && <li><Link href={sent.length === 1 ? `/applications/${sent[0].application}` : "/applications"} className="link inline-flex min-h-11 items-center">{sent.length} in Applications</Link></li>}
         </ul>}
         {narrowed
-          ? <Button variant="secondary" size="sm" className="mt-4" onClick={() => change({ q: null, place: null })}>{query ? "Clear the search" : "Show them anywhere"}</Button>
+          ? <Button variant="secondary" size="sm" className="mt-4" onClick={() => change({ q: null, place: null })}>{query ? "Clear the search" : place === "new" ? "Show the older ones" : "Show them anywhere"}</Button>
           : <p className="mt-1 text-sm text-quiet">{about}{view === "best" && !looking && <> I can <Link href="/settings#where" className="link">look at more companies</Link>.</>}</p>}
       </>}
       stateOf={(row) => `${opened.has(row.id) && row.id !== picked?.id} ${mixed} ${row.ids.some((id) => preparing.includes(id))}`}
@@ -261,15 +273,12 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed }:
         const named = row.view === "fake" || row.view === "closed" || row.view === "unread"; // its heading says what is to say
         return (
           <PickRow opened={opened.has(row.id) && row.id !== picked?.id} tile={row.company} title={row.title} under={`${row.company}, ${row.place}`} score={named ? null : row.score} more={row.known.length ? youKnow(row.known) : null}
-            side={!named && <span className="flex gap-3">
-              {row.closing && <span className="font-medium text-careful">{row.closing}</span>}
-              {row.note && row.trust !== "fake" && <span>{row.note}</span>}
-              {row.ids.some((id) => preparing.includes(id)) ? <span className="font-medium text-ink">Getting ready</span> : mixed && row.ready && <span className="font-medium text-ink">Ready</span>}
-              <Trust calm verdict={row.trust} />
-            </span>} />
+            side={!named && flagOf(row, row.ids.some((id) => preparing.includes(id)) ? "Getting ready" : mixed && row.ready ? "Ready" : null)} />
         );
       }}
     >
+      {/* On a phone the title of the list is not there while a job is open. */}
+      {(picked || gone) && <h1 className="sr-only lg:hidden">Jobs</h1>}
       {chosen && <JobDetail key={chosen.id} row={chosen} country={country} onPass={pass} onApplied={applied} unsaved={unsaved?.id === chosen.id ? unsaved.why : null} back={back?.id === chosen.id && chosen.view !== "passed" ? nameOf(listOf(chosen.view) ?? usual) : null} onSay={say} before={last && last.row.id !== chosen.id ? note : null} saved={stays ? note : null} said={last?.entry?.at} />}
       {!chosen && last && !gone && <div className="page-edge page-top">{note}</div>}
       {gone && <div className="page-edge page-top"><Note title="This job is no longer on your list." action={<a href="#add-job" className={buttonVariants({ variant: "secondary", size: "sm" })}>Add it again</a>}>Pick another one from the list. If its post is still up, you can add it again.</Note></div>}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { leftOut, offerRows } from "../../src/lib/offers.mjs";
+import { apart, leftOut, offerRows } from "../../src/lib/offers.mjs";
 
 const figures = (over) => ({ currency: "INR", total: null, paid: 4e6, fixed: 4e6, variable: null, stock: null, whole: 4e6, missing: 0, kept: [], month: null, variable_terms: null, once: [], stock_terms: null, start_on: null, answer_by: null, notice: null, probation: null, bond: null, place: null, leaving: null, ...over });
 const shares = (value) => ({ what: "0.15% in options", in_total: false, years: 4, first_months: 12, leaving: null, value });
@@ -26,4 +26,7 @@ test("offers beside each other compare like with like, and a row that says nothi
   assert.deepEqual(row("Where you work"), ["Pune, 4.5 days a week in the office", "Not stated"]);
   assert.deepEqual(row("What you would pay back"), ["Joining bonus, ₹10 lakh. You repay all of it if you leave within 24 months.", "You pay back ₹2 lakh if you leave within a year."]);
   for (const empty of ["In your bank, a month", "Promised, but missing or different", "How well it fits you"]) assert.equal(row(empty), undefined, empty);
+  const cell = (main) => ({ main, notes: [] });
+  const two = [{ name: "Fixed pay, a year", cells: [cell("₹52 lakh"), cell("₹40 lakh")] }, { name: "Notice to leave them", cells: [cell("60 days"), cell("60 days")] }];
+  assert.deepEqual(apart(two), { rows: [two[0]], same: [two[1]] }, "what is the same is no help in choosing");
 });

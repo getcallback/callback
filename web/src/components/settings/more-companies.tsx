@@ -134,11 +134,11 @@ export function LookWider() {
   const found = item?.status === "done" ? Number(item.result?.found ?? 0) : null;
   return (
     <section aria-label="Look at more companies" className="mb-6">
-      <p>I check the companies and job boards below. I can also go through every company on Greenhouse, Ashby and Lever, about 15,000 of them. It downloads the job page of each, which takes about an hour, and you can use Callback meanwhile.</p>
+      <p>I can also go once through about 15,000 more companies. That is a big download and takes about an hour, and you can use Callback meanwhile.</p>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         {/* One button for both, so it keeps the focus. */}
         <Button variant="secondary" aria-disabled={stopping || undefined} onClick={stopping ? undefined : live ? stop : async () => setProblem(await askAgent("wider", SUBJECT, "Looking at more companies"))}>{stopping ? "Stopping" : live ? "Stop looking" : "Look at more companies"}</Button>
-        <p role="status" className="text-sm text-quiet">{live ? item.step ?? "I will start in a moment" : item?.stopped ? item.error : found === null ? "" : found ? `Last time I found ${found} new ${found === 1 ? "job" : "jobs"}.` : "Last time I found nothing new."}</p>
+        <p role="status" className="text-sm text-quiet">{live ? item.step ?? "I will start in a moment" : item?.stopped ? item.error : item?.status === "waiting" ? `${item.error} I go on by myself when it is back.` : found === null ? "" : found ? `Last time I found ${found} new ${found === 1 ? "job" : "jobs"}.` : "Last time I found nothing new."}</p>
       </div>
       {(problem ?? (item?.status === "failed" && !item.stopped ? item.error : null)) && <Note kind="problem" title={problem ?? item?.error ?? ""} className="mt-3" />}
     </section>

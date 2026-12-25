@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
 import { kits } from "@/lib/agent/server";
-import { interviews } from "@/lib/interviews/server";
+import { interviews, openSession } from "@/lib/interviews/server";
 import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
 
@@ -17,9 +17,9 @@ export async function GET(req: Request) {
   const agent = await interviews();
   const found = agent.loadTarget(new URL(req.url).searchParams.get("job") ?? "", root);
   if (!found) return refuse("This application is no longer on your list.", 404);
-  const { post: _post, ...target } = found;
-  const plan = agent.loadSession(agent.planId(target.n), root);
-  return NextResponse.json({ target, plan: plan && agent.viewSession(plan, root), rounds: agent.roundsFor({ target: found }, root) });
+  // What only the coach reads stays here.
+  const { post: _post, cv: _cv, letter: _letter, doubts: _doubts, ask_first: _ask, ...target } = found;
+  return NextResponse.json({ target, plan: await openSession(agent.planId(target.n)), rounds: agent.roundsFor({ target: found }, root) });
 }
 
 /** Start a practice round, a plan, or the debrief of a real interview. Or put right what I believe about a job's rounds. */

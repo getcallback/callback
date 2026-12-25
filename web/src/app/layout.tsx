@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { connection } from "next/server";
 import { AppShell } from "@/components/app-shell";
 import { RouteProgressHost } from "@/components/route-progress-host";
-import { ThemeProvider } from "@/components/theme-provider";
+import { FollowTheme } from "@/components/theme";
 import { LogoProvider } from "@/components/ui/tile";
 import { readLogos } from "@/lib/agent/server";
 import "./globals.css";
@@ -10,14 +10,14 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: { default: "Callback", template: "%s | Callback" },
   description: "Your talent agent for software and AI jobs.",
-  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "Callback" },
+  appleWebApp: { capable: true, title: "Callback" },
   // Dark Reader rewrites styles before React starts, which breaks the first paint. The app has its own dark theme.
   other: { "darkreader-lock": "1" },
 };
 
 export const viewport: Viewport = {
-  // viewport-fit=cover → env(safe-area-inset-*) become non-zero so the header can
-  // sit flush under the notch / Dynamic Island.
+  // The page reaches the edges of a phone, and globals.css keeps what is pressed or
+  // read clear of its camera and of the line at its foot (env(safe-area-inset-*)).
   viewportFit: "cover",
   // Default (corrected to the real theme before paint by THEME_SCRIPT, then kept
   // in sync by the theme toggle). Dark flows seamlessly into the black island.
@@ -36,9 +36,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body className="font-sans">
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <RouteProgressHost />
-        <ThemeProvider>
-          <LogoProvider value={await readLogos()}><AppShell>{children}</AppShell></LogoProvider>
-        </ThemeProvider>
+        <FollowTheme />
+        <LogoProvider value={await readLogos()}><AppShell>{children}</AppShell></LogoProvider>
       </body>
     </html>
   );

@@ -96,7 +96,7 @@ export function AddJob({ newHere }: { newHere: boolean }) {
       onClose={() => { if (location.hash === OPENS) history.replaceState(history.state, "", location.pathname + location.search); setShown(false); }}
       // It gets smaller when the adding starts, so the second press of an impatient hand lands beside it.
       onClick={(event) => { if ((event.target === dialog.current && !running) || (event.target as Element).closest('a[href^="/"]')) dialog.current?.close(); }}
-      className="m-auto w-11/12 max-w-sentence rounded-3xl bg-page p-0 text-ink shadow-float backdrop:bg-black/40"
+      className="m-auto max-md:mt-3 w-11/12 max-w-sentence rounded-3xl bg-page p-0 text-ink shadow-float backdrop:bg-black/40"
     >
       <form onSubmit={submit} className="space-y-4 p-5 md:p-6">
         <div className="flex items-center justify-between gap-4">
@@ -138,14 +138,14 @@ function Searches() {
     setFailed(!res?.ok);
     if (res?.ok) setSites(((await res.json()) as { sites: ReadySearches }).sites);
   };
-  if (!sites) return <p className="text-sm"><button type="button" onClick={load} className="link max-md:min-h-11">Look on LinkedIn and other sites yourself</button>{failed && <span role="alert" className="ml-3 text-problem">That did not load. Try again.</span>}</p>;
+  if (!sites) return <p className="text-sm"><button type="button" onClick={load} className="link finger:min-h-11">Look on LinkedIn and other sites yourself</button>{failed && <span role="alert" className="ml-3 text-problem">That did not load. Try again.</span>}</p>;
   return (
     <section aria-label="Searches to open yourself" className="space-y-3 border-t border-line pt-4 text-sm">
       <p className="text-quiet">{sites.length ? "These sites do not let me read them. Open a search, and paste any job you like here." : "Tell me which jobs you want on the You page, and I will make searches for them here."}</p>
       {sites.map(({ site, searches }) => (
         <div key={site} className="grid gap-x-4 gap-y-1 sm:grid-cols-dates">
           <span className="font-medium">{site}</span>
-          <ul className="flex flex-wrap gap-x-4">{searches.map(({ title, url }) => <li key={url}><a href={url} target="_blank" rel="noreferrer" className="link inline-flex items-center max-md:min-h-11">{title}</a></li>)}</ul>
+          <ul className="flex flex-wrap gap-x-4">{searches.map(({ title, url }) => <li key={url}><a href={url} target="_blank" rel="noreferrer" className="link inline-flex items-center finger:min-h-11">{title}</a></li>)}</ul>
         </div>
       ))}
     </section>

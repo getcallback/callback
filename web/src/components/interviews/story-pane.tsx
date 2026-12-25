@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -11,6 +12,7 @@ import { Note } from "@/components/ui/note";
 import { isMissing } from "@/lib/interviews/words.mjs";
 import type { Story } from "@/lib/interviews/types";
 import { noMarkdownImages } from "@/lib/markdown-options.mjs";
+import { useOpener } from "@/lib/use-opener";
 import { useRewrite } from "@/lib/use-rewrite";
 import { DeleteButton } from "./delete-button";
 import { Pane } from "./pane";
@@ -29,6 +31,7 @@ type Part = (typeof PARTS)[number][0];
 export function StoryPane({ story, problem, onStart, onMoved }: { story: Story; problem: string | null; onStart: () => Promise<void>; onMoved: (title: string | null) => void }) {
   const [starting, setStarting] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const rename = useOpener(renaming);
   const [stuck, setStuck] = useState<string | null>(null);
   const missing = PARTS.filter(([part]) => isMissing(story[part]));
   return (
@@ -37,14 +40,14 @@ export function StoryPane({ story, problem, onStart, onMoved }: { story: Story; 
       facts={story.tags.length > 0 && <span>Good for: {story.tags.join(", ")}</span>}
       actions={<>
         <Button variant="primary" disabled={starting} onClick={async () => { setStarting(true); await onStart(); setStarting(false); }}>{starting ? "Starting" : "Practise telling it"}</Button>
-        {!renaming && <Button variant="ghost" onClick={() => setRenaming(true)}>Rename</Button>}
+        {!renaming && <Button ref={rename} variant="ghost" onClick={() => setRenaming(true)}>Rename</Button>}
         <DeleteButton url="/api/interviews/stories" body={{ title: story.title }} onDeleted={() => onMoved(null)} onProblem={setStuck} />
       </>}
     >
       {(problem ?? stuck) && <Note kind="problem" title={(problem ?? stuck)!} />}
       {renaming && <Rename title={story.title} onClose={() => setRenaming(false)} onMoved={onMoved} />}
       {missing.length > 0 && <Note title={`${missing.map(([, name]) => name).join(" and ")} ${missing.length === 1 ? "is" : "are"} missing.`}>Interviewers ask for exactly this. Two honest sentences are enough.</Note>}
-      {story.unconfirmed.length > 0 && <Note title={`Only this story has ${story.unconfirmed.map((x) => `“${x}”`).join(" and ")}.`}>{story.unconfirmed.length === 1 ? "It is not in your CV, so I never put it in an answer I suggest. If it is true, add it there." : "They are not in your CV, so I never put them in an answer I suggest. If they are true, add them there."}</Note>}
+      {story.unconfirmed.length > 0 && <Note title={`${story.unconfirmed.map((x) => `“${x}”`).join(" and ")} ${story.unconfirmed.length === 1 ? "is" : "are"} not on your CV.`}>So I leave {story.unconfirmed.length === 1 ? "it" : "them"} out of the answers I suggest. If it is true, <Link href="/you#add" className="link">add it to your CV</Link>.</Note>}
       {PARTS.map(([part, name, ask]) => <StoryPart key={part} story={story} part={part} name={name} ask={ask} />)}
     </Pane>
   );
@@ -65,7 +68,7 @@ function Rename({ title, onClose, onMoved }: { title: string; onClose: () => voi
     setProblem(error);
   };
   return (
-    <form onSubmit={save}>
+    <form onSubmit={save} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
       <Field label="Title" error={problem ?? undefined}><Input autoFocus maxLength={200} value={text} onChange={(event) => setText(event.target.value)} /></Field>
       <div className="mt-4 flex gap-2"><Button type="submit" variant="secondary" disabled={!text.trim() || saving}>{saving ? "Saving" : "Save"}</Button><Button variant="ghost" onClick={onClose}>Cancel</Button></div>
     </form>
@@ -78,6 +81,7 @@ function StoryPart({ story, part, name, ask }: { story: Story; part: Part; name:
   const saved = missing ? "" : story[part];
   const { text, from, write, drop, open: editing, setOpen: setEditing } = useRewrite(`story-${story.title}-${part}`, saved);
   const [state, setState] = useState<{ saving: boolean; problem: string | null; now?: string }>({ saving: false, problem: null });
+  const edit = useOpener(editing);
   const done = () => { drop(); setEditing(false); setState({ saving: false, problem: null }); router.refresh(); };
   const save = async (began = from) => {
     setState({ saving: true, problem: null });
@@ -89,10 +93,10 @@ function StoryPart({ story, part, name, ask }: { story: Story; part: Part; name:
     <section>
       <div className="flex items-baseline justify-between gap-6">
         <h3 className="text-lg font-semibold">{name}</h3>
-        {!editing && <Button variant="ghost" size="sm" aria-label={`${missing ? "Write" : "Edit"}: ${name}`} onClick={() => setEditing(true)}>{missing ? "Write it" : "Edit"}</Button>}
+        {!editing && <button ref={edit} type="button" className="link-alone -my-2 shrink-0 text-sm" aria-label={`${missing ? "Write it" : "Edit"}: ${name}`} onClick={() => setEditing(true)}>{missing ? "Write it" : "Edit"}</button>}
       </div>
       {editing ? (
-        <div className="mt-3">
+        <div className="mt-3" onKeyDown={(event) => { if (event.key === "Escape") setEditing(false); }}>
           <Textarea autoFocus aria-label={name} placeholder={ask} value={text} onChange={(event) => write(event.target.value)} />
           {state.now !== undefined ? <Changed now={state.now} onMine={() => void save(state.now)} onOther={done} /> : state.problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{state.problem}</p>}
           <div className="mt-4 flex gap-2"><Button variant="secondary" onClick={() => void save()} disabled={!text.trim() || state.saving}>{state.saving ? "Saving" : "Save"}</Button><Button variant="ghost" onClick={() => setEditing(false)}>Cancel</Button></div>

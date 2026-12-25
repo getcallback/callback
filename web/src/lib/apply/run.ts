@@ -29,6 +29,8 @@ const RUNS: Map<string, Run> = (globalThis.__applyRuns ??= new Map());
 const LEAVE_MS = 20_000;
 const NOTES = ["captcha-present", "multi-step", "ai-interpreted", "unlabeled-fields"];
 
+const NOTHING_USED = "Claude gave me no answer that I could use.";
+
 /** A sentence for the page, sent as it is. */
 export class ApplyProblem extends Error {}
 
@@ -45,6 +47,13 @@ async function stop(run: Run, n: string, why: Stop) {
   } catch (err) {
     console.error(`apply ${n}:`, err); // a broken profile: the page still says what stopped
   }
+}
+
+type Away = { claudeIsAway(err: unknown): boolean; whyAway(err: unknown): string };
+/** What kept Claude from its part of the form, in a sentence. Null: this was not about Claude being away. */
+async function whyAway(err: unknown) {
+  const claude = await agent<Away>("claude");
+  return claude.claudeIsAway(err) ? claude.whyAway(err) : null;
 }
 
 function stopCode(err: unknown): string {
@@ -73,11 +82,12 @@ export function openApply(n: string): ApplyState {
   const old = RUNS.get(n);
   if (old && old.state.phase !== "stopped" && !old.state.closed) return old.state;
   if (old) void end(old);
-  const run: Run = { state: { phase: "opening", site: "", questions: [], cv: { name: "", state: "waiting" }, notes: [], shown: false, closed: false, stop: null, copy: [] } };
+  const run: Run = { state: { phase: "opening", site: "", questions: [], cv: { name: "", state: "waiting" }, notes: [], unanswered: null, shown: false, closed: false, stop: null, copy: [] } };
   RUNS.set(n, run);
   void read(run, n).catch(async (err) => {
     console.error(`apply ${n}:`, err);
-    await stop(run, n, { code: stopCode(err) });
+    const away = await whyAway(err);
+    await stop(run, n, away ? { code: "claude", name: away } : { code: stopCode(err) });
   });
   return run.state;
 }
@@ -117,6 +127,7 @@ async function read(run: Run, n: string) {
   } catch (err) {
     // The questions it would have matched are asked on the page instead.
     console.error(`apply ${n}: matching by meaning failed:`, err);
+    state.unanswered = await whyAway(err) ?? NOTHING_USED;
   }
   await writeRest(run, n);
   await leaveOutUnasked(run, n);
@@ -146,6 +157,7 @@ async function writeRest({ state }: Run, n: string) {
     saveKit(n, ({ answers = [] }) => ({ answers: [...answers, ...written] }), root);
   } catch (err) {
     console.error(`apply ${n}: writing the rest failed:`, err);
+    state.unanswered = await whyAway(err) ?? NOTHING_USED;
   }
 }
 

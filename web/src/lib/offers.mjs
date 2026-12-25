@@ -69,3 +69,9 @@ export function offerRows(offers, today = new Date()) {
     return cells.some(Boolean) ? [{ name, cells: cells.map((cell) => ({ main: cell?.main ?? nothing, notes: /** @type {string[]} */ ((cell?.notes ?? []).filter(Boolean)) })) }] : [];
   });
 }
+
+/** The rows where the offers differ, and those where all of them say the same. @param {ReturnType<typeof offerRows>} rows */
+export function apart(rows) {
+  const alike = (/** @type {(typeof rows)[number]} */ { cells: [first, ...more] }) => more.every((cell) => JSON.stringify(cell) === JSON.stringify(first));
+  return { rows: rows.filter((row) => !alike(row)), same: rows.filter(alike) };
+}

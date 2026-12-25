@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
-import { readPay, sayMoney } from "@/lib/money.mjs";
+import { readPay, sayMoney, tidyPay } from "@/lib/money.mjs";
 import { DETAILS, KEYS, LISTS, startWhen, yearsOf } from "@/lib/you/notes.mjs";
 import { tooLoose } from "@/lib/you/search.mjs";
 import { followWish, listBusy, payCurrency, readUser, saveDetail, saveNote } from "@/lib/you/server";
@@ -31,6 +31,8 @@ function wrongPay(key: "goal" | "floor" | "happy", value: string, now: Notes): s
   const said = read(value);
   if (!said) return `Write it as a number, such as ${payCurrency() === "INR" ? "₹40 lakh" : sayMoney(80_000, payCurrency() ?? "USD")} a year.`;
   if (!said.low) return "I cannot tell what that comes to in a year before tax. Write the pay before tax with its currency, and add “a month” if it is for a month.";
+  // This goes on forms as it stands, so a second amount, such as what they earn now, would go with it.
+  if (key !== "happy" && /\d(?![\d.,]*\s*%)/.test(said.rest) && !/\b(?:total|ctc|bonus|stock|variable)\b/i.test(said.rest)) return "Write one amount. I put it on forms in your words, so leave out what you earn now.";
   const [ask, least] = [key === "goal" ? value : now.goal, key === "floor" ? value : now.floor];
   const [most, lowest] = [read(ask), read(least)];
   if (key === "happy" || !most?.low || !lowest?.low || most.currency !== lowest.currency || most.high >= lowest.low) return null;
@@ -71,6 +73,7 @@ export async function POST(req: Request) {
     if (years === null) return no("Give your years of experience as a number.");
     return NextResponse.json(saveNote(key, years));
   }
+  if (key === "pages") return body?.value === 1 || body?.value === 2 ? NextResponse.json(saveNote(key, body.value)) : no("A CV is one page or two.");
   if (key === "notice") {
     const when = startWhen(line(body?.value));
     if (when === null) return no("Write your notice, such as 60 days or 2 months, or when you can start, such as June 2027. If you have no job now, write “not working”.");
@@ -93,6 +96,7 @@ export async function POST(req: Request) {
   if (key === "goal" || key === "floor" || key === "happy") {
     const wrong = wrongPay(key, value, now);
     if (wrong) return no(wrong);
+    return NextResponse.json(saveNote(key, tidyPay(value, { home: payCurrency(), own: true })));
   }
   return NextResponse.json(saveNote(key, value));
 }

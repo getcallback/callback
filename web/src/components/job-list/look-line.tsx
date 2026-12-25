@@ -9,8 +9,6 @@ import { useWorkItem } from "./use-work";
 /** The piece of work that does at once what I do each morning. */
 export const LOOK = ["morning", "all"] as const;
 
-const isToday = (at: string) => new Date(at).toDateString() === new Date().toDateString();
-
 /** "today at 14:02" */
 function when(at: string) {
   const time = new Date(at);
@@ -23,7 +21,7 @@ function came({ found, good }: Looked) {
 }
 
 /** Under the title: what I am doing about new jobs now, or when I last looked and what came of it. */
-export function LookLine({ looking, looked, problem, size }: { looking: Work | undefined; looked: Looked | null; problem: string | null; size: boolean }) {
+export function LookLine({ looking, looked, problem }: { looking: Work | undefined; looked: Looked | null; problem: string | null }) {
   const asked = useWorkItem(...LOOK);
   const failed = problem ?? (asked?.status === "failed" && !asked.stopped ? asked.error ?? "I could not look for new jobs. Try again." : null);
   return (
@@ -31,10 +29,8 @@ export function LookLine({ looking, looked, problem, size }: { looking: Work | u
       {looking ? <p>{looking.status === "queued" ? "I look for new jobs as soon as I finish what I am doing" : looking.step ?? "Starting"}. You can leave this page.</p>
         : asked?.status === "waiting" ? <p><Said>{`${asked.error} ${/signed out/.test(asked.error ?? "") ? "Sign in, and I go on looking by myself." : "I go on looking when it is back."}`}</Said></p>
         : <>
-          {failed && <p className="font-medium text-problem">{failed}</p>}
-          {looked && <p suppressHydrationWarning>I last looked {when(looked.at)}{came(looked)}.{looked.left > 0 && ` ${looked.left.toLocaleString("en-IN")} more ${looked.left === 1 ? "post is" : "posts are"} waiting. Each time I look, I read the best 40.`}{looked.good === 0 && <> I can also <Link href="/settings#where" className="link">look at more companies</Link>.</>}</p>}
-          {/* Later the same day it reads far less, which nobody has to plan for. */}
-          {size && !(looked && isToday(looked.at)) && <p suppressHydrationWarning>A search downloads about 110 MB.</p>}
+          {failed && <p className="font-medium text-problem"><Said>{failed}</Said></p>}
+          {looked && <p suppressHydrationWarning>I last looked {when(looked.at)}{came(looked)}.{looked.left > 0 && ` I read the best 40 each time, so ${looked.left.toLocaleString("en-IN")} ${looked.left === 1 ? "is" : "are"} left.`}{looked.good === 0 && <> I can also <Link href="/settings#where" className="link">look at more companies</Link>.</>}</p>}
         </>}
     </div>
   );

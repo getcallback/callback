@@ -7,12 +7,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  return NextResponse.json({ work: (await work()).listWork(callbackRoot()) });
+  const { cannotSave, listWork } = await work();
+  return NextResponse.json({ work: listWork(callbackRoot()), blocked: cannotSave(callbackRoot()) });
 }
 
 export async function POST(req: Request) {
   const body = await readJsonObject<{ kind?: unknown; subject?: unknown; label?: unknown; input?: unknown }>(req);
-  const { KINDS, addWork, startWorker, WorkBusyError } = await work();
+  const { KINDS, addWork, reasonFor, startWorker, WorkBusyError } = await work();
   if (typeof body?.kind !== "string" || !KINDS[body.kind] || typeof body.subject !== "string" || !body.subject.trim()) {
     return NextResponse.json({ error: "Say what to do and which job or company it is for." }, { status: 400 });
   }
@@ -23,7 +24,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ work: item }, { status: 202 });
   } catch (err) {
     if (err instanceof WorkBusyError) return NextResponse.json({ error: err.message }, { status: 409 });
-    throw err;
+    console.error("/api/work:", err);
+    return NextResponse.json({ error: reasonFor(err) }, { status: 500 });
   }
 }
 

@@ -1,14 +1,7 @@
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { Back } from "./back";
 import { Fit } from "./fit";
 import { Tile } from "./tile";
-
-/** The way back, on every page that has one. */
-export const BACK = "press -ml-2 mb-3 inline-flex min-h-8 items-center gap-2 rounded-lg px-2 text-sm font-medium text-quiet hover:bg-fill hover:text-ink max-md:min-h-11";
-export const Back = ({ href, label }: { href: string; label: string }) => (
-  <Link href={href} className={BACK}><ArrowLeft aria-hidden className="size-4" /> {label}</Link>
-);
 
 /** The top of anything about one job, company or conversation: what it is, how it scores, what you can do. */
 export function Head({ back, tile, title, titleRef, level: Title = "h1", under, facts, score, words, children }: {
@@ -34,13 +27,13 @@ export function Head({ back, tile, title, titleRef, level: Title = "h1", under, 
   );
 }
 
-/** What opens beside a list. Its top goes away with the text, and the row of buttons stays in reach. */
+/** What opens beside a list. Its top goes away with the text, and the row of buttons stays in reach: under the title, or at the foot of a phone (`.buttons`). */
 export function Reader({ head, actions, children }: { head: React.ReactNode; actions: React.ReactNode; children: React.ReactNode }) {
   return (
-    <article className="lg:h-full lg:overflow-y-auto">
+    <article className="flex flex-col max-lg:pb-24 lg:h-full lg:overflow-y-auto">
       <div className="pb-3">{head}</div>
-      <div className="relative z-10 flex flex-wrap items-center gap-2 page-edge bg-page py-3 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-linear-to-b after:from-page after:to-transparent lg:sticky lg:top-0">{actions}</div>
-      <div className="page-edge pb-24 pt-4"><div className="max-w-reading space-y-10">{children}</div></div>
+      <div className="buttons flex flex-wrap items-center gap-2 page-edge bg-page py-3 lg:sticky lg:top-0 lg:z-10 lg:after:pointer-events-none lg:after:absolute lg:after:inset-x-0 lg:after:top-full lg:after:h-4 lg:after:bg-linear-to-b lg:after:from-page lg:after:to-transparent">{actions}</div>
+      <div className="page-edge pb-6 pt-4 lg:pb-24"><div className="max-w-reading space-y-10">{children}</div></div>
     </article>
   );
 }

@@ -14,6 +14,6 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
   if (readUser() === null) redirect("/start");
   const [applications, { wrote }] = await Promise.all([readApplications(), searchParams]);
   const { weighed } = await agent<{ weighed(applications: Application[], root: string): Weighed | null }>("weigh");
-  const making = (await work()).listWork(callbackRoot()).filter(({ kind, status }) => kind === "prepare" && /^(?:queued|running|waiting)$/.test(status)).map(({ label }) => label.replace(/: application$/, ""));
-  return <ApplicationsScreen applications={applications} weighed={typeset(weighed(applications, callbackRoot()))} wrote={wrote !== undefined} making={making} />;
+  const preparing = (await work()).listWork(callbackRoot()).filter(({ kind, status, stopped }) => kind === "prepare" && status !== "done" && !stopped);
+  return <ApplicationsScreen applications={applications} weighed={typeset(weighed(applications, callbackRoot()))} wrote={wrote !== undefined} preparing={preparing.map(({ subject, status, label }) => ({ job: subject, status, company: label.replace(/: application$/, "") }))} />;
 }

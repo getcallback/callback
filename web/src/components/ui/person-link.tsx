@@ -4,5 +4,5 @@ import type { Person } from "@/lib/agent/types";
 export function PersonLink({ person: { link, name } }: { person: Person }) {
   if (!link) return null;
   const profile = URL.canParse(link) && /(^|\.)linkedin\.com$/.test(new URL(link).hostname);
-  return <a href={link} target="_blank" rel="noreferrer" aria-label={`${name}: ${profile ? "profile" : "where I found them"}`} className="link shrink-0">{profile ? "Profile" : "Where I found them"}</a>;
+  return <a href={link} target="_blank" rel="noreferrer" aria-label={`${name}: ${profile ? "profile" : "where I found them"}`} className="link-alone -my-3 shrink-0">{profile ? "Profile" : "Where I found them"}</a>;
 }

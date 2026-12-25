@@ -30,7 +30,7 @@ export function RouteProgress() {
     let timer: number;
     let next: string[] = [];
     // Empty first, so that the same words can be said again. What comes in one moment is said together.
-    const stop = onSay((words) => { setSaid(""); next.push(words); window.clearTimeout(timer); timer = window.setTimeout(() => { setSaid(next.join(" ")); next = []; timer = window.setTimeout(() => setSaid(""), 10_000); }, 100); });
+    const stop = onSay((words) => { setSaid(""); if (!next.includes(words)) next.push(words); window.clearTimeout(timer); timer = window.setTimeout(() => { setSaid(next.join(" ")); next = []; timer = window.setTimeout(() => setSaid(""), 10_000); }, 100); });
     return () => { stop(); window.clearTimeout(timer); };
   }, []);
   const pathname = usePathname();

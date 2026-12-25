@@ -11,12 +11,22 @@ const days = (n) => `${n} ${n === 1 ? "day" : "days"}`;
 
 export const namesPlace = (text, place) => new RegExp(`(?<![\\p{L}\\d])${String(place).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\d])`, "iu").test(text);
 /** A capital letter inside a question is most likely the name of a place, and then not of the place I had in mind. Their own name is none. */
-export const namesAnother = (label, company) => /[^\s.?!:]\s+(?!I\b)\p{Lu}/u.test(company ? label.replaceAll(company, "they") : label);
+export const namesAnother = (label, company) => /[^\s.?!:]\s+\(?(?!I\b)\p{Lu}/u.test(company ? label.replaceAll(company, "they") : label);
+
+/**
+ * The words of a question that are not among the plain ones it can be asked with. One is enough to leave the question to them:
+ * a list of wordings to refuse is never complete, and a wrong answer goes to an employer.
+ * @param {string} label @param {string} plain words, with spaces between them @param {(string | undefined)[]} [names] what it may name besides
+ */
+export const othersIn = (label, plain, names = []) => {
+  const known = new Set(plain.split(/\s+/));
+  return names.filter(Boolean).reduce((left, name) => left.replaceAll(name, " "), label).match(/[\p{L}\d]+/gu)?.filter((word) => word === "US" || !known.has(word.toLowerCase())) ?? []; // "US" is a country, and "us" is them
+};
 
 const OFFICE = /\b(?:on-?site|office|in[- ]person|hybrid)\b/i;
 const CAN_THEY = /^\W*(?:are you (?:\S+ and )?(?:able|willing|comfortable|available|open|happy|ok|okay|prepared|ready)|(?:can|could) you|(?:will|would) you be (?:able|willing|comfortable|available|open|happy))\b/i;
 /** The words of a question that asks which office and how often, and nothing else: no sixth day, no bond, no start date. */
-const PLAIN = /^(?:are|is|be|you|your|able|willing|comfortable|available|open|happy|ok|okay|prepared|ready|can|could|will|would|and|to|work|working|come|coming|commute|commuting|from|in|into|on|at|of|for|with|as|the|our|an?|this|that|these|those|they|their|role|job|position|it|offices?|onsite|site|person|hybrid|schedule|model|basis|setup|set|up|arrangement|policy|environment|mode|pattern|locat(?:ion|ed)|based|days?|weeks?|weekly|per|each|every|everyday|full|time|daily|least|most|minimum|maximum|about|around|requir(?:es?|ed|ement)|expected|needed|[1-5]|one|two|three|four|five)$/i;
+const OFFICE_WORDS = "are is be you your able willing comfortable available open happy ok okay prepared ready can could will would and to work working come coming commute commuting from in into on at of for with as the our a an this that these those they their role job position it office offices onsite site person hybrid schedule model basis setup set up arrangement policy environment mode pattern location located based day days week weeks weekly per each every everyday full time daily least most minimum maximum about around require requires required requirement expected needed 1 2 3 4 5 one two three four five";
 const EVERY_DAY = /\b(?:every ?day|each day|daily|full[- ]time)\b/i;
 const HOW_OFTEN = new RegExp(`\\b(${COUNT})\\b\\+?(?:\\s*(?:-|–|to)\\s*(${COUNT})\\b)?(?:\\s+\\w+)?\\s+days?\\b`, "i");
 const daysIn = (text) => { const [, low, high] = text.match(HOW_OFTEN) ?? []; return EVERY_DAY.test(text) ? 5 : low ? count(high ?? low) : null; };
@@ -28,7 +38,7 @@ export function officeAnswer({ label }, profile, { place = "", company = "" } = 
   const [, offices, limit] = where.match(/\ban office in (.+?)(?:, at most (\d) days? a week in the office)?\.?$/i) ?? [];
   if (!offices) return { note: /^remote\b/i.test(where) ? "You told me you want to work remotely." : "You have not told me which office suits you." };
   const cities = offices.split(/ or |, /);
-  const more = [company, words(profile?.location?.country), ...cities].filter(Boolean).reduce((left, name) => left.replaceAll(name, " "), label).match(/[\p{L}\d]+/gu)?.filter((word) => !PLAIN.test(word)) ?? [];
+  const more = othersIn(label, OFFICE_WORDS, [company, words(profile?.location?.country), ...cities]);
   if (more.some((word) => !/^\p{Lu}/u.test(word)) || (more.length && cities.some((one) => namesPlace(label, one)))) return null;
   const city = cities.find((one) => namesPlace(label, one)) ?? (namesAnother(label, company) ? undefined : cities.find((one) => namesPlace(place, one)));
   if (!city) return { note: `You told me about an office in ${offices}. I cannot tell whether this one is there.` };
@@ -37,12 +47,15 @@ export function officeAnswer({ label }, profile, { place = "", company = "" } = 
   return { note: `You told me at most ${days(most)} a week in an office. ${asked ? `They ask for ${asked}.` : "They do not say how many."}` };
 }
 
-/** About the notice period, and not how long it is: "Can your notice period be bought out?" */
-const NOT_HOW_LONG = /^\W*(?:are|can|could|do|does|has|have|is|will|would)\b|\b(?:buy|bought|negotia|serving|shorten|waive)/i;
-export const asksNotice = (question) => /notice period/i.test(question) && !NOT_HOW_LONG.test(question);
+/** The words that ask how long their notice is or when they can start, and nothing else: no buying out, no other job, no year alone. */
+const START_WORDS = "what is s your the a an my current currently official standard contractual total notice period duration length how long much many in of days weeks months day week month number require required requires do does you need give have to must with at from for and or if when soon can could would will be able start starting join joining date earliest possible available availability expected preferred ideal desired tentative approximate approximately please specify mention state enter provide share tell us our team company employer organization organisation role position job this new selected offered hired offer accepted earlier";
+/** Asked for a yes or no: "Do you have a notice period?" */
+const YES_OR_NO = /^\W*(?:are|can|could|do|does|has|have|is|will|would)\b/i;
+const plainly = (question) => !YES_OR_NO.test(question) && !othersIn(question, START_WORDS).length;
+export const asksNotice = (question) => /notice period/i.test(question) && plainly(question);
 const ASKS_START = /\b(?:how soon|when) (?:can|could|would) you (?:be able to )?(?:start|join)\b|\bearliest (?:possible )?(?:start|joining)\b|\bdate you can (?:start|join)\b|^\W*(?:start|joining) date\b/i;
-/** Another start than theirs in this job, or one that hangs on something. */
-const ANOTHER_START = /\b(?:interview\w*|buy|bought|current|previous|recent|last|past|employer|school|degree)\b/i;
+/** The day they started where they are now. */
+const ANOTHER_START = /\bcurrent|\bemployer\b/i;
 
 const IN_DAYS = { day: 1, week: 7, month: 30 };
 /** The days that one choice of a list stands for: "15 to 30 days", "More than 2 months", "Immediately". */
@@ -57,7 +70,7 @@ function daysOf(option) {
 
 /** @param {{ label: string, type: string, options?: string[] }} field @param {object} profile @param {string} today */
 export function noticeAnswer({ label, type, options = [] }, profile, today) {
-  const start = ASKS_START.test(label) && !ANOTHER_START.test(label);
+  const start = ASKS_START.test(label) && !ANOTHER_START.test(label) && plainly(label);
   if (!start && !asksNotice(label) && !/^\W*notice\W*$/i.test(label)) return null;
   const notice = Number.parseInt(profile?.cover_letter?.notice_period_days, 10);
   const from = words(profile?.cover_letter?.start_from); // a month, from someone who studies
@@ -78,10 +91,10 @@ export function noticeAnswer({ label, type, options = [] }, profile, today) {
   return { value: /\bin days\W*$/i.test(label) ? String(notice) : notice ? days(notice) : permitFirst ? "None" : "None, I can start now" };
 }
 
-/** They ask for the figure itself: a year's pay. "Does our range work for you?", "Equity expectations" and "The least you would accept" want another answer. */
+/** They ask for the figure itself: a year's pay. "Does our range work for you?", "Equity expectations", "Expected salary p.m." and "The least you would accept" want another answer. */
 const ASKS_FIGURE = /\b(?:expect\w*|desired|target\w*|asking|requirements?|looking for)\b/i;
-const ANOTHER_FIGURE = /^\W*(?:are|is|do|does|can|could|will|would|have|has)\b|\b(?:equity|stock|bonus|variable|hourly|daily|weekly|monthly|per (?:hour|day|week|month)|(?:hour|day) rate|net|in[- ]hand|take[- ]home|thousands?|minimum|lowest|least|why)\b|\(k\)/i;
-export const asksFigure = (question) => ASKS_FIGURE.test(question) && !ANOTHER_FIGURE.test(question);
+const PAY_WORDS = "what what's is are s your the a an please share state enter provide mention specify indicate tell give us me with expected expectation expectations expecting expect desired target targeted asking requirement requirements looking salary salaries compensation pay ctc package remuneration wage wages cost to company total annual annually annum yearly year per p base fixed gross before tax range figure amount number in for of and or on do you have would like be this role position job opportunity at our regarding terms currency inr usd eur gbp cad aud sgd aed chf jpy rs rupee rupees dollar dollars euro euros pound pounds lakh lakhs lac lacs lpa";
+export const asksFigure = (question, company) => ASKS_FIGURE.test(question) && !YES_OR_NO.test(question) && !question.includes("%") && !othersIn(question, PAY_WORDS, [company]).length;
 
 /** Their figure as this field takes it, or null when it cannot, or when I would have to guess the unit. */
 function payFor({ label, type, options = [] }, said, home) {

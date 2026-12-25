@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import Link from "next/link";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -9,19 +10,21 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { Skeleton } from "@/components/ui/skeleton";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
-import { dayWords } from "@/lib/interviews/words.mjs";
+import { dayWords, dueRound, midSentence } from "@/lib/interviews/words.mjs";
 import { noMarkdownImages } from "@/lib/markdown-options.mjs";
 import { statusName } from "@/lib/statuses.mjs";
 import { useDraft } from "@/lib/use-draft";
 import { useOpener } from "@/lib/use-opener";
 import type { JobRow, PastRow, Plan, Planned, Round, RoundId, RoundSet, Start, Target, Tracks } from "@/lib/interviews/types";
-import { callWords } from "@/components/applications/band";
+import { callWords, today } from "@/components/applications/band";
 import { Stopped, WithGaps } from "./feedback";
 import { FoldRow, Pane, PaneLoading } from "./pane";
 import { RoundsPart } from "./rounds-part";
 import { send, useSession } from "./use-session";
 
 type Found = { target: Target; plan: Planned | null; rounds: RoundSet };
+type Wish = Pick<Planned, "date" | "round" | "hours" | "notes">;
+const HOURS = 2;
 
 /** One application's interviews: practise for it, plan the days before it, and what they are likely to ask. */
 export function JobPane({ n, row, past, tracks, problem, onStart, onDebrief }: { n: string; row?: JobRow; past: PastRow[]; tracks: Tracks; problem: string | null; onStart: Start; onDebrief: () => void }) {
@@ -29,11 +32,11 @@ export function JobPane({ n, row, past, tracks, problem, onStart, onDebrief }: {
   const [found, setFound] = useState<Found | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
+  const [stuck, setStuck] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [planning, setPlanning] = useState(false);
   const planButton = useOpener(planning);
   const planHeading = useOpener<HTMLHeadingElement>(planning);
-  const [picked, setPicked] = useState<string | null>(null);
   const study = useWorkItem("evaluate", found?.target.job_id ?? "");
   useEffect(() => {
     let live = true;
@@ -48,35 +51,50 @@ export function JobPane({ n, row, past, tracks, problem, onStart, onDebrief }: {
 
   if (failed) return <div className="page-edge page-top"><Note kind="problem" title={failed} action={<Button size="sm" variant="secondary" onClick={() => setTries((count) => count + 1)}>Try again</Button>} /></div>;
   if (!found) return <PaneLoading />;
-  const { target, plan, rounds } = found;
+  const { target, rounds } = found;
   const every = [...rounds.likely, ...rounds.others];
-  const language = picked ?? every.find((round) => round.languages && round.languages.length > 1)?.language;
-  const start = (id: RoundId) => onStart(id, target.n, { write: language });
+  const start = (id: RoundId) => onStart(id, target.n);
+  // Once the day is over, so is its plan.
+  const plan = found.plan && found.plan.date >= today() ? found.plan : null;
+  // One round to start with: the one they stopped in, or what their plan has for today, or the likely one.
+  const due = rounds.carry_on ? null : dueRound(plan?.plan, past, today());
+  const next = every.find((round) => round.id === (due ?? rounds.start.id))!;
+  const carryOn = due ? past.find((entry) => entry.kind === "practice" && !entry.done && entry.round === due)?.id : rounds.carry_on;
+  const makePlan = async (wish: Wish) => {
+    const { data, error } = await send<{ plan: Planned }>("/api/interviews", { do: "plan", n, ...wish });
+    if (data) {
+      flushSync(() => setFound({ ...found, plan: data.plan }));
+      planHeading.current?.focus();
+    }
+    return error;
+  };
+  // When I know the day, I plan it at once, and they change what I got wrong.
+  const planIt = async () => { if (date) setStuck(await makePlan({ date, round: next.id, hours: HOURS, notes: "" })); else setPlanning(true); };
   const reports = target.research?.interviews ?? [];
   const studying = study?.status === "queued" || study?.status === "running";
   return (
     <Pane
       title={target.title} tile={target.company}
-      facts={<><span>{target.company}</span><Link href={`/applications/${target.n}`} className="link">Open the application</Link>{!date && /^(interview|assessment)$/i.test(target.status) && <span>{statusName(target.status)}</span>}{date && <span>Interview: {callWords(date, row!.time)}</span>}</>}
+      facts={<><span>{target.company}</span><Link href={`/applications/${target.n}`} className="link-alone">Open the application</Link>{!date && /^(interview|assessment)$/i.test(target.status) && <span>{statusName(target.status)}</span>}{date && <span>Interview: {callWords(date, row!.time)}</span>}</>}
       actions={<>
-        {rounds.carry_on && <Link href={`/interviews/${rounds.carry_on}`} className={buttonVariants({ variant: "primary" })}>Continue</Link>}
-        <Button variant={rounds.carry_on ? "secondary" : "primary"} disabled={starting} onClick={async () => { setStarting(true); await start(rounds.start.id); setStarting(false); }}>{starting ? "Starting" : "Start practising"}</Button>
-        {!plan && !planning && <Button ref={planButton} variant="secondary" onClick={() => setPlanning(true)}>Plan my practice</Button>}
-        {(!date || date <= today()) && <Button variant="ghost" onClick={onDebrief}>Go over what they asked</Button>}
+        {carryOn && <Link href={`/interviews/${carryOn}`} className={buttonVariants({ variant: "primary" })}>Continue</Link>}
+        <Button variant={carryOn ? "secondary" : "primary"} disabled={starting} onClick={async () => { setStarting(true); await start(next.id); setStarting(false); }}>{starting ? "Starting" : carryOn ? "Start a new one" : "Start practising"}</Button>
+        {row?.booked && !plan && !planning && <Button ref={planButton} variant="secondary" onClick={planIt}>Plan my practice</Button>}
+        {(date ? date <= today() : !/^(evaluated|applied)$/i.test(target.status)) && <Button variant="ghost" onClick={onDebrief}>Go over what they asked</Button>}
       </>}
     >
-      {problem && <Note kind="problem" title={problem} />}
-      <p className="text-lg leading-relaxed"><strong>Start here: {every.find((r) => r.id === rounds.start.id)?.name}.</strong> {rounds.start.why}</p>
+      {(problem ?? stuck) && <Note kind="problem" title={(problem ?? stuck)!} />}
+      <p className="text-lg leading-relaxed"><strong>Next: {next.name}.</strong> {due ? "Your plan has it for today." : rounds.start.why} It takes about {next.minutes} minutes.</p>
       {planning
-        ? <PlanForm n={target.n} before={plan} day={date} rounds={every} next={rounds.start.id} onCancel={() => setPlanning(false)} onPlanned={(made) => { setFound({ ...found, plan: made }); setPlanning(false); }} />
-        : plan && <PlanReading key={plan.at} heading={planHeading} initial={plan} onStart={start} onAgain={() => setPlanning(true)} />}
+        ? <PlanForm n={target.n} before={plan} day={date} rounds={every} next={next.id} onCancel={() => setPlanning(false)} onPlan={async (wish) => { const error = await makePlan(wish); if (!error) setPlanning(false); return error; }} />
+        : plan && <PlanReading key={plan.at} heading={planHeading} initial={plan} onStart={start} onPlan={makePlan} onMade={(made) => setFound({ ...found, plan: made })} onChange={() => setPlanning(true)} />}
       <RoundsPart
-        target={target} rounds={rounds} tracks={tracks} past={past} language={language} onLanguage={setPicked} onStart={start}
+        target={target} rounds={rounds} tracks={tracks} past={past} onStart={start}
         onChanged={async () => { const { data, error } = await send<Found>(`/api/interviews?job=${n}`, undefined, "GET"); if (data) setFound(data); else setFailed(error); }}
       />
-      {target.questions.length > 0 && (
+      {target.questions.length + target.gaps.length > 0 && (
         <section>
-          <h3 className="text-lg font-semibold">What they are likely to ask</h3>
+          <h3 className="text-lg font-semibold">What they may ask you about</h3>
           <ul className="divide-y divide-line">
             {target.questions.map((q) => (
               <li key={q.question}>
@@ -86,13 +104,8 @@ export function JobPane({ n, row, past, tracks, problem, onStart, onDebrief }: {
                 </FoldRow>
               </li>
             ))}
+            {target.gaps.map((g) => <li key={g.gap}><FoldRow title={g.gap} className="text-sm"><p>{g.answer}</p></FoldRow></li>)}
           </ul>
-        </section>
-      )}
-      {target.gaps.length > 0 && (
-        <section>
-          <h3 className="text-lg font-semibold">What they may ask you about</h3>
-          <ul className="mt-3 space-y-4">{target.gaps.map((g) => <li key={g.gap}><p className="font-semibold">{g.gap}</p><p>{g.answer}</p></li>)}</ul>
         </section>
       )}
       {reports.length > 0 && (
@@ -114,12 +127,10 @@ export function JobPane({ n, row, past, tracks, problem, onStart, onDebrief }: {
   );
 }
 
-const today = () => new Date().toLocaleDateString("en-CA");
-
-function PlanForm({ n, before, day, rounds, next, onPlanned, onCancel }: { n: string; before: Planned | null; day: string | null; rounds: Round[]; next: RoundId; onPlanned: (plan: Planned) => void; onCancel: () => void }) {
+function PlanForm({ n, before, day, rounds, next, onPlan, onCancel }: { n: string; before: Planned | null; day: string | null; rounds: Round[]; next: RoundId; onPlan: (wish: Wish) => Promise<string | null>; onCancel: () => void }) {
   const [date, setDate] = useState(day ?? "");
   const [round, setRound] = useState<RoundId>(before?.round ?? next);
-  const [hours, setHours] = useState(String(before?.hours ?? 2));
+  const [hours, setHours] = useState(String(before?.hours ?? HOURS));
   const [notes, setNotes] = useDraft(`plan-${n}`, undefined, before?.notes);
   const [problem, setProblem] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -128,12 +139,10 @@ function PlanForm({ n, before, day, rounds, next, onPlanned, onCancel }: { n: st
   const plan = async (event: React.FormEvent) => {
     event.preventDefault();
     setSending(true);
-    const { data, error } = await send<{ plan: Planned }>("/api/interviews", { do: "plan", n, date, round, hours: Number(hours), notes });
+    const error = await onPlan({ date, round, hours: Number(hours), notes });
+    if (!error) return setNotes(before?.notes ?? "");
     setSending(false);
     setProblem(error);
-    if (!data) return;
-    setNotes(before?.notes ?? "");
-    onPlanned(data.plan);
   };
   return (
     <form onSubmit={plan} onKeyDown={(event) => { if (event.key === "Escape") onCancel(); }} className="border-b border-line pb-10">
@@ -150,44 +159,44 @@ function PlanForm({ n, before, day, rounds, next, onPlanned, onCancel }: { n: st
   );
 }
 
-function PlanReading({ heading, initial, onStart, onAgain }: { heading: React.Ref<HTMLHeadingElement>; initial: Planned; onStart: (round: RoundId) => Promise<void>; onAgain: () => void }) {
+/** `onMade`: I have written the days, so the page knows what to start with. */
+function PlanReading({ heading, initial, onStart, onPlan, onMade, onChange }: { heading: React.Ref<HTMLHeadingElement>; initial: Planned; onStart: (round: RoundId) => Promise<void>; onPlan: (wish: Wish) => Promise<string | null>; onMade: (plan: Planned) => void; onChange: () => void }) {
   const { session } = useSession(initial);
+  useEffect(() => { if (session.plan && !initial.plan) onMade(session); });
   const [problem, setProblem] = useState<string | null>(null);
-  const again = async () => {
-    const { data, error } = await send<{ plan: Planned }>("/api/interviews", { do: "plan", n: session.job?.n, date: session.date, round: session.round, hours: session.hours, notes: session.notes });
-    setProblem(error);
-    if (data) window.location.reload();
-  };
-  const { plan, working, problems } = session;
+  const { plan, working, problems, date, round, hours, notes } = session;
   return (
     <section className="border-b border-line pb-10">
       <div className="flex items-baseline justify-between gap-6">
         <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold focus-visible:outline-none!">Your plan</h3>
-        {!working.plan && <Button variant="ghost" size="sm" onClick={onAgain}>Change it</Button>}
+        {!working.plan && <Button variant="ghost" size="sm" onClick={onChange}>Change it</Button>}
       </div>
+      <p className="text-sm text-quiet">{hours} {hours === 1 ? "hour" : "hours"} a day, until {midSentence(dayWords(date))}.</p>
       {problem && <Note kind="problem" title={problem} className="mt-3" />}
-      {working.plan && <div role="status" className="mt-3"><p className="text-quiet">Planning your days. This takes about a minute, and continues if you leave.</p><div className="mt-4 space-y-3"><Skeleton className="h-6 w-full" /><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /></div></div>}
-      {problems.plan && !working.plan && <div className="mt-3"><Stopped problem={problems.plan} what="I could not finish the plan." safe="What you entered is saved." onRetry={again} /></div>}
-      {plan && !working.plan && <PlanBody plan={plan} onStart={onStart} />}
+      {working.plan && <div role="status" className="mt-3"><p className="text-quiet">Planning your days. This takes about half a minute, and continues if you leave.</p><div className="mt-4 space-y-3"><Skeleton className="h-6 w-full" /><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /></div></div>}
+      {problems.plan && !working.plan && <div className="mt-3"><Stopped problem={problems.plan} what="I could not finish the plan." safe="" onRetry={async () => setProblem(await onPlan({ date, round, hours, notes }))} /></div>}
+      {plan && !working.plan && <PlanBody plan={plan} day={date} onStart={onStart} />}
     </section>
   );
 }
 
-function PlanBody({ plan, onStart }: { plan: Plan; onStart: (round: RoundId) => Promise<void> }) {
+/** `day`: the day of the interview. What to read right before it opens by itself then. */
+function PlanBody({ plan, day: last, onStart }: { plan: Plan; day: string; onStart: (round: RoundId) => Promise<void> }) {
   const now = today();
   return (
     <>
       <ol className="rows">
-        {plan.days.map((day) => (
-          <li key={day.date} className={`grid items-baseline gap-x-6 gap-y-1 sm:grid-cols-dates ${day.date < now ? "text-quiet" : ""}`}>
+        {plan.days.filter((day) => day.date >= now).map((day) => (
+          <li key={day.date} className="grid items-baseline gap-x-6 gap-y-1 sm:grid-cols-dates">
             <p className={`text-sm ${day.date === now ? "font-semibold" : ""}`}>{dayWords(day.date)}</p>
             <div>
               <p className="font-semibold">{day.focus}</p>
               <ul className="mt-1 space-y-1 text-sm">
                 {day.tasks.map((task) => (
-                  <li key={task.do} className="flex gap-3">
+                  <li key={task.do} className="flex items-baseline gap-3">
                     <span className="w-14 shrink-0 text-quiet">{task.minutes} min</span>
-                    <span>{task.do}{task.round && day.date >= now && <> <button type="button" onClick={() => onStart(task.round!)} className="link">Start it</button></>}</span>
+                    <span className="flex-1">{task.do}</span>
+                    {task.round && <button type="button" onClick={() => onStart(task.round!)} aria-label={`Start it: ${task.do}`} className="link-alone -my-2 shrink-0">Start it</button>}
                   </li>
                 ))}
               </ul>
@@ -195,13 +204,14 @@ function PlanBody({ plan, onStart }: { plan: Plan; onStart: (round: RoundId) => 
           </li>
         ))}
       </ol>
-      <h4 className="mt-10 text-lg font-semibold">Read this 15 minutes before</h4>
-      <p className="mt-3 border-l-2 border-link pl-4 text-lg leading-relaxed"><WithGaps text={plan.anchor} /></p>
-      <ul className="rows">{plan.remember.map((line) => <li key={line}><WithGaps text={line} /></li>)}</ul>
-      <h5 className="mt-6 font-semibold">Your first sentence for each</h5>
-      <dl className="mt-1 space-y-3 text-sm">{plan.likely.map((q) => <div key={q.question}><dt className="font-semibold">{q.question}</dt><dd><WithGaps text={q.open_with} /></dd></div>)}</dl>
-      <h5 className="mt-6 font-semibold">Ask them</h5>
-      <ul className="rows text-sm">{plan.ask_them.map((q) => <li key={q}>{q}</li>)}</ul>
+      <FoldRow title="Read this 15 minutes before" open={last === now}>
+        <p className="border-l-2 border-line pl-4 text-lg leading-relaxed"><WithGaps text={plan.anchor} /></p>
+        <ul className="rows">{plan.remember.map((line) => <li key={line}><WithGaps text={line} /></li>)}</ul>
+        <h4 className="mt-6 font-semibold">Your first sentence for each</h4>
+        <dl className="mt-1 space-y-3 text-sm">{plan.likely.map((q) => <div key={q.question}><dt className="font-semibold">{q.question}</dt><dd><WithGaps text={q.open_with} /></dd></div>)}</dl>
+        <h4 className="mt-6 font-semibold">Ask them</h4>
+        <ul className="rows text-sm">{plan.ask_them.map((q) => <li key={q}>{q}</li>)}</ul>
+      </FoldRow>
     </>
   );
 }

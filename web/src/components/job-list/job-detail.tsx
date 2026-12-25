@@ -53,7 +53,7 @@ function facts(job: AgentJob, country: string): [string, string][] {
     ["Pay", payWords(job)],
     ["Experience", read.min_years ? `${read.min_years}+ years` : "Not stated"],
     ["Office", read.office_days || read.workplace === "remote" ? "" : "Days not stated"], // the top says the place and the days
-    [country ? `Open to people in ${placeName(country)}` : "Open to people where you live", read.open_to_them === "yes" && read.permit_says === "refuses" ? "Only some, its words are below" : { yes: "Yes", no: "No", unclear: "Not clear, ask" }[read.open_to_them]],
+    [country ? `Open to people in ${placeName(country)}` : "Open to people where you live", read.open_to_them === "yes" && read.permit_says === "refuses" && job.visa ? "Only some, its words are below" : { yes: "Yes", no: "No", unclear: "Not clear, ask" }[read.open_to_them]],
     ["Closes", read.closes_on && !job.closing ? dayWords(read.closes_on) : ""], // the top says one that is near
     ["Employer", EMPLOYERS[read.employer_type] ?? ""],
   ] as [string, string][]).filter(([, value]) => value);
@@ -122,12 +122,14 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
   const [busy, failed, waiting] = [/^(queued|running)$/.test(prepare?.status ?? ""), prepare?.status === "failed", prepare?.status === "waiting"];
   const [fake, closed] = [row.view === "fake", row.view === "closed"];
   const lowPay = row.note === LOW_PAY;
-  const worth = !fake && !lowPay && (row.score ?? 0) >= WORTH_APPLYING;
+  const worth = !fake && !lowPay && !row.held && (row.score ?? 0) >= WORTH_APPLYING;
   /** Still theirs to go for or leave. */
   const undecided = !closed && row.view !== "applied";
   /** The CV and the letter are written. A study alone has neither. */
   const ready = undecided && Boolean(prepared) && (row.ready || (prepare?.status === "done" && !prepare.result?.stopped));
-  const start = undecided && !ready && !busy && !waiting;
+  const start = undecided && !ready && !busy && !waiting && !(failed && prepare?.final);
+  /** I have studied it and have no doubt, so its application only offers the same button again. */
+  const studied = start && Boolean(prepared) && !row.held && row.view !== "passed";
   const again = failed ? "Try again" : null;
   return (
     <Reader
@@ -135,7 +137,7 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
         <Head
           level="h2" titleRef={heading} tile={row.company} title={row.title} {...(fake || closed || row.score === null ? {} : { score: row.score, words: lowPay ? LOW_PAY : row.words })}
           facts={<>
-            <Link href={`/companies?company=${encodeURIComponent(row.company)}`} className="link">{row.company}</Link>
+            <Link href={`/companies?company=${encodeURIComponent(row.company)}`} className="link max-md:link-alone">{row.company}</Link>
             <span>{row.place}</span>
             {row.seats > 1 && <span>{row.seats} openings</span>}
             <span>{postedWords(row.ageDays)}</span>
@@ -145,12 +147,12 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
         />
       }
       actions={<>
-        {ready ? <Link href={`/applications/${prepared}`} className={buttonVariants()}>Check it and apply</Link>
+        {ready ? <Link href={`/applications/${prepared}`} className={buttonVariants({ variant: row.held ? "secondary" : "primary" })}>{row.held ?? "Check it and apply"}</Link>
           : undecided && busy ? <Button aria-disabled>{prepare?.step ?? "Starting"}</Button>
           : start && (fake
             ? <Button onClick={() => pass(true)}>Skip this one</Button>
             : <Button variant={worth ? "primary" : "secondary"} onClick={getReady}>{again ?? (worth ? "Get ready to apply" : "Get ready anyway")}</Button>)}
-        {prepared && !ready && <Link href={`/applications/${prepared}`} className={buttonVariants({ variant: row.view === "applied" ? "primary" : "secondary" })}>Open the application</Link>}
+        {prepared && !ready && !studied && <Link href={`/applications/${prepared}`} className={buttonVariants({ variant: row.view === "applied" ? "primary" : "secondary" })}>Open the application</Link>}
         {/^https?:/.test(row.url) && <a href={row.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })}>See the post <ArrowUpRight aria-hidden className="size-4" /></a>}
         {row.view === "passed"
           ? row.avoided
@@ -158,20 +160,20 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
             : row.ruled ? <Link href="/you" className={buttonVariants({ variant: "ghost" })}>Your limit: {row.ruled}</Link>
             : <Button variant="secondary" onClick={() => pass(false)}>Bring it back</Button>
           : undecided && !(fake && start) && <Button variant="ghost" onClick={() => pass(true)}>Not for me</Button>}
-        {undecided && !prepared && !busy && !row.avoided && <Button variant="ghost" disabled={saving} onClick={applied}>I applied</Button>}
+        {undecided && (!prepared || studied) && !busy && !row.avoided && !fake && <Button variant="ghost" disabled={saving} onClick={applied}>I applied</Button>}
+        {undecided && !ready && busy && <p className="w-full text-sm text-quiet">This takes about four minutes. You can leave this page, and I will continue.</p>}
       </>}
     >
       {before}
       {back && <Note kind="good" title={`This job is back in ${back}.`} />}
       {(unsaved ?? refused) && <Note kind="problem" title={(unsaved ?? refused)!} />}
-      {undecided && !ready && busy && <p className="text-sm text-quiet">This takes about five minutes. You can leave this page, and I will continue.</p>}
       {failed && <Note kind="problem" title="I could not finish getting this ready.">{prepare!.error}</Note>}
       {waiting && <Note title={prepare!.error!} action={<SwitchAccount />}>This starts by itself when it is back.</Note>}
       {problem && <Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => setTries((n) => n + 1)}>Try again</Button>} />}
       {!detail && !problem && <div className="space-y-4" aria-label="Loading the job"><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /><Skeleton className="h-40 w-full" /></div>}
       {detail?.client && <ClientNote client={detail.client} />}
       {detail && (
-        <Reading detail={detail} n={prepared} country={country} undecided={undecided} skip={!undecided || passedOn ? null : row.aside ? ASIDE[row.note ?? ""] ?? null : worth ? null : "I would skip this one. A job under 4.0 usually takes more time than it is worth."}>
+        <Reading detail={detail} n={prepared} country={country} undecided={undecided} skip={!undecided || passedOn ? null : row.aside ? ASIDE[row.note ?? ""] ?? null : worth || (ready && !row.held) || (row.held && !row.skip && !fake) ? null : `I would skip this one.${(row.score ?? 0) < WORTH_APPLYING ? " A job under 4.0 usually takes more time than it is worth." : row.skip ? " Its application says why." : ""}`}>
           {saved ?? (
             <div className="-ml-4 flex flex-wrap items-start gap-x-1">
               <SomethingWrong view={row.view} onSay={(kind) => onSay(row, kind)} />
@@ -205,7 +207,6 @@ function Reading({ detail: { job, ask, post, known, people }, n, country, undeci
   // For one that looks fake, only that matters. How well it fits would say the opposite.
   if (job.view === "fake") return <>
     <Note kind="problem" title="Skip this one. The post looks fake.">{list(trust.reasons, "mt-1 list-disc space-y-1 pl-4")}</Note>
-    {read && <section className="space-y-6"><p>{read.summary}</p><Facts facts={facts(job, country)} /></section>}
     <WholePost post={post} />
     {children}
   </>;
@@ -241,7 +242,7 @@ function Reading({ detail: { job, ask, post, known, people }, n, country, undeci
         {read.dealbreakers.length > 0
           ? <Note kind="problem" title="This breaks one of your rules.">{read.dealbreakers.map((d) => d.what).join(" ")}</Note>
           : skip && !ask && <p className="text-sm text-quiet">{skip}</p>}
-        {job.rescored && <p className="text-pretty text-sm text-quiet">{job.rescored.why && job.rescored.why !== read.top_worry && `${ended(job.rescored.why)} `}{job.rescored.words}</p>}
+        {job.rescored && <p className="text-pretty text-sm text-quiet">{job.rescored.why && !read.top_worry.includes(job.rescored.why) && `${ended(job.rescored.why)} `}{job.rescored.words}</p>}
         {visa && undecided && <VisaLine id={job.id} company={job.company} visa={visa} permit={read.permit} />}
         {known.length > 0 && job.view !== "passed" && <p>{youKnow(known.map(({ name }) => name))}. <a href="#known" className="link">{undecided ? "Talk to them before you apply" : "Talk to them"}</a></p>}
       </div>
@@ -257,14 +258,12 @@ function Reading({ detail: { job, ask, post, known, people }, n, country, undeci
       </section>
 
       {(read.must_have.length > 0 || read.missing.length > 0) && (
-        <section>
-          <h3 className="text-lg font-semibold">What you have, and what is missing</h3>
-          <div className="mt-3 grid gap-x-10 gap-y-6 sm:grid-cols-2">
-            {read.must_have.length > 0 && <Points under title="You have" items={read.must_have} />}
-            {read.missing.length > 0 && <Points under title="What they may ask you about" items={read.missing} />}
-          </div>
-          {read.missing.length > 0 && undecided && <p className="mt-3 text-sm text-quiet">Have you done any of this, and your CV does not say so? <Link href="/you#add" className="link">Tell me about it</Link></p>}
-        </section>
+        <div className="grid gap-10 sm:grid-cols-2">
+          {read.must_have.length > 0 && <Points title="What you have" items={read.must_have} />}
+          {read.missing.length > 0 && <Points title="What is missing" items={read.missing}>
+            {undecided && <p className="mt-3 text-sm text-quiet">Have you done any of this, and your CV does not say so? <Link href="/you#add" className="link">Tell me about it</Link></p>}
+          </Points>}
+        </div>
       )}
 
       {undecided && read.ask_first?.length > 0 && <Points title="Ask before you spend time on it" items={read.ask_first} />}
@@ -282,13 +281,10 @@ const WholePost = ({ post }: { post: string | null }) => post && (
   <Fold title="Read the whole post"><div className="whitespace-pre-line break-words text-sm">{post.replace(/\*\*/g, "").replace(/\n{3,}/g, "\n\n")}</div></Fold>
 );
 
-/** `under`: it is one part of a section that has a name of its own. */
-function Points({ title, items, under }: { title: string; items: string[]; under?: boolean }) {
-  const Title = under ? "h4" : "h3";
-  return (
-    <div>
-      <Title className={under ? "text-sm font-semibold" : "text-lg font-semibold"}>{title}</Title>
-      <ul className="rows text-sm">{items.map((item) => <li key={item}>{item}</li>)}</ul>
-    </div>
-  );
-}
+const Points = ({ title, items, children }: { title: string; items: string[]; children?: React.ReactNode }) => (
+  <section>
+    <h3 className="text-lg font-semibold">{title}</h3>
+    <ul className="rows text-sm">{items.map((item) => <li key={item}>{item}</li>)}</ul>
+    {children}
+  </section>
+);

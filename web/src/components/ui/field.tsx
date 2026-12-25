@@ -35,12 +35,12 @@ export function Select({ className, disabled, onChange, ...props }: React.Select
   );
 }
 
-/** The search box over a list. */
+/** The search box over a list. The list answers while they type, so on a phone Enter only puts the keyboard away, which covers it. */
 export function Search({ className, ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <span className={cn("relative block", className)}>
       <SearchIcon aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-quiet" />
-      <input type="search" className="press h-10 w-full rounded-xl bg-fill pl-10 pr-3 text-sm placeholder:text-quiet hover:bg-fill-strong focus:bg-page focus:hover:bg-page focus-visible:outline-4 focus-visible:outline-offset-0 focus-visible:outline-accent/20 focus-visible:shadow-[inset_0_0_0_1px_var(--accent)] max-md:h-11 max-md:text-base" {...props} />
+      <input type="search" enterKeyHint="search" onKeyDown={(event) => { if (event.key === "Enter" && matchMedia("(pointer: coarse)").matches) event.currentTarget.blur(); }} className="press h-10 w-full rounded-xl bg-fill pl-10 pr-3 text-sm placeholder:text-quiet hover:bg-fill-strong focus:bg-page focus:hover:bg-page focus-visible:outline-4 focus-visible:outline-offset-0 focus-visible:outline-accent/20 focus-visible:shadow-[inset_0_0_0_1px_var(--accent)] finger:h-11" {...props} />
     </span>
   );
 }
@@ -49,7 +49,7 @@ export function Search({ className, ...props }: React.InputHTMLAttributes<HTMLIn
 export function Filter({ on = false, wide = false, className, disabled, onChange, ...props }: React.SelectHTMLAttributes<HTMLSelectElement> & { on?: boolean; wide?: boolean }) {
   return (
     <span className={cn("relative inline-block min-w-0", on ? "text-link" : wide ? "text-ink" : "text-quiet", className)}>
-      <select className={cn("press field-sizing-content h-8 max-w-full cursor-pointer appearance-none truncate rounded-lg pl-3 pr-8 text-sm font-medium max-md:h-11", wide && "h-10 rounded-xl pl-4 pr-8", on ? "bg-wash hover:bg-[color-mix(in_srgb,var(--accent)_12%,var(--wash))]" : wide ? "bg-fill hover:bg-fill-strong" : "hover:bg-fill hover:text-ink")} {...props} {...waits({ disabled, onChange })} />
+      <select className={cn("press field-sizing-content h-8 max-w-full cursor-pointer appearance-none truncate rounded-lg pl-3 pr-8 text-sm font-medium finger:h-11", wide && "h-10 rounded-xl pl-4 pr-8", on ? "bg-wash hover:bg-[color-mix(in_srgb,var(--accent)_12%,var(--wash))]" : wide ? "bg-fill hover:bg-fill-strong" : "hover:bg-fill hover:text-ink")} {...props} {...waits({ disabled, onChange })} />
       <ChevronDown aria-hidden className="pointer-events-none absolute right-2 top-1/2 size-4 -translate-y-1/2" />
     </span>
   );

@@ -9,6 +9,7 @@ import { Note } from "@/components/ui/note";
 import { Tile } from "@/components/ui/tile";
 import { cn } from "@/lib/cn";
 import { doing, some } from "./looking";
+import { Quick } from "./quick";
 import { Sheet } from "./sheet";
 import { Steps } from "./steps";
 import { Title } from "./title";
@@ -18,18 +19,18 @@ const ORDER = ["search", "choose", "read", "research", "found", "again", "prepar
 
 /** Every line is a number or a name from the search itself. */
 function stepsOf(look: Look) {
-  const { stage, found, chosen, read, good, preparing } = look;
+  const { stage, found, chosen, read, good, preparing, stopped } = look;
   const past = (name: string) => ORDER.indexOf(stage ?? "search") > ORDER.indexOf(name);
-  const worth = good ? `${some(good, "looks", "look")} worth your time` : "none is worth your time so far";
+  const worth = good && `${some(good, "looks", "look")} worth your time`;
   const steps: { words: React.ReactNode; done: boolean }[] = [{ words: past("search") ? `Found ${some(found, "opening", "openings")} by their title and place` : "Going through employers’ own job boards", done: past("search") }];
-  if (past("search")) steps.push({ words: past("read") ? `Read ${some(read, "post", "posts")}: ${worth}` : stage === "choose" ? "Choosing the best of them to read" : `Reading the best ${chosen}: ${read} read${read ? `, ${worth}` : " so far"}`, done: past("read") });
+  if (past("search")) steps.push({ words: past("read") ? `Read ${some(read, "post", "posts")}: ${worth || "none is good enough yet"}` : stage === "choose" ? "Choosing the best of them to read" : `Reading the best ${chosen}`, done: past("read") });
   if (past("read")) steps.push({ words: past("again") ? "Checked the good ones against your limits and pay" : "Checking the good ones against your limits and pay", done: past("again") });
   if (past("again")) {
     const names = preparing.map(({ company }) => company);
-    steps.push({ words: names.length ? <>Studying {names.join(" and ")}, and writing a CV, letter and answers for {names.length > 1 ? "each" : "it"}{preparing.map(({ company, step }) => step && <span key={company} className="mt-1 block text-sm text-quiet">{company}: {step}</span>)}</> : "Writing your CV for the best one", done: past("prepare") });
+    steps.push({ words: names.length ? <>Studying {names.join(" and ")}, and writing a CV, letter and answers for {names.length > 1 ? "each" : "it"}{preparing.map(({ company, step }) => step && <span key={company} className="mt-1 block text-sm text-quiet">{names.length > 1 && `${company}: `}{step}</span>)}</> : "Writing your CV for the best one", done: past("prepare") });
   }
   // The step I am on says what I am on at this moment. While I prepare a job, its own steps do.
-  const now = !past("again") && doing(look);
+  const now = !past("again") && [stage === "read" && read > 0 && `${[`${read} read`, worth].filter(Boolean).join(", ")}.`, !stopped && doing(look)].filter(Boolean).join(" ");
   if (now) steps[steps.length - 1].words = <>{steps[steps.length - 1].words}<span aria-live="off" className="mt-1 block text-sm text-quiet">{now}</span></>;
   return steps;
 }
@@ -47,17 +48,24 @@ export function FirstJob({ view: { first, nothing, look } }: { view: Meeting }) 
   );
 }
 
-/** What went wrong, and the one button that gets me going again. With nothing to try, their Claude account is used up. */
-function Stopped({ message, again }: { message: string; again?: [kind: string, subject: string, label: string] }) {
+/** What went wrong, what comes next, and the one button that gets me going again. When Claude is away I go on by myself, and the button is the way back to it. */
+function Stopped({ stopped: { message, limit, final }, again, children }: { stopped: NonNullable<Look["stopped"]>; again: [kind: string, subject: string, label: string]; children: React.ReactNode }) {
   const [problem, setProblem] = useState<string | null>(null);
-  return <Note kind={again ? "problem" : "plain"} title={problem ?? message} className="mt-6" action={again ? <Button size="sm" onClick={async () => setProblem(await askAgent(...again))}>Try again</Button> : <SwitchAccount />} />;
+  return <Note kind={limit ? "plain" : "problem"} title={problem ?? message} className="mt-6" action={limit ? <SwitchAccount /> : !final && <Button size="sm" onClick={async () => setProblem(await askAgent(...again))}>Try again</Button>}>{children}</Note>;
 }
 
 function Working({ look }: { look: Look }) {
+  const { stopped } = look;
   return (
     <>
-      <Title>{look.stopped && !look.stopped.limit ? "I had to stop" : "I am getting your first job ready"}</Title>
-      <Steps steps={stepsOf(look)} stopped={look.stopped !== null} />
+      <Title>{!stopped ? "I am getting your first job ready" : !stopped.limit ? "I had to stop" : stopped.message.includes("internet") ? "I am waiting for your connection" : "I am waiting for Claude"}</Title>
+      {stopped ? <Stopped stopped={stopped} again={["first", "first job", "Get your first job ready"]}>{stopped.limit ? "What I found so far is saved. You can close this page and leave the computer on. The job will be on Today." : `What I found so far is saved${stopped.final ? "" : ", and I go on from there"}.`}</Stopped> : (
+        <>
+          <p className="mt-3 text-pretty text-quiet">This takes five to ten minutes. You can close this page and leave the computer on. The job will be on Today.</p>
+          <Quick />
+        </>
+      )}
+      <Steps steps={stepsOf(look)} stopped={stopped !== null} />
       {look.best.length > 0 && (
         <section aria-labelledby="best-so-far" className="mt-10">
           <h2 id="best-so-far" className="text-sm font-semibold">The best so far</h2>
@@ -66,8 +74,6 @@ function Working({ look }: { look: Look }) {
           </ul>
         </section>
       )}
-      {look.stopped ? <Stopped message={look.stopped.message} again={look.stopped.limit ? undefined : ["first", "first job", "Get your first job ready"]} />
-        : <p className="mt-6 text-pretty text-quiet">This takes five to ten minutes. You can close this page and leave the computer on. I continue, and the job will be on Today.</p>}
     </>
   );
 }
@@ -78,6 +84,16 @@ function Job({ first, look }: { first: First; look: Look }) {
   const { id, ready, unfinished, n, company, title, place, pay, why, worry, url, study, cv, letter, doing, stopped, others } = first;
   const good = ready || unfinished;
   const done = Boolean(cv && letter);
+  const halted = doing ? null : stopped;
+  if (!good && others.view === "best" && others.count > 0) {
+    return (
+      <>
+        <Title>I found {some(others.count, "good job", "good jobs")} for you</Title>
+        <p className="mt-3 max-w-sentence text-pretty text-quiet">The first posts I read were not good enough, so I looked further.</p>
+        <Link href="/jobs?view=best" className={buttonVariants({ className: "mt-6" })}>{others.count === 1 ? "See it" : "See them"}</Link>
+      </>
+    );
+  }
   return (
     <>
       {good ? <p className="text-quiet">I read {some(read, "post", "posts")}. This is the one I would start with.</p> : (
@@ -87,21 +103,21 @@ function Job({ first, look }: { first: First; look: Look }) {
         </>
       )}
       <div className={cn("flex items-start gap-4", good ? "mt-4" : "mt-6")}>
-        <Tile name={company} className="size-14 rounded-2xl text-2xl" />
+        <Tile name={company} className="size-11 rounded-xl text-lg md:size-14 md:rounded-2xl md:text-2xl" />
         <div className="min-w-0">
           {good ? <Title>{title}</Title> : <h2 className="text-pretty text-lg font-semibold">{title}</h2>}
           <p className="text-quiet">{company}</p>
         </div>
       </div>
       <Facts className="mt-6 sm:grid-cols-names" facts={[["Place", place || "Not stated"], ["Pay", pay]]} />
+      {halted && <Stopped stopped={halted} again={["prepare", id, `${company}: application`]}>{halted.limit ? "What I have so far is saved. You can close this page and leave the computer on." : `What I have so far is saved${halted.final ? "" : ", and I go on from there"}.`}</Stopped>}
       <div className="mt-6 flex flex-wrap gap-2">
-        {good && <Link href={n ? `/applications/${n}` : `/jobs?job=${id}`} className={buttonVariants({ variant: done ? "primary" : "secondary" })}>{done ? "Check it and apply" : n ? "Open the application" : "Open the job"}</Link>}
-        {others.count > 0 ? <Link href={`/jobs?view=${others.view}`} className={buttonVariants({ variant: good ? "secondary" : "primary", className: good ? "max-md:bg-transparent max-md:px-2 max-md:text-link" : undefined })}>See {others.view === "best" ? good ? some(others.count, "other good job", "other good jobs") : `the ${some(others.count, "good job", "good jobs")} I found since` : `${others.count} more that ${others.count === 1 ? "comes" : "come"} close`}</Link> : !good && <Link href="/you#want" className={buttonVariants()}>Change what I look for</Link>}
+        {good && <Link href={n ? `/applications/${n}` : `/jobs?job=${id}`} className={buttonVariants({ variant: doing || halted ? "secondary" : "primary" })}>{done ? "Check it and apply" : n ? "Open the application" : "Open the job"}</Link>}
+        {others.count > 0 ? <Link href={`/jobs?view=${others.view}`} className={buttonVariants({ variant: good ? "secondary" : "primary", className: good ? "max-md:bg-transparent max-md:px-2 max-md:text-link" : undefined })}>See {others.view === "best" ? some(others.count, "other good job", "other good jobs") : `${others.count} more that ${others.count === 1 ? "comes" : "come"} close`}</Link> : !good && <Link href="/you#want" className={buttonVariants()}>Change what I look for</Link>}
       </div>
       {ready && <p className="mt-4 max-w-sentence text-pretty text-sm text-quiet">{study?.checked && `${real(study, url)} `}Nothing goes to {company} until you send it.</p>}
       <div className="mt-6"><Verdict good={good && why ? ["Why it fits you", why] : undefined} catch={worry ? [good ? "Why it may not fit" : "Why it does not fit", worry] : undefined} /></div>
       {good && <Papers first={first} />}
-      {stopped && !doing && <Stopped message={stopped.message} again={stopped.limit ? undefined : ["prepare", id, `${company}: application`]} />}
     </>
   );
 }
@@ -129,7 +145,7 @@ function Nothing({ look }: { look: Look }) {
     <>
       <Title>I found nothing that fits yet</Title>
       <p className="mt-3 max-w-sentence text-pretty text-quiet">{look.found ? `I went through ${some(look.found, "opening", "openings")} and none fits what you told me.` : "None of the first boards I asked has an opening for this."} {looking && "I am going through more boards now, and what I find shows up in Jobs. "}If you add a place or a kind of work, I will find more.</p>
-      <div className="mt-6 flex flex-wrap gap-2"><Link href="/you" className={buttonVariants()}>Change what I look for</Link><Link href="/jobs" className={buttonVariants({ variant: "secondary" })}>Open Jobs</Link></div>
+      <Link href="/you#want" className={buttonVariants({ className: "mt-6" })}>Change what I look for</Link>
     </>
   );
 }

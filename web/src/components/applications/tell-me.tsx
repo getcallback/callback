@@ -9,6 +9,7 @@ import { Field, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { send } from "@/components/you/post";
 import type { Kit } from "@/lib/agent/types";
+import { useOpener } from "@/lib/use-opener";
 import { useRewrite } from "@/lib/use-rewrite";
 
 type Told = NonNullable<Kit["cv"]>["told"];
@@ -21,17 +22,19 @@ export function TellMe({ n, about, as, told = [] }: { n: string; about: string; 
   const [problem, setProblem] = useState<{ error: string; now?: string } | null>(null);
   const said = told.find((entry) => entry.about === about && !entry.gone);
   const { text: words, from, write, drop, open, setOpen } = useRewrite(`told-${n}-${about}`, said?.words ?? "");
+  const opener = useOpener(open);
   if (said && !open) {
     return (
       <div data-said className="w-full text-sm text-quiet">
         <p>You told me: &ldquo;{said.words}&rdquo;</p>
         <p>{said.done ? "It is in your history now, but no line on this page proves it yet. If there is more, tell me." : "It goes on the page next."}</p>
-        {said.done && <button type="button" onClick={() => setOpen(true)} aria-label={`Say more: ${about}`} className="link min-h-11 md:min-h-8">Say more</button>}
+        {said.done && <button ref={opener} type="button" onClick={() => setOpen(true)} aria-label={`Say more: ${about}`} className="link min-h-11 md:min-h-8">Say more</button>}
       </div>
     );
   }
-  if (!open) return <button type="button" onClick={() => setOpen(true)} aria-label={`${SAY[as]}: ${about}`} className="link min-h-11 text-sm md:min-h-8">{SAY[as]}</button>;
-  const done = () => { drop(); setOpen(false); setProblem(null); router.refresh(); };
+  if (!open) return <button ref={opener} type="button" onClick={() => setOpen(true)} aria-label={`${SAY[as]}: ${about}`} className="link min-h-11 text-sm md:min-h-8">{SAY[as]}</button>;
+  const close = () => { setOpen(false); setProblem(null); };
+  const done = () => { drop(); close(); router.refresh(); };
   const save = async (began = from) => {
     setSaving(true);
     const { error, now } = await send("/api/questions", { n, [as]: about, words, from: began }, "PUT");
@@ -41,14 +44,14 @@ export function TellMe({ n, about, as, told = [] }: { n: string; about: string; 
     else done();
   };
   return (
-    <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="mt-3 w-full">
+    <form onSubmit={(event) => { event.preventDefault(); void save(); }} onKeyDown={(event) => { if (event.key === "Escape") close(); }} className="mt-3 w-full">
       <Field label="What did you do, where, and what changed because of it?" hint="One sentence, as it was. No number is needed, and an interviewer may ask about it." error={problem && problem.now === undefined ? problem.error : undefined}>
         <Textarea name="words" required rows={2} maxLength={500} autoFocus value={words} onChange={(event) => write(event.target.value)} className="min-h-0" />
       </Field>
       {problem?.now !== undefined && <Changed now={problem.now} onMine={() => void save(problem.now)} onOther={done} />}
       <div className="mt-3 flex flex-wrap gap-2">
         <Button type="submit" variant="secondary" disabled={saving}>{saving ? "Saving" : "Save"}</Button>
-        <Button variant="ghost" onClick={() => { setOpen(false); setProblem(null); }}>Cancel</Button>
+        <Button variant="ghost" onClick={close}>Cancel</Button>
       </div>
     </form>
   );

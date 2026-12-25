@@ -116,7 +116,8 @@ export function CompanyDetail({ row, country, onAvoid }: { row: CompanyRow; coun
       actions={<>
         {busy
           ? <Button aria-disabled>{research?.step ?? "Starting"}</Button>
-          : detail && research?.status !== "waiting" && <Button variant={detail.research || row.avoid ? "secondary" : "primary"} onClick={lookUp}>{failed ? "Try again" : detail.research ? "Research it again" : "Research this company"}</Button>}
+          : !detail && !problem ? <>{!row.studied && <Skeleton className="h-10 w-40 rounded-xl finger:h-11 max-md:w-3/5" />}<Skeleton className="h-10 w-40 rounded-xl finger:h-11 max-md:w-2/5" /></>
+          : detail && research?.status !== "waiting" && (!detail.research || failed) && !(failed && research?.final) && <Button variant={detail.research || row.avoid ? "secondary" : "primary"} onClick={lookUp}>{failed ? "Try again" : "Research this company"}</Button>}
         {[[site, "Open their site"], [board, "See their job board"]].filter(([href]) => href).map(([href, label]) => (
           <a key={href} href={href} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })}>{label} <ArrowUpRight aria-hidden className="size-4" /></a>
         ))}
@@ -129,7 +130,8 @@ export function CompanyDetail({ row, country, onAvoid }: { row: CompanyRow; coun
       {row.client && <ClientNote client={row.client} />}
       {row.avoid && <Note title="You asked me to avoid this company." action={<Button size="sm" variant="secondary" disabled={saving} onClick={() => setAvoid(false)}>Stop avoiding it</Button>}>{[row.avoid.reason && ended(row.avoid.reason), row.avoid.since && `On your list since ${dayWords(row.avoid.since)}.`, "I skip it when I look for jobs."].filter(Boolean).join(" ")}</Note>}
       {!detail && !problem && <div className="space-y-4" aria-label="Loading the company"><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /><Skeleton className="h-40 w-full" /></div>}
-      {detail && <Reading detail={detail} country={country} avoided={Boolean(row.avoid)} />}
+      {detail && !detail.research && !research && <p className="text-sm text-quiet">I look for funding news, reviews, pay and interview reports. It takes about a minute.</p>}
+      {detail && <Reading detail={detail} country={country} avoided={Boolean(row.avoid)} onAgain={busy || failed || research?.status === "waiting" ? undefined : lookUp} />}
       {detail && (right ? <PutRight key={right.id} about={{ company: row.name }} kind={right.kind as Wrong} entry={right} title="Saved." onLine={(entry) => { setRight(entry); reload(); }} onUndo={unsay} /> : (
         <div className="-ml-4 flex flex-wrap gap-x-1">
           {!row.avoid && <Button variant="ghost" disabled={saving} onClick={() => setAvoid(true)}>Avoid this company</Button>}
@@ -140,7 +142,7 @@ export function CompanyDetail({ row, country, onAvoid }: { row: CompanyRow; coun
   );
 }
 
-function Reading({ detail: { company, jobs, fake, passed, people, known, visa, research, pitch, watched, application }, country, avoided }: { detail: CompanyDetailData; country: string; avoided: boolean }) {
+function Reading({ detail: { company, jobs, fake, passed, people, known, visa, research, pitch, watched, application }, country, avoided, onAgain }: { detail: CompanyDetailData; country: string; avoided: boolean; onAgain?: () => void }) {
   const why = company.why || company.signals.find((signal) => signal.why)?.why;
   const facts = ([[country ? `In ${country}` : "Where you live", company.india], ["Stage", inTheTop(company.stage) ? "" : company.stage]] as [string, string][]).filter(([, text]) => text && text !== "unknown");
   return (
@@ -159,7 +161,7 @@ function Reading({ detail: { company, jobs, fake, passed, people, known, visa, r
       {!company.client && !avoided && visa && <VisaPart key={`visa-${company.name}`} company={company.name} need={visa} />}
       {!company.client && !avoided && <KnownPeople key={company.name} company={company.name} n={application} known={known} />}
       {people.length > 0 && <People people={people} company={company.name} application={company.client ? null : application} />}
-      <Found research={research} />
+      {research && <Found research={research} onAgain={onAgain} />}
     </>
   );
 }
@@ -205,7 +207,7 @@ function Jobs({ jobs, fake, passed, company, watched: loaded, avoided }: { jobs:
           ))}
         </ul>
       )}
-      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="mt-4 flex flex-wrap items-center gap-2">
         {!all && jobs.length > JOBS_AT_FIRST && <Button variant="secondary" onClick={() => setAll(true)}>Show all {jobs.length}</Button>}
         {!avoided && <Watch company={company} watched={loaded} />}
       </div>
@@ -256,8 +258,8 @@ function People({ people, company, application }: { people: Person[]; company: s
               <span className="block">{person.title}</span>
               <span className="block text-xs text-quiet">{[ROLES[person.type], person.notes].filter(Boolean).join(". ")}</span>
             </span>
-            <span className="flex shrink-0 gap-4">
-              {application && <Link href={`/applications/${application}?to=${encodeURIComponent(person.name)}#follow-up`} aria-label={`Write to ${person.name}`} className="link">Write to them</Link>}
+            <span className="flex shrink-0 gap-6">
+              {application && <Link href={`/applications/${application}?to=${encodeURIComponent(person.name)}#follow-up`} aria-label={`Write to ${person.name}`} className="link-alone -my-3">Write to them</Link>}
               <PersonLink person={person} />
             </span>
           </li>
@@ -269,26 +271,22 @@ function People({ people, company, application }: { people: Person[]; company: s
 
 const Source = ({ href }: { href: string }) => <a href={href} target="_blank" rel="noreferrer" className="link">{siteName(href)}</a>;
 
-function Found({ research }: { research: Research | null }) {
+function Found({ research, onAgain }: { research: Research; onAgain?: () => void }) {
   return (
     <section>
       <h3 className="text-lg font-semibold">What I found on the web</h3>
-      {!research && <p className="mt-3 text-quiet">Nothing yet. Ask me to research them and I will look for funding news, reviews, pay and interview reports. It takes about a minute.</p>}
-      {research && (
-        <>
-          <p className="mt-1 text-sm text-quiet">Read on {dayWords(research.at)}. Each line links to the page it came from.</p>
-          <div className="mt-6 space-y-6">
-            {FOUND.filter(([part]) => research[part]?.length).map(([part, title]) => (
-              <div key={part}>
-                <h4 className="text-sm font-semibold">{title}</h4>
-                <ul className="rows text-sm">
-                  {research[part]!.map(({ fact, source, figures }: Fact) => <li key={fact}>{fact}{figures?.some(({ whose }) => whose === "not clear") && " The page does not say whose figure this is."} <Source href={source} /></li>)}
-                </ul>
-              </div>
-            ))}
+      <p className="mt-1 text-sm text-quiet">Read on {dayWords(research.at)}. Each line links to the page it came from.</p>
+      {onAgain && <button type="button" onClick={onAgain} className="link min-h-11 text-sm">Research it again</button>}
+      <div className="mt-3 space-y-6">
+        {FOUND.filter(([part]) => research[part]?.length).map(([part, title]) => (
+          <div key={part}>
+            <h4 className="text-sm font-semibold">{title}</h4>
+            <ul className="rows text-sm">
+              {research[part]!.map(({ fact, source, figures }: Fact) => <li key={fact}>{fact}{figures?.some(({ whose }) => whose === "not clear") && " The page does not say whose figure this is."} <Source href={source} /></li>)}
+            </ul>
           </div>
-        </>
-      )}
+        ))}
+      </div>
     </section>
   );
 }

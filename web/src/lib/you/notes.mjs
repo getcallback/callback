@@ -24,6 +24,7 @@ const FIELDS = {
   strengths: ["narrative", "superpowers"],
   years: ["candidate", "years_of_experience"],
   notice: ["cover_letter", "notice_period_days"],
+  pages: ["cv", "max_pages"],
   name: ["candidate", "full_name"],
   email: ["candidate", "email"],
   phone: ["candidate", "phone"],
@@ -88,7 +89,7 @@ export function readNotes(profileText, notes) {
   const happy = bulletsOf(lines, sectionAt(lines, PAY)).map((line) => line.match(HAPPY)?.[1]).find(Boolean);
   return {
     roles: (at("roles") ?? []).map(String), places: String(at("places") ?? ""), goal: String(at("goal") ?? ""), floor: String(at("floor") ?? ""),
-    happy: happy ? plain(happy) : "", strengths: (at("strengths") ?? []).map(String), years: at("years") ?? null, doctorate: doc.candidate?.doctoral_years ?? null, notice: doc.cover_letter?.start_from ? String(doc.cover_letter.start_from) : [null, undefined, ""].includes(at("notice")) ? "" : at("notice") === 0 ? (doc.location?.needs_visa_in?.length ? "No notice to serve" : "Now") : `${at("notice")} days after you sign`,
+    happy: happy ? plain(happy) : "", strengths: (at("strengths") ?? []).map(String), years: at("years") ?? null, doctorate: doc.candidate?.doctoral_years ?? null, pages: Number(at("pages")) >= 2 ? 2 : 1, notice: doc.cover_letter?.start_from ? String(doc.cover_letter.start_from) : [null, undefined, ""].includes(at("notice")) ? "" : at("notice") === 0 ? (doc.location?.needs_visa_in?.length ? "No notice to serve" : "Now") : `${at("notice")} days after you sign`,
     ...Object.fromEntries(DETAILS.map((key) => [key, String(at(key) ?? "")])),
     rules: bulletsOf(lines, sectionAt(lines, RULES)).filter((line) => !FLOOR_RULE.test(line)).map(rule),
   };

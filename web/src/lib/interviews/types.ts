@@ -1,6 +1,6 @@
 export type RoundId = "full" | "recruiter" | "test" | "dsa" | "coding" | "sql" | "build" | "debug" | "lld" | "depth" | "design" | "projects" | "manager" | "behaviour" | "pay";
 /** `code`: they get an editor, in one of `languages`, and `language` is my pick. `tested`: what they write is run on tests. `starts`: it opens with the code on the screen, ready to fix. */
-export type Round = { id: RoundId; name: string; minutes: number; questions: number; about: string; listens: string[]; code?: boolean; tested?: boolean; starts?: boolean; language?: string; languages?: string[]; /** Questions from real interviews may come up. */ reported?: boolean; turned_down?: TurnedDown[] };
+export type Round = { id: RoundId; name: string; minutes: number; questions: number; about: string; listens: string[]; code?: boolean; tested?: boolean; starts?: boolean; language?: string; languages?: string[]; turned_down?: TurnedDown[] };
 /** Why someone else was turned down: one person's account, `by` whom and where. */
 type TurnedDown = { why: string; company: string | null; by: string; url: string };
 /** The question from a real interview that a question is, or is `built` on. */
@@ -11,16 +11,15 @@ export type LikelyRound = Round & { from: "you" | "post" | "reports" | "study" |
 export type RoundSet = { track: string; level: string; likely: LikelyRound[]; others: Round[]; start: { id: RoundId; why: string }; /** The practice of that round they stopped partway, for a job. */ carry_on: string | null };
 export type Tracks = Record<string, { name: string }>;
 
-type Scores = Record<"answered" | "proof" | "structure" | "length", number>;
 export type Feedback = {
-  score: number; scores: Scores; verdict: string; fix: string; wrong: string | null; unbacked: string | null;
+  score: number; verdict: string; fix: string; wrong: string | null; unbacked: string | null;
   /** Null when they were asked about work they have never done. Then `fix` is what to build or measure. */
   stronger: string | null;
   quote: string | null; quote_helped: boolean; quote_why: string | null;
 };
 /** `traces` is what I followed by hand where I could not run it. `ok`: what the code gives is what it should. */
 export type CodeFeedback = {
-  score: number; scores: Record<"solution" | "cost" | "edges" | "explained", number>; works: "yes" | "no" | "unfinished" | "no_code"; traces: { input: string; gives: string; should: string; ok: boolean }[];
+  score: number; works: "yes" | "no" | "unfinished" | "no_code"; traces: { input: string; gives: string; should: string; ok: boolean }[];
   breaks_at: number | null; breaks: string | null; cost: string | null; wrong: string | null; verdict: string; fix: string; adds: string; pattern: string | null; practise: string; solution: string | null;
 };
 export type Code = { language: string; text: string };
@@ -57,7 +56,8 @@ export type Plan = {
 };
 
 /** `message`: why it stopped, in words for them. */
-export type Problem = { limit: boolean; resets?: string | null; message?: string };
+/** `limit`: Claude is away, `error` says why, and I go on by myself. `final`: trying again cannot help. */
+export type Problem = { limit: boolean; error?: string; message?: string; final?: boolean };
 type Step = "question" | "feedback" | "debrief" | "plan";
 type Saved<Kind extends string> = {
   id: string; kind: Kind; at: string; track?: string; level?: string; job: { n: string | null; company: string; title: string } | null; score: number | null;

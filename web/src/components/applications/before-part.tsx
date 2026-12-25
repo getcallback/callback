@@ -13,11 +13,11 @@ import { Papers } from "./papers";
 import { Copy } from "./words";
 
 /** Before it is sent: where it stands and the one thing to do. `known`: who they know there and have not written to. */
-export function BeforePart({ application, kit, ready, known, client, step, weighing, asks, away, failed, problem, saving, onPrepare, onSkip }: {
-  application: Application; kit: Kit | null; ready: boolean; known: string[]; client: boolean | "maybe"; step: string | null; weighing: boolean; asks: boolean; away: string | null; failed: string | null; problem: string | null; saving: boolean; onPrepare: () => void; onSkip: () => void;
+export function BeforePart({ application, kit, ready, known, client, step, weighing, asks, away, failed, final, problem, saving, onPrepare, onSkip }: {
+  application: Application; kit: Kit | null; ready: boolean; known: string[]; client: boolean | "maybe"; step: string | null; weighing: boolean; asks: boolean; away: string | null; failed: string | null; final: boolean; problem: string | null; saving: boolean; onPrepare: () => void; onSkip: () => void;
 }) {
   const { n, url, after, asked, unanswered } = application;
-  const { title, why, act, ask } = beforeApplying({ application, kit, ready, step, weighing, asks, away, failed });
+  const { title, why, act, ask } = beforeApplying({ application, kit, ready, step, weighing, asks, away, failed, final });
   const cv = `/applications/${n}/cv`;
   const form = <Link href={`/applications/${n}/apply`} className={buttonVariants({ variant: act === "form" ? "primary" : "secondary" })}>Open their form</Link>;
   const prepare = <Button variant={act === "prepare" ? "primary" : "secondary"} onClick={onPrepare}>Get ready to apply</Button>;
@@ -42,8 +42,8 @@ export function BeforePart({ application, kit, ready, known, client, step, weigh
     <div className={cn("panel relative overflow-hidden bg-canvas gap-x-4 lg:flex lg:items-center", ready && "lg:min-h-panel")}>
       <div className="relative z-10 min-w-0 max-w-sentence flex-1">
         <div role="status">
-          <h2 className="text-balance text-3xl font-semibold max-md:text-2xl">{title}</h2>
-          <p className="mt-3 text-pretty text-lg text-quiet">{why}{act === "form" && unanswered > 0 && <> <a href="#answers" className="link">{unanswered === 1 ? "1 question is" : `${unanswered} questions are`} for you.</a></>}</p>
+          <h2 className="text-balance text-xl font-semibold md:text-2xl">{title}</h2>
+          <p className="mt-3 text-pretty text-quiet">{why}{act === "form" && unanswered > 0 && <> <a href="#answers" className="link">{unanswered === 1 ? "1 question is" : `${unanswered} questions are`} for you.</a></>}</p>
         </div>
         {client && <div className="mt-6"><ClientNote client={client} /></div>}
         <div className="mt-6 flex flex-wrap items-center gap-2 empty:hidden">

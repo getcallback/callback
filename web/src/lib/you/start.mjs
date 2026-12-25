@@ -90,7 +90,7 @@ export function readForm(form) {
     tracks: list(form.tracks).flatMap((id) => TRACKS.filter((track) => track.id === id)), years: Number(form.years), /** How many of them were doctoral research. Null without a doctorate. */ doctorate: typeof form.doctorate === "number" ? form.doctorate : null, goal: text(form.goal), payWords: text(form.payWords, 300), floor: text(form.floor), office: days(form.office),
     // Worded like the ones habits.mjs adds, so a job is held to it in the same way.
     rules: [...list(form.rules), ...(form.office ? [`No jobs with ${form.office + 1} or more days in the office`] : [])],
-    current: text(form.current), notice: days(form.notice), start: text(form.start), leaving: said(form.leaving), more: said(form.more), companies: said(form.companies), place: said(form.place), proof: text(form.proof, 500),
+    current: text(form.current), notice: days(form.notice), start: text(form.start), leaving: said(form.leaving), more: said(form.more), companies: said(form.companies), place: said(form.place), proof: text(form.proof, 500), corrected: said(form.corrected),
   };
   // Work outside the eight kinds, in their own words.
   if (form.own?.role) want.tracks.push({ id: "own", name: text(form.own.role), about: text(form.own.role), roles: [text(form.own.role)], titles: list(form.own.titles).length ? list(form.own.titles) : [text(form.own.role)] });
@@ -179,7 +179,7 @@ ${level}
 ## Your Exit Narrative
 
 ${want.leaving.length ? `${inTheirWords(want.leaving)}\n\nThis was said to their agent. To an employer, say it kindly and in a sentence.` : NO_REASON_YET}
-
+${want.corrected.length ? `\n${inTheirWords(want.corrected)}\n\nThis was said to their agent about their CV. What the CV does not say, an employer hears only when they ask, kindly and in a sentence.\n` : ""}
 ## Your Cross-cutting Advantage
 
 Not written yet. Take it from what the CV shows most often, never from the job post.

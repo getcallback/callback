@@ -3,8 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
-import { Button } from "@/components/ui/button";
-import { Field, Input, Select } from "@/components/ui/field";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { send } from "@/components/you/post";
 import { cn } from "@/lib/cn";
 import type { Question as Asked, QuestionAnswer } from "@/lib/agent/types";
@@ -35,7 +35,8 @@ export function Answers({ question: { id, choices, words, what }, onAnswer, onCa
     <div role="group" aria-label={what}>
       {open ? (
         <form className="flex max-w-sentence flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void give(open.value, typed); }}>
-          <Field label={open.label} className="min-w-40 flex-1"><Input value={typed} onChange={(event) => setTyped(event.target.value)} type={open.date ? "date" : "text"} required maxLength={500} autoFocus={choices.length > 0} /></Field>
+          <Field label={open.label} className="min-w-40 flex-1">{open.date ? <Input value={typed} onChange={(event) => setTyped(event.target.value)} type="date" required autoFocus={choices.length > 0} />
+            : <Textarea rows={1} value={typed} onChange={(event) => setTyped(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} required maxLength={4000} autoFocus={choices.length > 0} className="field-sizing-content min-h-11" />}</Field>
           <Button type="submit" variant="secondary" className="min-h-11" disabled={saving}>{saving ? "Saving" : "Save"}</Button>
           {choices.length > 0 && <Button variant="ghost" className="min-h-11" onClick={() => setOpen(null)}>Back</Button>}
         </form>
@@ -46,9 +47,9 @@ export function Answers({ question: { id, choices, words, what }, onAnswer, onCa
         </Select>
       ) : (
         <div className="flex flex-wrap gap-2">
-          {choices.map(({ value, say, best, words: more }) => (
+          {choices.map(({ value, say, href, best, words: more }) => (href ? <Link key={value} href={href} className={buttonVariants({ variant: "secondary" })}>{say}</Link> : (
             <Button key={value} variant={best || !choices.some((other) => other.best) ? "secondary" : "ghost"} className="max-w-full whitespace-normal text-left" disabled={saving} onClick={() => (more ? setOpen({ value, label: more.label, date: false }) : void give(value))}>{say}</Button>
-          ))}
+          )))}
           {words && <Button variant="ghost" disabled={saving} onClick={() => setOpen({ value: "", label: words.label, date: words.type === "date" })}>{words.label}</Button>}
           {onCancel && <Button variant="ghost" onClick={onCancel}>Cancel</Button>}
         </div>

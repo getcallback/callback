@@ -9,10 +9,10 @@ import { clock } from "@/lib/interviews/words.mjs";
 import type { useDictation } from "./use-dictation";
 
 /** Say it or type it. The words land in the same box, so either can fix the other. `below` goes between the box and its buttons. */
-export function AnswerBox({ label, describedBy, placeholder, value, onChange, dictation, onSend, below, className, children, note = true, autoFocus }: {
+export function AnswerBox({ label, describedBy, placeholder, value, onChange, dictation, onSend, below, className, children, note = true, speakFirst = false, autoFocus }: {
   label: string; /** What the box is an answer to. */ describedBy?: string; placeholder: string; value: string; onChange: (text: string) => void; dictation: ReturnType<typeof useDictation>; onSend?: () => void; below?: React.ReactNode; className?: string; children?: React.ReactNode;
   /** Off when where the sound goes has just been said. */
-  note?: boolean; autoFocus?: boolean;
+  note?: boolean; /** Speaking is the main thing to do now, so the button for it is the green one. */ speakFirst?: boolean; autoFocus?: boolean;
 }) {
   const { supported, listening, seconds, problem, start, stop } = dictation;
   // Keep the newest words in view while they arrive.
@@ -23,13 +23,7 @@ export function AnswerBox({ label, describedBy, placeholder, value, onChange, di
   }, [listening, value]);
   return (
     <div>
-      <div className={cn("relative", listening && "outline-3 outline-problem")}>
-        {listening && (
-          <p role="status" className="flex items-center justify-between bg-problem px-3 py-2 text-sm font-semibold text-page">
-            <span>Listening. Take your time, pauses are fine.</span>
-            <span className="tabular-nums" aria-hidden>{clock(seconds)}</span>
-          </p>
-        )}
+      <div className={cn("rounded-xl", listening && "outline-3 outline-problem")}>
         <Textarea
           autoFocus={autoFocus}
           aria-label={label}
@@ -45,7 +39,7 @@ export function AnswerBox({ label, describedBy, placeholder, value, onChange, di
               onSend?.();
             }
           }}
-          className={cn("min-h-64", className)}
+          className={cn("min-h-64 max-md:min-h-24", className)}
         />
       </div>
       {below}
@@ -53,9 +47,11 @@ export function AnswerBox({ label, describedBy, placeholder, value, onChange, di
         {children}
         {supported && (listening
           ? <Button variant="secondary" onClick={stop}><Square aria-hidden className="size-4 fill-current" /> Stop listening</Button>
-          : <Button variant="secondary" onClick={() => start(value)}><Mic aria-hidden className="size-4" /> {value.trim() ? "Add by speaking" : "Speak"}</Button>)}
+          : <Button variant={speakFirst ? "primary" : "secondary"} onClick={() => start(value)}><Mic aria-hidden className="size-4" /> {value.trim() ? "Add by speaking" : "Speak"}</Button>)}
       </div>
       {problem && <p role="alert" className="mt-3 text-sm font-medium text-problem">{problem}</p>}
+      {/* Under the buttons, so that Stop is where Speak was. */}
+      {listening && <p role="status" className="mt-3 text-sm font-medium">Listening. Take your time, pauses are fine. <span className="tabular-nums" aria-hidden>{clock(seconds)}</span></p>}
       {note && supported && !listening && !problem && <p className="mt-3 text-xs text-quiet">Your browser turns speech into words. In Chrome that means the sound goes to Google.</p>}
     </div>
   );

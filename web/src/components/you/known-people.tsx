@@ -108,14 +108,14 @@ function Row({ person, company, n, onSent }: { person: Known; company: string; n
           <span className="block">{title}</span>
           <span className="block text-xs text-quiet">{[can && CAN[can], since && `Connected since ${month(since)}`].filter(Boolean).join(". ")}</span>
         </span>
-        <span className="flex shrink-0 items-center gap-4">
-          {link && <a href={link} target="_blank" rel="noreferrer" aria-label={`${name}’s profile`} className="link">Profile</a>}
+        <span className="flex shrink-0 items-center gap-6">
+          {link && <a href={link} target="_blank" rel="noreferrer" aria-label={`${name}’s profile`} className="link-alone">Profile</a>}
           {busy ? <Button size="sm" variant="secondary" aria-disabled>Writing</Button>
             : !draft && !open && <Button size="sm" variant="secondary" aria-label={`Write to ${name}`} onClick={() => setOpen("how")}>Write to them</Button>}
         </span>
       </div>
       {open === "how" && !busy && (
-        <form onSubmit={(event) => { event.preventDefault(); void ask({ how, last: new FormData(event.currentTarget).get("last") }); }} className="mt-4 space-y-3">
+        <form onSubmit={(event) => { event.preventDefault(); void ask({ how, last: new FormData(event.currentTarget).get("last") }); }} onKeyDown={(event) => { if (event.key === "Escape") close(); }} className="mt-4 space-y-3">
           <Field label={`How do you know ${name.split(" ")[0]}?`} hint="Leave it empty if you have never really talked. Then I ask about the work, not for a referral.">
             <Input autoFocus value={how} maxLength={300} onChange={(e) => setHow(e.target.value)} placeholder="We worked on the same team for two years" />
           </Field>
@@ -129,7 +129,7 @@ function Row({ person, company, n, onSent }: { person: Known; company: string; n
         </form>
       )}
       {open === "said" && !busy && (
-        <form onSubmit={(event) => { event.preventDefault(); void ask({ said }); }} className="mt-4 space-y-3">
+        <form onSubmit={(event) => { event.preventDefault(); void ask({ said }); }} onKeyDown={(event) => { if (event.key === "Escape") close(); }} className="mt-4 space-y-3">
           <Field label={`What did ${name.split(" ")[0]} say?`} hint="Paste it, or say it in a line. I write your next message from it.">
             <Textarea autoFocus required value={said} maxLength={4000} onChange={(e) => setSaid(e.target.value)} />
           </Field>

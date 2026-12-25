@@ -10,9 +10,10 @@ import { getProfilePath } from "@/lib/core/profile-path.mjs";
 import { loadYaml } from "@/lib/core/yaml-document.mjs";
 import { atomicWriteWithBackup, resolveUserFileWriteTarget } from "@/lib/core/safe-write";
 import { loadPortalsDocument, portalsConfigPath, PortalsConfigError } from "@/lib/portals-config.mjs";
+import { typeset } from "@/lib/typeset.mjs";
 import { changeNote, readNotes, setField } from "./notes.mjs";
 import { addBoard, changeSearch, readSearch, switchEntry } from "./search.mjs";
-import type { Copy, DetailKey, Gaps, Known, LearningPlan, Network, NoteKey, Notes, Outcomes, Proposal, Search, Searched, SearchWas, Sponsor, Visa, VisaAnswer } from "./types";
+import type { Copy, DetailKey, Gaps, Known, LearningPlan, Network, NoteKey, Notes, Outcomes, Proposal, Search, Searched, SearchWas, Sponsor, TalkView, Visa, VisaAnswer } from "./types";
 
 type GrowModule = {
   readGaps(root: string, most: undefined, jobs: AgentJob[]): Gaps; loadPlan(root: string): LearningPlan | null; whatWorked(root: string): Promise<Outcomes | null>;
@@ -21,11 +22,24 @@ type GrowModule = {
   proposeEntries(input: { given: string; from: string }, root: string): Promise<Proposal>;
   suggestTitles(searched: string[]): Promise<{ title: string; why: string }[]>;
   findMissing(github: string | undefined, root: string): Promise<Proposal>;
-  proposeFromAnswers(answers: { question: string; answer: string }[], root: string): Promise<Proposal>;
   importCv(source: string): Promise<{ markdown: string; check: string[] }>;
   approveFirstCv(root: string): Promise<void>;
 };
 export const grow = () => agent<GrowModule>("grow");
+
+type TalkModule = {
+  viewTalk(root: string): TalkView; startTalk(root: string, options?: { again?: boolean }): void;
+  answerTalk(id: string, answer: { words?: string }, root: string): Promise<void>;
+  askInTalk(questions: { ask: string; line: string | null; kind: "changed" }[], root: string, options: { next: boolean }): void;
+  notNow(root: string): void; startLines(root: string): void; finishTalk(root: string): void; settleLines(root: string): void;
+};
+export const talk = () => agent<TalkModule>("talk");
+/** Where the talk about their work is, as the screens show it. What they said and the lines stay as they are: both are sent back. */
+export async function readTalk(): Promise<TalkView> {
+  const { viewTalk } = await talk();
+  const view = viewTalk(callbackRoot());
+  return { ...view, questions: view.questions.map((q) => ({ ...q, ask: typeset(q.ask), quote: typeset(q.quote) })) };
+}
 
 type NetworkModule = {
   knownAt(company: CompanyRecord, root: string): Known[];
@@ -75,11 +89,11 @@ export const payCurrency = () => ((loadYaml(readOwn(getProfilePath(callbackRoot(
 export function saveNote(key: NoteKey, value: string | number | string[]) {
   const profileFile = getProfilePath(callbackRoot());
   const before = { profile: readOwn(profileFile) ?? "", notes: readOwn(inRoot(FILES.notes)) ?? "", brief: readOwn(inRoot(FILES.brief)) ?? "" };
-  const { files, moved } = changeNote(before, key, value);
+  const { files } = changeNote(before, key, value);
   if (files.profile !== before.profile) saveOwn(profileFile, files.profile);
   if (files.notes !== before.notes) saveOwn(inRoot(FILES.notes), files.notes);
   if (files.brief !== before.brief) saveOwn(inRoot(FILES.brief), files.brief);
-  return { notes: readUser()!, moved };
+  return { notes: readUser()! };
 }
 
 type ContactModule = { inHistory(cv: string, field: string, value: string): string; onCv(cv: object, field: string, value: string): object; countOutdated(root: string): number };
@@ -124,7 +138,7 @@ export async function readVisas(): Promise<VisaAnswer[]> {
   const home = String(readLocation()?.country ?? "").trim();
   const [lives] = visaAnswers({ authorized_in: home ? [home] : [] });
   const all = !lives || said.some(({ where }) => where === lives.where) ? said : [{ ...lives, can: false }, ...said];
-  return all.map((row) => (row.where === lives?.where ? { ...row, home: true, ends: permitEnds(readLocation()) ?? "" } : row));
+  return all.map((row) => (row.where === lives?.where ? { ...row, home: true, guessed: readLocation()?.permit_guessed === true, ends: permitEnds(readLocation()) ?? "" } : row));
 }
 
 /** Keep how they may work in one country. It can be changed the same way. */

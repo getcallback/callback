@@ -1,13 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useTheme } from "@/components/theme-provider";
+import { setTheme } from "@/components/theme";
 import { isTheme, THEME_STORAGE_KEY } from "@/lib/theme.mjs";
 
 const LOOKS = [["system", "Same as this computer"], ["light", "Light"], ["dark", "Dark"]] as const;
 
 export function Look() {
-  const { setTheme } = useTheme();
   const [look, setLook] = useState<string | null>(null);
   // The saved choice lives in this browser, so the server cannot know it.
   useEffect(() => {
@@ -16,9 +15,7 @@ export function Look() {
   }, []);
   const pick = (next: (typeof LOOKS)[number][0]) => {
     setLook(next);
-    if (next !== "system") return setTheme(next);
-    window.localStorage.removeItem(THEME_STORAGE_KEY);
-    window.dispatchEvent(new StorageEvent("storage", { key: THEME_STORAGE_KEY, newValue: null }));
+    setTheme(next === "system" ? null : next);
   };
   return (
     <fieldset className="flex flex-wrap gap-x-6">

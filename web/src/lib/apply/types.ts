@@ -22,6 +22,8 @@ export type ApplyState = {
   cv: { name: string; state: "waiting" | "attached" | "refused" | "unasked" | "missing" };
   /** Things about the form the user should know: diagnose.ts's codes. */
   notes: string[];
+  /** Why I could not answer all I meant to, in a sentence. Those questions are the user's then. */
+  unanswered: string | null;
   /** The form's window is in front of the user. */
   shown: boolean;
   /** The user closed that window. */

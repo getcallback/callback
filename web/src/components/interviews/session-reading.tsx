@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Fold } from "@/components/ui/fold";
 import { Head } from "@/components/ui/head";
 import { Note } from "@/components/ui/note";
@@ -14,10 +14,10 @@ import type { NewStory, Practice, PracticeDebrief, Real, RealDebrief, Verdict } 
 import { DeleteButton } from "./delete-button";
 import { Coded, Question, Stopped, WithGaps } from "./feedback";
 import { FoldRow } from "./pane";
-import { startPractice } from "./start";
+import { placeOf, startPractice } from "./start";
 import { send } from "./use-session";
 
-const MOVE_ON = { yes: "Yes, I would take you to the next round.", close: "Almost, but not yet.", no: "Not yet. Here is what would change that." } as const;
+const MOVE_ON = { yes: "Yes, I would take you to the next round.", close: "Almost, but not yet.", no: "Not yet." } as const;
 const WENT = { strong: "Strong", fair: "Fair", gap: "Weak" } as const;
 
 /** A finished practice round or a real interview: the debrief first, then every question. */
@@ -29,12 +29,14 @@ export function SessionReading({ session, roundName, act, error, inList = false,
   const { working, problems, job } = session;
   const practice = session.kind === "practice";
 
+  // A round that went well is behind them. The place it came from names the next one.
+  const over = practice && session.debrief?.move_on === "yes";
   const again = async () => setProblem(await startPractice(router, { ...(practice ? { round: session.round } : { after: session.id }), n: job?.n ?? null, track: session.track }));
 
   return (
     <article className={inList ? "flex h-full min-h-0 flex-col" : undefined}>
       <Head
-        {...(inList ? { level: "h2" as const } : { back: { href: "/interviews", label: "Interviews" } })}
+        {...(inList ? { level: "h2" as const } : { back: { href: placeOf(session), label: "Interviews" } })}
         tile={job?.company} title={practice ? `${roundName}: how you did` : `Your interview at ${job?.company}`}
         facts={<>
           {practice && job && <span>{job.company}, {job.title}</span>}
@@ -42,7 +44,8 @@ export function SessionReading({ session, roundName, act, error, inList = false,
           <span>{dayWords(practice ? new Date(session.at).toLocaleDateString("en-CA") : session.date)}</span>
         </>}
       >
-        {(session.round || job?.n) && <Button onClick={again}>{practice ? "Practise again" : "Practise for the next round"}</Button>}
+        {over && <Link href={job?.n ? placeOf(session) : "/interviews"} className={buttonVariants()}>Go to the next round</Link>}
+        {(session.round || job?.n) && <Button variant={over ? "secondary" : "primary"} onClick={again}>{practice ? "Practise again" : "Practise for the next round"}</Button>}
         <DeleteButton url={`/api/interviews/${session.id}`} onDeleted={onDeleted ?? (() => router.push("/interviews"))} onProblem={setProblem} />
       </Head>
       <div className={cn("page-edge", inList ? "reading" : "pb-24 pt-6 md:pt-10")}>
@@ -50,7 +53,7 @@ export function SessionReading({ session, roundName, act, error, inList = false,
           {(error ?? problem) && <Note kind="problem" title={(error ?? problem)!} />}
           {working.debrief && (
             <div role="status" data-wait>
-              <p className="text-quiet">{practice ? "Writing down how you did. This takes about 20 seconds." : "Going through what happened. This takes about half a minute."} It continues if you leave.</p>
+              <p className="text-quiet">{practice ? "Writing down how you did. This takes about half a minute." : "Going through what happened. This takes about a minute."} It continues if you leave.</p>
               <div className="mt-4 space-y-3"><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-4/5" /><Skeleton className="h-40 w-full" /></div>
             </div>
           )}
@@ -75,11 +78,11 @@ export function SessionReading({ session, roundName, act, error, inList = false,
   );
 }
 
-function Points({ title, items, none }: { title: string; items: string[]; none: string }) {
+function Points({ title, items }: { title: string; items: string[] }) {
   return (
     <div>
-      <h3 className="font-semibold">{title}</h3>
-      {items.length ? <ul className="rows text-sm">{items.map((item) => <li key={item}><Coded text={item} /></li>)}</ul> : <p className="mt-1 text-sm text-quiet">{none}</p>}
+      <h3 className="text-lg font-semibold">{title}</h3>
+      <ul className="rows">{items.map((item) => <li key={item}><Coded text={item} /></li>)}</ul>
     </div>
   );
 }
@@ -87,10 +90,9 @@ function Points({ title, items, none }: { title: string; items: string[]; none: 
 /** Words to say, made from their own facts. */
 const Better = ({ title, children }: { title: string; children: string }) => <div className="mt-3 rounded-2xl bg-soft px-5 py-4 text-sm"><p className="font-semibold">{title}</p><p className="mt-1"><WithGaps text={children} /></p></div>;
 
-const KINDS = { told_badly: "You have done this, and the answer did not show it.", never_done: "You have not done this yet, so build or measure it first." } as const;
-
 /** `before` is what the debrief of the same round said the last time. */
 function PracticeDebriefBody({ debrief: d, before }: { debrief: PracticeDebrief; before: Verdict | null }) {
+  const good = [...(d.improved ?? []), ...d.ready];
   const words = (verdict: Verdict) => roundWords({ score: null, verdict }).toLowerCase();
   return (
     <>
@@ -106,29 +108,25 @@ function PracticeDebriefBody({ debrief: d, before }: { debrief: PracticeDebrief;
           </ul>
         </section>
       )}
-      {d.improved && d.improved.length > 0 && <Points title="Better than before" items={d.improved} none="" />}
+      {good.length > 0 && <Points title="What already works" items={good} />}
       <section>
         <h3 className="text-lg font-semibold">{d.work_on.length === 1 ? "Work on this" : "Work on these"}</h3>
         <ol className="rows">
           {d.work_on.map(({ what, how, kind, better }, i) => (
             <li key={what} className="flex items-baseline gap-3">
               <span className="text-sm tabular-nums">{i + 1}</span>
-              <div><p className="font-semibold"><Coded text={what} /></p>{kind && kind !== "habit" && <p className="text-sm text-quiet">{KINDS[kind]}</p>}<p><Coded text={how} /></p>{better && <Better title="Say it like this">{better}</Better>}</div>
+              <div><p className="font-semibold"><Coded text={what} /></p>{kind === "never_done" && <p className="text-sm text-quiet">If you have not done this yet, build or measure it first.</p>}<p><Coded text={how} /></p>{better && <Better title="Say it like this">{better}</Better>}</div>
             </li>
           ))}
         </ol>
       </section>
-      <div className="grid gap-x-10 gap-y-6 sm:grid-cols-2">
-        <Points title="Ready" items={d.ready} none="Nothing here is good enough for the real one yet." />
-        <Points title="Not ready" items={d.not_ready} none="Nothing here would lose you the job." />
-      </div>
       {d.stories.length > 0 && (
         <section>
           <h3 className="text-lg font-semibold">Stories to prepare</h3>
           <ul className="rows">
             {d.stories.map(({ story, use_for, add }) => (
               <li key={story}>
-                <Link href={`/interviews?story=${encodeURIComponent(story)}`} className="link">{story}</Link>
+                <Link href={`/interviews?story=${encodeURIComponent(story)}`} className="link max-md:link-alone">{story}</Link>
                 <p className="text-sm">{use_for}</p>
                 {add && <p className="text-sm text-quiet">Still needs: {add}</p>}
               </li>
@@ -153,8 +151,8 @@ function RealDebriefBody({ debrief: d, job }: { debrief: RealDebrief; job: Real[
       </section>
       {d.thank_you && d.thank_you.length > 0 && (
         <div>
-          <Points title="For your thank-you" items={d.thank_you} none="" />
-          {job?.n && <p className="mt-3 text-sm"><Link href={`/applications/${job.n}#next`} className="link">Go to your application at {job.company}</Link></p>}
+          <Points title="For your thank-you" items={d.thank_you} />
+          {job?.n && <p className="mt-1 text-sm"><Link href={`/applications/${job.n}#next`} className="link-alone">Go to your application</Link></p>}
         </div>
       )}
       <section>
@@ -162,7 +160,7 @@ function RealDebriefBody({ debrief: d, job }: { debrief: RealDebrief; job: Real[
         <ul className="divide-y divide-line">
           {d.questions.map((q, i) => (
             <li key={i}>
-              <FoldRow open={q.went === "gap"} title={q.question} side={<span className={{ strong: "text-good", fair: "", gap: "font-semibold text-problem" }[q.went]}>{WENT[q.went]}</span>} className="space-y-3 text-sm">
+              <FoldRow open={q.went === "gap"} title={q.question} side={WENT[q.went]} className="space-y-3 text-sm">
                 {q.said && <p><strong>You said:</strong> {q.said}</p>}
                 {q.missing && <p><strong>Missing:</strong> {q.missing}</p>}
                 {q.build && <p><strong>You have not done this yet, so build it before next time:</strong> {q.build}</p>}
@@ -172,23 +170,23 @@ function RealDebriefBody({ debrief: d, job }: { debrief: RealDebrief; job: Real[
           ))}
         </ul>
       </section>
-      {d.they_care_about.length > 0 && (
-        <section>
-          <h3 className="text-lg font-semibold">What they care about</h3>
-          <ul className="mt-3 space-y-4">
-            {d.they_care_about.map((x) => <li key={x.what}><p className="font-semibold">{x.what}</p>{x.quote && <p className="my-1 border-l-2 border-link pl-3 text-sm">&ldquo;{x.quote}&rdquo;</p>}<p className="text-sm">Talk about: {x.use}</p></li>)}
-          </ul>
-        </section>
-      )}
-      {d.about_them.length > 0 && (
-        <section>
-          <h3 className="text-lg font-semibold">What it says about them</h3>
-          <ul className="mt-3 space-y-4">
-            {d.about_them.map((x) => <li key={x.sign}><p>{x.sign}</p><p className="my-1 border-l-2 border-link pl-3 text-sm">&ldquo;{x.quote}&rdquo;</p><p className="text-sm text-quiet">Ask next time: {x.ask}</p></li>)}
-          </ul>
-        </section>
-      )}
-      {d.next_round.length > 0 && <Points title="Expect these next" items={d.next_round} none="" />}
+      {d.next_round.length > 0 && <Points title="Expect these next" items={d.next_round} />}
+      <div>
+        {d.they_care_about.length > 0 && (
+          <FoldRow title="What they care about">
+            <ul className="space-y-4">
+              {d.they_care_about.map((x) => <li key={x.what}><p className="font-semibold">{x.what}</p>{x.quote && <p className="my-1 border-l-2 border-line pl-4 text-sm">&ldquo;{x.quote}&rdquo;</p>}<p className="text-sm">Talk about: {x.use}</p></li>)}
+            </ul>
+          </FoldRow>
+        )}
+        {d.about_them.length > 0 && (
+          <FoldRow title="What it says about them">
+            <ul className="space-y-4">
+              {d.about_them.map((x) => <li key={x.sign}><p>{x.sign}</p><p className="my-1 border-l-2 border-line pl-4 text-sm">&ldquo;{x.quote}&rdquo;</p><p className="text-sm">Ask next time: {x.ask}</p></li>)}
+            </ul>
+          </FoldRow>
+        )}
+      </div>
     </>
   );
 }
@@ -215,7 +213,7 @@ function KeepStory({ session, story, from, kept }: { session: string; story: New
         <dl className="mt-3 space-y-2 text-sm">{STORY_PARTS.map(([part, name]) => <div key={part}><dt className="inline font-semibold">{name}: </dt><dd className="inline">{story[part]}</dd></div>)}</dl>
       </div>
       {problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{problem}</p>}
-      <div className="mt-4" role="status">{title ? <p className="text-sm"><span className="font-semibold text-good">Kept in your stories.</span> <Link href={`/interviews?story=${encodeURIComponent(title)}`} className="link">Open it</Link></p> : <Button variant="secondary" onClick={keep} disabled={saving}>Keep this story</Button>}</div>
+      <div className="mt-4" role="status">{title ? <p className="text-sm"><span className="font-semibold text-good">Kept in your stories.</span> <Link href={`/interviews?story=${encodeURIComponent(title)}`} className="link">Open it</Link>. If your CV does not say it yet, <Link href="/you#add" className="link">look for what is missing</Link>.</p> : <Button variant="secondary" onClick={keep} disabled={saving}>Keep this story</Button>}</div>
     </section>
   );
 }

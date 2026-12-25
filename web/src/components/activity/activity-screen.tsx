@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
-import { askAgent, stopWork, useWork } from "@/components/job-list/use-work";
+import { askAgent, stopWork, useBlocked, useWork } from "@/components/job-list/use-work";
 import { SwitchAccount } from "@/components/settings/claude";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Press } from "@/components/ui/press";
@@ -34,6 +34,7 @@ const QUIET = "inline-flex min-h-11 items-center text-quiet press -mr-2 rounded-
 export function ActivityScreen({ loaded, runs, morning, loadedAt }: { loaded: Work[]; runs: Day[]; morning: Morning | null; loadedAt: number }) {
   const router = useRouter();
   const live = useWork();
+  const blocked = useBlocked();
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
   const work = useMemo(() => worthSaying(live.length ? live : loaded).filter((item) => !removed.has(keyOf(item))), [live, loaded, removed]);
@@ -83,12 +84,14 @@ export function ActivityScreen({ loaded, runs, morning, loadedAt }: { loaded: Wo
 
   const by = (status: Work["status"]) => work.filter((item) => item.status === status);
   const [running, queued, waiting, failed, finished] = [by("running"), by("queued").reverse(), by("waiting"), by("failed"), by("done")];
+  const retry = failed.filter((item) => !item.final);
   const days = [...new Set([...(morning ? [dayOf(morning.at)] : []), ...runs.map((run) => run.day), ...finished.map((item) => dayOf(item.endedAt ?? item.addedAt))])].sort().reverse();
   const [allDays, setAllDays] = useState(false);
 
   return (
     <Page title="Activity">
       <KeepPlace />
+      {blocked && <Note kind="problem" title={blocked} className="mb-6">As soon as I can save again, I go on by myself. Everything I saved before is still here.</Note>}
       {problem && <Note kind="problem" title={problem} className="mb-6" />}
       {!work.length && !days.length && (
         <Empty title="I have not done anything yet." action={<Link href="/jobs" className={buttonVariants({})}>See the jobs</Link>}>Ask me to get an application ready or to research a company, and you can follow it here.</Empty>
@@ -135,10 +138,10 @@ export function ActivityScreen({ loaded, runs, morning, loadedAt }: { loaded: Wo
       {failed.length > 0 && (
         <Section
           title="Did not finish"
-          action={failed.length > 1 && <span className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => again(...failed)}>Try all {failed.length} again</Button><Button size="sm" variant="ghost" onClick={() => remove(failed)}>Clear these {failed.length}</Button></span>}
+          action={failed.length > 1 && <span className="flex flex-wrap gap-2">{retry.length > 1 && <Button size="sm" variant="secondary" onClick={() => again(...retry)}>Try {retry.length === failed.length ? "all " : "the other "}{retry.length} again</Button>}<Button size="sm" variant="ghost" onClick={() => remove(failed)}>Clear these {failed.length}</Button></span>}
         >
           <Rows items={failed} render={(item) => (
-            <Row key={keyOf(item)} title={nameOf(item)} actions={<><button type="button" className={link} onClick={() => again(item)}>Try again</button><Remove item={item} onRemove={remove} /></>}>
+            <Row key={keyOf(item)} title={nameOf(item)} actions={<>{!item.final ? <button type="button" className={link} onClick={() => again(item)}>Try again</button> : resultOf(item) && <Link href={resultOf(item)![0]} className={link}>Open it</Link>}<Remove item={item} onRemove={remove} /></>}>
               <span className="line-clamp-3 break-words"><Said>{item.error ?? "It stopped without saying why."}</Said></span>
             </Row>
           )} />
@@ -150,7 +153,7 @@ export function ActivityScreen({ loaded, runs, morning, loadedAt }: { loaded: Wo
         const items = finished.filter((item) => dayOf(item.endedAt ?? item.addedAt) === day);
         return (
           <section key={day} className="grid gap-x-6 gap-y-3 py-6 first:pt-0 lg:grid-cols-names">
-            <h2 className="text-lg font-semibold">{dayName(day, now)}</h2>
+            <h2 className="text-lg font-semibold">{dayName(day, now).replace(/ (?=\p{L}+$)/u, "\u00a0")}</h2>
             <div className="min-w-0">
               {morning && dayOf(morning.at) === day && (
                 <div className="mb-3">
@@ -165,13 +168,12 @@ export function ActivityScreen({ loaded, runs, morning, loadedAt }: { loaded: Wo
                   <Rows items={items} render={(item) => {
                     const result = resultOf(item);
                     return (
-                      <Row key={keyOf(item)} title={nameOf(item)} actions={<>{result && <Link href={result[0]} className={link}>{result[1]}<span className="sr-only">: {nameOf(item)}</span></Link>}<Remove item={item} onRemove={remove} /></>}>
+                      <Row key={keyOf(item)} title={nameOf(item)} actions={result && <Link href={result[0]} className={link}>{result[1]}<span className="sr-only">: {nameOf(item)}</span></Link>}>
                         {item.result?.stopped === "ask" ? "I studied it and stopped, because there is something to ask them first. The application says what. " : item.result?.stopped ? "I studied it and stopped, because I would not send this one. The application says why. " : ""}
                         {item.endedAt && <>Done at {clock(item.endedAt)}{item.startedAt && `, after ${howLong(Date.parse(item.endedAt) - Date.parse(item.startedAt))}`}.</>}
                       </Row>
                     );
                   }} />
-                  {items.length > 1 && <button type="button" className={cn(link, "text-sm")} onClick={() => remove(items)}>Clear these {items.length}</button>}
                 </div>
               )}
             </div>

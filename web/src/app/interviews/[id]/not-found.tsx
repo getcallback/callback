@@ -1,11 +1,7 @@
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
-import { Empty } from "@/components/ui/note";
+import { Page } from "@/components/ui/page";
 
 export default function NotFound() {
-  return (
-    <div className="px-5 md:px-12">
-      <Empty title="This practice is not here." action={<Link href="/interviews" className={buttonVariants()}>See your interviews</Link>}>It was deleted, or the link is wrong.</Empty>
-    </div>
-  );
+  return <Page title="This practice is not here" intro="It was deleted, or the link is wrong."><Link href="/interviews" className={buttonVariants()}>See your interviews</Link></Page>;
 }

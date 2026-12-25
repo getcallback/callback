@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { cache as oncePerPage } from "react";
 import { callbackRoot, rootScript } from "@/lib/callback";
 import { typeset } from "@/lib/typeset.mjs";
+import { isNew } from "@/components/job-list/job-row";
 import type { AgentJob, Application, JobView, Kit, Looked, Question, Told, Work } from "./types";
 
 // The agent and the engine live beside the app, and are loaded at run time.
@@ -33,6 +34,8 @@ type WorkModule = {
   stopWork(id: string, root: string): Promise<boolean>;
   startWorker(root: string): void;
   resumeWork(root: string): void;
+  cannotSave(root: string): string | null;
+  reasonFor(err: unknown): string;
   WorkBusyError: new () => Error;
 };
 
@@ -111,7 +114,10 @@ export async function readMessages() {
 export async function readToday() {
   const [jobs, applications, { todayNow }, { schedule }] = await Promise.all([readJobs(), readApplications(), agent<TodayModule>("today"), agent<{ schedule(root: string): Schedule }>("morning")]);
   const count = (views: JobView[]) => jobs.filter((job) => views.includes(job.view)).length;
-  return typeset({ ...todayNow({ applications, jobs, schedule: schedule(callbackRoot()) }, callbackRoot(), { visit: true }), open: count(["best"]), closest: count(["stretch", "weak"]) });
+  return typeset({
+    ...todayNow({ applications, jobs, schedule: schedule(callbackRoot()) }, callbackRoot(), { visit: true }), open: count(["best"]), closest: count(["stretch", "weak"]),
+    fresh: jobs.filter((job) => job.view === "best" && isNew(job)).length, sent: applications.some(({ stage }) => /^(applied|interview|offer)$/.test(stage)),
+  });
 }
 
 type QuestionsModule = {
@@ -120,7 +126,6 @@ type QuestionsModule = {
   studyQuestion(application: Application, root: string): Question | null;
   toldOnForm(said: { question: string; options?: string[]; company: string; answer: string }, root: string): void;
   tellOnCv(said: { n: string; need: string | null; doubt: string | null; words: string }, root: string): Promise<Question>;
-  keepTalk(answers: { question: string; answer: string }[], root: string): Promise<void>;
   told(root: string): Told;
 };
 export const questions = () => agent<QuestionsModule>("questions");

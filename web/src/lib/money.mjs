@@ -83,6 +83,7 @@ const BY_NAME = new Map(Object.entries(CURRENCY).flatMap(([code, { names }]) => 
 // "$" and "kr" are money of more than one country, so the place says which.
 const DOLLARS = ["USD", "CAD", "AUD", "NZD", "SGD", "HKD"];
 const KRONER = ["SEK", "NOK", "DKK"];
+const PESOS = ["MXN", "COP", "CLP", "ARS", "PHP"];
 // Rupees and lakhs are India's unless the place says another.
 const RUPEES = ["INR", "PKR", "LKR", "NPR"];
 const LAKHS = [...RUPEES, "BDT"];
@@ -100,11 +101,13 @@ export const moneyAt = (place) => String(place ?? "").split(/[,;/|()]|\s-\s/).ma
 // Not \p{L}: with /i that takes seconds to compile, and these are the letters pay is written in.
 const LETTER = "[a-zà-öø-ɏ]";
 const alone = (/** @type {string} */ name) => `${/^[a-z]/i.test(name) ? `(?<!${LETTER})` : ""}${name.replace(/[$.]/g, "\\$&")}${/[a-zà-öø-ɏ]$/i.test(name) ? `(?!${LETTER})` : ""}`;
-const SIGN = [...[...BY_NAME.keys()].sort((a, b) => b.length - a.length).map(alone), "\\$", `(?<!${LETTER})(?:dollars?|kr)(?!${LETTER})`].join("|");
+const SIGN = [...[...BY_NAME.keys()].sort((a, b) => b.length - a.length).map(alone), "\\$", `(?<!${LETTER})(?:dollars?|kr|pesos?)(?!${LETTER})`].join("|");
 const NUMBER = "\\d{1,3}(?:[ \\u00a0\\u202f\\u2009'’]\\d{3})+(?:[.,]\\d{1,2})?(?!\\d)|\\d(?:[\\d.,]*\\d)?";
 const UNIT = "k|thousand|tsd\\.?|t(?=\\s?€)|mil(?:le)?|lp[am]|l(?:akhs?|acs?)?|cr(?:ores?)?|m(?:n|io|ln|illions?)?|b(?:n|illions?)?";
 const AMOUNT = new RegExp(`(?:(${SIGN})\\s?|(?<!${LETTER}|[\\d.,]))(${NUMBER})(?:,-|/-|\\+(?=\\s?(?:${UNIT})(?!${LETTER})))*\\s?(?:(${UNIT})(?!${LETTER}|\\d))?(?:\\s?(${SIGN})(?!\\s?\\d))?`, "gi");
 const ANY_SIGN = new RegExp(SIGN, "gi");
+// Letters that are also a word, a road or a job: "OMR, Chennai", "pen testing", "mad about code". They name a currency only beside an amount.
+const ALSO_A_WORD = /^(?:omr|pen|mad|cop|ron|lei|ars|sar|nis|dh|rm|rp|clp|try|real|taka|naira|sol)$/i;
 const TIMES = /** @type {Record<string, number>} */ ({ k: 1e3, t: 1e3, l: 1e5, c: 1e7, m: 1e6, b: 1e9 });
 
 /** "28.000", "28 000", "28'000" and "28,000" are all twenty eight thousand. "1.2" is not, nor is "1.125" beside a unit. NaN for a shape nobody writes. @param {string} said @param {boolean} unit */
@@ -181,13 +184,14 @@ function codeOf(name, home) {
   if (/^(?:rs\.?|rupees?)$/i.test(name) && home && RUPEES.includes(home)) return home;
   const known = BY_NAME.get(name.toLowerCase());
   if (known) return known;
+  if (/^pesos?$/i.test(name)) return home && PESOS.includes(home) ? home : null;
   if (/^kr$/i.test(name)) return home && KRONER.includes(home) ? home : null;
   // In a country with a dollar of its own, "$" is that one. In one with a peso, it could be either.
   return home && DOLLARS.includes(home) ? home : "USD";
 }
 
 /** Every currency a text names. @param {string} text @param {string | null} home */
-const namedIn = (text, home) => new Set([...text.matchAll(ANY_SIGN)].map(([name]) => codeOf(name, home)).concat(/lakh|(?<![a-zà-öø-ɏ])lacs?(?![a-zà-öø-ɏ])|crore|(?<![a-zà-öø-ɏ])lp[am](?![a-zà-öø-ɏ])|\d\s?lp[am](?![a-zà-öø-ɏ])/i.test(text) ? lakhsIn(home) : []).filter(Boolean));
+const namedIn = (text, home) => new Set([...text.matchAll(ANY_SIGN)].filter(({ 0: name, index }) => !ALSO_A_WORD.test(name) || /\d[\s\u00a0]?$/.test(text.slice(0, index)) || /^[\s\u00a0]?\d/.test(text.slice(index + name.length))).map(([name]) => codeOf(name, home)).concat(/lakh|(?<![a-zà-öø-ɏ])lacs?(?![a-zà-öø-ɏ])|crore|(?<![a-zà-öø-ɏ])lp[am](?![a-zà-öø-ɏ])|\d\s?lp[am](?![a-zà-öø-ɏ])/i.test(text) ? lakhsIn(home) : []).filter(Boolean));
 /** The one currency a text names, or null. "CTC" is how India says it. @param {string} text @param {string | null} [home] */
 export const currencyIn = (text, home = null) => { const all = [...namedIn(text, home)]; return all.length === 1 ? /** @type {string} */ (all[0]) : !all.length && !home && /(?<![a-zà-öø-ɏ])ctc(?![a-zà-öø-ɏ])/i.test(text) ? "INR" : null; };
 
@@ -199,6 +203,8 @@ export const currencyIn = (text, home = null) => { const all = [...namedIn(text,
 
 /** Does a text name an amount of money, and not only days and counts? @param {string} text */
 export const namesPay = (text) => moneyIn(text).some(({ bare }) => !bare);
+/** Whether a message is the offer itself: a letter often lists its amounts in a table, with the currency once or not at all. @param {string} text */
+export const holdsOffer = (text) => namesPay(text) || (text.match(/\b\d{1,3}(?:,\d{2,3})+\b/g)?.length ?? 0) > 2;
 
 /** Every amount in a text that is not a count, with where it stands. @param {string} text @param {string | null} [home] the currency of the place it is about */
 export function moneyIn(text, home = null) {
@@ -343,6 +349,9 @@ export function readPay(text, { home = null, own = false, prefer = "fixed" } = {
   const words = [per === "year" || currency === "INR" ? sayMoney(low, currency, high) : sayPay(said, currency, per), covers === "fixed" ? part : ""].filter(Boolean).join(" ");
   return { low, high, most, currency, per, said, covers: /** @type {Pay["covers"]} */ (covers), open: Boolean(open), words, rest: `${all.slice(0, one.at)} ${all.slice(one.at + one.said.length)}` };
 }
+
+/** A pay figure they typed, written as I write one when that is all it says: "60L" is ₹60 lakh. Anything more stays in their words. @param {string} text @param {Parameters<typeof readPay>[1]} options */
+export const tidyPay = (text, options) => { const pay = readPay(text, options); return pay?.low && /^\W*(?:fixed|base)?\W*$/i.test(pay.rest) ? pay.words : text; };
 
 /** Whether a year's pay can be this at all. @param {number} low @param {number} high @param {string} currency */
 export const likely = (low, high, currency) => { const [least, most] = CURRENCY[currency]?.year ?? [0, Infinity]; return low >= least / 3 && high <= most && high >= low && high <= low * 5; };

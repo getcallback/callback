@@ -17,7 +17,7 @@ type InterviewModule = {
   listSessions(root: string): Session[];
   viewSession(session: Session, root: string): Session;
   removeSession(id: string, root: string): boolean;
-  loadTarget(n: string, root: string): (Target & { post: string }) | null;
+  loadTarget(n: string, root: string): (Target & { post: string; cv: string; letter: string; doubts: string[]; ask_first: string[] }) | null;
   loadStories(root: string): Story[];
   practicePlan(root: string): string;
   planId(n: string): string;
@@ -30,6 +30,7 @@ type InterviewModule = {
   answerAgain(id: string, root: string): Promise<Session>;
   finish(id: string, root: string): Promise<Session>;
   startSteps(id: string, names: StepName[], root: string): Promise<Session>;
+  resumeSession(id: string, root: string): Promise<unknown>;
   editStory(input: { title: string; part: string; text: string }, root: string): boolean;
   addStory(story: NewStory, source: string, root: string): string | null;
   renameStory(title: string, to: string, root: string): string | null;
@@ -37,6 +38,14 @@ type InterviewModule = {
 };
 
 export const interviews = () => agent<InterviewModule>("interview");
+
+/** A session as it is now. What a stop cut off, or Claude was away for, goes on when they look at it. */
+export async function openSession(id: string): Promise<Session | null> {
+  const [module, root] = [await interviews(), callbackRoot()];
+  await module.resumeSession(id, root).catch((err) => console.error("The interview did not resume:", err)); // it can still be read
+  const session = module.loadSession(id, root);
+  return session && module.viewSession(session, root);
+}
 
 /** The round of a session, as the person in it meets it, with the languages they can write it in. */
 export async function roundOf(session: Session): Promise<{ round: Round; languages: Record<string, string> } | null> {
@@ -57,13 +66,13 @@ export const readInterviews = oncePerPage(async (track: string | null = null): P
   const nameOf = (session: Session) => session.round && module.roundFor(session.round, session).name;
   return {
     rounds: module.roundsFor({ track }, root), tracks: module.TRACKS, stories: module.loadStories(root), plan: module.practicePlan(root),
-    jobs: applications.filter((entry) => entry.stage !== "closed" || entry.status === "Rejected").map(({ n, company, title, status, stage, interview_on: day, interview_at: time, interview_round: round }) => ({ n, company, title, status, booked: stage === "interview" || Boolean(ahead(day)), date: ahead(day), time, met: day && day <= today ? day : null, round: round as RoundId | null, closed: stage === "closed" }))
+    jobs: applications.filter((entry) => entry.stage !== "closed" || entry.status === "Rejected").map(({ n, company, title, status, stage, off, signed_with, interview_on: day, interview_at: time, interview_round: round }) => ({ n, company, title, status, booked: !signed_with && (Boolean(ahead(day)) || (stage === "interview" && !day && !off)), date: ahead(day), time, met: day && day <= today ? day : null, round: round as RoundId | null, closed: stage === "closed" }))
       .sort((a, b) => Number(b.booked) - Number(a.booked) || (a.date ?? "9").localeCompare(b.date ?? "9") || (a.time ?? "").localeCompare(b.time ?? "")),
     past: sessions.flatMap((s): PastRow[] => {
       // A practice that never got its first question holds nothing to read or carry on with.
       if (s.kind === "plan" || (s.kind === "practice" && !s.turns.length)) return [];
       const base = { id: s.id, n: s.job?.n ?? null, company: s.job?.company ?? null, score: s.score, verdict: s.kind === "practice" ? s.debrief?.move_on ?? null : null, round: s.round };
-      if (s.kind === "real") return [{ ...base, kind: "real", title: `Real interview${s.round ? `: ${nameOf(s)}` : ""}`, at: s.date, answers: s.debrief?.questions.length ?? 0, done: Boolean(s.debrief) }];
+      if (s.kind === "real") return [{ ...base, kind: "real", title: nameOf(s) ?? "Interview", at: s.date, answers: s.debrief?.questions.length ?? 0, done: Boolean(s.debrief) }];
       return [{ ...base, kind: "practice", title: nameOf(s) ?? "Practice", at: new Date(s.at).toLocaleDateString("en-CA"), answers: s.turns.filter((t) => t.answer !== null).length, done: Boolean(s.ended) }];
     }),
   };

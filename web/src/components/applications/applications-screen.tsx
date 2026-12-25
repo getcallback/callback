@@ -16,13 +16,14 @@ import { PasteReply } from "./paste-reply";
 
 const inPlay = ({ stage }: Application) => /^(applied|interview|offer)$/.test(stage);
 
-function Row({ entry }: { entry: Application }) {
-  const { act, fact, careful } = rowOf(entry, today());
+/** `work`: where getting it ready stands, while it is not done. */
+function Row({ entry, work }: { entry: Application; work?: string }) {
+  const { act, fact, careful } = rowOf(entry, today(), work);
   return (
     <li>
       <Link href={`/applications/${entry.n}`} className="row grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 @reading:grid-cols-[auto_minmax(0,1fr)_40%]">
         <Tile name={entry.company} className="@max-reading:row-span-2 @max-reading:self-start" />
-        <span className="min-w-0"><span className="block truncate text-sm font-medium">{entry.title}</span><span className="block truncate text-xs text-quiet">{entry.company}</span></span>
+        <span className="min-w-0"><span className="line-clamp-2 text-sm font-medium">{entry.title}</span><span className="block truncate text-xs text-quiet">{entry.company}</span></span>
         {/* The fit is for deciding. Once it is ready or sent, it has done its work. */}
         {entry.stage === "looked" && !act && !fact && !careful ? <Fit score={entry.score} className="justify-self-end text-sm" />
           : (
@@ -36,10 +37,8 @@ function Row({ entry }: { entry: Application }) {
   );
 }
 
-const List = ({ items }: { items: Application[] }) => <ul className="-mx-3">{items.map((entry) => <Row key={entry.n} entry={entry} />)}</ul>;
-
 /** `wrote`: the user came to paste what a company wrote. */
-export function ApplicationsScreen({ applications, weighed, wrote, making }: { applications: Application[]; weighed: Weighed | null; wrote: boolean; /** The names of those I am getting ready now. */ making: string[] }) {
+export function ApplicationsScreen({ applications, weighed, wrote, preparing }: { applications: Application[]; weighed: Weighed | null; wrote: boolean; /** What I am getting ready, or stopped halfway. */ preparing: { job: string; status: string; company: string }[] }) {
   const [pasting, setPasting] = useState(wrote);
   const paste = useRef<HTMLElement>(null);
   useEffect(() => { if (wrote) setPasting(true); }, [wrote]);
@@ -47,6 +46,8 @@ export function ApplicationsScreen({ applications, weighed, wrote, making }: { a
   // They may have sent one without telling me, so every application can be picked. The ones in play come first.
   const mayWrite = [...applications].sort((a, b) => Number(inPlay(b)) - Number(inPlay(a)));
   const groups = grouped(applications);
+  const making = preparing.filter(({ status }) => status !== "failed").map(({ company }) => company);
+  const list = (items: Application[]) => <ul className="-mx-3 mt-1">{items.map((entry) => <Row key={entry.n} entry={entry} work={preparing.find(({ job }) => job === entry.job_id)?.status} />)}</ul>;
   // The offers they weigh come right after the rows they are in.
   const under = groups.findLast(({ id }) => id === "signed" || id === "yours")?.id;
   return (
@@ -74,13 +75,13 @@ export function ApplicationsScreen({ applications, weighed, wrote, making }: { a
             {folded ? (
               <details>
                 <summary className="text-lg font-semibold" id={`stage-${id}`}>{title} ({items.length})</summary>
-                <div className="mt-1"><List items={items} /></div>
+                {list(items)}
               </details>
             ) : (
               <>
                 <h2 id={`stage-${id}`} className="text-lg font-semibold">{title}</h2>
                 {about && <p className="text-sm text-quiet">{about}</p>}
-                <div className="mt-1"><List items={items} /></div>
+                {list(items)}
               </>
             )}
           </section>

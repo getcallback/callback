@@ -19,16 +19,15 @@ export function doing(look: Look): string {
   return [words, stage === "found" || stage === "ready" ? "" : waiting(look)].filter(Boolean).join(" ");
 }
 
-/** One line about the search that goes on while they talk, or null before it starts. */
+/** One calm line about the search that goes on while they talk, or null before it starts. They are answering me, so it holds no more than that. */
 export function progress(look: Look): string | null {
-  const { stage, found, chosen, read, good, stopped } = look;
+  const { stage, found, read, good, stopped } = look;
   if (!stage) return null;
   if (stopped) return stopped.limit ? stopped.message : "My first search stopped early. I look again when you are done here.";
   const so_far = stage === "search" ? "I am going through employers’ own job boards."
     : stage === "choose" ? `I found ${some(found, "opening", "openings")} that fit by title and place, and I am choosing which to read.`
-    : !read ? `I found ${some(found, "opening", "openings")} that fit by title and place, and chose ${chosen} to read.`
-    : `I have read ${some(read, "post", "posts")} of ${some(found, "opening", "openings")} so far${good ? `, and ${some(good, "looks", "look")} worth your time` : ""}.`;
-  return ["I have started looking.", so_far, doing(look)].filter(Boolean).join(" ");
+    : `I have read ${some(read, "post", "posts")} so far${good ? `, and ${some(good, "looks", "look")} worth your time` : ""}.`;
+  return `I have started looking. ${so_far}`;
 }
 
 /** The questions I really ask. One I know the answer to is on the last page, unless they have it open. */

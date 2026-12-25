@@ -63,6 +63,17 @@ export function byQuestion(turns) {
   return [...tries.values()];
 }
 
+/**
+ * The round their plan has for this day that they have not finished on it yet.
+ * @template {string} R
+ * @param {{ days: { date: string, tasks: { round: R | null }[] }[] } | null | undefined} plan
+ * @param {{ kind: string, round: string | null, at: string, done: boolean }[]} past @param {string} day
+ */
+export function dueRound(plan, past, day) {
+  const done = past.filter((entry) => entry.kind === "practice" && entry.done && entry.at === day).map(({ round }) => round);
+  return plan?.days.find(({ date }) => date === day)?.tasks.find(({ round }) => round && !done.includes(round))?.round ?? null;
+}
+
 /** Somebody's words without a full stop of their own, where the sentence around them has one. @param {string} text */
 export const noStop = (text) => text.trim().replace(/\.+$/, "");
 

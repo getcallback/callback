@@ -4,11 +4,12 @@ import { useEffect, useSyncExternalStore } from "react";
 import { useRouter } from "@/lib/use-router";
 import type { Work } from "@/lib/agent/types";
 import { STOPPED } from "@/lib/stopped";
-import { newsIn } from "@/lib/work-result.mjs";
+import { isLook, newsIn } from "@/lib/work-result.mjs";
 import { askWho } from "@/components/shell/use-account";
 
 // One poller for the whole app: every button and list that shows the agent's work reads the same copy.
 let work: Work[] = [];
+let blocked: string | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 const NONE: Work[] = [];
@@ -23,8 +24,9 @@ export async function refresh() {
   try {
     const res = await fetch("/api/work", { cache: "no-store" });
     if (res.ok) {
-      const next = ((await res.json()) as { work: Work[] }).work;
-      if (JSON.stringify(next) !== JSON.stringify(work)) {
+      const { work: next, blocked: why } = (await res.json()) as { work: Work[]; blocked: string | null };
+      if (why !== blocked || JSON.stringify(next) !== JSON.stringify(work)) {
+        blocked = why;
         if (waits(next) !== waits(work)) askWho(); // it stopped for Claude, or Claude is back
         work = next;
         listeners.forEach((tell) => tell());
@@ -52,6 +54,9 @@ export function useWork(): Work[] {
   return useSyncExternalStore(subscribe, () => work, () => NONE);
 }
 
+/** Why nothing I make can be saved now, in a sentence, or null. */
+export const useBlocked = () => useSyncExternalStore(subscribe, () => blocked, () => null);
+
 export function useWorkItem(kind: string, subject: string): Work | undefined {
   return useWork().find((item) => item.kind === kind && item.subject === subject);
 }
@@ -74,7 +79,7 @@ export const useNews = () => newsIn(useWork());
 
 /** The look for new jobs that is under way, if there is one. */
 export function useLooking(): Work | undefined {
-  return useWork().find((item) => /^(morning|find|read|look|first)$/.test(item.kind) && isLive(item));
+  return useWork().find(isLook);
 }
 
 /** They are on the page of something I finished, so it is news no longer, in this window or another. */

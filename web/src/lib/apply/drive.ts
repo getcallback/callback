@@ -98,11 +98,11 @@ const ACTION_SCHEMA = {
   properties: { action: { enum: ["click", "scroll", "stop", "stuck"] }, ref: { type: "string" }, reason: { type: "string" } },
 };
 
-const RULES = `You choose the next action in a web browser for someone applying for a job. We carry it out.
-The goal is to reach the application form itself: the page with fields such as name, email and CV. Press Apply, and get past any page in between. Fill in nothing.
+const RULES = `You choose the next action in a web browser for someone applying for a job. We carry it out and show you the page again, for a few turns.
+The page of the job is open, and no application form was found on it. The goal is to reach that form: the page with fields such as name, email and CV. Once it shows, code fills it in, and the person checks it and sends it. So press Apply, get past any page in between, and fill in nothing.
 Choose one:
 - click: ref is the name in brackets of the element. The names change every turn.
-- scroll: show more of the page.
+- scroll: move down a page that loads more as it moves. The list already holds the controls further down, so on any other page a scroll shows nothing new.
 - stop: the form is visible.
 - stuck: you cannot go on, because of a sign-in, a person check or a dead end. Say why in reason.
 You never submit a form. There is no action for it: the person does that.

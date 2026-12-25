@@ -88,6 +88,9 @@ test("an engine error keeps its reason, and trying again starts over", async () 
   globalThis.__openForm = async () => { throw new Error("page.goto: net::ERR_NAME_NOT_RESOLVED"); };
   assert.equal((await post({ do: "open" })).state.phase, "opening");
   assert.equal((await until("stopped")).stop.code, "unreachable");
+  globalThis.__openForm = async () => { throw Object.assign(new Error("Claude is busy right now. Try again in a few minutes."), { busy: true }); };
+  await post({ do: "open" });
+  assert.deepEqual((await until("stopped")).stop, { code: "claude", name: "Claude is busy right now." }, "the form is not at fault");
 });
 
 test("nothing is filled before the form is open, and no action submits", async () => {
@@ -135,6 +138,7 @@ describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, con
     let now = await until("ready");
     const find = (label) => now.questions.find((q) => q.label.startsWith(label));
     assert.equal(find("First name").value, "Ada");
+    assert.equal(now.unanswered, "Claude gave me no answer that I could use.", "it says why more is left to them");
     assert.deepEqual([find("Will you require").value, find("Will you require").must], ["", true], "it names no country, so only the user can answer it");
     assert.deepEqual([find("Expected salary").value, find("Expected salary").suggestion, find("Expected salary").must], ["", "What the role pays", true]);
     assert.deepEqual([find("I agree").by_hand, find("Privacy notice").by_hand], ["consent", "consent"]);

@@ -4,19 +4,27 @@ import { Fragment, useEffect, useState } from "react";
 import { useRouter } from "@/lib/use-router";
 import type { DetailKey, NoteKey, Notes as NotesData, Searched } from "@/lib/you/types";
 import { useOnce } from "@/lib/use-once";
-import { Fact } from "./fact";
+import { MoreTitles } from "@/components/settings/more-titles";
+import { Fact, type Refused } from "./fact";
 import { send } from "./post";
 
-type Row = { key: Exclude<NoteKey, "years">; says: string; hint: string; secret?: boolean; long?: boolean; missing: string };
-const WANTS: Row[] = [
-  { key: "roles", says: "You are looking for", hint: "One job title on each line.", missing: "I do not know which jobs you want yet." },
-  { key: "places", says: "You will work", hint: "In your own words: remote or not, cities, days in the office.", long: true, missing: "I do not know where you will work yet." },
-  { key: "goal", says: "I ask for", hint: "The pay you want. I may say this to an employer.", missing: "I do not know what to ask for yet." },
-  { key: "floor", says: "You will not take less than", hint: "I use this to warn you about low pay. I never tell an employer.", secret: true, missing: "Not told yet." },
-  { key: "happy", says: "You would say yes to", hint: "I use this when we talk about an offer. I never tell an employer.", secret: true, missing: "Not told yet." },
-  { key: "notice", says: "You can start", hint: "Your notice in days or months, or when you can start, such as June 2027. If you have no job now, write “not working”.", missing: "Not told yet." },
-  { key: "rules", says: "Your limits", hint: "One rule on each line. A job that breaks one is scored as not a match.", missing: "No hard rules yet." },
-  { key: "strengths", says: "I start with", hint: "What you do better than most, one on each line. I start letters and CVs with these.", missing: "I do not know what to start with yet." },
+type Row = { key: Exclude<NoteKey, "pages">; says: string; hint: string; secret?: boolean; long?: boolean; missing: string };
+const WANTS: { title: string; rows: Row[] }[] = [
+  { title: "The job you want", rows: [
+    { key: "roles", says: "Job titles", hint: "One on each line. I search for these, and for other names companies give the same job.", missing: "I do not know which jobs you want yet." },
+    { key: "places", says: "Where you will work", hint: "In your own words: remote or not, cities, days in the office.", long: true, missing: "I do not know where you will work yet." },
+    { key: "rules", says: "Your limits", hint: "One on each line. A job that breaks one goes to the bottom of the list, and says which.", missing: "None yet." },
+  ] },
+  { title: "Pay and start", rows: [
+    { key: "goal", says: "Pay to ask for", hint: "For a year, before tax. I write this when an application asks what you expect.", missing: "I do not know what to ask for yet." },
+    { key: "floor", says: "Lowest you would take", hint: "I use this to warn you about low pay. I never tell an employer.", secret: true, missing: "Not told yet." },
+    { key: "happy", says: "You would say yes to", hint: "I use this when we talk about an offer. I never tell an employer.", secret: true, missing: "Not told yet." },
+    { key: "notice", says: "When you can start", hint: "Your notice in days or months, or when you can start, such as June 2027. If you have no job now, write “not working”.", missing: "Not told yet." },
+  ] },
+  { title: "What you bring", rows: [
+    { key: "years", says: "Your experience", hint: "In years. A job that asks for a lot more goes under Harder to get.", missing: "Not told yet." },
+    { key: "strengths", says: "What you do best", hint: "One on each line. I start letters and CVs with these.", missing: "I do not know what to start with yet." },
+  ] },
 ];
 
 const DETAILS: (Row & { key: DetailKey })[] = [
@@ -30,17 +38,19 @@ const DETAILS: (Row & { key: DetailKey })[] = [
 ];
 
 /** `searched`: after a change to the titles or the places, what the search does from then on. Null when there is no search yet. */
-type Saved = { notes: NotesData; moved: number; cvs?: number; searched?: Searched | null };
+type Saved = { notes: NotesData; cvs?: number; searched?: Searched | null };
+const LONG_LIST = 12;
 /** "India, Pune and Goa". The two words for a remote job anywhere are for the search, not for them. */
-const named = (words: string[]) => new Intl.ListFormat("en-GB").format([...new Set(words.map((word) => (/^(worldwide|global)$/i.test(word) ? "anywhere remote" : word.replace(" + ", " with "))))]);
-/** What I look for from now on, and what I no longer do. A place among many others is in the list further down. */
-const searchWords = (key: NoteKey, { looks, stopped }: Searched) => [
-  key === "roles" ? `From the next search on I look for a job title that has any of these words: ${named(looks)}.` : `From the next search on I look in ${looks.length > 12 ? `${named(looks.slice(0, 10))}, and the other places in the list below` : named(looks)}.`,
-  stopped.length ? `I stopped looking ${key === "roles" ? "for" : "in"} ${named(stopped)}.` : key === "roles" ? "All I looked for before is still there." : "",
-].filter(Boolean).join(" ");
+const named = (words: string[]) => new Intl.ListFormat("en-GB").format([...new Set(words.map((word) => (/^(worldwide|global)$/i.test(word) ? "anywhere remote" : word)))]);
+/** The places I look in from now on, so that they see if I read them wrong. The words I made of a title are for the search, not for them. */
+const searchWords = (key: NoteKey, { looks, stopped }: Searched) => key === "roles" ? "I look for these from now on."
+  : `From now on I look in ${looks.length > LONG_LIST ? named([...looks.slice(0, 10), `${looks.length - 10} more`]) : named(looks)}.${stopped.length ? ` I stopped looking in ${named(stopped)}.` : ""}`;
 
-/** What the user wants, or with `details` how employers reach them. `children` goes under where they will work. */
-export function Notes({ notes: loaded, details = false, children }: { notes: NotesData; details?: boolean; children?: React.ReactNode }) {
+/** Each value as it is shown and typed over. */
+const shown = (notes: NotesData, key: Row["key"]) => key !== "years" ? notes[key] : notes.years === null ? "" : `${notes.years} ${notes.years === 1 ? "year" : "years"}`;
+
+/** What the user wants, or with `details` how employers reach them. `after`: what else belongs under one of the rows. */
+export function Notes({ notes: loaded, details = false, after = {} }: { notes: NotesData; details?: boolean; after?: Partial<Record<NoteKey, React.ReactNode>> }) {
   const router = useRouter();
   const [notes, setNotes] = useState(loaded);
   useEffect(() => setNotes(loaded), [loaded]);
@@ -55,32 +65,38 @@ export function Notes({ notes: loaded, details = false, children }: { notes: Not
     setSaved(null);
     router.refresh();
   });
-  return (
+  const save = (key: Row["key"]) => async (value: string | string[], from?: string): Promise<Refused> => {
+    const { data, error, now } = await send<Saved>("/api/you/note", { key, value, from: key === "years" ? undefined : from });
+    if (!data) return { error: error!, now };
+    setNotes(data.notes);
+    setSaved({ ...data, key, before: shown(notes, key) });
+    if (data.searched) router.refresh(); // the search is shown further down
+    return null;
+  };
+  /** Added to the titles as they are now, whatever this window still shows. */
+  const addTitle = async (title: string, titles = notes.roles): Promise<string | null> => {
+    const refused = await save("roles")([...titles, title], titles.join("\n"));
+    return refused?.now !== undefined ? addTitle(title, refused.now.split("\n")) : refused?.error ?? null;
+  };
+  const list = (rows: Row[]) => (
     <dl className="rows">
-      {(details ? DETAILS : WANTS).map(({ key, secret, ...row }) => (
+      {rows.filter(({ key }) => key !== "happy" || notes.happy).map(({ key, secret, ...row }) => (
         <Fragment key={key}>
-          <Fact
-            {...row} note={secret ? "Only you see this" : undefined} value={notes[key]} onOpen={() => { setSaved(null); setProblem(null); }}
-            save={async (value, from) => {
-              const { data, error, now } = await send<Saved>("/api/you/note", { key, value, from });
-              if (!data) return { error, now };
-              setNotes(data.notes);
-              setSaved({ ...data, key, before: notes[key] });
-              if (data.searched) router.refresh(); // the search is shown further down
-              return null;
-            }}
-          >
+          <Fact {...row} note={secret ? "Only you see this" : key === "years" && notes.doctorate ? "Your doctorate is counted in it" : undefined} value={shown(notes, key)} onOpen={() => { setSaved(null); setProblem(null); }} save={save(key)}>
             {saved?.key === key && (
               <p data-said className="mt-1 text-pretty text-sm">
-                <span className="font-medium text-good">Saved.</span>{saved.moved > 0 && ` I changed the number in ${saved.moved} other ${saved.moved === 1 ? "place" : "places"} too.`}{saved.cvs ? ` I am putting it on ${saved.cvs === 1 ? "your CV" : `your ${saved.cvs} unsent CVs`} now.` : ""}{saved.searched && ` ${searchWords(key, saved.searched)}`}
-                {saved.searched && <> <button type="button" onClick={undo} className="link min-h-8 max-md:min-h-11">Take this back</button></>}
+                <span className="font-medium text-good">Saved.</span>{saved.cvs ? ` I am putting it on ${saved.cvs === 1 ? "your CV" : `your ${saved.cvs} unsent CVs`} now.` : ""}{saved.searched && ` ${searchWords(key, saved.searched)}`}
+                {saved.searched && <> <button type="button" onClick={undo} className="link min-h-8 finger:min-h-11">Take this back</button></>}
               </p>
             )}
             {saved?.key === key && problem && <p role="alert" className="mt-1 text-sm font-medium text-problem">{problem}</p>}
+            {key === "roles" && <MoreTitles has={notes.roles} onAdd={addTitle} />}
           </Fact>
-          {key === "places" && children}
+          {after[key]}
         </Fragment>
       ))}
     </dl>
   );
+  if (details) return list(DETAILS);
+  return <div className="space-y-10">{WANTS.map(({ title, rows }) => <section key={title}><h2 className="text-lg font-semibold">{title}</h2>{list(rows)}</section>)}</div>;
 }

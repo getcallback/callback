@@ -34,10 +34,3 @@ export async function readGiven(req: Request): Promise<Given> {
   return { given, from: file instanceof File && file.size ? file.name : form.get("told") ? TOLD : "what they typed" };
 }
 
-/** What went wrong while Claude was working, in words the user can act on. */
-export function claudeProblem(err: unknown): string {
-  const { name, code, resets, message } = err as { name?: string; code?: string; resets?: string | null; message?: string };
-  if (code === "ENOENT") return "Claude Code is not on this computer. The Settings page says how to add it.";
-  if (name === "ClaudeLimitError") return `This Claude account is used up${resets ? ` until ${resets}` : ""}. Try again then.`;
-  return message ?? "Claude did not answer. Try again.";
-}

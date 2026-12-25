@@ -21,14 +21,13 @@ const TRUST = {
 
 export type TrustVerdict = keyof typeof TRUST;
 
-/** What I found when I checked a job. In a long list the good news stays quiet: `calm` shows only its tick. */
-export function Trust({ verdict, calm = false, className }: { verdict: TrustVerdict; calm?: boolean; className?: string }) {
+/** What I found when I checked a job. */
+export function Trust({ verdict, className }: { verdict: TrustVerdict; className?: string }) {
   const { label, means, icon: Icon, tone } = TRUST[verdict];
-  const quiet = calm && verdict === "verified";
   return (
-    <span title={means} className={cn("inline-flex items-center gap-1 text-xs font-medium", quiet ? "text-quiet" : tone, className)}>
+    <span title={means} className={cn("inline-flex items-center gap-1 text-xs font-medium", tone, className)}>
       <Icon aria-hidden className="size-4" />
-      <span className={quiet ? "sr-only" : undefined}>{label}</span>
+      {label}
     </span>
   );
 }

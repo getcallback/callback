@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { currencyIn, homeCurrency, money, moneyAt, moneyIn, moneyOf, namesPay, readPay, sayMoney } from "../../src/lib/money.mjs";
+import { currencyIn, holdsOffer, homeCurrency, money, moneyAt, moneyIn, moneyOf, namesPay, readPay, sayMoney, tidyPay } from "../../src/lib/money.mjs";
 
 const UNSURE = "not sure";
 const NONE = "no pay";
@@ -145,6 +145,9 @@ test("each currency is written the way its own country writes it, and is read ba
 test("a text names one currency or I do not say which, and a place has its own", () => {
   assert.deepEqual(["₹45 lakh", "€80,000 or $95,000", "a good salary", "40 LPA CTC"].map((words) => currencyIn(words)), ["INR", null, null, "INR"]);
   assert.equal(currencyIn("$90,000", "SGD"), "SGD");
+  // Three letters can be a road or a kind of work. Beside an amount they are money.
+  assert.deepEqual(["10,00,000 to 15,00,000 a year, OMR Chennai", "120,000 - 150,000 a year, pen testing"].map((words) => currencyIn(words)), [null, null]);
+  assert.deepEqual([readPay("10,00,000 to 15,00,000 a year, OMR Chennai", { home: "INR" })?.currency, readPay("OMR 24,000 a year")?.currency, readPay("$45,000 pesos a month", { home: "MXN" })?.currency], ["INR", "OMR", "MXN"]);
   assert.deepEqual(["Porto, Portugal (hybrid)", "Bengaluru, India", "Remote"].map(moneyAt), ["EUR", "INR", null]);
   assert.equal(moneyOf("Atlantis"), null);
 });
@@ -152,4 +155,10 @@ test("a text names one currency or I do not say which, and a place has its own",
 test("an offer with its pay in it is told from a message that only announces one", () => {
   assert.equal(namesPay("Fixed pay: ₹38,00,000 a year. Please answer by 31 December."), true);
   assert.equal(namesPay("We want to hire you. The letter follows on 3 January 2027 at 10:30, and you get 25 days of leave."), false);
+  assert.equal(holdsOffer("Annual figures\nBasic 24,00,000\nHouse rent 12,00,000\nBonus 4,00,000"), true, "a table of amounts with no currency");
+  assert.equal(holdsOffer("We want to hire you. 12,000 people work here."), false);
+});
+
+test("a pay figure typed in short is kept the way I write one, and more than a figure stays in their words", () => {
+  assert.deepEqual(["60L", "40 LPA fixed", "60 lakh, less if it is remote", "a lot"].map((words) => tidyPay(words, { home: "INR", own: true })), ["₹60 lakh", "₹40 lakh fixed", "60 lakh, less if it is remote", "a lot"]);
 });

@@ -7,22 +7,6 @@ import { FoldRow } from "./pane";
 import { Tests } from "./run-code";
 import { SwitchAccount } from "@/components/settings/claude";
 
-const PARTS: Record<string, string> = { answered: "Answered it", proof: "Proof", structure: "Structure", length: "Length", solution: "The answer", cost: "Speed", edges: "Unusual cases", explained: "Explained" };
-
-/** How each part went, as a length. There is no figure on it: it is one reader's judgment, not a measurement. */
-export function ScoreBars({ scores }: { scores: (Feedback | CodeFeedback)["scores"] }) {
-  return (
-    <dl className="space-y-2">
-      {Object.entries(scores).map(([key, score]) => (
-        <div key={key} className="grid max-w-field grid-cols-dates items-center gap-3 text-sm">
-          <dt>{PARTS[key]}</dt>
-          <dd className="flex items-center gap-3"><span aria-hidden className="h-1 flex-1 overflow-hidden rounded-full bg-fill-strong"><span className="block h-full rounded-full bg-quiet" style={{ width: `${(score / 5) * 100}%` }} /></span><span className="w-12 shrink-0 whitespace-nowrap text-quiet">{scoreWords(score)}</span></dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 export const Grade = ({ feedback }: { feedback: { score: number; works?: string } }) => <span className="whitespace-nowrap">{gradeWords(feedback)}</span>;
 
 /** What the agent wrote, with anything between backticks set as code. */
@@ -122,12 +106,11 @@ function CodeReading({ feedback: f, turn: { code, ran, cannot } }: { feedback: C
           <p className="mt-2 text-sm text-quiet">{cannot ? `I tried to run it and could not: ${noStop(cannot)}. So I followed it by hand.` : "I followed your code by hand and did not run it."} I can miss something that way, so run it yourself to be sure.</p>
         </Part>
       )}
-      {f.cost && <Part title="What it costs"><p><Coded text={f.cost} /></p></Part>}
-      <Part title="What a strong answer adds"><p><Coded text={f.adds} /></p></Part>
-      <Part title="Practise this next">
-        <p><Coded text={f.practise} /></p>
-        {f.pattern && <p className="mt-2 text-sm text-quiet">To look it up, search for: {noStop(f.pattern)}.</p>}
-      </Part>
+      <FoldRow title="What a strong answer adds" className="space-y-3">
+        <p><Coded text={f.adds} /></p>
+        {f.cost && <p><strong>What yours costs.</strong> <Coded text={f.cost} /></p>}
+        <p><strong>To get better at this.</strong> <Coded text={f.practise} />{f.pattern && <> To look it up, search for: {noStop(f.pattern)}.</>}</p>
+      </FoldRow>
       {f.solution && (
         <FoldRow title="See one way to write it">
           <CodeLines label="One way to write it" text={f.solution} from={1} />
@@ -147,17 +130,17 @@ function SpokenReading({ feedback: f }: { feedback: Feedback }) {
         <h3 className="text-lg font-semibold">{f.stronger ? "Fix this first" : "You have not done this yet"}</h3>
         <p className="mt-3">{f.fix}</p>
       </section>
-      {f.quote && (
+      {f.quote && f.quote_helped && (
         <section>
-          <h3 className="text-lg font-semibold">{f.quote_helped ? "The words that worked" : "The words that did not help"}</h3>
-          <blockquote className="mt-3 border-l-2 border-link pl-4 text-lg leading-relaxed">&ldquo;{f.quote}&rdquo;</blockquote>
+          <h3 className="text-lg font-semibold">The words that worked</h3>
+          <blockquote className="mt-3 border-l-2 border-line pl-4 text-lg leading-relaxed">&ldquo;{f.quote}&rdquo;</blockquote>
           {f.quote_why && <p className="mt-3">{f.quote_why}</p>}
         </section>
       )}
       {f.stronger && <section>
         <h3 className="text-lg font-semibold">A stronger answer</h3>
         <div className="mt-3 whitespace-pre-line rounded-2xl bg-soft px-5 py-4"><WithGaps text={f.stronger} /></div>
-        <p className="mt-2 text-sm text-quiet">I wrote it from your CV, your stories, your profile and what you said here. Change anything that is not true before you say it.{/\[[^\]]+\]/.test(f.stronger) && " The parts in brackets are yours to fill in."}</p>
+        <p className="mt-2 text-sm text-quiet">I wrote it from what you have told me. Change anything that is not true before you say it.{/\[[^\]]+\]/.test(f.stronger) && " The parts in brackets are yours to fill in."}</p>
       </section>}
       {f.unbacked && (
         <section>
@@ -170,19 +153,18 @@ function SpokenReading({ feedback: f }: { feedback: Feedback }) {
 }
 
 /** Why a step stopped, what is safe, and how to go on. */
-export function Stopped({ problem, what, safe, onRetry }: { problem: Problem; what: string; safe: string; onRetry: () => void }) {
-  const retry = <Button size="sm" variant="secondary" onClick={onRetry}>Try again</Button>;
-  if (!problem.limit) {
-    const { message: why } = problem;
+export function Stopped({ problem: { limit, error, message: why, final }, what, safe, onRetry, onSkip }: { problem: Problem; what: string; safe: string; onRetry: () => void; /** How they get on without it. */ onSkip?: () => void }) {
+  const press = (say: string, onClick: () => void) => <Button size="sm" variant="secondary" onClick={onClick}>{say}</Button>;
+  if (!limit) {
     return (
-      <Note kind="problem" title={what} action={retry}>
+      <Note kind="problem" title={what} action={<span className="flex flex-wrap gap-2">{!final && press("Try again", onRetry)}{onSkip && press("Go on without it", onSkip)}</span>}>
         {why?.includes("saved") ? why : [why, safe].filter(Boolean).join(" ")}
       </Note>
     );
   }
   return (
-    <Note title={`Your Claude account is used up${problem.resets ? ` until ${problem.resets}` : ""}.`} action={<span className="flex flex-wrap gap-2">{retry}<SwitchAccount /></span>}>
-      {safe} Try again when it is back.
+    <Note title={error ?? "Your Claude account was used up."} action={<span className="flex flex-wrap gap-2">{press("Try now", onRetry)}<SwitchAccount /></span>}>
+      {safe} I go on by myself when it is back.
     </Note>
   );
 }

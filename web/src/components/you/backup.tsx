@@ -108,7 +108,7 @@ export function BringBack({ copies }: { copies: Copy[] }) {
   const many = copies.length > 1;
   return (
     <Note className="mb-6" kind={wrong ? "problem" : "good"} title={wrong ?? (many ? `I found ${copies.length} copies of your things.` : `I found a copy of your things from ${when(last.at)}.`)}>
-      I can bring back your CV, applications and notes as they were then, and you can skip these steps. Files you deleted may come back too.{!many && last.missed > 0 && ` I could not copy ${files(last.missed)} that day, so ${last.missed === 1 ? "it" : "they"} may be missing or older.`}{many && " The other copies stay where they are, and you can bring things back from them later on the You page."}
+      I can bring back your CV, applications and notes as they were then, and you can skip these steps. Files you deleted may come back too.{!many && last.missed > 0 && ` I could not copy ${files(last.missed)} that day, so ${last.missed === 1 ? "it" : "they"} may be missing or older.`}{many && " The other copies stay where they are, and you can bring things back from them later in Settings."}
       {copies.map((one, i) => (
         <span key={one.folder} className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
           <Button variant={i ? "secondary" : "primary"} disabled={busy} aria-describedby={many ? `copy-${i}` : undefined} onClick={async () => setProblem(await restore(one.folder))}>{busy ? "Bringing it back" : "Bring it back"}</Button>

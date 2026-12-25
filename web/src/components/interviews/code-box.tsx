@@ -19,8 +19,8 @@ export function CodeBox({ describedBy, value, onChange, language, languages, onL
           <span id={label} className="text-sm font-medium">Your code</span>
           <Filter aria-label="Language" value={language} onChange={(event) => onLanguage(event.target.value)}>{Object.keys(languages).map((name) => <option key={name}>{name}</option>)}</Filter>
         </div>
-        {/* 16px on a phone, or iOS zooms in on the box. */}
-        <div className="code max-md:text-base">
+        {/* 16px on a phone, or iOS zooms in on the box. As high as the code in it from the start, so what is under it stays where it is when the editor comes. */}
+        <div className="code max-md:text-base" style={{ minHeight: `max(16rem, ${value.split("\n").length}lh + 1.5rem)` }}>
           <CodeEditor value={value} onChange={onChange} language={language} step={languages[language] ?? "  "} onSend={onSend} labelledBy={label} describedBy={`${describedBy} ${hint}`} />
         </div>
       </div>

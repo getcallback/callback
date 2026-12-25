@@ -123,7 +123,7 @@ export function Copy({ text, label = "Copy", what }: { text: string; label?: str
   const [problem, setProblem] = useState<string | null>(null);
   const copy = async () => { const wrong = await copyText(text); setProblem(wrong); if (!wrong) setCopied(text); };
   return (
-    <button type="button" className="min-h-8 max-md:min-h-11 link text-sm" onClick={copy}>
+    <button type="button" className="link-alone text-sm" onClick={copy}>
       <span aria-live="polite">{problem ?? (copied === text ? "Copied" : label)}</span>{what && <span className="sr-only">: {what}</span>}
     </button>
   );
@@ -170,7 +170,7 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sources }: 
     <div className="max-w-reading">
       {locked ? <Locked lock={locked} /> : <Rewritten n={n} kit={kit} />}
       <Textarea aria-label="Letter" readOnly={locked !== null} value={text} onChange={(e) => change(e.target.value)} onBlur={flush} className={`${grow} min-h-64 border-line px-5 py-4 read-only:bg-fill`} />
-      <div className="mt-2 flex items-center gap-4"><Copy text={text} what="the letter" /><a href={`/api/applications/${n}/file?letter`} target="_blank" rel="noreferrer" className="inline-flex min-h-8 max-md:min-h-11 items-center link text-sm">Open as a PDF</a><span className="ml-auto text-sm text-quiet">{text.split(/\s+/).filter(Boolean).length} words</span></div>
+      <div className="mt-2 flex items-center gap-6"><Copy text={text} what="the letter" /><a href={`/api/applications/${n}/file?letter`} target="_blank" rel="noreferrer" className="link-alone text-sm">Open as a PDF</a></div>
       <NotSaved of={saved} />
       <Doubts claims={kit.letter_doubts} />
       {sources.length > 0 && (
@@ -183,7 +183,7 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sources }: 
       {jobId && (
         <form className="mt-6 flex flex-wrap items-end gap-3" onSubmit={async (e) => { e.preventDefault(); if (await flush()) setProblem(await askAgent("letter", jobId, `${company}: rewrite the letter and answers`, { wish })); }}>
           <Field label="Ask for a change" hint={locked ? "You can leave this page." : "I will rewrite the letter and the answers, and keep any answer you typed yourself."} className="min-w-64 flex-1"><Input value={wish} readOnly={locked !== null} onChange={(e) => setWish(e.target.value)} maxLength={400} placeholder="Shorter, and start with the evaluation work" /></Field>
-          <Button type="submit" variant="secondary" disabled={!wish.trim() || locked !== null}>{locked ? "Rewriting" : "Rewrite"}</Button>
+          <Button type="submit" variant="secondary" className="min-h-11" disabled={!wish.trim() || locked !== null}>{locked ? "Rewriting" : "Rewrite"}</Button>
           {wrong && <p role="alert" className="w-full text-sm font-medium text-problem">{wrong}</p>}
         </form>
       )}
@@ -210,11 +210,11 @@ function Answer({ n, item, locked }: { n: string; item: NonNullable<Kit["answers
   );
 }
 
-export function AnswersPart({ n, answers, real, inPost, read, locked }: { n: string; answers: NonNullable<Kit["answers"]>; /** The post asks some of them. */ inPost: boolean; /** The questions are the ones on their form. `read`: I had it open after I wrote these. */ real: boolean; read: boolean; locked: Lock }) {
+export function AnswersPart({ n, answers, intro, locked }: { n: string; answers: NonNullable<Kit["answers"]>; /** Whose questions these are. */ intro: string | null; locked: Lock }) {
   const [yours, mine] = [answers.filter((a) => a.needs_you), answers.filter((a) => !a.needs_you)];
   return (
     <div className="max-w-reading">
-      <p className="mb-4 text-sm text-quiet">{real ? "These are the questions on their form." : read ? "I have read their form. What it asks is here, with what I had written before that." : `Their form is not public, so these are the ones ${inPost ? "in the post, and the ones " : ""}most companies ask. I will read the real ones when we fill it in.`}</p>
+      {intro && <p className="mb-4 text-sm text-quiet">{intro}</p>}
       {locked && <Locked lock={locked} />}
       <ul className="divide-y divide-line">{[...yours, ...mine].map((item) => <Answer key={item.question} n={n} item={item} locked={locked} />)}</ul>
     </div>

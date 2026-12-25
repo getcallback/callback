@@ -5,15 +5,18 @@ import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { useWorkItem } from "@/components/job-list/use-work";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Back } from "@/components/ui/head";
+import { Back } from "@/components/ui/back";
 import { Note } from "@/components/ui/note";
+import { Tabs } from "@/components/ui/tabs";
+import { send as post } from "@/components/you/post";
 import { cn } from "@/lib/cn";
 import { useDraft } from "@/lib/use-draft";
 import { useMac } from "@/lib/use-mac";
 import { getAt, linesOf } from "@/lib/cv-page/edits.mjs";
 import { openKept } from "@/lib/cv-page/kept.mjs";
-import { plain } from "@/lib/cv-page/paper.mjs";
+import { paperText, plain } from "@/lib/cv-page/paper.mjs";
 import type { Cv, CvFile, LeftOut, Problem } from "@/lib/cv-page/types";
+import { Copy } from "@/components/applications/words";
 import { Paper, type ChangedBy } from "./paper";
 import { SidePanel } from "./side-panel";
 
@@ -108,6 +111,16 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
     wasBusy.current = busy;
   }, [rewrite?.status, router]);
 
+  /** From the next CV I write. The ones that are there stay as they are. */
+  const [pages, setPages] = useState(file.pages);
+  const choosePages = async (id: string) => {
+    const [was, next] = [pages, Number(id)];
+    setPages(next);
+    setFailure(null);
+    const { error } = await post("/api/you/note", { key: "pages", value: next });
+    if (error) { setPages(was); setFailure({ error }); }
+  };
+
   const save = useEffectEvent(async () => {
     if (saving || (!dirty && saved.hasPdf)) return;
     setSaving(true);
@@ -159,10 +172,17 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
         <div className="min-w-0">
           <Back href={job ? `/applications/${job.n}` : "/you"} label={job ? `${job.company} application` : "You"} />
           <h1 className="text-xl font-semibold md:text-2xl">{job ? `Your CV for ${job.company}` : "Your CV"}</h1>
-          <p className="text-sm text-quiet">{job ? job.title : "Every CV I write for a job starts from this one."}</p>
+          <p className="text-sm text-quiet">{job ? job.title : <><span className="max-md:hidden">Click any line to change it. </span>Every CV I write for a job starts from this one.</>}</p>
+          {!job && file.mayChoose && (
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <span>A CV for a job takes</span>
+              <Tabs label="How long a CV for a job may be" value={String(pages)} options={[["1", "One page"], ["2", "Up to two pages"]]} onChange={choosePages} />
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {dirty && !saving && <span className="mr-2 text-sm text-careful">Not saved yet</span>}
+          <Copy text={paperText(cv)} label="Copy as text" />
           {saved.hasPdf && <a href={pdf} target="_blank" rel="noreferrer" title={dirty ? "Opens the last version you saved" : undefined} className={buttonVariants({ variant: "secondary" })}>Open the PDF</a>}
           <Button variant={upToDate ? "ghost" : "primary"} className={cn(upToDate && "aria-disabled:opacity-100")} aria-disabled={saving || upToDate} onClick={askSave} title={mac ? "⌘S" : "Ctrl+S"}>{saving ? "Checking the facts" : upToDate ? "Saved" : "Save PDF"}</Button>
         </div>
@@ -186,7 +206,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
         </div>
       )}
       <div className={cn("min-h-0 flex-1 border-t border-line", job && "lg:grid lg:grid-cols-aside")}>
-        <Paper cv={cv} main={!job} by={state.by} css={file.css} larger={file.larger} shown={picked.path} fresh={fresh} onChange={change} onUndo={undo} onRedo={redo} canUndo={state.past.length > 0} canRedo={state.future.length > 0} onSave={askSave} />
+        <Paper cv={cv} main={!job} pages={pages} by={state.by} css={file.css} larger={file.larger} shown={picked.path} fresh={fresh} onChange={change} onUndo={undo} onRedo={redo} canUndo={state.past.length > 0} canRedo={state.future.length > 0} onSave={askSave} />
         {job && (
           <aside aria-label="About this CV" className="min-h-0 border-line pb-10 max-lg:border-t lg:overflow-y-auto lg:border-l">
             <SidePanel cv={cv} dirty={dirty} jobId={job.jobId} company={job.company} asks={job.asks} leftOut={job.leftOut} picked={picked.need} onPick={(need, path) => setPicked({ need, path })} onChange={(next, item) => { change(next); setPicked({ need: null, path: item }); }} />

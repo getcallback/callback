@@ -1,5 +1,5 @@
 import { cn } from "@/lib/cn";
-import { Back } from "./head";
+import { Back } from "./back";
 import { ToPart } from "./to-part";
 
 /** A page that reads from top to bottom: title, one line about it, and at most one main action. */

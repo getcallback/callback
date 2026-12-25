@@ -14,7 +14,7 @@ export function Pane({ title, tile, facts, actions, children }: { title: string;
 
 export const PaneLoading = () => (
   <div role="status" aria-label="Loading" className="page-edge page-top space-y-10">
-    <div className="flex gap-4"><Skeleton className="size-14 rounded-2xl" /><div className="flex-1 space-y-3"><Skeleton className="h-8 w-3/5" /><Skeleton className="h-4 w-2/5" /></div></div>
+    <div className="flex gap-4"><Skeleton className="size-11 rounded-xl md:size-14 md:rounded-2xl" /><div className="flex-1 space-y-3"><Skeleton className="h-8 w-3/5" /><Skeleton className="h-4 w-2/5" /></div></div>
     <div className="max-w-reading space-y-4"><Skeleton className="h-6 w-4/5" /><Skeleton className="h-40 w-full" /></div>
   </div>
 );

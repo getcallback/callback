@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { claudeProblem } from "@/lib/you/document";
+import { work } from "@/lib/agent/server";
 import { grow, readPortals } from "@/lib/you/server";
 
 export const runtime = "nodejs";
@@ -13,6 +13,6 @@ export async function POST() {
   try {
     return NextResponse.json({ titles: await (await grow()).suggestTitles(search.titles) });
   } catch (err) {
-    return NextResponse.json({ error: claudeProblem(err) }, { status: 502 });
+    return NextResponse.json({ error: (await work()).reasonFor(err) }, { status: 502 });
   }
 }

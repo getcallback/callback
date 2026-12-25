@@ -1,7 +1,10 @@
 import { Skeleton } from "@/components/ui/skeleton";
+import { readUser } from "@/lib/you/server";
+import FirstMeeting from "./start/loading";
 
-/** The shape of Today: what is next, then two lists. */
+/** The shape of Today: what is next, then two lists. Someone new goes on to the first meeting. */
 export default function Loading() {
+  if (readUser() === null) return <FirstMeeting />;
   return (
     <div role="status" aria-label="Loading" className="page-edge page-top">
       <div className="max-w-page space-y-10">

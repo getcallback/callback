@@ -1,4 +1,4 @@
-// The menu, the search box and the assistant all read this list, so a page has one name and one place.
+// The menu of a computer and the one of a phone both read this list, so a page has one name and one place.
 export const MENU = /** @type {const} */ ([
   { href: "/", label: "Today" },
   { href: "/jobs", label: "Jobs" },
@@ -7,6 +7,9 @@ export const MENU = /** @type {const} */ ([
   { href: "/interviews", label: "Interviews" },
   { href: "/you", label: "You" },
 ]);
+
+/** What a phone keeps in reach of the thumb. The rest is under More. @type {readonly string[]} */
+export const IN_REACH = ["/", "/jobs", "/applications", "/interviews"];
 
 export const SETTINGS = /** @type {const} */ ({ href: "/settings", label: "Settings" });
 

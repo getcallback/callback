@@ -9,7 +9,7 @@ import { onDay } from "./band";
 export function real({ checked, legitimacy: { tier, doubt } }: Pick<Evaluation, "checked" | "legitimacy">, url: string) {
   const site = siteName(url);
   const looked = !checked ? "" : `${checked.open_on ? `I opened this post ${onDay(checked.open_on)} and it was taking applications.` : `I studied this post ${onDay(checked.on)}, but could not open its page to see if it is still taking applications.`} ${checked.own_page ? `The employer runs the page it is on, ${site}.` : `It is on ${site}, which is not the employer’s own page.`} `;
-  return looked + (doubt?.what ?? (tier === "High Confidence" ? "I found nothing against it." : tier === "Suspicious" ? "What I found suggests it may not be real." : "Check something here before you spend time on it."));
+  return looked + (doubt?.what ?? (tier === "High Confidence" ? "I found no sign that the post is fake." : tier === "Suspicious" ? "What I found suggests it may not be real." : "Check something here before you spend time on it."));
 }
 /** Whether they may do the job where it is, and what the public list says about the employer. Said only when it is a question. */
 function permission({ where, work_auth: auth, visa_record: record }: Evaluation) {
@@ -21,7 +21,7 @@ function permission({ where, work_auth: auth, visa_record: record }: Evaluation)
   return record ? `${said} ${record}` : said;
 }
 
-const MATCH = { strong: { word: "You have it", tone: "text-good" }, partial: { word: "Partly", tone: "text-careful" }, none: { word: "Not shown", tone: "text-quiet" } } as const;
+const MATCH = { strong: { word: "You have it", tone: "text-good" }, partial: { word: "Partly", tone: "text-careful" }, none: { word: "Not shown", tone: "text-careful" } } as const;
 
 /** What the report of a job they applied to without me says. See recordJob() in agent/evaluate.mjs. */
 const BY_HAND = "Added by hand after applying.";
@@ -57,40 +57,45 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
           {evaluation.needs.map((need) => (
             <li key={need.need} className="grid items-baseline gap-x-6 gap-y-1 text-sm @sentence:grid-cols-[13rem_minmax(0,1fr)_auto]">
               <span className="font-semibold">{need.need}{need.importance === "must" && <span className="block text-xs font-normal text-quiet">Must have</span>}</span>
-              <span>{need.proof ?? <span className="text-quiet">Nothing in your CV proves this.</span>}</span>
-              <span className={`text-xs font-medium @sentence:text-right ${need.match === "none" && need.importance === "must" ? "text-careful" : MATCH[need.match].tone}`}>{MATCH[need.match].word}</span>
+              <span>{need.proof ?? <span className={need.importance === "must" ? "text-careful" : "text-quiet"}>Nothing in your CV shows this.</span>}</span>
+              {(need.proof || need.match !== "none") && <span className={`text-xs font-medium @sentence:text-right ${MATCH[need.match].tone}`}>{MATCH[need.match].word}</span>}
             </li>
           ))}
         </ul>
-        {!kit?.cv && /^(ready|looked)$/.test(application.stage) && evaluation.needs.some(({ match }) => match === "none") && <p className="mt-3 text-sm text-quiet">Have you done any of what is not shown? <Link href="/you#add" className="link">Tell me about it</Link></p>}
+        {!kit?.cv && /^(ready|looked)$/.test(application.stage) && evaluation.needs.some(({ match }) => match === "none") && <p className="mt-3 text-sm text-quiet">Have you done any of what your CV does not show? <Link href="/you#add" className="link">Tell me about it</Link></p>}
       </div>
-      {evaluation.gaps.length > 0 && (
-        <div>
-          <h3 className="font-semibold">What they may ask you about</h3>
-          <dl className="mt-3 space-y-4">
-            {evaluation.gaps.map((gap) => <div key={gap.gap}><dt className="font-semibold">{gap.gap}</dt><dd>{gap.answer}</dd></div>)}
-          </dl>
-        </div>
-      )}
+      {permission(evaluation) && <div><h3 className="font-semibold">Can you work there?</h3><p className="mt-3">{permission(evaluation)}</p></div>}
       <div>
         <h3 className="font-semibold">Pay</h3>
-        <p className="mt-1">{evaluation.pay.stated ? `The post says ${evaluation.pay.stated.replace(/\.$/, "")}.` : "The post gives no pay."} {evaluation.pay.market}</p>
+        <p className="mt-3">{evaluation.pay.stated ? `The post says ${evaluation.pay.stated.replace(/\.$/, "")}.` : "The post gives no pay."} {evaluation.pay.market}</p>
         {evaluation.pay.more && <p className="mt-2">What I found is more than you planned to ask for, so I leave any question about pay on their form to you.</p>}
         {pay && <div className="mt-4">{pay}</div>}
       </div>
-      <div className="grid gap-x-10 gap-y-6 @sentence:grid-cols-2">
-        <div><h3 className="font-semibold">Ask before you spend time on it</h3><ul className="rows text-sm">{evaluation.ask_first.map((ask) => <li key={ask}>{ask}</li>)}</ul></div>
-        {permission(evaluation) && <div><h3 className="font-semibold">Can you work there?</h3><p className="mt-1 text-sm">{permission(evaluation)}</p></div>}
-        <div><h3 className="font-semibold">Your level</h3><p className="mt-1 text-sm">{evaluation.level_plan}</p></div>
-        <div><h3 className="font-semibold">What could go wrong</h3><ul className="rows text-sm">{evaluation.risks.map((risk) => <li key={risk}>{risk}</li>)}</ul></div>
-        <div><h3 className="font-semibold">Is it real?</h3><p className="mt-1 text-sm">{real(evaluation, application.url)}</p><ul className="rows text-sm">{evaluation.legitimacy.signals.map((sign) => <li key={sign}>{sign}</li>)}</ul></div>
-      </div>
       <div>
+        <details className="border-t border-line">
+          <summary className="py-3 font-semibold">The rest of what I found</summary>
+          <div className="space-y-10 pb-6 pt-1">
+            {evaluation.gaps.length > 0 && (
+              <div>
+                <h3 className="font-semibold">What they may ask you about</h3>
+                <dl className="mt-3 space-y-4">
+                  {evaluation.gaps.map((gap) => <div key={gap.gap}><dt className="font-semibold">{gap.gap}</dt><dd>{gap.answer}</dd></div>)}
+                </dl>
+              </div>
+            )}
+            <div className="grid gap-x-10 gap-y-6 @sentence:grid-cols-2">
+              <div><h3 className="font-semibold">Ask before you spend time on it</h3><ul className="rows text-sm">{(evaluation.ask_first ?? []).map((ask) => <li key={ask}>{ask}</li>)}</ul></div>
+              <div><h3 className="font-semibold">Your level</h3><p className="mt-3 text-sm">{evaluation.level_plan}</p></div>
+              <div><h3 className="font-semibold">What could go wrong</h3><ul className="rows text-sm">{evaluation.risks.map((risk) => <li key={risk}>{risk}</li>)}</ul></div>
+              <div><h3 className="font-semibold">Is it real?</h3><p className="mt-3 text-sm">{real(evaluation, application.url)}</p>{evaluation.legitimacy.tier !== "High Confidence" && <ul className="rows text-sm">{evaluation.legitimacy.signals.map((sign) => <li key={sign}>{sign}</li>)}</ul>}</div>
+            </div>
+          </div>
+        </details>
         {pages.length > 0 && <details className="border-t border-line"><summary className="py-3 font-semibold">Where I found what I say about them</summary><ul className="pb-4 text-sm">{pages.map((href) => <li key={href}><a href={href} target="_blank" rel="noreferrer" className="block truncate py-1 text-link max-md:py-3 underline-offset-4 hover:underline">{href.replace(/^https?:\/\/(www\.)?/, "")}</a></li>)}</ul></details>}
         {saved}
       </div>
       <p className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold text-link">
-        <Link href={`/companies?company=${encodeURIComponent(application.company)}`} className="link min-w-0 content-center max-md:min-h-11">{people.length ? `More about ${application.company}, and ${people.length} ${people.length === 1 ? "person" : "people"} there` : `More about ${application.company}`}</Link>
+        <Link href={`/companies?company=${encodeURIComponent(application.company)}`} className="link min-w-0 content-center finger:min-h-11">{people.length ? `More about ${application.company}, and ${people.length} ${people.length === 1 ? "person" : "people"} there` : `More about ${application.company}`}</Link>
       </p>
     </div>
   );

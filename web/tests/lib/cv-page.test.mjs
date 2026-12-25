@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { addAfter, byFacts, joinWithPrevious, lineSaying, moveItem, removeItem, splitBullet, withEdits } from "../../src/lib/cv-page/edits.mjs";
 import { historyOf, namedIn, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
-import { paperHtml, runsOf, splitLine, toHtml, toMarkdown, toggleBold } from "../../src/lib/cv-page/paper.mjs";
+import { paperHtml, paperText, runsOf, splitLine, toHtml, toMarkdown, toggleBold } from "../../src/lib/cv-page/paper.mjs";
 import { inWords } from "../../src/lib/cv-page/problems.mjs";
 import { normalizeTextForATS } from "../../../engine/generate-pdf.mjs";
 
@@ -41,6 +41,11 @@ test("the page in the editor is the page that prints", (t) => {
     .replace(/<span data-path="skills\.\d+\.category">(.*?)<\/span>:<\/span>/g, "$1:</span>").replace(/<span data-path="skills\.\d+\.items">(.*?)<\/span><\/div>/g, "$1</div>")
     .replace(/ data-(?:path|item|fact)="[^"]*"/g, "");
   assert.equal(flat(ours), flat(body));
+});
+
+test("the page as text has every word of it, a line for each bullet, and no markup", () => {
+  const cv = { candidate: { name: "Tara Quill", title: "Backend engineer", email: "tara@example.com" }, experience: [{ company: "Lumen & Co", role: "Engineer", dates: "2022 - Now", bullets: ["Cut **search to 600 ms**", "Built the [cache](https://x.example)"] }], skills: [{ category: "Languages", items: "Go | SQL" }] };
+  assert.equal(paperText(cv), "Tara Quill\nBackend engineer\ntara@example.com\n\nWork Experience\nEngineer Lumen & Co\n2022 - Now\n- Cut search to 600 ms\n- Built the cache\n\nSkills\nLanguages: Go | SQL");
 });
 
 test("a line survives being shown and read back", () => {

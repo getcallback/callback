@@ -17,7 +17,7 @@ function howSure({ sure, say, post, fixed, total, currency }: PayTalk, company: 
     case "post": return `The post itself says ${post!.say}.`;
     case "good": return `I am fairly sure. More than one source says what ${company} pays for this, and they agree.`;
     case "some": return `I am partly sure. What I found is about ${company}, but ${(fixed ?? total)?.apart ? "the sources do not agree" : "it is one source"}.`;
-    case "similar": return `This is a guess. I found nothing on ${company}, only what similar jobs pay.`;
+    case "similar": return `This is a guess. I found no pay for this job at ${company}, only what similar jobs pay.`;
     case "mixed": return `I found no ${currency === "INR" ? "fixed pay" : "base salary"} I could check, only the number below, so this is what you told me you want.`;
     default: return `I found no number I could check${say ? ", so this is what you told me you want" : ""}.`;
   }
@@ -36,8 +36,8 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
     {work?.status === "waiting" && <Note title={work.error!} action={<SwitchAccount />}>I will look when it is back.</Note>}
   </>;
   const said = named?.trim().replace(/[.,;]+$/, "");
-  // What they say on a call is the figure they gave. An answer in many words has none to repeat.
-  const wants = said && said.length <= 60 ? `I am looking for ${said}.` : null;
+  // What they say on a call is the figure they gave. An answer that is a sentence of its own has none to repeat.
+  const wants = said && said.length <= 60 && !/\b(?:i|my|we|is|am|are|would|want|looking)\b/i.test(said) ? `I am looking for ${said}.` : null;
   const sentence = said ? wants && `${wants} Does that fit your budget for this role?` : talk.sentence;
   const nowLine = said ? talk.now_line && wants && `I would rather talk about what this role is worth. ${wants}` : talk.now_line;
   const told = said && <Note title={`You told ${company} ${said}.`}>I use that figure in every letter and practice for them, and never a lower one.</Note>;

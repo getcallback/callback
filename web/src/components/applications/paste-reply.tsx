@@ -38,10 +38,11 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
   const [opening, setOpening] = useState(false);
   const [over, setOver] = useState(false);
   const file = useRef<HTMLInputElement>(null);
-  // They wait at this box, and what I make of the message stands at the top of the page.
+  // They wait at the top of the page, where what I make of the message comes. When I could not read it, the reason stands at this box.
+  const form = useRef<HTMLFormElement>(null);
   const before = useRef(work?.status);
   useEffect(() => {
-    if (n && before.current === "running" && work?.status === "done") document.getElementById("next")?.scrollIntoView({ block: "center" });
+    if (n && before.current === "running" && work?.status === "failed") form.current?.scrollIntoView({ block: "center" });
     before.current = work?.status;
   }, [n, work?.status]);
   const busy = opening || work?.status === "queued" || work?.status === "running";
@@ -80,6 +81,7 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
     }
     const wrong = await askAgent("reply", to, `${company ?? applications.find((entry) => entry.n === to)?.company ?? them.company.trim()}: read what they wrote`, { text });
     setProblem(wrong);
+    if (!wrong && n) scrollTo(0, 0);
     if (wrong || n) return;
     // The page I send them to keeps their words until I have read them.
     localStorage.setItem(draftKey(`wrote-${to}`), text);
@@ -89,7 +91,7 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
   // The ones it may be about come first, and the rest stay in reach.
   const choices = asked && [...applications].sort((a, b) => Number(asked.includes(b.n)) - Number(asked.includes(a.n)));
   return (
-    <form onSubmit={read} className="space-y-4" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files[0]); }}>
+    <form ref={form} onSubmit={read} className="space-y-4" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files[0]); }}>
       <Field label={known ? `What ${company ?? "they"} wrote` : `Did ${company ?? "a company"} write to you?`} hint="Paste the email or message, or drop its file here. I will say what it means, keep the dates and write your answer.">
         <Textarea value={text} maxLength={LONGEST} readOnly={busy} onChange={(e) => { setText(e.target.value); setAsked(null); setProblem(null); }} className={cn("field-sizing-content max-h-64 min-h-24 read-only:bg-fill", over && "border-accent")} />
       </Field>

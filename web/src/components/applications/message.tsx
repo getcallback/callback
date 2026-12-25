@@ -73,7 +73,7 @@ export function SentToday({ application }: { application: Application }) {
 }
 
 /** Ask for a message. With `purpose` I have chosen why; without it they choose, before applying. `until`: the day to ask for, which they can change. `main`: nothing else on the page is more pressing. */
-export function Write({ n, company, purpose, people, received = "", until, main = !until }: { n: string; company: string; purpose?: string; people: Person[]; received?: string; until?: string; main?: boolean }) {
+export function Write({ n, company, purpose, people, received = "", until, main = true }: { n: string; company: string; purpose?: string; people: Person[]; received?: string; until?: string; main?: boolean }) {
   const [chosen, setWhy] = useState<string | null>(null);
   const [channel, setChannel] = useState<string>("Email");
   // The company page links here with the person picked.

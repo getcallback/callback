@@ -8,10 +8,10 @@ export type Question = {
   follows?: boolean;
   /** I know it from an earlier answer or their CV, so I do not ask it. */
   known: boolean;
-  answered: boolean; /** When. */ at: string | null; picked: string[]; said: string; words: string; pending: boolean; problem: string | null; /** Their Claude account ran out, and I read it by myself when it is back. */ limit: boolean;
+  answered: boolean; /** When. */ at: string | null; picked: string[]; said: string; words: string; pending: boolean; problem: string | null; /** Claude is away, and I read it by myself when it is back. */ limit: boolean; /** Trying again cannot help. */ final: boolean;
 };
 /** `more`: what they gave me is too little to work from, so trying again would not help. */
-export type Stopped = { limit: boolean; more?: boolean; message: string };
+export type Stopped = { limit: boolean; more?: boolean; /** Neither would it for another reason. */ final?: boolean; message: string };
 /** How far the search for the first job is, in true numbers. */
 export type Look = { stage: string | null; found: number; chosen: number; read: number; good: number;
   /** The boards I have checked, how many jobs they list, and how much of the biggest one is here. */ boards: { done: number; all: number; seen: number; mb: number } | null;
@@ -24,9 +24,9 @@ export type First = { id: string; ready: boolean; /** Good, but its CV is not fi
 
 export type Meeting = {
   moment: "reading" | "introduction" | "talk" | "plan" | "job"; file: string | null; /** They have no CV, and said what they did. */ told: boolean; count: number; copied: boolean; introduced: boolean; reading: boolean; problem: Stopped | null;
-  cv: { markdown: string; check: string[] } | null; intro: { text: string; proof: string; unsure: { what: string; quote: string | null }[] } | null;
-  questions: Question[]; facts: { contact: { full_name: string; email: string; phone: string }; country: string; years: number | null; /** How many of them were a doctorate. Null without one. */ doctorate: number | null; current: string; /** The days before they can start, or from when they can, in their own words. */ notice: number | null; start: string };
-  missing: string[]; market: string | null; look: Look; first: First | null; nothing: boolean;
+  cv: { markdown: string; /** What I say when I leave their street out. */ street: string | null } | null; intro: { text: string; proof: string; /** What I could not work out. */ unsure: string[] } | null;
+  questions: Question[]; facts: { contact: { full_name: string; email: string; phone: string }; country: string; years: number | null; /** How many of them were a doctorate. Null without one. */ doctorate: number | null; current: string };
+  missing: string[]; look: Look; first: First | null; nothing: boolean;
 };
 /** `found`: there is a CV here from before. */
 export type View = Meeting | { moment: "settled" | "cv"; found: boolean };

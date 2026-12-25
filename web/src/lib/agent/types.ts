@@ -65,7 +65,7 @@ export type Company = {
 
 export type Work = {
   id: string; kind: string; subject: string; label: string; status: "queued" | "running" | "waiting" | "done" | "failed"; step: string | null;
-  addedAt: string; startedAt?: string; endedAt?: string; /** Why it failed, or what it waits for. */ error?: string | null; /** They stopped it themselves. */ stopped?: boolean; /** They have opened what came of it. */ seen?: boolean; resets?: string | null; result?: Record<string, unknown> | null;
+  addedAt: string; startedAt?: string; endedAt?: string; /** Why it failed, or what it waits for. */ error?: string | null; /** They stopped it themselves. */ stopped?: boolean; /** It failed, and trying again cannot help. */ final?: boolean; /** They have opened what came of it. */ seen?: boolean; resets?: string | null; result?: Record<string, unknown> | null;
   /** What was asked for, as it was sent. */ input?: { wish?: string; said?: string; auto?: boolean } | null;
 };
 
@@ -81,6 +81,10 @@ export type Application = {
   yours: boolean;
   /** The study said to wait or to skip it. */
   doubt: boolean;
+  /** The full study said to leave this one. */
+  skip?: boolean;
+  /** They took the interview off and named no new day. */
+  off?: boolean;
   /** It fits, and `question` is worth asking before they spend time on it. */
   check: boolean;
   /** A line on its CV is not true: I am writing it again, or I could not. */
@@ -122,7 +126,7 @@ export type Application = {
   /** An offer I have read: its pay, how many promises it does not repeat, and what changed since the version before. */
   offer: { figures: OfferFigures; not_written: number; changes: { what: string; why: string; state: string }[] | null } | null;
   /** The day they want an answer to the offer, from it or from the message that came with it. */
-  answer_by: string | null;
+  answer_by: string | null; /** The hour of that day, when they named one. */ answer_at: string | null;
 };
 
 type Quoted = { quote: string };
@@ -150,9 +154,9 @@ export type Message = { subject: string | null; body: string; doubts?: string[];
 export type Reply = {
   at: string; text: string; from: string | null; kind: "interview" | "test" | "offer" | "rejection" | "question" | "receipt" | "other"; /** Not on one read before I looked for it. */ scam?: boolean; /** Somebody else wrote it in their name. */ posed?: boolean; status: string | null; meaning: string; quote: string;
   interview: Interview | null; test: { what: string; hand_in: string | null; on: string | null; at: string | null } | null;
-  hear_by: string | null; answer_by?: string | null; asks: string[]; /** What in it goes against their limits, in sentences. */ against?: string[]; answer: boolean; clash: string | null; kept: string | null;
+  hear_by: string | null; answer_by?: string | null; answer_at?: string | null; asks: string[]; /** What in it goes against their limits, in sentences. */ against?: string[]; answer: boolean; clash: string | null; kept: string | null;
 };
-export type Interview = { on: string | null; at: string | null; starts: string | null; minutes: number | null; link: string | null; round: string | null; round_name: string | null; with: string[]; notes: string[] };
+export type Interview = { on: string | null; at: string | null; starts: string | null; minutes: number | null; link: string | null; round: string | null; round_name: string | null; with: string[]; notes: string[]; /** They took it off and named no new day. */ off?: boolean };
 type TestPlan = { win: string; steps: { do: string; minutes: number }[]; leave_out: string[]; ask_first: string[]; explain: string[] };
 
 /** Their finished test against the task. `where`: the folder or address I read, `left`: what I did not read, `skipped`: lines of the task nothing here stands on. */
@@ -193,7 +197,6 @@ export type Kit = {
   signs?: Signs;
   offer?: {
     at?: string; text: string; promised: { promise: string; state: string; note: string }[]; summary: string;
-    pay: { currency: string | null; fixed: number | null; variable: number | null; joining: number | null; benefits: number | null; equity: string | null; notes: string };
     clauses: { about: string; says: string; quote: string }[]; questions_for_them: string[]; lawyer_questions: string[]; reply: string; /** What else the reply asks for. Not on one read before I listed it. */ settle?: { what: string; why: string }[];
     /** The reply with their other offer as a reason, once they agreed to it. */ lever?: Reason & { reply: string };
   };
@@ -208,7 +211,7 @@ export type Reason = { n: string; company: string; better: string | null };
 /** Something only they can say. `otherwise` is what I do until they do. */
 export type Question = {
   id: string; kind: string; what: string; why: string; quote?: string; otherwise: string; company: string; href: string; link?: string;
-  choices: { value: string; say: string; /** The one I would pick. */ best?: boolean; words?: { label: string } }[]; words: { label: string; type: "text" | "date"; /** What I already found, for them to confirm. */ value?: string } | null; answer?: QuestionAnswer | null;
+  choices: { value: string; say: string; /** This answer is a place to go. */ href?: string; /** The one I would pick. */ best?: boolean; words?: { label: string } }[]; words: { label: string; type: "text" | "date"; /** What I already found, for them to confirm. */ value?: string } | null; answer?: QuestionAnswer | null;
   /** Proposed from what they do, and the rule it becomes. */
   learned?: boolean; rule?: string;
 };
@@ -238,6 +241,6 @@ export type Settling = {
   done: string[]; letters: { id: string; to: string; name: string; subject: string | null; note: string; body: string }[]; papers: { id: string; when: "old" | "before" | "new"; what: string; why: string; link: RuleLink }[]; careful: { what: string; link: RuleLink }[]; checked: string | null; interviews: number; plan: FirstDays | null;
 };
 
-export type ProfileField = { key: string; name: string; text: string; note: string | null; count: number; doubts: string[]; most?: number; sure?: boolean; source?: string; state: "new" | "copied" | "changed"; on: string | null };
+export type ProfileField = { key: string; name: string; text: string; note: string | null; count: number; doubts: string[]; most?: number; state: "new" | "copied" | "changed"; on: string | null };
 /** Their profiles on other sites. `behind`: the CV has changed since I wrote them. `again`: how many texts they pasted that have changed. */
 export type Profiles = { at: string; checked: string; changes: string[]; behind: boolean; again: number; sites: { id: string; name: string; open: string; fields: ProfileField[]; seen: { says: string; source: string | null } | null }[] };

@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { useRouter } from "@/lib/use-router";
 import { ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { statusName } from "@/lib/statuses.mjs";
 import { useAddress } from "@/lib/use-address";
 import { useOnce } from "@/lib/use-once";
 import { useTitle } from "@/lib/use-title";
@@ -18,12 +19,13 @@ import { PlanFilePane, StoryPane } from "./story-pane";
 import { startPractice } from "./start";
 import { Button } from "@/components/ui/button";
 import { Filter } from "@/components/ui/field";
-import { BACK } from "@/components/ui/head";
+import { BACK } from "@/components/ui/back";
 import { Tile } from "@/components/ui/tile";
 import { backTo, readOn, TWO_PANES, walkRows } from "@/components/ui/pick-list";
 import { Tabs } from "@/components/ui/tabs";
 
 type Row = { key: string; tile?: string; title: string; sub: string; side?: string };
+/** One with no rows and nothing to say about that is not shown. */
 type Group = { title: string; rows: Row[]; empty?: string; tracks?: boolean };
 type View = "practise" | "past" | "stories";
 
@@ -50,34 +52,35 @@ type InterviewsData = { rounds: RoundSet; tracks: Tracks; jobs: JobRow[]; past: 
 
 function groupsOf(view: View, { rounds, jobs: all, past, stories, plan }: Omit<InterviewsData, "tracks">): Group[] {
   const jobs = all.filter((job) => !job.closed);
-  const jobRow = (job: JobRow): Row => ({ key: `job-${job.n}`, tile: job.company, title: job.title, sub: job.company, side: job.date ? callWords(job.date, job.time) : job.booked ? job.status : undefined });
+  const stopped = (n: string | null) => past.filter((entry) => entry.kind === "practice" && !entry.done && entry.n === n);
+  const jobRow = (job: JobRow): Row => ({ key: `job-${job.n}`, tile: job.company, title: job.title, sub: job.company, side: job.date ? callWords(job.date, job.time) : job.booked ? statusName(job.status) : stopped(job.n).length ? "Continue" : undefined });
   if (view === "past") {
     const row = (entry: PastRow): Row => ({
-      key: `past-${entry.id}`, title: entry.title, sub: [entry.company ?? "No particular job", dayWords(entry.at)].join(", "),
+      key: `past-${entry.id}`, title: entry.title, sub: [entry.company, dayWords(entry.at)].filter(Boolean).join(", "),
       side: !entry.done ? (entry.kind === "real" ? "Not read yet" : "Not finished") : entry.kind === "real" ? undefined : roundWords(entry),
     });
     return [
-      { title: "A real interview", rows: [{ key: "real", title: "Go over what they asked", sub: "Tell me how it went. I will find the gaps." }, ...past.filter((p) => p.kind === "real").map(row)] },
+      { title: "Real interviews", rows: [{ key: "real", title: "Go over what they asked", sub: "Tell me how it went. I will find the gaps." }, ...past.filter((p) => p.kind === "real").map(row)] },
       { title: "Practice", rows: past.filter((p) => p.kind === "practice").map(row), empty: "Rounds you practise show here, with what to work on." },
     ];
   }
   if (view === "stories") {
     return [
-      { title: "Your stories", empty: "No stories yet. When you tell a good one in practice, I will offer to keep it here.",
-        rows: stories.map((s) => ({ key: `story-${s.title}`, title: s.title, sub: s.theme || s.tags.join(", "), side: [s.situation, s.task, s.action, s.result, s.reflection].some(isMissing) ? "Unfinished" : undefined })) },
+      { title: "Your stories", rows: stories.length
+        ? stories.map((s) => ({ key: `story-${s.title}`, title: s.title, sub: s.theme || s.tags.join(", "), side: [s.situation, s.task, s.action, s.result, s.reflection].some(isMissing) ? "Unfinished" : undefined }))
+        : [{ key: "round-behaviour", title: "Practise telling one", sub: "When it is a good one, I offer to keep it here." }] },
       ...(plan ? [{ title: "Your plan", rows: [{ key: "plan", title: "Practice plan", sub: "Your weeks, design prompts and pay lines" }] }] : []),
     ];
   }
   return [
-    { title: "Coming up", rows: jobs.filter((job) => job.booked).map(jobRow), empty: "Nothing booked. When an application moves to Interview, it shows here." },
-    { title: "By round, for any job in", tracks: true, rows: rounds.likely.map((round) => {
-      const tries = past.filter((entry) => entry.kind === "practice" && entry.round === round.id);
-      const last = tries.find((entry) => entry.done);
+    { title: "Coming up", rows: jobs.filter((job) => job.booked).map(jobRow) },
+    { title: "Common rounds", tracks: true, rows: rounds.likely.map((round) => {
+      const last = past.find((entry) => entry.kind === "practice" && entry.round === round.id && entry.done);
       // An interview they have booked says itself which round to start with, and it can be another one.
       const first = round.id === rounds.start.id && !jobs.some((job) => job.booked);
-      return { key: `round-${round.id}`, title: round.name, sub: `About ${round.minutes} minutes`, side: tries.some((entry) => !entry.done) ? "Continue" : first ? "Start here" : last ? `Last time ${roundWords(last).toLowerCase()}` : undefined };
+      return { key: `round-${round.id}`, title: round.name, sub: `About ${round.minutes} minutes`, side: stopped(null).some((entry) => entry.round === round.id) ? "Continue" : first ? "Start here" : last ? `Last time ${roundWords(last).toLowerCase()}` : undefined };
     }) },
-    { title: "For a job", rows: jobs.filter((job) => !job.booked).map(jobRow), empty: "Applications you start show here, with the questions each company is likely to ask." },
+    { title: "Your applications", rows: jobs.filter((job) => !job.booked).map(jobRow) },
   ];
 }
 
@@ -93,7 +96,7 @@ export function InterviewsScreen(data: InterviewsData) {
   // A round that is not likely for this work is one press away, and shows by itself when a link opens it.
   const [open, setAll] = useState(false);
   const all = open || rounds.others.some((round) => `round-${round.id}` === picked);
-  const groups = useMemo(() => groupsOf(view, { rounds: all ? { ...rounds, likely: [...rounds.likely, ...rounds.others.filter((round) => round.id !== "full")] as RoundSet["likely"] } : rounds, jobs, past, stories, plan }), [view, rounds, all, jobs, past, stories, plan]);
+  const groups = useMemo(() => groupsOf(view, { rounds: all ? { ...rounds, likely: [...rounds.likely, ...rounds.others.filter((round) => round.id !== "full")] as RoundSet["likely"] } : rounds, jobs, past, stories, plan }).filter((group) => group.rows.length > 0 || group.empty), [view, rounds, all, jobs, past, stories, plan]);
   const rows = groups.flatMap((group) => group.rows);
   // A closed application has no row here, and still opens from its own page.
   // With nothing picked, open the newest thing on a wide screen: a past round before the form for a new one.
@@ -145,13 +148,15 @@ export function InterviewsScreen(data: InterviewsData) {
                           readOn(event, pane.current!);
                           pick(row.key);
                         }}
-                        className={cn("row flex items-center gap-3", on && "max-lg:not-hover:bg-transparent")}
+                        className={cn("row flex gap-3", on && "max-lg:not-hover:bg-transparent")}
                       >
                         {row.tile && <Tile name={row.tile} />}
-                        <span className="grid min-w-0 flex-1 grid-cols-ends items-baseline gap-x-4">
+                        <span className="min-w-0 flex-1">
                           <span className="line-clamp-2 text-sm font-medium">{row.title}</span>
-                          <span className="text-xs text-quiet">{row.side}</span>
-                          <span className="truncate text-xs text-quiet">{row.sub}</span>
+                          <span className="flex justify-between gap-x-4 text-xs text-quiet">
+                            <span className="min-w-0 truncate">{row.sub}</span>
+                            <span className="shrink-0">{row.side}</span>
+                          </span>
                         </span>
                       </a>
                     </li>
@@ -165,15 +170,15 @@ export function InterviewsScreen(data: InterviewsData) {
       </div>
       <div ref={pane} className={cn("relative min-h-0", !picked && "max-lg:hidden")}>
         {picked && (
-          <div className="page-edge page-top lg:hidden"><button type="button" onClick={() => { pick(null); backTo(list.current!, picked); }} className={BACK}><ArrowLeft aria-hidden className="size-4" /> All interviews</button></div>
+          <div className="page-edge page-top lg:hidden"><button type="button" onClick={() => { pick(null); backTo(list.current!, picked); }} className={BACK}><ArrowLeft aria-hidden className="size-4" /> Interviews</button></div>
         )}
-        {round && <RoundPane key={round.id} round={round} jobs={jobs.filter((job) => !job.closed)} past={past} problem={problem} onStart={start} onPick={pick} />}
+        {round && <RoundPane key={round.id} round={round} past={past} problem={problem} onStart={start} onPick={pick} />}
         {kind === "job" && <JobPane key={value} n={value} row={jobs.find((job) => job.n === value)} past={past.filter((entry) => entry.n === value)} tracks={tracks} problem={problem} onStart={start} onDebrief={() => change({ ...NOTHING, open: "real", job: value })} />}
         {kind === "past" && <PastPane key={value} id={value} name={past.find((entry) => entry.id === value)?.title ?? null} onGone={() => reopen({ view: "past" })} />}
         {chosen === "real" && <RealForm rounds={every} jobs={jobs} job={address.get("job")} />}
         {story && <StoryPane key={story.title} story={story} problem={problem} onStart={() => start("behaviour", null, { story: story.title })} onMoved={(title) => reopen(title ? { story: title } : { view: "stories" })} />}
         {chosen === "plan" && <PlanFilePane plan={plan} />}
-        {!chosen && <p className="grid h-full place-items-center px-5 text-sm text-quiet max-lg:py-10">{lost ? "This story is not in your list any more. It has been renamed or deleted." : "Nothing to read here yet."}</p>}
+        {lost && <p className="grid h-full place-items-center px-5 text-sm text-quiet max-lg:py-10">This story is not in your list any more. It has been renamed or deleted.</p>}
       </div>
     </div>
   );

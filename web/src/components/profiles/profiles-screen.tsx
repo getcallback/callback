@@ -10,7 +10,7 @@ import { askAgent, useNewer, useWorkItem } from "@/components/job-list/use-work"
 import { SwitchAccount } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
-import { Section } from "@/components/ui/page";
+import { Fold } from "@/components/ui/fold";
 import { send } from "@/components/you/post";
 import type { ProfileField, Profiles } from "@/lib/agent/types";
 import { copyText } from "@/lib/copy";
@@ -32,7 +32,7 @@ export function ProfilesScreen({ at, profiles, hasCv }: { at: string; profiles: 
     {status === "waiting" && <Note title={work!.error!} action={<SwitchAccount />}>I will write them when it is back.</Note>}
   </>;
   if (!hasCv) return <p>I write these from your approved CV, and you do not have one yet. <Link href="/you" className="link">Make your CV first</Link></p>;
-  if (!profiles) return <div className="max-w-reading space-y-4">{wrong}<p>I will write each text to fit the space the site gives it. Nothing goes in that is not on your CV, and nothing says you are looking for a job. It takes about two minutes.</p>{button("Write my profiles")}</div>;
+  if (!profiles) return <div className="max-w-reading space-y-4">{wrong}<p>I will write each text to fit the space the site gives it. Nothing goes in that is not on your CV, and nothing says you are looking for a job. It takes less than a minute.</p>{button("Write my profiles")}</div>;
   const { changes, behind, again, sites } = profiles;
   return (
     <>
@@ -41,20 +41,22 @@ export function ProfilesScreen({ at, profiles, hasCv }: { at: string; profiles: 
         {behind && <Note title="Your CV has changed since I wrote these." action={button("Update them")}>{changes.join(". ")}.</Note>}
         {!behind && again > 0 && <Note title={again === 1 ? "One text you pasted has changed." : `${again} texts you pasted have changed.`}>{changes.length > 0 && `${changes.join(". ")}. `}Look for &ldquo;Paste it again&rdquo; below.</Note>}
       </div>
-      {sites.map(({ id, name, open, fields, seen }) => (
-        <Section key={id} id={id} title={name} action={<a href={open} target="_blank" rel="noreferrer" className="flex min-h-11 items-center gap-1 link text-sm">Open {name} <ArrowUpRight aria-hidden className="size-4" /></a>}>
-          <div className="max-w-reading">
+      <div className="mb-6 max-w-reading">{sites.map(({ id, name, open, fields, seen }, i) => {
+        const [copied, changed] = ["copied", "changed"].map((state) => fields.filter((field) => field.state === state).length);
+        return (
+          <Fold key={id} id={id} open={again ? changed > 0 : i === 0} title={<h2>{name}</h2>} side={changed ? `${changed} to paste again` : copied ? `${copied} of ${fields.length} copied` : fields.length === 1 ? "1 text" : `${fields.length} texts`}>
+            <a href={open} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 link text-sm">Open {name} <ArrowUpRight aria-hidden className="size-4" /></a>
             {seen && <p className="mb-3 text-sm text-quiet">{seen.says}{seen.source && <> <a href={seen.source} target="_blank" rel="noreferrer" className="link">Their page on this</a></>}</p>}
             <ul className="rows border-y border-line">{fields.map((field) => <Text key={field.key} field={field} />)}</ul>
-          </div>
-        </Section>
-      ))}
-      <p className="max-w-reading text-sm text-quiet">I checked the limits {onDay(profiles.checked)}. A site can change them without saying.</p>
+          </Fold>
+        );
+      })}</div>
+      <p className="max-w-reading text-sm text-quiet">I checked the limits {onDay(profiles.checked)}. Where a site does not give its own, I took it from a guide.</p>
     </>
   );
 }
 
-function Text({ field: { key, name, text, note, count, most, sure, source, state, on, doubts } }: { field: ProfileField }) {
+function Text({ field: { key, name, text, note, count, most, state, on, doubts } }: { field: ProfileField }) {
   const router = useRouter();
   const [copied, setCopied] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -74,7 +76,7 @@ function Text({ field: { key, name, text, note, count, most, sure, source, state
         <div className="min-w-0">
           <h3 className="break-words font-semibold">{name}</h3>
           <p className="text-sm text-quiet">
-            {most ? <>{count.toLocaleString("en-IN")} of {most.toLocaleString("en-IN")} characters{!sure && source && <>, a limit I only found in <a href={source} target="_blank" rel="noreferrer" className="link">a guide</a></>}</> : note ? null : `${count.toLocaleString("en-IN")} characters`}
+            {most ? <>{count.toLocaleString("en-IN")} of {most.toLocaleString("en-IN")} characters</> : note ? null : `${count.toLocaleString("en-IN")} characters`}
             {state === "copied" && <>{(most || !note) && ". "}You copied it {onDay(on!)}.</>}
           </p>
           {state === "changed" && <p className="text-sm font-medium text-careful">Paste it again. It changed since you copied it {onDay(on!)}.</p>}

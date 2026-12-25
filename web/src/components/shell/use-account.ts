@@ -17,17 +17,22 @@ export async function askAccount(): Promise<Account> {
 }
 export const askWho = () => void askAccount().catch(() => {}); // the app is restarting, and the next look finds it again
 
+/** They may have signed in from Terminal a moment ago. */
+const cameBack = () => { if (!account?.email) askWho(); };
+
 function subscribe(tell: () => void) {
   listeners.add(tell);
   if (!timer) {
     askWho();
     timer = setInterval(askWho, 5 * 60_000);
+    window.addEventListener("focus", cameBack);
   }
   return () => {
     listeners.delete(tell);
     if (listeners.size || !timer) return;
     clearInterval(timer);
     timer = null;
+    window.removeEventListener("focus", cameBack);
   };
 }
 

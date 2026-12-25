@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byQuestion, clock, dayWords, gradeWords, isMissing, isNear, lastDay, noStop, openTitle, scoreWords, starterOf, testsWords, timeWords, trend } from '../../src/lib/interviews/words.mjs';
+import { byQuestion, clock, dayWords, dueRound, gradeWords, isMissing, isNear, lastDay, noStop, openTitle, scoreWords, starterOf, testsWords, timeWords, trend } from '../../src/lib/interviews/words.mjs';
 
 test('a score reads as one plain word', () => {
   assert.deepEqual([4, 3.9, 3, 2.9, 2.2, 2.1].map(scoreWords), ['Strong', 'Good', 'Good', 'Fair', 'Fair', 'Weak']);
@@ -56,6 +56,16 @@ test('the editor starts with the function they are asked to write, and never wit
   assert.equal(starterOf('function slowest(times, k) {}\n\nslowest([3, 4], 1)  ->  [4]'), 'function slowest(times, k) {}');
   assert.equal(starterOf('orders\nid | total\n1 | 20'), '');
   assert.equal(starterOf(''), '');
+});
+
+test('the round to start with is the one the plan has for today, until it is done', () => {
+  const plan = { days: [{ date: '2026-03-02', tasks: [{ round: null }, { round: 'pay' }, { round: 'manager' }] }, { date: '2026-03-03', tasks: [{ round: 'depth' }] }] };
+  const tried = (round, done, at = '2026-03-02') => ({ kind: 'practice', round, at, done });
+  assert.equal(dueRound(plan, [tried('pay', false), tried('pay', true, '2026-03-01')], '2026-03-02'), 'pay');
+  assert.equal(dueRound(plan, [tried('pay', true)], '2026-03-02'), 'manager');
+  assert.equal(dueRound(plan, [tried('pay', true), tried('manager', true)], '2026-03-02'), null);
+  assert.equal(dueRound(plan, [], '2026-03-04'), null);
+  assert.equal(dueRound(null, [], '2026-03-02'), null);
 });
 
 test('the title of the page names what is open, so two tabs and the way back can be told apart', () => {

@@ -6,7 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { say } from "@/lib/keep-focus";
 import { Fit } from "./fit";
-import { BACK } from "./head";
+import { BACK } from "./back";
 import { Tile } from "./tile";
 
 /** A list beside a reading pane, each scrolling by itself inside the sheet. */
@@ -52,7 +52,7 @@ export function PickList<Row extends { id: string }>({ alone, label, asked = "",
   label: string;
   /** What they narrow the list by. A screen reader hears how many are left when it changes. */
   asked?: string;
-  /** Where the phone's back link goes, such as "All jobs". */
+  /** Where the phone's back link goes, such as "Jobs". */
   back: string;
   /** The rows, in one part or under a heading for each. `more`: what comes after the last row of a part. */
   parts: { id: string; name?: string; count?: number; rows: Row[]; more?: React.ReactNode }[];
@@ -107,7 +107,7 @@ export function PickList<Row extends { id: string }>({ alone, label, asked = "",
     was.current = opened;
   }, [opened]);
 
-  if (alone) return <div className="page-edge page-top pb-24"><div className="max-w-page space-y-10"><div>{head}</div><div>{empty}</div></div></div>;
+  if (alone) return <div className="page-edge page-top pb-24"><div className="max-w-page">{head}{empty}</div></div>;
   return (
     <div className={TWO_PANES}>
       <div className={cn("flex min-h-0 flex-col lg:border-r lg:border-line", open && "max-lg:hidden")}>

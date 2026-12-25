@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
-import { interviews } from "@/lib/interviews/server";
+import { interviews, openSession } from "@/lib/interviews/server";
 import type { Code } from "@/lib/interviews/types";
 import { readJsonObject } from "@/lib/json-body";
 
@@ -14,10 +14,8 @@ const LONGEST_CODE = 20_000;
 const seconds = (value: unknown) => (typeof value === "number" && value > 0 ? Math.round(value) : null);
 
 export async function GET(_req: Request, { params }: Context) {
-  const agent = await interviews();
-  const root = callbackRoot();
-  const session = agent.loadSession((await params).id, root);
-  return session ? NextResponse.json({ session: agent.viewSession(session, root) }) : refuse(GONE, 404);
+  const session = await openSession((await params).id);
+  return session ? NextResponse.json({ session }) : refuse(GONE, 404);
 }
 
 /** One move in a practice round. The answer is on disk before Claude is asked about it. */
@@ -67,7 +65,7 @@ export async function POST(req: Request, { params }: Context) {
   }
   if (body?.do === "feedback" && last && last.answer !== null && !last.feedback) return show(agent.startSteps(id, ["feedback"], root));
   if (body?.do === "next") {
-    if (last && !last.feedback) return refuse("Answer this question first.", 409);
+    if (last && !last.feedback && !session.problems.feedback) return refuse("Answer this question first.", 409); // one I could not read must not hold them there
     const saved = agent.nextQuestion(id, root);
     return (await saved).kind === "practice" && !session.next && !session.working.question ? show(agent.startSteps(id, ["question"], root)) : show(saved);
   }

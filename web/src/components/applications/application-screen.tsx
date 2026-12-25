@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "@/lib/use-router";
+import { landed, useRouter } from "@/lib/use-router";
 import { ArrowUpRight } from "lucide-react";
 import { askAgent, refresh } from "@/components/job-list/use-work";
 import { Button } from "@/components/ui/button";
@@ -10,16 +10,16 @@ import { Head } from "@/components/ui/head";
 import { ClientNote, Note } from "@/components/ui/note";
 import { ToPart } from "@/components/ui/to-part";
 import type { Application, Correction, Fact, Kit, Message, MoreTime, PayTalk, Person, Question, Settling, Reason } from "@/lib/agent/types";
-import { WORTH_APPLYING } from "@/lib/applications.mjs";
-import { cn } from "@/lib/cn";
+import type { Known } from "@/lib/you/types";
+import { pasteAt, WORTH_APPLYING } from "@/lib/applications.mjs";
 import { STATUSES, statusName } from "@/lib/statuses.mjs";
 import { whyNotSaved } from "@/lib/stopped";
-import { Busy } from "./band";
+import { Busy, today } from "./band";
 import { BeforePart } from "./before-part";
 import { AnswersPart, Copy, LetterPart } from "./words";
 import { CvPart } from "./cv-part";
 import { JobPart } from "./job-part";
-import { LookUp, Named, type Part } from "./look-up";
+import { LookUp, type Part } from "./look-up";
 import { PayPart } from "./pay-talk";
 import { Settle } from "./settle";
 import { PutRight, SomethingWrong, takeBack, tell, type Wrong } from "@/components/corrections/wrong";
@@ -37,11 +37,13 @@ import { OnHold, ReplyCard } from "./reply-card";
 import { SentPart } from "./sent-part";
 import { isRunning, usePageWork } from "./use-page-work";
 
+const toCheck = (list: string[] | undefined, one: string) => (list?.length ? `${list.length} ${one}${list.length === 1 ? "" : "s"} to check` : undefined);
+
 /** What the user asks for, takes and refuses, for the offer. Only this page shows it. */
 export type PayNotes = { goal: string; happy: string; floor: string };
 
 /** `client`: a client of the user's employer, where I never suggest writing to anyone before they apply. */
-export function ApplicationScreen({ application, kit, people, client, pay, ask, post, sources, study, known, upNext, ending, named, backing, short, time, reason, beside, talk, settling, took, practice, justApplied }: { application: Application; kit: Kit | null; people: Person[]; client: boolean | "maybe"; pay: PayNotes | null; ask: Question | null; post: string | null; sources: Fact[]; /** What I wrote about the job before studies had parts. */ study: string | null; /** Who they know there and have not written to. */ known: string[]; /** The application to go on with, once this one is sent. */ upNext: { n: string; company: string } | null; ending: Ending | null; named: string | null; backing: string[]; short: string | null; time: MoreTime | null; reason: Reason | null; beside: boolean; /** A practice for this job they stopped partway. */ practice: string | null; talk: PayTalk; settling: Settling | null; /** What the search took, once they have signed. */ took: { applications: number; conversations: number } | null; justApplied: boolean }) {
+export function ApplicationScreen({ application, kit, people, client, pay, ask, post, sources, study, known, upNext, ending, named, backing, short, time, reason, beside, talk, settling, took, practice, justApplied }: { application: Application; kit: Kit | null; people: Person[]; client: boolean | "maybe"; pay: PayNotes | null; ask: Question | null; post: string | null; sources: Fact[]; /** What I wrote about the job before studies had parts. */ study: string | null; known: Known[]; /** The application to go on with, once this one is sent. */ upNext: { n: string; company: string } | null; ending: Ending | null; named: string | null; backing: string[]; short: string | null; time: MoreTime | null; reason: Reason | null; beside: boolean; /** A practice for this job they stopped partway. */ practice: string | null; talk: PayTalk; settling: Settling | null; /** What the search took, once they have signed. */ took: { applications: number; conversations: number } | null; justApplied: boolean }) {
   const { n, company, title, stage, status, job_id: jobId } = application;
   const url = /^https?:/.test(application.url) ? application.url : null; // a job they pasted has no page
   const router = useRouter();
@@ -65,9 +67,9 @@ export function ApplicationScreen({ application, kit, people, client, pay, ask, 
     setSaving(true);
     setProblem(null);
     const res = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-    setSaving(false);
     if (!res?.ok) setProblem(await whyNotSaved(res));
     if (res?.ok || res?.status === 409) router.refresh(); // 409: it moved in another tab, so show where it stands
+    void landed().then(() => setSaving(false)); // what they pressed looks pressed until the page shows what came of it
     return res?.ok ? ((await res.json().catch(() => ({}))) as { rests?: boolean | null }) : null;
   };
   const row = { n: application.row, expectStatus: status, expectReport: application.report_link };
@@ -115,7 +117,7 @@ export function ApplicationScreen({ application, kit, people, client, pay, ask, 
 
   const { unanswered } = application;
   const ready = Boolean(kit?.cv && kit?.letter && !untrue.length);
-  // Before applying, this page is read through. After, it is for what comes next, and the rest is there to look up.
+  // Every part is one line under what comes next, with what is left for them in it at the far end.
   const before = stage === "ready" || stage === "looked";
   // The best moment there is stands alone. What is still to settle comes when they ask for it, or the next time they are here.
   const signed = moved === "Hired" && status === "Hired";
@@ -123,9 +125,9 @@ export function ApplicationScreen({ application, kit, people, client, pay, ask, 
   const sent = moved === "Applied" && status === "Applied";
   const job: Part = { id: "job", name: "The job", about: before && ready && application.score !== null ? `${application.score.toFixed(1)}, ${application.words?.toLowerCase()}` : null, body: <JobPart application={application} kit={kit} people={people} post={post} study={study} pay={before ? <PayPart n={n} company={company} talk={talk} named={null} /> : null} /> };
   const papers: Part[] = [
-    ...(kit?.cv ? [{ id: "cv", name: "Your CV", body: <CvPart n={n} kit={kit} cv={kit.cv} jobId={jobId} company={company} open={before} /> }] : []),
-    ...(kit?.letter ? [{ id: "letter", name: "Letter", body: <LetterPart n={n} kit={kit} letter={kit.letter} jobId={jobId} company={company} locked={rewriting} sources={before ? sources : []} /> }] : []),
-    ...(kit?.answers?.length ? [{ id: "answers", name: "Answers", state: unanswered ? `${unanswered} for you` : undefined, open: sent && unanswered > 0, body: <AnswersPart n={n} answers={kit.answers} real={Boolean(kit.real_questions)} inPost={Boolean(kit.evaluation?.to_answer?.length)} read={Boolean(kit.form_read)} locked={rewriting} /> }] : []),
+    ...(kit?.cv ? [{ id: "cv", name: "Your CV", state: toCheck(kit.cv.new_wording, "line"), body: <CvPart n={n} kit={kit} cv={kit.cv} jobId={jobId} company={company} open={before} /> }] : []),
+    ...(kit?.letter ? [{ id: "letter", name: "Letter", state: toCheck(kit.letter_doubts, "claim"), body: <LetterPart n={n} kit={kit} letter={kit.letter} jobId={before ? jobId : null} company={company} locked={rewriting} sources={before ? sources : []} /> }] : []),
+    ...(kit?.answers?.length ? [{ id: "answers", name: "Answers", state: unanswered ? `${unanswered} for you` : undefined, body: <AnswersPart n={n} answers={kit.answers} intro={!before ? null : kit.real_questions ? "These are the questions on their form." : kit.form_read ? "I have read their form. What it asks is here, with what I had written before that." : `Their form is not public, so these are the ones ${kit.evaluation?.to_answer?.length ? "in the post, and the ones " : ""}most companies ask. I will read the real ones when we fill it in.`} locked={rewriting} /> }] : []),
   ];
   const plan = kit?.evaluation?.interview;
   const messages = (kit?.messages ?? []).filter((message) => message !== unsent(kit, application));
@@ -137,7 +139,6 @@ export function ApplicationScreen({ application, kit, people, client, pay, ask, 
   const unread = newest && !newest.kept ? <ReplyCard key={newest.at} n={n} company={company} reply={newest} clash={application.clash} status={status} onStatus={setStatus} onDone={() => router.refresh()} /> : null;
   const suspect = application.scam && !unread ? received.find((entry) => entry.scam && !entry.posed) : null;
   const theirs = unread ?? (suspect ? <OnHold n={n} company={company} reply={suspect} why={application.scam!} saving={saving} onLetGo={() => setStatus(before ? "SKIP" : "Discarded")} onDone={() => router.refresh()} /> : null);
-  const wrote = <LookUp part={{ id: "wrote", name: `${company} wrote to me`, open: reply?.status === "failed" && !theirs, body: <div className="max-w-reading"><PasteReply n={n} company={company} asked /></div> }} />;
   const purpose = application.message && "purpose" in application.message ? application.message.purpose : null;
   /** They took another job, so an offer here gets a polite no. */
   const out = purpose === "withdraw";
@@ -146,10 +147,19 @@ export function ApplicationScreen({ application, kit, people, client, pay, ask, 
       {[...mine.map((message) => ({ at: message.at, body: <><Written message={message} /><Copy text={message.body} what="what you wrote" /></> })), ...received.map((entry) => ({ at: entry.at, body: <><p className="text-sm text-quiet">{entry.posed ? `Somebody else wrote this in the name of ${company}` : "They wrote"}</p><p className="mt-2 whitespace-pre-line break-words">{entry.text}</p></> }))].sort((a, b) => b.at.localeCompare(a.at)).map(({ at, body }) => <li key={at} className="py-6 first:pt-0">{body}</li>)}
     </ul>
   ) }] : []);
-  const lookUp: Part[] = before ? thread([]) : [
+  // In their own order it never moves: the first line once it is sent, and the last one before.
+  const paste = theirs || sent || before || stage === "closed" || (stage === "offer" && !out) ? "folded" : pasteAt(application, kit, today());
+  const wrote: Part[] = paste === "top" ? [] : [{ id: "wrote", name: `${company} wrote to me`, open: paste === "open" || (reply?.status === "failed" && !theirs), body: <div className="max-w-reading"><PasteReply n={n} company={company} asked /></div> }];
+  const lookUp: Part[] = before ? [
+    ...papers, ...(ready ? [job] : []),
+    ...(client ? [] : [{ id: "follow-up", name: "Message someone there first", body: <div className="space-y-6"><KnownPeople company={company} n={n} known={known}><Write n={n} company={company} people={people} /></KnownPeople>{kit?.messages?.map((message) => <div key={message.at} className="max-w-reading border-t border-line pt-6"><Written message={message} /><Copy text={message.body} what="what you wrote" /></div>)}</div> }]),
+    ...thread([]), ...wrote,
+  ] : [
+    ...wrote,
     ...(plan && /^(applied|interview)$/.test(stage) ? [{ id: "interview", name: "What they will ask", open: status === "Interview" && (!application.message || purpose === "sooner"), body: <InterviewPart n={n} kit={kit} practise={status !== "Interview"} /> }] : []),
-    ...(/^(applied|interview)$/.test(stage) ? [{ id: "pay", name: "What to ask for", open: Boolean(talk.on) && /^(Responded|Interview)$/.test(status), body: <PayPart n={n} company={company} talk={talk} named={named} /> }] : []),
-    job, ...(sent ? [] : papers), ...thread(messages),
+    ...(/^(applied|interview)$/.test(stage) ? [{ id: "pay", name: "What pay to ask for", open: Boolean(talk.on) && /^(Responded|Interview)$/.test(status), body: <PayPart n={n} company={company} talk={talk} named={named} /> }] : []),
+    ...(papers.length ? [{ id: "sent", name: "What you sent", state: unanswered ? `${unanswered} left blank` : undefined, open: sent && unanswered > 0, body: <div className="space-y-10">{papers.map(({ id, name, body }) => <section key={id} id={id} aria-label={name} className="scroll-mt-24"><h3 className="mb-3 font-semibold">{name}</h3>{body}</section>)}</div> }] : []),
+    job, ...thread(messages),
   ];
   // What they wrote comes first, and then nothing else calls.
   const panel = before && !reading && !theirs;
@@ -191,8 +201,8 @@ export function ApplicationScreen({ application, kit, people, client, pay, ask, 
             {STATUSES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </Filter>
         </label>
-        {url && <a href={url} target="_blank" rel="noreferrer" className="press inline-flex min-h-8 items-center gap-1 font-medium hover:text-ink max-md:min-h-11">See the post <ArrowUpRight aria-hidden className="size-4" /></a>}
-        {application.waits && <span>{application.waits.line}</span>}
+        {url && <a href={url} target="_blank" rel="noreferrer" className="press inline-flex min-h-8 items-center gap-1 font-medium hover:text-ink finger:min-h-11">See the post <ArrowUpRight aria-hidden className="size-4" /></a>}
+        {application.waits?.on && !sent && stage !== "offer" && <span>{application.waits.since}</span>}
         {application.closing && <span className="font-medium text-careful">{application.closing}</span>}
       </>} />
       <div className="page-edge pb-24 pt-6"><div className="max-w-page">
@@ -202,35 +212,16 @@ export function ApplicationScreen({ application, kit, people, client, pay, ask, 
           {reading && <Busy title="I am reading what they wrote." takes="about 15 seconds" />}
           {/* What they typed there stays, in case I cannot read it. */}
           <div hidden={reading}>{theirs ? theirs
-            : before ? <BeforePart application={application} kit={kit} ready={ready} known={known} client={client} step={busy ? busy.step ?? "" : null} weighing={weighing} asks={askFirst && Boolean(ask)} away={away ? away.error ?? "Your Claude account is used up." : null} failed={failed ? failed.error ?? "Something went wrong." : null} problem={problem} saving={saving} onPrepare={getReady} onSkip={() => setStatus("SKIP")} />
+            : before ? <BeforePart application={application} kit={kit} ready={ready} known={known.some(({ draft }) => draft?.sent || draft?.last) ? [] : known.map(({ name }) => name)} client={client} step={busy ? busy.step ?? "" : null} weighing={weighing} asks={askFirst && Boolean(ask)} away={away ? away.error ?? "Your Claude account is used up." : null} failed={failed ? failed.error ?? "Something went wrong." : null} final={Boolean(failed?.final)} problem={problem} saving={saving} onPrepare={getReady} onSkip={() => setStatus("SKIP")} />
             : sent ? <SentPart company={company} until={application.message && "on" in application.message ? application.message.on : null} blank={unanswered} next={upNext} saving={saving} onUndo={undoStatus} />
             : stage === "offer" && !out ? settling ? <Settle n={n} settling={settling} /> : <OfferPart application={application} kit={kit} work={find("offer")} pay={pay} named={named} backing={backing} short={short} time={time} reason={reason} reasoning={find("reason")} beside={beside} people={people} saving={saving} onStatus={setStatus} />
             : stage === "closed" ? <Closed application={application} kit={kit} ending={ending} />
-            : <NextPart application={application} kit={kit} people={people} practice={practice} />}</div>
+            : <NextPart application={application} kit={kit} people={people} known={known} practice={practice} />}</div>
         </section>
-        {before ? (
-          <>
-            {!askFirst && questions && <div className="mt-10 empty:hidden">{questions}</div>}
-            {[...papers, ...(ready ? [] : [job])].map((part, at) => (
-              <section key={part.id} id={part.id} aria-label={part.name} className={cn("mt-10", at > 0 && "border-t border-line pt-10")}>
-                <h2 className="mb-3 flex flex-wrap items-baseline justify-between gap-x-6 text-lg font-semibold"><Named part={part} /></h2>
-                {part.body}
-              </section>
-            ))}
-          </>
-        ) : sent && papers.length > 0 && (
-          <section aria-labelledby="sent" className="mt-10">
-            <h2 id="sent" className="mb-3 text-lg font-semibold">What you sent</h2>
-            {papers.map((part) => <LookUp key={part.id} part={part} />)}
-          </section>
-        )}
-        {sent && <div className="mt-10"><KnownPeople company={company} n={n} /></div>}
-        <div className="mt-10">
-          {before && ready && <LookUp part={job} />}
-          {before && !client && <LookUp part={{ id: "follow-up", name: "Message someone there first", body: <div className="space-y-6"><KnownPeople company={company} n={n}><Write n={n} company={company} people={people} /></KnownPeople>{kit?.messages?.map((message) => <div key={message.at} className="max-w-reading border-t border-line pt-6"><Written message={message} /><Copy text={message.body} what="what you wrote" /></div>)}</div> }} />}
-          {lookUp.map((part) => <LookUp key={part.id} part={part} />)}
-          {(before || sent || theirs || stage === "closed" || (stage === "offer" && !out)) && wrote}
-        </div>
+        {before && !askFirst && questions && <div className="mt-10 empty:hidden">{questions}</div>}
+        {before && !ready && <section id="job" aria-labelledby="the-job" className="mt-10"><h2 id="the-job" className="mb-3 text-lg font-semibold">{job.name}</h2>{job.body}</section>}
+        {sent && <div className="mt-10"><KnownPeople company={company} n={n} known={known} /></div>}
+        <div className="mt-10">{lookUp.map((part) => <LookUp key={part.id} part={part} />)}</div>
         {wrong}
       </div></div>
     </article>

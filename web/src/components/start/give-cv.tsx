@@ -101,15 +101,15 @@ export function Reading({ view, act, busy, onAnother }: { view: Meeting; act: Ac
   return (
     <>
       <Title>{view.problem?.limit ? "I am waiting for Claude" : view.problem ? `I could not finish reading ${what}` : `I am reading ${what}`}</Title>
-      <Steps steps={steps} stopped={view.problem !== null} />
       {view.problem ? (
         <>
-          <Note kind={view.problem.limit ? "plain" : "problem"} title={view.problem.message} className="mt-6" />
-          <div className="mt-4 flex flex-wrap gap-2">
-            {view.problem.more ? <Button onClick={onAnother}>Tell me more</Button> : <><Button disabled={busy} onClick={() => void act({ do: "retry" })}>{view.problem.limit ? "Try now" : "Try again"}</Button><Button variant="ghost" onClick={onAnother}>{told ? "Change what I told you" : "Use another file"}</Button></>}
-          </div>
+          <Note kind={view.problem.limit ? "plain" : "problem"} title={view.problem.message} className="mt-4" action={view.problem.limit && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act({ do: "retry" })}>Try now</Button>}>{view.problem.limit && "What you gave me is saved. You can close this page and come back later."}</Note>
+          {!view.problem.limit && <div className="mt-4 flex flex-wrap gap-2">
+            {view.problem.more ? <Button onClick={onAnother}>Tell me more</Button> : <>{!view.problem.final && <Button disabled={busy} onClick={() => void act({ do: "retry" })}>Try again</Button>}<Button variant="ghost" onClick={onAnother}>{told ? "Change what I told you" : "Use another file"}</Button></>}
+          </div>}
         </>
-      ) : <p role="status" className="mt-6 text-sm text-quiet">{slow ? "This is taking longer than usual. Your connection or Claude is slow, and I am still working." : "This takes about twenty seconds."}</p>}
+      ) : <p role="status" className="mt-3 text-pretty text-quiet">{slow ? "This is taking longer than usual. Your connection or Claude is slow, and I am still working." : "This takes about twenty seconds."}</p>}
+      <Steps steps={steps} stopped={view.problem !== null} />
     </>
   );
 }

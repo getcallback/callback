@@ -6,9 +6,10 @@ import { callbackRoot } from "@/lib/callback";
 import { typeset } from "@/lib/typeset.mjs";
 import { TOLD } from "@/lib/you/start.mjs";
 
-type Saved = Record<string, unknown> & { answers: Record<string, unknown>; details: Record<string, unknown> & { contact?: Record<string, string> }; fixes: { words: string }[]; cv: { markdown: string; check: string[] } | null };
+type Saved = Record<string, unknown> & { answers: Record<string, unknown>; details: Record<string, unknown> & { contact?: Record<string, string> }; fixes: { words: string; asked?: string[] }[]; cv: { markdown: string; check: string[] } | null };
 type Answer = { id: string; picked: string[]; said: string; skipped: boolean; from?: string | null };
 type MeetingModule = {
+  doubtsOf(meeting: Saved): string[];
   viewMeeting(root: string): Omit<Meeting, "look" | "first" | "nothing" | "told"> & { first: { id: string | null; ready: boolean; unfinished?: boolean } | null } | Exclude<View, Meeting>;
   loadMeeting(root: string): Saved | null;
   resumeMeeting(root: string): Promise<void>;
@@ -55,7 +56,7 @@ async function firstJob(id: string, { ready: made, unfinished: cutOff = false }:
   const study = kit?.evaluation;
   const against = ready || unfinished ? null : job.trust.verdict !== "verified" ? job.trust.reasons[0] ?? null : !study ? null : studyDoubt(kit!)?.what ?? study.verdict;
   const item = (await work()).listWork(callbackRoot()).find((entry) => entry.kind === "prepare" && job.ids.includes(entry.subject));
-  const stopped = item?.status === "waiting" ? { limit: true, message: `${item.error} I go on by myself when it is back.` } : item?.status === "failed" ? { limit: false, message: item.error ?? "I had to stop." } : null;
+  const stopped = item?.status === "waiting" ? { limit: true, message: `${item.error} I go on by myself when it is back.` } : item?.status === "failed" ? { limit: false, final: item.final, message: item.error ?? "I had to stop." } : null;
   return {
     letter: Boolean(kit?.letter), answers: kit?.answers?.length ?? 0, yours: kit?.answers?.filter((a) => a.needs_you && !a.answer).length ?? 0, stopped,
     doing: item?.status === "running" || item?.status === "queued" ? item.step ?? "Starting" : null,

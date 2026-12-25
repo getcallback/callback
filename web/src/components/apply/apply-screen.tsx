@@ -19,7 +19,7 @@ import { spoken } from "@/lib/typeset.mjs";
 import { AnswerRow, CopyRow, FilledRow, QuestionField, Row } from "./questions";
 import { useApply } from "./use-apply";
 
-const LINK = "link";
+const LINK = "link-alone";
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** Why the form could not be filled in, and whether trying again can help. */
@@ -36,12 +36,16 @@ function stopWords({ code, name }: { code: string; name?: string }, site: string
     case "no-form": case "listing-page": return { title: "I could not find the form", text: `The post does not lead to a form I can read. ${byHand}`, again: "Look again" };
     case "no-browser": return { title: "I need Google Chrome for this", text: "Install Google Chrome, then try again. I open the form in it.", again: "Try again" };
     case "no-link": case "bad-link": return { title: "I have no link to their form", text: `Find the job on the company’s own site. ${byHand}` };
+    case "claude": return { title: name!, text: `The post does not open their form by itself, and I need Claude to find it. Open the form again when it is back. ${byHand}`, again: "Try again" };
     case "profile": return { title: "I cannot read your profile", text: "There is a mistake in config/profile.yml. Fix it, then try again.", again: "Try again" };
     case "closed": return { title: "The form’s window was closed", text: "Your answers are saved. Open the form again to go on.", again: "Open it again" };
     case "unreachable": case "rate-limited": case "server-error": return { title: `${site || "The site"} did not answer`, text: `Check your connection and try again. ${byHand}`, again: "Try again" };
     default: return { title: "I could not finish with this form", text: `Try once more. If it stops again, fill it in yourself. ${byHand}`, again: "Try again" };
   }
 }
+
+/** What I am at while they wait. */
+const STEPS: Record<string, string> = { opening: "Opening the form", reading: "Reading its questions", matching: "Finding your answers", writing: "Writing the answers that are missing", filling: "Filling in the form" };
 
 const NOTES: Record<string, string> = {
   "captcha-present": "Tick the box that checks you are a person.",
@@ -52,7 +56,7 @@ const NOTES: Record<string, string> = {
   validation: "Fix what the form marks in red.",
 };
 
-export function Header({ application: { n, company, title }, heading, text, children }: { application: Application; heading: string; text: string; children?: React.ReactNode }) {
+export function Header({ application: { n, company }, heading, text, children }: { application: Application; heading: string; text: string; children?: React.ReactNode }) {
   // Each step is said once: the heading by the focus when the button they pressed is gone, and the rest where they are.
   const top = useRef<HTMLHeadingElement>(null);
   const was = useRef({ heading, text });
@@ -63,7 +67,7 @@ export function Header({ application: { n, company, title }, heading, text, chil
     say([!lost && `${heading}.`, text !== was.current.text && text].filter(Boolean).join(" "));
     was.current = { heading, text };
   }, [heading, text]);
-  return <Head back={{ href: `/applications/${n}`, label: title }} tile={company} title={heading} titleRef={top} under={<span className="block max-w-sentence">{text}</span>}>{children}</Head>;
+  return <Head back={{ href: `/applications/${n}`, label: `${company} application` }} tile={company} title={heading} titleRef={top} under={<span className="block max-w-sentence">{text}</span>}>{children}</Head>;
 }
 
 export const Body = ({ children, className }: { children: React.ReactNode; className?: string }) => <div className={cn("page-edge pb-24 pt-10", className)}><div className="max-w-reading">{children}</div></div>;
@@ -82,7 +86,7 @@ function Cv({ n, state: { cv, phase, questions } }: { n: string; state: ApplySta
     <Section title="Your CV">
       {cv.name && <p className="font-medium [overflow-wrap:anywhere]">{cv.name}</p>}
       {said && <p className={cv.state === "refused" || cv.state === "missing" ? "text-sm font-medium text-problem" : cv.state === "unasked" ? "text-sm font-medium text-careful" : "text-sm text-quiet"}>{said}</p>}
-      {cv.state !== "missing" && <p className="mt-1 flex gap-4 text-sm"><a href={file} target="_blank" rel="noreferrer" className={LINK}>Open the PDF</a><a href={`${file}?download`} className={LINK}>Download</a></p>}
+      {cv.state !== "missing" && <p className="mt-1 flex gap-6 text-sm"><a href={file} target="_blank" rel="noreferrer" className={LINK}>Open the PDF</a><a href={`${file}?download`} className={LINK}>Download</a></p>}
     </Section>
   );
 }
@@ -145,19 +149,16 @@ export function ApplyScreen({ application }: { application: Application }) {
   const other = (label: string, onClick: () => void) => <Button variant="secondary" disabled={busy} onClick={onClick}>{label}</Button>;
   const post = (style: string) => url && <a href={url} target="_blank" rel="noreferrer" className={style}>See the post <ArrowUpRight aria-hidden className="size-4" /></a>;
   const alert = problem && <Note kind="problem" title={problem} className="mb-6" />;
-  const wait = (heading: string, text: string) => (
-    <>
-      <Header application={application} heading={heading} text={text} />
-      <Body>{alert}<div aria-hidden className="space-y-6">{[0, 1, 2, 3].map((i) => <div key={i} className="space-y-2"><Skeleton className="h-4 w-1/3" /><Skeleton className="h-6" /></div>)}</div></Body>
-    </>
-  );
-
   const phase = state?.phase ?? "opening";
-  if (!state || phase === "opening") return wait("Opening the form", `I am opening it${state?.site ? ` on ${state.site}` : ""}. I never press Submit: you do. Some sites save what I type or attach before that.`);
-  if (phase === "reading") return wait("Reading its questions", "This can take half a minute.");
-  if (phase === "matching") return wait("Finding your answers", "I am putting what we prepared next to each question.");
-  if (phase === "writing") return wait("Writing the rest", "Their form asks things I had not seen. I am answering them from your history. About a minute.");
-  if (phase === "filling") return wait("Filling in the form", "I type your answers in and stop before Submit.");
+  // Only the heading changes from step to step, so nothing under it moves.
+  if (!state || STEPS[phase]) {
+    return (
+      <>
+        <Header application={application} heading={STEPS[phase]} text="This can take a minute or two. I never press Submit: you do. Some sites save what I type or attach before that." />
+        <Body key="wait">{alert}<div aria-hidden className="space-y-6">{[0, 1, 2, 3].map((i) => <div key={i} className="space-y-2"><Skeleton className="h-4 w-1/3" /><Skeleton className="h-6" /></div>)}</div></Body>
+      </>
+    );
+  }
 
   const questions = state.questions.filter((q) => !q.by_hand);
   if (phase === "stopped") {
@@ -171,7 +172,7 @@ export function ApplyScreen({ application }: { application: Application }) {
           {again && post(buttonVariants({ variant: "secondary" }))}
           {other("I submitted it", submitted)}
         </Header>
-        <Body>
+        <Body key={phase}>
           {alert}
           {rows.length > 0 && <Section title="Your answers" intro={state.questions.length ? "In the order of the form." : "What forms like this ask, in the usual order."}><ul className="divide-y divide-line">{rows.map((r, i) => <CopyRow key={i} {...r} />)}</ul></Section>}
           <Cv n={n} state={state} />
@@ -194,7 +195,7 @@ export function ApplyScreen({ application }: { application: Application }) {
           {state.closed ? other("Open it again", () => void run({ do: "open" })) : state.shown && other("Show the window", () => void run({ do: "show" }))}
           {other("I did not apply", leave)}
         </Header>
-        <Body>
+        <Body key={phase}>
           {alert}
           {state.shown && !state.closed && <p className="mb-6 text-sm text-quiet">If you cannot see the window, look behind this one. It is a second browser among your open apps.</p>}
           <ByHand n={n} title="Still for you in the form" state={state} extra={todo} />
@@ -215,7 +216,8 @@ export function ApplyScreen({ application }: { application: Application }) {
       <Header application={application} heading={open ? `${count(open, "question")} left for you` : "Ready to fill in"}
         text={open ? "Answer them here, and I type everything into their form." : "Check the answers, and I type them into their form."} />
       {/* What the keyboard reaches stays clear of the strip at the bottom. */}
-      <Body className="pb-0 [&_:is(a,button,input,select,summary,textarea)]:scroll-mb-40">
+      <Body key="ready" className="pb-0 [&_:is(a,button,input,select,summary,textarea)]:scroll-mb-40">
+        {state.unanswered && open > 0 && <Note title="I could not answer every question this time." className="mb-6">{state.unanswered} So more of them are for you. I save what you write.</Note>}
         {needed.length > 0 && <Section title="Only you can answer these" intro="I save what you write with this application."><div className="space-y-6">{needed.map((q) => <QuestionField key={q.id} question={q} save={save} missing={asked > 0 && q.must} />)}</div></Section>}
         {optional.length > 0 && (
           <Fold title={`${count(optional.length, "question")} you can leave blank`}><div className="space-y-6">{optional.map((q) => <QuestionField key={q.id} question={q} save={save} />)}</div></Fold>
@@ -223,7 +225,7 @@ export function ApplyScreen({ application }: { application: Application }) {
         {questions.length > yours.length && <Section title="What I will fill in" className={needed.length ? undefined : "first-of-type:border-t first-of-type:pt-10"}><ul className="divide-y divide-line">{questions.filter((q) => !q.yours).map((q) => <AnswerRow key={q.id} question={q} save={save} />)}</ul></Section>}
         <Cv n={n} state={state} />
         <ByHand n={n} title={`You do these in ${company}’s form`} state={state} />
-        <div className="sticky bottom-0 bg-page py-4 md:bottom-2">
+        <div className="foot">
           {problem && <Note kind="problem" title={problem} className="mb-4" />}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             {main("Fill it in", () => void run({ do: "fill" }))}

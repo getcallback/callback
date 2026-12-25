@@ -23,11 +23,12 @@ async function look(env: NodeJS.ProcessEnv) {
 }
 
 export async function GET() {
-  const { readAccounts, claudeEnv, wasRefused } = await accountModule();
+  const { readAccounts, claudeEnv, wasRefused, signedInAgain } = await accountModule();
   const root = callbackRoot();
+  if (wasRefused(root) && (await signedInAgain(root))) await claudeIsBack();
   const env = claudeEnv(process.env, root);
   const key = env.CLAUDE_CONFIG_DIR ?? "";
-  // A signed-out answer is not kept, so "Check again" sees the sign-in at once. Work that had to stop for Claude since then knows better too.
+  // A signed-out answer is not kept, so the next look sees the sign-in at once. Work that had to stop for Claude since then knows better too.
   const { at = 0 } = cache ?? {};
   const stopped = (await work()).listWork(root).some((item) => item.status === "waiting" && Date.parse(item.endedAt ?? "") > at);
   if (!cache?.body.email || cache.key !== key || stopped || Date.now() - at > CACHE_MS) cache = { at: Date.now(), key, body: await look(env) };
@@ -40,6 +41,7 @@ export async function GET() {
 /** Another sign-in is in use, so what I know of the last one is old, and work that waited for Claude goes on. */
 async function claudeIsBack() {
   cache = null;
+  (await accountModule()).notRefused(callbackRoot());
   (await work()).resumeWork(callbackRoot());
 }
 
@@ -51,10 +53,10 @@ async function startSignIn() {
   const bin = await findClaude();
   if (!bin) return NextResponse.json({ error: "Claude Code is not on this computer yet." }, { status: 409 });
   signIn?.kill();
-  const { claudeEnv, setRefused } = await accountModule();
+  const { claudeEnv } = await accountModule();
   signIn = spawn(bin, ["auth", "login"], { env: claudeEnv(process.env, callbackRoot()), stdio: "ignore", timeout: SIGN_IN_MS, windowsHide: true });
   signIn.on("error", () => {});
-  signIn.on("close", (code) => { if (code === 0) { setRefused(false, callbackRoot()); void claudeIsBack(); } });
+  signIn.on("close", (code) => { if (code === 0) void claudeIsBack(); });
   return NextResponse.json({ started: true });
 }
 
@@ -67,6 +69,7 @@ async function install() {
     execFile(command, args, { timeout: 10 * 60_000, maxBuffer: 8e6, windowsHide: true }, (err, stdout, stderr) => { if (err) console.error("installing Claude Code:", err, stdout, stderr); resolve(!err); });
   }).finally(() => { installing = null; });
   if (!(await installing) || !(await findClaude())) return NextResponse.json({ error: "I could not install Claude Code. Check your internet connection, then try again." }, { status: 502 });
+  await claudeIsBack();
   return GET();
 }
 

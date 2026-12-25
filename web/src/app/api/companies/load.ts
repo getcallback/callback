@@ -2,6 +2,7 @@ import "server-only";
 import { callbackRoot } from "@/lib/callback";
 import { agent, readJobs } from "@/lib/agent/server";
 import type { AgentJob, Person } from "@/lib/agent/types";
+import type { Known } from "@/lib/you/types";
 import type { CompanyRecord, Pitch, Research } from "@/components/companies/company-row";
 
 type CompaniesModule = {
@@ -34,11 +35,10 @@ export async function findCompany(companies: CompanyRecord[], name: string): Pro
   return companyNamed(companies, name) ?? emptyCompany(name);
 }
 
-/** The people at an employer, the names of those the user knows there and has not written to, and whether it is a client of the one they work for now. */
-export async function readEmployer(name: string): Promise<{ client: CompanyRecord["client"]; people: Person[]; known: string[] }> {
-  const [company, { knownAt }] = await Promise.all([readDesk().then(({ companies }) => findCompany(companies, name)), agent<{ knownAt(company: CompanyRecord, root: string): { name: string; draft: { sent?: string; last: unknown } | null }[] }>("network")]);
-  const known = knownAt(company, callbackRoot());
-  return { client: company.client, people: company.people, known: known.some(({ draft }) => draft?.sent || draft?.last) ? [] : known.map((person) => person.name) };
+/** The people at an employer, those the user knows there, and whether it is a client of the one they work for now. */
+export async function readEmployer(name: string): Promise<{ client: CompanyRecord["client"]; people: Person[]; known: Known[] }> {
+  const [company, { knownAt }] = await Promise.all([readDesk().then(({ companies }) => findCompany(companies, name)), agent<{ knownAt(company: CompanyRecord, root: string): Known[] }>("network")]);
+  return { client: company.client, people: company.people, known: knownAt(company, callbackRoot()) };
 }
 
 export async function readResearch(company: string): Promise<Research | null> {

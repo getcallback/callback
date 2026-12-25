@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
@@ -13,6 +13,8 @@ export type Account = { installed: boolean; email: string | null; /** Claude tur
 
 const INSTALL = "curl -fsSL https://claude.ai/install.sh | bash";
 const SIGN_IN = "claude auth login";
+/** Asked before anybody pays. The figure is from Anthropic's own page, 25 December 2026. */
+const Price = () => <>The cheapest, Claude Pro, costs 20 dollars a month before tax. <a href="https://claude.com/pricing" target="_blank" rel="noreferrer" className="link">See the prices</a></>;
 
 /** A command to run in Terminal, with a button that copies it. */
 function Command({ children }: { children: string }) {
@@ -28,10 +30,10 @@ function Command({ children }: { children: string }) {
   </>;
 }
 
-/** The way back to Claude: signing in when nobody is, or another of their accounts when they have one. */
+/** The way back to Claude: getting Claude Code, signing in when nobody is, or another of their accounts when they have one. */
 export function SwitchAccount() {
   const account = useAccount();
-  const way = account && (!account.email ? "Sign in" : account.accounts.some((entry) => !entry.active) && "Switch account");
+  const way = account && (!account.installed ? "Install Claude Code" : !account.email ? "Sign in" : account.accounts.some((entry) => !entry.active) && "Switch account");
   return way && <Link href="/settings#claude" className={buttonVariants({ size: "sm", variant: "secondary" })}>{way}</Link>;
 }
 
@@ -40,12 +42,11 @@ export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: (
   const [installing, setInstalling] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // They come back from the browser signed in, with nothing more to press.
+  // They install it or sign in, here or in Terminal, and this goes on with nothing more to press.
   useEffect(() => {
-    if (!signingIn) return;
     const timer = setInterval(onCheck, 3_000);
     return () => clearInterval(timer);
-  }, [signingIn, onCheck]);
+  }, [onCheck]);
   const signIn = async () => {
     const { error } = await send("/api/account", { signIn: true });
     setProblem(error ?? null);
@@ -62,22 +63,21 @@ export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: (
   const active = account.accounts.find((entry) => entry.active);
   if (!account.installed) return (
     <div className="space-y-4">
-      <p>I need Claude Code to read and write, and it is not on this computer yet. I can install it with Anthropic&rsquo;s own installer, from claude.ai. If you have another copy that was installed with npm, the installer may replace it. You need a paid Claude plan, because the free one does not include it.</p>
+      <p>I read and write with Claude Code, and it is not on this computer yet. It needs a paid Claude plan. <Price /></p>
       <Button disabled={installing} onClick={() => void install()}>{installing ? "Installing Claude Code" : "Install Claude Code"}</Button>
-      {installing && <p role="status" className="text-sm text-quiet">This takes about a minute. Then you sign in.</p>}
+      <p role="status" className="text-sm text-quiet">{installing ? "This takes about a minute. Then you sign in." : "This runs Anthropic’s own installer, from claude.ai. It may replace a copy that you installed with npm."}</p>
       {problem && (
         <div className="space-y-3 text-sm">
           <p role="alert" className="font-medium text-problem">{problem}</p>
           <p className="text-quiet">If it fails again, run this in Terminal:</p>
           <Command>{INSTALL}</Command>
-          <Button size="sm" variant="secondary" onClick={onCheck}>Check again</Button>
         </div>
       )}
     </div>
   );
   return (
     <div className="space-y-4">
-      <p>{active ? `${active.email} is signed out of Claude.` : account.refused ? "Claude no longer accepts the sign-in on this computer. Sign in again, and I continue where I stopped." : "I need your own paid Claude plan to read and write, and nobody is signed in to it yet."}</p>
+      <p>{active ? `${active.email} is signed out of Claude.` : account.refused ? "Claude no longer accepts the sign-in on this computer. Sign in again, and I continue where I stopped." : <>I read and write with your own Claude plan, and it has to be a paid one. <Price /></>}</p>
       <Button onClick={signIn}>{signingIn ? "Open the page again" : "Sign in"}</Button>
       {problem && <p role="alert" className="text-sm font-medium text-problem">{problem}</p>}
       {signingIn && (
@@ -94,29 +94,25 @@ export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: (
 const limitName = (label: string) => label.replace(/^Current /, "This ");
 
 export function Claude() {
-  const [account, setAccount] = useState<Account | null>(null);
+  const account = useAccount();
   const [problem, setProblem] = useState<string | null>(null);
   const [switching, setSwitching] = useState<string | null>(null);
-  const [asked, setAsked] = useState(0);
-  useEffect(() => {
-    let live = true;
-    askAccount().then((body) => { if (live) { setAccount(body); setProblem(null); } }, () => { if (live) setProblem("I could not ask Claude Code which account it uses."); });
-    return () => { live = false; };
-  }, [asked]);
+  const ask = useCallback(() => askAccount().then(() => setProblem(null), () => setProblem("I could not ask Claude Code which account it uses.")), []);
+  useEffect(() => { void ask(); }, [ask]);
   const use = async (dir: string) => {
     setSwitching(dir);
     const { data, error } = await send<Account>("/api/account", { dir });
     setSwitching(null);
     setProblem(error ?? null);
-    if (data) setAsked(asked + 1);
+    if (data) void ask();
   };
 
-  if (!account) return problem ? <Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => setAsked(asked + 1)}>Try again</Button>} /> : <div aria-label="Asking Claude Code" className="space-y-3"><Skeleton className="h-6 w-1/2" /><Skeleton className="h-14" /><Skeleton className="h-14 max-w-reading" /></div>;
+  if (!account) return problem ? <Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => void ask()}>Try again</Button>} /> : <div aria-label="Asking Claude Code"><Skeleton className="h-6 max-md:h-12" /><div className="rows"><div><Skeleton className="h-12" /></div><div><Skeleton className="h-12" /></div></div></div>;
   const others = account.accounts.filter((entry) => !entry.active);
   return (
     <div>
       {problem && <Note kind="problem" title={problem} className="mb-4" />}
-      {!account.installed || !account.email ? <ClaudeSetup account={account} onCheck={() => setAsked(asked + 1)} /> : (
+      {!account.installed || !account.email ? <ClaudeSetup account={account} onCheck={ask} /> : (
         <>
           <p>I am using <strong className="break-all">{account.email}</strong>. Everything I read and write goes through this Claude plan.</p>
           {account.limits ? (

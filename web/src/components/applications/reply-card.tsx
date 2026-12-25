@@ -13,6 +13,7 @@ import { Band, clock, onDay, send } from "./band";
 
 function headline({ kind, scam, interview, test }: Reply, company: string) {
   if (scam) return `A message from ${company} reads like a job scam.`;
+  if (kind === "interview" && interview?.off) return `${company} took your interview off.`;
   if (kind === "interview") return interview?.on ? `${company} wants to meet you ${onDay(interview.on)}${interview.at ? ` at ${clock(interview.at)}` : ""}.` : `${company} wants to meet you.`;
   if (kind === "test") return test?.on ? `${company} sent you a test, due ${onDay(test.on)}.` : `${company} sent you a test.`;
   return { offer: `${company} wants to hire you.`, rejection: `${company} said no.`, question: `${company} needs something from you.`, receipt: `${company} has your application.`, other: `Nothing changes with ${company} for now.` }[kind];
@@ -129,7 +130,7 @@ export function ReplyCard({ n, company, reply, clash, status, onStatus, onDone }
           {reply.scam ? <NotTheirs n={n} company={company} reply={reply} variant="ghost" saving={saving} onDone={onDone} onProblem={setProblem} />
             : <Button variant="ghost" disabled={saving} onClick={() => setFixing(true)}>Something is wrong</Button>}
         </div>
-        <p className="mt-3 text-sm text-quiet">{moves ? `Moves this to “${moves}”. ` : ""}From &ldquo;{reply.quote}&rdquo;</p>
+        <p className="mt-3 text-sm text-quiet">{reply.answer ? "Next comes your answer to them. " : moves ? `This then says “${moves}”. ` : ""}They wrote &ldquo;{reply.quote}&rdquo;</p>
       </div>
     </Band>
   );

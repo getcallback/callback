@@ -33,7 +33,7 @@ function problems({ phone }) {
 
   for (const el of document.querySelectorAll("button, a[href], input:not([type=hidden]), select, textarea, [role=button], [role=tab], [role=option]")) {
     if (!seen(el)) continue;
-    const label = el.getAttribute("aria-label") || (el.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join("") || [...(el.labels ?? [])].map((l) => l.textContent).join("") || el.textContent || el.title;
+    const label = el.getAttribute("aria-label") || (el.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join("") || [...(el.labels ?? [])].map((l) => l.textContent).join("") || el.textContent || el.querySelector("img")?.alt || el.title;
     if (!label.trim()) found.push(`no name: ${words(el)}`);
     const { height } = el.getBoundingClientRect();
     if (phone && height < 24 && getComputedStyle(el).display !== "inline" && !el.closest("label")) found.push(`${Math.round(height)}px tall, hard to tap: ${words(el)}`);
@@ -79,7 +79,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   t.after(() => browser.close());
 
-  const applications = fs.readdirSync(path.join(root, "data", "applications")).map((file) => path.parse(file).name).filter((n) => /^\d+$/.test(n));
+  const applications = fs.readdirSync(path.join(root, "data", "applications")).map((file) => path.parse(file).name).filter((n) => /^\d+$/.test(n)).map(Number); // 001.json is /applications/1
   assert.ok(applications.length >= 3, "the demo has applications to open");
   const { id: practice } = startPractice({ round: "dsa", track: "backend" }, root);
   const checks = { language: "Python", solution: "def double(n): return n * 2", cases: [{ what: "The example", run: "double(4)", expect: "8", shown: true }] };
@@ -106,6 +106,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
           await page.goto(new URL(screen, url).href, { waitUntil: "load" });
           await page.locator("h1").first().waitFor({ timeout: 15_000 }).catch(() => {});
           await page.locator(".skeleton").first().waitFor({ state: "detached", timeout: 15_000 }).catch(() => errors.push("still loading after 15 seconds"));
+          if (screen.startsWith("/applications/") && (await page.title()).startsWith("Application")) errors.push("the application is not found");
           for (const problem of [...errors, ...(await page.evaluate(problems, { phone: name === "phone" }))]) bad.push(`${screen}: ${problem}`);
         }
         await page.close();
@@ -162,7 +163,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     });
     // The page read after the first save arrives while the second one is on its way.
     await page.route(/_rsc=/, async (route) => { const answer = await route.fetch(); if (saves === 1) await second.promise; await route.fulfill({ response: answer }); });
-    await page.goto(new URL("/applications/1", url).href, { waitUntil: "networkidle" });
+    await page.goto(new URL("/applications/1#letter", url).href, { waitUntil: "networkidle" });
     const letter = page.getByRole("textbox", { name: "Letter", exact: true });
     const was = await letter.inputValue();
     await letter.evaluate((box) => { box.focus(); box.setSelectionRange(box.value.length, box.value.length); });
@@ -237,6 +238,39 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("a mistake in the profile is said in words, with the place, and the page is back once it is fixed", async () => {
+    const profile = path.join(root, "config", "profile.yml");
+    const was = fs.readFileSync(profile, "utf8");
+    const page = await browser.newPage();
+    const title = async () => { await page.goto(url, { waitUntil: "load" }); return page.locator("h1").first().innerText(); };
+    fs.writeFileSync(profile, `${was}\nbroken: [one\n`);
+    try {
+      assert.equal(await title(), "I cannot read your profile");
+      assert.match(await page.locator("main pre").innerText(), /broken: \[one/);
+    } finally {
+      fs.writeFileSync(profile, was);
+    }
+    assert.notEqual(await title(), "I cannot read your profile");
+    await page.close();
+  });
+
+  await t.test("on a phone the menu and what a job is about stay in reach while it is read", async () => {
+    const phone = await browser.newPage({ viewport: { width: 390, height: 664 }, hasTouch: true });
+    await phone.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    await phone.locator("[data-row]").first().click();
+    await phone.locator("article h2").waitFor();
+    const no = phone.getByRole("button", { name: "Not for me" });
+    for (const far of [0, 400, 99_999]) {
+      await phone.evaluate((y) => scrollTo(0, y), far);
+      assert.ok(await no.evaluate((button) => { const { x, y, width, height } = button.getBoundingClientRect(); return button.contains(document.elementFromPoint(x + width / 2, y + height / 2)); }), `"Not for me" can be pressed ${far} down`);
+    }
+    await phone.getByRole("button", { name: /^More/ }).click();
+    await phone.getByRole("dialog", { name: "More" }).getByRole("link", { name: "Companies" }).click();
+    await phone.waitForURL("**/companies");
+    assert.equal(await phone.locator("dialog[open]").count(), 0, "More closes once they have picked a place");
+    await phone.close();
+  });
+
   await t.test("on a phone Back in the same moment as the tap still shows the list", async () => {
     const phone = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true });
     for (const list of ["/jobs", "/companies?list=all", "/interviews"]) {
@@ -273,6 +307,17 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       await phone.goBack();
       await until(was, "Back after a refresh");
     }
+    // The app's own way back is no other one, from the page itself and from the menu.
+    await phone.goto(new URL("/applications", url).href, { waitUntil: "networkidle" });
+    for (const way of ["main", "nav"]) {
+      await phone.evaluate(() => scrollTo(0, 240));
+      await phone.locator("a[href^='/applications/']").nth(4).click();
+      await phone.locator("main h1", { hasNotText: "Applications" }).waitFor();
+      await phone.locator(`${way} >> role=link[name="Applications"]`).click();
+      await until(["/applications", 240], `the ${way} takes them back to their place`);
+    }
+    await phone.locator('nav >> role=link[name="Applications"]').click();
+    await until(["/applications", 0], "the place they are in goes to its top");
     await phone.close();
     const wide = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     for (const list of ["/jobs", "/companies?list=all", "/interviews"]) {

@@ -1,4 +1,4 @@
-import type { AgentJob, JobView } from "@/lib/agent/types";
+import type { AgentJob, Application, JobView } from "@/lib/agent/types";
 
 /** What the list needs from a job. The rest is fetched when the job is opened. */
 export type JobRow = Pick<AgentJob, "id" | "company" | "title" | "place" | "ageDays" | "closing" | "score" | "words" | "view" | "home" | "avoided" | "ruled" | "ids" | "url" | "seats" | "known"> & {
@@ -7,17 +7,21 @@ export type JobRow = Pick<AgentJob, "id" | "company" | "title" | "place" | "ageD
   trust: AgentJob["trust"]["verdict"]; application: string | null; remote: boolean; isNew: boolean;
   /** The CV and letter are written. */
   ready: boolean;
+  /** Its application says something else comes first: the words of that step. `skip`: my study said to leave it. */
+  held: string | null; skip: boolean;
 };
 
-/** New to them: I found it in the last day, as Today counts it. */
 const NEW_FOR_MS = 24 * 60 * 60 * 1000;
+/** New to them: I found it in the last day, as Today counts it. */
+export const isNew = ({ foundAt }: Pick<AgentJob, "foundAt">, now = Date.now()) => now - Date.parse(foundAt) < NEW_FOR_MS;
 
-/** @param ready report numbers of the applications that are ready to send */
-export function toRow(job: AgentJob, ready: ReadonlySet<string>, now = Date.now()): JobRow {
+/** @param applications the ones I studied or wrote and that have not gone out, by report number */
+export function toRow(job: AgentJob, applications: ReadonlyMap<string, Application>, now = Date.now()): JobRow {
   const { id, ids, company, title, place, ageDays, closing, score, words, view, home, avoided, ruled, url, seats, known } = job;
+  const mine = applications.get(job.tracked?.report ?? "");
   return {
-    id, ids, company, title, place, ageDays, closing: view === "applied" || view === "closed" || view === "passed" ? null : closing, score, words, view, home, avoided, ruled, url, seats, known: /^(closed|fake|passed)$/.test(view) ? [] : known, note: job.quality.note, aside: job.quality.aside, ready: ready.has(job.tracked?.report ?? ""), trust: job.trust.verdict, application: job.tracked?.report ?? null,
-    remote: job.read?.workplace === "remote", isNew: now - Date.parse(job.foundAt) < NEW_FOR_MS,
+    id, ids, company, title, place, ageDays, closing: view === "applied" || view === "closed" || view === "passed" ? null : closing, score, words, view, home, avoided, ruled, url, seats, known: /^(closed|fake|passed)$/.test(view) ? [] : known, note: job.quality.note, aside: job.quality.aside, ready: mine?.stage === "ready", held: mine && (mine.doubt || mine.after) ? mine.next : null, skip: Boolean(mine?.skip), trust: job.trust.verdict, application: job.tracked?.report ?? null,
+    remote: job.read?.workplace === "remote", isNew: isNew(job, now),
   };
 }
 

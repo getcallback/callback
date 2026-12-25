@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import type { Code, Ran } from "@/lib/interviews/types";
 import { noStop, testsWords } from "@/lib/interviews/words.mjs";
 import { say } from "@/lib/keep-focus";
+import { FoldRow } from "./pane";
 import { send } from "./use-session";
 
 const Mono = ({ children }: { children: React.ReactNode }) => <code className="break-words">{children}</code>;
@@ -18,10 +19,10 @@ function Outcome({ test }: { test: Ran }) {
   return <><span className="font-semibold text-problem">Gives</span> <Mono>{test.got}</Mono>.{should}</>;
 }
 
-/** Each test, the failed ones first: what went in, what came out, and what they printed on the way. */
-export const Tests = ({ ran }: { ran: Ran[] }) => (
+/** What went in, what came out, and what they printed on the way. */
+const TestRows = ({ ran }: { ran: Ran[] }) => (
   <ul className="rows">
-    {ran.toSorted((a, b) => Number(a.ok) - Number(b.ok)).map((test, i) => (
+    {ran.map((test, i) => (
       <li key={i} className="text-sm">
         <p className="font-medium">{test.what}</p>
         <p className="whitespace-pre-wrap text-quiet"><Mono>{test.input}</Mono></p>
@@ -32,7 +33,14 @@ export const Tests = ({ ran }: { ran: Ran[] }) => (
   </ul>
 );
 
-const RUNS_AS: Record<string, string> = { Python: "Python 3.14 with its standard library", JavaScript: "JavaScript with no packages", TypeScript: "TypeScript with no packages", SQL: "SQLite" };
+/** The tests, the failed ones first. One of them is enough to start fixing, so the rest of a long list opens on a press. */
+export function Tests({ ran }: { ran: Ran[] }) {
+  const all = ran.toSorted((a, b) => Number(a.ok) - Number(b.ok));
+  if (all.length < 3) return <TestRows ran={all} />;
+  return <><TestRows ran={all.slice(0, 1)} /><FoldRow title={`The other ${all.length - 1} tests`}><TestRows ran={all.slice(1)} /></FoldRow></>;
+}
+
+export const RUNS_AS: Record<string, string> = { Python: "Python 3.14 with its standard library", JavaScript: "JavaScript with no packages", TypeScript: "TypeScript with no packages", SQL: "SQLite" };
 
 /** Try the code on the examples from the screen before sending it. */
 export function RunCode({ id, code, runs }: { id: string; code: Code; runs: string }) {

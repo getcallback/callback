@@ -45,7 +45,7 @@ test("whether they need a visa is said only for a country they told me about", (
   const answer = (label, location) => matchFields({ fields: [field(label, { type: "radio", options: ["Yes", "No"], required: true })], kit, profile: { ...profile, location: { ...profile.location, ...location } } })[0];
   const abroad = { needs_sponsorship: true, needs_visa_in: ["Farland"] };
   for (const location of [{}, abroad]) {
-    for (const label of ["Will you now or in the future require visa sponsorship?", "Are you authorized to work without sponsorship?", "Do you need sponsorship to work in Testlandia?"]) {
+    for (const label of ["Will you now or in the future require visa sponsorship?", "Are you authorized to work without sponsorship?", "Do you need sponsorship to work in Testlandia?", "Does your current employer sponsor your visa in Testland?"]) {
       const q = answer(label, location);
       assert.deepEqual([q.value, q.suggestion, q.must], ["", undefined, true], label);
     }
@@ -179,7 +179,9 @@ test("what they told me once answers the same question on a form, in the way tha
   assert.equal(ask("Are you authorized to work in Farland?", YES_NO).note, "I cannot tell which country they mean.");
   assert.equal(ask("Will you require sponsorship?", YES_NO, { kit: { evaluation: { where: { countries: ["Farland"] } } } }).note, "You have not told me about a work permit for Farland.");
   const abroad = { profile: { location: { ...told.location, authorized_in: [], needs_visa_in: ["India"] } } };
-  for (const other of ["Are you unable to work in India without sponsorship?", "Have you ever been denied sponsorship in India?", "I will not require sponsorship in India", "Are you ineligible to work in India?", "What is your work authorization status in India?"]) assert.deepEqual([ask(other, YES_NO).value, ask(other, YES_NO, abroad).value], ["", ""], other);
+  for (const other of ["Are you unable to work in India without sponsorship?", "Have you ever been denied sponsorship in India?", "I will not require sponsorship in India", "Are you ineligible to work in India?", "What is your work authorization status in India?", "Work authorization status in India", "Do you have any restrictions on your right to work in India?", "Will your work authorization in India expire in the next 12 months?", "Is your right to work in India temporary?", "Have you previously required sponsorship in India?"]) assert.deepEqual([ask(other, YES_NO).value, ask(other, YES_NO, abroad).value], ["", ""], other);
+  const remote = { kit: { evaluation: { where: { countries: [], quote: "Remote" } } } };
+  assert.deepEqual(["Are you authorized to work where you will be located?", "Are you authorized to work where you will be located (US)?"].map((label) => ask(label, YES_NO, remote).value), ["Yes", ""]);
   assert.deepEqual([ask("Are you authorized to work in India without restriction?", YES_NO).value, ask("Are you able to work in India without sponsorship?", YES_NO, abroad).value], ["Yes", "No"]);
   assert.equal(ask("Will you require sponsorship?", { type: "select", options: ["Yes, on a student visa", "Yes, on a work visa", "No"] }, { profile: { location: { ...told.location, needs_visa_in: ["India"] } } }).value, "", "two answers begin with yes");
   // An office.
@@ -193,9 +195,10 @@ test("what they told me once answers the same question on a form, in the way tha
   const notice = { type: "select", options: ["Immediately", "15 to 30 days", "1 to 3 months", "More than 3 months"] };
   assert.deepEqual([ask("Notice period", notice).value, ask("Notice period (in months)", { type: "number" }).value, ask("How soon can you start?").value], ["1 to 3 months", "2", "After my notice period of 60 days"]);
   assert.equal(ask("What is your notice period?", {}, { profile: { cover_letter: {} } }).note, "You have not told me your notice period.");
-  for (const other of ["When can you start interviewing?", "Start date (most recent employer)", "How soon can you join if we buy out your notice?"]) assert.equal(ask(other).value, "", other);
+  for (const other of ["When can you start interviewing?", "Start date (most recent employer)", "Start date year", "Joining date at present company", "What was the notice period at your last company?", "How soon can you join if we buy out your notice?"]) assert.equal(ask(other).value, "", other);
   assert.deepEqual([ask("When can you start?", { type: "date" }).value, ask("When can you start?", { type: "date" }).suggestion], ["", "2030-03-02"], "the day depends on theirs, so it is only offered");
   // The pay they want, and never the least they would take.
+  for (const plain of ["Your expected CTC in lakhs per annum", "What is your expected CTC (Expected Cost to Company)?", "What are your compensation expectations for this role?", "Salary expectations"]) assert.equal(ask(plain).value, "₹50 lakh", plain);
   assert.deepEqual([ask("Expected CTC (in LPA)", { type: "number" }).value, ask("Expected salary", { type: "select", options: ["30-45 LPA", "46-60 LPA"] }).value], ["50", "46-60 LPA"]);
   const wrote = { kit: { answers: [{ question: "What is your expected pay?", answer: "₹55 lakh", from_you: true, options: [] }] } };
   const mine = ask("Expected salary", {}, wrote);
@@ -206,8 +209,8 @@ test("what they told me once answers the same question on a form, in the way tha
   assert.deepEqual([ask("Expected salary", {}, { asks: "₹56 lakh" }).value, ask("Expected salary", {}, { asks: "₹56 lakh" }).suggestion], ["", "₹56 lakh"], "more than they told me is theirs to weigh");
   assert.equal(ask("Expected salary", {}, { asks: "$180,000" }).suggestion, "$180,000", "two currencies are never compared");
   for (const [question, answer] of [["What is the minimum salary you would accept?", "₹45 lakh"], ["Equity expectations", "0.5%"], ["Desired hourly rate", "$60"]]) assert.equal(ask("Expected CTC", {}, { kit: { answers: [{ question, answer, from_you: true, options: [] }] } }).value, "₹50 lakh", question);
-  for (const other of ["Expected salary in USD", "Expected monthly salary", "Expected net salary", "The lowest salary you would accept"]) assert.deepEqual([ask(other).value, ask(other).suggestion], ["", "₹50 lakh"], other);
-  for (const both of ["What is your existing CTC and expected CTC?", "What salary do you earn now and what do you expect?"]) assert.deepEqual([ask(both).value, ask(both).suggestion], ["", undefined], both);
+  for (const other of ["Expected salary in USD", "Expected monthly salary", "Expected net salary", "Expected salary p.m.", "Salary expectation (gross/month)", "Desired salary ($/hr)", "Expected salary (hike in %)", "The lowest salary you would accept"]) assert.deepEqual([ask(other).value, ask(other).suggestion], ["", "₹50 lakh"], other);
+  for (const both of ["What is your existing CTC and expected CTC?", "What salary do you earn now and what do you expect?", "How much do you currently earn and what are your salary expectations?", "Latest CTC and expected CTC"]) assert.deepEqual([ask(both).value, ask(both).suggestion], ["", undefined], both);
   assert.equal(ask("Does our pay range work for you?", YES_NO).value, "");
   assert.equal(ask("Current CTC").note, "What you earn now is yours to give or to leave out.");
   // The same before the form is open, and only where nobody answered yet.

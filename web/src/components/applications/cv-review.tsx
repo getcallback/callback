@@ -7,7 +7,7 @@ import { Note } from "@/components/ui/note";
 import type { Kit, Review } from "@/lib/agent/types";
 import { TellMe } from "./tell-me";
 
-const SAYS = { yes: "As the hiring manager, I would call you.", maybe: "As the hiring manager, I might call you.", no: "As the hiring manager, I would say no." };
+const SAYS = { yes: "I think they would call you.", maybe: "I think they might call you.", no: "As it is now, I think they would say no." };
 
 /** The reading and the rewriting of this CV, and what went wrong with either. */
 function useReview(jobId: string, company: string) {
@@ -37,22 +37,18 @@ export function AskReview({ jobId, company }: { jobId: string; company: string }
   );
 }
 
-/** What the person hiring would make of the page, and one button to act on it. `told`: what they told me about its gaps, or null once it was sent. */
-export function CvReview({ review, jobId, company, n, told }: { review: Review; jobId: string; company: string; n: string; told: NonNullable<Kit["cv"]>["told"] | null }) {
+/** What the person hiring would make of the page, and one button to act on it. `told`: what they told me about its gaps. */
+export function CvReview({ review, jobId, company, n, told }: { review: Review; jobId: string; company: string; n: string; told: NonNullable<Kit["cv"]>["told"] }) {
   const { writing, failed, improve } = useReview(jobId, company);
   return (
     <div className="mt-10 max-w-reading">
-      <h3 className="text-lg font-semibold">If they read it now: {SAYS[review.advance]}</h3>
+      <h3 className="text-lg font-semibold">{SAYS[review.advance]}</h3>
       <p className="mt-3">{review.because}</p>
-      <p className="mt-3 text-sm"><span className="font-semibold">In the first six seconds:</span> {review.first_look}</p>
       {review.doubts.length > 0 && (
         <>
           <h4 className="mt-6 font-semibold">What they may not believe</h4>
-          <ul className="rows">{review.doubts.map((d) => <li key={d.doubt}>{d.quote && <p className="mb-1 truncate text-sm text-quiet" title={d.quote}>&ldquo;{d.quote}&rdquo;</p>}<p className="font-medium">{d.doubt}</p><p className="text-sm">{d.fix}</p>{d.needs_fact && told && <TellMe n={n} about={d.doubt} as="doubt" told={told} />}</li>)}</ul>
+          <ul className="rows">{review.doubts.map((d) => <li key={d.doubt}>{d.quote && <p className="mb-1 truncate text-sm text-quiet" title={d.quote}>&ldquo;{d.quote}&rdquo;</p>}<p className="font-medium">{d.doubt}</p><p className="text-sm">{d.fix}</p>{d.needs_fact && <TellMe n={n} about={d.doubt} as="doubt" told={told} />}</li>)}</ul>
         </>
-      )}
-      {review.convinced.length > 0 && (
-        <details className="mt-4"><summary className="font-semibold">What worked ({review.convinced.length})</summary><ul className="mt-1 space-y-3 text-sm">{review.convinced.map((c) => <li key={c.quote}><p className="text-quiet">&ldquo;{c.quote}&rdquo;</p><p>{c.why}</p></li>)}</ul></details>
       )}
       <p className="mt-4 text-sm"><span className="font-semibold">Their first question:</span> {review.first_question}</p>
       {failed && <Note kind="problem" title={failed} className="mt-4" />}

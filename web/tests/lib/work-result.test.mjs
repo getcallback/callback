@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isAt, nameOf, newsIn, worthSaying } from "../../src/lib/work-result.mjs";
+import { isAt, isLook, nameOf, newsIn, worthSaying } from "../../src/lib/work-result.mjs";
 
 const now = Date.parse("2026-12-24T12:00Z");
 const done = (kind, over = {}) => ({ id: `${kind}--x`, kind, subject: "7", label: "Lumen Labs: work", status: "done", endedAt: "2026-12-24T10:00:00Z", ...over });
@@ -14,7 +14,13 @@ test("what I finished for them is news until they open it, and what I did by mys
   assert.deepEqual([weighed({ score: 4.2, was: 3.8 }), weighed({ score: 4, was: 4 }), weighed({ score: 4.2, was: null })], ["I weighed the job at Lumen Labs again, and it went from 3.8 to 4.2.", "I weighed the job at Lumen Labs again, and it stays at 4.0.", "I studied the job at Lumen Labs."]);
   assert.equal(newsIn([{ ...added, result: { job: "abc", name: "ML Engineer at Lumen Labs" } }], now)[0].say, "I read the job you added: ML Engineer at Lumen Labs.");
   assert.match(newsIn([done("cv", { subject: "0123456789ab", result: { kept: true } })], now)[0].say, /did not read better, so the one you had stays/);
+  const [none, some] = [[], [{}]].map((lines) => newsIn([done("lines", { result: { lines } })], now)[0]);
+  assert.deepEqual([/no new line/.test(none.say), some.href], [true, "/you/talk"]);
   assert.deepEqual(newsIn([added, { ...plan, seen: true }], now).map(({ key }) => key), ["add--x"]);
+});
+
+test("I am looking for jobs while a look waits or runs, and not once it is done", () => {
+  assert.deepEqual([["morning", "running"], ["first", "queued"], ["find", "done"], ["prepare", "running"]].map(([kind, status]) => isLook({ kind, status })), [true, true, false, false]);
 });
 
 test("they have opened it once they are on its page", () => {
