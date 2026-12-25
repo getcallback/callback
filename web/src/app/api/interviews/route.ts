@@ -1,0 +1,76 @@
+import { NextResponse } from "next/server";
+import { callbackRoot } from "@/lib/callback";
+import { kits } from "@/lib/agent/server";
+import { interviews } from "@/lib/interviews/server";
+import { readJsonObject } from "@/lib/json-body";
+import { movedOn } from "@/lib/kept-words.mjs";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const refuse = (error: string, status = 400) => NextResponse.json({ error }, { status });
+const DAY = /^\d{4}-\d\d-\d\d$/;
+
+/** Everything known about one application's interviews, and the plan made for it. */
+export async function GET(req: Request) {
+  const root = callbackRoot();
+  const agent = await interviews();
+  const found = agent.loadTarget(new URL(req.url).searchParams.get("job") ?? "", root);
+  if (!found) return refuse("This application is no longer on your list.", 404);
+  const { post: _post, ...target } = found;
+  const plan = agent.loadSession(agent.planId(target.n), root);
+  return NextResponse.json({ target, plan: plan && agent.viewSession(plan, root), rounds: agent.roundsFor({ target: found }, root) });
+}
+
+/** Start a practice round, a plan, or the debrief of a real interview. Or put right what I believe about a job's rounds. */
+export async function POST(req: Request) {
+  const body = await readJsonObject<Record<string, unknown>>(req);
+  if (!body) return refuse("Only part of it arrived. Try again.");
+  const root = callbackRoot();
+  const agent = await interviews();
+  const n = typeof body.n === "string" && /^\d{1,6}$/.test(body.n) ? body.n : null;
+  const round = typeof body.round === "string" && Object.hasOwn(agent.ROUNDS, body.round) ? body.round : null;
+  const track = typeof body.track === "string" && Object.hasOwn(agent.TRACKS, body.track) ? body.track : null;
+  const date = typeof body.date === "string" && DAY.test(body.date) ? body.date : null;
+  try {
+    if (body.do === "practice") {
+      const after = typeof body.after === "string" && agent.loadSession(body.after, root)?.kind === "real" ? body.after : null;
+      if (!round && !after) return refuse("Pick a round to practise.");
+      const story = typeof body.story === "string" && agent.loadStories(root).some((s) => s.title === body.story) ? body.story : null;
+      const { id } = agent.startPractice({ round, after, n, story, track, write: typeof body.write === "string" ? body.write : null }, root);
+      await agent.startSteps(id, ["question"], root);
+      return NextResponse.json({ id }, { status: 201 });
+    }
+    if (body.do === "correct") {
+      const target = n && agent.loadTarget(n, root);
+      if (!target) return refuse("This application is no longer on your list.", 404);
+      const told = typeof body.told_rounds === "string" ? body.told_rounds.trim().slice(0, 4000) : null;
+      const other = told !== null && movedOn(body.from, target.told_rounds, told);
+      if (other) return NextResponse.json(other, { status: 409 });
+      if (told && !agent.roundsIn(told, target.track).length) return refuse("I could not find a round I know in that. Name them, such as online test, coding, system design.");
+      (await kits()).saveKit(target.n, { ...(track && { track }), ...(told !== null && { told_rounds: told }) }, root);
+      return NextResponse.json({ ok: true });
+    }
+    if (body.do === "plan") {
+      const hours = Number(body.hours);
+      if (!n || !round) return refuse("Pick the application and the round.");
+      if (!date || date < new Date().toLocaleDateString("en-CA")) return refuse("Give the day of the interview, today or later.");
+      if (!(hours >= 0.5 && hours <= 12)) return refuse("Give the hours a day you have, from half an hour to 12.");
+      const { id } = agent.startPlan({ n, date, round, hours, notes: typeof body.notes === "string" ? body.notes.trim().slice(0, 4000) : "" }, root);
+      (await kits()).saveKit(n, { interview_on: date }, root);
+      return NextResponse.json({ plan: agent.viewSession(await agent.startSteps(id, ["plan"], root), root) }, { status: 201 });
+    }
+    if (body.do === "real") {
+      const told = typeof body.told === "string" ? body.told.trim() : "";
+      if (told.split(/\s+/).length < 15) return refuse("Tell me a bit more: what they asked, and what you said.");
+      if (told.length > 120_000) return refuse("That is longer than I can read at once. Leave out the small talk.");
+      if (!date) return refuse("Give the day it happened.");
+      const { id } = agent.startReal({ n, company: typeof body.company === "string" ? body.company.slice(0, 120) : "", round, date, told }, root);
+      await agent.startSteps(id, ["debrief"], root);
+      return NextResponse.json({ id }, { status: 201 });
+    }
+    return refuse("I do not know how to do that.");
+  } catch (err) {
+    return refuse((err as Error).message);
+  }
+}

@@ -1,0 +1,214 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Head } from "@/components/ui/head";
+import { Note } from "@/components/ui/note";
+import { Skeleton } from "@/components/ui/skeleton";
+import { byQuestion, noStop, starterOf, testsWords, timeWords } from "@/lib/interviews/words.mjs";
+import type { Practice, Round, Turn } from "@/lib/interviews/types";
+import { useDraft } from "@/lib/use-draft";
+import { say } from "@/lib/keep-focus";
+import { focusHere } from "@/lib/use-opener";
+import { AnswerBox } from "./answer-box";
+import { CodeBox, CodeLines } from "./code-box";
+import { Coded, FeedbackBody, Length, Question, ScoreBars, Stopped, Verdict, WhereFrom, Words } from "./feedback";
+import { FoldRow } from "./pane";
+import { RunCode, Tests } from "./run-code";
+import { SessionReading } from "./session-reading";
+import { useDictation } from "./use-dictation";
+import { useSession } from "./use-session";
+
+/** `languages` maps each language they can write in to its step of indent. */
+export function PracticeScreen({ initial, round, languages }: { initial: Practice; round: Round; languages: Record<string, string> }) {
+  const { session, error, act } = useSession(initial);
+  if (session.ended) return <SessionReading session={session} roundName={round.name} act={act} error={error} />;
+  return <Asking session={session} round={round} languages={languages} error={error} act={act} />;
+}
+
+type Act = (body: Record<string, unknown>) => Promise<boolean>;
+
+/** Seconds this question has been open and in front of them. Reading feedback, or another window, does not count. */
+function useSpent(name: string, counting: boolean) {
+  const [spent, write] = useDraft(name);
+  const latest = useRef(0);
+  latest.current = Number(spent) || 0;
+  useEffect(() => {
+    if (!counting) return;
+    const timer = setInterval(() => { if (document.visibilityState === "visible") write(String(latest.current + 1)); }, 1_000);
+    return () => clearInterval(timer);
+  }, [counting, write]);
+  return [latest.current, () => write("")] as const;
+}
+
+function Asking({ session, round, languages, error, act }: { session: Practice; round: Round; languages: Record<string, string>; error: string | null; act: Act }) {
+  const { turns, working, problems } = session;
+  const current = turns.at(-1) ?? null;
+  const past = turns.slice(0, -1);
+  const asked = byQuestion(turns).length;
+  const last = asked >= round.questions;
+  const canEnd = turns.some((turn) => turn.feedback) && !working.feedback;
+  const waiting = session.wants_next; // they asked for a question that is still being thought of
+  const [spent, clearSpent] = useSpent(`spent-${session.id}-${turns.length}`, !waiting && current?.answer === null);
+  const gone = turns.reduce((sum, turn) => sum + (turn.spent ?? 0), 0) + (current?.answer === null ? spent : 0);
+
+  // Bring a new question to the top, with the box ready to type in.
+  const here = useRef<HTMLDivElement>(null);
+  const seen = useRef(turns.length);
+  useEffect(() => {
+    if (turns.length === seen.current) return;
+    seen.current = turns.length;
+    here.current?.scrollIntoView({ block: "start" });
+    here.current?.querySelector("textarea")?.focus({ preventScroll: true });
+  }, [turns.length]);
+
+  return (
+    <article>
+      <Head
+        back={{ href: "/interviews", label: "Interviews" }} tile={session.job?.company} title={round.name}
+        facts={<>
+          {session.job && <span>{session.job.company}, {session.job.title}</span>}
+          {asked > 0 && <span>Question {asked}{last ? ", the last one" : ` of about ${round.questions}`}</span>}
+          {asked > 0 && <span className="tabular-nums">{timeWords(gone, round.minutes)}</span>}
+        </>}
+      >
+        {/* There from the start, so the question never moves down when it can be pressed. */}
+        <Button variant="secondary" aria-disabled={!canEnd || undefined} onClick={canEnd ? () => act({ do: "debrief" }) : undefined}>Finish and see how I did</Button>
+      </Head>
+      <div className="page-edge pb-24"><div className="max-w-page">
+        {past.length > 0 && (
+          <ol aria-label="Questions so far" className="mt-3 border-b border-line">
+            {byQuestion(past).map((tries, i) => <Question key={i} number={i + 1} tries={tries} />)}
+          </ol>
+        )}
+        <div ref={here} className="pt-6 md:pt-10">
+          {error && <Note kind="problem" title={error} className="mb-6" />}
+          {waiting || !current ? (
+            problems.question
+              ? <Stopped problem={problems.question} what="I could not think of a question." safe="Everything so far is saved." onRetry={() => act({ do: "next" })} />
+              : <Thinking>{turns.length ? "Thinking of the next question." : round.code ? "Writing a problem for you. This takes about a minute." : session.job ? `Reading the ${session.job.company} post and your CV.` : "Reading your CV."}</Thinking>
+          ) : <Current key={turns.length} turn={current} past={past} round={round} languages={languages} spent={spent} onSent={clearSpent} session={session} act={act} last={last} />}
+        </div>
+      </div></div>
+    </article>
+  );
+}
+
+function Thinking({ children }: { children: React.ReactNode }) {
+  return (
+    <div role="status" className="max-w-reading">
+      <p ref={focusHere} tabIndex={-1} className="text-quiet focus-visible:outline-none!">{children}</p>
+      <div className="mt-4 space-y-3"><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-3/4" /></div>
+    </div>
+  );
+}
+
+function Current({ turn, past, round, languages, spent, onSent, session, act, last }: {
+  turn: Turn; past: Turn[]; round: Round; languages: Record<string, string>; spent: number; onSent: () => void; session: Practice; act: Act; last: boolean;
+}) {
+  const { id, working, problems } = session;
+  const [text, write] = useDraft(`answer-${id}`);
+  const [sending, setSending] = useState(false);
+  // The problem and its tables stay in reach, and a follow-up starts from the code they already have, as in a shared editor.
+  const problem = turn.follow_up ? past.findLast((entry) => !entry.follow_up) : undefined;
+  const screen = turn.shown ?? (problem ? null : past.findLast((entry) => entry.shown)?.shown) ?? null;
+  const theirs = turn.follow_up || turn.again ? past.findLast((entry) => entry.code)?.code?.text : undefined;
+  const [language, writeLanguage] = useDraft(`language-${id}`, undefined, session.language ?? "Python");
+  const given = theirs ?? (round.starts ? screen ?? problem?.shown : null) ?? (turn.shown && language === turn.runs ? starterOf(turn.shown) : "");
+  const [code, writeCode] = useDraft(`code-${id}-${past.length}`, undefined, given);
+  // Code they were given and never touched is not their answer.
+  const written = round.code && code.trim() && (theirs !== undefined || code !== given);
+  const ready = Boolean(text.trim() || written) && !sending;
+  const dictation = useDictation(write);
+
+  const answer = async () => {
+    if (!ready) return;
+    dictation.finish();
+    setSending(true);
+    const { seconds } = dictation;
+    if (await act({ do: "answer", text, seconds: seconds || null, spent, code: written ? { language, text: code } : null })) {
+      write("");
+      writeCode(given);
+      onSent();
+    }
+    setSending(false);
+  };
+
+  // Focus goes to the box, so the box is described by the question, and one key says it again from anywhere on the page.
+  const [question, again] = [useId(), useId()];
+  useEffect(() => {
+    const repeat = (event: KeyboardEvent) => {
+      if (event.code !== "KeyQ" || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+      say(turn.question.replaceAll("`", ""));
+    };
+    document.addEventListener("keydown", repeat);
+    return () => document.removeEventListener("keydown", repeat);
+  }, [turn.question]);
+
+  const { feedback } = turn;
+  // Sending folds the editor away and the page jumps, so bring them to the verdict when it comes.
+  const verdict = useRef<HTMLDivElement>(null);
+  const told = useRef(Boolean(feedback));
+  useEffect(() => {
+    if (feedback && !told.current) {
+      verdict.current?.scrollIntoView({ block: "start" });
+      focusHere(verdict.current);
+    }
+    told.current = Boolean(feedback);
+  }, [feedback]);
+  return (
+    <div className="grid gap-x-12 gap-y-6 lg:grid-cols-notes">
+      <div className="min-w-0 space-y-6">
+        {turn.again && <p className="text-sm text-quiet">Second try. Use what you just read, in your own words.</p>}
+        <h2 id={question} className={turn.question.length > 200 ? "whitespace-pre-line text-pretty text-lg leading-relaxed" : "text-xl font-semibold md:text-2xl"}><Coded text={turn.question} /></h2>
+        <p id={again} className="sr-only">Press Alt and Q, or Option and Q on a Mac, to hear the question again.</p>
+        {turn.real && <WhereFrom real={turn.real} />}
+        {problem && round.code && (
+          <FoldRow title="The problem" className="space-y-4">
+            <p className="whitespace-pre-line"><Coded text={problem.question} /></p>
+            {problem.real && <WhereFrom real={problem.real} />}
+            {problem.shown && <CodeLines label="The problem on the screen" text={problem.shown} />}
+          </FoldRow>
+        )}
+        {screen && !(round.starts && !problem && turn.answer === null && code) && <CodeLines label="On the screen" text={screen} />}
+        {turn.answer === null ? (
+          <AnswerBox
+            label={round.code ? "What you say as you work" : "Your answer"} describedBy={`${question} ${again}`} placeholder={round.code && !turn.follow_up ? "Say your approach and what it costs, as you would out loud." : "Answer as you would in the interview."} value={text} onChange={write} dictation={dictation} onSend={answer}
+            className={round.code ? "min-h-24" : undefined} below={round.code && <div className="mt-4"><CodeBox describedBy={question} value={code} onChange={writeCode} language={language} languages={languages} onLanguage={writeLanguage} onSend={answer} />{turn.runs && <RunCode id={id} code={{ language, text: code }} runs={turn.runs} />}</div>}
+          >
+            <Button onClick={answer} disabled={!ready}>{sending ? "Sending" : "Send answer"}</Button>
+          </AnswerBox>
+        ) : <FoldRow title="Your answer" side={<span className="text-quiet"><Length turn={turn} /></span>}><Words turn={turn} /></FoldRow>}
+        {turn.answer !== null && !feedback && (problems.feedback && !working.feedback
+          ? <Stopped problem={problems.feedback} what="I could not finish reading your answer." safe="Your answer is saved." onRetry={() => act({ do: "feedback" })} />
+          : <Thinking>{turn.ran && <span className="sr-only">{testsWords(turn.ran)} </span>}{turn.code ? `${turn.ran ? "Reading your code line by line" : turn.code.language === turn.runs ? "Running your code" : "Following your code line by line"}. This takes about half a minute.` : "Reading your answer. This takes about a minute."}</Thinking>)}
+        {turn.ran && !feedback && <div><p className="font-semibold">{testsWords(turn.ran)}</p><Tests ran={turn.ran} /></div>}
+        <div ref={verdict} tabIndex={-1} className="focus-visible:outline-none!">{feedback && <Verdict turn={turn} feedback={feedback} />}</div>
+      </div>
+      <aside className="self-start lg:sticky lg:top-10 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+        {feedback ? <ScoreBars scores={feedback.scores} /> : turn.answer === null && (
+          <div className="text-sm">
+            <h3 className="font-semibold">They listen for</h3>
+            <ul className="rows">{round.listens.map((item) => <li key={item}>{item}</li>)}</ul>
+            <details className="mt-4">
+              <summary className="font-medium text-link">Why they ask this</summary>
+              <p className="text-quiet">{noStop(turn.tests)}.</p>
+            </details>
+          </div>
+        )}
+      </aside>
+      {feedback && (
+        <div className="min-w-0">
+          <FeedbackBody turn={turn} />
+          <div className="mt-10 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-6">
+            {last
+              ? <><Button onClick={() => act({ do: "debrief" })}>Finish and see how I did</Button><Button variant="secondary" onClick={() => act({ do: "next" })}>One more question</Button></>
+              : <Button onClick={() => act({ do: "next" })}>Next question</Button>}
+            <Button variant="secondary" onClick={() => act({ do: "again" })}>Answer it again</Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

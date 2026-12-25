@@ -1,0 +1,61 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Note } from "@/components/ui/note";
+import { byQuestion, dayWords } from "@/lib/interviews/words.mjs";
+import type { Practice, Real } from "@/lib/interviews/types";
+import { DeleteButton } from "./delete-button";
+import { Coded, Grade } from "./feedback";
+import { Pane, PaneLoading } from "./pane";
+import { SessionReading } from "./session-reading";
+import { send, useSession } from "./use-session";
+
+/** One past round or interview, opened from the list. */
+export function PastPane({ id, name, onGone }: { id: string; name: string | null; onGone: () => void }) {
+  const [session, setSession] = useState<Practice | Real | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setProblem(null);
+    void send<{ session: Practice | Real }>(`/api/interviews/${id}`, undefined, "GET").then(({ data, error }) => {
+      if (!live) return;
+      if (data) setSession(data.session);
+      else setProblem(error);
+    });
+    return () => { live = false; };
+  }, [id, tries]);
+  if (problem) return <div className="page-edge page-top"><Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => setTries((n) => n + 1)}>Try again</Button>} /></div>;
+  if (!session) return <PaneLoading />;
+  return session.kind === "practice" && !session.ended ? <Unfinished session={session} name={name ?? "Practice"} onGone={onGone} /> : <Finished session={session} name={name} onGone={onGone} />;
+}
+
+function Finished({ session: initial, name, onGone }: { session: Practice | Real; name: string | null; onGone: () => void }) {
+  const { session, error, act } = useSession(initial);
+  return <SessionReading session={session} roundName={name} act={act} error={error} inList onDeleted={onGone} />;
+}
+
+function Unfinished({ session, name, onGone }: { session: Practice; name: string; onGone: () => void }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const answered = session.turns.filter((turn) => turn.answer !== null);
+  return (
+    <Pane
+      title={name} tile={session.job?.company}
+      facts={<><span>{session.job ? `${session.job.company}, ${session.job.title}` : "No particular job"}</span><span>{dayWords(new Date(session.at).toLocaleDateString("en-CA"))}</span></>}
+      actions={<><Link href={`/interviews/${session.id}`} className={buttonVariants({ variant: "primary" })}>Continue</Link><DeleteButton url={`/api/interviews/${session.id}`} onDeleted={onGone} onProblem={setProblem} /></>}
+    >
+      {problem && <Note kind="problem" title={problem} />}
+      <p className="text-lg">{answered.length ? "You stopped before the end, and your answers are saved. Press Continue to answer more, or to finish and see how you did." : "You started this one and have not answered yet."}</p>
+      {answered.length > 0 && (
+        <ol className="rows">
+          {byQuestion(answered).map((tries, i) => {
+            const { question, feedback } = tries.at(-1)!;
+            return <li key={i} className="flex items-baseline justify-between gap-6 text-sm"><span className="line-clamp-3 font-medium">{i + 1}. <Coded text={question} /></span>{feedback && <Grade feedback={feedback} />}</li>;
+          })}
+        </ol>
+      )}
+    </Pane>
+  );
+}

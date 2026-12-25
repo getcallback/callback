@@ -1,0 +1,63 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import type { Code, Ran } from "@/lib/interviews/types";
+import { noStop, testsWords } from "@/lib/interviews/words.mjs";
+import { say } from "@/lib/keep-focus";
+import { send } from "./use-session";
+
+const Mono = ({ children }: { children: React.ReactNode }) => <code className="break-words">{children}</code>;
+
+function Outcome({ test }: { test: Ran }) {
+  if (test.skipped) return <>I did not run this one, because the ones before it took too much time or memory.</>;
+  if (test.ok) return <>Gives <Mono>{test.got}</Mono>, as it should.</>;
+  const should = test.should !== undefined && <> It should give <Mono>{test.should}</Mono>.</>;
+  if (test.stopped) return <><span className="font-semibold text-problem">Still running after {test.stopped} seconds</span>, so I stopped it.{should}</>;
+  if (test.error) return <><span className="font-semibold text-problem">Stops{test.line ? ` on line ${test.line}` : ""}</span> with <Mono>{noStop(test.error)}</Mono>.{should}</>;
+  return <><span className="font-semibold text-problem">Gives</span> <Mono>{test.got}</Mono>.{should}</>;
+}
+
+/** Each test, the failed ones first: what went in, what came out, and what they printed on the way. */
+export const Tests = ({ ran }: { ran: Ran[] }) => (
+  <ul className="rows">
+    {ran.toSorted((a, b) => Number(a.ok) - Number(b.ok)).map((test, i) => (
+      <li key={i} className="text-sm">
+        <p className="font-medium">{test.what}</p>
+        <p className="whitespace-pre-wrap text-quiet"><Mono>{test.input}</Mono></p>
+        <p><Outcome test={test} /></p>
+        {test.printed?.trim() && <p className="whitespace-pre-wrap">Printed: <Mono>{test.printed.trim()}</Mono></p>}
+      </li>
+    ))}
+  </ul>
+);
+
+const RUNS_AS: Record<string, string> = { Python: "Python 3.14 with its standard library", JavaScript: "JavaScript with no packages", TypeScript: "TypeScript with no packages", SQL: "SQLite" };
+
+/** Try the code on the examples from the screen before sending it. */
+export function RunCode({ id, code, runs }: { id: string; code: Code; runs: string }) {
+  const [last, setLast] = useState<{ ran: Ran[] | null; problem: string | null; of: string } | null>(null);
+  const [running, setRunning] = useState(false);
+  if (code.language !== runs) return <p className="mt-3 text-sm text-quiet">I can run this problem in {runs}. In {code.language} I follow your code by hand.</p>;
+  const run = async () => {
+    setRunning(true);
+    say("Running");
+    const { data, error } = await send<{ ran: Ran[] }>(`/api/interviews/${id}`, { do: "run", code });
+    setLast({ ran: data?.ran ?? null, problem: error, of: code.text });
+    setRunning(false);
+    say(error ?? (data ? testsWords(data.ran) : ""));
+  };
+  return (
+    <div className="mt-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button variant="secondary" disabled={running || !code.text.trim()} onClick={run}>{running ? "Running" : "Run the examples"}</Button>
+        <p className="text-xs text-quiet">Runs on this computer, as {RUNS_AS[runs]}.</p>
+      </div>
+      <div>
+        {last && !running && (last.problem
+          ? <p className="mt-3 text-sm font-medium text-problem">{last.problem}</p>
+          : last.ran && <div className="mt-4"><p className="text-sm font-semibold">{testsWords(last.ran)}{last.of !== code.text && <span className="font-normal text-quiet"> You have changed the code since.</span>}</p><Tests ran={last.ran} /></div>)}
+      </div>
+    </div>
+  );
+}

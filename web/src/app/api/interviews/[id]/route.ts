@@ -1,0 +1,80 @@
+import { NextResponse } from "next/server";
+import { callbackRoot } from "@/lib/callback";
+import { interviews } from "@/lib/interviews/server";
+import type { Code } from "@/lib/interviews/types";
+import { readJsonObject } from "@/lib/json-body";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type Context = { params: Promise<{ id: string }> };
+const refuse = (error: string, status = 400) => NextResponse.json({ error }, { status });
+const GONE = "This practice was deleted.";
+const LONGEST_CODE = 20_000;
+const seconds = (value: unknown) => (typeof value === "number" && value > 0 ? Math.round(value) : null);
+
+export async function GET(_req: Request, { params }: Context) {
+  const agent = await interviews();
+  const root = callbackRoot();
+  const session = agent.loadSession((await params).id, root);
+  return session ? NextResponse.json({ session: agent.viewSession(session, root) }) : refuse(GONE, 404);
+}
+
+/** One move in a practice round. The answer is on disk before Claude is asked about it. */
+export async function POST(req: Request, { params }: Context) {
+  const { id } = await params;
+  const root = callbackRoot();
+  const agent = await interviews();
+  const body = await readJsonObject<{ do?: string; text?: unknown; seconds?: unknown; spent?: unknown; code?: Partial<Code> | null }>(req);
+  const found = agent.loadSession(id, root);
+  if (!found) return refuse(GONE, 404);
+  const session = agent.viewSession(found, root);
+  const last = session.kind === "practice" ? session.turns.at(-1) : undefined;
+  const busy = Boolean(session.working.feedback || session.working.debrief);
+  const show = async (saved: Promise<typeof found>) => NextResponse.json({ session: agent.viewSession(await saved, root) });
+
+  if (body?.do === "debrief" && session.kind !== "plan" && !busy) {
+    if (session.kind === "practice") {
+      if (!session.turns.some((turn) => turn.feedback)) return refuse("Answer at least one question first.");
+      if (!session.ended) await agent.finish(id, root);
+    }
+    return show(agent.startSteps(id, ["debrief"], root));
+  }
+  if (session.kind !== "practice" || session.ended) return refuse("This one is finished.", 409);
+  if (busy) return refuse("I am still reading your last answer.", 409);
+
+  const { language, text: written } = body?.code ?? {};
+  const code = typeof written === "string" && written.trim() && language && Object.hasOwn(agent.LANGUAGES, language) ? { language, text: written.trimEnd() } : null;
+  if (code && code.text.length > LONGEST_CODE) return refuse("That is more code than I can read closely at once. Send only the part that answers the question.");
+
+  if (body?.do === "run" && code && last?.answer === null) {
+    try {
+      const ran = await agent.runExamples(id, code, root);
+      return ran ? NextResponse.json({ ran }) : refuse(`I cannot run this one in ${code.language}.`);
+    } catch (error) {
+      console.error(error);
+      return refuse("I could not start the browser I run code in. You can still send your answer, and I will follow it by hand.", 500);
+    }
+  }
+  if (body?.do === "answer") {
+    const text = typeof body.text === "string" ? body.text.trim().slice(0, 20_000) : "";
+    if (!last || last.answer !== null) return refuse("There is no question waiting for an answer.", 409);
+    if (!text && !code) return refuse(agent.roundFor(session.round, session).code ? "Write some code or say your approach first." : "Say or type an answer first.");
+    await agent.saveAnswer(id, { text, seconds: seconds(body.seconds), spent: seconds(body.spent), code }, root);
+    // The last question of the round has nothing after it to think of, unless they ask for one more.
+    const asked = new Set(session.turns.map((turn) => turn.question)).size;
+    return show(agent.startSteps(id, asked < agent.roundFor(session.round, session).questions ? ["feedback", "question"] : ["feedback"], root));
+  }
+  if (body?.do === "feedback" && last && last.answer !== null && !last.feedback) return show(agent.startSteps(id, ["feedback"], root));
+  if (body?.do === "next") {
+    if (last && !last.feedback) return refuse("Answer this question first.", 409);
+    const saved = agent.nextQuestion(id, root);
+    return (await saved).kind === "practice" && !session.next && !session.working.question ? show(agent.startSteps(id, ["question"], root)) : show(saved);
+  }
+  if (body?.do === "again" && last?.feedback) return show(agent.answerAgain(id, root));
+  return refuse("I cannot do that right now.", 409);
+}
+
+export async function DELETE(_req: Request, { params }: Context) {
+  return (await interviews()).removeSession((await params).id, callbackRoot()) ? NextResponse.json({ ok: true }) : refuse(GONE, 404);
+}
