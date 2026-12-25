@@ -66,6 +66,8 @@ test('one new fact reaches every step that needs it, and never a web search', as
     'the first days': async () => { saveKit(n, { offer: { promised: [{ state: 'open', promise: 'A budget for books' }] } }, root); return (await import('../../agent/settle.mjs')).planFirstDays(n, { root }).finally(() => saveKit(n, { offer: null }, root)); },
     'other job titles': async () => (await import('../../agent/grow.mjs')).suggestTitles(['AI engineer'], root),
   };
+  const elsewhere = rows.map((row) => loadKit(row.n, root)).filter((other) => other?.letter && other.company !== kit.company).map((other) => other.letter.split('\n')[0]);
+  assert.ok(elsewhere.length);
   for (const [step, run] of Object.entries(steps)) {
     claude.now('refuses');
     await run().catch((err) => assert.match(err.message, /safety checks/, step)); // an interview keeps the reason in its session
@@ -75,6 +77,8 @@ test('one new fact reaches every step that needs it, and never a web search', as
     for (const [place, words] of Object.entries(SAID)) assert.ok(`${told.system}\n${told.prompt}`.includes(words), `${step} does not know ${place}`);
     assert.ok(`${told.system}\n${told.prompt}`.includes(`Not true of them: "${DENIED}"`), `${step} does not know what they said is not true`);
     assert.ok(!`${told.system}\n${told.prompt}`.includes('73 hours'), `${step} was told a number nobody has confirmed`);
+    // Another company never reads that letter, and a writer who sees it says a good fact in worse words the second time.
+    if (/letter|form/.test(step)) assert.ok(!elsewhere.some((letter) => told.prompt.includes(letter)), `${step} was shown a letter to another company`);
   }
 
   // An interviewer has the page and the letter of this job in front of them, and what its first reader doubted. The letter is written beside that page.

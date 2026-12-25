@@ -86,17 +86,14 @@ export const swapRewrite = (n, root) => saveKit(n, (kit) => {
   return { letter: before.letter, letter_doubts: before.letter_doubts, answers: keepTyped(before.answers ?? [], kit.answers), letter_before: beforeRewrite(kit, { on: before.on, back: !before.back }) };
 }, root);
 
-const firstAndLast = (answer) => { const lines = answer.trim().split(/(?<=[.!?])\s+/); return `${lines[0]} [...] ${lines.at(-1)}`; };
-
-/** What other applications already say, so this one is not the same letter again. */
+/** What this company already has from them, so it does not get the same letter twice. Another company reads none of it, and a fact well said stays well said. */
 function alreadyUsed(job) {
-  const others = allKits().filter((kit) => kit.job_id !== (job.job_id ?? job.id) && kit.letter).sort((a, b) => b.at.localeCompare(a.at));
-  const same = others.filter((kit) => companyKey(kit.company) === companyKey(job.company));
+  const same = allKits().filter((kit) => kit.job_id !== (job.job_id ?? job.id) && kit.letter && companyKey(kit.company) === companyKey(job.company)).sort((a, b) => b.at.localeCompare(a.at));
   const reason = profileSections(['Your Exit Narrative']);
   const openAnswers = (kit) => (kit.answers ?? []).filter((a) => a.answer.split(/\s+/).length > OPEN_ANSWER);
   return {
-    letters: [reason, ...others.map((kit) => kit.letter)], answers: [reason, ...same.flatMap(openAnswers).map((a) => a.answer)],
-    text: others.length ? `\n\n<already_used>\n${others.slice(0, 10).filter((kit) => !same.includes(kit)).map((kit) => `To ${kit.company}:\n${kit.letter}\n${openAnswers(kit).map((a) => `${a.question}\n${firstAndLast(a.answer)}`).join('\n')}\n`).join('\n')}${same.slice(0, 5).map((kit) => `\nSent to this same company, for ${kit.title}:\n${kit.letter}\n${openAnswers(kit).map((a) => `${a.question}\n${a.answer}`).join('\n')}\n`).join('')}</already_used>` : '',
+    letters: [reason, ...same.map((kit) => kit.letter)], answers: [reason, ...same.flatMap(openAnswers).map((a) => a.answer)],
+    text: same.length ? `\n\n<already_used>\n${same.slice(0, 5).map((kit) => `For ${kit.title}:\n${kit.letter}\n${openAnswers(kit).map((a) => `${a.question}\n${a.answer}`).join('\n')}\n`).join('\n')}</already_used>` : '',
   };
 }
 
@@ -123,10 +120,12 @@ const payNote = ({ pay } = {}) => {
 };
 
 /** What I answer myself, whatever the writer says: pay when this job pays other than they planned, and where they may work. Null for a question that is the writer's. */
-function mine({ question, options }, { evaluation, company }) {
+function mine({ question, options }, { evaluation, company, said = '' }) {
   const note = payNote(evaluation);
   // What they earn now is a fact, whatever this job pays.
   if (note && sensitiveCategory(question) === 'salary' && (/expect|desire/i.test(question) || !/current|present|previous|last/i.test(question))) return { answer: '', needs_you: true, note };
+  // So is how often they would come in, until they told me.
+  if (ASKS_DAYS.test(question) && !GIVES_DAYS.test(`${theirWords(aboutThem())}\n${said}`)) return { answer: '', needs_you: true };
   // They told me where they may work. What they did not tell is theirs to say, whatever was written here.
   const permit = rightToWork({ label: question, options }, { profile: readProfile(), kit: { evaluation, company } });
   return permit.about ? { answer: permit.answer ?? '', needs_you: permit.answer === null, ...(permit.answer === null && permit.note && { note: permit.note }) } : null;
@@ -135,11 +134,11 @@ function mine({ question, options }, { evaluation, company }) {
 const withoutMine = (data, own) => ({ ...data, answers: data.answers.map((a, i) => (own[i] ? { ...a, answer: '', needs_you: true } : a)) });
 
 /** Each answer as the form has it, with what in it they should check. */
-async function asSaved(answers, questions, { evaluation, company }, about) {
+async function asSaved(answers, questions, { evaluation, company, said }, about) {
   const saved = [];
   for (const [i, a] of answers.entries()) {
     const { question, options } = questions[i];
-    const own = mine(questions[i], { evaluation, company });
+    const own = mine(questions[i], { evaluation, company, said });
     if (own) { saved.push({ question, options, ...own }); continue; }
     const answer = options.length ? a.answer : plainPauses(a.answer);
     const doubts = answer && !options.length ? await claimsWithoutProof(answer, about) : [];
@@ -181,16 +180,17 @@ export async function writeApplication({ job, post, evaluation, research, page =
   const about = aboutThem();
   const facts = theirWords(about);
   const used = alreadyUsed(job);
-  const own = questions.map((question) => mine(question, { evaluation, company: job.company }));
+  const said = JSON.stringify([wish, now]);
+  const own = questions.map((question) => mine(question, { evaluation, company: job.company, said }));
   // The long material first, and what to do with it last.
   const given = `<post>\n${post}\n</post>\n\n${forWriter(evaluation, research)}${withPage(page)}`;
   const task = `${now ? `<application_now>\n${JSON.stringify(now)}\n</application_now>\n\n` : ''}Write the application for ${job.title} at ${job.company}, ${job.place}.\n\n<questions>\n${listed(questions, own)}\n</questions>${wish ? `\n\nThe engineer asked for this change: ${wish}${now ? '\nStart from <application_now>, which holds their own edits. Change only what they asked for.' : ''}` : ''}`;
   const written = await ask({
     task: 'write', schema: wish ? REWRITE_SCHEMA : APPLICATION_SCHEMA, prompt: `${given}${now ? '' : used.text}\n\n${task}`, retries: 3,
     system: systemWith(about),
-    check: (data) => checkApplication(withoutMine(data, own), { questions, sources: `${facts} ${given} ${task}`, own: facts, company: job.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: JSON.stringify([wish, now]) }),
+    check: (data) => checkApplication(withoutMine(data, own), { questions, sources: `${facts} ${given} ${task}`, own: facts, company: job.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: said }),
   });
   const known = { kit: { ...job, research }, post, said: wish ?? '' };
   const letter = plainPauses(written.letter);
-  return { letter, letter_doubts: await claimsWithoutProof(letter, known), real_questions: real, answers: await asSaved(written.answers, questions, { evaluation, company: job.company }, known), ...(wish && { left_out: written.left_out }) };
+  return { letter, letter_doubts: await claimsWithoutProof(letter, known), real_questions: real, answers: await asSaved(written.answers, questions, { evaluation, company: job.company, said }, known), ...(wish && { left_out: written.left_out }) };
 }
