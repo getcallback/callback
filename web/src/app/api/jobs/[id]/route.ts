@@ -1,0 +1,59 @@
+import path from "node:path";
+import { NextResponse } from "next/server";
+import { findCompany, readDesk } from "@/app/api/companies/load";
+import { agent, questions, readApplications, readJobs, readPost } from "@/lib/agent/server";
+import type { AgentJob } from "@/lib/agent/types";
+import { callbackRoot, rootScript } from "@/lib/callback";
+import { setInboxSkip } from "@/lib/inbox-skip.mjs";
+import { readJsonObject } from "@/lib/json-body";
+import { typeset } from "@/lib/typeset.mjs";
+import { network } from "@/lib/you/server";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/** The post of the copy on show, or else of any other copy of the same opening. */
+async function readAnyPost(job: AgentJob) {
+  for (const id of job.ids) {
+    const post = await readPost(id);
+    if (post) return post;
+  }
+  return null;
+}
+
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const job = (await readJobs()).find((entry) => entry.ids.includes(id));
+  if (!job) return NextResponse.json({ error: "This job is no longer on your list." }, { status: 404 });
+  const [post, company, { knownAt, othersAt }, application, { studyQuestion }] = await Promise.all([readAnyPost(job), readDesk().then(({ companies }) => findCompany(companies, job.company)), network(), job.tracked?.report ? readApplications().then((all) => all.find((entry) => entry.n === job.tracked!.report)) : undefined, questions()]);
+  return NextResponse.json({ job, post, ask: application ? typeset(studyQuestion(application, callbackRoot())) : null, client: company.client, known: knownAt(company, callbackRoot()), people: othersAt(company, callbackRoot()) });
+}
+
+/** Put a job the user applied to without the agent among the applications. Its status is set through /api/status, as everywhere. */
+export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const job = (await readJobs()).find((entry) => entry.ids.includes(id));
+  if (!job) return NextResponse.json({ error: "This job is no longer on your list." }, { status: 404 });
+  const { recordJob } = await agent<{ recordJob(input: { job: AgentJob; post: string | null }, root: string): Promise<string> }>("evaluate");
+  const n = job.tracked?.report ?? String(Number(await recordJob({ job, post: await readAnyPost(job) }, callbackRoot())));
+  const application = (await readApplications()).find((entry) => entry.n === n);
+  if (!application) return NextResponse.json({ error: "That did not save. Try again." }, { status: 500 });
+  const { row, status, report_link } = application;
+  return NextResponse.json({ n, row, status, report_link });
+}
+
+/** "Not for me", or back from there. A job I have studied has a status to say it with. Any other is ticked off the list of links. */
+export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const passed = (await readJsonObject<{ passed?: unknown }>(req))?.passed === true;
+  const job = (await readJobs()).find((entry) => entry.ids.includes(id));
+  if (!job) return NextResponse.json({ error: "This job is no longer on your list." }, { status: 404 });
+  const root = callbackRoot();
+  if (job.tracked?.report) {
+    const { bringBack, setStatus } = await agent<{ bringBack(root: string, report: string): Promise<unknown>; setStatus(root: string, ...args: string[]): Promise<unknown> }>("questions");
+    await (passed ? setStatus(root, "--report", job.tracked.report, "SKIP") : bringBack(root, job.tracked.report));
+    return NextResponse.json({ ok: true });
+  }
+  const { ok } = await setInboxSkip(path.join(root, "data", "pipeline.md"), job.listing, passed, { lockModule: rootScript("engine/pipeline-lock") });
+  return ok ? NextResponse.json({ ok }) : NextResponse.json({ error: "That did not save. Try again." }, { status: 409 });
+}

@@ -1,0 +1,25 @@
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { readRows } from "@/app/api/jobs/load";
+import { lastLook, placeFilters, readJobs, readSigned, wherePerson } from "@/lib/agent/server";
+import { readUser } from "@/lib/you/server";
+import { startOf } from "@/components/job-list/job-row";
+import { JobsScreen } from "@/components/job-list/jobs-screen";
+
+type Props = { searchParams: Promise<{ job?: string; view?: string }> };
+
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  const { job } = await searchParams;
+  const open = job && (await readJobs()).find((entry) => entry.ids.includes(job));
+  return { title: open ? `${open.title}, ${open.company}, Jobs` : "Jobs" };
+}
+export const dynamic = "force-dynamic";
+
+export default async function JobsPage({ searchParams }: Props) {
+  if (readUser() === null) redirect("/start");
+  const [rows, cities, { country }, looked, signed, { job, view }] = await Promise.all([readRows(), placeFilters(), wherePerson(), lastLook(), readSigned(), searchParams]);
+  // One they applied to is among their applications.
+  const applied = rows.find((row) => row.view === "applied" && row.ids.includes(job ?? ""))?.application;
+  if (applied || (view === "applied" && !job)) redirect(applied ? `/applications/${applied}` : "/applications");
+  return <JobsScreen cities={cities} country={country} start={startOf(rows, job)} looked={looked} signed={signed} />;
+}
