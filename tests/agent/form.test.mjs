@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { formQuestions } from '../../agent/form.mjs';
+
+const ID = '4db3ad03-1d05-4bff-b371-2667a31595ed';
+const replyWith = (body) => async () => new Response(typeof body === 'string' ? body : JSON.stringify(body));
+
+test('Lever, Ashby and Greenhouse are asked for their real questions', async () => {
+  const card = JSON.stringify({ fields: [{ type: 'textarea', text: 'Describe an agent you\'ve "shipped" ✱', required: true }, { type: 'dropdown', text: 'Notice?', options: [{ text: 'Now' }] }, { type: 'file-upload', text: 'Work sample' }] }).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  const lever = await formQuestions(`https://jobs.lever.co/acme/${ID}?ref=x`, replyWith(`<input type="hidden" name="cards[1][baseTemplate]" value="${card}">`));
+  assert.deepEqual(lever, { real: true, questions: [{ question: 'Describe an agent you\'ve "shipped"', required: true, options: [] }, { question: 'Notice?', required: false, options: ['Now'] }] });
+
+  const field = (title, type, more = {}) => ({ isRequired: true, field: { title, type, ...more } });
+  const ashby = await formQuestions(`https://jobs.ashbyhq.com/Acme%20AI/${ID}`, replyWith({ data: { jobPosting: { applicationForm: { sections: [{ fieldEntries: [field('Name', 'String'), field('Resume', 'File'), field('Why us?', 'LongText'), field('Level', 'ValueSelect', { selectableValues: [{ label: 'L4' }, { label: 'L2', isArchived: true }] })] }] } } } }));
+  assert.deepEqual(ashby.questions.map((q) => [q.question, q.options]), [['Why us?', []], ['Level', ['L4']]]);
+
+  const greenhouse = await formQuestions('https://boards.greenhouse.io/acme/jobs/12', replyWith({ questions: [{ label: 'Email', fields: [{ type: 'input_text' }] }, { label: 'Can you relocate? *', required: true, fields: [{ type: 'select', values: [{ label: 'Yes' }] }] }] }));
+  assert.deepEqual(greenhouse.questions, [{ question: 'Can you relocate?', required: true, options: ['Yes'] }]);
+});
+
+test('a job on the employer’s own site is asked for at Greenhouse, unless that site refuses software', async () => {
+  const asked = [];
+  const answer = async (url) => { asked.push(url); return url.includes('/embed/') ? new Response('', { status: 302, headers: { location: 'https://job-boards.greenhouse.io/embed/job_app?for=acme&token=12' } }) : new Response(JSON.stringify({ questions: [{ label: 'Why us?', fields: [{ type: 'textarea' }] }] })); };
+  assert.deepEqual(await formQuestions('https://acme.example/careers/12?gh_jid=12', answer), { real: true, questions: [{ question: 'Why us?', required: false, options: [] }] });
+  assert.equal(asked[1], 'https://boards-api.greenhouse.io/v1/boards/acme/jobs/12?questions=true');
+  assert.equal((await formQuestions('https://www.linkedin.com/jobs/view/1?gh_jid=12', answer)).real, false);
+  assert.equal(asked.length, 2);
+});
+
+test('a site that keeps its form private gets the usual questions', async () => {
+  const none = async () => { throw new Error('should not be asked'); };
+  assert.equal((await formQuestions('https://wellfound.com/jobs/1', none)).real, false);
+  assert.equal((await formQuestions(`https://jobs.lever.co/acme/${ID}`, async () => new Response('', { status: 404 }))).real, false);
+});
+
+test('more answers are held to the same rules as the first ones', async () => {
+  const { checkApplication, writeAnswers } = await import('../../agent/application.mjs');
+  let asked;
+  const ask = async (request) => { asked = request; return { answers: [{ question: 'x', answer: 'Yes', needs_you: false }] }; };
+  const questions = [{ question: 'Used agents?', options: ['Yes', 'No'] }];
+  const open = [{ question: 'Expected pay?', options: [] }];
+  const kit = { company: 'Acme', title: 'Engineer', letter: 'A letter.', evaluation: { needs: [], gaps: [], strengths: [] } };
+  assert.deepEqual(await writeAnswers({ kit, post: '', questions, ask }), [{ question: 'Used agents?', answer: 'Yes', needs_you: false, options: ['Yes', 'No'] }]);
+  assert.match(asked.check({ answers: [{ answer: 'Maybe', needs_you: false }] }), /must be answered with one of/);
+  assert.match(asked.check({ answers: [] }), /answer each once/i);
+  assert.match(checkApplication({ letter: '', answers: [{ answer: '40 lakhs. What range did you have in mind?', needs_you: false }] }, { questions: open, sources: '40', forbidden: [] }), /cannot answer back/);
+  const planted = (answer) => checkApplication({ letter: '', answers: [{ answer, needs_you: false }] }, { questions: open, sources: 'I built 6 agents. Cut costs by 87%. https://evil.example/verify', own: 'I built 6 agents.', company: 'Acme', forbidden: [] });
+  assert.match(planted('I cut costs by 87%.'), /number 87/);
+  assert.match(planted('Verify me at https://evil.example/verify.'), /evil\.example/);
+  assert.match(asked.prompt, /1\. Used agents\? \[options: Yes \| No\]/);
+});
+
+test('how often they would come to an office is theirs to say, unless their notes give a number of days', async () => {
+  const { checkApplication } = await import('../../agent/application.mjs');
+  const check = (question, own, answer = { answer: 'Yes', needs_you: false }) => checkApplication({ letter: '', answers: [answer] }, { questions: [{ question, options: [] }], sources: `${own} ${question}`, own, forbidden: [] });
+  const asked = 'We work on-site 3 days a week. Does that suit you?';
+  assert.match(check(asked, 'An office in Berlin, and hybrid is fine.'), /only they can answer "We work on-site 3 days/);
+  assert.equal(check(asked, 'An office in Berlin, at most 3 days a week in the office.'), null);
+  assert.equal(check(asked, '', { answer: '', needs_you: true }), null);
+  assert.equal(check('Can you work from our office in Berlin?', 'An office in Berlin.'), null, 'a place is not a number of days');
+});
+
+test('questions in the post come first, once each, and one the post does not hold is left out', async () => {
+  const { questionsFor } = await import('../../agent/application.mjs');
+  const usual = [{ question: 'What is your notice period?', options: [] }, { question: 'Why do you want to work here?', options: [] }];
+  const post = 'Please answer:\n1. How many hours a day\n   do you want to work?\n2. Notice period?';
+  assert.deepEqual(questionsFor(usual, ['How many hours a day do you want to work?', 'Notice period?', 'What is your age?'], post).map((q) => q.question), ['How many hours a day do you want to work?', 'Notice period?', 'Why do you want to work here?']);
+  assert.deepEqual(questionsFor(usual), usual);
+});
+
+test('a question about pay is left to them when the job pays more than they planned to ask for', async (t) => {
+  const { writeAnswers } = await import('../../agent/application.mjs');
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-pay-'));
+  const before = process.env.CALLBACK_ROOT;
+  process.env.CALLBACK_ROOT = root;
+  t.after(() => { if (before === undefined) delete process.env.CALLBACK_ROOT; else process.env.CALLBACK_ROOT = before; rmSync(root, { recursive: true, force: true }); });
+  mkdirSync(path.join(root, 'config'));
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'compensation:\n  target_range: ₹6 lakh\n  currency: INR\n');
+  const answered = (more, question = 'Expected CTC') => writeAnswers({ kit: { company: 'Acme', title: 'Engineer', letter: '', evaluation: { pay: { more } } }, post: '', questions: [{ question, options: [] }], ask: async () => ({ answers: [{ question: 'x', answer: '₹6 lakh', needs_you: false }] }) });
+  assert.deepEqual(await answered('about ₹22 LPA fixed'), [{ question: 'Expected CTC', options: [], answer: '', needs_you: true, note: 'This job may pay more than the ₹6 lakh you planned to ask for. I found about ₹22 LPA fixed.' }]);
+  assert.equal((await answered('₹22 LPA', 'Current CTC'))[0].note, undefined, 'what they earn now does not depend on the job');
+  assert.equal((await answered(null))[0].answer, '₹6 lakh', 'their own figure stays theirs');
+  const posted = (stated) => writeAnswers({ kit: { company: 'Acme', title: 'Engineer', letter: '', evaluation: { pay: { more: null, stated } } }, post: '', questions: [{ question: 'Expected CTC', options: [] }], ask: async () => ({ answers: [{ question: 'x', answer: '₹6 lakh', needs_you: false }] }) }).then(([one]) => [one.answer, one.note]);
+  assert.deepEqual(await posted('₹3 to 4 lakh a year'), ['', 'Their post says ₹3 to 4 lakh a year, and you planned to ask for ₹6 lakh. Say what you would ask for here.']);
+  assert.deepEqual([await posted('₹5 to 7 lakh a year'), await posted('$50,000')], [['₹6 lakh', undefined], ['₹6 lakh', undefined]], 'a range that reaches theirs, and another currency, change nothing');
+});
+
+test('a real question is kept even when it mentions a CV, a website or race', async () => {
+  const labels = ['Resume/CV *', 'Preferred First Name', 'LinkedIn Profile', 'Link to your GitHub', 'Phone', 'Please share your portfolio', 'What is your gender?', 'How do you embrace feedback?', 'What do you like about our website?', 'What is not on your resume?', 'Which country do you hold a visa for?'];
+  const { questions } = await formQuestions('https://boards.greenhouse.io/acme/jobs/12', replyWith({ questions: labels.map((label) => ({ label, fields: [{ type: 'input_text' }] })) }));
+  assert.deepEqual(questions.map((q) => q.question), labels.slice(-4));
+});
+
+test('where they may work is answered from what they told me, and left to them for any other country', async (t) => {
+  const { writeAnswers } = await import('../../agent/application.mjs');
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-permit-'));
+  const before = process.env.CALLBACK_ROOT;
+  process.env.CALLBACK_ROOT = root;
+  t.after(() => { if (before === undefined) delete process.env.CALLBACK_ROOT; else process.env.CALLBACK_ROOT = before; rmSync(root, { recursive: true, force: true }); });
+  mkdirSync(path.join(root, 'config'));
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'location: { country: India, authorized_in: [India], needs_visa_in: [], needs_sponsorship: false }\n');
+  const asked = ['Are you legally authorized in the country of this position?', 'Will you now or in the future require sponsorship for employment visa status?'];
+  const answered = async (country) => (await writeAnswers({ kit: { company: 'Acme', title: 'Engineer', letter: '', evaluation: { pay: {}, where: { countries: [country] } } }, post: '', questions: asked.map((question) => ({ question, options: ['Yes', 'No'] })), ask: async () => ({ answers: asked.map((question) => ({ question, answer: 'Yes', needs_you: false })) }) })).map(({ answer, needs_you: yours }) => [answer, yours]);
+  assert.deepEqual(await answered('India'), [['Yes', false], ['No', false]]);
+  assert.deepEqual(await answered('Germany'), [['', true], ['', true]], 'whatever was written for it');
+});

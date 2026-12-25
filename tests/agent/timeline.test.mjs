@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { dueWords, nextMessage, standing } from '../../agent/timeline.mjs';
+
+const ask = (status, over = {}) => nextMessage({ status, today: '2027-01-08', ...over });
+
+test('after applying there are two follow-ups, then it is left alone', () => {
+  assert.equal(ask('Applied', { entry: { nextFollowupDate: '2027-01-09', followups: [] } }).purpose, 'follow_up');
+  assert.match(ask('Applied', { entry: { nextFollowupDate: '2027-01-15', followups: [{ date: '2027-01-08' }] } }).why, /last one/);
+  assert.match(ask('Applied', { entry: { nextFollowupDate: null, followups: [{ date: '2027-01-01' }, { date: '2027-01-08' }] } }).stop, /2 times/);
+});
+
+test('a day they promised is chased once it has passed, whatever the cadence says', () => {
+  const chase = ask('Applied', { kit: { hear_by: '2027-01-08' }, entry: { nextOverride: '2027-01-11', nextFollowupDate: '2027-01-11', followups: [] } });
+  assert.deepEqual([chase.purpose, chase.on], ['chase', '2027-01-11']);
+  // The engine drops its date when a later message goes out. The thank-you went out before the day, so the promise stands.
+  const kit = { interview_on: '2027-01-05', hear_by: '2027-01-08' };
+  assert.equal(ask('Interview', { kit, entry: { nextOverride: null, nextFollowupDate: '2027-01-13', followups: [{ date: '2027-01-06' }] } }).on, '2027-01-11');
+});
+
+test('an interview is thanked for within days of it, then asked about, then left alone', () => {
+  const kit = { interview_on: '2027-01-07' };
+  assert.equal(ask('Interview', { kit: { interview_on: '2027-01-09' } }), null, 'getting ready comes first');
+  assert.equal(ask('Interview', { kit }).purpose, 'thank_you');
+  assert.deepEqual([ask('Interview', { kit, today: '2027-01-12' })].map((m) => [m.purpose, m.on])[0], ['chase', '2027-01-14']);
+  const sent = (...days) => ({ nextFollowupDate: '2027-01-11', followups: days.map((date) => ({ date })) });
+  assert.deepEqual([ask('Interview', { kit, entry: sent('2027-01-08') })].map((m) => [m.purpose, m.on])[0], ['chase', '2027-01-11']);
+  assert.ok(ask('Interview', { kit, entry: sent('2027-01-08', '2027-01-11', '2027-01-14') }).stop);
+});
+
+test('a company they want an answer from sooner is asked once, after what it is owed, and never past the day of the offer', () => {
+  const kit = { sooner: { offer: '3', on: '2027-01-08' } };
+  const offer = { by: '2027-01-12' };
+  const purposes = (status, over = {}) => { const next = ask(status, { kit, offer, ...over }); return [next?.purpose, next?.on]; };
+  for (const status of ['Applied', 'Assessment']) assert.deepEqual(purposes(status), ['sooner', '2027-01-08']);
+  assert.match(ask('Applied', { kit, offer }).why, /You have to answer your offer by Tuesday,? 12 January/);
+  assert.deepEqual(purposes('Interview', { kit: { ...kit, interview_on: '2027-01-14' } }), ['sooner', '2027-01-08'], 'the talk can be moved up');
+  assert.deepEqual(purposes('Interview', { kit: { ...kit, interview_on: '2027-01-07' } }), ['thank_you', '2027-01-07']);
+  const wrote = { ...kit, replies: [{ at: '2027-01-07T06:00:00Z', kept: 'x', answer: true }] };
+  assert.equal(purposes('Responded', { kit: wrote })[0], 'reply');
+  const sent = (notes) => ({ nextFollowupDate: null, followups: [{ date: '2027-01-08', notes }] });
+  assert.deepEqual(purposes('Responded', { kit: wrote, entry: sent('Your answer') }), ['sooner', '2027-01-09'], 'one note a day');
+  for (const said of ['Asking them to answer faster', 'Asking them to decide sooner']) assert.equal(purposes('Responded', { kit: wrote, entry: sent(said) })[0], 'chase');
+  assert.equal(purposes('Applied', { today: '2027-01-13' })[0], undefined, 'the day has gone');
+  assert.equal(purposes('Applied', { offer: null })[0], undefined, 'and so has the offer');
+  assert.doesNotMatch(ask('Applied', { kit, offer: { by: null } }).why, /by/, 'no day is made up');
+});
+
+test('a reply waits for an answer until one is sent', () => {
+  const kit = { replies: [{ at: '2027-01-07T06:00:00Z', kept: 'x', answer: true }] };
+  assert.equal(ask('Responded').purpose, 'reply');
+  assert.equal(ask('Responded', { kit }).purpose, 'reply');
+  assert.equal(ask('Responded', { kit, entry: { nextFollowupDate: '2027-01-11', followups: [{ date: '2027-01-08' }] } }).purpose, 'chase');
+  const sameDay = (went) => ask('Responded', { kit: { replies: [{ ...kit.replies[0], logged: 1 }] }, entry: { nextFollowupDate: '2027-01-11', followups: Array(went).fill({ date: '2027-01-07' }) } }).purpose;
+  assert.deepEqual([sameDay(1), sameDay(2)], ['reply', 'chase'], 'what went out before they wrote answers nothing');
+});
+
+test('a word from them starts the count again, and three notes with no answer are enough', () => {
+  const [thu, day] = [{ at: '2027-01-07T06:00:00Z', kept: 'x', kind: 'question', answer: false }, (...dates) => ({ nextFollowupDate: '2027-01-11', followups: dates.map((date, i) => ({ num: i + 1, date })) })];
+  const next = (status, kit, entry) => { const { purpose, on, stop } = ask(status, { kit, entry }); return stop ? 'stop' : [purpose, on]; };
+  assert.deepEqual(next('Responded', { replies: [thu] }), ['chase', '2027-01-14'], 'they need nothing now, so a week later');
+  assert.equal(next('Responded', { replies: [thu] }, day('2027-01-07', '2027-01-08', '2027-01-08')), 'stop');
+  assert.deepEqual(next('Interview', { interview_on: '2026-12-30', replies: [thu] }, day('2026-12-31', '2027-01-02', '2027-01-05')), ['chase', '2027-01-14']);
+  assert.equal(next('Interview', { interview_on: '2026-12-30' }, day('2026-12-31', '2027-01-02', '2027-01-05')), 'stop');
+  assert.deepEqual(next('Interview', { interview_on: '2027-01-08' }, { nextFollowupDate: '2027-01-11', followups: [{ num: 1, date: '2027-01-08', notes: 'Your answer' }] }), ['thank_you', '2027-01-08'], 'an answer that morning is no thank-you');
+});
+
+test('what they wrote lately makes a draft for before it out of date, and a test that is in answers the message it came with', () => {
+  const [word, message] = [(at, over) => ({ at, kept: 'x', kind: 'question', answer: true, ...over }), (at, purpose) => ({ at, purpose, logged: 0 })];
+  const stands = (kit) => { const { owes, draft } = standing(kit); return [owes, draft?.purpose ?? null]; };
+  assert.deepEqual(stands({ replies: [word('2027-01-07T06:00:00Z')], messages: [message('2027-01-07T06:01:00Z', 'reply')] }), [true, 'reply']);
+  assert.deepEqual(stands({ replies: [word('2027-01-08T06:00:00Z')], messages: [message('2027-01-07T06:01:00Z', 'reply')] }), [true, null], 'that one answers an older message');
+  assert.deepEqual(stands({ replies: [word('2027-01-08T06:00:00Z', { answer: false })], messages: [message('2027-01-07T06:01:00Z', 'chase')] }), [false, null]);
+  assert.equal(stands({ replies: [word('2027-01-07T06:00:00Z', { kind: 'test' })], messages: [message('2027-01-07T06:01:00Z', 'reply')], test: { sent: '2027-01-08' } })[0], false);
+});
+
+test('a deadline says how long is left once it is near, and says so when it has passed', () => {
+  const now = new Date(2027, 0, 8, 9, 0);
+  const due = (hours) => dueWords({ deadline: new Date(now.getTime() + hours * 3_600_000).toISOString(), hoursLeft: hours }, now);
+  assert.deepEqual([due(-1), due(0.5), due(1), due(26), due(75), due(240), dueWords({ hoursLeft: null })], ['past its deadline', 'within the hour, today at 9:30 am', 'in 1 hour, today at 10 am', 'in 26 hours, on Saturday at 11 am', 'on Monday at 12 pm', 'on Mon 18 Jan at 9 am', 'with no deadline I know of']);
+});

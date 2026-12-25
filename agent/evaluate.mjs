@@ -1,0 +1,311 @@
+/** Opus's full judgment of one job, saved as the engine's report and a tracker row. */
+import { execFile } from 'node:child_process';
+import { copyFileSync, existsSync, readdirSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import * as yaml from 'js-yaml';
+import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { formatReportNumber, releaseReportNumbers, reserveReportNumbers } from '../engine/reserve-report-num.mjs';
+import { asciiFold } from '../engine/lib/ascii-fold.mjs';
+import { loadApplications } from './applications.mjs';
+import { askClaude } from './claude.mjs';
+import { companyKey } from './companies.mjs';
+import { moneyIn, readPay } from '../web/src/lib/money.mjs';
+import { inventedNumber, inventedPay, inventedQuote, problems } from './grounding.mjs';
+import { loadKit, saveKit, writeWhole } from './kits.mjs';
+import { marketRules } from './market.mjs';
+import { paidIn } from './pay-range.mjs';
+import { aboveGoal, hidePrivatePay, history, houseRules, mostToAsk, profileSections, readProfile, theirPay, underMinimum } from './person.mjs';
+import { list, shape } from './schema.mjs';
+import { workRights } from './sponsor.mjs';
+import { fitScore } from './score.mjs';
+import { toldElsewhere } from './told.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const CODE_ROOT = path.dirname(HERE);
+export const run = promisify(execFile);
+export const today = () => new Date().toLocaleDateString('en-CA');
+export const slug = (text) => asciiFold(String(text)).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'company';
+
+const text = { type: 'string' };
+const maybe = { type: ['string', 'null'] };
+const rating = { type: 'number', minimum: 1, maximum: 5 };
+
+const EVALUATION_SCHEMA = shape({
+  fit_why: shape({ work: text, skills: text, level: text, place: text, company: text }),
+  fit: shape({ work: rating, skills: rating, level: rating, place: rating, company: rating }),
+  dealbreakers: list(4, shape({ what: text, quote: maybe })),
+  decision: { enum: ['Apply', 'Consider', 'Research first', 'Skip'] },
+  verdict: text,
+  closes_on: maybe,
+  archetype: text,
+  role: shape({ domain: text, function: text, seniority: text, team: text, place: text }),
+  where: shape({
+    quote: { ...maybe, description: 'Where the work is done, in the words of the post, copied exactly. Null when the post names no place' },
+    countries: { ...list(8), description: 'The English name of every country the job can be done from. For a city, its country. Empty when it is remote and names no country' },
+    permission: { enum: ['offered', 'refused', null], description: 'offered: the post offers a visa or sponsorship. Help with moving house is not that. refused: it will not sponsor, or takes only people who may already work there, citizens, permanent residents or people whom an export or clearance rule allows. Null when it says neither' },
+    permission_quote: { ...maybe, description: 'The words that offer or refuse it, copied exactly' },
+  }),
+  needs: list(12, shape({ need: text, quote: text, importance: { enum: ['must', 'should', 'nice'] }, match: { enum: ['strong', 'partial', 'none'] }, proof: maybe })),
+  strengths: list(4),
+  gaps: list(5, shape({ gap: text, answer: text })),
+  level_plan: text,
+  pay: shape({ stated: { ...maybe, description: 'The pay in the post for where they would work, copied exactly with the words that say what it is for, such as "a month" or "fixed". Null when the post gives none' }, market: text, ask: text,
+    found: { ...maybe, description: 'What the post or the research gives for this job, or for the nearest level there. A short phrase that says whose pay it is, such as "₹12 to 18 lakh fixed for SDE 1". Null when nothing gives a figure' },
+    more: { ...maybe, description: '`found`, when it is above the figure in their negotiation script. Null when it is not' } }),
+  cv_plan: list(6),
+  interview: shape({ rounds: list(8), questions: list(8, shape({ question: text, why: text, use: text })) }),
+  legitimacy: shape({ tier: { enum: ['High Confidence', 'Proceed with Caution', 'Suspicious'] }, signals: list(6),
+    doubt: { anyOf: [{ type: 'null' }, shape({ about: { enum: ['employer', 'closed'] }, what: { type: 'string', description: 'What was found and where, in one plain sentence to the engineer' } })], description: 'The strongest sign that this employer may not be real, or not who the post says, or that this opening is closed or is a talent pool with no seat behind it (`closed`). Null when there is none. Missing pay, a vague post, an agency or a poor fit is not one' } }),
+  risks: { ...list(5), description: 'What could make them regret taking this job. What `ask_first` asks and anything about pay is said there already' },
+  ask_first: list(4),
+  to_answer: { ...list(10), description: 'Questions the post itself tells applicants to answer when they apply, copied exactly. Empty when it has none, which is usual' },
+  ask_you: { ...maybe, description: 'One question to the engineer, about a fact only they know. Null when there is none, which is usual' },
+  keywords: { type: 'array', minItems: 8, maxItems: 20, items: text },
+});
+
+const WORK_AUTH = { sponsors: '✅ Sponsors', not_needed: '➖ Not needed', unstated: '⚠️ Unstated', no_sponsorship: '⛔ No sponsorship' };
+const SHORT = { us: 'united states', usa: 'united states', uk: 'united kingdom', uae: 'united arab emirates' };
+const country = (name) => { const key = String(name).toLowerCase().replace(/^the |[^a-z ]/g, '').trim(); return SHORT[key.replaceAll(' ', '')] ?? key; };
+
+/**
+ * Whether they may already do this job where it is. A country where a new employer would have to
+ * sponsor them is not one of those. A job that names no country is done from where they live.
+ */
+export function workAuth({ countries: named = [], permission = null } = {}, { country: home, authorized_in: allowed, needs_visa_in: sponsored = [] } = {}) {
+  if (!allowed?.length) return 'unstated';
+  const among = (list, name) => list.some((mine) => country(mine) === country(name));
+  const countries = named.length || !among(sponsored, home) ? named : [home];
+  if (!countries.length || countries.some((name) => among(allowed, name) && !among(sponsored, name))) return 'not_needed';
+  return { offered: 'sponsors', refused: 'no_sponsorship' }[permission] ?? 'unstated';
+}
+
+const INPUT = /\bour program\b|\bno (?:pay|salary|market) research\b|\bthe research (?:step|block|section|notes?|supports?|gives?|gave|shows?|showed|finds?|found|has|had|is empty|was empty|does not|did not|returned|says?|I was given)\b|\b(?:what|the \w+) I was given\b/i;
+
+/** A study that talks about the request it answers means nothing to the person who reads it. */
+export function talksOfInput({ fit_why, verdict, gaps, strengths, level_plan, pay, legitimacy, risks, ask_first, ask_you }) {
+  const words = JSON.stringify([fit_why, verdict, gaps, strengths, level_plan, pay.market, pay.ask, legitimacy.signals, legitimacy.doubt, risks, ask_first, ask_you]).match(INPUT)?.[0];
+  return words ? `"${words}" is about your own request, which they never see. Say what you found or did not find, as "I".` : null;
+}
+
+const researchText = (research) => Object.entries(research).filter(([, value]) => Array.isArray(value) && value.length)
+  .map(([name, entries]) => `${name.replaceAll('_', ' ')}:\n${entries.map((e) => `- ${e.fact} (${e.source})`).join('\n')}`).join('\n\n');
+
+export function checkEvaluation(data, { post, about, found = '', pay_below_floor = false }) {
+  const score = fitScore({ ...data, pay_below_floor });
+  return problems(
+    data.closes_on && !/^\d{4}-\d{2}-\d{2}$/.test(data.closes_on) && '`closes_on` must be YYYY-MM-DD, or null.',
+    inventedQuote([...data.needs.map((n) => n.quote), ...data.dealbreakers.map((d) => d.quote), data.where.quote, data.where.permission_quote], post),
+    inventedNumber(Object.fromEntries(data.needs.filter((n) => n.proof).map((n) => [`the proof for "${n.need}"`, n.proof])), about),
+    data.fit_why && inventedNumber(Object.fromEntries(Object.entries(data.fit_why).map(([part, why]) => [`\`fit_why\` for ${part}`, why])), `${post} ${found} ${about}`),
+    data.pay && inventedNumber({ '`found`': data.pay.found ?? '', '`more`': data.pay.more ?? '' }, `${post} ${found}`),
+    data.pay && inventedPay({ '`stated`': data.pay.stated }, post),
+    data.pay && inventedPay({ '`market`': data.pay.market }, `${post} ${found}`),
+    data.pay && inventedPay({ '`ask`': data.pay.ask }, `${post} ${found} ${about}`),
+    data.pay && tooMuch(data.pay, paidIn(data)),
+    data.decision === 'Apply' && score < 4 && `the ratings come to ${score}, and under 4.0 the decision is never "Apply". Change whichever is wrong.`,
+    data.legitimacy.doubt && (data.decision === 'Apply' || data.legitimacy.tier === 'High Confidence') && '`legitimacy` names a doubt, so the decision is not "Apply" and the tier is not "High Confidence" until they have checked it. Change whichever is wrong.',
+  );
+}
+
+/** A figure to ask for that is far above what the post pays, or what they want, comes from a slip or from another job. */
+function tooMuch({ stated, ask }, home) {
+  const { target_range: goal, currency } = readProfile().compensation ?? {};
+  const [post, wish] = [readPay(stated, { home }), theirPay(goal, currency)];
+  const most = mostToAsk(post, wish);
+  const paid = (post?.low ? post : wish)?.currency;
+  const over = most && moneyIn(ask ?? '', home).find((one) => one.currency === paid && one.high > most);
+  return over ? `\`ask\` says ${over.said}, more than one and a half times ${post?.low && !post.open ? 'the most the post pays. Say to ask for the budget first, and name no figure.' : 'what they want. Give the figure in their negotiation script.'}` : null;
+}
+
+/** @param {{ job: { company: string, title: string, url: string, place: string, posted?: string | null }, post: string, research: object, openOn?: string | null, sponsor?: { says: string, next: string } | null }} input `openOn`: the day its page last loaded without a closing notice. `sponsor`: what a public list says about an employer that would have to sponsor them. */
+export async function evaluateJob({ job, post, research, openOn = null, sponsor = null }) {
+  // Writers read what comes out of here, so it never sees where they would walk away.
+  const about = hidePrivatePay(`${profileSections()}\n\n# Work visas\n\n${workRights(readProfile().location)}\n\n# Their house rules\n\n${houseRules()}\n\n# Their history\n\n${history()}\n\n# What they answered elsewhere\n\n${toldElsewhere()}`);
+  let pay_below_floor = Boolean(job.read?.pay_below_floor);
+  const found = researchText(research);
+  const visa_record = sponsor && `${sponsor.says} ${sponsor.next}`;
+  const judged = await askClaude({
+    task: 'evaluate', schema: EVALUATION_SCHEMA,
+    system: `${readFileSync(path.join(HERE, 'prompts', 'evaluate.md'), 'utf8')}\n\n<engineer>\n${about}\n</engineer>\n\n${marketRules('study')}`,
+    prompt: `${job.title} at ${job.company}, ${job.place}. Posted: ${job.posted ?? 'not given'}. Today: ${today()}.${openOn ? ` You opened its page on ${openOn} and saw no notice that the job is closed.` : ''}${pay_below_floor ? ' The pay it states is below what they would take.' : ''}\n\n<research>\n${found}\n</research>${visa_record ? `\n\n<visa_record>\n${visa_record}\n</visa_record>` : ''}\n\n<post>\n${post}\n</post>`,
+    // Research can find pay the post left out. The writer cannot know it is too low, so I say so once.
+    check: (data, attempt) => checkEvaluation(data, { post, about, found, pay_below_floor }) ?? (attempt < 2 ? talksOfInput(data) : null) ?? (attempt === 0 && !pay_below_floor && underMinimum(data.pay.stated) ? 'the pay you found is below what they would take. Weigh that in `decision`, and say in `verdict` that the pay is too low, without naming a limit of theirs.' : null),
+  });
+  pay_below_floor ||= underMinimum(judged.pay.stated);
+  // A figure of theirs that is not below it, or in another currency, stays the one to give. A range that starts under it and goes well above counts.
+  const { stated, more } = judged.pay;
+  judged.pay.more = [more, stated].find((pay) => pay && aboveGoal(pay, undefined, paidIn(judged))) ?? null;
+  return { ...judged, visa_record, pay_below_floor, score: fitScore({ ...judged, pay_below_floor }), work_auth: workAuth(judged.where, readProfile().location) };
+}
+
+const cell = (value) => String(value ?? '').replace(/\|/g, '/').replace(/\s*\n\s*/g, ' ').trim();
+const table = (head, rows) => [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map((row) => `| ${row.map(cell).join(' | ')} |`)].join('\n');
+const bullets = (items) => items.map((item) => `- ${item}`).join('\n') || '- None found.';
+const IMPORTANCE = { must: 'critical', should: 'high', nice: 'preferred' };
+
+/** The report in the engine's own layout, so its scripts and its other modes can read it. */
+export function reportMarkdown({ job, evaluation: e, research, post, pdf = 'pending', date = today() }) {
+  const auth = e.work_auth ?? 'unstated';
+  const machine = {
+    company: job.company, role: job.title, job_facts_cache: null, score: e.score, legitimacy_tier: e.legitimacy.tier, archetype: e.archetype, final_decision: e.decision,
+    hard_stops: [...e.dealbreakers.map((d) => d.what), ...(auth === 'no_sponsorship' ? [`No sponsorship: "${e.where.permission_quote ?? e.where.countries.join(', ')}"`] : [])], soft_gaps: e.gaps.map((g) => g.gap), top_strengths: e.strengths, risk_level: e.dealbreakers.length ? 'High' : e.risks.length > 2 ? 'Medium' : 'Low',
+    confidence_gaps: e.ask_first, next_action: e.ask_first[0] ?? 'Review the CV and apply', work_auth: auth, discard_reasons: [], via: null, company_confidential: false,
+    advertised_comp: e.pay.stated, posting_location: e.where?.quote ?? null,
+    requirement_importance: e.needs.map((n) => ({ requirement: n.need, jd_signal: n.quote, evidence: 'stated', importance: IMPORTANCE[n.importance], match: n.match === 'none' ? 'missing' : n.match })),
+  };
+  const sources = Object.values(research).flat().filter((entry) => entry?.source);
+  return `# Evaluation: ${job.company} — ${job.title}
+
+**Date:** ${date}
+**URL:** ${job.url}
+**Via:** —
+**Archetype:** ${e.archetype}
+**Score:** ${e.score}/5
+**Decision:** ${e.decision}
+**Legitimacy:** ${e.legitimacy.tier}
+**Work Auth:** ${WORK_AUTH[auth]}${e.where?.permission_quote ? ` ("${cell(e.where.permission_quote)}")` : ''}
+**PDF:** ${pdf}
+
+${e.verdict}
+
+---
+
+## A) Role Summary
+
+${table(['Field', 'Finding'], [['Domain', e.role.domain], ['Function', e.role.function], ['Seniority', e.role.seniority], ['Team', e.role.team], ['Place', e.role.place]])}
+
+## B) Match with CV
+
+${table(['What they ask for', 'How much it matters', 'Match', 'Your proof'], e.needs.map((n) => [n.need, IMPORTANCE[n.importance], n.match, n.proof ?? 'No proof']))}
+
+### Gaps
+
+${e.gaps.map((g) => `- **${g.gap}** ${g.answer}`).join('\n') || '- None found.'}
+
+## C) Level and Strategy
+
+${e.level_plan}
+
+## D) Comp and Demand
+
+${bullets([`Stated: ${e.pay.stated ?? 'nothing'}`, `Market: ${e.pay.market}`, `Ask for: ${e.pay.ask}`])}
+
+## E) Customization Plan
+
+${bullets(e.cv_plan)}
+
+## F) Interview Plan
+
+${bullets(e.interview.rounds)}
+
+${table(['Question', 'Why they ask', 'Answer with'], e.interview.questions.map((q) => [q.question, q.why, q.use]))}
+
+## G) Posting Legitimacy
+
+**${e.legitimacy.tier}**
+
+${bullets(e.legitimacy.signals)}
+
+## Verdict (lead)
+
+${e.verdict}
+
+## Risk Summary
+
+${bullets(e.risks)}
+
+## Score Evidence
+
+${table(['Part', 'Rating'], Object.entries(e.fit))}
+
+Sources:
+
+${bullets([...new Set(sources.map((s) => s.source))])}
+
+## Keywords extracted
+
+${e.keywords.join(', ')}
+
+## Job Description (archived verbatim)
+
+${post}
+
+## Machine Summary
+
+\`\`\`yaml
+${yaml.dump(machine, { lineWidth: -1 }).trim()}
+\`\`\`
+`;
+}
+
+/** Write the report and its tracker row. Returns the report number. */
+export const saveReport = ({ job, evaluation, research, post, number }, root = getCallbackRoot()) =>
+  fileReport({ job, number, markdown: reportMarkdown({ job, evaluation, research, post }), score: evaluation.score, note: evaluation.verdict }, root);
+
+/** A job the user applied to without the agent: the post as it was read, so the app can follow it up. Returns the report number. */
+export async function recordJob({ job, post }, root = getCallbackRoot()) {
+  const note = 'Added by hand after applying. Not studied yet.';
+  const number = await fileReport({ job, score: job.score, note, markdown: `# ${job.company} — ${job.title}
+
+**Date:** ${today()}
+**URL:** ${job.url}
+**Score:** ${job.score ? `${job.score}/5, from the post alone` : 'N/A'}
+**Legitimacy:** ${job.trust.verdict === 'fake' ? 'Suspicious' : 'Proceed with Caution'}
+**PDF:** none
+
+${note}
+
+## Job Description (archived verbatim)
+
+${post || 'The post could not be read.'}
+` }, root);
+  saveKit(number, { job_id: job.id, url: job.url, company: job.company, title: job.title }, root);
+  return number;
+}
+
+/**
+ * A company wrote to them about a job I knew nothing of. Its name and the title make it an application, as far as anyone
+ * in touch with a company is, and what they paste next says how far it really got. Returns the number of its report.
+ */
+export async function recordTalk({ company, title }, root = getCallbackRoot()) {
+  const known = loadApplications(root).find((entry) => companyKey(entry.company) === companyKey(company) && entry.title.toLowerCase() === title.toLowerCase());
+  if (known) return known.n;
+  const n = String(Number(await recordJob({ job: { id: null, url: '', company, title, score: null, trust: { verdict: null } }, post: 'You told me about this one yourself, so I have no post.' }, root)));
+  await run(process.execPath, [path.join(CODE_ROOT, 'engine/set-status.mjs'), '--report', n, 'Applied', '--json'], { env: { ...process.env, CALLBACK_ROOT: root }, timeout: 60_000 });
+  return n;
+}
+
+/**
+ * With `number`, a job studied again keeps its number and file; otherwise it gets the next number,
+ * and a row for the same job is updated rather than added.
+ */
+async function fileReport({ job, markdown, score, note, number: kept = null }, root) {
+  const held = kept ? null : await reserveReportNumbers(1);
+  const number = formatReportNumber(Number(kept ?? held[0]));
+  try {
+    const name = (kept && readdirSync(path.join(root, 'reports')).find((file) => file.startsWith(`${number}-`) && file.endsWith('.md'))) || `${number}-${slug(job.company)}-${today()}.md`;
+    mkdirSync(path.join(root, 'reports'), { recursive: true });
+    const file = path.join(root, 'reports', name);
+    // A report written before Callback may hold the user's own notes, so it is kept beside the new one's data.
+    if (kept && !loadKit(number, root) && existsSync(file)) {
+      mkdirSync(path.join(root, 'data', 'old-reports'), { recursive: true });
+      copyFileSync(file, path.join(root, 'data', 'old-reports', name));
+    }
+    writeWhole(file, markdown);
+    const additions = path.join(root, 'batch', 'tracker-additions');
+    mkdirSync(additions, { recursive: true });
+    // Follow-ups count from the day they applied, so a second look must not move it.
+    const date = kept && job.tracked?.date && job.tracked.status !== 'Evaluated' ? job.tracked.date : today();
+    const notes = [cell(note), job.posted ? `posted: ${job.posted}` : null].filter(Boolean).join('; ');
+    writeFileSync(path.join(additions, `${number}-${slug(job.company)}.tsv`), [
+      ['num', 'date', 'company', 'role', 'status', 'score', 'pdf', 'report', 'notes', 'url'],
+      [Number(number), date, cell(job.company), cell(job.title), 'Evaluated', score ? `${score.toFixed(1)}/5` : 'N/A', '❌', `[${number}](reports/${name})`, notes, job.url],
+    ].map((row) => row.join('\t')).join('\n'));
+    await run(process.execPath, [path.join(CODE_ROOT, 'engine/merge-tracker.mjs')], { cwd: root });
+  } finally {
+    if (held) await releaseReportNumbers(held);
+  }
+  return number;
+}

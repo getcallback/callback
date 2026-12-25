@@ -1,0 +1,157 @@
+/**
+ * Who writes next, and when. The engine's cadence sets the days; what is known about this application
+ * (an interview that has been, a day they promised) says which message it is, and when to stop.
+ */
+import { execFile } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { parseFollowups } from '../engine/followup-cadence.mjs';
+import { localToday } from '../engine/lib/local-today.mjs';
+import { dayWords as shortDay, midSentence } from '../web/src/lib/interviews/words.mjs';
+import { readText } from './kits.mjs';
+
+const CADENCE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'engine/followup-cadence.mjs');
+/** A thank-you later than this reads as an afterthought. */
+const THANKS_WITHIN = 3;
+/** Nobody has to write to one company more often than this while it stays quiet. */
+const MOST_UNANSWERED = 3;
+/** What the log says about a note that asked them to decide sooner, and about a thank-you (`NAMES` in message.tsx). */
+const SOONER = /^Asking them to (?:answer faster|decide sooner)$/; // the second is what an earlier version wrote
+const THANKS = 'Your thank-you';
+
+/** Every follow-up sent and due, by tracker row, from the engine's own calculator. It sets no days for an offer, but what went out about one counts too. */
+export async function cadence(root) {
+  const { stdout } = await promisify(execFile)(process.execPath, [CADENCE, '--json'], { cwd: root, env: { ...process.env, CALLBACK_ROOT: root }, timeout: 12_000, maxBuffer: 8e6, windowsHide: true });
+  const { entries = [] } = JSON.parse(stdout.slice(stdout.indexOf('{')));
+  const all = new Map(entries.map((entry) => [String(entry.num), entry]));
+  for (const [row, followups] of Map.groupBy(parseFollowups(readText(path.join(root, 'data', 'follow-ups.md'))), ({ appNum }) => String(appNum))) if (!all.has(row)) all.set(row, { followups });
+  return all;
+}
+
+export const plus = (day, days) => {
+  const date = new Date(`${day}T12:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+/** How many days `b` is after `a`. */
+export const daysFrom = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+/** The first working day after a day they promised. */
+export const workingDayAfter = (day) => {
+  let after = plus(day, 1);
+  while ([0, 6].includes(new Date(`${after}T12:00Z`).getUTCDay())) after = plus(after, 1);
+  return after;
+};
+export const dayWords = (day) => new Date(`${day}T00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+
+/** "15:30" as "3:30 pm". */
+export const clock = (time) => new Date(`2000-01-01T${time}`).toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true }).replace(':00', '');
+
+/** "in 5 hours, today at 6 pm", "on Friday at 6 pm": when a test is due, or that it is past. */
+export function dueWords({ deadline, hoursLeft: hours }, now = new Date()) {
+  if (hours === null) return 'with no deadline I know of';
+  if (hours < 0) return 'past its deadline';
+  const at = new Date(deadline);
+  const left = hours < 1 ? 'within the hour, ' : hours <= 48 ? `in ${Math.floor(hours)} ${Math.floor(hours) === 1 ? 'hour' : 'hours'}, ` : '';
+  const day = at.toLocaleDateString('en-CA') === now.toLocaleDateString('en-CA') ? 'today' : `on ${at.toLocaleDateString('en-GB', hours < 144 ? { weekday: 'long' } : { weekday: 'short', day: 'numeric', month: 'short' })}`;
+  return `${left}${day} at ${clock(at.toTimeString().slice(0, 5))}`;
+}
+
+const dayOf = (at) => localToday(new Date(at));
+/** What went out after something of `at`. `logged`: how many had gone by then. Without it, or where it is too low, the day decides. @param {object[]} sent oldest first */
+const sentSince = (sent, { at, logged = 0 }) => sent.slice(Math.max(logged, sent.filter(({ date }) => date < dayOf(at)).length));
+
+/**
+ * What waits between the user and one company, from everything that went back and forth, in order. Every screen gets it from here.
+ * @returns {{ sent: object[], word: object | null, asked: object | null, owes: boolean, draft: object | null }} `sent`: oldest first. `word`: the last message from them that says something. `asked`: the last one that still waits for an answer, which a later one that asks nothing does not hide. `owes`: something is still to be answered. `draft`: my newest message, while it has not gone out and they have not written since.
+ */
+export function standing(kit, entry) {
+  const sent = [...(entry?.followups ?? [])].sort((a, b) => a.date.localeCompare(b.date) || a.num - b.num);
+  const theirs = kit?.replies?.filter((reply) => reply.kept && !reply.scam && (reply.answer || !/^(receipt|other)$/.test(reply.kind))) ?? [];
+  const settled = (reply) => sentSince(sent, reply).length > 0 || (reply.kind === 'test' && kit.test?.sent >= dayOf(reply.at));
+  const [word = null] = theirs;
+  const asked = theirs.find((reply) => reply.answer && !settled(reply)) ?? null;
+  const newest = kit?.messages?.[0];
+  const late = /^(reply|follow_up|chase)$/.test(newest?.purpose) && ((newest.purpose === 'reply' && asked) || word)?.at > newest.at;
+  const draft = newest && !late && !sentSince(sent, newest).length ? newest : null;
+  return { sent, word, asked, owes: Boolean(asked) || (!(word && settled(word)) && draft?.purpose === 'reply'), draft };
+}
+
+/**
+ * Who waits for whom, and since when, in the same words on every screen. Null when nobody does, or when I cannot know.
+ * @param {{ status: string, entry?: object, kit?: object | null, applied: string, owes: boolean, wrote: boolean, been: boolean, test: object | null, answer_by: string | null, today: string }} input `applied`: the day they applied. The rest is as `nextStep` has it.
+ * @returns {{ on: 'you' | 'them' | null, since: string | null, line: string } | null}
+ */
+export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test, answer_by: by, today }) {
+  const at = status.toLowerCase();
+  if (!/^(applied|responded|assessment|interview|offer)$/.test(at) || kit?.out_since) return null;
+  const { sent, word, asked } = standing(kit, entry);
+  const day = (date) => midSentence(shortDay(date, new Date(`${today}T12:00`)));
+  const when = (date) => (/^(today|tomorrow|yesterday)$/.test(day(date)) ? day(date) : `on ${day(date)}`);
+  const you = (since) => ({ on: 'you', since, line: `They are waiting for you.${since ? ` ${since}.` : ''}` });
+  if (wrote) return kit.replies[0].answer ? you(`They wrote ${when(dayOf(kit.replies[0].at))}`) : null;
+  const answered = word && sentSince(sent, word).length > 0;
+  if (at === 'offer') {
+    const theirs = kit?.offer && !(kit.offer.at <= word?.at) ? kit.offer : word;
+    const on = kit?.interview_on;
+    const talk = on > today || (on === today && Date.parse(kit.interview?.starts) > Date.now()) ? `You talk to them ${when(on)}` : null;
+    if (!theirs || !sentSince(sent, theirs).length) return you([by ? `They ${by < today ? 'wanted' : 'want'} your answer by ${day(by)}` : word && `They wrote ${when(dayOf(word.at))}`, talk].filter(Boolean).join('. ') || null);
+  }
+  if (owes) return you(word && `They wrote ${when(dayOf((asked ?? word).at))}`);
+  if (test) return you(word?.kind === 'test' ? `They sent the test ${when(dayOf(word.at))}` : null);
+  if (at === 'responded' && !word) return you(null);
+  const meet = at === 'interview' ? kit?.interview_on : null;
+  if (meet && !been) return { on: null, since: `You meet ${when(meet)}`, line: 'Nobody is waiting until you meet.' }; // the card under it has the day
+  if (at === 'interview' && !meet && !answered) return null; // they have not told me the day
+  const mine = !word || answered ? sent.at(-1)?.date : null;
+  const promised = kit?.hear_by && !(mine > kit.hear_by) ? `They said they would write by ${day(kit.hear_by)}` : null;
+  // The last thing that happened. On one day, what stands later here came later.
+  const [last, what] = [[applied, 'You applied'], [word && dayOf(word.at), 'They wrote'], [meet, 'You met'], [kit?.test?.sent, 'You sent the test in'], [mine, 'You wrote']].filter(([date]) => date).sort(([a], [b]) => a.localeCompare(b)).at(-1);
+  const since = promised ?? `${what} ${when(last)}`;
+  return { on: 'them', since, line: `You are waiting for them. ${since}.` };
+}
+
+/**
+ * The next message to send, with the day for it, or why there is none.
+ * @param {{ status: string, entry?: object, kit?: object | null, offer?: { by: string | null } | null, today: string }} input `entry` from `cadence`. `offer`: the one in their hand that they told me to mention to this company, with the day they have to answer it.
+ * @returns {{ purpose: 'follow_up' | 'thank_you' | 'chase' | 'reply' | 'withdraw' | 'sooner', on: string, why: string, by?: string } | { stop: string, out?: true } | null} `out`: they took another job.
+ */
+export function nextMessage({ status, entry, kit, offer = null, today }) {
+  const at = status.toLowerCase();
+  const { sent, word, owes } = standing(kit, entry);
+  const last = sent.at(-1)?.date ?? null;
+  if (kit?.out_since && /^(applied|responded|assessment|interview|offer)$/.test(at)) return last && last >= kit.out_since ? { stop: 'You told them you are no longer applying.', out: true } : { purpose: 'withdraw', on: kit.out_since, why: 'You took another job, and they may be holding a place for you.' };
+  // A thank-you sent before the day they promised does not settle the promise, though the engine drops its own date for it.
+  const asks = kit?.hear_by && (entry?.nextOverride ?? (last && last <= kit.hear_by ? workingDayAfter(kit.hear_by) : null));
+  const promise = asks ? { purpose: 'chase', on: asks, why: `They said they would write by ${dayWords(kit.hear_by)}. If they have not, you can send a short note.` } : null;
+  // What they owe this company goes first, and two notes never go to one company on the same day.
+  const since = offer && !(offer.by < today) ? kit.sooner.on : null;
+  const told = since && sent.some(({ date, notes }) => date >= since && SOONER.test(notes));
+  const sooner = since && !told
+    ? { purpose: 'sooner', on: last && last >= since ? plus(last, 1) : since, ...(offer.by && { by: offer.by }), why: `${offer.by ? `You have to answer your offer by ${dayWords(offer.by)}` : 'You have an offer'}, and they can only be faster if they know.` } : null;
+  if (at === 'applied') {
+    if (sooner ?? promise) return sooner ?? promise;
+    if (entry?.nextFollowupDate) return { purpose: 'follow_up', on: entry.nextFollowupDate, why: sent.length ? 'This is the second and last one. After it, stop there.' : 'A week is long enough to wait. Send a short note with something new in it.' };
+    return sent.length ? { stop: `You have written ${sent.length === 1 ? 'once' : `${sent.length} times`} with no answer. Stop there, and spend your time on the next one.` } : null;
+  }
+  // What they wrote last starts the count again: a week for them to act on it, then the engine's days, and an end.
+  const heard = word ? dayOf(word.at) : null;
+  const ask = (from, since, why, next = entry?.nextFollowupDate) => {
+    const [start, notes] = heard > from ? [heard, sentSince(sent, word)] : [from, since];
+    return notes.length >= MOST_UNANSWERED ? { stop: `You have written ${notes.length} times with no answer. Now they have to write.` } : { purpose: 'chase', on: notes.length ? next : plus(start, 7), why };
+  };
+  if (at === 'responded') {
+    if (owes || !word) return { purpose: 'reply', on: today, why: 'Answer them today.' };
+    return sooner ?? promise ?? ask(heard, sentSince(sent, word), 'If they do not answer, ask for news.');
+  }
+  if (at === 'assessment') return sooner ?? (kit?.test?.sent ? promise ?? (entry?.nextFollowupDate ? ask(kit.test.sent, sent.filter(({ date }) => date > kit.test.sent), 'A week is long enough to read a test. Ask what they thought.', last && plus(last, 7)) : null) : null);
+  if (at === 'interview') {
+    const day = kit?.interview_on;
+    if (!day || day > today) return sooner;
+    // On the day itself, an answer about the time or the place is no thank-you.
+    const after = sent.filter(({ date, notes }) => date > day || (date === day && (!notes || notes === THANKS)));
+    if (!after.length && today <= plus(day, THANKS_WITHIN)) return { purpose: 'thank_you', on: day, why: 'Send it within a day. Name one thing you talked about.' };
+    return sooner ?? promise ?? ask(day, after, 'You can ask for news after an interview.');
+  }
+  return null;
+}

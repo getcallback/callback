@@ -1,0 +1,119 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { rightWords } from '../../web/src/lib/you/start.mjs';
+import { answerVisa, checkSponsor, ukWords, usWords, visaAnswers, visaFor, visaNeeded, workRights, filesLate, permitDay, permitEnds } from '../../agent/sponsor.mjs';
+import { buildRegisterIndex, lookupSponsor, parseRegister } from '../../engine/sponsor-check.mjs';
+
+const job = (city, { view = 'best', workplace = 'office', cities } = {}) => ({ city, place: `${city}, in the office`, view, cities, read: { workplace } });
+const india = { authorized_in: ['India'], needs_sponsorship: false };
+
+test('a visa comes up only for a job that would move them to a country I can name', () => {
+  const country = (one, location = india) => visaFor([one].flat(), location)?.country ?? null;
+  assert.deepEqual(['London', 'Manchester, UK', 'Leeds, England, United Kingdom'].map((city) => country(job(city))), Array(3).fill('UK'));
+  assert.deepEqual(['San Francisco, CA', 'New York', 'London, KY, USA', 'Austin, Texas, United States'].map((city) => country(job(city))), Array(4).fill('US'));
+  assert.deepEqual(['Bengaluru', 'Berlin', 'London, ON', 'London, Ontario', 'East London', 'Manchester', 'Boston', 'Cambridge, MA', 'New South Wales', 'London or New York', 'London, UK or New York, US', 'Remote, UK'].map((city) => country(job(city))), Array(12).fill(null));
+  assert.deepEqual([job('London', { workplace: 'remote' }), job('London', { view: 'weak' }), job('Bengaluru', { cities: ['Bengaluru', 'London'] }), { ...job(null), place: 'not given' }].map((one) => country(one)), Array(4).fill(null));
+  assert.equal(visaFor([job('London')], {}).needs, false, 'not told yet is a question, never an answer');
+});
+
+test('an answer about one country can be changed both ways and says nothing about another', () => {
+  const uk = answerVisa(india, 'United Kingdom', 'need');
+  assert.deepEqual(uk, { authorized_in: ['India'], needs_visa_in: ['United Kingdom'], needs_sponsorship: true });
+  assert.deepEqual([visaFor([job('London')], uk).needs, visaFor([job('New York')], uk).needs], [true, false]);
+  assert.deepEqual(visaAnswers(uk).map((row) => [row.where, row.needs]), [['India', false], ['the UK', true]]);
+  const back = answerVisa(uk, 'United Kingdom', 'free');
+  assert.deepEqual(back, { authorized_in: ['India', 'United Kingdom'], needs_visa_in: [], needs_sponsorship: false });
+  assert.equal(visaFor([job('London')], back), null);
+  assert.deepEqual(answerVisa({ authorized_in: ['India', 'UK'] }, 'United Kingdom', 'need').authorized_in, ['India'], 'the same country under another name');
+  assert.match(workRights(uk), /any employer: India\. .*need a permit: United Kingdom\. .*never say/);
+});
+
+test('a permit that goes with the employer is never called free to use for another one', () => {
+  const card = answerVisa({}, 'Germany', 'tied');
+  assert.deepEqual(card, { authorized_in: ['Germany'], needs_visa_in: ['Germany'], needs_sponsorship: true });
+  assert.deepEqual(visaAnswers(card), [{ name: 'Germany', where: 'Germany', can: true, needs: true }]);
+  assert.equal(visaNeeded(job('Berlin, Germany'), card).can, true);
+  assert.match(workRights(card), /goes with their employer, so a new one has to sponsor them, or get approval, before they can start: Germany\./);
+  const words = (where) => rightWords({ where, can: true, needs: true });
+  assert.deepEqual(['the US', 'the United States', 'the UK', 'the Netherlands', 'Singapore'].filter((where) => !/A new employer has to sponsor you before you can start\./.test(words(where))), []);
+  assert.deepEqual(['Germany', 'India', 'Canada'].filter((where) => !/may need approval before you can start\./.test(words(where))), [], 'in Germany nobody sponsors, and elsewhere I do not know');
+  const open = answerVisa(card, 'Germany', 'open');
+  assert.deepEqual(open, { authorized_in: ['Germany'], needs_visa_in: [], needs_sponsorship: false, open_permit_in: ['Germany'] }, 'a permit of their own is not the same as needing none');
+  assert.match(workRights(open), /their own in Germany.*never say that they will not need a sponsor there later/);
+  assert.deepEqual(answerVisa(open, 'Germany', 'free').open_permit_in, []);
+});
+
+test('one job says so only where they told me they need a visa, on any list and in any country', () => {
+  const said = { authorized_in: ['India'], needs_visa_in: ['United Kingdom', 'Germany'] };
+  const at = (one) => visaNeeded(one, said);
+  assert.deepEqual(at(job('London', { view: 'weak' })), { country: 'UK', name: 'United Kingdom', where: 'the UK', can: false });
+  assert.deepEqual(at(job('Berlin, Germany')), { country: null, name: 'Germany', where: 'Germany', can: false });
+  assert.deepEqual([job('San Francisco, CA'), job('Bengaluru'), job('London', { workplace: 'remote' }), job('London', { cities: ['London', 'Bengaluru'] }), { ...job(null), place: 'not given' }].map(at), Array(5).fill(null));
+  assert.equal(visaNeeded(job('London'), {}), null, 'not told yet says nothing');
+});
+
+test('a job done from home counts where they live, whatever city it names', () => {
+  const here = { country: 'United States', authorized_in: ['United States'], needs_visa_in: ['United States'] };
+  const at = (one, location = here) => visaNeeded(one, location)?.country ?? null;
+  const read = (city, more) => ({ ...job(city), read: { workplace: 'office', open_to_them: 'yes', ...more } });
+  assert.deepEqual([read(null, { workplace: 'remote' }), read('New York', { workplace: 'remote', open_to_them: 'unclear' }), read('Austin'), read('Bellevue')].map((one) => at(one)), Array(4).fill('US'));
+  assert.deepEqual([read('Berlin', { open_to_them: 'no' }), read(null, { workplace: 'remote', open_to_them: 'no' })].map((one) => at(one)), [null, null]);
+  assert.equal(at(read('London', { workplace: 'remote' }), { ...india, country: 'India', needs_visa_in: ['United Kingdom'] }), null, 'from India, a UK company asks for no UK permit');
+  assert.equal(visaFor([read(null, { workplace: 'remote' })], { country: 'United States' }).needs, false, 'asked once where they live, too');
+});
+
+test('says what the UK list shows, and never that a missing name means no', () => {
+  const list = [['Lumen Labs Ltd', 'Skilled Worker'], ['Globex Creative Ltd', 'Creative Worker'], ['Corvane Technologies Ltd', 'Skilled Worker'], ['Northwind Robotics Limited', 'Skilled Worker'], ['Northwind Robotics Holdings Ltd', 'Skilled Worker']];
+  const index = buildRegisterIndex(parseRegister(`Organisation Name,Town/City,County,Type & Rating,Route\n${list.map(([name, route]) => `${name},London,,Worker (A rating),${route}`).join('\n')}\n`).organisations);
+  const words = (name) => ukWords(lookupSponsor(index, name));
+  assert.deepEqual([words('Lumen Labs').good, words('Globex Creative').good, words('Nobody Here').good], [true, false, false]);
+  assert.deepEqual([words('Corvane').good, /Check that this is the company/.test(words('Corvane').next)], [false, true], 'a name with a word more may be another company');
+  assert.match(words('Northwind').says, /names like Northwind: .* and .*cannot tell/, 'the names are there to judge by');
+  assert.match(words('Globex Creative').says, /not the Skilled Worker visa/);
+  assert.match(words('Nobody Here').says, /did not find the name Nobody Here .* legal names, so it may be there under another one/);
+});
+
+test('says what a US employer filed', () => {
+  const found = { found: true, displayName: 'Lumen Labs', friendlinessTier: 'moderate', totals: { n_lca: 1200, first_year: 2019, last_year: 2025 } };
+  assert.match(usWords(found, 'Lumen Labs').says, /filed 1,200 labor condition applications with the US Department of Labor between 2019 and 2025\.$/);
+  assert.match(usWords(found, 'Lumen Labs').next, /before it can ask for an H-1B visa\. It does not mean it will for this job/, 'a step before a visa, and no visa');
+  assert.deepEqual([usWords(found, 'Lumen').good, /Check that this is the company/.test(usWords(found, 'Lumen').next)], [false, true]);
+  assert.equal(usWords({ ...found, friendlinessTier: 'staffing-shop' }, 'Lumen Labs').good, false);
+  assert.match(usWords({ found: false, totals: {} }, 'Lumen Labs').says, /found no labor condition applications under the name Lumen Labs\. It may file under another name/);
+});
+
+test('the list is fetched the first time it is needed, and a legal name is looked for first', async () => {
+  const asked = [];
+  const filed = { found: true, displayName: 'LUMEN LABORATORIES CORP.', friendlinessTier: 'strong', totals: { n_lca: 95, first_year: 2020, last_year: 2026 } };
+  let here = false;
+  const run = async (_, [file, name]) => {
+    asked.push(file.endsWith('install.mjs') ? 'get the list' : name);
+    if (file.endsWith('install.mjs')) { here = true; return { stdout: '' }; }
+    if (!here) throw new Error('no list');
+    return { stdout: JSON.stringify(name === 'Lumen Laboratories Corp.' ? filed : { found: false, displayName: name, totals: {} }) };
+  };
+  const { good, says } = await checkSponsor('Lumen', 'US', ['Lumen Laboratories Corp.'], '/nowhere', run);
+  assert.deepEqual([good, asked], [true, ['Lumen Laboratories Corp.', 'get the list', 'Lumen Laboratories Corp.']]);
+  assert.match(says, /^LUMEN LABORATORIES CORP\. filed 95 .* That is the legal name I found for Lumen\.$/);
+  assert.match((await checkSponsor('Lumen', 'US', ['Other Labs Inc'], '/nowhere', run)).says, /under the name Lumen\./, 'neither name is there, so I say theirs');
+  assert.equal(await checkSponsor('Lumen', 'US', [], '/nowhere', async () => { throw new Error('offline'); }), null);
+});
+
+test('the last day of a permit is shown to the few who gave one, and only the US has a last day for an offer', () => {
+  const us = { country: 'United States', authorized_in: ['United States'], needs_visa_in: ['United States'], permit_ends: '2027-02-11' };
+  const on = (location, today, company) => permitDay(location, { today, company });
+  assert.equal(on({ ...us, permit_ends: undefined }, '2026-12-25'), null);
+  assert.deepEqual([on({ ...us, permit_ends: '11 Feb 2027' }, '2026-12-25'), permitEnds({ permit_ends: '' }), workRights({ ...us, permit_ends: '11 Feb 2027' }).includes('last day')], [null, null, false], 'a day written by hand in another way stops nothing');
+  assert.equal(on(us, '2026-07-01'), null, 'too far off to bring up every day');
+  assert.match(on(us, '2026-12-25').title, /you gave me .* the US is Thursday 11 February, 48 days from now/);
+  assert.match(on(us, '2026-12-25').why, /up to seven working days .* an offer after Tuesday 2 February is likely to come too late/);
+  assert.match(on(us, '2027-02-05').why, /a new offer now is likely to come too late/);
+  assert.match(on(us, '2027-02-12').title, /has passed/);
+  assert.doesNotMatch(on(us, '2026-12-25', 'Lumen Labs').why, /offer/, 'they have signed');
+  const germany = { ...us, country: 'Germany', authorized_in: ['Germany'], needs_visa_in: ['Germany'] };
+  assert.match(on(germany, '2026-12-25').why, /I do not know how long one takes/);
+  assert.match(workRights(us), /not as a contractor either.*Thursday 11 February 2027/);
+  assert.doesNotMatch(workRights({ ...germany, permit_ends: undefined }), /contractor|last day/);
+  assert.match(filesLate('2027-02-28', us.permit_ends), /17 days too late/);
+  assert.deepEqual([filesLate('2027-02-11', us.permit_ends), filesLate('2027-02-28', undefined), filesLate(undefined, us.permit_ends)], [null, null, null]);
+});

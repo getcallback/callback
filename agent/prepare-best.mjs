@@ -1,0 +1,35 @@
+/**
+ * Queue the best jobs nobody has prepared yet, one per company before any second one.
+ */
+import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { normalizeCompany } from '../engine/tracker-utils.mjs';
+import { loadPost } from './job-reads.mjs';
+import { loadJobs, viewOf } from './jobs.mjs';
+import { loadKit } from './kits.mjs';
+import { yearsOfExperience } from './person.mjs';
+import { WORTH_APPLYING } from './score.mjs';
+import { addWork, listWork, startWorker } from './work.mjs';
+
+/** @param {object[]} jobs best first */
+export function onePerCompanyFirst(jobs) {
+  const seen = new Map();
+  return jobs.map((job, order) => {
+    const key = normalizeCompany(job.company);
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+    return { job, order, turn: seen.get(key) };
+  }).sort((a, b) => a.turn - b.turn || a.order - b.order).map(({ job }) => job);
+}
+
+export function prepareBest({ limit = 25, root = getCallbackRoot(), start = startWorker } = {}) {
+  const today = new Date().toLocaleDateString('en-CA');
+  const waiting = new Set(listWork(root).filter((item) => item.kind === 'prepare' && (item.status !== 'failed' || item.stopped)).map((item) => item.subject));
+  const started = (job) => job.ids.some((id) => waiting.has(id)) || Boolean(job.tracked?.report && loadKit(job.tracked.report, root));
+  // A job I could not find at the employer waits for the person to say so.
+  const good = loadJobs(root, { years: yearsOfExperience() }).filter((job) => viewOf(job) === 'best' && job.trust.verdict === 'verified' && job.score >= WORTH_APPLYING && !(job.read?.closes_on < today));
+  good.sort((a, b) => Boolean(b.closing) - Boolean(a.closing));
+  // Started jobs take their company's first turn, so its second job waits for the other companies.
+  const picked = onePerCompanyFirst([...good.filter(started), ...good.filter((job) => !started(job))]).filter((job) => !started(job) && loadPost(job.id, root)).slice(0, limit);
+  for (const job of picked) addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: { auto: true } }, root);
+  if (picked.length) start(root);
+  return picked;
+}

@@ -1,0 +1,185 @@
+/** Where they can work, and whether an employer could sponsor a work visa, from public lists that the engine reads on this computer. */
+import { execFile } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { localToday } from '../engine/lib/local-today.mjs';
+import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { hasWholeWord } from '../engine/providers/_country.mjs';
+import { locationNameVariants } from '../engine/providers/_location-names.mjs';
+import { namesIn } from '../engine/lib/h1b/api.mjs';
+import { isDay, RIGHTS } from '../web/src/lib/you/start.mjs';
+import { loadResearch } from './research.mjs';
+import { dayWords, daysFrom, plus } from './timeline.mjs';
+
+const run = promisify(execFile);
+const CODE_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const H1B = 'engine/lib/h1b';
+
+/**
+ * The countries the engine has a list for. A place counts when it names the country, or is only a
+ * city everyone places there: a Manchester or a "London, ON" could be anywhere, so nothing is said about it.
+ */
+const COUNTRIES = {
+  UK: { name: 'United Kingdom', where: 'the UK', place: /\b(?:UK|United Kingdom|Great Britain|(?<!New )England|Scotland|(?<!South )Wales|Northern Ireland)\b|^(?:Greater )?London$/ },
+  US: { name: 'United States', where: 'the US', place: /\b(?:USA?|United States)\b|\bU\.S\.|^(?:San Francisco(?: Bay Area)?|New York(?: City)?|NYC|Seattle|Palo Alto|Mountain View|Menlo Park|Sunnyvale|Los Angeles|Chicago)(?:, [A-Z]{2})?$/ },
+};
+const WANTED = ['best', 'stretch', 'applied'];
+const countryOf = (place) => {
+  const found = Object.values(COUNTRIES).filter((country) => country.place.test(place));
+  return found.length === 1 ? found[0] : null;
+};
+const sameCountry = (a, b) => a.toLowerCase() === b.toLowerCase() || (countryOf(a) !== null && countryOf(a) === countryOf(b));
+const named = (list) => (Array.isArray(list) ? list.map((name) => String(name).trim()).filter(Boolean) : []);
+const inWords = (name) => countryOf(name)?.where ?? (/^(?:United|Netherlands|Philippines|UAE|EU\b|European)/.test(name) ? `the ${name}` : name);
+
+/** What they told me about working in each country, as `can` and `needs` of RIGHTS. Any country that is not here is not known. */
+export function visaAnswers({ authorized_in: can, needs_visa_in: needs } = {}) {
+  const [cans, needed] = [named(can), named(needs)];
+  const has = (list, name) => list.some((other) => sameCountry(other, name));
+  return [...cans, ...needed.filter((name) => !has(cans, name))].map((name) => ({ name, where: inWords(name), can: has(cans, name), needs: has(needed, name) })).sort((a, b) => a.where.localeCompare(b.where));
+}
+
+/** The profile's fields after one answer. `right`: an id of RIGHTS. `needs_sponsorship` is the engine's own, for its scoring: true while any country needs a sponsor. `open_permit_in`: where the permit is their own, and still ends one day. Without a permit, the last day of one is gone too. */
+export function answerVisa({ authorized_in: cans, needs_visa_in: needed, open_permit_in: opened, country: home, permit_ends: ends } = {}, country, right) {
+  const { can, needs } = RIGHTS.find(({ id }) => id === right);
+  const after = (list, on) => [...named(list).filter((name) => !sameCountry(name, country)), ...(on ? [country] : [])];
+  const sponsored = after(needed, needs);
+  return { authorized_in: after(cans, can), needs_visa_in: sponsored, needs_sponsorship: sponsored.length > 0, ...((opened || right === 'open') && { open_permit_in: after(opened, right === 'open') }), ...(ends && sameCountry(country, home ?? '') && /^(?:free|need)$/.test(right) && { permit_ends: '' }) };
+}
+
+/**
+ * On an H-1B, by USCIS: they may start once the new employer has properly filed its petition, and "employment is prohibited" in
+ * the days after a job has ended.
+ */
+const US_TIED = 'In the United States that means no paid work for a new employer before it has filed its petition, not as a contractor either, and no paid work at all between a job that has ended and that filing. State it as a fact, never as something that "may" be so.';
+
+/** What a study of a job, or of a message, may say about visas. */
+export function workRights(location) {
+  const all = visaAnswers(location);
+  const list = (can, needs) => all.filter((row) => row.can === can && row.needs === needs).map((row) => row.name).join(', ') || 'none named';
+  return `Countries where they can work for any employer: ${list(true, false)}. Countries where their permit goes with their employer, so a new one has to sponsor them, or get approval, before they can start: ${list(true, true)}. Countries where they said they need a permit: ${list(false, true)}. For any other country, or when a post does not name one, nobody knows: never say that they need a visa or that they do not.${all.some(({ name, can, needs }) => can && needs && countryOf(name) === COUNTRIES.US) ? ` ${US_TIED}` : ''}${named(location?.open_permit_in).length ? ` Their permit is their own in ${named(location.open_permit_in).join(', ')}, and permits end: never say that they will not need a sponsor there later.` : ''}${permitEnds(location) ? ` The last day of their permit where they live, as they gave it: ${dayWords(permitEnds(location))} ${permitEnds(location).slice(0, 4)}.` : ''}`;
+}
+
+const LAWYER = 'an immigration lawyer';
+/** The US Department of Labor has seven working days for the form that comes before the petition for an H-1B. */
+const LABOR_DAYS = 7;
+/** Half a year ahead it starts to matter on Today. Before that it stays on the You page. */
+const SHOWN_FROM = 183;
+function workingDaysBefore(day, count) {
+  let at = day;
+  for (let left = count; left > 0;) { at = plus(at, -1); if (![0, 6].includes(new Date(at).getUTCDay())) left -= 1; }
+  return at;
+}
+
+/** The last day of their permit, or null. A profile can be written by hand, and "11 Feb 2027" is no day I can count from. */
+export const permitEnds = (location) => (isDay(String(location?.permit_ends)) ? String(location.permit_ends) : null);
+
+/**
+ * The last day of their permit where they live, for the few who gave me one, and what it asks of them. Only for the US do I know
+ * how long a step before the filing takes, so only there do I name the last day an offer can still help. `company`: where they have signed.
+ */
+export function permitDay(location, { today = localToday(), company = null } = {}) {
+  const on = permitEnds(location);
+  if (!on) return null;
+  const row = visaAnswers(location).find(({ name }) => sameCountry(name, location.country ?? '')) ?? { where: inWords(location.country), needs: false };
+  const left = daysFrom(today, on);
+  const ask = `Ask ${LAWYER} or the office that gives the permit`;
+  if (left < 0) return { on, title: `The last day you gave me for your permit in ${row.where}, ${dayWords(on)}, has passed.`, why: `If you have a new one, tell me the day. If not, talk to ${LAWYER} now.` };
+  if (left > SHOWN_FROM) return null;
+  const title = `The last day you gave me for your permit in ${row.where} is ${left > 1 ? `${dayWords(on)}, ${left} days from now` : left ? 'tomorrow' : 'today'}.`;
+  const offer = workingDaysBefore(on, LABOR_DAYS);
+  const why = company ? `${row.needs ? `Ask ${company} which day it files for you.` : `Tell ${company} about it.`} ${ask} what has to happen by then.`
+    : !row.needs ? `${ask} what has to happen by then.`
+    : countryOf(row.name) !== COUNTRIES.US ? `A new job there may need a new permit before that, and I do not know how long one takes. Ask each employer before the first interview. ${ask} what has to happen by then.`
+    : `A new employer has to file for you by then. For an H-1B it first waits up to seven working days for the US Department of Labor, so ${offer < today ? 'a new offer now is likely to come too late' : `an offer after ${dayWords(offer)} is likely to come too late, and one or two weeks earlier is safer`}. ${LAWYER[0].toUpperCase()}${LAWYER.slice(1)} can tell you what else you can do.`;
+  return { on, title, why };
+}
+
+/** They say they will file only after that last day. In words for the person, or null. */
+export const filesLate = (by, ends) => (by && ends && by > ends ? `They plan to file for your permit by ${dayWords(by)}, and its last day is ${dayWords(ends)}. That is ${daysFrom(ends, by)} ${daysFrom(ends, by) === 1 ? 'day' : 'days'} too late, so ask if they can file before it.` : null);
+
+const placesOf = ({ cities, city, place }) => (cities?.length ? cities : [city ?? place]);
+/** Someone who lives in the country a job is in, or does it remotely, works under the rules of the country they live in. */
+const fromHome = ({ read, ...job }, home) => home && (read?.workplace === 'remote' ? read.open_to_them !== 'no'
+  : read?.open_to_them === 'yes' && placesOf(job).some((place) => !countryOf(place) || sameCountry(countryOf(place).name, home)));
+/** Is the work in this country? A job with two cities may never take them to the second. */
+const isIn = (job, name, home, there) => (fromHome(job, home) ? sameCountry(name, home) : job.read?.workplace !== 'remote' && placesOf(job).every((place) => !/remote/i.test(place) && there(place)));
+
+/** The country this job is in when its employer would have to sponsor them there, or null. `country` is null where there is no public list to look in. */
+export function visaNeeded(job, location) {
+  const there = (name) => (place) => (countryOf(name) ? countryOf(place) === countryOf(name) : locationNameVariants(name).some((word) => hasWholeWord(place, word)));
+  const row = visaAnswers(location).find(({ name, needs }) => needs && isIn(job, name, location.country, there(name)));
+  return row ? { country: Object.keys(COUNTRIES).find((code) => COUNTRIES[code] === countryOf(row.name)) ?? null, name: row.name, where: row.where, can: row.can } : null;
+}
+
+/** The country a job here would have them work in, when they have not said they can work there, or null. `can` and `needs` are false until they say so. */
+export function visaFor(jobs, location) {
+  const said = visaAnswers(location);
+  for (const [code, country] of Object.entries(COUNTRIES)) {
+    const answer = said.find(({ name }) => countryOf(name) === country);
+    if (answer && !answer.needs) continue;
+    if (jobs.some((job) => WANTED.includes(job.view) && isIn(job, country.name, location?.country, (place) => countryOf(place) === country))) return { country: code, name: country.name, where: country.where, can: Boolean(answer?.can), needs: Boolean(answer) };
+  }
+  return null;
+}
+
+/** A list has legal names, so a missing name proves nothing, and being on it promises nothing. Every sentence says so. */
+const ASK = 'Ask the recruiter before the first interview.';
+const SAME = 'Check that this is the company that would hire you.';
+const listed = (names) => new Intl.ListFormat('en', { type: 'conjunction' }).format(names);
+/** The name without "Ltd" and the like, which people leave out. */
+const bare = (name) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/(?: (?:ltd|limited|plc|llp|llc|inc|incorporated|corp|corporation|co|pbc|uk|usa?))+$/, '').replaceAll(' ', '');
+/** "Faculty" also fits Faculty Services Limited, which is another company. Only the same words are certain. */
+const same = (name, query) => namesIn(name).some((part) => bare(part) === bare(query));
+export function ukWords({ query, verdict, skilledWorker, organisations, candidates = [] }) {
+  if (verdict === 'licensed') {
+    const { name } = organisations[0];
+    const sure = same(name, query);
+    if (skilledWorker) return { good: sure, sure, says: `${name} is on the government’s list of employers that may sponsor a Skilled Worker visa.`, next: `${sure ? 'That does not mean it will for this job.' : SAME} ${ASK}` };
+    return { good: false, sure, says: `${name} may sponsor some visas, but not the Skilled Worker visa most engineering jobs need.`, next: `${sure ? '' : `${SAME} `}${ASK}` };
+  }
+  const names = [...new Set((organisations.length ? organisations : candidates).map(({ name }) => name))];
+  if (verdict === 'ambiguous') return { good: false, sure: false, says: `The government’s list has ${names.length ? `${names.length === 1 ? 'a name' : 'names'} like ${query}: ${listed(names.slice(0, 3))}${names.length > 3 ? ', among others' : ''}` : `names like ${query}`}. I cannot tell if ${names.length === 1 ? 'it' : 'any'} is the same company.`, next: 'Ask the recruiter for the legal name of the company that would hire you.' };
+  return { good: false, sure: false, says: `I did not find the name ${query} on the government’s list of employers that may sponsor a visa. The list has legal names, so it may be there under another one.`, next: ASK };
+}
+/** A labor condition application is a step before the petition for a visa, and no visa. The same form serves H-1B1 and E-3. */
+const LCA = 'An employer files one before it can ask for an H-1B visa.';
+export function usWords({ found, displayName, friendlinessTier, totals }, query) {
+  if (!found || !totals.n_lca) return { good: false, sure: false, says: `I found no labor condition applications under the name ${query}. It may file under another name, or be too young to have any.`, next: `${LCA} ${ASK}` };
+  const sure = same(displayName, query);
+  const years = totals.first_year === totals.last_year ? `in ${totals.last_year}` : `between ${totals.first_year} and ${totals.last_year}`;
+  const says = `${displayName} filed ${totals.n_lca.toLocaleString('en-US')} labor condition ${totals.n_lca === 1 ? 'application' : 'applications'} with the US Department of Labor ${years}`;
+  if (friendlinessTier === 'staffing-shop') return { good: false, sure, says: `${says}, often for people it places at other companies.`, next: `${sure ? '' : `${SAME} `}Ask who you would really work for.` };
+  return { good: sure && ['strong', 'moderate'].includes(friendlinessTier), sure, says: `${says}.`, next: `${sure ? `${LCA} It does not mean it will for this job.` : SAME} ${ASK}` };
+}
+
+/** The legal names a company gives in its posts and on its site, when they are not the name it goes by. */
+export const legalNames = (company, reads, root) => [...new Set([...reads.map((read) => read?.legal_name), ...(loadResearch(company, root)?.legal_name ?? []).map(({ fact }) => fact)])].filter((name) => name && bare(name) !== bare(company));
+
+/**
+ * What the public list says about a company, or null when I could not get the list. The list comes to this computer the first
+ * time it is needed and is searched here, so nobody learns which company it was about.
+ */
+export async function checkSponsor(company, country, names = [], root = getCallbackRoot(), runScript = run) {
+  const script = (file, args) => runScript(process.execPath, [path.join(CODE_ROOT, file), ...args], { env: { ...process.env, CALLBACK_ROOT: root }, maxBuffer: 32e6, timeout: 300_000 }).then(({ stdout }) => stdout, () => null);
+  const look = async (name) => {
+    if (country === 'UK') return JSON.parse(await script('engine/sponsor-check.mjs', ['--company', name])); // gets a new list by itself when its own is a week old
+    const us = async () => { const found = JSON.parse(await script(`${H1B}/check.mjs`, [name, '--json'])); return found?.error ? null : found; };
+    return await us() ?? (await script(`${H1B}/install.mjs`, []) === null ? null : us()); // no list here yet
+  };
+  let words = null;
+  for (const name of [...names, company]) {
+    const found = await look(name);
+    if (!found) return null;
+    words = { ...(country === 'UK' ? ukWords(found) : usWords(found, name)), at: found.register?.fetchedAt ?? null };
+    if (words.sure) return name === company ? words : { ...words, says: `${words.says} That is the legal name I found for ${company}.` };
+  }
+  return words;
+}
+
+/** What the public list says about the employer of one job, for someone it would have to sponsor. Null when it would not, where there is no list, or when I could not get it. */
+export async function sponsorOf(job, location, root = getCallbackRoot(), check = checkSponsor) {
+  const country = visaNeeded(job, location)?.country;
+  return country ? check(job.company, country, legalNames(job.company, [job.read], root), root) : null;
+}

@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+const root = mkdtempSync(path.join(os.tmpdir(), 'callback-pay-'));
+process.env.CALLBACK_ROOT = root;
+const { findPay, payTalk } = await import('../../agent/pay-range.mjs');
+const { loadKit, saveKit } = await import('../../agent/kits.mjs');
+const { jobId, saveRead } = await import('../../agent/job-reads.mjs');
+const { leakedPay } = await import('../../agent/grounding.mjs');
+const { privatePay } = await import('../../agent/person.mjs');
+test.after(() => rmSync(root, { recursive: true, force: true }));
+
+function person(pay = 'target_range: ₹55 lakh fixed\n  minimum: ₹42 lakh fixed\n  currency: INR', country = 'India') {
+  mkdirSync(path.join(root, 'config'), { recursive: true });
+  mkdirSync(path.join(root, 'modes'), { recursive: true });
+  writeFileSync(path.join(root, 'config', 'profile.yml'), `compensation:\n  ${pay}\nlocation:\n  country: ${country}\n  city: Bengaluru\n`);
+  writeFileSync(path.join(root, 'modes', '_profile.md'), '## Your Comp Targets\n\n- **They would happily accept ₹48 lakh fixed.** Never tell an employer that.\n');
+}
+person();
+const POST = 'We pay ₹60 to 80 lakh a year.';
+const kitWith = (pay = { stated: null }) => saveKit('3', { company: 'Lumen Labs', title: 'AI Engineer', url: 'https://jobs.lever.co/lumenlabs/1', evaluation: { pay, role: { place: 'Bengaluru, India', seniority: 'Senior' } } }, root);
+const entry = (changes) => ({ who: 'company', what: 'AI Engineer, Bengaluru', url: 'https://a.example/lumen', low: 5e6, high: 8e6, currency: 'INR', per: 'year', covers: 'fixed', reports: 12, as_of: '2026', ...changes });
+const PAGES = {
+  'https://a.example/lumen': '<p>Lumen Labs, AI Engineer 2026</p><script>var x = "₹99 lakh"</script><b>₹50 lakh to ₹80 lakh</b>',
+  'https://b.example/lumen': '<p>Lumen Labs pays ₹5.4M-₹8.2M</p>',
+  'https://c.example/survey': '<p>Pay in Bengaluru: ₹30 lakh to ₹90 lakh</p>',
+  'https://e.example/survey': '<p>Pay in Bengaluru: ₹30 lakh to ₹90 lakh</p>',
+  'https://f.example/lumen': '<p>Lumen Labs pays ₹45 lakh to ₹46 lakh in all</p>',
+  'https://law.example/act': '<p>An employer shall state the range of pay in each post.</p>',
+};
+const fetchPage = async (url) => { if (!PAGES[url]) throw new Error('HTTP 403'); return { bytes: Buffer.from(PAGES[url]) }; };
+const listBoard = async () => [];
+const find = async (found, must_tell = null, seen = {}) => findPay(loadKit('3', root), { root, post: POST, fetchPage, listBoard, ask: async (input) => { seen.input = input; assert.equal(input.check({ found, must_tell }), null); return { found, must_tell }; } });
+
+test('the search says nothing about the person', async () => {
+  kitWith();
+  const seen = {};
+  await find([], null, seen);
+  const sent = `${seen.input.system}\n${seen.input.prompt}`;
+  assert.match(sent, /Lumen Labs/);
+  assert.doesNotMatch(sent, /\b(?:55|42|48)\b|Quill/);
+});
+
+test('a figure stays only when its page shows it, and a page that refuses is only a link', async () => {
+  kitWith();
+  const range = await find([
+    entry(), entry({ url: 'https://b.example/lumen', low: 5.4e6, high: 8.2e6, as_of: '2025' }), entry({ low: 7e6, high: 9.9e6 }), // the last is in a script, not on the page
+    entry({ url: 'https://c.example/survey', low: 3e6, high: 9e6 }), entry({ url: 'https://glassdoor.example/x' }),
+  ], { law: 'Pay Act', says: 'They must state it', url: 'https://law.example/act', quote: 'An employer shall state the range of pay' });
+  assert.deepEqual(range.figures.map(({ site, who, as_of }) => [site, who, as_of]), [['a.example', 'company', '2026'], ['b.example', 'company', null], ['c.example', 'similar', null]]);
+  assert.deepEqual(range.links, [{ site: 'glassdoor.example', url: 'https://glassdoor.example/x' }]);
+  assert.equal(range.must_tell.law, 'Pay Act');
+  assert.equal((await find([], { law: 'Pay Act', says: '', url: 'https://law.example/act', quote: 'Employers must always pay more' })).must_tell, null);
+});
+
+test('the figure to say goes up with what they pay, and never below what the person asks for', async () => {
+  const say = async (found, pay) => { kitWith(pay); return payTalk(saveKit('3', { pay_range: await find(found) }, root), root); };
+  const two = await say([entry(), entry({ url: 'https://b.example/lumen', low: 5.4e6, high: 8.2e6 })]);
+  assert.deepEqual([two.sure, two.number], ['good', 7.4e6]);
+  assert.match(two.sentence, /₹74 lakh fixed a year\. Does that fit your budget/);
+  assert.equal((await say([entry()])).sure, 'some');
+  const like = { who: 'similar', low: 3e6, high: 9e6 };
+  assert.equal((await say([entry({ ...like, url: 'https://c.example/survey' })])).number, 5.5e6, 'another company is no reason to ask for more');
+  assert.equal((await say([entry({ ...like, url: 'https://c.example/survey' }), entry({ ...like, url: 'https://e.example/survey' })])).number, 5.5e6, 'nor are two');
+  const post = await say([], { stated: '₹60 to 80 lakh a year' });
+  assert.deepEqual([post.sure, post.number], ['post', 7.5e6]);
+  const none = await say([]);
+  assert.deepEqual([none.sure, none.number, none.warn], ['none', 5.5e6, null]);
+});
+
+test('fixed and everything together are never mixed', async () => {
+  kitWith();
+  const talk = payTalk(saveKit('3', { pay_range: await find([entry({ covers: 'total' })]) }, root), root);
+  assert.equal(talk.fixed, null);
+  assert.deepEqual([talk.total.low, talk.total.high, talk.sure, talk.number], [5e6, 8e6, 'mixed', 5.5e6]);
+  const apart = payTalk(saveKit('3', { pay_range: await find([entry(), entry({ covers: 'total', url: 'https://f.example/lumen', low: 4.5e6, high: 4.6e6 })]) }, root), root);
+  assert.deepEqual([apart.fixed.low, apart.total], [5e6, null], 'all of the pay is never less than a part of it');
+});
+
+test('the least they would take is never in a sentence for someone else', async () => {
+  kitWith({ stated: null });
+  const low = payTalk(saveKit('3', { pay_range: await find([entry({ who: 'similar', url: 'https://c.example/survey', low: 3e6, high: 9e6 })]) }, root), root);
+  assert.equal(leakedPay(`${low.sentence} ${low.now_line}`, privatePay(root)), null);
+  person('target_range: ""\n  minimum: ₹60 lakh fixed\n  currency: INR');
+  const same = payTalk(saveKit('3', {}, root), root); // the middle of what I found is their own limit
+  assert.equal(same.number, null);
+  assert.equal(same.sentence, 'What is the budget for this role?');
+  person('target_range: ₹1.2 crore fixed\n  minimum: ₹1 crore fixed\n  currency: INR');
+  assert.equal(payTalk(saveKit('3', {}, root), root).warn, 'under');
+  person();
+});
+
+test('pay abroad is said the way it is there, and another currency is not measured against theirs', async () => {
+  kitWith();
+  const euro = { ...entry({ low: 7e4, high: 9e4, currency: 'EUR' }), site: 'a.example' };
+  const talk = payTalk(saveKit('3', { pay_range: { on: '2026-12-24', place: 'Berlin', currency: 'EUR', post_says: { words: '€80,000 to €100,000', low: 8e4, high: 1e5, currency: 'EUR' }, figures: [euro], links: [], must_tell: null } }, root), root);
+  assert.equal(talk.number, 95000);
+  assert.match(talk.sentence, /€95,000 a year before tax/);
+  assert.equal(talk.warn, null);
+});
+
+const talkOf = async (stated, post, found = []) => {
+  kitWith({ stated });
+  return payTalk(saveKit('3', { pay_range: await findPay(loadKit('3', root), { root, post, fetchPage, listBoard, ask: async () => ({ found, must_tell: null }) }) }, root), root);
+};
+
+test('a count beside the pay is never part of it, and the words around a range may differ from the post', async () => {
+  for (const [words, number] of [['₹55 to 70 lakh, paid in 12 months', 6.6e6], ['₹55 to 70 lakh CTC with 25 days of leave', 6.6e6]]) assert.equal((await talkOf(words, `The pay: ${words}. We are 12 people.`)).number, number, words);
+  const comma = await talkOf('₹55 to 70 lakh, fixed', 'Our office is in Pune. We pay ₹55 to 70 lakh fixed for this job.');
+  assert.deepEqual([comma.sure, comma.number, comma.post.say], ['post', 6.6e6, '₹55 to 70 lakh a year']);
+  assert.equal((await talkOf('₹55 to 75 lakh fixed', 'We pay ₹55 to 70 lakh fixed.')).post, null, 'a figure that is not in the post is not from the post');
+  person('target_range: €27.000\n  minimum: €23.000\n  currency: EUR', 'Portugal');
+  saveKit('3', { evaluation: { pay: { stated: null }, role: { place: 'Porto, Portugal' } } }, root);
+  const porto = (words) => payTalk(saveKit('3', { evaluation: { pay: { stated: words }, role: { place: 'Porto, Portugal' } }, pay_range: { on: '2026-12-24', place: 'Porto', currency: 'EUR', post_says: { words, low: 1_055_000, high: 1_055_000, currency: 'EUR' }, figures: [], links: [], must_tell: null } }, root), root);
+  const year = porto('€24,000 to €29,000 gross a year, in 14 payments');
+  assert.deepEqual([year.number, year.say, year.post.say], [28000, '€28,000', '€24,000 to 29,000 a year'], 'a figure an earlier version saved wrong is read again');
+  const month = porto('€2,000 to €2,100 a month, 14 payments a year');
+  assert.deepEqual([month.say, month.post.say], ['€2,100 a month', '€2,000 to 2,100 a month']);
+  person();
+});
+
+test('a post that does not say enough gives no figure of its own, and says what it could not read', async () => {
+  const talk = await talkOf('₹50,000 to ₹70,000', 'Pay is ₹50,000 to ₹70,000, period not given.');
+  assert.deepEqual([talk.post.say, talk.sure, talk.number], [null, 'none', 5.5e6]);
+  assert.match(talk.post.words, /₹50,000 to ₹70,000/);
+  const open = await talkOf('₹58 lakh+', 'We pay ₹58 lakh+ a year.');
+  assert.deepEqual([open.number, open.warn], [5.8e6, null]);
+  assert.match(open.post.say, /^from ₹58 lakh/);
+});
+
+test('the figure to say is never more than one and a half times what the post pays, or what they want', async () => {
+  const low = await talkOf('₹20 to 30 lakh fixed', 'We pay ₹20 to 30 lakh fixed.');
+  assert.deepEqual([low.number, low.say, low.now_line, low.too_far, low.sentence], [null, null, null, 'post', 'What is the budget for this role?']);
+  PAGES['https://d.example/lumen'] = '<p>Lumen Labs pays ₹1.4 crore to ₹2 crore</p>';
+  const far = await talkOf(null, 'No pay here.', [entry({ url: 'https://d.example/lumen', low: 1.4e7, high: 2e7 })]);
+  assert.deepEqual([far.number, far.too_far], [null, 'goal']);
+  for (const top of [38, 45, 60, 90, 140]) for (const floor of [20, 42]) {
+    person(`target_range: ₹55 lakh fixed\n  minimum: ₹${floor} lakh fixed\n  currency: INR`);
+    const { number } = await talkOf(`₹30 to ${top} lakh`, `We pay ₹30 to ${top} lakh.`);
+    assert.ok(number === null || number <= top * 1.5e5, `${number} for a top of ${top}`);
+  }
+  person();
+});
+
+test('their lowest pay stays private however either side writes it', () => {
+  for (const [minimum, currency, written] of [['€24.000', 'EUR', '€24,000'], ['€24.000', 'EUR', '24 000 €'], ['€24,000', 'EUR', '24k euros'], ['€2.000 a month', 'EUR', '€28,000 a year'], ["CHF 120'000", 'CHF', 'CHF 120’000'], ['₹42 lakh', 'INR', '₹3.5 lakh a month'], ['42', 'INR', '42 LPA'], ['₹42 lakh', 'INR', 'forty two lakh']]) {
+    person(`target_range: ""\n  minimum: "${minimum}"\n  currency: ${currency}`);
+    assert.match(leakedPay(`I could take ${written} for this job.`, privatePay(root)) ?? 'nothing', /private pay/, `${minimum} as ${written}`);
+  }
+  person();
+});
+
+test('posts I read for them that state their pay count too, when the work, the level and the money are alike', async () => {
+  kitWith();
+  const read = (company, title, pay, min_years = 5) => {
+    const url = `https://jobs.lever.co/${company.toLowerCase()}/1`;
+    saveRead({ id: jobId(url), url, company, title, place: 'Bengaluru', posted: '2026-12-01', at: '2026-12-20T09:00:00Z', state: 'read', score: 4, signs: [], reposts: 1, read: { pay, min_years, city: 'Bengaluru', workplace: 'office', fit: { work: 4, skills: 4, place: 4, level: 4, company: 4 }, dealbreakers: [] } }, root);
+  };
+  read('Marrow', 'AI Engineer, Search', '₹40 to 60 lakh fixed');
+  read('Tidewell', 'Senior AI Engineer', '₹90 lakh');
+  read('Kestrel', 'AI Engineer', '₹4 lakh a month fixed');
+  read('Umbra', 'AI Engineer', '€90,000');
+  read('Brindle', 'Sales Manager', '₹40 lakh');
+  const { figures } = await find([]);
+  assert.deepEqual(figures.map(({ what, low, high, covers }) => [what.split(',')[0], low, high, covers]).sort(), [['AI Engineer at Kestrel', 4.8e6, 4.8e6, 'fixed'], ['AI Engineer', 4e6, 6e6, 'fixed']]);
+  assert.ok(figures.every(({ job, who }) => job && who === 'similar'));
+});
+
+test("the company's own open posts are read from its hiring system", async () => {
+  kitWith();
+  const jobs = [
+    { title: 'AI Engineer, Claims', url: 'https://jobs.lever.co/lumenlabs/2', location: 'London', description: 'We pay £80,000 - £100,000 + Equity. A learning budget of £1,000.' },
+    { title: 'AI Engineer', url: 'https://jobs.lever.co/lumenlabs/3', location: 'New York', salary: { min: 180000, max: 220000, currency: 'USD' } },
+    { title: 'AI Engineer, Search', url: 'https://jobs.lever.co/lumenlabs/5', location: 'Leeds', salary: { min: 70000, max: 90000, currency: 'GBP' } },
+    { title: 'Lead AI Engineer', url: 'https://jobs.lever.co/lumenlabs/4', location: 'London', description: '£140,000 - £160,000 a year' },
+  ];
+  const { figures } = await findPay(loadKit('3', root), { root, fetchPage: async () => ({ bytes: Buffer.from('<p>Lumen Labs pays £80,000 to £100,000</p>'), url: 'https://jobs.lever.co/lumenlabs/2' }), listBoard: async () => jobs, ask: async () => ({ found: [entry({ url: 'https://jobs.lever.co/lumenlabs/2', currency: 'GBP', low: 80000, high: 100000 })], must_tell: null }) });
+  assert.deepEqual(figures.map(({ what, low, high, who, covers }) => [what, low, high, who, covers]), [['AI Engineer, Claims, London', 80000, 100000, 'company', 'fixed'], ['AI Engineer, Search, Leeds', 70000, 90000, 'company', 'fixed']]);
+});
