@@ -9,8 +9,6 @@ import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import type { Application, Kit, Person } from "@/lib/agent/types";
 import { pasteAt } from "@/lib/applications.mjs";
-import type { Known } from "@/lib/you/types";
-import { KnownPeople } from "@/components/you/known-people";
 import { Band, clock, onDay, send, today } from "./band";
 import { Done } from "./done";
 import { Send, SentToday, unsent, waitFor, Write } from "./message";
@@ -61,7 +59,7 @@ function Coming({ application, kit, practice, main }: { application: Application
 }
 
 /** After applying: the one thing to do now. A test comes first, then the message whose day has come. */
-export function NextPart({ application, kit, people, known, practice }: { application: Application; kit: Kit | null; people: Person[]; known: Known[]; practice: string | null }) {
+export function NextPart({ application, kit, people, practice }: { application: Application; kit: Kit | null; people: Person[]; practice: string | null }) {
   const { n, company, status, message, interview_on: day } = application;
   const draft = unsent(kit, application);
   const waiting = message && "on" in message && message.on > today();
@@ -103,7 +101,6 @@ export function NextPart({ application, kit, people, known, practice }: { applic
       {meeting && first}
       {status === "Assessment" && kit?.test?.sent === today() && <Done title="You sent the test in." path={`/api/applications/${n}/test`} />}
       {!now && !answer && <SentToday application={application} />}
-      {status === "Applied" && now?.purpose !== "withdraw" && !(message && "stop" in message && message.out) && <div className="pt-4 empty:hidden"><KnownPeople company={company} n={n} known={known} /></div>}
     </div>
   );
 }

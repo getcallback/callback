@@ -51,6 +51,13 @@ export function currentEmployers(root = getCallbackRoot()) {
   return [...new Set(jobs.filter((job) => goesOn(job.dates)).map((job) => job.company))];
 }
 
+/** Where a stranger may have been too: their past employers and schools, newest first. */
+export function pastPlaces(root = getCallbackRoot()) {
+  const { experience = [], education = [] } = approvedCv(root) ?? {};
+  const now = oneOf(currentEmployers(root));
+  return [...new Set([...experience.map((job) => job.company).filter((company) => !now(company)), ...education.map((school) => school.org)])].filter(Boolean).slice(0, 3);
+}
+
 // Titles only sort the list: anyone who works there can be asked.
 const HIRES = /recruit|talent|\bhr\b|human resources|people (ops|operations|partner|team)|staffing|sourcer/i;
 const BUILDS = /engineer|developer|scientist|architect|\bsd[et]\b|\bswe\b|\bml\b|\bai\b|\bdata\b|software|tech|\bcto\b|programmer|devops|\bsre\b|product/i;

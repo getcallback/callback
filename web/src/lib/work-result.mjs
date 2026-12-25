@@ -11,7 +11,7 @@ export function resultOf({ kind, subject, result }) {
   if (kind === "ask") return [company(String(result?.company)), "Read the message"];
   if (/^(research|pitch)$/.test(kind)) return [company(subject), "See what I found"];
   if (/^(morning|find|read|wider)$/.test(kind)) return ["/jobs", "See the jobs"];
-  if (/^(message|offer|reason|pay|settle|test|check)$/.test(kind)) return [`/applications/${Number(subject)}`, "Open the application"];
+  if (/^(message|people|offer|reason|pay|settle|test|check)$/.test(kind)) return [`/applications/${Number(subject)}`, "Open the application"];
   if (kind === "weigh") return ["/applications#beside", "See your offers"];
   if (kind === "interview") return ["/interviews", "See your interviews"];
   if (kind === "skills") return ["/you#learn", "See what to learn"];

@@ -109,6 +109,9 @@ export function today({ applications, jobs, looks = null, now = Date.now(), work
   steps.push(...meetings.filter((a) => !pressing.includes(a)).flatMap(meet));
   const alone = settled.filter((a) => !a.test && !meeting(a) && (a.owes || (a.due && FIRST.test(a.message.purpose))));
   steps.push(...alone.map((a) => (a.owes ? answer(a) : write(a))), ...tests.filter((a) => !a.test.soon).flatMap((a) => withAnswer(a, doTest(a))), ...(many ? [] : news.map(write)));
+  // One at a time, and the next comes once this one is sent.
+  const { company, title, n, person } = applications.find((entry) => entry.person) ?? {};
+  if (person) steps.push(step('person', `Write to ${person.name} at ${company}.`, `${person.after ? 'The first person has not answered. ' : ''}You applied for ${title}, and a short note to the right person gets it read. ${person.written ? 'I wrote it.' : 'I write it when you ask.'}`, person.written ? 'Read it and send it' : 'See who it is', `/applications/${n}#follow-up`, company, `A note to ${person.name}, ${person.title}`));
   // One company sees one application at a time, the best of them.
   const written = at('ready').filter((entry) => !entry.after);
   const hopes = written.filter((entry) => !entry.doubt && entry.asked?.wait);

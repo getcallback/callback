@@ -5,7 +5,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
-import { alertArgs, alertText, draftMessages, install, lastLook, launchdPlist, morning, online, rootIn, schedule, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
+import { saveKit } from '../../agent/kits.mjs';
+import { alertArgs, alertText, draftMessages, findMissingPeople, install, lastLook, launchdPlist, morning, online, rootIn, schedule, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
 import { jobId } from '../../agent/job-reads.mjs';
 import { onePerCompanyFirst } from '../../agent/prepare-best.mjs';
 import { dueForRecheck } from '../../agent/recheck.mjs';
@@ -46,6 +47,15 @@ test('messages are written the day before, and never twice', (t) => {
   const due = (n, on, over) => ({ n, company: `Co ${n}`, drafted: false, message: { purpose: 'follow_up', on }, ...over });
   assert.equal(draftMessages([due('1', '2026-01-02'), due('2', '2026-01-03'), due('3', '2026-01-01', { drafted: true }), due('4', '2026-01-01', { message: { purpose: 'reply', on: '2026-01-01' } }), due('5', '2026-01-01', { message: { stop: 'Enough.' } }), due('8', '2026-01-01', { owes: true }), { n: '6', message: null }, { n: '7', company: 'Sol', message: null, meets: true, drafted: false }], root, '2026-01-02'), 2);
   assert.deepEqual(listWork(root).map((item) => [item.subject, item.input.purpose, item.input.auto]).sort(), [['1', 'follow_up', true], ['7', 'thank_you', true]]);
+});
+
+test('what is ready to send and has nobody to write to gets somebody, a few each morning', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const ready = (n, over) => ({ n, company: `Co ${n}`, stage: 'ready', doubt: false, after: null, ...over });
+  saveKit('3', { people: { at: '2026-01-01T09:00:00Z', found: [] } }, root);
+  assert.equal(findMissingPeople([ready('1'), ready('2', { doubt: true }), ready('3'), ready('4', { stage: 'applied' }), ready('5'), ready('6')], root, 2), 2);
+  assert.deepEqual(listWork(root).map((item) => [item.kind, item.subject, item.input.auto]).sort(), [['people', '1', true], ['people', '5', true]]);
 });
 
 test('the Mac is told to run it at 7, with awkward paths escaped', () => {

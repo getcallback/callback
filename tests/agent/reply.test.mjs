@@ -277,7 +277,7 @@ test('from the day it goes out to the offer, Today and the application say who w
   const invite = (days, round) => ({ kind: 'interview', interview: { date: date(days), time: '15:00', zone: null, minutes: 45, round, with: [] }, answer: true });
 
   await setStatus(row, 'Applied');
-  assert.deepEqual(await now(), [them('You applied today'), 'Wait, then follow up', 'Nothing needs you today.', false]);
+  assert.deepEqual(await now(), [them('You applied today'), 'Wait, then follow up', 'Write to Imran Vale at Quillstack.', false]);
   on(8);
   await draft('follow_up');
   assert.deepEqual(await now(), [them(`You applied ${words(0)}`), 'Follow up', `Your follow-up to ${company} is ready.`, true]);

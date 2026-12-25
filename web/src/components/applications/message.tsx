@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/use-router";
 import { askAgent } from "@/components/job-list/use-work";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -15,7 +14,7 @@ import { Done } from "./done";
 import { isRunning, usePageWork } from "./use-page-work";
 import { Copy, Doubts, NotSaved, patch, useSaved } from "./words";
 
-const NAMES: Record<string, string> = { reply: "Your answer", follow_up: "Your follow-up", thank_you: "Your thank-you", chase: "Asking for news", withdraw: "Withdrawing your application", more_time: "Asking for more time", sooner: "Asking them to answer faster", referral: "Asking for a referral", intro: "Introducing yourself" };
+const NAMES: Record<string, string> = { reply: "Your answer", follow_up: "Your follow-up", thank_you: "Your thank-you", chase: "Asking for news", withdraw: "Withdrawing your application", more_time: "Asking for more time", sooner: "Asking them to answer faster" };
 const CHANNELS = ["Email", "LinkedIn"] as const;
 
 export function Written({ message, children }: { message: Message; children?: React.ReactNode }) {
@@ -72,37 +71,29 @@ export function SentToday({ application }: { application: Application }) {
   return last ? <Done title="You wrote to them today." path="/api/followups/log" body={{ num: last.num }} /> : null;
 }
 
-/** Ask for a message. With `purpose` I have chosen why; without it they choose, before applying. `until`: the day to ask for, which they can change. `main`: nothing else on the page is more pressing. */
-export function Write({ n, company, purpose, people, received = "", until, main = true }: { n: string; company: string; purpose?: string; people: Person[]; received?: string; until?: string; main?: boolean }) {
-  const [chosen, setWhy] = useState<string | null>(null);
+/** Ask for a message. `purpose`: why, which I have chosen. `until`: the day to ask for, which they can change. `main`: nothing else on the page is more pressing. */
+export function Write({ n, company, purpose, people, received = "", until, main = true }: { n: string; company: string; purpose: string; people: Person[]; received?: string; until?: string; main?: boolean }) {
   const [channel, setChannel] = useState<string>("Email");
-  // The company page links here with the person picked.
-  const asked = useSearchParams().get("to");
-  const [to, setTo] = useState(people.find((entry) => entry.name === asked)?.name ?? "");
+  const [to, setTo] = useState("");
   const [day, setDay] = useState(until);
   const [problem, setProblem] = useState<string | null>(null);
   const work = usePageWork(n).find("message");
   const [note, setNote] = useDraft(`mention-${n}`, work?.status);
   const busy = isRunning(work);
   const person = people.find((entry) => entry.name === to);
-  // Only someone they know can refer them. A recruiter or the hiring team is who a referral goes to.
-  const why = chosen ?? (person?.type === "internal-referral" ? "referral" : "intro");
-  const about = purpose ?? why;
   const draft = async (event: React.FormEvent) => {
     event.preventDefault();
-    setProblem(await askAgent("message", n, `${company}: draft a message`, { purpose: about, channel, note, received, until: day, person: person ? { name: person.name, title: person.title, notes: person.notes } : null }));
+    setProblem(await askAgent("message", n, `${company}: draft a message`, { purpose, channel, note, received, until: day, person: person ? { name: person.name, title: person.title, notes: person.notes } : null }));
   };
   const Where = <Field label="Where"><Select value={channel} onChange={(e) => setChannel(e.target.value)}>{CHANNELS.map((name) => <option key={name}>{name}</option>)}</Select></Field>;
   const To = <Field label="To"><Select value={to} onChange={(e) => setTo(e.target.value)}><option value="">{purpose === "reply" || purpose === "more_time" ? "Whoever wrote to you last" : "The hiring team"}</option>{people.map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}</Select></Field>;
-  const Mention = <Field label={about === "thank_you" ? "One thing you talked about" : "Anything to mention"} className="sm:col-span-2"><Input value={note} maxLength={400} onChange={(e) => setNote(e.target.value)} placeholder={about === "thank_you" ? "How they test each release" : undefined} /></Field>;
+  const Mention = <Field label={purpose === "thank_you" ? "One thing you talked about" : "Anything to mention"} className="sm:col-span-2"><Input value={note} maxLength={400} onChange={(e) => setNote(e.target.value)} placeholder={purpose === "thank_you" ? "How they test each release" : undefined} /></Field>;
   return (
     <form onSubmit={draft} className="max-w-reading space-y-4">
-      {!purpose ? (
-        <div className="grid gap-4 sm:grid-cols-3"><Field label="Why"><Select value={why} onChange={(e) => setWhy(e.target.value)}><option value="referral">Ask for a referral</option><option value="intro">Introduce yourself</option></Select></Field>{Where}{To}{Mention}</div>
-      ) : until ? <Field label="Ask for until" className="max-w-field"><Input type="date" required min={today()} value={day} onChange={(e) => setDay(e.target.value)} /></Field> : purpose === "thank_you" && Mention}
+      {until ? <Field label="Ask for until" className="max-w-field"><Input type="date" required min={today()} value={day} onChange={(e) => setDay(e.target.value)} /></Field> : purpose === "thank_you" && Mention}
       {(problem ?? (work?.status === "failed" ? work.error : null)) && <Note kind="problem" title={problem ?? work?.error ?? ""} />}
-      <Button type="submit" variant={purpose && main ? "primary" : "secondary"} disabled={busy}>{busy ? "Writing it" : "Write it for me"}</Button>
-      {purpose && <details><summary className="text-sm font-medium">Change who it goes to</summary><div className="mt-3 grid gap-4 sm:grid-cols-2">{Where}{To}{purpose !== "thank_you" && Mention}</div></details>}
+      <Button type="submit" variant={main ? "primary" : "secondary"} disabled={busy}>{busy ? "Writing it" : "Write it for me"}</Button>
+      <details><summary className="text-sm font-medium">Change who it goes to</summary><div className="mt-3 grid gap-4 sm:grid-cols-2">{Where}{To}{purpose !== "thank_you" && Mention}</div></details>
     </form>
   );
 }

@@ -25,7 +25,7 @@ export function finishedByDay(root = getCallbackRoot()) {
     // A letter has no date of its own. It is written right after the CV.
     const day = kit?.letter && kit.cv?.pdf?.match(/(\d{4}-\d\d-\d\d)\.pdf$/)?.[1];
     if (day) add(day, 'letters');
-    for (const message of kit?.messages ?? []) on(message.at, 'messages');
+    for (const message of [...(kit?.messages ?? []), ...(kit?.people?.found ?? []).flatMap((person) => person.message ?? [])]) on(message.at, 'messages');
   }
   for (const newest of Object.values(loadAsks(root))) for (let draft = newest; draft; draft = draft.last) on(draft.at, 'messages');
   for (const session of listSessions(root)) if (session.kind === 'practice') on(session.at, 'practised');

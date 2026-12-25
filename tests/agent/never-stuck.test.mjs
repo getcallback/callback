@@ -33,7 +33,7 @@ const ASKS = {
   add: ['a post', { text: POST }], prepare: [idOf('Lumen Labs')], evaluate: [idOf('Quillstack')], cv: [idOf('Quillstack'), { wish: 'Open with the search work' }], review: [idOf('Quillstack')], letter: [idOf('Quillstack'), { wish: 'Shorter' }],
   research: ['Fernbank'], pitch: ['Marrow Works'], message: ['4', { purpose: 'follow_up', channel: 'Email' }], ask: ['a friend', { company: 'Quillstack', name: 'Noor Ashby', how: 'We worked on search together in 2021.' }],
   reply: ['4', { text: 'Hi Tara, thank you for applying. Could we talk on Monday at 11:00? Best, Sana' }], test: ['9'], check: ['9', { brief: 'Build a small service that reads a receipt.', ai: 'allowed', given: 'def main():\n    return read(photo)\n'.repeat(20) }],
-  offer: ['7', { offer: 'We offer you 52 lakh rupees fixed as AI Engineer at Brindle. Please answer by Friday.' }], pay: ['4'], settle: ['7'], skills: ['all'], profiles: ['all'], talk: ['your work', { auto: true }], lines: ['your work'],
+  offer: ['7', { offer: 'We offer you 52 lakh rupees fixed as AI Engineer at Brindle. Please answer by Friday.' }], pay: ['4'], people: ['4', { name: 'Rhea Castellan' }], settle: ['7'], skills: ['all'], profiles: ['all'], talk: ['your work', { auto: true }], lines: ['your work'],
 };
 /** These ask Claude nothing, or only through one of the others, or read the web first. */
 const OTHERS = ['backup', 'contact', 'find', 'first', 'look', 'morning', 'outcome', 'read', 'reason', 'restore', 'weigh', 'wider'];

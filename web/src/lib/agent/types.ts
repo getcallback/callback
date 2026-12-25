@@ -58,6 +58,9 @@ export type ReadySearches = { site: string; searches: { title: string; url: stri
 
 export type Person = { name: string; company: string; type: string; title: string; email: string; link: string; notes: string };
 
+/** Somebody to write to about one job. `quote`: the words of a page that prove it. `sent`: the day they wrote to them. */
+export type Found = { name: string; title: string; role: string | null; why: string; quote?: string; source: string; profile: string | null; message?: { subject: string | null; note?: string; body: string; doubts?: string[]; at: string; sent: string | null } };
+
 export type Company = {
   key: string; name: string; url: string; what: string; india: string; stage: string; segment: string; fit: number | null; why: string; watch: string;
   jobs: string[]; people: Person[];
@@ -66,7 +69,7 @@ export type Company = {
 export type Work = {
   id: string; kind: string; subject: string; label: string; status: "queued" | "running" | "waiting" | "done" | "failed"; step: string | null;
   addedAt: string; startedAt?: string; endedAt?: string; /** Why it failed, or what it waits for. */ error?: string | null; /** They stopped it themselves. */ stopped?: boolean; /** It failed, and trying again cannot help. */ final?: boolean; /** They have opened what came of it. */ seen?: boolean; resets?: string | null; result?: Record<string, unknown> | null;
-  /** What was asked for, as it was sent. */ input?: { wish?: string; said?: string; auto?: boolean } | null;
+  /** What was asked for, as it was sent. */ input?: { wish?: string; said?: string; name?: string; auto?: boolean } | null;
 };
 
 /** Another company is still deciding: the day this one wants an answer, the day to ask for, and who the others are. */
@@ -191,6 +194,7 @@ export type Kit = {
   cv?: { json: string; html: string; pdf: string; fill: number | null; polish: string | null; asks: { need: string; line: string | null }[]; left_out: { what: string; why: string }[]; new_wording?: string[]; /** Lines they said are not true of them. The application waits for a CV without them. */ untrue?: { line: string; instead: string | null }[]; /** What they told me about a gap or a doubt. `done`: this CV was written with it. */ told?: { about: string; words: string; done?: boolean; gone?: boolean }[]; review?: Review };
   interview_on?: string | null; track?: string; told_rounds?: string; letter?: string; /** Claims in it that their history does not hold. */ letter_doubts?: string[]; answers?: { question: string; answer: string; needs_you: boolean; note?: string; doubts?: string[]; from_you?: boolean; from_last?: boolean; options: string[] }[]; real_questions?: boolean; /** I have had their form open since. */ form_read?: boolean;
   settle?: { plan?: FirstDays };
+  /** Who to write to there. `at`: when I looked, or null when they only named somebody themselves. */ people?: { at: string | null; found: Found[] };
   /** What was there before I wrote the letter and answers again. `back`: they went back to the older ones, so these are the new ones. */ letter_before?: { letter: string; answers?: { question: string; answer?: string }[]; on: string; back: boolean; /** What they asked for that nothing about them shows is true. */ left_out?: string[] };
   messages?: Message[]; replies?: Reply[]; interview?: Interview | null; hear_by?: string | null; /** What going over the interview of that day showed. */ review?: { on: string; thank_you: string[] }; outcome?: { stage: string | null; reason: string; said: string | null; at: string };
   test?: { what: string; hand_in: string | null; on: string | null; at: string | null; plan: TestPlan | null; sent: string | null; /** All of their task, and whether they allow AI on it, as the person gave them for the check. */ brief?: string; ai?: "allowed" | "unsaid"; check?: TestCheck };

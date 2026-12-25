@@ -170,6 +170,26 @@ test('someone they asked gets three days to put in a word, unless the job closes
   assert.deepEqual(on('2026-01-03'), ['Check it and apply', true, 'on Friday']);
 });
 
+test('after they applied there is one person to write to, and the next one once three days are over', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-person-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data', 'applications'), { recursive: true });
+  const row = (status) => writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-01-02 | Quillstack | AI Engineer | 4.5/5 | ${status} |  | [001](reports/001.md) |  | https://a.example/1 |\n`);
+  const found = (sent) => saveKit('001', { url: 'https://a.example/1', company: 'Quillstack', title: 'AI Engineer', people: { at: '2026-01-02T09:00Z', found: [{ name: 'Imran Vale', title: 'Head of Search', message: { body: 'Hello', sent } }, { name: 'Omar Finch', title: 'Recruiter' }] } }, root);
+  const on = (day) => loadApplications(root, { today: day })[0].person;
+  row('Applied'); found(null);
+  assert.deepEqual(on('2026-01-03'), { name: 'Imran Vale', title: 'Head of Search', written: true, after: false });
+  const { next } = today({ jobs: [], applications: loadApplications(root, { today: '2026-01-03' }) });
+  assert.deepEqual([next.title, next.button, next.href], ['Write to Imran Vale at Quillstack.', 'Read it and send it', '/applications/1#follow-up']);
+  assert.deepEqual([Boolean(on('2026-01-05')), on('2026-01-06')], [true, null], 'said for a few days, then left alone');
+  found('2026-01-03');
+  assert.equal(on('2026-01-05'), null, 'one at a time');
+  assert.deepEqual(on('2026-01-06'), { name: 'Omar Finch', title: 'Recruiter', written: false, after: true });
+  assert.equal(on('2026-01-20'), null, 'the follow-up does this by then');
+  row('Interview'); found(null);
+  assert.equal(on('2026-01-03'), null, 'they are talking already');
+});
+
 test('a study that doubts the employer holds a good job back and says why', (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'cb-employer-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

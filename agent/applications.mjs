@@ -102,6 +102,17 @@ function waitsFor(draft, today) {
 const askedLast = (root, today) => new Map(Object.entries(loadAsks(root)).flatMap(([id, draft]) => { const who = waitsFor(draft, today); return who ? [[placeOf(id), who]] : []; }).sort(([, a], [, b]) => a.back - b.back || a.until.localeCompare(b.until)));
 const askedAt = ({ name, sent, until, back }, closes, today) => (back ? { name, back, wait: false } : { name, back, when: sent === today ? 'today' : `on ${weekday(sent)}`, until: weekday(until), wait: !(closes <= until) });
 
+/** Not weeks after they applied: by then the follow-up does this. */
+const SOON_AFTER = 14;
+/** Who there to write to now, after they applied: the first without a message out, once the last one had time to answer. Said for a few days and then left alone, so somebody who would rather not write keeps their quiet days. */
+function personToWrite(kit, applied, today) {
+  const found = kit?.people?.found ?? [];
+  const next = found.find((person) => !person.message?.sent);
+  const last = found.flatMap((person) => person.message?.sent ?? []).sort().at(-1);
+  const from = last ? plus(last, GIVE_THEM) : applied;
+  return next && from <= today && today <= plus(from, GIVE_THEM) && today < plus(applied, SOON_AFTER) ? { name: next.name, title: next.title, written: Boolean(next.message), after: Boolean(last) } : null;
+}
+
 /** The day they want an answer to the offer. A message may name it before I have read the offer, or give more time afterwards. */
 function answerBy(kit, offer) {
   const said = kit?.replies?.find((reply) => reply.answer_by);
@@ -223,6 +234,7 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
     return {
       n, row: String(row.num), report_link: row.report, job_id: url ? jobId(url) : null, url, company: plainName(row.company), title: row.role, date: row.date, applied, status: row.status, score, words: score === null ? null : fitWords(score),
       stage, next: nextStep({ stage, status: row.status, score, skip, due: due && message.purpose, offered: Boolean(kit?.offer), reading, doubt, late, test, wrote, been, untrue, signed_with, owes: owes && (kit.interview_on !== today || been), scam, asked: hope }), doubt, skip, late, untrue, written: kit?.cv ? 'cv' : kit?.letter ? 'letter' : null, yours: isYours({ stage, status: row.status, due, test, wrote, been, owes, scam, asked: hope, signed_with }), check, signed_with, due, message, test, wrote, owes, scam, asked: hope, sent: sent.map(({ num, date }) => ({ num, date })), waits, meets, draft: draft?.at ?? null, drafted, unanswered, question: kit?.evaluation?.ask_first?.[0] ?? null, found: found?.what ?? null, here: 1, after: null, rescored: job?.rescored ?? null, closing: stage === 'closed' ? null : late ? 'Its closing date has passed' : job?.closing ?? null, off, interview_on: kit?.interview_on ?? null, ...(kit?.interview && kit.interview.on === kit.interview_on ? { interview_at: kit.interview.at, interview_round: kit.interview.round } : { interview_at: null, interview_round: null }), clash: null, first: Boolean(kit?.first), has_cv: Boolean(kit?.cv),
+      person: /^applied$/i.test(row.status) && !kit?.replies?.length && !rests && !scam ? personToWrite(kit, applied, today) : null,
       offer, answer_by, answer_at, in_hand: hand, against: wrote && Boolean(kit.replies[0].against?.length),
     };
   }).filter((entry) => entry.n).sort((a, b) => STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) || turn(a) - turn(b) || runsOut(a, today).localeCompare(runsOut(b, today)) || String(a.interview_on ?? '9').localeCompare(String(b.interview_on ?? '9')) || a.late - b.late || Boolean(b.closing) - Boolean(a.closing) || a.doubt - b.doubt || (b.score ?? 0) - (a.score ?? 0))), calls);

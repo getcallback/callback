@@ -47,6 +47,7 @@ export const KINDS = Object.freeze({
   research: 'Research the company',
   pitch: 'Propose a job to a company',
   message: 'Draft a message',
+  people: 'Find who to write to',
   ask: 'Write to someone you know',
   reply: 'Read what they wrote',
   test: 'Plan the test',

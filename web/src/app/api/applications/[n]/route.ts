@@ -16,10 +16,10 @@ async function doubts(text: string, kit: Kit, question = ""): Promise<string[]> 
   return claimsWithoutProof(text, { kit, post: post ?? "", said: asksTerms(question) ? text : "" }, callbackRoot()).catch(() => []);
 }
 
-/** Save what the user changed in the letter, one answer, a message not sent yet, or the day of the interview. `from`: the words their window started from. `swap`: bring back what was there before I wrote it again. `lever`: leave their other offer out of the reply. */
+/** Save what the user changed in the letter, one answer, a message not sent yet, or the day of the interview, or say that they wrote to `person`. `from`: the words their window started from. `swap`: bring back what was there before I wrote it again. `lever`: leave their other offer out of the reply. */
 export async function PATCH(req: Request, { params }: { params: Promise<{ n: string }> }) {
   const { n } = await params;
-  const body = await readJsonObject<{ letter?: unknown; question?: unknown; answer?: unknown; interview_on?: unknown; interview_at?: unknown; swap?: unknown; lever?: unknown; message?: unknown; body?: unknown; from?: unknown }>(req);
+  const body = await readJsonObject<{ letter?: unknown; question?: unknown; answer?: unknown; interview_on?: unknown; interview_at?: unknown; swap?: unknown; lever?: unknown; message?: unknown; body?: unknown; from?: unknown; person?: unknown; sent?: unknown }>(req);
   // All of it is here before the kit is read, so two windows that save at once are looked at one after the other.
   const [{ loadKit, saveKit, shareAnswer }, { keepEdit }] = await Promise.all([kits(), habits()]);
   if (/^\d{1,6}$/.test(n) && body?.interview_on !== undefined) {
@@ -33,7 +33,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ n: str
   const kit = /^\d{1,6}$/.test(n) ? loadKit(n, callbackRoot()) : null;
   if (!kit) return NextResponse.json({ error: "There is nothing prepared for this job yet." }, { status: 404 });
   if (body?.swap === true) (await agent<{ swapRewrite(n: string, root: string): unknown }>("application")).swapRewrite(n, callbackRoot());
-  else if (body?.lever === null) saveKit(n, ({ offer }) => ({ offer: offer && { ...offer, lever: undefined } }), callbackRoot());
+  else if (typeof body?.person === "string") {
+    try {
+      (await agent<{ wroteTo(n: string, name: string, sent: boolean, root: string): void }>("people")).wroteTo(n, body.person, body.sent === true, callbackRoot());
+    } catch (err) {
+      return NextResponse.json({ error: (err as Error).message }, { status: 404 });
+    }
+  } else if (body?.lever === null) saveKit(n, ({ offer }) => ({ offer: offer && { ...offer, lever: undefined } }), callbackRoot());
   else if (typeof body?.message === "string" && typeof body.body === "string") {
     const { message: at, body: words } = body as { message: string; body: string };
     const saved = kit.messages?.find((message) => message.at === at);

@@ -289,6 +289,20 @@ const COMPANIES = [
   ['Marrow Works', 'Plans hospital rotas', 'Office in Bengaluru', 'Series A, about 40 people', 4, 'No open job today. They hire in spring'],
   ['Corvid Search', 'The search box inside other people\'s apps', 'Office in Bengaluru', 'Public, about 900 people', 4, 'Hard to get into without an introduction'],
 ];
+/** Who to write to there, the first with the words for it. */
+const found = (company, people) => ({ at: `${daysAgo(1)}T09:40:00.000Z`, found: people.map(([name, title, role, why, note, body]) => ({
+  name, title, role, why, quote: `${name}, ${title} at ${company}`, source: `https://${slugOf(company)}.example.com/team`, profile: null,
+  ...(body && { message: { subject: null, note, body, doubts: [], at: `${daysAgo(1)}T09:41:00.000Z`, sent: null } }),
+})) });
+const TO_WRITE = {
+  Quillstack: () => found('Quillstack', [['Imran Vale', 'Head of Search', 'lead', 'Imran leads the search team, and this job is in it.',
+    'Hello Imran, I build search that insurance adjusters use every week. I am applying for AI Engineer, Search, and would like to connect.',
+    'Thank you for connecting, Imran. The work of mine closest to your team is a reranker trained on 9,000 pairs that adjusters had judged. With it, wrong answers fell from 14% to 3%.\n\nWould a short call make sense? I would like to hear what makes ranking hard when people search their own writing.']]),
+  Saltmarsh: () => found('Saltmarsh', [['Rhea Castellan', 'Engineering Manager, Fraud', 'lead', 'Rhea leads the fraud team, as their own team page says.',
+    'Hello Rhea, I build AI systems that are tested before they ship. I applied for AI Engineer, Fraud, and would like to connect.',
+    'Thank you for connecting, Rhea. I write the test before I touch the model. My last one has 1,800 real questions, and no release goes out without it.\n\nWould a short call make sense? I would like to know how your team checks a model against takeovers it has not seen yet.'],
+  ['Milo Farrant', 'Talent Partner', 'recruiter', 'Milo hires engineers for Saltmarsh, but I could not see that Milo has this job.']]),
+};
 const PEOPLE = [
   ['Imran Vale', 'Quillstack', 'hiring-manager', 'Head of Search'], ['Noor Ashby', 'Quillstack', 'peer', 'Staff Engineer, Search'], ['Devika Rowan', 'Lumen Labs', 'recruiter', 'Talent Partner'],
   ['Jonah Pike', 'Oakline Health', 'hiring-manager', 'Engineering Manager, Documents'], ['Leela Marsh', 'Corvid Search', 'peer', 'Principal Engineer'],
@@ -358,7 +372,7 @@ export async function makeDemo(root, { pdfs = true } = {}) {
     const number = String(i + 1).padStart(3, '0');
     const [evaluation, research, date] = [evaluationOf(job), researchOf(job), daysAgo(ago)];
     const report = `${number}-${slugOf(company)}-${date}.md`;
-    const kit = { job_id: job.id, url: job.url, company, title: job.title, evaluation, research, ...(status === 'Interview' ? { interview_on: daysAgo(-4) } : {}), ...SINCE[company]?.() };
+    const kit = { job_id: job.id, url: job.url, company, title: job.title, evaluation, research, ...(status === 'Interview' ? { interview_on: daysAgo(-4) } : {}), ...SINCE[company]?.(), ...(TO_WRITE[company] && { people: TO_WRITE[company]() }) };
     put(`data/research/${companyFile(company)}`, { company, at: job.at, ...research });
     for (const task of ['research', 'evaluate', ...(PREPARED.has(company) ? ['write', 'write', 'review'] : [])]) runs.push({ at: `${date}T09:30:00`, task, model: task === 'research' ? 'claude-sonnet-5-6' : 'claude-opus-5-6', ok: true });
     if (PREPARED.has(company)) {

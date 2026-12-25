@@ -19,6 +19,7 @@ export function BeforePart({ application, kit, ready, known, client, step, weigh
   const { n, url, after, asked, unanswered } = application;
   const { title, why, act, ask } = beforeApplying({ application, kit, ready, step, weighing, asks, away, failed, final });
   const cv = `/applications/${n}/cv`;
+  const toWrite = kit?.people?.found.find((person) => person.message && !person.message.sent);
   const form = <Link href={`/applications/${n}/apply`} className={buttonVariants({ variant: act === "form" ? "primary" : "secondary" })}>Open their form</Link>;
   const prepare = <Button variant={act === "prepare" ? "primary" : "secondary"} onClick={onPrepare}>Get ready to apply</Button>;
   const main = {
@@ -37,7 +38,8 @@ export function BeforePart({ application, kit, ready, known, client, step, weigh
     : ready && away ? <>{away} I write the new version once it is back.</>
     : asked?.back && act !== "back" ? <>{asked.name ?? "The one you wrote to there"} answered. <a href="#follow-up" className="link">Read what I wrote back</a></>
     : asked?.when && act !== "none" ? <>You wrote to {asked.name ?? "someone there"} {asked.when}. {asked.wait ? `Give them until ${asked.until} before you apply.` : "This job closes before they may answer, so apply now."}</>
-    : known.length > 0 && !client && /^(form|prepare)$/.test(act) ? <>{youKnow(known)}. <a href="#follow-up" className="link">Ask before you apply</a>, because many companies only count a referral that comes first.</> : null;
+    : known.length > 0 && !client && /^(form|prepare)$/.test(act) ? <>{youKnow(known)}. <a href="#follow-up" className="link">Ask before you apply</a>, because many companies only count a referral that comes first.</>
+    : toWrite && !client && act === "form" ? <>Then write to {toWrite.name}{toWrite.role === "lead" ? ", who leads the team" : toWrite.role === "recruiter" ? ", who hires for them" : ""}. <a href="#follow-up" className="link">Your message is ready</a>.</> : null;
   return (
     <div className={cn("panel relative overflow-hidden bg-canvas gap-x-4 lg:flex lg:items-center", ready && "lg:min-h-panel")}>
       <div className="relative z-10 min-w-0 max-w-sentence flex-1">

@@ -23,10 +23,11 @@ import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { applicationsNow } from './applications.mjs';
 import { awayIn, claudeIsAway, OUT, whyAway } from './claude.mjs';
 import { lookForHabits, lookForLimits } from './habits.mjs';
-import { readJson, readText, writeWhole } from './kits.mjs';
+import { loadKit, readJson, readText, writeWhole } from './kits.mjs';
 import { loadReads } from './job-reads.mjs';
 import { findLogos } from './logos.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
+import { toLookFor } from './people.mjs';
 import { yearsOfExperience } from './person.mjs';
 import { prepareBest } from './prepare-best.mjs';
 import { openQuestions } from './questions.mjs';
@@ -189,6 +190,14 @@ export function draftMessages(applications, root, day = localToday(new Date(Date
   return due.length;
 }
 
+const PEOPLE_EACH_MORNING = 5;
+/** Find who to write to for what is ready to send and has nobody yet, the first in the list first. An application I prepare now brings its own. */
+export function findMissingPeople(applications, root, limit = PEOPLE_EACH_MORNING) {
+  const bare = applications.filter(({ n, stage, doubt, after, company }) => stage === 'ready' && !doubt && !after && !loadKit(n, root)?.people && toLookFor(company, root)).slice(0, limit);
+  for (const { n, company } of bare) addWork({ kind: 'people', subject: n, label: `${company}: who to write to`, input: { auto: true } }, root);
+  return bare.length;
+}
+
 /** Wait for the queue to empty: what I say about a job this morning has to hold after I have studied it. */
 async function settled(root, everyMs, forMs = 2 * 60 * 60_000) {
   for (const until = Date.now() + forMs; Date.now() < until && listWork(root).some((item) => /^(queued|running)$/.test(item.status));) await new Promise((resolve) => setTimeout(resolve, everyMs));
@@ -231,6 +240,7 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   const good = newJobs().length;
   const prepared = rests || problems.some((line) => line.endsWith(KEEPS_FAILING)) ? [] : await part('Getting jobs ready', async () => prepareBest({ limit: PREPARE_EACH_MORNING, root, start }));
   await part('Writing the messages that are due', async () => draftMessages(await applicationsNow(root), root));
+  if (!rests) await part('Finding who to write to', async () => findMissingPeople(await applicationsNow(root), root));
   if (!rests && !problems.some((line) => line.startsWith(FINDING))) {
     await part('Learning how you write', () => lookForHabits(root, ask && { ask }));
     await part('Learning what you pass on', () => lookForLimits(root, ask && { ask }));

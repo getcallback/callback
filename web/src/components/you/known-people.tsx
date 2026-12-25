@@ -33,8 +33,8 @@ function useKnown(company: string, known: Known[] = []) {
   return { people, reload: () => setTries((n) => n + 1) };
 }
 
-/** Who they know at a company, and a message to the one they pick. `known`: who, when the page has read it already. `n`: the application it is about, if there is one. `children`: the way to write to anyone else, folded away while there is someone they know. */
-export function KnownPeople({ company, n = null, known, children }: { company: string; n?: string | null; known?: Known[]; children?: React.ReactNode }) {
+/** Who they know at a company, and a message to the one they pick. `known`: who, when the page has read it already. `n`: the application it is about, if there is one. `children`: the way to write to anyone else, folded away while there is someone they know, unless `open`. */
+export function KnownPeople({ company, n = null, known, open = false, children }: { company: string; n?: string | null; known?: Known[]; open?: boolean; children?: React.ReactNode }) {
   const { people, reload } = useKnown(company, known);
   const [all, setAll] = useState(false);
   // The company page links here with someone else picked.
@@ -45,7 +45,7 @@ export function KnownPeople({ company, n = null, known, children }: { company: s
       <h3 className="text-lg font-semibold">People you know there</h3>
       <ul className="rows">{(all ? people : people.slice(0, SHOWN)).map((person) => <Row key={person.name} person={person} company={company} n={n} onSent={reload} />)}</ul>
       {!all && people.length > SHOWN && <Button variant="secondary" className="mt-3" onClick={() => setAll(true)}>Show all {people.length}</Button>}
-      {children && <details open={picked} className="mt-4"><summary className="text-sm font-medium">Or write to someone else there</summary><div className="mt-3">{children}</div></details>}
+      {children && <details open={picked || open} className="mt-4"><summary className="text-sm font-medium">Or write to someone else there</summary><div className="mt-3">{children}</div></details>}
     </section>
   );
 }

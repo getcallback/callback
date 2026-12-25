@@ -22,6 +22,7 @@ import { pageText } from './cv-text.mjs';
 import { fromLastTime, holdsUp, loadKit, readJson, readText, saveKit, studyDoubt, whereFound } from './kits.mjs';
 import { readProfile, yearsOfExperience } from './person.mjs';
 import { writeMessage, wroteBefore } from './message.mjs';
+import { lookAt, lookForPeople, savedAt, toLookFor, writeTo } from './people.mjs';
 import { morning } from './morning.mjs';
 import { readPackage } from './ctc.mjs';
 import { backing, payToAsk, readOffer, reasonToGive, replyWithReason } from './offer.mjs';
@@ -227,7 +228,9 @@ const WORK = {
     })(), kit.letter ? null : application({ ...kit, cv: loadKit(kit.n).cv }, () => {})];
     const failed = (await Promise.allSettled(writing)).flatMap(({ reason }) => reason ?? []);
     if (failed.length) throw failed.find(claudeIsAway) ?? failed[0];
-    return { report: String(Number(kit.n)) };
+    const n = String(Number(kit.n));
+    if (!loadKit(n).people && toLookFor(job.company)) addWork({ kind: 'people', subject: n, label: `${job.company}: who to write to`, input: { auto: true } });
+    return { report: n };
   },
   async evaluate(id, step) {
     const { n, evaluation: { score, before } } = await study(id, step, { again: true });
@@ -262,6 +265,15 @@ const WORK = {
     const message = await writeMessage({ job: { ...kit, against: kit.replies?.[0]?.against }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, ...(input.purpose === 'more_time' && kit.offer && { received: kit.offer.text }), ...input });
     const { sent } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
     saveKit(n, ({ messages = [] }) => ({ messages: [{ ...message, logged: sent.length }, ...messages] }));
+  },
+  /** Find who to write to about this job, and write to the first of them. With a `name`, only the message to that person. */
+  async people(n, step, input) {
+    const kit = await tracked(n);
+    const found = input?.name ? [input] : (input?.auto && kit.people?.at && kit.people.found) || (step(`Looking for who to write to at ${kit.company}`), await lookForPeople(n, kit));
+    const first = found[0] ?? savedAt(kit.company);
+    if (!first || (!input?.name && found.some((person) => person.message))) return;
+    step(`Writing the message to ${first.name}`);
+    await writeTo(n, { ...kit, ...loadKit(n), applied: kit.applied }, first);
   },
   async ask(_, step, input) {
     step('Writing the message');
@@ -335,10 +347,16 @@ const WORK = {
     await researchCompany({ company }, { again: true });
   },
   async pitch(name, step) {
-    const company = companyNamed(loadCompanies([]), name) ?? emptyCompany(name);
+    const find = () => companyNamed(loadCompanies([]), name) ?? emptyCompany(name);
+    let company = find();
     if (company.client) throw final(`This ${company.client === 'maybe' ? 'may be' : 'is'} a client of your employer, so I will not write to them.`);
     step('Searching the web');
     const research = await researchCompany({ company: name });
+    if (!company.people.length) {
+      step('Looking for who to write to');
+      await lookAt({ company: name, title: `none is open. The note proposes one in engineering, to whoever could create it` });
+      company = find();
+    }
     step('Finding the job they need');
     await writePitch({ company, research });
   },
