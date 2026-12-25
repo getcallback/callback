@@ -44,6 +44,9 @@ test('a claim about themselves that nothing backs is found, and one from the pos
   const text = 'I cut wrong answers from 14% to 3%.\n\nYou serve 200 hospitals.\n\nI also cut costs by 47%.';
   assert.deepEqual(await claimsWithoutProof(text, { kit: {}, post: 'We serve 200 hospitals.' }, root), ['47%']);
   assert.deepEqual(await claimsWithoutProof('No numbers here.', { kit: {} }, root), []);
+  const kit = { company: 'Snowflake' };
+  assert.deepEqual(await claimsWithoutProof('That is the work I want to do at Snowflake.', { kit }, root), []);
+  assert.deepEqual(await claimsWithoutProof('I built our reports in Snowflake, and I want to join Snowflake.', { kit }, root), ['Snowflake'], 'the tool of the same name is a claim');
   const made = "I cut its costs by forty percent and made it ten times faster. My manager said, 'Tara is the best engineer I have ever worked with.' I ran it on Kubernetes.";
   assert.deepEqual(await claimsWithoutProof(made, { kit: {}, post: 'We run Kubernetes.' }, root), ['40%', '10 times', 'Kubernetes', 'Tara is the best engineer I have ever worked with.'], 'words, quotes and a tool only the post has');
 });

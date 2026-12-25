@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { kebab } from '../engine/lib/output-names.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { factProblems, theirFiles } from './cv.mjs';
-import { inventedPay, sameCount, toCheck } from './grounding.mjs';
+import { flat, inventedPay, sameCount, toCheck } from './grounding.mjs';
 import { loadKit } from './kits.mjs';
 import { readProfile } from './person.mjs';
 import { aboutThem, theirWords } from './told.mjs';
@@ -46,7 +46,9 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
   const given = [kit.company, kit.title, kit.place, post, ...Object.values(kit.research ?? {}).flatMap((facts) => (Array.isArray(facts) ? facts.filter(tellable).map(({ fact }) => fact) : [])), ...(kit.answers ?? []).map((a) => a.question)].join('\n');
   // "₹62L" is the "62 LPA" they told me. The fact check compares the letters of it, so pay is compared here.
   const isTheirs = (claim) => moneyIn(claim).some((one) => !one.bare) && !inventedPay({ claim }, `${own}\n${given}\n${wanted}`);
-  const found = toCheck(text, own, given).filter((claim) => !isTheirs(claim));
+  // "The work I want to do at Snowflake" names the company. "I built it in Snowflake" names the tool.
+  const theCompany = (claim) => flat(kit.company ?? '').split(' ').includes(flat(claim)) && flat(text).split(flat(claim)).slice(0, -1).every((before) => /\b(?:at|join|joining|for)\s$/.test(before));
+  const found = toCheck(text, own, given).filter((claim) => !isTheirs(claim) && !theCompany(claim));
   if (!/\d/.test(inDigits(text))) return found;
   const folder = mkdtempSync(path.join(tmpdir(), 'callback-words-'));
   try {
