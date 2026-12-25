@@ -68,7 +68,7 @@ export function cvSchema(approved, needs = [], wish = null) {
     awards: list(6, shape({ title: text, org: text })),
     certifications: list(5, shape({ title: text, url: text })),
     asks: list(14, shape({ need: { ...(needs.length ? { enum: needs } : text), description: 'One requirement from the post, nice-to-haves included' }, line: { type: ['string', 'null'], description: 'The exact line on the page that proves it, or null when nothing does' } })),
-    left_out: list(24, shape({ what: { ...text, description: 'Something in their history that is not on the page' }, why: { ...text, description: 'What this job or the room on the page had to do with it, in a few words. They never saw your drafts or what the checks sent back, so neither is a reason' }, for_room: { type: 'boolean', description: 'True when it is proof this job would ask about and only the room kept it off the page' } })),
+    left_out: list(24, shape({ what: { ...text, description: 'Something in their history that is not on the page' }, why: { ...text, description: 'What this job or the room on the page had to do with it, in a few words. They never saw your drafts or what the checks sent back, so neither is a reason' }, for_room: { type: 'boolean', description: 'True when it is proof this job would ask about and only the room kept it off the page' }, weak: { type: 'boolean', description: 'True when it would make them look weaker on any page, for any job: what nearly everyone in their field has done. False for real work that only does not fit this job' } })),
     ...(wish && { not_done: { ...list(5), description: 'Each part of the change asked for that this page does not have, with the reason, as one short sentence to them ("I kept the first line, because..."). Empty when it has everything' } }),
   });
 }
@@ -499,16 +499,19 @@ export const withoutLong = (data, long) => ({
 });
 
 const FULL = 85;
-/** The awards and papers of `from` that still fit, in their order. Each is one line that every employer respects, so none stays off a page with room. */
+/** What an entry of `left_out` names, such as "Titanic" and "78%". */
+const namedIn = ({ what }) => what.replace(/^\P{L}*\p{L}+/u, '').match(/\p{Lu}[\p{L}\p{N}]+|\d[\d.,]*%?/gu) ?? [];
+const isAward = (entry, award) => { const [names, said] = [namedIn(entry), flat(`${unlinked(award.title)} ${award.org ?? ''}`)]; return said.includes(flat(entry.what)) || (names.length > 0 && names.every((name) => said.includes(flat(name)))); };
+/** Every graduate has a to-do app. The writer left it out because it makes them look weaker, so white lines do not bring it back. */
+const weakIn = ({ left_out: gone = [] }) => gone.filter(({ weak }) => weak);
+/** The awards and papers of `from` that still fit, in their order. Each is one line that every employer respects, so none stays off a page with room, but for a weak one. */
 export function awardsForRoom(from, written, fill) {
   const named = new Set(written.awards.map(nameOf));
-  return from.filter((award) => !named.has(nameOf(award))).slice(0, Math.max(0, Math.floor(((97 - fill) * LINES.a4) / 100)));
+  return from.filter((award) => !named.has(nameOf(award)) && !weakIn(written).some((entry) => isAward(entry, award))).slice(0, Math.max(0, Math.floor(((97 - fill) * LINES.a4) / 100)));
 }
 /** A draft with these on it, and out of `left_out`: an entry goes when all it names stands in one of them. */
 export function withAwards(data, awards) {
-  const names = (text) => text.replace(/^\P{L}*\p{L}+/u, '').match(/\p{Lu}[\p{L}\p{N}]+|\d[\d.,]*%?/gu) ?? [];
-  const on = ({ what }) => awards.some((award) => { const said = flat(`${unlinked(award.title)} ${award.org ?? ''}`); return names(what).length > 0 && names(what).every((name) => said.includes(flat(name))); });
-  return { ...data, awards: [...data.awards, ...awards], left_out: data.left_out.filter((one) => !on(one)) };
+  return { ...data, awards: [...data.awards, ...awards], left_out: data.left_out.filter((entry) => !awards.some((award) => isAward(entry, award))) };
 }
 /** The projects of `from` that a page with room can still take, in their order. Its last lines are worth more filled than white. */
 export function roomForMore(from, written, fill) {
@@ -516,7 +519,8 @@ export function roomForMore(from, written, fill) {
   const named = new Set(written.projects.map(nameOf));
   return fill >= 92 ? [] : from.filter((project) => {
     const takes = 1 + Math.ceil(unlinked(project.description).length / 125);
-    return !named.has(nameOf(project)) && takes <= lines && (lines -= takes) >= 0;
+    const weak = weakIn(written).some(({ what }) => flat(what).includes(nameOf(project).split(':')[0]));
+    return !named.has(nameOf(project)) && !weak && takes <= lines && (lines -= takes) >= 0;
   });
 }
 /** Three lines that open with "Built" read as one list, and nobody can tell them apart. What to change on such a page, or null. @param {string[]} lines the bullets of its jobs */

@@ -381,6 +381,10 @@ test('a project keeps the link of their own CV, and a page with room takes more 
   assert.deepEqual(roomForMore(own.projects, written, 93), [], 'full enough');
   assert.deepEqual(roomForMore(own.projects, written, 91), [plain], 'the long one does not fit');
   assert.deepEqual(roomForMore(own.projects, written, 80), [plain, long]);
+  const left = (weak) => ({ ...written, awards: [], left_out: [{ what: plain.name, why: 'Many make this', weak }, { what: '100 days of code', why: 'Many do this', weak }] });
+  assert.deepEqual([roomForMore(own.projects, left(true), 80), roomForMore(own.projects, left(false), 80).length], [[long], 2], 'what makes them look weaker stays off');
+  const days = { title: 'Completed 100 days of code', org: '' };
+  assert.deepEqual([awardsForRoom([days], left(true), 80), awardsForRoom([days], left(false), 80)], [[], [days]]);
 });
 
 test('a page with room takes their awards and papers, and does not call them left out', () => {
