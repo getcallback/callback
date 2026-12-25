@@ -185,7 +185,7 @@ const dayOf = (day) => fullDay(day).replace(/ \d{4}$/, '');
 /** What the company showed them, one numbered note each: their interviews first, then the study of the job and the offer. */
 function notesOnThem(kit, sessions) {
   const heard = sessions.flatMap(({ round, date, debrief }) => {
-    const from = `Your ${round !== 'full' && ROUNDS[round] ? `${ROUNDS[round].name.toLowerCase()} interview` : 'interview'} on ${dayOf(date)}`;
+    const from = `Your ${round !== 'full' && ROUNDS[round] ? `${ROUNDS[round].name.toLowerCase().replace(/^your /, '')} interview` : 'interview'} on ${dayOf(date)}`;
     return [
       ...(debrief.they_care_about ?? []).map(({ what, quote }) => ({ from, note: what, quote })),
       ...(debrief.about_them ?? []).map(({ sign, quote }) => ({ from, note: sign, quote })),

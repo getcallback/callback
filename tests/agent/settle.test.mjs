@@ -110,6 +110,9 @@ test('the first 90 days come from what interviewers said, with their words besid
   const plan = await planFirstDays('7', { root, ask: async (input) => { seen = input; assert.equal(input.check(PLAN), null); return PLAN; } });
   assert.match(seen.prompt, /1\. \[Your hiring manager interview on 10 December\] Answers nobody can check "we cannot tell when it is wrong"/);
   assert.equal(plan.from_interviews, true);
+  put('data/interviews/two.json', { id: 'two', kind: 'real', at: '2026-12-12T10:00:00Z', date: '2026-12-12', round: 'projects', job: { n: '7' }, debrief: { they_care_about: [{ what: 'A set of test questions', quote: 'who wrote the questions', use: '' }], about_them: [], questions: [] } });
+  await planFirstDays('7', { root, ask: async (input) => { seen = input; return PLAN; } });
+  assert.match(seen.prompt, /\[Your projects interview on 12 December\]/, 'not "Your your projects interview"');
   assert.equal(plan.parts[1].steps[0].from.quote, 'we cannot tell when it is wrong');
   assert.equal(plan.parts[1].steps[1].from, null);
   assert.match(seen.check({ ...PLAN, parts: PLAN.parts.map((part) => ({ ...part, steps: [step(99), step(1)] })) }), /note numbers/);
