@@ -1,0 +1,499 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+const root = mkdtempSync(path.join(tmpdir(), 'questions-'));
+process.env.CALLBACK_ROOT = root;
+const { makeDemo } = await import('../../agent/demo.mjs');
+const { applicationsNow } = await import('../../agent/applications.mjs');
+const { loadJobs, viewOf } = await import('../../agent/jobs.mjs');
+const { schedule } = await import('../../agent/morning.mjs');
+const { loadKit, saveKit } = await import('../../agent/kits.mjs');
+const { localToday } = await import('../../engine/lib/local-today.mjs');
+const { keepAsk } = await import('../../agent/network.mjs');
+const { history, profileSections, readProfile } = await import('../../agent/person.mjs');
+const { answerQuestion, bringBack, choose, dayNamed, keepTalk, openQuestions, questionsNow, setStatus, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
+const { listWork } = await import('../../agent/work.mjs');
+const { saveCorrection } = await import('../../agent/corrections.mjs');
+const { lookForLimits, passPatterns, wrongLimit } = await import('../../agent/habits.mjs');
+const INBOX = new URL('../../web/src/lib/inbox-skip.mjs', import.meta.url);
+const { setInboxSkip } = existsSync(INBOX) ? await import(INBOX) : {};
+test.after(() => rmSync(root, { recursive: true, force: true }));
+
+const now = async () => ({ applications: await applicationsNow(root), jobs: loadJobs(root, { years: 5 }).map((job) => ({ ...job, view: viewOf(job) })) });
+const open = async () => openQuestions(await now(), root);
+const file = (...names) => readFileSync(path.join(root, ...names), 'utf8');
+/** Put one question on the page whatever the day's limit says, so each kind can be answered on its own. */
+const show = async (id) => {
+  const { applications, jobs } = await now();
+  const q = openQuestions({ applications, jobs }, root).find((other) => other.id.startsWith(id));
+  assert.ok(q, `${id} is asked`);
+  for (let day = 1; day < 60; day += 1) if (questionsNow({ applications, jobs }, root, new Date(Date.now() + day * 86_400_000).toLocaleDateString('en-CA')).waiting.some((other) => other.id === q.id)) return q;
+  throw new Error(`${q.id} never came up`);
+};
+
+test('the day of a call is read from the answer they sent, and only when it names one', () => {
+  const day = (text) => dayNamed(text, '2026-12-25');
+  assert.deepEqual([day('Tuesday 29 December at 10 works for me.'), day('January 5th at 4 pm, thank you.'), day('See you on the 3rd of Jan.')], ['2026-12-29', '2027-01-05', '2027-01-03']);
+  assert.deepEqual([day('29 December or 30 December both work.'), day('Any day after 3 is fine.'), day('')], [null, null, null]);
+});
+
+test('no more than three wait, one new a day when nothing is pressing, and each gets a week', () => {
+  const q = (id, more = {}) => ({ id, weight: 10, now: false, by: null, ...more });
+  const quiet = [q('a'), q('b', { weight: 20 }), q('c')];
+  assert.deepEqual(choose(quiet, {}, '2026-01-01').map((x) => x.id), ['b']);
+  assert.deepEqual(choose(quiet, { b: { shown: '2026-01-01' } }, '2026-01-01').map((x) => x.id), ['b'], 'one a day');
+  assert.deepEqual(choose(quiet, { b: { shown: '2026-01-01', answer: {} } }, '2026-01-01'), [], 'an answer does not bring the next one');
+  assert.deepEqual(choose(quiet, { b: { shown: '2026-01-01' } }, '2026-01-02').map((x) => x.id), ['b', 'a']);
+  assert.deepEqual(choose([q('b')], { b: { shown: '2026-01-01' } }, '2026-01-08'), [], 'after a week I stop asking');
+  const skill = (id) => q(id, { kind: 'skill' });
+  assert.deepEqual(choose([skill('b')], { a: { shown: '2026-01-01', answer: {}, q: { kind: 'skill' } } }, '2026-01-05'), [], 'one skill a week, or it is a quiz');
+  assert.equal(choose([skill('b')], { a: { shown: '2026-01-01', answer: {}, q: { kind: 'skill' } } }, '2026-01-08').length, 1);
+  assert.deepEqual(choose([skill('b')], { a: { shown: '2026-01-01', answer: {}, q: { kind: 'result' } } }, '2026-01-05'), [], 'what came of a line counts as the same one a week');
+  const pressing = ['v', 'w', 'x', 'y'].map((id) => q(id, { now: true }));
+  assert.equal(choose([...quiet, ...pressing], {}, '2026-01-01').length, 3);
+  assert.equal(choose([...pressing.slice(1), q('late', { by: '2026-01-02' })], {}, '2026-01-01')[0].id, 'late', 'a deadline goes first');
+  const doubts = ['one', 'two', 'three'].map((id) => q(id, { kind: 'doubt', now: true }));
+  assert.deepEqual(choose([...doubts, q('b')], {}, '2026-01-01').map((x) => x.id), ['one', 'b'], 'one doubt a day, beside the rest');
+  assert.deepEqual(choose(doubts, { one: { shown: '2026-01-01', now: true, answer: {}, q: doubts[0] } }, '2026-01-01'), [], 'an answer does not bring the next doubt');
+});
+
+test('every kind of question can be answered and taken back, and changes the real thing', async (t) => {
+  await makeDemo(root, { pdfs: false });
+  const { n: written } = (await now()).applications.find((a) => a.company === 'Quillstack');
+  saveKit(written, { cv: { pdf: 'output/x.pdf' } }, root); // the demo only renders its CVs when asked
+  const demo = await now();
+  const ready = demo.applications.find((a) => a.stage === 'ready');
+  saveKit(ready.n, { answers: [{ question: 'What is your notice period?', answer: '', needs_you: true, options: [] }, { question: 'What is your nationality?', answer: '', needs_you: true, options: [] }, { question: 'Are you a person with a disability?', answer: '', needs_you: true, options: ['Yes', 'No'] }] }, root);
+  const others = demo.applications.filter((a) => a.n !== ready.n);
+
+  await t.test('a fact goes on the form, in the profile, and is never asked again', async () => {
+    const notice = readProfile(root).cover_letter.notice_period_days;
+    const q = await show('fact:notice-period');
+    assert.equal((await open()).some((other) => /disability/i.test(other.what)), false, 'who they are stays on the form');
+    await assert.rejects(answerQuestion(q.id, { value: 'typed', words: '  ' }, root), /Write something/);
+    const { answer } = await answerQuestion(q.id, { value: '60 days' }, root);
+    assert.match(answer.done, /every form/);
+    assert.deepEqual([loadKit(ready.n, root).answers[0].answer, readProfile(root).cover_letter.notice_period_days], ['60 days', 60]);
+    assert.equal((await open()).some((other) => other.id === q.id), false);
+    await answerQuestion(q.id, { value: 'typed', words: 'One month, 2 weeks if needed' }, root);
+    assert.equal(loadKit(ready.n, root).answers[0].answer, 'One month, 2 weeks if needed', 'changed under You');
+    assert.equal(told(root).answers[0].answer.say, 'One month, 2 weeks if needed');
+    const lengths = { 'One month, 2 weeks if needed': 30, '1.5 months': 45, 'One and a half months': 45, '60 days, or now if they buy it out': 60, 'Two months': 60, '2-3 months': 90, 'half a month': 15, '45': 45, '6 weeks': 42, 'I can start now': 0, None: 0 };
+    for (const [words, days] of Object.entries(lengths)) {
+      await answerQuestion(q.id, { value: 'typed', words }, root);
+      assert.equal(readProfile(root).cover_letter.notice_period_days, days, words);
+    }
+    await answerQuestion(q.id, { value: 'typed', words: 'It depends on the handover' }, root);
+    await takeBack(q.id, root);
+    assert.equal(loadKit(ready.n, root).answers[0].answer, '');
+    saveKit(ready.n, { answers: [{ question: 'Can your notice period be bought out?', answer: '', needs_you: true, options: ['Yes', 'No'] }, { question: 'What is your notice period?', answer: '', needs_you: true, options: [] }] }, root);
+    assert.deepEqual((await open()).filter((other) => other.kind === 'fact').map((other) => other.what), ['Can your notice period be bought out?', 'What is your notice period?'], 'two questions, not one');
+    saveKit(ready.n, { answers: [] }, root);
+    toldOnForm({ question: 'Notice period (days)', company: ready.company, answer: '30' }, root);
+    assert.deepEqual([told(root).answers[0].answer.say, readProfile(root).cover_letter.notice_period_days], ['30', 30], 'the same number for the resign-by day');
+    toldOnForm({ question: 'Notice period (days)', company: ready.company, answer: '300' }, root);
+    await takeBack(q.id, root);
+    assert.equal(readProfile(root).cover_letter.notice_period_days, notice, 'and what was there before they typed comes back');
+  });
+
+  await t.test('a story or a private matter waits on the form', async () => {
+    const { answers } = loadKit(ready.n, root);
+    const ask = (question) => ({ question, answer: '', needs_you: true, options: [] });
+    saveKit(ready.n, { answers: [ask('What was the hardest problem you solved?'), ask('Are there adjustments we can make for you?'), ask('What is your GitLab username?')] }, root);
+    const { applications, jobs } = await now();
+    assert.deepEqual(openQuestions({ applications, jobs }, root).filter((q) => q.kind === 'fact').map((q) => q.what), ['What is your GitLab username?']);
+    saveKit(ready.n, { answers }, root);
+  });
+
+  await t.test('what a study asks them is kept with their history, and the job is weighed again', async () => {
+    const { evaluation } = loadKit(ready.n, root);
+    const what = 'Are your marks among the best of your year?';
+    const asked = async () => studyQuestion((await now()).applications.find((a) => a.n === ready.n), root)?.what ?? null;
+    assert.equal(await asked(), null);
+    saveKit(ready.n, { evaluation: { ...evaluation, ask_you: what } }, root);
+    assert.equal(await asked(), what, 'on the page of the job, whatever is asked on Today');
+    const [{ id }] = (await open()).filter((q) => q.kind === 'study');
+    await answerQuestion(id, { value: '', words: 'In the top ten of 180' }, root);
+    assert.match(history(root), /among the best of your year\?" Said by them on [\d-]+: "In the top ten of 180"/);
+    assert.ok(listWork(root).some((item) => item.kind === 'evaluate' && item.subject === ready.job_id));
+    assert.equal(await asked(), null, 'not asked again');
+    await takeBack(id, root);
+    assert.equal(await asked(), what);
+    assert.doesNotMatch(history(root), /top ten of 180/);
+    const { applications, jobs } = await now();
+    const skipped = applications.map((a) => (a.n === ready.n ? { ...a, stage: 'looked', score: 3.3, doubt: true } : a));
+    assert.equal(openQuestions({ applications: skipped, jobs }, root).find((q) => q.kind === 'study')?.what, what, 'one I would skip is asked about too, because the answer can save it');
+    saveKit(ready.n, { evaluation }, root);
+  });
+
+  await t.test('a doubt is theirs: let go, or kept', async () => {
+    const { evaluation } = loadKit(ready.n, root);
+    saveKit(ready.n, { evaluation: { ...evaluation, decision: 'Skip', verdict: 'The team is being cut.' } }, root);
+    const q = await show(`doubt:${ready.n}`);
+    assert.deepEqual([q.choices[0].value, /being cut/.test(q.why)], ['skip', true]);
+    saveKit(ready.n, { evaluation: { ...evaluation, decision: 'Research first', verdict: 'The post gives no pay.' } }, root);
+    const { applications, jobs } = await now();
+    assert.ok(!openQuestions({ applications, jobs }, root).some(({ id }) => id === q.id), 'one unknown is no reason to ask');
+    saveKit(ready.n, { evaluation: { ...evaluation, decision: 'Skip', verdict: 'The team is being cut.' } }, root);
+    const status = async () => (await now()).applications.find((a) => a.n === ready.n);
+    await answerQuestion(q.id, { value: 'skip' }, root);
+    assert.equal((await status()).stage, 'closed');
+    await takeBack(q.id, root);
+    assert.deepEqual([(await status()).stage, (await status()).doubt], ['ready', true]);
+    await answerQuestion(q.id, { value: 'send' }, root);
+    assert.deepEqual([(await status()).doubt, (await status()).next], [false, 'Check it and apply']);
+    const tracker = path.join(root, 'data', 'applications.md');
+    renameSync(tracker, `${tracker}.away`);
+    await assert.rejects(answerQuestion(q.id, { value: 'skip' }, root));
+    renameSync(`${tracker}.away`, tracker);
+    assert.deepEqual([loadKit(ready.n, root).decided, (await status()).doubt], ['send', false], 'an answer I cannot use leaves the one before it in force');
+    await takeBack(q.id, root);
+    saveKit(ready.n, { evaluation }, root);
+  });
+
+  await t.test('a job they bring back has the status it had', async () => {
+    const status = async () => (await now()).applications.find((a) => a.n === ready.n).status;
+    const was = await status();
+    for (const before of ['Speculative', 'Evaluated']) {
+      await setStatus(root, '--report', ready.n, before);
+      await setStatus(root, '--report', ready.n, 'SKIP');
+      await bringBack(root, ready.n);
+      assert.equal(await status(), before);
+    }
+    // Put aside by hand, in the file: the log knows only what came before that.
+    await setStatus(root, '--report', ready.n, 'Speculative');
+    const tracker = path.join(root, 'data', 'applications.md');
+    writeFileSync(tracker, file('data', 'applications.md').replace('| Speculative |', '| SKIP |'));
+    assert.equal(await status(), 'SKIP');
+    await bringBack(root, ready.n);
+    assert.equal(await status(), 'Speculative');
+    await setStatus(root, '--report', ready.n, was);
+  });
+
+  await t.test('someone they wrote to three days ago: what came back leads to the next message, and silence to one reminder', async () => {
+    const id = 'mira stone, tidewater';
+    const wrote = (daysAgo, more = {}) => keepAsk(id, { step: 'view', name: 'Mira Stone', company: 'Tidewater', message: 'Hello', sent: localToday(new Date(Date.now() - daysAgo * 86_400_000)), last: null, ...more }, root);
+    const asked = async () => (await open()).find((q) => q.kind === 'asked');
+    const queued = () => listWork(root).find((item) => item.kind === 'ask')?.input;
+    wrote(2);
+    assert.equal(await asked(), undefined);
+    wrote(4);
+    const q = await show('asked:');
+    assert.deepEqual([q.what, q.choices[1].say], ['Did Mira at Tidewater answer?', 'Not yet']);
+    await answerQuestion(q.id, { value: 'yes', words: 'They test it by hand' }, root);
+    assert.equal(queued().said, 'They test it by hand');
+    await answerQuestion(q.id, { value: 'no' }, root);
+    assert.deepEqual([queued().remind, queued().said], [true, undefined]);
+    wrote(4, { reminder: true });
+    assert.equal((await asked()).choices[1].say, 'No, nothing');
+    wrote(30);
+    assert.equal(await asked(), undefined, 'after three weeks nobody is asked');
+  });
+
+  await t.test('a scam is let go, or it is real after all', async () => {
+    const at = '2027-01-06T10:00:00Z';
+    saveKit(ready.n, { replies: [{ at, text: 'x', scam: true, kept: at }] }, root);
+    const held = async () => { const { scam, stage } = (await now()).applications.find((a) => a.n === ready.n); return [Boolean(scam), stage]; };
+    const q = await show(`scam:${at}`);
+    for (const value of ['send', 'posed']) {
+      await answerQuestion(q.id, { value }, root);
+      assert.deepEqual(await held(), [false, 'ready'], value);
+      await takeBack(q.id, root);
+      assert.deepEqual(await held(), [true, 'ready'], value);
+    }
+    await answerQuestion(q.id, { value: 'skip' }, root);
+    assert.deepEqual(await held(), [false, 'closed']);
+    await takeBack(q.id, root);
+    saveKit(ready.n, { replies: [] }, root);
+  });
+
+  await t.test('a line I put in new words is theirs to confirm', async () => {
+    const { cv } = loadKit(ready.n, root);
+    mkdirSync(path.join(root, 'output'), { recursive: true });
+    writeFileSync(path.join(root, 'output', 'line.json'), JSON.stringify({ experience: [{ bullets: ['Ran the migration to two regions.'] }] }));
+    saveKit(ready.n, { cv: { ...cv, json: 'output/line.json', new_wording: ['Ran the migration to two regions.'] } }, root);
+    const q = await show('line:');
+    await answerQuestion(q.id, { value: 'yes' }, root);
+    assert.match(history(root), /- Ran the migration to two regions\./);
+    await takeBack(q.id, root);
+    assert.doesNotMatch(history(root), /two regions/);
+    assert.deepEqual(loadKit(ready.n, root).cv.new_wording, ['Ran the migration to two regions.']);
+    await answerQuestion(q.id, { value: 'fix', words: 'Ran the migration to one new region.' }, root);
+    assert.match(history(root), /to one new region/);
+    assert.deepEqual(loadKit(ready.n, root).cv.untrue, [{ line: 'Ran the migration to two regions.', instead: 'Ran the migration to one new region.' }]);
+    assert.ok(listWork(root).some((item) => item.kind === 'cv'));
+    await takeBack(q.id, root);
+    assert.deepEqual([loadKit(ready.n, root).cv.untrue, /to one new region/.test(history(root))], [[], false]);
+    saveKit(ready.n, { cv }, root);
+  });
+
+  await t.test('a skill they have never written down is added, or never claimed', async () => {
+    const q = await show('skill:');
+    await assert.rejects(answerQuestion(q.id, { value: 'yes' }, root), /Write something/);
+    await answerQuestion(q.id, { value: 'yes', words: 'Ran two services on it at Paperplane.' }, root);
+    assert.match(history(root), /Ran two services on it at Paperplane/);
+    await answerQuestion(q.id, { value: 'no' }, root);
+    assert.doesNotMatch(history(root), /Paperplane/);
+    assert.match(profileSections(['Claims To Keep Out'], root), /have not done this\. Never claim it/);
+    assert.equal((await open()).some((other) => other.id === q.id), true, 'still a gap, and answered');
+    assert.equal(questionsNow(await now(), root).waiting.some((other) => other.id === q.id), false);
+  });
+
+  await t.test('what came of a line on their CV goes into their history, and "I have no number" is an answer', async () => {
+    const cv = path.join(root, 'cv.md');
+    const before = readFileSync(cv, 'utf8');
+    writeFileSync(cv, before.replace('### Fernway Systems', '- Looks after the claims API\n- Raised the accuracy of claim routing by 23%\n\n### Fernway Systems'));
+    const asked = async () => (await open()).filter((q) => q.kind === 'result');
+    assert.deepEqual((await asked()).slice(1).map((q) => [q.what, q.quote]), [['What changed because of this?', 'Looks after the claims API'], ['How was this measured?', 'Raised the accuracy of claim routing by 23%']]);
+    const q = await show('result:looks');
+    await assert.rejects(answerQuestion(q.id, { value: 'yes' }, root), /Write something/);
+    await answerQuestion(q.id, { value: 'yes', words: 'three teams stopped keeping their own copy' }, root);
+    assert.match(history(root), /- Looks after the claims API: three teams stopped keeping their own copy/);
+    assert.equal((await asked()).some((other) => other.id === q.id), false, 'the line now says what came of it');
+    await takeBack(q.id, root);
+    assert.doesNotMatch(history(root), /their own copy/);
+    const given = history(root);
+    await answerQuestion(q.id, { value: 'none' }, root);
+    assert.equal(history(root), given, 'no answer becomes no fact');
+    assert.equal(questionsNow(await now(), root, '2099-01-01').waiting.some((other) => other.id === q.id), false, 'and it is never asked again');
+    writeFileSync(cv, before);
+  });
+
+  await t.test('the same kind of job passed on three times becomes one rule, which hides the rest', async () => {
+    const { jobs } = await now();
+    const office = jobs.filter((job) => ['best', 'stretch', 'weak'].includes(job.view) && job.read?.workplace !== 'remote' && !job.tracked);
+    const before = file('modes', '_profile.md');
+    for (const job of office) assert.ok((await setInboxSkip(path.join(root, 'data', 'pipeline.md'), job.listing, true)).ok, job.listing);
+    const rules = (await open()).filter((q) => q.kind === 'rule');
+    assert.ok(rules.length, 'a pattern is found');
+    const q = await show(rules[0].id);
+    assert.match(q.what, /^You have said no to \w+ jobs .+\. Stop showing them\?$/);
+    await answerQuestion(q.id, { value: 'yes' }, root);
+    assert.match(file('modes', '_profile.md'), new RegExp(q.to.rule));
+    assert.ok((await now()).jobs.some((job) => job.ruled === q.to.rule));
+    assert.equal(told(root).learned.length, 1);
+    await takeBack(q.id, root);
+    assert.equal(file('modes', '_profile.md'), before, 'taken back whole');
+    await answerQuestion(q.id, { value: 'no' }, root);
+    assert.deepEqual([(await now()).jobs.some((job) => job.ruled), questionsNow(await now(), root).waiting.some((other) => other.id === q.id)], [false, false]);
+
+    // The other way round: too little fits, and that limit is why.
+    await answerQuestion(q.id, { value: 'yes' }, root);
+    const [one] = jobs.filter((job) => job.view === 'best');
+    const hidden = (over) => ['a', 'b', 'c'].map((id) => ({ ...one, id, ids: [id], company: `Co ${id}`, tracked: null, view: 'passed', ruled: q.to.rule, score: 4.5, trust: { verdict: 'verified' }, ...over }));
+    const limits = (list) => openQuestions({ applications: [], jobs: list }, root).filter((other) => other.kind === 'limit');
+    assert.deepEqual([limits(hidden({ let_go: true })), limits([...hidden(), one, one, one].map((job) => ({ ...job, tracked: null })))], [[], []], 'not for jobs they passed on themselves, nor when enough fits');
+    const [limit] = limits(hidden());
+    assert.match(limit.why, /^It hides three I would have shown you, such as .+ at Co a and 2 more\.$/);
+    questionsNow({ applications: [], jobs: hidden() }, root, '2098-01-01');
+    await answerQuestion(limit.id, { value: 'yes' }, root);
+    assert.equal(file('modes', '_profile.md'), before);
+    await takeBack(limit.id, root);
+    assert.match(file('modes', '_profile.md'), new RegExp(q.to.rule));
+    await takeBack(q.id, root);
+  });
+
+  await t.test('three reasons that say the same become one limit, and a job they explained is not guessed about', async () => {
+    const { jobs } = await now();
+    const passed = jobs.filter((job) => job.let_go).slice(0, 3);
+    assert.ok(passPatterns(passed.map((job) => ({ ...job, company: 'Sol' }))).length, 'without a word from them, I guess from the jobs');
+    for (const job of passed) saveCorrection({ kind: 'no', line: 'Too much travel', company: job.company, job }, root);
+    assert.deepEqual(passPatterns(passed, new Set(passed.flatMap((job) => job.ids))), []);
+    const reasons = passed.map((job) => ({ line: 'Too much travel', job, company: job.company }));
+    assert.match(wrongLimit({ rule: 'No jobs that need travel', from: [1, 2, 2] }, reasons), /3 different reasons/);
+    assert.match(wrongLimit({ rule: 'No jobs with over 40% travel', from: [1, 2, 3] }, reasons), /40/);
+    const limit = { said: 'because of the travel', rule: 'No jobs that need regular travel', from: [1, 2, 3] };
+    assert.equal((await lookForLimits(root, { ask: async ({ check }) => { assert.equal(check({ limits: [limit] }), null); return { limits: [limit] }; } })).length, 1);
+    assert.deepEqual(await lookForLimits(root, { ask: () => assert.fail('nothing new to look at') }), []);
+    const q = await show('rule:no-jobs-that-need');
+    assert.equal(q.what, 'You have said no to three jobs because of the travel. Stop showing such jobs?');
+    await answerQuestion(q.id, { value: 'yes' }, root);
+    assert.match(file('modes', '_profile.md'), /No jobs that need regular travel/);
+    await takeBack(q.id, root);
+    assert.doesNotMatch(file('modes', '_profile.md'), /regular travel/);
+  });
+
+  await t.test('a visa is asked for one country at a time', async () => {
+    const abroad = { ...demo.jobs[0], view: 'best', city: 'London', cities: ['London'], place: 'London', read: { ...demo.jobs[0].read, workplace: 'office' } };
+    const visas = () => openQuestions({ applications: [], jobs: [abroad] }, root).filter((q) => q.kind === 'visa');
+    const [q] = visas();
+    assert.match(q.what, /the UK/);
+    questionsNow({ applications: [], jobs: [abroad] }, root, '2098-03-01');
+    await answerQuestion(q.id, { value: 'need' }, root);
+    assert.deepEqual([readProfile(root).location.needs_visa_in, visas()], [['United Kingdom'], []]);
+    await takeBack(q.id, root);
+    assert.equal(visas().length, 1);
+  });
+
+  await t.test('with an offer in hand I ask once whether the others should know, and write to each that waits for nothing else', async () => {
+    const offer = others.find((a) => a.stage === 'offer');
+    const q = await show(`sooner:${offer.n}`);
+    assert.match(q.what, /^Shall I ask .* to answer faster\?$/);
+    assert.match(q.why, /says that you have an offer.*never says who made it or what it pays/s);
+    assert.equal(q.to.all.some(({ company }) => company === offer.company), false);
+    for (const { company } of q.to.all.filter(({ later }) => later)) assert.ok(q.done.yes.includes(company), 'who gets no note yet is said');
+    await answerQuestion(q.id, { value: 'yes' }, root);
+    const { applications } = await now();
+    for (const { n, company, later } of q.to.all) {
+      assert.deepEqual(applications.find((a) => a.n === n).in_hand, { company: offer.company, by: offer.answer_by });
+      assert.equal(listWork(root).some((item) => item.subject === n && item.input?.purpose === 'sooner'), !later, company);
+    }
+    const [first] = q.to.all.filter(({ later }) => !later);
+    assert.equal(applications.find((a) => a.n === first.n).next, 'Ask them to answer faster');
+    assert.equal(openQuestions({ applications: applications.map((a) => (a.n === offer.n ? { ...a, status: 'Discarded' } : a)), jobs: [] }, root).some((other) => other.kind === 'sooner'), false, 'and only while there is an offer');
+    await takeBack(q.id, root);
+    assert.equal((await now()).applications.find((a) => a.n === first.n).in_hand, null);
+  });
+
+  await t.test('after signing I ask for the days no paper says, one after the other', async () => {
+    const signed = { ...others.find((a) => a.stage === 'offer'), status: 'Hired' };
+    const asked = () => openQuestions({ applications: [signed], jobs: [] }, root).filter((q) => q.kind === 'settle' || q.id === 'fact:notice-period');
+    const answer = async (q, given) => { questionsNow({ applications: [signed], jobs: [] }, root); await answerQuestion(q.id, given, root); };
+    const start = asked().find((q) => q.id.endsWith('start_on'));
+    assert.match(start.what, /^When do you start at Brindle\?$/);
+    const inDays = (days) => new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-CA');
+    await answer(start, { value: 'typed', words: inDays(5) });
+    assert.deepEqual(asked().filter((q) => q.kind === 'settle'), [], 'the notice is longer than that, so a later start is agreed first');
+    saveKit(signed.n, { settle: { start_on: inDays(readProfile(root).cover_letter.notice_period_days + 1) } }, root);
+    const resigned = asked().find((q) => q.id.endsWith('resigned_on'));
+    assert.match(resigned.what, /^Have you resigned from Kitebird Labs\?$/, 'today is the last day that leaves time for the notice');
+    await answer(resigned, { value: 'today' });
+    const last = asked().find((q) => q.id.endsWith('last_day'));
+    await answer(last, { value: 'yes' });
+    assert.deepEqual([loadKit(signed.n, root).settle.last_day, asked().filter((q) => q.kind === 'settle')], [last.to.day, []]);
+    await takeBack(last.id, root);
+    assert.equal(loadKit(signed.n, root).settle.last_day, null);
+    const profile = path.join(root, 'config', 'profile.yml');
+    const before = readFileSync(profile, 'utf8');
+    const askedWith = (days) => { writeFileSync(profile, before.replace(/notice_period_days:.*/, `notice_period_days: ${days}`)); return asked().some((q) => q.kind === 'fact'); };
+    assert.deepEqual([askedWith(''), askedWith(0)], [true, false], 'no notice at all is an answer');
+    writeFileSync(profile, before);
+  });
+
+  await t.test('what the first meeting left open comes days later: the morning switch, and why they would move', { skip: process.platform !== 'darwin' }, async (t) => {
+    // A home of its own, and a launchctl that does nothing: the morning run of this Mac is never touched.
+    const home = path.join(root, 'home');
+    const was = [process.env.HOME, process.env.PATH];
+    t.after(() => { [process.env.HOME, process.env.PATH] = was; rmSync(path.join(root, 'data', 'first-meeting.json')); });
+    for (const dir of ['bin', 'Library/LaunchAgents']) mkdirSync(path.join(home, dir), { recursive: true });
+    writeFileSync(path.join(home, 'bin', 'launchctl'), '#!/bin/sh\n', { mode: 0o755 });
+    [process.env.HOME, process.env.PATH] = [home, path.join(home, 'bin')];
+    const met = (days) => writeFileSync(path.join(root, 'data', 'first-meeting.json'), JSON.stringify({ done: new Date(Date.now() - days * 86_400_000).toISOString(), intro: { questions: [{ kind: 'leaving', ask: 'What would make you move?', options: ['More ownership'] }, { kind: 'gap', ask: 'What happened in 2023?', options: [] }, { kind: 'proof', ask: 'How much faster?', options: [] }] } }));
+    const mine = async () => (await open()).filter((q) => /^(morning|why)$/.test(q.kind)).map((q) => q.id);
+    met(1);
+    assert.deepEqual(await mine(), [], 'not the day after we met');
+    met(4);
+    assert.ok((await mine()).includes('morning'));
+
+    await show('morning');
+    await answerQuestion('morning', { value: 'yes' }, root);
+    assert.equal(schedule(root).installed, true, 'the switch in Settings is on');
+    assert.ok(!(await mine()).includes('morning'));
+    await takeBack('morning', root);
+    assert.equal(schedule(root).installed, false);
+    await answerQuestion('morning', { value: 'no' }, root);
+    assert.equal(schedule(root).installed, false);
+
+
+
+    assert.deepEqual(await mine(), ['morning', 'why:what-would-make-you-move', 'why:what-happened-in-2023']);
+    const before = profileSections(['Your Exit Narrative'], root).trim();
+    await show('why:what-happened');
+    await answerQuestion('why:what-happened-in-2023', { value: '', words: 'I travelled' }, root);
+    assert.match(profileSections(['Your Exit Narrative'], root), /Never invent a reason for leaving\.\nAsked "What happened in 2023\?".*"I travelled"/);
+    await takeBack('why:what-happened-in-2023', root);
+    const gap = openQuestions({ applications: [], jobs: [] }, root).find((q) => q.id === 'why:what-happened-in-2023');
+    assert.equal(gap.choices.at(-1).say, 'Leave it out');
+    assert.match(gap.done.other, /It is not on your CV/);
+    await answerQuestion('why:what-happened-in-2023', { value: 'Leave it out' }, root);
+    assert.match(profileSections(['Your Exit Narrative'], root), /"Leave it out" Never bring it up/);
+    await show('why:what-would');
+    await answerQuestion('why:what-would-make-you-move', { value: '', words: 'I want to own a product' }, root);
+    assert.match(profileSections(['Your Exit Narrative'], root), /Asked "What would make you move\?" Said by them on [\d-]+: "I want to own a product"/);
+    assert.equal(readProfile(root).narrative.exit_story, 'I want to own a product');
+    assert.deepEqual(await mine(), ['morning', 'why:what-happened-in-2023'], 'the other keeps its name, so it is not asked again');
+    await takeBack('why:what-would-make-you-move', root);
+    await takeBack('why:what-happened-in-2023', root);
+    assert.equal(profileSections(['Your Exit Narrative'], root).trim(), before);
+    assert.ok(!readProfile(root).narrative.exit_story);
+  });
+
+  await t.test('which of two close jobs at one company goes first is theirs, and a clear winner is mine', async () => {
+    const other = { ...ready, n: others[0].n, title: 'Another job', score: ready.score - 0.1, after: { n: ready.n } };
+    const ask = (list) => openQuestions({ applications: list, jobs: [] }, root).find((q) => q.kind === 'which');
+    assert.equal(ask([ready, { ...other, score: ready.score - 0.5 }]), undefined);
+    const q = ask([ready, other]);
+    assert.deepEqual([q.choices.map((c) => c.say), q.choices[0].best], [[ready.title, 'Another job'], true]);
+    questionsNow({ applications: [ready, other], jobs: [] }, root, '2098-02-01'); // one new question a day
+    await answerQuestion(q.id, { value: other.n }, root);
+    assert.deepEqual([loadKit(other.n, root).first, loadKit(ready.n, root).first], [true, undefined]);
+    await takeBack(q.id, root);
+    assert.equal(loadKit(other.n, root).first, undefined);
+  });
+
+  await t.test('the day of an interview only they were told', async () => {
+    const meets = others.find((a) => a.interview_on);
+    saveKit(meets.n, { interview_on: null, interview: null }, root);
+    const q = await show(`when:${meets.n}`);
+    await assert.rejects(answerQuestion(q.id, { value: 'typed', words: 'Tuesday' }, root), /Give the day/);
+    await answerQuestion(q.id, { value: 'typed', words: '2099-01-05' }, root);
+    assert.equal(loadKit(meets.n, root).interview_on, '2099-01-05');
+    await takeBack(q.id, root);
+    assert.equal(loadKit(meets.n, root).interview_on, null);
+  });
+});
+
+test('every question says why, what I do without an answer, and ends in a button or a box', async () => {
+  for (const q of await open()) {
+    assert.ok(q.what && q.why && q.otherwise && (q.choices.length || q.words), q.id);
+    assert.doesNotMatch(`${q.what} ${q.why} ${q.otherwise}`, /undefined|null|—|!/, q.id);
+  }
+});
+
+test('after five quiet days I ask once whether to look wider, with what I counted, and an answer can be taken back', async (t) => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'wider-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const put = (name, text) => { mkdirSync(path.dirname(path.join(folder, name)), { recursive: true }); writeFileSync(path.join(folder, name), text); };
+  const portals = () => readFileSync(path.join(folder, 'portals.yml'), 'utf8');
+  const [ago, day] = [(days) => new Date(Date.now() - days * 86_400_000).toISOString(), (days) => localToday(new Date(Date.now() - days * 86_400_000))];
+  const before = 'title_filter:\n  positive:\n    - Backend\n  negative:\n    - Manager\nlocation_filter:\n  allow:\n    - Bengaluru\ntracked_companies:\n  - name: Mine\n    careers_url: https://jobs.lever.co/mine\n    enabled: true\n';
+  put('portals.yml', before);
+  put('config/profile.yml', 'location:\n  country: India\n  city: Bengaluru\n');
+  put('data/first-meeting.json', JSON.stringify({ done: ago(9) }));
+  put('data/morning.json', JSON.stringify({ at: ago(0), looked_at: ago(0) }));
+  const row = (title, company, place = 'Bengaluru, India', when = day(2)) => ['https://x.example', when, 'x', title, company, 'skipped_title', place].join('\t');
+  put('data/scan-history.tsv', ['url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation', row('Software Engineer', 'A'), row('Software Engineer', 'A'), row('Senior Software Engineer', 'B'), row('Software Engineer II', 'C'), row('Software Engineer Manager', 'D'), row('Software Engineer', 'E', 'Berlin'), row('Software Engineer', 'F', 'Bengaluru', day(30))].join('\n'));
+  const weak = { id: 'w', ids: ['w'], company: 'Weak Co', title: 'Backend Engineer', view: 'weak', score: 3.2, foundAt: ago(1), read: null };
+  const ask = (jobs = [weak]) => openQuestions({ applications: [], jobs }, folder).find((q) => q.kind === 'wider');
+  const q = ask();
+  assert.match(q.why, /no new job with 4\.0 or more for five days\. In the last two weeks I skipped 3 posts in your places for “Software Engineer”.* I also know 40 more companies/);
+  assert.equal(ask([weak, { ...weak, id: 'b', view: 'best', score: 4.3, foundAt: ago(2) }]), undefined, 'a good job two days ago is no quiet spell');
+  put('data/morning.json', JSON.stringify({ at: ago(4), looked_at: ago(4) }));
+  assert.equal(ask(), undefined, 'nothing found means nothing when I have not looked');
+  put('data/morning.json', JSON.stringify({ at: ago(0), looked_at: ago(0) }));
+
+  for (let days = 0; !questionsNow({ applications: [], jobs: [weak] }, folder, day(-days)).waiting.some(({ id }) => id === 'wider'); days += 1) assert.ok(days < 60);
+  await answerQuestion('wider', { value: 'companies' }, folder);
+  assert.equal(new Set(portals().match(/(?<=^ {2}- name: ).+/gm)).size, 41);
+  await takeBack('wider', folder);
+  assert.equal(portals(), before);
+  await answerQuestion('wider', { value: 'title' }, folder);
+  assert.match(portals(), /positive:\n +- "Backend"\n +- "Software Engineer"\n/);
+  await answerQuestion('wider', { value: 'no' }, folder);
+  assert.doesNotMatch(portals(), /Software Engineer/);
+});
+
+test('what they answer about their work is kept, can be changed, and is one answer however often they press', async () => {
+  const story = `Orders were saved twice when people pressed twice. ${'I found it in the logs. '.repeat(40)}`.trim();
+  const said = (answer) => keepTalk([{ question: 'What broke at the shop?', answer }], root);
+  await said('The till');
+  await said(story);
+  assert.equal(file('article-digest.md').split('What broke at the shop?').length, 2);
+  assert.ok(file('article-digest.md').includes(story), 'the whole of it');
+  const { id } = told(root).answers.find(({ what }) => what === 'What broke at the shop?');
+  await takeBack(id, root);
+  assert.doesNotMatch(file('article-digest.md'), /What broke at the shop/);
+});

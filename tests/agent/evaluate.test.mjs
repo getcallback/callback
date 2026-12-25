@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+const root = mkdtempSync(path.join(os.tmpdir(), 'callback-record-'));
+process.env.CALLBACK_ROOT = root;
+const { makeDemo } = await import('../../agent/demo.mjs');
+const { checkEvaluation, recordJob, recordTalk, reportMarkdown, saveReport, talksOfInput, workAuth } = await import('../../agent/evaluate.mjs');
+const { loadApplications } = await import('../../agent/applications.mjs');
+const { loadJobs } = await import('../../agent/jobs.mjs');
+const { loadKit } = await import('../../agent/kits.mjs');
+test.after(() => rmSync(root, { recursive: true, force: true }));
+
+test('a job applied to without the agent becomes an application with its post kept', async () => {
+  await makeDemo(root, { pdfs: false });
+  const job = loadJobs(root).find((entry) => entry.company === 'Lumen Labs');
+  const n = await recordJob({ job, post: 'We need an engineer who has built assistants before. '.repeat(5) }, root);
+  const made = loadApplications(root).find((entry) => entry.company === 'Lumen Labs');
+  assert.deepEqual([made.n, made.status, made.job_id, made.score], [String(Number(n)), 'Evaluated', job.id, job.score]);
+  const report = readFileSync(path.join(root, 'reports', readdirSync(path.join(root, 'reports')).find((file) => file.startsWith(n))), 'utf8');
+  assert.match(report, /\*\*URL:\*\* https:\/\/jobs\.example\.com/);
+  assert.match(report, /## Job Description \(archived verbatim\)\n\nWe need an engineer/);
+  assert.equal(loadJobs(root).find((entry) => entry.company === 'Lumen Labs').tracked.report, String(Number(n)));
+});
+
+test('a company I never heard of becomes an application from its name and a title, once', async () => {
+  const n = await recordTalk({ company: 'Pebble & Pine', title: 'Backend Engineer' }, root);
+  assert.equal(await recordTalk({ company: 'pebble & pine', title: 'backend engineer' }, root), n);
+  const [made, ...more] = loadApplications(root).filter((entry) => entry.company === 'Pebble & Pine');
+  assert.deepEqual([made.n, made.title, made.status, made.url, made.score, more], [n, 'Backend Engineer', 'Applied', '', null, []]);
+});
+
+test('a job studied again keeps its number, its place in the tracker and how far it got', async () => {
+  const applied = loadApplications(root).find((entry) => entry.status === 'Applied' && loadKit(entry.n, root)?.evaluation);
+  const job = loadJobs(root).find((entry) => entry.id === applied.job_id);
+  const { evaluation, research } = loadKit(applied.n, root);
+  const before = loadApplications(root).length;
+  const n = await saveReport({ job, evaluation: { ...evaluation, score: 3.1 }, research, post: 'The post, read again.', number: job.tracked.report }, root);
+  const again = loadApplications(root).find((entry) => entry.n === applied.n);
+  assert.equal(String(Number(n)), applied.n);
+  assert.equal(loadApplications(root).length, before);
+  assert.deepEqual([again.status, again.score, again.date], ['Applied', 3.1, applied.date]);
+});
+
+test('a job the research found closed is never a plain yes, and every problem comes back at once', () => {
+  const five = { work: 5, skills: 5, level: 5, place: 5, company: 5 };
+  const data = { needs: [{ need: 'Go', quote: 'you know Go', proof: 'Built 3 services' }], dealbreakers: [], fit: five, decision: 'Apply', closes_on: null, where: { quote: null, permission_quote: null }, legitimacy: { tier: 'High Confidence', doubt: null } };
+  const given = { post: 'You know Go.', about: 'Built 3 services in Go' };
+  assert.equal(checkEvaluation(data, given), null);
+  for (const tier of ['High Confidence', 'Proceed with Caution']) assert.match(checkEvaluation({ ...data, legitimacy: { tier, doubt: { about: 'closed', what: 'Their careers page no longer lists it.' } } }, given), /names a doubt/);
+  assert.match(checkEvaluation({ ...data, closes_on: 'soon', fit: { ...five, work: 1 } }, given), /YYYY-MM-DD.*under 4\.0/s);
+});
+
+test('a study that talks about its own request is sent back, and the same words about their work are not', () => {
+  const study = { verdict: 'Apply.', gaps: [], strengths: [], level_plan: 'Yours.', pay: { market: 'I found no figures.', ask: 'Ask for 30 lakh.' }, legitimacy: { signals: ['I opened the post on 24 December.'], doubt: null }, risks: [], ask_first: [] };
+  assert.equal(talksOfInput(study), null);
+  for (const words of ['The research is empty.', 'There was no pay research to compare with.', 'Our program saw no closing notice.']) assert.match(talksOfInput({ ...study, risks: [words] }), /your own request/);
+  assert.equal(talksOfInput({ ...study, gaps: [{ gap: 'Papers', answer: 'Show the research you led and the research team you built.' }] }), null);
+});
+
+test('every amount in a study is one it was given, and what to ask for stays near what the post pays', () => {
+  const five = { work: 5, skills: 5, level: 5, place: 5, company: 5 };
+  const study = (pay) => ({ needs: [], dealbreakers: [], fit: five, decision: 'Apply', closes_on: null, where: { quote: null, permission_quote: null, countries: ['India'] }, legitimacy: { tier: 'High Confidence', doubt: null }, pay: { stated: null, market: 'Not known.', ask: 'Ask for their budget.', more: null, ...pay } });
+  const given = { post: 'We pay ₹30 to 40 lakh, fixed.', about: 'Target: ₹65 LPA. Never ₹3 crore.', found: 'People there report ₹35L to ₹50L.' };
+  assert.equal(checkEvaluation(study({ stated: '₹30 to 40 lakh fixed', market: 'Others report ₹35 to 50 lakh.', ask: 'Ask for ₹50 lakh.' }), given), null, 'a comma less is the same amount');
+  assert.match(checkEvaluation(study({ stated: '₹35 to 50 lakh' }), given), /`stated` says ₹35 to 50 lakh/, 'pay from the research is not in the post');
+  assert.match(checkEvaluation(study({ stated: '₹30 to 40 lakh', ask: 'Ask for ₹65 lakh.' }), given), /more than one and a half times the most the post pays/);
+  assert.match(checkEvaluation(study({ market: 'About ₹4.5 crore.' }), given), /`market` says ₹4\.5 crore/);
+});
+
+test('permission to work comes from their country and the post, by the rule Callback uses', () => {
+  const mine = { authorized_in: ['India'], needs_sponsorship: false };
+  const at = (countries, permission = null) => workAuth({ countries, permission }, mine);
+  assert.deepEqual([at(['India', 'Singapore']), at([]), at(['Germany']), at(['Germany'], 'offered'), at(['The USA'], 'refused')], ['not_needed', 'not_needed', 'unstated', 'sponsors', 'no_sponsorship']);
+  assert.equal(at(['india'], 'refused'), 'not_needed');
+  assert.equal(workAuth({ countries: ['US'], permission: 'refused' }, { authorized_in: ['United States'] }), 'not_needed');
+  assert.equal(workAuth({ countries: ['India'] }, {}), 'unstated');
+  const card = { authorized_in: ['Germany'], needs_visa_in: ['Germany'] };
+  assert.deepEqual([workAuth({ countries: ['Germany'] }, card), workAuth({ countries: ['Germany'], permission: 'refused' }, card)], ['unstated', 'no_sponsorship'], 'a permit that goes with the employer has to be sponsored again');
+  assert.equal(workAuth({ countries: [] }, { ...card, country: 'Germany' }), 'unstated', 'a remote job that names no country is done from where they live');
+});
+
+test('the report says what the post says about the place and the visa', () => {
+  const entry = loadApplications(root).find((a) => loadKit(a.n, root)?.evaluation);
+  const { evaluation, research } = loadKit(entry.n, root);
+  const report = reportMarkdown({ job: { company: 'A', title: 'B', url: 'https://a.example', place: 'Berlin, DE' }, research, post: 'x', evaluation: { ...evaluation, work_auth: 'no_sponsorship', where: { quote: 'On site in Berlin', countries: ['Germany'], permission: 'refused', permission_quote: 'We do not sponsor visas' } } });
+  assert.match(report, /\*\*Work Auth:\*\* ⛔ No sponsorship \("We do not sponsor visas"\)/);
+  assert.match(report, /\nwork_auth: no_sponsorship\n/);
+  assert.match(report, /\nposting_location: On site in Berlin\n/);
+  assert.match(report, /hard_stops:\n {2}- 'No sponsorship: "We do not sponsor visas"'/);
+});

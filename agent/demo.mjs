@@ -1,0 +1,397 @@
+#!/usr/bin/env node
+/**
+ * Fills a new, empty folder with a made-up engineer and made-up jobs, so the app can be shown to
+ * anyone without showing them anything real:
+ *
+ *   node agent/demo.mjs ~/callback-demo
+ *   CALLBACK_ROOT=~/callback-demo npm --prefix web run dev
+ *
+ * Every name, company, figure and link in it is invented.
+ */
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { validateFlags } from '../engine/lib/cli-flags.mjs';
+import { isMainModule } from '../engine/lib/is-main-module.mjs';
+import { answersFor, notesFor, readForm } from '../web/src/lib/you/start.mjs';
+import { ownerKey, saveOwners } from './boards.mjs';
+import { companyFile } from './companies.mjs';
+import { jobId, savePost, saveRead } from './job-reads.mjs';
+import { saveKit, whereFound } from './kits.mjs';
+import { fitScore } from './score.mjs';
+
+const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const daysAgo = (n) => new Date(Date.now() - n * 86_400_000).toLocaleDateString('en-CA');
+
+const FORM = {
+  name: 'Tara Quill', email: 'tara@example.com', github: '', linkedin: 'linkedin.com/in/example', portfolio: 'https://tara.example.com', country: 'India', cities: ['Bengaluru'], remote: true, timezone: 'Asia/Kolkata',
+  tracks: ['ai', 'research'], years: 5, goal: '₹55 lakh fixed', floor: '₹42 lakh fixed',
+  rules: ['No IT services or outsourcing companies', 'No regular night shifts', 'No job where a PhD is required', 'No job that needs a move to another country'],
+};
+
+const CV = `# CV -- Tara Quill
+
+**Location:** Bengaluru, India
+**Email:** tara@example.com
+**LinkedIn:** linkedin.com/in/example
+**Portfolio:** https://tara.example.com
+
+## Professional Summary
+
+AI engineer with 5 years of building search and document tools that people use at work every day. Strongest at retrieval, evaluation and getting a model from a notebook to a service that stays up.
+
+## Work Experience
+
+### Kitebird Labs -- Bengaluru
+
+**Senior AI Engineer**
+Mar 2024 - Now
+
+- Built **the assistant that answers questions over 2.4 million insurance claims**, used by **310 adjusters every week**: it finds the pages that matter, writes a short answer and links each sentence to the line it came from
+- Cut **wrong answers from 14% to 3%** with a hybrid search index, **a reranker trained on 9,000 pairs that adjusters had judged**, and a rule that an answer must quote its source or not be given
+- Wrote **the evaluation set of 1,800 real questions** that every release is now measured against, with two adjusters agreeing on each right answer, so a change that makes search worse is caught **before it ships**
+- Brought **the slowest answers down from 11 seconds to 3** by caching search results, reranking 40 passages instead of 200 and streaming the reply, with no loss on the evaluation set
+- **Halved the cost of each answer** by sending easy questions to a smaller model, and passing a question up when the small model's answer and its source do not agree
+- Moved all 2.4 million claims to a new search index **with no downtime**, by filling it beside the old one and sending both the same questions until **their answers matched for two weeks**
+- Built **the screen where adjusters mark a wrong answer**, which now feeds **200 new test questions a month** and shows the team which kinds of claim still need work
+- Runs the on-call rota for the service with two other engineers, and wrote the guide that took **the usual outage from 50 minutes to 12**
+
+### Fernway Systems -- Pune
+
+**Machine Learning Engineer**
+Jul 2021 - Feb 2024
+
+- Built **the model that reads scanned invoices in 6 languages**, replacing manual entry for **40 finance teams**, with a queue that sends a person only the fields the model is unsure about
+- Raised **field accuracy from 88% to 97%** by fine-tuning on 25,000 corrected invoices, picked from the suppliers, languages and page layouts that the model of the day got wrong most often
+- Moved training from one laptop to a scheduled pipeline, so **a new model ships every week instead of every quarter**, and only when it beats the last one on the same 2,000 invoices
+- Wrote the service that serves the model to **9 internal products, at 300 pages a minute on two machines**, with a queue that holds the work when one of them restarts, so no page is ever lost
+- Taught **6 backend engineers** to read an evaluation report, so they could release without waiting for the team
+
+### Example Institute of Technology -- Pune
+
+**Research Intern**
+Jan 2021 - Jun 2021
+
+- Measured how 5 table-reading models fail on photographed receipts, and published the 4,000 labelled pictures
+- Showed that straightening the picture first fixed a third of the mistakes, with no new model
+
+## Projects
+
+- **Second Reader** (Open Source) -- A command line tool, with **640 stars**, that checks whether an answer is backed by the text it quotes. It reads the two side by side and names each sentence that has nothing behind it
+- **Ledgerlark** (Open Source) -- A small Python library that finds and explains mistakes in extracted tables, such as a total that does not add up or a row that slipped into the wrong column, and shows the cell on the page where it began
+- **Quiet Hours** (Side Project) -- A paging tool that groups alerts, used by **3 teams at Kitebird Labs**
+- **Tide Tables** (Side Project) -- A site that reads **70 years of scanned harbour records** and draws the tides, built in two weekends
+
+## Publications & Talks
+
+- "Quote or stay quiet: answers people can check", talk at a Python meetup in Bengaluru, 2025
+- "What receipts teach a table model", workshop paper, 2021
+
+## Certifications
+
+- Example Cloud Practitioner
+
+## Education
+
+- B.Tech in Computer Science, Example Institute of Technology (2021)
+
+## Skills
+
+- **Search:** Hybrid search, reranking, embeddings, pgvector, Elasticsearch
+- **Language models:** RAG, LLM evaluation, fine-tuning, prompt design, LangChain
+- **Machine learning:** PyTorch, Hugging Face, OCR, document layout, scikit-learn
+- **Services:** Python, FastAPI, PostgreSQL, Redis, Celery
+- **Running them:** Docker, AWS, GitHub Actions, Grafana
+`;
+
+
+const VOICE = '# How they write\n\nShort sentences. Plain words. Says what was built, for whom, and what changed. Never excited, never passionate.\n';
+
+// company, title, city, workplace, office days, years, pay, days ago, fit [work, skills, level, place, company], what they would do, the best reason, the worry, what is missing
+const JOBS = [
+  ['Lumen Labs', 'Senior AI Engineer, Claims', null, 'remote', null, 4, '₹55 to 70 lakh fixed', 2, [5, 5, 5, 5, 4.5], 'Build the assistant that settles simple insurance claims without a person.', 'You already built this kind of assistant, on 2.4 million claims.', 'They want one quarter in three spent on call.', ['Kafka or streaming data']],
+  ['Quillstack', 'AI Engineer, Search', 'Bengaluru', 'hybrid', 2, 4, null, 5, [5, 4.5, 5, 4.5, 5], 'Own search and ranking for a writing tool with a small team.', 'Your reranker work is exactly what the first project needs.', 'Pay is not stated. Ask before the first call.', ['A/B tests on live traffic']],
+  ['Hollis Voice', 'Applied AI Engineer', null, 'remote', null, 3, '$70,000 to 95,000', 1, [4.5, 4, 5, 5, 4], 'Turn phone calls into notes a clinic can trust.', 'Your evaluation work is what a clinic will ask about first.', 'It is all speech, which you have not worked on.', ['Voice or speech work', 'Kubernetes in production']],
+  ['Oakline Health', 'Machine Learning Engineer', 'Bengaluru', 'hybrid', 3, 5, '₹48 to 60 lakh', 3, [4.5, 4.5, 5, 4.5, 4], 'Read lab reports from 200 hospitals into one format.', 'It is your invoice work again, where a mistake matters more.', 'Three days a week in the office.', ['Kubernetes']],
+  ['Orrery Science', 'Research Engineer, Evaluation', null, 'remote', null, 4, null, 8, [5, 4, 4.5, 5, 4.5], 'Design the tests that decide whether a science model ships.', 'You wrote a 1,800 question evaluation set from nothing.', 'They would like published papers. You have one, from a workshop.', ['Published research', 'Reinforcement learning']],
+  ['Redthread Legal', 'Senior Machine Learning Engineer', 'Bengaluru', 'hybrid', 2, 5, null, 11, [4.5, 4.5, 4.5, 4.5, 4], 'Find the clause that matters in a contract of 300 pages.', 'Answers that quote their source is the whole product here.', 'A small company with 14 months of money.', ['Spark or another large-scale data tool']],
+  ['Saltmarsh', 'AI Engineer, Fraud', 'Bengaluru', 'hybrid', 3, 4, '₹50 lakh', 4, [4, 4, 4.5, 4.5, 4], 'Catch account takeovers for a small bank.', 'Clear pay, a clear team and a problem that stays interesting.', 'Fraud data is mostly tables, not documents.', ['Kafka or streaming data', 'A/B testing of models']],
+  ['Pinwheel Data', 'LLM Engineer', null, 'remote', null, 3, null, 6, [4.5, 4, 4.5, 4, 3.5], 'Let people ask a warehouse questions in plain English.', 'A small team that ships every week, like yours.', '"Remote" with no country given. Ask if India is fine.', ['Snowflake or Databricks', 'Spark on large data']],
+  ['Mosslight', 'Founding AI Engineer', 'Bengaluru', 'office', 5, 4, '₹40 to 55 lakh and equity', 9, [4.5, 4, 4, 3, 4], 'First AI hire at a company that plans gardens.', 'You would choose everything, from the model to the tests.', 'Five days a week in the office.', ['Frontend work in React and TypeScript']],
+  ['Kestrel Maps', 'Machine Learning Engineer, Places', null, 'remote', null, 4, null, 14, [4, 4, 4.5, 5, 3.5], 'Decide which of two shop addresses is the real one.', 'Your clean-up work on invoices carries over.', 'The team is mostly in Lisbon, so mornings are quiet and evenings are not.', ['Spark at scale']],
+  ['Paperlantern', 'AI Engineer, Agents', null, 'remote', null, 3, '₹45 to 58 lakh', 7, [4.5, 4, 5, 5, 3.5], 'Build agents that file paperwork for small shops.', 'You know what breaks when a model fills in a form.', 'No evaluation work exists yet, so you would start it.', ['Kubernetes', 'TypeScript']],
+  ['Northpier', 'Senior Applied Scientist', 'Bengaluru', 'hybrid', 2, 5, null, 20, [4, 3.5, 4, 4.5, 4], 'Forecast what a port will need next week.', 'A calm, senior team with real data.', 'Forecasting is new to you.', ['Time series forecasting', 'Spark']],
+  // Stretch: they ask for more years.
+  ['Vantage Loom', 'Staff AI Engineer', null, 'remote', null, 8, '₹90 lakh to 1.1 crore', 3, [5, 4, 3, 5, 4.5], 'Set the direction for AI across four product teams.', 'The work is yours already. Only the title is bigger.', 'They ask for 8 years. You have 5.', ['8 years of experience', 'Leading other engineers', 'Kubernetes', 'Spark']],
+  ['Corvid Search', 'Principal Engineer, Retrieval', 'Bengaluru', 'hybrid', 2, 10, null, 12, [5, 4.5, 2.5, 4.5, 4.5], 'Own the search engine a million people use.', 'Nobody here writes about retrieval better than your side projects do.', 'They ask for 10 years. Apply only with an introduction.', ['10 years of experience', 'Distributed systems at that scale', 'Kafka']],
+  // Check first.
+  ['Larkspur Learning', 'AI Engineer', 'Bengaluru', 'hybrid', 3, 3, null, 71, [4, 4, 4.5, 4.5, 3.5], 'Mark homework and explain the marks.', 'You would see children use it in week one.', 'It has been open for 71 days. Ask if it still is.', ['A/B testing', 'React'], { ageDays: 71 }],
+  ['Wickerwork', 'GenAI Engineer', 'Pune', 'hybrid', 2, 4, null, 10, [4, 4, 4.5, 3, 3.5], 'Build a helpdesk assistant for furniture makers.', 'A clean first project with a known end.', 'I found it on a job board, not on their own page.', ['Azure'], { employerPage: false }],
+  ['A stealth startup', 'Founding ML Engineer', null, 'remote', null, 3, null, 6, [4, 3.5, 4, 4, 2.5], 'Not described. "Something big in AI".', 'It could be anything, including good.', 'They do not say who they are.', [], { employerNamed: false }],
+  // Likely fake.
+  ['Global Talent Bridge', 'Remote AI Specialist', null, 'remote', null, 1, '₹1 crore', 1, [3, 3.5, 2, 4, 1], 'Unclear. The post talks about pay and little else.', 'Nothing here is worth your time.', 'They ask you to pay for training first.', [], { asksForMoney: 'A refundable fee of ₹9,500 confirms your seat', employerPage: false }],
+  ['QuickHire AI', 'AI Engineer (Urgent)', 'Bengaluru', 'office', 5, 2, null, 2, [3, 4, 3, 3, 1], 'Unclear. It names no team and no product.', 'Nothing here is worth your time.', 'They want your details over WhatsApp.', [], { offPlatformContact: 'Send your CV on WhatsApp to apply today', employerPage: false }],
+  // Closed.
+  ['Tidewell', 'Senior AI Engineer', null, 'remote', null, 5, null, 33, [4.5, 4.5, 5, 5, 4], 'Answer questions about water networks.', 'It was a strong match.', 'It closed last week.', [], { closed: 'Their own page says the job is no longer open' }],
+  ['Glasshouse Security', 'ML Engineer, Detection', 'Bengaluru', 'hybrid', 3, 4, null, 40, [4, 3.5, 4.5, 4.5, 4], 'Spot odd logins.', 'It was a good match.', 'It closed before you could apply.', [], { closed: 'Their own page says the job is no longer open' }],
+  // Weaker.
+  ['Nimbus Freight', 'Data Scientist, Pricing', 'Bengaluru', 'office', 5, 4, '₹32 lakh', 5, [2.5, 3, 4, 2.5, 3], 'Set lorry prices from last year\'s trips.', 'Good people and clear hours.', 'The pay is lower than you want, and it is not AI work.', ['Pricing models', 'Spark'], {}],
+  ['Umbra Games', 'Machine Learning Engineer', null, 'remote', null, 4, null, 13, [2.5, 2.5, 4, 4.5, 3], 'Match players of the same skill.', 'Remote, with a team that finishes at six.', 'Little of it uses language models.', ['C++', 'Low-latency serving'], {}],
+  ['Stillwater Energy', 'AI Consultant', 'Bengaluru', 'hybrid', 4, 5, null, 16, [2.5, 3.5, 3.5, 3, 2], 'Advise power companies on AI.', 'You would meet a lot of people.', 'It is slides more than building.', ['Client presentations'], {}],
+  ['Brindle', 'AI Product Engineer', 'Bengaluru', 'hybrid', 2, 4, '₹50 to 62 lakh', 18, [4.5, 4, 5, 4.5, 4], 'Own one feature from sketch to release.', 'You like seeing people use what you made.', 'Half the week is frontend.', ['React', 'TypeScript'], {}],
+];
+
+// company, status, what the user has: "ready" has a CV, letter and answers; "sent" has the same and went out.
+const APPLICATIONS = [
+  ['Quillstack', 'Evaluated', 1], ['Oakline Health', 'Interview', 12], ['Redthread Legal', 'Responded', 9], ['Saltmarsh', 'Applied', 3],
+  ['Kestrel Maps', 'Applied', 10], ['Northpier', 'Rejected', 17], ['Brindle', 'Offer', 15], ['Orrery Science', 'Evaluated', 2],
+  ['Paperlantern', 'Assessment', 8],
+];
+const PREPARED = new Set(['Quillstack', 'Oakline Health', 'Redthread Legal', 'Saltmarsh', 'Kestrel Maps', 'Brindle', 'Northpier', 'Paperlantern']);
+
+// What Tara can say about each thing she has not done.
+const HONEST = {
+  'Kafka or streaming data': "You have not run Kafka. Talk about streaming each reply as it is written, and how you found what was slowing it down.",
+  'A/B tests on live traffic': 'You compare releases on 1,800 fixed questions instead. Say what a live test would show you that those cannot.',
+  'A/B testing of models': 'You compare releases on 1,800 fixed questions instead. Say what a live test would show you that those cannot.',
+  'Voice or speech work': 'You have only worked with text. Show how you would score a transcript, because that part is the same.',
+  Kubernetes: "Someone else ran the cluster at Kitebird Labs. Say what you did on call, and that you would need a week with their setup.",
+  'Kubernetes in production': "Someone else ran the cluster at Kitebird Labs. Say what you did on call, and that you would need a week with their setup.",
+  'Published research': 'You have one workshop paper, on tables. Offer to walk them through the evaluation set, which is closer to their work.',
+  React: 'You built one screen, where adjusters mark a wrong answer. Bring it, and say a designer drew it.',
+};
+
+const slugOf = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+export function jobFrom([company, title, city, workplace, office, years, pay, ago, [work, skills, level, place, employer], summary, reason, worry, missing, odd = {}], i) {
+  const url = `https://jobs.example.com/${slugOf(company)}/${1000 + i}`;
+  const placeName = city ?? 'Remote, India';
+  const post = `${title}\n${company}, ${placeName}\n\n${summary}\n\nWhat you will do\n- ${summary}\n- Decide how we measure whether it works, and keep measuring\n- Work with the people who use it every week\n\nWhat we are looking for\n- ${years}+ years of building software\n- Python, and a service you kept running\n- Experience with language models or search\n${missing.filter((gap) => !/years/.test(gap)).map((gap) => `- Nice to have: ${gap}`).join('\n')}\n\n${pay ? `Pay: ${pay}\n` : ''}${odd.asksForMoney ?? ''}${odd.offPlatformContact ?? ''}`;
+  const read = {
+    company, title, summary, employer_type: 'startup', open_to_them: /^Remote with no/.test(worry) || /no country/.test(worry) ? 'unclear' : 'yes', workplace, office_days: office, city, min_years: years, pay, pay_below_floor: /lower than you want/.test(worry), closes_on: null,
+    must_have: [...(years > FORM.years ? [] : [`${years}+ years`]), 'Python', 'Language models or search'], missing, ask_first: [pay ? 'How is the team set up?' : 'What is the pay range?', office === null ? 'Which hours do you share with the team?' : 'Are the office days fixed?'],
+    dealbreakers: [], fit: { work, skills, level, place, company: employer }, top_reason: reason, top_worry: worry,
+    employer_named: odd.employerNamed ?? true, asks_for_money: odd.asksForMoney ?? null, off_platform_contact: odd.offPlatformContact ?? null,
+  };
+  return { id: jobId(url), url, company, title, place: placeName, posted: daysAgo(ago), at: new Date(Date.now() - (i % 3) * 36_000_000).toISOString(), state: odd.closed ? 'closed' : 'read', read, score: fitScore(read), post, theirs: odd.employerPage ?? true, ...(odd.closed && { trust: { verdict: 'closed', reasons: [odd.closed] } }) };
+}
+
+export function evaluationOf(job) {
+  const { read } = job;
+  return {
+    fit_why: Object.fromEntries(Object.keys(read.fit).map((part) => [part, read.top_worry])), fit: read.fit, dealbreakers: [], pay_below_floor: false, decision: job.score >= 4 ? 'Apply' : 'Consider', score: job.score,
+    verdict: `${read.top_reason} ${read.top_worry}`, archetype: 'AI Engineer',
+    role: { domain: read.summary, function: 'Builds and runs the service', seniority: 'Senior, on their own ladder', team: 'Five to eight people', place: job.place }, where: { quote: job.place, countries: ['India'], permission: null, permission_quote: null }, work_auth: 'not_needed', checked: { on: daysAgo(1), open_on: daysAgo(1), own_page: true },
+    needs: [
+      { need: `${read.min_years}+ years of building software`, quote: `${read.min_years}+ years of building software`, importance: 'must', match: read.min_years > FORM.years ? 'partial' : 'strong', proof: '5 years, at Kitebird Labs and Fernway Systems' },
+      { need: 'Python and a service in production', quote: 'Python, and a service you kept running', importance: 'must', match: 'strong', proof: 'The claims assistant, used by 310 adjusters every week' },
+      { need: 'Language models or search', quote: 'Experience with language models or search', importance: 'should', match: 'strong', proof: 'Cut wrong answers from 14% to 3% with hybrid search and a reranker' },
+      ...read.missing.map((gap) => ({ need: gap, quote: '', importance: 'nice', match: 'none', proof: null })),
+    ],
+    strengths: [read.top_reason, 'An assistant 310 people use every week', 'An evaluation set of 1,800 real questions'], gaps: read.missing.map((gap) => ({ gap, answer: HONEST[gap] ?? `You have not used it at work. Ask how much of the job it is before you spend time learning it.` })),
+    level_plan: 'Apply as a senior engineer. Talk first about the claims assistant and the two people you share on-call with.', pay: { stated: read.pay, market: '', ask: FORM.goal }, cv_plan: ['Open with the claims assistant', 'Put the evaluation set second', 'Keep the invoice work shorter than the claims work'],
+    interview: { rounds: ['A call with the hiring manager', 'One system design session on search', 'A review of something you built', 'Meeting the team'],
+      questions: [
+        { question: 'How did you know the claims assistant was good enough to ship?', why: 'They want someone who measures before they argue.', use: 'The 1,800 question set, and the drop from 14% wrong answers to 3%.' },
+        { question: 'Tell me about a time it broke.', why: 'They are hiring someone who will be on call.', use: 'A night on call, which alarm woke you, and what you changed so that it would not happen again.' },
+        { question: 'When would you not use a language model here?', why: 'It shows whether you start from the tool or from the problem.', use: 'Sending easy questions to a smaller model, and what the invoice model did without one.' },
+      ] },
+    legitimacy: { tier: 'High Confidence', signals: ['The post is specific about the work and the team.', 'Their own site and public pages describe the same product.'], doubt: null }, risks: ['A small team, so one person leaving would change the job.'], ask_first: read.ask_first,
+    keywords: ['Python', 'LLM', 'RAG', 'search', 'reranking', 'evaluation', 'FastAPI', 'PostgreSQL'],
+  };
+}
+
+const researchOf = (job) => ({
+  what_they_do: [{ fact: `${job.company} is a made-up company for this demo.`, source: 'https://example.com' }], stage: [{ fact: 'About 60 people.', source: 'https://example.com/about', figures: [{ quote: 'We are about 60 people.', whose: null }] }], india: [{ fact: 'Hires in India.', source: 'https://example.com/careers' }],
+  ai_work: [{ fact: job.read.summary, source: 'https://example.com/blog' }], pay: [], interviews: [{ fact: 'Four rounds over two weeks.', source: 'https://example.com/careers' }], good_signs: [{ fact: 'The team writes about its mistakes.', source: 'https://example.com/blog' }], warnings: [], role_seen_elsewhere: [],
+});
+
+// One letter for each prepared job, so two read side by side are two letters.
+const LETTERS = {
+  Quillstack: `Every week 310 insurance adjusters search 2.4 million claims with the assistant I built at Kitebird Labs. They taught it to rank: they judged 9,000 pairs of passages, and I trained a reranker on what they said.
+
+It had to be quick as well. The slowest answers took 11 seconds. I cached search results, reranked 40 passages where it had been 200 and streamed the reply, and now they take 3.
+
+Later I moved every claim to a new index while people kept working. The old one and the new one got the same questions for two weeks, and I switched over when their answers matched.
+
+Search and ranking belong to a small team at Quillstack. I can show them how the judging was set up and how we knew a change was safe.`,
+  'Oakline Health': `40 finance teams no longer type in invoices by hand. The model I built at Fernway Systems reads the scans, in 6 languages, and gives a person only the fields it is unsure of.
+
+It started at 88% of fields right. I went looking for the suppliers, languages and page layouts it got wrong most often, fine-tuned it on 25,000 corrected invoices picked from those, and it reached 97%. There is a new model every week, and it is used only if it beats the last one.
+
+You have lab reports from 200 hospitals and want one format. I would begin with the hospitals whose layout fails most, and agree with a clinician on what counts as a right reading.`,
+  'Redthread Legal': `The assistant I built at Kitebird Labs follows one strict rule: quote the source, or give no answer. With that rule, a hybrid index and a reranker, its wrong answers went from 14% to 3%.
+
+I also wrote Second Reader, an open source tool that checks the same thing from outside. It puts an answer next to the text it quotes and names each sentence that nothing backs. It has 640 stars, and I gave a talk about the idea in Bengaluru.
+
+Your readers have 300 pages and need the clause that matters. When it is not there, they need to be told that too.`,
+  Saltmarsh: `I write the test before I touch the model. At Kitebird Labs that meant 1,800 real questions, with two adjusters agreeing on each right answer. A change that makes the assistant worse is caught there. The screen where people mark a wrong answer adds 200 questions a month.
+
+At Saltmarsh I would want the same thing early: past takeovers, checked by the people who handled them, and a count of the honest customers we stopped by mistake.
+
+I also run the on-call rota for our service with two other engineers. A usual outage took 50 minutes. I wrote the guide that brought it to 12.`,
+  'Kestrel Maps': `Ledgerlark is a small Python library I wrote for tables that came out wrong, with a total that does not add up or a row that slipped into the next column. It finds the mistake, explains it, and shows the cell on the page where it began.
+
+My model at Fernway Systems reads scanned invoices for 9 internal products, at 300 pages a minute on two machines. When one of them restarts, a queue holds the work and no page is lost.
+
+For two shop addresses I would want three things on the screen: which one is real, how sure we are, and what we saw that says so.`,
+  Northpier: `Tide Tables is a site I built in two weekends. It reads 70 years of scanned harbour records and draws the tides.
+
+At Fernway Systems I moved training from one laptop to a scheduled pipeline. We went from a new model every quarter to one every week, and it goes out only when it beats the last one on the same 2,000 invoices. I also taught 6 backend engineers to read an evaluation report, so they could release without waiting for us.
+
+A port needs next week's numbers every week, and it needs to know which of them to doubt. I would build that part first.`,
+  Brindle: `One screen I built at Kitebird Labs has a single job. An insurance adjuster marks an answer as wrong, and it becomes a test question. We get 200 of those a month, and the team can see which kinds of claim still need work.
+
+I took the assistant behind it from the search index to the on-call guide. 310 adjusters use it every week. Each answer costs half of what it did, because easy questions go to a smaller model.
+
+You want one person to own a feature from sketch to release. I would start by sitting with the people who will use it, and I would have something rough in front of them early.`,
+  Paperlantern: `Our claims assistant at Kitebird Labs knows when to ask for help. A smaller model takes the easy questions, and when its answer and its source do not agree, the question goes up to the bigger one. That halved the cost of each answer.
+
+I did something like it at Fernway Systems, where the model that read invoices left the fields it was unsure about to a person. 40 finance teams use it.
+
+An agent that files a shop's paperwork should know where to stop, and somebody has to measure whether it does. I would write those tests first, from forms that real shops have already filed.`,
+};
+export const letterFor = (job) => LETTERS[job.company] ?? `At Kitebird Labs I built an assistant that answers questions over 2.4 million insurance claims. 310 adjusters use it every week. When we started, 14% of its answers were wrong. It is 3% now, because every answer has to quote its source and every release is measured against 1,800 real questions.
+
+At ${job.company} the job is to ${job.read.summary[0].toLowerCase()}${job.read.summary.slice(1)} I would start with how we measure whether it works.`;
+
+export const answersOf = (job) => [
+  { question: `Why ${job.company}?`, answer: `The job is to ${job.read.summary[0].toLowerCase()}${job.read.summary.slice(1)} I want to do it where the answer has to be right.`, needs_you: false, options: [] },
+  { question: 'What is your notice period?', answer: '', needs_you: true, options: [] },
+  { question: 'How did you hear about us?', answer: '', needs_you: true, options: [] },
+  { question: 'Do you need sponsorship to work in India?', answer: 'No', needs_you: false, options: ['Yes', 'No'] },
+];
+
+/** What has happened since they applied, by company. */
+const daysOn = (days, time) => new Date(`${daysAgo(-days)}T${time}`);
+const call = (days, time, more) => ({ on: daysAgo(-days), at: time, starts: daysOn(days, time).toISOString(), minutes: 45, link: null, round: 'manager', round_name: 'Hiring manager', with: [], notes: [], ...more });
+const SINCE = {
+  'Oakline Health': () => ({ interview: call(4, '15:30', { link: 'https://meet.example.com/oakline-documents', with: ['Jonah Pike'], notes: ['Your camera has to be on.'] }) }),
+  'Redthread Legal': () => ({ replies: [{
+    at: new Date().toISOString(), text: `Hi ${FORM.name.split(' ')[0]},\n\nThank you for applying. Your work on answers that quote their source is close to what we do. Could we talk for 45 minutes on ${daysAgo(-6)} at 11:00? You would meet Priya Lindqvist, who leads the team. Please keep your camera on, and send me your notice period.\n\nBest,\nHarlan`,
+    from: null, kind: 'interview', status: 'Interview', meaning: 'They liked your work on quoted sources and want you to meet the person who leads the team. Confirm the time and tell them your notice period.', quote: 'Could we talk for 45 minutes',
+    interview: call(6, '11:00', { with: ['Priya Lindqvist'], notes: ['Your camera has to be on.'] }), test: null, hear_by: null, asks: ['Confirm the time', 'Send your notice period'], answer: true, clash: null, kept: null,
+  }] }),
+};
+const TASK = {
+  what: 'Build a small service that fills in a tax form from a photo of a receipt, and say how you know it is right.', hand_in: 'link', on: daysAgo(-2), at: '18:00', starts: daysOn(2, '18:00').toISOString(),
+};
+const TASK_PLAN = {
+  win: 'It runs with one command, gets the easy receipts right, and says which fields it is unsure of instead of guessing.',
+  steps: [{ do: 'Write down 12 receipts and the right answer for each', minutes: 45 }, { do: 'Get one receipt from photo to filled form, end to end', minutes: 120 }, { do: 'Mark the fields it is unsure of', minutes: 60 }, { do: 'Run all 12 and note what it gets wrong', minutes: 30 }, { do: 'Run it from a clean copy and write the notes', minutes: 45 }],
+  leave_out: ['A screen to upload from. A command is enough.', 'Training anything of your own.'], ask_first: ['Which tax form should it fill in?', 'May I use a hosted model?'], explain: ['Why you chose those 12 receipts', 'What it does when a photo cannot be read'],
+};
+
+const COMPANIES = [
+  ['Lumen Labs', 'Settles small insurance claims without a person', 'Remote across India', 'Series A, about 60 people', 5, 'Your last two years, at a company that only does this'],
+  ['Quillstack', 'A writing tool for people who write for a living', 'Office in Bengaluru', 'Series B, about 140 people', 5, 'Search is the product, and you are a search person'],
+  ['Orrery Science', 'Tests science models before labs trust them', 'Remote in India', 'Seed, 18 people', 4, 'They care about evaluation more than anyone else on this list'],
+  ['Marrow Works', 'Plans hospital rotas', 'Office in Bengaluru', 'Series A, about 40 people', 4, 'No open job today. They hire in spring'],
+  ['Corvid Search', 'The search box inside other people\'s apps', 'Office in Bengaluru', 'Public, about 900 people', 4, 'Hard to get into without an introduction'],
+];
+const PEOPLE = [
+  ['Imran Vale', 'Quillstack', 'hiring-manager', 'Head of Search'], ['Noor Ashby', 'Quillstack', 'peer', 'Staff Engineer, Search'], ['Devika Rowan', 'Lumen Labs', 'recruiter', 'Talent Partner'],
+  ['Jonah Pike', 'Oakline Health', 'hiring-manager', 'Engineering Manager, Documents'], ['Leela Marsh', 'Corvid Search', 'peer', 'Principal Engineer'],
+];
+
+// The connections the demo engineer exported from LinkedIn.
+const KNOWN = [
+  ['Noor', 'Ashby', 'Quillstack', 'Staff Engineer, Search', '12 Mar 2022'], ['Omar', 'Finch', 'Quillstack', 'Talent Partner', '03 Aug 2025'], ['Sana', 'Birch', 'Saltmarsh Pvt. Ltd.', 'Senior Data Engineer', '19 Jul 2021'],
+  ['Kabir', 'Lowe', 'Oakline Health', 'Software Engineer', '05 Nov 2023'], ['Ines', 'Moor', 'Redthread Legal', 'Head of Product', '22 Jan 2024'], ['Ravi', 'Thorne', 'Kitebird Labs', 'Engineering Manager', '04 Mar 2024'],
+];
+
+/** @param {{ pdfs?: boolean }} options `pdfs` renders the prepared CVs, which needs Chromium and a few seconds each */
+export async function makeDemo(root, { pdfs = true } = {}) {
+  mkdirSync(root, { recursive: true });
+  if (readdirSync(root).length) throw new Error(`${root} is not empty. Give me a new folder, so nothing of yours is touched.`);
+  process.env.CALLBACK_ROOT = root; // the modules below look it up as they load
+  const [{ normalizeAnswers, buildProfile, buildPortals }, { reportMarkdown }, { buildCv, cvFiles }, { firstCv }] = await Promise.all([import('../engine/onboard-write.mjs'), import('./evaluate.mjs'), import('./cv.mjs'), import('./grow.mjs')]);
+  const approved = firstCv(CV);
+  // The page shows its proof in bold, which firstCv leaves out.
+  const bold = new Map([...CV.matchAll(/^- (?:.* -- )?(.*)$/gm)].map(([, line]) => [line.replaceAll('**', ''), line]));
+  for (const job of approved.experience) job.bullets = job.bullets.map((line) => bold.get(line));
+  for (const project of approved.projects) project.description = bold.get(project.description);
+  approved.candidate.title = 'Senior AI Engineer building document assistants people rely on';
+  const put = (name, content) => {
+    mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    writeFileSync(path.join(root, name), typeof content === 'string' ? content : `${JSON.stringify(content, null, 1)}\n`);
+  };
+
+  const { want } = readForm(FORM);
+  const answers = normalizeAnswers({ ...answersFor(want), narrative: { headline: approved.candidate.title, superpowers: ['Makes assistants people trust with real work', 'Measures first: builds the test set before the model', 'Keeps a service up, and knows why it went down'] } });
+  answers.location.authorized_in = ['India'];
+  const { profile, brief } = notesFor(want);
+  put('cv.md', CV);
+  put('voice-dna.md', VOICE);
+  put('config/profile.yml', buildProfile(readFileSync(path.join(CODE_ROOT, 'config', 'profile.example.yml'), 'utf8'), answers));
+  put('portals.yml', buildPortals(readFileSync(path.join(CODE_ROOT, 'templates', 'portals.example.yml'), 'utf8'), answers));
+  put('modes/_profile.md', profile.replace('\n## Dealbreakers', '- **They would happily accept ₹48 lakh fixed.** Never tell an employer that.\n\n## Dealbreakers').replace(/(\*\*Pay not stated\*\*[^\n]+\n)\n- /, '$1- '));
+  put('modes/_brief.md', brief);
+  put('modes/_custom.md', '# House rules\n');
+  put('data/cv-approved.json', approved);
+  put('data/claude-accounts.json', { active: null, accounts: [], shown_as: approved.candidate.email });
+  const pageOf = async (cv, files) => {
+    mkdirSync(path.dirname(files.pdf), { recursive: true });
+    const built = await buildCv(cv, files);
+    if (built.wrong) throw new Error(`The demo CV failed its checks: ${built.wrong}`);
+    return built;
+  };
+  if (pdfs) await pageOf(approved, { json: path.join(root, 'data/cv-approved.json'), html: path.join(root, 'output/approved-cv.html'), pdf: path.join(root, 'output/approved-cv.pdf') });
+  put('data/blacklist.md', `# Company Blacklist\n\n| Company | Since | Scope | Reason |\n|---------|-------|-------|--------|\n| Grindstone Consulting | ${daysAgo(20)} | company | Outsourcing |\n`);
+  put('data/companies.json', COMPANIES.map(([name, what, india, stage, fit, why], i) => ({ id: `demo-${i}`, name, url: `https://${slugOf(name)}.example.com`, what, india, stage, segment: 'Demo', fit, why, watch: '' })));
+  put('data/contacts.tsv', `# name\tcompany\ttype\ttitle\tphone\temail\tlinkedin\ttracker#\tnotes\n${PEOPLE.map(([name, company, type, title]) => [name, company, type, title, '', '', `https://example.com/people/${slugOf(name)}`, '', 'Made up for this demo'].join('\t')).join('\n')}\n`);
+  put('data/Connections.csv', `First Name,Last Name,URL,Company,Position,Connected On\n${KNOWN.map(([first, last, company, title, on]) => [first, last, `https://example.com/people/${slugOf(`${first} ${last}`)}`, company, title, on].map((cell) => `"${cell}"`).join(',')).join('\n')}\n`);
+
+  const jobs = JOBS.map(jobFrom);
+  for (const { post, theirs, ...read } of jobs) {
+    saveRead(read, root);
+    savePost(read.id, post, root);
+  }
+  saveOwners(Object.fromEntries(jobs.filter(({ theirs }) => theirs).map(({ url, company, at }) => [ownerKey(url, company), { linked: true, site: `${slugOf(company)}.example.com`, at }])), root);
+  const passed = jobs.find((job) => job.company === 'Stillwater Energy');
+  put('data/pipeline.md', `# Pipeline — Pending URLs\n\n## Pending\n\n${jobs.map((job) => `- [${job === passed ? 'x' : ' '}] ${job.url} | ${job.company} | ${job.title} | ${job.place} | posted: ${job.posted}`).join('\n')}\n\n## Processed\n`);
+
+  const runs = jobs.map((job) => ({ at: job.at, task: 'read_job', model: 'claude-sonnet-5-6', ok: true }));
+  const rows = [];
+  for (const [i, [company, status, ago]] of APPLICATIONS.entries()) {
+    const job = jobs.find((entry) => entry.company === company);
+    const number = String(i + 1).padStart(3, '0');
+    const [evaluation, research, date] = [evaluationOf(job), researchOf(job), daysAgo(ago)];
+    const report = `${number}-${slugOf(company)}-${date}.md`;
+    const kit = { job_id: job.id, url: job.url, company, title: job.title, evaluation, research, ...(status === 'Interview' ? { interview_on: daysAgo(-4) } : {}), ...SINCE[company]?.() };
+    put(`data/research/${companyFile(company)}`, { company, at: job.at, ...research });
+    for (const task of ['research', 'evaluate', ...(PREPARED.has(company) ? ['write', 'write', 'review'] : [])]) runs.push({ at: `${date}T09:30:00`, task, model: task === 'research' ? 'claude-sonnet-5-6' : 'claude-opus-5-6', ok: true });
+    if (PREPARED.has(company)) {
+      Object.assign(kit, { letter: letterFor(job), answers: whereFound(answersOf(job), { own: status === 'Evaluated' && job.theirs, url: job.url }).map((a) => (!a.needs_you ? a : /notice/.test(a.question) ? { ...a, answer: '30 days', ...(status === 'Evaluated' ? { from_last: true } : { from_you: true }) } : status === 'Evaluated' ? a : { ...a, answer: 'A friend sent me the post', from_you: true })), real_questions: false });
+      if (pdfs) {
+        const files = cvFiles(number, company, FORM.name, root);
+        const built = await pageOf({ ...approved, experience: approved.experience.slice(0, 2) }, files);
+        kit.cv = { ...Object.fromEntries(Object.entries(files).map(([kind, file]) => [kind, path.relative(root, file)])), ...built, asks: [], left_out: [{ what: 'Your internship at Example Institute of Technology', why: 'Your last two jobs say more.' }] };
+      }
+    }
+    put(`reports/${report}`, reportMarkdown({ job, evaluation, research, post: job.post, pdf: kit.cv?.pdf ?? 'pending', date }));
+    saveKit(number, kit, root);
+    rows.push(`| ${i + 1} | ${date} | ${company} | ${job.title} | ${job.score.toFixed(1)}/5 | ${status} | ${kit.cv ? '✅' : '❌'} | [${number}](../reports/${report}) | ${status === 'Interview' ? `Interview booked for ${daysAgo(-4)}` : job.read.top_reason} | [post](${job.url}) |`);
+  }
+  put('data/agent-runs.jsonl', `${runs.map((run) => JSON.stringify(run)).join('\n')}\n`);
+  put('data/applications.md', `# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|------|---------|------|-------|--------|-----|--------|-------|-----|\n${rows.join('\n')}\n`);
+  const { addTest } = await import('./test-task.mjs');
+  const test = String(APPLICATIONS.findIndex(([company]) => company === 'Paperlantern') + 1);
+  saveKit(test, { test: { ...(await addTest(test, TASK, root)).test, plan: TASK_PLAN } }, root);
+  return { jobs: jobs.length, applications: rows.length };
+}
+
+if (isMainModule(import.meta.url)) {
+  const usage = 'Usage: node agent/demo.mjs <new empty folder>';
+  const [folder] = process.argv.slice(2);
+  validateFlags(process.argv.slice(2), ['--help'], usage);
+  if (!folder) {
+    console.error(usage);
+    process.exitCode = 1;
+  } else {
+    makeDemo(path.resolve(folder)).then(
+      ({ jobs, applications }) => console.log(`Made ${jobs} jobs and ${applications} applications in ${path.resolve(folder)}\nOpen it with CALLBACK_ROOT=${path.resolve(folder)}`),
+      (err) => { console.error(err.message); process.exitCode = 1; },
+    );
+  }
+}

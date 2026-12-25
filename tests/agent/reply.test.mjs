@@ -1,0 +1,367 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test, { mock } from 'node:test';
+import { dayWords, midSentence } from '../../web/src/lib/interviews/words.mjs';
+
+const root = mkdtempSync(path.join(os.tmpdir(), 'callback-reply-'));
+process.env.CALLBACK_ROOT = root;
+const { makeDemo } = await import('../../agent/demo.mjs');
+const { emailText } = await import('../../agent/email.mjs');
+const { applicationsNow, loadApplications } = await import('../../agent/applications.mjs');
+const { loadKit, saveKit } = await import('../../agent/kits.mjs');
+const { answerReply, checkReply, dayClash, dropReply, interviewCalendar, keepReply, markScam, momentOf, readReply, whoWrote } = await import('../../agent/reply.mjs');
+const { writeMessage } = await import('../../agent/message.mjs');
+const { run } = await import('../../agent/evaluate.mjs');
+const { today } = await import('../../agent/today.mjs');
+const { listWork, removeWork } = await import('../../agent/work.mjs');
+const { localToday } = await import('../../engine/lib/local-today.mjs');
+const { sentTest, unsentTest } = await import('../../agent/test-task.mjs');
+const { setField } = await import('../../web/src/lib/you/notes.mjs');
+const setStatus = (row, status) => run(process.execPath, [path.resolve('engine/set-status.mjs'), String(row), status, '--force'], { cwd: root });
+await makeDemo(root, { pdfs: false });
+const { doWork } = await import('../../agent/tasks.mjs');
+test.after(() => rmSync(root, { recursive: true, force: true }));
+
+const nothing = { interview: null, test: null, hear_by: null, asks: [], answer: false };
+const read = (received, made, over = {}) => readReply({ company: 'Saltmarsh', title: 'AI Engineer', status: 'Applied', received, today: '2027-01-02', home: 'Asia/Kolkata', ask: async ({ check }) => { assert.equal(check({ ...nothing, ...made }), null); return { ...nothing, ...made }; }, ...over });
+
+test('an invite becomes a day, a time here, a link and what to have ready', async () => {
+  const said = 'Hi Tara,\nWe would like to meet you on Wednesday 6 January at 10:00 London time for 45 minutes: https://meet.google.com/abc-defg-hij\nPlease keep your camera on. This call will be recorded.\nImran';
+  const reply = await read(said, { kind: 'interview', meaning: 'They want to meet you.', quote: 'We would like to meet you', interview: { date: '2027-01-06', time: '10:00', zone: 'Europe/London', minutes: 45, round: 'manager', with: ['Imran'] } });
+  assert.deepEqual([reply.status, reply.interview.on, reply.interview.at, reply.interview.link], ['Interview', '2027-01-06', '15:30', 'https://meet.google.com/abc-defg-hij']);
+  assert.match(reply.interview.notes.join(' '), /camera has to be on/);
+  assert.equal(reply.clash, null);
+});
+
+test('one person on the call is not a panel, and two are', async () => {
+  const said = 'Subject: Interview with Lumen Labs\n\nHi Tara,\nYou will speak with Asha Rao, Head of Data, and Noor Ashby on Wednesday 6 January at 10:00.';
+  const notes = async (people) => (await read(said, { kind: 'interview', meaning: 'They want to meet you.', quote: 'You will speak with', interview: { date: '2027-01-06', time: '10:00', zone: null, minutes: null, round: null, with: people } })).interview.notes.join(' ');
+  assert.doesNotMatch(await notes(['Asha Rao']), /More than one person/);
+  assert.match(await notes(['Asha Rao', 'Noor Ashby']), /More than one person/);
+});
+
+test('a scam moves nothing, asks for nothing and gets no answer', async () => {
+  const reply = await read('You are selected! Pay a refundable fee of Rs 4,999 today to book your interview on 6 January at 10:00.', { kind: 'interview', scam: true, meaning: 'This is how job scams work. Do not pay.', quote: 'Pay a refundable fee', interview: { date: '2027-01-06', time: '10:00', zone: null, minutes: null, round: null, with: [] }, asks: ['Pay the fee'], answer: true, hear_by: '2027-01-08' });
+  assert.deepEqual([reply.scam, reply.status, reply.interview, reply.test, reply.asks, reply.answer, reply.hear_by], [true, null, null, null, [], false, null]);
+});
+
+test('an invite file decides the time, whatever the sentence around it was taken to say', async () => {
+  const said = 'See you then.\nBEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Interview\nDTSTART:20270107T053000Z\nDTEND:20270107T063000Z\nLOCATION:https://zoom.us/j/123\nEND:VEVENT\nEND:VCALENDAR';
+  const reply = await read(said, { kind: 'interview', meaning: 'It is set.', quote: 'See you then', interview: { date: null, time: null, zone: null, minutes: null, round: null, with: [] } });
+  assert.deepEqual([reply.interview.on, reply.interview.at, reply.interview.minutes, reply.interview.link], ['2027-01-07', '11:00', 60, 'https://zoom.us/j/123']);
+});
+
+test('a reading that quotes, names or dates what the message does not is sent back', () => {
+  const made = { ...nothing, kind: 'interview', meaning: '', quote: 'We loved you', interview: { date: '2027-02-31', time: '25:00', zone: 'BST', minutes: null, round: null, with: ['Noor'] } };
+  const wrong = checkReply(made, 'We would like to meet you.');
+  for (const part of [/We loved you/, /Noor/, /real day/, /24 hour/, /IANA/]) assert.match(wrong, part);
+});
+
+test('what they propose is held against the limits of the engineer, and a filing after the last day of a permit is too late', async () => {
+  const profile = path.join(root, 'config', 'profile.yml');
+  const before = readFileSync(profile, 'utf8');
+  writeFileSync(profile, setField(before, 'location', 'permit_ends', '2027-02-11'));
+  const said = 'Could you start as a contractor on 5 January? We would file for your visa by the end of February. Are you free on Monday?';
+  const made = { kind: 'question', meaning: 'They want you to start as a contractor.', quote: 'start as a contractor', permit_by: { date: '2027-02-28', quote: 'by the end of February' }, against: [{ says: 'You said no contract work.', quote: 'start as a contractor' }], answer: true };
+  let asked;
+  const reply = await readReply({ company: 'Saltmarsh', title: 'AI Engineer', status: 'Applied', received: said, today: '2027-01-02', home: 'Asia/Kolkata', ask: async ({ prompt, check }) => { asked = prompt; assert.equal(check({ ...nothing, ...made }), null); return { ...nothing, ...made }; } });
+  writeFileSync(profile, before);
+  assert.match(asked, /<their_limits>[\s\S]+Thursday 11 February 2027/);
+  assert.match(reply.against[0], /17 days too late/);
+  assert.equal(reply.against[1], 'You said no contract work.');
+  assert.match(checkReply({ ...nothing, ...made, against: [{ says: 'x', quote: 'work on Sundays' }] }, said), /work on Sundays/);
+  assert.deepEqual((await read(said, { ...made, against: [] })).against, [], 'nobody without such a day hears of it');
+  await writeMessage({ job: { company: 'Saltmarsh', title: 'AI Engineer', against: reply.against }, purpose: 'reply', channel: 'Email', received: said, ask: async ({ prompt }) => { asked = prompt; return { subject: null, body: 'Thank you.' }; } });
+  assert.match(asked, /17 days too late[\s\S]+Do not agree to that part/);
+});
+
+test('a weekday that does not match its date is pointed out', () => {
+  assert.match(dayClash('2027-01-06', 'on Tuesday, January 6 at 3pm'), /Tuesday.*Wednesday/);
+  assert.equal(dayClash('2027-01-06', 'on Wed 6th January'), null);
+  assert.equal(dayClash('2027-01-06', 'on Tuesday or on 6 January'), null);
+});
+
+test('a test with a day and no time is due at the end of that day', () => {
+  const due = momentOf({ date: '2027-01-08', time: null, zone: null }, 'Asia/Kolkata', true);
+  assert.deepEqual([due.on, due.at, due.starts], ['2027-01-08', null, '2027-01-08T18:29:00.000Z']);
+});
+
+test('a message finds its application by the company it names', () => {
+  const list = loadApplications(root);
+  const n = (company) => list.find((entry) => entry.company === company).n;
+  assert.deepEqual(whoWrote('From: Devika <devika@saltmarsh.example>\nSubject: Your application to Saltmarsh\n\nCan we talk?', list), [n('Saltmarsh')]);
+  assert.deepEqual(whoWrote('Can we talk tomorrow?', list), []);
+  const later = list.find((entry) => entry.company === 'Saltmarsh').n;
+  const before = loadKit(later, root).replies;
+  saveKit(later, { replies: [{ at: 'x', text: 'Hello', from: 'Devika <Devika@saltmarsh.example>' }] }, root);
+  assert.deepEqual(whoWrote('From: Devika <devika@saltmarsh.example>\nSubject: Tomorrow\n\nAre you free at 3 pm?', list), [later], 'the address wrote before');
+  saveKit(later, { replies: before }, root);
+  const looked = list.find((entry) => entry.stage === 'looked');
+  assert.deepEqual(whoWrote(`Subject: Your application to ${looked.company}\n\nCan we talk?`, list), [looked.n], 'one they sent without telling me');
+});
+
+test('saving a reading sets the interview, the test and the day to ask again, and each shows up as the next step', async () => {
+  const { n, row } = loadApplications(root).find((entry) => entry.company === 'Saltmarsh');
+  const soon = new Date(Date.now() + 29.5 * 3_600_000);
+  const day = soon.toLocaleDateString('en-CA');
+  const base = { text: 'x', meaning: '', quote: '', asks: [], answer: false, clash: null, kept: null, interview: null, test: null, hear_by: null };
+  saveKit(n, { replies: [{ ...base, at: '2027-01-01T00:00:00Z', kind: 'test', test: { what: 'Build a small search service', hand_in: 'link', on: day, at: null, starts: soon.toISOString() } }] }, root);
+  assert.equal(loadApplications(root).find((entry) => entry.n === n).next, 'See what they wrote');
+  await keepReply(n, '2027-01-01T00:00:00Z', {}, root);
+  await setStatus(row, 'Assessment');
+  const now = async () => (await applicationsNow(root)).find((entry) => entry.n === n);
+  const due = await now();
+  assert.deepEqual([due.next, due.test.soon, Math.floor(due.test.hours_left)], ['Do their test', true, 29]);
+  await sentTest(n, root);
+  assert.equal((await now()).test, null);
+  const log = readFileSync(path.join(root, 'data', 'assessments.tsv'), 'utf8');
+  unsentTest(n, root);
+  assert.deepEqual([(await now()).test.what, (await now()).test.soon], [due.test.what, true], 'a slip brings the test and its deadline back');
+  await sentTest(n, root);
+  assert.equal(readFileSync(path.join(root, 'data', 'assessments.tsv'), 'utf8').split('\n').length, log.split('\n').length);
+
+  saveKit(n, { replies: [{ ...base, at: '2027-01-02T00:00:00Z', kind: 'interview', hear_by: '2027-01-08', interview: { on: '2027-01-05', at: '10:00', starts: '2027-01-05T04:30:00.000Z', minutes: 30, link: null, with: [], round: null, notes: [] } }] }, root);
+  await keepReply(n, '2027-01-02T00:00:00Z', { date: '2027-01-06', time: '15:00' }, root);
+  assert.equal(loadKit(n, root).interview_on, '2027-01-06');
+  assert.match(readFileSync(path.join(root, 'data', 'follow-ups.md'), 'utf8'), new RegExp(`- next #${row} 2027-01-11`));
+  assert.match(interviewCalendar(loadKit(n, root)), /DTSTART:\d{8}T\d{6}Z[\s\S]*SUMMARY:Interview: Saltmarsh/);
+});
+
+test('a call that moves keeps its people, notes and round, and a call of another kind starts afresh', async () => {
+  const { n } = loadApplications(root).find((entry) => entry.company === 'Saltmarsh');
+  const day = (days) => localToday(new Date(Date.now() + days * 86_400_000));
+  const call = (on, over) => ({ on, at: '10:00', starts: `${on}T04:30:00.000Z`, minutes: null, link: null, round: null, round_name: null, with: [], notes: [], ...over });
+  const first = call(day(3), { minutes: 45, link: 'https://meet.example/a', round: 'manager', round_name: 'Hiring manager', with: ['Imran'], notes: ['Your camera has to be on.'] });
+  const save = async (interview) => { const at = `${interview.on}T00:00:00Z`; saveKit(n, { interview_on: first.on, interview: first, replies: [{ at, text: 'x', kind: 'interview', status: 'Interview', meaning: '', quote: '', asks: [], answer: false, clash: null, kept: null, test: null, hear_by: null, interview }] }, root); await keepReply(n, at, {}, root); return loadKit(n, root).interview; };
+  assert.deepEqual(await save(call(day(5), { minutes: 30 })), { ...first, ...call(day(5)), minutes: 30, link: first.link, round: 'manager', round_name: 'Hiring manager', with: ['Imran'], notes: first.notes });
+  assert.deepEqual((await save(call(day(5), { round: 'coding' }))).with, []);
+});
+
+test('two calls at the same hour are said on both, and my answer asks for another time', async () => {
+  const day = localToday(new Date(Date.now() + 3 * 86_400_000));
+  const call = (at) => ({ on: day, at, starts: new Date(`${day}T${at}`).toISOString(), minutes: null, link: null, round: null, round_name: null, with: [], notes: [] });
+  const now = () => { const list = loadApplications(root); return ['Saltmarsh', 'Kestrel Maps'].map((company) => list.find((entry) => entry.company === company)); };
+  const [a, b] = now();
+  await setStatus(b.row, 'Interview');
+  saveKit(b.n, { interview_on: day, interview: call('11:00'), messages: [], replies: [] }, root);
+  saveKit(a.n, { messages: [], replies: [{ at: `${day}T00:00:00Z`, kept: null, kind: 'interview', interview: call('11:30') }] }, root);
+  assert.deepEqual(now().map(({ clash }) => clash.say), ['Kestrel Maps is at 11 am the same day, so the two overlap. Ask one of them for another time.', 'Saltmarsh is at 11:30 am the same day, so the two overlap. Ask one of them for another time.']);
+  let prompt;
+  const asks = async (body) => { let wrong; const message = await writeMessage({ job: { company: 'Saltmarsh', title: 'AI Engineer', clash: now()[0].clash }, purpose: 'reply', channel: 'Email', received: 'Can we talk at 11:30?', ask: async (input) => { prompt = input.prompt; wrong = input.check({ subject: 'Our call', body }); return { subject: 'Our call', body }; } }); return [wrong, message]; };
+  assert.match((await asks('Hello,\n\nYes, 11:30 suits me.'))[0], /already taken/);
+  const [wrong, message] = await asks('Hello,\n\nI am taken at 11:30 that day. Could we do [two times that suit you] instead?');
+  assert.equal(wrong, null);
+  assert.doesNotMatch(prompt, /Kestrel/, 'one company never learns of the other');
+  saveKit(a.n, { messages: [{ ...message, at: `${day}T00:01:00Z` }] }, root);
+  assert.deepEqual(now().map(({ clash }) => clash.say), ['Kestrel Maps is at 11 am the same day, so my answer asks for another time.', 'Saltmarsh is at 11:30 am the same day. My answer to Saltmarsh asks for another time.']);
+  saveKit(a.n, { replies: [{ at: `${day}T00:02:00Z`, kept: null, kind: 'interview', interview: call('12:00') }] }, root);
+  assert.deepEqual(now().map(({ clash }) => clash), [null, null], 'one right after the other is fine');
+  saveKit(b.n, { interview_on: null, interview: null }, root);
+  await setStatus(b.row, 'Applied');
+});
+
+test('a reading taken back takes the answer I wrote to it along, and leaves what they sent before', () => {
+  const { n } = loadApplications(root).find((entry) => entry.company === 'Quillstack');
+  const message = (purpose, at) => ({ purpose, at, body: 'x', channel: 'Email' });
+  saveKit(n, { replies: [{ at: '2027-01-05T10:00:00Z' }, { at: '2027-01-02T10:00:00Z' }], messages: [message('reply', '2027-01-05T10:01:00Z'), message('intro', '2027-01-05T09:00:00Z'), message('reply', '2027-01-02T10:01:00Z')] }, root);
+  const kit = dropReply(n, '2027-01-05T10:00:00Z', root);
+  assert.deepEqual([kit.replies.length, kit.messages.map(({ purpose, at }) => `${purpose} ${at.slice(0, 10)}`)], [1, ['intro 2027-01-05', 'reply 2027-01-02']]);
+});
+
+test('what I got wrong the first time is in front of me the second time', async () => {
+  let asked;
+  await read('We have put your notes forward.', {}, { wrong: 'They want a call on Monday', ask: async ({ prompt }) => { asked = prompt; return { ...nothing, kind: 'other', meaning: 'x', quote: 'x' }; } });
+  assert.match(asked, /got it wrong\. The engineer says: "They want a call on Monday"/);
+});
+
+test('once a message reads like a scam everything waits, whatever they decided before, until they say it is real', async () => {
+  const { n, row } = loadApplications(root).find((entry) => entry.company === 'Quillstack');
+  const at = '2027-01-06T10:00:00Z';
+  const now = async () => { const { next, doubt, due, yours } = (await applicationsNow(root)).find((entry) => entry.n === n); return [next, doubt, due, yours]; };
+  saveKit(n, { decided: 'send', messages: [], replies: [{ at, text: 'x', kind: 'question', scam: true, kept: at }] }, root);
+  assert.equal((await now())[1], true);
+  await setStatus(row, 'Interview');
+  assert.deepEqual(await now(), ['On hold: this may be a scam', false, null, true]);
+  markScam(n, at, { posed: true }, root);
+  assert.equal((await now())[0], 'Practise for the interview', 'somebody else used their name');
+  markScam(n, at, { posed: undefined }, root);
+  assert.equal((await now())[0], 'On hold: this may be a scam');
+  markScam(n, at, { scam: false }, root);
+  assert.equal((await now())[0], 'Practise for the interview');
+  assert.equal((await read('Send your papers.', { kind: 'question', scam: true, meaning: 'x', quote: 'Send your papers' }, { real: true })).scam, false, 'and their word stands when I read it again');
+  await setStatus(row, 'Evaluated');
+  saveKit(n, { decided: undefined, replies: [] }, root);
+});
+
+test('an answer I wrote is owed until it goes out, and settles nothing once the interview is over', async () => {
+  const { n, row } = loadApplications(root).find((entry) => entry.company === 'Kestrel Maps');
+  await setStatus(row, 'Interview');
+  const at = (days) => localToday(new Date(Date.now() + days * 86_400_000));
+  const now = async (interview_on, over = {}) => { saveKit(n, { interview_on, messages: [{ purpose: 'reply', body: 'x', channel: 'Email', at: new Date().toISOString() }], ...over }, root); const { owes, next } = (await applicationsNow(root)).find((entry) => entry.n === n); return [owes, next]; };
+  assert.deepEqual(await now(at(4)), [true, 'Reply to them']);
+  assert.deepEqual(await now(at(0), { interview: { on: at(0), at: '23:00' } }), [true, 'Practise for the interview']);
+  assert.deepEqual(await now(at(-1), { messages: [{ purpose: 'reply', body: 'x', channel: 'Email', at: new Date(Date.now() - 3 * 86_400_000).toISOString() }] }), [false, 'Thank them']);
+  assert.deepEqual(await now(at(4), { messages: [{ purpose: 'intro', body: 'x', channel: 'Email', at: new Date().toISOString() }] }), [false, 'Practise for the interview']);
+});
+
+test('an email file gives its words, its letters and the invite inside it', () => {
+  const eml = ['From: =?UTF-8?Q?Noor_Ashby?= <noor@example.com>', 'Subject: =?UTF-8?B?SW50ZXJ2aWV3IOKAkyBBSQ==?=', 'Content-Type: multipart/mixed; boundary="b1"', '', '--b1', 'Content-Type: multipart/alternative; boundary="b2"', '',
+    '--b2', 'Content-Type: text/plain; charset="utf-8"', 'Content-Transfer-Encoding: quoted-printable', '', 'It=E2=80=99s on Thursday, so =', 'keep it free.', '--b2', 'Content-Type: text/html', '', '<p>no</p>', '--b2--',
+    '--b1', 'Content-Type: text/calendar', 'Content-Transfer-Encoding: base64', '', Buffer.from('BEGIN:VCALENDAR').toString('base64'), '--b1--'].join('\r\n');
+  assert.equal(emailText(Buffer.from(eml)), 'From: Noor Ashby <noor@example.com>\nSubject: Interview – AI\n\nIt’s on Thursday, so keep it free.\n\nBEGIN:VCALENDAR');
+});
+
+test('an offer with its pay in it is read as the offer at once, and only the first one', async () => {
+  let kit = loadKit('4', root);
+  const paste = (text) => answerReply('4', kit, () => {}, { text }, async () => ({ kind: 'offer', meaning: 'They want to hire you.', quote: 'We want to hire you', interview: null, test: null, hear_by: null, answer_by: '2027-01-08', asks: [], answer: true, scam: false }));
+  const reading = () => listWork(root).filter(({ kind }) => kind === 'offer').map(({ subject, input }) => [subject, input.offer]);
+  await paste('We want to hire you. The letter follows by 3 January.');
+  assert.deepEqual(reading(), [], 'there is nothing in it to read yet');
+  const offer = 'We want to hire you. Fixed pay: ₹40,00,000 a year. Answer by 8 January.';
+  await paste(offer);
+  assert.deepEqual(reading(), [['4', offer]]);
+  assert.equal(loadApplications(root).find(({ n }) => n === '4').answer_by, '2027-01-08');
+  removeWork(listWork(root)[0].id, root);
+  kit = { ...kit, offer: { text: offer } };
+  await paste('We want to hire you. Fixed pay is now ₹42,00,000.');
+  assert.deepEqual(reading(), [], 'a new version replaces the first only when they say so');
+});
+
+test('a message I had read when I was stopped is on the page once, and only the answer is written again', async () => {
+  const asked = [];
+  const ask = async ({ schema }) => {
+    asked.push(schema.properties.quote ? 'read' : 'answer');
+    if (!schema.properties.quote) throw new Error('stopped');
+    return { kind: 'question', meaning: 'They ask when you can start.', quote: 'When could you start?', interview: null, test: null, hear_by: null, answer_by: null, asks: ['Say when you can start'], answer: true, scam: false };
+  };
+  saveKit('4', { messages: [] }, root);
+  const text = 'Thank you for your time. When could you start?';
+  for (let i = 0; i < 2; i += 1) await assert.rejects(answerReply('4', { n: '4', ...loadKit('4', root) }, () => {}, { text }, ask), /stopped/);
+  assert.deepEqual(asked, ['read', 'answer', 'answer']);
+  assert.equal(loadKit('4', root).replies.filter((reply) => reply.text === text).length, 1);
+});
+
+test('from the day it goes out to the offer, Today and the application say who waits for whom, and nothing I wrote hides', async () => {
+  const start = new Date();
+  start.setHours(20, 0, 0, 0);
+  mock.timers.enable({ apis: ['Date'], now: Math.max(start.getTime(), Date.now()) });
+  const zero = Date.now();
+  let day = 0;
+  const on = (days) => { day = days; mock.timers.setTime(zero + days * 86_400_000); };
+  const date = (days) => localToday(new Date(zero + days * 86_400_000));
+  const words = (days) => { const said = midSentence(dayWords(date(days))); return /^(today|yesterday|tomorrow)$/.test(said) ? said : `on ${said}`; };
+  const { n, row, company, title } = loadApplications(root).find((entry) => entry.stage === 'looked');
+  const log = path.join(root, 'data', 'follow-ups.md');
+  const send = (notes) => {
+    const text = existsSync(log) ? readFileSync(log, 'utf8') : '# Follow-ups\n\n| num | appNum | date | company | role | channel | contact | notes |\n|---|---|---|---|---|---|---|---|\n';
+    writeFileSync(log, `${text}| ${text.split('\n').filter((line) => /^\| \d/.test(line)).length + 1} | ${row} | ${date(day)} | ${company} | ${title} | Email |  | ${notes} |\n`);
+  };
+  const draft = async (purpose) => doWork({ kind: 'message', subject: n, input: { purpose, channel: 'Email', ask: async () => ({ subject: null, body: 'Hello,\n\nThis is my note.\n\nTara' }) } }, () => {});
+  let count = 0;
+  /** They write, I read it and answer it, and she saves it. */
+  const wrote = async (made, status) => {
+    await answerReply(n, loadKit(n, root), () => {}, { text: `Hello Tara, here is the next step. ${(count += 1)}` }, async ({ schema }) => (schema.properties.body ? { subject: null, body: 'Hello,\n\nThank you for writing.\n\nTara' } : { ...nothing, meaning: 'They want the next step.', quote: 'the next step', ...made }));
+    if (status) await setStatus(row, status);
+    await keepReply(n, loadKit(n, root).replies[0].at, {}, root);
+  };
+  const now = async () => {
+    const applications = await applicationsNow(root);
+    const { next, waits, drafted } = applications.find((entry) => entry.n === n);
+    const screen = today({ applications: applications.filter((entry) => entry.n === n), jobs: [], now: Date.now() });
+    return [waits?.line ?? null, next, screen.next.title, drafted];
+  };
+  const [them, you] = [(since) => `You are waiting for them. ${since}.`, (since) => `They are waiting for you. ${since}.`];
+  const invite = (days, round) => ({ kind: 'interview', interview: { date: date(days), time: '15:00', zone: null, minutes: 45, round, with: [] }, answer: true });
+
+  await setStatus(row, 'Applied');
+  assert.deepEqual(await now(), [them('You applied today'), 'Wait, then follow up', 'Nothing needs you today.', false]);
+  on(8);
+  await draft('follow_up');
+  assert.deepEqual(await now(), [them(`You applied ${words(0)}`), 'Follow up', `Your follow-up to ${company} is ready.`, true]);
+  send('Your follow-up');
+  assert.deepEqual(await now(), [them('You wrote today'), 'Wait, then follow up', 'Nothing needs you today.', false]);
+
+  on(10);
+  await wrote({ kind: 'question', answer: true }, 'Responded');
+  assert.deepEqual(await now(), [you('They wrote today'), 'Reply to them', `Your answer to ${company} is ready.`, true], 'the follow-up before it does not hide it');
+  send('Your answer');
+  assert.deepEqual(await now(), [them('You wrote today'), 'Wait for their answer', 'Nothing needs you today.', false]);
+
+  await wrote(invite(14, 'recruiter'), 'Interview'); // the same day, so only the count tells what came first
+  assert.deepEqual(await now(), [you('They wrote today'), 'Reply to them', `Your answer to ${company} is ready.`, true]);
+  send('Your answer');
+  assert.deepEqual((await now()).slice(0, 2), ['Nobody is waiting until you meet.', 'Practise for the interview']);
+  on(14);
+  assert.deepEqual((await now()).slice(0, 3), [them('You met today'), 'Thank them', `Thank ${company} for the interview.`]);
+  await draft('thank_you');
+  assert.equal((await now())[2], `Your thank-you to ${company} is ready.`);
+  send('Your thank-you');
+  assert.deepEqual(await now(), [them('You wrote today'), 'Wait for their answer', 'Nothing needs you today.', false]);
+
+  on(18);
+  await draft('chase');
+  assert.deepEqual(await now(), [them(`You wrote ${words(14)}`), 'Ask for news', `Your note to ${company} is ready.`, true]);
+  send('Asking for news');
+  on(20);
+  await wrote({ kind: 'receipt' });
+  assert.equal((await now())[0], them(`You wrote ${words(18)}`), 'an automatic note is no word from them');
+  await wrote({ kind: 'question', hear_by: date(25) });
+  assert.equal((await now())[0], them(`They said they would write by ${words(25).replace('on ', '')}`));
+
+  on(24);
+  await wrote(invite(26, 'design'), 'Interview');
+  assert.deepEqual((await now()).slice(0, 3), [you('They wrote today'), 'Reply to them', `Your answer to ${company} is ready.`], 'the second interview is answered like the first');
+  on(26);
+  await wrote({ kind: 'question', answer: true });
+  send('Your answer'); // the morning of the interview, so it is no thank-you
+  assert.equal((await now())[1], 'Thank them');
+  send('Your thank-you');
+  on(28);
+  await wrote({ kind: 'offer', answer: true, answer_by: date(33) }, 'Offer');
+  assert.deepEqual((await now()).slice(0, 3), [you(`They want your answer by ${words(33).replace('on ', '')}`), 'Paste the offer', `${company} made you an offer.`]);
+  on(29);
+  await wrote({ ...invite(30, 'offer'), answer: false });
+  assert.equal(loadKit(n, root).replies[0].status, null, 'a call about the offer is no step back');
+  assert.deepEqual((await now()).slice(0, 2), [you(`They want your answer by ${words(33).replace('on ', '')}. You talk to them ${words(30)}`), 'Paste the offer']);
+  send('Asking for more time');
+  assert.equal((await now())[0], them('You wrote today'));
+  mock.timers.reset();
+});
+
+test('a question they never answered, a call taken off and a message after the talk each keep their place', async () => {
+  const { n, row } = loadApplications(root).filter((entry) => entry.stage === 'looked').at(-1);
+  const now = async () => { const { waits, next, owes, interview_on: on } = (await applicationsNow(root)).find((entry) => entry.n === n); return [waits?.line ?? null, next, owes, on]; };
+  const read = (made) => ({ ...nothing, meaning: 'It says something.', quote: 'Hello', ...made });
+  const wrote = async (text, made, status) => {
+    await answerReply(n, loadKit(n, root), () => {}, { text: `Hello. ${text}` }, async ({ schema }) => (schema.properties.body ? { subject: null, body: 'Hello,\n\nThank you.\n\nTara' } : read(made)));
+    if (status) await setStatus(row, status);
+    await keepReply(n, loadKit(n, root).replies[0].at, {}, root);
+  };
+  const talk = (at, over) => ({ kind: 'interview', interview: { off: false, date: at && localToday(at), time: at && at.toTimeString().slice(0, 5), zone: null, minutes: 30, round: null, with: [], ...over } });
+  mock.timers.enable({ apis: ['Date'], now: new Date().setHours(9, 0, 0, 0) });
+  const zero = Date.now();
+  const clockTo = (days, hours = 0) => mock.timers.setTime(zero + days * 86_400_000 + hours * 3_600_000);
+  const in3 = new Date(zero + 3 * 86_400_000);
+
+  await wrote('Send two references', { kind: 'question', answer: true }, 'Responded');
+  clockTo(0, 1);
+  await wrote('The call is set', talk(in3), 'Interview');
+  assert.deepEqual(await now(), ['They are waiting for you. They wrote today.', 'Reply to them', true, localToday(in3)], 'the call hides nothing');
+  await assert.rejects(answerReply(n, loadKit(n, root), () => {}, { text: 'Hello. The call is set' }, () => assert.fail('it was read before')), /pasted this message before/);
+
+  clockTo(3, 4);
+  await wrote('Good to meet you. Send the form', { kind: 'question', answer: true });
+  assert.deepEqual((await now()).slice(0, 3), ['They are waiting for you. They wrote today.', 'Reply to them', true], 'it came after the talk of that day');
+
+  clockTo(4);
+  await wrote('A second call', talk(new Date(zero + 6 * 86_400_000)));
+  clockTo(4, 0.5);
+  await wrote('Here is the link: https://meet.google.com/abc-defg-hij', talk(null));
+  assert.deepEqual([loadKit(n, root).interview.link, (await now())[3]], ['https://meet.google.com/abc-defg-hij', localToday(new Date(zero + 6 * 86_400_000))], 'a link that comes later joins its call');
+  clockTo(4, 1);
+  await wrote('We have to move it', { ...talk(null, { off: true }), answer: true });
+  assert.equal((await now())[3], null, 'the old day is gone');
+  mock.timers.reset();
+});
