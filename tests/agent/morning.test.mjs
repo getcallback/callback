@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
 import { alertArgs, alertText, draftMessages, install, lastLook, launchdPlist, morning, online, rootIn, schedule, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
+import { jobId } from '../../agent/job-reads.mjs';
 import { onePerCompanyFirst } from '../../agent/prepare-best.mjs';
 import { dueForRecheck } from '../../agent/recheck.mjs';
 import { listWork, runQueue } from '../../agent/work.mjs';
@@ -116,6 +117,17 @@ test('a look they ask for is the whole morning, said step by step and without an
   await assert.rejects(morning(root, { ...with_, look, asked: async () => { throw new Error('No network'); } }), /No network/, 'the rest is not what they asked for');
   await morning(root, { ...with_, alert: () => {}, look: (_root, part) => part('Finding and reading jobs', () => { throw new Error('No network'); }).then(() => ({})) });
   assert.deepEqual(lastLook(root), { at: result.at, left: 1 }, 'it could not look, so the time before stands');
+});
+
+test('a job I have read does not become new when I meet a second page for it', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const good = (url, title, at = new Date().toISOString()) => appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: jobId(url), url, company: 'Kitebird Labs', title, at, state: 'read', score: 4.4, trust: { verdict: 'verified', reasons: [] }, read: { company: 'Kitebird Labs', title, workplace: 'remote' } })}\n`);
+  good('https://board.example.com/7', 'AI Engineer', '2026-01-02T00:00:00Z');
+  const look = async () => { good('https://jobs.lever.co/kitebird/7', 'AI Engineer'); good('https://jobs.lever.co/kitebird/8', 'Data Engineer'); return { looked: true }; };
+  const { good: count } = await morning(root, { look, asked: async () => ({}), start: () => {}, alert: () => {}, ask: async () => ({ habits: [], limits: [] }) });
+  assert.equal(count, 1, 'only the one they have not seen');
 });
 
 test('each company gets its best job prepared before any gets a second', () => {

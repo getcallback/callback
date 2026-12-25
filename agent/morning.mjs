@@ -225,7 +225,9 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   const { looked = false, closed = 0, quiet = [] } = await signed() && !asked ? {} : await look(root, unlessSigned, { asked, step });
   const rests = await signed();
   const jobsNow = () => loadJobs(root, { years: yearsOfExperience() }).map((job) => ({ ...job, view: viewOf(job) }));
-  const newJobs = () => (rests && !asked ? [] : jobsNow()).filter((job) => job.view === 'best' && job.score >= WORTH_APPLYING && !before.has(job.id));
+  // By every link I know it under: a job I have read does not become new when I meet a second page for it.
+  const isNew = ({ ids }) => !ids.some((id) => before.has(id));
+  const newJobs = () => (rests && !asked ? [] : jobsNow()).filter((job) => job.view === 'best' && job.score >= WORTH_APPLYING && isNew(job));
   const good = newJobs().length;
   const prepared = rests || problems.some((line) => line.endsWith(KEEPS_FAILING)) ? [] : await part('Getting jobs ready', async () => prepareBest({ limit: PREPARE_EACH_MORNING, root, start }));
   await part('Writing the messages that are due', async () => draftMessages(await applicationsNow(root), root));
@@ -244,7 +246,7 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   await settled(root, everyMs);
   const jobs = jobsNow();
   const applications = await applicationsNow(root, jobs);
-  const found = new Set((prepared ?? []).filter((job) => !before.has(job.id)).map((job) => job.id));
+  const found = new Set((prepared ?? []).filter(isNew).map((job) => job.id));
   const text = alertText({
     next: screenNow({ applications, jobs }, root).next, ask: rests ? openQuestions({ applications, jobs }, root).find((q) => q.kind === 'settle')?.what : null, ready: applications.filter((a) => a.stage === 'ready' && !a.doubt && !a.after && found.has(a.job_id)), newJobs: newJobs().filter((job) => !job.tracked),
     said: said.map((alerted) => alerted.text), away: daysSinceVisit(root, day) > BREAK_DAYS,
