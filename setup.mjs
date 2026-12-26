@@ -287,9 +287,9 @@ export function bringAlong(before) {
  * The public history was replaced, so the newest version does not go on from the one here. Taking it is safe when all that
  * is here came from there, and right when that is where Callback comes from: nobody else's copy gets to do this.
  */
-function mayStartOver(here) {
+function mayStartOver(here, newest) {
   const stay = 'so I cannot put the new version on top. I changed nothing.';
-  const go = `git -C ${short(HERE)} reset --keep @{upstream}   Then run: ${AGAIN} --update`;
+  const go = `git -C ${short(HERE)} reset --keep ${newest}   Then run: ${AGAIN} --update`;
   if (git('merge-base', '--fork-point', '@{upstream}', 'HEAD')?.trim() !== here) throw new Stop(`This copy of Callback has changes of its own, committed with git, ${stay} Keep yours in a branch, and go on without them, with: git -C ${short(HERE)} branch my-changes && ${go}`);
   const remote = git('for-each-ref', '--format=%(upstream:remotename)', git('symbolic-ref', 'HEAD').trim()).trim();
   const address = git('config', '--get', `remote.${remote}.url`)?.trim() ?? '';
@@ -298,13 +298,29 @@ function mayStartOver(here) {
   if (repo?.toLowerCase() !== home.toLowerCase()) throw new Stop(`The place this copy gets new versions from has replaced its history, and it is not where Callback comes from: ${address}. I do not trust that by myself, ${stay} If you do, run: ${go}`);
 }
 
+/**
+ * The commit of the newest release, in the place new versions come from: '' when it has none yet, null when it does not answer.
+ * Asked there and not here, because a copy that was cut off at one commit has none of the releases from before it.
+ */
+function newestRelease() {
+  const tags = git('ls-remote', '--quiet', '--tags', '--sort=-v:refname')?.split('\n').map((line) => line.split('\t')).filter(([, name]) => /^refs\/tags\/v\d/.test(name));
+  if (!tags?.length) return tags ? '' : null;
+  // A signed tag is a thing of its own. The line that ends in ^{} has the commit it stands on.
+  const name = tags[0][1].replace('^{}', '');
+  return (tags.find(([, on]) => on === `${name}^{}`) ?? tags[0])[0];
+}
+
+/** A version is a release. What reached main after the newest one is fetched too, but nothing moves to it. */
 async function getNewest() {
   if (git('rev-parse', '@{upstream}') === null) throw new Stop(`This copy of Callback is not connected to a place that has newer versions. Get it again with git clone, and move cv.md, config, data, reports, output and interview-prep across.`);
-  if (git('fetch', '--quiet') === null) throw new Stop(`I could not reach the place new versions come from. When your connection is back, run: ${AGAIN} --update`);
-  const [before, newest] = ['HEAD', '@{upstream}'].map((version) => git('rev-parse', version).trim());
+  const newest = git('fetch', '--quiet') === null ? null : newestRelease();
+  if (newest === null) throw new Stop(`I could not reach the place new versions come from. When your connection is back, run: ${AGAIN} --update`);
+  if (!newest) throw new Stop('The place new versions come from has no release yet, so there is nothing to update to. I changed nothing.');
+  const before = git('rev-parse', 'HEAD').trim();
   const goesOnFrom = (older, newer) => git('merge-base', '--is-ancestor', older, newer) !== null;
-  if (goesOnFrom(newest, before)) return say('  ✓ This is the newest version');
-  if (!goesOnFrom(before, newest)) mayStartOver(before);
+  // A release that the fetch did not bring is from before everything here: this copy was made from a change that came after it.
+  if (git('cat-file', '-e', `${newest}^{commit}`) === null || goesOnFrom(newest, before)) return say('  ✓ This is the newest version');
+  if (!goesOnFrom(before, newest)) mayStartOver(before, newest);
   const { USER_PATHS } = await import('./engine/lib/user-paths.mjs');
   const mine = inTheWay(differ('HEAD', newest), new Set(list(git('ls-files', '-z'))), USER_PATHS, (file) => existsSync(path.join(HERE, file)));
   if (mine.length) throw new Stop(`The new version would write over ${mine.join(', ')}, which is yours. I changed nothing. Move it somewhere else, then run: ${AGAIN} --update`);

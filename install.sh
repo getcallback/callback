@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/getcallback/callback/main/install.sh | sh
 #
-#   1. Gets the code with git, into ~/callback (or the folder in CALLBACK_DIR).
+#   1. Gets the newest release with git, into ~/callback (or the folder in CALLBACK_DIR).
 #   2. Finds Node.js. If there is none, asks to download it from nodejs.org and keeps it inside that folder.
 #   3. Runs setup.mjs, which does the rest. One download goes outside that folder without asking: the Chromium
 #      browser, into the folder Playwright shares between programs. It asks before it changes anything else.
@@ -105,7 +105,10 @@ irm https://raw.githubusercontent.com/$REPO/main/install.ps1 | iex" ;;
     stop "$SHOWN already has something else in it, so I left it alone. To put Callback somewhere else, end the line with: | CALLBACK_DIR=~/somewhere sh"
   else
     echo "Getting Callback into $SHOWN"
-    git clone --quiet --depth 1 "https://github.com/$REPO.git" "$DIR" || stop "I could not download Callback. Check your connection, then run the same line again."
+    git clone --quiet --single-branch --no-checkout "https://github.com/$REPO.git" "$DIR" || stop "I could not download Callback. Check your connection, then run the same line again."
+    # The newest release: what reached main after it is not released yet. The whole history comes along, so an update can tell which release goes on from which.
+    release=$(git -C "$DIR" tag --list --sort=-v:refname 'v[0-9]*' | head -n 1)
+    [ -n "$release" ] && git -C "$DIR" reset --quiet --hard "$release" || { rm -rf "$DIR"; stop "I found no release of Callback to install, so I left nothing in $SHOWN. Run the same line again later."; }
   fi
 
   node=$(command -v node || true)
