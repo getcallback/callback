@@ -9,50 +9,46 @@
  *   --yes       take the suggested answer to every question
  *   --dry-run   say what would change outside this folder, without changing it
  *
+ * install.sh and install.ps1 find git and Node.js first, and then run this. What each kind of computer does its own way is in engine/lib/computer.mjs.
  * What it remembers, its log, what npm downloads and a downloaded Node.js are in .callback/, which git ignores.
  * This file has to start on an old Node, to say so: anything newer is imported after the check.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { validateFlags } from './engine/lib/cli-flags.mjs';
+import { appFile, commandLine, forgetWindows, installLine, MAC, makeApp, MORNING, moveFolder, npmCommand, OPENER, OURS, PORT, SERVICE, serverPid, setupState, short, startServer, stopServer, WIN, withFolders } from './engine/lib/computer.mjs';
 import { isMainModule } from './engine/lib/is-main-module.mjs';
 import { nodeFloor } from './engine/lib/node-floor.mjs';
 import { renameSyncWithRetry } from './engine/lib/rename-retry.mjs';
+import { carriedEnv, runArgs } from './web/src/lib/web-service.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const OURS = path.join(HERE, '.callback');
 const LOG = path.join(OURS, 'setup.log');
 const STATE = path.join(OURS, 'setup.json');
 const SELF = path.join(HERE, 'setup.mjs');
-const SERVICE = path.join(HERE, 'web', 'scripts', 'web-service.mjs');
 const PLAYWRIGHT = path.join(HERE, 'node_modules', 'playwright', 'cli.js');
-const MAC = process.platform === 'darwin';
 const COMPUTER = MAC ? 'Mac' : 'computer';
 
 const args = process.argv.slice(2);
 const has = (flag) => args.includes(flag);
 const dry = has('--dry-run');
-const short = (file) => (file.startsWith(`${homedir()}${path.sep}`) && !/\s/.test(file) ? `~${file.slice(homedir().length)}` : /\s/.test(file) ? `"${file}"` : file);
-const AGAIN = `sh ${short(path.join(HERE, 'install.sh'))}`; // finds its own Node, from any folder
+const AGAIN = installLine();
 
 // npm and npx start with `#!/usr/bin/env node`, so the Node running this has to be the first one they find.
 // What npm downloads stays in this folder, so removing Callback removes it, and a repair can do without the internet.
-const env = { ...process.env, npm_config_cache: path.join(OURS, 'npm'), PATH: [path.dirname(process.execPath), process.env.PATH].filter(Boolean).join(path.delimiter) };
+const env = { ...withFolders(process.env, [path.dirname(process.execPath)]), npm_config_cache: path.join(OURS, 'npm') };
 
 /** Something the person can act on. The message is all they see. */
 class Stop extends Error {}
 
 const say = (line = '') => console.log(line);
 
-function recall() {
-  try { return JSON.parse(readFileSync(STATE, 'utf8')); } catch { return {}; } // the first time
-}
-let state = recall();
+let state = setupState();
 function remember(facts) {
   state = { ...state, ...facts };
   // On the disk before it takes the name: this is what is left to go by after a power cut.
@@ -74,6 +70,7 @@ function ask(question) {
 /** The one thing to do about a step that failed, from what the tools printed. */
 export function whatToDo(printed, again = has('--updated') ? `${AGAIN} --update` : AGAIN, log = short(LOG)) {
   if (/ENOSPC|no space left/i.test(printed)) return `The disk is full. Free up about 2 GB, then run: ${again}`;
+  if (WIN && /EACCES|EPERM|EBUSY/.test(printed)) return `Windows would not let me change a file, because another program has it open. Close Callback and any editor that has this folder open, then run: ${again}`;
   if (/EACCES|EPERM/.test(printed)) return `Something in this folder belongs to another user, often after using sudo. Make it yours with: sudo chown -R $(whoami) ${short(HERE)}   Then run: ${again}`;
   if (/ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ERR_SOCKET_TIMEOUT|could not resolve host/i.test(printed)) return `I lost the internet connection. When it is back, run: ${again}`;
   return `Run it once more: ${again}\nIf it stops here again, the reason is at the end of ${log}. Open an issue with those lines and we will fix it.`;
@@ -118,30 +115,23 @@ function atLogin() {
   const { status, printed } = service('status');
   if (status === 3) return 'none';
   if (status !== 0) return 'never';
-  return printed.includes(SERVICE) ? 'ours' : 'other';
+  return printed.includes(WIN ? OPENER : SERVICE) ? 'ours' : 'other';
 }
 
 /** Where their CV, jobs and applications are: this folder, unless they chose another. */
 const personalFolder = async () => (await import('./engine/path-resolver.mjs')).getCallbackRoot();
 
 /** Whether this process is still what it was when its number was written down: numbers are used again. */
-function runs(pid, what) {
-  if (!pid || pid === process.pid) return false;
-  try {
-    return (MAC ? spawnSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).stdout : readFileSync(`/proc/${pid}/cmdline`, 'utf8')).includes(what);
-  } catch {
-    return false;
-  }
-}
-/** The server this script started itself, for when Callback does not start at login. */
-const running = () => runs(state.pid, SERVICE);
+const runs = (pid, what) => Boolean(pid) && pid !== process.pid && commandLine(pid).includes(what);
+/** The server this script started itself, for when Callback does not start at login. Before 1.2 its number was kept here. */
+const running = () => serverPid() ?? (runs(state.pid, SERVICE) ? state.pid : null);
 /** Another run of this script that is taking things apart, or putting them together. */
 const busy = () => runs(state.by, path.basename(SELF));
 
 async function stopRunning() {
-  if (!running()) return;
-  process.kill(-state.pid, 'SIGTERM'); // the whole group: the server is a child of a child
-  for (let i = 0; i < 50 && await taken(state.port); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  const pid = running();
+  stopServer(pid);
+  for (let i = 0; pid && i < 50 && await taken(state.port); i++) await new Promise((resolve) => setTimeout(resolve, 100));
 }
 
 /** Whether something already answers on this port, on either kind of localhost. */
@@ -153,15 +143,10 @@ export function taken(port) {
   });
 }
 
-function startHere() {
-  const out = openSync(path.join(OURS, 'server.log'), 'a');
-  const child = spawn(process.execPath, [SERVICE, 'run'], { cwd: HERE, env: { ...env, PORT: String(state.port) }, detached: true, stdio: ['ignore', out, out] });
-  child.unref();
-  remember({ pid: child.pid });
-}
+const startHere = () => startServer([], { ...env, PORT: String(state.port) });
 
 async function choosePort(isUp) {
-  const wanted = Number(process.env.PORT || state.port || 3100);
+  const wanted = Number(process.env.PORT || state.port || PORT);
   if (isUp && wanted === state.port) return wanted;
   if (process.env.PORT && await taken(wanted)) throw new Stop(`Something else is using port ${wanted}. Choose another: PORT=${wanted + 1} ${AGAIN}`);
   let port = wanted;
@@ -180,7 +165,7 @@ async function getClaude() {
   if (status !== 0) {
     if (dry) return 'Would ask to install Claude Code, which Callback does its thinking with.';
     say(`Callback does its thinking with Claude Code, which ${error?.code === 'ENOENT' ? `I cannot find on this ${COMPUTER}` : `is on this ${COMPUTER} but does not start`}.`);
-    if (!await ask(`May I run Anthropic's own installer, from claude.ai? It puts Claude Code in ~/.local, and may replace another copy that was installed with npm.`)) return 'Callback needs Claude Code to read and write. It can install it for you when you open it.';
+    if (!await ask(`May I run Anthropic's own installer, from claude.ai? It puts Claude Code in ${WIN ? '.local, in your user folder' : '~/.local'}, and may replace another copy that was installed with npm.`)) return 'Callback needs Claude Code to read and write. It can install it for you when you open it.';
     // Without it the rest still works, and the app has a button that tries again.
     if (!await step(['Installing Claude Code', 'Installed Claude Code'], 'about a minute', ...INSTALL_CLAUDE).then(() => true, () => false)) return "I could not install Claude Code. Callback can try again when you open it.";
   }
@@ -191,7 +176,7 @@ const canDraw = () => step(['Checking that it can make a PDF', 'It can make a PD
 
 /** A fresh Ubuntu, which is what WSL gives, lacks libraries the browser that draws the PDFs needs. */
 async function getLibraries(problem) {
-  if (MAC || !process.stdin.isTTY || !await ask('Making a PDF needs a few system libraries this computer lacks. May I install them? It asks for your password.')) throw problem;
+  if (MAC || WIN || !process.stdin.isTTY || !await ask('Making a PDF needs a few system libraries this computer lacks. May I install them? It asks for your password.')) throw problem;
   if (spawnSync('sudo', ['-v'], { stdio: 'inherit' }).status !== 0) throw problem;
   await step(['Installing the libraries', 'Installed the libraries'], 'about a minute', 'sudo', [process.execPath, PLAYWRIGHT, 'install-deps', 'chromium']);
   await canDraw();
@@ -228,7 +213,7 @@ function setAside(parts) {
   holdOn();
   if (!busy()) remember({ by: process.pid }); // the version that called this one may be too old to say so itself
   mkdirSync(KEPT, { recursive: true });
-  for (const part of parts) if (existsSync(path.join(HERE, part))) renameSyncWithRetry(path.join(HERE, part), keptAs(part));
+  for (const part of parts) if (existsSync(path.join(HERE, part))) moveFolder(path.join(HERE, part), keptAs(part));
 }
 
 /** Puts the files of another version here. False, with nothing changed, when one of those files was edited. */
@@ -264,15 +249,16 @@ function dropKept() {
   remember({ spent: null });
 }
 
-/** The parts, and the version they were made for, as they were before a run that did not finish. */
-function putBack() {
+/** The parts, and the version they were made for, as they were before a run that did not finish. `stop`: Windows does not move what a running server has open. */
+function putBack({ stop = WIN } = {}) {
+  if (stop && existsSync(KEPT)) stopServer();
   if (state.spent) dropKept();
   if (state.by && state.by !== process.pid) unlock(); // that run is gone, or this one would not have started
   if (state.before || existsSync(KEPT)) remember({ by: process.pid });
   if (state.moving) finishMoving();
   for (const part of PARTS.filter((name) => existsSync(keptAs(name)))) {
     rmSync(path.join(HERE, part), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // npm may still be stopping
-    renameSyncWithRetry(keptAs(part), path.join(HERE, part));
+    moveFolder(keptAs(part), path.join(HERE, part));
   }
   if (state.before && !moveTo(state.before)) throw new Stop(`I could not put back the version you had. ${whatToDo('')}`);
   rmSync(KEPT, { recursive: true, force: true });
@@ -327,9 +313,10 @@ async function getNewest() {
   say('  ✓ Got the newest version');
 }
 
-function open(what) {
-  const [command, ...argv] = MAC ? ['open', what] : [process.env.WSL_DISTRO_NAME ? 'explorer.exe' : 'xdg-open', what];
-  spawn(command, argv, { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); // the address is on screen too
+/** `app`: open the app they have. On Windows and Linux that is a script, which finds their browser and shows a window. */
+function open(address, app) {
+  const [command, ...argv] = MAC ? ['open', app ? appFile : address] : app ? [process.execPath, OPENER] : WIN ? ['explorer.exe', address] : [process.env.WSL_DISTRO_NAME ? 'explorer.exe' : 'xdg-open', address];
+  spawn(command, argv, { stdio: 'ignore', detached: true, windowsHide: true, env: { ...env } }).on('error', () => {}).unref(); // the address is on screen too
 }
 
 async function install() {
@@ -341,7 +328,7 @@ async function install() {
     // The version just fetched may have a newer copy of this file.
     process.exitCode = spawnSync(process.execPath, [SELF, '--updated', ...args.filter((arg) => arg !== '--update')], { stdio: 'inherit' }).status ?? 1;
     if (!process.exitCode) return;
-    state = recall();
+    state = setupState();
     const wasNewer = Boolean(state.before);
     putBack();
     if (atLogin() === 'ours') service('restart');
@@ -360,13 +347,13 @@ async function install() {
   let login = atLogin();
   const wasUp = login === 'ours' || running();
   if (login === 'other') notes.push(`Another copy of Callback already starts when you log in, so I left that as it is.`);
-  const app = path.join(homedir(), 'Applications', 'Callback.app');
-  let wantsApp = Boolean(state.app);
-  if (MAC && !wantsApp && existsSync(app)) notes.push(`${short(app)} belongs to another copy of Callback, so I left it as it is.`);
+  const app = appFile;
+  let wantsApp = Boolean(app && state.app);
+  if (app && !wantsApp && existsSync(app)) notes.push(`${short(app)} belongs to another copy of Callback, so I left it as it is.`);
   if (!has('--updated')) {
     const canStart = login === 'none';
-    const canBeApp = MAC && !wantsApp && !existsSync(app);
-    const question = canBeApp ? `Make Callback an app on this Mac${canStart ? ', ready whenever you log in' : ''}?` : 'Start Callback by itself when you log in?';
+    const canBeApp = app && !wantsApp && !existsSync(app);
+    const question = canBeApp ? `Make Callback an app on this ${COMPUTER}${canStart ? ', ready whenever you log in' : ''}?` : 'Start Callback by itself when you log in?';
     if ((canStart || canBeApp) && await ask(question)) {
       if (canStart) login = 'ours';
       if (canBeApp) wantsApp = true;
@@ -376,8 +363,9 @@ async function install() {
   if (state.before) env.PLAYWRIGHT_SKIP_BROWSER_GC = '1'; // the version before may need its own browser again
   if (dry) env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = '1'; // it goes into a folder other programs share
   if (!dry) await endWork();
+  if (WIN) await stopRunning(); // it has files open, and Windows moves none of those
   setAside(state.before ? PARTS : PARTS.slice(0, 1)); // the same version keeps its build
-  await step(['Getting the parts Callback is built from', 'Got the parts'], 'about a minute', 'npm', ['ci', '--no-audit', '--no-fund']);
+  await step(['Getting the parts Callback is built from', 'Got the parts'], 'about a minute', ...npmCommand('ci', '--no-audit', '--no-fund'));
   await step(['Building the app', 'Built the app'], 'about a minute', process.execPath, [SERVICE, 'prepare']);
   if (dry) say('  Would download the Chromium browser that draws PDFs, unless it is there already');
   else await canDraw().catch(getLibraries).catch(() => notes.push(`Callback cannot make PDFs yet, because the browser that draws them does not start. Run: ${short(process.execPath)} ${short(PLAYWRIGHT)} ${MAC ? 'install' : 'install-deps'} chromium`));
@@ -389,8 +377,13 @@ async function install() {
 
   if (wantsApp && dry) say(`  Would put a Callback app at ${short(app)}`);
   else if (wantsApp) {
-    await step(['Making the Mac app', 'Made the Mac app'], 'about a minute', process.execPath, [path.join(HERE, 'desktop', 'build.mjs'), '--port', env.PORT])
-      .then(() => remember({ app }), () => { wantsApp = false; notes.push(`I could not make the Mac app. Callback works the same in your browser. The reason is at the end of ${short(LOG)}.`); });
+    const make = MAC ? step(['Making the Mac app', 'Made the Mac app'], 'about a minute', process.execPath, [path.join(HERE, 'desktop', 'build.mjs'), '--port', env.PORT])
+      : (async () => { makeApp(runArgs('', carriedEnv(env)).slice(2)); say('  ✓ Made the app'); })();
+    await make.then(() => remember({ app }), (err) => {
+      wantsApp = false;
+      if (!(err instanceof Stop)) appendFileSync(LOG, `\n${err.stack}\n`);
+      notes.push(`I could not make the app. Callback works the same in your browser. The reason is at the end of ${short(LOG)}.`);
+    });
   }
 
   if (login === 'ours' && dry) say(service('install', '--dry-run').status === 0 ? '  Would start Callback when you log in' : `  Could not start Callback when you log in. The reason is at the end of ${short(LOG)}.`);
@@ -411,11 +404,12 @@ async function install() {
   remember({ before: null, spent: true });
   dropKept();
   if (before) bringAlong(before);
-  if (!dry) open(wantsApp ? app : address);
+  if (!dry) open(address, wantsApp);
 
   say(`\nCallback is open: ${address}`);
   if (!existsSync(path.join(await personalFolder(), 'cv.md'))) say('It starts with your CV, so have that ready. No CV is fine too.');
-  if (login !== 'ours') say(`After a restart, open it again with: ${AGAIN}`);
+  if (wantsApp) say(`From now on, open it like any other app. It is in ${MAC ? 'the Applications folder of your user folder' : WIN ? 'the Start menu' : 'your list of apps'}.`);
+  else if (login !== 'ours') say(`After a restart, open it again with: ${AGAIN}`);
   for (const note of notes) say(`\n${note}`);
 }
 
@@ -429,13 +423,13 @@ function copies() {
 async function uninstall() {
   const login = atLogin() === 'ours';
   // The app this copy made, by this script or by hand. One made by another copy is left alone.
-  const app = state.app ?? (login ? path.join(homedir(), 'Applications', 'Callback.app') : null);
-  const window = app ? ['WebKit/app.callback.desktop', 'Caches/app.callback.desktop', 'HTTPStorages/app.callback.desktop', 'Preferences/app.callback.desktop.plist'].map((name) => path.join(homedir(), 'Library', name)) : [];
+  const app = state.app ?? (MAC && login ? appFile : null);
+  const window = MAC && app ? ['WebKit/app.callback.desktop', 'Caches/app.callback.desktop', 'HTTPStorages/app.callback.desktop', 'Preferences/app.callback.desktop.plist'].map((name) => path.join(homedir(), 'Library', name)) : [];
   const parts = [app, ...window, ...['node_modules', 'web/node_modules', 'web/.next', '.callback'].map((name) => path.join(HERE, name))].filter((file) => file && existsSync(file));
   const units = path.join(process.env.XDG_CONFIG_HOME || path.join(homedir(), '.config'), 'systemd', 'user', 'callback-morning');
-  const daily = MAC ? path.join(homedir(), 'Library', 'LaunchAgents', 'app.callback.morning.plist') : `${units}.service`;
+  const daily = MAC ? path.join(homedir(), 'Library', 'LaunchAgents', 'app.callback.morning.plist') : WIN ? MORNING : `${units}.service`;
   const script = path.join(HERE, 'agent', 'morning.mjs');
-  const morning = existsSync(daily) && readFileSync(daily, 'utf8').includes(MAC ? `<string>${script.replaceAll('&', '&amp;')}</string>` : `"${script}"`) ? daily : null;
+  const morning = existsSync(daily) && readFileSync(daily, 'utf8').includes(MAC ? `<string>${script.replaceAll('&', '&amp;')}</string>` : JSON.stringify(script)) ? daily : null;
   const browser = existsSync(PLAYWRIGHT);
   const mine = await personalFolder();
   const copy = copies();
@@ -453,44 +447,55 @@ async function uninstall() {
   if (login && service('uninstall').status !== 0) throw new Stop(`I could not stop Callback from starting when you log in, so I left everything as it is. The reason is at the end of ${short(LOG)}.`);
   // agent/morning.mjs can do this too, but it needs the parts, and they may be what is missing.
   if (morning) {
-    if (MAC) spawnSync('launchctl', ['bootout', `gui/${process.getuid()}/app.callback.morning`]);
+    if (WIN) forgetWindows();
+    else if (MAC) spawnSync('launchctl', ['bootout', `gui/${process.getuid()}/app.callback.morning`]);
     else {
       spawnSync('systemctl', ['--user', 'disable', '--now', 'callback-morning.timer']);
       rmSync(`${units}.timer`, { force: true });
     }
-    rmSync(morning);
+    rmSync(morning, { force: true });
   }
   await stopRunning();
   await endWork();
   // Playwright shares its browsers between programs and knows who uses which, so it does this itself, while it is still here.
   const gone = browser && spawnSync(process.execPath, [PLAYWRIGHT, 'uninstall'], { cwd: HERE, env }).status === 0;
-  try { rmdirSync(path.join(homedir(), ...(MAC ? ['Library', 'Preferences'] : ['.config']), 'nextjs-nodejs')); } catch { /* Next.js makes this empty folder. Not empty means that another program uses it */ }
-  for (const file of keep ? parts : [...parts, HERE]) rmSync(file, { recursive: true, force: true });
+  const browsers = path.join(homedir(), ...(MAC ? ['Library', 'Caches'] : WIN ? ['AppData', 'Local'] : ['.cache']), 'ms-playwright');
+  const next = path.join(homedir(), ...(MAC ? ['Library', 'Preferences'] : WIN ? ['AppData', 'Roaming'] : ['.config']), 'nextjs-nodejs');
+  // Playwright and Next.js leave these behind. One that is not empty is in use by another program.
+  for (const folder of [path.join(browsers, '.links'), browsers, path.join(next, 'Config'), next]) try { rmdirSync(folder); } catch { /* not empty, or not there */ }
+  process.chdir(homedir()); // Windows does not delete the folder a program stands in
+  for (const file of keep ? parts : [...parts, HERE]) {
+    try { rmSync(file, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (err) {
+      if (!WIN) throw err;
+      process.exitCode = keep ? 3 : 4; // the Node.js I downloaded runs this, and cannot delete itself. install.ps1 does the rest
+    }
+  }
   say(keep
     ? `Callback is uninstalled. Your CV, jobs and applications are still in ${short(mine)}. Delete that folder${copy && ` and the copy in ${copy}`} and they are gone too.\nTo bring Callback back, run: ${AGAIN}`
     : `Callback is uninstalled, and ${short(HERE)} is deleted with everything in it.${copy && ` A copy of your files is still in ${copy}.`}`);
-  if (!gone) say(`I could not remove the Chromium browser that Playwright downloaded. It is in ${short(path.join(homedir(), ...(MAC ? ['Library', 'Caches'] : ['.cache']), 'ms-playwright'))}, and other programs may use it too.`);
+  if (!gone) say(`I could not remove the Chromium browser that Playwright downloaded. It is in ${short(browsers)}, and other programs may use it too.`);
   say('Claude Code stays, because it is a program of its own.');
 }
 
 async function main() {
   // --updated is this script calling itself after --update: the questions were answered the first time.
   validateFlags(args, ['--update', '--updated', '--put-back', '--uninstall', '--yes', '--dry-run', '--help', '-h'], 'Usage: node setup.mjs [--update | --uninstall] [--yes] [--dry-run]', { rejectPositionals: true });
-  if (process.platform === 'win32') throw new Stop('On Windows, Callback runs inside WSL. Open PowerShell and run: wsl --install\nThen open Ubuntu from the Start menu, and install Callback there.');
   mkdirSync(OURS, { recursive: true });
   if (has('--uninstall')) return uninstall();
   if (!nodeFloor(process.versions.node).pass) {
-    process.exitCode = spawnSync('sh', [path.join(HERE, 'install.sh'), ...args], { stdio: 'inherit' }).status ?? 1;
+    const [command, ...first] = WIN ? ['powershell', '-ExecutionPolicy', 'Bypass', '-File', path.join(HERE, 'install.ps1')] : ['sh', path.join(HERE, 'install.sh')];
+    process.exitCode = spawnSync(command, [...first, ...args], { stdio: 'inherit' }).status ?? 1;
     return;
   }
   if (has('--put-back')) { // web-service.mjs asks this at login, before it starts anything
-    for (; busy(); state = recall()) await new Promise((resolve) => setTimeout(resolve, 1000));
-    if (state.by) putBack();
+    for (; busy(); state = setupState()) await new Promise((resolve) => setTimeout(resolve, 1000));
+    if (state.by) putBack({ stop: false }); // what asked for this is the server itself
     return;
   }
   if (has('--updated')) return install(); // the script that called this one puts things back
   if (busy()) throw new Stop('Callback is being installed or updated already, in another window. Wait until that is done.');
   const { before } = state;
+  const was = running();
   putBack(); // after a run that was cut off
   if (before) { // this file is of another version than the ones beside it now, so the one that belongs with them goes on
     process.exitCode = spawnSync(process.execPath, [SELF, ...args], { stdio: 'inherit' }).status ?? 1;
@@ -498,7 +503,11 @@ async function main() {
   }
   say(state.port ? `\nChecking Callback in ${short(HERE)}\n` : `\nSetting up Callback in ${short(HERE)}. It takes 2 to 5 minutes, mostly downloads. One of them is the Chromium browser, which goes into the folder Playwright shares between programs.\n`);
   remember({ by: process.pid });
-  await install().catch((err) => { putBack(); throw err; });
+  await install().catch((err) => {
+    putBack();
+    if (was && !running()) { if (atLogin() === 'ours') service('restart'); else startHere(); }
+    throw err;
+  });
 }
 
 if (isMainModule(import.meta.url)) {

@@ -22,7 +22,7 @@ test('an update stops for a file of theirs, and for nothing else', () => {
 
 test('a failed step names the one thing to do', () => {
   assert.match(whatToDo('npm error code ENOSPC', 'again', 'log'), /disk is full/);
-  assert.match(whatToDo('npm error EACCES: permission denied', 'again', 'log'), /chown/);
+  assert.match(whatToDo('npm error EACCES: permission denied', 'again', 'log'), process.platform === 'win32' ? /Close Callback and any editor/ : /chown/);
   assert.match(whatToDo('npm error code ENOTFOUND', 'again', 'log'), /internet connection/);
   const unknown = whatToDo('Type error: nope', 'again', 'the log');
   assert.match(unknown, /again/);
