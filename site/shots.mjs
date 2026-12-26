@@ -92,10 +92,10 @@ try {
   await paper.waitForTimeout(300);
   await save('cv', await paper.screenshot());
 
-  // What a chat app shows for a link to the site: the top of the page, without the parts nobody can press there.
-  const card = await browser.newPage({ viewport: { width: 1200, height: 630 } });
+  // What a chat app and GitHub show for a link: the top of the page, without the parts nobody can press there.
+  const card = await browser.newPage({ viewport: { width: 1280, height: 640 } });
   await card.goto(`file://${path.join(SITE, 'index.html')}`);
-  await card.addStyleTag({ content: '.wrap { width: 68rem } .top { height: 6rem } .top .link, .command, .hero .small { display: none } .hero { padding: 0 } .paper { width: 26rem } .note { bottom: 6rem }' });
+  await card.addStyleTag({ content: '.wrap { width: 72rem } .top { height: 6rem } .top .link, .command, .hero .small { display: none } .hero { padding: 0 } .brand { font-size: 1.75rem } .brand img { width: 44px; height: 44px } .paper { width: 27rem } .note { bottom: 6rem }' });
   await card.waitForTimeout(300);
   await card.screenshot({ path: path.join(OUT, 'share.png') });
 } finally {

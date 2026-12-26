@@ -10,8 +10,8 @@
 <meta property="og:title" content="Callback, a talent agent for engineers">
 <meta property="og:description" content="It finds jobs that fit you, tells you the catch in each, and writes the CV for the good ones.">
 <meta property="og:image" content="https://raw.githubusercontent.com/getcallback/callback/main/site/img/share.png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="Callback, a talent agent for engineers">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -30,12 +30,12 @@
       <h1>A talent agent for engineers</h1>
       <p class="lead">Callback finds jobs that fit you, tells you the catch in each, and writes the CV, the letter and the form answers for the good ones. You press Submit.</p>
       <div class="command on-computer">
-        <code id="line">curl -fsSL https://raw.githubusercontent.com/<wbr>getcallback/callback/main/<span>install.sh | sh</span></code>
+        <code id="line" data-windows="irm https://raw.githubusercontent.com/getcallback/callback/main/install.ps1 | iex">curl -fsSL https://raw.githubusercontent.com/<wbr>getcallback/callback/main/<span>install.sh | sh</span></code>
         <button type="button" data-copy="line" hidden>Copy</button>
       </div>
-      <p class="small on-computer">Paste it into Terminal on a Mac or Linux. Callback is free. It thinks with your own paid Claude plan.</p>
+      <p class="small on-computer">Paste it into <span data-windows="PowerShell">Terminal on a Mac or Linux</span>. Callback is free. It thinks with your own paid Claude plan.</p>
       <button type="button" class="on-phone" data-link hidden>Copy this page’s link</button>
-      <p class="small on-phone">You install Callback on a Mac or Linux computer, so open this page there. It is free, and thinks with your own paid Claude plan.</p>
+      <p class="small on-phone">You install Callback on a Mac, Windows or Linux computer, so open this page there. It is free, and thinks with your own paid Claude plan.</p>
     </div>
 
     <div class="desk">
@@ -145,7 +145,7 @@
           <dd>Requests for public lists: open jobs, about 90 of the 110 MB of each search, companies that hire, and employers that can sponsor a visa.</dd>
           <dt>GitHub</dt>
           <dd>Your username, if you give it, to read your public work.</dd>
-          <dt>Google or Apple, whichever makes your browser</dt>
+          <dt>Google, Apple or Microsoft, whichever makes your browser</dt>
           <dd>Your voice, only after you press Speak.</dd>
           <dt>GitHub, npm, Playwright and nodejs.org</dt>
           <dd>Requests for the parts, only while installing or updating.</dd>
@@ -158,13 +158,13 @@
 
   <section class="wrap last">
     <h2>One line on your computer, 2 to 5 minutes</h2>
-    <p>Everything goes into one folder, except a copy of the Chromium browser, and it asks before it changes anything else. Then it opens in your browser. The same line updates it later. One command takes it out again, and your files stay.</p>
+    <p>Everything goes into one folder, except a copy of the Chromium browser, and it asks before it changes anything else. Then it is an app like any other. The same line updates it later. One command takes it out again, and your files stay.</p>
     <div class="command on-computer">
-      <code id="line-again">curl -fsSL https://raw.githubusercontent.com/<wbr>getcallback/callback/main/<span>install.sh | sh</span></code>
+      <code id="line-again" data-windows="irm https://raw.githubusercontent.com/getcallback/callback/main/install.ps1 | iex">curl -fsSL https://raw.githubusercontent.com/<wbr>getcallback/callback/main/<span>install.sh | sh</span></code>
       <button type="button" data-copy="line-again" hidden>Copy</button>
     </div>
     <button type="button" class="on-phone" data-link hidden>Copy this page’s link</button>
-    <p class="small">You need a paid Claude plan, because the free one does not include Claude Code. On Windows, use Ubuntu in WSL. You can <a href="https://github.com/getcallback/callback/blob/main/install.sh">read the script</a> first.</p>
+    <p class="small">You need a paid Claude plan, because the free one does not include Claude Code. You can read the script first: <a href="https://github.com/getcallback/callback/blob/main/install.sh">for a Mac and Linux</a>, or <a href="https://github.com/getcallback/callback/blob/main/install.ps1">for Windows</a>.</p>
   </section>
 </main>
 

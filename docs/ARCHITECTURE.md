@@ -18,7 +18,7 @@ How Callback is put together. [DATA_CONTRACT.md](DATA_CONTRACT.md) says which fi
 | `agent/` | The agent: a queue of work, and one module for each kind | `agent/work.mjs`, then `agent/tasks.mjs` |
 | `engine/` | The parts the agent works with: job board readers, the scanner, checks, the tracker, the PDF maker | `engine/scan.mjs`, `engine/providers/ADDING_A_PROVIDER.md` |
 
-`setup.mjs` installs, starts and updates all of it. `desktop/` is the Mac window, and `site/` a page about Callback.
+`setup.mjs` installs, starts and updates all of it. `desktop/` holds the window: a small program of its own on a Mac (`Callback.swift`), and on Windows and Linux the browser the person already has, without its bars (`open.mjs`). What Mac, Windows and Linux do differently is in `engine/lib/computer.mjs`. `site/` is a page about Callback.
 
 ## How a job goes through it
 
@@ -30,7 +30,7 @@ How Callback is put together. [DATA_CONTRACT.md](DATA_CONTRACT.md) says which fi
 6. **Apply.** The app opens the employer's form in its own browser and fills it in (`agent/form.mjs`, `web/src/lib/apply/`). The person checks it and presses the button.
 7. **Follow up.** `engine/set-status.mjs` is the only way a status changes. Replies, interviews, tests and offers each have their module in `agent/`.
 
-`agent/morning.mjs` does steps 1 to 5 every day, on a Mac or on Linux with systemd, once the person says yes to it.
+`agent/morning.mjs` does steps 1 to 5 every day, on a Mac, on Windows or on Linux with systemd, once the person says yes to it.
 
 ## The two layers
 

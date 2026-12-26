@@ -1,5 +1,11 @@
 const said = document.getElementById('said');
 
+// The page is written for Terminal. On Windows it is another line, in another window.
+const windows = /^Win/.test(navigator.platform);
+if (windows) {
+  for (const line of document.querySelectorAll('[data-windows]')) line.textContent = line.dataset.windows;
+}
+
 async function copy(button, text, then) {
   const label = button.textContent;
   await navigator.clipboard.writeText(text);
@@ -10,7 +16,7 @@ async function copy(button, text, then) {
 
 for (const button of document.querySelectorAll('[data-copy]')) {
   button.hidden = !navigator.clipboard;
-  button.addEventListener('click', () => copy(button, document.getElementById(button.dataset.copy).textContent, 'Paste it into Terminal.'));
+  button.addEventListener('click', () => copy(button, document.getElementById(button.dataset.copy).textContent, `Paste it into ${windows ? 'PowerShell' : 'Terminal'}.`));
 }
 
 for (const button of document.querySelectorAll('[data-link]')) {
