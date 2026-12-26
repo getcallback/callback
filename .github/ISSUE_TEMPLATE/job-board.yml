@@ -1,0 +1,20 @@
+name: A job board is missing
+description: Callback cannot read the jobs of a company or a board that hires software or AI engineers.
+body:
+  - type: markdown
+    attributes:
+      value: "Issues are public. Callback reads a site only when the site allows software to read it. To write the reader yourself, start at [ADDING_A_PROVIDER.md](https://github.com/getcallback/callback/blob/main/engine/providers/ADDING_A_PROVIDER.md)."
+  - type: input
+    id: link
+    attributes:
+      label: A link to its list of open jobs
+      description: The public page, for example a company's careers page.
+    validations:
+      required: true
+  - type: textarea
+    id: who
+    attributes:
+      label: Who hires there?
+      description: A few employers that use it, or the kind of jobs it carries. A reader is written for a system that many employers use.
+    validations:
+      required: true

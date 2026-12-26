@@ -1,0 +1,18 @@
+name: An idea
+description: Something Callback should do, or do differently.
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Leave out your CV, your name, your pay and the companies you are applying to.
+  - type: textarea
+    id: gets
+    attributes:
+      label: What does a person looking for a job get from it?
+      description: The moment in a search where it would help, and what happens there today.
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How could it work?
+      description: "If you have thought about it. [CONTRIBUTING.md](https://github.com/getcallback/callback/blob/main/CONTRIBUTING.md#what-will-not-be-accepted) lists what will not be accepted."
