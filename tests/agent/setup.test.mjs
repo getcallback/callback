@@ -258,9 +258,11 @@ test('an update goes on after the public history was replaced, and can still go 
 
 /** A version of setup.mjs that only says which one it is, so a test can tell what git left in a folder. */
 const says = (from, words) => writeFileSync(path.join(from, 'setup.mjs'), `console.log('${words}', ...process.argv.slice(2));\n`);
+/** A release is v and numbers with dots between them. This tag has more after them, so it is not one. */
+const TRY = 'v9.0-rc1';
 
 test('an update takes the newest release, and never what reached main after it', UNIX, (t) => {
-  const { from, change, release, git, setup, same } = published(t, OFFICIAL);
+  const { from, change, release, git, gitIn, setup, same } = published(t, OFFICIAL);
   assert.match(setup('--update').stdout, /This is the newest version/, 'the newest release is older than this copy');
   same();
 
@@ -269,6 +271,7 @@ test('an update takes the newest release, and never what reached main after it',
   const newest = release('2.1.0');
   says(from, 'not released yet');
   change('2.1.1');
+  gitIn(from, 'tag', '-am', 'A try', TRY); // git sorts this above every release
   const { status, stdout, stderr } = setup('--update');
   assert.equal(status, 0, stderr);
   assert.match(stdout, /Got the newest version\nthe newest release --updated\n$/);
@@ -284,6 +287,7 @@ test('a new install is the newest release, and the same line takes the next one 
   release('2.0.0');
   const newest = release('2.1.0');
   change('2.1.1');
+  gitIn(from, 'tag', '-am', 'A try', TRY);
   // --help: setup.mjs says how it is used and does nothing, so what is in the folder is what the installer put there.
   const first = run('sh', line, '--help');
   assert.equal(first.status, 0, first.stderr);

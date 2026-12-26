@@ -107,7 +107,7 @@ irm https://raw.githubusercontent.com/$REPO/main/install.ps1 | iex" ;;
     echo "Getting Callback into $SHOWN"
     git clone --quiet --single-branch --no-checkout "https://github.com/$REPO.git" "$DIR" || stop "I could not download Callback. Check your connection, then run the same line again."
     # The newest release: what reached main after it is not released yet. The whole history comes along, so an update can tell which release goes on from which.
-    release=$(git -C "$DIR" tag --list --sort=-v:refname 'v[0-9]*' | head -n 1)
+    release=$(git -C "$DIR" tag --list --sort=-v:refname 'v[0-9]*' | grep -E '^v[0-9]+(\.[0-9]+)*$' | head -n 1)
     [ -n "$release" ] && git -C "$DIR" reset --quiet --hard "$release" || { rm -rf "$DIR"; stop "I found no release of Callback to install, so I left nothing in $SHOWN. Run the same line again later."; }
   fi
 

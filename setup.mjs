@@ -303,7 +303,7 @@ function mayStartOver(here, newest) {
  * Asked there and not here, because a copy that was cut off at one commit has none of the releases from before it.
  */
 function newestRelease() {
-  const tags = git('ls-remote', '--quiet', '--tags', '--sort=-v:refname')?.split('\n').map((line) => line.split('\t')).filter(([, name]) => /^refs\/tags\/v\d/.test(name));
+  const tags = git('ls-remote', '--quiet', '--tags', '--sort=-v:refname')?.split('\n').map((line) => line.split('\t')).filter(([, name]) => /^refs\/tags\/v\d+(\.\d+)*(\^\{\})?$/.test(name));
   if (!tags?.length) return tags ? '' : null;
   // A signed tag is a thing of its own. The line that ends in ^{} has the commit it stands on.
   const name = tags[0][1].replace('^{}', '');
