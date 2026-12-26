@@ -50,4 +50,4 @@ Be careful when you test installing. Use another `HOME`, and put stand-ins for `
 
 One change at a time, with what was wrong, what is different now and how you checked it. Words in the app, the documents and the commits are plain and written out in full. A security problem goes by the way in [SECURITY.md](.github/SECURITY.md), not in an issue.
 
-Open a pull request from your own fork. The tests run on GitHub on a Mac, on Windows and on Linux, and on your first pull request they wait until the maintainer starts them. The maintainer reads every pull request. Nothing reaches `main` without that review and six green checks, and only the maintainer merges, as one commit.
+Open a pull request from your own fork. The tests run on GitHub on a Mac, on Windows and on Linux, and on your first pull request they wait until the maintainer starts them. The maintainer reads every pull request. Nothing reaches `main` without that review and three green checks, and only the maintainer merges, as one commit.

@@ -41,33 +41,14 @@ jobs:
         run: npm --prefix web run typecheck
       - name: Test the app
         run: npm --prefix web test
+      # The engine has about 1,200 test files of its own, and one system runs them. pdftotext lets them read the PDFs they make.
+      - name: Test the engine
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends poppler-utils
+          node tests/test-all.mjs --quick
       - name: Remove it the way a person does
         run: ${{ runner.os == 'Windows' && 'powershell -ExecutionPolicy Bypass -File install.ps1' || 'sh install.sh' }} --uninstall < /dev/null
-      - name: What setup did
-        if: failure()
-        run: tail -n 200 .callback/setup.log
-
-  # The engine has about 1,200 test files of its own. One machine would need about an hour for them, so three share the work.
-  engine:
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - name: Install Callback the way a person does
-        run: node setup.mjs
-      - name: Get the tool that reads the text of a PDF
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends poppler-utils
-      - name: Test the engine
-        run: node tests/test-all.mjs --quick --shard ${{ matrix.shard }}/3
       - name: What setup did
         if: failure()
         run: tail -n 200 .callback/setup.log
