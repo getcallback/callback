@@ -9,6 +9,7 @@ import { execFile } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { browserLaunchOptions } from '../engine/lib/browser-launch.mjs';
@@ -25,6 +26,7 @@ export const RUNS = Object.freeze({
 });
 
 const BOOT_MS = 30_000;
+const TOO_MUCH = 'It used more memory than I give it.';
 const PAGE = 'https://run.invalid'; // a name that can never exist, answered from the files below
 const RULES = `default-src 'none'; script-src ${PAGE} 'unsafe-eval'; connect-src ${PAGE}; worker-src ${PAGE}`;
 const file = (type, ...at) => [type, path.join(...at)];
@@ -120,9 +122,14 @@ export async function runCases({ language, code, solution = null, cases }, { eac
     await page.goto(PAGE);
     const results = []; // kept out here, because too much memory takes the page down with everything in it
     await page.exposeFunction('tell', (i, result) => { results[i] = result; });
-    const crashed = new Promise((resolve) => { page.once('crash', () => resolve('It used more memory than I give it.')); });
+    const crashed = new Promise((resolve) => { page.once('crash', () => resolve(TOO_MUCH)); });
+    // Windows holds on to a page that ran out of memory and says nothing. The page only waits for its worker, so one that does not answer is gone.
+    const quiet = (async () => {
+      while (await Promise.race([page.evaluate(() => true).catch(() => false), pause(10_000, false, { ref: false })])) await pause(1_000, null, { ref: false });
+      return TOO_MUCH;
+    })();
     const late = new Promise((resolve) => { setTimeout(resolve, allMs, 'All the tests together took too long.').unref(); });
-    const error = await Promise.race([page.evaluate(runInPage, { job, bootMs: BOOT_MS, eachMs }).catch(() => crashed), crashed, late]);
+    const error = await Promise.race([page.evaluate(runInPage, { job, bootMs: BOOT_MS, eachMs }).catch(() => crashed), crashed, quiet, late]);
     if (error) results[results.length] = { ok: false, error }; // the one it was on
     const all = cases.map((_, i) => results[i] ?? { ok: false, skipped: true });
     return language === 'TypeScript' ? all.map(({ line, ...rest }) => rest) : all; // without the types, the lines have moved
