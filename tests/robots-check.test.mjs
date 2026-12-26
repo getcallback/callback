@@ -2,9 +2,9 @@
 // RFC 9309 way and fails closed.
 //
 // Offline: every transport and resolver is injected, so no case reaches the
-// network. The parser cases are ported from tests/test_robots_check.py in
-// MadsLorentzen/ai-job-search (MIT, Copyright (c) 2026 Mads Lorentzen), the
-// source robots-check.mjs was ported from. Cases there marked FAIL-OPEN
+// network. The parser cases are ported from the tests of the Python tool
+// (MIT, Copyright (c) 2026 Mads Lorentzen) that robots-check.mjs was ported
+// from. Cases there marked FAIL-OPEN
 // REGRESSION are ones Python's urllib.robotparser gets wrong; getting them
 // wrong here means Callback reads a site that said no.
 //

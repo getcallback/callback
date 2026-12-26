@@ -1,0 +1,7 @@
+contact_links:
+  - name: A question
+    url: https://github.com/getcallback/callback/discussions
+    about: How to do something with Callback, or whether it can do it.
+  - name: A security problem
+    url: https://github.com/getcallback/callback/security/advisories/new
+    about: Only the maintainers see what you write there.

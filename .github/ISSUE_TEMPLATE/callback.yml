@@ -1,0 +1,33 @@
+name: I got a callback
+description: A company wrote back, you have an interview, or you signed. Tell the next person what helped.
+labels: [callback]
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public, and what you write here may be quoted in the README. Leave out your pay and your CV. Name the company only if you want to.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: "The kind of job, and how far it went: a reply, an interview, an offer."
+    validations:
+      required: true
+  - type: input
+    id: long
+    attributes:
+      label: How long did it take?
+      description: From your first search with Callback to this.
+  - type: textarea
+    id: helped
+    attributes:
+      label: What helped most?
+      description: In your own words. What did not help is welcome too.
+    validations:
+      required: true
+  - type: dropdown
+    id: name
+    attributes:
+      label: How may we name you?
+      options: [By my GitHub name, By my first name, Without a name]
+    validations:
+      required: true

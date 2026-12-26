@@ -33,8 +33,7 @@
  * resolver. Redirects are followed by hand (RFC 9309 asks for at least five),
  * http(s) only, and every hop is guarded again.
  *
- * Ported from tools/robots_check.py in MadsLorentzen/ai-job-search
- * (https://github.com/MadsLorentzen/ai-job-search), under the MIT License:
+ * Ported from an open-source Python tool, under the MIT License:
  *
  *   Copyright (c) 2026 Mads Lorentzen
  *

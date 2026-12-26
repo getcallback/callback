@@ -155,6 +155,8 @@ follow-ups.md
 .DS_Store
 *.mov
 *.mp4
+# The film on the website, made by site/shots.mjs.
+!site/img/demo.mp4
 
 # IDE-specific local config
 .idea/

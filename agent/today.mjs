@@ -234,7 +234,7 @@ export function todayNow({ applications, jobs, schedule = null }, root = getCall
   const signed = signedFor(applications, root);
   const screen = screenNow({ applications, jobs, looks, daily: schedule?.can ?? true, now }, root);
   const since = visit ? lastVisit(root, day) : null;
-  const { waiting: questions, resting } = questionsNow({ applications, jobs }, root, day);
+  const { waiting: questions, resting } = questionsNow({ applications, jobs, quiet: screen.next.kind === 'quiet' }, root, day);
   if (screen.next.kind === 'quiet' && questions.length) Object.assign(screen.next, { title: `${count(questions.length, 'question')} for you, and nothing else today.`, why: 'I continue without the answer if you would rather not say.', button: null });
   return {
     ...screen, questions, signed: signed && { n: signed.n, company: signed.company }, permit: permitDay(readProfile(root).location, { today: day, company: signed?.company }), away: since && !signed ? whileAway({ since, day, applications, jobs, resting: resting.filter((q) => daysFrom(q.shown, since) < RESTS_AFTER) }) : null,

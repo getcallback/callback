@@ -554,3 +554,25 @@ test('the talk about their work is offered while it would change something, and 
   no(61);
   assert.ok(offered());
 });
+
+test('a star is asked for once, from the day after their first application, and either answer ends it', async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'callback-star-'));
+  mkdirSync(path.join(folder, 'data'));
+  const day = (from) => new Date(Date.now() + from * 86_400_000).toLocaleDateString('en-CA');
+  const sent = (days, stage = 'applied') => [{ n: '1', stage, applied: day(-days), company: 'Lumen Labs' }];
+  const asked = (applications) => openQuestions({ applications, jobs: [] }, folder).find(({ kind }) => kind === 'star');
+  const onToday = (days, on = day(0)) => questionsNow({ applications: sent(days), jobs: [] }, folder, on).waiting.some(({ id }) => id === 'star');
+  assert.deepEqual([asked([]), asked(sent(3, 'ready')), asked(sent(0))], [undefined, undefined, undefined], 'not before they have applied, and not on that day');
+  const q = asked(sent(1));
+  assert.deepEqual([q.choices[0].href, q.choices[1].say, q.otherwise], ['https://github.com/getcallback/callback', 'No thanks', 'I do not ask again.']);
+  for (const value of ['yes', 'no']) {
+    assert.ok(onToday(1));
+    await answerQuestion('star', { value }, folder);
+    assert.equal(onToday(31, day(30)), false, `${value} ends it`);
+    await takeBack('star', folder);
+  }
+  assert.equal(openQuestions({ applications: sent(1), jobs: [], quiet: true }, folder).some(({ kind }) => kind === 'star'), false, 'a day off stays a day off');
+  assert.ok(onToday(1));
+  assert.equal(onToday(9, day(8)), false, 'left alone for a week, it leaves Today');
+  rmSync(folder, { recursive: true, force: true });
+});

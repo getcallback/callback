@@ -1,11 +1,12 @@
 # What comes from where
 
-The [README](README.md#credits) says what Callback is built on, and [LICENSE](LICENSE) covers all of its code. These parts come from others, under their own licences:
+[LICENSE](LICENSE) covers all of Callback's code. These parts come from others, under their own licences:
 
 | Part | From | Licence |
 |---|---|---|
 | `templates/fonts/` | Barlow, by its authors | SIL Open Font License, in `templates/fonts/barlow-OFL.txt` |
-| `engine/posting-guard.mjs` and `engine/robots-check.mjs` | Rewritten from [ai-job-search](https://github.com/MadsLorentzen/ai-job-search) by Mads Lorentzen | MIT, in `engine/robots-check.mjs` |
+| `engine/`, with the tests, templates and other parts that came with it | Open-source code | MIT, in `engine/LICENSE` |
+| `engine/posting-guard.mjs` and `engine/robots-check.mjs` | Rewritten from an open-source Python tool | MIT, in `engine/robots-check.mjs` |
 
 The packages Callback installs keep their own licences. These two are the ones interview practice is built on:
 
