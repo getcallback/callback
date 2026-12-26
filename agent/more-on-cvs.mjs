@@ -43,7 +43,7 @@ export function updateCvs(numbers, root = getCallbackRoot(), start = startWorker
   const busy = [];
   for (const { n, company, job_id: subject } of waiting(root)) {
     if (!numbers.includes(n) || !more[n]) continue;
-    const wish = `They have added this to their history since you wrote the page:\n${more[n].join('\n')}\nPut what makes the page stronger for this job where that work belongs, in place of the weakest line there. Leave the rest of the page as it is, and leave out what does not help here.`;
+    const wish = `They have added this to their history since you wrote the page:\n${more[n].join('\n')}\nPut what makes the page stronger for this job where that work belongs. When a line there already tells of the same work, make the two one line. Only when none does, it takes the place of the weakest line there. Never say the same thing twice. Leave the rest of the page as it is, and leave out what does not help here.`;
     try {
       addWork({ kind: 'cv', subject, label: `${company}: CV`, input: { wish } }, root);
       delete more[n];
