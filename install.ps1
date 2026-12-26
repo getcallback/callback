@@ -2,7 +2,7 @@
 #
 #   irm https://raw.githubusercontent.com/getcallback/callback/main/install.ps1 | iex
 #
-#   1. Gets the code with git, into the folder callback in your user folder (or the folder in CALLBACK_DIR).
+#   1. Gets the newest release with git, into the folder callback in your user folder (or the folder in CALLBACK_DIR).
 #   2. Finds Node.js. If there is none, asks to download it from nodejs.org and keeps it inside that folder.
 #   3. Runs setup.mjs, which does the rest. One download goes outside that folder without asking: the Chromium
 #      browser, into the folder Playwright shares between programs. It asks before it changes anything else.
@@ -81,8 +81,15 @@ function Start-Setup($Here, $Flags) {
   elseif ((Test-Path -LiteralPath $folder) -and (Get-ChildItem -Force -LiteralPath $folder)) { throw "$folder already has something else in it, so I left it alone. To put Callback somewhere else, first run: `$env:CALLBACK_DIR = 'C:\somewhere'" }
   else {
     Write-Host "Getting Callback into $folder"
-    & git clone --quiet --depth 1 "https://github.com/$Repo.git" $folder
+    & git clone --quiet --single-branch --no-checkout "https://github.com/$Repo.git" $folder
     if ($LASTEXITCODE -ne 0) { throw 'I could not download Callback. Check your connection, then run the same line again.' }
+    # The newest release: what reached main after it is not released yet. The whole history comes along, so an update can tell which release goes on from which.
+    $release = @(& git -C $folder tag --list '--sort=-v:refname' 'v[0-9]*' | Where-Object { $_ -match '^v[0-9]+(\.[0-9]+)*$' })[0]
+    if ($release) { & git -C $folder reset --quiet --hard $release }
+    if (-not $release -or $LASTEXITCODE -ne 0) {
+      Remove-Item -LiteralPath $folder -Recurse -Force
+      throw "I found no release of Callback to install, so I left nothing in $folder. Run the same line again later."
+    }
   }
 
   $node = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { & $_.Source -p 'process.execPath' }
