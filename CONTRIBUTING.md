@@ -35,7 +35,7 @@ npm --prefix web run typecheck && npm --prefix web test      # the app
 node tests/test-all.mjs --quick                              # the engine: when you change something in engine/
 ```
 
-The first two also run on GitHub for every change. New logic comes with one small test beside the ones that are there. When you change a screen, look at it at 1280 and at 390 wide, in light and in dark, and use it with the keyboard.
+All three also run on GitHub for every change, so you can send a pull request before the engine's tests have finished on your computer. New logic comes with one small test beside the ones that are there. When you change a screen, look at it at 1280 and at 390 wide, in light and in dark, and use it with the keyboard.
 
 Be careful when you test installing. Use another `HOME`, and put stand-ins for `claude`, `npm --global` and `launchctl` first in `PATH`: Anthropic's installer removes a Claude Code that was installed with npm, and npm finds that one without looking at `HOME`.
 
