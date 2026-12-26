@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * Retakes every picture on the website and in the README, from the app itself with the made-up engineer:
+ * Retakes every picture on the website and in the README, and the film, from the app itself with the made-up engineer:
  *
  *   npm --prefix web run build && node site/shots.mjs
  *
- * Then look at the page, because the words around a picture may no longer match it.
+ * Then look at the page, because the words around a picture may no longer match it. The film needs ffmpeg.
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -77,10 +77,59 @@ async function shoot(screens) {
   }
 }
 
+/** Half a minute of the app at work, for the top of the README and the website: ten pictures a second, joined by ffmpeg. */
+async function film() {
+  const frames = mkdtempSync(path.join(tmpdir(), 'callback-film-'));
+  const context = await browser.newContext({ viewport: { width: 1200, height: 750 }, colorScheme: 'light' });
+  // A screenshot has no pointer in it, so the page draws one where the mouse is.
+  await context.addInitScript(() => addEventListener('mousemove', ({ clientX, clientY }) => {
+    const dot = document.getElementById('film-pointer') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: 'film-pointer', style: 'position:fixed;z-index:9999;width:18px;height:18px;margin:-9px;border-radius:50%;background:rgb(20 26 23 / 0.35);pointer-events:none' }));
+    Object.assign(dot.style, { left: `${clientX}px`, top: `${clientY}px` });
+  }));
+  const page = await context.newPage();
+  let [count, at] = [0, { x: 640, y: 420 }];
+  const frame = async () => writeFileSync(path.join(frames, `${String(count++).padStart(4, '0')}.png`), await page.screenshot());
+  const hold = async (seconds) => { for (let i = 0; i < seconds * 10; i++) { await frame(); await page.waitForTimeout(60); } };
+  const press = async (target, seconds) => {
+    const box = await target.boundingBox();
+    const to = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    for (let i = 1; i <= 6; i++) { await page.mouse.move(at.x + ((to.x - at.x) * i) / 6, at.y + ((to.y - at.y) * i) / 6); await frame(); }
+    at = to;
+    await target.click();
+    await hold(seconds);
+  };
+  const down = async (pixels) => { for (let i = 0; i < pixels / 50; i++) { await page.mouse.wheel(0, 50); await frame(); } };
+  const link = (name) => page.getByRole('link', { name }).first();
+  const menu = (href) => page.locator(`a[href="${href}"]`).first();
+
+  await page.goto(`http://localhost:${PORT}/jobs`, { waitUntil: 'networkidle' });
+  await save('demo-poster', await page.screenshot()); // what the website shows before the film is played, with no pointer on it
+  await page.mouse.move(at.x, at.y);
+  await hold(2.5); // the best matches, and why the first one fits
+  await press(link(/AI Engineer, Search/), 2.5);
+  await page.locator('main select').first().selectOption('rest');
+  await hold(1);
+  await press(link(/Remote AI Specialist/), 3.5); // a post it says to skip
+  await press(menu('/applications'), 1.5);
+  await press(link(/Quillstack/), 3.5); // one that is ready
+  await down(450);
+  await hold(1.5);
+  await press(menu('/applications'), 1);
+  await press(link(/Brindle/), 3.5); // and an offer, read
+  await down(500);
+  await hold(2.5);
+  await context.close();
+
+  const join = (...to) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '10', '-i', path.join(frames, '%04d.png'), ...to]);
+  join('-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-crf', '24', '-movflags', '+faststart', path.join(OUT, 'demo.mp4'));
+  join('-vf', 'scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', path.join(OUT, 'demo.gif'));
+  rmSync(frames, { recursive: true, force: true });
+}
+
 try {
   rmSync(OUT, { recursive: true, force: true });
   mkdirSync(OUT);
-  await serve(demo, () => shoot(SCREENS));
+  await serve(demo, async () => { await shoot(SCREENS); await film(); });
   await serve(fresh, () => shoot({ meet: '/start' }));
 
   // The CV itself, drawn as the PDF maker draws it: that is where **bold** turns into bold.
