@@ -1,6 +1,6 @@
 {
   "name": "callback",
-  "version": "0.20.0",
+  "version": "1.2.0",
   "description": "A job search agent that runs on your own computer: it finds jobs, judges how well you fit, prepares every application, and never sends one",
   "private": true,
   "engines": {
