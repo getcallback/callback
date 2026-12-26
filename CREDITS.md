@@ -1,6 +1,6 @@
 # What comes from where
 
-The [README](README.md#credits) says what Callback is built on, and [LICENSE](LICENSE) covers all of its code. These parts come from others, under their own licences:
+[LICENSE](LICENSE) covers all of Callback's code. These parts come from others, under their own licences:
 
 | Part | From | Licence |
 |---|---|---|

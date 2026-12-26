@@ -2,24 +2,27 @@
 
 <h1 align="center">Callback</h1>
 
-<p align="center">A talent agent for software and AI engineers.<br>An app for your own Mac, Windows or Linux computer.</p>
+<p align="center">A talent agent for software and AI engineers.</p>
+
+<p align="center"><strong>It reads the job posts so you do not have to, and it tells you when not to apply.</strong><br>For the few worth an evening, your CV, letter and answers are ready. You send them.</p>
+
+<p align="center">Made by <a href="https://github.com/rajdeepmondaldotcom">Rajdeep Mondal</a>, for friends who were laid off.</p>
 
 <p align="center"><a href="#install-it">Install it</a> &nbsp; <a href="#what-it-does-by-itself">What it does</a> &nbsp; <a href="#what-leaves-your-computer">What leaves your computer</a> &nbsp; <a href="#keep-it-or-remove-it">Update or remove it</a></p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/img/jobs-wide-dark.webp">
-  <img src="site/img/jobs-wide-light.webp" alt="The Jobs screen: the best matches on the left, and one job on the right with its score, why it fits and why it may not. Every name in it is made up.">
-</picture>
-
-It finds jobs on companies' own hiring pages, reads the posts, and tells you how well each one fits you and what the catch is. It looks for signs that a job has closed or is fake, and says so when it cannot tell. For the good ones it writes a one-page CV, a letter and the form answers. It also finds who to write to there, and has the message ready. Then it stays with you through follow-ups, interview practice and the offer. You press Submit and Send yourself, always.
-
-You need a paid Claude plan. The cheapest, Claude Pro, cost [20 dollars a month](https://claude.com/pricing) before tax on 25 December 2026. The free plan does not work.
+<p align="center"><img src="site/img/demo.gif" width="800" height="500" alt="Half a minute of Callback at work: the best jobs with their scores, a post it says to skip because it looks fake, an application that is ready, and an offer explained. Every name in it is made up."></p>
 
 ## Why I built this
 
 One of the reasons is that many of my close friends were hit by layoffs. I could not help them directly, so I made this, to help them in whatever way I can.
 
 If you are looking for work too, it is for you as well. I hope it makes the search a little lighter, and that you get your callback soon.
+
+## In short
+
+Callback is an app for your own Mac, Windows or Linux computer. It finds jobs on companies' own hiring pages, reads the posts, and tells you how well each one fits you and what the catch is. It looks for signs that a job has closed or is fake, and says so when it cannot tell. For the good ones it writes a one-page CV, a letter and the form answers. It also finds who to write to there, and has the message ready. Then it stays with you through follow-ups, interview practice and the offer. You press Submit and Send yourself, always.
+
+You need a paid Claude plan. The cheapest, Claude Pro, cost [20 dollars a month](https://claude.com/pricing) before tax on 25 December 2026. The free plan does not work.
 
 ## Install it
 
@@ -47,6 +50,8 @@ Callback is an app now, with its own window: in the Applications folder of your 
 
 In a trial on 25 December 2026, the first real job was ready about 10 minutes after the CV, with its own CV, letter and answers.
 
+If Callback helped you, star it on GitHub. That is how the next person finds it.
+
 ## What you need
 
 - **A paid Claude plan.** Callback does its thinking with [Claude Code](https://claude.com/claude-code), signed in as you. It uses your plan's limits, and costs nothing else. Anthropic allows this today, and could change it. If you would rather pay for each use, sign Claude Code in to an Anthropic Console account with `claude auth login --console`, and Callback uses that.
@@ -58,6 +63,11 @@ One application, from reading about the company to a finished CV, letter and ans
 Git, Node.js and Claude Code are installed for you if they are missing, after you say yes. On Linux, you install git yourself, and it tells you how. Claude Code comes from Anthropic's own installer, which may replace another copy that was installed with npm. A copy of the Chromium browser is downloaded without asking, into the folder Playwright shares between programs. [install.sh](install.sh) and [install.ps1](install.ps1), the one for Windows, are under 130 lines each, if you would rather read them first.
 
 ## What it does by itself
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/img/jobs-wide-dark.webp">
+  <img src="site/img/jobs-wide-light.webp" alt="The Jobs screen: the best matches on the left, and one job on the right with its score, why it fits and why it may not. Every name in it is made up.">
+</picture>
 
 - **When your CV does not say it all**, it looks through your GitHub, private repositories too, and the folders you choose. It asks you about the rest, and shows you the exact lines to add. Nothing goes in without your yes.
 - **Every morning at seven**, once you say yes to it, it looks for new jobs, reads the ones that suit you best and gets the best few ready. It alerts you at most once a day, and only when something needs you.
@@ -197,6 +207,4 @@ Run it in the Callback folder once Callback is installed. It needs Node.js of yo
 
 ## Credits
 
-Callback is built on [career-ops](https://github.com/career-ops-hq/career-ops) by Santiago Fernández de Valderrama, used under the MIT license.
-
-The [license](LICENSE) is Callback's too. [CREDITS.md](CREDITS.md) says what else comes from others. Anthropic does not endorse Callback.
+Callback is open source, under the [MIT license](LICENSE). [CREDITS.md](CREDITS.md) says what comes from others. Anthropic does not endorse Callback.
