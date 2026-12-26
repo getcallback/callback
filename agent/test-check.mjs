@@ -6,6 +6,7 @@ import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MAC, WIN } from '../engine/lib/computer.mjs';
 import { walkTree } from '../engine/lib/walk-tree.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { htmlToText } from '../engine/providers/_html-to-text.mjs';
@@ -54,7 +55,7 @@ async function gather(names, open) {
   return { names, read, left };
 }
 
-const inside = (outer, inner) => !path.relative(outer, inner).startsWith('..');
+const inside = (outer, inner) => { const way = path.relative(outer, inner); return !way.startsWith('..') && !path.isAbsolute(way); }; // another drive of Windows is no way up
 
 /** The names in a folder. A link in it can lead anywhere on this computer, so I follow none. */
 function namesIn(folder) {
@@ -75,11 +76,11 @@ function fromFolder(given, root) {
   try {
     folder = realpathSync(given.replace(/^~(?=\/|$)/, homedir()));
   } catch {
-    throw new Error(`I cannot find ${given} on this computer. In Finder, pick the folder and press Option, Command and C to copy where it is.`);
+    throw new Error(`I cannot find ${given} on this computer.${MAC ? ' In Finder, pick the folder and press Option, Command and C to copy where it is.' : WIN ? ' In File Explorer, hold Shift, right-click the folder and choose Copy as path.' : ''}`);
   }
   if (!lstatSync(folder).isDirectory()) return gather([path.basename(folder)], () => readFileSync(folder, 'utf8'));
   // Their whole home, my own files or a hidden folder is never one test.
-  if ([homedir(), root].some((mine) => inside(folder, realpathSync(mine))) || inside(realpathSync(root), folder) || folder.split(path.sep).some((part) => part.startsWith('.'))) throw new Error('That is not the folder of one test. Give me only the folder you would send them.');
+  if (folder === path.parse(folder).root || [homedir(), root].some((mine) => inside(folder, realpathSync(mine))) || inside(realpathSync(root), folder) || folder.split(path.sep).some((part) => part.startsWith('.'))) throw new Error('That is not the folder of one test. Give me only the folder you would send them.');
   return gather(namesIn(folder), (name) => (lstatSync(path.join(folder, name)).size > 10_000_000 ? null : readFileSync(path.join(folder, name), 'utf8')));
 }
 
@@ -103,8 +104,8 @@ async function fromAddress(url, open) {
 
 /** What they gave me: a folder on this computer, a public address, or the text itself. `where` is what to read again after a change. */
 export async function readWork(given, { root = getCallbackRoot(), open = get } = {}) {
-  const one = given.trim();
-  if (!one.includes('\n') && /^[~/]/.test(one)) return { where: one, ...await fromFolder(one, root) };
+  const one = given.trim().replace(/^"([A-Z]:\\[^"\n]+)"$/i, '$1'); // Windows copies a path with quotes around it
+  if (!one.includes('\n') && /^(?:[~/]|[A-Z]:\\)/i.test(one)) return { where: one, ...await fromFolder(one, root) };
   const { url, text } = readPasted(one);
   if (url && !text) return { where: url, ...await fromAddress(url, open) };
   return { where: null, ...await gather(['What you pasted'], () => one) };

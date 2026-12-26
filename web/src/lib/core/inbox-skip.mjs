@@ -158,7 +158,7 @@ export function applyInboxSkip(text, url, done) {
 }
 
 function isIgnorableDirectoryFsyncError(err) {
-  return ["EINVAL", "ENOTSUP", "ENOSYS"].includes(err?.code);
+  return ["EINVAL", "ENOTSUP", "ENOSYS", ...(process.platform === "win32" ? ["EPERM", "EACCES"] : [])].includes(err?.code);
 }
 
 // Replace the file the way scan.mjs atomicWriteFile writes pipeline.md: a

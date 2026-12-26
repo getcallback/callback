@@ -10,8 +10,8 @@ const put = (root, files) => { for (const [file, text] of Object.entries(files))
 const read = (root, file) => readFileSync(path.join(root, file), 'utf8');
 
 test('the copy goes to a folder they can find', () => {
-  assert.equal(backupFolder({}, '/home/tara'), '/home/tara/Callback backup');
-  assert.equal(backupFolder({ CALLBACK_BACKUP_DIR: '/disk/copy/' }, '/home/tara'), '/disk/copy');
+  assert.equal(backupFolder({}, '/home/tara'), path.resolve('/home/tara/Callback backup'));
+  assert.equal(backupFolder({ CALLBACK_BACKUP_DIR: '/disk/copy/' }, '/home/tara'), path.resolve('/disk/copy'));
   assert.deepEqual(copies({ base: path.join(temp(), 'copy'), root: temp() }), []);
 });
 

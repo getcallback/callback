@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { MANIFEST_NAME, backupPaths, isExcluded } from '../engine/backup.mjs';
+import { MAC, WIN } from '../engine/lib/computer.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
 import { walkTree } from '../engine/lib/walk-tree.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -15,7 +16,7 @@ const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'en
 
 /** Outside Documents and Desktop, which iCloud may upload: other people's contact details are in it. */
 export const backupFolder = (env = process.env, home = homedir()) => path.resolve(env.CALLBACK_BACKUP_DIR?.trim() || path.join(home, 'Callback backup'));
-export const shortPath = (file, home = homedir()) => (file.startsWith(home + path.sep) ? `~${file.slice(home.length)}` : file);
+export const shortPath = (file, home = homedir()) => (!WIN && file.startsWith(home + path.sep) ? `~${file.slice(home.length)}` : file);
 
 /** When a copy was last saved there, how many files it has and how many it missed, from the note the engine leaves in it. Null when there is no copy. */
 function lastBackup(folder) {
@@ -91,7 +92,7 @@ const NOTE = 'How to bring this back.txt';
 const noteFor = (folder) => `This is a copy of what Callback keeps for you.
 
 To bring it back on a new computer:
-1. Put this folder at ${shortPath(folder)}${folder.startsWith(homedir()) ? '\n   (~ is your home folder. On a Mac: in Finder, open the Go menu and choose Home.)' : ''}
+1. Put this folder ${folder.startsWith(homedir()) ? `in ${WIN ? 'the folder with your name, in C:\\Users' : `your home folder${MAC ? ': in Finder, open the Go menu and choose Home' : ''}`}. Its name there must be: ${path.relative(homedir(), folder)}` : `at ${folder}`}
 2. Open Callback. The first page offers to bring it back.
 
 It has other people's contact details in it, so do not put it in a shared folder.
