@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request stops the run for the push before it. A run on main is never stopped.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   test:
     strategy:
@@ -36,6 +41,12 @@ jobs:
         run: npm --prefix web run typecheck
       - name: Test the app
         run: npm --prefix web test
+      # The engine has about 1,200 test files of its own, and one system runs them. pdftotext lets them read the PDFs they make.
+      - name: Test the engine
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends poppler-utils
+          node tests/test-all.mjs --quick
       - name: Remove it the way a person does
         run: ${{ runner.os == 'Windows' && 'powershell -ExecutionPolicy Bypass -File install.ps1' || 'sh install.sh' }} --uninstall < /dev/null
       - name: What setup did
