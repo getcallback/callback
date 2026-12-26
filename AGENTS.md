@@ -10,7 +10,7 @@ For a person or a coding agent who wants to change this code. To use Callback, r
 | `agent/` | The agent: a queue (`agent/work.mjs`), the kinds of work (`agent/tasks.mjs`), one module for each, and what Claude is told (`agent/prompts/`) |
 | `engine/` | The parts the agent works with: the scanner, the checks, the tracker, the PDF maker. What they share is in `engine/lib/` |
 | `engine/providers/` | One reader for each job board. `engine/providers/ADDING_A_PROVIDER.md` shows how to add one |
-| `modes/`, `templates/`, `library/` | What Claude reads, the CV design with its fonts, and the lists the engine reads |
+| `modes/`, `templates/` | What Claude reads, the CV design with its fonts, and the lists the engine reads |
 | `install.sh`, `install.ps1`, `setup.mjs`, `desktop/`, `site/` | Installing and updating, the window, the website |
 | `config/`, `data/`, `output/`, `reports/`, `jds/`, `interview-prep/`, `batch/` | The person's own files, almost empty in git |
 

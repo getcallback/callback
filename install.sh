@@ -86,8 +86,8 @@ main() {
   case $(uname -s) in
     Darwin) OS=darwin ;;
     Linux) OS=linux ;;
-    *) stop "On Windows, Callback runs inside WSL. Open PowerShell, run: wsl --install
-Then open Ubuntu from the Start menu and paste the same line there." ;;
+    *) stop "This line is for a Mac and Linux. On Windows, open PowerShell from the Start menu and paste this one:
+irm https://raw.githubusercontent.com/$REPO/main/install.ps1 | iex" ;;
   esac
 
   [ "$(id -u)" != 0 ] || [ -z "${SUDO_USER:-}" ] || stop "Callback goes into your own folder, so it does not need sudo. Run the same line without it."

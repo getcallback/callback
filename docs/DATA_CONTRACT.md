@@ -52,7 +52,7 @@ What you wrote, and what Callback found or made for you. The same list, as code,
 
 ## System Layer (safe to auto-update)
 
-Everything else: the app in `web/`, the agent in `agent/`, the engine in `engine/`, `modes/` except the three files above, `templates/`, `library/`, `docs/`, `tests/`.
+Everything else: the app in `web/`, the agent in `agent/`, the engine in `engine/`, `modes/` except the three files above, `templates/`, `docs/`, `tests/`.
 
 ## The Rule
 

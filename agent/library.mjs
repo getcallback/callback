@@ -1,6 +1,6 @@
 /**
  * Questions asked in real interviews, and why others were turned down, each with who said so and where. library/ is not
- * in the copy that strangers can see: with no file there, every list is empty and the interviewer writes all the questions.
+ * in this repository: with no file there, every list is empty and the interviewer writes all the questions.
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

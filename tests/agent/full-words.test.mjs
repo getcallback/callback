@@ -32,7 +32,7 @@ test('what they copied stays: a quote, a choice on a form, a name', () => {
 // Any mark an apostrophe is written with: straight, curly, escaped in a string, or as HTML.
 const MARK = String.raw`(?:\\?['’]|&(?:apos|rsquo|#39|#x27);)`;
 const SHORT = new RegExp(String.raw`(?<![\p{L}\p{N}_])(?:\p{L}+n${MARK}t|I${MARK}m|\p{L}+${MARK}(?:re|ve|ll)|(?:I|you|we|they|he|she|it|that|there|here|what|who|where|when|how|why|let|this)${MARK}[sd]|\p{L}+${MARK}(?:s (?:been|not|an?|the|got|going to)|d (?:be|have|like|love|rather)))(?![\p{L}\p{N}])`, 'giu');
-const READ = ['agent', 'web/src', 'site', 'modes', 'desktop', 'config', 'scripts/public-copy', 'scripts/public-copy.mjs', 'templates/states.yml', 'templates/voice-dna.template.md', 'README.md', 'CONTRIBUTING.md', 'CREDITS.md', 'docs/DESIGN.md', 'web/README.md', 'setup.mjs', 'install.sh'];
+const READ = ['agent', 'web/src', 'site', 'modes', 'desktop', 'config', 'templates/states.yml', 'templates/voice-dna.template.md', 'README.md', 'CONTRIBUTING.md', 'CREDITS.md', 'docs/DESIGN.md', 'web/README.md', 'setup.mjs', 'install.sh'];
 /** Somebody else's words, and lists of what others write. Everything else is ours. */
 const THEIRS = {
   'agent/claude.mjs': ["can't help with this"], // what Claude says when it refuses
