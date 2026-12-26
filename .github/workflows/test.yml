@@ -64,6 +64,8 @@ jobs:
           node-version: 24
       - name: Install Callback the way a person does
         run: node setup.mjs
+      - name: Get the tool that reads the text of a PDF
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends poppler-utils
       - name: Test the engine
         run: node tests/test-all.mjs --quick --shard ${{ matrix.shard }}/3
       - name: What setup did
