@@ -15,6 +15,12 @@ It finds jobs on companies' own hiring pages, reads the posts, and tells you how
 
 You need a paid Claude plan. The cheapest, Claude Pro, cost [20 dollars a month](https://claude.com/pricing) before tax on 25 December 2026. The free plan does not work.
 
+## Why I built this
+
+One of the reasons is that many of my close friends were hit by layoffs. I could not help them directly, so I made this, to help them in whatever way I can.
+
+If you are looking for work too, it is for you as well. I hope it makes the search a little lighter, and that you get your callback soon.
+
 ## Install it
 
 One line installs it. It takes 2 to 5 minutes, longer on a slow computer. It may ask you a question or two, and Enter means yes.
