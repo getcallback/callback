@@ -69,6 +69,8 @@ button[hidden] { display: none; }
 section + section { margin-top: 8.5rem; }
 .words { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 1rem 4rem; align-items: end; margin-bottom: 2.75rem; }
 .words p { color: var(--quiet); font-size: 1.125rem; max-width: 36rem; }
+.words p + p { margin-top: 1rem; }
+.story { align-items: start; }
 .step img, .step video { width: 100%; border-radius: 16px; box-shadow: var(--sheet); }
 
 .no { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 2rem 4rem; }
