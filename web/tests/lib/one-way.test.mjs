@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { listTree } from "../../../engine/lib/walk-tree.mjs";
 
 const src = fileURLToPath(new URL("../../src/", import.meta.url));
-const files = listTree(src, { match: /\.(tsx?|mjs)$/ }).map((file) => [path.relative(src, file), readFileSync(file, "utf8")]);
+const files = listTree(src, { match: /\.(tsx?|mjs)$/ }).map((file) => [path.relative(src, file).replaceAll(path.sep, "/"), readFileSync(file, "utf8")]);
 const having = (words) => files.filter(([, text]) => words.test(text)).map(([file]) => file);
 
 test("every screen asks for a page through the router that knows when it is there, so a second press waits for it", () => {

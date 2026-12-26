@@ -5,11 +5,12 @@
  * What was said is kept as it was said. The facts are worked out from it here, each time they are
  * needed. When they agree with the last page, `settle` hands everything to the engine's own files.
  */
-import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { startApart } from '../engine/lib/computer.mjs';
 import { acquireDirLock, releaseOrWarn } from '../engine/lib/dir-lock.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot, getProfilePath, resolveTrackerPath, resolveTrackerPathForWrite } from '../engine/path-resolver.mjs';
@@ -67,10 +68,8 @@ const isSettled = (root = getCallbackRoot()) => existsSync(getProfilePath(root))
 
 /** A step runs in its own process, so it finishes even if the window is closed. @param {string[]} names see first-ai.mjs */
 export async function startSteps(names, root = getCallbackRoot()) {
-  const log = openSync(path.join(root, 'data', 'first-meeting.log'), 'a');
-  const child = spawn(process.execPath, [path.join(HERE, 'first-ai.mjs'), ...names], { cwd: root, env: { ...process.env, CALLBACK_ROOT: root }, detached: true, stdio: ['ignore', log, log] });
-  child.unref();
-  return change((m) => ({ working: { ...m.working, ...Object.fromEntries(names.map((name) => [name, { ...m.working[name], ...mark(child.pid) }])) }, problems: { ...m.problems, ...Object.fromEntries(names.map((name) => [name, null])) } }), root);
+  const pid = startApart([path.join(HERE, 'first-ai.mjs'), ...names], path.join(root, 'data', 'first-meeting.log'), { cwd: root, env: { ...process.env, CALLBACK_ROOT: root } });
+  return change((m) => ({ working: { ...m.working, ...Object.fromEntries(names.map((name) => [name, { ...m.working[name], ...mark(pid) }])) }, problems: { ...m.problems, ...Object.fromEntries(names.map((name) => [name, null])) } }), root);
 }
 
 /** Carry on with the first meeting where a stop, or Claude being away, left it. */

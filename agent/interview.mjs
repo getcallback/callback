@@ -5,12 +5,12 @@
  * kind: practice (questions and answers with the agent), real (what happened in a real interview)
  * or plan (the days before one).
  */
-import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { openSync, readdirSync, rmSync } from 'node:fs';
+import { readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { startApart } from '../engine/lib/computer.mjs';
 import { acquireDirLock, releaseOrWarn } from '../engine/lib/dir-lock.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { parseStories, splitStoryBlocks, STORY_FIELDS } from '../engine/lib/story-bank.mjs';
@@ -423,9 +423,7 @@ export function addStory(story, source, root) {
 
 /** @param {('question' | 'feedback' | 'debrief' | 'plan')[]} names */
 export async function startSteps(id, names, root = getCallbackRoot()) {
-  const log = openSync(path.join(dir(root), 'steps.log'), 'a');
-  const child = spawn(process.execPath, [path.join(HERE, 'interview-ai.mjs'), id, ...names], { cwd: root, detached: true, stdio: ['ignore', log, log] });
-  child.unref();
-  return change(id, (s) => ({ working: { ...s.working, ...Object.fromEntries(names.map((name) => [name, { ...(s.working[name]?.again && s.working[name]), ...mark(child.pid) }])) }, problems: { ...s.problems, ...Object.fromEntries(names.map((name) => [name, null])) } }), root);
+  const pid = startApart([path.join(HERE, 'interview-ai.mjs'), id, ...names], path.join(dir(root), 'steps.log'), { cwd: root });
+  return change(id, (s) => ({ working: { ...s.working, ...Object.fromEntries(names.map((name) => [name, { ...(s.working[name]?.again && s.working[name]), ...mark(pid) }])) }, problems: { ...s.problems, ...Object.fromEntries(names.map((name) => [name, null])) } }), root);
 }
 

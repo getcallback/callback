@@ -116,7 +116,7 @@ test('the model gets no tools and no project settings, and a post cannot name a 
 
 test('the system prompt is never on the command line, and its file is private and gone afterwards', async () => {
   let file;
-  const look = (data) => { assert.match(readFileSync(file, 'utf8'), /^my CV\n\nThe engineer you work for .* Write every word in full/); assert.equal(statSync(file).mode & 0o777, 0o600); assert.equal(statSync(path.dirname(file)).mode & 0o777, 0o700); return data ? null : 'x'; };
+  const look = (data) => { assert.match(readFileSync(file, 'utf8'), /^my CV\n\nThe engineer you work for .* Write every word in full/); if (process.platform !== 'win32') { assert.equal(statSync(file).mode & 0o777, 0o600); assert.equal(statSync(path.dirname(file)).mode & 0o777, 0o700); } return data ? null : 'x'; };
   const spawnFn = (cmd, args, options) => { assert.ok(!args.includes('my CV')); file = args[args.indexOf('--system-prompt-file') + 1]; return fakeCli([good({})])(cmd, args, options); };
   await ask([], { system: 'my CV', spawnFn, check: look });
   assert.equal(existsSync(path.dirname(file)), false);
@@ -159,7 +159,7 @@ test('an API key left in the shell never bills someone who signed in with their 
   assert.deepEqual([env.DISABLE_TELEMETRY, env.DISABLE_ERROR_REPORTING], ['1', '1'], 'and Claude Code sends no usage log to anyone else');
 });
 
-test('Claude Code is found where npm keeps it for another Node, although a program started at login does not have that in its PATH', (t) => {
+test('Claude Code is found where npm keeps it for another Node, although a program started at login does not have that in its PATH', { skip: process.platform === 'win32' && 'nvm keeps no folder like this there' }, (t) => {
   const home = mkdtempSync(path.join(tmpdir(), 'callback-home-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const npm = path.join(home, '.nvm', 'versions', 'node', 'v22.19.0', 'bin');

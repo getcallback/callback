@@ -61,7 +61,7 @@ test("the set is read from globals.css", () => {
 
 test("every class is a step of the set, or allowed with a reason", () => {
   const found = {};
-  for (const file of listTree(fileURLToPath(src), { match: /\.tsx?$/ }).map((name) => path.relative(fileURLToPath(src), name))) {
+  for (const file of listTree(fileURLToPath(src), { match: /\.tsx?$/ }).map((name) => path.relative(fileURLToPath(src), name).replaceAll(path.sep, "/"))) {
     const names = [...new Set(classesOf(readFileSync(new URL(file, src), "utf8")).filter(outside))].sort();
     if (names.length) found[file] = names;
   }

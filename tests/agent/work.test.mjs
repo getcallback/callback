@@ -90,7 +90,7 @@ test('when the work cannot be written down, nothing new begins, and the queue is
     await new Promise((done) => setTimeout(done, 40));
     held.push(existsSync(pid));
   };
-  await assert.rejects(runQueue(work, root, { idleMs: 1 }), { code: 'EISDIR' });
+  await assert.rejects(runQueue(work, root, { idleMs: 1 }), { code: process.platform === 'win32' ? 'EPERM' : 'EISDIR' });
   assert.deepEqual([begun.length, held, existsSync(pid)], [5, [true, true, true, true], false]);
 });
 

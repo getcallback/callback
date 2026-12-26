@@ -9,12 +9,12 @@
  *
  * status: queued, running, done, failed, or waiting (Claude cannot be asked for now: `error` says why, and claude.mjs lists the reasons).
  */
-import { execFileSync, spawn } from 'node:child_process';
-import { accessSync, constants, mkdirSync, openSync, readdirSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, mkdirSync, readdirSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
+import { commandLine, startApart } from '../engine/lib/computer.mjs';
 import { acquireDirLock, releaseOrWarn } from '../engine/lib/dir-lock.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
@@ -141,19 +141,7 @@ export function seeWork(id, root) {
 export const seePages = (job, root) => ['cv', 'review', 'letter'].forEach((kind) => seeWork(workId(kind, job), root));
 
 /** Is this number still a program of ours: `mine`, or else a worker or the morning run? After a restart another program can have it. */
-export function alive(pid, mine = /\bnode\b.*(work|morning)/) {
-  if (pid === process.pid) return true;
-  try {
-    process.kill(pid, 0);
-  } catch (err) {
-    if (err.code !== 'EPERM') return false;
-  }
-  try {
-    return mine.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }));
-  } catch {
-    return false;
-  }
-}
+export const alive = (pid, mine = /\bnode\b.*(work|morning)/) => pid === process.pid || mine.test(commandLine(pid));
 
 /** What is said about work they stopped, and `stopped` on it: they know, so nothing calls for their attention. */
 const BY_THEM = 'You stopped this. What I finished is saved.';
@@ -196,7 +184,7 @@ const restingDir = (root) => path.join(workDir(root), 'resting');
 
 /** Put away everything that looks for jobs or gets one ready, also what is running. `wakeWork` brings it back. False: it would not stop. */
 export async function restWork(root, { start = startWorker } = {}) {
-  if (!await endProgram('morning', root)) return false; // the one the Mac starts. It opens posts by itself, outside the queue
+  if (!await endProgram('morning', root)) return false; // the one the computer starts. It opens posts by itself, outside the queue
   const looking = () => listWork(root).filter((item) => LIVE.test(item.status) && !AFTER_SIGNING.test(item.kind));
   if (!looking().length) return true;
   if (!await endProgram('worker', root)) return false;
@@ -377,8 +365,7 @@ const updating = () => { const by = readJson(path.join(path.dirname(path.dirname
 export function startWorker(root = getCallbackRoot()) {
   if (updating()) return;
   mkdirSync(workDir(root), { recursive: true });
-  const log = openSync(path.join(workDir(root), 'worker.log'), 'a');
-  spawn(process.execPath, [HERE, 'run'], { cwd: root, detached: true, stdio: ['ignore', log, log] }).unref();
+  startApart([HERE, 'run'], path.join(workDir(root), 'worker.log'), { cwd: root });
 }
 
 export const TRY_AGAIN_MS = 5 * 60_000;

@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process';
 import { readdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { TERMINAL, WIN, withFolders } from '../engine/lib/computer.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { readJson, writeWhole } from './kits.mjs';
 
@@ -29,7 +30,19 @@ export function switchAccount(dir, root) {
 }
 
 /** Anthropic's own installer for Claude Code: a command and its arguments. */
-export const INSTALL_CLAUDE = ['bash', ['-c', 'set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash']];
+export const INSTALL_CLAUDE = WIN
+  ? ['powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "$ErrorActionPreference = 'Stop'; irm https://claude.ai/install.ps1 | iex"]]
+  : ['bash', ['-c', 'set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash']];
+
+/** The same two steps for when a button fails: what to type, and where. `bin`: the copy that was found, because a new one is often not in PATH yet. */
+export function byHand(bin, dir = null) {
+  const claude = bin ?? (WIN ? path.join(homedir(), '.local', 'bin', 'claude.exe') : 'claude');
+  return {
+    place: TERMINAL,
+    install: WIN ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash',
+    signIn: WIN ? `${dir ? `$env:CLAUDE_CONFIG_DIR = "${dir}"; ` : ''}& "${claude}" auth login` : `${dir ? `CLAUDE_CONFIG_DIR="${dir}" ` : ''}${/\s/.test(claude) ? `"${claude}"` : claude} auth login`,
+  };
+}
 
 /**
  * The folders Claude Code can be in besides the ones in PATH: a program started at login gets a short PATH, and a copy
@@ -37,6 +50,12 @@ export const INSTALL_CLAUDE = ['bash', ['-c', 'set -o pipefail; curl -fsSL https
  * (beside the Node that runs this, or a folder of its own, or one for each Node of nvm), and the other package managers.
  */
 export function claudeFolders(home = homedir()) {
+  if (WIN) {
+    const { APPDATA = path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA = path.join(home, 'AppData', 'Local') } = process.env;
+    // npm puts a script in its own folder, and Windows starts only programs, so this looks for the one behind it.
+    const inNpm = (folder) => path.join(folder, 'node_modules', '@anthropic-ai', 'claude-code', 'bin');
+    return [path.join(home, '.local', 'bin'), path.join(LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'), inNpm(path.join(APPDATA, 'npm')), inNpm(path.dirname(process.execPath))];
+  }
   const nvm = path.join(home, '.nvm', 'versions', 'node');
   let nodes = [];
   try { nodes = readdirSync(nvm).map((version) => path.join(nvm, version, 'bin')); } catch { /* no nvm */ }
@@ -53,7 +72,7 @@ export function claudeEnv(from = process.env, root) {
   let env = Object.fromEntries(Object.entries(from).filter(([name]) => !/^(?:ANTHROPIC_|CLAUDE_CODE_USE_)/.test(name)));
   // Without these two, Claude Code also sends a usage log to a logging company. With them it talks to Anthropic only.
   env = { ...env, DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' };
-  const found = { ...env, PATH: [env.PATH, ...claudeFolders()].filter(Boolean).join(path.delimiter) };
+  const found = withFolders(env, [], claudeFolders());
   if (env.CLAUDE_CONFIG_DIR?.trim()) return found;
   const { active } = readAccounts(root);
   return active ? { ...found, CLAUDE_CONFIG_DIR: active } : found;
@@ -80,7 +99,7 @@ export async function setRefused(root = getCallbackRoot()) {
   const { on, ends } = await signIn(root);
   if (on) writeWhole(refusedFile(root), `${JSON.stringify({ at: new Date().toISOString(), dir: signInUsed(root), ends })}\n`);
 }
-/** Whether they signed in again since, from Terminal for example. Each sign-in ends at a time of its own. */
+/** Whether they signed in again since, by hand for example. Each sign-in ends at a time of its own. */
 export async function signedInAgain(root = getCallbackRoot()) {
   const { on, ends } = await signIn(root);
   return on && ends !== null && ends !== readJson(refusedFile(root))?.ends;

@@ -1,4 +1,5 @@
 /** A program called `claude` that stands in for the real one. It keeps what each call was told, and does what the test says. */
+import { ChildProcess } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -45,6 +46,12 @@ export function standIn(t, does = 'refuses') {
   now(does);
   // With an address of its own nobody looks whether Anthropic can be reached, so no test needs the internet.
   Object.assign(process.env, { PATH: [dir, process.env.PATH].join(path.delimiter), ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' });
+  if (process.platform === 'win32') { // which starts no program from a script like this one
+    const start = ChildProcess.prototype.spawn;
+    t.mock.method(ChildProcess.prototype, 'spawn', function spawn(options) {
+      return start.call(this, options.file === 'claude' ? { ...options, file: process.execPath, args: [process.execPath, path.join(dir, 'claude'), ...options.args.slice(1)] } : options);
+    });
+  }
   t.after(() => {
     for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
     rmSync(dir, { recursive: true, force: true });

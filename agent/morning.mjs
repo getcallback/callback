@@ -5,7 +5,7 @@
  * "Look for new jobs" in the app does the same at once, without the alert.
  *
  *   node agent/morning.mjs             do it now
- *   node agent/morning.mjs install     every day at 07:00, on a Mac
+ *   node agent/morning.mjs install     every day at 07:00
  *   node agent/morning.mjs uninstall
  */
 import { execFile } from 'node:child_process';
@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
+import { MAC, MORNING, morningPlan, showToast, WIN } from '../engine/lib/computer.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
@@ -88,7 +89,6 @@ export function launchdPlist({ node, script, workDir, root = workDir, log, hour 
 `;
 }
 
-const MAC = process.platform === 'darwin';
 const TIMER = 'callback-morning';
 /** The same for Linux, with systemd. `Persistent`: a computer that was off at that hour starts when it is back. `KillMode`: what the run handed to the queue goes on after it. */
 export function systemdUnits({ node, script, workDir, root = workDir, log, hour = HOUR }) {
@@ -107,16 +107,17 @@ const domain = () => `gui/${process.getuid()}`;
 /** The folder an installed morning run works in. A computer has one morning run, and a demo must never take over the real one. */
 export const rootIn = (text) => text.match(/<key>CALLBACK_ROOT<\/key><string>([^<]*)</)?.[1].replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
   ?? text.match(/"CALLBACK_ROOT=((?:[^"\\]|\\.)*)"/)?.[1].replaceAll('%%', '%').replace(/\\(.)/g, '$1') ?? null;
-const owner = () => rootIn(readText(MAC ? plistFile() : unit('timer')) && readText(MAC ? plistFile() : unit('service')));
-/** Whether this computer can start it by itself: a Mac, or Linux with systemd. */
-const canRun = () => MAC || (process.platform === 'linux' && existsSync('/run/systemd/system'));
+const owner = () => (WIN ? readJson(MORNING)?.root ?? null : rootIn(readText(MAC ? plistFile() : unit('timer')) && readText(MAC ? plistFile() : unit('service'))));
+/** Whether this computer can start it by itself. Linux needs systemd for it. */
+const canRun = () => MAC || WIN || (process.platform === 'linux' && existsSync('/run/systemd/system'));
 
 export async function install(root = getCallbackRoot()) {
-  if (!canRun()) throw new Error('This computer cannot start the morning run by itself. It needs a Mac, or Linux with systemd.');
+  if (!canRun()) throw new Error('This computer cannot start the morning run by itself. On Linux it needs systemd.');
   const other = owner();
   if (other && other !== path.resolve(root) && existsSync(other)) throw new Error(`The morning run on this computer belongs to ${other}. Turn it off there first.`);
   mkdirSync(path.join(root, 'data', 'work'), { recursive: true });
   const how = { node: stableNodePath(process.execPath, { exists: existsSync, realpath: realpathSync }), script: HERE, workDir: CODE_ROOT, root: path.resolve(root), log: path.join(path.resolve(root), 'data', 'work', 'morning.log') };
+  if (WIN) return writeWhole(MORNING, JSON.stringify(morningPlan({ ...how, hour: HOUR })));
   if (!MAC) {
     const units = systemdUnits(how);
     for (const kind of ['service', 'timer']) writeWhole(unit(kind), units[kind]);
@@ -135,6 +136,7 @@ export async function install(root = getCallbackRoot()) {
 
 export async function uninstall(root = getCallbackRoot()) {
   if (owner() !== path.resolve(root)) return;
+  if (WIN) return rmSync(MORNING, { force: true });
   if (!MAC) {
     await systemctl('disable', '--now', `${TIMER}.timer`).catch(() => {});
     for (const kind of ['service', 'timer']) rmSync(unit(kind), { force: true });
@@ -178,7 +180,7 @@ export async function throughQueue(work, root, { start = startWorker, everyMs = 
   throw new Error('It took too long.');
 }
 
-/** A Mac that has just woken up is often not online yet. */
+/** A computer that has just woken up is often not online yet. */
 export async function online({ find = lookup, everyMs = 20_000, forMs = 10 * 60_000 } = {}) {
   for (const until = Date.now() + forMs; ;) {
     if (await find('claude.ai').then(() => true, () => false)) return;
@@ -189,7 +191,7 @@ export async function online({ find = lookup, everyMs = 20_000, forMs = 10 * 60_
 
 /** The words may begin with a company's name, which a stranger wrote. After `--` they are only words, never an option that runs something. */
 export const alertArgs = (text) => ['-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title "Callback"', '-e', 'end run', '--', text];
-const showAlert = async (text) => (MAC ? run('osascript', alertArgs(text)) : run('notify-send', ['--app-name=Callback', '--', 'Callback', text]));
+const showAlert = async (text) => (WIN ? showToast(text) : MAC ? run('osascript', alertArgs(text)) : run('notify-send', ['--app-name=Callback', '--', 'Callback', text]));
 
 /** What the scan noticed that they would want to know: a company they follow whose jobs are all gone at once. A board that was busy, or a feed of mine, is mine to sort out. */
 export const wentQuiet = (warnings, followed) => warnings.filter((line) => / shows none now\b/.test(line) && (followed ?? []).some(({ name }) => line.startsWith(`${name} had `)));

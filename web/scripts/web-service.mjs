@@ -4,7 +4,7 @@
 //   node web/scripts/web-service.mjs install [--dry-run]
 //   node web/scripts/web-service.mjs prepare | uninstall | restart | status
 //
-// macOS gets a launchd LaunchAgent, Linux a systemd user unit. Both run `run` below,
+// macOS gets a launchd LaunchAgent, Linux a systemd user unit, Windows a shortcut in the Startup folder. All run `run` below,
 // which installs dependencies and builds only when the lockfile, the Node runtime or the checkout changed (see
 // src/lib/web-service-prepare.mjs) and then starts `server.mjs start`, so the
 // loopback-only default bind and CALLBACK_WEB_ALLOWED_HOSTS behave exactly as they
@@ -15,6 +15,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { LOGIN_SHORTCUT, makeShortcut, npmCommand, OPENER, readShortcut, startMorning, startServer, stopServer, WIN, withFolders, words } from "../../engine/lib/computer.mjs";
 import { walkTree } from "../../engine/lib/walk-tree.mjs";
 import { getCallbackRoot } from "../../engine/path-resolver.mjs";
 import {
@@ -30,7 +31,7 @@ import {
   untrackedSignature,
   walkSignature,
 } from "../src/lib/web-service-prepare.mjs";
-import { parseRunArgs } from "../src/lib/web-service.mjs";
+import { carriedEnv, parseRunArgs, RESTART_SECONDS, runArgs } from "../src/lib/web-service.mjs";
 
 const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(webDir, "..");
@@ -75,10 +76,7 @@ function context() {
 
 // A service has a near-empty PATH; npm's `#!/usr/bin/env node` needs node on it. What npm downloads
 // stays in this folder, as in setup.mjs, so removing Callback removes it.
-function forNpm(env) {
-  const pathKey = Object.keys(env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
-  return { ...env, npm_config_cache: path.join(repoRoot, ".callback", "npm"), [pathKey]: [path.dirname(process.execPath), env[pathKey]].filter(Boolean).join(path.delimiter) };
-}
+const forNpm = (env) => ({ ...withFolders(env, [path.dirname(process.execPath)]), npm_config_cache: path.join(repoRoot, ".callback", "npm") });
 
 // Install and build if anything changed. `run` does this at every start; setup.mjs does it once, before the first.
 function prepare({ env, stdio, log }) {
@@ -86,14 +84,16 @@ function prepare({ env, stdio, log }) {
     const result = spawnSync("git", ["-C", repoRoot, ...args], {
       encoding: "utf8",
       maxBuffer: 256 * 1024 * 1024,
+      windowsHide: true,
     });
     return result.status === 0 ? result.stdout : null;
   };
   const runNpm = (args) => {
-    const result = spawnSync("npm", args, {
+    const result = spawnSync(...npmCommand(...args), {
       cwd: webDir,
       env,
       stdio,
+      windowsHide: true,
     });
     if (result.error) log(`could not run npm: ${result.error.message}`);
     return result.status;
@@ -130,11 +130,17 @@ async function runService(argv) {
   // launchd and systemd keep what this writes.
   const stdio = ["ignore", "inherit", "inherit"];
   const log = (line) => process.stderr.write(`[${new Date().toISOString()}] Callback: ${line}\n`);
+  // The service manager starts it again. Without one, it does that itself.
+  const alone = process.env.CALLBACK_ALONE === "1";
+  const end = (code) => {
+    if (alone) startServer(argv);
+    process.exit(code);
+  };
 
   if (unfinished()) {
     log("an install or update did not finish. Waiting for it, or putting back the version before it.");
-    // This file may be another version afterwards, so the service manager starts it afresh.
-    if (spawnSync(process.execPath, [path.join(repoRoot, "setup.mjs"), "--put-back"], { env, stdio }).status === 0) process.exit(0);
+    // This file may be another version afterwards, so it is started afresh.
+    if (spawnSync(process.execPath, [path.join(repoRoot, "setup.mjs"), "--put-back"], { env, stdio, windowsHide: true }).status === 0) end(0);
   }
 
   try {
@@ -142,24 +148,50 @@ async function runService(argv) {
   } catch (err) {
     log(`${err.message}. Waiting ${FAILURE_BACKOFF_MS / 60000} minutes before exiting, so it is not retried at once.`);
     await new Promise((resolve) => setTimeout(resolve, FAILURE_BACKOFF_MS));
-    process.exit(1);
+    end(1);
   }
 
   log("starting the dashboard");
-  const child = spawn(process.execPath, [path.join(webDir, "server.mjs"), "start"], { cwd: webDir, env, stdio });
-  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, () => child.kill(signal));
+  const child = spawn(process.execPath, [path.join(webDir, "server.mjs"), "start"], { cwd: webDir, env, stdio, windowsHide: true });
+  let stopped = false;
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, () => { stopped = true; child.kill(signal) || process.exit(128 + os.constants.signals[signal]); });
   child.on("error", (err) => {
     log(`could not start the dashboard: ${err.message}`);
     process.exit(1);
   });
-  // The service manager starts it again. A signalled child reports a null code; 128+signal keeps a stop distinguishable from a crash.
-  child.on("exit", (code, signal) => process.exit(signal ? 128 + (os.constants.signals[signal] ?? 0) : (code ?? 1)));
+  // A signalled child reports a null code; 128+signal keeps a stop distinguishable from a crash.
+  child.on("exit", (code, signal) => {
+    const status = signal ? 128 + (os.constants.signals[signal] ?? 0) : (code ?? 1);
+    if (stopped) process.exit(status);
+    setTimeout(end, alone ? RESTART_SECONDS * 1000 : 0, status);
+  });
+  if (WIN) setInterval(() => { try { startMorning(); } catch (err) { log(`the morning run did not start: ${err.message}`); } }, 60_000);
+}
+
+/** Windows: a shortcut opens it at login, and `run` looks after it from then on. */
+function onWindows(command, dryRun) {
+  const installed = readShortcut(LOGIN_SHORTCUT);
+  const carried = command === "restart" ? words(installed ?? "").slice(3) : runArgs("", carriedEnv(process.env)).slice(2);
+  const args = [OPENER, "--quiet", ...carried];
+  if (command === "status") {
+    console.log(installed ?? "Not installed.");
+    if (!installed) process.exitCode = 3;
+  } else if (command === "install" && dryRun) {
+    console.log(`# ${LOGIN_SHORTCUT}\n${args.join(" ")}`);
+  } else {
+    if (command === "uninstall") fs.rmSync(LOGIN_SHORTCUT, { force: true });
+    if (command === "install") makeShortcut(LOGIN_SHORTCUT, args);
+    stopServer();
+    if (command !== "uninstall") startServer(carried);
+  }
 }
 
 const [command, ...rest] = process.argv.slice(2);
 try {
   if (command === "run") {
     await runService(rest);
+  } else if (WIN && /^(?:install|uninstall|restart|status)$/.test(command) && !rest.some((arg) => arg !== "--dry-run")) {
+    onWindows(command, rest.includes("--dry-run"));
   } else if (command === "install") {
     const unknown = rest.filter((arg) => arg !== "--dry-run");
     if (unknown.length) throw Object.assign(new Error(`unknown argument: ${unknown[0]}`), { usage: true });
