@@ -87,6 +87,8 @@ const SOON = 3;
 const WHILE_RESTING = /^(fact|settle|others|won)$/;
 /** How often I ask what they finished at the job they got. */
 const EVERY_QUARTER = 91;
+/** Where a star is given. They press it there themselves: I never do it for them. */
+const STAR = 'https://github.com/getcallback/callback';
 
 const stateFile = (root) => path.join(root, 'data', 'questions.json');
 const load = (root) => readJson(stateFile(root)) ?? {};
@@ -805,6 +807,16 @@ const KINDS = {
     },
     back: ({ n }, _, root) => saveKit(n, { outcome: undefined }, root),
   },
+  /** The one thing I ask for myself, once: from the day after their first application, and never on a day that has nothing else for them. Either answer ends it. */
+  star: {
+    weight: 1,
+    from: ({ applications, quiet }) => (!quiet && applications.some((a) => /^(applied|interview|offer)$/.test(a.stage) && daysFrom(a.applied, localToday()) >= 1) ? [{
+      id: 'star', by: null, company: '', href: STAR, what: 'Would you star Callback on GitHub?', why: 'A star is how the next person looking for work finds Callback. You press it yourself.',
+      choices: [yes('Open the page on GitHub', { href: STAR, best: true }), no('No thanks')], otherwise: 'I do not ask again.', done: { yes: 'The Star button is at the top of that page. Thank you.', no: 'I will not ask again.' }, to: {},
+    }] : []),
+    keep: () => ({}),
+    back: () => {},
+  },
 };
 
 /** Change the titles my search looks for, as Settings does. */
@@ -845,12 +857,12 @@ function setClient(name, client, root) {
   return before;
 }
 
-/** Every question there is a reason to ask now, answered before or not. */
-export function openQuestions({ applications, jobs }, root = getCallbackRoot()) {
+/** Every question there is a reason to ask now, answered before or not. `quiet` is a day with nothing else for them. */
+export function openQuestions({ applications, jobs, quiet = false }, root = getCallbackRoot()) {
   const rests = signedFor(applications, root) !== null;
   const ready = rests ? [] : applications.filter((a) => a.stage === 'ready' && !a.after);
   const closes = (a) => jobs.find((job) => job.ids.includes(a.job_id))?.read?.closes_on ?? null;
-  return Object.entries(KINDS).filter(([kind]) => !rests || WHILE_RESTING.test(kind)).flatMap(([kind, { from, weight }]) => from({ applications, ready, jobs, closes, root }).map((q) => ({ kind, weight, now: false, words: null, ...q })));
+  return Object.entries(KINDS).filter(([kind]) => !rests || WHILE_RESTING.test(kind)).flatMap(([kind, { from, weight }]) => from({ applications, ready, jobs, closes, root, quiet }).map((q) => ({ kind, weight, now: false, words: null, ...q })));
 }
 
 const rested = (entry, day) => !entry.answer && !entry.gone && !entry.turn && daysFrom(entry.shown, day) >= RESTS_AFTER;
