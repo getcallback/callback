@@ -53,6 +53,7 @@ Git, Node.js and Claude Code are installed for you if they are missing, after yo
 
 ## What it does by itself
 
+- **When your CV does not say it all**, it looks through your GitHub, private repositories too, and the folders you choose. It asks you about the rest, and shows you the exact lines to add. Nothing goes in without your yes.
 - **Every morning at seven**, once you say yes to it, it looks for new jobs, reads the ones that suit you best and gets the best few ready. It alerts you at most once a day, and only when something needs you.
 - **While you fill in a form**, it opens the employer's own page and puts in what it knows. You check it and press Submit. When their page thanks you, it saves that you applied.
 - **After you apply**, it keeps the days: when to write to somebody there, when to follow up, and when to stop. No follow-up falls on a weekend.
@@ -82,12 +83,12 @@ Your CV, jobs, contacts and pay are kept in the Callback folder, which only your
 
 | To | What |
 |---|---|
-| Anthropic, through your own Claude Code | Your CV, your notes, what you want to be paid, job posts, the emails and offers you paste in, what you say when you practise an interview, your public work on GitHub, and the person you want to write to. Claude Code sends requests to Anthropic only. Whether Anthropic may train on it is your choice, at claude.ai/settings/data-privacy-controls. |
+| Anthropic, through your own Claude Code | Your CV, your notes, what you want to be paid, job posts, the emails and offers you paste in, what you say when you practise an interview, your public work on GitHub, the text of the documents and links you give it, the notes, file names, package names and change messages of the repositories you tick or link to (never the code files), and the person you want to write to. Claude Code sends requests to Anthropic only. Whether Anthropic may train on it is your choice, at claude.ai/settings/data-privacy-controls. |
 | Claude's web search | The company and its website, the job title, level and place, what the job is about, the link to the post, the country you live in, and skills that jobs ask for and your CV does not show. Never your CV or your notes, also when it looks for who to write to. |
 | The employer's own page, while its form is filled in with you | Your answers and your CV. The page, and anything it loads, can see them before you press Submit. |
-| Job boards such as Greenhouse, Lever and Ashby, companies' own sites, and pages Claude's web search finds | Requests for their pages, in Callback's own name. |
+| Job boards such as Greenhouse, Lever and Ashby, companies' own sites, links you give it, and pages Claude's web search finds | Requests for their pages, in Callback's own name. |
 | `storage.stapply.ai`, GitHub and gov.uk | Requests for public lists: open jobs, about 90 of the 110 MB of each search, companies that hire, and employers that can sponsor a visa. |
-| GitHub | Your username, if you give it, to read your public work. |
+| GitHub | Your username, if you give it, to read your public work. If GitHub's own program is signed in on your computer, your account, only to read what you ask Callback to look at. |
 | Google, Apple or Microsoft, whichever makes your browser | Your voice, only after you press Speak. |
 | GitHub, npm, Playwright and nodejs.org | Requests for the parts, only while installing or updating. |
 

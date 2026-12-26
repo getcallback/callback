@@ -100,6 +100,8 @@ Every question lives in one queue, `agent/questions.mjs`, and is answered on Tod
 - When its reason goes, so does the question.
 - One part of the queue is asked elsewhere: the talk about their work (`agent/talk.mjs`), up to eight questions one after the other at `/you/talk`, when they choose to. They stop at any moment and go on another day. What they said goes on the CV only as a line they have said yes to.
 
+Everything they have done is in one place, `/you/work`. They tell me, in one box for words, links and files, and I work out what it is. Or I look myself: first only at names, then they tick what I may open. Or I ask. All three end in the same lines, each with where its facts came from. A line I found goes into their history and not onto the CV they start from, because there can be forty of them and that page is one page. Work that belongs to an employer is never ticked for them, and its name stays out of the lines.
+
 Once they sign, the search rests: no looking, no preparing, no alerts about jobs. I bring up only what other people wait for, the days of leaving one job for the next, and every three months what they finished there. One button starts the search again.
 
 What I learn from what they do, I propose as one rule in one sentence, after the third time. Yes changes a setting they can see. No ends it. Nothing is learned silently.

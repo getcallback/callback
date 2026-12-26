@@ -22,11 +22,11 @@ const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts'
 /* What they made */
 
 /** What tools make or fetch says nothing about their work. */
-const NOT_THEIRS = /(?:^|\/)(?:node_modules|bower_components|vendor|venv|env|__pycache__|site-packages|dist|build|target|out|coverage|\.(?!github(?:\/|$)|gitignore$|dockerignore$|env)[^/]+)(?:\/|$)/i;
-const MADE = /(?:^|\/)(?:[\w-]*lock\.(?:json|ya?ml)|[\w-]+\.lock|go\.sum)$|\.(?:min\.js|min\.css|map|png|jpe?g|gif|webp|ico|svg|zip|gz|mp4|mov|mp3|wav|woff2?|ttf|parquet|pkl|pt|onnx|bin|db|sqlite)$/i;
+export const NOT_THEIRS = /(?:^|\/)(?:node_modules|bower_components|vendor|venv|env|__pycache__|site-packages|dist|build|target|out|coverage|\.(?!github(?:\/|$)|gitignore$|dockerignore$|env)[^/]+)(?:\/|$)/i;
+export const MADE = /(?:^|\/)(?:[\w-]*lock\.(?:json|ya?ml)|[\w-]+\.lock|go\.sum)$|\.(?:min\.js|min\.css|map|png|jpe?g|gif|webp|ico|svg|zip|gz|mp4|mov|mp3|wav|woff2?|ttf|parquet|pkl|pt|onnx|bin|db|sqlite)$/i;
 /** What they wrote for the company may be in one of these, so I say that I did not read it. */
 const PAPER = /\.(?:pdf|docx?|pptx?|xlsx?|odt|pages|numbers)$/i;
-const SECRET = /(?:^|\/)(?:\.env(?!\.(?:example|sample|template)$)[^/]*|id_(?:rsa|dsa|ecdsa|ed25519)|credentials(?:\.\w+)?|secrets?\.\w+|[^/]+\.(?:pem|key|p12|pfx|keystore))$/i;
+export const SECRET = /(?:^|\/)(?:\.env(?!\.(?:example|sample|template)$)[^/]*|id_(?:rsa|dsa|ecdsa|ed25519)|credentials(?:\.\w+)?|secrets?\.\w+|[^/]+\.(?:pem|key|p12|pfx|keystore))$/i;
 const MOST_FILES = 400;
 /** About 40,000 words. A file longer than the second number is data, or not worth reading to the end. */
 const MOST = 200_000;
@@ -55,7 +55,7 @@ async function gather(names, open) {
   return { names, read, left };
 }
 
-const inside = (outer, inner) => { const way = path.relative(outer, inner); return !way.startsWith('..') && !path.isAbsolute(way); }; // another drive of Windows is no way up
+export const inside = (outer, inner) => { const way = path.relative(outer, inner); return !way.startsWith('..') && !path.isAbsolute(way); }; // another drive of Windows is no way up
 
 /** The names in a folder. A link in it can lead anywhere on this computer, so I follow none. */
 function namesIn(folder) {
@@ -71,20 +71,30 @@ function namesIn(folder) {
   }).map((file) => path.relative(folder, file).split(path.sep).join('/'));
 }
 
-function fromFolder(given, root) {
-  let folder;
+/** Where a path that they typed or copied really leads. */
+export function placeOf(given) {
   try {
-    folder = realpathSync(given.replace(/^~(?=\/|$)/, homedir()));
+    return realpathSync(given.replace(/^~(?=\/|$)/, homedir()));
   } catch {
     throw new Error(`I cannot find ${given} on this computer.${MAC ? ' In Finder, pick the folder and press Option, Command and C to copy where it is.' : WIN ? ' In File Explorer, hold Shift, right-click the folder and choose Copy as path.' : ''}`);
   }
+}
+/** Windows copies a path with quotes around it. */
+export const bare = (given) => given.trim().replace(/^"([A-Z]:\\[^"\n]+)"$/i, '$1');
+export const isPath = (one) => !one.includes('\n') && /^(?:[~/]|[A-Z]:\\)/i.test(one);
+
+function fromFolder(given, root) {
+  const folder = placeOf(given);
   if (!lstatSync(folder).isDirectory()) return gather([path.basename(folder)], () => readFileSync(folder, 'utf8'));
   // Their whole home, my own files or a hidden folder is never one test.
   if (folder === path.parse(folder).root || [homedir(), root].some((mine) => inside(folder, realpathSync(mine))) || inside(realpathSync(root), folder) || folder.split(path.sep).some((part) => part.startsWith('.'))) throw new Error('That is not the folder of one test. Give me only the folder you would send them.');
   return gather(namesIn(folder), (name) => (lstatSync(path.join(folder, name)).size > 10_000_000 ? null : readFileSync(path.join(folder, name), 'utf8')));
 }
 
-const PROJECT = /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/(?:tree|blob)\/([^/]+)(?:\/(.+?))?)?\/?$/i;
+export const PROJECT = /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/(?:tree|blob)\/([^/]+)(?:\/(.+?))?)?\/?$/i;
+
+/** The words of a web page. */
+export const pageWords = (html) => htmlToText(html.replace(/<(script|style|noscript)\b[\s\S]*?<\/\1>/gi, ' '));
 
 async function fromAddress(url, open) {
   const [, owner, project, branch = 'HEAD', within = ''] = url.match(PROJECT) ?? [];
@@ -95,7 +105,7 @@ async function fromAddress(url, open) {
       throw new Error('I cannot open that address. If the project is private, give me its folder on this computer.', { cause: err });
     }
   };
-  if (!project) return gather([url], async () => htmlToText((await page(url)).replace(/<(script|style|noscript)\b[\s\S]*?<\/\1>/gi, ' ')));
+  if (!project) return gather([url], async () => pageWords(await page(url)));
   const { tree } = JSON.parse(await page(`https://api.github.com/repos/${owner}/${project}/git/trees/${branch}?recursive=1`));
   const names = tree.filter(({ type, mode, path: name }) => type === 'blob' && mode !== '120000' && name.startsWith(decodeURI(within)) && !NOT_THEIRS.test(name)).map(({ path: name }) => name);
   if (names.length > MOST_FILES) throw new Error(`There are more than ${MOST_FILES} files in it. Give me the folder of this test alone.`);
@@ -104,8 +114,8 @@ async function fromAddress(url, open) {
 
 /** What they gave me: a folder on this computer, a public address, or the text itself. `where` is what to read again after a change. */
 export async function readWork(given, { root = getCallbackRoot(), open = get } = {}) {
-  const one = given.trim().replace(/^"([A-Z]:\\[^"\n]+)"$/i, '$1'); // Windows copies a path with quotes around it
-  if (!one.includes('\n') && /^(?:[~/]|[A-Z]:\\)/i.test(one)) return { where: one, ...await fromFolder(one, root) };
+  const one = bare(given);
+  if (isPath(one)) return { where: one, ...await fromFolder(one, root) };
   const { url, text } = readPasted(one);
   if (url && !text) return { where: url, ...await fromAddress(url, open) };
   return { where: null, ...await gather(['What you pasted'], () => one) };

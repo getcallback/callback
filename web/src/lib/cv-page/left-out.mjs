@@ -4,7 +4,7 @@ import { plain } from "./paper.mjs";
 
 /** @typedef {import("./types").Cv} Cv @typedef {import("./types").Extra} Extra */
 
-const SECTIONS = [[/experience|employment/i, "experience"], [/project/i, "projects"], [/publication|talk|award|hono/i, "awards"], [/certif/i, "certifications"], [/skill/i, "skills"]];
+const SECTIONS = [[/experience|employment/i, "experience"], [/project|experiment|case.?stud/i, "projects"], [/publication|talk|award|hono/i, "awards"], [/certif|\bcourses\b/i, "certifications"], [/skill/i, "skills"]];
 const flat = (text) => text.toLowerCase().replace(/[–—]|--/g, "-").replace(/\s+/g, " ");
 const LINK = /\s*\[[^\]]*\]\((https?:[^)\s]+)\)\s*\.?\s*$/;
 

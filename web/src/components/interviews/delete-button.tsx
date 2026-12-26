@@ -8,13 +8,13 @@ import { send } from "./use-session";
 const DELETE = { ask: "Delete", sure: "Delete it for good?", press: "Delete", going: "Deleting", keep: "Keep it" };
 
 /** Delete one thing, after asking once. `onDeleted` opens the list again, and one navigation both reads it afresh and moves there. */
-export function DeleteButton({ url, body, words = DELETE, onDeleted, onProblem }: { url: string; body?: unknown; words?: typeof DELETE; onDeleted: () => void; onProblem: (problem: string) => void }) {
+export function DeleteButton({ url, body, words = DELETE, onDeleted, onProblem }: { url: string; body?: unknown; words?: typeof DELETE; onDeleted: (answer: unknown) => void; onProblem: (problem: string) => void }) {
   const [asked, setAsked] = useState<"no" | "sure" | "going">("no");
   const button = useOpener(asked !== "no");
   const remove = async () => {
     setAsked("going");
-    const { error } = await send(url, body, "DELETE");
-    if (!error) return onDeleted();
+    const { data, error } = await send(url, body, "DELETE");
+    if (!error) return onDeleted(data);
     setAsked("sure");
     onProblem(error);
   };

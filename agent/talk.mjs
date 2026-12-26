@@ -17,6 +17,8 @@ import { firstCv, DOUBTS_SELF, proposeFromAnswers, readGaps, rolesOf } from './g
 import { flat, inventedNumber } from './grounding.mjs';
 import { readJson, readText } from './kits.mjs';
 import { answerQuestion, changeAsked, isOpen, loadAsked, refused, slug, takeBack } from './questions.mjs';
+import { addFound, loadFound } from './found.mjs';
+import { loadStories } from './interview.mjs';
 import { list, shape } from './schema.mjs';
 import { everythingTold } from './told.mjs';
 import { addWork, listWork, removeWork, startWorker, workId } from './work.mjs';
@@ -35,7 +37,7 @@ const MORE = 3;
 const PATIENCE_MS = 7_000;
 const SUBJECT = 'your work';
 
-const KINDS = ['who', 'part', 'changed', 'size', 'proof'];
+export const KINDS = ['who', 'part', 'changed', 'size', 'proof', 'story'];
 const inTalk = (state) => Object.values(state).filter(({ turn }) => turn).sort((a, b) => a.turn - b.turn);
 
 /** A line of the CV as somebody reads it: "Kite: A small thing". */
@@ -86,7 +88,7 @@ export async function planTalk(step = () => {}, root = getCallbackRoot(), ask = 
   const before = Object.values(loadAsked(root)).filter(({ q }) => /^(result|talk|skill|study|proof)$/.test(q?.kind)).map(({ q }) => [q.quote, q.what].filter(Boolean).join(' '));
   const { questions } = await ask({
     task: 'message', schema: PLAN_SCHEMA, exact: ['work', 'line'], system: readFileSync(path.join(HERE, 'prompts', 'talk-plan.md'), 'utf8'),
-    prompt: `Jobs and projects on the CV:\n${works.map((name) => `- ${name}`).join('\n') || '- none'}\n\n<cv>\n${cv}\n</cv>\n\n<told>\n${told}\n</told>\n\n<asked>\n${before.map((one) => `- ${one}`).join('\n')}\n</asked>\n\n<jobs_ask_for>${readGaps(root, 5).gaps.map(({ skill }) => skill).join(', ')}</jobs_ask_for>`,
+    prompt: `Jobs and projects on the CV:\n${works.map((name) => `- ${name}`).join('\n') || '- none'}\n\n<cv>\n${cv}\n</cv>\n\n<told>\n${told}\n</told>\n\n<asked>\n${before.map((one) => `- ${one}`).join('\n')}\n</asked>\n\n<stories>\n${loadStories(root).map(({ theme, title }) => `- ${theme}: ${title}`).join('\n')}\n</stories>\n\n<jobs_ask_for>${readGaps(root, 5).gaps.map(({ skill }) => skill).join(', ')}</jobs_ask_for>`,
     check: (made) => checkPlan(made.questions, { works, cv, told, asked: Object.values(loadAsked(root)).map(({ q }) => flat(q?.what ?? '')) }),
   });
   const together = [...Map.groupBy(questions, ({ work }) => work).values()].flat();
@@ -197,10 +199,11 @@ export async function writeLines(step = () => {}, root = getCallbackRoot(), ask 
   const told = toWrite(loadAsked(root));
   if (!told.length) return { lines: [], from: [] };
   step('Writing lines for your CV from what you told me');
-  const { entries } = await proposeFromAnswers(told.map(({ q, answer }) => ({ question: q.what, work: q.work, line: q.quote ?? null, answer: heardOf({ answer }) })), root, ask);
+  const { entries, stories = [] } = await proposeFromAnswers(told.map(({ q, answer }) => ({ question: q.what, work: q.work, line: q.quote ?? null, answer: heardOf({ answer }) })), root, ask);
   const from = told.map(({ q, answer }) => ({ id: q.id, at: answer.at }));
-  if (!entries.length) markUsed(from, root); // nothing waits for a yes
-  return { lines: entries, from };
+  addFound({ stories }, root); // they wait with everything else for an interview, under Your work
+  if (!entries.length) markUsed(from, root); // no line waits for a yes
+  return { lines: entries, stories: stories.length, from };
 }
 
 /** They have said yes or no to the lines. Their answers stay in their history, and are not offered as lines again. */
@@ -225,8 +228,8 @@ export function viewTalk(root = getCallbackRoot()) {
   const stopped = [plan, lines].find((item) => /^(waiting|failed)$/.test(item?.status));
   return {
     questions: all.filter((entry) => entry.round === round).map(show),
-    planning: busy(plan), writing: busy(lines), lines: lines?.status === 'done' ? lines.result.lines : null,
-    offer: all.some(isOpen) && !refused(state),
+    planning: busy(plan), writing: busy(lines), lines: lines?.status === 'done' ? lines.result.lines : null, stories: loadFound(root).stories.length,
+    offer: all.some(isOpen) && !refused(state), later: refused(state),
     problem: stopped ? { limit: stopped.status === 'waiting', final: Boolean(stopped.final), message: stopped.error, plan: stopped === plan } : null,
   };
 }

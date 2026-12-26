@@ -12,6 +12,7 @@ import { cn } from "@/lib/cn";
 import { byQuestion, dayWords, roundWords } from "@/lib/interviews/words.mjs";
 import type { NewStory, Practice, PracticeDebrief, Real, RealDebrief, Verdict } from "@/lib/interviews/types";
 import { DeleteButton } from "./delete-button";
+import { StoryWords } from "./story-words";
 import { Coded, Question, Stopped, WithGaps } from "./feedback";
 import { FoldRow } from "./pane";
 import { placeOf, startPractice } from "./start";
@@ -191,8 +192,6 @@ function RealDebriefBody({ debrief: d, job }: { debrief: RealDebrief; job: Real[
   );
 }
 
-const STORY_PARTS = [["situation", "The situation"], ["task", "Your job"], ["action", "What you did"], ["result", "What changed"], ["reflection", "What you learned"]] as const;
-
 /** A story they told for the first time. It goes into their stories only when they press the button. `kept`: what their stories call it since. */
 function KeepStory({ session, story, from, kept }: { session: string; story: NewStory; from: string; kept: string | null }) {
   const [title, setTitle] = useState(kept);
@@ -210,10 +209,10 @@ function KeepStory({ session, story, from, kept }: { session: string; story: New
       <h3 className="text-lg font-semibold">{title ? "The story you told" : "You told a story you have not saved"}</h3>
       <div className="mt-3 rounded-2xl bg-soft px-5 py-4">
         <p className="font-semibold">{story.title}</p>
-        <dl className="mt-3 space-y-2 text-sm">{STORY_PARTS.map(([part, name]) => <div key={part}><dt className="inline font-semibold">{name}: </dt><dd className="inline">{story[part]}</dd></div>)}</dl>
+        <StoryWords story={story} />
       </div>
       {problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{problem}</p>}
-      <div className="mt-4" role="status">{title ? <p className="text-sm"><span className="font-semibold text-good">Kept in your stories.</span> <Link href={`/interviews?story=${encodeURIComponent(title)}`} className="link">Open it</Link>. If your CV does not say it yet, <Link href="/you#add" className="link">look for what is missing</Link>.</p> : <Button variant="secondary" onClick={keep} disabled={saving}>Keep this story</Button>}</div>
+      <div className="mt-4" role="status">{title ? <p className="text-sm"><span className="font-semibold text-good">Kept in your stories.</span> <Link href={`/interviews?story=${encodeURIComponent(title)}`} className="link">Open it</Link>. If your CV does not say it yet, <Link href="/you/work" className="link">look for what is missing</Link>.</p> : <Button variant="secondary" onClick={keep} disabled={saving}>Keep this story</Button>}</div>
     </section>
   );
 }

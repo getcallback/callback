@@ -191,7 +191,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
         <div className="px-5 pb-4">
           {failure ? (
             <Note kind="problem" title={failure.error} action={failure.stale ? <Button size="sm" variant="secondary" onClick={() => router.refresh()}>Show the new version</Button> : <Button size="sm" variant="ghost" onClick={() => { setFailure(null); setPicked({ need: null, path: null }); }}>Close</Button>}>
-              {failure.problems?.some(({ why }) => !why) ? <p>If it is true, <Link href="/you#add" onClick={carry} className="link">add it to your history</Link>. I put the line there for you. If it is not, take it out. Your edits here stay.</p> : null}
+              {failure.problems?.some(({ why }) => !why) ? <p>If it is true, <Link href="/you/work" onClick={carry} className="link">add it to your history</Link>. I put the line there for you. If it is not, take it out. Your edits here stay.</p> : null}
               {failure.problems?.map(({ path, title, why }) => (
                 <p key={title + why} className="mt-1"><span className="font-semibold text-ink">{title}</span> {why} {path && <button type="button" onClick={() => setPicked({ need: null, path })} className="link">Show the line</button>}</p>
               ))}

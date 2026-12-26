@@ -15,7 +15,8 @@ export function resultOf({ kind, subject, result }) {
   if (kind === "weigh") return ["/applications#beside", "See your offers"];
   if (kind === "interview") return ["/interviews", "See your interviews"];
   if (kind === "skills") return ["/you#learn", "See what to learn"];
-  if (kind === "lines") return result?.lines?.length ? ["/you/talk", "Read them"] : ["/you#told", "See what you told me"];
+  if (kind === "lines") return result?.lines?.length ? ["/you/talk", "Read them"] : result?.stories ? ["/you/work", "Read it"] : ["/you#told", "See what you told me"];
+  if (kind === "work") return ["/you/work", "See what I found"];
   if (kind === "profiles") return ["/you/profiles", "Read them"];
   return /^[0-9a-f]{12}$/.test(subject) ? [`/jobs?job=${subject}`, "See the job"] : null;
 }
@@ -33,7 +34,8 @@ export const isLook = ({ kind, status }) => /^(morning|find|read|look|first)$/.t
 const READY = {
   add: (_, result) => (result?.name ? `I read the job you added: ${result.name}.` : "I read the job you added."), evaluate: (at, { score, was }) => (!was ? `I studied the job at ${at}.` : `I weighed the job at ${at} again, and ${was === score ? `it stays at ${Number(score).toFixed(1)}` : `it went from ${Number(was).toFixed(1)} to ${Number(score).toFixed(1)}`}.`), research: (at) => `I read about ${at}.`, pitch: (at) => `The job you could propose to ${at} is written.`,
   cv: (at, { kept }) => (kept ? `I wrote your CV for ${at} again. The new one did not read better, so the one you had stays.` : `Your new CV for ${at} is ready.`), review: (at) => `I read your CV as the hiring manager at ${at} would.`, letter: (at) => `Your new letter and answers for ${at} are ready.`,
-  test: (at) => `The plan for the test from ${at} is ready.`, check: (at) => `I compared your work with the task from ${at}.`, skills: () => "I found what to learn next.", lines: (_, { lines }) => (lines?.length ? "New lines for your CV wait for your yes." : "I saved what you told me. It gave no new line for your CV."), profiles: () => "Your profiles for other sites are written.",
+  test: (at) => `The plan for the test from ${at} is ready.`, check: (at) => `I compared your work with the task from ${at}.`, skills: () => "I found what to learn next.", lines: (_, { lines, stories }) => (lines?.length ? "New lines for your CV wait for your yes." : stories ? "A new story for your interviews waits for your yes." : "I saved what you told me. It gave no new line for your CV."), profiles: () => "Your profiles for other sites are written.",
+  work: (_, { lines, stories, questions }) => (lines ? `I looked through your work and found ${lines === 1 ? "a line" : `${lines} lines`} for your CV.` : stories ? `I looked through your work and found ${stories === 1 ? "a story" : `${stories} stories`} for your interviews.` : `I looked through your work and found no new line for your CV.${questions ? " I have questions about it." : ""}`),
   weigh: () => "I weighed your offers against what you want.",
   ask: (at) => `Your message to someone at ${at} is written.`,
 };

@@ -62,7 +62,7 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
             </li>
           ))}
         </ul>
-        {!kit?.cv && /^(ready|looked)$/.test(application.stage) && evaluation.needs.some(({ match }) => match === "none") && <p className="mt-3 text-sm text-quiet">Have you done any of what your CV does not show? <Link href="/you#add" className="link">Tell me about it</Link></p>}
+        {!kit?.cv && /^(ready|looked)$/.test(application.stage) && evaluation.needs.some(({ match }) => match === "none") && <p className="mt-3 text-sm text-quiet">Have you done any of what your CV does not show? <Link href="/you/work" className="link">Tell me about it</Link></p>}
       </div>
       {permission(evaluation) && <div><h3 className="font-semibold">Can you work there?</h3><p className="mt-3">{permission(evaluation)}</p></div>}
       <div>

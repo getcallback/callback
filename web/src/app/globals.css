@@ -279,8 +279,9 @@ input[type="radio"] { border-radius: 50%; }
 input:is([type="checkbox"], [type="radio"])::before { content: ""; width: 0.6875rem; height: 0.6875rem; scale: 0; background: var(--action-ink); clip-path: polygon(14% 47%, 3% 60%, 41% 95%, 100% 19%, 87% 8%, 39% 70%); transition: scale 120ms ease; }
 input[type="radio"]::before { width: 0.5rem; height: 0.5rem; clip-path: circle(); }
 input:is([type="checkbox"], [type="radio"]):hover { border-color: var(--accent); }
-input:is([type="checkbox"], [type="radio"]):checked { background: var(--action); border-color: var(--action); }
+input:is(:checked, :indeterminate):is([type="checkbox"], [type="radio"]:checked) { background: var(--action); border-color: var(--action); }
 input:is([type="checkbox"], [type="radio"]):checked::before { scale: 1; }
+input[type="checkbox"]:indeterminate::before { scale: 1; clip-path: inset(40% 5% round 1px); } /* some of what it stands for */
 input:disabled { cursor: default; opacity: 0.5; }
 
 /* The browser's own triangle and search cross, redrawn in the app's line. */

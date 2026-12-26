@@ -261,7 +261,7 @@ function Reading({ detail: { job, ask, post, known, people }, n, country, undeci
         <div className="grid gap-10 sm:grid-cols-2">
           {read.must_have.length > 0 && <Points title="What you have" items={read.must_have} />}
           {read.missing.length > 0 && <Points title="What is missing" items={read.missing}>
-            {undecided && <p className="mt-3 text-sm text-quiet">Have you done any of this, and your CV does not say so? <Link href="/you#add" className="link">Tell me about it</Link></p>}
+            {undecided && <p className="mt-3 text-sm text-quiet">Have you done any of this, and your CV does not say so? <Link href="/you/work" className="link">Tell me about it</Link></p>}
           </Points>}
         </div>
       )}

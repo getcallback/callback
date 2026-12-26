@@ -10,7 +10,7 @@ import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { loadApplications } from './applications.mjs';
 import { askClaude } from './claude.mjs';
-import { asksLess, bannedPhrase, flat, guessedPronoun, inventedNumber, inventedPay, inventedQuote, leakedPay, nameIn, problems, saysMore, saysNothing, sentences, withoutGaps } from './grounding.mjs';
+import { asksLess, bannedPhrase, flat, guessedPronoun, inventedNumber, inventedPay, inventedQuote, leakedPay, nameIn, problems, saysNothing, sentences, withoutGaps } from './grounding.mjs';
 import { answerScore, change, freshTurn, listSessions, loadSession, loadStories, loadTarget, mark, practicePlan, ROUNDS, TO_CONFIRM, withoutUnconfirmed } from './interview.mjs';
 import { cannotRun, checkCodeFeedback, checkProblem, checksFor, checkTested, CODE_FEEDBACK, CODE_QUESTION, graded, problemRules, proveTests, runTests, TESTED_FEEDBACK, TESTED_QUESTION, testResults, UNTESTED, withCode } from './interview-code.mjs';
 import { loadLibrary, reported, turnedDown } from './library.mjs';
@@ -22,6 +22,7 @@ import { tellable } from './research.mjs';
 import { roundFor, TRACKS } from './rounds.mjs';
 import { runCases, RUNS } from './run-code.mjs';
 import { list, shape } from './schema.mjs';
+import { onlyTold, STORY, storyProblem, storyWords } from './story.mjs';
 import { COPIED, notBacked, spoken, suggested } from './suggest.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { problemOf, startWorker } from './work.mjs';
@@ -35,7 +36,7 @@ const text = { type: 'string' };
 const maybe = { type: ['string', 'null'] };
 const rating = { type: 'integer', minimum: 1, maximum: 5 };
 const orNull = (schema) => ({ anyOf: [{ type: 'null' }, schema] });
-const STORY = orNull(shape({ theme: text, title: text, situation: text, task: text, action: text, result: text, reflection: text, good_for: { ...text, description: 'Two or three topics it answers, such as failure, ownership' } }));
+const NEW_STORY = orNull(STORY);
 
 const QUESTION = shape({ question: text, follow_up: { type: 'boolean' }, tests: text });
 const FEEDBACK = shape({
@@ -44,7 +45,7 @@ const FEEDBACK = shape({
 });
 const debriefParts = {
   move_on: { enum: ['yes', 'close', 'no'] }, headline: text, ready: list(3), not_ready: { ...list(3), description: 'Only what would really cost them the job, so fewer than three, or none, after a strong round. What the question or the screen already settled is not a gap.' }, work_on: list(3, shape({ what: text, kind: { enum: ['told_badly', 'never_done', 'habit'] }, how: text, better: orNull(suggested(6)) }), 3),
-  stories: list(3, shape({ story: text, use_for: text, add: maybe })), new_story: STORY,
+  stories: list(3, shape({ story: text, use_for: text, add: maybe })), new_story: NEW_STORY,
   improved: { ...list(2), description: 'Earlier weak spots they handled in this round: what they do better now, and the answer that shows it. The screen already says it was a weak spot before. Only from the list of earlier weak spots, and empty when that list is empty or none got better.' },
 };
 const DEBRIEF = shape(debriefParts);
@@ -53,7 +54,7 @@ const OFFER_DEBRIEF = shape({ ...debriefParts, work_on: list(3, shape({ what: te
 const REAL = shape({
   headline: text, questions: list(12, shape({ question: text, said: maybe, went: { enum: ['strong', 'fair', 'gap'] }, missing: maybe, better: orNull(suggested(10)), build: maybe }), 1),
   they_care_about: list(4, shape({ what: text, quote: maybe, use: text })), about_them: list(3, shape({ sign: text, quote: text, ask: text })),
-  next_round: list(5), do_next: list(4), thank_you: list(3), hear_by: { ...maybe, description: 'YYYY-MM-DD. The last day by which the company said it would write or call. A call or a round that is planned is no such promise' }, new_story: STORY,
+  next_round: list(5), do_next: list(4), thank_you: list(3), hear_by: { ...maybe, description: 'YYYY-MM-DD. The last day by which the company said it would write or call. A call or a round that is planned is no such promise' }, new_story: NEW_STORY,
 });
 const PLAN = shape({
   days: list(14, shape({ date: text, focus: text, tasks: list(5, shape({ do: text, minutes: { type: 'integer', minimum: 5, maximum: 240 }, round: { enum: [...Object.keys(ROUNDS), null] } }), 1) }), 1),
@@ -282,20 +283,6 @@ const says = (answer) => answer?.sentences.map((x) => x.says).join(' ') ?? '';
 export function checkFeedback(data, { answer, forbidden }) {
   return theirs(inventedQuote([data.quote], answer)) ?? bannedPhrase(says(data.stronger), forbidden);
 }
-
-const TOLD = ['situation', 'task', 'action', 'result', 'reflection'];
-const storyWords = (story) => (story ? Object.values(story).join('\n') : '');
-/** What a new story says beyond what they told. Once it is saved, every later answer may rest on it. */
-const addedTo = (story, told) => (story ? TOLD.flatMap((part) => sentences(story[part])).filter((says) => saysMore(says, told)) : []);
-/** The story without those sentences. A part with nothing left is theirs to add. */
-const onlyTold = (story, told) => {
-  const added = addedTo(story, told);
-  return story && { ...story, ...Object.fromEntries(TOLD.map((part) => [part, sentences(story[part]).filter((says) => !added.includes(says)).join(' ') || 'Yours to add'])) };
-};
-const storyProblem = (story, told) => {
-  const added = addedTo(story, told);
-  return added.length ? `the new story says ${added.map((says) => `"${says}"`).join(' and ')}, which they did not tell. Keep to what they said, or write exactly "Yours to add" for that part.` : null;
-};
 
 const NOT_DONE = 'they have never done this, and better words would only be found out. Set `better` to null';
 const MAKES = /\b(?:build|measure|run|time|count|collect|compare|record|set up|write|test|try|make|add|train|label|deploy)\b/i;

@@ -47,7 +47,7 @@ export function StoryPane({ story, problem, onStart, onMoved }: { story: Story; 
       {(problem ?? stuck) && <Note kind="problem" title={(problem ?? stuck)!} />}
       {renaming && <Rename title={story.title} onClose={() => setRenaming(false)} onMoved={onMoved} />}
       {missing.length > 0 && <Note title={`${missing.map(([, name]) => name).join(" and ")} ${missing.length === 1 ? "is" : "are"} missing.`}>Interviewers ask for exactly this. Two honest sentences are enough.</Note>}
-      {story.unconfirmed.length > 0 && <Note title={`${story.unconfirmed.map((x) => `“${x}”`).join(" and ")} ${story.unconfirmed.length === 1 ? "is" : "are"} not on your CV.`}>So I leave {story.unconfirmed.length === 1 ? "it" : "them"} out of the answers I suggest. If it is true, <Link href="/you#add" className="link">add it to your CV</Link>.</Note>}
+      {story.unconfirmed.length > 0 && <Note title={`${story.unconfirmed.map((x) => `“${x}”`).join(" and ")} ${story.unconfirmed.length === 1 ? "is" : "are"} not on your CV.`}>So I leave {story.unconfirmed.length === 1 ? "it" : "them"} out of the answers I suggest. If it is true, <Link href="/you/work" className="link">add it to your CV</Link>.</Note>}
       {PARTS.map(([part, name, ask]) => <StoryPart key={part} story={story} part={part} name={name} ask={ask} />)}
     </Pane>
   );

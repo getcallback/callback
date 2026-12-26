@@ -42,6 +42,7 @@ export function TalkScreen({ initial }: { initial: TalkView }) {
       </div></div>
     );
   }
+  const tale = view.stories > 0 && <p className="mt-4">{view.stories === 1 ? "A story for your interviews waits" : `${view.stories} stories for your interviews wait`} for your yes. <Link href="/you/work" className="link">Read {view.stories === 1 ? "it" : "them"}</Link></p>;
   const goOn = open.length > 0 && <Button variant={added ? "primary" : "secondary"} onClick={() => { setResting(false); setAdded(null); }}>Go on with the questions</Button>;
   if (view.lines?.length) {
     const done = async (put: Added) => { setAdded(put); setView(await fetch("/api/you/talk").then((res) => res.json() as Promise<TalkView>).catch(() => ({ ...view, lines: null }))); };
@@ -49,6 +50,7 @@ export function TalkScreen({ initial }: { initial: TalkView }) {
       <Room>
         <Title className="mb-3">{view.lines.length === 1 ? "One new line for your CV" : "New lines for your CV"}</Title>
         <Lines entries={view.lines} talk onAdded={done} onNone={() => act({ do: "none" })} />
+        {tale}
         {error && <Note kind="problem" title={error} className="mt-4" />}
       </Room>
     );
@@ -85,6 +87,7 @@ export function TalkScreen({ initial }: { initial: TalkView }) {
       <Title>{open.length ? "We go on whenever you like" : talked ? "That is all I wanted to ask" : "I have nothing to ask you"}</Title>
       {added && <div className="mt-6"><AddedNote added={added} /></div>}
       <p className="mt-3 text-pretty text-quiet">{open.length ? `${left(open.length)} left. What you told me so far is saved.` : talked ? "What you told me is saved. I use it whenever I write for you, and you can change it on the You page." : "Your CV already says what came of your work."}</p>
+      {tale}
       <div className="mt-6 flex flex-wrap gap-2">
         {goOn || (!added && <Link href="/you/cv" className={buttonVariants()}>Open your CV</Link>)}
         {!open.length && talked && <Button variant={added ? "secondary" : "ghost"} disabled={busy} onClick={() => { setResting(false); return act({ do: "again" }); }}>Ask me more</Button>}

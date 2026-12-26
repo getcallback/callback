@@ -20,8 +20,20 @@ import { jobId, savePost, saveRead } from './job-reads.mjs';
 import { saveKit, whereFound } from './kits.mjs';
 import { fitScore } from './score.mjs';
 
-const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const daysAgo = (n) => new Date(Date.now() - n * 86_400_000).toLocaleDateString('en-CA');
+
+/** What I found when I looked through her work, before she has said yes or no to it. */
+const FOUND = {
+  entries: [
+    { section: 'Work Experience', role: 'Kitebird Labs -- Bengaluru | Senior AI Engineer', title: 'Fewer pages read for each answer', entry: '- Cut the pages that go into reranking from 200 to 40 for each question, by filtering the search on claim type first, and kept recall on the 1,800-question set within half a point', facts: [{ fact: 'You added a filter on claim type before the reranker.', quote: 'filter by claim type first, 200 -> 40 passages' }, { fact: 'You measured what it did to recall.', quote: 'recall on the full set 0.941 -> 0.937' }], gain: 5, from: 'claims-search' },
+    { section: 'Experiments', role: null, title: 'Small Models as Judges', entry: '- **Small Models as Judges** (Aug 2026) -- Compared four small open models with two adjusters on 600 answers. The best agreed with them on 88%, for a fortieth of the price of the large one', facts: [{ fact: 'You compared four models on 600 answers.', quote: '4 judges x 600 answers, two human labels each' }, { fact: 'The best one agreed with the adjusters on 88%.', quote: 'best agreement 0.88' }], gain: 4, from: 'judge-notes.md' },
+  ],
+  stories: [{ theme: 'Failure', title: 'The release that made search slower', situation: 'A new index went out on a Friday, and answers took 20 seconds.', task: 'I was on call for the service.', action: 'I sent all questions back to the old index, then ran the same load on the new one and found a missing filter.', result: 'Search was back in 12 minutes, and every release now runs that load first.', reflection: 'Yours to add', good_for: 'Failure, working under pressure' }],
+  seen: [{ id: 'github:tara-quill/claims-search', name: 'claims-search', what: 'The search behind the claims assistant.', on: daysAgo(0) }],
+  left: [],
+};
+
+const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 const FORM = {
   name: 'Tara Quill', email: 'tara@example.com', github: '', linkedin: 'linkedin.com/in/example', portfolio: 'https://tara.example.com', country: 'India', cities: ['Bengaluru'], remote: true, timezone: 'Asia/Kolkata',
@@ -343,6 +355,7 @@ export async function makeDemo(root, { pdfs = true } = {}) {
   put('modes/_brief.md', brief);
   put('modes/_custom.md', '# House rules\n');
   put('data/cv-approved.json', approved);
+  put('data/found.json', FOUND);
   put('data/claude-accounts.json', { active: null, accounts: [], shown_as: approved.candidate.email });
   const pageOf = async (cv, files) => {
     mkdirSync(path.dirname(files.pdf), { recursive: true });

@@ -56,6 +56,7 @@ export const KINDS = Object.freeze({
   skills: 'Find what to learn next',
   talk: 'Choose what to ask about your work',
   lines: 'Write new lines for your CV',
+  work: 'Look for work your CV does not say',
   offer: 'Read the offer',
   reason: 'Use your other offer as a reason',
   weigh: 'Weigh your offers',

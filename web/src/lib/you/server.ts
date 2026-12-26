@@ -10,18 +10,20 @@ import { getProfilePath } from "@/lib/core/profile-path.mjs";
 import { loadYaml } from "@/lib/core/yaml-document.mjs";
 import { atomicWriteWithBackup, resolveUserFileWriteTarget } from "@/lib/core/safe-write";
 import { loadPortalsDocument, portalsConfigPath, PortalsConfigError } from "@/lib/portals-config.mjs";
+import type { NewStory } from "@/lib/interviews/types";
 import { typeset } from "@/lib/typeset.mjs";
 import { changeNote, readNotes, setField } from "./notes.mjs";
 import { addBoard, changeSearch, readSearch, switchEntry } from "./search.mjs";
-import type { Copy, DetailKey, Gaps, Known, LearningPlan, Network, NoteKey, Notes, Outcomes, Proposal, Search, Searched, SearchWas, Sponsor, TalkView, Visa, VisaAnswer } from "./types";
+import type { Copy, DetailKey, Found, Gaps, Known, LearningPlan, Listing, Network, NoteKey, Notes, Outcomes, Proposal, Search, Searched, SearchWas, Sponsor, TalkView, Visa, VisaAnswer } from "./types";
 
 type GrowModule = {
   readGaps(root: string, most: undefined, jobs: AgentJob[]): Gaps; loadPlan(root: string): LearningPlan | null; whatWorked(root: string): Promise<Outcomes | null>;
   placeEntry(cv: string, entry: { section: string; role: string | null; title: string; entry: string; instead?: string | null }): string | null;
   onPage(page: object, was: string, now: string): object;
-  proposeEntries(input: { given: string; from: string }, root: string): Promise<Proposal>;
+  afterEdit(page: object, was: string, now: string): { page: object; still: string[] };
+  proposeEntries(input: { given: string; from: string }, root: string): Promise<Omit<Proposal, "stories"> & { stories?: NewStory[] }>;
   suggestTitles(searched: string[]): Promise<{ title: string; why: string }[]>;
-  findMissing(github: string | undefined, root: string): Promise<Proposal>;
+  findMissing(github: string | undefined, root: string): Promise<Omit<Proposal, "stories">>;
   importCv(source: string): Promise<{ markdown: string; check: string[] }>;
   approveFirstCv(root: string): Promise<void>;
 };
@@ -34,6 +36,23 @@ type TalkModule = {
   notNow(root: string): void; startLines(root: string): void; finishTalk(root: string): void; settleLines(root: string): void;
 };
 export const talk = () => agent<TalkModule>("talk");
+
+type FindModule = {
+  onGithub(root: string): Promise<(Listing & { login: string }) | null>; inFolder(given: string, root: string): Promise<Listing>; usualFolders(): string[];
+  withLinks(typed: string, root: string): Promise<{ words: string; shut: string[] }>;
+  startFinding(picks: string[], root: string): void; findAgain(root: string): void; viewFound(root: string): Omit<Found, "cvs">;
+};
+export const finder = () => agent<FindModule>("find-work");
+/** What waits for their yes under Your work. */
+export const waiting = () => agent<{
+  loadFound(root: string): { entries: { entry: string }[]; stories: NewStory[] }; addFound(more: { entries?: object[]; stories?: NewStory[] }, root: string): void;
+  settleFound(settled: { entries?: string[]; stories?: string[]; left?: boolean }, root: string): void;
+}>("found");
+export const moreOnCvs = () => agent<{ noteAdded(lines: string[], root: string): void; cvsToUpdate(root: string): Found["cvs"]; updateCvs(numbers: string[], root: string): string[] }>("more-on-cvs");
+export async function readFound(): Promise<Found> {
+  const [{ viewFound }, { cvsToUpdate }] = await Promise.all([finder(), moreOnCvs()]);
+  return { ...viewFound(callbackRoot()), cvs: cvsToUpdate(callbackRoot()) };
+}
 /** Where the talk about their work is, as the screens show it. What they said and the lines stay as they are: both are sent back. */
 export async function readTalk(): Promise<TalkView> {
   const { viewTalk } = await talk();

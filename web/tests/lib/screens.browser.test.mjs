@@ -85,7 +85,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
   const checks = { language: "Python", solution: "def double(n): return n * 2", cases: [{ what: "The example", run: "double(4)", expect: "8", shown: true }] };
   await change(practice, () => ({ language: "Python", wants_next: false, turns: [freshTurn({ question: "Give me twice the number.", shown: "double(4) -> 8", tests: "Nothing", follow_up: false, checks })] }), root);
   const screens = [
-    "/", "/jobs", "/companies", "/applications", "/interviews", "/you", "/you/cv", "/settings", "/start", "/activity",
+    "/", "/jobs", "/companies", "/applications", "/interviews", "/you", "/you/work", "/you/cv", "/settings", "/start", "/activity",
     ...applications.map((n) => `/applications/${n}`),
     ...applications.slice(0, 1).map((n) => `/applications/${n}/cv`),
     `/interviews/${practice}`, "/this-page-does-not-exist",

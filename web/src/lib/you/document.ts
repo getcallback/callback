@@ -4,7 +4,8 @@ import { fileText } from "@/lib/cv/file-text.mjs";
 import { readBytesUpTo } from "@/lib/json-body";
 import { TOLD } from "./start.mjs";
 
-type Given = { given: string; from: string } | { error: string };
+/** `typed`: the part of it that they wrote, which stands first. */
+type Given = { given: string; typed: string; from: string } | { error: string };
 
 /** The words the user gave, typed or in a file. The file is read on this computer and never kept. */
 export async function readGiven(req: Request): Promise<Given> {
@@ -31,6 +32,6 @@ export async function readGiven(req: Request): Promise<Given> {
   }
   if (given.includes("\0")) return { error: "I could not read that file. Paste the text instead." };
   if (given.length > MAX_CV_SOURCE_CHARS) return { error: "That is too much to read at once. Give me the part that matters." };
-  return { given, from: file instanceof File && file.size ? file.name : form.get("told") ? TOLD : "what they typed" };
+  return { given, typed, from: file instanceof File && file.size ? file.name : form.get("told") ? TOLD : "what they typed" };
 }
 

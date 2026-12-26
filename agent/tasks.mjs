@@ -45,6 +45,7 @@ import { readsWorse, reviewCv } from './review.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { sponsorOf } from './sponsor.mjs';
 import { planTalk, writeLines } from './talk.mjs';
+import { findWork } from './find-work.mjs';
 import { openedOn } from './trust.mjs';
 import { withoutThem } from './untrue.mjs';
 import { weighAgain, weighOffers } from './weigh.mjs';
@@ -382,6 +383,9 @@ const WORK = {
   },
   async lines(_, step) {
     return writeLines(step);
+  },
+  async work(_, step, { picks }, { kept }) {
+    return findWork(picks, step, undefined, { kept });
   },
   async look(_, step) {
     await look(step);

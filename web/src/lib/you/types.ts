@@ -1,3 +1,6 @@
+import type { NewStory } from "@/lib/interviews/types";
+import type { Paper, Repo } from "./found.mjs";
+
 export type Notes = { roles: string[]; places: string; goal: string; floor: string; happy: string; rules: string[]; strengths: string[]; years: number | null; /** How many of them were a doctorate. Null without one. */ doctorate: number | null; /** The most a CV for a job may take. */ pages: 1 | 2; notice: string } & Details;
 /** How employers reach them, as their CV says it. */
 type Details = Record<"name" | "email" | "phone" | "location" | "linkedin" | "github" | "portfolio", string>;
@@ -19,13 +22,22 @@ export type Stops = { sent: number; steps: { came: number; passed: number }[]; a
 export type Outcomes = { stops: Stops; scores: "separating" | "flat" | "inverted" | "insufficient"; bands: (Tally & { band: string })[]; kinds: (Tally & { name: string })[]; all?: Tally };
 
 export type Entry = { section: string; role: string | null; title: string; entry: string; /** The line of the CV it takes the place of. */ instead?: string | null; facts: { fact: string; quote: string }[] };
-/** `problem`: why their GitHub could not be read, when I looked there. `page`: the project page an employer should not open yet. */
-export type Proposal = { entries: Entry[]; questions: string[]; problem?: string | null; page?: { name: string; url: string; lacks: string; first: string } | null };
+/** One I found by looking myself. `from`: what I read it in. */
+export type FoundEntry = Entry & { from: string };
+/** What I found in their repositories and folders, and what I found out when they told me something. `left`: what I could not read. `cvs`: written, not sent, and for a job that asks for what they added. */
+export type Found = {
+  reading: boolean; step: string | null; problem: { limit: boolean; message: string } | null; /** How many questions the last look left me with. */ asked: number; entries: FoundEntry[]; stories: NewStory[]; left: { id: string; name: string; why: string }[]; seen: number;
+  cvs: { n: string; company: string; title: string; lines: number }[];
+};
+/** What is there to read. `shut`: folders this computer keeps closed. `more`: there is more than I show. */
+export type Listing = { repos: Repo[]; papers?: Paper[]; where?: string; shut?: string[]; more?: boolean };
+/** `stories`: how many wait under Your work. `problem`: what I could not read of it. `page`: the project page an employer should not open yet. */
+export type Proposal = { entries: Entry[]; questions: string[]; stories?: number; problem?: string | null; page?: { name: string; url: string; lacks: string; first: string } | null };
 
 /** One question of the talk about their work. `quick`: one of those asked before their first CV. `follows`: it asks more about the answer before it. `known` is for `count`, as in the first meeting. */
 export type TalkQuestion = { id: string; ask: string; quote: string | null; quick: boolean; follows: boolean; known: boolean; state: "open" | "answered" | "unknown" | "passed"; said: string };
 /** Where that talk is. `lines`: what waits for their yes, null when there is nothing. `offer`: there is more to ask, and they have not said "not now". */
-export type TalkView = { questions: TalkQuestion[]; planning: boolean; writing: boolean; lines: Entry[] | null; offer: boolean; problem: { limit: boolean; /** Asking again cannot help. */ final: boolean; message: string; /** I was choosing what to ask. Without it I was writing the lines. */ plan: boolean } | null };
+export type TalkView = { questions: TalkQuestion[]; planning: boolean; writing: boolean; lines: Entry[] | null; /** Stories for their interviews that wait under Your work. */ stories: number; /** They said "not now" to all of it. */ later: boolean; offer: boolean; problem: { limit: boolean; /** Asking again cannot help. */ final: boolean; message: string; /** I was choosing what to ask. Without it I was writing the lines. */ plan: boolean } | null };
 
 /** A message to someone they know. `how` is how they know each other, "" when they do not really. `sent`: the day they sent it. */
 /** `step`: which message it is. `last`: the one that went out before it. `follows`: what can come after the last one that went out, and whether it is time for a reminder. */
