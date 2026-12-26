@@ -179,14 +179,14 @@ function reportSection(n, letter, root) {
 }
 
 /** The kind of work they look for, and how far along they are. */
-function person() {
-  const { candidate, target_roles: roles, location } = readProfile();
-  return { track: (roles?.primary ?? []).map(trackOf).find(Boolean) ?? 'backend', years: candidate?.years_of_experience ?? 3, india: /^india$/i.test(location?.country ?? ''), away: onBreak(approvedCv()) };
+function person(root) {
+  const { candidate, target_roles: roles, location } = readProfile(root);
+  return { track: (roles?.primary ?? []).map(trackOf).find(Boolean) ?? 'backend', years: candidate?.years_of_experience ?? 3, india: /^india$/i.test(location?.country ?? ''), away: onBreak(approvedCv(root)) };
 }
 
 /** Who they are when there is no job: the kind of work they picked now, picked last time, or look for. */
 function someone(track, root) {
-  const me = person();
+  const me = person(root);
   return { track: [track, listSessions(root).find((s) => s.kind === 'practice' && !s.job)?.track].find((id) => TRACKS[id]) ?? me.track, level: levelOf('', me.years) };
 }
 
@@ -195,7 +195,7 @@ export function loadTarget(n, root) {
   const entry = loadApplications(root).find((application) => application.n === String(Number.parseInt(n, 10)));
   if (!entry) return null;
   const kit = loadKit(entry.n, root);
-  const { track, years } = person();
+  const { track, years } = person(root);
   const next = kit?.interview;
   return {
     // The round their own message named, until its day has passed.
@@ -224,7 +224,7 @@ export function roundsFor({ target = null, track = null }, root) {
   const carry = target && mine.find((s) => s.id === halfDone(mine.toReversed(), [{ n: target.n, interview_round: target.booked, interview_on: target.booked_on }]).get(target.n));
   const held = mine.filter((s) => target && s.kind === 'real' && s.round && s.round !== 'full').map((s) => ({ id: s.round, date: s.date }));
   const practised = mine.filter((s) => s.kind === 'practice' && s.ended).map((s) => ({ round: s.round, score: sessionScore(s) })).filter((s) => s.score !== null);
-  const { india, away } = person();
+  const { india, away } = person(root);
   const likely = likelyRounds({ ...who, india, away, held, told: who.told_rounds, study: target?.rounds, reports: target?.research?.interviews });
   const theirs = { last: lastLanguage(root), cv: history(root), track: who.track };
   const library = loadLibrary();
@@ -245,7 +245,7 @@ function roundAfter({ round, date, job, track, level }, root) {
   const target = job.n && loadTarget(job.n, root);
   if ((!round || round === 'full') && !(target?.booked && target.booked_on > date)) return 'full';
   if (target) return roundsFor({ target }, root).start.id;
-  return startWith(likelyRounds({ ...person(), track, level, held: [{ id: round, date }] }), { held: [round] }).id;
+  return startWith(likelyRounds({ ...person(root), track, level, held: [{ id: round, date }] }), { held: [round] }).id;
 }
 
 /* What is running */
