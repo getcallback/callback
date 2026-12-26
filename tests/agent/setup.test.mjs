@@ -88,7 +88,7 @@ test('install.sh leaves a folder with something else in it alone', { skip: proce
 
 const UNIX = { timeout: 110_000, skip: process.platform === 'win32' };
 
-/** The public repository (`from`), somebody's copy that worked (`app`), and one newer version. npm has no internet, and nothing here can reach a real installer. */
+/** The public repository (`from`), somebody's copy that worked (`app`), and one newer version. The copy is as the installer made one before it took releases: cut off at a change that reached main after the newest release. npm has no internet, and nothing here can reach a real installer. */
 function published(t, address) {
   const base = mkdtempSync(path.join(tmpdir(), 'callback-update-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -100,17 +100,26 @@ function published(t, address) {
   writeFileSync(path.join(home, '.gitconfig'), `[user]\n\tname = t\n\temail = t@example.com\n[url "${from}"]\n\tinsteadOf = ${address}\n`);
   const env = { ...process.env, HOME: home, CALLBACK_ROOT: mine, PATH: `${bin}:${process.env.PATH}`, npm_config_registry: 'http://127.0.0.1:9', npm_config_fetch_retries: '0' };
   const git = (cwd, ...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
-  const release = (version) => {
+  /** A change reaches main. Both give the commit. */
+  const change = (version) => {
     const wants = { name: 'callback', version: '1.0.0', dependencies: { quill: version } };
     writeFileSync(path.join(from, 'package.json'), JSON.stringify({ ...wants, type: 'module' }));
     writeFileSync(path.join(from, 'package-lock.json'), JSON.stringify({ ...wants, lockfileVersion: 3, requires: true, packages: { '': wants, 'node_modules/quill': { version, resolved: `http://127.0.0.1:9/quill-${version}.tgz`, integrity: `sha512-${'A'.repeat(86)}==` } } }));
     git(from, 'add', '-A');
     git(from, 'commit', '-qm', version);
+    return git(from, 'rev-parse', 'HEAD');
+  };
+  /** And it is published as a release. */
+  const release = (version) => {
+    const commit = change(version);
+    git(from, 'tag', '-am', `Callback ${version}`, `v${version}`);
+    return commit;
   };
   git(base, 'init', '-q', '-b', 'main', from);
   for (const file of ['setup.mjs', 'install.sh', 'engine', 'LICENSE', '.gitignore', 'agent', 'web/scripts', 'web/src/lib', 'web/package-lock.json']) cpSync(path.join(ROOT, file), path.join(from, file), { recursive: true }); // all that setup.mjs needs
   writeFileSync(path.join(from, 'only-old.txt'), 'one');
-  release('1.0.0');
+  release('0.9.0');
+  change('1.0.0');
   git(base, 'clone', '-q', '--depth', '1', `file://${from}`, app);
   git(app, 'remote', 'set-url', 'origin', address);
   const parts = ['node_modules/quill/package.json', 'web/node_modules/next/package.json', 'web/.next/BUILD_ID'].map((name) => path.join(app, name));
@@ -120,8 +129,10 @@ function published(t, address) {
   writeFileSync(path.join(from, 'only-new.txt'), 'two');
   const run = (command, ...args) => spawnSync(command, args, { cwd: app, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   return {
-    from, app, worked, release, run, env, standIn,
+    from, app, worked, change, release, run, env, standIn,
     git: (...args) => git(app, ...args),
+    /** Git in any other folder, such as the public repository. */
+    gitIn: git,
     setup: (...flags) => run(process.execPath, 'setup.mjs', ...flags),
     /** All that was published until now becomes one commit without a past. */
     replaceHistory() {
@@ -243,6 +254,77 @@ test('an update goes on after the public history was replaced, and can still go 
     assert.match(stdout, /Got the newest version[\s\S]*back on the version you had/, `${time}: ${stderr}`);
     same();
   }
+});
+
+/** A version of setup.mjs that only says which one it is, so a test can tell what git left in a folder. */
+const says = (from, words) => writeFileSync(path.join(from, 'setup.mjs'), `console.log('${words}', ...process.argv.slice(2));\n`);
+/** A release is v and numbers with dots between them. This tag has more after them, so it is not one. */
+const TRY = 'v9.0-rc1';
+
+test('an update takes the newest release, and never what reached main after it', UNIX, (t) => {
+  const { from, change, release, git, gitIn, setup, same } = published(t, OFFICIAL);
+  assert.match(setup('--update').stdout, /This is the newest version/, 'the newest release is older than this copy');
+  same();
+
+  release('2.0.0');
+  says(from, 'the newest release');
+  const newest = release('2.1.0');
+  says(from, 'not released yet');
+  change('2.1.1');
+  gitIn(from, 'tag', '-am', 'A try', TRY); // git sorts this above every release
+  const { status, stdout, stderr } = setup('--update');
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /Got the newest version\nthe newest release --updated\n$/);
+  assert.equal(git('rev-parse', 'HEAD'), newest);
+  assert.notEqual(git('rev-parse', '@{upstream}'), newest, 'main went on, and was fetched');
+});
+
+test('a new install is the newest release, and the same line takes the next one later', UNIX, (t) => {
+  const { from, app, change, release, gitIn, run, env } = published(t, OFFICIAL);
+  const line = path.join(app, '..', 'line.sh');
+  const fresh = env.CALLBACK_DIR = path.join(app, '..', 'fresh');
+  copyFileSync(path.join(ROOT, 'install.sh'), line);
+  release('2.0.0');
+  const newest = release('2.1.0');
+  change('2.1.1');
+  gitIn(from, 'tag', '-am', 'A try', TRY);
+  // --help: setup.mjs says how it is used and does nothing, so what is in the folder is what the installer put there.
+  const first = run('sh', line, '--help');
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /^Getting Callback into .*\nUsage: node setup\.mjs/);
+  assert.equal(gitIn(fresh, 'rev-parse', 'HEAD'), newest);
+  assert.equal(gitIn(fresh, 'status', '--porcelain'), '');
+  assert.equal(JSON.parse(readFileSync(path.join(fresh, 'package.json'), 'utf8')).dependencies.quill, '2.1.0');
+
+  says(from, 'the next release');
+  const next = release('3.0.0');
+  says(from, 'not released yet');
+  change('3.0.1');
+  const second = run('sh', line);
+  assert.equal(second.status, 0, second.stderr);
+  assert.match(second.stdout, /Got the newest version\nthe next release --updated\n$/);
+  assert.equal(gitIn(fresh, 'rev-parse', 'HEAD'), next);
+});
+
+test('when the newest release cannot be read, nothing is installed and nothing is updated', UNIX, (t) => {
+  const { from, app, gitIn, run, env, setup, same } = published(t, OFFICIAL);
+  const line = path.join(app, '..', 'line.sh');
+  const fresh = env.CALLBACK_DIR = path.join(app, '..', 'fresh');
+  copyFileSync(path.join(ROOT, 'install.sh'), line);
+  const neither = (update, install) => {
+    const updated = setup('--update');
+    assert.equal(updated.status, 1);
+    assert.match(updated.stderr, update);
+    same();
+    const installed = run('sh', line);
+    assert.equal(installed.status, 1);
+    assert.match(installed.stderr, install);
+    assert.equal(existsSync(fresh), false);
+  };
+  gitIn(from, 'tag', '-d', 'v0.9.0'); // no release yet
+  neither(/has no release yet, so there is nothing to update to\. I changed nothing\.\n$/, /I found no release of Callback to install, so I left nothing in /);
+  renameSync(from, `${from}-gone`); // no connection
+  neither(/I could not reach the place new versions come from\./, /I could not download Callback\. Check your connection/);
 });
 
 test('a replaced history is not taken over their own work, nor from another repository', UNIX, (t) => {
