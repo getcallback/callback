@@ -29,7 +29,7 @@ const WORTH_A_LOGO = 3;
 const BOARD = /(?:^|\.)(?:ashbyhq\.com|greenhouse\.io|lever\.co)$/;
 const NOT_THEIRS = /(?:^|\.)(?:ashbyhq|greenhouse|lever|linkedin|google|ycombinator|hirist|instahyre|naukri|wellfound|cutshort|workable|smartrecruiters|myworkdayjobs|gem|keka|zohorecruit|oraclecloud|indeed|glassdoor|notion|bamboohr|recruitee|rippling|eightfold|darwinbox|teamtailor|breezy|personio|workday|icims|jobvite|pinpointhq|himalayas|applytojob|clanx|recruiterflow|remoteok|weworkremotely|github|join|facebook|instagram|twitter|x|youtube)\.(?:com|io|co|ai|tech|site|in|hr|app|so|de|eu)$/;
 
-const words = (html) => html.replaceAll('&amp;', '&').replaceAll('&#x2F;', '/');
+const words = (html) => html.replaceAll('&#x2F;', '/').replaceAll('&amp;', '&');
 const siteOf = (url) => {
   try {
     const { protocol, hostname, origin } = new URL(url);
@@ -84,7 +84,7 @@ export function pictureKind(bytes) {
   if (at(1, 4) === 'PNG') return fits(bytes.readUInt32BE(16), bytes.readUInt32BE(20)) ? 'png' : null;
   if (bytes.readUInt32LE(0) === 0x10000) return Array.from({ length: Math.min(12, bytes.readUInt16LE(4)) }, (_, i) => bytes[6 + i * 16] || 256).some((side) => side >= TOO_SMALL) ? 'ico' : null;
   if (at(0, 4) === 'RIFF' && at(8, 12) === 'WEBP') return 'webp';
-  if (/^\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*(?:<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(at(0, 2000))) return 'svg';
+  if (/^\s*(?:<\?xml[^>]*>\s*)?(?:<!--(?:(?!-->)[\s\S])*-->\s*)*(?:<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(at(0, 2000))) return 'svg';
   if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
   for (let i = 2; i + 9 < bytes.length; i += 2 + bytes.readUInt16BE(i + 2)) {
     const mark = bytes[i + 1];

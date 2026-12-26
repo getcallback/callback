@@ -102,6 +102,13 @@ test('a page built to be slow to read is read quickly', () => {
   assert.ok(performance.now() - from < 1000);
 });
 
+test('a picture built to be slow to read is read quickly', () => {
+  const from = performance.now();
+  assert.equal(pictureKind(Buffer.from(`<!--${'--><!--'.repeat(30)}`)), null);
+  assert.ok(performance.now() - from < 1000);
+  assert.equal(pictureKind(Buffer.from(`<!-- one --><!-- two -->\n<svg xmlns="http://www.w3.org/2000/svg">${' '.repeat(200)}</svg>`)), 'svg');
+});
+
 test('a site that refuses software is never opened, even when another site sends us there', async (t) => {
   const asked = [];
   t.mock.method(globalThis, 'fetch', async (url) => { asked.push(url); return new Response(null, { status: 302, headers: { location: 'https://www.linkedin.com/company/acme' } }); });
