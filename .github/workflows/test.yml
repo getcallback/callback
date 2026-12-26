@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request stops the run for the push before it. A run on main is never stopped.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   test:
     strategy:
@@ -38,6 +43,29 @@ jobs:
         run: npm --prefix web test
       - name: Remove it the way a person does
         run: ${{ runner.os == 'Windows' && 'powershell -ExecutionPolicy Bypass -File install.ps1' || 'sh install.sh' }} --uninstall < /dev/null
+      - name: What setup did
+        if: failure()
+        run: tail -n 200 .callback/setup.log
+
+  # The engine has about 1,200 test files of its own. One machine would need about an hour for them, so three share the work.
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install Callback the way a person does
+        run: node setup.mjs
+      - name: Test the engine
+        run: node tests/test-all.mjs --quick --shard ${{ matrix.shard }}/3
       - name: What setup did
         if: failure()
         run: tail -n 200 .callback/setup.log
