@@ -4,7 +4,7 @@ import { SettingsScreen } from "@/components/settings/settings-screen";
 import type { Schedule } from "@/components/settings/morning";
 import { Page } from "@/components/ui/page";
 import { Backup } from "@/components/you/backup";
-import { agent, readSigned } from "@/lib/agent/server";
+import { agent, engine, readSigned } from "@/lib/agent/server";
 import type { BrokenBoard } from "@/lib/agent/types";
 import { callbackRoot } from "@/lib/callback";
 import { backup, readPortals } from "@/lib/you/server";
@@ -14,16 +14,18 @@ export const metadata: Metadata = { title: "Settings" };
 export default async function SettingsPage() {
   await connection();
   const at = new Date().toISOString();
-  const [{ schedule }, { loadBoardCheck }, signed, { copies, nextFolder, shortPath }] = await Promise.all([
+  const [{ schedule }, { loadBoardCheck }, signed, { copies, nextFolder, shortPath }, { installLine, TERMINAL }] = await Promise.all([
     agent<{ schedule(root: string): Schedule }>("morning"),
     agent<{ loadBoardCheck(root: string): { broken: BrokenBoard[] } | null }>("watching"),
     readSigned(),
     backup(),
+    engine<{ installLine(...flags: string[]): string; TERMINAL: string }>("lib/computer"),
   ]);
   const [root, folder] = [callbackRoot(), nextFolder()];
   return (
     <Page title="Settings">
       <SettingsScreen search={await readPortals()} schedule={schedule(root)} signed={signed?.company ?? null} broken={(loadBoardCheck(root)?.broken ?? []).map(({ name, kind, owner }) => ({ name, kind, owner }))}
+        lines={{ update: installLine("--update"), remove: installLine("--uninstall"), place: TERMINAL }}
         copy={<Backup at={at} folder={folder} shown={shortPath(folder)} copies={copies()} />} />
     </Page>
   );

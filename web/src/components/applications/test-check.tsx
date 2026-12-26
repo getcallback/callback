@@ -11,6 +11,7 @@ import { Note } from "@/components/ui/note";
 import type { Kit, TestCheck } from "@/lib/agent/types";
 import { aiRule } from "@/lib/their-task.mjs";
 import { useDraft } from "@/lib/use-draft";
+import { useMac, useWindows } from "@/lib/use-mac";
 import { focusHere } from "@/lib/use-opener";
 import { LookUp, type Part } from "./look-up";
 import { openGiven } from "./paste-reply";
@@ -30,6 +31,7 @@ export function CheckTest({ n, company, test, brief: known, main, plan }: { n: s
   const [form, setForm] = useState<boolean | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
+  const [mac, windows] = [useMac(), useWindows()];
   const rule = aiRule(brief);
   // Their own words are a no until the person says otherwise.
   const ai = rule?.bans && picked !== "allowed" ? "banned" : picked || (rule ? "allowed" : "");
@@ -66,7 +68,7 @@ export function CheckTest({ n, company, test, brief: known, main, plan }: { n: s
         {(ai === "allowed" || ai === "unsaid") && (
           <>
             <Field label="Their task" hint="All of it, word for word, so that I miss nothing."><Textarea required value={brief} readOnly={busy} onChange={(e) => setBrief(e.target.value)} className="field-sizing-content max-h-64 min-h-24 read-only:bg-fill" /></Field>
-            <Field label="Your work" hint="The folder on this computer, a public address, or the text itself. On a Mac, pick the folder in Finder and press Option, Command and C to copy where it is."><Textarea value={given} readOnly={busy} onChange={(e) => { setGiven(e.target.value); setProblem(null); }} className="field-sizing-content max-h-64 min-h-11 read-only:bg-fill" /></Field>
+            <Field label="Your work" hint={`The folder on this computer, a public address, or the text itself.${mac ? " In Finder, pick the folder and press Option, Command and C to copy where it is." : windows ? " In File Explorer, hold Shift, right-click the folder and choose Copy as path." : ""}`}><Textarea value={given} readOnly={busy} onChange={(e) => { setGiven(e.target.value); setProblem(null); }} className="field-sizing-content max-h-64 min-h-11 read-only:bg-fill" /></Field>
             <p className="text-sm text-quiet">It is saved on this computer. I send it to Claude to read it, and to nobody else.</p>
             {wrong && <Note kind="problem" title={wrong} />}
             <div className="flex flex-wrap items-center gap-2">

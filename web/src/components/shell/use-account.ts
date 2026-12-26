@@ -17,7 +17,7 @@ export async function askAccount(): Promise<Account> {
 }
 export const askWho = () => void askAccount().catch(() => {}); // the app is restarting, and the next look finds it again
 
-/** They may have signed in from Terminal a moment ago. */
+/** They may have signed in by hand a moment ago. */
 const cameBack = () => { if (!account?.email) askWho(); };
 
 function subscribe(tell: () => void) {

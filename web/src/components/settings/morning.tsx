@@ -24,7 +24,7 @@ export function Morning({ schedule: loaded, signed }: { schedule: Schedule; sign
     if (data) setSchedule(data);
   };
   if (signed) return <p>You signed with {signed}, so I do not look for new jobs. To start again, press Look for jobs again on <Link href="/jobs" className="link">Jobs</Link>.</p>;
-  if (!schedule.can) return <p>This computer cannot start me by itself: that needs a Mac, or Linux with systemd. After the first search I look when you ask, with the button on <Link href="/jobs" className="link">Jobs</Link>.</p>;
+  if (!schedule.can) return <p>This computer cannot start me by itself, because on Linux that needs systemd. After the first search I look when you ask, with the button on <Link href="/jobs" className="link">Jobs</Link>.</p>;
   return (
     <div className="space-y-4">
       <p>{installed ? `Every day at ${time} I look for new jobs, read the 40 that suit you best, remove the ones that closed and get the best few ready.` : `I can look for new jobs every day at ${time}, read the 40 that suit you best and get the best few ready. This is off now, so after the first search I look only when you ask.`}</p>

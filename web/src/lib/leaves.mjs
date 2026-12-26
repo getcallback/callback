@@ -9,7 +9,7 @@ export const LEAVES = [
   ["Job boards such as Greenhouse, Lever and Ashby, companies’ own sites, and pages Claude’s web search finds", "Requests for their pages, in Callback’s own name."],
   ["storage.stapply.ai, GitHub and gov.uk", "Requests for public lists: open jobs, about 90 of the 110 MB of each search, companies that hire, and employers that can sponsor a visa."],
   ["GitHub", "Your username, if you give it, to read your public work."],
-  ["Google or Apple, whichever makes your browser", "Your voice, only after you press Speak."],
+  ["Google, Apple or Microsoft, whichever makes your browser", "Your voice, only after you press Speak."],
   ["GitHub, npm, Playwright and nodejs.org", "Requests for the parts, only while installing or updating."],
 ];
 

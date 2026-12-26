@@ -23,7 +23,7 @@ async function look(env: NodeJS.ProcessEnv) {
 }
 
 export async function GET() {
-  const { readAccounts, claudeEnv, wasRefused, signedInAgain } = await accountModule();
+  const { readAccounts, claudeEnv, wasRefused, signedInAgain, byHand } = await accountModule();
   const root = callbackRoot();
   if (wasRefused(root) && (await signedInAgain(root))) await claudeIsBack();
   const env = claudeEnv(process.env, root);
@@ -35,7 +35,7 @@ export async function GET() {
   const { active, accounts, shown_as: shownAs } = readAccounts(root);
   // Claude Code can call a sign-in good that Claude itself no longer accepts. Only a real call finds out, and then they have to sign in again.
   const refused = cache.body.email !== null && wasRefused(root);
-  return NextResponse.json({ ...cache.body, ...(refused ? { refused, email: null, limits: null } : { email: cache.body.email && (shownAs ?? cache.body.email) }), accounts: accounts.map((a) => ({ ...a, active: a.dir === active })) });
+  return NextResponse.json({ ...cache.body, ...(refused ? { refused, email: null, limits: null } : { email: cache.body.email && (shownAs ?? cache.body.email) }), accounts: accounts.map((a) => ({ ...a, active: a.dir === active })), by_hand: byHand(await findClaude(), active) });
 }
 
 /** Another sign-in is in use, so what I know of the last one is old, and work that waited for Claude goes on. */
@@ -62,7 +62,7 @@ async function startSignIn() {
 
 let installing: Promise<boolean> | null = null;
 
-/** Anthropic's own installer, as install.sh runs it. It takes about a minute, and pressing twice waits for the same one. */
+/** Anthropic's own installer, as setup.mjs runs it. It takes about a minute, and pressing twice waits for the same one. */
 async function install() {
   const { INSTALL_CLAUDE: [command, args] } = await accountModule();
   installing ??= new Promise<boolean>((resolve) => {

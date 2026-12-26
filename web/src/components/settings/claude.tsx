@@ -9,14 +9,12 @@ import { askAccount, useAccount } from "@/components/shell/use-account";
 import { send } from "@/components/you/post";
 import { copyText } from "@/lib/copy";
 
-export type Account = { installed: boolean; email: string | null; /** Claude turned a saved sign-in away. */ refused?: boolean; limits: { rows: { label: string; percent: number; resets: string | null }[] } | null; accounts: { dir: string; email: string; active: boolean }[] };
+export type Account = { installed: boolean; email: string | null; /** Claude turned a saved sign-in away. */ refused?: boolean; limits: { rows: { label: string; percent: number; resets: string | null }[] } | null; accounts: { dir: string; email: string; active: boolean }[]; /** What to type, and where, when a button fails. */ by_hand: { place: string; install: string; signIn: string } };
 
-const INSTALL = "curl -fsSL https://claude.ai/install.sh | bash";
-const SIGN_IN = "claude auth login";
 /** Asked before anybody pays. The figure is from Anthropic's own page, 25 December 2026. */
 const Price = () => <>The cheapest, Claude Pro, costs 20 dollars a month before tax. <a href="https://claude.com/pricing" target="_blank" rel="noreferrer" className="link">See the prices</a></>;
 
-/** A command to run in Terminal, with a button that copies it. */
+/** A command to run by hand, with a button that copies it. */
 function Command({ children }: { children: string }) {
   const [copied, setCopied] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -42,7 +40,7 @@ export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: (
   const [installing, setInstalling] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // They install it or sign in, here or in Terminal, and this goes on with nothing more to press.
+  // They install it or sign in, here or by hand, and this goes on with nothing more to press.
   useEffect(() => {
     const timer = setInterval(onCheck, 3_000);
     return () => clearInterval(timer);
@@ -69,8 +67,8 @@ export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: (
       {problem && (
         <div className="space-y-3 text-sm">
           <p role="alert" className="font-medium text-problem">{problem}</p>
-          <p className="text-quiet">If it fails again, run this in Terminal:</p>
-          <Command>{INSTALL}</Command>
+          <p className="text-quiet">If it fails again, run this in {account.by_hand.place}:</p>
+          <Command>{account.by_hand.install}</Command>
         </div>
       )}
     </div>
@@ -82,8 +80,8 @@ export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: (
       {problem && <p role="alert" className="text-sm font-medium text-problem">{problem}</p>}
       {signingIn && (
         <div role="status" className="space-y-3 text-sm text-quiet">
-          <p>Claude&rsquo;s own page is open in your browser. Sign in there, and I continue by myself. If no page opened, run this in Terminal:</p>
-          <Command>{active ? `CLAUDE_CONFIG_DIR="${active.dir}" ${SIGN_IN}` : SIGN_IN}</Command>
+          <p>Claude&rsquo;s own page is open in your browser. Sign in there, and I continue by myself. If no page opened, run this in {account.by_hand.place}:</p>
+          <Command>{account.by_hand.signIn}</Command>
         </div>
       )}
     </div>

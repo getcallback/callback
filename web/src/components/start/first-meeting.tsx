@@ -38,7 +38,7 @@ function pace(view: View): number | null {
 }
 
 /** The first meeting: their CV, a short talk, and one job. Everything is saved by the app, so this only shows where it is. */
-export function FirstMeeting({ initial, claude, copies }: { initial: View; claude: { installed: boolean; signedIn: boolean } | null; copies: Copy[] }) {
+export function FirstMeeting({ initial, claude, copies }: { initial: View; claude: Pick<Account, "installed" | "by_hand"> & { signedIn: boolean } | null; copies: Copy[] }) {
   const [view, setView] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -53,7 +53,7 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
   const over = view.moment === "job";
   useEffect(() => { if (over) for (const key of Object.keys(localStorage)) if (/^callback:(draft|words):first-/.test(key)) localStorage.removeItem(key); }, [over]);
   const [back, setBack] = useState(false);
-  const [account, setAccount] = useState<Account | null>(claude && { installed: claude.installed, email: claude.signedIn ? "Signed in" : null, limits: null, accounts: [] });
+  const [account, setAccount] = useState<Account | null>(claude && { installed: claude.installed, email: claude.signedIn ? "Signed in" : null, limits: null, accounts: [], by_hand: claude.by_hand });
   const [checked, setChecked] = useState(0);
   // An older look that lands after a newer move would put the screen back a step.
   const moves = useRef(0);

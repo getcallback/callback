@@ -12,7 +12,10 @@ import { Morning, type Schedule } from "./morning";
 import { NoSearch } from "./want";
 import { Watching } from "./watching";
 
-export function SettingsScreen({ search: loaded, schedule, signed, broken, copy }: { copy: React.ReactNode; broken: BrokenBoard[]; search: Search | null | { error: string }; schedule: Schedule; /** The company they signed with: I do not look then. */ signed: string | null }) {
+/** What is typed to update it and to remove it, and where. */
+export type Lines = { update: string; remove: string; place: string };
+
+export function SettingsScreen({ search: loaded, schedule, signed, broken, copy, lines }: { copy: React.ReactNode; lines: Lines; broken: BrokenBoard[]; search: Search | null | { error: string }; schedule: Schedule; /** The company they signed with: I do not look then. */ signed: string | null }) {
   const [search, setSearch] = useState(loaded);
   return (
     <div className="max-w-reading">
@@ -21,8 +24,8 @@ export function SettingsScreen({ search: loaded, schedule, signed, broken, copy 
       <Section id="where" title="Where I look">{!search ? <NoSearch /> : "error" in search ? <Note kind="problem" title={search.error} /> : <Watching search={search} broken={broken} onChange={setSearch} />}</Section>
       <Section id="copy" title="Keep a copy">{copy}</Section>
       <Section title="Light or dark"><Look /></Section>
-      <Section title="What I send out" intro="Your files stay here, and there is no tracking."><details><summary className="font-medium">Everything that goes out, and to whom</summary><Leaves /></details></Section>
-      <p id="update" className="border-t border-line pt-6 text-sm text-quiet">To get the newest version, run <code>sh ~/callback/install.sh --update</code> in Terminal. It also puts back what I need and cannot find, such as the browser that draws your PDFs. Your files stay as they are.</p>
+      <Section title="What I send out" intro="Your files stay here, and there is no tracking."><details><summary className="font-medium">Everything that goes out, and to whom</summary><Leaves remove={lines.remove} place={lines.place} /></details></Section>
+      <p id="update" className="border-t border-line pt-6 text-sm text-quiet">To get the newest version, run <code className="break-words">{lines.update}</code> in {lines.place}. It also puts back what I need and cannot find, such as the browser that draws your PDFs. Your files stay as they are.</p>
     </div>
   );
 }
