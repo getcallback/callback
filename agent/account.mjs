@@ -69,7 +69,7 @@ export function claudeFolders(home = homedir()) {
  * every call, and an address or a cloud of the employer's would be sent their CV.
  */
 export function claudeEnv(from = process.env, root) {
-  let env = Object.fromEntries(Object.entries(from).filter(([name]) => !/^(?:ANTHROPIC_|CLAUDE_CODE_USE_)/.test(name)));
+  let env = Object.fromEntries(Object.entries(from).filter(([name]) => !/^(?:ANTHROPIC_|CLAUDE_CODE_USE_)/i.test(name)));
   // Without these two, Claude Code also sends a usage log to a logging company. With them it talks to Anthropic only.
   env = { ...env, DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' };
   const found = withFolders(env, [], claudeFolders());

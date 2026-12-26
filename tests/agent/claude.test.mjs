@@ -61,6 +61,7 @@ test('something only they can fix stops the tries at once', async () => {
   await assert.rejects(ask([good({}), good({}), good({})], { check }, seen), /^Error: Your CV has no email address\.$/);
   assert.equal(seen.length, 1);
   await assert.rejects(ask([{ is_error: true, result: 'Not logged in · Please run /login' }, good({})], {}, seen), new RegExp(SIGNED_OUT));
+  for (const result of ['Your organization has disabled Claude subscription access for Claude Code · Use an Anthropic API key instead', 'Claude Code access has not been granted']) await assert.rejects(ask([{ is_error: true, result }]), new RegExp(SIGNED_OUT), 'an account that may not use Claude Code');
   assert.equal(seen.length, 2);
 });
 

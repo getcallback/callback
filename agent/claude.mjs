@@ -112,7 +112,7 @@ function claudeProblem(text, prose = false) {
   const cause = text.slice(0, 1_000);
   if (refused) return Object.assign(new Error("Claude's own safety checks stopped this one, and asking again will not change that.", { cause }), { refused, final: true });
   if (prose) return new Error('Claude did not answer in the way I asked. Try again.', { cause });
-  if (/log ?in|logged out|oauth|authenticat|401/i.test(text)) return away('signedOut', cause);
+  if (/log ?in|logged out|oauth|authenticat|401|subscription access|access has not been granted/i.test(text)) return away('signedOut', cause);
   if (/overloaded|529|high load|rate.?limit|temporarily/i.test(text)) return away('busy', cause);
   if (/ENOTFOUND|ECONN|ETIMEDOUT|network|fetch failed|connection/i.test(text)) return away('offline', cause);
   return new Error('Claude stopped before it finished. Try again.', { cause });

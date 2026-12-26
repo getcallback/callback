@@ -76,6 +76,7 @@ export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: (
   return (
     <div className="space-y-4">
       <p>{active ? `${active.email} is signed out of Claude.` : account.refused ? "Claude no longer accepts the sign-in on this computer. Sign in again, and I continue where I stopped." : <>I read and write with your own Claude plan, and it has to be a paid one. <Price /></>}</p>
+      {account.refused && <p>If that does not help, look at the plan of this account. The free one does not include Claude Code. <Price /></p>}
       <Button onClick={signIn}>{signingIn ? "Open the page again" : "Sign in"}</Button>
       {problem && <p role="alert" className="text-sm font-medium text-problem">{problem}</p>}
       {signingIn && (
