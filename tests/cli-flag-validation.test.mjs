@@ -305,6 +305,20 @@ test('cv-templates.mjs rejects a mistyped flag', () => {
 });
 
 for (const flag of ['--help', '-h']) {
+  test(`generate-pdf.mjs ${flag} prints usage without requiring file paths`, () => {
+    const r = runScript('engine/generate-pdf.mjs', flag);
+    assert.equal(r.status, 0, describeSpawn(r, `exited ${r.status}, want 0`));
+    assert.match(r.stdout, /^Usage: node engine\/generate-pdf\.mjs /m);
+  });
+}
+
+test('generate-pdf.mjs with no arguments still reports missing paths', () => {
+  const r = runScript('engine/generate-pdf.mjs');
+  assert.equal(r.status, 1, describeSpawn(r, `exited ${r.status}, want 1`));
+  assert.match(r.stderr, /^Usage: node engine\/generate-pdf\.mjs /m);
+});
+
+for (const flag of ['--help', '-h']) {
   test(`cv-templates.mjs ${flag} exits 0 and prints usage`, () => {
     const r = runScript('engine/cv-templates.mjs', flag);
     assert.equal(r.status, 0, describeSpawn(r, `exited ${r.status}, want 0`));

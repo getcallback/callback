@@ -2025,6 +2025,13 @@ function warnFactGateNotRun() {
   console.warn(`⚠️  Fact check did not run: no cv.md at ${resolve(workspaceRoot, 'cv.md')} — this CV was not checked against your sources.`);
 }
 
+function printUsage(print) {
+  print('Usage: node engine/generate-pdf.mjs <input.html> <output.pdf> [--format=letter|a4] [--country=XX] [--report=NNN] [--kind=cv|cover] [--allow-reorder] [--allow-nonchronological] [--max-pages=N] [--strict-pages] [--strict-fact-check] [--skip-fact-check] [--allow-ask=<id>] [--upload-copy] [--upload-role="Role"]');
+  print('This script only converts an already-built HTML file to PDF.');
+  print('The input HTML is a CV template filled with content for one job; Callback');
+  print('makes it when you ask for a CV on a job page.');
+}
+
 /**
  * CLI entrypoint that reads an HTML file, applies ATS-safe normalization, and
  * renders the PDF while preserving report/source metadata for the manifest.
@@ -2033,6 +2040,10 @@ function warnFactGateNotRun() {
  */
 async function generatePDF() {
   const args = process.argv.slice(2);
+  if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
+    printUsage(console.log);
+    return;
+  }
   let skipFactCheck = false;
   let strictFactCheck = false;
   const allowAsk = [];
@@ -2192,10 +2203,7 @@ async function generatePDF() {
   format = resolvePageFormat(format, { profilePath: workspaceProfilePath(), country });
 
   if (!inputPath || !outputPath) {
-    console.error('Usage: node engine/generate-pdf.mjs <input.html> <output.pdf> [--format=letter|a4] [--country=XX] [--report=NNN] [--kind=cv|cover] [--allow-reorder] [--allow-nonchronological] [--max-pages=N] [--strict-pages] [--strict-fact-check] [--skip-fact-check] [--allow-ask=<id>] [--upload-copy] [--upload-role="Role"]');
-    console.error('This script only converts an already-built HTML file to PDF.');
-    console.error('The input HTML is a CV template filled with content for one job; Callback');
-    console.error('makes it when you ask for a CV on a job page.');
+    printUsage(console.error);
     process.exit(1);
   }
 
