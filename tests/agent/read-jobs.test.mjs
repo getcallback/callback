@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, oneEach, openPost, oraclePost, placesAbroad, readerPrompt, readPost, saysClosed, waitingJobs, worthAnotherTry, sortTitles } from '../../agent/read-jobs.mjs';
-import { fitScore, fitWords, mostAgainst, scoreChange } from '../../agent/score.mjs';
+import { fitScore, fitWords, mostAgainst, scoreChange, scoreWords } from '../../agent/score.mjs';
 import { closingWords, pastClosing } from '../../agent/trust.mjs';
 
 const fit = (n) => ({ work: n, skills: n, level: n, place: n, company: n });
@@ -17,6 +17,16 @@ test('the score is the weighted ratings, and a dealbreaker caps it', () => {
   assert.equal(fitScore({ fit: fit(5), dealbreakers: [{ what: 'PhD' }], pay_below_floor: false }), 2.5);
   assert.equal(fitScore({ fit: fit(5), dealbreakers: [], pay_below_floor: false, legitimacy: { tier: 'Suspicious' } }), 2.5, 'a scam is no match, however well it reads');
   assert.throws(() => fitScore({ fit: { ...fit(4), work: 9 }, dealbreakers: [] }), /work/);
+});
+
+test('a score says which parts made it, and nothing when they do not make it', () => {
+  const read = { fit: { work: 4, skills: 4.5, place: 3, level: 4, company: 3.5 }, dealbreakers: [], pay_below_floor: false };
+  const words = (over = {}) => scoreWords({ score: fitScore({ ...read, ...over }), read: { ...read, ...over } });
+  assert.equal(words(), 'I give five things a mark from 1 to 5, and each counts for a part of the score: the work 4 (30%), your skills 4.5 (25%), the place 3 (20%), the level 4 (15%), and the company 3.5 (10%).');
+  assert.match(words({ pay_below_floor: true }), /The pay is lower than you want, which takes off 0\.5\.$/);
+  assert.match(words({ dealbreakers: [{ what: 'PhD' }] }), /It breaks one of your rules, so it cannot be above 2\.5\.$/);
+  assert.equal(scoreWords({ score: 4.4, read }), null, 'the tracker says another score than these parts make');
+  assert.equal(scoreWords({ score: 4.4, read: null }), null);
 });
 
 test('a changed score names what moved it, and the same score says nothing', () => {

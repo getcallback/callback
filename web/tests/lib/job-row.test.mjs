@@ -11,3 +11,9 @@ test("the main button of a job says what its application says", () => {
   assert.deepEqual(row({ stage: "ready", next: "Wait for the one you sent", doubt: false, after: { n: "3" } }), [true, "Wait for the one you sent", false]);
   assert.deepEqual(row({ stage: "looked", next: "Decide: apply or skip", doubt: true, skip: true, after: null }), [false, "Decide: apply or skip", true]);
 });
+
+test("a row says the pay as the job does, and nothing for a post I could not read", () => {
+  const job = { ids: [], view: "best", known: [], quality: {}, trust: {}, foundAt: "2026-01-01", tracked: null };
+  const pay = (read, estimate = null) => toRow({ ...job, read, estimate }, new Map()).pay;
+  assert.deepEqual([pay({ pay: "₹50 lakh" }), pay({ pay: null }), pay({ pay: null }, "₹40 lakh"), pay(null)], ["₹50 lakh", "Not stated", "Not stated. My estimate: ₹40 lakh", null]);
+});

@@ -75,6 +75,8 @@ export function AddJob({ newHere }: { newHere: boolean }) {
   const words = pasted.includes("\n") ? pasted.slice(pasted.indexOf("\n") + 1) : "";
   /** A site that turns me away is the one time the words are needed as well as the link. They go under it. */
   const needsText = Boolean(asked?.url && problem && (words || problem.includes("paste the text")));
+  /** They chose a site that turns all software away, so nothing went wrong: this is only the second step. */
+  const second = needsText && problem!.includes("does not let software read");
   /** A link is all I need, so Enter sends it. In a post it makes a new line. */
   const onEnter = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || needsText) return;
@@ -113,7 +115,7 @@ export function AddJob({ newHere }: { newHere: boolean }) {
           </div>
         ) : <>
           {item?.status === "waiting" && <Note title={item.error!} action={<SwitchAccount />}>I will add this job when it is back.</Note>}
-          {problem && <Note kind="problem" title="I could not add this one." action={!asked?.url && problem.startsWith("That is not one job post") && <Link href="/applications?wrote" onClick={() => { localStorage.setItem(draftKey("wrote-any"), pasted); reset(); }} className={buttonVariants({ size: "sm", variant: "secondary" })}>A company wrote this to me</Link>}>{problem}</Note>}
+          {problem && <Note kind={second ? "plain" : "problem"} title={second ? "I need the text of this one." : "I could not add this one."} action={!asked?.url && problem.startsWith("That is not one job post") && <Link href="/applications?wrote" onClick={() => { localStorage.setItem(draftKey("wrote-any"), pasted); reset(); }} className={buttonVariants({ size: "sm", variant: "secondary" })}>A company wrote this to me</Link>}>{problem}</Note>}
           {needsText && <a href={asked!.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })}>See the post <ArrowUpRight aria-hidden className="size-4" /></a>}
           <Field label={needsText ? "The text of the post" : "Its link, or the whole post"} hint={needsText ? "Everything from the title to the end." : "I read it, check that it is real, and tell you how well it fits you. If it is a strong match, I also get your application ready."}>
             <Textarea key={String(needsText)} autoFocus required value={needsText ? words : pasted} onChange={(event) => setPasted(needsText ? `${asked!.url}\n${event.target.value}` : event.target.value)} onKeyDown={onEnter} rows={needsText ? 8 : 4} className="max-h-64" placeholder={needsText ? undefined : "https://"} />

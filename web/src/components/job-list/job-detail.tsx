@@ -23,13 +23,13 @@ import { KnownPeople } from "@/components/you/known-people";
 import { VisaLine } from "@/components/you/visa";
 import { youKnow } from "@/lib/you/known-words.mjs";
 import type { Known } from "@/lib/you/types";
-import { payWords, postedWords, type JobRow } from "./job-row";
+import { postedWords, type JobRow } from "./job-row";
 import { SomethingWrong, type Wrong } from "@/components/corrections/wrong";
 import { SwitchAccount } from "@/components/settings/claude";
 import { askAgent, useWork } from "./use-work";
 
-/** `people`: the others saved for the company, beside the ones they know (`known`). `ask`: what only they can tell me, and it can change what I think of this job. */
-type Detail = { job: AgentJob; ask: Question | null; post: string | null; client: boolean | "maybe"; known: Known[]; people: Person[] };
+/** `people`: the others saved for the company, beside the ones they know (`known`). `ask`: what only they can tell me, and it can change what I think of this job. `how`: where its score comes from. */
+type Detail = { job: AgentJob; how: string | null; ask: Question | null; post: string | null; client: boolean | "maybe"; known: Known[]; people: Person[] };
 
 const LOW_PAY = "Below your lowest pay";
 /** Why a job that fits well enough is still not among the best matches. */
@@ -50,7 +50,6 @@ function facts(job: AgentJob, country: string): [string, string][] {
   const { read } = job;
   if (!read) return [];
   return ([
-    ["Pay", payWords(job)],
     ["Experience", read.min_years ? `${read.min_years}+ years` : "Not stated"],
     ["Office", read.office_days || read.workplace === "remote" ? "" : "Days not stated"], // the top says the place and the days
     [country ? `Open to people in ${placeName(country)}` : "Open to people where you live", read.open_to_them === "yes" && read.permit_says === "refuses" && job.visa ? "Only some, its words are below" : { yes: "Yes", no: "No", unclear: "Not clear, ask" }[read.open_to_them]],
@@ -65,8 +64,8 @@ const SETTLE_MS = 500;
 /** On the day it was, in a sentence: "yesterday", "on Fri, 12 Dec". */
 const onThe = (at: string) => midSentence(dayWords(new Date(at).toLocaleDateString("en-CA"))).replace(/^(?!to|yes)/, "on ");
 
-/** `unsaved`: why passing on it, or bringing it back, did not save. `back`: the list this job was just brought back to. `before`: what became of the job they passed on or put right before this one. `saved`: what they put right about this one, and `said` when. */
-export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, before, saved, said, back }: { row: JobRow; country: string; onPass: (row: JobRow, done: boolean) => Promise<void>; onApplied: (row: JobRow, application: string) => void; unsaved: string | null; onSay: (row: JobRow, kind: Wrong) => Promise<string | null>; before: React.ReactNode; saved: React.ReactNode; said?: string; back: string | null }) {
+/** `unsaved`: why passing on it, or bringing it back, did not save. `back`: the list this job was just brought back to. `before`: what became of the job they passed on or put right before this one. `saved`: what they put right about this one, and `said` when. `onNext`: opens the job after this one, when there is one. */
+export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, before, saved, said, back, onNext }: { row: JobRow; country: string; onPass: (row: JobRow, done: boolean) => Promise<void>; onApplied: (row: JobRow, application: string) => void; unsaved: string | null; onSay: (row: JobRow, kind: Wrong) => Promise<string | null>; before: React.ReactNode; saved: React.ReactNode; said?: string; back: string | null; onNext: (() => void) | null }) {
   const shownAt = useRef(-Infinity);
   const heading = useRef<HTMLHeadingElement>(null);
   // The button that was pressed is gone, so the keyboard carries on from this job.
@@ -121,8 +120,9 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
 
   const [busy, failed, waiting] = [/^(queued|running)$/.test(prepare?.status ?? ""), prepare?.status === "failed", prepare?.status === "waiting"];
   const [fake, closed] = [row.view === "fake", row.view === "closed"];
+  const good = (row.score ?? 0) >= WORTH_APPLYING;
   const lowPay = row.note === LOW_PAY;
-  const worth = !fake && !lowPay && !row.held && (row.score ?? 0) >= WORTH_APPLYING;
+  const worth = !fake && !lowPay && !row.held && good;
   /** Still theirs to go for or leave. */
   const undecided = !closed && row.view !== "applied";
   /** The CV and the letter are written. A study alone has neither. */
@@ -131,14 +131,19 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
   /** I have studied it and have no doubt, so its application only offers the same button again. */
   const studied = start && Boolean(prepared) && !row.held && row.view !== "passed";
   const again = failed ? "Try again" : null;
+  /** Why I would leave it, or null. */
+  const advice = !undecided || passedOn || row.score === null ? null : row.aside && good ? ASIDE[row.note ?? ""] ?? null : worth || (ready && !row.held) || (row.held && !row.skip && !fake) ? null : `I would skip this one.${good ? (row.skip ? " Its application says why." : "") : " A job under 4.0 usually takes more time than it is worth."}`;
+  /** I advise against it, so the way out has more weight than the way in. On a phone the row stays at the foot by the grey button in it. */
+  const leave = start && !again && advice !== null;
   return (
     <Reader
       head={
         <Head
-          level="h2" titleRef={heading} tile={row.company} title={row.title} {...(fake || closed || row.score === null ? {} : { score: row.score, words: lowPay ? LOW_PAY : row.words })}
+          level="h2" titleRef={heading} tile={row.company} title={row.title} {...(fake || closed || row.score === null ? {} : { score: row.score, words: lowPay && good ? LOW_PAY : row.words })}
           facts={<>
             <Link href={`/companies?company=${encodeURIComponent(row.company)}`} className="link max-md:link-alone">{row.company}</Link>
             <span>{row.place}</span>
+            {row.pay && !fake && !closed && <span>{row.pay.replace(/^Not stated/, "Pay not stated")}</span>}
             {row.seats > 1 && <span>{row.seats} openings</span>}
             <span>{postedWords(row.ageDays)}</span>
             {row.closing && <span className="font-medium text-careful">{row.closing}</span>}
@@ -150,8 +155,8 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
         {ready ? <Link href={`/applications/${prepared}`} className={buttonVariants({ variant: row.held ? "secondary" : "primary" })}>{row.held ?? "Check it and apply"}</Link>
           : undecided && busy ? <Button aria-disabled>{prepare?.step ?? "Starting"}</Button>
           : start && (fake
-            ? <Button onClick={() => pass(true)}>Skip this one</Button>
-            : <Button variant={worth ? "primary" : "secondary"} onClick={getReady}>{again ?? (worth ? "Get ready to apply" : "Get ready anyway")}</Button>)}
+            ? <Button onClick={() => pass(true)}>Not for me</Button>
+            : <Button variant={worth ? "primary" : leave ? "ghost" : "secondary"} onClick={getReady}>{again ?? (worth ? "Get ready to apply" : "Get ready anyway")}</Button>)}
         {prepared && !ready && !studied && <Link href={`/applications/${prepared}`} className={buttonVariants({ variant: row.view === "applied" ? "primary" : "secondary" })}>Open the application</Link>}
         {/^https?:/.test(row.url) && <a href={row.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })}>See the post <ArrowUpRight aria-hidden className="size-4" /></a>}
         {row.view === "passed"
@@ -159,12 +164,12 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
             ? <Link href={`/companies?company=${encodeURIComponent(row.company)}`} className={buttonVariants({ variant: "ghost" })}>You avoid {row.company}</Link>
             : row.ruled ? <Link href="/you" className={buttonVariants({ variant: "ghost" })}>Your limit: {row.ruled}</Link>
             : <Button variant="secondary" onClick={() => pass(false)}>Bring it back</Button>
-          : undecided && !(fake && start) && <Button variant="ghost" onClick={() => pass(true)}>Not for me</Button>}
+          : undecided && !(fake && start) && <Button variant={leave ? "secondary" : "ghost"} onClick={() => pass(true)}>Not for me</Button>}
         {undecided && (!prepared || studied) && !busy && !row.avoided && !fake && <Button variant="ghost" disabled={saving} onClick={applied}>I applied</Button>}
-        {undecided && !ready && busy && <p className="w-full text-sm text-quiet">This takes about four minutes. You can leave this page, and I will continue.</p>}
+        {undecided && !ready && busy && <p className="w-full text-sm text-quiet">This takes about four minutes, and I go on by myself.{onNext && <> <button type="button" onClick={onNext} className="link -my-3 py-3">See the next job</button></>}</p>}
       </>}
     >
-      {before}
+      {before && <div className="mb-6">{before}</div>}
       {back && <Note kind="good" title={`This job is back in ${back}.`} />}
       {(unsaved ?? refused) && <Note kind="problem" title={(unsaved ?? refused)!} />}
       {failed && <Note kind="problem" title="I could not finish getting this ready.">{prepare!.error}</Note>}
@@ -173,7 +178,7 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
       {!detail && !problem && <div className="space-y-4" aria-label="Loading the job"><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /><Skeleton className="h-40 w-full" /></div>}
       {detail?.client && <ClientNote client={detail.client} />}
       {detail && (
-        <Reading detail={detail} n={prepared} country={country} undecided={undecided} skip={!undecided || passedOn ? null : row.aside ? ASIDE[row.note ?? ""] ?? null : worth || (ready && !row.held) || (row.held && !row.skip && !fake) ? null : `I would skip this one.${(row.score ?? 0) < WORTH_APPLYING ? " A job under 4.0 usually takes more time than it is worth." : row.skip ? " Its application says why." : ""}`}>
+        <Reading detail={detail} n={prepared} country={country} undecided={undecided} skip={advice}>
           {saved ?? (
             <div className="-ml-4 flex flex-wrap items-start gap-x-1">
               <SomethingWrong view={row.view} onSay={(kind) => onSay(row, kind)} />
@@ -186,8 +191,8 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
   );
 }
 
-/** `skip`: why I would leave it. `children`: what they can say about this job once they have read whether it is real. */
-function Reading({ detail: { job, ask, post, known, people }, n, country, undecided, skip, children }: { detail: Detail; n: string | null; country: string; undecided: boolean; skip: string | null; children: React.ReactNode }) {
+/** `skip`: my advice against it. `children`: what they can say about this job once they have read whether it is real. */
+function Reading({ detail: { job, how, ask, post, known, people }, n, country, undecided, skip, children }: { detail: Detail; n: string | null; country: string; undecided: boolean; skip: string | null; children: React.ReactNode }) {
   const { read, trust, visa } = job;
   const list = (reasons: string[], className?: string) => <ul className={className}>{reasons.map((reason) => <li key={reason}>{ended(reason)}</li>)}</ul>;
   const others = people.length > 0 && (
@@ -241,7 +246,7 @@ function Reading({ detail: { job, ask, post, known, people }, n, country, undeci
         <Verdict good={["Why it fits", read.top_reason]} catch={["Why it may not fit", read.top_worry]} />
         {read.dealbreakers.length > 0
           ? <Note kind="problem" title="This breaks one of your rules.">{read.dealbreakers.map((d) => d.what).join(" ")}</Note>
-          : skip && !ask && <p className="text-sm text-quiet">{skip}</p>}
+          : skip && !ask && <p className="font-medium">{skip}</p>}
         {job.rescored && <p className="text-pretty text-sm text-quiet">{job.rescored.why && !read.top_worry.includes(job.rescored.why) && `${ended(job.rescored.why)} `}{job.rescored.words}</p>}
         {visa && undecided && <VisaLine id={job.id} company={job.company} visa={visa} permit={read.permit} />}
         {known.length > 0 && job.view !== "passed" && <p>{youKnow(known.map(({ name }) => name))}. <a href="#known" className="link">{undecided ? "Talk to them before you apply" : "Talk to them"}</a></p>}
@@ -261,12 +266,14 @@ function Reading({ detail: { job, ask, post, known, people }, n, country, undeci
         <div className="grid gap-10 sm:grid-cols-2">
           {read.must_have.length > 0 && <Points title="What you have" items={read.must_have} />}
           {read.missing.length > 0 && <Points title="What is missing" items={read.missing}>
-            {undecided && <p className="mt-3 text-sm text-quiet">Have you done any of this, and your CV does not say so? <Link href="/you/work" className="link">Tell me about it</Link></p>}
+            {undecided && <p className="mt-3 text-sm text-quiet">Have you done any of this, and your CV does not say so? <Link href="/you/work#add" className="link">Tell me about it</Link></p>}
           </Points>}
         </div>
       )}
 
-      {undecided && read.ask_first?.length > 0 && <Points title="Ask before you spend time on it" items={read.ask_first} />}
+      {how && <details className="text-sm"><summary className="font-medium">How I came to {job.score!.toFixed(1)}</summary><p className="max-w-sentence text-pretty">{how}</p></details>}
+
+      {undecided && read.ask_first?.length > 0 && <Points title="What to ask them first" items={read.ask_first} />}
 
       {!doubted && real}
 

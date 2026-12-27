@@ -31,7 +31,7 @@ export function LookLine({ looking, looked, problem }: { looking: Work | undefin
         : asked?.status === "waiting" ? <p><Said>{`${asked.error} ${/signed out/.test(asked.error ?? "") ? "Sign in, and I go on looking by myself." : "I go on looking when it is back."}`}</Said></p>
         : <>
           {failed && <p className="font-medium text-problem"><Said>{failed}</Said></p>}
-          {looked && <p suppressHydrationWarning>I last looked {when(looked.at)}{came(looked)}.{looked.left > 0 && ` I read the best 40 each time, so ${looked.left.toLocaleString("en-IN")} ${looked.left === 1 ? "is" : "are"} left.`}{looked.good === 0 && <> I can also <Link href="/settings#where" className="link">look at more companies</Link>.</>}</p>}
+          {looked && <p suppressHydrationWarning>I last looked {when(looked.at)}{came(looked)}.{looked.left > 0 && ` I read the best 40 each time, and the other ${looked.left === 1 ? "one waits" : `${looked.left.toLocaleString("en-IN")} wait`} for my next look.`}{looked.good === 0 && <> I can also <Link href="/settings#where" className="link">look at more companies</Link>.</>}</p>}
         </>}
     </div>
   );

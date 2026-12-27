@@ -62,7 +62,7 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
             </li>
           ))}
         </ul>
-        {!kit?.cv && /^(ready|looked)$/.test(application.stage) && evaluation.needs.some(({ match }) => match === "none") && <p className="mt-3 text-sm text-quiet">Have you done any of what your CV does not show? <Link href="/you/work" className="link">Tell me about it</Link></p>}
+        {!kit?.cv && /^(ready|looked)$/.test(application.stage) && evaluation.needs.some(({ match }) => match === "none") && <p className="mt-3 text-sm text-quiet">Have you done any of what your CV does not show? <Link href="/you/work#add" className="link">Tell me about it</Link></p>}
       </div>
       {permission(evaluation) && <div><h3 className="font-semibold">Can you work there?</h3><p className="mt-3">{permission(evaluation)}</p></div>}
       <div>
@@ -84,7 +84,7 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
               </div>
             )}
             <div className="grid gap-x-10 gap-y-6 @sentence:grid-cols-2">
-              <div><h3 className="font-semibold">Ask before you spend time on it</h3><ul className="rows text-sm">{(evaluation.ask_first ?? []).map((ask) => <li key={ask}>{ask}</li>)}</ul></div>
+              <div><h3 className="font-semibold">What to ask them first</h3><ul className="rows text-sm">{(evaluation.ask_first ?? []).map((ask) => <li key={ask}>{ask}</li>)}</ul></div>
               <div><h3 className="font-semibold">Your level</h3><p className="mt-3 text-sm">{evaluation.level_plan}</p></div>
               <div><h3 className="font-semibold">What could go wrong</h3><ul className="rows text-sm">{evaluation.risks.map((risk) => <li key={risk}>{risk}</li>)}</ul></div>
               <div><h3 className="font-semibold">Is it real?</h3><p className="mt-3 text-sm">{real(evaluation, application.url)}</p>{evaluation.legitimacy.tier !== "High Confidence" && <ul className="rows text-sm">{evaluation.legitimacy.signals.map((sign) => <li key={sign}>{sign}</li>)}</ul>}</div>
