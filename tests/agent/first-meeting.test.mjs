@@ -71,8 +71,9 @@ test('pay in Kenya is in shillings, two figures are both kept, and money I have 
   await saveAnswer({ id: 'pay', said: 'My friend at a bank gets KES 4 million, what is normal?' }, root);
   await understood(root, 'pay', {});
   assert.equal(factsOf(loadMeeting(root)).payWords, '', 'the pay of a friend is not their goal');
-  const elsewhere = viewMeeting(await meeting(t, from('Kazakhstan'))).questions.find((q) => q.id === 'pay');
-  assert.deepEqual(elsewhere.options, []);
+  const payIn = async (country) => viewMeeting(await meeting(t, from(country))).questions.find((q) => q.id === 'pay').options.map(({ name }) => name);
+  assert.deepEqual(await payIn('Kazakhstan'), ['₸4 200 000', '₸5 400 000', '₸7 200 000'].map((words) => words.replaceAll(' ', '\u00a0')));
+  assert.deepEqual(await payIn('Mongolia'), []);
 });
 
 test('an answer from another window is not written over until they have seen it', async (t) => {

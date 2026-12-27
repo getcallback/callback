@@ -133,6 +133,7 @@ test("each currency is written the way its own country writes it, and is read ba
   for (const [amount, currency, words] of [
     [145_000, "USD", "$145,000"], [1_055_000, "EUR", "€1,055,000"], [28_000, "EUR", "€28,000"], [120_000, "CHF", "CHF 120’000"], [85_500, "GBP", "£85,500"], [145_000, "INR", "₹1.45 lakh"], [45_000, "INR", "₹45,000"],
     [12_345_000, "INR", "₹1.2345 crore"], [90_000, "SGD", "S$90,000"], [360_000, "AED", "AED 360,000"], [240_000, "PLN", "PLN 240 000"], [650_000, "SEK", "SEK 650 000"], [180_000, "BRL", "R$ 180.000"], [145_000, "CAD", "C$145,000"], [4_200_000, "KES", "KES 4,200,000"], [25_000_000, "IDR", "Rp 25.000.000"],
+    [12_000_000, "ISK", "ISK 12.000.000"], [60_000, "GEL", "₾60,000"], [12_000_000, "KZT", "₸12 000 000"], [18_000_000, "CRC", "₡18.000.000"], [18_000, "JOD", "JOD 18,000"],
   ]) {
     assert.equal(spaces(sayMoney(amount, currency)), words);
     const [read] = moneyIn(sayMoney(amount, currency));
@@ -150,6 +151,11 @@ test("a text names one currency or I do not say which, and a place has its own",
   assert.deepEqual([readPay("10,00,000 to 15,00,000 a year, OMR Chennai", { home: "INR" })?.currency, readPay("OMR 24,000 a year")?.currency, readPay("$45,000 pesos a month", { home: "MXN" })?.currency], ["INR", "OMR", "MXN"]);
   assert.deepEqual(["Porto, Portugal (hybrid)", "Bengaluru, India", "Remote"].map(moneyAt), ["EUR", "INR", null]);
   assert.equal(moneyOf("Atlantis"), null);
+  assert.deepEqual(["Iceland", "Georgia", "Kazakhstan", "Costa Rica", "Jordan"].map(homeCurrency), ["ISK", "GEL", "KZT", "CRC", "JOD"]);
+  // "kr" is the money of the place, a checksum and a job description are not money, and Atlanta is not in the Caucasus.
+  assert.deepEqual([moneyIn("12.000.000 kr", "ISK")[0].currency, readPay("₡1.500.000 al mes")?.currency, readPay("CRC32 and CRC 16 checks"), readPay("See the JD 2 pages down")], ["ISK", "CRC", null, null]);
+  assert.deepEqual(["Reykjavik, Iceland", "Georgia", "Atlanta, Georgia", "Atlanta, Georgia, United States", "Almaty, Kazakhstan"].map(moneyAt), ["ISK", "GEL", null, "USD", "KZT"]);
+  assert.equal(currencyIn("Experience with hair gel and CSS"), null);
 });
 
 test("an offer with its pay in it is told from a message that only announces one", () => {
