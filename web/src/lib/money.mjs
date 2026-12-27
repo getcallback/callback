@@ -78,11 +78,17 @@ const CURRENCY = {
   KWD: { names: "kwd", year: [5e3, 2e5] },
   BHD: { names: "bhd", year: [5e3, 2e5] },
   OMR: { names: "omr", year: [5e3, 2e5] },
+  ISK: { names: "isk", marks: ".,", year: [4e6, 6e7] },
+  GEL: { names: "₾ gel lari", sign: "₾", year: [2e4, 1e6] },
+  KZT: { names: "₸ kzt tenge", sign: "₸", marks: "\u00a0,", year: [35e5, 2e8] },
+  // CRC is also a checksum and "JD" a job description, so only the colón's sign and the dinar's code are read.
+  CRC: { names: "₡ colones", sign: "₡", marks: ".,", year: [4e6, 2e8] },
+  JOD: { names: "jod", year: [5e3, 3e5] },
 };
 const BY_NAME = new Map(Object.entries(CURRENCY).flatMap(([code, { names }]) => names.split(" ").map((name) => /** @type {[string, string]} */ ([name, code]))));
 // "$" and "kr" are money of more than one country, so the place says which.
 const DOLLARS = ["USD", "CAD", "AUD", "NZD", "SGD", "HKD"];
-const KRONER = ["SEK", "NOK", "DKK"];
+const KRONER = ["SEK", "NOK", "DKK", "ISK"];
 const PESOS = ["MXN", "COP", "CLP", "ARS", "PHP"];
 // Rupees and lakhs are India's unless the place says another.
 const RUPEES = ["INR", "PKR", "LKR", "NPR"];
@@ -90,13 +96,15 @@ const LAKHS = [...RUPEES, "BDT"];
 const lakhsIn = (/** @type {string | null} */ home) => (home && LAKHS.includes(home) ? home : "INR");
 
 const EURO = /^(?:austria|belgium|bulgaria|croatia|cyprus|estonia|finland|france|germany|greece|ireland|italy|latvia|lithuania|luxembourg|malta|(?:the )?netherlands|portugal|slovakia|slovenia|spain)$/i;
-const HOME = /** @type {Record<string, string>} */ ({ india: "INR", "united kingdom": "GBP", uk: "GBP", "united states": "USD", usa: "USD", canada: "CAD", australia: "AUD", "new zealand": "NZD", singapore: "SGD", "hong kong": "HKD", "united arab emirates": "AED", uae: "AED", "saudi arabia": "SAR", qatar: "QAR", switzerland: "CHF", sweden: "SEK", norway: "NOK", denmark: "DKK", poland: "PLN", "czech republic": "CZK", czechia: "CZK", israel: "ILS", "south africa": "ZAR", japan: "JPY", brazil: "BRL", kenya: "KES", nigeria: "NGN", ghana: "GHS", egypt: "EGP", morocco: "MAD", rwanda: "RWF", uganda: "UGX", tanzania: "TZS", ethiopia: "ETB", pakistan: "PKR", bangladesh: "BDT", "sri lanka": "LKR", nepal: "NPR", philippines: "PHP", "the philippines": "PHP", turkey: "TRY", "türkiye": "TRY", indonesia: "IDR", vietnam: "VND", malaysia: "MYR", thailand: "THB", "south korea": "KRW", korea: "KRW", china: "CNY", taiwan: "TWD", mexico: "MXN", colombia: "COP", chile: "CLP", argentina: "ARS", peru: "PEN", romania: "RON", hungary: "HUF", ukraine: "UAH", serbia: "RSD", kuwait: "KWD", bahrain: "BHD", oman: "OMR" });
+const HOME = /** @type {Record<string, string>} */ ({ india: "INR", "united kingdom": "GBP", uk: "GBP", "united states": "USD", usa: "USD", canada: "CAD", australia: "AUD", "new zealand": "NZD", singapore: "SGD", "hong kong": "HKD", "united arab emirates": "AED", uae: "AED", "saudi arabia": "SAR", qatar: "QAR", switzerland: "CHF", sweden: "SEK", norway: "NOK", denmark: "DKK", poland: "PLN", "czech republic": "CZK", czechia: "CZK", israel: "ILS", "south africa": "ZAR", japan: "JPY", brazil: "BRL", kenya: "KES", nigeria: "NGN", ghana: "GHS", egypt: "EGP", morocco: "MAD", rwanda: "RWF", uganda: "UGX", tanzania: "TZS", ethiopia: "ETB", pakistan: "PKR", bangladesh: "BDT", "sri lanka": "LKR", nepal: "NPR", philippines: "PHP", "the philippines": "PHP", turkey: "TRY", "türkiye": "TRY", indonesia: "IDR", vietnam: "VND", malaysia: "MYR", thailand: "THB", "south korea": "KRW", korea: "KRW", china: "CNY", taiwan: "TWD", mexico: "MXN", colombia: "COP", chile: "CLP", argentina: "ARS", peru: "PEN", romania: "RON", hungary: "HUF", ukraine: "UAH", serbia: "RSD", kuwait: "KWD", bahrain: "BHD", oman: "OMR", iceland: "ISK", georgia: "GEL", kazakhstan: "KZT", "costa rica": "CRC", jordan: "JOD" });
 /** What people are paid in there, or null when I do not know. @param {string} country */
 export const moneyOf = (country) => (EURO.test(country.trim()) ? "EUR" : HOME[country.trim().toLowerCase()] ?? null);
 /** @param {string} country */
 export const homeCurrency = (country) => moneyOf(country) ?? "USD";
+// "Atlanta, Georgia" is in the United States, so beside a city that name says nothing.
+const withoutState = (/** @type {string[]} */ parts) => (parts.length > 1 ? parts.filter((part) => !/^\s*georgia\s*$/i.test(part)) : parts);
 /** The same for a place as a post writes it: "Porto, Portugal (hybrid)". @param {string | null | undefined} place */
-export const moneyAt = (place) => String(place ?? "").split(/[,;/|()]|\s-\s/).map(moneyOf).findLast(Boolean) ?? null;
+export const moneyAt = (place) => withoutState(String(place ?? "").split(/[,;/|()]|\s-\s/)).map(moneyOf).findLast(Boolean) ?? null;
 
 // Not \p{L}: with /i that takes seconds to compile, and these are the letters pay is written in.
 const LETTER = "[a-zà-öø-ɏ]";
@@ -107,7 +115,7 @@ const UNIT = "k|thousand|tsd\\.?|t(?=\\s?€)|mil(?:le)?|lp[am]|l(?:akhs?|acs?)?
 const AMOUNT = new RegExp(`(?:(${SIGN})\\s?|(?<!${LETTER}|[\\d.,]))(${NUMBER})(?:,-|/-|\\+(?=\\s?(?:${UNIT})(?!${LETTER})))*\\s?(?:(${UNIT})(?!${LETTER}|\\d))?(?:\\s?(${SIGN})(?!\\s?\\d))?`, "gi");
 const ANY_SIGN = new RegExp(SIGN, "gi");
 // Letters that are also a word, a road or a job: "OMR, Chennai", "pen testing", "mad about code". They name a currency only beside an amount.
-const ALSO_A_WORD = /^(?:omr|pen|mad|cop|ron|lei|ars|sar|nis|dh|rm|rp|clp|try|real|taka|naira|sol)$/i;
+const ALSO_A_WORD = /^(?:omr|pen|mad|cop|ron|lei|ars|sar|nis|dh|rm|rp|clp|try|real|taka|naira|sol|gel)$/i;
 const TIMES = /** @type {Record<string, number>} */ ({ k: 1e3, t: 1e3, l: 1e5, c: 1e7, m: 1e6, b: 1e9 });
 
 /** "28.000", "28 000", "28'000" and "28,000" are all twenty eight thousand. "1.2" is not, nor is "1.125" beside a unit. NaN for a shape nobody writes. @param {string} said @param {boolean} unit */
