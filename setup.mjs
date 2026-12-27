@@ -139,6 +139,7 @@ function carryOver() {
   const given = Object.fromEntries(loginEntry().filter((_, at, all) => all[at - 1] === '--env').map((pair) => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)]));
   const folder = given.CALLBACK_ROOT ?? given.CALLBACK_DATA_DIR;
   if (who === 'gone' && folder && !existsSync(path.resolve(HERE, folder))) return; // it moved along with the rest
+  if (who === 'gone' && ['cv.md', 'data/applications.md'].some((file) => existsSync(path.join(HERE, file)))) return; // that was another copy, and this one has files of its own
   for (const name of CARRIED_ENV) if (name !== 'PORT' && given[name] && !process.env[name]) env[name] = process.env[name] = given[name];
 }
 

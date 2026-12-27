@@ -658,6 +658,14 @@ test('an update keeps the folder that the service had, and takes the place of on
     assert.match(stdout, /The morning search was checked/);
   }
 
+  put('cv.md', '# CV of Tara Quill');
+  from('/nowhere/callback');
+  const own = install();
+  assert.equal(own.status, 0, own.stderr);
+  assert.deepEqual([starts()[0], await page(own.port)], [script, 'mine, for undefined'], 'this copy has files of its own, and never opens those of another one');
+  rmSync(path.join(app, 'cv.md'));
+  from(realpathSync(app));
+
   rmSync(mine, { recursive: true });
   assert.match(install().stderr, /Your files belong in .*mine, and that folder is not there/);
   assert.equal(starts()[0], script, 'and it still starts at login');
