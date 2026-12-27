@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const PROGRAM = `#!${process.execPath}
-const { readFileSync, writeFileSync, readdirSync } = require('node:fs');
+const { linkSync, readFileSync, writeFileSync, readdirSync } = require('node:fs');
 const path = require('node:path');
 const say = (it) => process.stdout.write(typeof it === 'string' ? it : JSON.stringify(it));
 const args = process.argv.slice(2);
@@ -14,7 +14,8 @@ if (args[0] === 'auth') { say({ loggedIn: plan.at(-1) !== 'signed out' }); proce
 const input = readFileSync(0, 'utf8');
 const after = (name) => args[args.indexOf(name) + 1];
 let nth = readdirSync(path.join(__dirname, 'calls')).length;
-const keep = (call) => { for (;; nth += 1) try { return writeFileSync(path.join(__dirname, 'calls', String(nth).padStart(3, '0') + '.json'), call, { flag: 'wx' }); } catch (err) { if (err.code !== 'EEXIST') throw err; } }; // two can ask at once
+const whole = path.join(__dirname, process.pid + '.call'); // written first and put in place after, so nobody reads half of it
+const keep = (call) => { writeFileSync(whole, call); for (;; nth += 1) try { return linkSync(whole, path.join(__dirname, 'calls', String(nth).padStart(3, '0') + '.json')); } catch (err) { if (err.code !== 'EEXIST') throw err; } }; // two can ask at once
 keep(JSON.stringify({ system: readFileSync(after('--system-prompt-file'), 'utf8'), prompt: input, web: after('--tools') !== '', schema: after('--json-schema') }));
 const does = plan[Math.min(nth, plan.length - 1)];
 /** The right shape, and nothing in it is true. */
