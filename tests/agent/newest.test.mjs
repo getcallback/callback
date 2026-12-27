@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -28,4 +28,18 @@ test('I ask once a day whether there is a newer version, and without a connectio
   assert.deepEqual(['1.9.0', '1.2', '1.10.0', '1.10.1', '2.0.0'].map((here) => newerVersion(root, here)), ['1.10.0', '1.10.0', null, null, null]);
   await on('2026-01-06');
   assert.equal(newerVersion(root, '1.9.0'), '1.10.0', 'what I knew is still true');
+});
+
+test('the question never goes out as them, over ssh, when their git turns https into ssh', { skip: process.platform === 'win32' }, async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'newest-'));
+  const before = { ...process.env };
+  t.after(() => { process.env = before; rmSync(root, { recursive: true, force: true }); });
+  mkdirSync(path.join(root, 'data'));
+  const [ssh, started] = ['ssh', 'started'].map((name) => path.join(root, name));
+  writeFileSync(ssh, `#!/bin/sh\ntouch '${started}'\nexit 1\n`, { mode: 0o755 });
+  Object.assign(process.env, { GIT_SSH: ssh, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'url.ssh://git@localhost/.insteadOf', GIT_CONFIG_VALUE_0: 'https://' });
+  delete process.env.GIT_SSH_COMMAND;
+  await askNewest(root);
+  assert.equal(existsSync(started), false);
+  assert.equal(newerVersion(root, '0.1'), null);
 });

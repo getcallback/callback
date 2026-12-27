@@ -11,8 +11,8 @@ import { readJson, writeWhole } from './kits.mjs';
 const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const fileOf = (root) => path.join(root, 'data', 'newest-version.json');
 
-/** Nobody is there to type a password, so git must not ask for one. */
-const askGit = async () => (await promisify(execFile)('git', ['-C', CODE_ROOT, ...RELEASES], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, timeout: 20_000, windowsHide: true })).stdout;
+/** Nobody is there to type a password, so git must not ask for one. Their git settings can turn https into ssh, which would ask as them, with their key. */
+const askGit = async () => (await promisify(execFile)('git', ['-C', CODE_ROOT, ...RELEASES], { env: { ...process.env, GIT_ALLOW_PROTOCOL: 'https', GIT_ASKPASS: '', GIT_TERMINAL_PROMPT: '0' }, timeout: 20_000, windowsHide: true })).stdout;
 
 /** Without an answer nothing is said and nothing is changed: the next morning asks again. */
 export async function askNewest(root, { ask = askGit, day = localToday() } = {}) {
