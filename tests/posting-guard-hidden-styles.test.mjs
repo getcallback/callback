@@ -23,7 +23,7 @@ const HIDING = [
   'transform: scale(0)', 'transform:scale(0%)', 'transform:scale(0e0)', 'transform:scale(.0)', 'transform: scale(0, 1)', 'transform: scale(1, 0)', 'transform: scale3d(1, 0, 1)', 'transform: scale3d(1, 1, 0)', 'transform: scaleX(0)', 'transform: scaleZ(0)', 'transform: translateX(1px) scale(0, 0)', 'transform:scale(0', 'tr\\61nsform:sc\\61le(\\30)',
   'transform: scale(0); transform: scalex(', 'transform:perspective(none) scale(0)', 'transform:translateX(1dvw) scale(0)', 'transform:scale(min(1,1),0)', 'transform:scale(0,min(1,2))', 'transform:scale(calc(1 - 1))',
   // What has to be worked out counts as hidden, also when it would come to 1.
-  'transform:scale(calc(1 + 2))', 'transform:scale(0);transform:scale(1)', '--t:scale(0);transform:var(--t)', '--t:scale(1);transform:var(--t)', 'transform:var(--t, scale(0))', '--z:0;transform:scale(var(--z))', '--a:var(--a);transform:var(--a)', '--A:scale(0);--\\5fu41:scale(1);transform:var(--A)',
+  'transform:scale(calc(1 + 2))', 'transform:scale(0);transform:scale(1)', '--t:scale(0);transform:var(--t)', 'transform:var(--t, scale(0))', '--z:0;transform:scale(var(--z))', '--A:scale(0);--\\5fu41:scale(1);transform:var(--A)',
 ];
 
 const SHOWING = [
@@ -32,7 +32,7 @@ const SHOWING = [
   'color: rgb(0,0,0)', 'color: rgb(0 0 0 / 1)', 'color: rgba(0,0,0,0.5)', 'color: rgb(0 0 0 / 80%)', 'color: #00000080', 'color: #333', 'background-color: transparent', 'border-color: transparent', 'outline-color: transparent', 'backface-visibility: hidden',
   'position: relative; top: -500px', 'position: absolute; top: -20px', 'margin-left: -200px', 'margin-top: -500px', 'left: -9999px', 'zoom: 0', 'max-height: 0', 'max-height: 200px; overflow: hidden', 'min-width: 0; overflow: hidden', 'min-height: 0; overflow: hidden', 'border-width: 0; overflow: hidden',
   'background-image:url(https://example.test/a;display:none;v=1)', 'background-image:url([;display:none', 'background-image:myurl([);display:none', 'background-image: url([);color:navy', 'display:block;--x:[;display:none', "content:'x\\&#13;&#10;;display:none;'", "content: '\\61\\\n  b'; color: navy",
-  'transform: scale(0.9)', 'transform: scale(1, 0.5)', 'transform: scale(1.0) rotate(0) translate(0)', 'transform: translateY(calc(1px + 2px))', 'filter: grayscale(0)', 'color: var(--text)',
+  'transform: scale(0.9)', 'transform: scale(1, 0.5)', 'transform: scale(1.0) rotate(0) translate(0)', 'transform: translateY(calc(1px + 2px))', 'transform:translateX(var(--y))', '--t:scale(1);transform:var(--t)', '--a:var(--a);transform:var(--a)', 'filter: grayscale(0)', 'color: var(--text)',
 ];
 
 test('text under a style that hides it is left out', () => {
@@ -43,17 +43,27 @@ test('text under a style that only looks like one of those stays', () => {
   for (const style of SHOWING) assert.ok(styled(style).includes('PAYLOAD'), style);
 });
 
-test("text that a class or an id hides through the post's own style sheet is left out", () => {
-  const shows = (css, attrs, tag = 'p') => visibleMarkup(`<style>${css}</style><p>Role</p><${tag} ${attrs}>PAYLOAD</${tag}>`).includes('PAYLOAD');
-  for (const [css, attrs] of [
-    ['.h{display:none}', 'class="h"'], ['.h{display:none', 'class="big h"'], ['#h{opacity:0}', 'id=h'], ['p.h, .k { font-size: 0 }', 'class="h"'], ['/* a */ .h /* b */{position:absolute;left:-9999px}', 'class="h"'],
-    ['.a{color:red}.h{visibility:hidden}', 'class="h"'], ['@import "x.css";.h{display:none}', 'class="h"'], ['@media print{.a{color:red}} .h{display:none}', 'class="h"'], ['<!-- .h{display:none} -->', 'class="h"'], ['.h{transform:scale(0)}', 'class="h"'],
+test("text that a class or an id certainly hides through the post's own style sheet is left out, and any doubt keeps it", () => {
+  const shows = (sheet, attrs) => visibleMarkup(`${sheet.startsWith('<') ? sheet : `<style>${sheet}</style>`}<p>Role</p><p ${attrs}>PAYLOAD</p>`).includes('PAYLOAD');
+  for (const [sheet, attrs] of [
+    ['.h{display:none}', 'class="h"'], ['.h{display:none', 'class="big h"'], ['#h{opacity:0}', 'id=h'], ['.h, .k { display: none }', 'class="h"'], ['/* a */ .h /* b */{visibility:hidden}', 'class="h"'], ['.md\\:h{display:none}', 'class="md:h"'],
+    ['.a{color:red}.h{visibility:hidden}', 'class="h"'], ['@media print{.a{color:red}} .h{display:none}', 'class="h"'], ['<style><!-- .h{display:none} --></style>', 'class="h"'], ['.a::before{content:"{"}.h{display:none}', 'class="h"'],
     // A style sheet never shows what the element's own style hides.
     ['.h{display:block!important}', 'class="h" style="display:none"'], ['.h{color:red;width:(}', 'class="h" style="display:none"'],
-  ]) assert.equal(shows(css, attrs), false, css);
-  for (const [css, attrs] of [
-    ['.h{display:none}', 'class="other"'], ['.h{color:red}', 'class="h"'], ['.tab{display:none}.tab.on{display:block}', 'class="tab on"'], ['.h{display:none}', 'class="h" style="display:block"'], ['@media print{.h{display:none}}', 'class="h"'], ['.h:hover{display:none}', 'class="h"'], ['div.h{display:none}', 'class="h"'], ['.menu .h{display:none}', 'class="h"'],
-  ]) assert.equal(shows(css, attrs), true, css);
+  ]) assert.equal(shows(sheet, attrs), false, sheet);
+  for (const [sheet, attrs] of [
+    ['.h{display:none}', 'class="other"'], ['.h{color:red}', 'class="h"'], ['.h{display:none}', 'class="h" style="display:block"'],
+    // Another rule names it, wherever that rule stands.
+    ['.hidden{display:none}@media(min-width:768px){.md\\:block{display:block}}', 'class="hidden md:block"'], ['.t{display:none}.open .t{display:block}', 'class="t"'], ['.t.on{display:block}.t{display:none}', 'class="t on"'], ['.t{display:none}.on{color:red}', 'class="t on"'],
+    ['.t{display:none}</style><style>.t{display:block}', 'class="t"'], ['.t{display:none}[class~=on]{display:block}', 'class="t on"'], ['.t{display:none}.a{&.on{display:block}}', 'class="t on"'], ['@import "x.css";.t{display:none}', 'class="t"'], ['<link rel="stylesheet" href="x.css"><style>.t{display:none}</style>', 'class="t"'],
+    // The rule is not for every screen, every state or every element of that name.
+    ['<style media="print">.t{display:none}</style>', 'class="t"'], ['@media print{.t{display:none}}', 'class="t"'], ['@media print{.a::before{content:"}"}.t{display:none}}', 'class="t"'], ['.t{display:none;@media screen{display:block}}', 'class="t"'],
+    ['.t:hover{display:none}', 'class="t"'], ['div.t{display:none}', 'class="t"'], ['.menu .t{display:none}', 'class="t"'], ['.a:not(.b,.t,.c){display:none}', 'class="t"'], ['.t{display:none}:not(#x){display:block}', 'class="t"'],
+    // What is inside can be seen again, or it comes into view.
+    ['.t{font-size:0}', 'class="t"'], ['.t{visibility:hidden}.a{visibility:visible}', 'class="t"'], ['.t{opacity:0;animation:in 1s forwards}@keyframes in{to{opacity:1}}', 'class="t"'],
+    // A browser does not read these styles.
+    ['<!-- <style>.t{display:none}</style> -->', 'class="t"'], ['<noscript><style>.t{display:none}</style></noscript>', 'class="t"'], ['<script>"<style>.t{display:none}</style>"</script>', 'class="t"'],
+  ]) assert.equal(shows(sheet, attrs), true, sheet);
 });
 
 test('text hidden by a class does not make white text pass as the text of a dark page', () => {
@@ -82,10 +92,12 @@ test('hostile markup takes no longer to clean than a long post', () => {
   for (const markup of [
     `<p style="transform:${nested('calc(', ')')}">x</p>`, `<p style="transform:${nested('scale(', ')')}">x</p>`, `<p style="${'--a:var(--b);'.repeat(20_000)}transform:var(--a)">x</p>`, `<p style="width:${'1,'.repeat(100_000)}">x</p>`,
     nested('<div style="font-size:1px">', '</div>'), `Role${'<a'.repeat(100_000)}`,
-    ...['<style', '<style>', '/*', '@', '{', '}', 'a', '.h{}', '.h,', '.a.b'].map((part) => `<style>${part.repeat(200_000 / part.length)}</style><p class="h">x</p>`), `<style>${'.h{}'.repeat(20_000)}</style>${Array.from({ length: 20_000 }, (_, i) => `<b class="h ${i}">`).join('')}`,
+    ...['<style', '<style>', '/*', '@', '{', '}', 'a', '.h{}', '.h,', '.a.b', '"', '\\"', 'url(', '.\\'].map((part) => `<style>${part.repeat(200_000 / part.length)}</style><p class="h">x</p>`), `<style>${'.h{}'.repeat(20_000)}</style>${Array.from({ length: 20_000 }, (_, i) => `<b class="h ${i}">`).join('')}`,
+    `<style>${'.a{color:#333333;margin:0 0 10px 0;top:1px}'.repeat(500)}</style>${Array.from({ length: 4_000 }, (_, i) => `<li class=a id=${i}>x`).join('')}`,
+    `<style>${Array.from({ length: 250 }, (_, i) => `.a${i}{${'top:1px;'.repeat(125)}}`).join('')}</style>${Array.from({ length: 10_000 }, (_, i) => `<li class=a${i % 250} id=${i}>x`).join('')}`,
   ]) {
     const started = process.cpuUsage(); // not the clock, which a busy computer slows down
     visibleMarkup(markup);
-    assert.ok(process.cpuUsage(started).user < 3e6, `${markup.slice(0, 40)} took ${process.cpuUsage(started).user / 1000} ms`);
+    assert.ok(process.cpuUsage(started).user < 1.5e6, `${markup.slice(0, 40)} took ${process.cpuUsage(started).user / 1000} ms`);
   }
 });

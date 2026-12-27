@@ -69,9 +69,8 @@ const ZERO_LENGTH_RE = /^(?:0(?:\.0+)?|\.0+)\s*(?:px|pt|em|rem|%)?$/;
 const CLIP_HIDDEN_RE = /^(?:inset\(\s*100|circle\(\s*0|rect\(\s*0)/;
 const OFF_CANVAS_RE = /^-\d{3,}px$/;
 const OVERFLOW_HIDDEN_RE = /^hidden(?:\s+hidden)?$/;
-// A zero or anything that has to be worked out in scale(), and a transform that reads a variable: what it comes to is not worth
-// a calculator here, because no post shows its text through one.
-const SCALED_AWAY_RE = /^\s*transform\s*:[^]*var\(|\bscale(?:3d|[xyz])?\((?:[^()]*\(|(?:[^()]*,)?\s*[+-]?(?:0+\.?0*|\.0+)(?:e[+-]?\d+)?%?\s*(?:[,)]|$))/i;
+// A zero or anything that has to be worked out in scale(): what it comes to is not worth a calculator here.
+const SCALED_AWAY_RE = /\bscale(?:3d|[xyz])?\((?:[^()]*\(|(?:[^()]*,)?\s*[+-]?(?:0+\.?0*|\.0+)(?:e[+-]?\d+)?%?\s*(?:[,)]|$))/i;
 const CSS_IMPORTANT_RE = /^![\t\n\f\r ]*important$/i;
 // CSS simple blocks come in (), [] and {} flavours and only their matching
 // closer ends them (CSS Syntax L3).
@@ -248,8 +247,9 @@ function priorityMark(text, esc) {
   return bang;
 }
 
-/** What a style says for each property, added to what `decls` says already. Its character references are read before, once, as a browser does. */
-function parseStyleDeclarations(style, decls = new Map()) {
+/** What a style says for each property. Its character references are read before, once, as a browser does. */
+function parseStyleDeclarations(style) {
+  const decls = new Map();
   const s = style.toLowerCase();
   let buf = '';
   let esc = []; // esc[k] marks buf[k] as decoded from an escape sequence
@@ -441,10 +441,9 @@ function tinyFontSize(value) {
   return n <= { px: 2, pt: 1.5, em: 0.125, rem: 0.125, '%': 12.5 }[m[2]];
 }
 
-/** Why text under these styles, the last one the strongest, cannot be seen. */
-function styleHiddenReasons(...styles) {
-  const decls = new Map();
-  for (const style of styles) parseStyleDeclarations(style, decls);
+/** Why text under this style cannot be seen. */
+function styleHiddenReasons(style) {
+  const decls = parseStyleDeclarations(style);
   const val = (prop) => decls.get(prop)?.val ?? '';
   const reasons = [];
   const add = (r) => { if (!reasons.includes(r)) reasons.push(r); };
@@ -495,28 +494,59 @@ function attributesOf(attrs) {
   return { said, hidden };
 }
 
-const MOST_RULES = 500;
+/** The page's own <style> elements as a browser finds them: none in a comment, a script or a frame. */
+function* styleSheets(markup) {
+  const opener = /<!--|<(style|script|noscript|template|iframe|textarea|title)(?=[\s/>])/gi;
+  for (let found; (found = opener.exec(markup));) {
+    const tag = found[1]?.toLowerCase();
+    const from = tag ? markup.indexOf('>', found.index) + 1 : found.index + 2;
+    if (!from) return;
+    const end = tag ? new RegExp(`</${tag}`, 'gi') : /--!?>/g;
+    end.lastIndex = from;
+    const closed = end.exec(markup);
+    if (tag === 'style') yield { attrs: markup.slice(opener.lastIndex, from - 1), css: markup.slice(from, closed?.index) };
+    if (!closed) return;
+    opener.lastIndex = end.lastIndex;
+  }
+}
+
+const CSS_NAME = String.raw`[.#](?:\\[^]|[^\s\\.#:,;>+~*()[\]{}&@"'=|])+`;
+const CSS_NAMES_RE = new RegExp(CSS_NAME, 'g');
+const ONLY_NAMES_RE = new RegExp(String.raw`^\s*${CSS_NAME}\s*(?:,\s*${CSS_NAME}\s*)*$`);
+const NOT_CSS_RE = /\/\*[^]*?(?:\*\/|$)|"(?:\\[^]|[^"\\\n])*["\n\\]?|'(?:\\[^]|[^'\\\n])*['\n\\]?|url\([^)"']*|<!--|-->/gi;
 /**
- * The rules for a class or an id in the post's own <style>.
- * shortcut: a rule in @media, for a state such as :hover, for one thing inside another, or past the first 500 is not read, and a class
- * hides nothing by its colour. Add what a post does.
+ * Each class and id that the page's own <style> names, and how it hides text: for certain, or not at all. It is certain when one plain
+ * rule names it, for every screen and state, and nothing else in the styles can show the text again.
+ * shortcut: any doubt keeps the text, so a line hidden through @media, a tag or two classes is read. Text that a person sees is worth more.
  */
-function styleRules(markup) {
-  const rules = [];
-  for (const part of markup.split(/<style\b/i).slice(1)) {
-    const css = part.slice(part.indexOf('>') + 1).split(/<\/style/i)[0].replace(/<!--|-->|\/\*[^]*?(?:\*\/|$)/g, ' ');
+function namesInStyles(markup) {
+  const names = new Map(); // null when more than one rule names it
+  let all = '';
+  for (const { attrs, css } of styleSheets(markup)) {
+    const always = !/\b(?:media|title)\b|\btype\s*=\s*["']?(?!text\/css)/i.test(attrs);
+    const rules = css.replace(NOT_CSS_RE, ' ');
+    all += `${rules}\n`;
     let depth = 0;
-    let head = '';
-    for (const [, text, brace] of css.matchAll(/([^{}]*)([{}]|$)/g)) {
-      if (brace === '{') { if (++depth === 1) head = text; continue; }
-      if (!depth || --depth) continue;
-      for (const one of head.split(';').at(-1).split(',')) {
-        const [, tag, names] = /^\s*([a-z][\w-]*)?((?:[.#][^\s.#:>+~*()[\]\\]+)+)\s*$/i.exec(one) ?? [];
-        if (names && rules.push({ tag: tag?.toLowerCase(), names: names.match(/[.#][^.#]+/g), style: text }) === MOST_RULES) return rules;
+    let plain = null;
+    for (const [, text, brace] of rules.matchAll(/([^{}]*)([{}]|$)/g)) {
+      if (brace !== '{') {
+        for (const name of plain ?? []) if (names.get(name) === '') names.set(name, text);
+        plain = null;
+        depth = Math.max(0, depth - 1);
+        continue;
       }
+      const head = text.slice(text.lastIndexOf(';') + 1);
+      const named = (head.match(CSS_NAMES_RE) ?? []).map((name) => name.replace(/\\(?:[0-9a-f]{1,6}\s?|[^])/gi, (escape) => consumeEscape(escape, 0).text));
+      for (const name of named) names.set(name, names.has(name) ? null : '');
+      plain = always && !depth && ONLY_NAMES_RE.test(head) ? named : null;
+      depth += 1;
     }
   }
-  return rules;
+  // Styles from elsewhere, or a selector that means an element without naming it.
+  const certain = !/@import|:not\(|\[\s*(?:class|id)\b/i.test(all) && !/\bstylesheet\b/i.test(markup);
+  const ways = ['display:none', 'opacity:0', ...(/visibility\s*:(?!\s*hidden)/i.test(all) ? [] : ['visibility:hidden'])];
+  for (const [name, text] of names) names.set(name, certain && text && !/animation|transition/i.test(text) ? styleHiddenReasons(text).filter((reason) => ways.includes(reason)) : []);
+  return names;
 }
 
 // A browser gives these to what is inside, so an element inside that says otherwise is seen again.
@@ -819,7 +849,7 @@ function splitHtmlTags(markup) {
  */
 export function visibleMarkup(markup, byColour = true) {
   const whole = markup;
-  const rules = styleRules(markup);
+  const styled = namesInStyles(markup);
   // A comment goes, as in a browser, so that "Cus<!-- -->tomer" reads "Customer". In a tag it becomes a space: a browser reads
   // "<scr<!-- -->ipt>" as an unknown element whose text shows, and joining it into "<script>" would hide that text.
   // Each search stops at the last end there is: past it, every opener would be read to the end of the post for nothing.
@@ -850,10 +880,9 @@ export function visibleMarkup(markup, byColour = true) {
     if (!known.has(key)) {
       const { said, hidden } = attributesOf(attrs);
       const own = said.style ?? '';
-      const names = new Set([`#${said.id ?? ''}`, ...(said.class ?? '').split(/\s+/).map((name) => `.${name}`)]);
-      const ruled = rules.filter((rule) => (!rule.tag || rule.tag === tag) && rule.names.every((name) => names.has(name))).map(({ style }) => style);
-      // Its own style counts alone too, so that no rule can show what that style hides.
-      const reasons = [...styleHiddenReasons(own), ...(ruled.length ? styleHiddenReasons(...ruled, own) : [])];
+      const names = [...new Set([`#${said.id ?? ''}`, ...(said.class ?? '').split(/\s+/).map((name) => `.${name}`)])].filter((name) => styled.has(name));
+      // Its own style can show what a class hides, so then only that style counts.
+      const reasons = own || names.length !== 1 ? styleHiddenReasons(own) : styled.get(names[0]);
       known.set(key, { paint: paintOf(said, reasons), gone: hidden || reasons.some((reason) => !PASSED_ON.has(reason)) });
     }
     return known.get(key);
