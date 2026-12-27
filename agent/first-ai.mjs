@@ -14,8 +14,9 @@ import { startWhen } from '../web/src/lib/you/notes.mjs';
 import { isDay, RIGHTS, TRACKS, yearsWords } from '../web/src/lib/you/start.mjs';
 import { askClaude } from './claude.mjs';
 import { change, factsOf, KINDS, loadMeeting, payGuess, questionsOf, startLooking } from './first-meeting.mjs';
-import { flat, inventedNumber, inventedQuote, plainPauses, problems } from './grounding.mjs';
+import { flat, inventedNumber, inventedQuote, nameIn, plainDigits, plainPauses, problems } from './grounding.mjs';
 import { firstCv, fullYears, importCv, leftOff } from './grow.mjs';
+import { codesOf } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { problemOf } from './work.mjs';
 
@@ -82,7 +83,8 @@ export const doctorateIn = (jobs) => { const own = jobs.filter(({ what }) => wha
 export function checkIntro(intro, cv, theirs = '') {
   const source = `${cv}\n${theirs}`;
   const unsaid = yearsIn(`${intro.text} ${intro.proof}`).find((years) => !yearsIn(source).includes(years));
-  const off = intro.jobs.flatMap(({ dates, from, to }) => [from, to].filter(Boolean).map((day) => [day, dates])).find(([day, dates]) => !/^\d{4}(?:-\d\d)?$/.test(day) || !`${dates}\n${theirs}`.includes(day.slice(2, 4)));
+  const thai = /\p{Script=Thai}/u.test(source);
+  const off = intro.jobs.flatMap(({ dates, from, to }) => [from, to].filter(Boolean).map((day) => [day, dates])).find(([day, dates]) => !/^\d{4}(?:-\d\d)?$/.test(day) || !fullYears(`${dates}\n${theirs}`, thai).includes(day.slice(2, 4)));
   const open = !theirs && intro.jobs.find(({ dates, from, to }) => from && !to && dates.match(/\b(?:19|20)\d\d\b/g)?.length > 1);
   const gendered = [intro.text, intro.proof, ...intro.questions.map((q) => q.ask), ...intro.unsure.map((u) => u.what)].join(' ').match(GENDERED)?.[0];
   return problems(
@@ -101,6 +103,15 @@ export function checkIntro(intro, cv, theirs = '') {
 /** A start in their own words is a month, a day or an event they named, and no length of time. */
 const isStart = (start, said) => flat(said).includes(flat(start)) && typeof startWhen(start) === 'string';
 
+/** The languages whose words for a country and for a length of time I know. */
+const LANGUAGES = 'ar bn cs da de el en es fa fi fr gu he hi hu id it ja kn ko ml mr ms nb nl pa pl pt ro ru sv ta te th tr uk ur vi zh'.split(' ');
+/** A word that stands in what they said. Not every script puts a space between two words, and one sign of those is too little to go by. */
+const says = (said, word) => (/^\p{Script=Latin}/u.test(word) ? word.length > 2 && nameIn(word).test(said) : word.length > 1 && said.includes(word));
+const COMMON_NAMES = { GB: /\b(?:UK|U\.K|Britain|England|Scotland|Wales|Northern Ireland)\b/i, US: /\bUS\b|\b(?:[Tt]he|[Ii]n) us\b|\b[Uu]\.[Ss]\b|\b[Uu][Ss][Aa]\b|(?<!(?:[Nn]orth|[Ss]outh|[Ll]atin|[Cc]entral) )\b[Aa]merica\b/, AE: /\b(?:UAE|U\.A\.E|Emirates)\b/i, NL: /\bHolland\b/i };
+const namesCountry = (said, country) => [...codesOf(country)].some((code) => COMMON_NAMES[code]?.test(said) || LANGUAGES.some((language) => says(said, new Intl.DisplayNames(language, { type: 'region' }).of(code))));
+const namesLength = (said) => LANGUAGES.some((language) => ['day', 'week', 'month'].some((unit) => [1, 2, 3, 5].some((n) => says(said, new Intl.NumberFormat(language, { style: 'unit', unit, unitDisplay: 'long' }).formatToParts(n).find(({ type }) => type === 'unit')?.value ?? ''))));
+const COUNTS = { 2: 'zwei deux dos dois duas twee dwa दो 二日 两天 兩天', 3: 'drei trois tres três drie trzy तीन 三日 三天', 4: 'vier quatre cuatro quatro quattro cztery चार 四日 四天' };
+
 /** Is every place, day and figure in the notes one they really gave? */
 export function checkAnswer(read, said, country, { today = localToday(), known = '' } = {}) {
   const words = flat(said);
@@ -112,12 +123,12 @@ export function checkAnswer(read, said, country, { today = localToday(), known =
   const unnamed = read.avoid.filter((name) => !words.includes(flat(name)));
   return problems(
     ...loose.map(({ quote, name }) => `they never said "${quote}". Copy the words they used for ${name}, or leave the place out.`),
-    read.office_days && !/\b(?:[1-5]|one|two|three|four|five|once|twice|couple|half)\b/i.test(said) && 'they gave no number of days in an office. Use null for `office_days`.',
-    read.country && !words.includes(flat(read.country).slice(0, 4)) && `they did not say they live in ${read.country}. Use null.`,
+    read.office_days && !/\b(?:[1-5]|one|two|three|four|five|once|twice|couple|half)\b/i.test(plainDigits(said)) && !COUNTS[read.office_days]?.split(' ').some((word) => says(said, word)) && 'they gave no number of days in an office. Use null for `office_days`.',
+    read.country && !words.includes(flat(read.country).slice(0, 4)) && !namesCountry(said, read.country) && `they did not say they live in ${read.country}. Use null.`,
     ...copied.map((key) => `\`${key}\` is not in their answer. Copy their words for it exactly, or use null.`),
     ...unread.map((key) => `\`${key}\` is "${read[key]}", and that does not say what it comes to for a year before tax. Use null, and ask them for that figure in \`follow_up\`.`),
     ...unnamed.map((name) => `they never named "${name}". Leave it out.`),
-    typeof read.notice === 'number' && read.notice > 0 && !/\d|week|month|day|half|one|two|three|six/i.test(said) && 'they gave no notice period. Use null for `notice`.',
+    typeof read.notice === 'number' && read.notice > 0 && !/[1-9]|week|month|day|half|one|two|three|six|fortnight/i.test(plainDigits(inDigits(said))) && !namesLength(said) && 'they gave no notice period. Use null for `notice`.',
     read.start && !isStart(read.start, said) && '`start` needs the month, the day or the event they named, in their own words. A length of time is `notice`.',
     ends && (!words.includes(flat(ends.quote)) || !isDay(ends.on) || ends.on < today || !new RegExp(`(?<!\\d)0?${Number(ends.on.slice(8))}(?!\\d)`).test(ends.quote)) && '`permit_ends` needs a day they named, still ahead, written YYYY-MM-DD, and their own words for it. Use null when they named no day.',
     inventedNumber({ note: read.note }, said),

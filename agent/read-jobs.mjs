@@ -103,11 +103,11 @@ const SORT_SCHEMA = {
   properties: { drop: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['n', 'why'], properties: { n: { type: 'integer' }, why: { type: 'string' } } } } },
 };
 
-/** What is wrong with a reading, in words the model can act on, or null. */
-export function checkRead(read, post, notes) {
+/** What is wrong with a reading, in words the model can act on, or null. `job`: what the listing says beside the post. */
+export function checkRead(read, post, notes, { title = '', company = '', place = '', posted = null } = {}) {
   const { summary, top_reason, top_worry } = read;
   return inventedQuote([read.no_real_opening, read.asks_for_money, read.off_platform_contact, read.aimed_at_ai, read.scam_sign, read.other_employer, read.permit, ...read.dealbreakers.map((d) => d.quote)], post)
-    ?? inventedNumber({ summary, top_reason, top_worry }, `${post} ${notes}`) ?? inventedNumber({ pay: read.pay ?? '' }, post);
+    ?? inventedNumber({ summary, top_reason, top_worry }, `${post} ${notes} ${title} ${company} ${place}`, [posted]) ?? inventedNumber({ pay: read.pay ?? '' }, post);
 }
 
 export function profileNotes(root = getCallbackRoot()) {
@@ -333,7 +333,7 @@ function repostCounts(root) {
 export async function readPost(job, text, { country = wherePerson().country, system = readerPrompt(country, placesAbroad()), notes, ask = askClaude }) {
   const clean = text.slice(0, POST_CAP);
   const read = await ask({
-    task: 'read_job', system: `${system}\n${engineer(notes)}`, schema: READ_SCHEMA, check: (data) => checkRead(data, clean, notes),
+    task: 'read_job', system: `${system}\n${engineer(notes)}`, schema: READ_SCHEMA, check: (data) => checkRead(data, clean, notes, job),
     prompt: `Company: ${job.company || 'not given'}\nTitle: ${job.title || 'not given'}\nPlace on the listing: ${job.place || 'not given'}\nPosted: ${job.posted ?? 'not given'}\n\n<post>\n${clean}\n</post>`,
   });
   read.pay_below_floor = underMinimum(read.pay);

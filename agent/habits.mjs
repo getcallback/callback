@@ -12,11 +12,12 @@ import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { reasonsToPass } from './corrections.mjs';
-import { flat, inventedNumber, sentences } from './grounding.mjs';
+import { flat, inventedNumber, problems, sentences } from './grounding.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { houseRules, voice } from './person.mjs';
 
 const TIMES = 3;
+const LAST_TRY = 2; // askClaude asks three times, and after that only the wrong ones are left out
 const EMPLOYERS = { services_or_consulting: 'services and consulting companies', staffing_firm: 'staffing firms', startup: 'startups', ai_lab: 'AI labs', health_or_biotech: 'health and biotech companies', product_company: 'product companies' };
 const TITLES = ['Founding', 'Staff', 'Principal', 'Lead', 'Manager', 'Architect', 'Consultant', 'Data Scientist', 'Data Engineer', 'Data Analyst', 'Frontend', 'Full Stack', 'Junior', 'Intern'];
 
@@ -126,11 +127,11 @@ export async function lookForHabits(root = getCallbackRoot(), { ask = askClaude 
   const { habits } = await ask({
     task: 'habits', schema: HABITS_SCHEMA, system: readFileSync(PROMPT, 'utf8'),
     prompt: `<already_known>\n${known}\n</already_known>\n\n${edits.map((edit, i) => `<edit n="${i + 1}" of="${edit.what}">\n<before>\n${edit.before}\n</before>\n<after>\n${edit.after}\n</after>\n</edit>`).join('\n\n')}`,
-    check: ({ habits: made }) => made.map((habit) => wrongHabit(habit, edits)).find(Boolean) ?? null,
+    check: ({ habits: made }, attempt = 0) => (attempt < LAST_TRY ? problems(...made.map((habit) => wrongHabit(habit, edits))) : null),
   });
   const at = new Date().toISOString();
   const found = [];
-  for (const { seen: words, rule, examples } of habits) {
+  for (const { seen: words, rule, examples } of habits.filter((habit) => !wrongHabit(habit, edits))) {
     const habit = { seen: words, rule: rule.replace(/\s+/g, ' ').trim(), at, examples: examples.map(({ edit, before, after }) => ({ company: edits[edit - 1].company, what: edits[edit - 1].what, before, after })) };
     if (await teach(root, { op: 'add', text: habit.rule }, { quote: examples[0].after.trim() || words })) found.push(habit);
   }
@@ -211,9 +212,9 @@ export async function lookForLimits(root = getCallbackRoot(), { ask = askClaude 
   const { limits } = await ask({
     task: 'habits', schema: LIMITS_SCHEMA, system: readFileSync(LIMITS_PROMPT, 'utf8'),
     prompt: `<their_limits>\n${readRules(root).join('\n')}\n</their_limits>\n\n<reasons>\n${reasons.map(({ line, job, company }, i) => `${i + 1}. ${job.title} at ${whoHires(company)}: ${line}`).join('\n')}\n</reasons>`,
-    check: ({ limits: made }) => made.map((limit) => wrongLimit(limit, reasons)).find(Boolean) ?? null,
+    check: ({ limits: made }, attempt = 0) => (attempt < LAST_TRY ? problems(...made.map((limit) => wrongLimit(limit, reasons))) : null),
   });
-  const found = limits.map(({ said, rule, from }) => ({ said, rule: rule.trim().replace(/\.$/, ''), jobs: [...new Set(from)].map((n) => `${reasons[n - 1].job.title} at ${reasons[n - 1].company}`) }));
+  const found = limits.filter((limit) => !wrongLimit(limit, reasons)).map(({ said, rule, from }) => ({ said, rule: rule.trim().replace(/\.$/, ''), jobs: [...new Set(from)].map((n) => `${reasons[n - 1].job.title} at ${reasons[n - 1].company}`) }));
   writeWhole(habitsFile(root), JSON.stringify({ at: '', found: [], ...seen, limits_at: new Date().toISOString(), limits: [...found, ...(seen.limits ?? [])] }, null, 1));
   return found;
 }

@@ -13,9 +13,12 @@ export const flat = (text) => String(text).toLowerCase().replace(/[‘’‛′`
 
 export function inventedQuote(quotes, source) {
   const haystack = flat(source);
-  const bad = quotes.find((quote) => quote && !haystack.includes(flat(quote)));
-  return bad ? `the quote "${bad}" is not in the post. Copy the words exactly, or use null.` : null;
+  const bad = [...new Set(quotes.filter((quote) => quote && !haystack.includes(flat(quote))))];
+  return bad.length ? `${bad.map((quote) => `the quote "${quote}"`).join(', and ')} is not in the post. Copy the words exactly, or use null.` : null;
 }
+
+/** The digits of every script as 0 to 9: "٢٠٢١" and "２０２１" are 2021. Each script has its ten in a row. */
+export const plainDigits = (text) => String(text).replace(/(?!\d)\p{Nd}/gu, (digit) => { let n = 0; while (/\p{Nd}/u.test(String.fromCodePoint(digit.codePointAt(0) - n - 1))) n += 1; return String(n % 10); });
 
 // "12 000" and "1,5" are how much of Europe writes 12,000 and 1.5.
 const numbers = (text) => String(text).match(/(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?![\d.,]*\d)|\d[\d,.]*\d|\d/g) ?? [];
@@ -23,16 +26,16 @@ const plainNumber = (n) => n.replace(/^(\d+),(\d{1,2})$/, '$1.$2').replace(/[,\s
 /** "12k tickets" is 12,000 of them, whichever way it is written. */
 const thousands = (text) => String(text).replace(/(?<![\p{L}\d.,])(\d+(?:\.\d+)?)\s?k\b/giu, (_, n) => String(Math.round(Number(n) * 1000)));
 /** "Three days" in a source backs a 3. */
-const knownNumbers = (source) => new Set([...numbers(source), ...numbers(inDigits(source)), ...numbers(thousands(source)), ...numbers(digitsOnly(String(source).split('\n').filter(isForeign).join('\n')))].map(plainNumber));
+const knownNumbers = (given) => { const source = plainDigits(given); return new Set([...numbers(source), ...numbers(inDigits(source)), ...numbers(thousands(source)), ...numbers(digitsOnly(source.split('\n').filter(isForeign).join('\n')))].map(plainNumber)); };
 // An hour can be right in another time zone, and no rule here can tell.
 const CLOCK = /\b\d{1,2}:\d{2}(?:\s?[ap]m)?\b|\b\d{1,2}\s?[ap]m\b/gi;
 /** A form can ask for years and months, and "5 years 0 months" says no more than 5 years. */
 const NO_MONTHS = /(?<=\d (?:years?|yrs?)(?:,? and|,)? )0 (?:months?|mos?)\b/gi;
 /** The numbers a text gives. One written as "12k" counts when either way of writing it is known. */
-const claimed = (text) => { const said = String(text).replace(CLOCK, ' ').replace(NO_MONTHS, ' '); const full = numbers(thousands(said)); return numbers(said).map((n, i) => ({ n, also: full[i] ?? n })); };
+const claimed = (text) => { const said = plainDigits(text).replace(CLOCK, ' ').replace(NO_MONTHS, ' '); const full = numbers(thousands(said)); return numbers(said).map((n, i) => ({ n, also: full[i] ?? n })); };
 
 /** Every amount a text can mean, however it writes them. */
-const amountsIn = (text) => new Set([text, inDigits(text)].flatMap((form) => moneyIn(form)).flatMap(({ could }) => could));
+const amountsIn = (given) => { const text = plainDigits(given); return new Set([text, inDigits(text)].flatMap((form) => moneyIn(form)).flatMap(({ could }) => could)); };
 const backed = ({ low, high }, known) => [low, high].every((n) => known.has(Math.round(n)));
 /** The numbers in a text that its source does not have. An amount is compared as an amount: "₹62,00,000" is in "62 lakh", and "₹62 crore" is not. */
 function unbacked(text, numbered, amounts) {
@@ -42,10 +45,18 @@ function unbacked(text, numbered, amounts) {
   return [...wrong.map(({ said }) => said), ...claimed(rest).filter(({ n, also }) => !numbered.has(plainNumber(n)) && !numbered.has(plainNumber(also))).map(({ n }) => n)];
 }
 
-/** Whole numbers only: a source that says 2017 does not back a 7. @param {Record<string, string>} fields */
-export function inventedNumber(fields, source) {
+/** A text without the days that were given, however it writes them: "3 October 2025" backs no other 3. */
+const withoutDays = (text, days) => days.filter((day) => /^\d{4}-\d\d-\d\d$/.test(day ?? '')).reduce((left, day) => {
+  const [year, , date] = day.split('-').map(Number);
+  const month = new Date(day).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
+  const on = `0?${date}(?:st|nd|rd|th)?`;
+  return left.replace(new RegExp(`${day}|(?:\\b${on} (?:of )?)?\\b(?:${month}|${month.slice(0, 3)}t?\\.?)(?: ${on}\\b)?(?:,? ${year}\\b)?(?![\\p{L}\\d])`, 'giu'), ' ');
+}, String(text));
+
+/** Whole numbers only: a source that says 2017 does not back a 7. `days`: the days that were given, as YYYY-MM-DD. @param {Record<string, string>} fields */
+export function inventedNumber(fields, source, days = []) {
   const [known, amounts] = [knownNumbers(source), amountsIn(source)];
-  const bad = Object.entries(fields).flatMap(([field, text]) => unbacked(text, known, amounts).map((n) => `${field} uses the number ${n}`));
+  const bad = Object.entries(fields).flatMap(([field, text]) => unbacked(withoutDays(text, days), known, amounts).map((n) => `${field} uses the number ${n}`));
   return bad.length ? `${[...new Set(bad)].join(', and ')}, which is in none of the sources you were given. Use a number from them, or none.` : null;
 }
 

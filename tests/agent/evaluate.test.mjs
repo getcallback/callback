@@ -80,6 +80,31 @@ test('a job the research found closed is never a plain yes, and every problem co
   assert.match(checkEvaluation({ ...data, closes_on: 'soon', needs: [{ need: 'Rust', quote: 'you know Rust', match: 'none', proof: null }] }, given), /YYYY-MM-DD.*you know Rust/s);
 });
 
+test('a need that is still not in the words of the post after the last try is left out, and the study stays', async () => {
+  const need = (name, quote) => ({ need: name, quote, importance: 'must', match: 'none', proof: null });
+  const made = { fit: { work: 4, skills: 4, level: 4, place: 4, company: 4 }, fit_why: { work: 'w', skills: 's', level: 'l', place: 'p', company: 'c' }, needs: [need('Go', 'you know Go'), need('Rust', 'you love Rust'), need('Zig', 'you like Zig')], dealbreakers: [], decision: 'Consider', closes_on: null, where: { quote: null, permission_quote: null, countries: [] }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, pay: { stated: null, market: '', ask: '', found: null, more: null } };
+  const { needs } = await evaluateJob({ job: { company: 'Sol', title: 'Engineer', url: 'https://sol.example', place: 'Leeds' }, post: 'You know Go.', research: {}, ask: async ({ check }) => {
+    assert.match(check(made, 0), /"you love Rust", and the quote "you like Zig" is not in the post/);
+    assert.equal(check(made, 2), null);
+    assert.match(check({ ...made, where: { ...made.where, permission: 'offered', permission_quote: 'We sponsor visas' } }, 2), /"We sponsor visas" is not in the post/, 'a visa nobody offered is never let through');
+    return made;
+  } });
+  assert.deepEqual(needs.map((one) => one.need), ['Go']);
+});
+
+test('why it fits may say what the visa record, the title and the date of the listing say, and no other number', async () => {
+  const fit = { work: 4, skills: 4, level: 4, place: 4, company: 4 };
+  const about = (company, level = 'The title says Engineer 2, and it was posted on 23 October 2025.') => ({ fit, fit_why: { work: 'w', skills: 's', level, place: 'p', company }, needs: [], dealbreakers: [], decision: 'Apply', closes_on: null, where: { quote: null, permission_quote: null, countries: [] }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, pay: { stated: null, market: '', ask: '', found: null, more: null } });
+  const wrong = [];
+  await evaluateJob({ job: { company: 'Sol', title: 'Engineer 2', url: 'https://sol.example', place: 'Leeds', posted: '2025-10-23' }, post: 'We build search.', research: {}, sponsor: { says: 'It had 142 approvals in 2025.', next: '' }, ask: async ({ check }) => {
+    wrong.push(...[about('It had 142 approvals in 2025.'), about('It had 152 approvals in 2025.'), about('c', 'They want 23 years.')].map((made) => check(made, 2)));
+    return about('c');
+  } });
+  assert.equal(wrong[0], null);
+  assert.match(wrong[1], /`fit_why` for company uses the number 152/);
+  assert.match(wrong[2], /`fit_why` for level uses the number 23/, 'the 23rd of October is no 23 years');
+});
+
 test('a need is a strong match only with the work that proves it', () => {
   const needs = (match, proof) => checkEvaluation({ needs: [{ need: 'Go', quote: 'you know Go', match, proof }], dealbreakers: [], fit: { work: 5, skills: 5, level: 5, place: 5, company: 5 }, decision: 'Apply', closes_on: null, where: { quote: null, permission_quote: null }, legitimacy: { tier: 'High Confidence', doubt: null } }, { post: 'You know Go.', about: 'Built 3 services in Go' });
   assert.match(needs('strong', null), /"Go" has the match "strong" and no `proof`/);

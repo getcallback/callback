@@ -141,3 +141,22 @@ test('a habit needs three real changes behind it, and one that is really a fact 
   assert.ok(existsSync(path.join(other, 'data', 'habits.json')), 'looked at, so the same edits are not looked at again');
   rmSync(other, { recursive: true, force: true });
 });
+
+test('a wrong habit is left out after three tries, the good one is kept, and the next morning asks nothing', async () => {
+  const other = mkdtempSync(path.join(tmpdir(), 'habits-'));
+  for (const [i, company] of ['Sol', 'Kite', 'Fern'].entries()) keepEdit({ key: `letter-${i}`, what: 'a letter', company, before: letter(company, cut), after: letter(company, '') }, other);
+  const example = (edit, before = cut.trim()) => ({ edit, before, after: '' });
+  const good = { seen: 'You cut the first sentence of three letters.', rule: 'Start with what the employer does.', examples: [example(1), example(2), example(3)] };
+  const bad = [{ seen: 'You cut thanks.', rule: 'Never say thank you.', examples: [example(1), example(2)] }, { seen: 'You cut names.', rule: 'Leave out names.', examples: [example(1, 'Dear Ann'), example(2), example(3)] }];
+  let asked = 0;
+  const ask = async ({ check }) => {
+    asked += 1;
+    assert.match(check({ habits: bad }, 0), /"Never say thank you\." needs an example.*Also: "Dear Ann" is not something they took out/, 'every wrong one is named at once');
+    assert.equal(check({ habits: [good, bad[0]] }, 2), null);
+    return { habits: [good, ...bad] };
+  };
+  assert.deepEqual((await lookForHabits(other, { ask })).map(({ rule }) => rule), [good.rule]);
+  await lookForHabits(other, { ask });
+  assert.equal(asked, 1);
+  rmSync(other, { recursive: true, force: true });
+});

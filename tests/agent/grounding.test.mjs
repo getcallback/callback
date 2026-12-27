@@ -49,6 +49,22 @@ test('what is not in the sources is named, so the model can fix it', () => {
   assert.match(bannedPhrase('I am  Passionate', ['passionate']), /must never appear/);
 });
 
+test('every wrong quote is named at once, and a true one beside them is not', () => {
+  assert.equal(inventedQuote(['We use Go', 'we love Rust', null, 'we pay well', 'we love Rust'], 'We use Go'), 'the quote "we love Rust", and the quote "we pay well" is not in the post. Copy the words exactly, or use null.');
+});
+
+test('a number in the digits of another script is the same number', () => {
+  assert.equal(inventedNumber({ a: 'since 2021, 40 people' }, '٢٠٢١, ４０ 人'), null);
+  assert.match(inventedNumber({ a: 'since 2019' }, '٢٠٢١'), /number 2019/);
+  assert.match(inventedNumber({ a: '५० लोग' }, '40 people'), /number 50/);
+});
+
+test('a day that was given may be said in any form, and backs no other number', () => {
+  const says = (a) => inventedNumber({ a }, 'We use Go', ['2025-10-03', null, 'soon']);
+  assert.deepEqual(['posted on 3 October 2025', 'October 3rd, 2025', '2025-10-03', 'since 3 Oct.', 'open since October 2025'].map(says), [null, null, null, null, null]);
+  for (const [text, n] of [['3 years of Go', 3], ['30 October 2025', 30], ['October 4', 4], ['3 October 2024', 2024], ['142 people in 2025', 142]]) assert.match(says(text), new RegExp(`number ${n}\\b`), text);
+});
+
 test('every problem comes back at once, with the words around it', () => {
   assert.match(bannedPhrase('We are thrilled and passionate here', ['thrilled', 'passionate']), /"thrilled" .*"passionate" .*thrilled and passionate here/);
   assert.equal(inventedNumber({ a: '5 years 0 months, or 5 years and 0 months' }, '5 years as an engineer'), null, 'the way a form asks for it');

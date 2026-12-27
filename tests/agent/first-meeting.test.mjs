@@ -523,6 +523,12 @@ test('an introduction is held to the CV', () => {
   assert.equal(checkIntro({ ...intro, jobs }, `${CV} Aug 2021 - Dec 2026`), null);
   assert.match(checkIntro({ ...intro, jobs }, CV), /"Aug 2021 - Dec 2026" is not in the CV/);
   assert.match(checkIntro({ ...intro, jobs: [{ ...jobs[0], from: '2019-08' }] }, `${CV} Aug 2021 - Dec 2026`), /2019-08 is not in "Aug 2021 - Dec 2026"/);
+  for (const dates of ['2021年4月', '令和3年4月', '２０２１年４月', '٢٠٢١', 'เม.ย. 2564', '民國110年4月']) {
+    const from = (day) => checkIntro({ ...intro, jobs: [{ ...jobs[0], dates, from: day, to: null }] }, `${CV} ${dates}`);
+    assert.equal(from('2021-04'), null, dates);
+    assert.match(from('2019-04'), /2019-04 is not in/, dates);
+  }
+  assert.match(checkIntro({ ...intro, jobs: [{ ...jobs[0], dates: 'Port 2564', from: '2021', to: null }] }, `${CV} Port 2564`), /2021 is not in/, 'only a Thai text counts from the year of Buddha');
   assert.match(checkIntro({ ...intro, text: 'Ira has 6 years of experience.', jobs }, `${CV} Aug 2021 - Dec 2026, a team of 6`), /says "6 years", and the CV does not/);
   assert.match(checkIntro({ ...intro, jobs: [{ ...jobs[0], to: null }] }, `${CV} Aug 2021 - Dec 2026`), /`to` is null, and "Aug 2021 - Dec 2026" names an end/);
   assert.equal(checkIntro({ ...intro, jobs: [{ ...jobs[0], from: '2019-08', to: null }] }, `${CV} Aug 2021 - Dec 2026`, 'I began in 2019, and I still work there'), null, 'they know their own dates better than their CV');
@@ -549,6 +555,16 @@ test('a note is held to what they said', () => {
   const spoken = 'I’m on fifty two now. I’d love sixty five, but I’d take fifty eight';
   assert.equal(checkAnswer({ ...NOTHING, goal: 'sixty five', floor: 'fifty eight', current: 'fifty two', note: 'On 52, wants 65' }, spoken, 'Germany'), null, 'pay is said in words');
   assert.match(checkAnswer({ ...NOTHING, goal: 'sixty six', floor: 'fifty nine' }, spoken, 'Germany'), /`goal` is not.*`floor` is not/, 'all of it at once');
+});
+
+test('a country, a notice period and office days count in the words people use for them', () => {
+  const refused = (said, read) => checkAnswer({ ...NOTHING, ...read }, said, 'India');
+  for (const [said, country] of [['I live in the UK now', 'United Kingdom'], ['I moved to the US last month', 'United States'], ['I am in the UAE now', 'United Arab Emirates'], ['ich wohne jetzt in Deutschland', 'Germany'], ['今は日本に住んでいます', 'Japan']]) assert.equal(refused(said, { country }), null, said);
+  for (const [said, country] of [['Contact us any time', 'United States'], ['Remote, or South America', 'United States'], ['London or remote', 'United Kingdom'], ['ich wohne jetzt in Deutschland', 'Austria']]) assert.match(refused(said, { country }), /did not say they live in/, said);
+  for (const [said, notice] of [['drei Monate', 90], ['a fortnight', 14], ['ninety', 90], ['三か月', 90]]) assert.equal(refused(said, { notice }), null, said);
+  for (const said of ['whenever you like', 'zero notice', 'sofort', 'お願いします']) assert.match(refused(said, { notice: 30 }), /no notice period/, said);
+  assert.equal(refused('drei Tage im Büro', { office_days: 3 }), null);
+  assert.match(refused('drei Tage im Büro', { office_days: 4 }), /no number of days/, 'another number than the one they said');
 });
 
 test('the boards I ask first are the best employers for where they live', () => {
