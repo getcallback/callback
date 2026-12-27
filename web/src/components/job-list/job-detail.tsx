@@ -156,7 +156,7 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
           : undecided && busy ? <Button aria-disabled>{prepare?.step ?? "Starting"}</Button>
           : start && (fake
             ? <Button onClick={() => pass(true)}>Not for me</Button>
-            : <Button variant={worth ? "primary" : leave ? "ghost" : "secondary"} onClick={getReady}>{again ?? (worth ? "Get ready to apply" : "Get ready anyway")}</Button>)}
+            : (again || !prepared || studied) && <Button variant={worth ? "primary" : leave ? "ghost" : "secondary"} onClick={getReady}>{again ?? (worth ? "Get ready to apply" : "Get ready anyway")}</Button>)}
         {prepared && !ready && !studied && <Link href={`/applications/${prepared}`} className={buttonVariants({ variant: row.view === "applied" ? "primary" : "secondary" })}>Open the application</Link>}
         {/^https?:/.test(row.url) && <a href={row.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })}>See the post <ArrowUpRight aria-hidden className="size-4" /></a>}
         {row.view === "passed"
