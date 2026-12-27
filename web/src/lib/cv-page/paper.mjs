@@ -183,13 +183,17 @@ const LISTS = {
   skills: (row, at) => `<div class="skill-item"${item(at)}>${has(row.category) ? `<span class="skill-category"><span${line(`${at}.category`)}>${toHtml(row.category)}</span>${row.category ? ":" : ""}</span> ` : ""}<span${line(`${at}.items`)}>${toHtml(row.items)}</span></div>`,
 };
 
+const ORDER = ["experience", "projects", "education", "certifications", "awards", "skills"];
+/** The sections of a CV from top to bottom, all of them. One saved before it had an order of its own keeps this one. @param {{ order?: string[] }} cv */
+export const orderOf = ({ order = [] }) => [...new Set([...order.filter((key) => ORDER.includes(key)), ...ORDER])];
+
 /** Everything inside the template's <body>. @param {import("./types").Cv} cv */
 export function paperHtml(cv) {
   const section = (key, body) => `<div class="section">
     <div class="section-title"${fact("section")}>${toHtml(cv.sections?.[key] ?? SECTION_NAMES[key])}</div>
     ${body}
   </div>`;
-  const lists = ["experience", "projects", "education", "certifications", "awards", "skills"].filter((key) => cv[key]?.length).map((key) => {
+  const lists = orderOf(cv).filter((key) => cv[key]?.length).map((key) => {
     const body = cv[key].map((entry, n) => LISTS[key](entry, `${key}.${n}`)).join("\n  ");
     return section(key, key === "skills" ? `<div class="skills-grid">\n${body}\n  </div>` : body);
   });

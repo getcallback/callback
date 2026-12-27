@@ -137,8 +137,8 @@ function verdictWith(kept, copies) {
 /** By the score they see. A job at their own level, what speaks against a job, what speaks for it and its age only decide between equals, in that order. */
 export const bestFirst = (a, b) => (b.score ?? 0) - (a.score ?? 0) || b.quality.level - a.quality.level || b.quality.order - a.quality.order || b.quality.up - a.quality.up || (a.ageDays ?? 999) - (b.ageDays ?? 999);
 
-/** @param {{ years?: number, now?: Date }} person */
-export function loadJobs(root = getCallbackRoot(), { years = 0, now = new Date() } = {}) {
+/** @param {{ years?: number | null, now?: Date }} person `years`: null when I do not know them, and then no job is a stretch. */
+export function loadJobs(root = getCallbackRoot(), { years = null, now = new Date() } = {}) {
   const passed = passedIds(readText(path.join(root, 'data', 'pipeline.md')));
   const entries = [...loadReads(root).values()].filter((entry) => entry.state !== 'dropped');
   const rows = loadTrackerRows(root).rows;
@@ -179,7 +179,7 @@ export function loadJobs(root = getCallbackRoot(), { years = 0, now = new Date()
       id: entry.id, ids, url: entry.url, listing: entry.listed ?? entry.url, own: page.own, company, title, listed, called: read?.title_in_post ?? called,
       place: placeOf(read, entry.place, country), city: cityName(read?.city), posted: entry.posted, ageDays: ageOf(entry, page, now), opened: openedOn(entry),
       foundAt: entry.at, state: word === 'open' && entry.state === 'closed' ? (read ? 'read' : 'unread') : entry.state, score, by_post, words: score === null ? null : fitWords(score), signs, said: word, judged, trust: judged(), read, closing: closingWords(read?.closes_on, today),
-      stretch: Boolean(read?.min_years && years && read.min_years > years + STRETCH_YEARS_OVER),
+      stretch: years !== null && (read?.min_years ?? 0) > years + STRETCH_YEARS_OVER,
       passed: (letGo || avoided || Boolean(ruled)) && !tracked, let_go: letGo, avoided, ruled, tracked, copies: 1, seats: 1,
     };
   });

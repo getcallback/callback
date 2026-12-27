@@ -14,9 +14,12 @@ export function wherePerson(root) {
   const { country, city } = readProfile(root).location ?? {};
   return { country: String(country ?? '').trim(), cities: String(city ?? '').split(/\s*(?:[,;/]|\band\b|\bor\b)\s*/i).filter(Boolean) };
 }
-export const yearsOfExperience = () => Number(readProfile().candidate?.years_of_experience) || 0;
-/** Those years, and how many of them were a doctorate: null without one. */
-export const experienceOf = ({ candidate } = readProfile()) => ({ years: Number(candidate?.years_of_experience) || 0, doctorate: candidate?.doctoral_years ?? null });
+/** Their years of work, null when they have not said, and how many of them were a doctorate: null without one. */
+export function experienceOf({ candidate } = readProfile()) {
+  const years = Number.parseFloat(candidate?.years_of_experience);
+  return { years: Number.isNaN(years) ? null : years, doctorate: candidate?.doctoral_years ?? null };
+}
+export const yearsOfExperience = (root) => experienceOf(readProfile(root)).years;
 
 /** Two pages are offered from here on. With fewer years the second page has nothing to add. */
 export const LONG_CAREER = 10;

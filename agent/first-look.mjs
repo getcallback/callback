@@ -121,7 +121,7 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
     const found = oneEach(waitingJobs(readText(list)));
     stage(root, 'choose', { found: found.length });
     step(`Choosing the best of ${found.length} openings`);
-    const chosen = found.length ? await pick(found, { work: setup.want.tracks.map((track) => track.name).join(', '), place: placeWords(facts), years: facts.years ?? 0, doctorate: facts.doctorate }) : [];
+    const chosen = found.length ? await pick(found, { work: setup.want.tracks.map((track) => track.name).join(', '), place: placeWords(facts), years: facts.years, doctorate: facts.doctorate }) : [];
     // The rest stay on the list, for the full search to read.
     writeWhole(list, pipelineOf([...chosen, ...found.filter((job) => !chosen.includes(job))]));
     picked = chosen.length;
@@ -177,7 +177,7 @@ function ranked(root, years) {
   const order = waitingJobs(readText(path.join(root, 'data', 'pipeline.md'))).map((job) => job.id);
   const place = (job) => { const at = Math.min(...job.ids.map((id) => order.indexOf(id)).filter((i) => i >= 0)); return Number.isFinite(at) ? at / order.length : 1; };
   const worth = (job) => job.quality.order - (job.quality.level ? 0 : 0.5 * place(job));
-  return onePerCompanyFirst(loadJobs(root, { years: years ?? 0 }).filter((job) => ['best', 'stretch', 'weak'].includes(viewOf(job)) && job.score !== null).sort((a, b) => worth(b) - worth(a)));
+  return onePerCompanyFirst(loadJobs(root, { years }).filter((job) => ['best', 'stretch', 'weak'].includes(viewOf(job)) && job.score !== null).sort((a, b) => worth(b) - worth(a)));
 }
 
 /** Everything the first look found becomes theirs. */
@@ -232,7 +232,7 @@ const kitOf = (job, root) => (job?.tracked?.report ? loadKit(job.tracked.report,
 /** What to show them. A good job whose papers I could not finish is still a good job, and never one that was not good enough. */
 export function firstOf(ready, tried, root, years) {
   const unfinished = ready ? null : tried.find((job) => workFor(job, root)?.status === 'failed');
-  const job = ready ?? unfinished ?? tried[0] ?? loadJobs(root, { years: years ?? 0 }).find((entry) => ['best', 'stretch', 'weak'].includes(viewOf(entry)));
+  const job = ready ?? unfinished ?? tried[0] ?? loadJobs(root, { years }).find((entry) => ['best', 'stretch', 'weak'].includes(viewOf(entry)));
   return { id: job?.id ?? null, ready: Boolean(ready), ...(unfinished && { unfinished: true }) };
 }
 

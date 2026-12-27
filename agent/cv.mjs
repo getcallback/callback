@@ -14,7 +14,7 @@ import { byFacts, lineSaying } from '../web/src/lib/cv-page/edits.mjs';
 import { askClaude } from './claude.mjs';
 import { run, slug, today } from './evaluate.mjs';
 import { fullWords } from './full-words.mjs';
-import { withDates } from './grow.mjs';
+import { sectionOrder, withDates } from './grow.mjs';
 import { candidateOwnWords, voiceIssues, voiceTellMessage } from '../engine/cv-voice.mjs';
 import { CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, isForeign, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unknownNumber, unlinked } from './grounding.mjs';
 import { pagePicture } from './page-picture.mjs';
@@ -143,9 +143,10 @@ const nameOf = (item) => flat(unlinked(item.name ?? item.title));
 const asTheirs = (items, key, theirs = []) => items.map((item) => ({ ...item, [key]: theirs.find((own) => nameOf(own) === nameOf(item))?.[key] ?? item[key] }));
 
 /** The writer's choices laid over the facts it is not allowed to change. A line copied from their history is written in full here: `inFull` leaves a copy alone. Jobs in an order that hides newer work are put newest first, because no employer reads a page that does. */
-export function cvPayload(approved, written, permit = null) {
+/** `permit`: see permitWords. `order`: see sectionOrder. */
+export function cvPayload(approved, written, { permit = null, order } = {}) {
   return {
-    ...approved,
+    ...approved, order,
     candidate: { ...approved.candidate, title: written.headline, ...(permit && { permit }) },
     ...(written.summary && { summary: fullWords(written.summary) }),
     experience: newestFirst(approved.experience, (job) => job.dates).map((job) => ({ ...job, bullets: (written.experience.find((w) => w.job === jobName(job))?.bullets ?? []).map(fullWords) })).filter((job) => job.bullets.length || isBreak(job)),
@@ -574,9 +575,11 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
   const theirOwn = new Set([now?.summary, ...(now?.experience ?? []).flatMap((job) => job.bullets), ...(now?.projects ?? []).map((project) => project.description)]);
   const room = roomFor(approved, pages);
   const { line: permit } = permitWords(evaluation.where, readProfile().location);
+  // A page that is only changed keeps the order they know.
+  const { order } = now ?? { order: sectionOrder(approved) };
   /** A draft against everything I check. `words`: what it was refused for. */
   const judge = async (data) => {
-    const payload = cvPayload(approved, data, permit);
+    const payload = cvPayload(approved, data, { permit, order });
     const loose = inventedLink(JSON.stringify([payload.projects, payload.awards, payload.certifications]).replaceAll('\\"', '"'), `${facts} ${JSON.stringify(approved)}`);
     const secret = leakedPay(JSON.stringify(payload), privatePay());
     const { wrong: claims, fresh } = unproven(payload, approved, facts, post);

@@ -844,6 +844,15 @@ function checkTemplateTokens(source, isResolved = () => false) {
 
 // Merge a payload into the template and return the final HTML (throws on any
 // unresolved placeholder so a malformed template fails loudly, not silently).
+/** The sections in the `order` saved with the CV, which names all that can move. The summary, above them, stays where it is. */
+function inOrder(html, order) {
+  if (!Array.isArray(order)) return html;
+  const parts = html.split(/(?=<!--\s+[A-Z][A-Z ]*-->)/);
+  const from = [...new Set(order.map((key) => parts.findIndex((part) => part.includes(`{{SECTION_${String(key).toUpperCase()}}}`))))].filter((at) => at >= 0);
+  const to = [...from].sort((a, b) => a - b);
+  return parts.map((part, at) => (to.includes(at) ? parts[from[to.indexOf(at)]] : part)).join('');
+}
+
 function renderHtml(template, payload, templatePath) {
   // Load section partials from the sections/ directory co-located with the
   // template. Falls back to built-in builders when no partials directory exists.
@@ -870,7 +879,7 @@ function renderHtml(template, payload, templatePath) {
 
   // Drop the optional sections (projects, education) that have no entries, so
   // an absent one leaves no bare header behind. See cv-sections-core.mjs.
-  html = stripEmptySections(html, payload);
+  html = inOrder(stripEmptySections(html, payload), payload.order);
 
   html = fillTemplateTokens(html, substitutions);
   // Only emitted partial markup can leave a token here. Candidate text was

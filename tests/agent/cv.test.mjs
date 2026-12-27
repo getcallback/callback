@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { awardsForRoom, buildCv, changesWork, withAwards, countedThere, inThousands, headlineProblem, cvPayload, cvSchema, factFixes, joined, largerType, mixed, movedFigures, otherNoun, overTwoLines, publishCv, roomFor, roomForMore, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withoutLines, withoutLong, withTold, workLeft, writeCv } from '../../agent/cv.mjs';
-import { withDates } from '../../agent/grow.mjs';
+import { sectionOrder, withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
 import { goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
 
@@ -105,8 +105,24 @@ test('a summary is held to their history like every other line, and leaves the p
 
 test('where they may work stands under their name, for whoever reads the page', () => {
   const permit = 'May work in Germany without a sponsor';
-  assert.match(pageText(cvPayload(approved, written, permit)), /^May work in Germany without a sponsor$/m);
+  assert.match(pageText(cvPayload(approved, written, { permit })), /^May work in Germany without a sponsor$/m);
   assert.ok(!('permit' in cvPayload(approved, written).candidate));
+});
+
+test('someone new to work opens on what they studied, and a researcher has papers right after the jobs', () => {
+  const start = (person, role = 'Backend Engineer', awards = 'Publications & Talks') => sectionOrder({ sections: { awards } }, { candidate: person, target_roles: { primary: [role] } }).slice(0, 4).join(' ');
+  const usual = 'experience projects education certifications';
+  assert.deepEqual([start({ years_of_experience: 6 }), start({}), start({ years_of_experience: 1.5 })], [usual, usual, usual], 'years I do not know are not zero years');
+  assert.deepEqual([start({ years_of_experience: 0 }), start({ years_of_experience: 1 })], Array(2).fill('education experience projects certifications'));
+  assert.deepEqual([start({ years_of_experience: 6 }, 'Research Scientist'), start({ years_of_experience: 0, doctoral_years: 5 })], Array(2).fill('experience awards projects education'));
+  assert.equal(start({ years_of_experience: 0 }, 'Research Scientist'), 'education experience awards projects');
+  assert.equal(start({ years_of_experience: 6 }, 'Research Scientist', 'Awards'), usual, 'awards alone are no papers');
+});
+
+test('the words of a page come in the order it was saved with, and an old page keeps the one it had', () => {
+  const page = (order) => pageText(cvPayload({ ...approved, awards: [] }, { ...written, awards: [{ title: 'A paper', org: 'A journal' }] }, { order }));
+  const found = (text) => ['BSc', 'new', 'A paper'].sort((a, b) => text.indexOf(a) - text.indexOf(b));
+  assert.deepEqual([found(page(['education', 'experience'])), found(page(['experience', 'awards'])), found(page())], [['BSc', 'new', 'A paper'], ['new', 'A paper', 'BSc'], ['new', 'BSc', 'A paper']]);
 });
 
 test('what they told me beside the CV reaches the writer, once, and what they took back comes out', () => {

@@ -1,4 +1,5 @@
 /** cv.md taken apart: its sections, and the jobs under Experience. */
+import { orderOf } from '../web/src/lib/cv-page/paper.mjs';
 
 /** "Feb 2023 - Present", with what they add after it, or only how long it was, as someone new says it: "2 months". */
 const DATES = /^(?:(?=.*(\d{4}|['’]\d\d\b|present|now)).{4,40}|(?:\p{L}{3,10}\.? |\d{1,2}[/.])?\d{4} ?(?:[-–—]|to\b).{1,80}|(?:(?:about|around|roughly|over|almost) )?(?:\d+|an?|one|two|three|four|five|six|nine)[\s-]+(?:weeks?|months?|years?)\b.{0,15})$/iu;
@@ -40,11 +41,13 @@ export function datedJob(cv, { company, role }, dates, { off = false } = {}) {
 /** The words on a finished page, in reading order. */
 export function pageText(cv) {
   if (!cv) return '';
-  const lines = [cv.candidate.title, cv.candidate.location, cv.candidate.permit, cv.summary];
-  for (const job of cv.experience) lines.push([job.role, job.company, job.dates].filter(Boolean).join(', '), job.context ?? '', ...job.bullets.map((bullet) => `- ${bullet}`));
-  for (const project of cv.projects ?? []) lines.push([`${project.name}${project.badge ? ` (${project.badge})` : ''}`, project.description].filter(Boolean).join(': '));
-  for (const award of cv.awards ?? []) lines.push([award.title, award.org].filter(Boolean).join(', '));
-  for (const { title, org, year, description } of [...(cv.education ?? []), ...(cv.certifications ?? [])]) lines.push([title, org, year, description].filter(Boolean).join(', '));
-  for (const skill of cv.skills ?? []) lines.push([skill.category, skill.items].filter(Boolean).join(': '));
+  const facts = ({ title, org, year, description }) => [title, org, year, description].filter(Boolean).join(', ');
+  const LINES = {
+    experience: (job) => [[job.role, job.company, job.dates].filter(Boolean).join(', '), job.context, ...job.bullets.map((bullet) => `- ${bullet}`)],
+    projects: (project) => [`${project.name}${project.badge ? ` (${project.badge})` : ''}`, project.description].filter(Boolean).join(': '),
+    education: facts, certifications: facts, awards: ({ title, org }) => facts({ title, org }),
+    skills: (skill) => [skill.category, skill.items].filter(Boolean).join(': '),
+  };
+  const lines = [cv.candidate.title, cv.candidate.location, cv.candidate.permit, cv.summary, ...orderOf(cv).flatMap((key) => (cv[key] ?? []).flatMap(LINES[key]))];
   return lines.filter(Boolean).join('\n').replace(/\*\*/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
 }
