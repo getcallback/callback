@@ -65,7 +65,7 @@ export async function recheck({ limit = EACH_MORNING, hours, root = getCallbackR
       if (saidOf({ ...entry, ...gone }) !== 'open') closed.push(job);
     } else if (post.text) {
       // They told me it was open, and now I see it too. From here it can close like any other.
-      const back = entry.state === 'closed' && { said: null, state: entry.read ? 'read' : 'unread', tries: 0 };
+      const back = entry.state === 'closed' && { ...(loadReads(root).get(job.id).said === 'open' && { said: null }), state: entry.read ? 'read' : 'unread', tries: 0 };
       saveNote(job.id, { tried: now, opened: now, ...back, ...(entry.read && factsIn(post.text, entry)), ...(post.url && { url: post.url, listed: entry.listed ?? entry.url }), ...(post.posted && { posted: post.posted }) }, root);
     } else saveNote(job.id, { tried: now }, root); // a page that would not load says nothing about the job
     done += 1;

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -9,6 +9,7 @@ import { ClaudeLimitError } from '../../agent/claude.mjs';
 import { jobId, loadReads, savePost, saveRead } from '../../agent/job-reads.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
 import { jobReader } from '../../agent/read-jobs.mjs';
+import { correctJob } from '../../agent/trust.mjs';
 
 const BOARD = 'https://jobs.ashbyhq.com/acme';
 const OWN = `${BOARD}/11111111-1111-4111-8111-111111111111`;
@@ -61,6 +62,30 @@ test("a post that is the employer's own already is never swapped for itself", as
   assert.equal(loadReads(root).get(job.id).state, 'read', 'a run that stops here must not lose the job');
   const read = await jobReader(root, { open: async () => ({ text: POST }), ask: async () => structuredClone(reading), find: same, askSite: async () => null })(job);
   assert.deepEqual([read.id, read.state, read.said], [job.id, 'read', known.said]);
+});
+
+test('what they say while a post is being read stays, also when the employer\'s own post takes its place', async (t) => {
+  const root = folder(t);
+  const entry = { ...job, at: '2026-12-02T09:00:00.000Z', state: 'read', read: reading, score: 4.4, trust: { verdict: 'check', reasons: [] } };
+  saveRead(entry, root);
+  const reader = (find, say) => jobReader(root, { open: async () => ({ text: POST }), ask: async () => { correctJob([job.id], say, root); return structuredClone(reading); }, find, askSite: async () => null });
+  const there = async () => ({ url: OWN, text: POST });
+  const same = await reader(async () => ({ why: 'Not there' }), 'closed')(job);
+  assert.deepEqual([same.said, same.trust.verdict, loadReads(root).get(job.id).said], ['closed', 'closed', 'closed']);
+  await reader(async () => ({ why: 'Not there' }), null)({ ...job, said: 'closed' });
+  assert.equal(loadReads(root).get(job.id).said, null, 'taken back meanwhile, it stays taken back');
+  const swapped = await reader(there, 'closed')(job);
+  assert.deepEqual([swapped.id, loadReads(root).get(jobId(OWN)).said, loadReads(root).get(job.id).said], [jobId(OWN), 'closed', 'closed']);
+  saveRead(entry, root);
+  assert.equal(loadReads(root).get(job.id).said, 'closed', 'a copy from before they said it does not take it away');
+});
+
+test('a line that a power cut left half written does not break the next one', (t) => {
+  const root = folder(t);
+  saveRead({ ...job, state: 'dropped' }, root);
+  appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), '{"id":"half","sta');
+  saveRead({ ...job, id: 'next', state: 'dropped' }, root);
+  assert.deepEqual([...loadReads(root).keys()], [job.id, 'next']);
 });
 
 test('what I cannot find or cannot be sure of stays Check first, with the reason', async (t) => {

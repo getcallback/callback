@@ -358,6 +358,8 @@ export function jobReader(root, { ask, open = fetchPost, find, askSite } = {}) {
   const system = readerPrompt(country);
   const save = (entry) => { reads.set(entry.id, entry); saveRead(entry, root); return entry; };
   const failing = []; // the readings that failed since the last good one
+  /** What they told me about a job, also while I was reading it: on its own link, or on the one it was found by. */
+  const told = (...ids) => { const now = loadReads(root); const { said, said_of } = ids.map((id) => now.get(id)).find((one) => one?.said) ?? {}; return { said, said_of }; };
   /** Whose page a link is on. When its address leaves a doubt, the employer's own site is asked, once for each board. */
   const whose = async (url, company, post) => {
     const page = ownPage(url, company, { ...known, post: () => post });
@@ -381,7 +383,7 @@ export function jobReader(root, { ask, open = fetchPost, find, askSite } = {}) {
         if (other) save({ ...job, at: now(), state: 'dropped', why: "The employer's own post took its place", to: jobId(theirs.url) });
         entry = { ...entry, id: jobId(theirs.url), url: theirs.url, place: theirs.place || job.place, posted: theirs.posted ?? null, listed: job.listed ?? job.url, opened: now() };
         const before = reads.get(entry.id);
-        if (other && (before?.state === 'read' || before?.state === 'closed')) return save({ ...before, listed: entry.listed });
+        if (other && (before?.state === 'read' || before?.state === 'closed')) return save({ ...before, ...told(entry.id, job.id), listed: entry.listed });
         post = { text: theirs.text ?? post.text };
         page = await whose(entry.url, job.company, post.text);
       } else {
@@ -412,7 +414,7 @@ export function jobReader(root, { ask, open = fetchPost, find, askSite } = {}) {
       }
     }
     const before = reads.get(entry.id);
-    entry = { ...entry, ...(before?.said && { said: before.said, said_of: before.said_of }), ...result, ...(result.state === 'unread' && !result.tries && { tries: (before?.tries ?? (before ? 1 : 0)) + 1 }) };
+    entry = { ...entry, ...told(entry.id, job.id), ...result, ...(result.state === 'unread' && !result.tries && { tries: (before?.tries ?? (before ? 1 : 0)) + 1 }) };
     const company = entry.read?.company || job.company;
     if (entry.state !== 'closed' && company !== job.company) page = await whose(entry.url, company, post.text);
     return save({ ...entry, trust: entry.state === 'closed' ? entry.trust : judge(entry, { company, page }) });

@@ -3,10 +3,11 @@
  * The last line for a job wins. A line marked `note` only adds to the one before it. The posts themselves are kept in data/job-posts/.
  */
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { guardPosting } from '../engine/posting-guard.mjs';
+import { appendLedgerRows } from '../engine/tracker-utils.mjs';
 import { normalizeUrl } from '../engine/url-key.mjs';
 import { writeWhole } from './kits.mjs';
 import { WEIGHTS } from './score.mjs';
@@ -31,7 +32,9 @@ export function loadReads(root) {
     try {
       const read = JSON.parse(line);
       const { note, ...rest } = read;
-      if (!note) reads.set(read.id, isWhole(read) ? read : { ...read, read: null, score: null, state: 'unread' });
+      const { said, said_of } = reads.get(read.id) ?? {};
+      // Only a note changes what they told me: a reading can have begun before they said it.
+      if (!note) reads.set(read.id, { ...read, ...(!isWhole(read) && { read: null, score: null, state: 'unread' }), ...(said !== undefined && { said, said_of }) });
       else if (reads.has(read.id)) reads.set(read.id, { ...reads.get(read.id), ...rest });
     } catch {
       // a run stopped halfway through a line; the job is simply read again
@@ -42,7 +45,7 @@ export function loadReads(root) {
 
 export function saveRead(read, root) {
   mkdirSync(dataDir(root), { recursive: true });
-  appendFileSync(path.join(dataDir(root), 'job-reads.jsonl'), `${JSON.stringify(read)}\n`);
+  appendLedgerRows(path.join(dataDir(root), 'job-reads.jsonl'), `${JSON.stringify(read)}\n`, { rollback: false });
 }
 
 /** Add to what is known about a job I have read, such as the day I last opened it. */
