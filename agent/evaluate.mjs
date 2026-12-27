@@ -97,6 +97,8 @@ export function talksOfInput({ fit_why, verdict, gaps, strengths, level_plan, pa
 }
 
 const unproven = ({ match, proof }) => match === 'strong' && !proof;
+/** The person reads `doubt` as the warning, so a suspicious employer needs one. */
+const unexplained = ({ legitimacy: { tier, doubt } }) => (tier === 'Suspicious' && !doubt ? '`legitimacy` has the tier "Suspicious" and no `doubt`. Give the strongest sign as the `doubt`, or change the tier when there is none.' : null);
 
 const researchText = (research) => Object.entries(research).filter(([, value]) => Array.isArray(value) && value.length)
   .map(([name, entries]) => `${name.replaceAll('_', ' ')}:\n${entries.map((e) => `- ${e.fact} (${e.source})`).join('\n')}`).join('\n\n');
@@ -154,7 +156,7 @@ export async function evaluateJob({ job, post, research, openOn = null, sponsor 
     task: 'evaluate', schema: EVALUATION_SCHEMA,
     system: `${readFileSync(path.join(HERE, 'prompts', 'evaluate.md'), 'utf8')}\n\n<engineer>\n${about}\n</engineer>\n\n${marketRules('study')}`,
     prompt: `${job.title} at ${whoHires(job.company)}, ${job.place}. Posted: ${job.posted ?? 'not given'}. Today: ${today()}.${openOn ? ` You opened its page on ${openOn} and saw no notice that the job is closed.` : ''}${pay_below_floor ? ' The pay it states is below what they would take.' : ''}\n\n<research>\n${found}\n</research>${visa_record ? `\n\n<visa_record>\n${visa_record}\n</visa_record>` : ''}\n\n<post>\n${post}\n</post>`,
-    check: (data, attempt) => problems(checkEvaluation(attempt < 2 ? data : { ...data, needs: data.needs.filter(inPost) }, { post, about: theirs, found, last: attempt === 2, given: `${job.title} ${job.company} ${job.place} ${visa_record ?? ''}`, days: [job.posted, today(), openOn] }), attempt < 2 && talksOfInput(data), ...(attempt > 0 ? [] : [
+    check: (data, attempt) => problems(checkEvaluation(attempt < 2 ? data : { ...data, needs: data.needs.filter(inPost) }, { post, about: theirs, found, last: attempt === 2, given: `${job.title} ${job.company} ${job.place} ${visa_record ?? ''}`, days: [job.posted, today(), openOn] }), attempt < 2 && unexplained(data) ?? talksOfInput(data), ...(attempt > 0 ? [] : [
       // The letter is written from a proof. Whether one takes too much credit is not certain, so I ask once and then keep it.
       ...data.needs.map(({ need, proof }) => { const why = proof && tooMuchCredit(asThem(proof), theirs); return why && `in the proof for "${need}", ${why}`; }),
       // Research can find pay the post left out. The writer cannot know it is too low, so I say so once.

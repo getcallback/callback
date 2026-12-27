@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { claudeEnv } from '../../agent/account.mjs';
-import { fromLastTime, holdsUp, loadKit, saveKit, shareAnswer, whereFound, writeWhole } from '../../agent/kits.mjs';
+import { fromLastTime, holdsUp, loadKit, saveKit, shareAnswer, studyDoubt, whereFound, writeWhole } from '../../agent/kits.mjs';
 import { scanSources } from '../../agent/sources.mjs';
 import { listWork } from '../../agent/work.mjs';
 
@@ -91,4 +91,13 @@ test('a study holds up only when it says apply and finds nothing against the job
   assert.equal(holdsUp(kit({ decision: 'Consider' })), false);
   assert.equal(holdsUp(kit({ pay_below_floor: true })), false);
   assert.equal(holdsUp(kit({ legitimacy: { tier: 'High Confidence', doubt: { about: 'closed', what: 'The post is gone.' } } })), false);
+});
+
+test('a suspicious employer always has a warning with a reason', () => {
+  const what = (legitimacy) => studyDoubt({ evaluation: { legitimacy } })?.what ?? null;
+  const signals = ['Es verlangt 150 Euro vor dem ersten Tag.', 'No website.'];
+  assert.equal(what({ tier: 'Suspicious', doubt: null, signals }), signals[0]);
+  assert.match(what({ tier: 'Suspicious', doubt: null, signals: [] }), /found something to check/);
+  assert.equal(what({ tier: 'Suspicious', doubt: { about: 'employer', what: 'It is not their post.' }, signals }), 'It is not their post.');
+  assert.deepEqual([what({ tier: 'Proceed with Caution', doubt: null, signals }), what({ tier: 'High Confidence', doubt: null, signals })], [null, null]);
 });

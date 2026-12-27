@@ -92,6 +92,16 @@ test('a need that is still not in the words of the post after the last try is le
   assert.deepEqual(needs.map((one) => one.need), ['Go']);
 });
 
+test('a suspicious employer without a reason is asked about twice, and the study is not lost for it', async () => {
+  const made = { fit: { work: 4, skills: 4, level: 4, place: 4, company: 4 }, fit_why: { work: 'w', skills: 's', level: 'l', place: 'p', company: 'c' }, needs: [], dealbreakers: [], decision: 'Skip', closes_on: null, where: { quote: null, permission_quote: null, countries: [] }, legitimacy: { tier: 'Suspicious', signals: ['It asks for money.'], doubt: null }, pay: { stated: null, market: '', ask: '', found: null, more: null } };
+  await evaluateJob({ job: { company: 'Sol', title: 'Engineer', url: 'https://sol.example', place: 'Leeds' }, post: 'We build search.', research: {}, ask: async ({ check }) => {
+    for (const attempt of [0, 1]) assert.match(check(made, attempt), /"Suspicious" and no `doubt`/);
+    assert.equal(check(made, 2), null);
+    assert.equal(check({ ...made, legitimacy: { ...made.legitimacy, doubt: { about: 'employer', what: 'It asks for money.' } } }, 0), null);
+    return made;
+  } });
+});
+
 test('why it fits may say what the visa record, the title and the date of the listing say, and no other number', async () => {
   const fit = { work: 4, skills: 4, level: 4, place: 4, company: 4 };
   const about = (company, level = 'The title says Engineer 2, and it was posted on 23 October 2025.') => ({ fit, fit_why: { work: 'w', skills: 's', level, place: 'p', company }, needs: [], dealbreakers: [], decision: 'Apply', closes_on: null, where: { quote: null, permission_quote: null, countries: [] }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, pay: { stated: null, market: '', ask: '', found: null, more: null } });

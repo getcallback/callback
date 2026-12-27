@@ -26,6 +26,7 @@ import { TIME_GAP, writeMessage } from './message.mjs';
 import { comeBack } from './no-answer.mjs';
 import { houseRules, hidePrivatePay, profileSections, readProfile } from './person.mjs';
 import { list, shape } from './schema.mjs';
+import { postSigns } from './signs.mjs';
 import { filesLate, permitEnds, workRights } from './sponsor.mjs';
 import { setStatus } from './status.mjs';
 import { addTest } from './test-task.mjs';
@@ -127,6 +128,10 @@ const offeredTimes = ({ times = [], zone = null } = {}, home, today) => times.ma
 /** Put the time they picked where the answer leaves room for it. */
 const withTime = (message, picked) => (picked && message.purpose === 'reply' ? { ...message, body: message.body.replaceAll(TIME_GAP, picked) } : message);
 
+const LAST_TRY = 2; // askClaude asks three times
+/** Costs that a real employer writes about too, so on these Claude has the last word. */
+const ORDINARY = /\b(?:bonus|relocation|travel|flights?|hotel|accommodation|medical|notice|settlement|if (?:you (?:leave|resign|quit)|(?:any|some)(?:one|body) asks))\b/i;
+
 const WARNINGS = {
   'no-ai': 'They say not to use AI during it.', recorded: 'It will be recorded.', 'no-recording': 'They ask you not to record it.', 'camera-required': 'Your camera has to be on.',
   'test-link': 'Try the link before the day.', 'id-required': 'Have your photo ID with you.', panel: 'More than one person will be there.',
@@ -147,11 +152,16 @@ export async function readReply({ company, title, status, received, wrong = '', 
   const { location } = readProfile();
   const limits = hidePrivatePay([profileSections(['Dealbreakers (hard no)', 'Your Location Policy']), houseRules(), workRights(location)].filter(Boolean).join('\n\n'));
   const weekday = new Date(`${today}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
+  const money = real ? null : postSigns(said, { company }).find(({ kind }) => kind === 'money')?.quote;
+  const owed = money && !ORDINARY.test(money);
   const data = await ask({
     task: 'message', schema: REPLY_SCHEMA, system: readFileSync(PROMPT, 'utf8'),
     prompt: `Today is ${weekday} ${today}. The engineer is in ${home}. They applied for ${title} at ${whoHires(company)}. The app has it down as "${status}".${evidence.length ? ` A quick word match reads it as "${type}", from: ${evidence.join('; ')}. Trust the message over that.` : ''}${wrong.trim() ? ` You read this message before and got it wrong. The engineer says: "${wrong.trim().slice(0, 400)}"` : ''}\n\n${within('they_wrote', said)}\n\n<their_limits>\n${limits}\n</their_limits>`,
-    check: (made) => checkReply(made, said),
+    check: (made, attempt = 0) => problems(checkReply(made, said), money && !made.scam && attempt < (owed ? LAST_TRY : 1)
+      && `the message asks for money: "${money}". People who pretend to hire do that, so \`scam\` is true, and \`meaning\` opens with that warning. Keep it false only for a cost that real employers name too, such as their own travel or a bonus to pay back.`),
   });
+  // A message can talk Claude out of the warning, and it cannot talk these words away.
+  if (owed && !data.scam) Object.assign(data, { scam: true, quote: money, meaning: 'They ask you for money, and that is how job scams work. Pay nothing.' });
   const scam = data.scam === true && !real; // nothing it asks for is a next step
   const against = scam ? [] : [filesLate(data.permit_by?.date, permitEnds(location)), ...(data.against ?? []).map(({ says }) => plainPauses(says))].filter(Boolean);
   const interview = data.kind === 'interview' && !scam ? { ...momentOf(data.interview ?? {}, home), off: data.interview?.off === true, times: offeredTimes(data.interview ?? {}, home, today), was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, home), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;

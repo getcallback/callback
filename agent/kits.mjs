@@ -141,9 +141,11 @@ export function shareAnswer(n, question, answer, root) {
  * @returns {{ about: 'employer' | 'closed', what: string } | null}
  */
 export function studyDoubt(kit) {
-  const { tier, doubt } = kit?.evaluation?.legitimacy ?? {};
+  const { tier, doubt, signals } = kit?.evaluation?.legitimacy ?? {};
+  const unnamed = 'My study found something to check before you spend time on it.';
+  if (tier === 'Suspicious') return doubt ?? { about: 'employer', what: signals?.[0] ?? unnamed };
   if (doubt !== undefined) return doubt;
-  return !tier || tier === 'High Confidence' ? null : { about: 'employer', what: 'My study found something to check before you spend time on it.' };
+  return !tier || tier === 'High Confidence' ? null : { about: 'employer', what: unnamed };
 }
 
 /** Did the study find a job worth applying to, with nothing against the employer, the opening or the pay? */
