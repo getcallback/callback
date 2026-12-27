@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { askClaude, awayIn, BUSY, ClaudeLimitError, MISSING, OLD, OUT, SIGNED_OUT } from '../../agent/claude.mjs';
+import { NO_LINE, OFFLINE } from '../../agent/online.mjs';
+import { reportText } from '../../agent/report.mjs';
+import { addWork, listWork, reasonFor, runQueue } from '../../agent/work.mjs';
+import { loadYaml } from '../../engine/lib/yaml-document.mjs';
+import { standIn } from './stand-in.mjs';
+
+function scratch(t) {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-report-'));
+  mkdirSync(path.join(root, 'data', 'work'), { recursive: true });
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
+const outside = { version: async () => '2.1.34 (Claude Code)\n', release: '6.8.0-45-generic' };
+const errorsIn = (text) => text.split('\n').filter((line) => line.startsWith('- '));
+
+test('nothing private gets into a report, wherever it stands in what the report is made from', async (t) => {
+  const root = scratch(t);
+  const PRIVATE = ['Mira Okonkwo', 'mira.okonkwo@example.com', path.join('/', 'Users', 'mira', 'callback', 'cv.md'), 'Lumen Labs', 'https://lumenlabs.example/roles/42', '₹48,00,000'];
+  const all = PRIVATE.join(' ');
+  const now = new Date().toISOString();
+  const log = [`${now} cv--lumen-labs Error: ${all}`, `    at ${all}`, `  [cause]: '${all}'`, `${now} ${all} TypeError: ${all}`, `${now} lumen--labs Error: ${all}`, `${now} ${all}`, all, ''].join('\n');
+  for (const file of ['work/worker.log', 'work/morning.log', 'first-meeting.log']) writeFileSync(path.join(root, 'data', file), log);
+  const item = { kind: 'letter', subject: all, label: all, input: { note: all }, step: all, status: 'failed', error: all, addedAt: now, startedAt: now, endedAt: now, result: all, resets: all };
+  const items = [item, { ...item, kind: all }, { ...item, endedAt: `${now} ${all}` }, { ...item, endedAt: all }, { ...item, status: 'waiting', error: `Your Claude account is used up until ${all}.` }, { ...item, id: all, startedAt: all }];
+  items.forEach((one, i) => writeFileSync(path.join(root, 'data', 'work', `letter--${i}.json`), JSON.stringify({ id: `letter--${i}`, ...one })));
+
+  const text = await reportText(`${all} Chrome/143.0 ${all}`, root, { version: async () => `2.1.34 ${all}`, release: `6.8.0-${all}` });
+  for (const word of [...PRIVATE, ...all.split(/[\s/@.,]+/).filter((part) => part.length > 3 && part !== 'callback')]) assert.ok(!text.toLowerCase().includes(word.toLowerCase()), `${word} is in:\n${text}`);
+  assert.deepEqual(errorsIn(text).map((line) => line.split(/, (?:once|\d+ times)/)[0]).sort(), ['- First meeting: other', '- Look for new jobs: other', '- Other work: other', '- Write the CV: other', '- Write the cover letter: other', '- Write the cover letter: the Claude account is used up']);
+  const bare = await reportText(all, root, { version: async () => all, release: all });
+  assert.match(bare, /^Claude Code gave no version$/m);
+  assert.match(bare, /^Browser: other$/m);
+});
+
+test('a report says the versions, the computer, the browser, and how often and when each error came', async (t) => {
+  const root = scratch(t);
+  const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+  const text = await reportText(CHROME, root, outside);
+  assert.deepEqual(text.split('\n').slice(0, 3), [`Callback ${version}`, `Node ${process.versions.node}`, 'Claude Code 2.1.34']);
+  assert.match(text, / 6\.8\.0\nBrowser: Chrome 143\n\nErrors in the last 30 days:\n- none$/);
+
+  // As the queue leaves it: a failure is in the log and in the queue, and counts once. What waits is only in the queue.
+  t.mock.method(console, 'error', () => {});
+  addWork({ kind: 'cv', subject: '1', label: 'Lumen Labs' }, root);
+  await runQueue(async () => { throw new Error('Claude took too long to answer. Try again.'); }, root, { idleMs: 1 });
+  addWork({ kind: 'find', subject: 'all' }, root);
+  await runQueue(async () => { throw awayIn(OUT); }, root, { idleMs: 1 });
+  const cv = listWork(root).find(({ kind }) => kind === 'cv');
+  const [old, yesterday] = [40, 1].map((days) => new Date(Date.now() - days * 86_400_000).toISOString());
+  writeFileSync(path.join(root, 'data', 'work', 'worker.log'), [old, yesterday, cv.endedAt].map((at) => `${at} ${cv.id} Error: Claude took too long to answer. Try again.\n    at somewhere\n`).join(''));
+  writeFileSync(path.join(root, 'data', 'work', 'letter--1.json'), JSON.stringify({ ...cv, id: 'letter--1', kind: 'letter', stopped: true }));
+  const when = (at) => at.slice(0, 16).replace('T', ' ');
+  assert.deepEqual(errorsIn(await reportText(CHROME, root, outside)).sort(), [
+    `- Find new jobs: Claude is signed out, once on ${when(listWork(root).find(({ kind }) => kind === 'find').endedAt)} UTC`,
+    `- Write the CV: Claude took too long, 2 times, the last on ${when(cv.endedAt)} UTC`,
+  ]);
+});
+
+test('a log that cannot be read does not stop the report', async (t) => {
+  const root = scratch(t);
+  mkdirSync(path.join(root, 'data', 'work', 'worker.log'));
+  assert.deepEqual(errorsIn(await reportText(CHROME, root, outside)), ['- I could not read them']);
+});
+
+test('each error of mine has its kind, by the words I really say', async (t) => {
+  const root = scratch(t);
+  const kindOf = async (said) => {
+    writeFileSync(path.join(root, 'data', 'work', 'worker.log'), `${new Date().toISOString()} cv--1 ${said}\n`);
+    return errorsIn(await reportText('', root, outside))[0].match(/^- Write the CV: (.+), once/)[1];
+  };
+  const claude = standIn(t);
+  const asked = async (does) => {
+    claude.now(does, [{ said: 'x' }]);
+    return askClaude({ task: 'first_answer', system: 's', prompt: 'p', schema: { type: 'object', properties: { said: { type: 'string' } } }, check: () => 'No.', retries: 0, log: false }).then(() => assert.fail(does), (err) => err);
+  };
+  const full = Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+  const closed = Object.assign(new Error("EACCES: permission denied, open 'x'"), { code: 'EACCES' });
+  for (const [said, kind] of [
+    [OUT, 'Claude is signed out'], [SIGNED_OUT, 'Claude is signed out'], [BUSY, 'Claude is busy'], [MISSING, 'Claude Code is missing'], [OLD, 'Claude Code is too old'], [NO_LINE, 'no connection to Claude'], [OFFLINE, 'no connection to Claude'],
+    [reasonFor(new ClaudeLimitError('resets 5pm')), 'the Claude account is used up'], [await asked('limit'), 'the Claude account is used up'], [await asked('refuses'), 'Claude refused'], [await asked('nothing'), 'Claude stopped early'],
+    [await asked('answers'), 'the drafts failed my checks'], [full, 'no room on the disk'], [reasonFor(full), 'no room on the disk'], [closed, 'not allowed to write'], [reasonFor(closed), 'not allowed to write'],
+    [new TypeError('x is undefined'), 'other'], [reasonFor(new TypeError('x is undefined')), 'other'],
+  ]) assert.equal(await kindOf(String(said)), kind, String(said));
+  // These two need a slow program or an answer in prose, so the words are looked up where they are said.
+  const source = ['claude', 'work'].map((name) => readFileSync(new URL(`../../agent/${name}.mjs`, import.meta.url), 'utf8')).join('\n');
+  for (const [said, kind] of [['Claude did not answer in the way I asked', 'Claude answered in another form'], ['Claude took too long to answer', 'Claude took too long'], ['I was cut off in the middle of this', 'cut off again and again']]) {
+    assert.ok(source.includes(said), said);
+    assert.equal(await kindOf(said), kind);
+  }
+});
+
+test('each browser is known by its own name', async (t) => {
+  const root = scratch(t);
+  const like = 'Mozilla/5.0 (X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+  for (const [agent, name] of [[`${CHROME} Edg/143.0.0.0`, 'Edge 143'], [`${CHROME} OPR/125.0`, 'Opera 125'], ['Mozilla/5.0 (X; rv:146.0) Gecko/20100101 Firefox/146.0', 'Firefox 146'], [`${like} Version/26.1 Safari/605.1.15`, 'Safari 26'], [like, 'WebKit 605']]) {
+    assert.match(await reportText(agent, root, outside), new RegExp(`^Browser: ${name}$`, 'm'));
+  }
+});
+
+test('the form for a problem has a place for the report, and names the button as Settings does', () => {
+  const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
+  const { description } = loadYaml(read('.github/ISSUE_TEMPLATE/bug.yml')).body.find(({ id }) => id === 'details').attributes;
+  assert.match(description, /no private text/);
+  const [button] = description.match(/Copy details for a report/);
+  assert.ok(read('web/src/components/settings/report.tsx').includes(`>${button}</Button>`));
+});

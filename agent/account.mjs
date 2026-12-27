@@ -109,7 +109,7 @@ export function notRefused(root = getCallbackRoot()) {
 /** Whether what `claude --version` printed is a version too old for my models. One that cannot be read is not an old one. */
 export const tooOld = (printed) => (versionIn(printed) ?? LEAST_CLAUDE_CODE).localeCompare(LEAST_CLAUDE_CODE, 'en', { numeric: true }) < 0;
 const versionIn = (printed) => String(printed).match(/\d+\.\d+\.\d+/)?.[0] ?? null;
-const versionNow = (root) => new Promise((resolve) => {
+export const versionNow = (root) => new Promise((resolve) => {
   execFile('claude', ['--version'], { env: claudeEnv(process.env, root), timeout: 15_000, windowsHide: true }, (_err, out) => resolve(versionIn(out)));
 });
 /** Claude turned this version of Claude Code away. An employer can ask for a newer one than I do, so it is kept. */
