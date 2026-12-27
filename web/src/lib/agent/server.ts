@@ -22,8 +22,8 @@ export const engine = <T>(name: string): Promise<T> => load<T>(`engine/${name}`)
 export const agent = <T>(name: string): Promise<T> => load<T>(`agent/${name}`);
 
 type LoadedJob = Omit<AgentJob, "view" | "home">;
-type JobsModule = { loadJobs(root: string, person: { years: number }): LoadedJob[]; viewOf(job: LoadedJob): JobView };
-type PersonModule = { yearsOfExperience(root: string): number; wherePerson(root: string): { country: string; cities: string[] } };
+type JobsModule = { loadJobs(root: string, person: { years: number | null }): LoadedJob[]; viewOf(job: LoadedJob): JobView };
+type PersonModule = { yearsOfExperience(root: string): number | null; wherePerson(root: string): { country: string; cities: string[] } };
 type WorkModule = {
   KINDS: Record<string, string>;
   listWork(root: string): Work[];

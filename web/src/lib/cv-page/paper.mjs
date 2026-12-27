@@ -143,9 +143,9 @@ const has = (value) => value !== undefined && value !== null;
 const address = (url) => (/^(https?|mailto|tel):/i.test(url) ? url : /^[a-z][a-z0-9+.-]*:/i.test(url) ? "" : `https://${url}`);
 const link = (url, text) => (address(url) ? `<a href="${escape(address(url))}">${text}</a>` : text);
 
-function contact({ phone, email, linkedin, github, portfolio, location }) {
+function contact({ phone, email, linkedin, github, portfolio, location, permit }) {
   const site = (entry) => entry?.url && link(entry.url, toHtml(entry.display || entry.url));
-  return [phone && link(`tel:${String(phone).replace(/\s+/g, "")}`, toHtml(phone)), email && link(`mailto:${email}`, toHtml(email)), site(linkedin), site(github), site(portfolio), location && `<span>${toHtml(location)}</span>`]
+  return [phone && link(`tel:${String(phone).replace(/\s+/g, "")}`, toHtml(phone)), email && link(`mailto:${email}`, toHtml(email)), site(linkedin), site(github), site(portfolio), location && `<span>${toHtml(location)}</span>`, permit && `<span>${toHtml(permit)}</span>`]
     .filter(Boolean).join("\n      ");
 }
 
@@ -183,13 +183,17 @@ const LISTS = {
   skills: (row, at) => `<div class="skill-item"${item(at)}>${has(row.category) ? `<span class="skill-category"><span${line(`${at}.category`)}>${toHtml(row.category)}</span>${row.category ? ":" : ""}</span> ` : ""}<span${line(`${at}.items`)}>${toHtml(row.items)}</span></div>`,
 };
 
+const ORDER = ["experience", "projects", "education", "certifications", "awards", "skills"];
+/** The sections of a CV from top to bottom, all of them. One saved before it had an order of its own keeps this one. @param {{ order?: string[] }} cv */
+export const orderOf = ({ order = [] }) => [...new Set([...order.filter((key) => ORDER.includes(key)), ...ORDER])];
+
 /** Everything inside the template's <body>. @param {import("./types").Cv} cv */
 export function paperHtml(cv) {
   const section = (key, body) => `<div class="section">
     <div class="section-title"${fact("section")}>${toHtml(cv.sections?.[key] ?? SECTION_NAMES[key])}</div>
     ${body}
   </div>`;
-  const lists = ["experience", "projects", "education", "certifications", "awards", "skills"].filter((key) => cv[key]?.length).map((key) => {
+  const lists = orderOf(cv).filter((key) => cv[key]?.length).map((key) => {
     const body = cv[key].map((entry, n) => LISTS[key](entry, `${key}.${n}`)).join("\n  ");
     return section(key, key === "skills" ? `<div class="skills-grid">\n${body}\n  </div>` : body);
   });
@@ -201,7 +205,7 @@ export function paperHtml(cv) {
       ${contact(cv.candidate)}
     </div>
   </div>
-  ${has(cv.summary) ? section("summary", `<div class="summary-text"${line("summary")}>${toHtml(cv.summary)}</div>`) : ""}
+  ${cv.summary ? section("summary", `<div class="summary-text"${line("summary")}>${toHtml(cv.summary)}</div>`) : ""}
   ${cv.competencies?.length ? section("competencies", `<div class="competencies-grid">\n      ${cv.competencies.map((tag, n) => `<span class="competency-tag"${item(`competencies.${n}`)}${line(`competencies.${n}`)}>${toHtml(tag)}</span>`).join("\n      ")}\n    </div>`) : ""}
   ${lists.join("\n\n  ")}
   <div class="cv-consent">${toHtml((cv.consent ?? "").trim())}</div>

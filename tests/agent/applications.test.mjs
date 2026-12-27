@@ -53,6 +53,15 @@ test('a rewrite can be taken back and forth, and what they typed in between stay
   assert.deepEqual([now()[0], now()[1], now()[3]], ['New', 0, '30 days']);
 });
 
+test('a job asks for more years than they have, and years I do not know say nothing', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'jobs-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), [null, 1, 2, 5].map((min_years, n) => JSON.stringify({ id: jobId(`https://a.example/${n}`), url: `https://a.example/${n}`, company: `Acme ${n}`, title: 'AI Engineer', posted: '2026-03-01', at: '2026-03-02T00:00Z', state: 'read', score: 4.2, trust: { verdict: 'verified', reasons: [] }, read: { workplace: 'remote', min_years } })).join('\n'));
+  const harder = (years) => loadJobs(root, { years }).filter((job) => job.stretch).map((job) => job.read.min_years).sort();
+  assert.deepEqual([harder(0), harder(1), harder(4), harder(null), harder()], [[2, 5], [5], [], [], []]);
+});
+
 test('two listings of one opening are one job that either link opens, and a newer post is a new opening', (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'jobs-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

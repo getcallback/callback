@@ -5,12 +5,14 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { loadApplications } from './applications.mjs';
 import { buildCv, draftFiles, publishCv } from './cv.mjs';
 import { site } from './grow.mjs';
-import { loadKit, readJson } from './kits.mjs';
-import { approvedCv, pagesFor } from './person.mjs';
+import { loadKit, readJson, saveKit } from './kits.mjs';
+import { approvedCv, pagesFor, readProfile } from './person.mjs';
+import { letterWithPermit, permitWords } from './sponsor.mjs';
 
 const LABELS = { email: 'Email', phone: 'Phone', location: 'Location', linkedin: 'LinkedIn', github: 'GitHub', portfolio: 'Portfolio' };
 const LINKS = new Set(['linkedin', 'github', 'portfolio']);
 const FIELDS = ['name', ...Object.keys(LABELS)];
+const SHOWN = [...FIELDS, 'permit'];
 
 /** One detail changed at the top of cv.md. An empty one leaves it. */
 export function inHistory(cv, field, value) {
@@ -36,14 +38,15 @@ export function onCv(cv, field, value) {
   return { ...cv, candidate };
 }
 
-/** A CV with their details as they are on the approved one. */
-export function withDetails(cv, approved) {
-  const kept = Object.fromEntries(Object.entries(cv.candidate).filter(([field]) => !FIELDS.includes(field)));
+/** A CV with their details as they are on the approved one, and what they told me about working where the job of this `study` is. */
+export function withDetails(cv, approved, study, root) {
+  const kept = Object.fromEntries(Object.entries(cv.candidate).filter(([field]) => !SHOWN.includes(field)));
   const details = Object.fromEntries(FIELDS.filter((field) => approved.candidate[field] !== undefined).map((field) => [field, approved.candidate[field]]));
-  return { ...cv, candidate: { ...kept, ...details } };
+  const { line: permit } = permitWords(study?.where, readProfile(root).location);
+  return { ...cv, candidate: { ...kept, ...details, ...(permit && { permit }) } };
 }
 
-const contactOf = (candidate) => JSON.stringify(FIELDS.map((field) => candidate[field] || null));
+const contactOf = (candidate) => JSON.stringify(SHOWN.map((field) => candidate[field] || null));
 
 /** Every CV that still shows older details. One already sent stays as the employer has it. */
 function outdated(root) {
@@ -51,13 +54,13 @@ function outdated(root) {
   const [json, html, pdf] = ['data/cv-approved.json', 'output/approved-cv.html', 'output/approved-cv.pdf'].map(file);
   const approved = approvedCv(root);
   if (!approved) return [];
-  const now = contactOf(approved.candidate);
   const first = existsSync(pdf) && statSync(json).mtimeMs > statSync(pdf).mtimeMs ? [{ files: { json, html, pdf }, cv: approved, name: 'Your main CV', most: pagesFor(null) }] : [];
   return [...first, ...loadApplications(root).filter((entry) => entry.stage === 'ready' || entry.stage === 'looked').flatMap((entry) => {
-    const made = loadKit(entry.n, root)?.cv;
-    const cv = made && readJson(file(made.json));
-    if (!cv || contactOf(cv.candidate) === now) return [];
-    return [{ files: { json: file(made.json), html: file(made.html), pdf: file(made.pdf) }, cv: withDetails(cv, approved), name: `Your CV for ${entry.company}`, most: pagesFor(made) }];
+    const { cv: made, evaluation } = loadKit(entry.n, root) ?? {};
+    const cv = made?.json && readJson(file(made.json));
+    const now = cv && withDetails(cv, approved, evaluation, root);
+    if (!cv || contactOf(cv.candidate) === contactOf(now.candidate)) return [];
+    return [{ files: { json: file(made.json), html: file(made.html), pdf: file(made.pdf) }, cv: now, n: entry.n, said: cv.candidate.permit, name: `Your CV for ${entry.company}`, most: pagesFor(made) }];
   })];
 }
 
@@ -68,8 +71,11 @@ export async function refreshCvs(step, root = getCallbackRoot()) {
   const failed = new Map();
   let done = 0;
   for (let next; (next = outdated(root).filter(({ files }) => !failed.has(files.json))).length;) {
-    const [{ files, cv, name, most }] = next;
+    const [{ files, cv, name, most, n, said }] = next;
     step(`Putting your new details on your CVs, ${next.length} to go`);
+    const { permit } = cv.candidate;
+    // First, and whether or not the page still fits: what the letter says of it is no longer true.
+    if (said && said !== permit) saveKit(n, ({ letter }) => (letter ? { letter: letterWithPermit(letter, permit, said) } : {}), root);
     const before = readFileSync(files.json, 'utf8');
     const draft = draftFiles(root);
     try {

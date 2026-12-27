@@ -11,6 +11,7 @@ import { factProblems, theirFiles } from './cv.mjs';
 import { flat, inventedPay, overclaims, sameCount, toCheck } from './grounding.mjs';
 import { loadKit } from './kits.mjs';
 import { readProfile } from './person.mjs';
+import { permitWords } from './sponsor.mjs';
 import { aboutThem, theirWords } from './told.mjs';
 import { tellable } from './research.mjs';
 import { inDigits, moneyIn } from '../web/src/lib/money.mjs';
@@ -42,8 +43,9 @@ export const asksTerms = (question) => /\b(?:pay|salary|ctc|compensation|remuner
  */
 export async function claimsWithoutProof(text, { kit, post = '', said = '' }, root = getCallbackRoot()) {
   const own = [theirWords(aboutThem(root)), said, ...(kit.answers ?? []).filter((a) => a.from_you).map((a) => a.answer)].join('\n');
-  const wanted = readProfile(root).compensation?.target_range ?? '';
-  const given = [kit.company, kit.title, kit.place, post, ...Object.values(kit.research ?? {}).flatMap((facts) => (Array.isArray(facts) ? facts.filter(tellable).map(({ fact }) => fact) : [])), ...(kit.answers ?? []).map((a) => a.question)].join('\n');
+  const { compensation, location } = readProfile(root);
+  const wanted = compensation?.target_range ?? '';
+  const given = [kit.company, kit.title, kit.place, post, permitWords(kit.evaluation?.where, location).line, ...Object.values(kit.research ?? {}).flatMap((facts) => (Array.isArray(facts) ? facts.filter(tellable).map(({ fact }) => fact) : [])), ...(kit.answers ?? []).map((a) => a.question)].join('\n');
   // "₹62L" is the "62 LPA" they told me. The fact check compares the letters of it, so pay is compared here.
   const isTheirs = (claim) => moneyIn(claim).some((one) => !one.bare) && !inventedPay({ claim }, `${own}\n${given}\n${wanted}`);
   // "The work I want to do at Snowflake" names the company. "I built it in Snowflake" names the tool.

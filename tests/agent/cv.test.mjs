@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { awardsForRoom, buildCv, withAwards, countedThere, inThousands, headlineProblem, cvPayload, cvSchema, factFixes, joined, largerType, mixed, movedFigures, otherNoun, overTwoLines, publishCv, roomFor, roomForMore, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withoutLines, withoutLong, withTold, workLeft, writeCv } from '../../agent/cv.mjs';
-import { withDates } from '../../agent/grow.mjs';
+import { awardsForRoom, buildCv, changesWork, withAwards, countedThere, inThousands, headlineProblem, cvPayload, cvSchema, factFixes, joined, largerType, mixed, movedFigures, otherNoun, overTwoLines, publishCv, roomFor, roomForMore, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withoutLines, withoutLong, withTold, workLeft, writeCv } from '../../agent/cv.mjs';
+import { sectionOrder, withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
 import { goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
 
@@ -76,6 +76,53 @@ test('a CV cannot claim a rank, an employer, a tool, a project or a clearance th
   assert.deepEqual(check(bullets('Built the billing service in Go. Holds an active government security clearance.')).fresh, ['Holds an active government security clearance.']);
   assert.match(check({ projects: [{ name: 'OpenSSL', badge: '', description: 'Created and maintains the library' }] }).wrong, /"OpenSSL" is not a project/);
   assert.equal(check({ projects: [{ name: '[Pine Search](https://pine.example)', badge: '', description: 'A search tool in Go for library catalogues' }] }).wrong, null);
+});
+
+test('a summary is offered only to someone whose last job was another kind of work', () => {
+  const after = (...roles) => ({ experience: roles.map((role, i) => ({ role, company: 'Fern', dates: `${2020 - i} - ${2021 - i}`, bullets: [] })) });
+  const changes = (title, ...roles) => changesWork(after(...roles), title);
+  assert.deepEqual([changes('Software Developer', 'Physics Teacher'), changes('AI Engineer', 'Data Analyst'), changes('Backend Engineer', 'Career break', 'Physics Teacher')], [true, true, true]);
+  assert.deepEqual([changes('Backend Engineer', 'Software Developer', 'Physics Teacher'), changes('Senior AI Engineer', 'ML Engineer'), changes('Software Developer', 'Internship'), changes('Software Developer')], [false, false, false, false]);
+  assert.ok(!('summary' in cvSchema(approved).properties) && 'summary' in cvSchema(approved, [], null, true).properties);
+});
+
+test('a summary is held to their history like every other line, and leaves the page when it says more', () => {
+  const summary = 'Teacher who built a **timetable tool** in Python for 25 teachers';
+  const facts = '- Built a timetable tool in Python for 25 teachers';
+  const page = (says) => cvPayload(approved, { ...written, headline: 'Senior Engineer', experience: [], summary: says });
+  assert.equal(page(summary).summary, summary);
+  assert.ok(!('summary' in page(null)));
+  const wrong = (says) => unproven(page(says), approved, facts).wrong;
+  assert.equal(wrong(summary), null);
+  assert.match(wrong('Teacher who built a timetable tool in Python for 90 teachers'), /90/);
+  assert.match(wrong('Teacher who built a timetable tool in Kubernetes'), /never names "Kubernetes"/);
+  assert.match(pageText(page(summary)), /^Teacher who built a timetable tool in Python/m, 'the letter and the reader of the page see it');
+  const draft = { ...written, summary, asks: [], left_out: [] };
+  assert.deepEqual([withoutLines(draft, ['25 teachers'], approved).summary, withoutLines(draft, ['90 people'], approved).summary], [null, summary]);
+  const long = overTwoLines('Line check: "Teacher who built a timetable…" runs to 4 lines (limit 3)', draft);
+  assert.deepEqual([long, withoutLong(draft, long).summary, withoutLong(draft, long).left_out], [[summary], null, []]);
+});
+
+test('where they may work stands under their name, for whoever reads the page', () => {
+  const permit = 'May work in Germany without a sponsor';
+  assert.match(pageText(cvPayload(approved, written, { permit })), /^May work in Germany without a sponsor$/m);
+  assert.ok(!('permit' in cvPayload(approved, written).candidate));
+});
+
+test('someone new to work opens on what they studied, and a researcher has papers right after the jobs', () => {
+  const start = (person, role = 'Backend Engineer', awards = 'Publications & Talks') => sectionOrder({ sections: { awards } }, { candidate: person, target_roles: { primary: [role] } }).slice(0, 4).join(' ');
+  const usual = 'experience projects education certifications';
+  assert.deepEqual([start({ years_of_experience: 6 }), start({}), start({ years_of_experience: 1.5 })], [usual, usual, usual], 'years I do not know are not zero years');
+  assert.deepEqual([start({ years_of_experience: 0 }), start({ years_of_experience: 1 })], Array(2).fill('education experience projects certifications'));
+  assert.deepEqual([start({ years_of_experience: 6 }, 'Research Scientist'), start({ years_of_experience: 0, doctoral_years: 5 })], Array(2).fill('experience awards projects education'));
+  assert.equal(start({ years_of_experience: 0 }, 'Research Scientist'), 'education experience awards projects');
+  assert.equal(start({ years_of_experience: 6 }, 'Research Scientist', 'Awards'), usual, 'awards alone are no papers');
+});
+
+test('the words of a page come in the order it was saved with, and an old page keeps the one it had', () => {
+  const page = (order) => pageText(cvPayload({ ...approved, awards: [] }, { ...written, awards: [{ title: 'A paper', org: 'A journal' }] }, { order }));
+  const found = (text) => ['BSc', 'new', 'A paper'].sort((a, b) => text.indexOf(a) - text.indexOf(b));
+  assert.deepEqual([found(page(['education', 'experience'])), found(page(['experience', 'awards'])), found(page())], [['BSc', 'new', 'A paper'], ['new', 'A paper', 'BSc'], ['new', 'BSc', 'A paper']]);
 });
 
 test('what they told me beside the CV reaches the writer, once, and what they took back comes out', () => {

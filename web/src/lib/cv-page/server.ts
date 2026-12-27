@@ -51,7 +51,7 @@ async function paperStyles(cv: Cv): Promise<string> {
     .replaceAll("./fonts/", "/api/cv-page/fonts/").replaceAll("{{PAGE_WIDTH}}", cv.page_format === "letter" ? "8.5in" : "210mm");
 }
 
-const person = () => agent<{ approvedCv(root: string): Cv | null; pagesFor(made: { fill?: number | null } | null): number; pagesOf(): number; yearsOfExperience(): number; LONG_CAREER: number }>("person");
+const person = () => agent<{ approvedCv(root: string): Cv | null; pagesFor(made: { fill?: number | null } | null): number; pagesOf(): number; yearsOfExperience(): number | null; LONG_CAREER: number }>("person");
 const approved = async () => (await person()).approvedCv(callbackRoot());
 
 /** A CV with their contact details as they are now. One already sent stays as the employer has it. */
@@ -62,8 +62,8 @@ async function readNow(n: string | null, file: string) {
   if (n === null) return { ...found, cv: main };
   const stage = (await readApplications()).find((entry) => entry.n === String(Number(n)))?.stage;
   if (stage !== "ready" && stage !== "looked") return found;
-  const { withDetails } = await agent<{ withDetails(cv: Cv, approved: Cv): Cv }>("contact");
-  return { ...found, cv: withDetails(found.cv, main) };
+  const { withDetails } = await agent<{ withDetails(cv: Cv, approved: Cv, study: unknown, root: string): Cv }>("contact");
+  return { ...found, cv: withDetails(found.cv, main, (await kits()).loadKit(n, callbackRoot())?.evaluation, callbackRoot()) };
 }
 
 export async function openCv(n: string | null): Promise<CvFile | null> {
@@ -73,7 +73,7 @@ export async function openCv(n: string | null): Promise<CvFile | null> {
   const { pagesFor, pagesOf, yearsOfExperience, LONG_CAREER } = await person();
   // Their own CV says what fits on the pages of a job, so it is measured against those.
   const pages = n === null ? pagesOf() : pagesFor((await kits()).loadKit(n, callbackRoot())?.cv ?? {});
-  return { pages, mayChoose: yearsOfExperience() > LONG_CAREER, cv: found.cv, version: found.version, css: await paperStyles(found.cv), larger: (await agent<CvModule>("cv")).largerType(), hasPdf: printed(files) };
+  return { pages, mayChoose: (yearsOfExperience() ?? 0) > LONG_CAREER, cv: found.cv, version: found.version, css: await paperStyles(found.cv), larger: (await agent<CvModule>("cv")).largerType(), hasPdf: printed(files) };
 }
 
 /** Each "left out" note with the thing it names, so the page can put it back in one click. */

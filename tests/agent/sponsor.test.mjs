@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rightWords } from '../../web/src/lib/you/start.mjs';
-import { answerVisa, checkSponsor, ukWords, usWords, visaAnswers, visaFor, visaNeeded, workRights, filesLate, permitDay, permitEnds } from '../../agent/sponsor.mjs';
+import { answerVisa, checkSponsor, letterWithPermit, permitWords, ukWords, usWords, visaAnswers, visaFor, visaNeeded, workRights, filesLate, permitDay, permitEnds } from '../../agent/sponsor.mjs';
 import { buildRegisterIndex, lookupSponsor, parseRegister } from '../../engine/sponsor-check.mjs';
 
 const job = (city, { view = 'best', workplace = 'office', cities } = {}) => ({ city, place: `${city}, in the office`, view, cities, read: { workplace } });
@@ -43,6 +43,36 @@ test('a permit that goes with the employer is never called free to use for anoth
   assert.deepEqual(open, { authorized_in: ['Germany'], needs_visa_in: [], needs_sponsorship: false, open_permit_in: ['Germany'] }, 'a permit of their own is not the same as needing none');
   assert.match(workRights(open), /their own in Germany.*never say that they will not need a sponsor there later/);
   assert.deepEqual(answerVisa(open, 'Germany', 'free').open_permit_in, []);
+});
+
+test('the CV says that they may work where the job is, and a sponsor they need is said to them alone', () => {
+  const [germany, home] = [{ countries: ['Germany'] }, { countries: ['India'] }];
+  const told = (right, country = 'Germany', before = { ...india, country: 'India' }) => ({ ...before, ...answerVisa(before, country, right) });
+  const { free, open, tied, need } = Object.fromEntries(['free', 'open', 'tied', 'need'].map((right) => [right, permitWords(germany, told(right))]));
+  assert.deepEqual(free, { line: 'May work in Germany without a sponsor', note: null });
+  assert.deepEqual(open, { line: 'May work in Germany for any employer', note: null }, 'such a permit ends, so no word about a sponsor');
+  assert.deepEqual([tied.line, need.line], [null, null]);
+  assert.match(tied.note, /goes with your employer.*You decide when to tell them\.$/);
+  assert.match(need.note, /^You need a work permit in Germany\. I leave that off your CV and out of your letter\./);
+  assert.deepEqual([permitWords(germany, { country: 'India' }), permitWords(germany, {}), permitWords(undefined, told('free'))], Array(3).fill({ line: null, note: null }), 'not told, or no study: nothing');
+
+  const line = (where, location, today) => permitWords(where, location, today).line;
+  assert.equal(line(home, told('free')), null, 'where they live nobody has to be told');
+  assert.equal(line({ ...home, permission: 'refused' }, told('free')), 'May work in India without a sponsor', 'unless the post speaks of it');
+  assert.equal(line({ countries: [], permission: 'refused' }, told('free')), 'May work in India without a sponsor', 'a job that names no country is done from home');
+  assert.equal(line({ ...home, permission: 'refused' }, { ...told('free'), permit_guessed: true }), null, 'a guess of mine is nobody\u2019s answer');
+  assert.equal(line({ countries: ['United Kingdom', 'the Netherlands'] }, told('free', 'Netherlands', told('free', 'UK'))), 'May work in the Netherlands and the UK without a sponsor');
+  const ending = { ...told('open', 'India'), permit_ends: '2027-02-11' };
+  assert.deepEqual(['2027-02-11', '2027-02-12'].map((day) => line({ ...home, permission: 'refused' }, ending, day)), ['May work in India for any employer', null]);
+});
+
+test('the letter says it once, and what it says goes when it is no longer true', () => {
+  const line = 'May work in Germany without a sponsor';
+  const letter = letterWithPermit('I built a timetable tool.\n', line);
+  assert.equal(letter, 'I built a timetable tool.\n\nI may work in Germany without a sponsor.');
+  assert.deepEqual([letterWithPermit(letter, line), letterWithPermit('I need no sponsor in Germany.', line), letterWithPermit('Hello.', null)], [letter, 'I need no sponsor in Germany.', 'Hello.']);
+  assert.equal(letterWithPermit(letter, null, line), 'I built a timetable tool.');
+  assert.match(letterWithPermit(letter, 'May work in Germany for any employer', line), /\n\nI may work in Germany for any employer\.$/);
 });
 
 test('one job says so only where they told me they need a visa, on any list and in any country', () => {

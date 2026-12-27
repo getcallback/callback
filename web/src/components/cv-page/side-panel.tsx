@@ -14,7 +14,7 @@ import type { Cv, LeftOut } from "@/lib/cv-page/types";
 import { useDraft } from "@/lib/use-draft";
 
 /** The agent starts from the saved CV, so edits that are not saved yet go along with the request. */
-const withEdits = (wish: string, { candidate, experience, projects, skills, awards, certifications }: Cv) => `${wish}\n\nThey have edited the page since it was saved. Start from this version instead of <cv_now>, and keep every line they did not ask about word for word:\n${JSON.stringify({ headline: candidate.title, experience, projects, skills, awards, certifications })}`;
+const withEdits = (wish: string, { candidate, summary, experience, projects, skills, awards, certifications }: Cv) => `${wish}\n\nThey have edited the page since it was saved. Start from this version instead of <cv_now>, and keep every line they did not ask about word for word:\n${JSON.stringify({ headline: candidate.title, summary, experience, projects, skills, awards, certifications })}`;
 
 export function SidePanel({ cv, dirty, jobId, company, asks, leftOut, picked, onPick, onChange }: {
   cv: Cv; dirty: boolean; jobId: string; company: string; asks: { need: string; line: string | null }[]; leftOut: LeftOut[];

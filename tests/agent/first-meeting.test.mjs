@@ -393,7 +393,7 @@ test('years of doctoral research are work, they are named, and nobody with a doc
   assert.doesNotMatch(read('portals.yml'), /Fresher|Trainee/);
   assert.match(read('modes/_profile.md'), /5 years of doctoral research\. .*A junior, trainee or fresher job is below their level/);
   assert.equal(loadYaml(read('config/profile.yml')).candidate.doctoral_years, 5);
-  assert.deepEqual([[7, 5], [3, 5], [0, 0], [6, null]].map(([years, doctorate]) => yearsWords({ years, doctorate })), ['7 years of experience, 5 of them in doctoral research', '3 years of experience and 5 years of doctoral research', '0 years of experience and a doctorate', '6 years of experience']);
+  assert.deepEqual([[7, 5], [3, 5], [0, 0], [6, null], [null, null]].map(([years, doctorate]) => yearsWords({ years, doctorate })), ['7 years of experience, 5 of them in doctoral research', '3 years of experience and 5 years of doctoral research', '0 years of experience and a doctorate', '6 years of experience', 'years not given']);
 });
 
 test('the pay example is one of the figures beside it, and "what is normal?" gets an answer from what I know', async (t) => {

@@ -14,13 +14,15 @@ import { byFacts, lineSaying } from '../web/src/lib/cv-page/edits.mjs';
 import { askClaude } from './claude.mjs';
 import { run, slug, today } from './evaluate.mjs';
 import { fullWords } from './full-words.mjs';
-import { withDates } from './grow.mjs';
+import { sectionOrder, withDates } from './grow.mjs';
 import { candidateOwnWords, voiceIssues, voiceTellMessage } from '../engine/cv-voice.mjs';
 import { CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, isForeign, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unknownNumber, unlinked } from './grounding.mjs';
 import { pagePicture } from './page-picture.mjs';
-import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, neverSay, pagesOf, privatePay, profileSections } from './person.mjs';
+import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, neverSay, pagesOf, privatePay, profileSections, readProfile } from './person.mjs';
 import { knownOf, theirWords, toldElsewhere } from './told.mjs';
+import { trackOf } from './rounds.mjs';
 import { list, shape } from './schema.mjs';
+import { permitWords } from './sponsor.mjs';
 import { deniedClaim, plainLines, untrueOn } from './untrue.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -57,11 +59,20 @@ export const toldAfter = (now, had, asks = []) => {
   return [...now.flatMap((said) => (!seen(had, said) ? said : said.gone ? [] : { ...said, done: true })).map(beside), ...had.filter((said) => !said.gone && !now.some(({ fact }) => fact === said.fact)).map((said) => ({ ...said, gone: true }))];
 };
 
-/** @param {string[]} needs what an earlier page for this job was already held to. The next one is held to the same */
-export function cvSchema(approved, needs = [], wish = null) {
+/** Building software is one kind of work, whichever part of it a title names. Null for a title I cannot place. */
+const kindOf = (title) => { const track = trackOf(title); return /^(?:backend|frontend|fullstack)$/.test(track) || (!track && /\b(?:software|developer|programmer|sde|swe)\b/i.test(title)) ? 'software' : track; };
+/** Whether the page may need a summary: they have held a job, and its title is not already the kind of work of this one. @param {string} title of the job they want */
+export const changesWork = (approved, title) => {
+  const last = newestFirst(approved.experience, (job) => job.dates).find((job) => !isBreak(job) && !isIntern(job));
+  return Boolean(last) && (!kindOf(last.role) || kindOf(last.role) !== kindOf(title));
+};
+
+/** @param {string[]} needs what an earlier page for this job was already held to. The next one is held to the same. `summary`: whether the page may have one */
+export function cvSchema(approved, needs = [], wish = null, summary = false) {
   const jobs = approved.experience.filter((job) => !isBreak(job));
   return shape({
     headline: text,
+    ...(summary && { summary: { type: ['string', 'null'], description: 'Null when the headline and the first bullets already show work of the kind this job is, which is usual. Only when the jobs they had are another kind of work, such as a teacher who applies as a developer: what they did, then what they have done that this job needs. Two or three plain sentences from their history, each about one piece of work and each held to it like a bullet, with no wish and no praise. At most 330 characters. With its heading it takes five of the printed lines' } }),
     experience: list(jobs.length, shape({ job: jobs.length ? { enum: jobs.map(jobName) } : text, bullets: list(10) })),
     projects: list(5, shape({ name: { ...text, description: 'Its name exactly as their history has it, with nothing added' }, badge: text, description: text })),
     skills: list(7, shape({ category: text, items: { ...text, description: 'Separated by " | "' } })),
@@ -106,7 +117,7 @@ const titlesIn = (words) => flat(words).match(TITLE) ?? [];
 /** The titles a page claims outside its headline that nothing in `known` has. "Senior engineer" is a fair short form of "Senior Software Engineer". */
 export function unheldTitles(cv, known) {
   const held = titlesIn(known).map((title) => new Set(title.split(' ')));
-  const lines = [cv.summary, ...plainLines(cv), ...cv.experience.map((job) => job.context), ...(cv.projects ?? []).map((project) => project.badge), ...(cv.skills ?? []).map((group) => group.items)].filter(Boolean);
+  const lines = [...plainLines(cv), ...cv.experience.map((job) => job.context), ...(cv.projects ?? []).map((project) => project.badge), ...(cv.skills ?? []).map((group) => group.items)].filter(Boolean);
   return lines.flatMap((line) => titlesIn(line).filter((title) => !held.some((words) => title.split(' ').every((word) => words.has(word)))).map((value) => ({ kind: 'title', value, line })));
 }
 
@@ -132,10 +143,12 @@ const nameOf = (item) => flat(unlinked(item.name ?? item.title));
 const asTheirs = (items, key, theirs = []) => items.map((item) => ({ ...item, [key]: theirs.find((own) => nameOf(own) === nameOf(item))?.[key] ?? item[key] }));
 
 /** The writer's choices laid over the facts it is not allowed to change. A line copied from their history is written in full here: `inFull` leaves a copy alone. Jobs in an order that hides newer work are put newest first, because no employer reads a page that does. */
-export function cvPayload(approved, written) {
+/** `permit`: see permitWords. `order`: see sectionOrder. */
+export function cvPayload(approved, written, { permit = null, order } = {}) {
   return {
-    ...approved,
-    candidate: { ...approved.candidate, title: written.headline },
+    ...approved, order,
+    candidate: { ...approved.candidate, title: written.headline, ...(permit && { permit }) },
+    ...(written.summary && { summary: fullWords(written.summary) }),
     experience: newestFirst(approved.experience, (job) => job.dates).map((job) => ({ ...job, bullets: (written.experience.find((w) => w.job === jobName(job))?.bullets ?? []).map(fullWords) })).filter((job) => job.bullets.length || isBreak(job)),
     projects: asTheirs(written.projects, 'name', approved.projects).map((project) => ({ ...project, description: fullWords(project.description) })),
     // The section is called Skills already.
@@ -181,7 +194,7 @@ export const refusedWords = (wrong, facts) => [...new Set(facts ? [...facts.inve
 export function withoutLines(written, words, approved) {
   const plain = (text) => flat(text ?? '').replace(/(?<=\d),(?=\d)/g, '');
   const whole = (word) => new RegExp(`(?<![\\p{L}\\p{N}])(?<!\\d\\.)${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])(?!\\.\\d)`, 'u');
-  const all = [written.headline, ...written.experience.flatMap((job) => job.bullets), ...written.projects.flatMap((one) => [one.name, one.badge, one.description]), ...written.awards.flatMap((one) => [one.title, one.org]),
+  const all = [written.headline, written.summary, ...written.experience.flatMap((job) => job.bullets), ...written.projects.flatMap((one) => [one.name, one.badge, one.description]), ...written.awards.flatMap((one) => [one.title, one.org]),
     ...written.certifications.map((one) => one.title), ...written.skills.flatMap((group) => group.items.split(' | ')), ...written.asks.map((ask) => ask.line)].map(plain);
   // The checks say a figure in their own way ("94772 users"). So a line goes for the claim word for word. Only when no line has it, for its figure beside its words, and then for its figure alone.
   const refused = words.map((said) => {
@@ -198,7 +211,7 @@ export function withoutLines(written, words, approved) {
   });
   const own = (texts) => (one) => texts.map((key) => one[key]);
   return {
-    ...written, headline: wrongIn(written.headline) ? newestFirst(approved.experience, (job) => job.dates).find((job) => !isBreak(job))?.role ?? approved.candidate.title : written.headline,
+    ...written, headline: wrongIn(written.headline) ? newestFirst(approved.experience, (job) => job.dates).find((job) => !isBreak(job))?.role ?? approved.candidate.title : written.headline, ...(written.summary && wrongIn(written.summary) && { summary: null }),
     experience: written.experience.map((job) => {
       const bullets = kept(job.bullets, (line) => [line]);
       return { ...job, bullets: bullets.length || !job.bullets.length ? bullets : (approved.experience.find((one) => jobName(one) === job.job)?.bullets ?? []).filter((line) => !wrongIn(line)).slice(0, 1) };
@@ -485,17 +498,18 @@ export function sameNeeds(asks, before, cv) {
 
 /** Where a third printed line starts, in characters without the bold marks, and what the writer is told to stay under: its lines come out longer than it counts. */
 const [THIRD_LINE, BULLET] = [265, 230];
-/** The bullets and project lines of a draft that print on more lines than the two a reader takes in. The page check names each by its first words. */
+/** The bullets and project lines of a draft that print on more lines than the two a reader takes in, and a summary on more than three. The page check names each by its first words. */
 export function overTwoLines(polish, data) {
   const key = (words) => flat(unlinked(fullWords(words)).replaceAll('**', '')).replace(/[^\p{L}\p{N}]/gu, '');
-  const named = [...(polish ?? '').matchAll(/Line check: "(.+?)…?" runs to \d+ lines \(limit 2\)/g)].map(([, start]) => key(start));
-  return [...data.experience.flatMap((job) => job.bullets), ...data.projects.map((project) => project.description)].filter((line) => named.some((start) => key(line).startsWith(start)));
+  const named = [...(polish ?? '').matchAll(/Line check: "(.+?)…?" runs to \d+ lines \(limit ([23])\)/g)].map(([, start, limit]) => [key(start), limit]);
+  const over = (limit) => (line) => named.some(([start, most]) => most === limit && key(line).startsWith(start));
+  return [...[data.summary ?? ''].filter(over('3')), ...[...data.experience.flatMap((job) => job.bullets), ...data.projects.map((project) => project.description)].filter(over('2'))];
 }
 /** The same draft without them, each in `left_out`. A job keeps its only line: years with nothing under them look worse than a long line. */
 export const withoutLong = (data, long) => ({
-  ...data, experience: data.experience.map((job) => ({ ...job, bullets: job.bullets.filter((line) => !long.includes(line) || job.bullets.every((own) => long.includes(own))) })),
+  ...data, ...(long.includes(data.summary) && { summary: null }), experience: data.experience.map((job) => ({ ...job, bullets: job.bullets.filter((line) => !long.includes(line) || job.bullets.every((own) => long.includes(own))) })),
   projects: data.projects.filter((project) => !long.includes(project.description)),
-  left_out: [...long.map((line) => ({ what: line.replaceAll('**', ''), why: 'It ran to three lines on the page, and I could not say it in two.', for_room: false })), ...(data.left_out ?? [])],
+  left_out: [...long.filter((line) => line !== data.summary).map((line) => ({ what: line.replaceAll('**', ''), why: 'It ran to three lines on the page, and I could not say it in two.', for_room: false })), ...(data.left_out ?? [])],
 });
 
 const FULL = 85;
@@ -558,11 +572,14 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
   let built = null, toldOfRoom = Boolean(now), stop = null;
   // What they asked for is theirs to decide. On a page I change myself, only what fell off it may come back.
   const [spare, spareAwards] = [(byThem ? null : (now ?? approved).projects) ?? [], (byThem ? null : (now ?? approved).awards) ?? []];
-  const theirOwn = new Set([...(now?.experience ?? []).flatMap((job) => job.bullets), ...(now?.projects ?? []).map((project) => project.description)]);
+  const theirOwn = new Set([now?.summary, ...(now?.experience ?? []).flatMap((job) => job.bullets), ...(now?.projects ?? []).map((project) => project.description)]);
   const room = roomFor(approved, pages);
+  const { line: permit } = permitWords(evaluation.where, readProfile().location);
+  // A page that is only changed keeps the order they know.
+  const { order } = now ?? { order: sectionOrder(approved) };
   /** A draft against everything I check. `words`: what it was refused for. */
   const judge = async (data) => {
-    const payload = cvPayload(approved, data);
+    const payload = cvPayload(approved, data, { permit, order });
     const loose = inventedLink(JSON.stringify([payload.projects, payload.awards, payload.certifications]).replaceAll('\\"', '"'), `${facts} ${JSON.stringify(approved)}`);
     const secret = leakedPay(JSON.stringify(payload), privatePay());
     const { wrong: claims, fresh } = unproven(payload, approved, facts, post);
@@ -573,7 +590,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
   };
   try {
     await ask({
-      task: 'write', schema: cvSchema(approved, asks.map(({ need }) => need), wish), retries: TRIES - 1,
+      task: 'write', schema: cvSchema(approved, asks.map(({ need }) => need), wish, changesWork(approved, job.title)), retries: TRIES - 1,
       system: [readFileSync(path.join(HERE, 'prompts', 'write-cv.md'), 'utf8'), `<design_rules>\n${designRules()}\n</design_rules>`,
         `<their_rules>\n${hidePrivatePay(`${houseRules()}\n\n${profileSections(['Claims To Keep Out', 'Your Adaptive Framing'])}`)}${neverSay()}\n</their_rules>`,
         `<their_history>\n${known}\n</their_history>`, `<approved_cv>\n${JSON.stringify(approved)}\n</approved_cv>`].join('\n\n'),
@@ -596,7 +613,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
         if (result.wrong) return `the CV failed its checks:\n${result.wrong}`;
         // A line on three printed lines is never kept, unless it is one they wrote that way themselves.
         const long = overTwoLines(result.polish, result.data).filter((line) => !theirOwn.has(line));
-        if (long.length && attempt < TRIES - 1) return `the CV failed its checks:\n${long.map((line) => `This prints on three lines, and a reader takes in two: "${line}". Say it in ${BULLET} characters or fewer, or make two bullets of it.`).join('\n')}`;
+        if (long.length && attempt < TRIES - 1) return `the CV failed its checks:\n${long.map((line) => (line === data.summary ? 'The summary prints on more than three lines. Say it in 330 characters or fewer.' : `This prints on three lines, and a reader takes in two: "${line}". Say it in ${BULLET} characters or fewer, or make two bullets of it.`)).join('\n')}`;
         if (long.length) result = await judge(withoutLong(result.data, long));
         if (result.wrong) return `the CV failed its checks:\n${result.wrong}`;
         const fill = async (from, more, add) => {

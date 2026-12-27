@@ -108,10 +108,11 @@ export function readForm(form) {
 
 const placesOf = (/** @type {Want} */ want) => [want.remote ? `Remote from ${want.country}` : "", want.cities.length ? `an office in ${want.cities.join(" or ")}${want.office ? `, ${officeWords(want.office)}` : ""}` : ""].filter(Boolean).join(", or ").replace(/^an/, "An");
 
-/** Under this, a first job is still what they look for. Someone with a doctorate, or about to have one, is past that. @param {{ years: number, doctorate?: number | null }} them */
-export const isNew = ({ years, doctorate = null }) => years < 1.5 && doctorate === null;
-/** Years of doctoral research are work, and not every employer counts them, so they are always named. @param {{ years: number, doctorate?: number | null }} them */
+/** Under this, a first job is still what they look for. Someone with a doctorate, or about to have one, is past that. @param {{ years: number | null, doctorate?: number | null }} them */
+export const isNew = ({ years, doctorate = null }) => years !== null && years < 1.5 && doctorate === null;
+/** Years of doctoral research are work, and not every employer counts them, so they are always named. @param {{ years: number | null, doctorate?: number | null }} them */
 export function yearsWords({ years, doctorate = null }) {
+  if (years === null) return `years not given${doctorate === null ? "" : ", and a doctorate"}`;
   const count = (/** @type {number} */ n, /** @type {string} */ what) => `${n} ${n === 1 ? "year" : "years"} of ${what}`;
   if (!doctorate) return `${count(years, "experience")}${doctorate === null ? "" : " and a doctorate"}`;
   if (years === doctorate) return count(years, "doctoral research");
