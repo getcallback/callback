@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { ArrowDown, ArrowUp, Bold, GripVertical, Redo2, Trash2, TriangleAlert, Undo2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { addAfter, getAt, joinWithPrevious, linesOf, moveItem, placeOf, removeItem, setAt, splitBullet } from "@/lib/cv-page/edits.mjs";
 import { SHEETS, paperHtml, plain, runsOf, toHtml, toMarkdown, toggleBold } from "@/lib/cv-page/paper.mjs";
 import type { Cv, CvFile } from "@/lib/cv-page/types";
 import { useMac } from "@/lib/use-mac";
+import { useRouter } from "@/lib/use-router";
 
 /** What changed the CV last: "undo" puts the caret back at the change, the rest leave it alone. */
 export type ChangedBy = "typing" | "undo" | "other";
@@ -23,6 +25,7 @@ body { position: relative; width: var(--sheet); padding: var(--page-margin); ove
 [data-path]:empty::before { content: attr(data-hint); font-weight: 400; color: #5c6662; }
 .award-item:not(:hover):not(:focus-within) .award-org:empty::before { content: ""; }
 [data-fact] { cursor: default; }
+[data-to] { cursor: pointer; }
 [data-fact]:focus-visible { outline: 2px solid #0f5f47; outline-offset: 1px; }
 [data-new] { background: rgb(15 95 71 / 0.16); }
 ::selection { background: #cfe6db; color: #0c2b20; }`;
@@ -125,7 +128,7 @@ export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUnd
   const [zoomed, setZoomed] = useState(false);
   const [active, setActive] = useState<string | null>(null);
   const [hover, setHover] = useState<{ item: string; box: Box } | null>(null);
-  const [tip, setTip] = useState<{ text: string; box: Box } | null>(null);
+  const [tip, setTip] = useState<{ text: string; to?: string; box: Box; /** They clicked it, so it stays while they go to its link. */ stays: boolean } | null>(null);
   const [drag, setDrag] = useState<{ item: string; to: number; y: number } | null>(null);
 
   const sheet = SHEETS[cv.page_format ?? "a4"];
@@ -193,6 +196,7 @@ export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUnd
     }
     for (const el of doc.querySelectorAll<HTMLElement>("[data-fact]")) {
       el.tabIndex = 0;
+      if (el.dataset.to) el.setAttribute("role", "link");
       el.setAttribute("aria-description", el.dataset.fact!);
     }
     setHover(null);
@@ -358,6 +362,8 @@ export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUnd
     if (!el) {
       const item = target.dataset?.item;
       if (item && (event.key === "Backspace" || event.key === "Delete")) { done(); remove(item); }
+      const to = target.closest<HTMLElement>("[data-to]")?.dataset.to;
+      if (to && event.key === "Enter") { done(); router.push(to); }
       return;
     }
     if (event.key === "Escape") return el.blur();
@@ -406,7 +412,8 @@ export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUnd
     if (event.type === "focusin") setActive(el.dataset?.path ?? el.dataset?.item ?? null);
     const over = event.type === "mouseover" || event.type === "focusin";
     const fact = over ? el.closest<HTMLElement>("[data-fact]") : null;
-    setTip(fact && !el.closest("[data-path]") ? { text: fact.dataset.fact!, box: boxOf(fact) } : null);
+    const next = fact && !el.closest("[data-path]") ? { text: fact.dataset.fact!, to: fact.dataset.to, box: boxOf(fact), stays: event.type === "focusin" } : null;
+    setTip((now) => (now?.stays && !event.type.startsWith("focus") ? now : next));
     const item = event.type === "mouseover" ? el.closest<HTMLElement>("[data-item]") : null;
     if (item && !drag) setHover({ item: item.dataset.item!, box: boxOf(item) });
   });
@@ -435,6 +442,7 @@ export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUnd
   const lineWord = (n: number) => (n === 1 ? "1 line" : `${n} lines`);
   const fits = !fit ? "Measuring the page" : fit.over ? (main ? `${lineWord(fit.over)} over ${pages > 1 ? "two pages" : "one page"}. For each job I pick what fits` : `Too long by ${lineWord(fit.over)}`) : fit.fill > 100 ? "Fits on two pages" : "Fits on one page";
   const mac = useMac();
+  const router = useRouter();
   const tools = [
     { name: "Undo", keys: mac ? "⌘Z" : "Ctrl+Z", icon: Undo2, can: canUndo, act: onUndo }, { name: "Redo", keys: mac ? "⇧⌘Z" : "Ctrl+Shift+Z", icon: Redo2, can: canRedo, act: onRedo },
     { name: "Bold", keys: mac ? "⌘B" : "Ctrl+B", icon: Bold, can: Boolean(active && /bullets|description|context|summary/.test(active)), act: bold },
@@ -495,7 +503,7 @@ export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUnd
                   onPointerCancel={() => setDrag(null)}
                 ><GripVertical className="size-4" /></span>
               )}
-              {tip && <span aria-hidden className="absolute z-10 max-w-field rounded-lg bg-ink px-2 py-1 text-xs font-medium text-page" style={{ top: (tip.box.top + tip.box.height) * scale + 4, left: Math.max(4, tip.box.left * scale) }}>{tip.text}</span>}
+              {tip && <span aria-hidden className={cn("absolute z-10 max-w-field rounded-lg bg-ink px-2 py-1 text-xs font-medium text-page", tip.stays && "pointer-events-auto")} style={{ top: (tip.box.top + tip.box.height) * scale + 4, left: Math.max(4, tip.box.left * scale) }} onMouseDown={(event) => event.preventDefault()}>{tip.text}{tip.stays && tip.to && <> <Link href={tip.to} tabIndex={-1} className="inline-flex items-center underline underline-offset-2 finger:min-h-11">Open it</Link></>}</span>}
             </div>
           </div>
         </div>

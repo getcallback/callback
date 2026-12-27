@@ -40,6 +40,7 @@ import { refreshCvs } from './contact.mjs';
 import { findPay } from './pay-range.mjs';
 import { setStatus } from './status.mjs';
 import { writeProfiles } from './profiles.mjs';
+import { stillOld } from './more-on-cvs.mjs';
 import { printAgain } from './questions.mjs';
 import { planFirstDays } from './settle.mjs';
 import { lookBack } from './redflags.mjs';
@@ -111,6 +112,8 @@ async function tracked(n) {
   return { job_id: row.job_id, url: row.url, company: row.company, title: row.title, ...loadKit(n), applied: ['ready', 'looked'].includes(row.stage) ? null : row.applied, gone: row.sent.length, offered: row.stage === 'offer', clash: row.clash, answer_by: row.answer_by, in_hand: row.in_hand, staying: row.staying, asks: payToAsk(loadKit(n), row.row) };
 }
 
+const historyNow = () => readText(path.join(getCallbackRoot(), 'cv.md'));
+
 /** `mine`: the change is my own idea, not theirs. */
 async function cv({ n, job, post, evaluation, cv: made }, step, asked, mine = false) {
   step('Writing the CV');
@@ -119,6 +122,7 @@ async function cv({ n, job, post, evaluation, cv: made }, step, asked, mine = fa
   // A change is made to the CV as it stands, with the user's own edits in it.
   const file = made && path.join(getCallbackRoot(), made.json);
   const before = file ? readText(file) : '';
+  const history = historyNow();
   const now = wish && before ? JSON.parse(before) : null;
   const written = await writeCv({ number: n, job, post, evaluation, step, wish, byThem: Boolean(wish) && !(mine && wish === asked), now, asks: made?.asks, stillWanted: () => !file || readText(file) === before });
   if (!written) return false;
@@ -126,7 +130,9 @@ async function cv({ n, job, post, evaluation, cv: made }, step, asked, mine = fa
   // What was said about a page stands for as long as the page does.
   const same = before && pageText(JSON.parse(before)) === pageText(readJson(path.join(getCallbackRoot(), written.json)));
   saveKit(n, (kit) => ({ cv: { ...written, told: toldAfter(kit.cv?.told ?? [], told, written.asks), ...(same && { review: kit.cv?.review }) } }));
-  if (written.untrue.length) return cv({ n, job, post, evaluation, cv: written }, step);
+  stillOld(history, historyNow()); // and put something right in their history
+  const { cv: kept } = loadKit(n);
+  if (kept.untrue.length) return cv({ n, job, post, evaluation, cv: kept }, step);
   await printAgain(getCallbackRoot()); // they may have told me something about themselves while I wrote it
   await script('engine/sync-pdf-flags.mjs');
   return true;
@@ -162,6 +168,7 @@ async function improve(kit, step, asked = false) {
   const doubts = canAnswer(found);
   if (!doubts.length || (found.advance === 'yes' && !asked)) return void over();
   const { cv: before } = loadKit(n);
+  const history = historyNow();
   const at = ({ json, html, pdf }) => Object.fromEntries(Object.entries({ json, html, pdf }).map(([kind, file]) => [kind, path.join(getCallbackRoot(), file)]));
   const kept = draftFiles();
   try {
@@ -171,8 +178,8 @@ async function improve(kit, step, asked = false) {
     if (after.review) return void over(true); // it came out the same
     const page = readText(at(after).json);
     const again = await review(kit, step);
-    // A line that is not true, or something they told me, is on the new page only.
-    const owed = before.untrue?.length || before.told?.some((said) => !said.done);
+    // A line that is not true, or something they told me or put right, is on the new page only.
+    const owed = before.untrue?.length || before.told?.some((said) => !said.done) || historyNow() !== history;
     if (!mine || owed || !readsWorse(again, found) || readText(at(after).json) !== page) return;
     await publishCv(kept, at(before), { format: readJson(kept.json).page_format });
     saveKit(n, (now) => ({ cv: { ...before, told: now.cv.told, review: { ...found, improving: undefined, kept: true } } }));
@@ -191,11 +198,13 @@ export async function letterWithout(untrue, kit, step) {
 
 async function application({ n, job, post, evaluation, research, letter, answers, cv: made }, step, wish) {
   step('Writing the letter and answers');
+  const history = historyNow();
   const page = made ? pageText(readJson(path.join(getCallbackRoot(), made.json))) : '';
   const { left_out, ...written } = await writeApplication({ job, post, evaluation, research, page, wish, now: wish && letter ? { letter, answers } : null });
   const live = loadKit(n);
   if (wish && letter) keepEdit({ key: `${n}:letter:asked`, what: `a cover letter, written again after they asked: ${wish.replace(/["\s]+/g, ' ').slice(0, 300)}`, company: job.company, before: letter, after: written.letter });
   saveKit(n, { ...written, ...(wish && letter && { letter_before: { ...beforeRewrite(live), left_out } }), ...(live.letter === letter ? {} : { letter: live.letter, letter_doubts: live.letter_doubts }), answers: answeredBefore(fromLastTime(whereFound(keepTyped(written.answers, live.answers, wish && answers), job)), { kit: live, profile: readProfile() }) });
+  stillOld(history, historyNow());
 }
 
 /** After a day the list of open jobs is an old one, and I get it again. */

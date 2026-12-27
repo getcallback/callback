@@ -14,7 +14,7 @@ import type { NewStory } from "@/lib/interviews/types";
 import { typeset } from "@/lib/typeset.mjs";
 import { changeNote, readNotes, setField } from "./notes.mjs";
 import { addBoard, changeSearch, readSearch, switchEntry } from "./search.mjs";
-import type { Copy, DetailKey, Found, Gaps, Known, LearningPlan, Listing, Network, NoteKey, Notes, Outcomes, Proposal, Search, Searched, SearchWas, Sponsor, TalkView, Visa, VisaAnswer } from "./types";
+import type { Copy, DetailKey, Found, Gaps, Known, LearningPlan, Listing, Network, NoteKey, Notes, Old, Outcomes, Proposal, Search, Searched, SearchWas, Sponsor, TalkView, Visa, VisaAnswer } from "./types";
 
 type GrowModule = {
   readGaps(root: string, most: undefined, jobs: AgentJob[]): Gaps; loadPlan(root: string): LearningPlan | null; whatWorked(root: string): Promise<Outcomes | null>;
@@ -48,7 +48,7 @@ export const waiting = () => agent<{
   loadFound(root: string): { entries: { entry: string }[]; stories: NewStory[] }; addFound(more: { entries?: object[]; stories?: NewStory[] }, root: string): void;
   settleFound(settled: { entries?: string[]; stories?: string[]; left?: boolean }, root: string): void;
 }>("found");
-export const moreOnCvs = () => agent<{ noteAdded(lines: string[], root: string): void; cvsToUpdate(root: string): Found["cvs"]; updateCvs(numbers: string[], root: string): string[] }>("more-on-cvs");
+export const moreOnCvs = () => agent<{ noteAdded(lines: string[], root: string): void; cvsToUpdate(root: string): Found["cvs"]; updateCvs(numbers: string[], root: string): string[]; stillOld(before: string, after: string, root: string): Old[]; writeMarked(root: string, only: string[]): void }>("more-on-cvs");
 export async function readFound(): Promise<Found> {
   const [{ viewFound }, { cvsToUpdate }] = await Promise.all([finder(), moreOnCvs()]);
   return { ...viewFound(callbackRoot()), cvs: cvsToUpdate(callbackRoot()) };
@@ -115,7 +115,17 @@ export function saveNote(key: NoteKey, value: string | number | string[]) {
   return { notes: readUser()! };
 }
 
-type ContactModule = { inHistory(cv: string, field: string, value: string): string; onCv(cv: object, field: string, value: string): object; countOutdated(root: string): number };
+type ContactModule = { inHistory(cv: string, field: string, value: string): string; onCv(cv: object, field: string, value: string): object; countOutdated(root: string): number; mayLeave(n: string, root: string): Promise<boolean> };
+const contact = () => agent<ContactModule>("contact");
+/** The last look before a CV leaves: its PDF is printed again when it shows an older detail. False when it still says something that is not true. */
+export const mayLeave = async (n: string) => /^\d{1,6}$/.test(n) && (await contact()).mayLeave(n, callbackRoot());
+
+/** Their history and the CV they approved (null: that one stays as it is), and with them every CV that has not gone out. Says how many are printed again. */
+export async function saveHistory(history: string | null, approved: object | null) {
+  if (history !== null) saveOwn(inRoot("cv.md"), history);
+  if (approved) saveOwn(inRoot("data/cv-approved.json"), JSON.stringify(approved, null, 1));
+  return printAgain();
+}
 
 /** Their country follows the place they live in now, when that names one. When it does not, the country stays, and they see which one I have. */
 async function saveCountry(place: string): Promise<{ is: string; moved: boolean } | null> {
@@ -132,16 +142,14 @@ async function saveCountry(place: string): Promise<{ is: string; moved: boolean 
 export async function saveDetail(key: DetailKey, value: string) {
   const saved = saveNote(key, value);
   const country = key === "location" ? await saveCountry(value) : null;
-  const { inHistory, onCv } = await agent<ContactModule>("contact");
+  const { inHistory, onCv } = await contact();
   const [history, approved] = [readOwn(inRoot("cv.md")), readOwn(inRoot("data/cv-approved.json"))];
-  if (history !== null) saveOwn(inRoot("cv.md"), inHistory(history, key, value));
-  if (approved !== null) saveOwn(inRoot("data/cv-approved.json"), JSON.stringify(onCv(JSON.parse(approved), key, value), null, 1));
-  return { ...saved, country, cvs: await printAgain() };
+  return { ...saved, country, cvs: await saveHistory(history === null ? null : inHistory(history, key, value), approved === null ? null : onCv(JSON.parse(approved), key, value)) };
 }
 
 /** Every CV that has not gone out and shows an older detail of theirs. Says how many. */
-async function printAgain() {
-  const cvs = (await agent<ContactModule>("contact")).countOutdated(callbackRoot());
+export async function printAgain() {
+  const cvs = (await contact()).countOutdated(callbackRoot());
   if (cvs) {
     const { addWork, startWorker } = await work();
     addWork({ kind: "contact", subject: "cvs" }, callbackRoot());

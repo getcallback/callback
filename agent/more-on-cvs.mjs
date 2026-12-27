@@ -1,12 +1,14 @@
-/** CVs that are written and not sent yet, for jobs that ask for what they have just added to their history. One that was sent never changes. */
+/** CVs that are written and not sent yet, after a change to their history: the jobs that ask for what they have just added, and what a page still says the old way. One that was sent never changes. */
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { loadApplications } from './applications.mjs';
 import { plain } from './cv-text.mjs';
-import { flat, inHistory } from './grounding.mjs';
-import { TOPICS } from './grow.mjs';
-import { loadKit, readJson, writeWhole } from './kits.mjs';
+import { flat, inHistory, nameIn, newWording, sentences, sharedWords } from './grounding.mjs';
+import { figures, firstCv, jobPutRight, lost, TOPICS } from './grow.mjs';
+import { loadKit, readJson, saveKit, writeWhole } from './kits.mjs';
+import { readProfile } from './person.mjs';
+import { jobHead, plainLines } from './untrue.mjs';
 import { addWork, startWorker, WorkBusyError } from './work.mjs';
 
 /** What each of these CVs could still say, by the number of its application. */
@@ -37,6 +39,9 @@ export function cvsToUpdate(root = getCallbackRoot()) {
   return waiting(root).filter(({ n }) => more[n]?.length).map(({ n, company, title }) => ({ n, company, title, lines: more[n].length }));
 }
 
+/** Write the ones again that say something of them that is not true. `only`: the numbers of these applications. */
+export const writeMarked = (root = getCallbackRoot(), only = null) => { for (const { n, untrue, job_id: subject, company } of loadApplications(root)) if (untrue === 'stopped' && subject && (!only || only.includes(n))) addWork({ kind: 'cv', subject, label: `${company}: CV`, input: { untrue: true } }, root); };
+
 /** Write these again with the new lines, from the page as it stands. With no numbers, leave all of them as they are. @returns the companies whose CV I am still on, which have to wait */
 export function updateCvs(numbers, root = getCallbackRoot(), start = startWorker) {
   const more = readJson(FILE(root)) ?? {};
@@ -55,4 +60,59 @@ export function updateCvs(numbers, root = getCallbackRoot(), start = startWorker
   writeWhole(FILE(root), JSON.stringify(numbers.length ? more : {}, null, 1));
   if (numbers.length) start(root);
   return busy;
+}
+
+const bare = (line) => plain(line).replace(/^(?:[-*+•]|#{1,6})\s+/, '');
+const alike = (line, old) => sharedWords(line, old) >= Math.min(2, sharedWords(old, old));
+/** The lines that lost a figure or a name between two versions of their history, or that are gone. `to`: what stands there now, or null. */
+function putRight(before, after) {
+  const [had, has] = [before, after].map((cv) => cv.split('\n').map(bare).filter(Boolean));
+  const [gone, came] = [had.filter((line) => !has.includes(line)), has.filter((line) => !had.includes(line))];
+  return gone.map((old, i) => {
+    const to = (gone.length === came.length ? came[i] : came.toSorted((a, b) => sharedWords(b, old) - sharedWords(a, old)).find((line) => alike(line, old))) ?? null;
+    return { old, to, gone: lost(old, came.join('\n')), has };
+  }).filter(({ to, gone }) => !to || gone.length);
+}
+const holds = (line, one) => (/^\d/.test(one) ? figures(line).includes(one) : nameIn(one).test(line));
+/** Not when another line of their history has the same figure and is closer to it: "from 11 seconds to 3" is not "from 14% to 3%". `any`: also a figure from before an earlier correction. */
+const saysOld = (line, { old, to, gone, has }, any) => alike(line, old) && ([...gone, ...(any ? figures(line) : [])].some((one) => holds(line, one) && !has.some((other) => holds(other, one) && sharedWords(line, other) >= sharedWords(line, old)))
+  || (!to && !newWording([line], [old], 0).length && newWording([line], has, 0).length > 0));
+
+/** A line with the new figures, when their own line changed in nothing else. If not, it is that line as it stands now. */
+function inNewWords(line, change) {
+  const { old, to } = change;
+  const shape = (words) => flat(words).replace(/\d[\d.,]*/g, '#');
+  if (!to || shape(old) !== shape(to)) return to;
+  const now = new Map(figures(old).map((n, i) => [n, figures(to)[i]]));
+  const next = line.replace(/\d(?:[\d.,]*\d)?/g, (n) => now.get(n.replaceAll(',', '')) ?? n);
+  return saysOld(next, change, true) ? to : next;
+}
+
+/**
+ * They put something right in their history. What still says it the old way: a line of what they do best, a CV that is not sent, and its letter and answers.
+ * Such a CV is marked (`untrue`), so it goes on no form until it is written again. Asked twice, it finds the same.
+ * @param {string} before cv.md as it was @param {string} after as it is now
+ * @returns {{ n: string | null, job: string | null, company: string | null, line: string, now: string | null }[]} `n`: the application, or null for what they do best. `now`: what is true
+ */
+export function stillOld(before, after, root = getCallbackRoot()) {
+  const changes = putRight(before, after);
+  const [from, to] = jobPutRight(firstCv(before)?.experience, firstCv(after)?.experience ?? []) ?? [];
+  const renamed = from && jobHead(from) !== jobHead(to);
+  if (!changes.length && !renamed) return [];
+  const found = (lines, instead, any) => lines.flatMap((line) => { const change = changes.find((one) => saysOld(line, one, any)); return change ? [{ line, now: instead(line, change) }] : []; });
+  const best = found(readProfile(root).narrative?.superpowers ?? [], inNewWords, true).map((one) => ({ n: null, job: null, company: null, ...one }));
+  return [...best, ...loadApplications(root).filter(({ stage }) => NOT_SENT.test(stage)).flatMap(({ n, job_id: job, company }) => {
+    const kit = loadKit(n, root);
+    const cv = kit?.cv?.json && readJson(path.join(root, kit.cv.json));
+    if (!cv?.experience) return [];
+    const words = [...plainLines(cv), ...(cv.skills ?? []).map(({ items }) => items), kit.letter ?? '', ...(kit.answers ?? []).filter((q) => !q.from_you).map((q) => q.answer ?? '')].flatMap(sentences);
+    const marks = [...(renamed && cv.experience.some((one) => jobHead(one) === jobHead(from)) ? [{ line: jobHead(from), now: jobHead(to) }] : []), ...found([...new Set(words)], (_, change) => change.to)];
+    // Put right a second time, or taken back, before that CV was written again.
+    const again = ({ instead }) => instead && changes.find(({ old, to }) => old === instead || to === instead);
+    const marked = (kit.cv.untrue ?? []).filter(({ line }) => !marks.some((mark) => mark.line === line));
+    marks.push(...marked.filter(again).map((mark) => ({ line: mark.line, now: again(mark).to })).filter(({ line, now }) => lost(line, now ?? '').length));
+    const untrue = [...marked.filter((mark) => !again(mark)), ...marks.map(({ line, now }) => ({ line, instead: now }))];
+    if (JSON.stringify(untrue) !== JSON.stringify(kit.cv.untrue ?? [])) saveKit(n, (now) => ({ cv: { ...now.cv, untrue } }), root);
+    return marks.map((mark) => ({ n, job, company, ...mark }));
+  })];
 }

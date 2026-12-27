@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { afterEdit, firstCv } from '../../agent/grow.mjs';
-import { saveKit } from '../../agent/kits.mjs';
-import { cvsToUpdate, noteAdded, updateCvs } from '../../agent/more-on-cvs.mjs';
+import { loadKit, saveKit } from '../../agent/kits.mjs';
+import { cvsToUpdate, noteAdded, stillOld, updateCvs, writeMarked } from '../../agent/more-on-cvs.mjs';
 import { listWork } from '../../agent/work.mjs';
 
 const root = mkdtempSync(path.join(tmpdir(), 'callback-more-'));
@@ -73,4 +73,35 @@ test('a company, a title or a date is put right in one place, and the page keeps
   assert.deepEqual(job(afterEdit(page, CV, other).page), job(page), 'another job in its place is not this one put right');
   const described = { ...page, projects: page.projects.map((project) => ({ ...project, description: 'In my words' })) };
   assert.deepEqual(afterEdit(described, CV, CV.replace('**Kite** (Side Project)', '**Kite** (2024)')).page.projects[0], { name: 'Kite', badge: '2024', description: 'In my words' });
+});
+
+test('a number they put right is found wherever I still say the old one, and such a CV waits to be written again', () => {
+  mkdirSync(path.join(root, 'config'), { recursive: true });
+  const line = (n) => `Taught physics to ${n} pupils a year, aged 11 to 18`;
+  writeFileSync(path.join(root, 'config', 'profile.yml'), JSON.stringify({ narrative: { superpowers: [`${line(150)}.`, 'Ran 150 miles for charity'] } }));
+  const own = (n) => CV.replace('- Moved training to a pipeline', `- Moved training to a pipeline\n- ${line(n)}`);
+  const says = (i, ...bullets) => writeFileSync(path.join(root, 'output', `${i}.json`), JSON.stringify({ experience: [{ company: 'Fernway', role: 'Engineer', bullets }], skills: [] }));
+  says(0, 'Taught physics to **150** pupils', 'Moved training to a pipeline');
+  says(1, line(150)); // sent
+  says(2, 'Moved training to a pipeline');
+  says(3, 'Moved training to a pipeline');
+  saveKit(4, { letter: 'Hello. I taught physics to 150 pupils.', answers: [{ question: 'Pupils?', answer: line(150), from_you: true }] }, root);
+  const marks = () => [1, 2, 3, 4].map((n) => (loadKit(n, root).cv.untrue ?? []).map((one) => [one.line, one.instead]));
+  const at = (old) => old.map(({ company, line: words, now }) => [company, words, now]);
+  const found = [[null, `${line(150)}.`, `${line(180)}.`], ['Northwind', 'Taught physics to 150 pupils', line(180)], ['Oakline', 'I taught physics to 150 pupils.', line(180)]];
+  assert.deepEqual(at(stillOld(own(150), own(180), root)), found);
+  const marked = [[['Taught physics to 150 pupils', line(180)]], [], [], [['I taught physics to 150 pupils.', line(180)]]];
+  assert.deepEqual(marks(), marked, 'what they sent stays, and so does a CV that never said it');
+  assert.deepEqual([at(stillOld(own(150), own(180), root)), marks()], [found, marked], 'asked twice, it finds the same');
+  for (let i = 0; i < 2; i += 1) assert.deepEqual(at(stillOld(own(180), own(190), root)), found.map(([company, words, now]) => [company, words, now.replace('180', '190')]).map(([company, words, now]) => [company, words, company ? now : line(190)]), 'put right a second time before I wrote it again');
+  assert.deepEqual(marks()[0], [['Taught physics to 150 pupils', line(190)]]);
+  const before = listWork(root).length;
+  writeMarked(root, ['1', '2']);
+  assert.deepEqual(listWork(root).slice(before).map(({ kind, label, input }) => [kind, label, input]), [], 'the CV that is on its way already is asked for once');
+  stillOld(own(190), own(150), root);
+  assert.deepEqual(marks(), [[], [], [], []], 'taken back');
+  assert.deepEqual(at(stillOld(own(150), CV, root)).map(([company, , now]) => [company, now]), [[null, null], ['Northwind', null], ['Oakline', null]], 'a line they took out of their history');
+  assert.deepEqual(stillOld(CV, CV.replace('2022 - 2023', '2021 - 2023'), root), [], 'a date is printed again, and no words change');
+  says(2, 'Moved training to a pipeline');
+  assert.deepEqual(at(stillOld(CV, CV.replace('### Fernway', '### Fernway Labs'), root)).filter(([company]) => company === 'Kitebird'), [['Kitebird', 'Engineer, Fernway', 'Engineer, Fernway Labs']]);
 });

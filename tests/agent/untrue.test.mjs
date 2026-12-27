@@ -13,7 +13,7 @@ const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { history } = await import('../../agent/person.mjs');
 const { answerQuestion, openQuestions, questionsNow, takeBack } = await import('../../agent/questions.mjs');
 const { today } = await import('../../agent/today.mjs');
-const { deniedClaim, deniedWords, says, untrueLines, untrueOn, withoutThem } = await import('../../agent/untrue.mjs');
+const { deniedClaim, deniedWords, markAgain, says, untrueLines, untrueOn, withoutThem } = await import('../../agent/untrue.mjs');
 const { listWork } = await import('../../agent/work.mjs');
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -109,4 +109,15 @@ test('a line on two CVs is one question, and two long lines that start alike are
 test('a longer sentence is another claim', () => {
   assert.equal(says(page(LED), LED), true);
   assert.equal(says(page('Led the move of search to a new index with no downtime for one team.'), LED), false);
+});
+
+test('a line that is not true stays marked until it is off the page and out of the letter', async () => {
+  const [n] = await twoReady('Taught 150 pupils.');
+  const marks = () => { markAgain(n, root); return loadKit(n, root).cv.untrue.map(({ line }) => line); };
+  saveKit(n, { cv: { ...loadKit(n, root).cv, untrue: [{ line: 'Taught 150 pupils.', instead: 'Taught 180 pupils' }] }, letter: 'I taught 150 pupils.' }, root);
+  assert.deepEqual(marks(), ['Taught 150 pupils.'], 'they changed another line by hand');
+  writeFileSync(file(n), JSON.stringify(page('Taught 180 pupils.')));
+  assert.deepEqual(marks(), ['Taught 150 pupils.'], 'the letter still says it');
+  saveKit(n, { letter: 'I taught 180 pupils.' }, root);
+  assert.deepEqual(marks(), []);
 });

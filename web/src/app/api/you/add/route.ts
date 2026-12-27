@@ -3,7 +3,7 @@ import { work } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { readJsonObject } from "@/lib/json-body";
 import { readGiven } from "@/lib/you/document";
-import { finder, grow, inRoot, moreOnCvs, readOwn, saveOwn, talk, waiting } from "@/lib/you/server";
+import { finder, grow, inRoot, moreOnCvs, readOwn, saveHistory, talk, waiting } from "@/lib/you/server";
 import type { Proposal } from "@/lib/you/types";
 
 export const runtime = "nodejs";
@@ -65,8 +65,7 @@ export async function PUT(req: Request) {
   } catch (err) {
     return no((err as Error).message, 409);
   }
-  if (cv !== before) saveOwn(inRoot("cv.md"), cv);
-  if (added.length) saveOwn(inRoot("data/cv-approved.json"), JSON.stringify(page, null, 1));
+  if (cv !== before) await saveHistory(cv, added.length ? page : null);
   if (body?.talk === true) (await talk()).settleLines(callbackRoot());
   if (found) (await waiting()).settleFound({ entries: found }, callbackRoot());
   const { noteAdded, cvsToUpdate } = await moreOnCvs();

@@ -347,7 +347,13 @@ test('every kind of question can be answered and taken back, and changes the rea
     const [was] = page.experience[0].bullets.filter((line) => line.includes('14% to 3%') && cv.includes(`\n- ${line}\n`));
     const as = (share) => was.replace('14% to 3%', `14% to ${share}`);
     const said = () => told(root).answers.filter(({ kind }) => kind === 'right');
+    const [{ n }] = (await now()).applications.filter(({ stage, after }) => stage === 'ready' && !after);
+    const { cv: made } = loadKit(n, root);
+    writeFileSync(path.join(root, 'output/says.json'), JSON.stringify(page));
+    saveKit(n, { cv: { ...made, json: 'output/says.json', untrue: [] } }, root);
     await putRight({ start: '- ', was, now: as('5%') }, root);
+    assert.deepEqual(loadKit(n, root).cv.untrue.map(({ line, instead }) => [line, instead]), [[was, as('5%')].map((line) => line.replaceAll('**', ''))], 'a CV that waits goes on no form with the old number');
+    saveKit(n, { cv: made }, root);
     assert.equal(file('cv.md'), cv.replace(was, as('5%')), 'only that line changes, and its bold words stay');
     assert.ok(bullets().includes(as('5%')), 'the CV that others start from follows');
     await putRight({ start: '- ', was: as('5%'), now: as('4%') }, root);

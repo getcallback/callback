@@ -27,6 +27,7 @@ import { flat } from './grounding.mjs';
 import { habitsFound, limitsFound, passPatterns, plain as plainRule, teach, waysOf } from './habits.mjs';
 import { asOneStep, allKits, isUnsaved, loadKit, readJson, readText, sameQuestion, saveKit, scamFrom, takes, writeWhole } from './kits.mjs';
 import { lastChanges } from './jobs.mjs';
+import { stillOld, writeMarked } from './more-on-cvs.mjs';
 import { reasonsFor, stageReached } from './outcome.mjs';
 import { install, lastLook, schedule, uninstall } from './morning.mjs';
 import { backToSent, firstName, oneOf, placesAsked, waitingAsks } from './network.mjs';
@@ -284,10 +285,10 @@ const KINDS = {
         choices: [], words: { label: 'From when to when, such as “Jul 2020 - Jul 2022”', type: 'text' }, otherwise: 'I cannot write a CV for you.', done: { other: 'It is on your CV now.' }, to: { company, role },
       }));
     },
-    keep(job, { value }, root) {
+    async keep(job, { value }, root) {
       const dates = value.trim();
       if (!isDates(dates)) throw new Error('I cannot read dates in that. Write it like “Jul 2020 - Jul 2022”.');
-      setDates(root, job, dates);
+      await setDates(root, job, dates);
       return { dates };
     },
     back: (job, { dates }, root) => setDates(root, job, '', dates),
@@ -314,12 +315,12 @@ const KINDS = {
       const dates = month ? endedIn(was, value) : null;
       if (month && !dates) throw new Error('Write the month and the year, such as October 2026. It cannot be before you began there, or still to come.');
       setProfile(root, 'cover_letter', { left_company: value !== 'still' && job.company });
-      if (dates) await setEnd(root, job, dates, was);
+      if (dates) await setDates(root, job, dates, was);
       return { dates, left_company };
     },
     async back({ was, ...job }, { dates, left_company }, root) {
       setProfile(root, 'cover_letter', { left_company });
-      if (dates) await setEnd(root, job, was, dates);
+      if (dates) await setDates(root, job, was, dates);
     },
   },
   /** Most forms ask for it, and I leave it out of what a form asks them, because I fill it in from what I know. */
@@ -367,7 +368,7 @@ const KINDS = {
       if (fact) addFact(root, fact);
       onCvs(root, line, (cv) => ({ new_wording: (cv.new_wording ?? []).filter((other) => other !== line), ...(value !== 'yes' && { untrue: [...(cv.untrue ?? []), { line, instead: words || null }] }) }));
       // A CV being written now is checked against what they said before it is saved, so only the rest are asked for.
-      for (const a of loadApplications(root)) if (a.untrue === 'stopped' && a.job_id) addWork({ kind: 'cv', subject: a.job_id, label: `${a.company}: CV`, input: { untrue: true } }, root);
+      writeMarked(root);
       return { fact };
     },
     back({ line }, { fact }, root) {
@@ -523,7 +524,7 @@ const KINDS = {
     },
     async back({ n, key, job }, { set, was, dates, before }, root) {
       if (key === 'ended' && dates) {
-        await setEnd(root, job, job.dates, dates);
+        await setDates(root, job, job.dates, dates);
         setProfile(root, 'cover_letter', before);
       }
       if (set) saveSettle(n, { [key]: was }, root);
@@ -725,14 +726,14 @@ const KINDS = {
   right: {
     weight: 0,
     from: () => [],
-    keep({ start, was, now }, { value }, root) {
+    async keep({ start, was, now }, { value }, root) {
       // As it is on the page, with its bold words, until they change it here.
       const line = `${start}${now.replaceAll('**', '') === value ? now : value}`;
-      if (!changeLine(root, `${start}${was}`, line)) throw new Error('That line is not in your history any more. Open Your work to see what it says now.');
+      if (!await changeLine(root, `${start}${was}`, line)) throw new Error('That line is not in your history any more. Open Your work to see what it says now.');
       return { line };
     },
     // What they have changed in that line since is theirs, and stays.
-    back: ({ start, was }, { line }, root) => { changeLine(root, line, `${start}${was}`); },
+    back: ({ start, was }, { line }, root) => changeLine(root, line, `${start}${was}`),
   },
   /** What they said in their own words when we met. It stands in their files word for word, so changing it is changing it there. */
   met: {
@@ -1025,14 +1026,11 @@ export async function printAgain(root) {
   if (countOutdated(root)) addWork({ kind: 'contact', subject: 'cvs' }, root);
 }
 /** In their history and on the CV that every other one starts from. `was`: the dates they replace. */
-function setDates(root, job, dates, was = '') {
+async function setDates(root, job, dates, was = '') {
   const [cv, approved] = [path.join(root, 'cv.md'), path.join(root, 'data', 'cv-approved.json')];
   writeWhole(cv, datedJob(readText(cv), job, dates, was));
   const json = readJson(approved);
   writeWhole(approved, JSON.stringify({ ...json, experience: json.experience.map((other) => (other.company === job.company && other.role === job.role && ((other.dates ?? '') === was || (goesOn(was) && goesOn(other.dates))) ? { ...other, dates } : other)) }, null, 1));
-}
-async function setEnd(root, job, dates, was) {
-  setDates(root, job, dates, was);
   await printAgain(root);
 }
 /** The job they left ends on the CV, written like its start, and its notice is no longer theirs to give. */
@@ -1041,12 +1039,12 @@ async function endJob(root, job, day, notice) {
   const month = /\p{L}{4,}/u.test(from) ? 'long' : /\p{L}/u.test(from) ? 'short' : undefined;
   const dates = `${from} - ${new Date(`${day}T00:00`).toLocaleDateString('en-US', { month, year: 'numeric' })}`;
   const { notice_period_days = '', start_from = '' } = readProfile(root).cover_letter ?? {};
-  await setEnd(root, job, dates, job.dates);
+  await setDates(root, job, dates, job.dates);
   setProfile(root, 'cover_letter', { notice_period_days: notice ?? '', start_from: '' });
   return { dates, before: { notice_period_days, start_from } };
 }
-/** One line of their history, in other words. The CV that every other one starts from follows. False when the line is not there. */
-function changeLine(root, from, to) {
+/** One line of their history, in other words. The CV that every other one starts from follows, and one that is not sent goes on no form with the old words. False when the line is not there. */
+async function changeLine(root, from, to) {
   const [cv, approved] = [path.join(root, 'cv.md'), path.join(root, 'data', 'cv-approved.json')];
   const was = readText(cv);
   const now = changeHistory(was, from, to);
@@ -1054,6 +1052,8 @@ function changeLine(root, from, to) {
   const page = readJson(approved);
   writeWhole(cv, now);
   if (page) writeWhole(approved, JSON.stringify(afterEdit(page, was, now).page, null, 1));
+  stillOld(was, now, root);
+  await printAgain(root);
   return true;
 }
 function setClient(name, client, root) {

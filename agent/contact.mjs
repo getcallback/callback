@@ -39,36 +39,45 @@ export function onCv(cv, field, value) {
   return { ...cv, candidate };
 }
 
-/** By when it began too: someone can come back to the same job. */
-const sameJob = (a, b) => a.company === b.company && a.role === b.role && JSON.stringify(parseExperienceStart(a.dates)) === JSON.stringify(parseExperienceStart(b.dates));
+const began = ({ dates }) => JSON.stringify(parseExperienceStart(dates));
+/** This job of a page as the approved CV has it. By when it began too: someone can come back to the same job. With one job of that name on both, a start they put right is still that job. */
+function sameJob(job, page, approved) {
+  const [mine, theirs] = [page, approved].map((jobs) => jobs.filter((one) => one.company === job.company && one.role === job.role));
+  return theirs.find((one) => began(one) === began(job)) ?? (mine.length === 1 && theirs.length === 1 ? theirs[0] : job);
+}
 
-/** A CV with their details and the dates of their jobs as they are on the approved one, and what they told me about working where the job of this `study` is. */
+/** A CV with their details, and the place and the dates of their jobs and studies, as they are on the approved one, and what they told me about working where the job of this `study` is. */
 export function withDetails(cv, approved, study, root) {
   const kept = Object.fromEntries(Object.entries(cv.candidate).filter(([field]) => !SHOWN.includes(field)));
   const details = Object.fromEntries(FIELDS.filter((field) => approved.candidate[field] !== undefined).map((field) => [field, approved.candidate[field]]));
   const { line: permit } = permitWords(study?.where, readProfile(root).location);
-  const experience = cv.experience?.map((job) => ({ ...job, dates: approved.experience.find((one) => sameJob(one, job))?.dates ?? job.dates }));
-  return { ...cv, candidate: { ...kept, ...details, ...(permit && { permit }) }, experience };
+  const experience = cv.experience?.map((job) => { const { dates, location } = sameJob(job, cv.experience, approved.experience); return { ...job, dates: dates || job.dates, ...(location !== undefined && { location }) }; });
+  const education = cv.education?.map((one) => ({ ...one, year: approved.education?.find(({ title, org }) => title === one.title && org === one.org)?.year || one.year }));
+  return { ...cv, candidate: { ...kept, ...details, ...(permit && { permit }) }, experience, ...(education && { education }) };
 }
 
-const detailsOf = ({ candidate, experience }) => JSON.stringify([SHOWN.map((field) => candidate[field] || null), experience?.map(({ dates }) => dates)]);
+const detailsOf = ({ candidate, experience = [], education = [] }) => [...SHOWN.map((field) => candidate[field]), ...experience.flatMap(({ dates, location }) => [dates, location]), ...education.map(({ year }) => year)].map((one) => one || null);
 
-/** Every CV that still shows older details, and every letter whose words about their permit are no longer true. One already sent stays as the employer has it. */
-function outdated(root) {
+/** Every CV that still shows older details, and every letter whose words about their permit are no longer true. One already sent stays as the employer has it. `only`: the number of one application. */
+function outdated(root, only = null) {
   const file = (name) => path.join(root, name);
   const [json, html, pdf] = ['data/cv-approved.json', 'output/approved-cv.html', 'output/approved-cv.pdf'].map(file);
   const approved = approvedCv(root);
   if (!approved) return [];
   const { location } = readProfile(root);
-  const first = existsSync(pdf) && statSync(json).mtimeMs > statSync(pdf).mtimeMs ? [{ files: { json, html, pdf }, cv: approved, name: 'Your main CV', most: pagesFor(null) }] : [];
-  return [...first, ...loadApplications(root).filter((entry) => entry.stage === 'ready' || entry.stage === 'looked').flatMap((entry) => {
+  const first = !only && existsSync(pdf) && statSync(json).mtimeMs > statSync(pdf).mtimeMs ? [{ files: { json, html, pdf }, cv: approved, name: 'Your main CV', most: pagesFor(null) }] : [];
+  return [...first, ...loadApplications(root).filter((entry) => (!only || entry.n === only) && (entry.stage === 'ready' || entry.stage === 'looked')).flatMap((entry) => {
     const { cv: made, evaluation, letter_permit: said } = loadKit(entry.n, root) ?? {};
     const { line } = permitWords(evaluation?.where, location);
     const letter = Boolean(said) && said !== line && { n: entry.n, line };
-    const cv = made?.json && readJson(file(made.json));
+    // One that says something untrue is kept off every form, and gets these details when it is written again.
+    const cv = made?.json && !made.untrue?.length && readJson(file(made.json));
     const now = cv && withDetails(cv, approved, evaluation, root);
-    const old = cv && detailsOf(cv) !== detailsOf(now);
-    return !old && !letter ? [] : [{ letter, ...(old && { files: { json: file(made.json), html: file(made.html), pdf: file(made.pdf) }, cv: now, name: `Your CV for ${entry.company}`, most: pagesFor(made) }) }];
+    const is = now ? detailsOf(now) : [];
+    const pairs = (cv ? detailsOf(cv) : []).map((was, i) => [was, is[i]]).filter((both) => new Set(both.map((one) => JSON.stringify(one))).size > 1);
+    const untrue = pairs.filter(([was]) => was).map((both) => { const [line, instead] = both.map((one) => one?.display ?? one?.url ?? one); return { line, instead }; });
+    const old = pairs.length > 0;
+    return !old && !letter ? [] : [{ n: entry.n, letter, ...(old && { files: { json: file(made.json), html: file(made.html), pdf: file(made.pdf) }, cv: now, untrue, name: `Your CV for ${entry.company}`, most: pagesFor(made) }) }];
   })];
 }
 
@@ -77,12 +86,12 @@ const lettersWith = (line) => ({ letter, letter_permit: was, letter_before: befo
 
 export const countOutdated = (root = getCallbackRoot()) => outdated(root).length;
 
-/** Print them again with the details as they are now. Changes made while this runs are picked up too. */
-export async function refreshCvs(step, root = getCallbackRoot()) {
+/** Print them again with the details as they are now. Changes made while this runs are picked up too. One that cannot be printed again is marked, so the old page goes on no form. */
+export async function refreshCvs(step, root = getCallbackRoot(), only = null) {
   const failed = new Map();
   let done = 0;
-  for (let next; (next = outdated(root).filter(({ files, letter }) => letter || !failed.has(files.json))).length;) {
-    const [{ files, cv, name, most, letter }] = next;
+  for (let next; (next = outdated(root, only).filter(({ files, letter }) => letter || !failed.has(files.json))).length;) {
+    const [{ n, files, cv, name, most, letter, untrue }] = next;
     step(`Putting your new details on your CVs, ${next.length} to go`);
     // First, and whether or not the page still fits: what the letter says of it is no longer true.
     if (letter) saveKit(letter.n, lettersWith(letter.line), root);
@@ -91,6 +100,7 @@ export async function refreshCvs(step, root = getCallbackRoot()) {
     const draft = draftFiles(root);
     try {
       const { wrong, needs } = await buildCv(cv, draft, most);
+      if (wrong && n) saveKit(n, (kit) => ({ cv: { ...kit.cv, untrue } }), root);
       if (wrong) failed.set(files.json, needs ?? (/pages; the allowed maximum/.test(wrong) ? `${name} no longer fits with your new details. Open it, take a line out and save it.` : `${name} did not pass my checks with your new details. Open it, change a line and save it, and I say what is wrong.`));
       // Someone who edited this CV in the meantime keeps their edit, and it is printed on the next turn.
       else if (readFileSync(files.json, 'utf8') === before) await publishCv(draft, files, { root, format: cv.page_format });
@@ -101,4 +111,10 @@ export async function refreshCvs(step, root = getCallbackRoot()) {
   }
   if (failed.size) throw new Error([...new Set(failed.values())].join(' '));
   return { cvs: done };
+}
+
+/** The last look before the CV of an application leaves: is what its PDF says of them true today? It is printed again first when it has to be. */
+export async function mayLeave(n, root = getCallbackRoot()) {
+  await refreshCvs(() => {}, root, String(Number(n))).catch((err) => console.error(`The CV of ${n} was not printed again:`, err));
+  return !outdated(root, String(Number(n))).some(({ untrue }) => untrue?.length) && !loadKit(n, root)?.cv?.untrue?.length;
 }

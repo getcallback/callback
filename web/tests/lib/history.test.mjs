@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { changeHistory, readHistory } from "../../src/lib/you/history.mjs";
+import { changeHistory, findJob, readHistory } from "../../src/lib/you/history.mjs";
 
 const CV = `# CV -- Mira Example
 
@@ -58,4 +58,13 @@ test("a change touches one thing, and the rest of the file stays to the letter",
   assert.equal(changeHistory(CV, "- **Gone** -- x", "- y"), null, "somebody changed it meanwhile");
   assert.equal(changeHistory(`${CV}- twice\n- twice\n`, "- twice", "- once"), null);
   assert.equal(changeHistory(CV, " ", "- y"), null);
+});
+
+test("the job of a CV is found in the history, also when its date is an older one", () => {
+  const twice = CV.replace("### Fernway -- Pune\n\n**Intern**\n2022 - 2023", "### Northwind -- Pune\n\n**Engineer**\n2022 - 2023");
+  const find = (cv, job) => findJob(readHistory(cv), job)?.text.split("\n").slice(2, 4).join(" ");
+  assert.equal(find(twice, { company: "Northwind", title: "Engineer", dates: "2022 - 2023" }), "**Engineer** 2022 - 2023");
+  assert.equal(find(CV, { company: "Fernway", title: "Intern", dates: "2021 - 2023" }), "**Intern** 2022 - 2023");
+  assert.equal(findJob(readHistory(CV), {}), null);
+  assert.equal(findJob(readHistory(CV), { company: "Oakline", title: "Engineer", dates: "" }), null);
 });

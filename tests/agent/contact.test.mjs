@@ -7,7 +7,7 @@ import test from 'node:test';
 const root = mkdtempSync(path.join(tmpdir(), 'contact-'));
 process.env.CALLBACK_ROOT = root;
 test.after(() => rmSync(root, { recursive: true, force: true }));
-const { countOutdated, inHistory, onCv, refreshCvs } = await import('../../agent/contact.mjs');
+const { countOutdated, inHistory, mayLeave, onCv, refreshCvs } = await import('../../agent/contact.mjs');
 const { makeDemo } = await import('../../agent/demo.mjs');
 const { loadApplications } = await import('../../agent/applications.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
@@ -82,4 +82,31 @@ test('an answer about a work permit reaches every CV and letter that has not gon
   assert.deepEqual(listWork(root).filter(({ kind }) => kind === 'contact').map(({ status }) => status), ['queued']);
   const [made] = await write('Why us?', 'I built it.');
   assert.deepEqual([made.letter, made.letter_permit], [`I built it.\n\n${said}`, 'May work in Germany without a sponsor']);
+});
+
+test('a date put right is on every CV that has not gone out, and one that cannot be printed again goes on no form', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const [waits, gone] = ['looked', 'applied'].map((at) => loadApplications(root).find(({ stage, after }) => stage === at && !after).n);
+  const file = (name) => path.join(root, name);
+  const main = JSON.parse(readFileSync(file('data/cv-approved.json'), 'utf8'));
+  const [job] = main.experience;
+  for (const n of [waits, gone]) {
+    writeFileSync(file(`output/${n}.json`), JSON.stringify(main));
+    saveKit(n, (kit) => ({ cv: { ...kit.cv, json: `output/${n}.json`, html: `output/${n}.html`, pdf: `output/${n}.pdf`, untrue: [] } }), root);
+  }
+  const dates = (n) => JSON.parse(readFileSync(file(`output/${n}.json`), 'utf8')).experience[0].dates;
+  const own = readFileSync(file('cv.md'), 'utf8');
+  const putRight = (to) => {
+    writeFileSync(file('cv.md'), own.replace(`**${job.role}**\n${job.dates}`, `**${job.role}**\n${to}`));
+    writeFileSync(file('data/cv-approved.json'), JSON.stringify({ ...main, experience: [{ ...job, dates: to }, ...main.experience.slice(1)] }));
+  };
+  putRight('Feb 2015 - Present');
+  assert.equal(await mayLeave(waits, root), true);
+  assert.deepEqual([dates(waits), dates(gone)], ['Feb 2015 - Present', job.dates], 'a start put right is still that job, and what was sent stays');
+  assert.match(readFileSync(file(`output/${waits}.html`), 'utf8'), /Feb 2015/);
+
+  writeFileSync(file(`output/${waits}.json`), JSON.stringify({ ...main, experience: [{ ...job, dates: 'Feb 2015 - Present', bullets: Array(90).fill(job.bullets[0]) }] }));
+  putRight('Mar 2015 - Present');
+  assert.equal(await mayLeave(waits, root), false);
+  assert.deepEqual(loadKit(waits, root).cv.untrue, [{ line: 'Feb 2015 - Present', instead: 'Mar 2015 - Present' }]);
 });

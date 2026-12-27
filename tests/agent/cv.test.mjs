@@ -414,6 +414,19 @@ test('after the last try a line I cannot prove comes off the page, and without a
   assert.deepEqual([plead.page.includes(plea), plead.page.includes('downtime'), plead.left], [false, true, []]);
   assert.doesNotMatch((await said(draft('Built the visa sponsorship portal for 300 employers'))).heard[0] ?? '', /own permit/);
   assert.doesNotMatch((await said(draft(plea), { wish: 'Say on it that I need visa sponsorship' })).heard[0] ?? '', /own permit/);
+  let heard;
+  await writeCv({ number: '7', job: { title: 'Engineer', company: 'Lumen Labs' }, post: 'Search', evaluation: {}, stillWanted: () => false, ask: async ({ check }) => { heard = await check({ ...draft('x'), experience: [], asks: [] }, 0); } });
+  assert.match(heard, /none of their jobs/, 'a page without one of their jobs is no CV');
+  // The summary of their history is left out of most pages, and they read that, and can ask for it.
+  assert.deepEqual(made.left_out.filter(({ what }) => what === 'Your summary'), []);
+  const own = readFileSync(path.join(root, 'cv.md'), 'utf8');
+  writeFileSync(path.join(root, 'cv.md'), own.replace('## Work Experience', '## Summary\n\nResearch assistant who built the search. I explain hard things in plain words.\n\n## Work Experience'));
+  const fine = { ...draft(lines[1]), experience: roles.map((job) => ({ job: `${job.role}, ${job.company}`, bullets: job.bullets })) };
+  assert.match((await write(fine)).left_out[0].why, /Ask for it back/);
+  assert.deepEqual((await write({ ...fine, summary: 'Research assistant who built the search that 200 people use every day.' })).left_out, []);
+  const offered = async (more) => { let schema; await writeCv({ number: '7', job: { title: 'Research Assistant', company: 'Lumen Labs' }, post: 'Search', evaluation: {}, stillWanted: () => false, ask: async (asked) => { schema = asked.schema; await asked.check(fine, 4); }, ...more }); return 'summary' in schema.properties; };
+  assert.deepEqual([await offered({}), await offered({ wish: 'Say at the top what I am, in one sentence' }), await offered({ now: { ...cv, summary: 'Research assistant.' } })], [false, true, true], 'the same kind of work needs none, unless they ask for it or have it already');
+  writeFileSync(path.join(root, 'cv.md'), own);
   // With most of the page made up there is no page, and the CV they have stays.
   const claims = ['Led 41 people in Oslo', 'Saved 52 weeks of work', 'Won 63 new clients'];
   await assert.rejects(write({ ...draft('x'), experience: roles.map((job) => ({ job: `${job.role}, ${job.company}`, bullets: claims })), asks: [] }), /Every page I wrote said something I could not find on your CV/);
