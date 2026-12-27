@@ -39,6 +39,27 @@ test('a used-up account keeps the work waiting, and the next run finishes it', a
   assert.ok(listWork(root).every((i) => i.status === 'done'));
 });
 
+test('when one model is used up, the work of the others goes on, and each says what it waits for', async (t) => {
+  const root = scratch(t);
+  const says = { cv: "You've hit your Opus limit · resets 3:45pm", read: "You've hit your Sonnet limit · resets 5pm", pay: "You've hit your session limit · resets 6pm" };
+  /** What of these got done, and how many began. Oldest first and five at once, so a limit is known before the last ones. */
+  const run = async (kinds, used) => {
+    for (const item of listWork(root)) removeWork(item.id, root);
+    kinds.forEach((kind, i) => { const { id } = addWork({ kind, subject: `${i}` }, root); const file = path.join(root, 'data', 'work', `${id}.json`); writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), addedAt: new Date(i).toISOString() })); });
+    let begun = 0;
+    await runQueue(async ({ kind }) => { begun += 1; if (used.includes(kind)) throw new ClaudeLimitError(says[kind]); }, root, { idleMs: 1 });
+    return [begun, listWork(root).reverse().map(({ status, error }) => (status === 'waiting' ? error : status))];
+  };
+  const [opus, sonnet, all] = ['for Opus until 3:45pm', 'for Sonnet until 5pm', 'until 6pm'].map((what) => `Your Claude account is used up ${what}.`);
+  const five = (kind, why) => [Array(5).fill(kind), Array(5).fill(why)];
+  const [cvs, waits] = five('cv', opus);
+  assert.deepEqual(await run([...cvs, 'cv', 'find', 'people', 'first', 'backup'], ['cv']), [8, [...waits, opus, 'done', 'done', opus, 'done']]);
+  const [reads, idle] = five('read', sonnet);
+  assert.deepEqual(await run([...reads, 'letter', 'find'], ['read']), [6, [...idle, 'done', sonnet]]);
+  const [pays, none] = five('pay', all);
+  assert.deepEqual(await run([...pays, 'letter', 'find', 'backup'], ['pay']), [6, [...none, all, all, 'done']]);
+});
+
 test('no connection, a busy Claude, no Claude Code and an old one are waited for like a used-up account, and what was read is not read again', async (t) => {
   const root = scratch(t);
   for (const said of [NO_LINE, BUSY, MISSING, OLD, OUT]) {

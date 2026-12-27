@@ -22,13 +22,15 @@ const WEB_TOOLS = 'WebSearch';
 const LIMIT_RE = /(?:hit|reached) your .{0,40}limit|(?:usage|hour|weekly|session) limit reached/i;
 const REFUSED_RE = /usage policy|safeguards flagged|can't help with this|content filtering|unable to respond to this request/i;
 const OLD_RE = /Claude Code [\d.]+ (?:does not support this model|or later is required)|older than the minimum version|claude_code_version_too_old/i; // code.claude.com/docs/en/errors
+const MODEL_RE = /\b(Opus|Sonnet)(?: weekly)? limit/; // "You've hit your Opus limit": the other models go on
 const RESET_RE = /(?:resets?|until)\s+(?:at\s+)?([^·\n.(]+)/i; // without the "(Europe/Paris)" after it: it is this computer's own time
 
-/** The account's allowance is used up. Retrying before `resets` cannot work. */
+/** The account's allowance is used up, or only what it has for one `model`. Retrying before `resets` cannot work. */
 export class ClaudeLimitError extends Error {
   constructor(message) {
     super(message);
     this.name = 'ClaudeLimitError';
+    this.model = message.match(MODEL_RE)?.[1] ?? null;
     this.resets = message.match(RESET_RE)?.[1]?.trim() ?? null;
   }
 }
@@ -44,14 +46,14 @@ const AWAY = [['signedOut', OUT, SIGNED_OUT], ['offline', NO_LINE, OFFLINE], ['b
 const away = (name, cause) => Object.assign(new Error(AWAY.find(([known]) => known === name)[2], { cause }), { [name]: true });
 /** The same reason again from words that hold it: what a script said last, or what a piece of work waits for. Null when it is another one. */
 export function awayIn(text, cause) {
-  const [used, until] = text.match(/Claude account is used up(?: until (.+?))?\.\s*$/m) ?? [];
-  if (used) return new ClaudeLimitError(until ? `resets ${until}` : used);
+  const [used, model = '', until] = text.match(/Claude account is used up(?: for (Opus|Sonnet))?(?: until (.+?))?\.\s*$/m) ?? [];
+  if (used) return new ClaudeLimitError(`${model} limit${until ? ` · resets ${until}` : ''}`);
   const [name] = AWAY.find(([, ...words]) => words.some((said) => text.includes(said))) ?? [];
   return name ? away(name, cause) : null;
 }
 /** This passes, or they can put it right in one place, whatever I was doing. So work waits for it and goes on by itself. */
 export const claudeIsAway = (err) => err instanceof ClaudeLimitError || AWAY.some(([name]) => err[name]);
-export const whyAway = (err) => AWAY.find(([name]) => err[name])?.[1] ?? `Your Claude account is used up${err.resets ? ` until ${err.resets}` : ''}.`;
+export const whyAway = (err) => AWAY.find(([name]) => err[name])?.[1] ?? `Your Claude account is used up${err.model ? ` for ${err.model}` : ''}${err.resets ? ` until ${err.resets}` : ''}.`;
 
 function isLimitMessage(text) {
   return LIMIT_RE.test(String(text ?? ''));

@@ -15,7 +15,7 @@ const root = mkdtempSync(path.join(os.tmpdir(), 'callback-stuck-'));
 process.env.CALLBACK_ROOT = root;
 const { makeDemo } = await import('../../agent/demo.mjs');
 await makeDemo(root, { pdfs: false });
-const { addWork, listWork, runQueue, watchWork } = await import('../../agent/work.mjs');
+const { addWork, listWork, runQueue, watchWork, WITHOUT } = await import('../../agent/work.mjs');
 const { can, doWork } = await import('../../agent/tasks.mjs');
 const { loadJobs } = await import('../../agent/jobs.mjs');
 const { allKits, loadKit, saveKit } = await import('../../agent/kits.mjs');
@@ -95,6 +95,18 @@ test('Claude signed out, busy or out of reach is waited for, and answers that ca
     assert.ok(claude.told().length <= 4);
   }
   assert.deepEqual(loadKit(quill.n, root), before, 'the letter they have stays');
+});
+
+test('what goes on when one model is used up does not begin with that model', async (t) => {
+  quick(t);
+  const claude = standIn(t);
+  for (const kind of Object.keys(ASKS)) {
+    addWork({ kind, subject: ASKS[kind][0], input: kind === 'people' ? null : ASKS[kind][1] ?? null }, root); // people: a look for them, and not only a message to one
+    claude.now('refuses');
+    await runQueue(doWork, root, { idleMs: 1 });
+    const [first] = claude.told();
+    for (const [model, goesOn] of Object.entries(WITHOUT)) if (goesOn.test(kind)) assert.ok(!first.model.includes(model.toLowerCase()), `${kind} begins with ${first.model}`);
+  }
 });
 
 test('what was finished before Claude stopped is not asked for again', async (t) => {
