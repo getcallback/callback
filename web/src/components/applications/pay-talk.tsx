@@ -6,6 +6,7 @@ import { SwitchAccount } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import type { PayFigure, PayTalk } from "@/lib/agent/types";
+import { unnamed } from "@/lib/applications.mjs";
 import { sayMoney } from "@/lib/money.mjs";
 import { onDay } from "./band";
 import { Copy } from "./words";
@@ -40,8 +41,8 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
   const wants = said && said.length <= 60 && !/\b(?:i|my|we|is|am|are|would|want|looking)\b/i.test(said) ? `I am looking for ${said}.` : null;
   const sentence = said ? wants && `${wants} Does that fit your budget for this role?` : talk.sentence;
   const nowLine = said ? talk.now_line && wants && `I would rather talk about what this role is worth. ${wants}` : talk.now_line;
-  const told = said && <Note title={`You told ${company} ${said}.`}>I use that figure in every letter and practice for them, and never a lower one.</Note>;
-  if (!talk.on) return <div className="space-y-4">{told}<p>I will find what {company} pays for this job in that place, and tell you one number to say on the first call. It takes about a minute.</p>{wrong}{again}</div>;
+  const told = said && <Note title={unnamed(`You told ${company} ${said}.`)}>I use that figure in every letter and practice for them, and never a lower one.</Note>;
+  if (!talk.on) return <div className="space-y-4">{told}<p>{unnamed(`I will find what ${company} pays for this job in that place,`)} and tell you one number to say on the first call. It takes about a minute.</p>{wrong}{again}</div>;
   const { say, currency, fixed, total, figures, links, must_tell: law, warn, too_far: tooFar, post } = talk;
   const others = links.filter(({ site }) => !figures.some((figure) => figure.site === site));
   return (
@@ -55,7 +56,7 @@ export function PayPart({ n, company, talk, named }: { n: string; company: strin
       </div>}
       {tooFar && !said && <Note title="I have no number for you to say.">{tooFar === "post" ? `The post says ${post?.say}, and what you want is more than one and a half times the most of that. Ask for their budget before you say a number.` : "What I found is more than one and a half times what you want, so it may be for another job. Ask for their budget before you say a number."}</Note>}
       {post && !post.say && <Note title="I cannot tell what the post pays in a year.">It says &ldquo;{post.words.replace(/[.,;]$/, "")}&rdquo;. Ask them what that comes to for you in a year, before tax.</Note>}
-      {!tooFar && !said && (say || !post || post.say) && <p>{howSure(talk, company)}</p>}
+      {!tooFar && !said && (say || !post || post.say) && <p>{unnamed(howSure(talk, company))}</p>}
       {warn === "under" && <Note title="The most I found is below the lowest you would take.">Ask for their budget before you spend time on interviews. I do not tell them your lowest.</Note>}
       {warn === "over" && !tooFar && <Note title="You ask for more than anything I found.">You can still ask for it. Have a reason ready, and ask for their budget first.</Note>}
       {(fixed || total) && (

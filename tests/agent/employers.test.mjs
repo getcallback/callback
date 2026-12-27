@@ -89,7 +89,10 @@ test('adding to a search list keeps what is there, skips companies to avoid, and
   const file = path.join(root, 'portals.yml');
   assert.equal(new Set(names((await addEmployers({ limit: 5 }, { root, dryRun: true })).added)).size, 5);
   assert.equal(readFileSync(file, 'utf8'), before);
+  const old = Array.from({ length: 25 }, (_, i) => `portals.yml.bak-2026-01-${String(i + 1).padStart(2, '0')}T102030456Z`);
+  for (const name of old) writeFileSync(path.join(root, name), '');
   const { added, backup } = await addEmployers({ limit: 5 }, { root });
+  assert.deepEqual(readdirSync(root).filter((name) => name.includes('.bak-')).sort(), [...old.slice(-19), path.basename(backup)].sort(), 'the newest twenty copies stay');
   const after = readFileSync(file, 'utf8');
   const list = loadYaml(after).tracked_companies;
   assert.equal(readFileSync(backup, 'utf8'), before);

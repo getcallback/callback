@@ -41,6 +41,44 @@ test("an unreadable existing source is not treated as missing", (t) => {
   assert.deepEqual(fs.readdirSync(dir), ["cv.md"]);
 });
 
+/** 25 copies of the file, a day apart, and what only looks like one. */
+function withCopies(dir) {
+  const copies = Array.from({ length: 25 }, (_, i) => `cv.md.bak-2026-01-${String(i + 1).padStart(2, "0")}T${i % 2 ? "102030456" : "10-20-30-456"}Z`);
+  const others = ["cv.md.bak", "cv.md.bak-mine", "cv.md.bak-2026-01-01", "cv.md.bak-2026-01-01T10-20-30-456Z.txt", "my-cv.md.bak-2026-01-01T10-20-30-456Z", "profile.yml.bak-2026-01-01T10-20-30-456Z"];
+  for (const name of [...copies, ...others]) fs.writeFileSync(path.join(dir, name), name);
+  return { copies, others };
+}
+
+test("the newest twenty copies stay, and nothing that is not a copy of this file goes", (t) => {
+  const { dir, file } = fixture(t);
+  const { copies, others } = withCopies(dir);
+  const fresh = path.basename(atomicWriteWithBackup(file, "REPLACED"));
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["cv.md", fresh, ...copies.slice(-19), ...others].sort());
+});
+
+test("the copy that was just made stays when the clock was ahead before", (t) => {
+  const { dir, file } = fixture(t);
+  withCopies(dir);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2025-06-01T08:00:00Z") });
+  assert.equal(fs.readFileSync(atomicWriteWithBackup(file, "REPLACED"), "utf8"), "ORIGINAL\n");
+});
+
+test("no copy goes when the new one, or the file, could not be written", (t) => {
+  const { dir, file } = fixture(t);
+  withCopies(dir);
+  const before = fs.readdirSync(dir);
+  const write = fs.writeFileSync;
+  for (const [part, left] of [[".bak-", before.length], [".tmp", before.length + 1]]) {
+    const mock = t.mock.method(fs, "writeFileSync", (target, ...args) => {
+      if (String(target).includes(part)) throw new Error("disk full");
+      return write(target, ...args);
+    });
+    assert.throws(() => atomicWriteWithBackup(file, "REPLACED"), /disk full/);
+    mock.mock.restore();
+    assert.equal(fs.readdirSync(dir).length, left, part);
+  }
+});
+
 test("a missing source is created without a backup", (t) => {
   const { dir, file } = fixture(t);
   fs.unlinkSync(file);

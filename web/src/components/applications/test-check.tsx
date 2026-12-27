@@ -10,6 +10,7 @@ import { Field, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import type { Kit, TestCheck } from "@/lib/agent/types";
+import { unnamed } from "@/lib/applications.mjs";
 import { aiRule } from "@/lib/their-task.mjs";
 import { useDraft } from "@/lib/use-draft";
 import { useMac, useWindows } from "@/lib/use-mac";
@@ -57,7 +58,7 @@ export function CheckTest({ n, company, test, brief: known, main, plan }: { n: s
       <p className="mt-3 max-w-sentence text-quiet">I compare your finished work with their task and tell you what is missing. I read your files and never run them.</p>
       <form onSubmit={sends(check)} className="mt-6 max-w-reading space-y-6">
         <fieldset disabled={busy}>
-          <legend className="text-sm font-medium">Does {company} let you use AI on it?</legend>
+          <legend className="text-sm font-medium">{unnamed(`Does ${company} let you use AI on it?`)}</legend>
           {rule && <p className="mt-1 text-sm text-quiet">Their task says: “{rule.quote}”</p>}
           <div className="mt-1 flex flex-wrap gap-x-6">
             {ANSWERS.map(([value, name]) => <label key={value} className="flex min-h-11 cursor-pointer items-center gap-3"><input type="radio" name={`ai-${n}`} checked={ai === value} onChange={() => pick(value)} />{name}</label>)}

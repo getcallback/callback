@@ -1,5 +1,5 @@
 import "server-only";
-import { cvUploadError, MAX_CV_SOURCE_CHARS, MAX_CV_UPLOAD_BYTES } from "@/lib/cv/upload.mjs";
+import { cvUploadError, MAX_CV_SOURCE_CHARS, MAX_CV_UPLOAD_BYTES, TOO_LARGE } from "@/lib/cv/upload.mjs";
 import { fileText } from "@/lib/cv/file-text.mjs";
 import { readBytesUpTo } from "@/lib/json-body";
 import { TOLD } from "./start.mjs";
@@ -11,7 +11,7 @@ type Given = { given: string; typed: string; from: string } | { error: string };
 export async function readGiven(req: Request): Promise<Given> {
   // Room for the form's own lines around the largest file allowed.
   const bytes = await readBytesUpTo(req, MAX_CV_UPLOAD_BYTES + 64 * 1024);
-  if (!bytes) return { error: "That file is too large. Use one under 10 MB." };
+  if (!bytes) return { error: TOO_LARGE };
   let form: FormData;
   try {
     form = await new Response(bytes as BodyInit, { headers: { "content-type": req.headers.get("content-type") ?? "" } }).formData();

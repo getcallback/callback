@@ -14,6 +14,7 @@ import { rootFile } from "./code-root.mjs";
 //   - the file stays what it was: a link stays a link, and its rights stay.
 //   - backup: optionally snapshot the prior contents to {file}.bak-{ts} before
 //     overwriting, so a bad write is recoverable even though user files are gitignored.
+//     The newest twenty stay.
 //
 // Both intermediate files carry the SAME content as the user-layer file they
 // stand in for, so both have to stay unstageable: see .gitignore's `*.bak*` and
@@ -57,12 +58,14 @@ export function resolveUserFileWriteTarget(file: string): string {
   throw new Error(`${file}: too many levels of symbolic links`);
 }
 
-/** The engine's rename. On Windows it waits up to a fifth of a second for a program that has the file open.
- *  The engine is outside what Next bundles, so it is loaded when it is needed. */
-function rename(from: string, to: string): void {
-  const engine = rootFile("engine/lib/rename-retry");
-  createRequire(engine)(engine).renameSyncWithRetry(from, to);
+/** A file of the engine's. The engine is outside what Next bundles, so it is loaded when it is needed. */
+function fromEngine(name: string) {
+  const file = rootFile(name);
+  return createRequire(file)(file);
 }
+
+/** The engine's rename. On Windows it waits up to a fifth of a second for a program that has the file open. */
+const rename = (from: string, to: string): void => fromEngine("engine/lib/rename-retry").renameSyncWithRetry(from, to);
 
 /** The one way the app replaces a file of the user's. */
 export function atomicWrite(file: string, content: string): void {
@@ -133,5 +136,6 @@ export function backup(file: string): string | null {
 export function atomicWriteWithBackup(file: string, content: string): string | null {
   const bak = backup(file);
   atomicWrite(file, content);
+  if (bak) fromEngine("engine/lib/old-copies").dropOldCopies(file, bak);
   return bak;
 }

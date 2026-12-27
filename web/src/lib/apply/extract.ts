@@ -244,10 +244,11 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
 
     // Tags from an earlier pass would point at controls this pass no longer
     // offers, and an old co0 would share its id with this pass's co0.
-    for (const stale of Array.from(document.querySelectorAll("[data-co-field], [data-co-option], [data-co-consent]"))) {
+    for (const stale of Array.from(document.querySelectorAll("[data-co-field], [data-co-option], [data-co-consent], [data-co-trap]"))) {
       stale.removeAttribute("data-co-field");
       stale.removeAttribute("data-co-option");
       stale.removeAttribute("data-co-consent");
+      stale.removeAttribute("data-co-trap"); // a box that was hidden may be shown by now
     }
     // Claude may be asked to read this form too, and it must not see them either.
     for (const node of Array.from(document.querySelectorAll("input, textarea, select"))) if (isTrap(node)) node.setAttribute("data-co-trap", "1");

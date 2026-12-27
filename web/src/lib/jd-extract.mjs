@@ -13,8 +13,9 @@
  *               killed past a time limit: pdf.js parses on the thread that
  *               calls it, so only a separate process can be stopped mid-parse.
  *               Page count and text length are capped too.
- *   .docx       A central-directory ZIP reader for the one entry that holds the
- *               text, word/document.xml, and a WordprocessingML text reader.
+ *   .docx       A central-directory ZIP reader for the entries that hold the
+ *               text, word/document.xml and the headers of its pages, and a
+ *               WordprocessingML text reader.
  *               Node's zlib inflates it, with the output capped before and
  *               while it is inflated. Nothing else in the archive is opened,
  *               and no entry is ever written to disk, so entry paths, links
@@ -426,11 +427,13 @@ function decodeXml(data) {
 }
 
 /**
+ * The text of one part of the document, or why it cannot be read.
  * @param {Uint8Array} bytes
+ * @param {string} name
  * @returns {Extracted}
  */
-export function extractDocx(bytes) {
-  const entry = readZipEntry(bytes, "word/document.xml");
+function docxPart(bytes, name) {
+  const entry = readZipEntry(bytes, name);
   if (!entry.ok) return fail(DOCX_REFUSALS[entry.reason]);
   const xml = decodeXml(entry.data);
   // docxXmlToText reads the w: prefix Word writes. A file that binds the
@@ -439,8 +442,26 @@ export function extractDocx(bytes) {
   if (otherWordPrefix(xml)) return fail(DOCX_REFUSALS.unsupported);
   // Tidying only shortens text, and not by half for anything but padding.
   const text = docxXmlToText(xml, { maxChars: MAX_JD_CHARS * 2 });
-  if (text === null) return fail(TOO_LONG);
-  return finish(text, `That .docx has no readable text in it. ${PASTE}`);
+  return text === null ? fail(TOO_LONG) : { ok: true, text };
+}
+
+/**
+ * The headers of the pages first, because a CV often has the name, the email and the phone there.
+ * @param {Uint8Array} bytes
+ * @returns {Extracted}
+ */
+export function extractDocx(bytes) {
+  const body = docxPart(bytes, "word/document.xml");
+  if (!body.ok) return body;
+  // A CV that is a picture can have a header with words. It is still a picture, and that has to be said.
+  if (!body.text) return fail(`That .docx has no readable text in it. ${PASTE}`);
+  const headers = new Set(); // the first page often repeats the header of the others
+  for (const n of [1, 2, 3]) {
+    const header = docxPart(bytes, `word/header${n}.xml`);
+    if (header.ok) headers.add(header.text);
+    else if (header.error !== DOCX_REFUSALS.missing) return header;
+  }
+  return finish([...headers, body.text].join("\n\n"), "");
 }
 
 /* ── PDF ──────────────────────────────────────────────────────────────────── */

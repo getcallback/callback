@@ -5,6 +5,7 @@ import { askAgent, useWorkItem } from "@/components/job-list/use-work";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import type { Kit, Review } from "@/lib/agent/types";
+import { unnamed } from "@/lib/applications.mjs";
 import { TellMe } from "./tell-me";
 
 const SAYS = { yes: "I think they would call you.", maybe: "I think they might call you.", no: "As it is now, I think they would say no." };
@@ -30,7 +31,7 @@ export function AskReview({ jobId, company }: { jobId: string; company: string }
   if (preparing) return null; // I read it by myself then, and the top of the page says so
   return (
     <div className="border-t border-line pt-6">
-      <p>I can read this page like the hiring manager at {company}, and tell you what they may not believe.</p>
+      <p>{unnamed(`I can read this page like the hiring manager at ${company},`)} and tell you what they may not believe.</p>
       <Button variant="secondary" className="mt-3" onClick={read} disabled={reading}>{reading ? "Reading it" : "Read it like the hiring manager"}</Button>
       {failed && <Note kind="problem" title={failed} className="mt-4" />}
     </div>

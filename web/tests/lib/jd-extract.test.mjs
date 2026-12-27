@@ -437,6 +437,19 @@ test("extractDocx: a posting reads end to end; broken files say what to do", () 
   }
 });
 
+test("extractDocx: the headers of the pages come first, each text once", () => {
+  const header = (lines) => wordXml(lines).replaceAll("w:document", "w:hdr");
+  const own = ["Asha Rao", "asha.rao@example.com, 555 0100"];
+  const cv = ["Backend Engineer", "Moved the billing jobs of Fixture Labs to Kafka"];
+  const read = (...headers) => extractDocx(zip([["word/document.xml", wordXml(cv)], ...headers]));
+  // The first page and the others often have the same one, and the third is for even pages.
+  assert.deepEqual(read(["word/header1.xml", header(own)], ["word/header2.xml", header(own)], ["word/header3.xml", header(["Asha Rao, CV"])]), { ok: true, text: `${own.join("\n")}\n\nAsha Rao, CV\n\n${cv.join("\n")}` });
+  assert.deepEqual(read(["word/header2.xml", header(own)]), { ok: true, text: [own.join("\n"), cv.join("\n")].join("\n\n") }, "one that is not there is no error");
+  assert.deepEqual(read(["word/header1.xml", header([])]), { ok: true, text: cv.join("\n") });
+  assert.match(read(["word/header1.xml", header(own), { crc: 7 }]).error ?? "", /damaged/, "one that is there and cannot be read is not left out in silence");
+  assert.match(extractDocx(zip([["word/header1.xml", header(own)], ["word/document.xml", wordXml([])]])).error ?? "", /no readable text/, "a picture of a CV stays one");
+});
+
 test("extractDocx: WordprocessingML under a prefix other than w: is refused, not read in part", () => {
   const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
   const STRICT = "http://purl.oclc.org/ooxml/wordprocessingml/main";

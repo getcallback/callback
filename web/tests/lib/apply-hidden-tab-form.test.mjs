@@ -533,6 +533,22 @@ for (const button of ['<button type="submit">Apply</button>', "<button>Apply</bu
   });
 }
 
+test("a box that is shown later is no longer taken for a trap", async (t) => {
+  const fx = await fixturePage(t, `<!doctype html><form><label>Full name<input name="full_name"></label><div id="later" style="display:none"><label>Notice period<input name="notice"></label></div></form>`);
+  if (!fx) return;
+  const { page, close } = fx;
+  const traps = () => page.locator("[data-co-trap]").count();
+  try {
+    await extractForm(page);
+    assert.equal(await traps(), 1);
+    await page.evaluate(() => { document.getElementById("later").style.display = "block"; });
+    assert.deepEqual((await extractForm(page)).fields.map((f) => f.label), ["Full name", "Notice period"]);
+    assert.equal(await traps(), 0);
+  } finally {
+    await close();
+  }
+});
+
 test("a hidden wrapper label does not name the visible field next to it", async (t) => {
   const html = `<!doctype html><form>
     <div class="form-group">

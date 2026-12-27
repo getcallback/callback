@@ -8,7 +8,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import type { Application, Kit, Message, Person } from "@/lib/agent/types";
-import { addressFor, toWhom } from "@/lib/applications.mjs";
+import { addressFor, toWhom, unnamed } from "@/lib/applications.mjs";
 import { useDraft } from "@/lib/use-draft";
 import { onDay, send, today } from "./band";
 import { Done } from "./done";
@@ -60,7 +60,7 @@ export function Send({ application, replies, message, people, main = true }: { a
       <Doubts claims={message.doubts?.filter((doubt) => text.includes(typeof doubt === "string" ? doubt : doubt.claim))} />
       <NotSaved of={saved} />
       {problem && <Note className="mt-4" kind="problem" title={problem} />}
-      {mail && <p id={where} className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{email ? <>It goes to {email}{!message.to && ", who wrote to you last"}.</> : `I do not have ${message.to ? `the address of ${message.to}` : "their address"}, so you put it in yourself.${other ? ` ${company} wrote to you from ${other}.` : ""}`}</p>}
+      {mail && <p id={where} className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{email ? <>It goes to {email}{!message.to && ", who wrote to you last"}.</> : `I do not have ${message.to ? `the address of ${message.to}` : "their address"}, so you put it in yourself.${other ? ` ${unnamed(`${company} wrote to you from ${other}.`)}` : ""}`}</p>}
       {message.found && <p className="mt-4 max-w-sentence text-sm text-quiet">I found {message.to} on the web, and the two of you have never been in touch. If you know somebody better, change the name before you send it.</p>}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {mail && <a href={mail} aria-describedby={where} className={buttonVariants({ variant: main ? "primary" : "secondary" })}>Open in my email</a>}
