@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * The agent's morning: look for new jobs, read them, drop the ones that closed, get the best few ready,
- * write the messages whose day is near, and send at most one alert. The result is kept in data/morning.json.
+ * write the messages whose day is near, and send at most one alert: before the search when something has its day today. The result is kept in data/morning.json.
  * "Look for new jobs" in the app does the same at once, without the alert.
  *
  *   node agent/morning.mjs             do it now
@@ -52,6 +52,8 @@ const morningFile = (root) => path.join(root, 'data', 'morning.json');
 
 /** An alert is not repeated within this many days. */
 const SAID_FOR_DAYS = 14;
+/** The interview, the last day for their answer to an offer, or the end of a test is today. */
+const isToday = ({ interview_on: meets, answer_by: by, test }, day) => meets === day || by === day || /\btoday\b/.test(test?.due);
 /** Not opened for this long, they are taking a break. Only something with a day of its own is worth an alert then. */
 const BREAK_DAYS = 3;
 /** What can wait until they open the app, however long that is. */
@@ -261,10 +263,25 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   const known = () => [...loadReads(root)].filter(([, entry]) => entry.state !== 'unread');
   // What I read before a wait is part of the same morning, so it is new too.
   const before = new Set(known().filter(([, { at }]) => !(at >= since)).map(([id]) => id));
+  const said = (last?.said ?? []).filter(({ on }) => Date.parse(localToday()) - Date.parse(on) < SAID_FOR_DAYS * 86_400_000);
+  const mayTell = () => !asked && !said.some(({ on }) => on === localToday());
+  const keep = (what) => writeWhole(morningFile(root), `${JSON.stringify(what, null, 2)}\n`);
+  const tell = async (about) => {
+    const text = alertText({ ...about, said: said.map((alerted) => alerted.text) });
+    if (!text) return false;
+    await part('Sending the alert', () => alert(text));
+    return said.push({ on: localToday(), text });
+  };
   // Someone who has signed is not looking, so neither am I. They can sign while I look, and what I have not begun is then left out.
   const signed = async () => signedFor(await applicationsNow(root), root) !== null;
   const unlessSigned = async (name, work) => (!asked && await signed() ? null : part(name, work));
-  const { looked = false, closed = 0, quiet = [] } = await signed() && !asked ? {} : await look(root, unlessSigned, { asked, step });
+  const searches = asked || !await signed();
+  // The search can take hours, and by then today's interview is over. Saved at once, so a morning that starts again does not repeat it.
+  if (searches && mayTell()) {
+    const { next } = screenNow({ applications: (await applicationsNow(root)).filter((a) => isToday(a, localToday())), jobs: [] }, root);
+    if (await tell({ next }) && last) keep({ ...last, said });
+  }
+  const { looked = false, closed = 0, quiet = [] } = searches ? await look(root, unlessSigned, { asked, step }) : {};
   const rests = await signed();
   const jobsNow = () => loadJobs(root, { years: yearsOfExperience() }).map((job) => ({ ...job, view: viewOf(job) }));
   // By every link I know it under: a job I have read does not become new when I meet a second page for it.
@@ -279,26 +296,19 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
     await part('Learning what you pass on', () => lookForLimits(root, ask && { ask }));
   }
   if (listWork(root).some((item) => item.status === 'queued' || item.status === 'waiting')) start(root);
-  const day = localToday();
-  const said = (last?.said ?? []).filter(({ on }) => Date.parse(day) - Date.parse(on) < SAID_FOR_DAYS * 86_400_000);
   const at = new Date().toISOString();
   const result = { at, looked_at: looked ? at : lookedAt(last), found: known().filter(([id]) => !before.has(id)).length, good, closed, quiet, problems, said };
-  const save = () => writeWhole(morningFile(root), `${JSON.stringify(result, null, 2)}\n`);
-  save();
-  if (asked || said.some(({ on }) => on === day)) return result;
+  keep(result);
+  if (!mayTell()) return result;
   await settled(root, everyMs);
   const jobs = jobsNow();
   const applications = await applicationsNow(root, jobs);
   const found = new Set((prepared ?? []).filter(isNew).map((job) => job.id));
-  const text = alertText({
+  const told = await tell({
     next: screenNow({ applications, jobs }, root).next, ask: rests ? openQuestions({ applications, jobs }, root).find((q) => q.kind === 'settle')?.what : null, ready: applications.filter((a) => a.stage === 'ready' && !a.doubt && !a.after && found.has(a.job_id)), newJobs: newJobs().filter((job) => !job.tracked),
-    said: said.map((alerted) => alerted.text), away: daysSinceVisit(root, day) > BREAK_DAYS,
-    signedOut: problems.some((line) => line.includes(OUT)),
+    away: daysSinceVisit(root, localToday()) > BREAK_DAYS, signedOut: problems.some((line) => line.includes(OUT)),
   });
-  if (!text) return result;
-  await part('Sending the alert', () => alert(text));
-  said.push({ on: day, text });
-  save();
+  if (told) keep(result);
   return result;
 }
 
