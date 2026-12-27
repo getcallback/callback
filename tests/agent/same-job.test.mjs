@@ -51,7 +51,7 @@ test('a company is one company under its longer names, and only when the short o
   const india = nameBook([], ['Adept Labs Private Limited', 'Adept Labs', 'Quill Private']);
   assert.equal(india('Adept Labs Private Limited'), india('Adept Labs'));
   assert.notEqual(india('Quill Private'), india('Quill'), 'the word alone can be part of a name');
-  assert.deepEqual([['Adept Labs Private Limited', 'Adept Labs'], ['Acme Inc.', 'Acme'], ['Adept Labs', 'Adept Foods']].map(([a, b]) => sameCompany(a, b)), [true, true, false], 'one company never gets the same letter twice');
+  assert.deepEqual([['Adept Labs Private Limited', 'Adept Labs'], ['Acme Inc.', 'Acme'], ['Adept Labs', 'Adept Foods'], ['', ''], ['?', '?']].map(([a, b]) => sameCompany(a, b)), [true, true, false, false, false], 'one company never gets the same letter twice');
 });
 
 test('help with moving house is not what a post says about a work permit', () => {

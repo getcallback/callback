@@ -20,7 +20,8 @@
 //     before deleting anything.
 //   - staleness is judged by owner-PID liveness first, falling back to
 //     directory age only when the metadata is missing or unreadable. An old
-//     lock whose owner is still running is NOT stale, and an ownerless
+//     lock whose owner is still running is NOT stale, unless it is older than
+//     the computer's last start: then the number is another program's now. An ownerless
 //     directory gets a fixed grace period (OWNERLESS_GRACE_MS) before age
 //     alone can condemn it, so a directory created microseconds ago is never
 //     reclaimable no matter how aggressive the caller's staleMs.
@@ -37,6 +38,7 @@
 import { mkdirSync, rmSync, statSync, existsSync, writeFileSync, readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { randomUUID } from 'crypto';
+import os from 'os';
 
 /** @typedef {import('fs').Stats} Stats */
 /** @typedef {{dev?: number, ino?: number, birthtimeMs?: number}} DirIdentity */
@@ -275,8 +277,25 @@ function processIsAlive(pid) {
   }
 }
 
+/** Clocks are set right in the first moments after a start, so a lock from about then counts as one from after it. */
+const START_MARGIN_MS = 60_000;
+
+/**
+ * A lock from before the computer started has no owner any more: its number now belongs to another program.
+ * @param {string} lockDir
+ * @returns {boolean} false also when nobody can say when the computer started, or how old the lock is.
+ */
+function isFromBeforeStart(lockDir) {
+  try {
+    const running = os.uptime() * 1000;
+    return running > 0 && Date.now() - statSync(lockDir).mtimeMs > running + START_MARGIN_MS;
+  } catch {
+    return false;
+  }
+}
+
 // Conservative: a lock whose recorded owner is still running is never stale,
-// however old it is. Age is the fallback only when there is no readable owner.
+// however old it is, as long as it was made since the computer started. Age is the fallback only when there is no readable owner.
 //
 // That fallback needs a floor. Two directories are ownerless by construction,
 // not by accident: a lock between its mkdir and its owner.json write, and the
@@ -338,7 +357,8 @@ export function lockRecoveryVerdict(lockDir, staleMs) {
   if (!inspected) return RECOVER_LIVE;
   if (owner?.pid) {
     if (!processIsAlive(owner.pid)) return RECOVER_STALE;
-    if (owner.pid !== process.pid || activeTokens.has(owner.token)) return RECOVER_LIVE;
+    if (activeTokens.has(owner.token)) return RECOVER_LIVE;
+    if (owner.pid !== process.pid) return isFromBeforeStart(lockDir) ? RECOVER_STALE : RECOVER_LIVE;
     // Our pid, but no handle of ours: fall through to the age rule.
   }
   try {

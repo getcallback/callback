@@ -20,7 +20,8 @@ import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
 import { isOld, readAccounts, signedIn, wasRefused } from './account.mjs';
 import { awayIn, BUSY, claudeIsAway, ClaudeLimitError, MISSING, OLD, OUT, whyAway } from './claude.mjs';
-import { isUnsaved, readJson, readText, writeWhole } from './kits.mjs';
+import { tidyReads } from './job-reads.mjs';
+import { asOneStep, isUnsaved, readJson, readText, writeWhole } from './kits.mjs';
 import { isOnline, NO_LINE } from './online.mjs';
 
 const AT_ONCE = 5;
@@ -29,6 +30,8 @@ const workDir = (root) => path.join(root ?? getCallbackRoot(), 'data', 'work');
 const fileOf = (id, root) => path.join(workDir(root), `${id}.json`);
 
 export const workId = (kind, subject) => `${kind}--${String(subject).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 80)}`;
+/** Everything of one kind about one job or company. Two different requests can wait side by side, so the newest comes first. */
+export const isWork = (kind, subject) => (item) => item.kind === kind && item.subject === String(subject);
 
 /** What each kind of work does, in the words the app shows. */
 export const KINDS = Object.freeze({
@@ -105,50 +108,83 @@ function listIn(folder) {
 }
 export const listWork = (root) => listIn(workDir(root));
 
+/** The app and the worker both change the queue, and neither may undo the other. */
+const inQueue = (root, step) => asOneStep(path.join(workDir(root), 'queue'), step);
+
 /** Who asked, me or them, makes no difference to the work. */
-const sameAsk = (...inputs) => new Set(inputs.map((input) => JSON.stringify({ ...input, auto: undefined }))).size === 1;
+const wordsOf = (input) => JSON.stringify({ ...input, auto: undefined });
+/** I chose it myself and said nothing more, so any request about the same covers it. */
+const isBare = (input) => Boolean(input?.auto) && wordsOf(input) === '{}';
+
+/** The name of its file. What is finished makes room for the next request about the same, and nothing else does: names in another alphabet all begin alike. */
+function freeId(kind, subject, all) {
+  const first = workId(kind, subject);
+  const taken = (id) => all.some((item) => item.id === id && (LIVE.test(item.status) || !isWork(kind, subject)(item)));
+  let id = first;
+  for (let n = 2; taken(id); n += 1) id = `${first}-${n}`;
+  return id;
+}
 
 export function addWork({ kind, subject, label, input = null }, root) {
   if (!KINDS[kind]) throw new Error(`Unknown work "${kind}"`);
-  const id = workId(kind, subject);
-  const existing = listWork(root).find((item) => item.id === id);
-  if (existing?.status === 'running') {
-    if (input && !input.auto) throw new WorkBusyError("I am still on your last request for this. Ask again when it is done.");
-    return existing;
-  }
-  if (existing?.status === 'queued') {
-    if (input?.auto) return existing;
-    // The newest request is the one they want, and asking for it themselves moves it to the front.
-    const updated = { ...existing, input };
-    save(updated, root);
-    return updated;
-  }
-  const item = { id, kind, subject: String(subject), label: label || KINDS[kind], input, status: 'queued', step: null, addedAt: new Date().toISOString() };
-  // The same thing asked for again after a stop: what was finished then still is.
-  if (existing?.kept && sameAsk(existing.input, input)) item.kept = existing.kept;
-  save(item, root);
-  return item;
+  return inQueue(root, () => {
+    const all = listWork(root);
+    const same = all.filter(isWork(kind, subject));
+    const running = same.find((item) => item.status === 'running');
+    if (running && input && !input.auto) throw new WorkBusyError("I am still on your last request for this. Ask again when it is done.");
+    if (running && (!input || isBare(input))) return running;
+    // The same request is one piece of work. Another one, such as a second email, waits beside it.
+    const open = same.filter((item) => item.status === 'queued' || item.status === 'waiting');
+    const twin = [...open, ...same].find((item) => wordsOf(item.input) === wordsOf(input)) ?? open.find((item) => isBare(item.input) || isBare(input));
+    if (twin?.status === 'running' || (twin?.status === 'queued' && input?.auto)) return twin;
+    if (twin?.status === 'queued') {
+      const updated = { ...twin, input }; // asking for it themselves moves it to the front
+      save(updated, root);
+      return updated;
+    }
+    const item = { id: twin?.id ?? freeId(kind, subject, all), kind, subject: String(subject), label: label || KINDS[kind], input: twin?.status === 'waiting' && input?.auto ? twin.input : input, status: 'queued', step: null, addedAt: new Date().toISOString() };
+    // The same thing asked for again after a stop: what was finished then still is.
+    if (twin?.kept && wordsOf(twin.input) === wordsOf(item.input)) item.kept = twin.kept;
+    save(item, root);
+    return item;
+  });
 }
 
-export function removeWork(id, root) {
+export const removeWork = (id, root) => inQueue(root, () => {
   const item = listWork(root).find((entry) => entry.id === id);
   if (!item || item.status === 'running') return false;
   rmSync(fileOf(id, root));
   return true;
-}
+});
 
 /** They have opened what came of it, so it is news no longer. */
-export function seeWork(id, root) {
+export const seeWork = (id, root) => inQueue(root, () => {
   const item = listWork(root).find((entry) => entry.id === id && entry.status === 'done');
   if (item) save({ ...item, seen: true }, root);
   return Boolean(item);
-}
+});
 
 /** The application is out, so the pages I wrote for it are news no longer. */
-export const seePages = (job, root) => ['cv', 'review', 'letter'].forEach((kind) => seeWork(workId(kind, job), root));
+export const seePages = (job, root) => { for (const { id, kind, subject } of listWork(root)) if (subject === job && /^(cv|review|letter)$/.test(kind)) seeWork(id, root); };
+
+const KEPT_FOR_MS = 30 * 86_400_000;
+/**
+ * Work that is done goes after a month, or every look at the queue takes longer than the one before. What stays: work that failed,
+ * what they wrote or chose with their request, and the last one of each kind, because it says when I last did it and can hold lines that wait for a yes.
+ */
+function tidy(root, now = Date.now()) {
+  inQueue(root, () => {
+    const kinds = new Set();
+    for (const { id, kind, input, endedAt } of listWork(root).filter((item) => item.status === 'done')) {
+      if (kinds.has(kind) && now - Date.parse(endedAt) > KEPT_FOR_MS && (input?.auto || wordsOf(input) === '{}')) rmSync(fileOf(id, root), { force: true });
+      kinds.add(kind);
+    }
+  });
+  tidyReads(root);
+}
 
 /** Is this number still a program of ours: `mine`, or else a worker or the morning run? After a restart another program can have it. */
-export const alive = (pid, mine = /\bnode\b.*(work|morning)/) => pid === process.pid || mine.test(commandLine(pid));
+export const alive = (pid, mine = /\bnode\b.*\bagent[\\/](?:work|morning)\.mjs/) => pid === process.pid || mine.test(commandLine(pid));
 
 /** What is said about work they stopped, and `stopped` on it: they know, so nothing calls for their attention. */
 const BY_THEM = 'You stopped this. What I finished is saved.';
@@ -204,8 +240,10 @@ export async function restWork(root, { start = startWorker } = {}) {
 
 /** Go on with what was put away, from what is saved. What they asked for again meanwhile stays as it is. */
 export function wakeWork(root, { start = startWorker } = {}) {
-  const known = new Set(listWork(root).map((item) => item.id));
-  for (const item of listIn(restingDir(root))) if (!known.has(item.id)) save({ ...item, status: 'queued', step: null, error: null }, root);
+  inQueue(root, () => {
+    const known = listWork(root);
+    for (const item of listIn(restingDir(root))) if (!known.some(isWork(item.kind, item.subject))) save({ ...item, id: freeId(item.kind, item.subject, listWork(root)), status: 'queued', step: null, error: null }, root);
+  });
   rmSync(restingDir(root), { recursive: true, force: true });
   goOn(root, start);
 }
@@ -268,11 +306,14 @@ export async function runQueue(doWork, root, { idleMs = 1_000 } = {}) {
   const release = await claimWorker(root);
   if (!release) return false;
   try {
-    for (const item of listWork(root)) {
-      const cut = (item.cut ?? 0) + (item.status === 'running');
-      if (item.status === 'running' && cut >= CUT_OFF) save({ ...item, status: 'failed', step: null, error: `I was cut off in the middle of this ${cut} times, so I left it. What I finished is saved, so try again.`, endedAt: new Date().toISOString() }, root);
-      else if (item.status === 'running' || item.status === 'waiting') save({ ...item, status: 'queued', step: null, ...(cut && { cut }) }, root);
-    }
+    try { tidy(root); } catch (err) { console.error('What is old was not cleared away:', err); } // it is tried again next time, and the work goes on
+    inQueue(root, () => {
+      for (const item of listWork(root)) {
+        const cut = (item.cut ?? 0) + (item.status === 'running');
+        if (item.status === 'running' && cut >= CUT_OFF) save({ ...item, status: 'failed', step: null, error: `I was cut off in the middle of this ${cut} times, so I left it. What I finished is saved, so try again.`, endedAt: new Date().toISOString() }, root);
+        else if (item.status === 'running' || item.status === 'waiting') save({ ...item, status: 'queued', step: null, ...(cut && { cut }) }, root);
+      }
+    });
     let limits = []; // why Claude cannot be asked, for one model or at all: since when (`at`), and with which `account`
     // What they ask for after that is tried once, or "Try now" would do nothing.
     const stops = ({ model, at }, { kind, addedAt }) => !WITHOUT_CLAUDE.test(kind) && !WITHOUT[model]?.test(kind) && Date.parse(addedAt) <= at;
@@ -289,26 +330,31 @@ export async function runQueue(doWork, root, { idleMs = 1_000 } = {}) {
     // Oldest first, but what the user asked for goes ahead of what the agent chose itself. Two pieces
     // of work on one job would write over each other, so the second waits.
     const next = () => {
-      const over = limits.filter(isOver);
-      if (over.length) {
-        limits = limits.filter((why) => !over.includes(why));
-        for (const item of listWork(root)) if (item.status === 'waiting' && over.some((why) => stops(why, item))) save({ ...item, status: 'queued' }, root);
-        holdAll();
-      }
       const queued = listWork(root).filter((item) => item.status === 'queued' && !busy.has(lane(item)) && !limitOf(item));
       return queued.filter((item) => !item.input?.auto).at(-1) ?? queued.at(-1);
     };
     const one = async () => {
       while (!stuck) {
-        const item = next();
+        // Looked at again in one step with taking it, because they may be changing it at this moment.
+        const item = (limits.some(isOver) || next()) && inQueue(root, () => {
+          const over = limits.filter(isOver);
+          if (over.length) {
+            limits = limits.filter((why) => !over.includes(why));
+            for (const item of listWork(root)) if (item.status === 'waiting' && over.some((why) => stops(why, item))) save({ ...item, status: 'queued' }, root);
+            holdAll();
+          }
+          const first = next();
+          const taken = first && { ...first, status: 'running', startedAt: new Date().toISOString(), error: null };
+          if (taken) save(taken, root);
+          return taken;
+        });
         if (!item) {
           if (!busy.size) return;
           await new Promise((resolve) => setTimeout(resolve, idleMs)); // more may be asked for while others work
           continue;
         }
         busy.add(lane(item));
-        let current = { ...item, status: 'running', startedAt: new Date().toISOString(), error: null };
-        save(current, root);
+        let current = item;
         const step = (text, kept) => { current = { ...current, step: text, ...(kept && { kept: { ...current.kept, ...kept } }) }; save(current, root); };
         const account = readAccounts(root).active;
         try {
@@ -320,7 +366,7 @@ export async function runQueue(doWork, root, { idleMs = 1_000 } = {}) {
           if (claudeIsAway(err) && !(held > TOO_OFTEN)) {
             limits.push(Object.assign(err, { at: Date.now(), account }));
             hold({ ...current, cut: undefined, held }, err);
-            holdAll();
+            inQueue(root, holdAll);
           } else {
             console.error(new Date().toISOString(), item.id, err);
             save({ ...current, status: 'failed', step: null, error: reasonFor(err), ...(err.final && { final: true }), endedAt: new Date().toISOString() }, root);
@@ -413,7 +459,8 @@ const MINUTE_MS = 60_000;
  * only the time. Someone Claude calls signed in and still turns away is asked for again after minutes. `held`: how often in a row it had to stop for the same.
  */
 export async function isBack({ error, resets = null, held = 1, endedAt }, { isIn = signedIn, refused = wasRefused, old = isOld, reach = isOnline, now = Date.now } = {}) {
-  const waited = now() - Date.parse(endedAt); // by the clock, because a timer stands still while the computer sleeps
+  const passed = now() - Date.parse(endedAt); // by the clock, because a timer stands still while the computer sleeps
+  const waited = passed < 0 ? Infinity : passed; // the clock was ahead and is right again, so I cannot know how long it was
   if (error === OUT || error === MISSING) return await isIn() && (waited >= TRY_AGAIN_MS || !refused());
   if (error === OLD) return !(await old());
   if (error === NO_LINE) return waited >= (held - 1) * MINUTE_MS && await reach();

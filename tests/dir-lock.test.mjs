@@ -21,7 +21,7 @@ import assert from 'node:assert/strict';
 import fs, { mkdtempSync, mkdirSync, realpathSync, rmSync, existsSync, readFileSync, utimesSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
-import { tmpdir } from 'node:os';
+import os, { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   acquireDirLock, tryAcquireDirLockSync, lockRecoveryVerdict, releaseOrWarn, DirLockTimeoutError, RECOVER_LIVE, RECOVER_STALE,
@@ -315,6 +315,27 @@ test('tryAcquireDirLockSync answers busy for a live holder and reclaims a crashe
   assert.equal(ownerToken(lockDir), lock.token);
   lock.release();
   assert.equal(existsSync(lockDir), false);
+});
+
+// After a restart the number of a lost owner can belong to any program, and such a lock blocked for good.
+test('a lock from before the computer started does not count, even when its number is in use again', (t) => {
+  const lockDir = join(scratch(t, 'dir-lock-restart-'), 'x.lock');
+  mkdirSync(lockDir);
+  fs.writeFileSync(join(lockDir, 'owner.json'), JSON.stringify({ pid: process.ppid, token: 'lost' }));
+  const made = (hoursAgo) => { const at = new Date(Date.now() - hoursAgo * 3_600_000); utimesSync(lockDir, at, at); };
+  const uptime = t.mock.method(os, 'uptime', () => 3_600);
+  made(0.9);
+  assert.equal(lockRecoveryVerdict(lockDir, 1), RECOVER_LIVE, 'made since the start, so its owner still runs');
+  made(2);
+  assert.equal(lockRecoveryVerdict(lockDir, 1), RECOVER_STALE);
+  uptime.mock.mockImplementation(() => { throw new Error('not allowed here'); });
+  assert.equal(lockRecoveryVerdict(lockDir, 1), RECOVER_LIVE, 'nobody can say when it started');
+  uptime.mock.mockImplementation(() => 3_600);
+  const lock = tryAcquireDirLockSync(lockDir, { staleMs: 60_000 });
+  assert.equal(lock?.staleRecovered, true);
+  made(2);
+  assert.equal(lockRecoveryVerdict(lockDir, 1), RECOVER_LIVE, 'one that I hold myself is never old');
+  lock.release();
 });
 
 // A plain FILE at the lock path is never a live lock under this protocol; it is

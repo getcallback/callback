@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { addJob } from '../../agent/add.mjs';
 import { employerFinder } from '../../agent/confirm.mjs';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
-import { jobId, loadReads, savePost, saveRead } from '../../agent/job-reads.mjs';
+import { jobId, loadReads, saveNote, savePost, saveRead, tidyReads } from '../../agent/job-reads.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
 import { jobReader } from '../../agent/read-jobs.mjs';
 import { correctJob } from '../../agent/trust.mjs';
@@ -86,6 +86,26 @@ test('a line that a power cut left half written does not break the next one', (t
   appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), '{"id":"half","sta');
   saveRead({ ...job, id: 'next', state: 'dropped' }, root);
   assert.deepEqual([...loadReads(root).keys()], [job.id, 'next']);
+});
+
+test('the list of read jobs keeps one line for each job, with all that is known about it', (t) => {
+  const root = folder(t);
+  const file = path.join(root, 'data', 'job-reads.jsonl');
+  tidyReads(root);
+  assert.equal(existsSync(file), false, 'no list is made where there was none');
+  saveRead({ id: 'a', title: 'Cook', state: 'read', score: 3 }, root);
+  saveRead({ id: 'b', title: 'Baker', state: 'read', score: 4 }, root);
+  saveNote('a', { said: 'open', said_of: 'a page' }, root);
+  saveRead({ id: 'a', title: 'Head Cook', state: 'read', score: 4.5 }, root);
+  saveNote('a', { opened: '2026-01-02' }, root);
+  const before = [...loadReads(root)];
+  tidyReads(root);
+  assert.equal(readFileSync(file, 'utf8').trimEnd().split('\n').length, 2);
+  assert.deepEqual([...loadReads(root)], before);
+  assert.deepEqual(before[0][1], { id: 'a', title: 'Head Cook', state: 'read', score: 4.5, said: 'open', said_of: 'a page', opened: '2026-01-02' });
+  writeFileSync(file, 'not a list');
+  tidyReads(root);
+  assert.equal(readFileSync(file, 'utf8'), 'not a list', 'one that cannot be read is never written over');
 });
 
 test('what I cannot find or cannot be sure of stays Check first, with the reason', async (t) => {

@@ -38,7 +38,7 @@ import { calledOff, daysFrom, dayWords, plus } from './timeline.mjs';
 import { says } from './untrue.mjs';
 import { lookingFor, missedTitle } from './wishes.mjs';
 import { everythingTold, knownOf, theirWords } from './told.mjs';
-import { addWork, listWork, workId } from './work.mjs';
+import { addWork, isWork, listWork } from './work.mjs';
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const MONTH = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(?:uary|ruary|ch|il|e|y|ust|t|tember|ober|ember)?\\b';
@@ -177,7 +177,7 @@ function ontoCv(root, n, edit) {
   if (!NOT_SENT.test(stage) || !loadKit(n, root)?.cv) return;
   const { cv } = saveKit(n, (kit) => ({ cv: { ...kit.cv, told: edit(kit.cv.told ?? []) } }), root);
   // The writer looks for more before it stops, and a request that waits must keep what it asks for.
-  const under = listWork(root).some((item) => item.id === workId('cv', job_id) && /^(queued|running|waiting)$/.test(item.status));
+  const under = listWork(root).filter(isWork('cv', job_id)).some((item) => /^(queued|running|waiting)$/.test(item.status));
   if (cv.told.some((said) => !said.done) && job_id && !under) addWork({ kind: 'cv', subject: job_id, label: `${company}: CV`, input: { told: true } }, root);
 }
 

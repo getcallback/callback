@@ -5,8 +5,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from 'node:os';
 import path from 'node:path';
 import { awayIn, BUSY, ClaudeLimitError, MISSING, OLD, OUT } from '../../agent/claude.mjs';
+import { asOneStep } from '../../agent/kits.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
-import { addWork, listWork, pauseWork, reasonFor, removeWork, restWork, runQueue, seePages, seeWork, stopWork, waitFor, wakeWork, watchWork, WorkBusyError } from '../../agent/work.mjs';
+import { addWork, alive, listWork, pauseWork, reasonFor, removeWork, restWork, runQueue, seePages, seeWork, stopWork, waitFor, wakeWork, watchWork, WorkBusyError } from '../../agent/work.mjs';
 
 function scratch(t) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'callback-work-'));
@@ -179,7 +180,8 @@ test('while the app is open, a worker that was killed is started again, one that
   const { id } = addWork({ kind: 'cv', subject: 'a' }, root);
   await look();
   assert.equal(started, 1);
-  const hangs = path.join(root, 'work.mjs');
+  const hangs = path.join(root, 'agent', 'work.mjs');
+  mkdirSync(path.dirname(hangs));
   writeFileSync(hangs, 'setInterval(() => {}, 1000);');
   const child = spawn(process.execPath, [hangs], { detached: true, stdio: 'ignore' });
   const ended = new Promise((done) => child.once('exit', done));
@@ -268,6 +270,77 @@ test('asking again changes what is queued, and says so when it is already runnin
   assert.equal(listWork(root)[0].status, 'done');
 });
 
+test('a second email from one company waits beside the first, and both are read', async (t) => {
+  const root = scratch(t);
+  const paste = (text) => { addWork({ kind: 'reply', subject: '7', label: 'Kitebird: read what they wrote', input: { text } }, root); return new Promise((resolve) => setTimeout(resolve, 2)); };
+  await paste('Are you free on Monday?');
+  await runQueue(async () => { throw new ClaudeLimitError('resets 5pm'); }, root);
+  await paste('Please send your papers too.');
+  await paste('Are you free on Monday?');
+  assert.deepEqual(listWork(root).map(({ status, input }) => [status, input.text]).sort(), [['queued', 'Are you free on Monday?'], ['queued', 'Please send your papers too.']], 'the same text is still one piece of work');
+  addWork({ kind: 'reply', subject: '7', input: { auto: true } }, root);
+  assert.equal(listWork(root).length, 2, 'what I choose myself takes nothing of theirs away');
+  const read = [];
+  await runQueue(async ({ input }) => { read.push(input.text); if (/papers/.test(input.text)) throw new Error('I could not read it.'); }, root, { idleMs: 5 });
+  assert.deepEqual(read.sort(), ['Are you free on Monday?', 'Please send your papers too.']);
+  const failed = listWork(root).find((item) => item.status === 'failed');
+  assert.equal(addWork(failed, root).id, failed.id, 'tried again, it takes its own place');
+});
+
+test('what they ask for in the moment the same work starts is what gets done', async (t) => {
+  const root = scratch(t);
+  const item = addWork({ kind: 'letter', subject: 'a', input: { wish: 'shorter' } }, root);
+  const [ready, did] = ['ready.txt', 'did.txt'].map((name) => path.join(root, name));
+  const code = `import { writeFileSync } from 'node:fs'; import { runQueue } from ${JSON.stringify(new URL('../../agent/work.mjs', import.meta.url).href)};
+    writeFileSync(${JSON.stringify(ready)}, '');
+    await runQueue(async ({ input }) => writeFileSync(${JSON.stringify(did)}, input.wish), ${JSON.stringify(root)}, { idleMs: 5 }); // work.mjs`;
+  const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  const worker = asOneStep(path.join(root, 'data', 'work', 'queue'), () => {
+    const started = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: 'inherit' });
+    while (!existsSync(ready)) pause(20);
+    pause(700); // the worker looks at the queue while the request is being written
+    writeFileSync(path.join(root, 'data', 'work', `${item.id}.json`), JSON.stringify({ ...item, input: { wish: 'longer' } }));
+    return started;
+  });
+  await new Promise((done) => worker.on('exit', done));
+  assert.equal(readFileSync(did, 'utf8'), 'longer');
+});
+
+test('names in every alphabet stay apart, and work that waits under an older name is still found', async (t) => {
+  const root = scratch(t);
+  const old = { id: 'research---', kind: 'research', subject: 'Ромашка', label: 'Ромашка: research the company', input: null, status: 'waiting', step: null, addedAt: '2026-01-05T09:00:00.000Z' };
+  mkdirSync(path.join(root, 'data', 'work'), { recursive: true });
+  writeFileSync(path.join(root, 'data', 'work', `${old.id}.json`), JSON.stringify(old));
+  const names = ['Василёк', 'कमल', 'कमला', '蓮', 'C Labs', 'C++ Labs'];
+  for (const subject of names) addWork({ kind: 'research', subject }, root);
+  assert.equal(addWork({ kind: 'research', subject: 'Ромашка' }, root).id, old.id);
+  const done = [];
+  await runQueue(async ({ subject }) => { done.push(subject); }, root, { idleMs: 5 });
+  assert.deepEqual(done.sort(), ['Ромашка', ...names].sort());
+  addWork({ kind: 'research', subject: 'कमल' }, root);
+  assert.deepEqual(listWork(root).map(({ subject, status }) => [subject, status]).sort(), ['Ромашка', ...names].map((subject) => [subject, subject === 'कमल' ? 'queued' : 'done']).sort());
+});
+
+test('what is done goes after a month, and what they said, what failed and the last of each kind stay', async (t) => {
+  const root = scratch(t);
+  const past = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+  mkdirSync(path.join(root, 'data', 'work'), { recursive: true });
+  const had = (kind, subject, days, more = {}) => writeFileSync(path.join(root, 'data', 'work', `${kind}--${subject}.json`), JSON.stringify({ id: `${kind}--${subject}`, kind, subject, label: kind, input: { auto: true }, status: 'done', addedAt: past(days), endedAt: past(days), ...more }));
+  had('people', '1', 31);
+  had('people', '2', 32, { input: null });
+  had('people', '3', 33, { status: 'failed', error: 'I had to stop.' });
+  had('people', '4', 34, { status: 'failed', stopped: true });
+  had('people', '5', 29);
+  had('reply', '1', 90, { input: { text: 'We would like to talk to you.' } });
+  had('reply', '2', 40, { input: { text: 'We chose somebody else.' } });
+  had('message', '1', 60, { input: { purpose: 'thank_you', auto: true } });
+  had('message', '2', 50, { input: { purpose: 'thank_you', auto: true } });
+  had('lines', 'talk', 80, { input: null, result: { lines: ['A line that waits for a yes'] } });
+  had('cv', 'a', 70, { status: 'waiting', error: OUT });
+  await runQueue(async () => {}, root);
+  assert.deepEqual(listWork(root).map(({ id }) => id).sort(), ['cv--a', 'lines--talk', 'message--2', 'people--3', 'people--4', 'people--5', 'reply--1', 'reply--2']);
+});
+
 test('two kinds of work on one job take turns, and work asked for late still starts', async (t) => {
   const root = scratch(t);
   addWork({ kind: 'cv', subject: 'a' }, root);
@@ -304,6 +377,22 @@ test('the number of a worker that ended can belong to another program', async (t
   t.after(() => other.kill());
   writeFileSync(path.join(root, 'data', 'work', 'worker.pid'), String(other.pid));
   assert.equal(await runQueue(async () => {}, root), true);
+});
+
+test('only our own program counts as the worker, not one that has such a word in its path', async (t) => {
+  const root = scratch(t);
+  const run = (file) => {
+    const at = path.join(root, file);
+    mkdirSync(path.dirname(at), { recursive: true });
+    writeFileSync(at, 'setInterval(() => {}, 1000)');
+    const child = spawn(process.execPath, [at]);
+    t.after(() => child.kill());
+    return new Promise((done) => { child.once('spawn', () => done(child.pid)); });
+  };
+  assert.equal(alive(await run('workspace/server.js')), false);
+  assert.equal(alive(await run('good-morning/agent.js')), false);
+  assert.equal(alive(await run('agent/work.mjs')), true);
+  assert.equal(alive(await run('agent/morning.mjs')), true);
 });
 
 test('what is running stops with everything it started, and the rest begins again', { skip: process.platform === 'win32' }, async (t) => {
@@ -359,7 +448,7 @@ test('signing puts away all that looks for jobs, also what is running, and takin
   const worker = path.join(root, 'data', 'work', 'worker.pid');
   while (listWork(root).filter((item) => item.step === 'Reading').length < 5) await new Promise((go) => setTimeout(go, 50));
   const pid = Number(readFileSync(worker, 'utf8'));
-  const run = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000); // morning.mjs'], { detached: true, stdio: 'ignore' });
+  const run = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000); // agent/morning.mjs'], { detached: true, stdio: 'ignore' });
   writeFileSync(path.join(root, 'data', 'work', 'morning.pid'), String(run.pid));
   const ended = new Promise((resolve) => run.on('exit', resolve));
   let started = 0;

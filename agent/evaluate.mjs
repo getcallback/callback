@@ -1,6 +1,6 @@
 /** Opus's full judgment of one job, saved as the engine's report and a tracker row. */
 import { execFile } from 'node:child_process';
-import { copyFileSync, existsSync, readdirSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readdirSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -306,11 +306,19 @@ async function fileReport({ job, markdown, score, note, number: kept = null }, r
     // Follow-ups count from the day they applied, so a second look must not move it.
     const date = kept && job.tracked?.date && job.tracked.status !== 'Evaluated' ? job.tracked.date : today();
     const notes = [cell(note), job.posted ? `posted: ${job.posted}` : null].filter(Boolean).join('; ');
-    writeFileSync(path.join(additions, `${number}-${slug(job.company)}.tsv`), [
+    const line = path.join(additions, `${number}-${slug(job.company)}.tsv`);
+    writeFileSync(line, [
       ['num', 'date', 'company', 'role', 'status', 'score', 'pdf', 'report', 'notes', 'url'],
-      [Number(number), date, cell(job.company), cell(job.title), 'Evaluated', score ? `${score.toFixed(1)}/5` : 'N/A', '❌', `[${number}](reports/${name})`, notes, job.url],
+      [Number(number), date, cell(job.company) || '?', cell(job.title), 'Evaluated', score ? `${score.toFixed(1)}/5` : 'N/A', '❌', `[${number}](reports/${name})`, notes, job.url],
     ].map((row) => row.join('\t')).join('\n'));
-    await run(process.execPath, [path.join(CODE_ROOT, 'engine/merge-tracker.mjs')], { cwd: root });
+    const { stderr } = await run(process.execPath, [path.join(CODE_ROOT, 'engine/merge-tracker.mjs')], { cwd: root });
+    // The tracker leaves a line that it refuses where it was, and calls that no failure.
+    if (existsSync(line)) {
+      rmSync(line);
+      console.error(stderr);
+      // Final: a second try would study it again, and the line would be the same.
+      throw Object.assign(new Error(`I could not add this job to your list, because ${cell(job.title) ? 'the list did not take its line' : 'its post gives no job title'}. What I found is in reports/${name}.`), { final: true });
+    }
   } finally {
     if (held) await releaseReportNumbers(held);
   }
