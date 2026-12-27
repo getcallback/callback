@@ -45,7 +45,7 @@
  */
 
 import { LIVENESS_CONTEXT_OPTIONS, rejectPrivateOrInvalid, rejectUnreadable, turnedAway } from './liveness-browser.mjs';
-import { classifyWorkday403, resolveAtsApi, JD_TEXT_API_ATS } from './liveness-api.mjs';
+import { resolveAtsApi, JD_TEXT_API_ATS } from './liveness-api.mjs';
 import { resolveHimalayasPosting, retrieveHimalayasPosting } from './himalayas-posting.mjs';
 import { fetchJdFromPage } from './lib/jd-page-fetch.mjs';
 import { fetchJson } from './providers/_http.mjs';
@@ -348,7 +348,10 @@ async function fetchWorkdayJd(apiUrl, postingUrl, textCap, timeoutMs) {
       signal: controller.signal,
     });
     // Workday answers 403 for a withdrawn posting too, and says so in the body.
-    if (res.status === 403) return classifyWorkday403(await res.json().catch(() => null)) ? closedPosting(postingUrl, '', 'Workday CXS answers 403 S22') : { refused: 403 };
+    if (res.status === 403) {
+      const said = await res.json().catch(() => null);
+      return said?.httpStatus === 403 && said.errorCode === 'S22' ? closedPosting(postingUrl, '', 'Workday CXS answers 403 S22') : { refused: 403 };
+    }
     if (!res.ok) return await discard(res);
     return normalizeWorkdayJob(await res.json(), postingUrl, textCap);
   } catch {

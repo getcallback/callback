@@ -54,8 +54,7 @@ export function employerFinder(root, { open, listBoard, candidates }) {
       for (const entry of jobs) seen.set(entry.url, entry);
       return jobs.sort((a, b) => here(b.location) - here(a.location)); // the engine takes the first exact title, so the listing's own city goes first
     };
-    // Without the board's link: the engine takes a job board it does not know for the employer.
-    const said = await confirmAtEmployer({ url: '', company, title: job.title }, { listBoard: list, portalsText, historyPath, ...(candidates && { candidates }) });
+    const said = await confirmAtEmployer({ company, title: job.title }, { listBoard: list, portalsText, historyPath, ...(candidates && { candidates }) });
     if (said.verdict !== 'found' || isJobBoard(said.employerUrl)) return { why: (reasons[said.verdict] ?? reasons.no_board)(company, said.complete) };
     const theirs = seen.get(said.employerUrl);
     const post = await open(said.employerUrl, job.title);

@@ -22,7 +22,7 @@ import { normalizeCompany } from '../engine/tracker-utils.mjs';
 import { companyKey, detectReposts, parseScanHistory } from '../engine/detect-reposts.mjs';
 import { isRefusal } from '../engine/lib/refusal.mjs';
 import { flagValue, hasFlag, validateFlags } from '../engine/lib/cli-flags.mjs';
-import { checkLivenessViaApi, JD_TEXT_API_ATS, resolveAtsApi } from '../engine/liveness-api.mjs';
+import { checkLivenessViaApi, resolveAtsApi } from '../engine/liveness-api.mjs';
 import { classifyLiveness, isClosureEvidence } from '../engine/liveness-core.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
@@ -160,11 +160,10 @@ const run = (script, args) => new Promise((resolve) => {
 
 /** Oracle's hiring pages draw the post after they load, from a public address on the same site. This reads that address. */
 export async function oraclePost(url, get = fetch) {
-  const { origin, hostname, pathname } = new URL(url);
-  const [, site, id] = pathname.match(/\/sites\/([\w-]+)\/(?:job|requisitions\/preview)\/(\d+)/) ?? [];
-  if (!id || !/\.oraclecloud(?:\d{2})?\.com$/.test(hostname)) return null;
+  const api = resolveAtsApi(url);
+  if (api?.ats !== 'oraclecloud') return null;
   try {
-    const res = await get(`${origin}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=ById;Id=%22${id}%22,siteNumber=${site}`, { headers: { 'user-agent': DEFAULT_USER_AGENT }, redirect: 'error', signal: AbortSignal.timeout(30_000) });
+    const res = await get(api.apiUrl, { headers: { 'user-agent': DEFAULT_USER_AGENT }, redirect: 'error', signal: AbortSignal.timeout(30_000) });
     if (isRefusal(res)) return { refused: true };
     const { items } = res.ok ? await res.json() : {};
     if (items?.length === 0) return { closed: "The employer's own hiring system no longer has it" };
@@ -252,7 +251,7 @@ export async function openPost(url, start = run, closed = closedToRobots) {
   if (given && !(given.text?.length < SHORT_POST)) return given;
   const list = resolveAtsApi(url);
   // These sites keep the page of a closed job up, text and button too: only their own list of jobs tells.
-  if (list && !JD_TEXT_API_ATS.has(list.ats) && !(await closed(list.apiUrl))) {
+  if (list?.interpret && !(await closed(list.apiUrl))) {
     const open = await checkLivenessViaApi(url);
     if (open?.result === 'expired') return { closed: 'The site it is on no longer lists it' };
     if (open?.code === 'access_blocked') return { refused: true };

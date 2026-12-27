@@ -1,28 +1,19 @@
 /**
- * confirm-at-employer.mjs — find an aggregator listing at the employer, zero tokens.
+ * confirm-at-employer.mjs — find a job board's listing at the employer, zero tokens.
  *
- * AGENTS.md → "Aggregator Listings -- Confirm at the Employer" asks for every
- * aggregator listing to be found on the employer's own careers page / ATS before
- * it is evaluated or applied to. Done by hand that is several web calls per
- * posting. This script does the deterministic part through the public ATS APIs
- * the repo already reads (engine/providers/, discover-ats.mjs, liveness-api.mjs):
+ * It uses the public addresses of the hiring systems (engine/providers/, discover-ats.mjs):
  *
- *   1. The URL is not an aggregator → it already is the employer's posting
- *      (`employer_url`); liveness through checkLivenessViaApi when the ATS has an API.
- *   2. The posting names its employer link (`origin`, e.g. "apply on company site")
- *      and that link is not an aggregator → `found` via the origin.
- *   3. No employer name → `unidentified` (AGENTS.md step 5: a Block G signal; never guess).
- *   4. Find the employer's board: `tracked_companies` in portals.yml, then ATS links
+ *   1. No employer name → `unidentified`: never guess.
+ *   2. Find the employer's board: `tracked_companies` in portals.yml, then ATS links
  *      of the same company already in data/scan-history.tsv, then slug probing over
  *      the discover-ats vendors (plus Personio). No board → `no_board`.
- *   5. List every board found and match the title:
+ *   3. List every board found and match the title:
  *      - the same title (gender tags dropped, `Sr.` → `senior`), the only near
  *        title (token Dice ≥ 0.8) when both have three words or more, or the
  *        only board title that contains ours or is contained in it (three
- *        content words or more) → `found` with `match` saying which; a board
- *        title match is a candidate the agent compares with the listing;
- *      - otherwise → `board_without_role` with the three nearest titles, so the
- *        agent decides between "renamed" and "stale" (AGENTS.md step 3).
+ *        content words or more) → `found` with `match` saying which; it is a
+ *        candidate the agent compares with the listing;
+ *      - otherwise → `board_without_role` with the three nearest titles.
  *        `complete: false` when a board was read only in part or was found by
  *        slug probing alone: then the absence is not established.
  *
@@ -30,10 +21,9 @@
  */
 
 import { fileURLToPath } from 'node:url';
-import { checkLivenessViaApi, isAtsPosting, resolveAtsApi } from './liveness-api.mjs';
-import { isAggregatorUrl } from './url-key.mjs';
+import { resolveAtsApi } from './liveness-api.mjs';
 import { normalizeCompany } from './tracker-utils.mjs';
-import { atsVendorOf, KNOWN_ATS_VENDORS } from './ats-vendor.mjs';
+import { atsVendorOf } from './ats-vendor.mjs';
 import { atsBoardUrlOf } from './lib/board-of-link.mjs';
 import { loadProviders, resolveProvider } from './providers/_registry.mjs';
 import { makeHttpCtx } from './providers/_http.mjs';
@@ -246,88 +236,27 @@ export function makeBoardLister(httpCtx = makeHttpCtx()) {
 }
 
 // ── The confirmation ───────────────────────────────────────────────────
-const liveOf = (v) => (v?.result === 'active' ? 'open' : v?.result === 'expired' ? 'closed' : 'unknown');
-// AGENTS.md (Aggregator Listings) also names boards the shared list lacks. They are
-// added here only: the shared list also drives dedup in merge-tracker and scan.
-const EXTRA_AGGREGATORS = [
-  'instahyre.com', 'cutshort.io', 'internshala.com', 'naukri.com',
-  // Built In has a site for each city, and the shared list names builtin.com only.
-  'builtinseattle.com', 'builtinnyc.com', 'builtinsf.com', 'builtinla.com', 'builtinboston.com', 'builtinaustin.com', 'builtinchicago.org', 'builtincolorado.com',
-];
-// A board configured under `job_boards` in portals.yml lists other employers'
-// postings: Getro's vanity domains, and every other board the scanner
-// reads there (a Consider VC board, a WordPress job board, ...). Use
-// the configured board hosts, not discovery provenance: a board result may
-// already link to an employer's ATS. An entry whose URL or provider is an
-// employer's own ATS (Ashby, Greenhouse, Teamtailor, ...) stays an employer board.
-function configuredBoardHosts(portalsText) {
-  const hosts = new Set();
-  try {
-    const entries = loadYaml(portalsText)?.job_boards;
-    if (!Array.isArray(entries)) return hosts;
-    for (const entry of entries) {
-      try {
-        const url = new URL(entry?.careers_url);
-        if (url.protocol !== 'https:' && url.protocol !== 'http:') continue;
-        const host = url.hostname.toLowerCase().replace(/\.$/, '');
-        // An employer ATS on a branded domain ("careers.example.com" for a
-        // Teamtailor tenant) is unknown to atsVendorOf(), so the entry's
-        // provider is checked too. Leaving out an entry here never hides a
-        // recognized board: isAggregator() matches a known aggregator, an
-        // EXTRA_AGGREGATORS host whatever its provider says.
-        // On any other host the provider is the only signal there is.
-        if (entry.provider !== 'getro'
-          && (KNOWN_ATS_VENDORS.includes(entry.provider) || atsVendorOf(url.href) !== host)) continue;
-        hosts.add(host.replace(/^www\./, ''));
-      } catch { /* one malformed board must not hide the other hosts */ }
-    }
-  } catch { /* unreadable config supplies no dynamic host hints */ }
-  return hosts;
-}
-const isAggregator = (u, configuredHosts = new Set()) => {
-  try { if (isAggregatorUrl(u)) return true; } catch { /* fall through */ }
-  const h = hostOf(u).replace(/\.$/, '');
-  if (!h) return false;
-  if (configuredHosts.has(h.replace(/^www\./, ''))) return true;
-  return EXTRA_AGGREGATORS.some((d) => h === d || h.endsWith(`.${d}`));
-};
 const unknownEmployer = (c) => !c || c === '?' || /^(confidential|undisclosed|unknown|vertraulich|anonym)/i.test(c);
 
 /**
- * @param {{url: string, company?: string, title?: string, origin?: string}} posting
- * @param {{listBoard?: Function, checkLiveness?: Function, portalsText?: string, historyText?: string, historyPath?: string, candidates?: Function}} [deps]
- * @returns {Promise<{verdict: string, match: ''|'origin'|'exact'|'near'|'contained', employerUrl: string, board: string, live: 'open'|'closed'|'unknown', complete: boolean, near: Array<{title: string, url: string}>, evidence: string}>}
+ * @param {{company?: string, title?: string}} posting
+ * @param {{listBoard?: Function, portalsText?: string, historyText?: string, historyPath?: string, candidates?: Function}} [deps]
+ * @returns {Promise<{verdict: string, match: ''|'exact'|'near'|'contained', employerUrl: string, board: string, complete: boolean, near: Array<{title: string, url: string}>, evidence: string}>}
  */
 export async function confirmAtEmployer(posting, deps = {}) {
   const {
     listBoard = makeBoardLister(),
-    checkLiveness = (u) => checkLivenessViaApi(u).catch(() => null),
     portalsText = '', historyText = '', historyPath = '',
     candidates = probeCandidates,
   } = deps;
-  const url = String(posting?.url || '').trim();
   const company = String(posting?.company || '').trim();
   const title = String(posting?.title || '').trim();
-  const origin = String(posting?.origin || '').trim();
-  const configuredHosts = configuredBoardHosts(portalsText);
-  const out = (o) => ({ employerUrl: '', board: '', live: 'unknown', match: '', complete: false, near: [], evidence: '', ...o });
+  const out = (o) => ({ employerUrl: '', board: '', match: '', complete: false, near: [], evidence: '', ...o });
 
-  // 1. Already the employer's posting.
-  if (url && !isAggregator(url, configuredHosts)) {
-    const v = isAtsPosting(url) ? await checkLiveness(url) : null;
-    return out({ verdict: 'employer_url', employerUrl: url, board: boardOfPosting(url), live: liveOf(v),
-      evidence: v ? `employer posting; ATS API: ${v.result}${v.reason ? ` (${v.reason})` : ''}` : 'employer posting; no ATS API for this host' });
-  }
-  // 2. The posting links to the employer.
-  if (origin && !isAggregator(origin, configuredHosts)) {
-    const v = isAtsPosting(origin) ? await checkLiveness(origin) : null;
-    return out({ verdict: 'found', match: 'origin', employerUrl: origin, board: boardOfPosting(origin), live: liveOf(v),
-      evidence: `employer link given by the posting${v ? `; ATS API: ${v.result}` : ''}` });
-  }
-  // 3. No employer to look for.
+  // 1. No employer to look for.
   if (unknownEmployer(company)) return out({ verdict: 'unidentified', evidence: 'the posting does not name the employer' });
 
-  // 4. The employer's boards: known boards first; with none, every probe candidate that answers.
+  // 2. The employer's boards: known boards first; with none, every probe candidate that answers.
   // A board known from the user's own data is the employer's; a slug match alone is not proof of that.
   const lists = new Map();
   const boards = knownBoards(company, { portalsText, historyText, historyPath }).map((url) => ({ url, source: 'known' }));
@@ -340,7 +269,7 @@ export async function confirmAtEmployer(posting, deps = {}) {
   }
   if (!boards.length) return out({ verdict: 'no_board', evidence: `no ATS board found for "${company}"` });
 
-  // 5. Match the title across the boards.
+  // 3. Match the title across the boards.
   const jobs = [];
   const read = [];
   let complete = boards.every((b) => b.source === 'known');
@@ -366,7 +295,7 @@ export async function confirmAtEmployer(posting, deps = {}) {
     : near && words(title) >= 3 && words(near.title) >= 3 ? [near, 'near']
     : contained ? [contained, 'contained'] : [null, ''];
   if (hit) {
-    return out({ verdict: 'found', match, employerUrl: hit.url, board: hit.board, live: 'open',
+    return out({ verdict: 'found', match, employerUrl: hit.url, board: hit.board,
       evidence: `"${hit.title}" is listed on ${hit.board} today (${match} title match): compare it with the listing before treating it as the same role` });
   }
   const nearest = [];

@@ -27,6 +27,7 @@ const OPEN = [
   'This position has removed all travel.',
   'This role has filled a gap in our team since 2022.',
   'This position is not available for visa sponsorship.',
+  'This opportunity is currently not available to agencies.',
   'This role is closed to agencies.',
 ];
 
@@ -36,7 +37,7 @@ const CLOSED = [
   'JOB EXPIRED', 'Job expired on 12 November 2026', 'This job expired 3 days ago.',
   'This job has expired.', 'This job has closed.', 'This vacancy has now closed.', 'This position has filled.', 'This position has been filled.', 'This posting has been removed.', 'This opening has been withdrawn.', 'This role is closed.',
   'The job you are looking for may have closed.', 'Applications for this job are now closed.', 'This job is no longer available.', 'Posting no longer available.', 'Sorry, this job was removed at 08:47 p.m.',
-  'You cannot apply for this appointment. The application deadline has passed.',
+  'You cannot apply for this appointment. The application deadline has passed.', 'This opportunity is currently not available.', 'No job openings match this URL',
   'Diese Stelle ist bereits besetzt.', 'Diese Stellenanzeige ist nicht mehr verfügbar.', 'Die Bewerbungsfrist ist abgelaufen.',
   'Deze vacature is niet meer gepubliceerd.', 'Deze vacature is vervuld.',
   "Cette offre n'est plus disponible.", 'Cette offre a expiré.', 'Le poste a été pourvu.', 'Les candidatures sont closes.', 'Recrutement terminé',

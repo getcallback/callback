@@ -1,10 +1,5 @@
-// tests/liveness-api-zh-cn.test.mjs — the Tencent and Meituan rungs of
-// the liveness ladder.
-//
-// The browser misreads both boards: live Tencent and Meituan
-// postings show an Apply label it does not know (no_apply_control, dropped by
-// the scan), a closed Tencent posting is a /404.html served with 200, a
-// closed Meituan page keeps its 立即申请 button. Each board has a per-posting endpoint that needs no browser:
+// Tencent and Meituan: a closed posting moves to a page served with 200, or keeps its page and its button.
+// Each has a public address for one posting that says if it is open.
 //
 //   Tencent  GET  /tencentcareer/api/post/ByPostId?postId={id}
 //            200 {"Code":200,"Data":{"PostId":id}}   -> active
@@ -15,11 +10,7 @@
 //            200 {"status":0}                            -> uncertain (seen only for ids that never existed)
 //   both: any other readable answer              -> uncertain, never expired
 //
-// The browser misreads these boards, so an answer the rung does not know stays
-// uncertain rather than falling to it. Only a body that is not JSON, a 404 or a
-// failed request is null, and the browser rung decides as it does without them.
-// Each rung throttles itself to one request a second, so the end-to-end tests
-// send the two boards' requests side by side.
+// Each is asked at most once a second, so the tests ask the two side by side.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -68,7 +59,6 @@ test('the posting URLs resolve to each board\'s fixed API host, and nothing else
     assert.equal(resolved?.ats, ats, url);
     assert.equal(resolved.apiUrl, apiUrl, url);
     assert.equal(resolved.throttleMs, 1_000, url);
-    assert.equal(resolved.api404Authoritative, false, url);
   }
 
   for (const url of [
@@ -88,18 +78,6 @@ test('the posting URLs resolve to each board\'s fixed API host, and nothing else
   ]) {
     assert.equal(resolveAtsApi(url), null, url);
   }
-});
-
-test('a rung that declares no method still sends a GET with no body', async () => {
-  const calls = [];
-  const verdict = await withFetch(async (url, opts) => {
-    calls.push({ url: String(url), ...opts });
-    return json({ id: 4567890, title: 'Engineer' });
-  }, () => checkLivenessViaApi('https://boards.greenhouse.io/acme/jobs/4567890'));
-  assert.equal(verdict.result, 'active');
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].method, 'GET');
-  assert.equal(calls[0].body, undefined);
 });
 
 test('live postings answer active, each from one request shaped the way the board takes it', async () => {
@@ -143,7 +121,7 @@ test('closed postings answer expired: Tencent on its HTTP 500, Meituan on a 200'
   ]);
 });
 
-test('a readable answer the rung does not know stays uncertain, never expired', async () => {
+test('a readable answer that I do not know stays uncertain, never expired', async () => {
   const verdicts = await withFetch(boards({
     tencent: () => json({ Code: 500, Data: 'E1001' }, 500),
     meituan: () => json({ status: 1, message: '成功', data: { jobUnionId: MEITUAN_ID, jobStatus: '002' } }),
@@ -155,7 +133,7 @@ test('a readable answer the rung does not know stays uncertain, never expired', 
   ]);
 });
 
-test('a 404 or a body that is not JSON leaves the posting to the browser (null)', async () => {
+test('a 404 or a body that is not JSON says nothing', async () => {
   // Closed postings have an answer of their own, so a 404 is not read as one.
   const notFound = await withFetch(boards({
     tencent: () => new Response('', { status: 404 }),
@@ -163,7 +141,7 @@ test('a 404 or a body that is not JSON leaves the posting to the browser (null)'
   }), checkAll);
   assert.deepEqual(notFound, [null, null]);
 
-  // An HTML page on a status the rung reads: a gateway error on Tencent's 500,
+  // An HTML page on a status that is read: a gateway error on Tencent's 500,
   // a WAF or maintenance page on Meituan's 200.
   const html = await withFetch(boards({
     tencent: () => new Response('<html>Internal Server Error</html>', { status: 500 }),

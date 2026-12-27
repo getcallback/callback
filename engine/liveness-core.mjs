@@ -101,8 +101,9 @@ const CLOSURE_SENTENCE = new RegExp(`(?<!\\b(?:until|till|til|once|if|when|whene
 // The bare form reads the line-preserving text, so `^` is the start of a
 // line and not of the flattened body.
 // "Job not found" and "Job expired" count only as a line of their own: in a sentence they speak of a queue or an alert.
+// The last two are all that UKG and HiBob show in place of a job that is gone.
 const NOTICE_START = String.raw`^[^a-z\n]{0,12}(?:(?:(?:we're|we are) )?(?:sorry|oops|error|status)[^a-z\n]{0,12})?`;
-const CLOSURE_LINE_NOTICE = new RegExp(`^[ \\t]*${CLOSURE_BARE_NOUN}\\s+${CLOSURE_PREDICATE}\\b(?!-)|${NOTICE_START}job(?:\\s+listing)?\\s+not\\s+found[ \\t]*(?:$|[.!|(–—-])`, 'im');
+const CLOSURE_LINE_NOTICE = new RegExp(`^[ \\t]*${CLOSURE_BARE_NOUN}\\s+${CLOSURE_PREDICATE}\\b(?!-)|${NOTICE_START}job(?:\\s+listing)?\\s+not\\s+found[ \\t]*(?:$|[.!|(–—-])|^[ \\t]*(?:this opportunity is currently not available|no job openings match this url)[ \\t]*(?:$|[.!])`, 'im');
 // A line that ends a sentence, optionally after a closing quote or bracket.
 const LINE_ENDS_SENTENCE = /[.!?:;]["'”’)\]]*$/;
 // A word that cannot end a sentence: the noun after it is the one the next line

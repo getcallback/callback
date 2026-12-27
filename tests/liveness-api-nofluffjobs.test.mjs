@@ -1,19 +1,12 @@
-// tests/liveness-api-nofluffjobs.test.mjs — the No Fluff Jobs rung of the liveness ladder.
-//
-// No Fluff Jobs had no API rung, so every posting fell through to Playwright,
-// which reads this board backwards: a live posting's "Aplikuj" sits in a
-// <header> the control walk skips (no_apply_control, dropped by the scan),
-// and a closed posting moves to a search page whose "APLIKUJ ›" promo link reads
-// as an Apply control (active, added to the pipeline).
-//
-// The rung reads the per-posting API, which needs no browser:
+// No Fluff Jobs: only its public address of one posting says if the job is open. A closed posting moves to a search page
+// with an Apply link of its own.
 //
 //   GET https://nofluffjobs.com/api/posting/{slug}
 //   200 {"status":"PUBLISHED"}                       -> active
 //   200 {"status":"EXPIRED","expiredBeforeDays":N}  -> expired
 //   404 {"status":"DOES_NOT_EXIST"}                 -> expired (gone)
 //   any other status on a 200                       -> uncertain, never expired
-//   no status, or a 404 saying anything else        -> null (the browser decides)
+//   no status, or a 404 saying anything else        -> null
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveAtsApi, checkLivenessViaApi, classifyNoFluffJobsPosting } from '../engine/liveness-api.mjs';
@@ -82,7 +75,7 @@ test('a slug the board does not have (404 DOES_NOT_EXIST) is gone', async () => 
   assert.match(verdict.reason, /DOES_NOT_EXIST/);
 });
 
-test('a 404 that does not say DOES_NOT_EXIST falls back to the browser (null), never expired', async () => {
+test('a 404 that does not say DOES_NOT_EXIST says nothing, and is never expired', async () => {
   // Only DOES_NOT_EXIST says the posting is gone. Any other 404 must not close
   // a live posting: the scan would record that expired verdict for good.
   for (const response of [
@@ -95,14 +88,14 @@ test('a 404 that does not say DOES_NOT_EXIST falls back to the browser (null), n
   }
 });
 
-test('a readable status this rung does not know stays uncertain, never expired', async () => {
+test('a readable status that I do not know stays uncertain, never expired', async () => {
   const verdict = await withFetch(async () => json({ status: 'SUSPENDED' }),
     () => checkLivenessViaApi(POSTING));
   assert.equal(verdict.result, 'uncertain');
   assert.equal(verdict.code, 'nofluffjobs_status_unrecognised');
 });
 
-test('an unreadable body falls back to the browser (null)', async () => {
+test('an unreadable body says nothing', async () => {
   const html = await withFetch(async () => new Response('<!DOCTYPE html><html></html>', { status: 200 }),
     () => checkLivenessViaApi(POSTING));
   assert.equal(html, null);

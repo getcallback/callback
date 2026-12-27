@@ -1,12 +1,4 @@
-// tests/liveness-api-vdab.test.mjs — the VDAB rung of the liveness ladder.
-//
-// A closed VDAB vacancy keeps its page and its "Solliciteer nu" button; only a
-// banner, "Deze vacature is niet meer gepubliceerd", says it is closed.
-// The browser reads the page while it renders, so a closed vacancy can read
-// active (the button rendered, the banner not yet) or no_apply_control (neither
-// rendered within the poll).
-//
-// The rung reads the detail endpoint the page itself calls, which needs no browser:
+// VDAB: a closed vacancy keeps its page and its "Solliciteer nu" button. The address the page itself reads says if it is open.
 //
 //   GET https://www.vdab.be/rest/vindeenjob/v4/vacatures/{id}?preview=false
 //   (with the public frontend key that the page itself sends)
@@ -14,7 +6,7 @@
 //   200 {"gepubliceerd":false,"status":"PASSIEF"} -> expired
 //   200 {"gepubliceerd":false,"status":"HANGEND"} -> uncertain (pending), never expired
 //   404 {"code":"NOT_FOUND"}                      -> expired (gone)
-//   a record for another id, no flag, any other 404, 410 -> null (the browser decides)
+//   a record for another id, no flag, any other 404, 410 -> null
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveAtsApi, checkLivenessViaApi, classifyVdabVacancy } from '../engine/liveness-api.mjs';
@@ -92,7 +84,7 @@ test('a pending vacancy (HANGEND) stays uncertain, never expired', async () => {
   }
 });
 
-test('an id VDAB does not have (404 NOT_FOUND) is gone; any other 404, or a 410, falls back to the browser', async () => {
+test('an id VDAB does not have (404 NOT_FOUND) is gone; any other 404, or a 410, says nothing', async () => {
   const gone = await withFetch(async () => json({ code: 'NOT_FOUND', application: 'vindeenjob', httpStatus: 404, message: `Vacature met ID of UUID [${ID}] niet gevonden` }, 404),
     () => checkLivenessViaApi(POSTING));
   assert.equal(gone.result, 'expired');
@@ -108,7 +100,7 @@ test('an id VDAB does not have (404 NOT_FOUND) is gone; any other 404, or a 410,
   }
 });
 
-test('an unreadable body, or a record that is not this vacancy falls back to the browser (null)', async () => {
+test('an unreadable body, or a record that is not this vacancy says nothing', async () => {
   for (const response of [
     () => new Response('<!DOCTYPE html><html></html>', { status: 200 }),
     () => json(vacancy({ gepubliceerd: true, referentie: { id: 74670114 } })),
@@ -125,7 +117,7 @@ test('classifyVdabVacancy is pure and conservative', () => {
   assert.equal(classifyVdabVacancy(vacancy({ gepubliceerd: true, gesloten: true, status: 'ACTIEF' }), ID).result, 'active');
   assert.equal(classifyVdabVacancy(vacancy({ gepubliceerd: false, status: 'PASSIEF' }), ID).result, 'expired');
   assert.equal(classifyVdabVacancy(vacancy({ gepubliceerd: false, status: 'HANGEND' }), ID).result, 'uncertain');
-  // Only PASSIEF closes a vacancy; an unpublished status this rung has not seen stays uncertain.
+  // Only PASSIEF closes a vacancy; an unpublished status that I have not seen stays uncertain.
   const unknown = classifyVdabVacancy(vacancy({ gepubliceerd: false, status: 'GEARCHIVEERD' }), ID);
   assert.equal(unknown.result, 'uncertain');
   assert.equal(unknown.code, 'vdab_status_unrecognised');

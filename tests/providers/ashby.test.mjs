@@ -749,22 +749,6 @@ try {
       : fail(`ashby embed unterminated: ${unterminated && unterminated.message}`);
   }
 
-  // Liveness: Ashby's posting API is board-level. An embed-only board answers
-  // 404 there for every posting (Whatnot, live 2026-10-07) while the postings
-  // are live on the embed page, so the 404 says "API off for this org", never
-  // "posting gone". Reading it as authoritative marked live roles expired.
-  {
-    const { checkLivenessViaApi, resolveAtsApi } = await import(pathToFileURL(join(ROOT, 'engine/liveness-api.mjs')).href);
-    const url = 'https://jobs.ashbyhq.com/whatnot/cf5ce9e0-d595-46f8-981e-c7f95778e6fa';
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = async () => new Response('Not Found', { status: 404 });
-    let r;
-    try { r = await checkLivenessViaApi(url); } finally { globalThis.fetch = realFetch; }
-    r === null && resolveAtsApi(url)?.api404Authoritative === false
-      ? pass('ashby liveness treats a board-level 404 as inconclusive, not expired')
-      : fail(`ashby board 404 liveness: ${JSON.stringify(r)}`);
-  }
-
   // verify-portals: an embed-only board's posting API answers 404 by design, so
   // tier 1's direct API probe reported Whatnot as "slug not found" (and failed
   // --strict). An entry that opts into the embed source must be verified

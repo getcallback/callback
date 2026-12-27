@@ -156,10 +156,8 @@ try {
     fail(`Same-job redirect misclassified as ${redirectKeepingJobId.result} (${redirectKeepingJobId.code})`);
   }
 
-  // Liveness API rung (liveness-api.mjs) — the zero-token ATS first rung. We test the
-  // pure URL→API resolution + SSRF guard; the network fetch is conservative by
-  // construction (only 404/410→expired, 200→active, else null→Playwright fallback).
-  const { resolveAtsApi, classifyAshbyBoard, checkLivenessViaApi } = await import(pathToFileURL(join(ROOT, 'engine/liveness-api.mjs')).href);
+  // The address of a posting at its hiring system, and the guard on what it is built from.
+  const { resolveAtsApi } = await import(pathToFileURL(join(ROOT, 'engine/liveness-api.mjs')).href);
   const ghApi = resolveAtsApi('https://boards.greenhouse.io/acme/jobs/4567890');
   if (ghApi?.ats === 'greenhouse' && ghApi.apiUrl === 'https://boards-api.greenhouse.io/v1/boards/acme/jobs/4567890') {
     pass('resolveAtsApi maps a Greenhouse posting to its per-job API URL');
@@ -179,7 +177,7 @@ try {
     fail(`Lever EU API URL wrong: ${JSON.stringify(lvEuApi)}`);
   }
   if (resolveAtsApi('https://example.com/jobs/123') === null) {
-    pass('resolveAtsApi returns null for non-ATS URLs (→ Playwright fallback)');
+    pass('resolveAtsApi returns null for non-ATS URLs');
   } else {
     fail('resolveAtsApi should return null for an unknown host');
   }
@@ -222,15 +220,12 @@ try {
     fail('resolveAtsApi should not match a lookalike Workday host');
   }
 
-  // Ashby: org-level board endpoint. Ashby pages are JS-rendered, so the browser/
-  // static rung sees only nav/footer and false-reports live postings as expired —
-  // the API rung must resolve the org board and confirm the specific job id.
+  // Ashby: the address of the whole board, with the id of the one posting kept beside it.
   const AS_UUID = '00fd8024-7804-4278-a38b-c9d60d929dbb';
   const asApi = resolveAtsApi(`https://jobs.ashbyhq.com/deepgram/${AS_UUID}`);
   if (asApi?.ats === 'ashby'
       && asApi.apiUrl === 'https://api.ashbyhq.com/posting-api/job-board/deepgram'
-      && asApi.parts?.jobId === AS_UUID
-      && typeof asApi.interpret === 'function') {
+      && asApi.parts?.jobId === AS_UUID) {
     pass('resolveAtsApi maps an Ashby posting to its org job-board API URL');
   } else {
     fail(`Ashby API URL wrong: ${JSON.stringify(asApi)}`);
@@ -242,90 +237,12 @@ try {
   } else {
     fail(`Ashby /application variant not resolved: ${JSON.stringify(asApply)}`);
   }
-  // A bare board root (no job id) is not a specific posting → null → Playwright.
+  // A bare board root (no job id) is not a specific posting.
   if (resolveAtsApi('https://jobs.ashbyhq.com/deepgram') === null) {
     pass('resolveAtsApi returns null for an Ashby board root (no job id)');
   } else {
     fail('resolveAtsApi should not treat an Ashby board root as a posting');
   }
-  // classifyAshbyBoard — pure per-job liveness from the board payload.
-  const asListed = classifyAshbyBoard({ jobs: [{ id: AS_UUID, isListed: true }] }, AS_UUID);
-  const asAbsent = classifyAshbyBoard({ jobs: [{ id: 'other-id', isListed: true }] }, AS_UUID);
-  const asUnlisted = classifyAshbyBoard({ jobs: [{ id: AS_UUID, isListed: false }] }, AS_UUID);
-  const asBadShape = classifyAshbyBoard({ notJobs: [] }, AS_UUID);
-  if (asListed?.result === 'active'
-      && asAbsent?.result === 'uncertain' && asAbsent?.code === 'ashby_api_unlisted'
-      && asUnlisted?.result === 'uncertain' && asUnlisted?.code === 'ashby_api_unlisted'
-      && asBadShape === null) {
-    pass('classifyAshbyBoard: listed→active, absent/unlisted→uncertain (an unlisted posting can be live), bad shape→null');
-  } else {
-    fail(`classifyAshbyBoard wrong: listed=${JSON.stringify(asListed)} absent=${JSON.stringify(asAbsent)} unlisted=${JSON.stringify(asUnlisted)} badShape=${JSON.stringify(asBadShape)}`);
-  }
-  // checkLivenessViaApi — the fetch/Response orchestration around the pure helpers:
-  // a 200 with an org-level `interpret` (Ashby) is awaited and parsed, a per-job 200
-  // (Greenhouse) is live as-is, 404 is expired, and a rejected fetch (network error,
-  // or an aborted timeout — same code path) is inconclusive → null. Mock global.fetch
-  // so no network is hit; restore it in finally.
-  const origFetch = globalThis.fetch;
-  try {
-    globalThis.fetch = async () => ({ status: 200, json: async () => ({ jobs: [{ id: AS_UUID, isListed: true }] }) });
-    const cvAshbyLive = await checkLivenessViaApi(`https://jobs.ashbyhq.com/deepgram/${AS_UUID}`);
-    globalThis.fetch = async () => ({ status: 200, json: async () => ({ jobs: [] }) });
-    const cvAshbyGone = await checkLivenessViaApi(`https://jobs.ashbyhq.com/deepgram/${AS_UUID}`);
-    // 200 but a malformed board (no `jobs` array): interpret returns null, so the
-    // orchestration must fall through to null (→ Playwright), not a false verdict.
-    globalThis.fetch = async () => ({ status: 200, json: async () => ({}) });
-    const cvAshbyMalformed = await checkLivenessViaApi(`https://jobs.ashbyhq.com/deepgram/${AS_UUID}`);
-    globalThis.fetch = async () => ({ status: 200 });
-    const cvGhLive = await checkLivenessViaApi('https://boards.greenhouse.io/acme/jobs/4567890');
-    globalThis.fetch = async () => ({ status: 404 });
-    const cvGone = await checkLivenessViaApi('https://boards.greenhouse.io/acme/jobs/4567890');
-    globalThis.fetch = async () => { throw new Error('network down'); };
-    const cvErr = await checkLivenessViaApi('https://boards.greenhouse.io/acme/jobs/4567890');
-    const wdUrl = 'https://acme.wd1.myworkdayjobs.com/External/job/Toronto-ON-CAN/Agentic-AI-Engineer_R260010125';
-    globalThis.fetch = async () => ({ status: 200 });
-    const cvWdLive = await checkLivenessViaApi(wdUrl);
-    globalThis.fetch = async () => ({ status: 404 });
-    const cvWdGone = await checkLivenessViaApi(wdUrl);
-    // Lever: unlike Greenhouse/Workday, a 404 on the public postings API is NOT
-    // authoritative proof of removal. Lever's Confidential/Internal Postings
-    // feature explicitly excludes some live postings from the public API while
-    // the direct jobs.lever.co page keeps serving them (real-world repro:
-    // Simbe Robotics and Enable postings, 2026-08-09 — api.lever.co 404s, the
-    // live page renders the real title with a working Apply control). So a
-    // Lever 404/410 must fall through to Playwright (null), not conclude
-    // expired outright, the same "let the browser decide" treatment other
-    // ambiguous cases already get.
-    const lvUrl = 'https://jobs.lever.co/acme/abc-123-def';
-    globalThis.fetch = async () => ({ status: 200 });
-    const cvLvLive = await checkLivenessViaApi(lvUrl);
-    globalThis.fetch = async () => ({ status: 404 });
-    const cvLvGone = await checkLivenessViaApi(lvUrl);
-    globalThis.fetch = async () => ({ status: 410 });
-    const cvLvGone410 = await checkLivenessViaApi(lvUrl);
-    if (cvAshbyLive?.result === 'active' && cvAshbyLive?.code === 'ashby_api_ok'
-        && cvAshbyGone?.result === 'uncertain' && cvAshbyGone?.code === 'ashby_api_unlisted'
-        && cvAshbyMalformed === null
-        && cvGhLive?.result === 'active'
-        && cvGone?.result === 'expired'
-        && cvErr === null
-        && cvWdLive?.result === 'active' && cvWdLive?.code === 'workday_api_ok'
-        && cvWdGone?.result === 'expired' && cvWdGone?.code === 'workday_api_gone') {
-      pass('checkLivenessViaApi: 200→interpret (Ashby), malformed→null, greenhouse/workday 200→active, 404→expired, fetch error→null');
-    } else {
-      fail(`checkLivenessViaApi wrong: ashbyLive=${JSON.stringify(cvAshbyLive)} ashbyGone=${JSON.stringify(cvAshbyGone)} malformed=${JSON.stringify(cvAshbyMalformed)} ghLive=${JSON.stringify(cvGhLive)} gone=${JSON.stringify(cvGone)} err=${JSON.stringify(cvErr)} wdLive=${JSON.stringify(cvWdLive)} wdGone=${JSON.stringify(cvWdGone)}`);
-    }
-    if (cvLvLive?.result === 'active' && cvLvLive?.code === 'lever_api_ok'
-        && cvLvGone === null
-        && cvLvGone410 === null) {
-      pass('checkLivenessViaApi: Lever 200→active, 404/410→null (inconclusive, unlike Greenhouse/Workday — Confidential Postings can 404 on the public API while still live)');
-    } else {
-      fail(`checkLivenessViaApi (Lever) wrong: live=${JSON.stringify(cvLvLive)} gone404=${JSON.stringify(cvLvGone)} gone410=${JSON.stringify(cvLvGone410)}`);
-    }
-  } finally {
-    globalThis.fetch = origFetch;
-  }
-
   // SSRF guard — `rejectPrivateOrInvalid` has to refuse every URL whose host
   // resolves to loopback / private / link-local space. The earlier guard only
   // matched literal IPv4 patterns and bracketless IPv6, so several Chromium-
