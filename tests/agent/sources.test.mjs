@@ -24,6 +24,13 @@ test('every source says what it is for, how often and how good, and none uses a 
   for (const { name, hosts, why } of refused) assert.ok(name && hosts.length && why, name);
 });
 
+test('the page of job boards names every refused provider, with the reason the list gives', () => {
+  const page = readFileSync(path.join(import.meta.dirname, '..', '..', 'docs', 'SUPPORTED_JOB_BOARDS.md'), 'utf8');
+  const named = loadSources().refused.filter((entry) => entry.provider);
+  assert.ok(named.length >= 18);
+  for (const { name, provider, why } of named) assert.ok(page.includes(`| ${name} | \`${provider}\` | ${why} |`), `docs/SUPPORTED_JOB_BOARDS.md does not say this about ${name}: ${why}`);
+});
+
 test('the best source comes first, one read today waits, and one that refused rests', () => {
   const list = { sources: [{ name: 'Feed', every: 1, quality: 2 }, { name: 'Employer', every: 3, quality: 5 }, { name: 'Thread', every: 3, quality: 4 }] };
   const due = (reads) => dueSources(TODAY, reads, 'India', list).map((source) => source.name);
