@@ -21,10 +21,11 @@ const VISIBLE = [
 ];
 const LONG = '<p>You build agents that nurses like to use.</p>'.repeat(20);
 const url = 'https://jobs.example.com/1';
+const plain = (html) => html.split(/<[^>]*>/).join('');
 const WAYS = {
   'a hiring system': (html) => jdHtmlToText(html),
-  Ashby: (html) => normalizeAshbyJob({ jobs: [{ id: '1', title: 'Engineer', descriptionHtml: html, descriptionPlain: html.replace(/<[^>]*>/g, '') }] }, '1', url).text,
-  Lever: (html) => normalizeLeverJob({ text: 'Engineer', description: html, descriptionPlain: html.replace(/<[^>]*>/g, ''), additional: html, additionalPlain: html.replace(/<[^>]*>/g, '') }, url).text,
+  Ashby: (html) => normalizeAshbyJob({ jobs: [{ id: '1', title: 'Engineer', descriptionHtml: html, descriptionPlain: plain(html) }] }, '1', url).text,
+  Lever: (html) => normalizeLeverJob({ text: 'Engineer', description: html, descriptionPlain: plain(html), additional: html, additionalPlain: plain(html) }, url).text,
   Workable: (html) => normalizeWorkableJob({ shortcode: 'A', title: 'Engineer', description: html }, 'A', url).text,
   'the page itself': (html) => jdFromPageHtml(`<script type="application/ld+json">${JSON.stringify({ '@type': 'JobPosting', title: 'Engineer', description: html }).replaceAll('<', '\\u003c')}</script>`).text,
 };
@@ -68,9 +69,9 @@ test('the plain copy of a text is read only when there is no markup, which shows
 });
 
 test('a hiring system that gives only a few words does not end the look at the page', () => {
-  const look = (content) => spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(`globalThis.fetch = async () => Response.json(${JSON.stringify({ title: 'Engineer', content })});`)}`, fileURLToPath(new URL('../engine/browser-extract.mjs', import.meta.url)), 'https://job-boards.greenhouse.io/acme/jobs/12'],
+  const look = (content) => spawnSync(process.execPath, ['--import', 'data:text/javascript,globalThis.fetch = async () => new Response(process.env.POST);', fileURLToPath(new URL('../engine/browser-extract.mjs', import.meta.url)), 'https://job-boards.greenhouse.io/acme/jobs/12'],
     // There is no browser here, so that going on to the page ends in an error and opens nothing.
-    { encoding: 'utf8', timeout: 60_000, env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: fileURLToPath(new URL('no-browser-here', import.meta.url)) } });
+    { encoding: 'utf8', timeout: 60_000, env: { ...process.env, POST: JSON.stringify({ title: 'Engineer', content }), PLAYWRIGHT_BROWSERS_PATH: fileURLToPath(new URL('no-browser-here', import.meta.url)) } });
   assert.match(look(LONG).stdout, /nurses/);
   const short = look(`<p>${'We care for nurses. '.repeat(12)}</p>`);
   assert.equal(short.stdout, '');
