@@ -53,7 +53,7 @@ export function awayIn(text, cause) {
 }
 /** This passes, or they can put it right in one place, whatever I was doing. So work waits for it and goes on by itself. */
 export const claudeIsAway = (err) => err instanceof ClaudeLimitError || AWAY.some(([name]) => err[name]);
-export const whyAway = (err) => AWAY.find(([name]) => err[name])?.[1] ?? `Your Claude account is used up${err.model ? ` for ${err.model}` : ''}${err.resets ? ` until ${err.resets}` : ''}.`;
+export const whyAway = (err) => AWAY.find(([name]) => err[name])?.[1] ?? `Your Claude account is used up${err.model ? ` for ${err.model}` : ''}${err.resets ? ` until ${err.resets.replace(/(\d)([ap]m)\b/i, '$1 $2')}` : ''}.`;
 
 function isLimitMessage(text) {
   return LIMIT_RE.test(String(text ?? ''));

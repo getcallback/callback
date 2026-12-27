@@ -38,7 +38,7 @@ export function Introduction({ view, act, busy, error, onRight, onAnother }: { v
         <div className="mt-4">
           {/* One button: with nothing written all of it is right, and with words there is something to put right. */}
           <Say label={intro.unsure.length ? "Your answer, or what I should change" : "What I should change"} placeholder={intro.unsure.length ? "Your answer, or what I should change" : "If something is wrong, say it here"} value={words} onChange={setWords} onSend={() => void fix()}>
-            {(finish) => words.trim() ? <Button disabled={busy} onClick={() => { finish(); void fix(); }}>Save this</Button> : <Button disabled={busy} onClick={() => { finish(); onRight(); }}>{intro.unsure.length ? "Go on without an answer" : "That is right"}</Button>}
+            {(finish) => words.trim() ? <Button disabled={busy} onClick={() => { finish(); return fix(); }}>Save this</Button> : <Button disabled={busy} onClick={() => { finish(); return onRight(); }}>{intro.unsure.length ? "Go on without an answer" : "That is right"}</Button>}
           </Say>
         </div>
       )}
@@ -70,7 +70,7 @@ function CvAsRead({ view, act, busy, clash, onClash, onAnother }: { view: Meetin
         {clash && text !== null && <Changed now={markdown} onMine={() => void save(markdown)} onOther={close} />}
         <div className="mt-4 flex flex-wrap gap-2">
           {text === null ? <><Button variant="secondary" onClick={() => setOpen(true)}>Change something</Button><Button variant="ghost" onClick={onAnother}>{view.told ? "Change what I told you" : "Use another file"}</Button></>
-            : <><Button variant="secondary" disabled={busy || view.reading} onClick={() => void save()}>Save my CV</Button><Button variant="ghost" onClick={close}>Cancel</Button></>}
+            : <><Button variant="secondary" disabled={busy || view.reading} onClick={() => save()}>Save my CV</Button><Button variant="ghost" onClick={close}>Cancel</Button></>}
         </div>
       </div>
     </details>

@@ -6,6 +6,7 @@ import { askAgent } from "@/components/job-list/use-work";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
+import { sends } from "@/components/ui/press";
 import type { Application, Kit, Message, Person } from "@/lib/agent/types";
 import { addressFor, toWhom } from "@/lib/applications.mjs";
 import { useDraft } from "@/lib/use-draft";
@@ -14,7 +15,7 @@ import { Done } from "./done";
 import { isRunning, usePageWork } from "./use-page-work";
 import { Copy, Doubts, NotSaved, patch, useSaved } from "./words";
 
-const NAMES: Record<string, string> = { reply: "Your answer", follow_up: "Your follow-up", thank_you: "Your thank-you", chase: "Asking for news", withdraw: "Withdrawing your application", more_time: "Asking for more time", sooner: "Asking them to answer faster", after_no: "Your closing note" };
+const NAMES: Record<string, string> = { reply: "Your reply", follow_up: "Your follow-up", thank_you: "Your thank-you", chase: "Asking for news", withdraw: "Withdrawing your application", more_time: "Asking for more time", sooner: "Asking them to answer faster", after_no: "Your closing note" };
 const CHANNELS = ["Email", "LinkedIn"] as const;
 const KNOWN = { wrote: "who wrote to you", written: "whom you wrote to", found: "from the web" };
 /** The hiring team, when they would rather not write to the person I chose. */
@@ -86,15 +87,14 @@ export function Write({ n, company, purpose, first = null, people, received = ""
   const [note, setNote] = useDraft(`mention-${n}`, work?.status);
   const busy = isRunning(work);
   const person = people.find((entry) => entry.name === to);
-  const draft = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const draft = async () => {
     setProblem(await askAgent("message", n, `${company}: draft a message`, { purpose, channel, note, received, until: day, person: person ? { name: person.name, title: person.title, notes: person.notes } : to === TEAM ? false : null }));
   };
   const Where = <Field label="Where"><Select value={channel} onChange={(e) => setChannel(e.target.value)}>{CHANNELS.map((name) => <option key={name}>{name}</option>)}</Select></Field>;
   const To = <Field label="To"><Select value={to} onChange={(e) => setTo(e.target.value)}><option value="">{first?.name ? `${first.name}, ${KNOWN[first.how]}` : first || purpose === "reply" || purpose === "more_time" ? "Whoever wrote to you last" : "The hiring team"}</option>{first?.name && <option value={TEAM}>The hiring team</option>}{people.filter((entry) => entry.name !== first?.name).map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}</Select></Field>;
   const Mention = <Field label={purpose === "thank_you" ? "One thing you talked about" : "Anything to mention"} className="sm:col-span-2"><Input value={note} maxLength={400} onChange={(e) => setNote(e.target.value)} placeholder={purpose === "thank_you" ? "How they test each release" : undefined} /></Field>;
   return (
-    <form onSubmit={draft} className="max-w-reading space-y-4">
+    <form onSubmit={sends(draft)} className="max-w-reading space-y-4">
       {until ? <Field label="Ask for until" className="max-w-field"><Input type="date" required min={today()} value={day} onChange={(e) => setDay(e.target.value)} /></Field> : purpose === "thank_you" && Mention}
       {(problem ?? (work?.status === "failed" ? work.error : null)) && <Note kind="problem" title={problem ?? work?.error ?? ""} />}
       <Button type="submit" variant={main ? "primary" : "secondary"} disabled={busy}>{busy ? "Writing it" : "Write it for me"}</Button>

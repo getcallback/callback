@@ -23,13 +23,13 @@ test('a tracker status and the prepared files decide where an application stands
 test('the next step names what is missing and never pushes a weak match', () => {
   assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.5 }), 'Check it and apply');
   assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.1, doubt: true }), 'Read what I would check first');
-  assert.equal(nextStep({ stage: 'looked', status: 'Evaluated', score: 4.1, doubt: true }), 'Decide: apply or skip');
-  assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.2, doubt: true, skip: true }), 'Decide: apply or skip', 'the study can say skip above 4.0 too');
+  assert.equal(nextStep({ stage: 'looked', status: 'Evaluated', score: 4.1, doubt: true }), 'Decide if you want it');
+  assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.2, doubt: true, skip: true }), 'Decide if you want it', 'the study can say skip above 4.0 too');
   assert.equal(nextStep({ stage: 'applied', status: 'Applied' }), 'Wait, then follow up');
   assert.equal(nextStep({ stage: 'applied', status: 'Applied', due: 'follow_up' }), 'Follow up');
   assert.equal(nextStep({ stage: 'applied', status: 'Responded', due: 'reply' }), 'Reply to them');
   assert.equal(nextStep({ stage: 'ready', status: 'Evaluated', score: 4.5, after: { sent: false } }), 'Send the better one first');
-  assert.equal(nextStep({ stage: 'looked', status: 'Evaluated', score: 3.4 }), 'Decide: apply or skip');
+  assert.equal(nextStep({ stage: 'looked', status: 'Evaluated', score: 3.4 }), 'Decide if you want it');
 });
 
 test('an answer the engineer typed survives a rewrite, unless they asked for the change', () => {
@@ -173,7 +173,7 @@ test('someone they asked gets three days to put in a word, unless the job closes
   ask('Noor Ashby', { reminder: true });
   assert.equal(on('2026-01-03')[0], 'Check it and apply', 'a reminder does not hold it up again');
   ask('Noor Ashby', { said: 'Yes', sent: null, at: '2026-01-02T12:00' });
-  assert.deepEqual(on('2026-01-03').slice(0, 2), ['Write back to Noor first', true]);
+  assert.deepEqual(on('2026-01-03').slice(0, 2), ['Reply to Noor first', true]);
   assert.match(today({ jobs: [], applications: loadApplications(root, { today: '2026-01-03' }) }).next.why, /^Noor answered\./);
   assert.equal(on('2026-01-05')[0], 'Check it and apply');
   post('2026-01-04'); ask('Noor Ashby');

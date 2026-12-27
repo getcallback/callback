@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GIVE_THEM } from "../../../agent/network.mjs";
 import { plus } from "../../../agent/timeline.mjs";
-import { addressFor, beforeApplying, clock, clockAt, grouped, namedIn, pasteAt, referenceNote, rowOf, senderIn, stillNew, toWhom } from "../../src/lib/applications.mjs";
+import { addressFor, beforeApplying, clock, clockAt, grouped, namedIn, pasteAt, referenceNote, rowOf, senderIn, stillNew, toWhom, unnamed } from "../../src/lib/applications.mjs";
 
 const entry = (over = {}) => ({ n: "1", company: "Lumen Labs", title: "AI Engineer", status: "Evaluated", stage: "ready", next: "Check it and apply", yours: true, score: 4.5, unanswered: 0, doubt: false, late: false, found: null, question: null, after: null, asked: null, wrote: false, owes: false, test: null, message: null, due: null, clash: null, closing: null, answer_by: null, interview_on: null, interview_at: null, ...over });
 const kit = { cv: {}, letter: "Hello", answers: [{}, {}, {}] };
@@ -141,4 +141,8 @@ test("the company and the job come from the mail when it names them, and stay em
   assert.deepEqual(namedIn("From: Farah <farah@tallgrass.example>\nWe would like to talk about the position of Data Engineer, Payments."), { company: "Tallgrass", title: "Data Engineer" });
   assert.deepEqual(namedIn("From: Sam <sam@gmail.com>\nare you free tomorrow?"), { company: "", title: "" });
   assert.deepEqual(["priya@kitelabs.co.in", "hr@mail.kitelabs.com", "no-reply@bamboohr.com"].map((from) => namedIn(`From: ${from}\nHello`).company), ["Kitelabs", "Kitelabs", ""]);
+});
+
+test("an employer without a name is called the company, and a question keeps its mark", () => {
+  assert.deepEqual(["? said no.", "What ? wrote", "It is not from ?", "Did ? write to you?", "Do you want to apply to ??", "Do you want Kite?"].map(unnamed), ["The company said no.", "What the company wrote", "It is not from the company", "Did the company write to you?", "Do you want to apply to the company?", "Do you want Kite?"]);
 });

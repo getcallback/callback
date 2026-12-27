@@ -51,7 +51,7 @@ test('when one model is used up, the work of the others goes on, and each says w
     await runQueue(async ({ kind }) => { begun += 1; if (used.includes(kind)) throw new ClaudeLimitError(says[kind]); }, root, { idleMs: 1 });
     return [begun, listWork(root).reverse().map(({ status, error }) => (status === 'waiting' ? error : status))];
   };
-  const [opus, sonnet, all] = ['for Opus until 3:45pm', 'for Sonnet until 5pm', 'until 6pm'].map((what) => `Your Claude account is used up ${what}.`);
+  const [opus, sonnet, all] = ['for Opus until 3:45 pm', 'for Sonnet until 5 pm', 'until 6 pm'].map((what) => `Your Claude account is used up ${what}.`);
   const five = (kind, why) => [Array(5).fill(kind), Array(5).fill(why)];
   const [cvs, waits] = five('cv', opus);
   assert.deepEqual(await run([...cvs, 'cv', 'find', 'people', 'first', 'backup'], ['cv']), [8, [...waits, opus, 'done', 'done', opus, 'done']]);
@@ -456,7 +456,7 @@ test('the reason for a failure is a sentence, never a raw error', () => {
   assert.match(reasonFor(Object.assign(new Error('Command failed: node engine/scan.mjs'), { code: 1, cmd: 'node engine/scan.mjs' })), /^It stopped before the end/);
   assert.match(reasonFor(new TypeError('x is undefined')), /^It stopped before the end/);
   assert.match(reasonFor(awayIn(MISSING)), /Claude Code is not on this computer\. The Settings page/);
-  assert.match(reasonFor(new ClaudeLimitError('resets 5pm')), /used up until 5pm/);
+  assert.match(reasonFor(new ClaudeLimitError('resets 5pm')), /used up until 5 pm/);
   assert.match(reasonFor(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })), /no room left on this computer/);
   assert.doesNotMatch(reasonFor(Object.assign(new Error('no such file'), { code: 'ENOENT', syscall: 'open', path: '/home/tara/claude/modes/_brief.md' })), /Claude Code/, 'another missing file says nothing about Claude');
 });

@@ -102,7 +102,7 @@ function StoryPart({ story, part, name, ask }: { story: Story; part: Part; name:
         <div className="mt-3" onKeyDown={(event) => { if (event.key === "Escape") setEditing(false); }}>
           <Textarea autoFocus aria-label={name} placeholder={ask} value={text} onChange={(event) => write(event.target.value)} className="field-sizing-content" />
           {state.now !== undefined ? <Changed now={state.now} onMine={() => void save(state.now)} onOther={done} /> : state.problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{state.problem}</p>}
-          <div className="mt-4 flex gap-2"><Button variant="secondary" onClick={() => void save()} disabled={!text.trim() || state.saving}>{state.saving ? "Saving" : "Save"}</Button><Button variant="ghost" onClick={() => setEditing(false)}>Cancel</Button></div>
+          <div className="mt-4 flex gap-2"><Button variant="secondary" onClick={() => save()} disabled={!text.trim() || state.saving}>{state.saving ? "Saving" : "Save"}</Button><Button variant="ghost" onClick={() => setEditing(false)}>Cancel</Button></div>
         </div>
       ) : <p className={missing ? "mt-3 text-quiet" : "mt-3"}>{missing ? ask : story[part]}</p>}
     </section>

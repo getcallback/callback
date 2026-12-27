@@ -31,6 +31,9 @@ export const worthSaying = (work) => work.filter(({ kind, status }) => !/^(outco
 /** What ended before it was done, and not because they stopped it. @template {Pick<Item, "kind" | "status"> & { stopped?: boolean }} T @param {T[]} work */
 export const brokeOff = (work) => worthSaying(work).filter(({ status, stopped }) => status === "failed" && !stopped);
 
+/** The work that broke off for the job a step of Today is about. Two lines for one job read as two. @template {Pick<Item, "kind" | "label">} T @param {{ kind: string, company: string }} step @param {T[]} broke */
+export const stoppedFor = (step, broke) => (step.kind === "looked" ? broke.find(({ kind, label }) => kind === "prepare" && label === `${step.company}: application`) : undefined);
+
 /** Am I looking for new jobs with this? @param {Pick<Item, "kind" | "status">} item */
 export const isLook = ({ kind, status }) => /^(morning|find|read|look|first)$/.test(kind) && /^(queued|running)$/.test(status);
 

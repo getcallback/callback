@@ -117,7 +117,7 @@ function Job({ first, look }: { first: First; look: Look }) {
         {others.count > 0 ? <Link href={`/jobs?view=${others.view}`} className={buttonVariants({ variant: good ? "secondary" : "primary", className: good ? "max-md:bg-transparent max-md:px-0 max-md:text-link" : undefined })}>See {others.view === "best" ? some(others.count, "other good job", "other good jobs") : `${others.count} more that ${others.count === 1 ? "comes" : "come"} close`}</Link> : !good && <Link href="/you#want" className={buttonVariants()}>Change what I look for</Link>}
       </div>
       {ready && <p className="mt-4 max-w-sentence text-pretty text-sm text-quiet">{study?.checked && `${real(study, url)} `}Nothing goes to {company} until you send it.</p>}
-      <div className="mt-6"><Verdict good={good && why ? ["Why it fits you", why] : undefined} catch={worry ? [good ? "Why it may not fit" : "Why it does not fit", worry] : undefined} /></div>
+      <div className="mt-6"><Verdict level={good ? "h2" : "h3"} good={good && why ? ["Why it fits you", why] : undefined} catch={worry ? [good ? "Why it may not fit" : "Why it does not fit", worry] : undefined} /></div>
       {good && <Papers first={first} />}
     </>
   );

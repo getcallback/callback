@@ -99,9 +99,9 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
       </ul>
       {!incomplete && who}
       {error && !stuck && <Note kind="problem" title={error} className="mt-6" />}
-      {failed && !error && <Note kind={failed.limit ? "plain" : "problem"} title={`I could not read your answer about “${failed.name}”. ${failed.problem}`} className="mt-6" action={!failed.final && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act({ do: "retry" })}>{failed.limit ? "Try now" : "Try again"}</Button>} />}
+      {failed && !error && <Note kind={failed.limit ? "plain" : "problem"} title={`I could not read your answer about “${failed.name}”. ${failed.problem}`} className="mt-6" action={!failed.final && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>{failed.limit ? "Try now" : "Try again"}</Button>} />}
       <div className="sticky bottom-0 mt-3 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-6 before:bg-linear-to-t before:from-page before:to-transparent flex flex-wrap items-center gap-x-4 gap-y-2 bg-page py-4 md:bottom-2">
-        <Button disabled={going || pending} onClick={() => void go()}>{going ? "Starting" : pending ? "Saving your answer" : "Yes, get my first application ready"}</Button>
+        <Button disabled={going || pending} onClick={() => go()}>{going ? "Starting" : pending ? "Saving your answer" : "Yes, get my first application ready"}</Button>
         {looking && <p className="min-w-0 flex-1 basis-64 text-sm text-quiet">{looking}</p>}
       </div>
     </>

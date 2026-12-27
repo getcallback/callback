@@ -6,7 +6,9 @@ import { askAgent, useWorkItem } from "@/components/job-list/use-work";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
+import { sends } from "@/components/ui/press";
 import type { Application, Interview, Reply } from "@/lib/agent/types";
+import { unnamed } from "@/lib/applications.mjs";
 import { statusName } from "@/lib/statuses.mjs";
 import { useDraft } from "@/lib/use-draft";
 import { Band, callWords, clock, onDay, send } from "./band";
@@ -42,18 +44,18 @@ function NotTheirs({ n, company, reply, variant, saving, onDone, onProblem }: { 
     if (!wrong) onDone();
   };
   const real = async () => onProblem(await askAgent("reply", n, `${company}: read what they wrote`, { text: reply.text, instead: reply.at, real: true, wrong: "This is real, not a scam." }));
-  return <><Button variant={variant} disabled={saving} onClick={apart}>It is not from {company}</Button><Button variant="ghost" disabled={saving} onClick={real}>It is real, you read it wrong</Button></>;
+  return <><Button variant={variant} disabled={saving} onClick={apart}>{unnamed(`It is not from ${company}`)}</Button><Button variant="ghost" disabled={saving} onClick={real}>It is real, you read it wrong</Button></>;
 }
 
 /** After a message that reads like a scam: everything waits until they let it go, or say that I am wrong. */
-export function OnHold({ n, company, reply, why, saving, onLetGo, onDone }: { n: string; company: string; reply: Reply; why: string; saving: boolean; onLetGo: () => void; onDone: () => void }) {
+export function OnHold({ n, company, reply, why, sent, saving, onLetGo, onDone }: { n: string; company: string; reply: Reply; why: string; sent: boolean; saving: boolean; onLetGo: () => void; onDone: () => void }) {
   const [problem, setProblem] = useState<string | null>(null);
   return (
     <Band title={`${company} is on hold.`} why={why}>
       {problem && <Note kind="problem" title={problem} />}
       <div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="primary" disabled={saving} onClick={onLetGo}>Close it</Button>
+          <Button variant="primary" disabled={saving} onClick={onLetGo}>{sent ? "Close it" : "Not for me"}</Button>
           <NotTheirs n={n} company={company} reply={reply} variant="secondary" saving={saving} onDone={onDone} onProblem={setProblem} />
         </div>
         <p className="mt-3 text-sm text-quiet">From &ldquo;{reply.quote}&rdquo;</p>
@@ -62,7 +64,7 @@ export function OnHold({ n, company, reply, why, saving, onLetGo, onDone }: { n:
   );
 }
 
-/** The times they offer. One press says yes to one, here, in the answer and in what I plan around it. */
+/** The times they offer. One press says yes to one, here, in the reply and in what I plan around it. */
 const Times = ({ times, disabled, onPick }: { times: NonNullable<Application["times"]>; disabled: boolean; onPick: (time: { on: string; at: string }) => void }) => (
   <div className="max-w-field">
     <h3 className="text-sm font-semibold">Pick a time</h3>
@@ -92,7 +94,7 @@ export function ReplyCard({ n, company, reply, clash, times, status, onStatus, o
   const [saving, setSaving] = useState(false);
   const calendar = Boolean(reply.interview && date && time && !clash);
   const moves = reply.status && reply.status !== status ? statusName(reply.status) : null;
-  /** `picked`: one of the times they offer. `none`: no time they offer works, so the answer asks for others. */
+  /** `picked`: one of the times they offer. `none`: no time they offer works, so the reply asks for others. */
   const keep = async ({ picked, none }: { picked?: { on: string; at: string }; none?: boolean } = {}) => {
     setSaving(true);
     const moved = !moves || (await onStatus(reply.status!));
@@ -109,16 +111,15 @@ export function ReplyCard({ n, company, reply, clash, times, status, onStatus, o
     setProblem(wrong);
     if (!wrong) onDone();
   };
-  const again = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const again = async () => {
     setProblem(await askAgent("reply", n, `${company}: read what they wrote`, { text, wrong, instead: reply.at }));
   };
   const failed = problem ?? (work?.status === "failed" ? work.error : null);
   if (fixing) return (
-    <Band title="Tell me what I got wrong.">
-      <form onSubmit={again} className="space-y-4">
+    <Band title="Tell me what is wrong.">
+      <form onSubmit={sends(again)} className="space-y-4">
         <Field label="What is wrong"><Input value={wrong} onChange={(event) => setWrong(event.target.value)} autoFocus maxLength={400} placeholder="The call is on Thursday, not Tuesday" /></Field>
-        <Field label={`What ${company} wrote`} hint="If part of it is missing, paste it again."><Textarea value={text} onChange={(event) => setText(event.target.value)} required className="field-sizing-content max-h-64 min-h-24" /></Field>
+        <Field label={unnamed(`What ${company} wrote`)} hint="If part of it is missing, paste it again."><Textarea value={text} onChange={(event) => setText(event.target.value)} required className="field-sizing-content max-h-64 min-h-24" /></Field>
         {failed && <Note kind="problem" title={failed} />}
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" variant="primary">Read it again</Button>
@@ -149,9 +150,9 @@ export function ReplyCard({ n, company, reply, clash, times, status, onStatus, o
             : <Button variant="primary" disabled={saving} onClick={() => keep()}>{saving ? "Saving" : calendar ? "Save it and add it to my calendar" : reply.status || set ? "Save it" : "Got it"}</Button>}
           {set && !times && !changing && <Button variant="ghost" onClick={() => setChanging(true)}>{set.on ? reply.interview && reply.test ? "Change the day you meet" : "Change the day" : "Set the day"}</Button>}
           {reply.scam ? <NotTheirs n={n} company={company} reply={reply} variant="ghost" saving={saving} onDone={onDone} onProblem={setProblem} />
-            : <Button variant="ghost" disabled={saving} onClick={() => setFixing(true)}>Something is wrong</Button>}
+            : <Button variant="ghost" disabled={saving} onClick={() => setFixing(true)}>Tell me what is wrong</Button>}
         </div>
-        <p className="mt-3 text-sm text-quiet">{times ? "The time you pick goes into your answer. " : reply.answer ? "Next comes your answer to them. " : moves ? `This then says “${moves}”. ` : ""}They wrote &ldquo;{reply.quote}&rdquo;</p>
+        <p className="mt-3 text-sm text-quiet">{times ? "The time you pick goes into your reply. " : reply.answer ? "Next comes your reply to them. " : moves ? `This then says “${moves}”. ` : ""}They wrote &ldquo;{reply.quote}&rdquo;</p>
       </div>
     </Band>
   );

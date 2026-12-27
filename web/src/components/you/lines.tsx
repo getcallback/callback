@@ -28,7 +28,7 @@ export function Lines({ entries, talk = false, found = false, onAdded, onNone, c
   };
   return (
     <>
-      <p>{found ? "Nothing is added until you press the button. I keep a line with your history, and use it in every CV I write for a job that asks for it." : "Nothing goes on your CV until you press the button."} Change any word, or take out the tick beside a line you do not want.{drafts.some(({ entry }) => entry.slice(nameIn(entry).length).includes("**")) && " The ** signs only mark bold words, so leave them as they are."}</p>
+      <p>{found ? "Nothing is added until you press the button. I keep a line under Your work, and use it in every CV I write for a job that asks for it." : "Nothing goes on your CV until you press the button."} Change any word, or take out the tick beside a line you do not want.{drafts.some(({ entry }) => entry.slice(nameIn(entry).length).includes("**")) && " The ** signs only mark bold words, so leave them as they are."}</p>
       <ol className="rows mt-1">{drafts.map((draft, i) => <Line key={i} draft={draft} onEdit={(change) => setDrafts((all) => all.map((d, at) => (at === i ? { ...d, ...change } : d)))} />)}</ol>
       {children}
       {problem && <Note kind="problem" title={problem} className="mt-4" />}
@@ -68,8 +68,8 @@ function Line({ draft, onEdit }: { draft: Draft; onEdit: (change: Partial<Draft>
 const listed = (titles: string[]) => (titles.length > 3 ? `${titles.length} lines` : titles.join(", "));
 /** What came of their press. */
 export const AddedNote = ({ added: { added, kept, cvs } }: { added: Added }) => (
-  <Note kind="good" className="mb-4" title={added.length ? `On your CV now: ${listed(added)}.` : kept.length ? `In your history now: ${listed(kept)}.` : "Your CV already says that, so I added nothing."} action={<Link href="/you/cv" className="min-h-8 link text-sm">{added.length ? "See it on your CV" : "Open your CV"}</Link>}>
-    {added.length > 0 && <p>Every CV I write from now on starts from it.{kept.length > 0 && ` I keep ${listed(kept)} with your history, and use it where a job asks for it.`}</p>}
+  <Note kind="good" className="mb-4" title={added.length ? `On your CV now: ${listed(added)}.` : kept.length ? `Under Your work now: ${listed(kept)}.` : "Your CV already says that, so I added nothing."} action={<Link href="/you/cv" className="min-h-8 link text-sm">{added.length ? "See it on your CV" : "Open your CV"}</Link>}>
+    {added.length > 0 && <p>Every CV I write from now on starts from it.{kept.length > 0 && ` I keep ${listed(kept)} under Your work, and use it where a job asks for it.`}</p>}
     {!added.length && kept.length > 0 && <p>I use {kept.length === 1 ? "it" : "each one"} in the CVs I write for a job that asks for it.</p>}
     {added.length + kept.length > 0 && cvs !== null && <p>{cvs ? <><Link href="/you/work" className="link">{cvs === 1 ? "A CV you have not sent yet" : `${cvs} CVs you have not sent yet`}</Link> could use it too.</> : "The CVs I have already written stay as they are."}</p>}
   </Note>

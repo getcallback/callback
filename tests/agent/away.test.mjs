@@ -86,7 +86,7 @@ test('a look that a used-up plan stopped goes on with the reading, and does not 
     console.log(JSON.stringify({ name: err.name, resets: err.resets, steps }));`;
   const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, ...env } });
   const said = JSON.parse(stdout);
-  assert.deepEqual([said.name, said.resets, asked()], ['ClaudeLimitError', '11pm', 1]);
+  assert.deepEqual([said.name, said.resets, asked()], ['ClaudeLimitError', '11 pm', 1]);
   assert.deepEqual(said.steps[0], ['Reading the new jobs', ['Acme did not answer.']]);
   assert.ok(!said.steps.some(([text]) => /hiring pages/.test(text)));
 });

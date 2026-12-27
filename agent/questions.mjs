@@ -383,7 +383,7 @@ const KINDS = {
       if (a.scam) return [{
         id: `scam:${scamFrom(kit).at}`, now: true, by: null, company: a.company, href: `/applications/${a.n}#messages`, link: 'Read their message',
         what: `Do you still want ${a.title} at ${a.company}?`, why: a.scam,
-        choices: [{ value: 'skip', say: 'Close it', best: true }, { value: 'posed', say: `It is not from ${a.company}` }, { value: 'send', say: 'It is real, you read it wrong' }], otherwise: 'It stays on hold, and I write nothing to them.',
+        choices: [{ value: 'skip', say: /^(ready|looked)$/.test(a.stage) ? 'Not for me' : 'Close it', best: true }, { value: 'posed', say: `It is not from ${a.company}` }, { value: 'send', say: 'It is real, you read it wrong' }], otherwise: 'It stays on hold, and I write nothing to them.',
         done: { send: 'It goes on as before.', posed: 'It goes on as before, and I leave that message out.', skip: 'It is with the closed ones now.' }, to: { n: a.n, sent: !/^(ready|looked)$/.test(a.stage), scam: scamFrom(kit).at },
       }];
       const ready = a.stage === 'ready';
@@ -392,9 +392,9 @@ const KINDS = {
       if (open && !(ready && a.closing)) return [];
       return [{
         id: `doubt:${a.n}`, now: ready, by: closes(a), company: a.company, href: `/applications/${a.n}`, link: 'Read what I found',
-        what: `Do you still want ${a.title} at ${a.company}?`, why: a.found ?? (open ? `${a.closing}, and one thing is still open: ${a.question ?? evaluation?.verdict ?? 'the study on its page says what.'}` : `I would skip this one. ${evaluation?.verdict?.replace(/^Skip (?:it|this(?: one)?)\.\s*/, '') ?? ''}`.trim()),
-        choices: [{ value: 'skip', say: 'Close it', best: !open }, { value: 'send', say: ready ? 'Keep it, I will send it' : 'Get it ready', best: open }], otherwise: 'It stays unsent, and I close it when the job closes.',
-        done: { send: ready ? 'It is with the ones ready to send.' : 'I am getting it ready now.', skip: 'It is with the ones you skipped now.' }, to: { n: a.n, job: a.job_id, company: a.company, ready },
+        what: `Do you still want ${a.title} at ${a.company}?`, why: a.found ?? (open ? `${a.closing}, and one thing is still open: ${a.question ?? evaluation?.verdict ?? 'its page says what.'}` : `I would skip this one. ${evaluation?.verdict?.replace(/^Skip (?:it|this(?: one)?)\.\s*/, '') ?? ''}`.trim()),
+        choices: [{ value: 'skip', say: 'Not for me', best: !open }, { value: 'send', say: ready ? 'Keep it, I will send it' : 'Get it ready', best: open }], otherwise: 'It stays unsent, and I close it when the job closes.',
+        done: { send: ready ? 'It is with the ones ready to send.' : 'I am getting it ready now.', skip: 'It is with the closed ones now.' }, to: { n: a.n, job: a.job_id, company: a.company, ready },
       }];
     }),
     async keep({ n, job, company, ready, sent, scam }, { value }, root) {
@@ -418,7 +418,7 @@ const KINDS = {
     from: ({ applications, root }) => applications.filter((a) => /^interview$/i.test(a.status) && !a.interview_on && !a.wrote && !a.scam && !calledOff(loadKit(a.n, root)) && !loadKit(a.n, root)?.replies?.[0]?.interview?.none).map((a) => [a, dayNamed(loadKit(a.n, root)?.messages?.find((m) => m.purpose === 'reply' && a.sent.length > (m.logged ?? 0))?.body ?? ''), invitations(loadKit(a.n, root)).length])
       // Once they have written what times suit them, the day is for the company to name.
       .filter(([a, day]) => day || a.waits?.on !== 'them').map(([a, day, round]) => ({
-      id: `when:${a.n}${round > 1 ? `-${round}` : ''}`, now: true, by: null, company: a.company, href: `/applications/${a.n}`, what: `What day do you meet ${a.company}?`, why: `${day ? `Your last answer names ${lastDay(day)}. ` : ''}I plan your practice and your thank-you around it.`,
+      id: `when:${a.n}${round > 1 ? `-${round}` : ''}`, now: true, by: null, company: a.company, href: `/applications/${a.n}`, what: `What day do you meet ${a.company}?`, why: `${day ? `Your last reply names ${lastDay(day)}. ` : ''}I plan your practice and your thank-you around it.`,
       choices: [], words: { label: 'The day', type: 'date', value: day ?? '' }, otherwise: 'I cannot tell you when to practise or when to thank them.', done: 'Your thank-you will be ready after it.', to: { n: a.n },
     })),
     keep({ n }, { value }, root) {

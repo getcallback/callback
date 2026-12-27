@@ -9,9 +9,10 @@ import { SwitchAccount } from "@/components/settings/claude";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
+import { sends } from "@/components/ui/press";
 import type { Application, Kit, MoreTime, Person, Reason, Work } from "@/lib/agent/types";
 import { cn } from "@/lib/cn";
-import { addressFor, answerWords, offerWait } from "@/lib/applications.mjs";
+import { addressFor, answerWords, offerWait, unnamed } from "@/lib/applications.mjs";
 import { isNear, lastDay } from "@/lib/interviews/words.mjs";
 import { holdsOffer, money, moneyName } from "@/lib/money.mjs";
 import { askAboutShares, leftOut, monthly } from "@/lib/offers.mjs";
@@ -51,8 +52,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
     setProblem(null);
     setText(found.text);
   };
-  const read = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const read = async () => {
     if (text.trim().length < SHORTEST_OFFER) return setProblem("Paste the whole offer first.");
     const wrong = await askAgent("offer", n, `${company}: read the offer`, { offer: text, promised });
     setProblem(wrong);
@@ -64,11 +64,11 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
     if (!(await send(`/api/applications/${n}/outcome`, "POST", { reason: "I turned the offer down" }))) void askAgent("outcome", n, `${company}: save how it ended`);
     router.refresh();
   };
-  /** I write the answer right after I have read their message. */
+  /** I write the reply right after I have read their message. */
   const writing = isRunning(useWorkItem("reply", n));
   const [unlogged, setUnlogged] = useState<string | null>(null);
   const sentIt = async () => {
-    const wrong = await send("/api/followups/log", "POST", { appNum: application.row, company, role: application.title, channel: "Email", notes: "Your answer to the offer" });
+    const wrong = await send("/api/followups/log", "POST", { appNum: application.row, company, role: application.title, channel: "Email", notes: "Your reply to the offer" });
     setUnlogged(wrong);
     if (!wrong) router.refresh();
   };
@@ -79,17 +79,17 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
     setUnstarted(await startPractice(router, { round: "pay", n }));
     setStarting(false);
   };
-  if (isRunning(work)) return <Busy title={`I am reading the offer from ${company}.`} takes="about a minute" />;
+  if (isRunning(work)) return <Busy title={`I am reading the offer from ${company}.`} seconds={60} />;
   if (work?.status === "waiting" && !offer) return <Band title={`The offer from ${company} waits for Claude.`} why={`${work.error ?? "Your Claude account is used up."} I read it by myself once it is back.`}><SwitchAccount /></Band>;
   if (!offer || !application.offer || again) {
     return (
-      <form onSubmit={read} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void take(e.dataTransfer.files[0]); }}>
-        <Band title={offer ? "Read the new version." : `${company} made you an offer.`} why={`${offer ? "" : "Congratulations. If they only told you on the phone, thank them, agree to nothing yet, and ask for it in writing with the day they want your answer. "}Before you answer them, paste the letter or drop the file. I will tell you what it pays each month, what is missing and by when they want to hear from you.`}>
+      <form onSubmit={sends(read)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void take(e.dataTransfer.files[0]); }}>
+        <Band title={offer ? "Their new version." : `${company} made you an offer.`} why={`${offer ? "" : "Congratulations. If they only told you on the phone, thank them, agree to nothing yet, and ask for it in writing with the day they want your answer. "}Before you answer them, paste the letter or drop the file. I will tell you what it pays each month, what is missing and by when they want to hear from you.`}>
           <Field label="The offer" hint="It is saved on this computer. I send it to Claude to read it, and to nobody else."><Textarea value={text} readOnly={opening} onChange={(e) => { setText(e.target.value); setProblem(null); }} className="field-sizing-content max-h-64 min-h-24" /></Field>
           <details><summary className="text-sm font-medium">Did they promise you anything else?</summary><Field label="What they promised" hint="On a call or by email: pay, bonus, office days, start date." className="mt-2"><Textarea value={promised} onChange={(e) => setPromised(e.target.value)} className="field-sizing-content min-h-24" /></Field></details>
           {(problem ?? (work?.status === "failed" ? work.error : null)) && <Note kind="problem" title={problem ?? work?.error ?? ""} />}
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" disabled={opening}>{opening ? "Opening the file" : "Read this offer"}</Button>
+            <Button type="submit" disabled={opening}>{opening ? "Opening the file" : "Read it for me"}</Button>
             <Button variant="secondary" disabled={opening} onClick={() => file.current?.click()}>Choose a file</Button>
             {offer && <Button variant="ghost" onClick={() => setAgain(false)}>Keep the last one</Button>}
             <input ref={file} type="file" aria-label="The offer they sent" accept=".pdf,.docx,.eml,.txt,.md" className="hidden" onChange={(e) => { void take(e.target.files?.[0]); e.target.value = ""; }} />
@@ -105,7 +105,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const answer = application.answer_by;
   const later = kit.messages?.find((message) => message.purpose === "more_time");
   const draft = unsent(kit, application);
-  /** My answer to what they wrote after the offer. The first one asks for what that message settled, so it does not come back. */
+  /** My reply to what they wrote after the offer. The first one asks for what that message settled, so it does not come back. */
   const newer = draft && draft !== later ? draft : null;
   const { answered } = application.offer;
   const wrote = offerWait(application);
@@ -142,7 +142,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
       <div>
         <p className="mb-4 max-w-sentence text-quiet">I play the recruiter. They know this offer and what is still open, and I never tell them the lowest you would take. Afterwards I show you what to say better.</p>
         {unstarted && <Note className="mb-4" kind="problem" title={unstarted} />}
-        <Button variant="secondary" disabled={starting} onClick={rehearse}>{starting ? "Starting" : "Rehearse it with me"}</Button>
+        <Button variant="secondary" disabled={starting} onClick={rehearse}>{starting ? "Starting" : "Practise with me"}</Button>
       </div>
     ) },
     { id: "clauses", name: "What it says, clause by clause", body: <div className="max-w-reading space-y-6"><div><p>{offer.summary}</p><ul className="mt-3 divide-y divide-line">{offer.clauses.map((clause) => <li key={clause.quote}><details><summary className="py-3"><span className="font-semibold">{clause.about}.</span> {clause.says}</summary><blockquote className="pb-3 pl-5 text-sm text-quiet">&ldquo;{clause.quote}&rdquo;</blockquote></details></li>)}</ul></div><Questions title="What you could ask them" list={offer.questions_for_them} /><Questions title="What to ask a lawyer" list={offer.lawyer_questions} /><Button variant="secondary" onClick={() => { setText(pasted ?? offer.text); setAgain(true); }}>They sent a new version</Button></div> },
@@ -150,7 +150,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   return (
     <div className="space-y-10">
       {unread && <Note kind="problem" title="I could not read the new version of their offer." action={<Button size="sm" variant="secondary" onClick={() => setAgain(true)}>Try again</Button>}>{unread}</Note>}
-      {pasted && !unread && <Note title={`What ${company} wrote last has an offer in it that I have not read as the new version.`} action={<Button size="sm" variant="secondary" onClick={() => { setText(pasted); setAgain(true); }}>Read the new version</Button>}>What follows is about the one before.</Note>}
+      {pasted && !unread && <Note title={unnamed(`What ${company} wrote last has an offer in it that I have not read as the new version.`)} action={<Button size="sm" variant="secondary" onClick={() => { setText(pasted); setAgain(true); }}>Read the new version</Button>}>What follows is about the one before.</Note>}
       {changes && (
         <div className="max-w-reading">
           <h2 className="text-lg font-semibold">What changed since their last version</h2>
@@ -165,18 +165,18 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
       <div className="max-w-reading space-y-10">
         {kit.signs && <SignsNote signs={kit.signs} company={company} />}
         <div>
-          <h3 className="text-lg font-semibold">{answered && wrote && !newer && !writing ? `You are waiting for ${company}` : "What to write back"}</h3>
+          <h3 className="text-lg font-semibold">{answered && wrote && !newer && !writing ? `You are waiting for ${company}` : "Your reply to them"}</h3>
           {soon && <p className="mt-1 max-w-sentence text-sm font-medium">Send the note above first. This one can wait for their answer.</p>}
           {newer ? <div className="mt-3"><Send key={newer.at} application={application} replies={kit.replies} message={newer} people={people} main={!soon} /></div>
             : writing ? <p role="status" className="mt-1 text-quiet">I am writing it now. It takes about half a minute.</p>
-            : answered && wrote ? <div className="mt-1 space-y-3"><p className="max-w-sentence text-quiet">When {company} answers, <a href="#wrote" className="link">paste it here</a>. I tell you what it means and write your next answer.</p><SentToday application={application} /></div>
+            : answered && wrote ? <div className="mt-1 space-y-3"><p className="max-w-sentence text-quiet">When {company} answers, <a href="#wrote" className="link">paste it here</a>. I tell you what it means and write your next reply.</p><SentToday application={application} /></div>
             : answered ? <div className="mt-3"><Write n={n} company={company} purpose="reply" people={people} received={kit.replies?.find((reply) => reply.kept && reply.answer)?.text} main={!soon} /></div>
             : <>
               <p className="mt-3 whitespace-pre-line rounded-2xl px-5 py-4 shadow-ring">{offer.lever?.reply ?? offer.reply}</p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <a href={`mailto:${encodeURIComponent(addressFor({}, kit.replies, people) ?? "")}?subject=${encodeURIComponent(`Your offer for ${application.title}`)}&body=${encodeURIComponent(offer.lever?.reply ?? offer.reply)}`} className={buttonVariants({ variant: soon ? "secondary" : "primary" })}>Open in my email</a>
                 <Button variant="secondary" onClick={sentIt}>I sent it</Button>
-                <span className="px-3"><Copy text={offer.lever?.reply ?? offer.reply} what="what to write back" /></span>
+                <span className="px-3"><Copy text={offer.lever?.reply ?? offer.reply} what="your reply" /></span>
               </div>
               {unlogged && <Note className="mt-3" kind="problem" title={unlogged} />}
               {reason && <GiveReason n={n} company={company} reason={reason} given={Boolean(offer.lever)} work={reasoning} />}

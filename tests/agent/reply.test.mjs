@@ -167,7 +167,7 @@ test('a call that moves keeps its people, notes and round, and a call of another
   assert.deepEqual((await save(call(day(5), { round: 'coding' }))).with, []);
 });
 
-test('two calls at the same hour are said on both, and my answer asks for another time', async () => {
+test('two calls at the same hour are said on both, and your reply asks for another time', async () => {
   const day = localToday(new Date(Date.now() + 3 * 86_400_000));
   const call = (at) => ({ on: day, at, starts: new Date(`${day}T${at}`).toISOString(), minutes: null, link: null, round: null, round_name: null, with: [], notes: [] });
   const now = () => { const list = loadApplications(root); return ['Saltmarsh', 'Kestrel Maps'].map((company) => list.find((entry) => entry.company === company)); };
@@ -183,7 +183,7 @@ test('two calls at the same hour are said on both, and my answer asks for anothe
   assert.equal(wrong, null);
   assert.doesNotMatch(prompt, /Kestrel/, 'one company never learns of the other');
   saveKit(a.n, { messages: [{ ...message, at: `${day}T00:01:00Z` }] }, root);
-  assert.deepEqual(now().map(({ clash }) => clash.say), ['Kestrel Maps is at 11 am the same day, so my answer asks for another time.', 'Saltmarsh is at 11:30 am the same day. My answer to Saltmarsh asks for another time.']);
+  assert.deepEqual(now().map(({ clash }) => clash.say), ['Kestrel Maps is at 11 am the same day, so your reply asks for another time.', 'Saltmarsh is at 11:30 am the same day. Your reply to Saltmarsh asks for another time.']);
   saveKit(a.n, { replies: [{ at: `${day}T00:02:00Z`, kept: null, kind: 'interview', interview: call('12:00') }] }, root);
   assert.deepEqual(now().map(({ clash }) => clash), [null, null], 'one right after the other is fine');
   saveKit(b.n, { interview_on: null, interview: null }, root);
@@ -334,13 +334,13 @@ test('from the day it goes out to the offer, Today and the application say who w
 
   on(10);
   await wrote({ kind: 'question', answer: true }, 'Responded');
-  assert.deepEqual(await now(), [you('You showed it to me today'), 'Reply to them', `Your answer to ${company} is ready.`, true], 'the follow-up before it does not hide it');
-  send('Your answer');
+  assert.deepEqual(await now(), [you('You showed it to me today'), 'Reply to them', `Your reply to ${company} is ready.`, true], 'the follow-up before it does not hide it');
+  send('Your reply');
   assert.deepEqual(await now(), [them('You wrote today'), 'Wait for their answer', 'Nothing needs you today.', false]);
 
   await wrote(invite(14, 'recruiter'), 'Interview'); // the same day, so only the count tells what came first
-  assert.deepEqual(await now(), [you('You showed it to me today'), 'Reply to them', `Your answer to ${company} is ready.`, true]);
-  send('Your answer');
+  assert.deepEqual(await now(), [you('You showed it to me today'), 'Reply to them', `Your reply to ${company} is ready.`, true]);
+  send('Your reply');
   assert.deepEqual((await now()).slice(0, 2), ['Nobody is waiting until you meet.', 'Practise for the interview']);
   on(14);
   assert.deepEqual((await now()).slice(0, 3), [them('You met today'), 'Thank them', `Thank ${company} for the interview.`]);
@@ -361,10 +361,10 @@ test('from the day it goes out to the offer, Today and the application say who w
 
   on(24);
   await wrote(invite(26, 'design'), 'Interview');
-  assert.deepEqual((await now()).slice(0, 3), [you('You showed it to me today'), 'Reply to them', `Your answer to ${company} is ready.`], 'the second interview is answered like the first');
+  assert.deepEqual((await now()).slice(0, 3), [you('You showed it to me today'), 'Reply to them', `Your reply to ${company} is ready.`], 'the second interview is answered like the first');
   on(26);
   await wrote({ kind: 'question', answer: true });
-  send('Your answer'); // the morning of the interview, so it is no thank-you
+  send('Your reply'); // the morning of the interview, so it is no thank-you
   assert.equal((await now())[1], 'Thank them');
   send('Your thank-you');
   on(28);

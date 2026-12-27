@@ -5,10 +5,10 @@ import { useRouter } from "@/lib/use-router";
 import { Answers } from "@/components/today/questions";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/field";
+import { Press } from "@/components/ui/press";
 import type { Question, Told } from "@/lib/agent/types";
 import { ended } from "@/lib/typeset.mjs";
 import { useDraft } from "@/lib/use-draft";
-import { useOnce } from "@/lib/use-once";
 import { send } from "./post";
 
 const dayOf = (at: string) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
@@ -40,12 +40,11 @@ function Row({ question, asked, title, detail }: { question: Question; asked?: s
   const router = useRouter();
   const [changing, setChanging] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const once = useOnce();
-  const remove = () => once(async () => {
+  const remove = async () => {
     const { error } = await send("/api/questions", { id: question.id }, "DELETE");
     if (error) setProblem(error);
     else router.refresh();
-  });
+  };
   const learned = question.learned && question.answer?.value === "yes";
   const done = () => { setChanging(false); router.refresh(); };
   return (
@@ -56,7 +55,7 @@ function Row({ question, asked, title, detail }: { question: Question; asked?: s
           <p className="break-words">{title}</p>
           <p className="break-words text-sm text-quiet">{detail}</p>
         </div>
-        {learned ? <button type="button" onClick={remove} aria-label={`Remove: ${title}`} className="link -my-2 min-h-11 shrink-0 text-sm">Remove</button>
+        {learned ? <Press type="button" onClick={remove} aria-label={`Remove: ${title}`} className="link -my-2 min-h-11 shrink-0 text-sm">Remove</Press>
           : <button type="button" onClick={() => setChanging(!changing)} aria-expanded={changing} aria-label={`${question.answer ? "Change" : "Answer"}: ${question.what}`} className="link -my-2 min-h-11 shrink-0 text-sm">{changing ? "Close" : question.answer ? "Change" : "Answer"}</button>}
       </div>
       {changing && (

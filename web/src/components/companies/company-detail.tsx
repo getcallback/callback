@@ -12,6 +12,7 @@ import { Head, Reader } from "@/components/ui/head";
 import { ClientNote, Note } from "@/components/ui/note";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PersonLink } from "@/components/ui/person-link";
+import { Press } from "@/components/ui/press";
 import { Source } from "@/components/ui/source";
 import { PutRight, SomethingWrong, takeBack, tell, type Wrong } from "@/components/corrections/wrong";
 import { SwitchAccount } from "@/components/settings/claude";
@@ -127,7 +128,7 @@ export function CompanyDetail({ row, country, onAvoid }: { row: CompanyRow; coun
       {refused && <Note kind="problem" title={refused} />}
       {failed && <Note kind="problem" title="I could not finish the research.">{research.error}</Note>}
       {research?.status === "waiting" && <Note title={research.error!} action={<SwitchAccount />}>This starts by itself when it is back.</Note>}
-      {problem && <Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => setTries((n) => n + 1)}>Reload</Button>} />}
+      {problem && <Note kind="problem" title={problem} action={<Button size="sm" variant="secondary" onClick={() => setTries((n) => n + 1)}>Try again</Button>} />}
       {row.client && <ClientNote client={row.client} />}
       {row.avoid && <Note title="You asked me to avoid this company." action={<Button size="sm" variant="secondary" disabled={saving} onClick={() => setAvoid(false)}>Stop avoiding it</Button>}>{[row.avoid.reason && ended(row.avoid.reason), row.avoid.since && `On your list since ${dayWords(row.avoid.since)}.`, "I skip it when I look for jobs."].filter(Boolean).join(" ")}</Note>}
       {!detail && !problem && <div className="space-y-4" aria-label="Loading the company"><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /><Skeleton className="h-40 w-full" /></div>}
@@ -276,7 +277,7 @@ function Found({ research, onAgain }: { research: Research; onAgain?: () => void
     <section>
       <h3 className="text-lg font-semibold">What I found on the web</h3>
       <p className="mt-1 text-sm text-quiet">Read on {dayWords(research.at)}. Each line links to the page it came from.</p>
-      {onAgain && <button type="button" onClick={onAgain} className="link min-h-11 text-sm">Research it again</button>}
+      {onAgain && <Press type="button" onClick={onAgain} className="link min-h-11 text-sm">Research it again</Press>}
       <div className="mt-3 space-y-6">
         {FOUND.filter(([part]) => research[part]?.length).map(([part, title]) => (
           <div key={part}>

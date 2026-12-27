@@ -272,6 +272,8 @@ h1, h2, h3 { text-wrap: balance; }
 @media (pointer: coarse) { input, select, textarea { font-size: 1rem; } }
 
 button:not(:disabled), summary, select:not(:disabled) { cursor: pointer; }
+/* A press that takes longer than a moment shows it: the button fades, and breathes where things may move. */
+button[aria-busy="true"] { opacity: 0.6; transition: opacity 160ms ease 300ms; animation: var(--animate-breathe); animation-delay: 460ms; }
 
 /* A tick box and a round choice, in the app's own shape. */
 input:is([type="checkbox"], [type="radio"]) { appearance: none; display: inline-grid; place-content: center; flex-shrink: 0; width: 1.25rem; height: 1.25rem; border: 1.5px solid var(--edge); border-radius: var(--radius-sm); cursor: pointer; transition: background-color 160ms ease, border-color 160ms ease; }

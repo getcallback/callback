@@ -7,9 +7,9 @@ test("the main button of a job says what its application says", () => {
   const row = (entry) => { const { ready, held, skip } = toRow(job, new Map(entry ? [["7", entry]] : [])); return [ready, held, skip]; };
   assert.deepEqual(row(null), [false, null, false]);
   assert.deepEqual(row({ stage: "ready", next: "Check it and apply", doubt: false, after: null }), [true, null, false]);
-  assert.deepEqual(row({ stage: "ready", next: "Decide: apply or skip", doubt: true, skip: true, after: null }), [true, "Decide: apply or skip", true]);
+  assert.deepEqual(row({ stage: "ready", next: "Decide if you want it", doubt: true, skip: true, after: null }), [true, "Decide if you want it", true]);
   assert.deepEqual(row({ stage: "ready", next: "Wait for the one you sent", doubt: false, after: { n: "3" } }), [true, "Wait for the one you sent", false]);
-  assert.deepEqual(row({ stage: "looked", next: "Decide: apply or skip", doubt: true, skip: true, after: null }), [false, "Decide: apply or skip", true]);
+  assert.deepEqual(row({ stage: "looked", next: "Decide if you want it", doubt: true, skip: true, after: null }), [false, "Decide if you want it", true]);
 });
 
 test("a row says the pay as the job does, and nothing for a post I could not read", () => {

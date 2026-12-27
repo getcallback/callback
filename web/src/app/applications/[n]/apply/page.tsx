@@ -21,6 +21,6 @@ export default async function ApplyPage({ params }: Props) {
   if (!application) notFound();
   const back = (label: string) => <Link href={`/applications/${n}`} className={buttonVariants({ variant: "primary" })}>{label}</Link>;
   if (["applied", "interview", "offer"].includes(application.stage)) return <Header application={application} heading="You have applied for this one" text="I will not fill in the form twice.">{back("See the application")}</Header>;
-  if (application.untrue || !(await kits()).loadKit(n, callbackRoot())?.cv) return <Header application={application} heading="This one is not ready yet" text="I write your CV, letter and answers first. Then I can fill in the form.">{back("Get it ready")}</Header>;
+  if (application.untrue || !(await kits()).loadKit(n, callbackRoot())?.cv) return <Header application={application} heading="This one is not ready yet" text="I write your CV, letter and answers first. Then I can fill in the form.">{back("See the application")}</Header>;
   return <ApplyScreen application={application} />;
 }

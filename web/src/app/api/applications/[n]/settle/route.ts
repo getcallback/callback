@@ -27,7 +27,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ n: str
   if (!Object.keys(change).length) return NextResponse.json({ error: "There is nothing to save." }, { status: 400 });
   const { saveSettle, followSigning, notOnCv } = await agent<{ saveSettle(n: string, change: object, root: string): unknown; followSigning(root: string): Promise<boolean | null>; notOnCv(job: { n: string; company: string }, root: string): string | null }>("settle");
   saveSettle(n, change, callbackRoot());
-  if ("looking" in change && await followSigning(callbackRoot()) === null) return NextResponse.json({ error: "I could not stop what I am doing. You can stop it under Activity." }, { status: 500 });
+  if ("looking" in change && await followSigning(callbackRoot()) === null) return NextResponse.json({ error: "I could not stop what I am doing. To stop it, press the line about it in the menu." }, { status: 500 });
   // Before I write a new CV there is something to ask them, and Today asks it.
   return NextResponse.json({ ok: true, asks: change.looking === true && notOnCv(application, callbackRoot()) !== null });
 }

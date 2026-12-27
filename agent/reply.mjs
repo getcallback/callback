@@ -216,7 +216,7 @@ export async function answerReply(n, kit, step, { text: received, wrong, instead
     return;
   }
   if (!reply.answer) return;
-  step('Writing your answer');
+  step('Writing your reply');
   const { clash } = await here();
   const asRead = (now) => now?.replies?.find((entry) => entry.at === reply.at)?.interview;
   const message = await writeMessage({ job: { ...kit, ...without(kit, instead), clash, against: reply.against, choice: asRead(loadKit(n)) }, post: loadPost(kit.job_id) ?? '', answers: kit.answers, purpose: 'reply', channel: 'Email', received: reply.text, ask });

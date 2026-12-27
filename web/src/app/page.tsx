@@ -17,7 +17,7 @@ import { findClaude } from "@/lib/agent/claude-account";
 import { agent, kits, readToday, work } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { cn } from "@/lib/cn";
-import { brokeOff, isLook, nameOf, newsIn } from "@/lib/work-result.mjs";
+import { brokeOff, isLook, nameOf, newsIn, stoppedFor } from "@/lib/work-result.mjs";
 import { youKnow } from "@/lib/you/known-words.mjs";
 import { readUser } from "@/lib/you/server";
 
@@ -54,9 +54,15 @@ async function lastDone() {
 export default async function TodayPage({ searchParams }: { searchParams: Promise<{ all?: string }> }) {
   // Someone new starts with the first meeting. There is nothing to show them here before it.
   if (readUser() === null) redirect("/start");
-  const [{ next: step, waiting, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, signed, permit, newer, copy }, { listWork }, { all: everything }, claude, done] = await Promise.all([readToday(), work(), searchParams, findClaude(), lastDone()]);
-  const none = step.href === "/start";
+  const [{ next: first, waiting: others, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, signed, permit, newer, copy }, { listWork }, { all: everything }, claude, done] = await Promise.all([readToday(), work(), searchParams, findClaude(), lastDone()]);
+  const none = first.href === "/start";
   const works = listWork(callbackRoot());
+  // What stopped without them is said whatever else waits. The note on top, or the one thing on top, has said some of it already.
+  const failed = brokeOff(works).filter(({ kind }) => !(none && kind === "first") && !(stuck && /^(morning|find|read)$/.test(kind)));
+  const top = stoppedFor(first, failed);
+  const step = top ? { ...first, title: `I could not get ${first.company} ready.`, why: top.error ?? first.why, button: "See the application" } : first;
+  const waiting = others.filter((other) => !stoppedFor(other, failed));
+  const broke = failed.filter((item) => item !== top);
   const next = step.kind === "find" && none ? (works.some(isLook) ? LOOKING : NONE_YET) : step;
   const papers = step.kind === "ready" ? await papersFor(next.href) : null;
   // The Jobs page opens on the good ones, or on the closest when there is none.
@@ -66,8 +72,6 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
     ...waiting.map((item) => ({ key: item.kind + item.href, title: item.company, href: item.href, button: item.button, tile: item.company, about: item.about, closing: item.closing })),
     ...(signed ? [] : newsIn(works)).map(({ key, say, href, label }) => ({ key, title: say, href, button: label })),
   ];
-  // What stopped without them is said whatever else waits. The note on top, or the one thing on top, has said some of it already.
-  const broke = brokeOff(works).filter(({ kind }) => !(none && kind === "first") && !(stuck && /^(morning|find|read)$/.test(kind)));
   const stopped: Waiting[] = broke.length > STOPPED_AT_MOST ? [{ key: "stopped", title: `${broke.length} things stopped`, href: "/activity", button: "See why", stopped: true }]
     : broke.map((item) => ({ key: item.id, title: nameOf(item), about: "This stopped.", href: "/activity", button: "See why", stopped: true }));
   // Two jobs at one company stand together, under its name.

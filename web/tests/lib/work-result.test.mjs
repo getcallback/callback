@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { brokeOff, isAt, isLook, nameOf, newsIn, worthSaying } from "../../src/lib/work-result.mjs";
+import { brokeOff, isAt, isLook, nameOf, newsIn, stoppedFor, worthSaying } from "../../src/lib/work-result.mjs";
 
 const now = Date.parse("2026-12-24T12:00Z");
 const done = (kind, over = {}) => ({ id: `${kind}--x`, kind, subject: "7", label: "Lumen Labs: work", status: "done", endedAt: "2026-12-24T10:00:00Z", ...over });
@@ -35,4 +35,10 @@ test("work has one name everywhere, and my own filing is said only when it fails
   const work = [{ kind: "outcome", status: "running" }, { kind: "outcome", status: "failed" }, { kind: "cv", status: "running" }];
   assert.deepEqual(worthSaying(work), work.slice(1));
   assert.deepEqual(brokeOff([...work, { kind: "cv", status: "failed", stopped: true }]), [work[1]], "what they stopped themselves is no news to them");
+});
+
+test("a job whose preparation stopped stands on Today once", () => {
+  const broke = [{ kind: "research", label: "Orrery" }, { kind: "prepare", label: "Orrery: application" }];
+  assert.equal(stoppedFor({ kind: "looked", company: "Orrery" }, broke), broke[1]);
+  assert.equal(stoppedFor({ kind: "interview", company: "Orrery" }, broke), undefined, "an interview there is about another job");
 });

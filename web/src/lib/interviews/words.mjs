@@ -45,7 +45,7 @@ export const isMissing = (text) => !text.trim() || /^yours to add/i.test(text.tr
 /** What a story says and their CV does not: the title, what I do about it, and what they can do. @param {string[]} claims */
 export function notOnCv(claims) {
   const [is, it, itIs] = claims.length === 1 ? ["is", "it", "it is"] : ["are", "them", "they are"];
-  return { title: `${claims.map((claim) => `“${claim}”`).join(" and ")} ${is} not on your CV.`, says: `So I leave ${it} out of the answers I suggest. If ${itIs} true,`, add: `add ${it} to your CV` };
+  return { title: `${claims.map((claim) => `“${claim}”`).join(" and ")} ${is} not on your CV.`, says: `So I leave ${it} out of the answers I suggest. If ${itIs} true,`, add: `add ${it} to Your work` };
 }
 
 /** How an answer went, in a word or two. For code, whether it was right comes before how good it was. @param {{ score: number, works?: string }} feedback */
