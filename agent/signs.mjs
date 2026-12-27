@@ -6,8 +6,24 @@ import { asciiFold } from '../engine/lib/ascii-fold.mjs';
 import { guardPosting } from '../engine/posting-guard.mjs';
 
 const MONEY = String.raw`(?:₹|rs\.?|inr|usd|eur|gbp|[$€£])\s?\d[\d,.]*|\d[\d,.]*\s?(?:rupees|dollars|euros|usdt|usdc)`;
-const FREE_MAIL = String.raw`[\w.+-]+(?:@| ?[([{]? ?at ?[)\]}] ?)(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|icloud|proton|protonmail|rediffmail|aol|gmx|mail|zohomail)(?:\.| ?[([{]? ?dot ?[)\]}]? ?)[a-z.]{2,6}`;
+const FREE_MAIL = String.raw`(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|icloud|proton|protonmail|rediffmail|aol|gmx|mail|zohomail)`;
+const PLAIN_MAIL = String.raw`[\w.+-]+@${FREE_MAIL}\.[a-z.]{2,6}`;
 const any = (...parts) => new RegExp(parts.join('|'), 'i');
+
+const COST = String.raw`\b(?:fees?|charges?|costs?|expenses|deposits?)\b`;
+const PAID = String.raw`\b(?:paid|payable|borne|covered|settled|met|reimbursed)(?: in full| up ?front| first| \w+ly)?`;
+const APPLICANT = String.raw`(?:(?:the |each |every |all |any )?(?:selected |successful |shortlisted |new )?(?:candidates?|applicants?|joiners?|employees?|trainees?|interns?)|you)\b`;
+const EMPLOYER = String.raw`(?:us|(?:the |our |your )?(?:company|employer))\b(?!['’]s)`;
+/** "Visa costs are paid by the company": from the last cost it names to the one who pays. "Not paid by the company" is no such thing. */
+const PAID_BY_THEM = new RegExp(String.raw`${COST}(?:(?!${COST}|\b(?:not|never|cannot|no longer|\w+n['’]t)\b)[^]){0,80}?${PAID} by ${EMPLOYER}`, 'gi');
+const THEY_PAY = /\b(?:we|company|employer) (?:(?:will|shall|also|fully) ){0,2}(?:pay|cover|bear|reimburse)s?\b|\ballowance\b|\bstipend of\b|\binsurance (?:cover|premium)/i;
+/** The applicant pays, whatever the employer pays beside it. An employer who gives back "any visa fees you pay" is no such thing. */
+const APPLICANT_PAYS = new RegExp(String.raw`(?<!\breimburse\b.{0,20}\b(?:visa|permit)\b[^,;]{0,30})(?:${[
+  String.raw`(?<!\b(?:not|never|nor)(?: to)?(?: be)? )(?:${PAID}|${COST}|\b(?:rest|balance|remainder|half|percent)|%) by ${APPLICANT}`,
+  String.raw`${EMPLOYER},? (?:(?:or|and\/or) (?:by )?${APPLICANT}|(?:and|&) (?:by )?${APPLICANT}(?= ?(?:[.,;)]|$|equally|jointly|together|half)))`,
+  String.raw`\b(?:you|candidates?|applicants?|joiners?)(?: (?:must|will|shall|should|may|only|also|first|just|then|(?:have|has|need|needs|are|is) to|(?:are|is) (?:required|expected) to)){0,3} (?:(?:pay|cover|bear)s?\b(?! (?:nothing|no|zero)\b)|(?:deposit|transfer|send|remit)s? .{0,20}(?:${MONEY}))`,
+  String.raw`\b(?:deduct|recover|withheld|recoup)(?:ed)?(?: it| them| this)? from (?:you|your|(?:the )?(?:candidate|applicant|employee|(?:first |monthly )?salar))`,
+].join('|')})`, 'i');
 
 /**
  * What each sign means, in words for the person. `fake`: no real employer does this. The rest need a look first.
@@ -25,12 +41,14 @@ export const SIGNS = {
       String.raw`(?:${MONEY}) upfront`, String.raw`income share agreement`, String.raw`(?:top up|recharge|add (?:money|funds) to)\b.{0,30}\b(?:wallet|account|balance)\b`,
       String.raw`(?:cheque|check) for your (?:equipment|laptop|home office)`, String.raw`(?:buy|purchase)\b.{0,60}(?:from our (?:approved|authori[sz]ed)|gift cards?)`,
     ),
-    unless: /\b(?:we|company|employer) (?:will )?(?:pay|cover|bear|reimburse)s?\b|\ballowance\b|\bstipend of\b|\binsurance (?:cover|premium)/i,
   },
+  /** A small employer may well use one, so on its own page this needs a look first. Anywhere else it is how a stranger takes over a real post. */
+  mailbox: { why: 'It asks you to apply through a personal account', says: any(PLAIN_MAIL) },
   contact: {
     fake: true, why: 'It asks you to apply through a personal account',
     says: any(
-      FREE_MAIL, String.raw`\b(?:send|share|apply|message|contact|reach|ping|text|dm|write|connect)\b.{0,90}\btelegram\b`, String.raw`\bt\.me/\w`,
+      // An address written so that software misses it.
+      String.raw`(?!${PLAIN_MAIL})[\w.+-]+(?:@| ?[([{]? ?at ?[)\]}] ?)${FREE_MAIL}(?:\.| ?[([{]? ?dot ?[)\]}]? ?)[a-z.]{2,6}`, String.raw`\b(?:send|share|apply|message|contact|reach|ping|text|dm|write|connect)\b.{0,90}\btelegram\b`, String.raw`\bt\.me/\w`,
       String.raw`\btelegram\b.{0,50}(?:@\w{4,}|to (?:apply|start|begin))`,
     ),
   },
@@ -113,7 +131,7 @@ export const SIGNS = {
 
 /** A warning about scams names the scam. "We never charge a fee" is the opposite of a fee. */
 const DENIED = /\b(?:never|not|no|nor|don['’]?t|doesn['’]?t|won['’]?t|cannot|without any|beware|fraud\w*|scam\w*|imperson\w*|phishing|fake|unauthori[sz]ed)\b/i;
-const DENIAL_MATTERS = new Set(['money', 'contact', 'accounts', 'whatsapp', 'papers', 'bond', 'code']);
+const DENIAL_MATTERS = new Set(['money', 'mailbox', 'contact', 'accounts', 'whatsapp', 'papers', 'bond', 'code']);
 /** Characters nobody sees, put inside a word so that software does not find it, and tags. */
 const HIDDEN = /[\u00ad\u200b-\u200f\u2060\ufeff]/g;
 
@@ -125,6 +143,16 @@ function looksLike(label, company) {
   const [name] = asciiFold(company).split(' ');
   return name?.length > 2 && label.toLowerCase().startsWith(name) && /career|job|hiring|recruit|talent|hr$/i.test(label.slice(name.length));
 }
+
+const blank = (part) => '\n'.repeat(part.length);
+/**
+ * A line without the costs that the employer pays. Sentence by sentence, so that a harmless one excuses only itself, and
+ * a sentence in which the applicant pays too stays whole. No pattern reads across the line breaks that are left.
+ */
+const askedOf = (line) => line.split(/((?<=[.!?])(?<!\b(?:[a-z]|incl|approx|etc|max|rs|no)\.)\s+)/i).map((part) => {
+  if (APPLICANT_PAYS.test(part)) return part;
+  return THEY_PAY.test(part) ? blank(part) : part.replace(PAID_BY_THEM, blank);
+}).join('');
 
 const LONGEST = 220;
 const quoteOf = (line, at) => (line.length <= LONGEST ? line : line.slice(Math.max(0, at - 60), Math.max(0, at - 60) + LONGEST)).trim();
@@ -138,11 +166,11 @@ export function postSigns(post, { title = '', url = '', company = '' } = {}) {
     const pair = i && lines[i - 1].length < 80 ? `${lines[i - 1]} ${line}` : line;
     for (const [kind, { says, unless }] of Object.entries(SIGNS)) {
       if (found.has(kind)) continue;
-      const text = kind === 'papers' ? pair : line;
+      const text = kind === 'papers' ? pair : kind === 'money' ? askedOf(line) : line;
       const match = says.exec(text);
       if (!match || unless?.test(text)) continue;
       if (DENIAL_MATTERS.has(kind) && DENIED.test(`${text.slice(0, match.index)} ${/\b(?:fraud|scam|beware)/i.exec(text)?.[0] ?? ''}`)) continue;
-      found.set(kind, quoteOf(line, text === line ? match.index : 0));
+      found.set(kind, quoteOf(line, text.length === line.length ? match.index : 0));
     }
   }
   const lookAlike = [...String(post).matchAll(/[\w.+-]+@([\w-]+)\.[a-z.]{2,8}\b/gi)].find(([, label]) => looksLike(label, company));

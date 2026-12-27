@@ -9,6 +9,7 @@ import { loadJobs, viewOf } from '../../agent/jobs.mjs';
 import { saveKit } from '../../agent/kits.mjs';
 import { askTheirSite, findOwners } from '../../agent/owners.mjs';
 import { factsIn } from '../../agent/read-jobs.mjs';
+import { postSigns } from '../../agent/signs.mjs';
 import { correctJob, judge, loadKnown, ownPage, signsOf, trustVerdict } from '../../agent/trust.mjs';
 import { BAD, HONEST } from './posts.mjs';
 
@@ -61,6 +62,36 @@ test('what Claude quotes counts as much as what the code finds, and is said once
   assert.deepEqual(kinds({ scam_sign: 'Odd', off_platform_contact: 'Text me on WhatsApp' }), ['whatsapp']);
   assert.deepEqual(kinds({ scam_sign: 'Odd' }), ['scam']);
   assert.deepEqual(kinds({ employer_type: 'staffing_firm' }), ['recruiter']);
+});
+
+test('a cost the employer pays is no sign, and one the applicant pays still is, also beside it', () => {
+  const asks = (post) => postSigns(post).some(({ kind }) => kind === 'money');
+  for (const post of [
+    'Visa costs are paid by the company.', 'Visa fees will be borne by the employer.', 'All visa and work permit costs are paid by us.', 'Visa and permit fees, up to $5,000, are fully paid by our company.',
+    'Visa costs are paid by the company, not by the candidate.', 'Visa costs are paid by the company, so you pay nothing.', 'Visa fees and permit costs are paid by the company, salary ₹30,00,000 a year.',
+    'We will also cover visa costs of up to $5,000.', 'We cover U.S. visa fees up to $2,000.', 'We cover moving costs, e.g. visa fees of $500.', 'We reimburse any visa fees you pay, up to $1,000.', 'We reimburse visa costs incurred by the candidate, up to $500.',
+  ]) assert.equal(asks(post), false, post);
+  for (const post of [
+    'Visa costs are payable by the candidate.', 'Visa costs are settled by the new joiner.', 'Visa costs are paid by you.', 'Candidates must cover the visa fees.', 'Visa costs are not paid by the company.',
+    'Visa costs are paid by the company and the training fee is payable by the candidate.', 'Visa fees are payable by the candidate; the company pays the flight.', 'Visa costs are paid by the company and courier charges by the candidate.',
+    'Visa costs are paid by the company or the candidate.', 'Visa costs are 50% paid by the company and 50% by you.', 'Visa costs are paid by the company and deducted from your first salary.', 'Visa costs are paid by the company after you transfer ₹5,000.',
+    'Visa costs are paid by the company, registration fee ₹2,000 only.', 'Registration fee ₹2,000 before joining, visa costs are paid by the company.', 'A registration fee of ₹2,000 is paid by the candidate and we reimburse it with the first salary.',
+    'Visa costs are paid by the company. A registration fee of ₹2,000 applies.', 'We pay the visa fee of $500. registration fee of ₹2,000 is required.', 'we pay visa costs. ₹2,000 registration fee before joining.',
+  ]) assert.equal(asks(post), true, post);
+  const long = `Visa costs are paid by the company, ${'as we have done for everybody who moved here, '.repeat(6)}registration fee ₹2,000 only.`;
+  assert.match(postSigns(long)[0].quote, /registration fee ₹2,000/, 'the quote shows the words that count');
+});
+
+test("a free mail address on the employer's own page asks for a look, and Telegram is fake everywhere", () => {
+  const verdict = (post, own = true, reader = {}) => trustVerdict({ ...facts, page: own ? facts.page : { own: false }, signs: signsOf({ signs: postSigns(post), read: { employer_named: true, ...reader } }) }).verdict;
+  const mail = 'Send your CV to acme.jobs@gmail.com.';
+  assert.deepEqual([verdict(mail), verdict(mail, false)], ['check', 'fake']);
+  assert.deepEqual([verdict('', true, { off_platform_contact: mail }), verdict('', false, { off_platform_contact: mail })], ['check', 'fake'], 'also when it was Claude who noticed');
+  for (const post of ['Message us on Telegram @acme_hr to start.', `${mail}\nMessage us on Telegram @acme_hr to start.`, 'Write to acme.jobs (at) gmail (dot) com.']) assert.deepEqual([verdict(post), verdict(post, false)], ['fake', 'fake'], post);
+  assert.equal(verdict(mail, true, { off_platform_contact: 'Our Telegram is acme_hr' }), 'fake', 'the address does not hide what Claude noticed');
+  assert.equal(verdict('Beware of scams: we never write from acme.jobs@gmail.com.'), 'verified');
+  const told = { said: 'real', said_of: ['contact'], signs: postSigns(mail) };
+  assert.deepEqual(signsOf(told), [], 'what they told me before it had a kind of its own still holds');
 });
 
 test("only the employer's own page counts as theirs", () => {
