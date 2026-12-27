@@ -19,7 +19,7 @@ import { shape } from './schema.mjs';
 import { letterWithPermit, permitWords } from './sponsor.mjs';
 import { aboutThem, theirWords } from './told.mjs';
 import { rightToWork } from '../web/src/lib/apply/match-answers.mjs';
-import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { deniedWords } from './untrue.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'application.md');
@@ -122,8 +122,9 @@ const payNote = ({ pay } = {}) => {
 /** What I answer myself, whatever the writer says: pay when this job pays other than they planned, and where they may work. Null for a question that is the writer's. */
 function mine({ question, options }, { evaluation, company, said = '' }) {
   const note = payNote(evaluation);
-  // What they earn now is a fact, whatever this job pays.
-  if (note && sensitiveCategory(question) === 'salary' && (/expect|desire/i.test(question) || !/current|present|previous|last/i.test(question))) return { answer: '', needs_you: true, note };
+  // What they earn now is theirs to give, and whatever this job pays has nothing to do with it.
+  const now = asksPresentPay(question);
+  if (now || (note && sensitiveCategory(question) === 'salary')) return { answer: '', needs_you: true, ...(note && (!now || /expect|desire/i.test(question)) && { note }) };
   // So is how often they would come in, until they told me.
   if (ASKS_DAYS.test(question) && !GIVES_DAYS.test(`${theirWords(aboutThem())}\n${said}`)) return { answer: '', needs_you: true };
   // They told me where they may work. What they did not tell is theirs to say, whatever was written here.
@@ -176,7 +177,8 @@ export function questionsFor(usual, asked = [], post = '') {
 }
 
 /** @param {{ job: object, post: string, evaluation: object, research: object, page?: string, wish?: string | null }} input `page`: the words of the CV that goes with it. */
-export async function writeApplication({ job, post, evaluation, research, page = '', wish = null, now = null, ask = askClaude }) {
+export async function writeApplication({ job, post, evaluation, research, page = '', wish = null, now: live = null, ask = askClaude }) {
+  const now = live && { ...live, answers: live.answers?.filter((a) => !asksPresentPay(a.question)) };
   const { real, questions: usual } = await formQuestions(job.url);
   const questions = real ? usual : questionsFor(usual, evaluation.to_answer, post);
   const about = aboutThem();

@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { inTheirWords, yearsWords } from '../web/src/lib/you/start.mjs';
 import { flat, sentences } from './grounding.mjs';
 import { listSessions, loadStories, TO_CONFIRM, withoutUnconfirmed } from './interview.mjs';
@@ -33,7 +33,7 @@ export function toldElsewhere(root = getCallbackRoot(), { practice = false, stor
   const practised = !practice ? [] : listSessions(root).flatMap((session) => session.turns ?? []).filter((turn) => turn.answer && !turn.code).slice(0, PRACTISED).map((turn) => ({ ask: `In an interview practice: ${turn.question}`, said: turn.answer.slice(0, LONG) }));
   // One of a few words, such as "Yes", says something only beside its question.
   const said = new Map([...forms.values(), ...asked, ...stories, ...practised].map((one) => [flat(one.ask), one]));
-  const more = [...said.values()].filter(({ said }) => said.split(/\s+/).length < 4 || !known.includes(flat(said)));
+  const more = [...said.values()].filter(({ ask, said }) => !asksPresentPay(ask) && (said.split(/\s+/).length < 4 || !known.includes(flat(said))));
   return hidePrivatePay(more.map(({ ask, said }) => `- ${inTheirWords([{ ask, words: said.replace(/\s+/g, ' '), on: null }])}`).join('\n'), root);
 }
 

@@ -15,6 +15,7 @@ import { readPay } from "../money.mjs";
 import { loadYaml } from "../core/yaml-document.mjs";
 import { getProfilePath } from "../core/profile-path.mjs";
 import { isAiDirectedField } from "./ai-directed-field.mjs";
+import { asksPresentPay } from "./sensitive-questions.mjs";
 import { othersIn } from "./told-once.mjs";
 
 /**
@@ -59,7 +60,7 @@ export function classifyApplyQuestion(field) {
   if (!q) return null;
   if (/gender|\brac(?:e|ial)\b|ethnic|veteran|disability|self-identif|pronouns?\b|hispanic|latin[oa]|sexual orientation/.test(q)) return "eeo";
   if (/felony|conviction|convicted|criminal background/.test(q)) return "legal";
-  if (/salary history|compensation history|wage history|pay history|\b(?:current|previous|prior|last) (?:salary|compensation|pay|wage)\b/.test(q)) return "salary-history";
+  if (asksPresentPay(q)) return "salary-history";
   const visa = visaQuestionKind(q);
   if (visa) return visa;
   if (/salary|compensation|pay expectation|desired pay|\bwage\b/.test(q)) return "salary";

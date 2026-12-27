@@ -11,7 +11,7 @@ import { checkboxOptionWanted, checkboxSelections } from "./checkbox-options.mjs
 import { screeningKind } from "./handoff-gate.mjs";
 import { pickComboboxOption } from "./option-match.mjs";
 import { isResumeLabel } from "./resume-label.mjs";
-import { isSensitiveQuestion, sensitiveCategory } from "./sensitive-questions.mjs";
+import { asksPresentPay, isSensitiveQuestion, sensitiveCategory } from "./sensitive-questions.mjs";
 import { namesAnother, namesPlace, noticeAnswer, officeAnswer, othersIn, payAnswer } from "./told-once.mjs";
 
 /** Lever's place box carries its own menu's messages in its label, and forms mark required fields with a star. */
@@ -148,7 +148,7 @@ function whyTheirs(label, category) {
   return "Your history does not say.";
 }
 
-const asksPay = (text) => (sensitiveCategory(text) === "salary" || /\bwages?\b/i.test(text)) && !/\b(current(?:ly)?|present(?:ly)?|existing|now|today|previous|prior|latest|last|history|drawn|drawing|earn\w*|making)\b/i.test(text);
+const asksPay = (text) => (sensitiveCategory(text) === "salary" || /\bwages?\b/i.test(text)) && !asksPresentPay(text);
 
 /** What the post says about where the job is. */
 const placeOf = ({ evaluation } = {}) => [evaluation?.where?.quote, evaluation?.role?.place, ...evaluation?.where?.countries ?? []].filter(Boolean).join(". ");

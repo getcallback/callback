@@ -10,11 +10,10 @@
  * Plain .mjs so node --test can import it without Playwright.
  */
 import { isResumeLabel } from "./resume-label.mjs";
+import { asksPresentPay } from "./sensitive-questions.mjs";
 
 const EEO_OR_STATUS =
   /\b(citizen|citizenship|nationality|gender|race|racial|ethnicity|ethnic|disability|disabled|veteran|permanent basis|permanent resident)\b/i;
-const SALARY_HISTORY =
-  /\b(salary history|compensation history|(?:current|previous|prior|last) (?:salary|compensation|pay))\b/i;
 const SPONSORSHIP = /\b(sponsor|sponsorship|visa)\b/i;
 const AUTHORIZATION =
   /\b(work authori[sz]ation|authori[sz]ed to work|legally authori[sz]ed|eligible to work)\b/i;
@@ -27,7 +26,7 @@ const COMPENSATION =
  */
 export function screeningKind(label) {
   const text = label || "";
-  if (EEO_OR_STATUS.test(text) || SALARY_HISTORY.test(text)) return null;
+  if (EEO_OR_STATUS.test(text) || asksPresentPay(text)) return null;
   if (SPONSORSHIP.test(text)) return "sponsorship";
   if (AUTHORIZATION.test(text)) return "authorization";
   if (COMPENSATION.test(text)) return "compensation";

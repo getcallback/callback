@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
 process.env.CALLBACK_ROOT = mkdtempSync(path.join(tmpdir(), 'message-'));
 const { writeMessage } = await import('../../agent/message.mjs');
+const { writeAnswers } = await import('../../agent/application.mjs');
+const { saveKit } = await import('../../agent/kits.mjs');
+const { hidePrivatePay, privatePay } = await import('../../agent/person.mjs');
+const { everythingTold, knownOf } = await import('../../agent/told.mjs');
 
 test('a note asking for news knows what happened, and never has a gap in it', async () => {
   const job = { company: 'Sol', title: 'AI Engineer', interview_on: '2026-01-05', interview: { round_name: 'Technical round', with: ['Mina Rao'] }, hear_by: '2026-01-09' };
@@ -101,4 +105,42 @@ test('an answer names the figure they ask this company for, and never a lower on
   assert.equal(fine, null);
   assert.match((await reply('Hello,\n\nI expect ₹50 lakh.', asks))[1], /it names ₹50 lakh/);
   assert.match((await reply('Hello,\n\nI expect [your figure].', null))[0], /a gap for them to fill/);
+});
+
+test('what they earn now goes to nobody they did not tell it to, also from what was kept before', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'message-pay-'));
+  const before = process.env.CALLBACK_ROOT;
+  process.env.CALLBACK_ROOT = root;
+  t.after(() => { process.env.CALLBACK_ROOT = before; rmSync(root, { recursive: true, force: true }); });
+  for (const folder of ['config', 'modes', 'data']) mkdirSync(path.join(root, folder), { recursive: true });
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'compensation:\n  target_range: 25 LPA\n  currency: INR\n');
+  writeFileSync(path.join(root, 'article-digest.md'), 'Asked "What do you make today?" Said by them on 2026-11-02: "16.5 LPA"\n');
+  writeFileSync(path.join(root, 'modes', '_profile.md'), '## Your Exit Narrative\n\nAsked "Why do you want to leave?" "I get 14 lakh and the market pays 25 lakh. We were 12 people."\n');
+  writeFileSync(path.join(root, 'data', 'questions.json'), JSON.stringify({ a: { q: { kind: 'fact', what: 'What was your last drawn package?' }, answer: { words: '15 LPA' } } }));
+  const typed = (question, answer) => ({ question, answer, needs_you: false, from_you: true, options: [] });
+  saveKit('1', { company: 'Quillstack', answers: [typed('What is your current package?', '18 LPA, with 2 variable'), typed('Current in-hand per month', '1.2 lakh'), typed('Which city do you live in?', 'Pune')] }, root);
+  const secret = privatePay(root);
+  assert.deepEqual([120_000, 1_400_000, 1_500_000, 1_650_000, 1_800_000].filter((n) => !secret.includes(n)), []);
+  assert.ok(!secret.includes(2_500_000), 'the pay they ask for in the open');
+  assert.ok(!secret.some((n) => n < 1000), 'neither the 12 people nor the 2 alone');
+  const told = `${hidePrivatePay(knownOf(root), root)}\n${everythingTold(root)}`;
+  assert.match(told, /Pune/);
+  assert.doesNotMatch(told, /18 LPA|1\.2 lakh|15 LPA|16\.5/);
+
+  const write = async (body, given = {}) => {
+    let said;
+    await writeMessage({ job: { company: 'Sol', title: 'AI Engineer' }, purpose: 'reply', channel: 'Email', received: 'What do you earn now?', answers: [{ question: 'Current CTC', answer: '18 LPA', needs_you: true, from_last: true }, { question: 'Notice period', answer: '45 days', needs_you: true }], ...given, ask: async ({ prompt, system, check }) => { said = [`${system}\n${prompt}`, check({ subject: 'x', note: null, body }) ?? '']; return { subject: 'x', body }; } });
+    return said;
+  };
+  const [seen, leaked] = await write('Hello,\n\nI am on 18 LPA now.');
+  assert.match(seen, /45 days/);
+  assert.doesNotMatch(seen, /18 LPA|14 lakh/);
+  assert.match(leaked, /private pay/);
+  assert.doesNotMatch((await write('Hello,\n\nI am on 18 LPA now.', { note: 'Tell them I am on 18 LPA.' }))[1], /private pay/, 'they asked me to say it');
+  assert.doesNotMatch((await write('Hello,\n\nThe 18 LPA you offer is under the band.', { received: 'We can offer 18 LPA.' }))[1], /private pay/, 'the company named it');
+
+  // Nobody writes an answer to such a question, and a rewrite does not read what they typed there.
+  const questions = ['What is your current package?', 'How much do you earn?', 'Why us?'];
+  const answers = await writeAnswers({ kit: { company: 'Sol', title: 'AI Engineer' }, post: '', questions: questions.map((question) => ({ question, options: [] })), ask: async () => ({ answers: questions.map((question) => ({ question, answer: '18 LPA', needs_you: false })) }) });
+  assert.deepEqual(answers.map(({ answer, needs_you: theirs }) => [answer, theirs]), [['', true], ['', true], ['18 LPA', false]]);
 });

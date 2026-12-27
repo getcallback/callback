@@ -15,7 +15,7 @@ import { permitWords } from './sponsor.mjs';
 import { aboutThem, theirWords } from './told.mjs';
 import { tellable } from './research.mjs';
 import { classifyApplyQuestion, holdsYears } from '../web/src/lib/apply/blank-unknown.mjs';
-import { isSensitiveQuestion } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { asksPresentPay, isSensitiveQuestion } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { inDigits, moneyIn } from '../web/src/lib/money.mjs';
 
 const CODE_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -36,7 +36,7 @@ export function letterHtml({ company, title, letter }, { full_name: name, email,
 }
 
 /** Whether a question asks for their own terms. What they type there is the answer itself, and their history cannot confirm it. */
-export const asksTerms = (question) => /\b(?:pay|salary|ctc|compensation|remuneration|package|rate|notice|start|join|joining|availab\w*|when|hours?|time|time ?zone|how soon|timelines?|deadlines?)\b/i.test(question);
+export const asksTerms = (question) => asksPresentPay(question) || /\b(?:pay|salary|ctc|compensation|remuneration|package|rate|notice|start|join|joining|availab\w*|when|hours?|time|time ?zone|how soon|timelines?|deadlines?)\b/i.test(question);
 
 /**
  * Claims about themselves that their history does not hold, in words they or I wrote, for them to check: what
