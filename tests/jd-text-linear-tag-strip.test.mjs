@@ -1,15 +1,12 @@
-// tests/jd-text-linear-tag-strip.test.mjs — the scripts that strip posting
-// text or a fetched page do it in linear time.
+// tests/jd-text-linear-tag-strip.test.mjs — the script that strips
+// a fetched page does it in linear time.
 //
 // A generic tag strip (`/<[^>]*>/g`, `/<[^>]+>/g`) is quadratic on text with
 // many `<` and no closing `>`: each opener scans to the end of the input
-// before it fails. 40,000 unclosed `<` took about half a second in each helper
-// below, and the time grows with the square of the length. These seven files
-// read a posting's description, an evaluated report's JD, or a fetched job
-// page.
+// before it fails. The time grows with the square of the length.
 //
-// They now match `/<[^>]*(>?)/g` (or `/<([^>]*)(>?)/g` for the `+` form) and
-// replace a match only when it closed. A run that never closes is consumed
+// It matches `/<[^>]*(>?)/g` (or `/<([^>]*)(>?)/g` for the `+` form) and
+// replaces a match only when it closed. A run that never closes is consumed
 // once and handed back unchanged, so the later `<` in it are never tried
 // again; every other match is the one the old pattern made, so the output is
 // the same as before on every input. Keeping `<` out of the tag body (`[^<>]`)
@@ -21,14 +18,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { normalizeJdText } from '../engine/fingerprint-core.mjs';
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const FILES = [
-  'engine/fingerprint-core.mjs', 'engine/lib/jd-page-fetch.mjs',
-];
-const STRIPPERS = [
-  ['fingerprint-core normalizeJdText', normalizeJdText],
-];
+const FILES = ['engine/lib/jd-page-fetch.mjs'];
 
 test('no generic tag strip in these files has the quadratic <[^>]*> or <[^>]+> shape', () => {
   const offenders = [];
@@ -40,27 +31,4 @@ test('no generic tag strip in these files has the quadratic <[^>]*> or <[^>]+> s
   }
   assert.deepEqual(offenders, [],
     `replace /<[^>]*(>?)/g with (tag, close) => (close ? r : tag), so an unclosed "<" cannot make the strip quadratic:\n${offenders.join('\n')}`);
-});
-
-test('each helper strips 100,000 unclosed "<" in linear time', () => {
-  const hostile = '<'.repeat(100_000);
-  for (const [name, strip] of STRIPPERS) {
-    const started = performance.now();
-    strip(hostile);
-    const elapsed = performance.now() - started;
-    // Quadratic, each took seconds on a laptop; linear, milliseconds.
-    assert.ok(elapsed < 1500, `${name} took ${Math.round(elapsed)} ms on 100,000 unclosed "<"`);
-  }
-});
-
-test('malformed markup strips as before: a "<" inside a tag is part of the tag', () => {
-  const inputs = ['<a title="x<y">Platform</a> Engineer', 'Data <b<i>x> Engineer', 'a <> b', 'Go <<b>and> Rust'];
-  const sameAsBefore = ['Platform Engineer', 'Data x> Engineer', 'a <> b', 'Go and> Rust'];
-  assert.deepEqual(inputs.map(normalizeJdText), ['platform engineer', 'data x engineer', 'a b', 'go and rust']);
-  for (const [name, strip] of STRIPPERS.slice(1)) assert.deepEqual(inputs.map(strip), sameAsBefore, name);
-});
-
-test('well-formed markup strips as before', () => {
-  const html = '<div class="jd"><h2>Platform Engineer</h2><p>Build <b>reliable</b> APIs &amp; tools.</p><ul><li>Node.js</li><li>Postgres</li></ul></div>';
-  assert.equal(normalizeJdText(html), 'platform engineer build reliable apis tools node js postgres');
 });

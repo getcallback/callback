@@ -35,7 +35,7 @@ const CHECKBOX_RE = /^(\s*)- \[([ xX])\]\s+/;
 
 /**
  * A labeled trailing segment, as written by `formatPipelineOffer` in scan.mjs
- * (`posted:`, `trust:`, `yrs:`, `note:`), or left by an older version (`rank:`).
+ * (`posted:`, `note:`), or left by an older version (`trust:`, `yrs:`, `rank:`).
  *
  * Labeled segments are appended after the positional columns, so one slides into
  * the location column whenever an offer has neither a location nor a

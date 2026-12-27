@@ -2,8 +2,7 @@
 // `unless` clause vetoes a title only when no exception term is present.
 
 import { pass, fail } from './helpers.mjs';
-import { buildTitleFilter, compileKeyword } from '../engine/title-keywords.mjs';
-import { buildTitleFilterWithOverrides } from '../engine/scan.mjs';
+import { buildTitleFilter } from '../engine/title-keywords.mjs';
 
 console.log('\ntitle filter — negative `unless` exceptions');
 
@@ -32,16 +31,6 @@ const plain = buildTitleFilter({ positive: ['Compliance'], negative: ['unless'] 
 if (plain('Compliance Manager') && !plain('Compliance unless Manager')) pass('negative unless: a bare "unless" entry is an ordinary keyword');
 else fail('negative unless: a bare "unless" entry changed meaning');
 
-const withExtra = buildTitleFilterWithOverrides(
-  { positive: ['Compliance'], negative: ['Alert unless Manager'] },
-  new Map([['acme', [compileKeyword('surveillance')]]]),
-);
-if (withExtra('Surveillance Alert Manager', 'acme') && !withExtra('Surveillance Alert Analyst', 'acme')) pass('negative unless: per-company positive_extra honors the exception');
-else fail('negative unless: per-company positive_extra ignored the exception');
-
-const accented = buildTitleFilterWithOverrides(
-  { positive: ['Compliance'], negative: ['Alert unless Directeur Général'] },
-  new Map([['acme', [compileKeyword('surveillance')]]]),
-);
-if (accented('Surveillance Alert Directeur General', 'acme') && !accented('Surveillance Alert Analyst', 'acme')) pass('negative unless: per-company override folds accents in the exception');
-else fail('negative unless: per-company override did not fold accents in the exception');
+const accented = buildTitleFilter({ positive: ['Compliance'], negative: ['Alert unless Directeur Général'] });
+if (accented('Compliance Alert Directeur General') && !accented('Compliance Alert Analyst')) pass('negative unless: the exception folds accents');
+else fail('negative unless: the exception did not fold accents');

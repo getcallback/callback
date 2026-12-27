@@ -22,11 +22,11 @@ const OTHER_URL = 'https://boards.greenhouse.io/acme/jobs/222';
 const row = (url, date, status) => `${url}\t${date}\tgreenhouse\tStaff Platform Engineer\tAcme\t${status}\tRemote`;
 const history = (...rows) => `${[HEADER, ...rows].join('\n')}\n`;
 
-const key = companyRoleDedupKey('Acme', 'Staff Platform Engineer', undefined, 'Remote');
+const key = companyRoleDedupKey('Acme', 'Staff Platform Engineer', 'Remote');
 // A new requisition at a new URL that names no requisition id.
 const isDuplicate = (scanHistoryText) => {
   const requisitions = new Map();
-  const seen = collectSeenCompanyRoles({ scanHistoryText }, {}, undefined, { requisitionsByBase: requisitions });
+  const seen = collectSeenCompanyRoles({ scanHistoryText }, { requisitionsByBase: requisitions, today: '2026-12-02' });
   return matchesSeenCompanyRole({ key, baseKey: key, seen, requisitions, locatedRequisitions: new Map() }, []);
 };
 

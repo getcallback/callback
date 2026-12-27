@@ -101,10 +101,9 @@ let logCounter = 0;
 /**
  * Run a module in a child and return the sorted set of profile paths it touched.
  * @param {string[]} argv node arguments after the preload
- * @param {{override: boolean, cwd?: string, dotEnvDir?: string}} opts dotEnvDir: name the
- *   override only in <dotEnvDir>/.env, with the variable absent from the environment
+ * @param {{override: boolean, cwd?: string}} opts
  */
-function touched(argv, { override, cwd = decoyCwd, dotEnvDir }) {
+function touched(argv, { override, cwd = decoyCwd }) {
   const log = join(scratch, `trace-${++logCounter}.log`);
   writeFileSync(log, '');
   const env = {
@@ -115,10 +114,6 @@ function touched(argv, { override, cwd = decoyCwd, dotEnvDir }) {
     CALLBACK_TRACKER: '',
     CALLBACK_PROFILE: override ? profileB : '',
   };
-  // .env never overrides a key that is already set, even to an empty string.
-  if (dotEnvDir) delete env.CALLBACK_PROFILE;
-  const dotEnvFile = dotEnvDir ? join(dotEnvDir, '.env') : null;
-  if (dotEnvFile) writeFileSync(dotEnvFile, `CALLBACK_PROFILE=${profileB}\n`, 'utf-8');
   return new Promise((resolveRun) => {
     const child = spawn(NODE, ['--import', pathToFileURL(tracer).href, ...argv], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
@@ -127,7 +122,6 @@ function touched(argv, { override, cwd = decoyCwd, dotEnvDir }) {
     const timer = setTimeout(() => child.kill('SIGKILL'), 90_000);
     child.on('close', (code) => {
       clearTimeout(timer);
-      if (dotEnvFile) rmSync(dotEnvFile, { force: true });
       const paths = [...new Set(readFileSync(log, 'utf-8').split('\n').filter(Boolean))].sort();
       resolveRun({ paths, code, out });
     });
@@ -145,8 +139,6 @@ const SUBJECTS = [
   ['builders', 'generate-pdf.mjs (injectPrintPageCss, no format)', inline(`const m = await import(${JSON.stringify(module('engine/generate-pdf.mjs'))}); m.injectPrintPageCss('<html><head></head><body></body></html>');`)],
   ['builders', 'engine/build-cv-html.mjs', cli('engine/build-cv-html.mjs', join(scratch, 'payload.json'), join(scratch, 'out.html'))],
   ['builders', 'theme-style.mjs (default arguments)', inline(`const m = await import(${JSON.stringify(module('engine/theme-style.mjs'))}); m.readStyleTokens(); m.readCvSectionOrder();`)],
-  // the modules that already honored the override, now routed through the resolver
-  ['resolver users', 'scan.mjs (country, re-apply windows)', inline(`const m = await import(${JSON.stringify(module('engine/scan.mjs'))}); m.loadCandidateCountry(); m.loadReApplyWindows();`)],
   ['resolver users', 'engine/followup-cadence.mjs', cli('engine/followup-cadence.mjs')],
 ];
 
@@ -161,21 +153,6 @@ try {
     fallback.paths.length === 1 && fallback.paths[0] === profileA
       ? pass(`${group}: ${label} falls back to the data root profile when the override is unset`)
       : failOnce(`${group}: ${label} touched ${JSON.stringify(fallback.paths.map((p) => p.replace(scratch, '<scratch>')))} with the override unset; expected only <scratch>/data-root/config/profile.yml (exit ${fallback.code})`);
-  }
-
-  // An override named only in a .env reaches the readers that load one: scan.mjs from
-  // the data root, the evaluators and openai-tailor.mjs from the working directory.
-  // The cases above export the variable, so they cannot see a regression in that
-  // loading order. (openrouter-runner.mjs loads the code root's .env, which a test
-  // must not write to, so it is covered by the exported-variable case above.)
-  const bySubject = new Map(SUBJECTS.map(([, label, argv]) => [label, argv]));
-  for (const [label, dotEnvDir] of [
-    ['scan.mjs (country, re-apply windows)', dataRoot],
-  ]) {
-    const fromEnv = await touched(bySubject.get(label), { override: false, dotEnvDir });
-    fromEnv.paths.length === 1 && fromEnv.paths[0] === profileB
-      ? pass(`.env: ${label} reads the profile a .env names, with the variable not exported`)
-      : failOnce(`.env: ${label} touched ${JSON.stringify(fromEnv.paths.map((p) => p.replace(scratch, '<scratch>')))} when only ${dotEnvDir.replace(scratch, '<scratch>')}/.env names the profile; expected only <scratch>/named-profile-B.yml (exit ${fromEnv.code})`);
   }
 
   // The preload's fetch guard is what keeps the evaluator children offline.

@@ -15,7 +15,6 @@ const dir = mkdtempSync(join(tmpdir(), 'co-portal-typo-'));
 const typoFile = join(dir, 'portals.yml');
 const cleanFile = join(dir, 'clean.yml');
 const notesFile = join(dir, 'notes.yml');
-const experienceTypoFile = join(dir, 'experience-typo.yml');
 
 const COMPANY = `  - name: "Example Co"
     careers_url: "https://boards.example.com/example"
@@ -24,8 +23,7 @@ const COMPANY = `  - name: "Example Co"
 
 writeFileSync(typoFile, `tracked_companys:\n${COMPANY}title_fliter:\n  positive: ["analyst"]\n`);
 writeFileSync(cleanFile, `tracked_companies:\n${COMPANY}`);
-writeFileSync(notesFile, `notes: "a private reminder, not a setting"\nexperience_filter:\n  enabled: true\ntracked_companies: []\n`);
-writeFileSync(experienceTypoFile, `experiance_filter:\n  enabled: true\n  stretch_years: 1\n  action: label\ntracked_companies: []\n`);
+writeFileSync(notesFile, `notes: "a private reminder, not a setting"\ntracked_companies: []\n`);
 
 // Scan reads the tracker, pipeline, and scan history to dedupe. Point every
 // data path at the temp dir so a developer's own files never feed the run.
@@ -63,13 +61,4 @@ test('scan still accepts a correctly spelled company list and an unrelated note 
   const notes = run('engine/scan.mjs', ['--dry-run', '--json'], { CALLBACK_PORTALS: notesFile });
   assert.equal(notes.status, 0, `${notes.stderr}\n${notes.stdout}`);
   assert.match(notes.stdout ?? '', /callback\.scan\.receipt/);
-});
-
-test('scan refuses a one-letter miss of experience_filter and names that key', () => {
-  const r = run('engine/scan.mjs', ['--dry-run', '--json'], { CALLBACK_PORTALS: experienceTypoFile });
-  const err = r.stderr ?? '';
-  assert.equal(r.status, 1, `expected exit 1, got ${r.status}\n${err}\n${r.stdout}`);
-  assert.match(err, /experiance_filter/);
-  assert.match(err, /experience_filter/);
-  assert.doesNotMatch(r.stdout ?? '', /callback\.scan\.receipt/);
 });

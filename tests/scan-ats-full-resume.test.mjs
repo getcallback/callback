@@ -230,7 +230,6 @@ const { loadCheckpoint, checkpointMismatch } = mod;
   const config = {
     title_filter: { positive: ['backend'], negative: ['intern'] },
     location_filter: { allow: ['remote'] },
-    content_filter: { exclude: ['clearance'] },
     domain_filter: ['defi', 'crypto'],
   };
   const cp = { filters: filterFingerprints(config) };
@@ -239,15 +238,13 @@ const { loadCheckpoint, checkpointMismatch } = mod;
   if (changed(structuredClone(config)).length === 0) pass('unchanged filters resume');
   else fail(`unchanged filters reported: ${changed(config)}`);
 
-  const reordered = { domain_filter: config.domain_filter, content_filter: config.content_filter, location_filter: config.location_filter, title_filter: { negative: ['intern'], positive: ['backend'] } };
+  const reordered = { domain_filter: config.domain_filter, location_filter: config.location_filter, title_filter: { negative: ['intern'], positive: ['backend'] } };
   if (changed(reordered).length === 0) pass('reordered YAML mapping keys are not a change');
   else fail(`key reorder reported as ${changed(reordered)}`);
 
   for (const [key, edit] of [
     ['title_filter', (c) => { c.title_filter.positive.push('platform'); }],
-    ['title_filter_overrides', (c) => { c.title_filter_overrides = { acme: { positive: ['sre'] } }; }],
     ['location_filter', (c) => { c.location_filter.allow = ['berlin']; }],
-    ['content_filter', (c) => { delete c.content_filter; }],
     ['domain_filter', (c) => { c.domain_filter.push('web3'); }],
   ]) {
     const c = structuredClone(config);

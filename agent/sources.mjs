@@ -113,6 +113,7 @@ export function readsAfter(receipt, before, today) {
     if (!AS_PLANNED.test(reason)) warnings.push(partOf(company));
     if (reason === 'rate-limited') reads[company] = { ...reads[company], refused: today };
   }
+  if (receipt.retired_settings) warnings.push(`Your search file has settings that I do not use any more: ${receipt.retired_settings.join(', ')}.`);
   return { reads, warnings };
 }
 

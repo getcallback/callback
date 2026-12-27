@@ -23,7 +23,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { getCallbackRoot } from './path-resolver.mjs';
-import { buildCompanyCanonicalizer, findBlacklistEntry, loadBlacklist } from './scan.mjs';
+import { findBlacklistEntry, loadBlacklist } from './scan.mjs';
 import { parseScanHistoryLine, scanHistoryLineHasColumn } from './lib/scan-history-columns.mjs';
 import { atsVendorOf } from './ats-vendor.mjs';
 import { atsBoardUrlOf, atsFromUrl } from './lib/board-of-link.mjs';
@@ -103,19 +103,17 @@ if (!existsSync(HISTORY_PATH)) {
 }
 
 // ── Already-tracked set ─────────────────────────────────────────────────────
-// Match on the canonicalized name so alias drift ("Stone" vs "Pagar.me (Stone)")
-// does not resurface a company that is already configured. Disabled entries
-// count as tracked: the user turned them off deliberately, and re-proposing
-// them every run would be noise.
+// Disabled entries count as tracked: the user turned them off deliberately, and
+// re-proposing them every run would be noise.
 //
 // The boards entries read count too. The reverse sweep (scan-ats-full.mjs)
-// names a company by its board slug ("injective-labs"), which canonicalizes to
-// nothing an entry is called, so a name-only check re-proposed boards that
+// names a company by its board slug ("injective-labs"), which is not what an
+// entry is called, so a name-only check re-proposed boards that
 // portals.yml already scans.
 const portalsRaw = existsSync(PORTALS_PATH)
   ? (loadYaml(readFileSync(PORTALS_PATH, 'utf-8')) || {})
   : {};
-const canon = buildCompanyCanonicalizer(portalsRaw.company_aliases);
+const canon = (name) => name.trim().toLowerCase();
 
 // atsFromUrl reads no JOIN board, and the reverse sweep names those companies
 // by slug too. Key them by the board URL their provider reads, which a posting

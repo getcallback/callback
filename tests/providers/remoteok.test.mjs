@@ -98,9 +98,7 @@ try {
     pass('remoteok.fetch() yields empty location for a non-string location value');
   else fail(`remoteok.fetch() row 1 location = ${JSON.stringify(fetched[1]?.location)}`);
 
-  // description: every row of the feed carries the posting's HTML. Dropped, it
-  // left content_filter, country_eligibility_filter and visa_filter nothing to
-  // read for any RemoteOK posting, and the scan-history fingerprint empty.
+  // description: every row of the feed carries the posting's HTML.
   const row = (slug, description) => ({ position: 'Data Engineer', company: 'Acme', url: `https://remoteok.com/remote-jobs/${slug}`, description });
   const described = await remoteok.fetch({ provider: 'remoteok' }, { fetchJson: async () => [
     { last_updated: 1751500000 },

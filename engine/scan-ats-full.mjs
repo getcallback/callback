@@ -14,18 +14,10 @@
  * list do not have to double as the filter for every public board. Absent,
  * `title_filter` is used exactly as before.
  *
- * Optional `title_filter_overrides` broadens the title net further still,
- * but scoped to specific companies (matched by slug) rather than the whole
- * sweep. See scan.mjs's buildTitleFilterOverrides()/buildTitleFilterWithOverrides().
- *
  * Optional `domain_filter` in portals.yml gates whole BOARDS before any title
  * is tested: a board with no domain-bearing posting is not this user's
  * industry, and is skipped entirely. Absent — the default — every board is
  * swept exactly as before.
- *
- * Optional `employment_type_filter` in portals.yml is read the way scan.mjs reads
- * it. A posting that states no employment type passes unless
- * `include_unknown: false`.
  *
  * Company directories come from the public job-board-aggregator dataset
  * (github.com/Feashliaa/job-board-aggregator). Each is cached in data/cache/
@@ -38,7 +30,6 @@
  * Usage: see USAGE below, or run it with --help.
  */
 
-import { captureWorkplaceEvidence } from './providers/_country.mjs';
 import { readFileSync, existsSync, lstatSync, mkdirSync, statSync, unlinkSync } from 'fs';
 import { createHash } from 'crypto';
 import path from 'path';
@@ -53,15 +44,14 @@ import { configureHostPacing, hostPacingStats } from './providers/_host-pacing.m
 import greenhouse from './providers/greenhouse.mjs';
 import lever from './providers/lever.mjs';
 import ashby from './providers/ashby.mjs';
-import { buildEmploymentTypeFilter, buildTitleFilterOverrides, buildTitleFilterWithOverrides, buildLocationFilter, buildContentFilterOrExit, matchedTitleKeywords, loadSeenUrls, scanHistoryPolicy, appendToPipeline, appendToScanHistory, refreshListingKey, isOfferSeen, markOfferSeen, findBlacklistEntry, loadBlacklist, PORTALS_PATH, PIPELINE_PATH, pipelineRunHint } from './scan.mjs';
+import { buildLocationFilter, loadSeenUrls, appendToPipeline, appendToScanHistory, refreshListingKey, isOfferSeen, markOfferSeen, findBlacklistEntry, loadBlacklist, PORTALS_PATH, PIPELINE_PATH, pipelineRunHint } from './scan.mjs';
 import { localToday } from './lib/local-today.mjs';
-import { normalizeEmploymentType } from './providers/_employment-type.mjs';
 import { printScanSummaryHeader } from './lib/scan-summary-marker.mjs';
 import { validateFlags, flagValue, hasFlag } from './lib/cli-flags.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { boardKey, boardRestorer, loadDeadBoards, recordBoardResult, saveDeadBoards, shouldSkipDeadBoard } from './dead-boards.mjs';
 import { getCallbackRoot } from './path-resolver.mjs';
-import { barePrefixDomainKeywords, buildDomainFilter } from './title-keywords.mjs';
+import { barePrefixDomainKeywords, buildDomainFilter, buildTitleFilter } from './title-keywords.mjs';
 
 // ── Config ──────────────────────────────────────────────────────────
 
@@ -207,11 +197,8 @@ export function filterFingerprints(config) {
   const fp = (v) => datasetFingerprint(sortKeys(v ?? null));
   return {
     [titleKey]: fp(resolveTitleFilterConfig(config)),
-    title_filter_overrides: fp(config?.title_filter_overrides),
     location_filter: fp(config?.location_filter),
-    content_filter: fp(config?.content_filter),
     domain_filter: fp(config?.domain_filter),
-    employment_type_filter: fp(config?.employment_type_filter),
   };
 }
 
@@ -225,17 +212,9 @@ function sortKeys(v) {
 
 // A checkpoint written before filters were recorded carries no fingerprints, so
 // there is nothing to compare and it resumes as it did before.
-//
-// employment_type_filter joined the fingerprints after checkpoints already
-// existed. A checkpoint that lacks the key was written with no such filter, so
-// it matches a portals.yml that still has none and differs from one that added it.
 export function changedFilterKeys(cp, fingerprints) {
   if (!cp?.filters) return [];
-  const none = datasetFingerprint(null);
-  return Object.keys(fingerprints).filter((k) => {
-    const saved = k === 'employment_type_filter' ? (cp.filters[k] ?? none) : cp.filters[k];
-    return saved !== fingerprints[k];
-  });
+  return Object.keys(fingerprints).filter((k) => cp.filters[k] !== fingerprints[k]);
 }
 
 function assertNotSymlink(targetPath) {
@@ -589,32 +568,15 @@ export function classifyPostingDate(job, cutoff) {
   return 'keep';
 }
 
-// content_filter.rescue_title_misses is not applied here.
-// listingMayMatch() below skips a whole board when no title on it matches,
-// before any posting body is downloaded; that precheck is what makes a sweep of
-// a full public directory affordable, and rescuing title misses would mean
-// downloading every board. Say so instead of ignoring the key silently.
-export const RESCUE_TITLE_MISSES_IGNORED_WARNING = '⚠️  content_filter.rescue_title_misses is ignored by scan-ats-full.mjs: it skips boards by title before downloading descriptions. Title misses are dropped here as without the key; scan.mjs applies it.';
-export function warnRescueTitleMissesIgnored(contentFilter, warn = console.error) {
-  if (contentFilter?.rescueTitleMisses === true) warn(RESCUE_TITLE_MISSES_IGNORED_WARNING);
-}
-
 // Can this board hold a match? Asked of a provider's cheap listing (titles and
 // dates, no posting bodies) before its full fetch. Only the two checks that
 // need no body run here, the same ones processJobs() starts with, so a board
 // that might match still goes through fetch() and processJobs() unchanged.
 // Undated postings count as possible: processJobs() decides them.
-export function listingMayMatch(listing, { cutoff, titleFilter, companySlug }) {
+export function listingMayMatch(listing, { cutoff, titleFilter }) {
   return listing.some(job => job.url && job.title
     && classifyPostingDate(job, cutoff) !== 'stale'
-    && titleFilter(job.title, companySlug));
-}
-
-// The fetch context for one board: the sweep's own title decision, for a
-// provider that pays extra per posting (Greenhouse's detail reads) and can skip a
-// title processJobs() drops anyway.
-export function entryFetchCtx(sourceCtx, entry, titleFilter) {
-  return { ...sourceCtx, titleWanted: (title) => titleFilter(title, entry.name) };
+    && titleFilter(job.title));
 }
 
 // Undated postings on a board the listing ruled out. processJobs() counts
@@ -689,38 +651,6 @@ export function boardInDomain(jobs, domainFilter) {
   return jobs.some(job => job?.title && domainFilter(job.title));
 }
 
-// employment_type_filter for scan:full, built from the same predicate scan.mjs
-// uses so both scanners read the type one way. `dropped` counts every posting
-// the filter removed; `droppedUnknown` is the part of it whose type was missing,
-// unrecognized or unreadable by Callback (only possible with include_unknown: false). A malformed
-// block throws, as buildEmploymentTypeFilter does.
-export function buildEmploymentTypeGate(block, saved = {}) {
-  const predicate = buildEmploymentTypeFilter(block);
-  const gate = {
-    active: block !== undefined && block !== null,
-    includeUnknown: block?.include_unknown !== false,
-    dropped: Number.isInteger(saved.dropped) ? saved.dropped : 0,
-    droppedUnknown: Number.isInteger(saved.droppedUnknown) ? saved.droppedUnknown : 0,
-    keeps(job) {
-      if (predicate(job.employmentType)) return true;
-      gate.dropped++;
-      if (!normalizeEmploymentType(job.employmentType)) gate.droppedUnknown++;
-      return false;
-    },
-  };
-  return gate;
-}
-
-// Sources whose provider reads an employment type from the board. Greenhouse
-// leaves it unstated, so include_unknown: false drops everything it returns.
-const EMPLOYMENT_TYPE_SOURCES = new Set(['ashby', 'lever']);
-
-// What in this run would lose every posting to include_unknown: false.
-export function sourcesWithoutEmploymentType(gate, sources) {
-  if (!gate?.active || gate.includeUnknown) return [];
-  return sources.filter((n) => !EMPLOYMENT_TYPE_SOURCES.has(n));
-}
-
 /**
  * Whether a match may claim its listing identity now. Not when the blacklist
  * drops it at the end of the run: scan.mjs rejects such a posting before its
@@ -745,11 +675,6 @@ export function claimSweepOffer(job, seenUrls, { identityPromotableUrls = null, 
   if (isOfferSeen(job, seenUrls, identityPromotableUrls)) return false;
   markOfferSeen(job, seenUrls, { includeIdentity: claimIdentity });
   return true;
-}
-
-/** Keep one posting, with where it came from and what later checks need to know. */
-function keepOffer(job, source, sink, workplacePolicy) {
-  sink.push({ ...job, ...(workplacePolicy ? { geographyEvidence: captureWorkplaceEvidence(job) } : {}), source, dateStatus: job.postedAt ? 'dated' : 'unknown' });
 }
 
 // ── Parallel fetch with concurrency limit ───────────────────────────
@@ -909,15 +834,8 @@ async function main() {
   }
 
   const fullTitleFilterConfig = resolveTitleFilterConfig(config);
-  // title_filter_overrides is independent of title_filter_full: it broadens
-  // the net for specific companies on top of whichever title filter config
-  // (title_filter or title_filter_full) this run is already using.
-  const titleFilterOverrides = buildTitleFilterOverrides(config?.title_filter_overrides);
-  const titleFilter = buildTitleFilterWithOverrides(fullTitleFilterConfig, titleFilterOverrides);
+  const titleFilter = buildTitleFilter(fullTitleFilterConfig);
   const locationFilter = buildLocationFilter(config?.location_filter);
-  // Same content_filter (incl. by_title_keyword scoping) scan.mjs applies. Built once here from the same portals.yml config.
-  const contentFilter = buildContentFilterOrExit(config?.content_filter);
-  warnRescueTitleMissesIgnored(contentFilter);
   // Opt-in, and the opt-in IS the key: `domain_filter` does not exist in any
   // portals.yml written before this feature, so every existing install keeps
   // its exact behaviour and nobody loses a board without having asked for the
@@ -935,32 +853,12 @@ async function main() {
     const key = config?.title_filter_full ? 'title_filter_full' : 'title_filter';
     console.error(`⚠️  portals.yml has no ${key}.positive — every fresh posting on every board will match. Consider adding keywords.`);
   }
-  // Same block scan.mjs reads. A malformed one stops the sweep before any
-  // request: a typo in `allow` would otherwise drop every posting of the
-  // type it meant to keep.
-  let employmentTypeGate;
-  try {
-    employmentTypeGate = buildEmploymentTypeGate(config?.employment_type_filter, {
-      dropped: checkpoint?.counters?.droppedEmploymentType,
-      droppedUnknown: checkpoint?.counters?.droppedEmploymentTypeUnknown,
-    });
-  } catch (err) {
-    console.error(`Error: ${err.message}`);
-    process.exit(1);
-  }
-  {
-    const blind = sourcesWithoutEmploymentType(employmentTypeGate, opts.ats);
-    if (blind.length > 0) {
-      console.error(`⚠️  employment_type_filter.include_unknown is false, and ${blind.join(', ')} state${blind.length === 1 ? 's' : ''} no employment type: every posting from ${blind.length === 1 ? 'that source' : 'those sources'} will be dropped.`);
-    }
-  }
   log(`Reverse ATS scan — ats: ${opts.ats.join(', ')} | since ${opts.sinceDays}d${opts.limit < Infinity ? ` | limit ${opts.limit}/ats` : ''}${domainFilter ? ' | domain gate' : ''}${opts.dryRun ? ' | DRY RUN' : ''}`);
 
   // extraTokensFor: `listingKey` is a history row's provider listing identity,
   // the token scan.mjs matches a posting on when its URL changed; scan.mjs and
   // this sweep share the history, so each needs the other's identities.
-  // scanHistoryPolicy: the recheck window scan.mjs applies to the same history.
-  const { seen: seenUrls, identityPromotableUrls } = loadSeenUrls(scanHistoryPolicy(config), {
+  const { seen: seenUrls, identityPromotableUrls } = loadSeenUrls({
     extraTokensFor: (_url, _portal, listingKey) => (listingKey ? `listing:${listingKey}` : null),
   });
   const blacklist = loadBlacklist();
@@ -972,9 +870,7 @@ async function main() {
     info: () => {},
   };
   // The LOCAL calendar day, not the UTC one. This value lands in
-  // scan-history.tsv's first_seen, which shouldDedupScanHistoryRow measures the
-  // recheck window against using the local day. Stamping it in UTC put
-  // the two sides of that comparison on different clocks.
+  // scan-history.tsv's first_seen, which the scanner compares with the local day.
   const date = localToday();
 
   // Same defensive default as completedSources/counters below: a version-1
@@ -1009,9 +905,6 @@ async function main() {
     if (datasetChanged(checkpoint.current, loaded.list)) {
       console.error(`⚠️  Checkpoint at ${CHECKPOINT_PATH} does not match this run (${currentSource} company list). Starting a fresh sweep. The checkpoint will be overwritten.`);
       checkpoint = null;
-      // Nor are its employment-type drop counts: they belong to a sweep that is gone.
-      employmentTypeGate.dropped = 0;
-      employmentTypeGate.droppedUnknown = 0;
       // The discarded sweep's cutoff is not this run's --since window.
       cutoff = Date.now() - opts.sinceDays * 86_400_000;
     }
@@ -1028,7 +921,6 @@ async function main() {
   let totalRateLimitedBoards = cc.totalRateLimitedBoards || 0;
   let totalRetiredBoardsSkipped = cc.totalRetiredBoardsSkipped || 0;
   let droppedNoDate = cc.droppedNoDate || 0;
-  let droppedContent = cc.droppedContent || 0;
   let capHit = false;
   // Skipped boards are COUNTED, never silent. The gate's real failure mode is a
   // term missing from the domain list, and a missing term costs a whole board —
@@ -1101,9 +993,8 @@ async function main() {
             title: o.title,
             url: o.url,
             location: o.location || null,
-            ...(o.geographyEvidence ? { geographyEvidence: o.geographyEvidence } : {}),
             postedAt: isoDay(o.postedAt),
-            dateStatus: o.dateStatus || (o.postedAt ? 'dated' : 'unknown'),
+            dateStatus: o.postedAt ? 'dated' : 'unknown',
             source: o.source,
           }));
           const live = liveCounters();
@@ -1120,8 +1011,6 @@ async function main() {
             datasetStatus,
             postingsKept: partial.length,
             postingsDroppedNoDate: droppedNoDate - back('droppedNoDate'),
-            postingsDroppedEmploymentType: employmentTypeGate.dropped - back('droppedEmploymentType'),
-            postingsDroppedEmploymentTypeUnknown: employmentTypeGate.droppedUnknown - back('droppedEmploymentTypeUnknown'),
             unreachableBoards: live.totalErrors,
             rateLimitedBoards: live.totalRateLimitedBoards,
             domainFilterActive: Boolean(domainFilter),
@@ -1173,10 +1062,7 @@ async function main() {
 
   const snapshotCounters = () => ({
     totalCompaniesScanned, totalErrors, totalRateLimitedBoards, totalRetiredBoardsSkipped,
-    droppedNoDate, droppedContent,
-    droppedEmploymentType: employmentTypeGate.dropped,
-    droppedEmploymentTypeUnknown: employmentTypeGate.droppedUnknown,
-    domainGatedBoards, domainGatedPostings,
+    droppedNoDate, domainGatedBoards, domainGatedPostings,
   });
   // Sources stopped by a sustained throttle, each with its resume record (see
   // SUSTAINED_429_LIMIT). A resumed checkpoint's entries stay here until their
@@ -1203,7 +1089,7 @@ async function main() {
 
   // Per-job filter chain for one board. `count` keeps the board's own share of
   // each counter, which a rewind takes off again.
-  const processJobs = (jobs, sourceName, companySlug, count) => {
+  const processJobs = (jobs, sourceName, count) => {
     for (const job of jobs) {
       if (!job.url || !job.title) continue;
       // Confirmed-stale postings are always dropped. Undated postings are
@@ -1212,21 +1098,15 @@ async function main() {
       const dateClass = classifyPostingDate(job, cutoff);
       if (dateClass === 'stale') continue;
       if (dateClass === 'undated') { droppedNoDate++; count('droppedNoDate'); continue; }
-      if (!titleFilter(job.title, companySlug)) continue;
+      if (!titleFilter(job.title)) continue;
       // job.url is passed so the location filter can fall back to the URL's own
       // location segment when the provider reports a rolled-up "N Locations" string;
       // job.title so a title-stated remote role survives a city-only location.
       if (!locationFilter(job.location, job.url, job.title, job)) continue;
-      if (!contentFilter(job.description, matchedTitleKeywords(job.title, fullTitleFilterConfig))) { droppedContent++; count('droppedContent'); continue; }
-      if (!employmentTypeGate.keeps(job)) {
-        count('droppedEmploymentType');
-        if (!normalizeEmploymentType(job.employmentType)) count('droppedEmploymentTypeUnknown');
-        continue;
-      }
       if (!claimSweepOffer(job, seenUrls, { // intra-scan dedup too
         identityPromotableUrls, claimIdentity: identityClaimable(job, blacklist),
       })) continue;
-      keepOffer(job, `${sourceName}-full`, newOffers, config?.location_filter?.workplace_policy);
+      newOffers.push({ ...job, source: `${sourceName}-full` });
     }
   };
 
@@ -1386,7 +1266,7 @@ async function main() {
           // before downloading every posting body.
           if (typeof source.provider.fetchListing === 'function') {
             const listing = await source.provider.fetchListing(entry, ctx);
-            if (!listingMayMatch(listing, { cutoff, titleFilter, companySlug: entry.name })) {
+            if (!listingMayMatch(listing, { cutoff, titleFilter })) {
               const undated = undatedInListing(listing, cutoff);
               droppedNoDate += undated;
               count('droppedNoDate', undated);
@@ -1397,7 +1277,7 @@ async function main() {
               return;
             }
           }
-          const jobs = await source.provider.fetch(entry, entryFetchCtx(ctx, entry, titleFilter));
+          const jobs = await source.provider.fetch(entry, { ...ctx, titleWanted: titleFilter });
           undoDeadBoard();
           recordBoardResult(deadBoards, name, deadBoard, 200);
           endRateLimitStreak();
@@ -1410,7 +1290,7 @@ async function main() {
             count('domainGatedPostings', jobs.length);
             return;
           }
-          processJobs(jobs, name, entry.name, count);
+          processJobs(jobs, name, count);
         });
       } catch (err) {
         // Mostly defunct boards in the public dataset: expected noise, so they
@@ -1474,9 +1354,6 @@ async function main() {
       rateLimitedBoards -= back('rateLimited');
       deadBoardsSkipped -= back('deadSkipped');
       droppedNoDate -= back('droppedNoDate');
-      droppedContent -= back('droppedContent');
-      employmentTypeGate.dropped -= back('droppedEmploymentType');
-      employmentTypeGate.droppedUnknown -= back('droppedEmploymentTypeUnknown');
       domainGatedBoards -= back('domainGatedBoards');
       domainGatedPostings -= back('domainGatedPostings');
       // Newest first: a board listed twice has two records, and the older one
@@ -1575,10 +1452,6 @@ async function main() {
   }
   if (droppedNoDate) log(`Undated dropped: ${droppedNoDate}`);
   if (blacklist.size > 0) log(`Blacklisted:      ${filteredBlacklist} skipped (blacklist)`);
-  if (droppedContent) log(`Content-filtered:   ${droppedContent}`);
-  if (employmentTypeGate.dropped) {
-    log(`Employment-type filtered: ${employmentTypeGate.dropped}${employmentTypeGate.droppedUnknown ? ` (${employmentTypeGate.droppedUnknown} with an unrecognized or unreadable employment type)` : ''}`);
-  }
   log(`New matches:        ${offers.length}`);
 
   if (offers.length) {
@@ -1629,9 +1502,6 @@ async function main() {
       postingsKept: offers.length,
       postingsDroppedNoDate: droppedNoDate,
       postingsFilteredBlacklist: filteredBlacklist,
-      postingsDroppedContent: droppedContent,
-      postingsDroppedEmploymentType: employmentTypeGate.dropped,
-      postingsDroppedEmploymentTypeUnknown: employmentTypeGate.droppedUnknown,
       unreachableBoards: totalErrors,
       rateLimitedBoards: totalRateLimitedBoards,
       retiredBoardsSkipped: totalRetiredBoardsSkipped,
@@ -1652,9 +1522,8 @@ async function main() {
         title: o.title,
         url: o.url,
         location: o.location || null,
-        ...(o.geographyEvidence ? { geographyEvidence: o.geographyEvidence } : {}),
         postedAt: o.postedAt ? new Date(o.postedAt).toISOString().slice(0, 10) : null,
-        dateStatus: o.dateStatus || (o.postedAt ? 'dated' : 'unknown'),
+        dateStatus: o.postedAt ? 'dated' : 'unknown',
         source: o.source,
       })),
     }) + '\n');

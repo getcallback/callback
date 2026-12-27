@@ -351,7 +351,7 @@ export function parseHimalayasResponse(json) {
       location: locationText(item.locationRestrictions),
       // Himalayas lists only remote jobs, and locationRestrictions names the
       // countries a candidate may live in ("United States", "Spain"), with no
-      // Remote word. Without isRemote, workplace_policy reads it as an office.
+      // Remote word. isRemote says it.
       isRemote: true,
     };
     // The API docs call pubDate "last updated". It runs months after the first

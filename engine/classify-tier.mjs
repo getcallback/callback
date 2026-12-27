@@ -20,9 +20,7 @@ import { isMainModule } from './lib/is-main-module.mjs';
  * Classifies a job title into exactly one seniority tier.
  *
  * NOTE: Unrecognized or plain titles (e.g., "Software Engineer" with no explicit level
- * indicators) fall back to 'mid' as the default/unknown bucket. Consequently, configuring
- * `skip_tiers: [mid]` in portals.yml will exclude most unmatched/ordinary listings, not
- * just explicit mid-level roles.
+ * indicators) fall back to 'mid' as the default/unknown bucket.
  *
  * @param {string} title - The job title to classify.
  * @returns {'intern' | 'entry' | 'mid' | 'senior'}
@@ -96,7 +94,7 @@ export function classifyTier(title) {
     { pattern: /\b(l1|l2)\b/i, tier: 'entry', weight: 2 },
     // New-grad hiring labels that main's "new grad" pattern above misses ("New College Grad -
     // Process Engineer", "Recent Graduate", "University Grad"). Without them these titles
-    // fell through to the 'mid' default and skip_tiers: [mid] dropped them.
+    // fell through to the 'mid' default.
     { pattern: /\bnew\s+college\s+grad(?:uate)?s?\b/i, tier: 'entry', weight: 2 },
     { pattern: /\b(?:recent|university)\s+grad(?:uate)?s?\b/i, tier: 'entry', weight: 2 },
 
@@ -229,10 +227,6 @@ export function classifyTier(title) {
   // put the level first, so the LEFTMOST marker is the role's own level. That
   // still reads "Senior Intern Coordinator" as senior: there the senior word
   // genuinely leads the title.
-  //
-  // This is not cosmetic: scan.mjs drops a posting whose tier is in
-  // `skip_tiers` without naming it, so a junior candidate skipping `senior`
-  // silently lost the internships they were scanning for.
   //
   // Weight survives only as the tie-break for two markers at the same offset,
   // which keeps the longer, more specific pattern of an overlapping pair

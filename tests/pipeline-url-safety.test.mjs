@@ -88,12 +88,11 @@ test('appendToPipeline drops a hostile URL and still writes the valid offers', a
   const dir = mkdtempSync(join(tmpdir(), 'pipeline-url-safety-'));
   try {
     const pipelinePath = join(dir, 'pipeline.md');
-    const scanHistoryPath = join(dir, 'scan-history.tsv');
     const offers = [
       { url: 'javascript:alert(document.domain)', company: 'Hostile', title: 'Dev' },
       { url: 'https://boards.example/jobs/9', company: 'Acme', title: 'Dev' },
     ];
-    await appendToPipeline(offers, { pipelinePath, scanHistoryPath, historyPolicy: {} });
+    await appendToPipeline(offers, { pipelinePath });
     const text = readFileSync(pipelinePath, 'utf-8');
     // Exact row equality rather than a substring check: this is the whole set
     // the file may contain, so it also proves the hostile offer never became a
@@ -108,8 +107,7 @@ test('appendToPipeline reports the rows it wrote, so a refused offer is not coun
   const dir = mkdtempSync(join(tmpdir(), 'pipeline-url-count-'));
   try {
     const pipelinePath = join(dir, 'pipeline.md');
-    const scanHistoryPath = join(dir, 'scan-history.tsv');
-    const options = { pipelinePath, scanHistoryPath, historyPolicy: {} };
+    const options = { pipelinePath };
 
     const written = await appendToPipeline([
       { url: 'https://boards.example/jobs/11', company: 'Acme', title: 'Dev' },
@@ -136,7 +134,7 @@ test('a scanner-authored local: reference stays out of the pipeline, and the wri
   try {
     const written = await appendToPipeline(
       [{ url: 'local:jds/acme-1.md', company: 'Acme', title: 'Dev' }],
-      { pipelinePath: join(dir, 'pipeline.md'), scanHistoryPath: join(dir, 'scan-history.tsv'), historyPolicy: {} },
+      { pipelinePath: join(dir, 'pipeline.md') },
     );
     assert.equal(written, 0, 'nothing was written, so the caller can report the drop');
   } finally {
@@ -151,7 +149,7 @@ test('appendToScanHistory records only a safe URL, and an all-rejected batch lea
     const written = await appendToScanHistory([
       { url: 'javascript:alert(document.domain)', company: 'Hostile', title: 'Dev' },
       { url: 'https://boards.example/jobs/10', company: 'Acme', title: 'Dev' },
-    ], '2026-11-23', 'added', { historyPath, historyPolicy: {} });
+    ], '2026-11-23', 'added', { historyPath });
     assert.equal(written, 1, 'only the safe offer is recorded');
 
     const lines = readFileSync(historyPath, 'utf-8').split(/\r?\n/).filter(Boolean);
@@ -163,7 +161,7 @@ test('appendToScanHistory records only a safe URL, and an all-rejected batch lea
       [{ url: 'file:///etc/passwd', company: 'X', title: 'Y' }],
       '2026-11-23',
       'added',
-      { historyPath, historyPolicy: {} },
+      { historyPath },
     );
     assert.equal(appended, 0);
     assert.deepEqual(readFileSync(historyPath), before, 'an all-rejected batch writes nothing');
@@ -175,7 +173,7 @@ test('appendToScanHistory records only a safe URL, and an all-rejected batch lea
 // The writer changes these URLs on the way in: `[`, `]` and `\` are escaped
 // (read back unescaped) and `|` is stored as `%7C` (keyed alike). Either way
 // the row has to key as the URL the board listed: a second scan otherwise
-// appends it again, once the recheck window releases its scan-history row.
+// appends it again.
 const WRITER_ALTERED_URLS = [
   'https://careers.example.com/jobs/Senior-PM-[Remote]-4471',
   'https://careers.example.com/jobs/ops|support-4472',
@@ -186,7 +184,7 @@ for (const url of WRITER_ALTERED_URLS) {
   test(`appendToPipeline does not append a URL the writer escaped or encoded a second time: ${url}`, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pipeline-url-escape-'));
     try {
-      const options = { pipelinePath: join(dir, 'pipeline.md'), scanHistoryPath: join(dir, 'scan-history.tsv'), historyPolicy: {} };
+      const options = { pipelinePath: join(dir, 'pipeline.md') };
       const offer = { url, company: 'Acme', title: 'Product Manager' };
       assert.equal(await appendToPipeline([offer], options), 1, 'first append writes the row');
       assert.equal(await appendToPipeline([offer], options), 0, 'second append finds it');

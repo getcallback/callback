@@ -6,7 +6,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeEmploymentType } from '../../engine/providers/_employment-type.mjs';
-import { buildEmploymentTypeFilter } from '../../engine/scan.mjs';
 
 test('a permanent contract is not a contractor arrangement', () => {
   for (const label of [
@@ -47,12 +46,4 @@ test('contract still reads where the label does not call it permanent', () => {
   assert.equal(normalizeEmploymentType('Fixed-term contract'), 'temporary');
   assert.equal(normalizeEmploymentType('Contract voor bepaalde tijd'), 'temporary');
   assert.equal(normalizeEmploymentType('Tijdelijk contract'), 'temporary');
-});
-
-test('employment_type_filter treats a permanent contract as an unknown type', () => {
-  const noContracts = buildEmploymentTypeFilter({ allow: ['full_time', 'part_time'] });
-  assert.equal(noContracts('Permanent contract'), true, 'a permanent job is not dropped as a contract role');
-  const contractsOnly = buildEmploymentTypeFilter({ allow: ['contract'], include_unknown: false });
-  assert.equal(contractsOnly('Permanent contract'), false, 'a permanent job is not kept as a contract role');
-  assert.equal(contractsOnly('Contract'), true);
 });

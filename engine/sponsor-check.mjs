@@ -5,10 +5,8 @@
  *
  * A candidate on a Graduate visa who needs Skilled Worker sponsorship cannot
  * act on a UK posting until one question is answered: does this employer hold
- * a sponsor licence at all? `visa_filter` in scan.mjs only drops postings whose
- * text explicitly REFUSES sponsorship, and most postings say nothing — so the
- * whole pipeline passes them through and the register check happens by hand,
- * once per candidate role. This script is that check, run locally against the
+ * a sponsor licence at all? Most postings say nothing, so the register check
+ * happens by hand, once per candidate role. This script is that check, run locally against the
  * Home Office's own published register.
  *
  * ── `not-found` MEANS UNCONFIRMED, NEVER "DOES NOT SPONSOR" ────────────────

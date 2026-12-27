@@ -24,30 +24,16 @@
  */
 const APPLIED = {
   'scan.mjs': [
-    'content_filter',
-    'country_eligibility_filter',
-    'employment_type_filter',
-    'experience_filter',
-    'field_filters',
     'location_filter',
     'max_posting_age_days',
-    'preferred_languages',
-    'salary_filter',
-    'skip_tiers',
     'staffing_agency_filter',
     'title_filter',
-    'trust_filter',
-    'visa_filter',
-    'workplace_filter',
   ],
   'scan-ats-full.mjs': [
-    'content_filter',
     'domain_filter',
-    'employment_type_filter',
     'location_filter',
     'title_filter',
     'title_filter_full',
-    'title_filter_overrides',
   ],
 };
 
@@ -83,24 +69,6 @@ function hasValue(value) {
 }
 
 /**
- * Whether a key is switched on. visa_filter is the one block that is active
- * while empty: scan.mjs treats any visa_filter that is not `enabled: false` as
- * on and fills in its default vocabulary (`visa_filter: {}` and
- * `{ enabled: true }` both work out of the box), so an empty mapping must be
- * reported and an explicit `enabled: false` must not.
- *
- * @param {string} key
- * @param {unknown} value
- * @returns {boolean}
- */
-function isSet(key, value) {
-  if (key === 'visa_filter' && value && typeof value === 'object' && !Array.isArray(value)) {
-    return /** @type {any} */ (value).enabled !== false;
-  }
-  return hasValue(value);
-}
-
-/**
  * The portals.yml settings a scan path does not read but another path does,
  * sorted, with `title_filter.seniority_boost` style sub-keys for the ones no
  * path reads. Empty when the config holds nothing this path ignores.
@@ -119,7 +87,7 @@ export function ignoredSettings(config, path) {
   const ignored = [];
   for (const key of SHARED_KEYS) {
     if (applied.has(key)) continue;
-    if (!isSet(key, config?.[key])) continue;
+    if (!hasValue(config?.[key])) continue;
     ignored.push(key);
   }
   // A sub-key is only worth its own line when its parent is not already
@@ -148,4 +116,27 @@ export function warnIgnoredSettings(settings, path, warn = (line) => console.err
     }
     warn(`⚠️  portals.yml sets ${key}; ${path} does not read it, so this run ignores it. Another scan path applies it, so the same portals.yml can give different results depending on which one you run.`);
   }
+}
+
+/** Settings that a portals.yml of an older version can still hold. Nothing reads them any more. */
+const RETIRED_SETTINGS = Object.freeze([
+  'company_aliases', 'content_filter', 'country_eligibility_filter', 'employment_type_filter', 'experience_filter',
+  'field_filters', 'portal_health_stale_days', 'portal_health_threshold', 'portal_prune_quiet_days', 'preferred_languages',
+  'salary_filter', 'scan_history', 'skip_tiers', 'title_filter_overrides', 'trust_filter', 'visa_filter', 'workplace_filter',
+]);
+
+/**
+ * The retired settings a portals.yml still holds, by name, those of a single
+ * company or job board included.
+ *
+ * @param {any} config - the parsed portals.yml
+ * @returns {string[]}
+ */
+export function retiredSettings(config) {
+  const entries = [config?.tracked_companies, config?.job_boards].flatMap((list) => (Array.isArray(list) ? list : []));
+  return [
+    ...RETIRED_SETTINGS.filter((key) => config?.[key] != null || (key === 'skip_tiers' && entries.some((entry) => entry?.skip_tiers != null))),
+    ...(entries.some((entry) => entry?.filter_on != null) ? ['filter_on'] : []),
+    ...(config?.location_filter?.workplace_policy != null ? ['workplace_policy'] : []),
+  ];
 }

@@ -193,12 +193,6 @@ try {
     } else {
       fail(`location_filter block: [Hybrid] gave hybrid ${keeps({ block: ['Hybrid'] }, hybrid)}, remote ${keeps({ block: ['Hybrid'] }, remoteInPlace)}`);
     }
-    const policy = { workplace_policy: { onsite_locations: ['Paris'], remote_countries: ['France'] } };
-    if (!keeps(policy, hybrid) && keeps(policy, remoteInPlace)) {
-      pass('location_filter workplace_policy treats a hybrid position in Bordeaux as on-site, a remote one in France as remote');
-    } else {
-      fail(`workplace_policy (onsite Paris, remote France) gave hybrid ${keeps(policy, hybrid)}, remote ${keeps(policy, remoteInPlace)}`);
-    }
   }
 
 } catch (e) {

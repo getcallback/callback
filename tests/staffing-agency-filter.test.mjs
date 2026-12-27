@@ -4,7 +4,7 @@
 // is the default, names match whole after folding (never by substring), hosts
 // match the hostname or a subdomain, and a block that could never match is a
 // config error. The end-to-end half runs scan.mjs against a fixture board and
-// checks what reached pipeline.md, the summary line and the per-source table.
+// checks what reached pipeline.md and the receipt.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, mkdirSync } from 'fs';
@@ -107,9 +107,7 @@ test('a malformed block throws instead of filtering wrongly', () => {
 // ── End to end ──────────────────────────────────────────────────────
 // CALLBACK_TRACKER is here too: scan.mjs reads the tracker through it (resolveTrackerPath),
 // so one exported in the developer's shell would make these scans dedup against their real data.
-// So is CALLBACK_AGGREGATOR_DOMAINS: scan.mjs reads it for AGGREGATOR_DOMAINS_PATH, so a
-// developer's own aggregator list could add reasons to, or drop, the fixture's postings.
-const SCANNER_PATH_VARS = ['CALLBACK_PORTALS', 'CALLBACK_PROFILE', 'CALLBACK_PIPELINE', 'CALLBACK_SCAN_HISTORY', 'CALLBACK_TRACKER', 'CALLBACK_AGGREGATOR_DOMAINS', 'CALLBACK_ROOT', 'CALLBACK_DATA_DIR'];
+const SCANNER_PATH_VARS = ['CALLBACK_PORTALS', 'CALLBACK_PROFILE', 'CALLBACK_PIPELINE', 'CALLBACK_SCAN_HISTORY', 'CALLBACK_TRACKER', 'CALLBACK_ROOT', 'CALLBACK_DATA_DIR'];
 
 const FILTER = (mode) => `staffing_agency_filter:
 ${mode ? `  mode: ${mode}\n` : ''}  agencies: [Michael Page, Morgan McKinley, Apex Systems]
@@ -141,7 +139,7 @@ ${filterBlock}tracked_companies:
 `);
     const childEnv = { ...process.env };
     for (const name of SCANNER_PATH_VARS) delete childEnv[name];
-    const r = spawnSync(process.execPath, [join(ROOT, 'engine/scan.mjs')], {
+    const r = spawnSync(process.execPath, [join(ROOT, 'engine/scan.mjs'), '--json'], {
       cwd: dir,
       env: { ...childEnv, CALLBACK_ROOT: dir, CALLBACK_PORTALS: portals },
       encoding: 'utf-8',
@@ -156,30 +154,22 @@ ${filterBlock}tracked_companies:
       l.match(/\/jobs\/(\w+)/)?.[1],
       l.match(/\| note: (.*)$/)?.[1] ?? '',
     ]));
-    return { status: r.status, stdout: r.stdout, stderr: r.stderr, bySlug };
+    return { status: r.status, receipt: r.stdout && JSON.parse(r.stdout), stderr: r.stderr, bySlug };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-const totalRow = (stdout) => {
-  const m = stdout.match(/^\s+Total((?:\s+\d+){7})\s*$/m);
-  if (!m) return undefined;
-  const [fetched, title, location, age, other, seen, added] = m[1].trim().split(/\s+/).map(Number);
-  return { fetched, title, location, age, other, seen, added };
-};
-
-test('scan without the block: every posting is added, no agency line, no note added', () => {
-  const { status, stdout, stderr, bySlug } = runScan('');
+test('scan without the block: every posting is added, no note added', () => {
+  const { status, stderr, bySlug } = runScan('');
   assert.equal(status, 0, stderr);
   assert.deepEqual(Object.keys(bySlug).sort(), ['five', 'four', 'one', 'three', 'two']);
-  assert.doesNotMatch(stdout, /staffing agency/i);
   assert.equal(bySlug.one, 'curated', 'the provider\'s own note is untouched');
   assert.equal(bySlug.two, '');
 });
 
 test('scan in the default (flag) mode keeps every posting and notes the listed agencies', () => {
-  const { status, stdout, stderr, bySlug } = runScan(FILTER(''));
+  const { status, stderr, bySlug } = runScan(FILTER(''));
   assert.equal(status, 0, stderr);
   assert.deepEqual(Object.keys(bySlug).sort(), ['five', 'four', 'one', 'three', 'two'], 'flag never drops a posting');
   assert.equal(bySlug.one, `curated; ${AGENCY_FLAG_NOTE}`, 'the note is added after the one already there');
@@ -187,19 +177,14 @@ test('scan in the default (flag) mode keeps every posting and notes the listed a
   assert.equal(bySlug.five, AGENCY_FLAG_NOTE, 'listed by name, case and spacing folded');
   assert.equal(bySlug.three, '', 'Apex Systems International is not Apex Systems');
   assert.equal(bySlug.four, '');
-  assert.match(stdout, /Flagged as staffing agency: 3 kept/);
 });
 
-test('scan in skip mode drops the listed postings, counts them, and the per-source row adds up', () => {
-  const { status, stdout, stderr, bySlug } = runScan(FILTER('skip'));
+test('scan in skip mode drops the listed postings and counts them', () => {
+  const { status, receipt, stderr, bySlug } = runScan(FILTER('skip'));
   assert.equal(status, 0, stderr);
   assert.deepEqual(Object.keys(bySlug).sort(), ['four', 'three']);
   assert.equal(bySlug.three, '');
-  assert.match(stdout, /Filtered by staffing agency:\s+3 removed/);
-  const total = totalRow(stdout);
-  assert.ok(total, stdout);
-  assert.equal(total.other, 3, 'the dropped postings are counted under other');
-  assert.equal(total.fetched, total.title + total.location + total.age + total.other + total.seen + total.added);
+  assert.deepEqual([receipt.found, receipt.filtered, receipt.duplicates, receipt.added], [5, 3, 0, 2]);
 });
 
 test('a typo in the block exits 1 before adding anything', () => {

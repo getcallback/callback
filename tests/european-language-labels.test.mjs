@@ -5,7 +5,7 @@
 // wording; they are not copied from live postings.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeEmploymentType, isEmploymentType } from '../engine/providers/_employment-type.mjs';
+import { normalizeEmploymentType } from '../engine/providers/_employment-type.mjs';
 import { normalizeWorkplaceType } from '../engine/providers/_workplace-type.mjs';
 import { buildLocationFilter, titleSignalsRemote } from '../engine/scan.mjs';
 
@@ -80,11 +80,6 @@ test('employment type: negations in the other languages do not count', () => {
     assert.equal(normalizeEmploymentType(v), undefined, v);
   }
   assert.equal(normalizeEmploymentType('Vollzeit, kein Praktikum'), 'full_time');
-});
-
-test('employment type: config validation stays strict', () => {
-  assert.equal(isEmploymentType('Vollzeit'), false);
-  assert.equal(isEmploymentType('full_time'), true);
 });
 
 test('employment type: English labels read as before', () => {

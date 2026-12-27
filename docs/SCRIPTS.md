@@ -73,7 +73,7 @@ The app and the agent start these by name, and you can run them yourself. `node 
 
 ## Settings of a scan
 
-`templates/portals.example.yml` explains the filters and settings of `portals.yml` beside each one, and [WORKPLACE_GEOGRAPHY.md](WORKPLACE_GEOGRAPHY.md) the one for remote work by country. These are not in it:
+`templates/portals.example.yml` explains the filters and settings of `portals.yml` beside each one. These are not in it:
 
 **How fast it asks.** A board that answers "too many requests" or asks for a bot check is not asked again in that run. `host_pacing` in `portals.yml` spreads the requests to all boards of one kind. Greenhouse gets 360 a minute unless you say otherwise, and Workday has no limit until you set one.
 

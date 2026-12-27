@@ -218,8 +218,8 @@ export function extractLocation(job) {
 /**
  * Optional, best-effort — never invent a figure absent from the payload.
  * Prefers the structured payGradeRange (mirrors ashby.mjs's `{min, max,
- * currency}` shape, which scan.mjs's salary_filter / formatCompensation
- * already know how to consume); falls back to whatever numbers are literally
+ * currency}` shape, which scan.mjs's formatCompensation already
+ * knows how to consume); falls back to whatever numbers are literally
  * present in the tagged customFieldGroup strings some tenants use instead —
  * pulling out digits already in the field, not inventing structure it
  * does not have. Returns null when neither source is present or usable.

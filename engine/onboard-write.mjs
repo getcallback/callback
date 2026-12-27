@@ -42,8 +42,7 @@ const USAGE = `
       "countries": ["United States"],
       "cities": ["Berlin"],
       "remote_regions"?: ["Europe", "EMEA", "Worldwide"],
-      "max_posting_age_days": 45,
-      "experience_filter"?: { "stretch_years"?: 1, "action"?: "label" | "drop" }
+      "max_posting_age_days": 45
     }
   }
 `;
@@ -126,19 +125,6 @@ export function normalizeAnswers(raw) {
   if (years !== null && (typeof years !== 'number' || !Number.isFinite(years) || years < 0 || years > 60)) {
     throw new AnswerError('candidate.years_of_experience must be a number from 0 to 60');
   }
-  const ef = portals.experience_filter;
-  let experienceFilter = null;
-  if (ef !== undefined && ef !== null && ef !== false) {
-    if (years === null) throw new AnswerError('portals.experience_filter needs candidate.years_of_experience');
-    const opts = typeof ef === 'object' ? ef : {};
-    const stretch = opts.stretch_years ?? 1;
-    if (typeof stretch !== 'number' || !Number.isFinite(stretch) || stretch < 0 || stretch > 60) {
-      throw new AnswerError('portals.experience_filter.stretch_years must be a number from 0 to 60');
-    }
-    const action = opts.action ?? 'label';
-    if (action !== 'drop' && action !== 'label') throw new AnswerError('portals.experience_filter.action must be drop or label');
-    experienceFilter = { stretch_years: stretch, action };
-  }
   // An optional CV page budget, asked for during onboarding when the
   // candidate is early-career. Absent keys stay commented out in the profile.
   const cv = a.cv && typeof a.cv === 'object' ? a.cv : {};
@@ -199,7 +185,6 @@ export function normalizeAnswers(raw) {
       cities: list(portals.cities),
       remote_regions: list(portals.remote_regions),
       max_posting_age_days: age,
-      experience_filter: experienceFilter,
     },
   };
 }
@@ -334,16 +319,9 @@ export function buildPortals(template, a) {
     lines[age] = `max_posting_age_days: ${p.max_posting_age_days}`;
   }
 
-  if (p.experience_filter) {
-    const at = lines.findIndex((l) => l.startsWith('# -- Title filter --'));
-    if (at < 0) throw new Error('template has no title-filter section to anchor experience_filter');
-    lines.splice(at, 0, 'experience_filter:', '  enabled: true',
-      `  stretch_years: ${p.experience_filter.stretch_years}`, `  action: ${p.experience_filter.action}`, '');
-  }
-
   if (p.countries.length || p.cities.length || p.remote_regions.length) {
-    const at = lines.findIndex((l) => l.startsWith('# -- Country-eligibility filter'));
-    if (at < 0) throw new Error('template has no country-eligibility section to anchor location_filter');
+    const at = lines.findIndex((l) => l.startsWith('# -- Title filter --'));
+    if (at < 0) throw new Error('template has no title-filter section to anchor location_filter');
     const block = ['location_filter:'];
     if (p.countries.length) block.push('  always_allow:', ...p.countries.map((c) => `    - ${q(c)}`));
     // A region admits the postings that name it ("Remote - EMEA"), not every
@@ -369,10 +347,7 @@ function checkProfile(text, a) {
 function checkPortals(text, a) {
   const c = loadYaml(text);
   const ok = JSON.stringify(c.title_filter.positive) === JSON.stringify(a.portals.positive)
-    && (a.portals.max_posting_age_days > 0 ? c.max_posting_age_days === a.portals.max_posting_age_days : c.max_posting_age_days === undefined)
-    && (a.portals.experience_filter
-      ? c.experience_filter?.stretch_years === a.portals.experience_filter.stretch_years && c.experience_filter?.action === a.portals.experience_filter.action
-      : c.experience_filter === undefined);
+    && (a.portals.max_posting_age_days > 0 ? c.max_posting_age_days === a.portals.max_posting_age_days : c.max_posting_age_days === undefined);
   if (!ok) throw new Error('portals.yml did not read back as written');
 }
 

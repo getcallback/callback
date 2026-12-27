@@ -3,9 +3,8 @@
 // read as a title with no level word in it.
 //
 // The reading matters because `mid` is what a Pleno posting is, and because the
-// guards around it have to agree: scan.mjs drops a posting whose tier is in
-// `skip_tiers` without a log line, and the programme bridge has to treat Pleno
-// the way it treats every other marker.
+// guards around it have to agree: the programme bridge has to treat Pleno the way
+// it treats every other marker.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyTier } from '../engine/classify-tier.mjs';

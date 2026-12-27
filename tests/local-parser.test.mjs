@@ -249,7 +249,7 @@ try {
     // Explicit fixture paths: scan.mjs's defaults are anchored to
     // CALLBACK_ROOT (frozen at module load), so the chdir above no longer
     // retargets them the way the old cwd-relative string defaults allowed.
-    const { seen } = loadSeenUrls({}, {
+    const { seen } = loadSeenUrls({
       scanHistoryPath: join(fixtureRoot, 'data', 'scan-history.tsv'),
       pipelinePath: join(fixtureRoot, 'data', 'pipeline.md'),
       applicationsPath: join(fixtureRoot, 'data', 'applications.md'),
@@ -355,15 +355,14 @@ try {
   fail(`scan.mjs blacklist tests crashed: ${err.message}`);
 }
 
-// Blacklist wiring: skips are counted and reported, never silent.
+// Blacklist wiring: skips are counted.
 if (
   scanScript.includes('findBlacklistEntry(blacklist') &&
-  scanScript.includes('totalFilteredBlacklist') &&
-  scanScript.includes('skipped (blacklist)')
+  scanScript.includes('totalFilteredBlacklist')
 ) {
-  pass('scan.mjs wires the blacklist counter and the summary line');
+  pass('scan.mjs wires the blacklist and its counter');
 } else {
-  fail('scan.mjs missing the blacklist counter or summary line');
+  fail('scan.mjs missing the blacklist or its counter');
 }
 
 if (readFile('docs/DATA_CONTRACT.md').includes('data/blacklist.md')) {

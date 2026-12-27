@@ -26,8 +26,8 @@ const ROLE = 'Staff Software Engineer, Inference';
 const BARE = companyRoleDedupKey(CO, ROLE);
 
 // ── 1. The key shape is unchanged when no location is supplied ──────────────
-// Every existing caller passes 2 or 3 arguments; none of them may see a
-// different string, or a tracker seeded by an older run stops matching.
+// No caller that names no place may see a different string, or a tracker
+// seeded by an older run stops matching.
 {
   if (BARE === 'anthropic::staff software engineer inference') {
     pass('companyRoleDedupKey without a location keeps its existing `company::role` shape');
@@ -38,8 +38,8 @@ const BARE = companyRoleDedupKey(CO, ROLE);
 
 // ── 2. A supplied location joins the key ────────────────────────────────────
 {
-  const london = companyRoleDedupKey(CO, ROLE, undefined, 'London, UK');
-  const dublin = companyRoleDedupKey(CO, ROLE, undefined, 'Dublin, IE');
+  const london = companyRoleDedupKey(CO, ROLE, 'London, UK');
+  const dublin = companyRoleDedupKey(CO, ROLE, 'Dublin, IE');
   if (london !== dublin) pass('two cities of one role produce two distinct keys');
   else fail(`London and Dublin collapsed to one key: ${london}`);
 
@@ -48,7 +48,7 @@ const BARE = companyRoleDedupKey(CO, ROLE);
 
   // Same city, cosmetically different string → one key. The provider's display
   // string is not stable enough to key on verbatim.
-  if (companyRoleDedupKey(CO, ROLE, undefined, 'London,  UK') === london) {
+  if (companyRoleDedupKey(CO, ROLE, 'London,  UK') === london) {
     pass('location text is normalized (punctuation/whitespace collapse) before keying');
   } else {
     fail('cosmetically different spellings of one city produced two keys');
@@ -60,7 +60,7 @@ const BARE = companyRoleDedupKey(CO, ROLE);
 // must keep suppressing every city, exactly as it does today.
 {
   const blanks = [undefined, null, '', '   ', 42, {}];
-  const wrong = blanks.filter(v => companyRoleDedupKey(CO, ROLE, undefined, v) !== BARE);
+  const wrong = blanks.filter(v => companyRoleDedupKey(CO, ROLE, v) !== BARE);
   if (wrong.length === 0) pass('empty/malformed location degrades to the bare key (wildcard)');
   else fail(`these locations did not degrade to the bare key: ${JSON.stringify(wrong)}`);
 }
@@ -78,7 +78,7 @@ const BARE = companyRoleDedupKey(CO, ROLE);
 // re-enters the pipeline on a scan that should have deduped it — the duplicate
 // the location key exists to prevent, arriving from the other side.
 {
-  const key = loc => companyRoleDedupKey(CO, ROLE, undefined, loc);
+  const key = loc => companyRoleDedupKey(CO, ROLE, loc);
 
   // Order independence, one case per separator seen in the wild.
   const ORDERED = [
@@ -143,14 +143,14 @@ const BARE = companyRoleDedupKey(CO, ROLE);
   const WRITTEN = 'London, UK | Dublin, IE';
   const NOW_SAYS = 'Dublin, IE | London, UK';
   const history = `${HISTORY_HEADER}\nhttps://ex.com/a/1\t2026-07-18\tgreenhouse\t${ROLE}\t${CO}\tadded\t${WRITTEN}\n`;
-  const seen = collectSeenCompanyRoles({ scanHistoryText: history });
-  if (seen.has(companyRoleDedupKey(CO, ROLE, undefined, NOW_SAYS))) {
+  const seen = collectSeenCompanyRoles({ scanHistoryText: history }, { today: '2026-07-20' });
+  if (seen.has(companyRoleDedupKey(CO, ROLE, NOW_SAYS))) {
     pass('a scan-history row survives the board re-ordering its city list (no duplicate on the next scan)');
   } else {
     fail(`re-ordered location missed its own history row — seeded [${[...seen].join(', ')}]`);
   }
   // And a genuinely different city set is still NOT suppressed by it.
-  if (!seen.has(companyRoleDedupKey(CO, ROLE, undefined, 'Dublin, IE'))) {
+  if (!seen.has(companyRoleDedupKey(CO, ROLE, 'Dublin, IE'))) {
     pass('the Dublin-only twin is still eligible against a "London | Dublin" history row');
   } else {
     fail('a two-city history row wrongly suppressed the single-city twin');
@@ -162,9 +162,9 @@ const BARE = companyRoleDedupKey(CO, ROLE);
 // Dublin twin's key into the seen-set.
 {
   const history = `${HISTORY_HEADER}\nhttps://ex.com/a/1\t2026-07-18\tgreenhouse\t${ROLE}\t${CO}\tadded\tLondon, UK\n`;
-  const seen = collectSeenCompanyRoles({ scanHistoryText: history });
-  const london = companyRoleDedupKey(CO, ROLE, undefined, 'London, UK');
-  const dublin = companyRoleDedupKey(CO, ROLE, undefined, 'Dublin, IE');
+  const seen = collectSeenCompanyRoles({ scanHistoryText: history }, { today: '2026-07-20' });
+  const london = companyRoleDedupKey(CO, ROLE, 'London, UK');
+  const dublin = companyRoleDedupKey(CO, ROLE, 'Dublin, IE');
   if (seen.has(london) && !seen.has(dublin) && !seen.has(BARE)) {
     pass('a London scan-history row seeds London only — the Dublin twin stays eligible');
   } else {
@@ -180,7 +180,7 @@ const BARE = companyRoleDedupKey(CO, ROLE);
   try {
     const appsPath = join(dir, 'applications.md');
     writeFileSync(appsPath, `${EMPTY_TRACKER}| 1 | 2026-01-01 | ${CO} | ${ROLE} | 4.5/5 | Applied | ✅ | — | seed row |\n`);
-    const { seenCompanyRoles: seen } = loadDedupSnapshot({}, undefined, {
+    const { seenCompanyRoles: seen } = loadDedupSnapshot({
       scanHistoryPath: join(dir, 'scan-history.tsv'),
       pipelinePath: join(dir, 'pipeline.md'),
       applicationsPath: appsPath,
@@ -224,7 +224,7 @@ const BARE = companyRoleDedupKey(CO, ROLE);
     ['- [ ] https://ex.com/p/6 | Acme Corp | Site Reliability Engineer | trust: 60 missing_apply_url,suspicious_domain',
       null, 'labeled `trust:` segment in the 4th cell is not a location'],
     ['- [ ] https://ex.com/p/7b | Acme Corp | Strategy Analyst | yrs: 3-5',
-      null, 'labeled `yrs:` segment (experience_filter) in the 4th cell is not a location'],
+      null, 'labeled `yrs:` segment of an older version in the 4th cell is not a location'],
     ['- [ ] https://ex.com/p/7 | Acme Corp | Product Designer | note: curated list',
       null, 'labeled `note:` segment in the 4th cell is not a location'],
     // …and the live shapes the broad pattern swallowed. These ARE locations.
@@ -239,7 +239,7 @@ const BARE = companyRoleDedupKey(CO, ROLE);
   for (const [line, location, label] of CASES) {
     const seen = collectSeenCompanyRoles({ pipelineText: `${line}\n` });
     const [, company, role] = line.match(/\|\s*(Acme Corp)\s*\|\s*([^|]+?)\s*\|/) ?? [];
-    const want = companyRoleDedupKey(company ?? 'Acme Corp', role ?? '', undefined, location ?? undefined);
+    const want = companyRoleDedupKey(company ?? 'Acme Corp', role ?? '', location ?? undefined);
     if (seen.has(want) && seen.size === 1) pass(`pipeline.md: ${label}`);
     else fail(`pipeline.md: ${label} — wanted [${want}], got [${[...seen].join(', ')}]`);
   }

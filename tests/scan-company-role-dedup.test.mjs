@@ -46,15 +46,16 @@ function sandbox({ tracker = EMPTY_TRACKER, history = '', pipeline = '' } = {}) 
   return paths;
 }
 
-function seenFor(paths, policy = {}) {
-  return loadDedupSnapshot(policy, undefined, {
+function seenFor(paths, today = '2026-07-20') {
+  return loadDedupSnapshot({
     scanHistoryPath: paths.scanHistoryPath,
     pipelinePath: paths.pipelinePath,
     applicationsPath: paths.appsPath,
+    today,
   }).seenCompanyRoles;
 }
 
-const KEY = companyRoleDedupKey('Anduril', 'Strategic Finance', undefined, 'Costa Mesa');
+const KEY = companyRoleDedupKey('Anduril', 'Strategic Finance', 'Costa Mesa');
 
 // ── 1. The cross-run leak ───────────────────────────────────────────────────
 // The regression itself: a role recorded as `added` in scan-history seeds the
@@ -88,7 +89,7 @@ const KEY = companyRoleDedupKey('Anduril', 'Strategic Finance', undefined, 'Cost
   ];
   let ok = true;
   for (const [co, role, label, place] of want) {
-    if (!seen.has(companyRoleDedupKey(co, role, undefined, place))) { ok = false; fail(`pipeline.md ${label} did not seed the key`); }
+    if (!seen.has(companyRoleDedupKey(co, role, place))) { ok = false; fail(`pipeline.md ${label} did not seed the key`); }
   }
   if (ok) pass('pipeline.md seeds the role key (3-col, location column, trailing segments)');
   rmSync(sb.dir, { recursive: true, force: true });
@@ -180,18 +181,17 @@ const KEY = companyRoleDedupKey('Anduril', 'Strategic Finance', undefined, 'Cost
   }
 }
 
-// ── 5. Seeding honours the recheck TTL ──────────────────────────────────────
-// The role key mirrors the URL key, so it must not outlive it.
+// ── 5. Seeding ends after 90 days ───────────────────────────────────────────
 {
   const sb = sandbox({
     history: `${HISTORY_HEADER}\nhttps://ex.com/a/1\t2026-01-01\tgreenhouse\tStrategic Finance\tAnduril\tadded\tCosta Mesa\n`,
   });
-  const fresh = seenFor(sb, { recheckAfterDays: 30, today: '2026-01-10' });
-  const stale = seenFor(sb, { recheckAfterDays: 30, today: '2026-06-01' });
+  const fresh = seenFor(sb, '2026-03-31');
+  const stale = seenFor(sb, '2026-04-01');
   if (fresh.has(KEY) && !stale.has(KEY)) {
-    pass('role key honours scan_history.recheck_after_days (cannot outlive the URL key)');
+    pass('the role key holds for 89 days and not for 90');
   } else {
-    fail(`recheck TTL not honoured — inside window: ${fresh.has(KEY)}, past window: ${stale.has(KEY)}`);
+    fail(`90 days not honoured — on day 89: ${fresh.has(KEY)}, on day 90: ${stale.has(KEY)}`);
   }
   rmSync(sb.dir, { recursive: true, force: true });
 }

@@ -208,10 +208,8 @@ export function inlineText(s) {
  *
  * Exported for tests.
  *
- * The whole text is returned: the description filters (content_filter,
- * visa_filter, country eligibility) read the end of a JD too, where visa and
- * location wording usually sits. The HTTP body cap in _http.mjs bounds the
- * input size.
+ * The whole text is returned. The HTTP body cap in _http.mjs bounds the input
+ * size.
  *
  * @param {unknown} content
  * @returns {string}

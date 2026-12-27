@@ -4,8 +4,8 @@
 // An earlier change fixed followup-seed, another fixed set-status's two. These are the rest,
 // and each GATES a decision rather than stamping a filename:
 //
-//   scan.mjs                 `today < cooldownUntil` — a posting the user
-//                            silenced until a date resurfaces a day early
+//   scan.mjs                 whether a known company and title is still the
+//                            same job (90 days)
 //   followup-cadence.mjs     the follow-up due decision
 //   assessment-log.mjs       the date written into a user's assessments.tsv row
 //
@@ -24,7 +24,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { trackedFiles } from './helpers/mjs-files.mjs';
 import { codeMask, isCodeRange } from './helpers.mjs';
-import { shouldDedupScanHistoryRow } from '../engine/scan.mjs';
+import { collectSeenCompanyRoles } from '../engine/scan.mjs';
 import { parseScanHistory, detectReposts } from '../engine/detect-reposts.mjs';
 import { describeSpawn } from './helpers/describe-spawn.mjs';
 
@@ -103,39 +103,26 @@ test('localToday resolves the local day, not the UTC one', () => {
   assert.equal(out, `${NY_DAY} ${UTC_DAY}`);
 });
 
-// Explicit `today`, so this pins the FUNCTION's comparison rather than the
-// default. The default is covered separately below, under a frozen clock.
-test('scan: a cooldown compares against the day it is given', () => {
-  // The user silenced this posting until UTC_DAY. On NY_DAY it must stay
-  // silenced; resolving "today" as the UTC day opened it early.
-  const row = { firstSeen: '2026-01-01', status: `cooldown:${UTC_DAY}` };
-  assert.equal(shouldDedupScanHistoryRow(row, { today: NY_DAY }), true, 'cooldown opened a day early');
-  assert.equal(shouldDedupScanHistoryRow(row, { today: UTC_DAY }), false, 'cooldown did not open on its date');
+// 90 days before UTC_DAY, 89 before NY_DAY: on the local day it is still the same job.
+const ROW = 'https://jobs.example.com/1\\t2026-05-20\\tx\\tAnalyst\\tAcme\\tadded\\tOslo\\n';
+
+test('scan: the 90 days of one job are counted to the day it is given', () => {
+  const held = (today) => collectSeenCompanyRoles({ scanHistoryText: ROW.replaceAll('\\t', '\t').replaceAll('\\n', '\n') }, { today }).size;
+  assert.equal(held(NY_DAY), 1, 'let go a day early');
+  assert.equal(held(UTC_DAY), 0);
 });
 
-test('scan: the recheck window is measured from the day it is given', () => {
-  const row = { firstSeen: '2026-08-11', status: 'added' };
-  // 6 local days elapsed, 7 UTC days. With a 7-day recheck the row is NOT yet
-  // due; reading the UTC day made it due a day early.
-  assert.equal(shouldDedupScanHistoryRow(row, { recheckAfterDays: 7, today: NY_DAY }), true, 'rechecked a day early');
-  assert.equal(shouldDedupScanHistoryRow(row, { recheckAfterDays: 7, today: UTC_DAY }), false);
-});
-
-test("scan's DEFAULT today is the local day, so a cooldown holds", () => {
-  // The cooldown runs to the UTC day. Under the frozen clock the local day is
-  // still the day before, so the default must keep the posting silenced —
-  // resolving the default as the UTC day opened it a day early.
+test("scan's DEFAULT today is the local day", () => {
   const out = inFrozenTz('America/New_York',
-    `const {shouldDedupScanHistoryRow} = await import('${spec('engine/scan.mjs')}');` +
-    `const held = shouldDedupScanHistoryRow({firstSeen:'2026-01-01',status:'cooldown:${UTC_DAY}'});` +
-    `process.stdout.write(String(held));`);
-  assert.equal(out, 'true', 'the default today opened the cooldown a day early');
+    `const {collectSeenCompanyRoles} = await import('${spec('engine/scan.mjs')}');` +
+    `process.stdout.write(String(collectSeenCompanyRoles({scanHistoryText:'${ROW}'}).size));`);
+  assert.equal(out, '1', 'the default today let the job go a day early');
 });
 
 // ── The other side of the comparison: who WRITES first_seen ────────────────
 //
-// Everything above pins READERS. But shouldDedupScanHistoryRow measures the
-// recheck window as `daysBetweenIsoDates(firstSeen, today)`, and firstSeen is
+// Everything above pins READERS. But the scan measures
+// the 90 days as `daysBetweenIsoDates(firstSeen, today)`, and firstSeen is
 // whatever a scanner stamped into scan-history.tsv. Moving only the reader to
 // the local day did not make that comparison correct — it put the two sides on
 // different clocks, and left one file carrying rows written on both.
@@ -163,7 +150,7 @@ test('each scanner that writes scan-history imports localToday', () => {
 // ── Reporting windows: which day it is decides which WEEK, and which
 //    threshold has elapsed ──────────────────────────────────────────────
 //
-// Both of these gate a decision the same way scan's cooldown does, and both
+// Both of these gate a decision the same way scan's 90 days do, and both
 // were still reading the UTC day.
 
 // A Monday 01:30 UTC. In New York it is still the SUNDAY before — so the two
@@ -202,8 +189,8 @@ test('the week premise: this instant is a different ISO week in New York', () =>
 // three on the UTC day, so a single evening west of Greenwich stamps two
 // different dates into the same file.
 //
-// first_seen is not a cosmetic stamp. shouldDedupScanHistoryRow measures it
-// against localToday(), and detect-reposts groups on it — its --min-span guard
+// first_seen is not a cosmetic stamp. The scan measures its 90 days against
+// localToday(), and detect-reposts groups on it — its --min-span guard
 // exists (its own header says so) "for anyone whose sweeps straddle midnight
 // and land one company on two dates", which mixed stamping causes on every
 // evening run rather than only at midnight.
@@ -308,7 +295,7 @@ test('the scanner resolves every call the two known writers contain', () => {
   // The shapes above are synthetic. This is the real files, and it is what
   // would catch masking that is correct in miniature and wrong at scale.
   // Both scanners pass the same localToday() date in every call.
-  for (const [file, expected] of [['engine/scan.mjs', 6], ['engine/scan-ats-full.mjs', 3]]) {
+  for (const [file, expected] of [['engine/scan.mjs', 4], ['engine/scan-ats-full.mjs', 3]]) {
     const src = readFileSync(join(ROOT, file), 'utf-8');
     const naive = [...src.matchAll(SCAN_HISTORY_WRITER)].length;
     assert.equal(naive, expected, `${file}: expected ${expected} call sites, source has ${naive} — update this expectation deliberately`);

@@ -8,10 +8,6 @@
 // Product" is an internship, not a directorship. Every such title classified
 // `senior`.
 //
-// It matters because scan.mjs:2396 drops a posting outright when its tier is in
-// `skip_tiers`, with no log line naming it. A junior candidate skipping
-// `senior` therefore lost exactly the internships they were scanning for.
-//
 // The rule under test is POSITION: English job titles put the level first, so
 // the LEFTMOST marker is the role's own. That also keeps "Senior Intern
 // Coordinator" senior — a role that manages interns, where `senior` genuinely
@@ -145,12 +141,7 @@ try {
 
   // ── Guard (a): `associate` names a RANK, not a junior variant ──
   // These fell through the closed noun list to the `associate` matcher at
-  // classify-tier.mjs:72 and classified `entry`. scan.mjs drops a posting whose
-  // tier is in `skip_tiers` and never names it (it prints a "Filtered by tier: N
-  // removed" count, not the title), so an academic candidate running the
-  // documented example config — templates/portals.example.yml suggests
-  // `skip_tiers: [intern, entry]` and ships a HigherEdJobs board, both commented
-  // out — lost every Associate Professor posting without seeing which.
+  // classify-tier.mjs:72 and classified `entry`.
   check('Associate Professor', 'senior');
   check('Associate Research Professor', 'senior');
   check('Associate Dean', 'senior');
@@ -181,9 +172,7 @@ try {
 
   // ── Guard (a) is skipped when a junior marker LEADS the title ──
   // Same doctrine as the position loop: "Summer Intern, Director of Product" is
-  // an internship. Without this, guard (a) returns early and inverts an earlier change's own
-  // harm on the same board — a junior candidate skipping `senior` would lose the
-  // dean's-office internships they were scanning for.
+  // an internship. Without this, guard (a) returns early.
   check('Intern, Associate Dean of Student Life', 'intern');
   check('Student Intern, Office of the Associate Provost', 'intern');
   check('Summer Intern, Associate Professor Research Group', 'intern');
@@ -226,8 +215,7 @@ try {
   check('Lead Gen-AI Engineer', 'senior');
 
   // ── New-grad hiring labels are entry level, wherever they sit ──
-  // Before, these fell through to the 'mid' default, so skip_tiers: [mid]
-  // silently dropped the very postings a new graduate scans for.
+  // Before, these fell through to the 'mid' default.
   check('New College Grad - Industrial Engineer', 'entry');
   check('New Grad Software Engineer', 'entry');
   check('Software Engineer, New Grad 2027', 'entry');

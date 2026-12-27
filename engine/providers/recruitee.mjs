@@ -92,8 +92,6 @@ export default {
     assertRecruiteeUrl(apiUrl);
     const json = await ctx.fetchJson(apiUrl, { redirect: 'error', maxBytes: RECRUITEE_MAX_BYTES });
     return parseRecruiteeResponse(json, entry.name, {
-      allLanguages: ctx?.dedupIncludeLanguage === true,
-      preferredLanguageRank: typeof ctx?.preferredLanguageRank === 'function' ? ctx.preferredLanguageRank : null,
       entryLanguage: entryLanguage(entry),
       boardSlug: new URL(apiUrl).hostname.split('.')[0],
     });
@@ -105,8 +103,7 @@ export default {
 const LANGUAGE_PARAM = 'lang';
 
 // A language code as Recruitee writes it in `translations` (`de`, `en`). Codes
-// go into job URLs verbatim, so this gate keeps them to tag characters;
-// scan.mjs canonicalizes them for comparison.
+// go into job URLs verbatim, so this gate keeps them to tag characters.
 const LANGUAGE_RE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
 
 /**
@@ -123,69 +120,27 @@ function withLanguage(url, language) {
 }
 
 /**
- * The language versions of one offer, its default language first.
+ * The version of one offer to return: the translation in the language its
+ * careers_url asks for, wherever the offer has it, else its top-level fields.
  *
- * `translations` maps a language code to that version's `title`,
- * `description` and `requirements`. Each version, the offer's own top-level
- * fields included, is compared by the Job text it produces (versionText): the
- * trimmed title and the plain-text description and requirements. Nothing
- * names the default language, so it is the translation whose Job text equals
- * the top-level one — the version the API serves without a language param. A
- * further translation with the same Job text as a version already returned is
- * a copy under another label, not a translation, and is skipped.
- *
- * Without `allLanguages`, the offer comes back from its top-level fields,
- * tagged with the default language when one matches, followed by the
- * translations in a preferred language (`rank` ≥ 0), so scan.mjs can keep the
- * preferred version. When no translation matches, the offer comes back once:
- * the translation in the best-ranked preferred language, else its top-level
- * fields — an untagged version next to tagged ones would leave scan.mjs
- * nothing to tell them apart by.
- *
- * With `allLanguages`, every translation comes back, the default one first;
- * when none matches the top-level fields, the translations come back in the
- * API's order, and the top-level fields, which would repeat one of them
- * untagged, are left out. An offer with no usable translation comes back once
- * from its top-level fields, with no `language`, either way.
- *
- * A careers_url language (`entryLanguage`) decides alone for that entry when
- * `allLanguages` is off: the offer comes back once, in that translation
- * wherever the offer has it, else as it would with no preferred language.
+ * `translations` maps a language code to that version's `title`, `description`
+ * and `requirements`. Nothing names the default language, so it is the
+ * translation whose Job text (versionText) equals the top-level one. An offer
+ * with no such translation comes back with no `language`.
  *
  * @param {any} j - One offer.
- * @param {boolean} allLanguages
- * @param {((language: string) => number)|null} rank - ctx.preferredLanguageRank, if set.
  * @param {string|null} entryLanguage - The careers_url language, lowercased, if any.
- * @returns {Array<{title: string, description: string, language?: string}>}
+ * @returns {{title: string, description: string, language?: string}}
  */
-function languageVersions(j, allLanguages, rank, entryLanguage) {
+function languageVersion(j, entryLanguage) {
   const top = versionText(j.title, j.description, j.requirements);
-  const versionKey = (v) => JSON.stringify([v.title, v.description]);
   const translations = j.translations && typeof j.translations === 'object' ? j.translations : {};
   const entries = Object.entries(translations)
     .filter(([code, t]) => LANGUAGE_RE.test(code) && t && typeof t === 'object')
     .map(([code, t]) => ({ ...versionText(t.title, t.description, t.requirements), language: code }));
-  const defaultEntry = entries.find(v => versionKey(v) === versionKey(top));
-  if (!allLanguages && entryLanguage) {
-    const asked = entries.find(v => v.title && v.language.toLowerCase() === entryLanguage);
-    return [asked ?? (defaultEntry ? { ...top, language: defaultEntry.language } : top)];
-  }
-  const rankOf = (v) => (rank ? rank(v.language) : -1);
-  if (!allLanguages && !defaultEntry) {
-    const best = entries
-      .filter(v => v.title && rankOf(v) >= 0)
-      .reduce((found, v) => (found && rankOf(found) <= rankOf(v) ? found : v), null);
-    return [best ?? top];
-  }
-  const versions = defaultEntry ? [{ ...top, language: defaultEntry.language }] : [];
-  const seen = new Set(versions.map(versionKey));
-  for (const version of entries) {
-    if (!allLanguages && rankOf(version) < 0) continue;
-    if (!version.title || seen.has(versionKey(version))) continue;
-    seen.add(versionKey(version));
-    versions.push(version);
-  }
-  return versions.length ? versions : [top];
+  return (entryLanguage && entries.find(v => v.title && v.language.toLowerCase() === entryLanguage))
+    || entries.find(v => v.title === top.title && v.description === top.description)
+    || top;
 }
 
 /**
@@ -375,27 +330,16 @@ function parseSalary(salary) {
  *   free (same request — verified against a live board) in two fields:
  *   `description` (the introduction) and `requirements` (the tasks and the
  *   candidate profile, usually the longer one). Both are joined in that order
- *   and stripped to plain text here, so scan.mjs's content_filter /
- *   visa_filter see the whole posting. Omitted when neither carries a body.
+ *   and stripped to plain text here. Omitted when neither carries a body.
  * - postedAt: `published_at` (`YYYY-MM-DD HH:MM:SS UTC`) → epoch ms; omitted
  *   when absent, malformed, or not a real calendar date and time.
  * - salary: `salary` annualized by its `period` (see parseSalary); omitted
  *   when the offer states no figure or no known period.
  * - language: the offer's default language code, read from `translations`
- *   (see languageVersions); omitted when no translation matches the
- *   top-level fields. With `allLanguages` (scan_history.dedup_include_language)
- *   each translation comes back as its own Job, the default one first, with
- *   its own title and description and the same location, date and salary;
- *   when no translation matches the top-level fields, the translations alone
- *   come back. Without it, the translations `preferredLanguageRank`
- *   (portals.yml preferred_languages) ranks come back next to the default
- *   one, or, when no translation matches, the best-ranked one alone instead of
- *   the top-level fields — unless the entry's careers_url carries `?lang=xx`,
- *   which returns that translation alone wherever the offer has it. Every Job
- *   that carries a `language` carries it as `?lang=` on its URL too, so the
- *   language versions of one offer share a dedup key in scan.mjs and are told
- *   apart by `language`. The translations ship in the same response, so no
- *   request is added.
+ *   (see languageVersion); omitted when no translation matches the
+ *   top-level fields. A careers_url with `?lang=xx` returns that translation
+ *   wherever the offer has it. A Job that carries a `language` carries it as
+ *   `?lang=` on its URL too.
  * - a posting Recruitee itself marks "(Sample)" in the title is dropped
  *   entirely (see isRecruiteeSamplePosting), so a tenant serving only its
  *   seeded sample posting resolves as empty rather than as a live board.
@@ -421,11 +365,11 @@ function parseSalary(salary) {
  *
  * @param {any} json
  * @param {string} companyName
- * @param {{allLanguages?: boolean, preferredLanguageRank?: ((language: string) => number)|null, entryLanguage?: string|null, boardSlug?: string|null}} [options]
+ * @param {{entryLanguage?: string|null, boardSlug?: string|null}} [options]
  *   `boardSlug` is the tenant label the board was fetched at; without it no row carries a `listingIdentity`.
  * @returns {Array<{title: string, url: string, company: string, location: string, description?: string, postedAt?: number, salary?: {min: number, max: number, currency: string}, language?: string, listingIdentity?: {ats_provider: 'recruitee', board_slug: string, posting_id: string}}>}
  */
-export function parseRecruiteeResponse(json, companyName, { allLanguages = false, preferredLanguageRank = null, entryLanguage = null, boardSlug = null } = {}) {
+export function parseRecruiteeResponse(json, companyName, { entryLanguage = null, boardSlug = null } = {}) {
   const offers = json && typeof json === 'object' && Array.isArray(json.offers) ? json.offers : null;
   if (!offers) {
     const got = json && typeof json === 'object' ? Object.keys(json).join(', ') : typeof json;
@@ -468,22 +412,21 @@ export function parseRecruiteeResponse(json, companyName, { allLanguages = false
     const salary = parseSalary(j.salary);
     const listingIdentity = recruiteeListingIdentity(boardSlug, j.id);
 
-    for (const version of languageVersions(j, allLanguages, preferredLanguageRank, entryLanguage)) {
-      out.push({
-        title: version.title,
-        url: version.language ? withLanguage(url, version.language) : url,
-        location,
-        company: companyName,
-        ...departmentTeamFields(j.department),
-        ...(version.description ? { description: version.description } : {}),
-        ...(postedAt !== undefined ? { postedAt } : {}),
-        ...(salary ? { salary } : {}),
-        ...(version.language ? { language: version.language } : {}),
-        ...(listingIdentity ? { listingIdentity } : {}),
-        // employment_type_code: "fulltime_permanent", "parttime_fixed_term", "contract", "internship", "freelance"
-        ...employmentTypeField(j.employment_type_code),
-      });
-    }
+    const version = languageVersion(j, entryLanguage);
+    out.push({
+      title: version.title,
+      url: version.language ? withLanguage(url, version.language) : url,
+      location,
+      company: companyName,
+      ...departmentTeamFields(j.department),
+      ...(version.description ? { description: version.description } : {}),
+      ...(postedAt !== undefined ? { postedAt } : {}),
+      ...(salary ? { salary } : {}),
+      ...(version.language ? { language: version.language } : {}),
+      ...(listingIdentity ? { listingIdentity } : {}),
+      // employment_type_code: "fulltime_permanent", "parttime_fixed_term", "contract", "internship", "freelance"
+      ...employmentTypeField(j.employment_type_code),
+    });
   }
   return out;
 }

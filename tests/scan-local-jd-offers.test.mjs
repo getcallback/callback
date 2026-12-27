@@ -26,17 +26,14 @@ const offer = (over = {}) => ({
 
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'local-jd-'));
-  return { dir, pipelinePath: join(dir, 'pipeline.md'), scanHistoryPath: join(dir, 'scan-history.tsv'),
-    // Explicit policy: the writers otherwise read the real portals.yml, whose
-    // scan_history.recheck_after_days would make these assertions date-dependent.
-    historyPolicy: { recheckAfterDays: null } };
+  return { dir, pipelinePath: join(dir, 'pipeline.md'), scanHistoryPath: join(dir, 'scan-history.tsv') };
 }
 
 test('a cached-JD offer is written to the pipeline and the history', async () => {
   const f = fixture();
   try {
     await appendToPipeline([offer()], f);
-    const written = await appendToScanHistory([offer()], '2026-11-26', 'added', { historyPath: f.scanHistoryPath, historyPolicy: f.historyPolicy });
+    const written = await appendToScanHistory([offer()], '2026-11-26', 'added', { historyPath: f.scanHistoryPath });
     assert.equal(written, 1);
     assert.match(readFileSync(f.pipelinePath, 'utf8'), /- \[ \] local:jds\/clarios-commodity-manager-9d93f8d630\.md \| Clarios \| Commodity Manager/);
     // Compare the url column itself, by position, rather than searching the row.
@@ -49,11 +46,11 @@ test('a second scan of the same posting adds nothing', async () => {
   const f = fixture();
   try {
     await appendToPipeline([offer()], f);
-    await appendToScanHistory([offer()], '2026-11-26', 'added', { historyPath: f.scanHistoryPath, historyPolicy: f.historyPolicy });
+    await appendToScanHistory([offer()], '2026-11-26', 'added', { historyPath: f.scanHistoryPath });
     const before = readFileSync(f.pipelinePath, 'utf8');
     await appendToPipeline([offer()], f);
     assert.equal(readFileSync(f.pipelinePath, 'utf8'), before);
-    assert.equal(await appendToScanHistory([offer()], '2026-11-26', 'added', { historyPath: f.scanHistoryPath, historyPolicy: f.historyPolicy }), 0);
+    assert.equal(await appendToScanHistory([offer()], '2026-11-26', 'added', { historyPath: f.scanHistoryPath }), 0);
   } finally { rmSync(f.dir, { recursive: true, force: true }); }
 });
 
@@ -67,7 +64,7 @@ test('other non-http(s) urls are still refused', async () => {
       offer({ url: 'javascript:alert(1)', _remote_url: REMOTE }),
     ];
     await appendToPipeline(bad, f);
-    const written = await appendToScanHistory(bad, '2026-11-26', 'added', { historyPath: f.scanHistoryPath, historyPolicy: f.historyPolicy });
+    const written = await appendToScanHistory(bad, '2026-11-26', 'added', { historyPath: f.scanHistoryPath });
     assert.equal(written, 0);
     let text = '';
     try { text = readFileSync(f.pipelinePath, 'utf8'); } catch {}
@@ -83,44 +80,13 @@ test('two cached files for the same posting link write one row, whatever the que
     await appendToPipeline([a, b], f);
     const rows = readFileSync(f.pipelinePath, 'utf8').split('\n').filter(l => l.startsWith('- [ ] '));
     assert.equal(rows.length, 1);
-    assert.equal(await appendToScanHistory([a, b], '2026-11-26', 'added', { historyPath: f.scanHistoryPath, historyPolicy: f.historyPolicy }), 1);
-  } finally { rmSync(f.dir, { recursive: true, force: true }); }
-});
-
-test('an aged history row releases the posting, so a cached-JD offer is recorded again', async () => {
-  const f = fixture();
-  try {
-    const policy = { recheckAfterDays: 30, today: '2026-11-26' };
-    await appendToScanHistory([offer()], '2026-01-01', 'added', { historyPath: f.scanHistoryPath, historyPolicy: policy });
-    await appendToPipeline([offer()], { ...f, historyPolicy: policy });
-    assert.match(readFileSync(f.pipelinePath, 'utf8'), /local:jds\/clarios-commodity-manager-9d93f8d630\.md/);
-    const young = fixture();
-    try {
-      await appendToScanHistory([offer()], '2026-11-20', 'added', { historyPath: young.scanHistoryPath, historyPolicy: policy });
-      assert.equal(await appendToScanHistory([offer()], '2026-11-26', 'added', { historyPath: young.scanHistoryPath, historyPolicy: policy }), 0);
-    } finally { rmSync(young.dir, { recursive: true, force: true }); }
-  } finally { rmSync(f.dir, { recursive: true, force: true }); }
-});
-
-test('a finished row under ## Processed is re-queued once history releases the posting, like an http row', async () => {
-  const f = fixture();
-  try {
-    const policy = { recheckAfterDays: 7, today: '2026-11-26' };
-    await appendToScanHistory([offer()], '2026-01-01', 'added', { historyPath: f.scanHistoryPath, historyPolicy: { recheckAfterDays: null } });
-    const row = '- [ ] local:jds/clarios-commodity-manager-9d93f8d630.md | Clarios | Commodity Manager';
-    writeFileSync(f.pipelinePath, `# Pipeline\n\n## Pending\n\n## Processed\n\n${row}\n`);
-    await appendToPipeline([offer()], { ...f, historyPolicy: policy });
-    assert.equal((readFileSync(f.pipelinePath, 'utf8').match(/- \[ \] local:jds\//g) ?? []).length, 2);
-    // Inside the recheck window the processed row still pins the offer.
-    writeFileSync(f.pipelinePath, `# Pipeline\n\n## Pending\n\n## Processed\n\n${row}\n`);
-    await appendToPipeline([offer()], { ...f, historyPolicy: { recheckAfterDays: 7, today: '2026-01-03' } });
-    assert.equal((readFileSync(f.pipelinePath, 'utf8').match(/- \[ \] local:jds\//g) ?? []).length, 1);
+    assert.equal(await appendToScanHistory([a, b], '2026-11-26', 'added', { historyPath: f.scanHistoryPath }), 1);
   } finally { rmSync(f.dir, { recursive: true, force: true }); }
 });
 
 test('the seen gate matches a cached-JD offer against the history row of its posting', () => {
   const history = `url\tfirst_seen\tportal\ttitle\tcompany\tstatus\n${REMOTE}\t2026-11-26\tapify\tCommodity Manager\tClarios\tadded\n`;
-  const { seen } = collectSeenUrls({ scanHistoryText: history, pipelineText: '', applicationsText: '' }, { recheckAfterDays: null });
+  const { seen } = collectSeenUrls({ scanHistoryText: history, pipelineText: '', applicationsText: '' });
   assert.equal(isOfferSeen({ url: REMOTE, title: 'x', company: 'y' }, seen), true);
   assert.equal(isOfferSeen(offer(), seen), true);
   // An unsafe local reference still has no posting identity.
@@ -152,8 +118,8 @@ test('a pending cached-JD row resolves to its posting, so another requisition is
   const row = '- [ ] local:jds/clarios-commodity-manager-9d93f8d630.md | Clarios | Commodity Manager\n';
   const decide = (resolveLocalRef) => {
     const reqs = new Map(); const located = new Map();
-    const seenRoles = collectSeenCompanyRoles({ scanHistoryText: history, pipelineText: row, applicationsText: '' }, { recheckAfterDays: null }, undefined,
-      { requisitionsByBase: reqs, locatedRequisitionsByBase: located, resolveLocalRef });
+    const seenRoles = collectSeenCompanyRoles({ scanHistoryText: history, pipelineText: row, applicationsText: '' },
+      { requisitionsByBase: reqs, locatedRequisitionsByBase: located, resolveLocalRef, today: '2026-11-27' });
     const key = companyRoleDedupKey('Clarios', 'Commodity Manager');
     const other = requisitionIdsForDedup({ url: 'https://example.com/j/2', requisitionId: 'REQ-200' });
     return matchesSeenCompanyRole({ key, baseKey: key, seen: seenRoles, requisitions: reqs, locatedRequisitions: located }, other);
@@ -169,7 +135,7 @@ test('the same posting cached under two filenames writes one observational histo
     const second = offer({ url: 'local:jds/clarios-commodity-manager-other0000.md' });
     for (let scan = 0; scan < 2; scan++) {
       const [fresh] = unrecordedOffersInHistory([['skipped_title', [offer(), second]]], f.scanHistoryPath);
-      await appendToScanHistory(fresh, '2026-11-26', 'skipped_title', { historyPath: f.scanHistoryPath, historyPolicy: f.historyPolicy });
+      await appendToScanHistory(fresh, '2026-11-26', 'skipped_title', { historyPath: f.scanHistoryPath });
     }
     const rows = readFileSync(f.scanHistoryPath, 'utf8').split('\n').filter((line) => line.includes('skipped_title'));
     assert.equal(rows.length, 1);
@@ -201,7 +167,7 @@ test('a cached JD whose frontmatter has no safe posting url stays unresolved, ne
       // The module is imported through a file URL passed as data, so no path
       // character can end the script string, and the child gets no data-path
       // override from the parent's environment.
-      const script = "import(process.env.SCAN_MODULE_URL).then((m) => { const s = m.loadDedupSnapshot({ recheckAfterDays: null }); console.log(JSON.stringify([...(s.seenCompanyRoleRequisitions.get(m.companyRoleDedupKey('Clarios', 'Commodity Manager')) ?? [])])); });";
+      const script = "import(process.env.SCAN_MODULE_URL).then((m) => { const s = m.loadDedupSnapshot({ today: '2026-11-27' }); console.log(JSON.stringify([...(s.seenCompanyRoleRequisitions.get(m.companyRoleDedupKey('Clarios', 'Commodity Manager')) ?? [])])); });";
       const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('CALLBACK_')));
       return JSON.parse(execFileSync(process.execPath, ['-e', script], { env: { ...env, CALLBACK_ROOT: root, SCAN_MODULE_URL: pathToFileURL(join(process.cwd(), 'engine/scan.mjs')).href }, encoding: 'utf8' }).trim().split('\n').pop());
     };
@@ -230,11 +196,11 @@ test('the same posting cached under another filename is not queued a second time
 test('a queued cached-JD row pins its posting in the seen-url snapshot, and only when it resolves', () => {
   const pipelineText = '# Pipeline\n\n## Pending\n\n- [ ] local:jds/clarios-commodity-manager-9d93f8d630.md | Clarios | Commodity Manager\n';
   const resolveLocalRef = (ref) => (ref === 'local:jds/clarios-commodity-manager-9d93f8d630.md' ? REMOTE : null);
-  const pinned = collectSeenUrls({ pipelineText }, {}, { resolveLocalRef });
+  const pinned = collectSeenUrls({ pipelineText }, { resolveLocalRef });
   assert.ok([...pinned.seen].some((key) => key.includes('4492212791')), 'the posting is pinned');
-  const unresolved = collectSeenUrls({ pipelineText }, {}, { resolveLocalRef: () => null });
+  const unresolved = collectSeenUrls({ pipelineText }, { resolveLocalRef: () => null });
   assert.equal(unresolved.seen.size, 0, 'an unresolved row pins nothing');
-  assert.equal(collectSeenUrls({ pipelineText }, {}).seen.size, 0, 'no resolver, no change');
+  assert.equal(collectSeenUrls({ pipelineText }).seen.size, 0, 'no resolver, no change');
 });
 
 test('the data-path overrides in the parent environment do not reach the child snapshot', () => {

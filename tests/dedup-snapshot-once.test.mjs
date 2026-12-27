@@ -21,8 +21,6 @@ const HEADER = [
   'requisition_id', 'language', 'listing_key',
 ].join('\t');
 
-const fold = (name) => String(name ?? '').trim().toLowerCase();
-
 function snapshotOf(historyText) {
   const root = mkdtempSync(join(tmpdir(), 'callback-dedup-once-'));
   const history = join(root, 'scan-history.tsv');
@@ -32,10 +30,11 @@ function snapshotOf(historyText) {
   writeFileSync(pipeline, '');
   writeFileSync(apps, '');
   const started = performance.now();
-  const snap = loadDedupSnapshot({}, fold, {
+  const snap = loadDedupSnapshot({
     scanHistoryPath: history,
     pipelinePath: pipeline,
     applicationsPath: apps,
+    today: '2026-02-01',
   });
   const ms = performance.now() - started;
   rmSync(root, { recursive: true, force: true });
@@ -54,32 +53,21 @@ test('one history parse matches the collectors and the dedup rules', () => {
   const { snap, historyText } = snapshotOf(FIXTURE);
   const sources = { scanHistoryText: historyText, pipelineText: '', applicationsText: '' };
   const urls = collectSeenUrls(sources, {});
-  const roles = collectSeenCompanyRoles(sources, {}, fold);
+  const roles = collectSeenCompanyRoles(sources, { today: '2026-02-01' });
 
   assert.equal(snap.seen.size, 2);
   assert.ok(snap.seen.has('greenhouse:42'));
   assert.ok(snap.seen.has('https://jobs.example.com/live'));
   assert.equal(snap.seen.has('https://jobs.example.com/skip'), false);
-  assert.equal(snap.recheckEligible, 0);
   assert.equal(snap.seenCompanyRoles.size, 2);
-  assert.ok(snap.seenCompanyRoles.has(companyRoleDedupKey('Acme', 'Engineer', undefined, 'Remote')));
-  assert.ok(snap.seenCompanyRoles.has(companyRoleDedupKey('Hooli', 'Analyst', undefined, 'Austin')));
-  assert.equal(snap.seenCompanyRoles.has(companyRoleDedupKey('Acme', 'Intern', undefined, 'Remote')), false);
-  assert.deepEqual(snap.fingerprintHistory.map((row) => row.url), [
-    'https://boards.greenhouse.io/acme/jobs/42',
-    'https://jobs.example.com/skip',
-    'https://jobs.example.com/live',
-  ]);
+  assert.ok(snap.seenCompanyRoles.has(companyRoleDedupKey('Acme', 'Engineer', 'Remote')));
+  assert.ok(snap.seenCompanyRoles.has(companyRoleDedupKey('Hooli', 'Analyst', 'Austin')));
+  assert.equal(snap.seenCompanyRoles.has(companyRoleDedupKey('Acme', 'Intern', 'Remote')), false);
   assert.deepEqual(collectPostingAttributes(historyText).get('greenhouse:42'), {
     requisitionId: 'REQ-1',
-    language: 'en',
-  });
-  assert.deepEqual(collectPostingAttributes(historyText).get('https://jobs.example.com/live'), {
-    language: 'de',
   });
 
   assert.deepEqual([...snap.seen].sort(), [...urls.seen].sort());
-  assert.equal(snap.recheckEligible, urls.recheckEligible);
   assert.deepEqual([...snap.seenCompanyRoles].sort(), [...roles].sort());
 });
 
@@ -88,8 +76,7 @@ test('a headerless history still counts its first row', () => {
   const { snap } = snapshotOf(text);
   assert.equal(snap.seen.size, 1);
   assert.ok(snap.seen.has('https://jobs.example.com/first'));
-  assert.ok(snap.seenCompanyRoles.has(companyRoleDedupKey('Acme', 'First', undefined, 'Remote')));
-  assert.equal(snap.fingerprintHistory.length, 0);
+  assert.ok(snap.seenCompanyRoles.has(companyRoleDedupKey('Acme', 'First', 'Remote')));
 });
 
 test('a 20k-row history keeps one key per posting', () => {
@@ -119,6 +106,5 @@ test('a 20k-row history keeps one key per posting', () => {
   assert.ok(snap.seen.has('https://jobs.example.com/j/0'));
   assert.ok(snap.seen.has('https://jobs.example.com/j/19998'));
   assert.equal(snap.seenCompanyRoles.size, 19999);
-  assert.equal(snap.fingerprintHistory.length, 10000);
   assert.ok(ms < 5000, `parse took ${ms.toFixed(1)} ms`);
 });

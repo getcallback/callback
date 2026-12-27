@@ -1,16 +1,12 @@
 /**
  * ascii-fold.mjs — fold a name to ASCII for comparison against an ASCII target.
  *
- * Two places in the tree build a private key by DELETING every character
- * outside `[a-z0-9]` instead of folding it. The deletion is always wrong when
+ * Building a key by DELETING every character outside `[a-z0-9]` is wrong when
  * the thing being compared against is ASCII, because the accented letter has an
  * obvious ASCII counterpart that the target actually uses:
  *
  *   - verify-portals.mjs      "Telefónica"       -> "telefnica", never the real
  *                                                   Greenhouse slug "telefonica"
- *   - engine/providers/_trust-validator.mjs
- *                             "Société Générale" -> "socit gnrale", so the company
- *                                                   failed to match its own domain
  *
  * WHY NFKD IS RIGHT HERE AND WRONG IN foldStatusInput (tracker-utils.mjs):
  * there the fold must not collapse distinct identities — Żubr must never become
@@ -69,8 +65,7 @@ export function asciiFold(value, { punctuation = 'space' } = {}) {
   // callers do not, so the caller states which it needs.
   //
   // The 'delete' class is `[a-z0-9 ]` with a LITERAL space, not `\s`: a tab or
-  // newline is removed rather than collapsed, matching the behaviour
-  // _trust-validator.mjs had before it moved here.
+  // newline is removed rather than collapsed.
   out = punctuation === 'delete'
     ? out.replace(/[^a-z0-9 ]/g, '')
     : out.replace(/[^a-z0-9\s]/g, ' ');

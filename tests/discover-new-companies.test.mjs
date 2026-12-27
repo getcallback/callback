@@ -238,25 +238,6 @@ console.log('\n--- 2. Subtract already-tracked companies ---');
 }
 
 {
-  // Alias drift: history logs "Pagar.me (Stone)" but portals tracks "Stone"
-  // under company_aliases — the canonicalizer must fold them together.
-  const history = [
-    row({ company: 'Pagar.me (Stone)' }),
-    row({ company: 'Pagar.me (Stone)' }),
-    row({ company: 'Nubank' }),
-    row({ company: 'Nubank' }),
-  ];
-  const portals = {
-    tracked_companies: [{ name: 'Stone' }],
-    company_aliases: { Stone: ['Pagar.me (Stone)', 'Pagar.me'] },
-  };
-  const res = run(history, portals, ['--min-rows', '1', '--json']);
-  const names = res.companies.map((c) => c.name);
-  ok('alias-tracked company folded out', !names.some((n) => /Stone/.test(n)));
-  ok('unrelated new company still surfaces', names.includes('Nubank'));
-}
-
-{
   // A disabled tracked entry still counts as tracked — the user turned it off
   // on purpose, and re-proposing it every run would be noise.
   const history = [row({ company: 'Hooli' }), row({ company: 'Hooli' })];

@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
-import { ignoredSettings, warnIgnoredSettings } from '../engine/lib/scan-settings.mjs';
+import { ignoredSettings, retiredSettings, warnIgnoredSettings } from '../engine/lib/scan-settings.mjs';
 import { filterFingerprints } from '../engine/scan-ats-full.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,14 +24,12 @@ const CONFIG = {
   title_filter_full: { positive: ['Support Engineer'] },
   domain_filter: ['example.invalid'],
   location_filter: ['Remote'],
-  salary_filter: { min: 60000 },
   max_posting_age_days: 45,
 };
 
 test('the full sweep names the portals.yml keys it does not read', () => {
   assert.deepEqual(ignoredSettings(CONFIG, 'scan-ats-full.mjs'), [
     'max_posting_age_days',
-    'salary_filter',
     'title_filter',
   ]);
 });
@@ -53,7 +51,7 @@ test('scan.mjs names the keys only the full sweep reads, and the unread sub-key'
 });
 
 test('a key set to nothing worth honouring is not reported', () => {
-  assert.deepEqual(ignoredSettings({ max_posting_age_days: 0, salary_filter: {}, visa_filter: [] }, 'scan-ats-full.mjs'), []);
+  assert.deepEqual(ignoredSettings({ max_posting_age_days: 0, staffing_agency_filter: {} }, 'scan-ats-full.mjs'), []);
   assert.deepEqual(ignoredSettings({}, 'scan.mjs'), []);
   assert.deepEqual(ignoredSettings(null, 'scan.mjs'), []);
 });
@@ -73,10 +71,10 @@ test('the registry agrees with the filters the full sweep fingerprints', () => {
 
 test('the warning says one line per key and never fails a run', () => {
   const lines = [];
-  warnIgnoredSettings(['domain_filter', 'salary_filter'], 'scan.mjs', (line) => lines.push(line));
+  warnIgnoredSettings(['domain_filter', 'title_filter_full'], 'scan.mjs', (line) => lines.push(line));
   assert.equal(lines.length, 2);
   assert.match(lines[0], /portals\.yml sets domain_filter; scan\.mjs does not read it/);
-  assert.match(lines[1], /portals\.yml sets salary_filter; scan\.mjs does not read it/);
+  assert.match(lines[1], /portals\.yml sets title_filter_full; scan\.mjs does not read it/);
 });
 
 function workspace(portals) {
@@ -138,12 +136,37 @@ job_boards: []
   assert.doesNotMatch(result.stderr, /does not read it/);
   const receipt = JSON.parse(result.stdout);
   assert.equal('ignored_settings' in receipt, false);
+  assert.equal('retired_settings' in receipt, false);
 });
 
-test('an empty visa_filter mapping is on in scan.mjs, so the full sweep reports it', () => {
-  assert.deepEqual(ignoredSettings({ visa_filter: {} }, 'scan-ats-full.mjs'), ['visa_filter']);
-  assert.deepEqual(ignoredSettings({ visa_filter: { enabled: true } }, 'scan-ats-full.mjs'), ['visa_filter']);
-  assert.deepEqual(ignoredSettings({ visa_filter: { enabled: false } }, 'scan-ats-full.mjs'), []);
+test('settings of an older version are named once, on their own and on one company or board', (t) => {
+  assert.deepEqual(retiredSettings(null), []);
+  const root = workspace(`title_filter:
+  positive: ["Help Desk"]
+visa_filter:
+  enabled: true
+salary_filter:
+  min: 60000
+location_filter:
+  allow: [Remote]
+  workplace_policy:
+    onsite_locations: [Oslo]
+tracked_companies:
+  - name: Alder Works
+    careers_url: https://alder.example.invalid
+    enabled: false
+    skip_tiers: [intern]
+job_boards:
+  - name: Birch Board
+    provider: nodesk
+    enabled: false
+    filter_on: noc
+`);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const result = runJson(root);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr.match(/settings that are not used any more/g)?.length, 1);
+  assert.deepEqual(JSON.parse(result.stdout).retired_settings, ['salary_filter', 'skip_tiers', 'visa_filter', 'filter_on', 'workplace_policy']);
 });
 
 test('the unread seniority_boost warning does not claim another path applies it', () => {
@@ -165,4 +188,5 @@ test('a clean install sets nothing a scan ignores: the shipped portals template 
   const { load } = await import('js-yaml');
   const template = load(readFileSync(join(ROOT, 'templates', 'portals.example.yml'), 'utf-8'));
   assert.deepEqual(ignoredSettings(template, 'scan.mjs'), [], 'every new user would see this warning on every scan');
+  assert.deepEqual(retiredSettings(template), []);
 });

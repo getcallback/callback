@@ -54,8 +54,8 @@ test('a board that failed on a transient error is retried once, alone, and its j
     assert.equal(result.status, 0, describeSpawn(result));
     assert.equal(runs, 2, 'one failed attempt in the sweep, one retry after it');
     assert.match(result.stderr, /retrying 1 board\(s\) that failed on a transient error/);
-    assert.match(result.stdout + result.stderr, /Total jobs found:\s+1\b/);
-    assert.doesNotMatch(result.stdout + result.stderr, /Errors \(\d+\)|Network errors/);
+    const receipt = JSON.parse(result.stdout);
+    assert.deepEqual([receipt.found, receipt.errors, receipt.failed_boards], [1, [], []]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

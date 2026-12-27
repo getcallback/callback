@@ -125,7 +125,7 @@ export function stripTrackingParams(raw) {
 // list literal and conservative, for the same reason TRACKING_PARAMS is. Adding
 // an employer-controlled host here would let a fuzzy title collision merge two
 // genuinely distinct requisitions, which is the silent failure direction.
-// The scraper list is shared with scan.mjs (templates/aggregator-domains.txt) so a newly discovered reposter is added in ONE place.
+// The scraper list is in templates/aggregator-domains.txt.
 //
 // It does not answer this module's question on its own. That file lists hosts
 // that SCRAPE AND REPOST, and deliberately omits the big job boards because
@@ -240,17 +240,13 @@ const AGGREGATOR_SUPPLEMENT = [
   'jobs.hiringourheroes.org', // association board
 ];
 
-/** Path to the shared scraper list, overridable the same way scan.mjs allows. */
+/** Path to the scraper list. */
 const AGGREGATOR_DOMAINS_PATH = process.env.CALLBACK_AGGREGATOR_DOMAINS
   || join(dirname(dirname(fileURLToPath(import.meta.url))), 'templates/aggregator-domains.txt');
 
 // Read once, lazily: this module is imported by merge-tracker.mjs and scan.mjs
 // on every run, and it stays a pure function module until something actually
 // asks about an aggregator.
-//
-// Read directly rather than importing scan.mjs's loader: scan.mjs already
-// imports THIS module, so depending on it back would be a cycle and would pull
-// scan.mjs's whole import graph into merge-tracker's path.
 let aggregatorDomainsCache = null;
 function aggregatorDomains() {
   if (aggregatorDomainsCache) return aggregatorDomainsCache;
@@ -735,9 +731,8 @@ export function postingLanguageKey(raw) {
  * The script a posting language param names, or '' when the value does not say.
  *
  * Separate from languageSubtag() because the two answer different questions.
- * languageSubtag() reduces to the language, which is what ranking a posting
- * against `preferred_languages` wants: a user who writes `zh` means Chinese,
- * and should match a Traditional posting as readily as a Simplified one.
+ * languageSubtag() reduces to the language: `zh` is Chinese, Traditional or
+ * Simplified.
  * Posting IDENTITY is the opposite question, and there the script is not a
  * regional variant at all — it changes the text. `zh-Hant` and `zh-Hans` are
  * not the same page for any reader, which is why this project ships
@@ -782,13 +777,13 @@ function postingScript(value) {
  * name like `German` parses as a (non-standard) tag and comes back lowercased.
  * The two postings being compared come from one employer, and almost always
  * one provider, so the value only has to be consistent within a source, not
- * standard across sources. scan.mjs's languageFormsForDedup is built on it.
+ * standard across sources.
  *
  * @param {unknown} value - A language param value, `Job.language`, or a
  *   scan-history `language` cell.
  * @returns {string}
  */
-export function languageSubtag(value) {
+function languageSubtag(value) {
   if (typeof value !== 'string') return '';
   const v = value.trim();
   if (!v) return '';

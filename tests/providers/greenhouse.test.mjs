@@ -247,8 +247,7 @@ try {
   // ── content=true → description ──────────────────────────────
   // The boards API embeds posting bodies as DOUBLE-encoded HTML: one decode
   // pass reveals the tags, the second (after stripping) resolves text-level
-  // entities. script/style bodies must never leak into the plain text, since
-  // visa_filter/content_filter match by substring.
+  // entities. script/style bodies must never leak into the plain text.
   const contentSample = {
     jobs: [
       {

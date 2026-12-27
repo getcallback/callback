@@ -109,8 +109,8 @@ function check(ok, label, detail = '') {
     const file = join(dir, 'scan-history.tsv');
     writeFileSync(file, `${HEADER}\n${line('https://a.example/jobs/1', '2026-11-18', 'skipped_age', Date.parse('2026-10-01T09:00:00Z'))}\n`);
     const paths = { scanHistoryPath: file, pipelinePath: join(dir, 'none.md'), applicationsPath: join(dir, 'none.md') };
-    const withAge = loadDedupSnapshot({}, undefined, { ...paths, ageCutoff: cutoff });
-    const withoutAge = loadDedupSnapshot({}, undefined, paths);
+    const withAge = loadDedupSnapshot({ ...paths, ageCutoff: cutoff });
+    const withoutAge = loadDedupSnapshot(paths);
     check(withAge.historyDates.get(seenJobKey('https://a.example/jobs/1')) === historyDayBound('2026-10-01'),
       'loadDedupSnapshot returns the dates from its single streamed pass');
     check(withoutAge.historyDates.size === 0, 'with no age cutoff the snapshot keeps no dates');
@@ -134,7 +134,7 @@ const TRACKER = `# Applications Tracker
 |---|------|---------|------|-------|--------|-----|--------|-------|
 `;
 const URL_8748 = 'https://boards.example.com/redated/8748';
-const portalsYaml = ({ maxAge = 30, recheck = null } = {}) => `${maxAge ? `max_posting_age_days: ${maxAge}\n` : ''}${recheck !== null ? `scan_history:\n  recheck_after_days: ${recheck}\n` : ''}title_filter:
+const portalsYaml = ({ maxAge = 30 } = {}) => `${maxAge ? `max_posting_age_days: ${maxAge}\n` : ''}title_filter:
   positive:
     - "Engineer"
 tracked_companies:
@@ -154,7 +154,7 @@ function scanLane({ portals, historyRows = [] }) {
     writeFileSync(join(dir, 'portals.yml'), portals);
     const env = { ...process.env };
     for (const name of SCANNER_PATH_VARS) delete env[name];
-    const out = execFileSync(NODE, [join(ROOT, 'engine/scan.mjs')], {
+    const out = execFileSync(NODE, [join(ROOT, 'engine/scan.mjs'), '--json'], {
       cwd: dir,
       env: { ...env, CALLBACK_ROOT: dir, CALLBACK_PORTALS: join(dir, 'portals.yml') },
       encoding: 'utf-8',
@@ -163,7 +163,7 @@ function scanLane({ portals, historyRows = [] }) {
     const pipelineFile = join(dir, 'data', 'pipeline.md');
     const pending = existsSync(pipelineFile) && readFileSync(pipelineFile, 'utf-8').includes(URL_8748);
     const history = readFileSync(join(dir, 'data', 'scan-history.tsv'), 'utf-8');
-    return { out, pending, added: history.split('\n').some((l) => l.startsWith(`${URL_8748}\t`) && l.split('\t')[5] === 'added') };
+    return { filtered: JSON.parse(out).filtered, pending, added: history.split('\n').some((l) => l.startsWith(`${URL_8748}\t`) && l.split('\t')[5] === 'added') };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -182,18 +182,12 @@ const seeded = (status, firstSeenDaysAgo, postedDaysAgo) => formatScanHistoryRow
 
 try {
   const redated = scanLane({ portals: portalsYaml(), historyRows: [seeded('skipped_age', 8, 40)] });
-  check(!redated.pending && !redated.added && /Filtered by age:\s+1 removed/.test(redated.out),
+  check(!redated.pending && !redated.added && redated.filtered === 1,
     'a URL skipped for age and later re-dated by its board stays skipped',
     `pending: ${redated.pending}, added row: ${redated.added}`);
 
   const fresh = scanLane({ portals: portalsYaml() });
   check(fresh.pending && fresh.added, 'a URL with no history is added as before', `pending: ${fresh.pending}`);
-
-  // An `added` row released by scan_history.recheck_after_days: the board
-  // re-dated it, but the scanner first saw it 40 days ago.
-  const released = scanLane({ portals: portalsYaml({ recheck: 14 }), historyRows: [seeded('added', 40, null)] });
-  check(!released.pending, 'a URL released by recheck_after_days is judged on the day it was first seen',
-    `pending: ${released.pending}`);
 
   const widened = scanLane({ portals: portalsYaml({ maxAge: 0 }), historyRows: [seeded('skipped_age', 8, 40)] });
   check(widened.pending, 'removing max_posting_age_days hands the posting back: the skipped_age row still pins nothing',

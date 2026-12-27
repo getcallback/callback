@@ -54,7 +54,7 @@ try {
       + `${rows[0]}\n`);
     writeFileSync(pipelinePath, '# Pipeline\n\n## Pending\n\n## Processed\n');
     writeFileSync(applicationsPath, '');
-    const snapshot = loadDedupSnapshot({}, undefined, {
+    const snapshot = loadDedupSnapshot({
       scanHistoryPath: historyPath,
       pipelinePath,
       applicationsPath,
@@ -62,18 +62,16 @@ try {
   if (isOfferSeen(alias, snapshot.seen)) pass('a later scan loads the persisted listing_key and skips the URL alias');
   else fail('a later scan did not load the persisted listing_key');
 
-    // A recheck TTL releases an old added row only when its pipeline item is
-    // complete. An actionable item still pins both its URL and listing key.
+    // An old added row keeps both its URL and its listing key.
     const staleUrl = 'https://boards.greenhouse.io/acme/jobs/4012345';
     const staleHistory = 'url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation\tfingerprint\tposted_at\ttrust_score\ttrust_flags\tnormalized_company\trequisition_id\tlanguage\tlisting_key\n'
       + `${staleUrl}\t2026-08-01\tgreenhouse\tStaff Engineer\tAcme\tadded\tRemote\t\t\t\t\tacme\t\t\t${expectedKey}\n`;
     const pendingPipeline = `# Pipeline\n\n## Pending\n- [ ] ${staleUrl}\n\n## Processed\n`;
     const staleSources = collectSeenUrls({ scanHistoryText: staleHistory, pipelineText: pendingPipeline },
-      { recheckAfterDays: 1, today: '2026-10-03' },
       { extraTokensFor: (_url, _portal, key) => key ? `listing:${key}` : null });
     if (staleSources.seen.has(`listing:${expectedKey}`) && isOfferSeen(alias, staleSources.seen)) {
-      pass('an actionable pipeline URL retains its aged listing identity across URL aliases');
-    } else fail('an actionable aged pipeline row released its listing identity');
+      pass('an aged row keeps its listing identity across URL aliases');
+    } else fail('an aged row released its listing identity');
 
     // A previously accepted URL without a stored key teaches the current scan
     // the provider identity, so later aliases from that scan are suppressed.
@@ -99,7 +97,7 @@ try {
     // key onto aliases.
     const blocked = collectSeenUrls({
       scanHistoryText: `url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation\tfingerprint\tposted_at\ttrust_score\ttrust_flags\tnormalized_company\trequisition_id\tlanguage\tlisting_key\n${acceptedUrl}\t2026-10-03\tgreenhouse\tStaff Engineer\tAcme\tskipped_blocked_host\tRemote\t\t\t\t\tacme\t\t\t${expectedKey}\n`,
-    }, {}, { extraTokensFor: (_url, _portal, key) => key ? `listing:${key}` : null });
+    }, { extraTokensFor: (_url, _portal, key) => key ? `listing:${key}` : null });
     if (blocked.seen.has(seenJobKey(acceptedUrl)) && !blocked.seen.has(`listing:${expectedKey}`)
         && !isOfferSeen(identityOnly, blocked.seen, blocked.identityPromotableUrls)) {
       pass('URL-specific history failures do not promote listing identity to aliases');
@@ -108,13 +106,13 @@ try {
     // A verification rejection never lends its listing identity to a different
     // URL, even when the scan meets the rejected URL before the alias. The two
     // statuses differ only in what they do to their own URL: skipped_expired
-    // pins it until the recheck window releases it, while
+    // pins it, while
     // skipped_no_apply_control is observational and pins nothing, since
     // a missing Apply control is not proof the posting is closed.
     for (const [status, pinsOwnUrl] of [['skipped_expired', true], ['skipped_no_apply_control', false]]) {
       const rejected = collectSeenUrls({
         scanHistoryText: `url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation\tfingerprint\tposted_at\ttrust_score\ttrust_flags\tnormalized_company\trequisition_id\tlanguage\tlisting_key\n${acceptedUrl}\t2026-10-03\tgreenhouse\tStaff Engineer\tAcme\t${status}\tRemote\t\t\t\t\tacme\t\t\t${expectedKey}\n`,
-      }, {}, { extraTokensFor: (_url, _portal, key) => key ? `listing:${key}` : null });
+      }, { extraTokensFor: (_url, _portal, key) => key ? `listing:${key}` : null });
       const ownUrlSeen = isOfferSeen(first, rejected.seen, rejected.identityPromotableUrls);
       if (ownUrlSeen === pinsOwnUrl) {
         pass(`${status} history ${pinsOwnUrl ? 'pins' : 'does not pin'} its own URL`);

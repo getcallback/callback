@@ -29,7 +29,6 @@
  *                               (`_workplace-type.mjs` has the shared normalizer).
  *                               Never inferred from location text, title, or
  *                               `isRemote`. Omitted when unknown or unspecified.
- *                               Consumed by scan.mjs's opt-in `workplace_filter`.
  * @property {string[]} [locations] Places as the source lists them, one per
  *                               entry, before joining, without appended "Remote"
  *                               or work models. Omitted when empty.
@@ -45,22 +44,17 @@
  *                               `fetchDetails` (bounded per-job enrichment, skipped
  *                               while probing). Lever/Ashby supply it via
  *                               `descriptionPlain`; most providers omit it.
- *                               Consumed by scan.mjs's content_filter; an
- *                               empty/absent value always passes the filter.
  * @property {'full_time'|'part_time'|'contract'|'temporary'|'internship'} [employmentType]
  *                               The posting's employment type, normalized by
  *                               `normalizeEmploymentType()` in
  *                               `_employment-type.mjs` from the source's own
- *                               field; templates/portals.example.yml
- *                               (employment_type_filter) lists the providers
- *                               that set it and the field each reads.
+ *                               field.
  *                               Set ONLY from a dedicated field, never read out
  *                               of the title or description. Omitted when the
  *                               source has no such field or its value names no
  *                               known type ("Volunteer", "Other", "Permanent").
  *                               Spread `...employmentTypeField(raw)` into a Job
- *                               literal to get that. Read by scan.mjs's
- *                               employment_type_filter and written to
+ *                               literal to get that. Written to
  *                               scan-history.tsv's `employment_type` column.
  * @property {string} [department] The department name the source gives in a
  *                               dedicated field: Ashby posting API
@@ -101,9 +95,7 @@
  *                               providers normalize both bounds (filling a
  *                               one-sided range from the other), but some
  *                               leave the absent bound
- *                               off rather than coerce it. scan.mjs's
- *                               salary_filter reads `min ?? max` and tolerates
- *                               either bound alone.
+ *                               off rather than coerce it.
  *                               `period` is the normalized pay period string
  *                               ('hour' | 'day' | 'week' | 'month' | 'year')
  *                               when the source posts in a base unit; omitted for
@@ -115,11 +107,8 @@
  *                               `currency` is the source's currency string,
  *                               upper-cased by most providers (`''` or absent
  *                               when the source gives none); it is not validated
- *                               as an ISO code, and the filter compares it
- *                               case-insensitively. Consumed by scan.mjs's
- *                               salary_filter and rendered into pipeline.md's
- *                               compensation column via formatCompensation(); an
- *                               empty/absent value always passes the filter.
+ *                               as an ISO code. Rendered into pipeline.md's
+ *                               compensation column via formatCompensation().
  *                               `adp-workforcenow.mjs` is another producer.
  * @property {string} [externalId] The ATS's own id for this POSTING, where the
  *                               source exposes one (`git grep -n externalId
@@ -195,42 +184,11 @@
  *                               report it in canonical form: any normalization,
  *                               such as dropping an ATS repost suffix, happens in
  *                               the provider.
- * @property {number} [trustScore] 0-100 trust score from _trust-validator.mjs.
- * @property {string[]} [trustFlags] Flags raised by trust validation (e.g.
- *                                   'invalid_url', 'suspicious_domain').
- * @property {'high'|'medium'|'low'} [trustLevel] Classification derived from
- *                                                 trustScore.
  * @property {string} [language] Language the posting is written in, as the
  *                               source names it: a code (`de`, `en-GB`,
  *                               `en_GLOBAL`) or a name (`German`). Prefer the
- *                               code when the source offers both. Consumers
- *                               reduce a code to its canonical language subtag
- *                               (`en-GB`, `en_GLOBAL` → `en`; `deu` → `de`) and
- *                               compare anything else whole, case-folded.
- *                               Omitted when the source does not say. Consumed
- *                               by scan.mjs's opt-in
- *                               `scan_history.dedup_include_language` and
- *                               `preferred_languages`, and written to
- *                               scan-history.tsv. A source that
- *                               serves every language version of a posting at
- *                               one URL, told apart by a `language` / `lang` /
- *                               `locale` param, returns one Job per version,
- *                               each with `language` set and that param on its
- *                               `url`, the posting's own default language
- *                               first: the URL dedup resolves a seen row of
- *                               unknown language to the first version when no
- *                               title tells it apart. A candidate's language
- *                               is only ever this field, never read from its
- *                               URL, so a version without it stays a duplicate.
- */
-
-/**
- * Result returned by the trust validator for a single job posting.
- *
- * @typedef {object} TrustResult
- * @property {number} score       0-100, where 100 = fully trusted.
- * @property {string[]} flags     Flags raised (e.g. 'invalid_url', 'suspicious_domain').
- * @property {'high'|'medium'|'low'} level  Classification: 90-100 high, 60-89 medium, 0-59 low.
+ *                               code when the source offers both. Omitted when the
+ *                               source does not say. Written to scan-history.tsv.
  */
 
 /**
@@ -300,23 +258,9 @@
  *                              paginating providers (avature, workday) to throttle between page
  *                              requests. May be absent — providers fall back to a native
  *                              `setTimeout`-based delay.
- * @property {boolean} [dedupIncludeLanguage] Whether the scan keeps language versions of
- *                              one posting apart (`scan_history.dedup_include_language`).
- *                              A provider whose extra language versions cost extra
- *                              requests fetches them only when this is true; otherwise
- *                              the scan keeps one version per posting and drops the rest.
- * @property {(language: string) => number} [preferredLanguageRank] Present only when
- *                              portals.yml sets `preferred_languages`: the place of a
- *                              language code in that list, best first, or -1 when it is
- *                              not there. It compares codes by the scan's own rules
- *                              (`en-GB` = `en`), so a provider passes its codes as the
- *                              source names them. A provider that returns language
- *                              versions selectively also returns the ranked ones, after
- *                              each posting's default version; scan.mjs then keeps the
- *                              best-ranked version where it keeps one per posting.
  * @property {(title: string) => boolean} [titleWanted] Present only in scan.mjs runs whose
  *                              entry filters on title: this scan's own title decision
- *                              (title_filter, overrides included). A provider that pays an
+ *                              (title_filter). A provider that pays an
  *                              extra request per posting (workday's multi-location detail
  *                              GETs, sitemap's fetchDetails) spends it only on postings
  *                              this returns true for, so detail requests scale with the

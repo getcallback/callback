@@ -5,7 +5,6 @@ import { pass, fail, ROOT } from './helpers.mjs';
 
 console.log('Title filter — acronym word boundaries');
 try {
-  const { matchedTitleKeywords } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
   const { buildTitleFilter, compileKeyword } = await import(pathToFileURL(join(ROOT, 'engine/title-keywords.mjs')).href);
 
   // Short all-letter acronyms match on WORD BOUNDARIES, not as substrings.
@@ -81,15 +80,6 @@ try {
     pass('an entry without " + " keeps exact substring behaviour (backward compatible)');
   } else {
     fail('a plain keyword changed behaviour — the change is not backward compatible');
-  }
-
-  // matchedTitleKeywords reports the group as written, so content_filter
-  // by_title_keyword overrides keep working against the same config strings.
-  const kw = matchedTitleKeywords('Senior Director, Platform Engineering', { positive: ['director + engineering'] });
-  if (JSON.stringify(kw) === JSON.stringify(['director + engineering'])) {
-    pass('matchedTitleKeywords reports an AND-group by its raw config string');
-  } else {
-    fail(`matchedTitleKeywords returned ${JSON.stringify(kw)}`);
   }
 
   // Groups are positive-side only: on the negative side an entry is a veto, and

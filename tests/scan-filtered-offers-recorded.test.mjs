@@ -2,11 +2,7 @@
 // `location_filter` and `max_posting_age_days` remove has to leave a trace in
 // scan-history.tsv.
 //
-// Eleven filters can reject a job inside the scan loop, and exactly one of them
-// - the cooldown - wrote a scan-history row; everything the verify and guard
-// stages reject is recorded too (`skipped_expired`,
-// `skipped_no_apply_control`, `skipped_invalid_url`, `skipped_blocked_host`).
-// These two wrote nothing, so the only evidence they ran was a counter printed
+// They once wrote nothing, so the only evidence they ran was a counter printed
 // once and never stored. A filter that is slightly too tight is then
 // indistinguishable from a portal that had nothing to offer, in the run's own
 // output and in every later analysis over the history file.
@@ -23,7 +19,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, mkdirSync
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { execFileSync } from 'child_process';
-import { collectSeenUrls, collectSeenCompanyRoles, unrecordedOffersInHistory, shouldDedupScanHistoryRow } from '../engine/scan.mjs';
+import { collectSeenUrls, collectSeenCompanyRoles, unrecordedOffersInHistory } from '../engine/scan.mjs';
 
 console.log('\nscan.mjs — title-, location- and age-filtered offers are recorded in scan-history.tsv');
 
@@ -304,7 +300,7 @@ function unrecorded(offers, status, history) {
     '',
   ].join('\n');
 
-  const { seen, recheckEligible } = collectSeenUrls({ scanHistoryText });
+  const { seen } = collectSeenUrls({ scanHistoryText });
 
   if (!seen.has(LOC) && !seen.has(AGE) && !seen.has(TITLE)) {
     pass('skipped_title, skipped_location and skipped_age pin nothing — a widened setting hands the posting back');
@@ -312,7 +308,7 @@ function unrecorded(offers, status, history) {
     fail(`config-rejected rows pinned their URLs (title: ${seen.has(TITLE)}, location: ${seen.has(LOC)}, age: ${seen.has(AGE)})`);
   }
 
-  if (!seen.has(NOAPPLY) && !shouldDedupScanHistoryRow({ firstSeen: '2026-01-01', status: 'skipped_no_apply_control' })) {
+  if (!seen.has(NOAPPLY)) {
     pass('skipped_no_apply_control pins nothing — a page the check could not read is verified again');
   } else {
     fail('skipped_no_apply_control still pins its URL, so a live posting is dropped for good');
@@ -322,14 +318,6 @@ function unrecorded(offers, status, history) {
     pass('skipped_expired still pins — a posting-level rejection is unchanged');
   } else {
     fail('skipped_expired stopped pinning, which re-verifies dead URLs on every scan');
-  }
-
-  // They were never queued, so calling them "eligible again" would overstate
-  // what the recheck window released.
-  if (recheckEligible === 0) {
-    pass('config-rejected rows are not counted as recheck-eligible either');
-  } else {
-    fail(`recheckEligible is ${recheckEligible}, want 0`);
   }
 
   // The company+role key seeds from `added` rows alone, so a dropped role must

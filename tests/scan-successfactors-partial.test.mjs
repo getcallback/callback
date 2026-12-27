@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -50,12 +50,10 @@ test('a failed SuccessFactors CSB page does not discard a successful sibling or 
     });
     assert.equal(result.status, 0, describeSpawn(result));
     const { found, partial, errors } = JSON.parse(result.stdout);
-    const ledger = readFileSync(join(root, 'data', 'portal-health.tsv'), 'utf8').trim().split('\n').at(-1);
-    assert.deepEqual({ found, partial, errors, health: ledger.split('\t').at(-1) }, {
+    assert.deepEqual({ found, partial, errors }, {
       found: 20,
       partial: [{ company: 'Example Careers', reason: 'fetch-error', fetched: 20 }],
       errors: [],
-      health: 'partial',
     });
   } finally {
     rmSync(root, { recursive: true, force: true });

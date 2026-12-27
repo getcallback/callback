@@ -110,9 +110,7 @@ try {
   else fail(`workingnomads.fetch() empty feed = ${JSON.stringify(empty)}`);
 
   // Malformed (non-array) response → throws.
-  // description: every posting in the feed carries its HTML. Dropped, it left
-  // content_filter, country_eligibility_filter and visa_filter nothing to read
-  // for any Working Nomads posting, and the scan-history fingerprint empty.
+  // description: every posting in the feed carries its HTML.
   const row = (slug, description) => ({ title: 'Data Engineer', company_name: 'Acme', url: `https://www.workingnomads.com/jobs/${slug}`, description });
   const described = await workingnomads.fetch({ provider: 'workingnomads' }, { fetchJson: async () => [
     row('d1', '<p>You will write <strong>Python</strong> &amp; dbt.</p>\n<h3>Benefits</h3>'),

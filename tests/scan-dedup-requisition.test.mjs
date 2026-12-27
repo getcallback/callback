@@ -115,7 +115,7 @@ const trackerWith = (notes, { company = 'UBC', role = 'Programmer Analyst I' } =
     applicationsText: trackerWith('req JR25919'),
     pipelineText: `- [x] ${WD}/Programmer-Analyst-I_JR25919 | UBC | Programmer Analyst I | applied\n`,
     scanHistoryText: `url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation\n${WD}/Programmer-Analyst-I_JR25919\t2026-09-14\tUBC\tProgrammer Analyst I\tUBC\tadded\tVancouver\n`,
-  }, {}, undefined, { requisitionsByBase });
+  }, { requisitionsByBase });
   const seeded = requisitionsByBase.get(companyRoleDedupKey('UBC', 'Programmer Analyst I'));
   // The note has no -N suffix, so it contributes one form — the same one the
   // two URLs contribute.
@@ -132,8 +132,8 @@ const trackerWith = (notes, { company = 'UBC', role = 'Programmer Analyst I' } =
   const seenOpening = `${G}100000000000000001-software-engineer`;
   const seed = (scanHistoryText) => {
     const requisitionsByBase = new Map();
-    const result = collectSeenCompanyRoles({ scanHistoryText }, {}, undefined, { requisitionsByBase });
-    return { requisitionsByBase, result, base: companyRoleDedupKey('Google', 'Software Engineer', undefined, 'Zurich') };
+    const result = collectSeenCompanyRoles({ scanHistoryText }, { requisitionsByBase, today: '2026-10-02' });
+    return { requisitionsByBase, result, base: companyRoleDedupKey('Google', 'Software Engineer', 'Zurich') };
   };
   const history = `url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation\n${seenOpening}\t2026-10-01\tGoogle\tSoftware Engineer\tGoogle\tadded\tZurich\n`;
   const { requisitionsByBase, base } = seed(history);
@@ -173,7 +173,7 @@ const trackerWith = (notes, { company = 'UBC', role = 'Programmer Analyst I' } =
   const requisitionsByBase = new Map();
   collectSeenCompanyRoles({
     applicationsText: trackerWith('applied; hybrid unconfirmed'),
-  }, {}, undefined, { requisitionsByBase });
+  }, { requisitionsByBase });
   const key = companyRoleDedupKey('UBC', 'Programmer Analyst I');
   const seeded = requisitionsByBase.get(key);
   const state = {
@@ -203,7 +203,7 @@ const trackerWith = (notes, { company = 'UBC', role = 'Programmer Analyst I' } =
 |---|------|---------|------|-------|--------|-----|--------|-------|-----|
 | 1 | 2026-09-14 | Acme | Engineer | 4.0/5 | Applied | ✅ | [001](../reports/001-acme-2026-09-14.md) | req ABC123-1 | https://jobs.lever.co/acme/a1 |
 `,
-  }, {}, undefined, { requisitionsByBase });
+  }, { requisitionsByBase });
   const seeded = requisitionsByBase.get(companyRoleDedupKey('Acme', 'Engineer'));
   if (seeded && seeded.size === 1 && seeded.has('ABC123-1')) {
     pass('collectSeenCompanyRoles: a tracker URL column reaches the parser, so a Lever row keeps ABC123-1 whole');
@@ -417,7 +417,7 @@ for (const notes of ['Req #25919; applied', 'req 25919; applied']) {
     const requisitions = new Map();
     collectSeenCompanyRoles({
       applicationsText: trackerWith(text, { company: 'Acme', role: 'Engineer' }),
-    }, {}, undefined, { requisitionsByBase: requisitions });
+    }, { requisitionsByBase: requisitions });
     const seeded = requisitions.get(companyRoleDedupKey('Acme', 'Engineer'));
     eq(`numeric-only note: "${text}" seeds only the wildcard`,
       seeded instanceof Set && seeded.size === 1 && seeded.has(ANY_REQUISITION), true);
@@ -447,12 +447,12 @@ ${workday.replace('London', 'New-York')}_JR200\t2026-09-22\tAcme\tEngineer\tAcme
   {
     const requisitions = new Map();
     const locatedRequisitions = new Map();
-    const seen = collectSeenCompanyRoles({ scanHistoryText: history }, {}, undefined, {
-      requisitionsByBase: requisitions, locatedRequisitionsByBase: locatedRequisitions,
+    const seen = collectSeenCompanyRoles({ scanHistoryText: history }, {
+      requisitionsByBase: requisitions, locatedRequisitionsByBase: locatedRequisitions, today: '2026-10-01',
     });
     const baseKey = companyRoleDedupKey('Acme', 'Engineer');
     const matches = (location, candidate) => matchesSeenCompanyRole({
-      key: companyRoleDedupKey('Acme', 'Engineer', undefined, location),
+      key: companyRoleDedupKey('Acme', 'Engineer', location),
       baseKey, seen, requisitions, locatedRequisitions,
     }, candidate);
     eq('London JR200 is no duplicate of a JR200 in New York', matches('London', ['JR200']), false);
@@ -461,7 +461,7 @@ ${workday.replace('London', 'New-York')}_JR200\t2026-09-22\tAcme\tEngineer\tAcme
     eq('a locationless JR300 candidate is distinct', matches(undefined, ['JR300']), false);
     eq('nothing is recorded under the bare key', requisitions.has(baseKey), false);
     eq('an unseen city with no requisition is not a duplicate', matches('Paris', []), false);
-    requisitions.get(companyRoleDedupKey('Acme', 'Engineer', undefined, 'New York')).add(ANY_REQUISITION);
+    requisitions.get(companyRoleDedupKey('Acme', 'Engineer', 'New York')).add(ANY_REQUISITION);
     locatedRequisitions.get(baseKey).add(ANY_REQUISITION);
     eq('an unlabelled New York row does not poison London', matches('London', ['JR200']), false);
     eq('an unlabelled located row does not hide a later labelled id', matches(undefined, ['JR300']), false);
@@ -498,9 +498,9 @@ ${workday.replace('London', 'New-York')}_JR200\t2026-09-22\tAcme\tEngineer\tAcme
       const pipelinePath = join(dir, 'pipeline.md');
       const scanHistoryPath = join(dir, 'scan-history.tsv');
       const applicationsPath = join(dir, 'applications.md');
-      await appendToPipeline([offer(seenOpening, 'JR100')], { pipelinePath, scanHistoryPath, historyPolicy: {} });
-      if (historyOffer) await appendToScanHistory([historyOffer], '2026-11-02', 'added', { historyPath: scanHistoryPath, historyPolicy: {} });
-      return loadDedupSnapshot({}, undefined, { pipelinePath, scanHistoryPath, applicationsPath });
+      await appendToPipeline([offer(seenOpening, 'JR100')], { pipelinePath });
+      if (historyOffer) await appendToScanHistory([historyOffer], '2026-11-02', 'added', { historyPath: scanHistoryPath });
+      return loadDedupSnapshot({ pipelinePath, scanHistoryPath, applicationsPath, today: '2026-11-03' });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -518,9 +518,9 @@ ${workday.replace('London', 'New-York')}_JR200\t2026-09-22\tAcme\tEngineer\tAcme
     const pipelinePath = join(skippedOnlyDir, 'pipeline.md');
     const scanHistoryPath = join(skippedOnlyDir, 'scan-history.tsv');
     const applicationsPath = join(skippedOnlyDir, 'applications.md');
-    await appendToScanHistory([offer(seenOpening)], '2026-11-01', 'skipped_title', { historyPath: scanHistoryPath, historyPolicy: {} });
-    await appendToPipeline([offer(seenOpening, 'JR100')], { pipelinePath, scanHistoryPath, historyPolicy: {} });
-    const skippedOnly = loadDedupSnapshot({}, undefined, { pipelinePath, scanHistoryPath, applicationsPath });
+    await appendToScanHistory([offer(seenOpening)], '2026-11-01', 'skipped_title', { historyPath: scanHistoryPath });
+    await appendToPipeline([offer(seenOpening, 'JR100')], { pipelinePath });
+    const skippedOnly = loadDedupSnapshot({ pipelinePath, scanHistoryPath, applicationsPath, today: '2026-11-03' });
     eq('an older skipped row is not the accepted write: JR100 stays a duplicate', candidate(skippedOnly, ['JR100']), true);
   } finally {
     rmSync(skippedOnlyDir, { recursive: true, force: true });

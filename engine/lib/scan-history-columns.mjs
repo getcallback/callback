@@ -70,10 +70,9 @@ export const SCAN_HISTORY_COLUMNS = Object.freeze([
 /**
  * Statuses recorded for VISIBILITY only, which must never pin a URL for dedup.
  *
- * Every other skipped status describes the posting: a dead URL stays dead
- * until the configured recheck window releases it (see
- * RECHECKABLE_SCAN_HISTORY_STATUSES), a blocked host stays blocked, so pinning
- * saves a later scan the work. These four describe something else.
+ * Every other skipped status describes the posting: a dead URL stays dead,
+ * a blocked host stays blocked, so pinning saves
+ * a later scan the work. These describe something else.
  *
  * `skipped_title`, `skipped_location` and `skipped_age` describe the user's
  * CONFIG — `title_filter`, `location_filter` and `max_posting_age_days` are
@@ -91,11 +90,8 @@ export const SCAN_HISTORY_COLUMNS = Object.freeze([
  * rows of earlier scans stay readable.
  *
  * `skipped_content`, `skipped_visa` and `skipped_country_eligibility` are
- * rows for a scanner's own `content_filter`, visa and
- * `country_eligibility_filter` cuts: CONFIG again, by the same reasoning as the
- * first three. They were missing here, so they fell through to the permanent
- * pin, and widening one of those filters never handed back a Dayforce posting
- * it had dropped. (scan.mjs counts the same cuts and records no row for them.)
+ * rows of settings that are gone. No scan writes them any more; the rows of
+ * earlier scans must not hold a posting back.
  *
  * `collectSeenCompanyRoles` needs no companion change — it already seeds from
  * `added` rows alone.

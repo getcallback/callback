@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildLocationFilter } from '../engine/scan.mjs';
 import { parseHimalayasResponse } from '../engine/providers/himalayas.mjs';
-import { buildWorkplacePolicy, isCountryKeyword } from '../engine/providers/_country.mjs';
+import { isCountryKeyword } from '../engine/providers/_country.mjs';
 
 const worldwideLabels = [
   'Worldwide',
@@ -115,19 +115,6 @@ test('worldwide fallback respects blocked URL hints and existing tier precedence
   assert.equal(buildLocationFilter({ ...explicit, block_hard: ['Worldwide'] })('Worldwide'), false);
 });
 
-test('worldwide fallback cannot bypass an opt-in workplace policy', () => {
-  const accepts = buildLocationFilter({
-    allow: ['Germany'],
-    workplace_policy: {
-      onsite_locations: ['Berlin'],
-      remote_countries: ['Germany'],
-      remote_regions: ['Worldwide'],
-    },
-  });
-  assert.equal(accepts('Remote (worldwide)', '', 'Software Engineer', { eligibleCountries: ['United States'] }), false);
-  assert.equal(accepts('Remote (worldwide)', '', 'Software Engineer', { eligibleCountries: ['Germany'] }), true);
-});
-
 test('Himalayas explicit empty restrictions are worldwide, not unknown, through the shared filter', () => {
   const item = { title: 'Software Engineer', applicationLink: 'https://himalayas.app/companies/fixture/jobs/engineer' };
   const known = parseHimalayasResponse({ jobs: [{ ...item, locationRestrictions: [] }] })[0];
@@ -150,25 +137,6 @@ test('Himalayas worldwide output retains the remote signal for keyword filters',
     const accepts = buildLocationFilter({ allow, remote_title_fallback: false });
     assert.equal(accepts(job.location, job.url, job.title), true, JSON.stringify(allow));
   }
-});
-
-test('Himalayas worldwide output is remote, not onsite, under workplace_policy', () => {
-  const [job] = parseHimalayasResponse({ jobs: [{
-    title: 'Software Engineer',
-    applicationLink: 'https://himalayas.app/companies/fixture/jobs/engineer',
-    locationRestrictions: [],
-  }] });
-  const policy = {
-    onsite_locations: ['New York'],
-    remote_countries: ['United States'],
-    remote_regions: ['Worldwide'],
-  };
-  assert.deepEqual(buildWorkplacePolicy(policy)(job.location, job.title, job), {
-    eligible: true,
-    reason: 'remote_region_allowed',
-  });
-  const accepts = buildLocationFilter({ ...countryFilter, workplace_policy: policy });
-  assert.equal(accepts(job.location, job.url, job.title, job), true);
 });
 
 test('Himalayas worldwide output does not match a strict Norway allow-list', () => {

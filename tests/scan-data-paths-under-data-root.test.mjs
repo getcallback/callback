@@ -3,8 +3,8 @@
 //
 // scan.mjs anchored some of its data paths to DATA_ROOT (SCAN_HISTORY_PATH,
 // PIPELINE_PATH, PORTALS_PATH, APPLICATIONS_PATH) and left others as bare
-// relative strings resolved against process.cwd() (blacklist,
-// portal-health), with the sibling scanners carrying their own cwd-relative
+// relative strings resolved against process.cwd() (blacklist),
+// with the sibling scanners carrying their own cwd-relative
 // copies of paths they then WROTE to through scan.mjs's anchored ones. One
 // command, one dataset, two destinations.
 //
@@ -21,7 +21,7 @@
 // suite could not tell them apart — which is precisely how the drift survived.
 import { pass, fail, ROOT, NODE } from './helpers.mjs';
 import { execFileSync } from 'child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from 'fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { pathToFileURL } from 'url';
@@ -61,18 +61,7 @@ try {
     ? pass('loadBlacklist() reads the data root’s blacklist, not the cwd’s')
 : fail(`loadBlacklist() read the wrong file — saw [${seen}], expected [realco]`);
 
-  // 2. portal-health.tsv is written with the rest of the person's files.
-  inChild(`
-    const m = await import(${scanUrl});
-    await m.appendPortalHealth([{ timestamp: '2026-07-02', company: 'Acme', status: 'reachable' }]);
-  `);
-  const healthAtRoot = join(dataRoot, 'data', 'portal-health.tsv');
-  const healthAtCwd = join(decoyCwd, 'data', 'portal-health.tsv');
-  existsSync(healthAtRoot) && !existsSync(healthAtCwd)
-    ? pass('appendPortalHealth() writes under the data root')
-: fail(`portal-health.tsv landed wrong — root:${existsSync(healthAtRoot)} cwd:${existsSync(healthAtCwd)}`);
-
-  // 3. The ATS sweep's resume checkpoint. Reading the cwd's copy means a
+  // 2. The ATS sweep's resume checkpoint. Reading the cwd's copy means a
   //    multi-hour sweep resumed from another directory restarts from zero — the
   //    one failure --resume exists to prevent.
   const checkpoint = (tag) => JSON.stringify({ version: 1, current: null, tag });
@@ -86,7 +75,7 @@ try {
     ? pass('loadCheckpoint() resumes from the data root’s checkpoint')
 : fail(`loadCheckpoint() read the ${tag} checkpoint — a resume would restart or resume the wrong sweep`);
 
-  // 4. The sibling scanners must not re-derive paths they write to through
+  // 3. The sibling scanners must not re-derive paths they write to through
   //    scan.mjs. Importing one and comparing the resolved constants is the only
   //    check that stays true as the files move around.
   const shared = inChild(`
@@ -103,7 +92,7 @@ try {
     ? pass('scan.mjs exports pipeline/portals paths anchored to the data root')
     : fail(`scan.mjs does not export pipeline/portals paths under the data root: ${shared}`);
 
-  // 6. No scanner may reintroduce a bare-relative user-data path. The behavioral
+  // 4. No scanner may reintroduce a bare-relative user-data path. The behavioral
   //    checks above cover today's constants; this covers the next one added.
   const offenders = [];
   for (const file of ['engine/scan.mjs', 'engine/scan-ats-full.mjs']) {
