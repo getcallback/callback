@@ -10,7 +10,7 @@
  *   --dry-run   say what would change outside this folder, without changing it
  *
  * install.sh and install.ps1 find git and Node.js first, and then run this. What each kind of computer does its own way is in engine/lib/computer.mjs.
- * What it remembers, its log, what npm downloads and a downloaded Node.js are in .callback/, which git ignores.
+ * What it remembers, its log, the copies it makes before an update, what npm downloads and a downloaded Node.js are in .callback/, which git ignores.
  * This file has to start on an old Node, to say so: anything newer is imported after the check.
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -318,6 +318,21 @@ function newestRelease() {
   return answer === null ? null : newestIn(answer)?.commit ?? '';
 }
 
+/** Their files as they are now, before a new version reads or writes one of them in another way. */
+async function keepCopy(userPaths) {
+  const mine = await personalFolder();
+  if (!userPaths.some((file) => existsSync(path.join(mine, file)))) return;
+  try {
+    const { copyBeforeUpdate } = await import('./agent/backup.mjs');
+    say(`  ✓ Kept a copy of your files, in ${short(await copyBeforeUpdate(mine))}`);
+  } catch (err) {
+    appendFileSync(LOG, `\n${err.stack}\n${err.cause ?? ''}\n`);
+    say(`Before an update I copy your files, and that did not work. ${err.code === 'ERR_MODULE_NOT_FOUND' ? `Parts of Callback are missing. To put them back first, run: ${AGAIN}` : err.message}`);
+    // The version they have can wait, so that is also what happens when nobody is there to answer.
+    if (!process.stdin.isTTY || await ask('Stop here, and keep the version you have? If you say no, I update without a copy.')) throw new Stop(`I changed nothing. The reason is at the end of ${short(LOG)}.`);
+  }
+}
+
 /** A version is a release. What reached main after the newest one is fetched too, but nothing moves to it. */
 async function getNewest() {
   if (git('rev-parse', '@{upstream}') === null) throw new Stop(`This copy of Callback is not connected to a place that has newer versions. Get it again with git clone, and move cv.md, config, data, reports, output and interview-prep across.`);
@@ -332,6 +347,7 @@ async function getNewest() {
   const { USER_PATHS } = await import('./engine/lib/user-paths.mjs');
   const mine = inTheWay(differ('HEAD', newest), new Set(list(git('ls-files', '-z'))), USER_PATHS, (file) => existsSync(path.join(HERE, file)));
   if (mine.length) throw new Stop(`The new version would write over ${mine.join(', ')}, which is yours. I changed nothing. Move it somewhere else, then run: ${AGAIN} --update`);
+  await keepCopy(USER_PATHS);
   remember({ before });
   if (!moveTo(newest)) throw new Stop(`Callback's own files were changed in this folder, so I cannot put the new version on top. I changed nothing. Set your changes aside with: git -C ${short(HERE)} stash   Then run: ${AGAIN} --update`);
   say('  ✓ Got the newest version');

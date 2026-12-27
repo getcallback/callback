@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { MANIFEST_NAME, backupPaths, isExcluded } from '../engine/backup.mjs';
-import { MAC, WIN } from '../engine/lib/computer.mjs';
+import { MAC, OURS, WIN } from '../engine/lib/computer.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
 import { walkTree } from '../engine/lib/walk-tree.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -37,6 +37,9 @@ function remember(at, root) {
   mkdirSync(path.dirname(seenFile(root)), { recursive: true });
   writeFileSync(seenFile(root), at);
 }
+
+/** When they last made a copy, or null. The note comes first: the copy can be on a disk that is not here now, and one that is here can be of other files. */
+export const lastCopy = (root) => readText(seenFile(root)).trim() || copies({ root })[0]?.at || null;
 
 /** Every copy on this computer, newest first: the usual folder, and the dated ones beside it. */
 export function copies({ base = backupFolder(), root = getCallbackRoot() } = {}) {
@@ -98,19 +101,42 @@ To bring it back on a new computer:
 It has other people's contact details in it, so do not put it in a shared folder.
 `;
 
+/** The engine copies everything to `folder`. When a file, or all of it, did not get there, this says so in words. */
+async function copyTo(folder, root) {
+  const ran = await promisify(execFile)(process.execPath, [SCRIPT, '--dest', folder, '--include-contacts', '--json'], { env: { ...process.env, CALLBACK_ROOT: root }, maxBuffer: 32e6 }).catch((err) => err);
+  let result;
+  try { result = JSON.parse(ran.stdout); } catch { /* It never got as far as an answer. */ }
+  if (result?.ok) return;
+  const files = result?.failed?.map((file) => file.path) ?? [];
+  throw new Error(`${files.length ? `I copied everything except ${files.slice(0, 2).join(' and ')}${files.length > 2 ? ` and ${files.length - 2} more` : ''}.` : "I could not save the copy."} Check that there is room on this computer, then try again.`, { cause: `backup.mjs: ${ran.stdout} ${ran.stderr}` });
+}
+
+/** This many copies from before an update stay. */
+const BEFORE_UPDATES = 2;
+/**
+ * Everything as it is before an update, because a new version may read or write a file in another way. It stays in Callback's
+ * own folder, beside what setup.mjs keeps, and has nothing to do with the copy they make themselves.
+ */
+export async function copyBeforeUpdate(root = getCallbackRoot(), base = path.join(OURS, 'copies')) {
+  const folder = path.join(base, new Date().toISOString().replaceAll(':', '-'));
+  mkdirSync(base, { recursive: true });
+  // Half a copy must never take the place of a whole one.
+  await copyTo(folder, root).catch((err) => { rmSync(folder, { recursive: true, force: true }); throw err; });
+  writeFileSync(path.join(folder, NOTE), `This is a copy of what Callback kept for you, from before an update.\n\nTo bring a file back, close Callback and put the file in the same place in ${root}\n`);
+  const made = readdirSync(base).filter((name) => /^\d{4}-/.test(name)).sort();
+  const stay = made.filter((name) => lastBackup(path.join(base, name))).slice(-BEFORE_UPDATES);
+  for (const name of made) if (!stay.includes(name)) rmSync(path.join(base, name), { recursive: true, force: true });
+  return folder;
+}
+
 /** Copy everything, only adding and updating. With `fresh`, files that are no longer here are then taken out of the copy as well. */
 export async function saveCopy({ fresh = false } = {}, { base = backupFolder(), root = getCallbackRoot() } = {}) {
   const folder = nextFolder({ base, root });
-  const ran = await promisify(execFile)(process.execPath, [SCRIPT, '--dest', folder, '--include-contacts', '--json'], { env: { ...process.env, CALLBACK_ROOT: root }, maxBuffer: 32e6 }).catch((err) => err);
-  // Kept even when a file failed, so trying again carries on in the same folder.
-  const last = lastBackup(folder);
-  if (last) remember(last.at, root);
-  let result;
-  try { result = JSON.parse(ran.stdout); } catch { /* It never got as far as an answer. */ }
-  if (!result?.ok) {
-    console.error(`backup.mjs: ${ran.stdout} ${ran.stderr}`);
-    const files = result?.failed?.map((file) => file.path) ?? [];
-    throw new Error(`${files.length ? `I copied everything except ${files.slice(0, 2).join(' and ')}${files.length > 2 ? ` and ${files.length - 2} more` : ''}.` : "I could not save the copy."} Check that there is room on this computer, then try again.`);
+  let last;
+  try { await copyTo(folder, root); } finally {
+    // Kept even when a file failed, so trying again carries on in the same folder.
+    last = lastBackup(folder);
+    if (last) remember(last.at, root);
   }
   writeFileSync(path.join(folder, NOTE), noteFor(folder));
   const gone = fresh ? filesIn(folder).filter((file) => !existsSync(path.join(root, file))) : [];

@@ -370,8 +370,10 @@ export function assertContactsNotSynced(dest, includeContacts, machine = {}, all
 /** The destination must not sit inside what it backs up (it would copy itself). */
 export function assertSafeDestination(dest, dataRoot, codeRoot = CODE_ROOT) {
   const d = canonical(dest);
+  // Nothing in .callback/ is backed up. The copies that setup.mjs makes before an update are there.
+  const besides = within(d, join(canonical(codeRoot), '.callback'));
   for (const base of [dataRoot, codeRoot]) {
-    if (within(d, canonical(base))) {
+    if (!besides && within(d, canonical(base))) {
       throw new Error(`Backup folder ${dest} is inside ${base}. Choose a folder outside your Callback files.`);
     }
   }

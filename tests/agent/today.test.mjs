@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { SIGNED_OUT } from '../../agent/claude.mjs';
 import { halfDone } from '../../agent/interview.mjs';
-import { stuck, today, todayNow, whileAway } from '../../agent/today.mjs';
+import { copyDue, stuck, today, todayNow, whileAway } from '../../agent/today.mjs';
 import { avoider } from '../../agent/jobs.mjs';
 import { cannotSave } from '../../agent/work.mjs';
 
@@ -251,6 +251,22 @@ test('one booked interview has one next step: only a practice for that round is 
   assert.equal(carried([real, practice('call', 'recruiter')], null), undefined, 'that practice was for the interview they have had');
   assert.equal(carried([practice('after', 'design'), real, practice('call', 'recruiter')], null), 'after');
   assert.equal(carried([{ id: 'plan', kind: 'plan', round: 'design', date: day(3), job: { n: '1' } }, ...sessions], null), 'design', 'the round they planned for');
+});
+
+test('Today speaks of an old copy, or of none, on one day and then not for thirty days', (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'today-copy-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const said = (day, last, visit = true) => copyDue(root, day, { visit, last })?.title ?? null;
+  assert.equal(said('2026-03-31', null), null, 'nobody has begun here');
+  writeFileSync(path.join(root, 'data', 'first-meeting.json'), JSON.stringify({ at: '2026-03-01T12:00:00' }));
+  assert.equal(said('2026-03-31', null), null, 'thirty days');
+  assert.match(said('2026-04-01', null, false), /no copy/, 'the morning can look without using it up');
+  assert.match(said('2026-04-02', null), /no copy/);
+  assert.match(said('2026-04-02', null), /no copy/, 'the same day');
+  assert.deepEqual([said('2026-04-03', null), said('2026-05-01', null)], [null, null]);
+  assert.equal(said('2026-05-02', '2026-04-20T12:00:00'), null, 'the copy is new');
+  assert.equal(said('2026-05-21', '2026-04-20T12:00:00'), 'The copy of your files is 31 days old.');
 });
 
 test('when nothing can be saved Today still opens, because it is where I say so', { skip: process.platform === 'win32' || process.getuid() === 0 }, (t) => {

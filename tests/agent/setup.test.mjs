@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -318,6 +318,24 @@ test('an update takes the newest release, and never what reached main after it',
   assert.match(stdout, /Got the newest version\nthe newest release --updated\n$/);
   assert.equal(git('rev-parse', 'HEAD'), newest);
   assert.notEqual(git('rev-parse', '@{upstream}'), newest, 'main went on, and was fetched');
+});
+
+test('an update copies their files first, and without a copy it changes nothing', UNIX, (t) => {
+  const { app, release, env, setup, same } = published(t, OFFICIAL);
+  const kept = () => (existsSync(path.join(app, '.callback', 'copies')) ? readdirSync(path.join(app, '.callback', 'copies')) : []);
+  writeFileSync(path.join(env.CALLBACK_ROOT, 'cv.md'), '# CV of Tara Quill');
+  release('2.0.0');
+  const { status, stdout, stderr } = setup('--update');
+  assert.equal(status, 1);
+  assert.match(stdout, /Parts of Callback are missing\. To put them back first, run: sh .*install\.sh$/m);
+  assert.match(stderr, /I changed nothing/);
+  same();
+  assert.deepEqual(kept(), []);
+
+  cpSync(path.join(ROOT, 'node_modules', 'js-yaml'), path.join(app, 'node_modules', 'js-yaml'), { recursive: true });
+  assert.match(setup('--update').stdout, /Kept a copy of your files, in .*copies.*\n.*Got the newest version/);
+  assert.equal(kept().length, 1);
+  assert.equal(readFileSync(path.join(app, '.callback', 'copies', kept()[0], 'cv.md'), 'utf8'), '# CV of Tara Quill');
 });
 
 test('a new install is the newest release, and the same line takes the next one later', UNIX, (t) => {
