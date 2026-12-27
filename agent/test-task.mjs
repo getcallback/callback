@@ -8,7 +8,7 @@ import { briefOf } from '../web/src/lib/their-task.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { run } from './evaluate.mjs';
-import { inventedNumber, plainPauses, problems } from './grounding.mjs';
+import { inventedNumber, plainPauses, problems, within } from './grounding.mjs';
 import { loadKit, readText, saveKit, writeWhole } from './kits.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { list, shape } from './schema.mjs';
@@ -66,7 +66,7 @@ export async function planTest({ n, kit, post = '', root = getCallbackRoot(), as
   const brief = briefOf(kit);
   const about = knownOf(root);
   const facts = theirWords(about);
-  const prompt = `${kit.title} at ${whoHires(kit.company)}. ${hours === null ? 'They gave no deadline.' : `${Math.floor(hours)} hours are left.`} The engineer has ${most} minutes at most for all of it.\n\n<their_test>\n${brief}\n</their_test>\n\n<post>\n${post.slice(0, 9000)}\n</post>`;
+  const prompt = `${kit.title} at ${whoHires(kit.company)}. ${hours === null ? 'They gave no deadline.' : `${Math.floor(hours)} hours are left.`} The engineer has ${most} minutes at most for all of it.\n\n${within('their_test', brief)}\n\n<post>\n${post.slice(0, 9000)}\n</post>`;
   const plan = await ask({
     task: 'interview', schema: PLAN_SCHEMA, prompt, system: `${readFileSync(path.join(HERE, 'prompts', 'test-plan.md'), 'utf8')}\n\n<engineer>\n${about}\n</engineer>`,
     check: (made) => problems(
