@@ -285,7 +285,7 @@ export function checkFeedback(data, { answer, forbidden }) {
 }
 
 const NOT_DONE = 'they have never done this, and better words would only be found out. Set `better` to null';
-const MAKES = /\b(?:build|measure|run|time|count|collect|compare|record|set up|write|test|try|make|add|train|label|deploy)\b/i;
+const MAKES = /\b(?:build|measure|run|time|count|collect|compare|record|set up|write|test|try|make|add|train|label|deploy|lead|mentor|sit in)\b/i;
 /** Work told badly gets better words. Work never done gets something to build or measure instead. */
 const workProblem = ({ what, kind, how, better }, known) => {
   if (kind === 'told_badly') return better ? notBacked(better, known) : `"${what}" was told badly, so \`better\` must hold the words to say, from their own facts.`;

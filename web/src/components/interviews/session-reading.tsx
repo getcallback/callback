@@ -123,7 +123,7 @@ function PracticeDebriefBody({ debrief: d, before }: { debrief: PracticeDebrief;
           {d.work_on.map(({ what, how, kind, better }, i) => (
             <li key={what} className="flex items-baseline gap-3">
               <span className="text-sm tabular-nums">{i + 1}</span>
-              <div className="min-w-0 flex-1"><p className="font-semibold"><Coded text={what} /></p>{kind === "never_done" && <p className="text-sm text-quiet">If you have not done this yet, build or measure it first.</p>}<p><Coded text={how} /></p>{better && <Better title="Say it like this">{better}</Better>}</div>
+              <div className="min-w-0 flex-1"><p className="font-semibold"><Coded text={what} /></p>{kind === "never_done" && <p className="text-sm text-quiet">If you have not done this yet, do it once first.</p>}<p><Coded text={how} /></p>{better && <Better title="Say it like this">{better}</Better>}</div>
             </li>
           ))}
         </ol>

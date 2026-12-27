@@ -18,17 +18,22 @@ export const TRACKS = Object.freeze({
 });
 /** A first job: a test sent to everyone, then the basics and what they have built. */
 const FIRST_JOB = { data: ['test', 'sql', 'dsa', 'projects', 'behaviour'], frontend: ['test', 'dsa', 'build', 'projects', 'behaviour'], any: ['test', 'dsa', 'depth', 'projects', 'behaviour'] };
+/** A job that leads people: whoever they would work for comes first, and one round stays about systems. */
+const LEADING = ['manager', 'design', 'people', 'behaviour'];
+
+const LED = 'Ask what they did as the one who leads only where their history or their answers show it, and never assume it. Where nothing shows it, ask whether they have done it yet. If they have not, that is a fair answer: ask for the closest thing they have done, or what they would do.';
 
 const CODE_LISTENS = ['The approach and its cost, before the code', 'Edge cases you name yourself', 'How you find your own mistake'];
 
 /**
  * `about` and `listens` are what the app shows. `ask` tells the interviewer how to run the round.
- * `one` is a single long problem. `code` gives them an editor, and `tested` runs what they write on tests (I have no NumPy to run). `by` changes a round for a track, or for a first job (`early`).
+ * `one` is a single long problem. `code` gives them an editor, and `tested` runs what they write on tests (I have no NumPy to run). `by` changes a round for a track, or for a level, such as a first job (`early`).
  */
 export const ROUNDS = Object.freeze({
   full: { name: 'The whole interview', minutes: 40, questions: 8, about: 'A mix of everything this company is likely to ask, hardest where you are weakest.',
     listens: ['Whether your work is what the CV says it is', 'How you think when the question is new', 'Why this company, and why now'],
-    ask: 'A mix for this exact job: open with their most relevant project, then a system design question, a depth question, a behaviour question and why this company. Use the likely questions and the gaps first. With the last question, ask what they would like to know about the job.' },
+    ask: 'A mix for this exact job: open with their most relevant project, then a system design question, a depth question, a behaviour question and why this company. Use the likely questions and the gaps first. With the last question, ask what they would like to know about the job.',
+    by: { manager: { ask: `A mix for this exact job: open with the team or the work they led that is closest to it, then a system design question, two questions about leading people, a behaviour question and why this company. Use the likely questions and the gaps first. ${LED} With the last question, ask what they would like to know about the job.` } } },
   recruiter: { name: 'Recruiter call', minutes: 20, questions: 6, about: 'The first call. Someone who does not write code decides if the team should meet you, and a gap or a layoff on your CV comes up here.',
     listens: ['A gap or a layoff said calmly in a sentence, then what you do now', 'Your work, told so that someone outside it can follow', 'Clear answers on why this job, where, and from when'],
     ask: 'You are a friendly recruiter on a first call, and not technical. When the CV shows time with no work, a career break, a layoff or a short job, your first question is about that, in one neutral sentence: "I see your last job ended in March. Tell me about the time since." Take a short answer and move on, and never ask about health or family. Without any of those, open with their background in two minutes. Then why they are looking, why this company, where they want to work and how often in an office, when they could start, and what they would like to know. Ask once, late in the call, what pay they expect. Take the answer as it is and do not bargain: that has its own talk.' },
@@ -118,6 +123,9 @@ export const ROUNDS = Object.freeze({
   manager: { name: 'Hiring manager', minutes: 40, questions: 6, about: 'The person you would work for, deciding whether to spend their team\'s time on you.',
     listens: ['A reason for leaving that sounds true', 'Judgment: what you chose not to do', 'What you would do in the first 90 days'],
     ask: 'You are the hiring manager. Their background in two minutes, why they are leaving, why this company, judgment under pressure, what they would do in the first 90 days, how they work with people who disagree. Care about ownership and fit for the level. With the last question, ask what they would like to know about the job.' },
+  people: { name: 'Leading people', minutes: 45, questions: 6, about: 'How you lead: hiring, someone who struggles, a conflict, a plan that changed. They want real events, not a style.',
+    listens: ['One real event, and what you said and did in it', 'What you decided yourself, and what it did to the team', 'How you know the team does well, without guessing'],
+    ask: `You lead the managers here, and this person would run a team for you. Ask about leading people and nothing technical, a new topic every one or two questions: someone they hired or turned down, someone who struggled, a conflict in the team, a plan that changed under them, how they know that the team does well. If they answer with a policy ("I usually..."), ask for one time it happened. ${LED}` },
   behaviour: { name: 'Behaviour', minutes: 30, questions: 5, about: 'Real stories about conflict, failure and influence. They want one event, not a policy.',
     listens: ['One real event with a date and people in it', 'What you did when it went wrong', 'What you do differently now'],
     ask: 'Behaviour questions that need one real event: a failure in production, a disagreement with someone senior, changing direction, influencing people who do not report to them, a deadline that was going to be missed. If they answer with a policy ("I usually..."), ask for one time it happened.',
@@ -134,12 +142,13 @@ const LEVELS = {
   early: 'a first or second job in software: a clean, right answer to an easy or middling question is what gets hired',
   mid: 'an engineer with a few years behind them: middling questions, with real pressure on edge cases and cost',
   senior: 'a senior engineer: expect them to lead, name the trade-offs before you do, and reach the harder follow-ups',
+  manager: 'a job that leads engineers: expect judgment about people, plans and systems, and less code written by hand',
 };
 
 /** One round as this person meets it. `who` is for the interviewer. `offer`: the talk is about an offer they have. A session from before there were tracks was always an AI one. */
 export function roundFor(id, { track = 'ai', level = 'mid', offer = null } = {}) {
   const { by, ...round } = ROUNDS[id];
-  return { id, ...round, ...by?.[track], ...(level === 'early' && by?.early), ...(offer && by?.offer), who: `They are interviewing for ${LEVELS[level]}.` };
+  return { id, ...round, ...by?.[track], ...by?.[level], ...(offer && by?.offer), who: `They are interviewing for ${LEVELS[level]}.` };
 }
 
 /* Whose job is it */
@@ -153,8 +162,17 @@ const TITLES = [
 /** The kind of work a job title names, or null for a plain "Software Engineer". */
 export const trackOf = (title) => TITLES.find(([, words]) => words.test(title.toLowerCase()))?.[0] ?? null;
 
+const CRAFT = 'engineer(?:s|ing)?|software|developers?|science|scientists?|machine learning|ai|ml|sre|reliability|devops|qa|infrastructure|platform|security|data|analytics|technology';
+const NAMES_A_LEAD = /\bengineering manager\b|\b(?:head|director|vp|vice president) of\b/i;
+// A manager alone is one only of people who build: a product, project or account manager is not.
+const MAY_LEAD = new RegExp(String.raw`\b(?:head|director|vp|vice president|cto)\b|\b(?:${CRAFT}|technical|lead|(?:web|mobile|applications?) development)(?: (?:development|team))? manager\b|(?:^|[,:(|] *| [-–—] |\b(?:senior|sr\.?|group|associate) )manager\b(?!\W+(?:product|program|project|account)\b(?! engineering)).*\b(?:${CRAFT})\b`, 'i');
+const BUILDS = /\b(?:engineer|developer|scientist|architect)\b(?! (?:manager|team|experience|productivity|platform|relations))/i;
+/** Does this job lead people? In "Software Engineer, Secrets Manager" the manager is a product, and at a bank "Software Engineer, Vice President" is a grade. */
+const leadsPeople = (title) => NAMES_A_LEAD.test(title) || (MAY_LEAD.test(title) && !BUILDS.test(title));
+
 export function levelOf(title, years) {
   if (/\b(intern|graduate|fresher|trainee|junior|entry.?level|new.?grad|sde.?1|sde.?i|engineer 1)\b/i.test(title)) return 'early';
+  if (leadsPeople(title)) return 'manager';
   if (/\b(senior|sr|(?<!technical )staff|principal|lead|architect|head)\b/i.test(title)) return 'senior';
   return years < 2 ? 'early' : years >= 7 ? 'senior' : 'mid';
 }
@@ -168,6 +186,7 @@ const SAID = [
   ['design', /(?:system|architecture|high.?level|infrastructure|pipeline|ml|ai|solution|experiment|product) design|\bhld\b|design (?:round|session|interview|discussion)|architecture|threat model|case study|decomposition/],
   ['dsa', /data structure|algorithm|\bdsa\b|\bds ?(?:&|and|\/) ?algo|leet ?code|problem.?solving/], ['coding', /\bcoding\b|pair programming|(?:live|write|do|some|solve)(?: \S+){0,3} (?:code|programming)\b|\bcode (?:in|on|with|together|live)\b|programming (?:round|interview|exercise)|shared editor|refactor|coder ?pad|code ?pair|\bkarat\b|(?:integration|learning) (?:round|interview|exercise|session)|^[\s\d.):*•-]*integration[\s.:]*$/],
   ['depth', /technical (?:depth|deep|screen|interview|round|discussion)|fundamentals|domain|concepts|in-depth|ml (?:depth|theory)/], ['projects', /projects?\b|past work|walk.?through|portfolio|something you (?:have )?built|deep.?dive|your (?:own )?work/],
+  ['people', /(?:people|team) management|people leadership|(?:managing|leading) (?:people|a team|teams|engineers)/],
   ['manager', /hiring manager|experience (?:and|&) goals|\bhm\b|manager|founder|\bcto\b|head of|director|\bvp\b/], ['behaviour', /behaviou?r|googl(?:e|i)yness|life story|culture|values|bar.?raiser|leadership|\bhr\b|human resources|meeting the team|meet the team/], ['pay', /salary|compensation|offer discussion|negotiat/],
 ];
 const ONE_WITH_CODING = ['test', 'sql', 'build', 'lld', 'debug', 'dsa'];
@@ -179,8 +198,9 @@ function heard(line, track) {
     .map(({ id }) => (id === 'build' && /machine coding/.test(words) && !['frontend', 'fullstack', 'mobile'].includes(track) ? 'lld' : id));
   return found.filter((id) => {
     if (id === 'coding') return !found.some((other) => ONE_WITH_CODING.includes(other));
+    if (id === 'behaviour') return !found.includes('people');
     // "Bar raiser with a director" is one talk about behaviour. The hiring manager is another.
-    if (id === 'manager') return !found.includes('behaviour') || /hiring manager|\bhm\b/.test(words);
+    if (id === 'manager') return !found.some((other) => ['behaviour', 'people'].includes(other)) || /hiring manager|\bhm\b/.test(words);
     return id !== 'depth' || found.length === 1;
   });
 }
@@ -233,12 +253,14 @@ function expected({ track, level, india = false, away = false, told = '', post =
   const [inPost, inReports] = [roundsIn(hiringPart(post), track).map(as('post')), reports.flatMap(({ fact, source }) => roundsIn(fact, track).map(({ id }) => as('reports')({ id, said: fact, link: source })))];
   const studied = roundsIn(study.join('\n'), track).map(as('study'));
   const { rounds, india: local } = TRACKS[track];
-  const typical = [...(away ? ['recruiter'] : []), ...(level === 'early' ? FIRST_JOB[track] ?? FIRST_JOB.any : india && local ? local : rounds)].map((id) => as('typical')({ id, said: null }));
+  const typical = [...(away ? ['recruiter'] : []), ...(level === 'early' ? FIRST_JOB[track] ?? FIRST_JOB.any : level === 'manager' ? LEADING : india && local ? local : rounds)].map((id) => as('typical')({ id, said: null }));
   // What the company or its candidates said beats my guess, and one lone round is not a process.
   const base = studied.length > 1 ? studied : inPost.length > 1 ? inPost : typical;
   const known = [...inPost, ...inReports];
   const merged = base.map((round) => known.find((k) => k.id === round.id) ?? round);
   for (const extra of once(known)) if (!merged.some((round) => round.id === extra.id)) insert(merged, extra);
+  // Only the company can say that a job that leads people holds no talk about it. My guess cannot.
+  if (level === 'manager' && base !== inPost && !merged.some((round) => round.id === 'people')) insert(merged, as('typical')({ id: 'people', said: null }));
   return once([...merged.filter((round) => round.id !== 'pay'), merged.find((round) => round.id === 'pay') ?? end]);
 }
 
