@@ -26,8 +26,8 @@ const WRONG = ['closed', 'not_real', 'not_them'];
 /** What trust.mjs keeps with the job. Only one of these can be true of it. */
 const ABOUT_IT = [...WRONG, 'open', 'real'];
 /** "I have applied already" is a status and "not for me" on a company is the avoid list, so neither is kept here. */
-const JOB_KINDS = [...ABOUT_IT, 'pay', 'place', 'no'];
-const COMPANY_KINDS = ['not_real', 'not_them'];
+export const JOB_KINDS = [...ABOUT_IT, 'pay', 'place', 'no'];
+export const COMPANY_KINDS = ['not_real', 'not_them'];
 
 const fileOf = (root) => path.join(root, 'data', 'corrections.json');
 export const researchFile = (company, root) => path.join(root, 'data', 'research', companyFile(company));

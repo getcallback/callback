@@ -8,7 +8,7 @@ const WIDTH = 1000; // twice what the widest screen shows, for sharp letters
 const drawing = new Map(); // each version of a file is drawn once, however many ask
 
 /** @param {Uint8Array} pdf @returns {Promise<Buffer>} its first page, a PNG */
-async function drawPage(pdf) {
+export async function drawPage(pdf) {
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task = getDocument({ data: new Uint8Array(pdf), verbosity: 0 });
   try {

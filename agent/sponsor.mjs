@@ -197,7 +197,7 @@ export function usWords({ found, displayName, friendlinessTier, totals }, query)
 }
 
 /** The legal names a company gives in its posts and on its site, when they are not the name it goes by. */
-const legalNames = (company, reads, root) => [...new Set([...reads.map((read) => read?.legal_name), ...(loadResearch(company, root)?.legal_name ?? []).map(({ fact }) => fact)])].filter((name) => name && bare(name) !== bare(company));
+export const legalNames = (company, reads, root) => [...new Set([...reads.map((read) => read?.legal_name), ...(loadResearch(company, root)?.legal_name ?? []).map(({ fact }) => fact)])].filter((name) => name && bare(name) !== bare(company));
 
 /**
  * What the public list says about a company, or null when I could not get the list. The list comes to this computer the first

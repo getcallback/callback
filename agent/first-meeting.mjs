@@ -67,7 +67,7 @@ export async function change(edit, root = getCallbackRoot()) {
 const isSettled = (root = getCallbackRoot()) => existsSync(getProfilePath(root)) && existsSync(path.join(root, 'portals.yml'));
 
 /** A step runs in its own process, so it finishes even if the window is closed. @param {string[]} names see first-ai.mjs */
-async function startSteps(names, root = getCallbackRoot()) {
+export async function startSteps(names, root = getCallbackRoot()) {
   const pid = startApart([path.join(HERE, 'first-ai.mjs'), ...names], path.join(root, 'data', 'first-meeting.log'), { cwd: root, env: { ...process.env, CALLBACK_ROOT: root } });
   return change((m) => ({ working: { ...m.working, ...Object.fromEntries(names.map((name) => [name, { ...m.working[name], ...mark(pid) }])) }, problems: { ...m.problems, ...Object.fromEntries(names.map((name) => [name, null])) } }), root);
 }
@@ -352,7 +352,7 @@ export function viewMeeting(root = getCallbackRoot()) {
 }
 
 /** What I could not work out, on their CV or in my copy of it. One box answers all of it. */
-const doubtsOf = ({ intro, cv }) => [...(intro?.unsure ?? []).map(({ what }) => what), ...(cv?.check ?? [])];
+export const doubtsOf = ({ intro, cv }) => [...(intro?.unsure ?? []).map(({ what }) => what), ...(cv?.check ?? [])];
 
 /** What they are told when I leave their street out. */
 const withoutStreet = (m, { contact }) => (contact.location === contactFrom(m.cv.markdown).location ? null : `Your CV gives your street. I will take it out and write only “${contact.location}”, because an employer needs no more before an offer.`);
