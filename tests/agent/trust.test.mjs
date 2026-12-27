@@ -131,3 +131,14 @@ test('a post on a site that refuses software is for the person to open, whatever
   const entry = { url: 'https://in.linkedin.com/jobs/view/4000000001', state: 'read', at: NOW.toISOString(), opened: NOW.toISOString(), trust: { verdict: 'verified', reasons: [] }, read: { employer_named: true } };
   assert.deepEqual(judge(entry, { company: 'Acme', page, now: NOW }), { verdict: 'check', reasons: ["LinkedIn does not let me read it, so I cannot check it is still open. Open it yourself before you spend time on it"] });
 });
+
+test('one very long line is checked as fast as a long post, and to its end', () => {
+  const kinds = (post) => postSigns(post, { company: 'Acme' }).map(({ kind }) => kind);
+  for (const [part, times] of [['1', 8000], ['12-34 ', 2000], ['a', 40_000], ['<a ', 20_000]]) {
+    const started = process.cpuUsage(); // not the clock, which a busy computer slows down
+    assert.deepEqual(kinds(part.repeat(times)), []);
+    assert.ok(process.cpuUsage(started).user < 2e6, part);
+  }
+  assert.deepEqual(kinds(`${'x'.repeat(5000)} call 98765 43210 on WhatsApp`), ['whatsapp']);
+  assert.deepEqual(kinds(`${'1'.repeat(5000)} write to acme.jobs@gmail.com or jobs@acme-careers.com`), ['mailbox', 'mail']);
+});
