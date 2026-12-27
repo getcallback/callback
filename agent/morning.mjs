@@ -32,6 +32,7 @@ import { toLookFor } from './people.mjs';
 import { yearsOfExperience } from './person.mjs';
 import { prepareBest } from './prepare-best.mjs';
 import { openQuestions } from './questions.mjs';
+import { askNewest } from './newest.mjs';
 import { NO_LINE } from './online.mjs';
 import { KEEPS_FAILING, leftToRead } from './read-jobs.mjs';
 import { askEmployers, findEmployers, recheck } from './recheck.mjs';
@@ -210,6 +211,7 @@ async function lookOutside(root, part, { asked, step } = {}) {
     await online(asked && { forMs: 0 }); // someone is waiting for the answer
     return asked ? asked() : throughQueue({ kind: 'find', subject: 'all', label: 'Finding new jobs', input: { since: 14 } }, root);
   });
+  await part('Asking for the newest version', () => askNewest(root));
   await part('Finding logos', () => findLogos(root));
   const again = await part('Checking they are still open', () => recheck({ root, step }));
   await part('Checking whose hiring pages they are', () => askEmployers({ root, step }));

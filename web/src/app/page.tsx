@@ -40,7 +40,7 @@ async function papersFor(href: string) {
 export default async function TodayPage({ searchParams }: { searchParams: Promise<{ all?: string }> }) {
   // Someone new starts with the first meeting. There is nothing to show them here before it.
   if (readUser() === null) redirect("/start");
-  const [{ next: step, waiting, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, stuck, signed, permit }, { listWork }, { all: everything }, claude] = await Promise.all([readToday(), work(), searchParams, findClaude()]);
+  const [{ next: step, waiting, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, stuck, signed, permit, newer }, { listWork }, { all: everything }, claude] = await Promise.all([readToday(), work(), searchParams, findClaude()]);
   const none = step.href === "/start";
   const works = listWork(callbackRoot());
   const next = step.kind === "find" && none ? (works.some(isLook) ? LOOKING : NONE_YET) : step;
@@ -126,6 +126,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
             </ul>
           ) : <p className="mt-3 text-quiet">I have no strong match right now.{closest > 0 && " Some jobs come close, and each one says why it may not fit."}</p>}
         </section>}
+        {newer && <p className="text-sm text-quiet">Version {newer} of Callback is out. <Link href="/settings#update" className="link">See how to get it</Link></p>}
       </div>
     </div>
   );

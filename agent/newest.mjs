@@ -1,0 +1,28 @@
+/** Whether there is a newer version of Callback. Asked once a day, in the morning or when they ask me to look, and never while a page loads. */
+import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { localToday } from '../engine/lib/local-today.mjs';
+import { newestIn, RELEASES } from '../engine/lib/releases.mjs';
+import { readJson, writeWhole } from './kits.mjs';
+
+const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const fileOf = (root) => path.join(root, 'data', 'newest-version.json');
+
+/** Nobody is there to type a password, so git must not ask for one. */
+const askGit = async () => (await promisify(execFile)('git', ['-C', CODE_ROOT, ...RELEASES], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, timeout: 20_000, windowsHide: true })).stdout;
+
+/** Without an answer nothing is said and nothing is changed: the next morning asks again. */
+export async function askNewest(root, { ask = askGit, day = localToday() } = {}) {
+  if (readJson(fileOf(root))?.on === day) return;
+  const newest = await ask().then(newestIn, () => null);
+  if (newest) writeWhole(fileOf(root), JSON.stringify({ on: day, version: newest.version }));
+}
+
+/** The version that waits for them, or null when this one is the newest I know of. */
+export function newerVersion(root, here = JSON.parse(readFileSync(path.join(CODE_ROOT, 'package.json'), 'utf8')).version) {
+  const { version } = readJson(fileOf(root)) ?? {};
+  return version?.localeCompare(here, 'en', { numeric: true }) > 0 ? version : null;
+}

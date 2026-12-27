@@ -14,8 +14,9 @@ export const metadata: Metadata = { title: "Settings" };
 export default async function SettingsPage() {
   await connection();
   const at = new Date().toISOString();
-  const [{ schedule }, { loadBoardCheck }, signed, { copies, nextFolder, shortPath }, { installLine, TERMINAL }] = await Promise.all([
+  const [{ schedule }, { newerVersion }, { loadBoardCheck }, signed, { copies, nextFolder, shortPath }, { installLine, TERMINAL }] = await Promise.all([
     agent<{ schedule(root: string): Schedule }>("morning"),
+    agent<{ newerVersion(root: string): string | null }>("newest"),
     agent<{ loadBoardCheck(root: string): { broken: BrokenBoard[] } | null }>("watching"),
     readSigned(),
     backup(),
@@ -25,7 +26,7 @@ export default async function SettingsPage() {
   return (
     <Page title="Settings">
       <SettingsScreen search={await readPortals()} schedule={schedule(root)} signed={signed?.company ?? null} broken={(loadBoardCheck(root)?.broken ?? []).map(({ name, kind, owner }) => ({ name, kind, owner }))}
-        lines={{ update: installLine("--update"), remove: installLine("--uninstall"), place: TERMINAL }}
+        lines={{ update: installLine("--update"), remove: installLine("--uninstall"), place: TERMINAL }} newer={newerVersion(root)}
         copy={<Backup at={at} folder={folder} shown={shortPath(folder)} copies={copies()} />} />
     </Page>
   );
