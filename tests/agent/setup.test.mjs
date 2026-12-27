@@ -547,7 +547,7 @@ function whole(t) {
     ...it, put, pid,
     /** What was opened since the last time. It is opened apart, so it can take a moment. */
     async opened() {
-      for (let i = 0; i < 100 && !existsSync(opened); i += 1) await new Promise((go) => setTimeout(go, 100));
+      for (let i = 0; i < 100 && !(existsSync(opened) && readFileSync(opened, 'utf8')); i += 1) await new Promise((go) => setTimeout(go, 100));
       const said = readFileSync(opened, 'utf8').trim();
       rmSync(opened);
       return said;
@@ -592,6 +592,16 @@ test('another program on the port is never taken for Callback, by setup or by th
   const again = install();
   assert.equal(again.status, 0, again.stderr);
   assert.equal(again.port, first.port, 'its own server is not somebody else');
+  assert.equal(await opened(), `http://127.0.0.1:${first.port}`);
+
+  // After a `git pull`, the server of a version that could not say whose it is still runs.
+  const newer = readFileSync(path.join(app, 'web', 'server.mjs'), 'utf8');
+  put('web/server.mjs', "import { createServer } from 'node:http';\ncreateServer((_, answer) => answer.end('older')).listen(process.env.PORT, '127.0.0.1');");
+  assert.equal(run(process.execPath, '-e', `import('./engine/lib/computer.mjs').then(({ startServer, stopServer }) => { stopServer(); startServer(['--env', 'PORT=${first.port}']); })`).status, 0);
+  while (await page(first.port).catch(() => '') !== 'older') await new Promise((go) => setTimeout(go, 100));
+  put('web/server.mjs', newer);
+  assert.equal(await window(first.port), `http://127.0.0.1:${first.port}/`);
+  assert.equal(await page(first.port), `mine, for ${env.CALLBACK_ROOT}`);
 });
 
 const ON_A_MAC = { ...NOTHING_OPENS, skip: NOTHING_OPENS.skip || (process.platform !== 'darwin' && 'only a Mac has launchd') };

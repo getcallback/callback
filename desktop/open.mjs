@@ -13,7 +13,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { accessSync, constants, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { commandLine, installLine, OURS, PORT, SERVICE, serverPid, setupState, startServer, TERMINAL, WIN } from '../engine/lib/computer.mjs';
+import { commandLine, installLine, OURS, PORT, SERVICE, serverPid, setupState, startServer, stopServer, TERMINAL, WIN } from '../engine/lib/computer.mjs';
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { definitionPath, parseRunArgs, SERVICE as NAMES } from '../web/src/lib/web-service.mjs';
@@ -52,10 +52,13 @@ async function show(address) {
   await start(WIN ? 'explorer.exe' : 'xdg-open', address);
 }
 
-function startCallback(passed) {
+/** Ask systemd, when it is what starts this Callback at login. */
+function systemd(verb) {
   const unit = WIN ? null : definitionPath({ platform: 'linux', home: homedir(), xdgConfigHome: process.env.XDG_CONFIG_HOME });
-  if (unit && existsSync(unit) && readFileSync(unit, 'utf8').includes(SERVICE) && spawnSync('systemctl', ['--user', 'start', NAMES.systemdUnit]).status === 0) return;
-  if (!serverPid()) startServer(passed);
+  return Boolean(unit) && existsSync(unit) && readFileSync(unit, 'utf8').includes(SERVICE) && spawnSync('systemctl', ['--user', verb, NAMES.systemdUnit]).status === 0;
+}
+function startCallback(passed) {
+  if (!systemd('start') && !serverPid()) startServer(passed);
 }
 
 /** What a person sees when Callback does not come up. The window on a Mac shows it too. */
@@ -66,9 +69,15 @@ async function main() {
   validateFlags(args, ['--quiet', '--env', '--help', '-h'], 'Usage: node desktop/open.mjs [--quiet] [--env KEY=VALUE]', { valueFlags: ['--env'], requireOperand: true, rejectPositionals: true });
   const [quiet, passed] = [args.includes('--quiet'), args.filter((arg) => arg !== '--quiet')];
   const state = setupState();
-  const address = `http://127.0.0.1:${parseRunArgs(passed).PORT ?? state.port ?? PORT}/`;
+  const port = Number(parseRunArgs(passed).PORT ?? state.port ?? PORT);
+  const address = `http://127.0.0.1:${port}/`;
   const updating = Boolean(state.by) && commandLine(state.by).includes('setup.mjs'); // it starts Callback itself when it is done
   const who = () => whoAnswers(address, path.dirname(OURS));
+  // Ours from before 1.7 cannot say so, and goes on after a `git pull`. Stopped, it leaves the port to the new version. Another program does not.
+  if (!updating && port === (state.port ?? PORT) && await who() === 'other') {
+    systemd('stop');
+    stopServer();
+  }
   if (await who() !== 'ours') {
     if (!updating) startCallback(passed);
     if (quiet) return;
