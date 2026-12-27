@@ -1,4 +1,4 @@
-// web-service-ops.mjs — install, uninstall, restart and status of the dashboard as a
+// web-service-ops.mjs — install, uninstall, stop, restart and status of the dashboard as a
 // login service, on macOS (launchd) and Linux (systemd --user).
 //
 // Every OS access arrives in `ctx`, so web/tests/lib/web-service-ops.test.mjs drives
@@ -160,18 +160,37 @@ export function uninstallService(ctx) {
   }
 }
 
+/** Stop it for now, and wait until it has. The definition stays, so the next login or a restart brings it back. */
+export async function stopService(ctx) {
+  const { platform, run, sleep } = ctx;
+  if (!PLATFORMS.includes(platform)) throw unsupported(platform);
+  if (platform === "linux") {
+    run("systemctl", ["--user", "stop", SERVICE.systemdUnit]);
+    return;
+  }
+  const job = `gui/${ctx.uid}/${SERVICE.launchdLabel}`;
+  run("launchctl", ["bootout", job]);
+  // bootout can return while the job is still ending. launchd kills it after 20 seconds.
+  for (let i = 0; i < 25 && run("launchctl", ["print", job]).status === 0; i++) await sleep(1000);
+}
+
 /**
  * Restart the service, which re-runs the install and build check: this is how a
- * `git pull` reaches the running dashboard.
+ * `git pull` reaches the running dashboard. One that was stopped is started.
  */
 export function restartService(ctx) {
-  const { platform, run, out } = ctx;
+  const { platform, fs, run, out } = ctx;
   if (!PLATFORMS.includes(platform)) throw unsupported(platform);
 
-  const result =
-    platform === "darwin"
-      ? run("launchctl", ["kickstart", "-k", `gui/${ctx.uid}/${SERVICE.launchdLabel}`])
-      : run("systemctl", ["--user", "restart", SERVICE.systemdUnit]);
+  let result;
+  if (platform === "darwin") {
+    result = run("launchctl", ["kickstart", "-k", `gui/${ctx.uid}/${SERVICE.launchdLabel}`]);
+    // launchd forgets a job that was stopped, and its definition brings it back.
+    const file = definitionPath({ platform, home: ctx.home });
+    if (result.status !== 0 && fs.existsSync(file)) result = run("launchctl", ["bootstrap", `gui/${ctx.uid}`, file]);
+  } else {
+    result = run("systemctl", ["--user", "restart", SERVICE.systemdUnit]);
+  }
   if (result.status !== 0) throw new Error(`restart failed (is the service installed?): ${describe(result)}`);
   out("Restarted. If the code changed since the last start, it is rebuilding first.");
 }

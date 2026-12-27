@@ -15,6 +15,7 @@ import os from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { planNextRun } from "./src/lib/bind-host.mjs";
+import { markOf } from "./src/lib/whose.mjs";
 
 const requireHere = createRequire(import.meta.url);
 
@@ -103,7 +104,7 @@ const webDir = dirname(fileURLToPath(import.meta.url));
 
 const result = spawnSync(process.execPath, [nextEntry, ...plan.argv], {
   cwd: webDir,
-  env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" },
+  env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", CALLBACK_FOLDER_MARK: markOf(dirname(webDir)) }, // src/proxy.ts sends the mark
   stdio: "inherit",
 });
 

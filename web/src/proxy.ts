@@ -5,6 +5,7 @@ import {
   parseAllowedHosts,
   parseAllowedOrigins,
 } from "@/lib/origin-guard.mjs";
+import { FOLDER_HEADER } from "@/lib/whose.mjs";
 
 // Single choke point over everything the dashboard serves. Every request is
 // gated on the same-origin + loopback guard before it can reach a route handler
@@ -31,7 +32,10 @@ export function proxy(req: NextRequest) {
   if (!decision.ok) {
     return NextResponse.json({ error: decision.reason }, { status: decision.status });
   }
-  return NextResponse.next();
+  // Only what passed the guard learns which copy of Callback this is.
+  const answer = NextResponse.next();
+  if (process.env.CALLBACK_FOLDER_MARK) answer.headers.set(FOLDER_HEADER, process.env.CALLBACK_FOLDER_MARK);
+  return answer;
 }
 
 // Everything except build assets. Scoping this to /api left every page route

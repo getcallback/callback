@@ -27,6 +27,7 @@ import { nodeFloor } from './engine/lib/node-floor.mjs';
 import { newestIn, RELEASES } from './engine/lib/releases.mjs';
 import { renameSyncWithRetry } from './engine/lib/rename-retry.mjs';
 import { carriedEnv, runArgs } from './web/src/lib/web-service.mjs';
+import { whoAnswers } from './web/src/lib/whose.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LOG = path.join(OURS, 'setup.log');
@@ -130,10 +131,12 @@ const running = () => serverPid() ?? (runs(state.pid, SERVICE) ? state.pid : nul
 /** Another run of this script that is taking things apart, or putting them together. */
 const busy = () => runs(state.by, path.basename(SELF));
 
-async function stopRunning() {
+/** `atLogin`: the one that starts at login is ours, and has to stop too. */
+async function stopRunning(atLogin = false) {
   const pid = running();
   stopServer(pid);
-  for (let i = 0; pid && i < 50 && await taken(state.port); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  if (atLogin) service('stop');
+  for (let i = 0; (pid || atLogin) && i < 50 && await taken(state.port ?? PORT); i++) await new Promise((resolve) => setTimeout(resolve, 100));
 }
 
 /** Whether something already answers on this port, on either kind of localhost. */
@@ -147,9 +150,8 @@ export function taken(port) {
 
 const startHere = () => startServer([], { ...env, PORT: String(state.port) });
 
-async function choosePort(isUp) {
+async function choosePort() {
   const wanted = Number(process.env.PORT || state.port || PORT);
-  if (isUp && wanted === state.port) return wanted;
   if (process.env.PORT && await taken(wanted)) throw new Stop(`Something else is using port ${wanted}. Choose another: PORT=${wanted + 1} ${AGAIN}`);
   let port = wanted;
   while (await taken(port)) port++;
@@ -384,7 +386,7 @@ async function install() {
   if (claudeNote) notes.push(claudeNote);
 
   let login = atLogin();
-  const wasUp = login === 'ours' || running();
+  const leave = dry && login === 'ours'; // a dry run leaves the service as it is, and its port with it
   if (login === 'other') notes.push(`Another copy of Callback already starts when you log in, so I left that as it is.`);
   const app = appFile;
   let wantsApp = Boolean(app && state.app);
@@ -409,34 +411,31 @@ async function install() {
   if (dry) say('  Would download the Chromium browser that draws PDFs, unless it is there already');
   else await canDraw().catch(getLibraries).catch(() => notes.push(`Callback cannot make PDFs yet, because the browser that draws them does not start. Run: ${short(process.execPath)} ${short(PLAYWRIGHT)} ${MAC ? 'install' : 'install-deps'} chromium`));
 
-  const port = await choosePort(wasUp);
-  env.PORT = String(port);
-  await stopRunning();
-  remember({ pid: null, by: null }); // the new version is whole
-
-  if (wantsApp && dry) say(`  Would put a Callback app at ${short(app)}`);
-  else if (wantsApp) {
-    const make = MAC ? step(['Making the Mac app', 'Made the Mac app'], 'about a minute', process.execPath, [path.join(HERE, 'desktop', 'build.mjs'), '--port', env.PORT])
-      : (async () => { makeApp(runArgs('', carriedEnv(env)).slice(2)); say('  ✓ Made the app'); })();
-    await make.then(() => remember({ app }), (err) => {
-      wantsApp = false;
-      if (!(err instanceof Stop)) appendFileSync(LOG, `\n${err.stack}\n`);
-      notes.push(`I could not make the app. Callback works the same in your browser. The reason is at the end of ${short(LOG)}.`);
-    });
+  const { port: hadPort = PORT, app: hadApp } = state;
+  const isService = login === 'ours' && !dry;
+  if (!leave) await stopRunning(isService); // so who still answers on its port is somebody else
+  let port = hadPort;
+  try {
+    if (!leave) port = await choosePort();
+    remember({ pid: null, by: null }); // the new version is whole
+  } catch (err) {
+    if (isService) service('restart');
+    throw err;
   }
+  env.PORT = String(port);
+  if (state.port && port !== hadPort && !process.env.PORT) notes.push('Another program uses the address Callback had, so Callback has a new one.');
 
   if (login === 'ours' && dry) say(service('install', '--dry-run').status === 0 ? '  Would start Callback when you log in' : `  Could not start Callback when you log in. The reason is at the end of ${short(LOG)}.`);
   else if (login === 'ours' && service('install').status !== 0) {
     login = 'none';
     notes.push(`I could not make Callback start when you log in. The reason is at the end of ${short(LOG)}.`);
   }
-  remember({ port }); // from here on the questions count as answered
-  if (login !== 'ours' || dry) startHere();
+  // From here on the questions count as answered. The app is remembered before it is made, so one that was cut off is made next time.
+  remember({ port, ...(wantsApp && !dry && { app }) });
+  if (!leave && (login !== 'ours' || dry)) startHere();
 
   const address = `http://127.0.0.1:${port}`; // not localhost, where another program could answer on the other kind of address
-  for (let tries = 0; ; tries++) {
-    const answer = await fetch(address, { redirect: 'manual' }).catch(() => null);
-    if (answer && answer.status < 500) break;
+  for (let tries = 0; !leave && await whoAnswers(address, HERE) !== 'ours'; tries++) {
     if (cut || tries === 60) throw new Stop(cut ? 'Stopped.' : `Callback is built but it did not start. ${whatToDo('', undefined, short(path.join(login === 'ours' && !dry ? path.join(HERE, 'data', 'web-service.log') : path.join(OURS, 'server.log'))))}`);
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
@@ -444,6 +443,19 @@ async function install() {
   remember({ before: null, spent: true });
   dropKept();
   if (before) bringAlong(before);
+
+  // Only now: the window accepts this version, and not the one before it, which would be back if this one had not started.
+  if (wantsApp && dry) say(`  Would put a Callback app at ${short(app)}`);
+  else if (wantsApp) {
+    const make = MAC ? step(['Making the Mac app', 'Made the Mac app'], 'about a minute', process.execPath, [path.join(HERE, 'desktop', 'build.mjs'), '--port', env.PORT])
+      : (async () => { makeApp(runArgs('', carriedEnv(env)).slice(2)); say('  ✓ Made the app'); })();
+    await make.catch((err) => {
+      wantsApp = false;
+      remember({ app: hadApp });
+      if (!(err instanceof Stop)) appendFileSync(LOG, `\n${err.stack}\n`);
+      notes.push(`I could not make the app. Callback works the same in your browser. The reason is at the end of ${short(LOG)}.`);
+    });
+  }
   if (!dry) open(address, wantsApp);
 
   say(`\nCallback is open: ${address}`);

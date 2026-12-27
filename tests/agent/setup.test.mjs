@@ -116,7 +116,8 @@ const UNIX = { timeout: 110_000, skip: process.platform === 'win32' };
 /** The public repository (`from`), somebody's copy that worked (`app`), and one newer version. The copy is as the installer made one before it took releases: cut off at a change that reached main after the newest release. npm has no internet, and nothing here can reach a real installer. */
 function published(t, address) {
   const base = mkdtempSync(path.join(tmpdir(), 'callback-update-'));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const ends = [];
+  t.after(() => { for (const end of ends) end(); rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   const [from, app, home, bin, mine] = ['from', 'app', 'home', 'bin', 'mine'].map((name) => path.join(base, name));
   for (const dir of [home, bin, mine]) mkdirSync(dir);
   const standIn = (name, does) => writeFileSync(path.join(bin, name), `#!/bin/sh\n${does}\n`, { mode: 0o755 });
@@ -155,6 +156,8 @@ function published(t, address) {
   const run = (command, ...args) => spawnSync(command, args, { cwd: app, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   return {
     from, app, worked, change, release, run, env, standIn,
+    /** Ends what the test started, before its folder goes. */
+    atEnd: (does) => ends.push(does),
     git: (...args) => git(app, ...args),
     /** Git in any other folder, such as the public repository. */
     gitIn: git,
@@ -520,4 +523,92 @@ test('what a person added to a folder that moved goes along, and nothing of thei
   assert.deepEqual(['lib', 'fonts', 'providers/quill-jobs.mjs'].filter((name) => existsSync(path.join(app, name))), []);
   assert.equal(at('providers/_http.mjs'), 'mine', 'one with the name of a file of ours stays');
   assert.notEqual(at('engine/providers/_http.mjs'), 'mine');
+});
+
+// These run a whole install, with an app of a few lines in place of the real one. What opens a page is a stand-in too, and they are skipped where the real one is beside Node, because setup looks there first.
+const NOTHING_OPENS = { ...UNIX, skip: UNIX.skip || (['open', 'xdg-open', 'claude'].some((name) => existsSync(path.join(path.dirname(process.execPath), name))) && 'a program that would really open something is beside Node') };
+/** A copy that can be installed without the internet. Its server is ended with the test. */
+function whole(t) {
+  const it = published(t, OFFICIAL);
+  const put = (name, text) => { mkdirSync(path.dirname(path.join(it.app, name)), { recursive: true }); writeFileSync(path.join(it.app, name), text); };
+  const nothing = (name, more = {}) => {
+    put(`${name}package.json`, JSON.stringify({ name: 'callback', version: '1.0.0', type: 'module', ...more }));
+    put(`${name}package-lock.json`, JSON.stringify({ name: 'callback', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'callback', version: '1.0.0' } } }));
+  };
+  nothing('');
+  nothing('web/', { scripts: { build: 'node build.mjs' } });
+  put('web/build.mjs', "import { mkdirSync, writeFileSync } from 'node:fs'; mkdirSync('.next', { recursive: true }); writeFileSync('.next/BUILD_ID', 'new');");
+  put('web/server.mjs', "import { createServer } from 'node:http';\nimport { FOLDER_HEADER, markOf } from './src/lib/whose.mjs';\ncreateServer((_, answer) => { answer.setHeader(FOLDER_HEADER, markOf('..')); answer.end('mine'); }).listen(process.env.PORT, '127.0.0.1');");
+  const opened = path.join(it.app, '..', 'opened');
+  for (const name of ['open', 'xdg-open']) it.standIn(name, `echo "$*" >> '${opened}'`);
+  const pid = path.join(it.app, '.callback', 'web.pid');
+  it.atEnd(() => { try { process.kill(-Number(readFileSync(pid, 'utf8')), 'SIGKILL'); } catch { /* it had ended */ } });
+  return {
+    ...it, put, pid,
+    /** What was opened since the last time. It is opened apart, so it can take a moment. */
+    async opened() {
+      for (let i = 0; i < 100 && !existsSync(opened); i += 1) await new Promise((go) => setTimeout(go, 100));
+      const said = readFileSync(opened, 'utf8').trim();
+      rmSync(opened);
+      return said;
+    },
+    state: () => JSON.parse(readFileSync(path.join(it.app, '.callback', 'setup.json'), 'utf8')),
+    /** What setup printed at the end, and the port it named. */
+    install(...flags) {
+      const { status, stdout, stderr } = it.setup(...flags);
+      return { status, stdout, stderr, port: Number(stdout.match(/Callback is open: http:\/\/127\.0\.0\.1:(\d+)$/m)?.[1]) };
+    },
+  };
+}
+/** Another program, with a page of its own. @returns its port */
+async function somebodyElse(t) {
+  const other = spawn(process.execPath, ['-e', "require('node:http').createServer((_, answer) => answer.end('not yours')).listen(0, '127.0.0.1', function () { console.log(this.address().port); })"], { stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => other.kill('SIGKILL'));
+  return Number(await new Promise((go) => other.stdout.once('data', go)));
+}
+const page = async (port) => (await fetch(`http://127.0.0.1:${port}`)).text();
+
+test('another program on the port is never taken for Callback, by setup or by the window', NOTHING_OPENS, async (t) => {
+  const { app, put, pid, run, install, opened, state } = whole(t);
+  const taken = await somebodyElse(t);
+  // As after a restart: the other program was first, and ours tries again and again to get its port.
+  const ours = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)', path.join(app, 'web', 'scripts', 'web-service.mjs')], { detached: true, stdio: 'ignore' });
+  t.after(() => ours.kill('SIGKILL'));
+  put('.callback/setup.json', JSON.stringify({ port: taken }));
+  writeFileSync(pid, String(ours.pid));
+  cpSync(path.join(ROOT, 'desktop'), path.join(app, 'desktop'), { recursive: true });
+  const window = async (port) => { const { status, stderr } = run(process.execPath, 'desktop/open.mjs', '--env', `PORT=${port}`); assert.equal(status, 0, stderr); return opened(); };
+  assert.match(await window(taken), /\.callback\/stopped\.html$/, 'the window shows the line that repairs it');
+  assert.match(readFileSync(path.join(app, '.callback', 'stopped.html'), 'utf8'), /<code>sh .*install\.sh<\/code>/);
+
+  const first = install();
+  assert.equal(first.status, 0, first.stderr);
+  assert.notEqual(first.port, taken);
+  assert.match(first.stdout, /Another program uses the address Callback had/);
+  assert.deepEqual([await page(first.port), await page(taken), state().port], ['mine', 'not yours', first.port]);
+  assert.equal(await opened(), `http://127.0.0.1:${first.port}`);
+  assert.equal(await window(first.port), `http://127.0.0.1:${first.port}/`);
+
+  const again = install();
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(again.port, first.port, 'its own server is not somebody else');
+});
+
+const ON_A_MAC = { ...NOTHING_OPENS, skip: NOTHING_OPENS.skip || (process.platform !== 'darwin' && 'only a Mac has launchd') };
+/** launchd, as far as Callback asks it: `loaded` is there while the service runs, and says which one. */
+function launchd({ app, standIn, run }) {
+  const loaded = path.join(app, '..', 'loaded');
+  standIn('launchctl', `case $1 in\nprint) cat '${loaded}' 2> /dev/null || exit 113 ;;\nbootout) rm '${loaded}' ;;\nbootstrap) cp "$3" '${loaded}' ;;\nkickstart) [ -e '${loaded}' ] || exit 113 ;;\nesac`);
+  assert.equal(run(process.execPath, 'web/scripts/web-service.mjs', 'install').status, 0);
+  return loaded;
+}
+
+test('a service that was stopped to look at its port runs again when setup cannot go on', ON_A_MAC, async (t) => {
+  const it = whole(t);
+  const loaded = launchd(it);
+  it.env.PORT = String(await somebodyElse(t));
+  const { status, stderr } = it.install();
+  assert.equal(status, 1);
+  assert.match(stderr, /Something else is using port \d+\. Choose another/);
+  assert.ok(existsSync(loaded));
 });

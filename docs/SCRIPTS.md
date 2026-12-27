@@ -12,7 +12,7 @@ The app and the agent start these by name, and you can run them yourself. `node 
 | `node setup.mjs --update` | Gets the newest version, installs what it needs and starts it again. `docs/DATA_CONTRACT.md` says what it leaves alone |
 | `node agent/demo.mjs <folder>` | Fills a new folder with a made-up person and their search |
 | `node engine/backup.mjs --dest <folder>` | Copies your files to a folder, or to a cloud drive with `--provider`. Other people's contact details only with `--include-contacts` |
-| `node web/scripts/web-service.mjs status` | The service that starts the app when you log in: also `install`, `restart` and `uninstall` |
+| `node web/scripts/web-service.mjs status` | The service that starts the app when you log in: also `install`, `stop`, `restart` and `uninstall` |
 | `node agent/morning.mjs install` | Searches every morning at seven, on a Mac, on Windows or on Linux with systemd. `uninstall` stops it |
 
 ## Finding jobs

@@ -7,6 +7,7 @@ import {
   installService,
   restartService,
   serviceStatus,
+  stopService,
   uninstallService,
 } from "../../src/lib/web-service-ops.mjs";
 
@@ -232,6 +233,24 @@ test("restart kickstarts launchd and restarts systemd", async () => {
   await withSandbox("linux", {}, async (sb) => {
     restartService(sb.ctx);
     assert.deepEqual(sb.calls, ["systemctl --user restart callback-web.service"]);
+  });
+});
+
+test("stop waits until launchd let go of the job, keeps the definition, and restart brings it back", async () => {
+  const [there, gone] = [ok, { status: 113, stdout: "", stderr: "Could not find service" }];
+  await withSandbox("darwin", { results: { "launchctl print": [there, there, gone], "launchctl kickstart": [gone] } }, async (sb) => {
+    const { file } = await installService(sb.ctx);
+    sb.calls.length = 0;
+    await stopService(sb.ctx);
+    assert.deepEqual(sb.calls, ["bootout", "print", "print", "print"].map((verb) => `launchctl ${verb} gui/501/app.callback.web`));
+    assert.deepEqual(sb.sleeps, [1000, 1000]);
+    assert.ok(fs.existsSync(file));
+    restartService(sb.ctx);
+    assert.equal(sb.calls.at(-1), `launchctl bootstrap gui/501 ${file}`);
+  });
+  await withSandbox("linux", {}, async (sb) => {
+    await stopService(sb.ctx);
+    assert.deepEqual(sb.calls, ["systemctl --user stop callback-web.service"]);
   });
 });
 

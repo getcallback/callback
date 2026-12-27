@@ -17,10 +17,10 @@ import { commandLine, installLine, OURS, PORT, SERVICE, serverPid, setupState, s
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { definitionPath, parseRunArgs, SERVICE as NAMES } from '../web/src/lib/web-service.mjs';
+import { whoAnswers } from '../web/src/lib/whose.mjs';
 
 const CHROMIUM = /(?:^|[\\/.])(?:google-chrome|chrome|chromium|msedge|microsoft[-.]edge|brave|vivaldi)[^\\/]*$/i;
 
-const answers = (address) => fetch(address, { method: 'HEAD', redirect: 'manual' }).then(({ status }) => status < 500, () => false);
 const run = (command, ...args) => { const { status, stdout } = spawnSync(command, args, { encoding: 'utf8', windowsHide: true }); return status === 0 ? stdout : ''; };
 
 /** The program behind `reg query`, whose answer looks like: (Default)  REG_SZ  "C:\\Program Files\\x.exe" --single-argument %1 */
@@ -58,6 +58,9 @@ function startCallback(passed) {
   if (!serverPid()) startServer(passed);
 }
 
+/** What a person sees when Callback does not come up. The window on a Mac shows it too. */
+export const stoppedPage = () => `<!doctype html><meta charset="utf-8"><title>Callback</title><style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui;max-width:34rem;margin:20vh auto;padding:0 1rem}code{user-select:all;overflow-wrap:anywhere}</style><h1>Callback did not start</h1><p>Your files are safe. Paste this line into ${TERMINAL}. It finds out what is wrong and repairs it:</p><p><code>${installLine().replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</code></p>`;
+
 async function main() {
   const args = process.argv.slice(2);
   validateFlags(args, ['--quiet', '--env', '--help', '-h'], 'Usage: node desktop/open.mjs [--quiet] [--env KEY=VALUE]', { valueFlags: ['--env'], requireOperand: true, rejectPositionals: true });
@@ -65,13 +68,16 @@ async function main() {
   const state = setupState();
   const address = `http://127.0.0.1:${parseRunArgs(passed).PORT ?? state.port ?? PORT}/`;
   const updating = Boolean(state.by) && commandLine(state.by).includes('setup.mjs'); // it starts Callback itself when it is done
-  if (!await answers(address)) {
+  const who = () => whoAnswers(address, path.dirname(OURS));
+  if (await who() !== 'ours') {
     if (!updating) startCallback(passed);
     if (quiet) return;
-    for (const until = Date.now() + (updating ? 15 : 3) * 60_000; !await answers(address);) {
-      if (Date.now() > until) {
+    for (const until = Date.now() + (updating ? 15 : 3) * 60_000; ;) {
+      const now = await who();
+      if (now === 'ours') break;
+      if (Date.now() > until || (now === 'other' && !updating)) { // setup gives Callback another port when somebody else has this one
         const page = path.join(OURS, 'stopped.html');
-        writeFileSync(page, `<!doctype html><meta charset="utf-8"><title>Callback</title><style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui;max-width:34rem;margin:20vh auto;padding:0 1rem}code{user-select:all;overflow-wrap:anywhere}</style><h1>Callback did not start</h1><p>Your files are safe. Paste this line into ${TERMINAL}. It finds out what is wrong and repairs it:</p><p><code>${installLine().replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</code></p>`);
+        writeFileSync(page, stoppedPage());
         return void await start(WIN ? 'explorer.exe' : 'xdg-open', page);
       }
       await new Promise((resolve) => setTimeout(resolve, 300));
