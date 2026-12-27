@@ -90,7 +90,10 @@ export function NextPart({ application, kit, people, practice, planned }: { appl
   const meeting = coming && day === today();
   const later = coming && application.test?.later; // they meet before the test is due
   const thanks = test && now?.purpose === "thank_you" && !application.owes;
-  const words = now && (draft?.purpose === now.purpose && draft.by === now.by ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={!meeting && !(thanks && application.test!.soon)} /> : <Write key={now.purpose} n={n} company={company} purpose={now.purpose} first={toWhom(kit, now.purpose, application.sent.length)} people={people} />);
+  // As on Today and in the list: a test can go before a note that can wait an hour.
+  const testFirst = application.next === "Do their test";
+  const main = !meeting && !testFirst;
+  const words = now && (draft?.purpose === now.purpose && draft.by === now.by ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={main} /> : <Write key={now.purpose} n={n} company={company} purpose={now.purpose} first={toWhom(kit, now.purpose, application.sent.length)} people={people} main={main} />);
   const reading = useWorkItem("reply", n);
   // I write the reply right after I have read their message.
   const writing = /^(queued|running)$/.test(reading?.status ?? "");
@@ -100,7 +103,8 @@ export function NextPart({ application, kit, people, practice, planned }: { appl
         : !writing && <Write n={n} company={company} purpose="reply" people={people} received={kit?.replies?.find((reply) => reply.kept && reply.answer)?.text} main={!meeting} />}
     </Band>
   );
-  const first = answer || (early && now && (coming || test) && <Band title={WRITE.sooner(company)} why={now.why}>{words}</Band>);
+  const ask = early && now && (coming || test) && <Band title={WRITE.sooner(company)} why={now.why}>{words}</Band>;
+  const first = answer || (!testFirst && ask);
   const went = !coming && day && day <= today() ? day : application.met?.on;
   const named = status === "Interview" && !coming && <NextDay n={n} />;
   // Before the note to them, because what they promised goes into it. And after it, because the day they promised to write by is only asked there.
@@ -119,7 +123,7 @@ export function NextPart({ application, kit, people, practice, planned }: { appl
       {!meeting && first}
       {later && comes}
       {thanks && !application.test!.soon && note}
-      {kit && test ? <TestPart application={application} kit={kit} test={test} main={!first && !later && !(thanks && !application.test!.soon)} beside={(!later && comes) || (thanks && application.test!.soon && note)} />
+      {kit && test ? <TestPart application={application} kit={kit} test={test} main={!first && !later && !(thanks && !application.test!.soon)} beside={(!first && ask && <>{ask}{comes}</>) || (!later && comes) || (thanks && application.test!.soon && note)} />
         : coming ? comes
         : pasteAt(application, kit, today()) === "top" ? <Band title={application.test ? `${company} sent you a test.` : `${company} wrote back.`} why={application.test ? "Paste what they sent. I will find the deadline and plan it with you." : "Paste it here and I will tell you what it means and write your reply."}><PasteReply n={n} company={company} main /></Band>
         : answer ? null

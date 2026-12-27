@@ -28,7 +28,8 @@ export async function addTest(n, test, root = getCallbackRoot()) {
   const { company, test: before } = loadKit(n, root);
   const same = test.what.replace(/\s+/g, ' ').trim().slice(0, 160);
   // The log knows a test by its words, so a second one in the same words would count as sent in already.
-  const subject = (before && !before.sent && before.subject) || (before?.subject?.startsWith(same) ? `${same} (${localToday()})` : same);
+  const wentIn = parseAssessments(readText(path.join(root, 'data', 'assessments.tsv'))).rows.some((row) => row.submittedAt && Number(row.reportNum) === Number(n) && row.subject.toLowerCase().startsWith(same.toLowerCase()));
+  const subject = (before && !before.sent && before.subject) || (wentIn ? `${same} (${localToday()})` : same);
   await log(root, 'add', '--kind', 'take-home', '--company', company, '--platform', 'From the company', '--subject', subject, '--report', String(Number(n)),
     ...(test.starts ? ['--deadline', test.starts] : []), ...(test.hand_in ? ['--deliverable', test.hand_in] : []));
   return saveKit(n, { test: { ...test, subject, plan: null, sent: null } }, root);

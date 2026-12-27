@@ -74,8 +74,8 @@ export const lapsed = ({ due, message }, today) => Boolean(due) && !FIRST.test(m
 export const stillAhead = ({ status, message, interview_on: on, off = false }, today) => (/^interview$/i.test(status) || (/^assessment$/i.test(status) && on >= today)) && !off && (!message || (message.purpose === 'sooner' && !(on < today)));
 /** Of a test and a talk with one company, the one whose day is nearest comes first, and on the day of the talk the talk does. */
 const talkFirst = ({ on: due, hours_left: left }, day, today) => day === today || !due || due >= day || left < 0;
-/** Under an interview their test still counts while there is time for it, and until they meet. One that was due before the last invitation came is behind them. */
-const besideTalk = ({ hoursLeft: left, deadline }, kit, today) => left > 0 || (!(kit.interview_on < today) && (left === null || localToday(new Date(deadline)) >= localToday(new Date(invitations(kit)[0]?.at ?? deadline))));
+/** Under an interview their test still counts while there is time for it, and until they meet. Without a last day it counts for two weeks more. One that was due before the last invitation came is behind them. */
+const besideTalk = ({ hoursLeft: left, deadline }, kit, today) => left > 0 || (left === null ? !(daysFrom(kit.interview_on, today) > LAPSES_AFTER) : !(kit.interview_on < today) && localToday(new Date(deadline)) >= localToday(new Date(invitations(kit)[0]?.at ?? deadline)));
 /** Whose turn it is, most pressing first: their own words, a test with hours left, a talk, a reply, any test, a note. The rest can wait. */
 const turn = ({ wrote, owes, test, stage, yours, due, message, ahead }) => (wrote ? 0 : test?.soon && !test.later ? 1 : test && ahead ? 2 : test ? (owes ? 3 : 4) : due ? (owes || FIRST.test(message.purpose) ? 3 : 5) : stage === 'interview' && yours ? 2 : owes ? 3 : 6);
 
@@ -244,8 +244,9 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
     const wrote = Boolean(kit?.replies?.[0] && !kit.replies[0].kept);
     const newest = kit?.messages?.[0];
     const { sent, word, asked: request, draft, owes: waiting } = standing(kit, entry);
-    // An answer from before the interview has nothing left to settle once it is over.
-    const owes = waiting && !scam && !signed_with && !kit.out_since && MOVING.test(row.status) && !(been && beforeTalk(kit, (request ?? word ?? draft).at));
+    // An answer from before an interview has nothing left to settle once it is over, whatever comes after it.
+    const about = request ?? word ?? draft;
+    const owes = waiting && !scam && !signed_with && !kit.out_since && MOVING.test(row.status) && !(!isBooked(kit, today) && beforeTalk(kit, about.at)) && !(kit.met && (about.interview?.on === kit.met.on || localToday(new Date(about.kept ?? about.at)) < kit.met.on));
     const wants = owes ? { purpose: 'reply' } : planned;
     const drafted = Boolean(draft) && draft.purpose === wants?.purpose && draft.by === wants.by; // a note that names a day they no longer have is written again
     const offer = read(kit);

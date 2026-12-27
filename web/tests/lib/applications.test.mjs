@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { GIVE_THEM } from "../../../agent/network.mjs";
 import { plus } from "../../../agent/timeline.mjs";
@@ -145,4 +146,10 @@ test("the company and the job come from the mail when it names them, and stay em
 
 test("an employer without a name is called the company, and a question keeps its mark", () => {
   assert.deepEqual(["? said no.", "What ? wrote", "It is not from ?", "Did ? write to you?", "Do you want to apply to ??", "Do you want Kite?"].map(unnamed), ["The company said no.", "What the company wrote", "It is not from the company", "Did the company write to you?", "Do you want to apply to the company?", "Do you want Kite?"]);
+});
+
+test("beside a test or a talk, every note says whether its button is the green one", () => {
+  const notes = readFileSync(new URL("../../src/components/applications/next-part.tsx", import.meta.url), "utf8").match(/<(?:Send|Write) .*?\/>/g);
+  assert.equal(notes.length, 4);
+  for (const note of notes) assert.match(note, / main=\{/, note);
 });
