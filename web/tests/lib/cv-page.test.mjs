@@ -37,7 +37,7 @@ test("the page in the editor is the page that prints", (t) => {
     writeFileSync(path.join(dir, "cv.json"), JSON.stringify(cv));
     execFileSync(process.execPath, [path.join(ROOT, "engine/build-cv-html.mjs"), path.join(dir, "cv.json"), path.join(dir, "cv.html"), path.join(ROOT, "templates/one-page/cv-template.one-page.html")], { stdio: "pipe" });
     const printed = normalizeTextForATS(readFileSync(path.join(dir, "cv.html"), "utf8")).html;
-    const body = printed.slice(printed.indexOf("<body>") + 6, printed.indexOf("</body>")).replace(/<!--[\s\S]*?-->/g, "");
+    const body = printed.slice(printed.indexOf("<body>") + 6, printed.indexOf("</body>")).split(/<!--[\s\S]*?-->/).join("");
     const ours = paperHtml(cv)
       .replace(/<span data-path="skills\.\d+\.category">(.*?)<\/span>:<\/span>/g, "$1:</span>").replace(/<span data-path="skills\.\d+\.items">(.*?)<\/span><\/div>/g, "$1</div>")
       .replace(/ data-(?:path|item|fact)="[^"]*"/g, "");
