@@ -1,6 +1,9 @@
-import type { Look, Question } from "./types";
+import type { Look, Question, Stopped } from "./types";
 
 export const some = (n: number, one: string, more: string) => `${n.toLocaleString("en-IN")} ${n === 1 ? one : more}`;
+
+/** What stays of the work that stopped. Nothing, when the reason I stopped says it already. */
+export const kept = (what: string, { message, final }: Stopped) => (/ is saved\b/.test(message) ? null : `${what} is saved${final ? "" : ", and I go on from there"}.`);
 
 /** When nothing has moved for a while, that is said too, and it is all I can say. */
 const waiting = ({ quiet }: Look) => {

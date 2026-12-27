@@ -339,11 +339,13 @@ export function viewMeeting(root = getCallbackRoot()) {
     return { ...q, answered: Boolean(answer) || q.known, at: answer?.at ?? null, picked: [], said: '', ...known, ...(answer && { picked: ticksOf(answer), said: answer.said }), words: rowWords(m, q.id, facts), pending: Boolean(working[`answer:${q.id}`]), problem: problems[`answer:${q.id}`]?.message ?? null, limit: Boolean(problems[`answer:${q.id}`]?.limit), final: Boolean(problems[`answer:${q.id}`]?.final) };
   });
   const open = questions.some((q) => !q.answered);
-  const moment = m.done ? 'job' : !m.cv || !m.intro ? 'reading' : !m.agreed ? 'introduction' : open ? 'talk' : 'plan';
+  const reading = COPY.some((step) => working[step]);
+  // Both parts can be there a moment before the step that wrote them ends. Until they have said something, that is still the first reading.
+  const moment = m.done ? 'job' : !m.cv || !m.intro || (!m.agreed && reading && !m.fixes.length) ? 'reading' : !m.agreed ? 'introduction' : open ? 'talk' : 'plan';
   const missing = [!facts.contact.full_name && 'name', !/^\S+@\S+\.\S+$/.test(facts.contact.email) && 'email', !facts.country && 'country', facts.years === null && 'years'].filter(Boolean);
   return {
     moment, first: m.first, file: m.file, count: m.words, copied: Boolean(m.cv), introduced: Boolean(m.intro),
-    reading: COPY.some((step) => working[step]), problem: COPY.map((step) => problems[step]).find(Boolean) ?? null,
+    reading, problem: COPY.map((step) => problems[step]).find(Boolean) ?? null,
     cv: m.cv && { markdown: m.cv.markdown, street: withoutStreet(m, facts) }, intro: m.intro && { text: m.intro.text, proof: m.intro.proof, unsure: doubtsOf(m) }, questions,
     facts: { contact: facts.contact, country: facts.country, years: facts.years, doctorate: facts.doctorate, current: facts.current }, missing,
   };

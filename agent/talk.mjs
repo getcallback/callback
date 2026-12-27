@@ -16,7 +16,7 @@ import { plain } from './cv-text.mjs';
 import { firstCv, DOUBTS_SELF, proposeFromAnswers, readGaps, rolesOf } from './grow.mjs';
 import { flat, inventedNumber } from './grounding.mjs';
 import { readJson, readText } from './kits.mjs';
-import { answerQuestion, changeAsked, isOpen, loadAsked, refused, slug, takeBack } from './questions.mjs';
+import { answerQuestion, changeAsked, isOpen, loadAsked, slug, takeBack } from './questions.mjs';
 import { addFound, loadFound } from './found.mjs';
 import { loadStories } from './interview.mjs';
 import { list, shape } from './schema.mjs';
@@ -168,12 +168,6 @@ export async function answerTalk(id, { words = '' } = {}, root = getCallbackRoot
   clearTimeout(timer);
 }
 
-/** "Not now", said to the talk. The offer on Today rests for a good while (`ten` in questions.mjs). */
-export const notNow = (root = getCallbackRoot()) => changeAsked(root, (state) => {
-  const id = `ten:said-${Object.keys(state).filter((key) => key.startsWith('ten:said-')).length}`;
-  state[id] = { shown: localToday(), q: { kind: 'ten', id, what: 'Do you have ten minutes to tell me about your work?', choices: [], to: {} }, answer: { value: 'no', say: 'Not now', words: '', at: new Date().toISOString() }, undo: {} };
-});
-
 /* The lines */
 
 /** What they told me that no line was proposed from yet. */
@@ -229,7 +223,6 @@ export function viewTalk(root = getCallbackRoot()) {
   return {
     questions: all.filter((entry) => entry.round === round).map(show),
     planning: busy(plan), writing: busy(lines), lines: lines?.status === 'done' ? lines.result.lines : null, stories: loadFound(root).stories.length,
-    offer: all.some(isOpen) && !refused(state), later: refused(state),
     problem: stopped ? { limit: stopped.status === 'waiting', final: Boolean(stopped.final), message: stopped.error, plan: stopped === plan } : null,
   };
 }

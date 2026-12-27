@@ -36,7 +36,7 @@ export const isWork = (kind, subject) => (item) => item.kind === kind && item.su
 /** What each kind of work does, in the words the app shows. */
 export const KINDS = Object.freeze({
   look: 'Look for your first job',
-  first: 'Get your first job ready',
+  first: 'Your first application',
   morning: 'Look for new jobs',
   find: 'Find new jobs',
   read: 'Read the new jobs',

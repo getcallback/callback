@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { count, doing, progress } from "../../src/components/start/looking.ts";
+import { count, doing, kept, progress } from "../../src/components/start/looking.ts";
 
 test("the line about the first search never says I am looking once it has stopped", () => {
   const look = { stage: "search", found: 0, chosen: 0, read: 0, good: 0, best: [], boards: null, now: null, quiet: 0, preparing: [], stopped: null };
   assert.match(progress(look), /^I have started looking/);
   assert.match(progress({ ...look, stopped: { limit: false, message: "x" } }), /stopped early/);
   assert.equal(progress({ ...look, stopped: { limit: true, message: "Used up." } }), "Used up.");
+});
+
+test("when I stop, that my work is saved is said once", () => {
+  assert.equal(kept("What I found so far", { limit: false, message: "It stopped before the end. What I finished is saved, so try again." }), null);
+  assert.equal(kept("What I found so far", { limit: false, message: "Claude stopped before it finished. Try again." }), "What I found so far is saved, and I go on from there.");
+  assert.equal(kept("What I have so far", { limit: false, final: true, message: "The post is gone." }), "What I have so far is saved.");
 });
 
 test("while they answer, the first search is one calm line, and the waiting screen says what I am on", () => {

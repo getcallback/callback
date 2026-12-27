@@ -22,10 +22,6 @@ export async function POST(req: Request) {
         await t.answerTalk(String(body.id), { words: typeof body.words === "string" ? body.words.slice(0, 4000) : "" }, root);
         t.finishTalk(root);
         break;
-      case "later":
-        t.notNow(root);
-        t.startLines(root);
-        break;
       case "stop":
         t.startLines(root);
         break;

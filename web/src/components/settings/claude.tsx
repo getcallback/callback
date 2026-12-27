@@ -69,7 +69,7 @@ export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: (
   if (!account.installed || old) return (
     <div className="space-y-4">
       {old ? <p>I read and write with Claude Code, and the one on this computer is too old for the models I use. Once it is updated, I continue by myself.</p>
-        : <p>I read and write with Claude Code, and it is not on this computer yet. It needs a paid Claude plan. <Price /></p>}
+        : <p>I read and write with Claude, the AI made by Anthropic. Its program, Claude Code, is not on this computer yet. I cost nothing, but Claude Code needs a paid Claude plan, which you pay to Anthropic. <Price /></p>}
       <Button disabled={installing} onClick={() => void install()}>{`${old ? installing ? "Updating" : "Update" : installing ? "Installing" : "Install"} Claude Code`}</Button>
       <p role="status" className="text-sm text-quiet">{installing ? `This takes about a minute.${old ? "" : " Then you sign in."}` : old ? `This runs: ${account.by_hand.update}` : "This runs Anthropic’s own installer, from claude.ai. It may replace a copy that you installed with npm."}</p>
       {problem && (
@@ -83,7 +83,7 @@ export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: (
   );
   return (
     <div className="space-y-4">
-      <p>{active ? `${active.email} is signed out of Claude.` : account.refused ? "Claude no longer accepts the sign-in on this computer. Sign in again, and I continue where I stopped." : <>I read and write with your own Claude plan, and it has to be a paid one. <Price /></>}</p>
+      <p>{active ? `${active.email} is signed out of Claude.` : account.refused ? "Claude no longer accepts the sign-in on this computer. Sign in again, and I continue where I stopped." : <>I read and write with your own Claude plan. I cost nothing, but the plan has to be a paid one, which you pay to Anthropic. <Price /></>}</p>
       {account.refused && <p>If that does not help, look at the plan of this account. The free one does not include Claude Code. <Price /></p>}
       <Button onClick={signIn}>{signingIn ? "Open the page again" : "Sign in"}</Button>
       {problem && <p role="alert" className="text-sm font-medium text-problem">{problem}</p>}

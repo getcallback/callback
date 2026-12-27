@@ -44,6 +44,15 @@ async function meeting(t, changes = {}) {
 const understood = (root, id, read) => change((m) => ({ answers: { ...m.answers, [id]: { ...m.answers[id], read: { ...NOTHING, ...read } } } }), root);
 const open = (root) => viewMeeting(root).questions.filter((q) => !q.answered).map((q) => q.id);
 
+test('the introduction is shown when it is finished, and stays while I put in what they said', async (t) => {
+  const root = await meeting(t, { agreed: null, working: { introduce: { pid: process.pid } } });
+  assert.equal(viewMeeting(root).moment, 'reading', 'nobody is told I am putting something in before they have said anything');
+  await change(() => ({ fixes: [{ words: 'I live in Pune.' }] }), root);
+  assert.deepEqual([viewMeeting(root).moment, viewMeeting(root).reading], ['introduction', true]);
+  await change(() => ({ fixes: [], working: {} }), root);
+  assert.equal(viewMeeting(root).moment, 'introduction');
+});
+
 test('seven questions, one at a time, and closing the window loses nothing', async (t) => {
   const root = await meeting(t);
   assert.deepEqual(open(root), ['work', 'where', 'own1', 'pay', 'lowest', 'never', 'start']);
