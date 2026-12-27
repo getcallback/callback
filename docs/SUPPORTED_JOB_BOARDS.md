@@ -84,6 +84,35 @@ A board stays out when it carries no jobs for software or AI engineers, when a
 login, a CAPTCHA or a bot check is in the way, when its operator asks Callback
 not to read it, and when its `robots.txt` closes the listing to everyone.
 
+## Refused by name
+
+Callback also keeps one list of places whose rules keep software out: `refused:` in
+[agent/sources.yml](../agent/sources.yml). It is checked before anything opens a link, and a
+provider for a place on it is not accepted. These are the ones on it that a provider could
+otherwise be written for. The same list also names single employers, and sites such as
+LinkedIn, Naukri and Indeed.
+
+| Place | Provider | Reason |
+| --- | --- | --- |
+| Getro | `getro` | robots.txt on api.getro.com closes every address, and the terms forbid crawling by hand or by machine. Read the companies on their own boards. |
+| Consider | `consider` | Terms, 1.5 (l): no robot or other automated means without written permission. Read the companies on their own boards. |
+| Instahyre | `instahyre` | Its terms forbid software that crawls or copies the site. |
+| Wellfound | `wellfound` | Its terms forbid automated collection. |
+| Y Combinator | `ycombinator` | The terms of its job pages forbid robots and scraping. Hacker News is open. |
+| Welcome to the Jungle | `wttj` | Its terms forbid robots. |
+| Remotive | `remotive` | robots.txt closes /api and its terms forbid automated reading. |
+| TurboHire | `turbohire` | robots.txt closes the whole site. Flipkart, Navi and others use it. |
+| Pinpoint | `pinpoint` | robots.txt closes the whole site. |
+| SmartRecruiters | `smartrecruiters` | robots.txt on api.smartrecruiters.com closes every address. |
+| iCIMS | `icims` | Its terms of use forbid any robot, spider or other automatic device. |
+| BambooHR | `bamboohr` | Its terms forbid copying content with any robot, spider or other automated device. |
+| Apple | `apple` | The site's terms forbid robots. |
+| Amazon | `amazon` | Amazon's terms forbid robots and data mining. |
+| Meta | `meta` | robots.txt forbids automated collection without written permission. |
+| Rippling | `rippling` | Its job boards answer software with a bot check. |
+| Uber | `uber` | robots.txt closes the address its careers page reads. |
+| Goldman Sachs | `goldman` | robots.txt closes the careers site. |
+
 When adding a new provider, add a new non-helper module under `engine/providers/` and
 update this table in the same change — see
 [Adding a provider](../engine/providers/ADDING_A_PROVIDER.md) for the full
