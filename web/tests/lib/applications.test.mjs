@@ -72,6 +72,10 @@ test("a row names the step only when it is theirs, and one fact beside it", () =
   const looked = (work) => rowOf(entry({ stage: "looked", next: "Get ready to apply", yours: false }), today, work);
   assert.deepEqual([looked("running"), looked("failed")], [{ act: null, fact: "I am getting it ready", careful: null }, { act: "Try again", fact: "I stopped halfway", careful: null }], "what I am at shows on its row");
   assert.equal(row({ stage: "interview", status: "Interview", next: "Practise for the interview", interview_on: "2026-03-04", interview_at: "15:30", clash: { company: "Orbit" } })[2], "Overlaps with Orbit");
+  const both = { stage: "interview", status: "Interview", yours: true, interview_on: "2026-03-03", interview_at: null, message: null, clash: null };
+  const facts = [["Practise for the interview", true], ["Do their test", false]].map(([next, later]) => row({ ...both, next, test: { due: "on Monday", hours_left: 90, later } })[1]);
+  assert.match(facts[0], /3 Mar/, "of a test and an interview, the one they do next");
+  assert.equal(facts[1], "Due on Monday");
 });
 
 test("the box for what a company wrote is open when nothing else can happen, and at the top when I need it", () => {

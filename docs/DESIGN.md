@@ -81,7 +81,7 @@ The system font: SF Pro on a Mac or an iPhone. Apple's licence keeps its font fi
 
 The person should be able to rest. The measure is how little of their day I take, while nothing they would want to decide is decided for them.
 
-**I just do it, and tell them after**, when it is private and can be undone: finding, checking, studying, preparing, drafting a message before its day, looking again at a job, using a fact they already gave me, saving a clear no they pasted. An application without a word for a month moves to "No answer" and leaves the counts: Today says it once, with Undo, and it comes back by itself when they write.
+**I just do it, and tell them after**, when it is private and can be undone: finding, checking, studying, preparing, drafting a message before its day, looking again at a job, using a fact they already gave me, saving a clear no they pasted. An application without a word for a month moves to "No answer" and leaves the counts: Today says it once, with Undo, and it comes back when they paste what the company wrote. I cannot see their mail, and the page says so once, right after they apply.
 
 **I ask first** for three reasons only:
 

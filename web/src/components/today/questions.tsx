@@ -19,7 +19,7 @@ const BUTTONS_MAX = 6;
 /** The answers to one question: buttons, and a box when only words will do. */
 export function Answers({ question: { id, choices, words, what }, onAnswer, onCancel }: { question: Asked; onAnswer: (answer: QuestionAnswer) => void; onCancel?: () => void }) {
   // Which box is open: one choice's own, or the free one. A question without choices starts with it.
-  const [open, setOpen] = useState<{ value: string; label: string; date: boolean } | null>(choices.length ? null : { value: "", label: words!.label, date: words!.type === "date" });
+  const [open, setOpen] = useState<{ value: string; label: string; date: boolean; pick?: { name: string; on: boolean }[] } | null>(choices.length ? null : { value: "", label: words!.label, date: words!.type === "date" });
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [typed, setTyped] = useDraft(`question-${id}`, undefined, words?.value);
@@ -33,7 +33,20 @@ export function Answers({ question: { id, choices, words, what }, onAnswer, onCa
   };
   return (
     <div role="group" aria-label={what}>
-      {open ? (
+      {open?.pick ? (
+        <form onSubmit={(event) => { event.preventDefault(); void give(open.value, open.pick!.filter(({ on }) => on).map(({ name }) => name).join(", ")); }}>
+          <fieldset>
+            <legend className="text-sm font-medium">{open.label}</legend>
+            <ul className="my-2">
+              {open.pick.map(({ name, on }) => (
+                <li key={name}><label className="flex min-h-11 cursor-pointer items-center gap-3"><input type="checkbox" checked={on} onChange={() => setOpen({ ...open, pick: open.pick!.map((one) => (one.name === name ? { ...one, on: !on } : one)) })} />{name}</label></li>
+              ))}
+            </ul>
+          </fieldset>
+          <Button type="submit" variant="secondary" disabled={saving || !open.pick.some(({ on }) => on)}>{saving ? "Saving" : "Write it for me to send"}</Button>
+          <Button variant="ghost" onClick={() => setOpen(null)}>Back</Button>
+        </form>
+      ) : open ? (
         <form className="flex max-w-sentence flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void give(open.value, typed); }}>
           <Field label={open.label} className="min-w-40 flex-1 max-sm:min-w-full">{open.date ? <Input value={typed} onChange={(event) => setTyped(event.target.value)} type="date" required autoFocus={choices.length > 0} />
             : <Textarea rows={1} value={typed} onChange={(event) => setTyped(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} required maxLength={4000} autoFocus={choices.length > 0} className="field-sizing-content min-h-11" />}</Field>
@@ -51,7 +64,7 @@ export function Answers({ question: { id, choices, words, what }, onAnswer, onCa
             // A page outside the app opens in their browser, and that press is the answer.
             ? <a key={value} href={href} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary" })} onClick={() => void give(value)}>{say}</a>
             : <Link key={value} href={href} className={buttonVariants({ variant: "secondary" })}>{say}</Link>) : (
-            <Button key={value} variant={best || !choices.some((other) => other.best) ? "secondary" : "ghost"} className="max-w-full whitespace-normal text-left" disabled={saving} onClick={() => (more ? setOpen({ value, label: more.label, date: false }) : void give(value))}>{say}</Button>
+            <Button key={value} variant={best || !choices.some((other) => other.best) ? "secondary" : "ghost"} className="max-w-full whitespace-normal text-left" disabled={saving} onClick={() => (more ? setOpen({ value, label: more.label, date: false, pick: more.pick }) : void give(value))}>{say}</Button>
           )))}
           {words && <Button variant="ghost" disabled={saving} onClick={() => setOpen({ value: "", label: words.label, date: words.type === "date" })}>{words.label}</Button>}
           {onCancel && <Button variant="ghost" onClick={onCancel}>Cancel</Button>}

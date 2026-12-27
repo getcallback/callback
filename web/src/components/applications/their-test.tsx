@@ -14,8 +14,8 @@ import { Copy } from "./words";
 
 const hours = (minutes: number) => (minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`);
 
-/** A test they have to do: when it is due, a plan for the hours that are left, and a check before it goes out. `main`: nothing else on the page is more pressing. */
-export function TestPart({ application, kit, test, main }: { application: Application; kit: Kit; test: NonNullable<Kit["test"]>; main: boolean }) {
+/** A test they have to do: when it is due, a plan for the hours that are left, and a check before it goes out. `main`: nothing else on the page is more pressing. `beside`: what else is on with them, above the long plan. */
+export function TestPart({ application, kit, test, main, beside }: { application: Application; kit: Kit; test: NonNullable<Kit["test"]>; main: boolean; beside?: React.ReactNode }) {
   const { n, company } = application;
   const router = useRouter();
   const work = useWorkItem("test", n);
@@ -35,8 +35,7 @@ export function TestPart({ application, kit, test, main }: { application: Applic
   // The next thing to do: plan it, have it checked, put in what is missing, then say it went.
   const next = missing ? "again" : test.check ? "send" : !test.plan ? "plan" : aiRule(brief)?.bans ? "send" : "check";
   const look = (what: typeof next) => (main && next === what ? "primary" : "secondary");
-  return (
-    <div className="space-y-10">
+  const band = (
       <Band title={due && !/no deadline/.test(due) ? `The test from ${company} is ${application.test!.hours_left! < 0 ? "" : "due "}${due}.` : `${company} sent you a test.`} why={test.what}>
         {wrong && <Note kind="problem" title={wrong} />}
         <div className="flex flex-wrap items-center gap-2">
@@ -45,6 +44,10 @@ export function TestPart({ application, kit, test, main }: { application: Applic
           <Button variant={look("send")} onClick={sent}>I sent it in</Button>
         </div>
       </Band>
+  );
+  return (
+    <div className="space-y-10">
+      {beside ? <div className="space-y-6">{band}{beside}</div> : band}
       {test.check && check}
       {test.plan && !test.check && <Plan plan={test.plan} />}
       {!test.check && <div className="max-w-reading">{check}</div>}

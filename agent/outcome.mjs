@@ -25,7 +25,7 @@ export function whyEnded(kit, status) {
 /** How far it got, as far as I can tell. */
 export function stageReached(kit, sessions = []) {
   const real = sessions.filter((session) => session.kind === 'real' && Number(session.job?.n) === Number(kit?.n)).length;
-  return real > 1 ? STAGES[3] : real || kit?.interview_on ? STAGES[1] : kit?.test ? STAGES[2] : STAGES[0];
+  return real > 1 || kit?.met ? STAGES[3] : real || kit?.interview_on ? STAGES[1] : kit?.test ? STAGES[2] : STAGES[0];
 }
 
 const and = new Intl.ListFormat('en', { type: 'conjunction' });

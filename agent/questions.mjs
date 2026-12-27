@@ -37,7 +37,7 @@ import { notOnCv, saveSettle, settling, signedFor } from './settle.mjs';
 import { answerVisa, permitToAsk, visaFor } from './sponsor.mjs';
 import { setStatus } from './status.mjs';
 import { silentStretch } from './stuck.mjs';
-import { calledOff, clock, daysFrom, dayWords, plus } from './timeline.mjs';
+import { calledOff, clock, daysFrom, dayWords, invitations, plus } from './timeline.mjs';
 import { says } from './untrue.mjs';
 import { lookingFor, missedTitle } from './wishes.mjs';
 import { everythingTold, knownOf, theirWords } from './told.mjs';
@@ -415,14 +415,16 @@ const KINDS = {
   /** Only they were told the day. */
   when: {
     weight: 100,
-    from: ({ applications, root }) => applications.filter((a) => /^interview$/i.test(a.status) && !a.interview_on && !a.wrote && !a.scam && !calledOff(loadKit(a.n, root)) && !loadKit(a.n, root)?.replies?.[0]?.interview?.none).map((a) => [a, dayNamed(loadKit(a.n, root)?.messages?.find((m) => m.purpose === 'reply' && a.sent.length > (m.logged ?? 0))?.body ?? '')]).map(([a, day]) => ({
-      id: `when:${a.n}`, now: true, by: null, company: a.company, href: `/applications/${a.n}`, what: `What day do you meet ${a.company}?`, why: `${day ? `Your last answer names ${lastDay(day)}. ` : ''}I plan your practice and your thank-you around it.`,
+    from: ({ applications, root }) => applications.filter((a) => /^interview$/i.test(a.status) && !a.interview_on && !a.wrote && !a.scam && !calledOff(loadKit(a.n, root)) && !loadKit(a.n, root)?.replies?.[0]?.interview?.none).map((a) => [a, dayNamed(loadKit(a.n, root)?.messages?.find((m) => m.purpose === 'reply' && a.sent.length > (m.logged ?? 0))?.body ?? ''), invitations(loadKit(a.n, root)).length])
+      // Once they have written what times suit them, the day is for the company to name.
+      .filter(([a, day]) => day || a.waits?.on !== 'them').map(([a, day, round]) => ({
+      id: `when:${a.n}${round > 1 ? `-${round}` : ''}`, now: true, by: null, company: a.company, href: `/applications/${a.n}`, what: `What day do you meet ${a.company}?`, why: `${day ? `Your last answer names ${lastDay(day)}. ` : ''}I plan your practice and your thank-you around it.`,
       choices: [], words: { label: 'The day', type: 'date', value: day ?? '' }, otherwise: 'I cannot tell you when to practise or when to thank them.', done: 'Your thank-you will be ready after it.', to: { n: a.n },
     })),
     keep({ n }, { value }, root) {
-      const { interview_on, interview } = loadKit(n, root) ?? {};
+      const { interview_on = null, interview = null, met = null } = loadKit(n, root) ?? {};
       setInterview(n, { date: value }, root);
-      return { interview_on: interview_on ?? null, interview: interview ?? null };
+      return { interview_on, interview, met };
     },
     back: ({ n }, before, root) => saveKit(n, before, root),
   },
@@ -533,27 +535,33 @@ const KINDS = {
       const waits = (a) => a.owes || a.wrote || (a.due && FIRST.test(a.message.purpose)) || a.sent.some(({ date }) => date === today);
       return openOffers(applications).slice(0, 1).flatMap((offer) => {
         const open = applications.filter((a) => /^(applied|responded|assessment|interview)$/i.test(a.status) && a.company !== offer.company && !a.scam && !a.message?.stop && loadKit(a.n, root)?.sooner?.offer !== offer.n);
-        const all = open.map((a) => ({ n: a.n, company: a.company, later: Boolean(waits(a)) }));
+        const talking = open.filter((a) => !/^applied$/i.test(a.status));
+        const everyone = open.map((a) => ({ n: a.n, company: a.company, later: Boolean(waits(a)) }));
+        // A company that has not said a word has nothing to hurry, so I name it only when they look for it.
+        const all = talking.length ? everyone.filter(({ n }) => talking.some((a) => a.n === n)) : everyone;
         const later = all.filter((a) => a.later).map((a) => a.company);
+        const names = [...new Set([...all, ...everyone].map((a) => a.company))];
+        const done = 'They are on Today once they are written. You send them.';
         return open.length ? [{
-          id: `sooner:${offer.n}`, now: true, by: offer.answer_by, company: offer.company, href: `/applications/${offer.n}`, what: `Shall I ask ${few(open.map((a) => a.company), 3)} to answer faster?`,
+          id: `sooner:${offer.n}`, now: true, by: offer.answer_by, company: offer.company, href: `/applications/${offer.n}`, what: `Shall I ask ${few(all.map((a) => a.company), 3)} to answer faster?`,
           why: `${offer.answer_by ? `${offer.company} wants your answer by ${lastDay(offer.answer_by)}. Each note says that you have an offer, and that day` : 'Each note says that you have an offer'}. It never says who made it or what it pays.`,
-          choices: [yes('Yes, write it for me to send', { best: true }), no('No, do not write')], otherwise: 'I write nothing, and they answer when they are ready.', done: { yes: `They are on Today once they are written. You send them.${later.length ? ` The one to ${few(later, 3)} comes after what you have to send there first.` : ''}`, no: 'I write to none of them about it.' },
-          to: { offer: offer.n, all },
+          choices: [yes('Yes, write it for me to send', { best: true }), no('No, do not write'), ...(names.length > 1 ? [{ value: 'some', say: 'Choose who to ask', words: { label: 'Who shall I ask?', pick: names.map((name) => ({ name, on: all.some((a) => a.company === name) })) } }] : [])], otherwise: 'I write nothing, and they answer when they are ready.', done: { some: `${done} If one of them waits for something else from you, that goes first.`, yes: `${done}${later.length ? ` The one to ${few(later, 3)} comes after what you have to send there first.` : ''}`, no: 'I write to none of them about it.' },
+          to: { offer: offer.n, all, everyone },
         }] : [];
       });
     },
-    keep({ offer, all }, { value }, root) {
-      if (value !== 'yes') return {};
-      for (const { n, company, later } of all) {
+    keep({ offer, all, everyone }, { value, words }, root) {
+      if (value === 'no') return {};
+      const asked = value === 'some' ? everyone.filter(({ company }) => `, ${words}, `.includes(`, ${company}, `)) : all;
+      for (const { n, company, later } of asked) {
         saveKit(n, { sooner: { offer, on: localToday() } }, root);
         // One that is waiting for something else from them gets this another day, and it is written that morning.
         if (!later) addWork({ kind: 'message', subject: n, label: `${company}: message`, input: { purpose: 'sooner', channel: 'Email', auto: true } }, root);
       }
-      return { yes: true };
+      return { yes: true, asked: asked.map(({ n }) => n) };
     },
-    back({ all }, { yes: said }, root) {
-      if (said) for (const { n } of all) saveKit(n, { sooner: undefined }, root);
+    back({ all }, { yes: said, asked = all.map(({ n }) => n) }, root) {
+      if (said) for (const n of asked) saveKit(n, { sooner: undefined }, root);
     },
   },
   /** Companies still talking to someone who has signed elsewhere. */
@@ -931,10 +939,11 @@ const KINDS = {
   /** Only they were in the room. A no without a round behind it is not worth a question. */
   ended: {
     weight: 10,
-    from: ({ applications, root }) => applications.filter((a) => a.status === 'Rejected' && a.interview_on).filter((a) => {
+    from: ({ applications, root }) => applications.filter((a) => a.status === 'Rejected' && (a.met || a.interview_on)).filter((a) => {
       const { outcome, replies } = loadKit(a.n, root) ?? {};
       const no = replies?.find((reply) => reply.kind === 'rejection');
-      return !outcome && !(no && daysFrom(localToday(new Date(no.at)), localToday()) < LET_IT_BE);
+      const met = a.met || a.interview_on <= localToday(no ? new Date(no.at) : new Date()); // a no can come before the day they would have met
+      return met && !outcome && !(no && daysFrom(localToday(new Date(no.at)), localToday()) < LET_IT_BE);
     }).map((a) => ({
       id: `ended:${a.n}`, by: null, company: a.company, href: `/applications/${a.n}`, link: 'It was something else', what: `Do you know why ${a.company} said no?`, why: 'You met them. If we can practise it, we will.',
       choices: ["They did not say", 'How a round went', 'A skill I lack', 'Someone else fitted better'].filter((reason) => reasonsFor('Rejected').includes(reason)).map((value) => ({ value, say: value })),

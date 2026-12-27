@@ -11,7 +11,7 @@ import { toWhom } from '../web/src/lib/applications.mjs';
 import { namesPay } from '../web/src/lib/money.mjs';
 import { forbiddenPhrases, hidePrivatePay, neverSay, noticeWords, privatePay, profileSections, TEMPLATE, voice, whatTheyEarn, whyLooking, yearsOfExperience } from './person.mjs';
 import { knownOf, theirWords } from './told.mjs';
-import { dayWords } from './timeline.mjs';
+import { dayWords, invitations } from './timeline.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'message.md');
 const PURPOSES = Object.freeze({ reply: 'Reply to what the company wrote', follow_up: 'Follow up on an application', intro: 'Introduce themselves to someone at the company, who has never heard of them', thank_you: 'Thank an interviewer', chase: 'Ask where things stand after an interview, a test or a date they gave, in two or three warm sentences', withdraw: 'Tell the company they are out, because they took another job', more_time: 'Ask for more time to answer their offer', sooner: 'Ask whether they can decide sooner, because the engineer has an offer from another company', after_no: 'Thank the company after it said no, and leave the door open' });
@@ -32,8 +32,9 @@ const MESSAGE_SCHEMA = { type: 'object', additionalProperties: false, required: 
 export const wroteBefore = ({ replies = [] }, now = '') => replies.filter(({ text, scam }) => text && !scam && text.trim() !== now.trim()).slice(0, 5).map(({ text }) => text.slice(0, 3000)).join('\n\n---\n\n');
 
 /** What has happened with this company, as the application has it. */
-const soFar = ({ interview_on: on, interview, test, hear_by: by, offered }) => [
-  on && `Their interview: ${dayWords(on)}${interview?.round_name ? `, ${interview.round_name}` : ''}${interview?.with?.length ? `, with ${interview.with.join(' and ')}` : ''}.`,
+const talkOf = (on, about) => `${dayWords(on)}${about?.round_name ? `, ${about.round_name}` : ''}${about?.with?.length ? `, with ${about.with.join(' and ')}` : ''}.`;
+const soFar = ({ interview_on: on, interview, met, test, hear_by: by, offered }) => [
+  met && `The interview before: ${talkOf(met.on, met)}`, on && `Their interview: ${talkOf(on, interview)}`,
   test?.sent && `They sent the test on ${dayWords(test.sent)}.`, by && `The company said it would write by ${dayWords(by)}.`,
   offered && 'The company made them an offer.',
 ].filter(Boolean).join('\n');
@@ -57,7 +58,7 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
   if (purpose === 'reply' && !received.trim()) throw new Error('Paste what they wrote first.');
   const to = person ?? toWhom(job, purpose, job.gone);
   const carries = purpose === 'thank_you' && job.review?.on === job.interview_on ? job.review.thank_you.map((point) => `- ${point}`).join('\n') : '';
-  const more = purpose === 'more_time' && until ? `The company wants an answer to its offer${job.answer_by ? ` by ${dayWords(job.answer_by)}` : ''}. They ask for until ${dayWords(until)}.` : '';
+  const more = purpose === 'more_time' && until ? `The company wants an answer to its offer${job.answer_by ? ` by ${dayWords(job.answer_by)}` : ''}. They ask for until ${dayWords(until)}.` : purpose === 'chase' && !job.interview_on && invitations(job).length ? 'The company asked to talk, and no day is set yet. That day is what the engineer asks for.' : '';
   const hand = purpose === 'sooner' ? job.in_hand : null;
   const has = hand ? `The engineer has an offer from another company${hand.by ? ` and has to answer it by ${dayWords(hand.by)}.` : '. Nobody said by which day they have to answer it, so name no day for it.'}` : '';
   const taken = purpose === 'reply' && Boolean(job.clash);

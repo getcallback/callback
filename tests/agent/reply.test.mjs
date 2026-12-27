@@ -11,7 +11,7 @@ const { makeDemo } = await import('../../agent/demo.mjs');
 const { emailText } = await import('../../agent/email.mjs');
 const { applicationsNow, loadApplications } = await import('../../agent/applications.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
-const { answerReply, checkReply, dayClash, dropReply, interviewCalendar, keepReply, markScam, momentOf, readReply, undoNo, whoWrote } = await import('../../agent/reply.mjs');
+const { answerReply, checkReply, dayClash, dropReply, interviewCalendar, keepReply, markScam, momentOf, readReply, undoReply, whoWrote, writtenOn } = await import('../../agent/reply.mjs');
 const { writeMessage } = await import('../../agent/message.mjs');
 const { run } = await import('../../agent/evaluate.mjs');
 const { today } = await import('../../agent/today.mjs');
@@ -334,12 +334,12 @@ test('from the day it goes out to the offer, Today and the application say who w
 
   on(10);
   await wrote({ kind: 'question', answer: true }, 'Responded');
-  assert.deepEqual(await now(), [you('They wrote today'), 'Reply to them', `Your answer to ${company} is ready.`, true], 'the follow-up before it does not hide it');
+  assert.deepEqual(await now(), [you('You showed it to me today'), 'Reply to them', `Your answer to ${company} is ready.`, true], 'the follow-up before it does not hide it');
   send('Your answer');
   assert.deepEqual(await now(), [them('You wrote today'), 'Wait for their answer', 'Nothing needs you today.', false]);
 
   await wrote(invite(14, 'recruiter'), 'Interview'); // the same day, so only the count tells what came first
-  assert.deepEqual(await now(), [you('They wrote today'), 'Reply to them', `Your answer to ${company} is ready.`, true]);
+  assert.deepEqual(await now(), [you('You showed it to me today'), 'Reply to them', `Your answer to ${company} is ready.`, true]);
   send('Your answer');
   assert.deepEqual((await now()).slice(0, 2), ['Nobody is waiting until you meet.', 'Practise for the interview']);
   on(14);
@@ -349,19 +349,19 @@ test('from the day it goes out to the offer, Today and the application say who w
   send('Your thank-you');
   assert.deepEqual(await now(), [them('You wrote today'), 'Wait for their answer', 'Nothing needs you today.', false]);
 
-  on(20);
+  on(21);
   await draft('chase');
   assert.deepEqual(await now(), [them(`You wrote ${words(14)}`), 'Ask for news', `Your note to ${company} is ready.`, true]);
   send('Asking for news');
-  on(21);
+  on(22);
   await wrote({ kind: 'receipt' });
-  assert.equal((await now())[0], them(`You wrote ${words(20)}`), 'an automatic note is no word from them');
+  assert.equal((await now())[0], them(`You wrote ${words(21)}`), 'an automatic note is no word from them');
   await wrote({ kind: 'question', hear_by: date(25) });
   assert.equal((await now())[0], them(`They said they would write by ${words(25).replace('on ', '')}`));
 
   on(24);
   await wrote(invite(26, 'design'), 'Interview');
-  assert.deepEqual((await now()).slice(0, 3), [you('They wrote today'), 'Reply to them', `Your answer to ${company} is ready.`], 'the second interview is answered like the first');
+  assert.deepEqual((await now()).slice(0, 3), [you('You showed it to me today'), 'Reply to them', `Your answer to ${company} is ready.`], 'the second interview is answered like the first');
   on(26);
   await wrote({ kind: 'question', answer: true });
   send('Your answer'); // the morning of the interview, so it is no thank-you
@@ -397,12 +397,12 @@ test('a question they never answered, a call taken off and a message after the t
   await wrote('Send two references', { kind: 'question', answer: true }, 'Responded');
   clockTo(0, 1);
   await wrote('The call is set', talk(in3), 'Interview');
-  assert.deepEqual(await now(), ['They are waiting for you. They wrote today.', 'Reply to them', true, localToday(in3)], 'the call hides nothing');
+  assert.deepEqual(await now(), ['They are waiting for you. You showed it to me today.', 'Reply to them', true, localToday(in3)], 'the call hides nothing');
   await assert.rejects(answerReply(n, loadKit(n, root), () => {}, { text: 'Hello. The call is set' }, () => assert.fail('it was read before')), /pasted this message before/);
 
   clockTo(3, 4);
   await wrote('Good to meet you. Send the form', { kind: 'question', answer: true });
-  assert.deepEqual((await now()).slice(0, 3), ['They are waiting for you. They wrote today.', 'Reply to them', true], 'it came after the talk of that day');
+  assert.deepEqual((await now()).slice(0, 3), ['They are waiting for you. You showed it to me today.', 'Reply to them', true], 'it came after the talk of that day');
 
   clockTo(4);
   await wrote('A second call', talk(new Date(zero + 6 * 86_400_000)));
@@ -416,6 +416,38 @@ test('a question they never answered, a call taken off and a message after the t
   await wrote('We have to move it', { ...talk(null, { off: true }), answer: true });
   assert.equal((await now())[3], null, 'the old day is gone');
   mock.timers.reset();
+});
+
+test('one message can hold a test and a talk, and what it only mentions is not set again', async () => {
+  const said = 'Before we meet on Wednesday 6 January at 10:00, please build a small search box by Tuesday 5 January.';
+  const both = { meaning: 'They want both.', quote: 'Before we meet', interview: { date: '2027-01-06', time: '10:00', zone: null, off: false, was: null, times: [], minutes: null, round: null, with: [] }, test: { what: 'Build a small search box.', date: '2027-01-05', time: null, zone: null, hand_in: null } };
+  const sets = async (kind, over = {}, made = {}) => { const { status, interview, test: task } = await read(said, { ...both, kind, ...made }, over); return [status, interview?.on, task?.on]; };
+  assert.deepEqual([await sets('interview'), await sets('test')], [['Interview', '2027-01-06', '2027-01-05'], ['Interview', '2027-01-06', '2027-01-05']]);
+  assert.deepEqual(await sets('interview', { kit: { test: { what: 'x', on: '2027-01-05', sent: '2027-01-02' } } }), ['Interview', '2027-01-06', undefined], 'the one they sent in stays sent');
+  const alone = (kit) => sets('test', { status: 'Interview', kit }, { interview: null });
+  assert.deepEqual([(await alone({ interview_on: '2099-01-05' }))[0], (await alone({ interview_on: '2020-01-05' }))[0]], ['Interview', 'Assessment'], 'a test on the way to a talk leaves it standing');
+});
+
+test('a message says itself when it was written, or I only know when I was shown it', () => {
+  const day = (text) => writtenOn(text, '2027-01-12');
+  assert.deepEqual(['From: ana@x.example\nDate: Tue, 5 Jan 2027 09:00:00 +0000\n\nHello', 'On Tue, Jan 5, 2027 at 10:12 AM Ana Ruiz <ana@x.example> wrote:\nHello', '5 January 2027\nHello'].map(day), Array(3).fill('2027-01-05'));
+  assert.deepEqual(['Date: 05/01/2027\nHello', 'Interview on 5 January 2027', 'Hello,\nWe meet on 5 January 2027.', 'Date: Tue, 19 Jan 2027 09:00\nHello'].map(day), Array(4).fill(null), 'two days, the day of something else, and one still to come');
+});
+
+test('Undo after a message is saved brings back the talk, the test and the promise from before', async () => {
+  const { n, row } = loadApplications(root).find((entry) => entry.company === 'Kestrel Maps');
+  await setStatus(row, 'Interview');
+  const was = { interview_on: '2099-01-05', interview: { on: '2099-01-05', at: '10:00', starts: null, minutes: 30, link: null, round: null, round_name: null, with: [], notes: [] }, met: null, hear_by: null, test: null };
+  const at = '2027-01-02T09:00:00Z';
+  saveKit(n, { ...was, messages: [], replies: [{ at, text: 'x', kind: 'interview', status: 'Interview', interview: { ...was.interview, on: '2099-01-09' }, test: { what: 'Build a small search box.', hand_in: null, on: '2099-01-08', at: null, starts: '2099-01-08T18:00:00.000Z' }, hear_by: '2099-01-20', asks: [], answer: false, kept: null }] }, root);
+  const now = () => { const { test: task, interview_on: day, wrote } = loadApplications(root).find((entry) => entry.n === n); return [day, task?.on ?? null, wrote]; };
+  await keepReply(n, at, {}, root);
+  assert.deepEqual(now(), ['2099-01-09', '2099-01-08', false]);
+  await undoReply(n, at, root);
+  const { interview_on, interview, met, hear_by, test: task } = loadKit(n, root);
+  assert.deepEqual([{ interview_on, interview, met, hear_by, test: task }, now()], [was, ['2099-01-05', null, true]]);
+  await keepReply(n, at, {}, root);
+  assert.deepEqual(now(), ['2099-01-09', '2099-01-08', false], 'and it can be saved again');
 });
 
 test('a clear no is saved as it is pasted, Undo asks again, and a no with anything else in it is asked first', async () => {
@@ -432,9 +464,9 @@ test('a clear no is saved as it is pasted, Undo asks again, and a no with anythi
   assert.match(readFileSync(path.join(root, 'data', 'status-log.tsv'), 'utf8').trim().split('\n').at(-1), /\tApplied\tRejected\t/, 'through the engine, with its log');
   const [{ at, kept, by_itself }] = loadKit(n, root).replies;
   assert.deepEqual([Boolean(kept), by_itself], [true, true]);
-  await undoNo(n, at, root);
+  await undoReply(n, at, root);
   assert.deepEqual([now().status, now().wrote, now().next], ['Applied', true, 'See what they wrote']);
-  await assert.rejects(undoNo(n, at, root), /no longer here/, 'only a no that I saved');
+  await assert.rejects(undoReply(n, at, root), /no longer here/, 'only a no that I saved');
 
   assert.deepEqual(await paste('Unfortunately this role is filled. May we keep your CV for the next one?', { asks: ['Say if they may keep your CV'], answer: true }), ['Applied', true], 'they wait for an answer');
   assert.deepEqual(await paste('We cannot decide now. We would like to schedule an interview in March.'), ['Applied', true], 'two readings do not agree');

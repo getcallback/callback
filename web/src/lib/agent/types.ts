@@ -94,6 +94,10 @@ export type Application = {
   skip?: boolean;
   /** They took the interview off and named no new day. */
   off?: boolean;
+  /** An interview is still to come. */
+  ahead: boolean;
+  /** The interview they had before the one that is planned now. */
+  met: { on: string; round: string | null } | null;
   /** It fits, and `question` is worth asking before they spend time on it. */
   check: boolean;
   /** A line on its CV is not true: I am writing it again, or I could not. */
@@ -121,7 +125,7 @@ export type Application = {
   /** That message is written and waits to be sent. */
   drafted: boolean;
   /** A test not sent in yet. `due` is in words. */
-  test: { what: string | null; due: string | null; hours_left: number | null; on: string | null; soon: boolean } | null;
+  test: { what: string | null; due: string | null; hours_left: number | null; on: string | null; soon: boolean; /** They meet this company first. */ later?: boolean } | null;
   /** They wrote, I read it, and the user has not saved it. */
   wrote: boolean;
   /** My answer to what they wrote is still to be sent. */
@@ -169,7 +173,7 @@ export type Message = { subject: string | null; body: string; doubts?: Doubt[]; 
 
 /** What a company wrote, as I read it. `kept` once the user saved what it sets. */
 export type Reply = {
-  at: string; text: string; from: string | null; kind: "interview" | "test" | "offer" | "rejection" | "question" | "receipt" | "other"; /** Not on one read before I looked for it. */ scam?: boolean; /** Somebody else wrote it in their name. */ posed?: boolean; status: string | null; meaning: string; quote: string;
+  at: string; /** The day the message itself names as its own. */ dated?: string | null; text: string; from: string | null; kind: "interview" | "test" | "offer" | "rejection" | "question" | "receipt" | "other"; /** Not on one read before I looked for it. */ scam?: boolean; /** Somebody else wrote it in their name. */ posed?: boolean; status: string | null; meaning: string; quote: string;
   interview: Interview | null; test: { what: string; hand_in: string | null; on: string | null; at: string | null } | null;
   hear_by: string | null; answer_by?: string | null; answer_at?: string | null; asks: string[]; /** What in it goes against their limits, in sentences. */ against?: string[]; answer: boolean; clash: string | null; kept: string | null; /** A clear no, saved as it came. */ by_itself?: true;
 };
@@ -210,7 +214,7 @@ export type Kit = {
   settle?: { plan?: FirstDays };
   /** Who to write to there. `at`: when I looked, or null when they only named somebody themselves. */ people?: { at: string | null; found: Found[] };
   /** What was there before I wrote the letter and answers again. `back`: they went back to the older ones, so these are the new ones. */ letter_before?: { letter: string; answers?: { question: string; answer?: string }[]; on: string; back: boolean; /** What they asked for that nothing about them shows is true. */ left_out?: string[] };
-  messages?: Message[]; replies?: Reply[]; interview?: Interview | null; hear_by?: string | null; /** What going over the interview of that day showed. */ review?: { on: string; thank_you: string[] }; outcome?: { stage: string | null; reason: string; said: string | null; at: string; /** I moved it there after a month without a word. */ by_itself?: true };
+  messages?: Message[]; replies?: Reply[]; interview?: Interview | null; /** The interview they had before that one. */ met?: { on: string; round: string | null; round_name: string | null; with: string[] } | null; hear_by?: string | null; /** What going over the interview of that day showed. */ review?: { on: string; thank_you: string[] }; outcome?: { stage: string | null; reason: string; said: string | null; at: string; /** I moved it there after a month without a word. */ by_itself?: true };
   test?: { what: string; hand_in: string | null; on: string | null; at: string | null; plan: TestPlan | null; sent: string | null; /** All of their task, and whether they allow AI on it, as the person gave them for the check. */ brief?: string; ai?: "allowed" | "unsaid"; check?: TestCheck };
   signs?: Signs;
   offer?: {
@@ -229,7 +233,7 @@ export type Reason = { n: string; company: string; better: string | null };
 /** Something only they can say. `otherwise` is what I do until they do. */
 export type Question = {
   id: string; kind: string; what: string; why: string; quote?: string; otherwise: string; company: string; href: string; link?: string;
-  choices: { value: string; say: string; /** This answer is a place to go. */ href?: string; /** The one I would pick. */ best?: boolean; words?: { label: string } }[]; words: { label: string; type: "text" | "date"; /** What I already found, for them to confirm. */ value?: string } | null; answer?: QuestionAnswer | null;
+  choices: { value: string; say: string; /** This answer is a place to go. */ href?: string; /** The one I would pick. */ best?: boolean; words?: { label: string; /** Names to tick, in place of a box. */ pick?: { name: string; on: boolean }[] } }[]; words: { label: string; type: "text" | "date"; /** What I already found, for them to confirm. */ value?: string } | null; answer?: QuestionAnswer | null;
   /** Proposed from what they do, and the rule it becomes. */
   learned?: boolean; rule?: string;
 };

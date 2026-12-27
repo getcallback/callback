@@ -208,6 +208,9 @@ test('a test due within two days comes before an interview, and one with time le
   assert.equal(today({ jobs: [], applications: [application({ stage: 'interview', status: 'Assessment', test: { what: 'x', due: 'past its deadline', hours_left: -5, soon: true } })] }).next.title, "Lumen Labs's test is past its deadline.");
   const first = (now) => today({ jobs: [], now: Date.parse(now), applications: [meets, doing(30)] }).next.kind;
   assert.deepEqual([first('2026-01-09T04:00Z'), first('2026-01-08T04:00Z')], ['interview', 'test'], 'on the day itself the interview goes first');
+  const met = { ...doing(5), status: 'Interview', interview_on: '2026-01-05', due: '2026-01-05', message: { purpose: 'thank_you', on: '2026-01-05', why: 'Send it within a day.' } };
+  const { next: after, waiting } = today({ jobs: [], now: Date.parse('2026-01-05T15:00Z'), applications: [met] });
+  assert.deepEqual([after.button, waiting[0].button], ['Do their test', 'Thank them'], 'after the talk, both stay, each with its own button');
 });
 
 test('an interview says its time, and one that overlaps with another says that first', () => {

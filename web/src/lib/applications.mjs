@@ -193,7 +193,7 @@ const GROUPS = [
   { id: "looked", title: "Not ready yet", about: "Open one to get it ready now." },
   { id: "unsent", title: "Nothing left to do", about: "You signed, so these can rest.", folded: true },
   { id: "weak", title: "Studied, and I would skip", folded: true },
-  { id: "silent", title: "No answer", about: "If one of them writes, it comes back by itself.", folded: true },
+  { id: "silent", title: "No answer", about: "If one of them writes, paste it and it comes back.", folded: true },
   { id: "closed", title: "Closed", folded: true },
 ];
 
@@ -226,8 +226,8 @@ export function rowOf(entry, today, work = null) {
   if (stage === "offer") return say(waits?.on === "them" && !yours ? waits.since : by && !signed(entry) ? by >= today ? `Answer by ${answerWords(entry, new Date(`${today}T12:00`))}` : `They wanted to hear by ${midSentence(dayWords(by))}` : waits?.since ?? null);
   const since = waits?.since ?? null;
   if (wrote) return say(since);
-  if (test) return say(test.hours_left < 0 ? "Past its deadline" : test.due ? `Due ${test.due}` : since);
-  if (day && stage === "interview" && (!message || (owes && day >= today))) return say(callWords(day, time), clash ? `Overlaps with ${clash.company}` : closing);
+  if (test && !test.later && next !== "Thank them") return say(test.hours_left < 0 ? "Past its deadline" : test.due ? `Due ${test.due}` : since);
+  if (day && stage === "interview" && (!message || ((owes || test) && day >= today))) return say(callWords(day, time), clash ? `Overlaps with ${clash.company}` : closing);
   if (inPlay(entry) && !yours) return say(waits ? since : next);
   if (inPlay(entry)) return say(!owes && due && due < today && message && "purpose" in message && message.purpose !== "reply" ? `Due since ${midSentence(dayWords(due))}` : since);
   if (stage === "closed") return say(entry.no_answer ? null : next); // the group says it already

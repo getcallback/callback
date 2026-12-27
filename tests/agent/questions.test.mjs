@@ -477,6 +477,16 @@ test('every kind of question can be answered and taken back, and changes the rea
     assert.equal(openQuestions({ applications: applications.map((a) => (a.n === offer.n ? { ...a, status: 'Discarded' } : a)), jobs: [] }, root).some((other) => other.kind === 'sooner'), false, 'and only while there is an offer');
     await takeBack(q.id, root);
     assert.equal((await now()).applications.find((a) => a.n === first.n).in_hand, null);
+    // Only those that have talked to them are in the question. The others can be chosen.
+    assert.ok(q.to.all.every(({ n }) => !/^applied$/i.test(applications.find((a) => a.n === n).status)));
+    const { pick } = q.choices.find(({ value }) => value === 'some').words;
+    const quiet = pick.find(({ on }) => !on).name;
+    assert.ok(q.to.everyone.some(({ company }) => company === quiet) && !q.what.includes(quiet));
+    await answerQuestion(q.id, { value: 'some', words: quiet }, root);
+    const told = async () => (await now()).applications.filter((a) => a.in_hand && a.n !== offer.n).map((a) => a.company);
+    assert.deepEqual([...new Set(await told())], [quiet]);
+    await takeBack(q.id, root);
+    assert.deepEqual(await told(), []);
   });
 
   await t.test('after signing I ask for the days no paper says, one after the other', async () => {
@@ -593,6 +603,9 @@ test('every kind of question can be answered and taken back, and changes the rea
     saveKit(meets.n, { replies: before }, root);
     saveKit(meets.n, ({ replies }) => ({ replies: [{ at, kept: at, kind: 'interview', interview: { off: true } }, ...(replies ?? [])] }), root);
     assert.ok(!(await open()).some(({ id }) => id === `when:${meets.n}`), 'one they took off has no day to ask for');
+    const invited = { at, kept: at, kind: 'interview', interview: { on: null, times: [] } };
+    saveKit(meets.n, { replies: [invited, invited] }, root);
+    assert.ok((await open()).some(({ id }) => id === `when:${meets.n}-2`), 'the day of the first round answers nothing about the second');
   });
 });
 

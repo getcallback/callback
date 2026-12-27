@@ -15,7 +15,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { buildCalendar } from '../engine/plan-ics.mjs';
 import { classifyReply, matchCandidates } from '../engine/reply-matcher.mjs';
 import { loadTrackerRows } from '../engine/company-history.mjs';
-import { applicationsNow } from './applications.mjs';
+import { applicationsNow, isBooked } from './applications.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { guessedPronoun, inventedQuote, plainPauses, problems, within } from './grounding.mjs';
@@ -29,8 +29,8 @@ import { list, shape } from './schema.mjs';
 import { postSigns } from './signs.mjs';
 import { filesLate, permitEnds, workRights } from './sponsor.mjs';
 import { setStatus } from './status.mjs';
-import { addTest } from './test-task.mjs';
-import { dayWords, workingDayAfter } from './timeline.mjs';
+import { addTest, dropTest } from './test-task.mjs';
+import { dayWords, invitations, standsAt, workingDayAfter } from './timeline.mjs';
 import { addWork } from './work.mjs';
 import { addressIn } from '../web/src/lib/applications.mjs';
 import { holdsOffer } from '../web/src/lib/money.mjs';
@@ -42,7 +42,9 @@ const messageIn = (received) => received.trim().slice(0, LONGEST_REPLY);
 
 /** The tracker state each kind of message leads to. A receipt changes nothing, and nothing but a no takes them back from an offer. */
 const STATUS_AFTER = Object.freeze({ interview: 'Interview', test: 'Assessment', offer: 'Offer', rejection: 'Rejected', question: 'Responded', receipt: null, other: null });
-const statusAfter = (kind, status) => ((kind !== 'rejection' && /^(offer|hired)$/i.test(status)) || (kind === 'question' && !/^(evaluated|applied)$/i.test(status)) ? null : STATUS_AFTER[kind]);
+/** A test on the way to a talk leaves the talk standing. */
+const onTheWay = (kit) => (kit?.interview_on ? isBooked(kit) : Boolean(invitations(kit)[0]) && !invitations(kit)[0].interview.off);
+const statusAfter = (kind, status, { interview, kit }) => (kind === 'test' && !/^(offer|hired)$/i.test(status) && !interview?.off && (interview || (/^interview$/i.test(standsAt(status, kit, localToday())) && onTheWay(kit))) ? 'Interview' : (kind !== 'rejection' && /^(offer|hired)$/i.test(status)) || (kind === 'question' && !/^(evaluated|applied)$/i.test(status)) ? null : STATUS_AFTER[kind]);
 
 /** What the quick word match may say of a no. When it sees an offer, a call or something to do, the two readings do not agree. */
 const FITS_A_NO = /^(Rejected|Unknown|Auto-confirmation)$/;
@@ -59,14 +61,14 @@ const REPLY_SCHEMA = shape({
   kind: { enum: Object.keys(STATUS_AFTER), description: 'interview: any call or meeting about the job, set, proposed, moved or taken off. test: a task or an online test to do alone. offer: they want to hire. rejection: this job is over. question: they need something from the engineer before the next step. receipt: an automatic note that changes nothing.' },
   meaning: text('What it means for the engineer, in one or two sentences'),
   quote: text('The few words that settle it, copied exactly'),
-  interview: orNull('The next call or meeting', {
+  interview: orNull('The next call or meeting, also beside a test in the same message. Null when the message only speaks of one that was set before', {
     ...WHEN, date: maybe('YYYY-MM-DD, only once one time is set. Null when they offer several or ask the engineer to choose'),
     off: { type: 'boolean', description: 'They take a call off that was set before, or have to move it, and name no new time yet' },
     was: maybe('YYYY-MM-DD. The day of the call they take off, when the message names it'),
     times: { ...list(8, shape({ date: text('YYYY-MM-DD'), time: text('HH:MM, 24 hours') })), description: 'Every start time they offer when the engineer can choose from several, in their time zone. Empty when one time is set, when they name only a part of a day, and when they send a page to choose on' },
     minutes: { type: ['integer', 'null'] }, round: { enum: [...Object.keys(ROUNDS).filter((round) => round !== 'full'), null], description: `The closest kind of round, or null when the message gives no clue. ${Object.entries(ROUNDS).filter(([id]) => id !== 'full').map(([id, { name }]) => `${id}: ${name}`).join('. ')}` }, with: { type: 'array', maxItems: 5, items: text('The name of someone who will be there, as written') },
   }),
-  test: orNull('A task or online test to do alone', { what: text('What they have to do, in one sentence'), ...WHEN, hand_in: { enum: ['link', 'file', 'video', null], description: 'What they send back, when it is said' } }),
+  test: orNull('A task or online test to do alone, also beside a call in the same message. Null when the message only speaks of one they sent before', { what: text('What they have to do, in one sentence'), ...WHEN, hand_in: { enum: ['link', 'file', 'video', null], description: 'What they send back, when it is said' } }),
   hear_by: maybe('YYYY-MM-DD. The last day by which the company says it will write again'),
   answer_by: maybe('YYYY-MM-DD. The last day by which they want the engineer to answer an offer'),
   answer_at: maybe('HH:MM, 24 hours. The hour of that day, only when the message names one'),
@@ -95,6 +97,15 @@ export function checkReply(data, said) {
     zones.some((zone) => !(zone === 'UTC' || (zone.includes('/') && isValidZone(zone)))) && 'a time zone must be an IANA name such as Europe/Paris, or null.',
     data.kind === 'test' && !data.test && '`test` must say what they have to do.',
   );
+}
+
+/** The day at the top of a mail: a "Date:" line, or a first line that says no more than when. Only a month in letters is clear, because 05/01 is two days. */
+export function writtenOn(said, today = localToday()) {
+  const lines = said.split('\n', 8).map((line) => line.trim());
+  const line = lines.find((one) => /^(date|sent):/i.test(one)) ?? (/^on\b.*\bwrote:$/i.test(lines[0]) || lines[0].length < 40 ? lines[0] : '');
+  const day = line.match(/^(?:(?:date|sent):|on\b)?\s*(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+)?((?:\d{1,2} [a-z]{3,9}|[a-z]{3,9} \d{1,2}),? \d{4})(?:,?(?: at)? (\d{1,2}:\d\d(?::\d\d)?(?: ?[ap]m)?(?: [+-]\d{4})?))?/i);
+  const at = day && Date.parse(day.slice(1).filter(Boolean).join(' '));
+  return at && localToday(new Date(at)) <= today ? localToday(new Date(at)) : null;
 }
 
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -144,8 +155,8 @@ function fromInvite(said, home) {
   return { on: event.display.start.date, at: event.display.start.time, starts: event.start.utc, minutes: event.durationMinutes, link: event.meetingUrl };
 }
 
-/** @param {{ company: string, title: string, status: string, received: string, wrong?: string, real?: boolean, today?: string, home?: string, ask?: typeof askClaude }} input `wrong`: what I got wrong when I read it before, in their words. `real`: they say it is no scam, and they decide */
-export async function readReply({ company, title, status, received, wrong = '', real = false, today = localToday(), home = resolveDisplayZone().zone, ask = askClaude }) {
+/** @param {{ company: string, title: string, status: string, received: string, wrong?: string, real?: boolean, kit?: object | null, today?: string, home?: string, ask?: typeof askClaude }} input `wrong`: what I got wrong when I read it before, in their words. `real`: they say it is no scam, and they decide. `kit`: the test and the talk I know of already */
+export async function readReply({ company, title, status, received, wrong = '', real = false, kit = null, today = localToday(), home = resolveDisplayZone().zone, ask = askClaude }) {
   const said = messageIn(received);
   const letter = normalizeCandidate(parseFileInput(said));
   const { type, evidence } = classifyReply(letter);
@@ -156,7 +167,7 @@ export async function readReply({ company, title, status, received, wrong = '', 
   const owed = money && !ORDINARY.test(money);
   const data = await ask({
     task: 'message', schema: REPLY_SCHEMA, system: readFileSync(PROMPT, 'utf8'),
-    prompt: `Today is ${weekday} ${today}. The engineer is in ${home}. They applied for ${title} at ${whoHires(company)}. The app has it down as "${status}".${evidence.length ? ` A quick word match reads it as "${type}", from: ${evidence.join('; ')}. Trust the message over that.` : ''}${wrong.trim() ? ` You read this message before and got it wrong. The engineer says: "${wrong.trim().slice(0, 400)}"` : ''}\n\n${within('they_wrote', said)}\n\n<their_limits>\n${limits}\n</their_limits>`,
+    prompt: `Today is ${weekday} ${today}. The engineer is in ${home}. They applied for ${title} at ${whoHires(company)}. The app has it down as "${status}".${kit?.interview_on >= today ? ` An interview is set for ${kit.interview_on}.` : ''}${kit?.test ? ` They ${kit.test.sent ? 'sent in' : 'have'} this test already: ${kit.test.what}` : ''}${evidence.length ? ` A quick word match reads it as "${type}", from: ${evidence.join('; ')}. Trust the message over that.` : ''}${wrong.trim() ? ` You read this message before and got it wrong. The engineer says: "${wrong.trim().slice(0, 400)}"` : ''}\n\n${within('they_wrote', said)}\n\n<their_limits>\n${limits}\n</their_limits>`,
     check: (made, attempt = 0) => problems(checkReply(made, said), money && !made.scam && attempt < (owed ? LAST_TRY : 1)
       && `the message asks for money: "${money}". People who pretend to hire do that, so \`scam\` is true, and \`meaning\` opens with that warning. Keep it false only for a cost that real employers name too, such as their own travel or a bonus to pay back.`),
   });
@@ -164,12 +175,16 @@ export async function readReply({ company, title, status, received, wrong = '', 
   if (owed && !data.scam) Object.assign(data, { scam: true, quote: money, meaning: 'They ask you for money, and that is how job scams work. Pay nothing.' });
   const scam = data.scam === true && !real; // nothing it asks for is a next step
   const against = scam ? [] : [filesLate(data.permit_by?.date, permitEnds(location)), ...(data.against ?? []).map(({ says }) => plainPauses(says))].filter(Boolean);
-  const interview = data.kind === 'interview' && !scam ? { ...momentOf(data.interview ?? {}, home), off: data.interview?.off === true, times: offeredTimes(data.interview ?? {}, home, today), was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, home), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
-  const test = data.kind === 'test' && !scam ? { what: data.test.what, hand_in: data.test.hand_in, ...momentOf(data.test, home, true) } : null;
+  // One message can hold both. What it only mentions, and I know already, is not set again.
+  const task = data.test && momentOf(data.test, home, true);
+  const [both, known] = [data.kind === 'interview' && task && !(task.on < today), kit?.test];
+  const meets = data.kind === 'interview' || (data.kind === 'test' && Boolean(data.interview && (data.interview.date || data.interview.off || data.interview.times?.length)));
+  const interview = meets && !scam ? { ...momentOf(data.interview ?? {}, home), off: data.interview?.off === true, times: offeredTimes(data.interview ?? {}, home, today), was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, home), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
+  const test = (data.kind === 'test' || (both && (!known || (task.on ? task.on !== known.on : known.sent)))) && !scam ? { what: data.test.what, hand_in: data.test.hand_in, ...task } : null;
   const clear = data.kind === 'rejection' && FITS_A_NO.test(type) && !scam && !data.answer && !data.asks.length && !data.hear_by && !data.interview && !data.test && !invites(said);
   return {
-    ...(clear && { clear }), at: new Date().toISOString(), text: said, from: letter.from || null, kind: data.kind, scam, status: scam ? null : statusAfter(data.kind, status), meaning: plainPauses(data.meaning), quote: data.quote,
-    interview, test, hear_by: scam ? null : data.hear_by, answer_by: scam ? null : data.answer_by ?? null, ...(!scam && data.answer_by && data.answer_at && { answer_at: data.answer_at }), asks: scam ? [] : data.asks.map(plainPauses), against, answer: data.answer && !scam, clash: scam ? null : [data.interview?.date ?? data.test?.date, ...(data.interview?.times ?? []).map(({ date }) => date)].map((day) => dayClash(day, said)).find(Boolean) ?? null, kept: null,
+    ...(clear && { clear }), at: new Date().toISOString(), dated: writtenOn(said, today), text: said, from: letter.from || null, kind: data.kind, scam, status: scam ? null : statusAfter(data.kind, status, { interview, kit }), meaning: plainPauses(data.meaning), quote: data.quote,
+    interview, test, hear_by: scam ? null : data.hear_by, answer_by: scam ? null : data.answer_by ?? null, ...(!scam && data.answer_by && data.answer_at && { answer_at: data.answer_at }), asks: scam ? [] : data.asks.map(plainPauses), against, answer: data.answer && !scam, clash: scam ? null : [data.interview?.date, data.test?.date, ...(data.interview?.times ?? []).map(({ date }) => date)].map((day) => dayClash(day, said)).find(Boolean) ?? null, kept: null,
   };
 }
 
@@ -192,7 +207,7 @@ export async function answerReply(n, kit, step, { text: received, wrong, instead
   if (!again && !wrong && !real && kit.replies?.some(({ at, text: before }) => at !== instead && before === messageIn(received))) throw new Error('You pasted this message before. What I made of it is still on this page.');
   if (neverAnswered((await here()).status, kit)) await comeBack(String(Number(n)));
   const { status, sent } = await here();
-  const reply = again ?? await readReply({ company: kit.company, title: kit.title, status, received, wrong, real, ask });
+  const reply = again ?? await readReply({ company: kit.company, title: kit.title, status, received, wrong, real, kit, ask });
   if (!again) saveKit(n, (now) => { const { replies, messages } = without(now, instead); return { company: kit.company, title: kit.title, job_id: kit.job_id, replies: [{ ...reply, logged: sent.length }, ...replies.filter(({ text: before }) => before !== reply.text)], messages }; });
   if (reply.clear && !wrong && !real && /^(applied|responded|assessment|interview)$/i.test(status)) return saveNo(n, reply.at, status);
   if (reply.kind === 'offer' && !reply.scam) {
@@ -216,8 +231,11 @@ const waitFor = (row, day, root) => replaceNextPin(Number(row.num), { date: work
 /** A call that moves keeps what I knew about it, until the new message says otherwise. After an earlier one, or for another kind of round, it is a new call. */
 function carriedOver(before, now) {
   if (!(before?.on >= localToday()) || (before.round && now.round && before.round !== now.round)) return now;
-  return { ...now, minutes: now.minutes ?? before.minutes, link: now.link ?? before.link, round: now.round ?? before.round, round_name: now.round_name ?? before.round_name, with: now.with.length ? now.with : before.with, notes: now.notes.length ? now.notes : before.notes };
+  return { ...now, ...(now.on === before.on && !now.at && { at: before.at, starts: before.starts }), minutes: now.minutes ?? before.minutes, link: now.link ?? before.link, round: now.round ?? before.round, round_name: now.round_name ?? before.round_name, with: now.with.length ? now.with : before.with, notes: now.notes.length ? now.notes : before.notes };
 }
+
+/** The talk they had, once the next one takes its place: its day, its kind and who was there stay known. */
+const heldBefore = ({ interview_on: on, interview }) => ({ met: { on, ...(interview?.on === on ? { round: interview.round, round_name: interview.round_name, with: interview.with } : { round: null, round_name: null, with: [] }) } });
 
 /** Save what a message set: the interview, the test and the day to write again. `none`: none of the times they offer works. The status is saved apart, through the tracker's own route. */
 export async function keepReply(n, at, { date = null, time = null, none = false } = {}, root = getCallbackRoot()) {
@@ -234,12 +252,17 @@ export async function keepReply(n, at, { date = null, time = null, none = false 
   else if (kit.hear_by && row && reply.status) await clearNextPin(Number(row.num), { followupsPath: path.join(root, 'data', 'follow-ups.md') });
   if (reply.test) await addTest(n, reply.test, root);
   const { on, off, was, link } = reply.interview ?? {};
-  const ahead = kit.interview_on >= localToday();
+  const ahead = isBooked(kit);
+  const next = reply.interview && !off && !ahead && on !== kit.interview_on;
+  // What stood before, for Undo.
+  const { interview_on = null, interview = null, met = null, hear_by = null, test = null } = kit;
+  const stood = { interview_on, interview, met, hear_by, test, read: { interview: read.interview, test: read.test }, ...(none && { messages: (kit.messages ?? []).filter((message) => message.purpose === 'reply' && message.at >= at) }) };
   const saved = saveKit(n, (now) => ({
-    replies: now.replies.map((entry) => (entry.at === at ? { ...reply, kept: new Date().toISOString() } : entry)),
+    replies: now.replies.map((entry) => (entry.at === at ? { ...reply, kept: new Date().toISOString(), stood } : entry.stood ? { ...entry, stood: undefined } : entry)),
+    ...(next && kit.interview_on && heldBefore(kit)),
     ...(picked && now.messages && { messages: now.messages.map((message) => (message.at > at ? withTime(message, picked.theirs) : message)) }),
     ...(none && now.messages && { messages: now.messages.filter((message) => message.purpose !== 'reply' || message.at < at) }), // it said yes
-    ...(on ? { interview_on: on, interview: carriedOver(kit.interview, reply.interview) } : off && ahead && (!was || was === kit.interview_on) ? { interview_on: null, interview: null } : link && ahead && kit.interview ? { interview: { ...kit.interview, link } } : {}),
+    ...(on ? { interview_on: on, interview: carriedOver(next ? null : kit.interview, reply.interview) } : next || (off && ahead && (!was || was === kit.interview_on)) ? { interview_on: null, interview: null } : link && ahead && kit.interview ? { interview: { ...kit.interview, link } } : {}),
     ...(reply.hear_by || reply.status ? { hear_by: reply.hear_by } : {}), // a receipt leaves an earlier promise standing
   }), root);
   if (on) planIt(n, root);
@@ -251,6 +274,20 @@ function planIt(n, root) {
   try { planAhead(n, root); } catch (err) { console.error('The practice was not planned:', err); }
 }
 
+/** "Undo" right after a message was saved: the talk, the test and the promise stand where they stood, and the page asks what the message is. */
+async function unkeep(n, kit, { at, stood, test, hear_by, interview }, root) {
+  const row = rowOf(n, root);
+  if (row && stood.hear_by) await waitFor(row, stood.hear_by, root);
+  else if (row && hear_by) await clearNextPin(Number(row.num), { followupsPath: path.join(root, 'data', 'follow-ups.md') });
+  if (test) dropTest(n, root);
+  const { read, messages, ...before } = stood;
+  const gap = (message) => (interview?.picked && message.at > at && message.purpose === 'reply' ? { ...message, body: message.body.replaceAll(interview.picked, TIME_GAP) } : message);
+  return saveKit(n, (now) => ({
+    ...before, replies: now.replies.map((entry) => (entry.at === at ? { ...entry, ...read, kept: null, stood: undefined } : entry)),
+    ...(now.messages && { messages: messages ? [...messages, ...now.messages.filter((message) => !message.none)] : now.messages.map(gap) }),
+  }), root);
+}
+
 /**
  * Keep what going over a real interview showed: the day they promised to write by, and what the thank-you should carry.
  * True when a thank-you I wrote before the interview has to be written again, because it still has a gap where the talk belongs.
@@ -259,7 +296,11 @@ function planIt(n, root) {
 export async function keepReview(n, { on, hear_by, thank_you }, root = getCallbackRoot()) {
   const kit = loadKit(n, root);
   const row = rowOf(n, root);
-  if (!row || !/^interview$/i.test(row.status) || kit?.interview_on > on) return false; // they are past it, or a later one is booked
+  if (!row) return false;
+  if (!/^interview$/i.test(standsAt(row.status, kit, localToday())) || kit?.interview_on > on || kit?.met?.on === on) {
+    if (kit && !(kit.review?.on > on)) saveKit(n, { review: { on, thank_you } }, root); // they are past it, so its promise and its thank-you are too
+    return false;
+  }
   if (hear_by) await waitFor(row, hear_by, root);
   saveKit(n, { review: { on, thank_you }, ...(hear_by && { hear_by }) }, root);
   const entry = (await applicationsNow(root)).find((one) => one.n === String(Number(n)));
@@ -269,10 +310,12 @@ export async function keepReview(n, { on, hear_by, thank_you }, root = getCallba
   return true;
 }
 
-/** The day of an interview, set or moved by hand. What I know about the call itself stays. */
+/** The day of an interview, set or moved by hand. What I know about the call itself stays. A day still to come, after one they had, is the next one. */
 export function setInterview(n, { date, time = null }, root = getCallbackRoot()) {
-  const before = loadKit(n, root)?.interview;
-  const saved = saveKit(n, { interview_on: date, interview: date ? { minutes: null, link: null, round: null, round_name: null, with: [], notes: [], ...before, ...momentOf({ date, time, zone: null }, resolveDisplayZone().zone) } : null }, root);
+  const kit = loadKit(n, root);
+  const next = kit?.interview_on && !isBooked(kit) && date > kit.interview_on && date >= localToday();
+  const before = next ? null : kit?.interview;
+  const saved = saveKit(n, { ...(next && heldBefore(kit)), interview_on: date, interview: date ? { minutes: null, link: null, round: null, round_name: null, with: [], notes: [], ...before, ...momentOf({ date, time, zone: null }, resolveDisplayZone().zone) } : null }, root);
   planIt(n, root);
   return saved;
 }
@@ -292,9 +335,12 @@ async function saveNo(n, at, status, root = getCallbackRoot()) {
   keptAs(n, at, { kept: new Date().toISOString(), by_itself: true }, root);
 }
 
-/** "Undo" after a no I saved: it stands where it stood, and the page asks what the message is. */
-export async function undoNo(n, at, root = getCallbackRoot()) {
-  if (!loadKit(n, root)?.replies?.some((entry) => entry.at === at && entry.by_itself)) throw new Error('That message is no longer here. Paste it again.');
+/** "Undo" after a message was saved, by them or, for a clear no, by me: it stands where it stood, and the page asks what the message is. */
+export async function undoReply(n, at, root = getCallbackRoot()) {
+  const kit = loadKit(n, root);
+  const reply = kit?.replies?.find((entry) => entry.at === at && (entry.by_itself || entry.stood));
+  if (reply?.stood) return unkeep(n, kit, reply, root);
+  if (!reply) throw new Error('That message is no longer here. Paste it again.');
   await setStatus(root, '--report', String(Number(n)), '--undo', '--expect-status', 'Rejected').catch((err) => {
     console.error('Undo a no', n, err);
     throw new Error('I could not take it back. Change it where it says “They said no”, at the top of this page.');

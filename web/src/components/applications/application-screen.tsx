@@ -55,6 +55,8 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const [saving, setSaving] = useState(false);
   /** The status just picked, for as long as it can be taken back. */
   const [moved, setMoved] = useState<string | null>(justApplied ? "Applied" : null);
+  /** The message they just saved, for as long. */
+  const [kept, setKept] = useState<string | null>(null);
   // The page says it once, so an address they come back to, or keep, does not say it again.
   useEffect(() => { if (justApplied) window.history.replaceState(null, "", `/applications/${n}`); }, [justApplied, n]);
   const busy = [prepare, redoCv, redoLetter].find(isRunning);
@@ -88,10 +90,13 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
     // They may ask what you want to earn on the first call, so the figure is there before it.
     if (/^(Responded|Interview)$/.test(next) && !talk.on) void askAgent("pay", n, `${company}: what the job pays`);
     setMoved(next);
+    setKept(null);
     return true;
   };
   const undoStatus = async () => {
-    if (!(await save("/api/status", "POST", { ...row, undo: true }))) return;
+    if (moved === status && !(await save("/api/status", "POST", { ...row, undo: true }))) return;
+    if (kept && !(await save(`/api/applications/${n}/reply`, "POST", { at: kept, undo: true }))) return;
+    setKept(null);
     void refresh(); // what rested because they signed goes on again
     if (!signed) setMoved(null); // the signed panel stays until the page knows where it stands again
   };
@@ -138,7 +143,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const newest = kit?.replies?.[0];
   const reply = find("reply");
   const reading = isRunning(reply) && reply!.step !== "Writing your answer";
-  const unread = newest && !newest.kept ? <ReplyCard key={newest.at} n={n} company={company} reply={newest} clash={application.clash} times={application.times} status={status} onStatus={setStatus} onDone={() => router.refresh()} /> : null;
+  const unread = newest && !newest.kept ? <ReplyCard key={newest.at} n={n} company={company} reply={newest} clash={application.clash} times={application.times} status={status} onStatus={setStatus} onKept={(changed) => { setKept(newest.at); if (!changed) setMoved(null); }} onDone={() => router.refresh()} /> : null;
   const suspect = application.scam && !unread ? received.find((entry) => entry.scam && !entry.posed) : null;
   const theirs = unread ?? (suspect ? <OnHold n={n} company={company} reply={suspect} why={application.scam!} saving={saving} onLetGo={() => setStatus(before ? "SKIP" : "Discarded")} onDone={() => router.refresh()} /> : null);
   const purpose = application.message && "purpose" in application.message ? application.message.purpose : null;
@@ -163,7 +168,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
     ...wrote,
     ...(references && !out ? [{ id: "references", name: "For the people you name", about: `${company} asked for references`, body: <div className="max-w-reading"><p className="text-quiet">Send this to each of them before you give {company} their names. Put their own name where the brackets are.</p><p className="my-4 whitespace-pre-line break-words">{references}</p><Copy text={references} what="the note to the people you name" /></div> }] : []),
     ...(status === "Applied" && !out && (!client || known.length > 0) ? [someone] : []),
-    ...(plan && /^(applied|interview)$/.test(stage) ? [{ id: "interview", name: "What they will ask", open: status === "Interview" && (!application.message || purpose === "sooner"), body: <InterviewPart n={n} kit={kit} practise={status !== "Interview"} /> }] : []),
+    ...(plan && /^(applied|interview)$/.test(stage) ? [{ id: "interview", name: "What they will ask", open: application.ahead, body: <InterviewPart n={n} kit={kit} practise={status !== "Interview"} /> }] : []),
     ...(/^(applied|interview)$/.test(stage) ? [{ id: "pay", name: "What pay to ask for", open: Boolean(talk.on) && /^(Responded|Interview)$/.test(status), body: <PayPart n={n} company={company} talk={talk} named={named} /> }] : []),
     ...(papers.length ? [{ id: "sent", name: "What you sent", state: unanswered ? `${unanswered} left blank` : undefined, open: sent && unanswered > 0, body: <div className="space-y-10">{papers.map(({ id, name, body }) => <section key={id} id={id} aria-label={name} className="scroll-mt-24"><h3 className="mb-3 font-semibold">{name}</h3>{body}</section>)}</div> }] : []),
     job, ...thread(messages),
@@ -180,7 +185,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
     <div className="mb-6 space-y-4 empty:hidden">
       {problem && !panel && <Note kind="problem" title={problem} />}
       {!before && client && stage !== "closed" && <ClientNote client={client} />}
-      {moved === status && !sent && <Note kind="good" title={`Saved. This now says “${statusName(status)}”.`} action={<Button size="sm" variant="secondary" disabled={saving} onClick={undoStatus}>Undo</Button>} />}
+      {(moved === status || kept) && !sent && !unread && <Note kind="good" title={moved === status ? `Saved. This now says “${statusName(status)}”.` : "Saved."} action={<Button size="sm" variant="secondary" disabled={saving} onClick={undoStatus}>Undo</Button>} />}
       {moved === null && status === "Rejected" && newest?.by_itself && !kit?.outcome && <Done title={`Saved. This now says “${statusName(status)}”.`} path={`/api/applications/${n}/reply`} method="POST" body={{ at: newest.at, undo: true }}>If I read it wrong, undo it and tell me.</Done>}
       {stopped && !(panel && away) && !(stage === "offer" && stopped.kind === "offer" && !kit?.offer) && <Note title={stopped.error ?? "Your Claude account is used up."} action={<SwitchAccount />}>I will continue with this when it is back.</Note>}
     </div>

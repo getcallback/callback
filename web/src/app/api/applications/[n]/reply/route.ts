@@ -7,7 +7,7 @@ import { readJsonObject } from "@/lib/json-body";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type ReplyModule = { keepReply(n: string, at: string, when: { date: string | null; time: string | null; none: boolean }, root: string): Promise<unknown>; undoNo(n: string, at: string, root: string): Promise<unknown>; dropReply(n: string, at: string, root: string): unknown; markScam(n: string, at: string, said: { posed: true }, root: string): unknown };
+type ReplyModule = { keepReply(n: string, at: string, when: { date: string | null; time: string | null; none: boolean }, root: string): Promise<unknown>; undoReply(n: string, at: string, root: string): Promise<unknown>; dropReply(n: string, at: string, root: string): unknown; markScam(n: string, at: string, said: { posed: true }, root: string): unknown };
 type Params = { params: Promise<{ n: string }> };
 
 /** Save what a company's message set, with the day as the user left it. `undo`: a no that I saved by myself was read wrong. The status goes through /api/status. */
@@ -17,8 +17,8 @@ export async function POST(req: Request, { params }: Params) {
   const { date, time } = { date: body?.date || null, time: body?.time || null };
   if (!/^\d{1,6}$/.test(n) || typeof body?.at !== "string" || (date !== null && (typeof date !== "string" || !isRealISODate(date))) || (time !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(time)))) return NextResponse.json({ error: "Give a real day and time." }, { status: 400 });
   try {
-    const { keepReply, undoNo } = await agent<ReplyModule>("reply");
-    await (body.undo === true ? undoNo(n, body.at, callbackRoot()) : keepReply(n, body.at, { date: date as string | null, time: time as string | null, none: body.none === true }, callbackRoot()));
+    const { keepReply, undoReply } = await agent<ReplyModule>("reply");
+    await (body.undo === true ? undoReply(n, body.at, callbackRoot()) : keepReply(n, body.at, { date: date as string | null, time: time as string | null, none: body.none === true }, callbackRoot()));
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "That did not save. Try again." }, { status: 409 });
   }
