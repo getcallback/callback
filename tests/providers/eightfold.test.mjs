@@ -512,9 +512,10 @@ try {
   {
     // A transient failure that outlasts the patience budget keeps the pages
     // already read and marks the board partial; with nothing read it throws.
+    let waited = 0;
     const mk = (okPages) => ({
       transport: 'http',
-      sleep: async () => {},
+      sleep: async (ms) => { waited += ms; },
       fetchText: async () => { throw new Error('no fetchText'); },
       fetchJson: async (url) => {
         if (Number(new URL(url).searchParams.get('start') || 0) / 10 < okPages) return pageOf(url);
@@ -526,6 +527,7 @@ try {
     let kept; let firstPage;
     try {
       kept = await ef.fetch(TENANT, mk(1)).catch((e) => e);
+      waited = 0;
       firstPage = await ef.fetch(TENANT, mk(0)).then(() => null, (e) => e);
     } finally {
       console.error = origError;
@@ -533,9 +535,9 @@ try {
     Array.isArray(kept) && kept.length === 10 && kept.eightfoldTruncated === true && kept.truncated?.reason === 'fetch-error'
       ? pass('eightfold keeps the pages it read when a 5xx outlasts the retry budget, and marks the board partial, not refused')
       : fail(`5xx after budget: ${Array.isArray(kept) ? `${kept.length} jobs` : kept}`);
-    firstPage instanceof Error && firstPage.status === 503
-      ? pass('eightfold still throws when the very first page fails with a 5xx')
-      : fail(`first-page 503: ${firstPage}`);
+    firstPage instanceof Error && firstPage.status === 503 && waited < 60_000
+      ? pass('eightfold still throws when the very first page fails with a 5xx, without the long wait')
+      : fail(`first-page 503: ${firstPage}, ${waited}ms waited`);
   }
   {
     // A 200 whose body is not JSON is not transient: no retries, no budget spent.

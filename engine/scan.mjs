@@ -5883,9 +5883,11 @@ async function main() {
   // shortcut: a connection that breaks halfway still has its other half tried again, look at the connection itself if that happens.
   const retryTransientFailures = async () => {
     if (transientFailures.length === 0) return;
-    noConnection = targets.length >= NO_CONNECTION_FROM && transientFailures.length >= targets.length * NO_CONNECTION_SHARE;
+    // A server that answers with an error was reached.
+    const unreached = transientFailures.filter(({ entry }) => entry.kind === 'network').length;
+    noConnection = targets.length >= NO_CONNECTION_FROM && unreached >= targets.length * NO_CONNECTION_SHARE;
     if (noConnection) {
-      process.stderr.write(`scan: ${transientFailures.length} of ${targets.length} boards could not be reached, so there is no connection and none is tried again\n`);
+      process.stderr.write(`scan: ${unreached} of ${targets.length} boards could not be reached, so there is no connection and none is tried again\n`);
       return;
     }
     const pending = transientFailures.splice(0);

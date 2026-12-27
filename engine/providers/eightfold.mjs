@@ -702,8 +702,9 @@ export default {
           // for the rest of the walk, and ask for the SAME page again — until
           // the per-board patience budget is spent. Probes still fail fast
           // (verify-portals needs the error), and an aborted board stops
-          // waiting at once (abortableSleep).
-          if (!probing && !currentAbortSignal()?.aborted && requestErrors.has(err) && isTransientError(err)) {
+          // waiting at once (abortableSleep). A board that never answered has
+          // nothing to lose: the scan asks it once more at the end.
+          if (pagesReadTotal > 0 && !probing && !currentAbortSignal()?.aborted && requestErrors.has(err) && isTransientError(err)) {
             slowDown(); // before the wait is sized against the page delay
             const retryAfterMs = parseRetryAfterMs(/** @type {any} */ (err)?.retryAfter);
             const backoffMs = Math.floor(Math.min(TRANSIENT_BACKOFF_CAP_MS, TRANSIENT_BACKOFF_BASE_MS * 2 ** transientAttempt) * Math.random());
