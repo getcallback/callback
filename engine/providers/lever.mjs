@@ -331,7 +331,7 @@ export default {
       throw new Error(`lever: unexpected response for ${entry.name} — expected an array of postings, got: [${got}]`);
     }
     const boardSlug = new URL(apiUrl).pathname.match(/^\/v0\/postings\/([^/]+)\/?$/)?.[1] || '';
-    const mapped = json.map(j => {
+    const mapped = json.filter(Boolean).map(j => {
       const places = resolvePlaces(j.categories);
       const country = typeof j.country === 'string' && j.country.trim() ? j.country.trim() : undefined;
       return {

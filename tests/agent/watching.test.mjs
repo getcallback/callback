@@ -7,6 +7,7 @@ import { checkBoards, fixBoards, loadBoardCheck, knownCompanies, newCompanies, o
 import { loadEmployers } from '../../agent/employers.mjs';
 import { saveConnections } from '../../agent/network.mjs';
 import { lookWider, stepReader } from '../../agent/wider.mjs';
+import { listWork } from '../../agent/work.mjs';
 
 const PORTALS = `# mine
 tracked_companies:
@@ -129,7 +130,12 @@ test('the long search says how far it is, and an internet that went away is said
   const { root } = folder(t);
   const script = path.join(root, 'sweep.mjs');
   const sweep = (body) => { writeFileSync(script, body); return lookWider(() => {}, { script, root }); };
-  assert.equal((await sweep('console.log(JSON.stringify({ postingsKept: 3 }))')).postingsKept, 3);
-  await assert.rejects(sweep('console.log(JSON.stringify({ postingsKept: 1, stoppedByOutage: true })); process.exitCode = 1'), /internet connection was lost/);
+  const reading = () => listWork(root).filter(({ kind }) => kind === 'read').length;
+  const ends = (summary) => sweep(`console.log(${JSON.stringify(JSON.stringify(summary))})`);
+  assert.deepEqual([await ends({ postingsKept: 0, parkedSources: [] }), reading()], [{ found: 0 }, 0]);
+  await assert.rejects(ends({ postingsKept: 1, stoppedByOutage: true }), /internet connection was lost/);
+  assert.equal(reading(), 1, 'what was found before the connection went is read');
+  const { found, note } = await ends({ postingsKept: 12, parkedSources: ['greenhouse', 'lever'] });
+  assert.deepEqual([found, note], [12, 'Greenhouse and Lever asked for a break, so I did not get to all the companies there. Look again later, and I go on from there.']);
   await assert.rejects(sweep('process.exitCode = 1'), /continue from there/);
 });

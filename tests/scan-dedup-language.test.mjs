@@ -163,7 +163,7 @@ const historyRow = (url, { requisition = '', language = '', location = 'Hamburg,
       scanHistoryText: [HEADER, ...rows.map(([n, requisition, language]) =>
         historyRow(`https://jobs.smartrecruiters.com/acmegmbh/${n}-senior-qa-manager`, { requisition, language }))].join('\n'),
     }, {}, undefined, { requisitionsByBase: requisitions, languagesByBase: languages });
-    const key = companyRoleDedupKey('Acme', 'Senior QA Manager');
+    const key = companyRoleDedupKey('Acme', 'Senior QA Manager', undefined, 'Hamburg, Germany');
     return { key, baseKey: key, seen, requisitions, locatedRequisitions: new Map(), languages, locatedLanguages: new Map() };
   };
   const pairs = seed([[1, 'R1', 'de'], [2, 'R2', 'en']]);
@@ -196,7 +196,7 @@ const historyRow = (url, { requisition = '', language = '', location = 'Hamburg,
 | 1 | 2026-09-28 | Acme | Senior QA Manager | 2.4/5 | SKIP | ❌ | [001](../reports/001-acme-2026-09-28.md) | skipped | ${DE_URL} |
 `,
   }, {}, undefined, { requisitionsByBase, languagesByBase });
-  const key = companyRoleDedupKey('Acme', 'Senior QA Manager');
+  const key = companyRoleDedupKey('Acme', 'Senior QA Manager', undefined, 'Hamburg, Germany');
   const reqs = requisitionsByBase.get(key);
   const langs = languagesByBase.get(key);
   check(reqs && reqs.size === 1 && reqs.has('ID2608-00427A'),
@@ -229,7 +229,7 @@ const historyRow = (url, { requisition = '', language = '', location = 'Hamburg,
     scanHistoryText: `${HEADER}\n${historyRow(DE_URL, { requisition: 'ID2608-00427A', language: 'de' })}\n`,
     pipelineText: `- [ ] https://jobs.smartrecruiters.com/acmegmbh/999-senior-qa-manager | Acme | Senior QA Manager | Hamburg, Germany\n`,
   }, {}, undefined, { languagesByBase });
-  const langs = languagesByBase.get(companyRoleDedupKey('Acme', 'Senior QA Manager'));
+  const langs = languagesByBase.get(companyRoleDedupKey('Acme', 'Senior QA Manager', undefined, 'Hamburg, Germany'));
   check(langs?.get(ANY_REQUISITION)?.has(ANY_REQUISITION),
     'collectSeenCompanyRoles: a pipeline row whose URL history never described stays unknown');
 }
@@ -238,7 +238,7 @@ const historyRow = (url, { requisition = '', language = '', location = 'Hamburg,
   collectSeenCompanyRoles({
     scanHistoryText: `url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation\n${DE_URL}\t2026-09-28\tsmartrecruiters-api\tSenior QA Manager\tAcme\tadded\tHamburg, Germany\n`,
   }, {}, undefined, { languagesByBase });
-  const langs = languagesByBase.get(companyRoleDedupKey('Acme', 'Senior QA Manager'));
+  const langs = languagesByBase.get(companyRoleDedupKey('Acme', 'Senior QA Manager', undefined, 'Hamburg, Germany'));
   const unknownLangs = langs?.get(ANY_REQUISITION);
   check(langs?.size === 1 && unknownLangs?.size === 1 && unknownLangs.has(ANY_REQUISITION),
     'collectSeenCompanyRoles: a legacy 7-column history row reads as unknown language');
@@ -248,12 +248,12 @@ const historyRow = (url, { requisition = '', language = '', location = 'Hamburg,
   const locatedLanguagesByBase = new Map();
   collectSeenCompanyRoles({
     scanHistoryText: `${HEADER}\n${historyRow(DE_URL, { requisition: 'ID2608-00427A', language: 'de' })}\n`,
-  }, {}, undefined, { includeLocation: true, languagesByBase, locatedLanguagesByBase });
+  }, {}, undefined, { languagesByBase, locatedLanguagesByBase });
   const located = companyRoleDedupKey('Acme', 'Senior QA Manager', undefined, 'Hamburg, Germany');
   const base = companyRoleDedupKey('Acme', 'Senior QA Manager');
   check(languagesByBase.get(located)?.get('ID2608-00427A')?.has('de')
       && locatedLanguagesByBase.get(base)?.get('ID2608-00427A')?.has('de'),
-    'collectSeenCompanyRoles: with dedup_include_location the language lands on the located key and its base aggregate');
+    'collectSeenCompanyRoles: the language lands on the located key and its base aggregate');
 }
 
 // ── 7. Row writer ────────────────────────────────────────────────────────────
@@ -334,7 +334,7 @@ const historyRow = (url, { requisition = '', language = '', location = 'Hamburg,
   const requisitionsByBase = new Map();
   const languagesByBase = new Map();
   collectSeenCompanyRoles({ scanHistoryText: `${HEADER}\n${line}\n` }, {}, undefined, { requisitionsByBase, languagesByBase });
-  const key = companyRoleDedupKey('Acme', 'Senior QA Manager');
+  const key = companyRoleDedupKey('Acme', 'Senior QA Manager', undefined, 'Hamburg, Germany');
   check(requisitionsByBase.get(key)?.has('JREQ 12757') && languagesByBase.get(key)?.get('JREQ 12757')?.has('en'),
     'formatScanHistoryRow → collectSeenCompanyRoles: a written row seeds its requisition and language');
 }

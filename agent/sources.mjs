@@ -96,10 +96,13 @@ const turnedAway = (kind) => kind === 'auth' || kind === 'rate_limited';
 export function readsAfter(receipt, before, today) {
   const reads = { ...before };
   const warnings = [];
+  // The next look at one of these starts where the last whole one did, so that no day is left out.
+  const cut = new Set([...(receipt.partial ?? []).filter(({ reason }) => !AS_PLANNED.test(reason)).map(({ company }) => company), ...receipt.unverified_zero ?? []]);
   for (const { company, jobs } of receipt.board_counts ?? []) {
     const last = before[company];
+    const whole = cut.has(company) ? last?.whole : today;
     if (!jobs && last?.jobs >= WENT_QUIET_FROM) warnings.push(`${company} had ${last.jobs} openings on ${dayWords(last.day)} and shows none now. Its page may have changed.`);
-    reads[company] = { day: today, jobs };
+    reads[company] = { day: today, jobs, ...(whole && { whole }) };
   }
   for (const { company, kind } of receipt.failed_boards ?? []) {
     const refused = turnedAway(kind);
@@ -120,9 +123,9 @@ export function listFile(name, list, root) {
   return file;
 }
 
-function runScan(args, root, portalsFile) {
+function runScan(root, portalsFile) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [...KEEP_OUT, path.join(HERE, '..', 'engine/scan.mjs'), '--json', ...args], { cwd: root, env: { ...process.env, CALLBACK_PORTALS: portalsFile }, stdio: ['ignore', 'pipe', 'inherit'] });
+    const child = spawn(process.execPath, [...KEEP_OUT, path.join(HERE, '..', 'engine/scan.mjs'), '--json'], { cwd: root, env: { ...process.env, CALLBACK_PORTALS: portalsFile }, stdio: ['ignore', 'pipe', 'inherit'] });
     let out = '';
     child.stdout.setEncoding('utf8').on('data', (text) => { out += text; });
     child.on('error', reject);
@@ -136,31 +139,31 @@ function runScan(args, root, portalsFile) {
   });
 }
 
-/** Where the reads file keeps the last look that finished. The scan passes over a place without a name, so none can be called this. */
+/** Where the reads file keeps what the last look was for. The scan passes over a place without a name, so none can be called this. */
 const LAST_LOOK = '';
 const SHORTEST_LOOK = 14;
+const daysBefore = (day, days) => new Date(Date.parse(day) - days * 86_400_000).toISOString().slice(0, 10);
 
 /** What the search looks for, as one short mark. Another mark means they changed their titles, places or companies. */
 const lookedFor = ({ title_filter, location_filter, tracked_companies, job_boards }) => createHash('sha256').update(JSON.stringify([title_filter, location_filter, tracked_companies, job_boards])).digest('hex');
 
-/** Looks back to the last look that finished, and over the full time once after they changed what they look for. */
+/** Looks at each place back to the last time it was read to its end, and at all of it once after they changed what they look for. */
 export async function scanSources({ root = getCallbackRoot(), today = new Date().toLocaleDateString('en-CA'), scan = runScan } = {}) {
-  const before = readJson(readsFile(root)) ?? {};
+  const kept = readJson(readsFile(root)) ?? {};
   const portals = loadYaml(readText(path.join(root, 'portals.yml'))) ?? {};
   const mark = lookedFor(portals);
-  const last = before[LAST_LOOK]?.mark === mark ? before[LAST_LOOK] : null;
-  const all = scanList(portals, dueSources(today, last ? before : {}, wherePerson(root).country));
-  const awake = (entries) => entries.filter(({ name }) => !rests(before[name], today));
-  const list = { ...all, ...(all.tracked_companies && { tracked_companies: awake(all.tracked_companies) }), job_boards: awake(all.job_boards) };
+  const same = kept[LAST_LOOK]?.mark === mark;
+  const before = same ? kept : Object.fromEntries(Object.entries(kept).map(([name, { whole: _, ...read }]) => [name, read]));
+  const all = scanList(portals, dueSources(today, same ? before : {}, wherePerson(root).country));
   // One day more, because that look was somewhere in the middle of its day.
-  const receipt = await scan(last ? ['--since', String(Math.max(SHORTEST_LOOK, daysBetween(last.day, today) + 1))] : [], root, listFile('scan-list.yml', list, root));
+  const since = ({ name }) => before[name]?.whole && { since: [daysBefore(today, SHORTEST_LOOK), daysBefore(before[name].whole, 1)].sort()[0] };
+  const awake = (entries) => entries.filter(({ name }) => !rests(before[name], today)).map((entry) => ({ ...entry, ...since(entry) }));
+  const list = { ...all, ...(all.tracked_companies && { tracked_companies: awake(all.tracked_companies) }), job_boards: awake(all.job_boards) };
+  const receipt = await scan(root, listFile('scan-list.yml', list, root));
   const { reads, warnings } = readsAfter(receipt, before, today);
   const read = receipt.board_counts?.length;
   const reached = Boolean(read && !receipt.no_connection);
-  // One that turned us away rests, and one that is gone stays gone. Only those that did not answer can have more next time.
-  const silent = (receipt.failed_boards ?? []).filter(({ kind }) => !turnedAway(kind) && kind !== 'slug_gone').length;
-  const finished = reached && silent <= receipt.scanned / 4;
-  writeWhole(readsFile(root), `${JSON.stringify({ ...reads, ...(finished && { [LAST_LOOK]: { day: today, mark } }) }, null, 1)}\n`);
+  writeWhole(readsFile(root), `${JSON.stringify({ ...reads, ...(reached && { [LAST_LOOK]: { mark } }) }, null, 1)}\n`);
   if (receipt.scanned && !reached) throw new Error(`${read ? 'Nearly no' : 'No'} job board could be read. Check the internet connection.`);
   return { added: receipt.added, warnings };
 }

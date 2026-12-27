@@ -62,9 +62,9 @@ test('one history parse matches the collectors and the dedup rules', () => {
   assert.equal(snap.seen.has('https://jobs.example.com/skip'), false);
   assert.equal(snap.recheckEligible, 0);
   assert.equal(snap.seenCompanyRoles.size, 2);
-  assert.ok(snap.seenCompanyRoles.has(companyRoleDedupKey('Acme', 'Engineer')));
-  assert.ok(snap.seenCompanyRoles.has(companyRoleDedupKey('Hooli', 'Analyst')));
-  assert.equal(snap.seenCompanyRoles.has(companyRoleDedupKey('Acme', 'Intern')), false);
+  assert.ok(snap.seenCompanyRoles.has(companyRoleDedupKey('Acme', 'Engineer', undefined, 'Remote')));
+  assert.ok(snap.seenCompanyRoles.has(companyRoleDedupKey('Hooli', 'Analyst', undefined, 'Austin')));
+  assert.equal(snap.seenCompanyRoles.has(companyRoleDedupKey('Acme', 'Intern', undefined, 'Remote')), false);
   assert.deepEqual(snap.fingerprintHistory.map((row) => row.url), [
     'https://boards.greenhouse.io/acme/jobs/42',
     'https://jobs.example.com/skip',
@@ -88,7 +88,7 @@ test('a headerless history still counts its first row', () => {
   const { snap } = snapshotOf(text);
   assert.equal(snap.seen.size, 1);
   assert.ok(snap.seen.has('https://jobs.example.com/first'));
-  assert.ok(snap.seenCompanyRoles.has(companyRoleDedupKey('Acme', 'First')));
+  assert.ok(snap.seenCompanyRoles.has(companyRoleDedupKey('Acme', 'First', undefined, 'Remote')));
   assert.equal(snap.fingerprintHistory.length, 0);
 });
 

@@ -825,6 +825,14 @@ try {
     }
   }
 
+  // One empty row in the answer does not cost the rest of the board.
+  const holed = await ashby.fetch(
+    { name: 'Larkspur', careers_url: 'https://jobs.ashbyhq.com/larkspur' },
+    { fetchJson: async () => ({ jobs: [null, { title: 'Baker', jobUrl: 'https://jobs.ashbyhq.com/larkspur/1' }] }) },
+  );
+  if (holed.length === 1 && holed[0].title === 'Baker') pass('ashby.fetch() passes over an empty row');
+  else fail(`ashby.fetch() with an empty row = ${JSON.stringify(holed)}`);
+
 } catch (e) {
   fail(`ashby provider tests crashed: ${e.message}`);
 }

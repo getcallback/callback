@@ -177,10 +177,10 @@ export const WORKDAY_SOFT_BUDGET_MS = envLimit('CALLBACK_WORKDAY_SOFT_BUDGET_MS'
 const MIN_SPLIT_FACET_COVERAGE = 0.5;
 
 // Without a search text Workday returns postings newest-first, so pagination can stop once a
-// page's oldest *dated* posting is well past --since — no point paying for
+// page's oldest *dated* posting is well past sinceMs — no point paying for
 // (and rate-limit-risking) pages that are entirely stale. Only unambiguous
 // numeric ages ("Posted N Days Ago", N < 30) count for this; the unbounded
-// "30+ Days Ago" bucket never triggers it, so a wide --since (>=30 days)
+// "30+ Days Ago" bucket never triggers it, so a wide sinceMs (>=30 days)
 // simply never early-stops rather than risk a false stop.
 //
 // The sort is not perfectly monotonic day-to-day — some tenants (e.g. Adobe)
@@ -447,7 +447,7 @@ export function chooseSplitFacet(facets, { exclude = [], locationHints } = {}) {
 }
 
 /**
- * True once a page's oldest unambiguously-dated posting is past the --since window.
+ * True once a page's oldest unambiguously-dated posting is past the sinceMs window.
  *
  * Undated postings are invisible here. A page of nothing but undated postings
  * never stops pagination (the `dated.length === 0` guard), but a page that
@@ -936,10 +936,7 @@ export function locationsFromDetail(detail) {
  *
  * Note the granularity change this implies for a posting whose `postedOn` said
  * "Posted Today": `Date.now()` becomes that day's UTC midnight, i.e. slightly
- * EARLIER. That cannot cost a posting its place in a `--since` window —
- * `resolveEffectiveAfter` truncates the cutoff to a date and
- * `buildPostedDateFilter` parses it as UTC midnight too (scan.mjs), so both
- * sides of the comparison are day-aligned.
+ * EARLIER.
  *
  * A second direction applies to the "Posted 30+ Days Ago" bucket.
  * `parsePostedOn` returns `undefined` for that label, so without enrichment the
@@ -965,7 +962,7 @@ export function postedAtFromDetail(detail) {
   // one as the local time of whatever machine is scanning (ECMAScript
   // §21.4.3.2). Measured: `2026-09-04T08:30:00` is 08:30Z on a UTC box, 12:30Z
   // in America/New_York and 2026-09-**03**T23:30Z in Asia/Tokyo — the day
-  // itself moves. Since `--since` is compared day-against-day, that would make
+  // itself moves. Since `sinceMs` is compared day-against-day, that would make
   // the same posting eligible on one machine and not on another. Such a string
   // does not say which day it means, so it is left unparsed and `postedAt`
   // keeps its `parsePostedOn` value.
@@ -1297,7 +1294,7 @@ export default {
       }
 
       // Only a query without words stops early. Its postings come newest-first, so it has already
-      // read every posting inside the --since window, all of it below the
+      // read every posting inside the sinceMs window, all of it below the
       // offset ceiling. Splitting it would re-read the same window once per
       // facet value (circlek, hitachi, fivebelow: 50-100 slices each on a 3-day
       // scan) for nothing the unfaceted crawl did not already return.
@@ -1566,7 +1563,7 @@ export default {
       // "Posted 30+ Days Ago" carries no date, so a single-location posting in
       // that bucket would stay undated forever. It is dated from the same detail
       // document, after the placeholders, inside the same request cap and time
-      // budget, but only when a --since window reaches past the bucket's
+      // budget, but only when a sinceMs window reaches past the bucket's
       // minimum age: then the exact date decides whether the posting is in the
       // window. With no window, or one that minAgeDays already rules out, the
       // bucket is the catch-all for most of a large board and a date is not

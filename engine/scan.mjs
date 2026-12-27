@@ -24,7 +24,6 @@
  *   node engine/scan.mjs                  # scan all enabled companies
  *   node engine/scan.mjs --dry-run        # preview without writing files
  *   node engine/scan.mjs --company Cohere # scan a single company
- *   node engine/scan.mjs --since 7                    # postings from the last 7 days
  *   node engine/scan.mjs --quiet                      # accepted for scripts that pass it; the output is the same
  *   node engine/scan.mjs --help                       # print this usage block and exit
  */
@@ -990,117 +989,24 @@ export function earliestHistoryDates(cutoff) {
   return { add, dates };
 }
 
-// ── Posted-date lower bound (shared by the filter and the early-stop) ──
-// --since <days> ANDs with max_posting_age_days, so the NEWEST bound is what
-// actually decides eligibility. Both consumers must agree on it: the downstream
-// filter and the provider early-stop hint. Kept as one function so they cannot
-// drift.
-
 /**
- * Parse and validate `--since <days>` from an argv slice.
+ * Where a reader that goes from new to old may stop on one board. It is only a
+ * hint, which drops no job: a job the person has seen is kept out by its link.
  *
- * Shared by scan.mjs and scan-ats-full.mjs so ONE flag name cannot mean two
- * different things. scan-ats-full.mjs used `Number(valueOf('--since')) || 3`,
- * which silently swallowed every malformed operand: `--since abc` and
- * `--since 0` both became 3 (the user believes they scanned the window they
- * typed), `--since -5` produced a cutoff in the FUTURE so nothing was ever
- * eligible (indistinguishable from "no new postings"), and `--since 1e400`
- * became Infinity → an -Infinity cutoff, i.e. no window at all.
+ * `since` is the day agent/sources.mjs writes on each place that was read to its
+ * end before. Without one the board is read in full. Nothing older than
+ * max_posting_age_days would be kept, so there is no need to go further back.
  *
- * Returns the day count, or null when the flag is absent — the DEFAULT is the
- * caller's to choose (scan.mjs: no bound; scan-ats-full.mjs: 3 days), only the
- * validation is shared. `error` is a ready-to-print message; callers print and
- * exit rather than this throwing, so both CLIs fail the same way.
- *
- * @param {string[]} args - argv slice.
- * @returns {{days: number|null, error: string|null}}
- */
-export function parseSinceDays(args) {
-  // Every occurrence is collected, not just the first match of either form:
-  // picking one and ignoring the rest means `--since=7 --since` succeeds while
-  // an occurrence with no value goes unread.
-  const occurrences = args.filter((a) => a === '--since' || a.startsWith('--since='));
-  if (occurrences.length > 1) {
-    return { days: null, error: `--since given ${occurrences.length} times; pass it once` };
-  }
-  if (occurrences.length === 0) return { days: null, error: null };
-  const occ = occurrences[0];
-  const next = args[args.indexOf('--since') + 1];
-  const raw = occ.startsWith('--since=')
-    ? occ.slice('--since='.length)
-    : (next != null && !next.startsWith('--') ? next : null);
-  const n = raw == null || raw === '' ? NaN : Number(raw);
-  // Number.isFinite also rejects Infinity and 1e309, which pass a bare `> 0`
-  // test and would yield an -Infinity cutoff (i.e. silently no window).
-  if (!Number.isFinite(n) || n <= 0) {
-    return { days: null, error: `--since expects a positive number of days, got ${raw == null || raw === '' ? '(no value)' : `"${raw}"`}` };
-  }
-  // Finite and positive is not enough: 1e300 days lands outside the ±8.64e15ms
-  // range a Date can represent, so the derived cutoff is an Invalid Date and
-  // toISOString() throws. Reject it here rather than let it surface as an
-  // unhandled "Invalid time value" mid-scan.
-  if (Number.isNaN(new Date(Date.now() - n * 86_400_000).getTime())) {
-    return { days: null, error: `--since ${raw} is too large to express as a date` };
-  }
-  return { days: n, error: null };
-}
-
-/**
- * The day --since reaches back to.
- *
- * @param {number|null} sinceDays - Positive day count from --since, or null.
- * @param {number} [now] - Injectable clock for tests.
- * @returns {string|null} YYYY-MM-DD, or null without a usable day count.
- */
-export function resolveEffectiveAfter(sinceDays, now = Date.now()) {
-  // Truncating --since to a date rather than an exact timestamp makes it
-  // marginally more permissive, which is the safe direction for a bound that
-  // also stops pagination.
-  // Guarded rather than assumed valid: this is exported and unit-tested, so it
-  // must not throw for any input. A day count large enough to push the cutoff
-  // outside the representable Date range yields an Invalid Date, and
-  // toISOString() would throw RangeError on it.
-  const cutoff = Number.isFinite(sinceDays) && sinceDays > 0 ? new Date(now - sinceDays * 86_400_000) : null;
-  return cutoff && !Number.isNaN(cutoff.getTime()) ? cutoff.toISOString().slice(0, 10) : null;
-}
-
-/**
- * The oldest posting the filters would still accept — the early-stop floor.
- *
- * Stopping pagination any NEWER than this would leave eligible postings
- * unfetched, which is the one thing the optimisation must never do. Returns
- * null when no CLI window is active: max_posting_age_days constrains the floor
- * but must not by itself switch early stopping on for configs that never asked.
- *
- * @param {string|null} effectiveAfter - Output of resolveEffectiveAfter.
+ * @param {unknown} since - YYYY-MM-DD, or absent.
  * @param {*} maxAgeDays - config.max_posting_age_days (may be absent/invalid).
  * @param {number} [now] - Injectable clock for tests.
- * @returns {number|null} Epoch ms floor, or null to disable early stopping.
+ * @returns {number|null} Epoch ms, or null to read the whole board.
  */
-export function resolveEarlyStopMs(effectiveAfter, maxAgeDays, now = Date.now()) {
-  if (!effectiveAfter) return null;
+export function resolveEarlyStopMs(since, maxAgeDays, now = Date.now()) {
+  const from = Date.parse(`${since}T00:00:00Z`);
+  if (Number.isNaN(from)) return null;
   const max = Number(maxAgeDays);
-  const ageFloor = Number.isInteger(max) && max > 0 ? now - max * 86_400_000 : -Infinity;
-  return Math.max(Date.parse(`${effectiveAfter}T00:00:00Z`), ageFloor);
-}
-
-// ── Absolute posted-date filter ─────────────────────────────────────
-// CLI-only (--since), unlike the config-driven relative max_posting_age_days
-// above. The bound is inclusive. A job with no postedAt passes — same
-// "do not penalize missing data" convention as buildPostingAgeFilter — unless
-// its `minAgeDays` lower bound means it was posted before the bound.
-export function buildPostedDateFilter(afterIso, now) {
-  const afterMs = afterIso ? Date.parse(afterIso) : NaN;
-  if (!Number.isFinite(afterMs)) return () => true;
-  return (postedAt, minAgeDays) => {
-    if (typeof postedAt !== 'number' || !Number.isFinite(postedAt)) {
-      // Use the filtering time by default, after the board was read, so the
-      // latest possible posting date errs toward keeping the posting.
-      const latest = Number.isFinite(minAgeDays) ? (now ?? Date.now()) - minAgeDays * 86_400_000 : Infinity;
-      return latest >= afterMs;
-    }
-    return postedAt >= afterMs;
-  };
+  return Math.max(from, Number.isInteger(max) && max > 0 ? now - max * 86_400_000 : -Infinity);
 }
 
 // ── Content filter ──────────────────────────────────────────────────
@@ -2167,6 +2073,8 @@ export function shouldDedupScanHistoryRow({ firstSeen, status = 'added' }, { rec
 
 /** After this many days, a new link with a known company and title is a new opening. The old link stays known. */
 const SAME_JOB_DAYS = 90;
+/** Nothing is under way in these, so they age like a job that waits. agent/jobs.mjs has the same rule. */
+const NOT_UNDER_WAY = new Set(['Evaluated', 'Rejected', 'Discarded', 'SKIP', 'Hired']);
 
 /**
  * The `scan_history` recheck policy portals.yml sets, in the shape
@@ -2198,23 +2106,6 @@ function historyPolicyFromPortals() {
 }
 
 /**
- * Whether the company+role dedupe key includes location.
- *
- * True when `scan_history.dedup_include_location` is true. An explicit
- * `false` stays off. When the flag is missing, a non-array
- * `location_filter.workplace_policy` turns it on.
- *
- * @param {object} [config] - Parsed portals.yml.
- * @returns {boolean} Whether the location joins the company+role dedupe key.
- */
-function resolveDedupIncludeLocation(config = {}) {
-  if (config.scan_history?.dedup_include_location === true) return true;
-  if (config.scan_history?.dedup_include_location === false) return false;
-  const policy = config.location_filter?.workplace_policy;
-  return !!policy && typeof policy === 'object' && !Array.isArray(policy);
-}
-
-/**
  * Read the opt-in `scan_history.dedup_include_language` switch.
  *
  * An employer can publish one requisition in more than one language, with the
@@ -2226,8 +2117,7 @@ function resolveDedupIncludeLocation(config = {}) {
  * are not duplicates. An unknown language on either side keeps the default
  * answer.
  *
- * Strict boolean `true` only, for the same reason as
- * {@link resolveDedupIncludeLocation}.
+ * Strict boolean `true` only.
  *
  * @param {object} [config] - Parsed portals.yml.
  * @returns {boolean} Whether differing posting languages keep postings apart.
@@ -3092,17 +2982,15 @@ export function normalizeLocationForDedup(location) {
  * check so those two code paths cannot drift. `canonicalize` defaults to plain
  * lowercase/trim behavior when no alias map is configured.
  *
- * `location` is the opt-in fourth component (`scan_history.dedup_include_location`,
- * see `resolveDedupIncludeLocation`). Callers that omit it — every caller before
- * the flag existed — get the identical `company::role` string they always did,
- * which is what makes the flag inert by default.
+ * The place is part of the key: one title in two cities is two jobs, and
+ * agent/same-job.mjs joins the copies of one job after both were read.
  *
  * A key with NO location is deliberately a wildcard rather than a fourth
  * component that happens to be empty: the seed sources do not all record a
  * location (applications.md usually has no Location column, and a report-led
  * pipeline row puts a score where a pending row puts the city), so a bare key
  * has to keep matching every city. Losing that would let a role the user has
- * already applied to resurface once per city the moment the flag went on.
+ * already applied to resurface once per city.
  *
  * The location component is the canonical SET of the places the posting names
  * (see {@link normalizeLocationForDedup}), not the provider's display string, so
@@ -3403,9 +3291,9 @@ function recordLanguages(languagesByKey, key, requisitions, languages) {
  *   or pending pipeline row for the same role still seeds the key.
  * - Seeding ends after the days `policy` gives, by the same
  *   `shouldDedupScanHistoryRow` predicate as the URL. A waiting `- [ ]` pipeline
- *   row ends with the history rows of its URL, and a tracker row that is still
- *   "Evaluated" ends by its own date. A `- [x]` row and any other tracker row
- *   never end: those are the jobs the person applied to or turned down.
+ *   row ends with the history rows of its URL, and a tracker row with nothing
+ *   under way ends by its own date. A job the person applied to, and a `- [x]`
+ *   row, never end.
  *
  * @param {{applicationsText?: string, scanHistoryText?: string, pipelineText?: string}} sources
  *   Raw text of each dedupe source; absent sources default to empty.
@@ -3413,13 +3301,9 @@ function recordLanguages(languagesByKey, key, requisitions, languages) {
  *   role stays known. Without it, for ever.
  * @param {(name: unknown) => string} [canonicalize=defaultCompanyNormalizer] -
  *   Company canonicalizer shared with scan-side dedupe.
- * @param {{includeLocation?: boolean, locatedBases?: Set<string>|null}} [options] -
- *   When `includeLocation` is true (`scan_history.dedup_include_location`), each
- *   row seeds a location-qualified key wherever its source records a location, and
- *   the bare wildcard key where it does not. Default false = the historical keys,
- *   byte for byte. `locatedBases`, when a Set is supplied, additionally collects
- *   the BARE key of every row that seeded a located one — see
- *   {@link loadDedupSnapshot} for what reads it. `requisitionsByBase`, when a Map
+ * @param {{requisitionsByBase?: Map<string, Set<string>>|null}} [options] -
+ *   A row seeds a key with its place where its source records one, and the bare
+ *   wildcard key where it does not. `requisitionsByBase`, when a Map
  *   is supplied, collects every requisition seen per actual dedup key (or
  *   {@link ANY_REQUISITION} for a row that named none) — see
  *   {@link isDistinctRequisition}. `locatedRequisitionsByBase` separately
@@ -3438,7 +3322,7 @@ function recordLanguages(languagesByKey, key, requisitions, languages) {
  * the id it may have had is missing rather than absent.
  * @returns {Set<string>} Existing company+role dedupe keys.
  */
-export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize = defaultCompanyNormalizer, { includeLocation = false, locatedBases = null, requisitionsByBase = null, locatedRequisitionsByBase = null, languagesByBase = null, locatedLanguagesByBase = null, resolveLocalRef = null, postingAttributes: givenAttributes = null } = {}) {
+export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize = defaultCompanyNormalizer, { requisitionsByBase = null, locatedRequisitionsByBase = null, languagesByBase = null, locatedLanguagesByBase = null, resolveLocalRef = null, postingAttributes: givenAttributes = null } = {}) {
   const { applicationsText = '', scanHistoryText = '', pipelineText = '', historyRows = null } = sources;
   const seen = new Set();
   // A caller that streamed the history passes the attributes it kept for the
@@ -3456,18 +3340,8 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
     // Header and markdown-separator cells are not roles.
     if (c.toLowerCase() === 'company') return;
     if (/^[-:]+$/.test(c) || /^[-:]+$/.test(r)) return;
-    const key = companyRoleDedupKey(c, r, canonicalize, includeLocation ? location : undefined);
+    const key = companyRoleDedupKey(c, r, canonicalize, location);
     seen.add(key);
-    // Reverse index, recorded where the key is BUILT rather than by splitting a
-    // finished key back apart. `defaultCompanyNormalizer` only trims and
-    // lowercases, so a company label may legitimately contain the `@@`
-    // separator; a parsed base would then be wrong for exactly the rows that
-    // matter. Skipped entirely when the flag is off — no key can carry a
-    // location, so the set stays empty and every reader of it is inert.
-    if (locatedBases && includeLocation) {
-      const base = companyRoleDedupKey(c, r, canonicalize);
-      if (key !== base) locatedBases.add(base);
-    }
     if (requisitionsByBase) {
       recordForms(requisitionsByBase, key, requisition);
     }
@@ -3493,8 +3367,7 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
   const tracked = new Set();
   const states = loadCanonicalStates(path.join(CODE_ROOT, 'templates', 'states.yml'));
   for (const row of trackerRoleRows(applicationsText)) {
-    // Looked at and never sent: the person decided nothing, so it ages like a job that waits.
-    if (resolveCanonicalState(stripStatusDecoration(row.status), states) === 'Evaluated' && !shouldDedupScanHistoryRow({ firstSeen: row.date }, policy)) continue;
+    if (NOT_UNDER_WAY.has(resolveCanonicalState(stripStatusDecoration(row.status), states)) && !shouldDedupScanHistoryRow({ firstSeen: row.date }, policy)) continue;
     tracked.add(postingAttributeKey(row.url));
     const attributes = attributesFor(row.url);
     add(row.company, row.role, row.location,
@@ -3504,8 +3377,8 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
 
   // scan-history.tsv — url, first_seen, portal, title, company, status, location,
   // and (trailing) requisition_id + language. This is the source that carries a
-  // location for every scanned posting, and so the one that makes the opt-in key
-  // discriminate between two cities of one role.
+  // location for every scanned posting, and so the one that tells two cities of
+  // one role apart.
   //
   // scan-history is append-only, so row order is time order. An `added` row
   // whose URL a later `skipped_expired` row records is a posting that has since
@@ -4005,7 +3878,7 @@ function readDedupHistory(eachLine, { attributeKeys = null, fingerprints = false
  *   unless `rolePolicy` gives them their own.
  * @param {(name: unknown) => string} [canonicalize=defaultCompanyNormalizer] -
  *   Company canonicalizer for the role keys.
- * @returns {{seen: Set<string>, recheckEligible: number, seenCompanyRoles: Set<string>, seenCompanyRoleBases: Set<string>, seenCompanyRoleRequisitions: Map<string, Set<string>>, locatedRequisitionsByBase: Map<string, Set<string>>, seenCompanyRoleLanguages: Map<string, Set<string>>, locatedLanguagesByBase: Map<string, Set<string>>, fingerprintHistory: Array<{url: string, dateStr: string, company: string, title: string, fingerprint: string}>, historyDates: Map<string, number>}}
+ * @returns {{seen: Set<string>, recheckEligible: number, seenCompanyRoles: Set<string>, seenCompanyRoleRequisitions: Map<string, Set<string>>, locatedRequisitionsByBase: Map<string, Set<string>>, seenCompanyRoleLanguages: Map<string, Set<string>>, locatedLanguagesByBase: Map<string, Set<string>>, fingerprintHistory: Array<{url: string, dateStr: string, company: string, title: string, fingerprint: string}>, historyDates: Map<string, number>}}
  */
 // Same path seam as loadSeenUrls/appendToPipeline: anchored defaults, explicit
 // paths for a caller with its own lane or a test with a fixture.
@@ -4013,7 +3886,6 @@ export function loadDedupSnapshot(policy = {}, canonicalize = defaultCompanyNorm
   scanHistoryPath = SCAN_HISTORY_PATH,
   pipelinePath = PIPELINE_PATH,
   applicationsPath = APPLICATIONS_PATH,
-  includeLocation = false,
   ageCutoff = null,
   rolePolicy = policy,
 } = {}) {
@@ -4031,9 +3903,6 @@ export function loadDedupSnapshot(policy = {}, canonicalize = defaultCompanyNorm
     policy,
     { extraTokensFor: (_url, _portal, listingKey) => listingKey ? `listing:${listingKey}` : null, resolveLocalRef: localJdPostingUrl },
   );
-  // Preserve the exported snapshot field for existing callers. The scanner's
-  // decision uses locatedRequisitionsByBase, not this legacy set.
-  const seenCompanyRoleBases = new Set();
   // Keep exact/wildcard keys separate from the aggregate of located rows.
   // Only locationless candidates consult the latter.
   const seenCompanyRoleRequisitions = new Map();
@@ -4041,8 +3910,6 @@ export function loadDedupSnapshot(policy = {}, canonicalize = defaultCompanyNorm
   const seenCompanyRoleLanguages = new Map();
   const locatedLanguagesByBase = new Map();
   const seenCompanyRoles = collectSeenCompanyRoles({ applicationsText, pipelineText, historyRows }, rolePolicy, canonicalize, {
-    includeLocation,
-    locatedBases: seenCompanyRoleBases,
     requisitionsByBase: seenCompanyRoleRequisitions,
     locatedRequisitionsByBase,
     languagesByBase: seenCompanyRoleLanguages,
@@ -4050,7 +3917,7 @@ export function loadDedupSnapshot(policy = {}, canonicalize = defaultCompanyNorm
     resolveLocalRef: localJdPostingUrl,
     postingAttributes,
   });
-  return { seen, identityPromotableUrls, recheckEligible, seenUrlVariants, seenCompanyRoles, seenCompanyRoleBases, seenCompanyRoleRequisitions, locatedRequisitionsByBase, seenCompanyRoleLanguages, locatedLanguagesByBase, fingerprintHistory, historyDates };
+  return { seen, identityPromotableUrls, recheckEligible, seenUrlVariants, seenCompanyRoles, seenCompanyRoleRequisitions, locatedRequisitionsByBase, seenCompanyRoleLanguages, locatedLanguagesByBase, fingerprintHistory, historyDates };
 }
 
 // The inbox a fresh install starts with.
@@ -4683,7 +4550,7 @@ function progressTicker(total, { every = PROGRESS_EVERY, write = (line) => proce
 // never checked at all. Same shape as scan-ats-full.mjs, shared
 // via engine/lib/cli-flags.mjs's validateFlags().
 const KNOWN_FLAGS = [
-  '--dry-run', '--company', '--since', '--quiet', '--json', '--help', '-h',
+  '--dry-run', '--company', '--quiet', '--json', '--help', '-h',
 ];
 
 const TRACKED_COMPANIES_ROW = '(tracked companies)';
@@ -4714,13 +4581,12 @@ export function printBoardStats(stats) {
 
 // Flags whose space-separated value is the NEXT argv token (the `--flag=value`
 // form is self-contained and never needs this).
-const VALUE_FLAGS = ['--company', '--since'];
+const VALUE_FLAGS = ['--company'];
 
 const USAGE = `Usage:
   node engine/scan.mjs                              # scan all enabled companies
   node engine/scan.mjs --dry-run                    # preview without writing files
   node engine/scan.mjs --company Cohere             # scan a single company
-  node engine/scan.mjs --since 7                    # postings from the last 7 days
   node engine/scan.mjs --json                       # emit one machine-readable receipt on stdout
   node engine/scan.mjs --quiet                      # accepted for scripts that pass it; the output is the same
   node engine/scan.mjs --help                       # print this usage block and exit
@@ -4767,26 +4633,6 @@ async function main() {
   const filterCompany = filterCompanyRaw?.toLowerCase() ?? null;
   // --company may ignore a legal suffix. It must not ignore a place name.
   const legalSuffixes = new Set(LEGAL_SUFFIXES);
-  // --since <days>: a RELATIVE lower bound on the employer's posting date.
-  // Matches scan-ats-full.mjs, which has always treated --since
-  // as a filter; one flag name should not mean two different things.
-  //
-  // It additionally unlocks an optimisation. engine/providers/workday.mjs returns
-  // postings newest-first when no words are searched, and can then stop paginating once a page is entirely past
-  // the window, but that only fires when ctx carries sinceMs — and scan.mjs
-  // built a bare makeHttpCtx(), so every Workday tenant paginated to its
-  // max_pages cap on every run however stale the deep pages were.
-  //
-  // Flag presence, operand validity, duplicate occurrences and the
-  // out-of-Date-range case are all handled by the SHARED parseSinceDays(), so
-  // scan-ats-full.mjs cannot disagree about what --since means.
-  const since = parseSinceDays(args);
-  if (since.error) {
-    console.error(`Error: ${since.error}`);
-    process.exit(1);
-  }
-  const effectiveAfter = resolveEffectiveAfter(since.days);
-
   // 1. Load providers
   const providers = await loadProviders(PROVIDERS_DIR);
   if (providers.size === 0) {
@@ -4845,11 +4691,6 @@ async function main() {
 
   const locationFilter = buildLocationFilter(config.location_filter);
   const postingAgeFilter = buildPostingAgeFilter(config.max_posting_age_days);
-  const postedDateFilter = buildPostedDateFilter(effectiveAfter);
-
-  // Same bound the filter above uses, widened by max_posting_age_days when set.
-  // Derived by the same helper so the hint and the filter cannot disagree.
-  const earlyStopSinceMs = resolveEarlyStopMs(effectiveAfter, config.max_posting_age_days);
   const salaryFilter = buildSalaryFilter(config.salary_filter);
   // A malformed block exits here, before any network call: a typo in `allow`
   // would otherwise drop every posting of the type it meant to keep.
@@ -5110,12 +4951,10 @@ async function main() {
   // 4. Load dedup sets — one read per source file for the whole run.
   const historyPolicy = scanHistoryPolicy(config);
   const canonicalizeCompany = buildCompanyCanonicalizer(config.company_aliases);
-  const dedupIncludeLocation = resolveDedupIncludeLocation(config);
   const dedupIncludeLanguage = resolveDedupIncludeLanguage(config);
   const preferredLanguages = resolvePreferredLanguages(config);
   const preferredLanguageRank = preferredLanguages.length ? preferredLanguageRanker(preferredLanguages) : null;
   const dedupSnapshot = loadDedupSnapshot(historyPolicy, canonicalizeCompany, {
-    includeLocation: dedupIncludeLocation,
     ageCutoff: postingAgeFilter.cutoff,
     rolePolicy: { recheckAfterDays: historyPolicy.recheckAfterDays ?? SAME_JOB_DAYS },
   });
@@ -5159,7 +4998,6 @@ async function main() {
   const declaredFieldAbsent = new Map();
   let totalFilteredLocation = 0;
   let totalFilteredPostingAge = 0;
-  let totalFilteredPostedDate = 0;
   let totalFilteredSalary = 0;
   let totalFilteredEmploymentType = 0;
   // `skip` removes, `flag` keeps and notes.
@@ -5260,7 +5098,7 @@ async function main() {
           if (isRefusal({ status })) observation.refused = true;
         },
       }),
-      sinceMs: earlyStopSinceMs,
+      sinceMs: resolveEarlyStopMs(company.since, config.max_posting_age_days),
       ...(eachBoard ? { heard: (bytes) => { bytesRead += bytes; sayHowFar(); } } : {}),
       locationHints: config.location_filter,
       // A provider that serves extra language versions of a posting at extra
@@ -5452,11 +5290,6 @@ async function main() {
           if (!dryRun) ageFilteredOffers.push({ ...job, source: sourceName });
           continue;
         }
-        if (!postedDateFilter(job.postedAt, job.minAgeDays)) {
-          totalFilteredPostedDate++;
-          st.age++;
-          continue;
-        }
         if (!salaryFilter(job.salary)) {
           totalFilteredSalary++;
           st.other++;
@@ -5539,9 +5372,7 @@ async function main() {
         // aggregator's do.
         const key = company.aggregator === true || !canonicalizeCompany(job.company)
           ? null
-          : (dedupIncludeLocation
-            ? companyRoleDedupKey(job.company, job.title, canonicalizeCompany, job.location)
-            : baseKey);
+          : companyRoleDedupKey(job.company, job.title, canonicalizeCompany, job.location);
         const requisition = requisitionIdsForDedup({ url: job.url, text: job.title, requisitionId: job.requisitionId });
         if (!newLanguageVersion && matchesSeenCompanyRole({ key, baseKey, seen: seenCompanyRoles,
           requisitions: seenCompanyRoleRequisitions, locatedRequisitions: locatedRequisitionsByBase,
@@ -5802,9 +5633,6 @@ async function main() {
   }
   if (config.max_posting_age_days != null || totalFilteredPostingAge > 0) {
     console.log(`Filtered by age:       ${totalFilteredPostingAge} removed`);
-  }
-  if (effectiveAfter) {
-    console.log(`Filtered by posted date: ${totalFilteredPostedDate} removed`);
   }
   if (config.salary_filter || totalFilteredSalary > 0) {
     console.log(`Filtered by salary:    ${totalFilteredSalary} removed`);
@@ -6104,7 +5932,7 @@ async function main() {
 
   if (jsonMode) {
     const filtered = totalFilteredTitle + totalFilteredDeclaredField + totalFilteredTier + totalFilteredLocation
-      + totalFilteredPostingAge + totalFilteredPostedDate + totalFilteredSalary + totalFilteredWorkplace
+      + totalFilteredPostingAge + totalFilteredSalary + totalFilteredWorkplace
       + totalFilteredEmploymentType + totalFilteredAgency + totalFilteredContent + totalFilteredCountryEligibility + totalFilteredBlacklist
       + totalFilteredVisa + totalFilteredCooldown;
     emitJsonReceipt({

@@ -134,8 +134,8 @@ const APPLICATIONS = [
 ].join('\n');
 
 for (const [label, policy] of [['no recheck window', {}], ['a recheck window', { recheckAfterDays: 30, today: '2026-11-20' }]]) {
-  for (const includeLocation of [false, true]) {
-    test(`loadDedupSnapshot streamed equals the text readers (${label}, includeLocation=${includeLocation})`, () => {
+  {
+    test(`loadDedupSnapshot streamed equals the text readers (${label})`, () => {
       withDir((dir) => {
         const historyText = fixtureHistory();
         const paths = {
@@ -146,25 +146,23 @@ for (const [label, policy] of [['no recheck window', {}], ['a recheck window', {
         writeFileSync(paths.scanHistoryPath, historyText);
         writeFileSync(paths.pipelinePath, PIPELINE);
         writeFileSync(paths.applicationsPath, APPLICATIONS);
-        const snap = loadDedupSnapshot(policy, fold, { ...paths, includeLocation });
+        const snap = loadDedupSnapshot(policy, fold, paths);
 
         const sources = { scanHistoryText: historyText, pipelineText: PIPELINE, applicationsText: APPLICATIONS };
         const urls = collectSeenUrls(sources, policy, { extraTokensFor: (_u, _p, key) => (key ? `listing:${key}` : null) });
         const maps = {
-          locatedBases: new Set(),
           requisitionsByBase: new Map(),
           locatedRequisitionsByBase: new Map(),
           languagesByBase: new Map(),
           locatedLanguagesByBase: new Map(),
         };
-        const roles = collectSeenCompanyRoles(sources, policy, fold, { includeLocation, ...maps });
+        const roles = collectSeenCompanyRoles(sources, policy, fold, maps);
 
         assert.deepEqual(snap.seen, urls.seen);
         assert.equal(snap.recheckEligible, urls.recheckEligible);
         assert.deepEqual(snap.identityPromotableUrls, urls.identityPromotableUrls);
         assert.deepEqual(snap.seenUrlVariants, urls.variants);
         assert.deepEqual(snap.seenCompanyRoles, roles);
-        assert.deepEqual(snap.seenCompanyRoleBases, maps.locatedBases);
         assert.deepEqual(snap.seenCompanyRoleRequisitions, maps.requisitionsByBase);
         assert.deepEqual(snap.locatedRequisitionsByBase, maps.locatedRequisitionsByBase);
         assert.deepEqual(snap.seenCompanyRoleLanguages, maps.languagesByBase);

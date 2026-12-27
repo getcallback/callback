@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { nameBook, sameCompany } from '../../agent/companies.mjs';
 import { aboutPermit, bestFirst, viewOf } from '../../agent/jobs.mjs';
@@ -78,4 +82,22 @@ test('of two jobs that fit the same, the better one leads and the reason is said
   const order = (above) => [titled('Senior Backend Engineer', 4, above), titled('Member of Technical Staff', 4, above), titled('Staff Backend Engineer', 4, above), titled('Backend Engineer', 4.1, above)].sort(bestFirst).map(({ title }) => title);
   assert.deepEqual(order(true), ['Backend Engineer', 'Staff Backend Engineer', 'Senior Backend Engineer', 'Member of Technical Staff'], 'at their level first, among equal scores');
   assert.equal(order(false)[1], 'Senior Backend Engineer', 'nobody else is steered by the title');
+});
+
+test('the scan keeps one title in two cities, and the same job on two boards is one in the end', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'two-cities-'));
+  mkdirSync(path.join(root, 'local'));
+  const board = (name, host, jobs) => {
+    writeFileSync(path.join(root, `local/${name}.mjs`), `console.log(${JSON.stringify(JSON.stringify(jobs.map(([n, location]) => ({ title: 'Backend Engineer', url: `https://${host}/jobs/${n}`, company: 'Acme', location }))))});`);
+    return { name, careers_url: `https://${host}`, parser: { command: 'node', script: `local/${name}.mjs` } };
+  };
+  writeFileSync(path.join(root, 'portals.yml'), JSON.stringify({ title_filter: { positive: ['Backend Engineer'] }, tracked_companies: [
+    board('own', 'careers.acme.example', [['R10001', 'Bengaluru, India'], ['R10002', 'Hyderabad, India']]), board('other', 'jobs.example.org', [['7', 'Bangalore']]),
+  ] }));
+  const scan = () => { execFileSync(process.execPath, [path.join(import.meta.dirname, '../../engine/scan.mjs')], { cwd: root, env: { ...process.env, CALLBACK_ROOT: root, CALLBACK_PORTALS: path.join(root, 'portals.yml') }, stdio: 'ignore' }); return readFileSync(path.join(root, 'data/pipeline.md'), 'utf8').match(/(?<=https:\/\/)\S+/g); };
+  const found = scan();
+  assert.deepEqual([found.length, scan().length], [3, 3], 'and a second scan adds none of them again');
+  const post = (link) => (link.endsWith('R10002') ? words(500) : words(0, link.endsWith('/7') ? 58 : 60));
+  const city = (link) => (link.endsWith('R10002') ? 'Hyderabad' : 'Bengaluru');
+  assert.deepEqual(sort(...found.map((link) => [link, 'Backend Engineer', post(link), 'Acme', city(link)])).map((ids) => ids.map((id) => found[id].split('/').at(-1)).sort()).sort(), [['7', 'R10001'], ['R10002']]);
 });

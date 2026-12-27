@@ -55,7 +55,9 @@ export default {
     const systems = Array.isArray(given) && given.length ? given.map(String) : SYSTEMS;
     const unknown = systems.filter((name) => !/^[a-z0-9_]+$/.test(name));
     if (unknown.length) throw new Error(`stapply: "${unknown[0]}" is not a hiring system's name`);
-    const since = ctx.sinceMs ?? Date.now() - DEFAULT_MAX_AGE_DAYS * 86_400_000;
+    const oldest = Date.now() - DEFAULT_MAX_AGE_DAYS * 86_400_000;
+    // Only says which groups to pass over. A row in a group I read can be new to the index and older than my last look.
+    const since = ctx.sinceMs ?? oldest;
     const titleWanted = ctx.titleWanted ?? (() => true);
     const placeWanted = ctx.placeWanted ?? (() => true);
     const enough = Number(/** @type {any} */ (entry).enough) || Infinity;
@@ -92,7 +94,7 @@ export default {
         });
         // Whether a row is remote is a request of its own, so a row stays when either answer would keep it.
         const kept = times.flatMap((time, i) => {
-          const job = time >= since ? jobAt(i, false) : null;
+          const job = time >= Math.min(since, oldest) ? jobAt(i, false) : null;
           return job?.title && job.company && titleWanted(job.title) && (placeWanted(job) || placeWanted(jobAt(i, true))) ? [i] : [];
         });
         if (!kept.length) continue;

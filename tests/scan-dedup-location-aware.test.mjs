@@ -1,39 +1,10 @@
-// tests/scan-dedup-location-aware.test.mjs — opt-in location-aware company+role
-// dedupe (`scan_history.dedup_include_location`).
+// The place is part of the company+role key: one title in two cities is two
+// jobs, and a city the person cannot take never stands in for one they can.
 //
-// The company+role key deliberately carries no location, so an employer that
-// opens one req per city collapses to a single pipeline entry (see
-// tests/scan-company-role-dedup.test.mjs). That default is right for most
-// people and stays the default here.
-//
-// It is wrong for a location-constrained candidate, because the survivor is
-// arbitrary — whichever twin the provider happens to return first. Live shape
-// that motivated this (Anthropic's Greenhouse board, verified against
-// boards-api.greenhouse.io/v1/boards/anthropic/jobs):
-//
-//   Staff Software Engineer, Inference             id 5097742008  London, UK
-//   Staff Software Engineer, Inference             id 5150472008  Dublin, IE
-//   Staff Software Engineer, AI Reliability Eng.   id 5101173008  London, UK
-//   Staff Software Engineer, AI Reliability Eng.   id 5101169008  Dublin, IE
-//
-// `location_filter` cannot discriminate: an EU-based candidate's allow-list
-// passes both "London, UK" and "Dublin, IE", so the filter is a no-op here and
-// dedupe then keeps one city at random. On the reporter's machine every one of
-// the 9 Anthropic rows in data/scan-history.tsv was London and none was Dublin
-// — the city he cannot legally work in survived, the one he can was dropped.
-//
-// The halves this file gates:
-//   - flag OFF (absent config) → byte-identical keys and identical collapse.
-//   - flag ON  → the location joins the key, and a source that records NO
-//     location still seeds the bare key, which matches every city. That
-//     asymmetry is what keeps an applied role (applications.md usually has no
-//     Location column) from resurfacing city by city.
-//   - the location component is a canonical SET of places, not the provider's
-//     display string (review finding). That field is free text, it
-//     frequently packs several places into one value with inconsistent
-//     separators, and nothing pins their order — so a verbatim key turns a
-//     re-ordered list into a "new" posting. Sections 3b/3c and the 8b e2e pair
-//     gate that, including the control that a real second city is still added.
+// A source that records NO place still seeds the bare key, which matches every
+// city: an applied role (applications.md usually has no Location column) must
+// not come back city by city. The place in the key is a canonical SET, because
+// a board may print one list of cities in another order each time.
 import { pass, fail, ROOT, NODE, rmSync } from './helpers.mjs';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'fs';
 import { tmpdir } from 'os';
@@ -41,7 +12,7 @@ import { join } from 'path';
 import { execFileSync } from 'child_process';
 import { companyRoleDedupKey, collectSeenCompanyRoles, loadDedupSnapshot } from '../engine/scan.mjs';
 
-console.log('\nscan.mjs — opt-in location-aware company+role dedupe');
+console.log('\nscan.mjs — two cities are two jobs');
 
 const HISTORY_HEADER = 'url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation';
 const EMPTY_TRACKER = `# Applications Tracker
@@ -172,7 +143,7 @@ const BARE = companyRoleDedupKey(CO, ROLE);
   const WRITTEN = 'London, UK | Dublin, IE';
   const NOW_SAYS = 'Dublin, IE | London, UK';
   const history = `${HISTORY_HEADER}\nhttps://ex.com/a/1\t2026-07-18\tgreenhouse\t${ROLE}\t${CO}\tadded\t${WRITTEN}\n`;
-  const seen = collectSeenCompanyRoles({ scanHistoryText: history }, {}, undefined, { includeLocation: true });
+  const seen = collectSeenCompanyRoles({ scanHistoryText: history });
   if (seen.has(companyRoleDedupKey(CO, ROLE, undefined, NOW_SAYS))) {
     pass('a scan-history row survives the board re-ordering its city list (no duplicate on the next scan)');
   } else {
@@ -186,40 +157,30 @@ const BARE = companyRoleDedupKey(CO, ROLE);
   }
 }
 
-// ── 4. collectSeenCompanyRoles: default is byte-identical ───────────────────
-{
-  const history = `${HISTORY_HEADER}\nhttps://ex.com/a/1\t2026-07-18\tgreenhouse\t${ROLE}\t${CO}\tadded\tLondon, UK\n`;
-  const seen = collectSeenCompanyRoles({ scanHistoryText: history });
-  if (seen.size === 1 && seen.has(BARE)) pass('default (flag off) still seeds the bare key only');
-  else fail(`default seeding changed — got [${[...seen].join(', ')}]`);
-}
-
-// ── 5. collectSeenCompanyRoles: opt-in seeds per-city keys ──────────────────
+// ── 5. collectSeenCompanyRoles seeds per-city keys ──────────────────────────
 // The bug, expressed as a seed-set assertion: the London row must not put the
 // Dublin twin's key into the seen-set.
 {
   const history = `${HISTORY_HEADER}\nhttps://ex.com/a/1\t2026-07-18\tgreenhouse\t${ROLE}\t${CO}\tadded\tLondon, UK\n`;
-  const seen = collectSeenCompanyRoles({ scanHistoryText: history }, {}, undefined, { includeLocation: true });
+  const seen = collectSeenCompanyRoles({ scanHistoryText: history });
   const london = companyRoleDedupKey(CO, ROLE, undefined, 'London, UK');
   const dublin = companyRoleDedupKey(CO, ROLE, undefined, 'Dublin, IE');
   if (seen.has(london) && !seen.has(dublin) && !seen.has(BARE)) {
-    pass('opt-in: a London scan-history row seeds London only — the Dublin twin stays eligible');
+    pass('a London scan-history row seeds London only — the Dublin twin stays eligible');
   } else {
-    fail(`opt-in seeding wrong — got [${[...seen].join(', ')}]`);
+    fail(`seeding wrong — got [${[...seen].join(', ')}]`);
   }
 }
 
 // ── 6. A location-less source still seeds the wildcard ──────────────────────
 // applications.md normally has no Location column. Once the user has applied,
-// no city variant of that role may resurface — otherwise turning the flag on
-// would spam the pipeline with cities of roles already in flight.
+// no city variant of that role may resurface.
 {
   const dir = mkdtempSync(join(tmpdir(), 'co-locdedup-'));
   try {
     const appsPath = join(dir, 'applications.md');
     writeFileSync(appsPath, `${EMPTY_TRACKER}| 1 | 2026-01-01 | ${CO} | ${ROLE} | 4.5/5 | Applied | ✅ | — | seed row |\n`);
     const { seenCompanyRoles: seen } = loadDedupSnapshot({}, undefined, {
-      includeLocation: true,
       scanHistoryPath: join(dir, 'scan-history.tsv'),
       pipelinePath: join(dir, 'pipeline.md'),
       applicationsPath: appsPath,
@@ -246,8 +207,7 @@ const BARE = companyRoleDedupKey(CO, ROLE);
 // Neo4j postings in the reporter's own data/pipeline.md, where the broad
 // pattern mis-read 5 of them. A mis-read location falls back to the bare
 // wildcard key, which then suppresses every city-specific variant of that
-// role: the exact collapse this flag exists to prevent, arriving through the
-// parser instead of the key. Both directions are gated here.
+// role. Both directions are gated here.
 {
   const CASES = [
     ['- [ ] https://ex.com/p/1 | Acme Corp | Staff Engineer | Dublin, IE',
@@ -277,7 +237,7 @@ const BARE = companyRoleDedupKey(CO, ROLE);
   ];
 
   for (const [line, location, label] of CASES) {
-    const seen = collectSeenCompanyRoles({ pipelineText: `${line}\n` }, {}, undefined, { includeLocation: true });
+    const seen = collectSeenCompanyRoles({ pipelineText: `${line}\n` });
     const [, company, role] = line.match(/\|\s*(Acme Corp)\s*\|\s*([^|]+?)\s*\|/) ?? [];
     const want = companyRoleDedupKey(company ?? 'Acme Corp', role ?? '', undefined, location ?? undefined);
     if (seen.has(want) && seen.size === 1) pass(`pipeline.md: ${label}`);
@@ -285,74 +245,11 @@ const BARE = companyRoleDedupKey(CO, ROLE);
   }
 }
 
-// ── 7b. The reverse-wildcard index ───────────────────────────
-// A bare key is a wildcard, and a wildcard has to work in BOTH directions.
-// `seen.has(baseKey)` covers seed-bare → candidate-located. The reverse —
-// history holds `company::role@@london`, a provider now returns the same role
-// with an empty location, so the candidate's own key IS the bare key — matches
-// no stored entry at all, and the role is re-added.
-//
-// collectSeenCompanyRoles answers it by recording, as it builds each key, the
-// bare key of every row that seeded a located one. That is O(1) per candidate
-// at lookup time; scanning the key set for a `${baseKey}@@` prefix instead
-// would walk every historical posting for every candidate on every run.
-{
-  const history = [
-    HISTORY_HEADER,
-    `https://ex.com/j/1\t2026-07-01\tgreenhouse\t${ROLE}\t${CO}\tadded\tLondon, UK`,
-  ].join('\n');
-
-  const locatedBases = new Set();
-  const seen = collectSeenCompanyRoles(
-    { scanHistoryText: history }, {}, undefined, { includeLocation: true, locatedBases },
-  );
-
-  // The seeded key is located, so the bare key is NOT in the key set…
-  if (!seen.has(BARE)) pass('a located seed does not put the bare key in the key set');
-  else fail('a located seed leaked a bare key into the key set');
-
-  // …and the companion index is what makes it resolvable anyway.
-  if (locatedBases.has(BARE)) {
-    pass('a located seed records its bare key in the reverse index');
-  } else {
-    fail(`reverse index missing the bare key: [${[...locatedBases].join(', ')}]`);
-  }
-
-  // The index keys on the BARE form, so a different role at the same company
-  // does not borrow it.
-  if (!locatedBases.has(companyRoleDedupKey(CO, 'Staff Software Engineer, AI Reliability'))) {
-    pass('the reverse index does not collapse two distinct roles at one company');
-  } else {
-    fail('the reverse index matched an unrelated role');
-  }
-}
-
-// The index must stay EMPTY with the flag off, or the extra lookup in main()
-// could change the default path — the one thing this feature may never do.
-{
-  const history = [
-    HISTORY_HEADER,
-    `https://ex.com/j/1\t2026-07-01\tgreenhouse\t${ROLE}\t${CO}\tadded\tLondon, UK`,
-  ].join('\n');
-
-  const locatedBases = new Set();
-  collectSeenCompanyRoles({ scanHistoryText: history }, {}, undefined, { locatedBases });
-  if (locatedBases.size === 0) {
-    pass('flag off — the reverse index stays empty, so the extra lookup is inert');
-  } else {
-    fail(`flag off — reverse index was populated: [${[...locatedBases].join(', ')}]`);
-  }
-}
-
 // ── 8/9. END-TO-END: two real scan runs over a one-role/three-city board ────
-// The unit checks above all pass against a build whose main() never reads the
-// config flag, so the wiring has to be observed through the CLI — the same
-// reason tests/scan-company-role-dedup.test.mjs ends with an e2e pair.
-//
 // Fixture and harness are shared with that file: a local-parser board, no
 // network, cwd and CALLBACK_ROOT pinned to a sandbox so nothing reads the
 // developer's real data/.
-function runScanTwice(scanHistoryBlock) {
+function runScanTwice() {
   const dir = mkdtempSync(join(tmpdir(), 'scan-locdedup-e2e-'));
   try {
     mkdirSync(join(dir, 'data'), { recursive: true });
@@ -360,7 +257,7 @@ function runScanTwice(scanHistoryBlock) {
     writeFileSync(join(dir, 'data', 'pipeline.md'), '# Pipeline\n\n');
 
     const portals = join(dir, 'portals.yml');
-    writeFileSync(portals, `${scanHistoryBlock}title_filter:
+    writeFileSync(portals, `title_filter:
   positive:
     - "Strategic Finance"
 tracked_companies:
@@ -393,17 +290,17 @@ tracked_companies:
   }
 }
 
-// 8. Flag ON — every city survives run 1 and none is re-added on run 2.
+// 8. Every city survives run 1 and none is re-added on run 2.
 {
   try {
-    const { afterFirst, afterSecond } = runScanTwice('scan_history:\n  dedup_include_location: true\n');
+    const { afterFirst, afterSecond } = runScanTwice();
     if (afterFirst === 3 && afterSecond === 3) {
-      pass('dedup_include_location: true — all 3 cities kept on run 1, none duplicated on run 2');
+      pass('all 3 cities kept on run 1, none duplicated on run 2');
     } else {
-      fail(`location-aware dedupe wrong: ${afterFirst} entries after run 1, ${afterSecond} after run 2 (want 3 and 3)`);
+      fail(`three cities: ${afterFirst} entries after run 1, ${afterSecond} after run 2 (want 3 and 3)`);
     }
   } catch (err) {
-    fail(`e2e scan run (flag on) failed: ${err.message}`);
+    fail(`e2e scan run failed: ${err.message}`);
   }
 }
 
@@ -415,7 +312,7 @@ tracked_companies:
 //
 // The control in the same harness is the point — a genuinely different city at
 // the new url MUST still be added, or "no duplicate" was bought by deduping
-// everything, which is the bug this flag exists to fix.
+// everything.
 //
 // Provider-agnostic on purpose: this runs through local-parser, not Greenhouse.
 // The location field is free text for every provider, and several of ours build
@@ -429,9 +326,7 @@ function runScanRelist(relistMode, script = 'tests/fixtures/reordering-multi-cit
     writeFileSync(join(dir, 'data', 'pipeline.md'), '# Pipeline\n\n');
 
     const portals = join(dir, 'portals.yml');
-    writeFileSync(portals, `scan_history:
-  dedup_include_location: true
-title_filter:
+    writeFileSync(portals, `title_filter:
   positive:
     - "Strategic Finance"
 tracked_companies:
@@ -493,7 +388,7 @@ tracked_companies:
 // Run 1 seeds the role in London. Run 2 re-lists the SAME role at a NEW url
 // (url dedupe cannot help) with NO location, so the candidate's own key is the
 // bare wildcard and matches neither the located seed nor any bare seed. Before
-// the reverse index it was added — an already-surfaced role coming back a
+// the aggregate of located rows it was added — an already-surfaced role coming back a
 // second time, which is precisely what the wildcard exists to stop.
 //
 // Its control is the run below it: a real second city at the same new url must
@@ -523,20 +418,5 @@ const LOCATIONLESS_BOARD = 'tests/fixtures/locationless-relist-board.mjs';
     }
   } catch (err) {
     fail(`e2e locationless-board control scan failed: ${err.message}`);
-  }
-}
-
-// 9. Flag ABSENT — the deliberate collapse is untouched. This is the
-// regression gate on the default: the fix must be inert without the flag.
-{
-  try {
-    const { afterFirst, afterSecond } = runScanTwice('');
-    if (afterFirst === 1 && afterSecond === 1) {
-      pass('flag absent — the one-entry-per-role collapse is unchanged (no regression)');
-    } else {
-      fail(`default collapse regressed: ${afterFirst} entries after run 1, ${afterSecond} after run 2 (want 1 and 1)`);
-    }
-  } catch (err) {
-    fail(`e2e scan run (flag absent) failed: ${err.message}`);
   }
 }

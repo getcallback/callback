@@ -558,6 +558,14 @@ try {
     fail(`lever.fetch() London remote = location: ${JSON.stringify(locRows[5]?.location)}, locations: ${JSON.stringify(locRows[5]?.locations)}`);
   }
 
+  // One empty row in the answer does not cost the rest of the board.
+  const holed = await lever.fetch(
+    { name: 'Larkspur', careers_url: 'https://jobs.lever.co/larkspur' },
+    { fetchJson: async () => [null, { text: 'Baker', hostedUrl: 'https://jobs.lever.co/larkspur/1' }] },
+  );
+  if (holed.length === 1 && holed[0].title === 'Baker') pass('lever.fetch() passes over an empty row');
+  else fail(`lever.fetch() with an empty row = ${JSON.stringify(holed)}`);
+
 } catch (e) {
   fail(`lever provider tests crashed: ${e.message}`);
 }

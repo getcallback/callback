@@ -53,7 +53,7 @@ import { configureHostPacing, hostPacingStats } from './providers/_host-pacing.m
 import greenhouse from './providers/greenhouse.mjs';
 import lever from './providers/lever.mjs';
 import ashby from './providers/ashby.mjs';
-import { buildEmploymentTypeFilter, buildTitleFilterOverrides, buildTitleFilterWithOverrides, buildLocationFilter, buildContentFilterOrExit, matchedTitleKeywords, loadSeenUrls, scanHistoryPolicy, appendToPipeline, appendToScanHistory, refreshListingKey, isOfferSeen, markOfferSeen, findBlacklistEntry, loadBlacklist, parseSinceDays, PORTALS_PATH, PIPELINE_PATH, pipelineRunHint } from './scan.mjs';
+import { buildEmploymentTypeFilter, buildTitleFilterOverrides, buildTitleFilterWithOverrides, buildLocationFilter, buildContentFilterOrExit, matchedTitleKeywords, loadSeenUrls, scanHistoryPolicy, appendToPipeline, appendToScanHistory, refreshListingKey, isOfferSeen, markOfferSeen, findBlacklistEntry, loadBlacklist, PORTALS_PATH, PIPELINE_PATH, pipelineRunHint } from './scan.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { normalizeEmploymentType } from './providers/_employment-type.mjs';
 import { printScanSummaryHeader } from './lib/scan-summary-marker.mjs';
@@ -418,6 +418,43 @@ const USAGE = `Usage:
   node engine/scan-ats-full.mjs --resume-if-compatible # continue an interrupted sweep when it matches; otherwise start fresh
   node engine/scan-ats-full.mjs --help               # print this usage block and exit`;
 
+/**
+ * Parse and validate `--since <days>`. A malformed operand is an error and never
+ * a silent default: the person would believe they searched the days they typed.
+ *
+ * @param {string[]} args - argv slice.
+ * @returns {{days: number|null, error: string|null}} `days` is null when the flag is absent.
+ */
+export function parseSinceDays(args) {
+  // Every occurrence is collected, not just the first match of either form:
+  // picking one and ignoring the rest means `--since=7 --since` succeeds while
+  // an occurrence with no value goes unread.
+  const occurrences = args.filter((a) => a === '--since' || a.startsWith('--since='));
+  if (occurrences.length > 1) {
+    return { days: null, error: `--since given ${occurrences.length} times; pass it once` };
+  }
+  if (occurrences.length === 0) return { days: null, error: null };
+  const occ = occurrences[0];
+  const next = args[args.indexOf('--since') + 1];
+  const raw = occ.startsWith('--since=')
+    ? occ.slice('--since='.length)
+    : (next != null && !next.startsWith('--') ? next : null);
+  const n = raw == null || raw === '' ? NaN : Number(raw);
+  // Number.isFinite also rejects Infinity and 1e309, which pass a bare `> 0`
+  // test and would yield an -Infinity cutoff (i.e. silently no window).
+  if (!Number.isFinite(n) || n <= 0) {
+    return { days: null, error: `--since expects a positive number of days, got ${raw == null || raw === '' ? '(no value)' : `"${raw}"`}` };
+  }
+  // Finite and positive is not enough: 1e300 days lands outside the ±8.64e15ms
+  // range a Date can represent, so the derived cutoff is an Invalid Date and
+  // toISOString() throws. Reject it here rather than let it surface as an
+  // unhandled "Invalid time value" mid-scan.
+  if (Number.isNaN(new Date(Date.now() - n * 86_400_000).getTime())) {
+    return { days: null, error: `--since ${raw} is too large to express as a date` };
+  }
+  return { days: n, error: null };
+}
+
 export function parseArgs(argv) {
   const args = argv.slice(2);
 
@@ -449,14 +486,6 @@ export function parseArgs(argv) {
     const kv = args.find(a => a.startsWith(flag + '='));
     return kv ? kv.split('=').slice(1).join('=') : null;
   };
-  // Validated by the SAME parser scan.mjs uses, so one flag name cannot mean
-  // two different things. `Number(...) || 3` silently swallowed every
-  // malformed operand: `--since abc` and `--since 0` became 3 while the user
-  // believed they had scanned the window they typed; `--since -5` put the
-  // cutoff in the FUTURE so nothing was ever eligible, which reads exactly like
-  // "no new postings"; `--since 1e400` became Infinity → an -Infinity cutoff,
-  // i.e. no window at all. Only the DEFAULT stays local: absent --since means
-  // 3 days here, where scan.mjs means no bound.
   const sinceArg = parseSinceDays(args);
   if (sinceArg.error) {
     console.error(`Error: ${sinceArg.error}`);
@@ -1519,10 +1548,7 @@ async function main() {
     liveCounters = restingCounters;
     log(`\n  done (${errors} unreachable boards, ${deadBoardsSkipped} retired boards skipped)`);
   }
-  // A parked source leaves the sweep unfinished just as an outage does, so the
-  // checkpoint stays.
   const parkedNames = [...parkedSources.keys()];
-  if (parkedNames.length) stoppedByOutage = true;
 
   const { offers, filteredBlacklist } = filterBlacklistedOffers(newOffers, blacklist);
   offers.sort((a, b) => (b.postedAt || 0) - (a.postedAt || 0));
@@ -1572,10 +1598,10 @@ async function main() {
     log(`\nResults saved to ${PIPELINE_PATH} and data/scan-history.tsv`);
   }
 
-  // Sweep completed — the checkpoint's job is done. A run the breaker stopped
-  // did NOT complete: deleting here would destroy the resume point the outage
-  // branch just wrote, which is the one case a resume exists for.
-  if (!opts.dryRun && !stoppedByOutage) {
+  // Sweep completed — the checkpoint's job is done. A run the breaker stopped, or
+  // one with a parked source, did NOT complete: deleting here would destroy its
+  // resume point.
+  if (!opts.dryRun && !stoppedByOutage && !parkedNames.length) {
     const cpStat = lstatSync(CHECKPOINT_PATH, { throwIfNoEntry: false });
     if (cpStat && !cpStat.isSymbolicLink()) unlinkSync(CHECKPOINT_PATH);
   }
@@ -1592,14 +1618,12 @@ async function main() {
       companiesAvailable: totalCompaniesAvailable,
       companiesScanned: totalCompaniesScanned,
       capHit,
-      // The most degraded outcome this payload can report: the sweep did not
-      // finish its sources, and a checkpoint is waiting for the next run. Without
-      // it a caller cannot tell a stopped run from a complete one except by
-      // stat'ing the checkpoint file itself.
+      // Nothing could be reached any more, so the sweep did not finish its
+      // sources, and a checkpoint is waiting for the next run.
       stoppedByOutage,
       outageCheckpointWritten,
-      // Sources a sustained throttle parked; the sweep went on with the rest.
-      // Non-empty also sets stoppedByOutage, since the run is not complete.
+      // Sources a sustained throttle parked; the sweep went on with the rest, and
+      // a checkpoint is waiting for these.
       parkedSources: parkedNames,
       datasetStatus,
       postingsKept: offers.length,

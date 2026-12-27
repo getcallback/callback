@@ -613,7 +613,7 @@ export default {
     }
     const jobs = json.jobs;
     const boardSlug = new URL(apiUrl).pathname.match(/^\/posting-api\/job-board\/([^/]+)\/?$/)?.[1] || '';
-    return jobs.map(/** @param {any} j */ (j) => {
+    return jobs.filter(Boolean).map(/** @param {any} j */ (j) => {
       const places = resolvePlaces(j);
       return {
         title: j.title || '',

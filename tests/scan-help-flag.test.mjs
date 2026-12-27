@@ -80,16 +80,3 @@ test('a genuinely empty argv still reaches normal scan logic (regression: recogn
   const r = runScan();
   assert.match(r.all, PORTALS_NOT_FOUND, 'no flags at all must proceed past flag validation into the real run');
 });
-
-test('--since 7 (a recognized value-taking flag) still reaches normal scan logic', () => {
-  const r = runScan('--since', '7');
-  assert.match(r.all, PORTALS_NOT_FOUND, '--since 7 must be accepted and proceed into the real run');
-});
-
-test('--since -5 (negative value) is not misread as an unrecognized flag', () => {
-  // The value itself is rejected by scan.mjs's own --since validator further
-  // down the pipeline, not by the flag allowlist — so this must NOT print
-  // "unrecognized flag(s): -5".
-  const r = runScan('--since', '-5');
-  assert.doesNotMatch(r.stderr, /unrecognized flag\(s\)/, '-5 must not be misread as an unrecognized flag');
-});

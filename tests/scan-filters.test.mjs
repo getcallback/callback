@@ -14,16 +14,14 @@ try {
     titleSignalsRemote,
     buildContentFilter,
     buildPostingAgeFilter,
-    buildPostedDateFilter,
-    resolveEffectiveAfter,
     resolveEarlyStopMs,
-    parseSinceDays,
     buildVisaFilter,
     buildCountryEligibilityFilter,
     shouldDedupScanHistoryRow,
     formatPipelineOffer,
     formatScanHistoryRow,
   } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
+  const { parseSinceDays } = await import(pathToFileURL(join(ROOT, 'engine/scan-ats-full.mjs')).href);
   const { SCAN_HISTORY_COLUMNS, parseScanHistoryLine } = await import(pathToFileURL(join(ROOT, 'engine/lib/scan-history-columns.mjs')).href);
 
   // ── posting-age filter (max_posting_age_days) ──
@@ -55,46 +53,8 @@ try {
     fail('posting-age filter should be a pass-all no-op when unconfigured or misconfigured');
   }
 
-  // ── --since as a lower bound, and the early-stop floor derived from it ──
-  // The invariant: the early-stop floor must never be NEWER than the oldest
-  // posting the filters still accept, or pagination stops with eligible
-  // postings unfetched.
-  const SINCE_NOW = Date.parse('2026-08-01T00:00:00Z');
-  const SINCE_DAY = 86_400_000;
-  const JUL18 = Date.parse('2026-07-18T00:00:00Z');
-  if (
-    buildPostedDateFilter(null)(JUL18) === true && // no bound → pass-all
-    buildPostedDateFilter('2026-07-18')(JUL18) === true && // inclusive
-    buildPostedDateFilter('2026-07-18')(JUL18 - 1) === false &&
-    buildPostedDateFilter('2026-07-18')(undefined) === true && // no provider date → pass (don't penalize missing data)
-    buildPostedDateFilter('2026-07-18')(Number.NaN) === true
-  ) {
-    pass('posted-date filter gates on its day; missing dates always pass');
-  } else {
-    fail('posted-date filter did not gate on its day correctly');
-  }
-  if (
-    resolveEffectiveAfter(null, SINCE_NOW) === null && // no --since → no filtering
-    resolveEffectiveAfter(7, SINCE_NOW) === '2026-07-25' && // relative to now
-    resolveEffectiveAfter(0, SINCE_NOW) === null && // invalid day counts contribute nothing
-    resolveEffectiveAfter(Number.POSITIVE_INFINITY, SINCE_NOW) === null &&
-    // Finite and positive is not sufficient: a day count this large pushes the
-    // cutoff outside the representable Date range, where toISOString() throws.
-    // The helper is exported, so it must return rather than raise.
-    resolveEffectiveAfter(1e300, SINCE_NOW) === null
-  ) {
-    pass('--since resolves to an absolute lower bound');
-  } else {
-    fail('--since did not resolve to the day it reaches back to');
-  }
-
-  // ── --since means the SAME thing in both scanners ──────────────
-  // scan-ats-full.mjs parsed it as `Number(valueOf('--since')) || 3`, which
-  // swallowed every malformed operand: `abc`/`0` silently became 3 (the user
-  // believes they scanned the window they typed), `-5` produced a cutoff in the
-  // FUTURE so nothing was ever eligible (reads exactly like "no new postings"),
-  // and `1e400` became Infinity → an -Infinity cutoff, i.e. no window at all.
-  // Both CLIs now share parseSinceDays, so the flag cannot mean two things.
+  // ── --since of the wider search ──────────────
+  // A malformed operand must not become the default, a day in the future or no window at all.
   {
     const bad = [
       [['--since', 'abc'], 'a non-numeric operand'],
@@ -107,78 +67,32 @@ try {
       [['--since=7', '--since'], 'duplicate occurrences'],
     ];
     const leaked = bad.filter(([args]) => parseSinceDays(args).error === null);
-    if (leaked.length === 0) {
-      pass('parseSinceDays rejects every malformed --since operand instead of coercing it');
-    } else {
-      fail(`parseSinceDays accepted malformed --since: ${JSON.stringify(leaked.map(([a]) => a))}`);
-    }
-    const good =
+    if (leaked.length === 0) pass('parseSinceDays rejects every malformed --since operand instead of coercing it');
+    else fail(`parseSinceDays accepted malformed --since: ${JSON.stringify(leaked.map(([a]) => a))}`);
+    if (
       parseSinceDays(['--since', '7']).days === 7 &&
       parseSinceDays(['--since=7']).days === 7 &&
-      // Absent is NOT an error — the default is the caller's to choose
-      // (scan.mjs: no bound; scan-ats-full.mjs: 3 days).
-      parseSinceDays([]).days === null && parseSinceDays([]).error === null;
-    if (good) {
-      pass('parseSinceDays accepts both spellings and leaves the default to the caller');
-    } else {
-      fail('parseSinceDays mishandled a valid --since or the absent case');
-    }
-    // Source-level: neither scanner may re-introduce a private coercion.
-    const atsSrc = readFileSync(join(ROOT, 'engine/scan-ats-full.mjs'), 'utf-8');
-    if (/parseSinceDays\(/.test(atsSrc) && !/Number\(valueOf\('--since'\)\)/.test(atsSrc)) {
-      pass('scan-ats-full.mjs derives --since from the shared parser, not its own Number() coercion');
-    } else {
-      fail('scan-ats-full.mjs parses --since itself again — the two scanners can disagree');
-    }
+      parseSinceDays([]).days === null && parseSinceDays([]).error === null
+    ) pass('parseSinceDays accepts both spellings and leaves the default to the caller');
+    else fail('parseSinceDays mishandled a valid --since or the absent case');
   }
 
+  // ── Where a reader may stop ──
+  const SINCE_NOW = Date.parse('2026-08-01T00:00:00Z');
+  const SINCE_DAY = 86_400_000;
   if (
-    resolveEarlyStopMs(null, null, SINCE_NOW) === null && // no CLI window → early stop disabled
-    resolveEarlyStopMs(null, 30, SINCE_NOW) === null && // config alone must not enable it
+    resolveEarlyStopMs(undefined, 30, SINCE_NOW) === null && // never read before → the whole board
+    resolveEarlyStopMs('soon', 30, SINCE_NOW) === null &&
     resolveEarlyStopMs('2026-07-25', null, SINCE_NOW) === Date.parse('2026-07-25T00:00:00Z') &&
-    // max_posting_age_days is the newer bound here (Jul 27 vs Jul 25), so it
-    // decides — stopping at Jul 25 would page deeper than eligibility requires,
-    // which is merely wasteful; stopping NEWER than the filter would be a bug.
-    resolveEarlyStopMs('2026-07-25', 5, SINCE_NOW) === SINCE_NOW - 5 * SINCE_DAY &&
-    // ...and when the CLI window is the newer bound, it wins.
-    resolveEarlyStopMs('2026-07-25', 60, SINCE_NOW) === Date.parse('2026-07-25T00:00:00Z') &&
-    resolveEarlyStopMs('2026-07-25', 0, SINCE_NOW) === Date.parse('2026-07-25T00:00:00Z') && // invalid config ignored
-    resolveEarlyStopMs('2026-07-25', 'abc', SINCE_NOW) === Date.parse('2026-07-25T00:00:00Z')
-  ) {
-    pass('early-stop floor is the newest active lower bound, and stays off without a CLI window');
-  } else {
-    fail('early-stop floor is not derived from every active lower bound');
-  }
+    resolveEarlyStopMs('2026-07-25', 'abc', SINCE_NOW) === Date.parse('2026-07-25T00:00:00Z') &&
+    // Older than max_posting_age_days would not be kept, so there is no need to go there.
+    resolveEarlyStopMs('2026-05-01', 45, SINCE_NOW) === SINCE_NOW - 45 * SINCE_DAY &&
+    resolveEarlyStopMs('2026-07-25', 45, SINCE_NOW) === Date.parse('2026-07-25T00:00:00Z')
+  ) pass('a reader may stop at the last day the board was read, and reads all of one that is new');
+  else fail('resolveEarlyStopMs does not follow the day on the entry');
 
-  // The contract, stated as one assertion: for a range of bound combinations,
-  // nothing the early-stop skips would have survived the filter anyway.
-  {
-    const cases = [
-      { since: 7, maxAge: null },
-      { since: 3, maxAge: 10 },
-      { since: 14, maxAge: 5 },
-    ];
-    const violations = cases.filter(({ since, maxAge }) => {
-      const eff = resolveEffectiveAfter(since, SINCE_NOW);
-      const floor = resolveEarlyStopMs(eff, maxAge, SINCE_NOW);
-      if (floor === null) return false;
-      const dateOk = buildPostedDateFilter(eff);
-      const ageOk = buildPostingAgeFilter(maxAge, SINCE_NOW);
-      // One second older than the floor: the first posting pagination would
-      // skip. It must already be ineligible.
-      const justOutside = floor - 1000;
-      return dateOk(justOutside) && ageOk(justOutside);
-    });
-    if (violations.length === 0) {
-      pass('early stop never skips a dated posting the filters would have accepted');
-    } else {
-      fail(`early stop would skip eligible postings for: ${JSON.stringify(violations)}`);
-    }
-  }
-
-  // The contract above holds for dated postings only. Undated ones pass every
-  // date filter, so the early stop CAN narrow results — pinned here so that a
-  // change of this behaviour is a decision, not an accident.
+  // Undated postings pass every date filter, so the early stop CAN narrow
+  // results — pinned here so that a change of this behaviour is a decision.
   {
     const { pageIsPastWindow } = await import(pathToFileURL(join(ROOT, 'engine', 'providers', 'workday.mjs')).href);
     const floor = SINCE_NOW - 7 * SINCE_DAY;
@@ -206,16 +120,14 @@ try {
     }
   }
 
-  // The assertions above exercise the resolver in-process. --since is rejected
-  // earlier than that, in main()'s argv parsing, so nothing above would catch a
-  // regression there — hence the real binary. Each case fails before scan.mjs
-  // loads config or opens a socket, so these stay offline and quick.
+  // --since is refused in main()'s argv parsing, hence the real binary. Each case
+  // fails before the sweep loads config or opens a socket.
   //
   // stderr is matched, not just the exit code: every one of these paths exits 1,
   // and so would an unrelated startup failure. The message is what proves the
   // flag was read and refused.
   {
-    const sinceCli = (...argv) => spawnSync(NODE, [join(ROOT, 'engine/scan.mjs'), ...argv], {
+    const sinceCli = (...argv) => spawnSync(NODE, [join(ROOT, 'engine/scan-ats-full.mjs'), ...argv], {
       cwd: ROOT,
       encoding: 'utf-8',
       timeout: 30000,
@@ -242,9 +154,9 @@ try {
       return r.status !== 1 || !String(r.stderr).includes(want);
     });
     if (badCases.length === 0) {
-      pass('scan.mjs --since rejects bad input at the CLI (exit 1, with the reason named)');
+      pass('scan-ats-full.mjs --since rejects bad input at the CLI (exit 1, with the reason named)');
     } else {
-      fail(`scan.mjs --since accepted or misreported: ${badCases.map((c) => c.why).join(', ')}`);
+      fail(`scan-ats-full.mjs --since accepted or misreported: ${badCases.map((c) => c.why).join(', ')}`);
     }
   }
 

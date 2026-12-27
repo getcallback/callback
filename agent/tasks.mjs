@@ -445,11 +445,7 @@ const WORK = {
     return { warnings: pages.warnings };
   },
   /** Every company on the three hiring systems the best startups use. Takes about an hour, and carries on where it stopped. */
-  async wider(_, step) {
-    const { postingsKept } = await lookWider(step);
-    if (postingsKept) addWork({ kind: 'read', subject: 'all', label: 'Reading the new jobs' });
-    return { found: postingsKept };
-  },
+  wider: (_, step) => lookWider(step),
   /** The best of what is waiting, whoever asked: a first search can find thousands. The next look reads the next best. */
   async read(_, step) {
     step('Choosing the best new jobs');

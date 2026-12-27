@@ -133,7 +133,7 @@ const trackerWith = (notes, { company = 'UBC', role = 'Programmer Analyst I' } =
   const seed = (scanHistoryText) => {
     const requisitionsByBase = new Map();
     const result = collectSeenCompanyRoles({ scanHistoryText }, {}, undefined, { requisitionsByBase });
-    return { requisitionsByBase, result, base: companyRoleDedupKey('Google', 'Software Engineer') };
+    return { requisitionsByBase, result, base: companyRoleDedupKey('Google', 'Software Engineer', undefined, 'Zurich') };
   };
   const history = `url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation\n${seenOpening}\t2026-10-01\tGoogle\tSoftware Engineer\tGoogle\tadded\tZurich\n`;
   const { requisitionsByBase, base } = seed(history);
@@ -241,9 +241,7 @@ function runScanTwice(trackerNotes, board = UBC_BOARD) {
     writeFileSync(join(dir, 'data', 'pipeline.md'), '# Pipeline\n\n');
 
     const portals = join(dir, 'portals.yml');
-    writeFileSync(portals, `scan_history:
-  dedup_include_location: true
-title_filter:
+    writeFileSync(portals, `title_filter:
   positive:
     - "${board.titleFilter}"
 tracked_companies:
@@ -446,36 +444,33 @@ for (const notes of ['Req #25919; applied', 'req 25919; applied']) {
 ${workday}_JR100\t2026-09-22\tAcme\tEngineer\tAcme\tadded\tLondon
 ${workday.replace('London', 'New-York')}_JR200\t2026-09-22\tAcme\tEngineer\tAcme\tadded\tNew York
 `;
-  for (const includeLocation of [true, false]) {
-    const tag = includeLocation ? 'located keys' : 'bare keys';
+  {
     const requisitions = new Map();
     const locatedRequisitions = new Map();
     const seen = collectSeenCompanyRoles({ scanHistoryText: history }, {}, undefined, {
-      includeLocation, requisitionsByBase: requisitions, locatedRequisitionsByBase: locatedRequisitions,
+      requisitionsByBase: requisitions, locatedRequisitionsByBase: locatedRequisitions,
     });
     const baseKey = companyRoleDedupKey('Acme', 'Engineer');
     const matches = (location, candidate) => matchesSeenCompanyRole({
-      key: companyRoleDedupKey('Acme', 'Engineer', undefined, includeLocation ? location : undefined),
+      key: companyRoleDedupKey('Acme', 'Engineer', undefined, location),
       baseKey, seen, requisitions, locatedRequisitions,
     }, candidate);
-    eq(`${tag}: London JR200 is a duplicate only when locations are not part of the key`, matches('London', ['JR200']), !includeLocation);
-    eq(`${tag}: London JR100 is a duplicate`, matches('London', ['JR100']), true);
-    eq(`${tag}: a locationless JR200 candidate meets the located row`, matches(undefined, ['JR200']), true);
-    eq(`${tag}: a locationless JR300 candidate is distinct`, matches(undefined, ['JR300']), false);
-    if (includeLocation) {
-      eq('located keys: nothing is recorded under the bare key', requisitions.has(baseKey), false);
-      eq('located keys: an unseen city with no requisition is not a duplicate', matches('Paris', []), false);
-      requisitions.get(companyRoleDedupKey('Acme', 'Engineer', undefined, 'New York')).add(ANY_REQUISITION);
-      locatedRequisitions.get(baseKey).add(ANY_REQUISITION);
-      eq('located keys: an unlabelled New York row does not poison London', matches('London', ['JR200']), false);
-      eq('located keys: an unlabelled located row does not hide a later labelled id', matches(undefined, ['JR300']), false);
-      seen.add(baseKey);
-      requisitions.set(baseKey, new Set(['JR200']));
-      eq('located keys: a locationless JR200 wildcard row catches London JR200', matches('London', ['JR200']), true);
-      requisitions.set(baseKey, new Set([ANY_REQUISITION]));
-      eq('located keys: an unlabelled locationless row does not hide a later labelled id', matches('Paris', ['JR300']), false);
-      eq('located keys: an unlabelled locationless row still hides a later row with no id', matches('Paris', []), true);
-    }
+    eq('London JR200 is no duplicate of a JR200 in New York', matches('London', ['JR200']), false);
+    eq('London JR100 is a duplicate', matches('London', ['JR100']), true);
+    eq('a locationless JR200 candidate meets the located row', matches(undefined, ['JR200']), true);
+    eq('a locationless JR300 candidate is distinct', matches(undefined, ['JR300']), false);
+    eq('nothing is recorded under the bare key', requisitions.has(baseKey), false);
+    eq('an unseen city with no requisition is not a duplicate', matches('Paris', []), false);
+    requisitions.get(companyRoleDedupKey('Acme', 'Engineer', undefined, 'New York')).add(ANY_REQUISITION);
+    locatedRequisitions.get(baseKey).add(ANY_REQUISITION);
+    eq('an unlabelled New York row does not poison London', matches('London', ['JR200']), false);
+    eq('an unlabelled located row does not hide a later labelled id', matches(undefined, ['JR300']), false);
+    seen.add(baseKey);
+    requisitions.set(baseKey, new Set(['JR200']));
+    eq('a locationless JR200 wildcard row catches London JR200', matches('London', ['JR200']), true);
+    requisitions.set(baseKey, new Set([ANY_REQUISITION]));
+    eq('an unlabelled locationless row does not hide a later labelled id', matches('Paris', ['JR300']), false);
+    eq('an unlabelled locationless row still hides a later row with no id', matches('Paris', []), true);
   }
 }
 

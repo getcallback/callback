@@ -87,11 +87,11 @@ const GOLDEN = {
   ],
   recheckEligible: 3,
   companyRoles: [
-    'acme::platform engineer',
+    'acme::platform engineer@@remote',
     'doneco::principal engineer',
-    'pipeco::staff engineer',
+    'pipeco::staff engineer@@remote',
     'trackco::head of platform',
-    'zeta::sre',
+    'zeta::sre@@munich',
   ],
   fingerprints: [
     { url: 'https://boards.greenhouse.io/acme/jobs/1?utm_source=x', dateStr: '2026-08-01', title: 'Platform Engineer', company: 'Acme', fingerprint: 'fp-acme-1' },
@@ -169,12 +169,12 @@ function sameArray(actual, expected) {
   const noTtl = inSandbox(files, (paths) => loadDedupSnapshot({ today: '2026-08-07' }, undefined, paths));
   if (
     noTtl.seen.has('https://jobs.lever.co/beta/2') &&
-    noTtl.seenCompanyRoles.has('beta::data engineer') &&
+    noTtl.seenCompanyRoles.has('beta::data engineer@@berlin') &&
     noTtl.recheckEligible === 1
   ) {
     pass('without a recheck TTL the aged row dedups and seeds its role key (policy argument is live, not defaulted)');
   } else {
-    fail(`no-TTL snapshot wrong: hasBetaUrl=${noTtl.seen.has('https://jobs.lever.co/beta/2')} hasBetaRole=${noTtl.seenCompanyRoles.has('beta::data engineer')} recheckEligible=${noTtl.recheckEligible} (want true/true/1)`);
+    fail(`no-TTL snapshot wrong: hasBetaUrl=${noTtl.seen.has('https://jobs.lever.co/beta/2')} hasBetaRole=${noTtl.seenCompanyRoles.has('beta::data engineer@@berlin')} recheckEligible=${noTtl.recheckEligible} (want true/true/1)`);
   }
 }
 
@@ -192,13 +192,13 @@ function sameArray(actual, expected) {
   const canonicalize = buildCompanyCanonicalizer({ 'Zeta Industries': ['Zeta'] });
   const snapshot = inSandbox(files, (paths) => loadDedupSnapshot(POLICY, canonicalize, paths));
   if (
-    snapshot.seenCompanyRoles.has('zeta industries::sre') &&
-    !snapshot.seenCompanyRoles.has('zeta::sre') &&
-    snapshot.seenCompanyRoles.has('acme::platform engineer')
+    snapshot.seenCompanyRoles.has('zeta industries::sre@@munich') &&
+    !snapshot.seenCompanyRoles.has('zeta::sre@@munich') &&
+    snapshot.seenCompanyRoles.has('acme::platform engineer@@remote')
   ) {
     pass('aliased company lands under its canonical role key (canonicalize argument is live, not defaulted)');
   } else {
-    fail(`aliased snapshot wrong: hasCanonical=${snapshot.seenCompanyRoles.has('zeta industries::sre')} hasRaw=${snapshot.seenCompanyRoles.has('zeta::sre')} hasAcme=${snapshot.seenCompanyRoles.has('acme::platform engineer')} (want true/false/true)`);
+    fail(`aliased snapshot wrong: hasCanonical=${snapshot.seenCompanyRoles.has('zeta industries::sre@@munich')} hasRaw=${snapshot.seenCompanyRoles.has('zeta::sre@@munich')} hasAcme=${snapshot.seenCompanyRoles.has('acme::platform engineer@@remote')} (want true/false/true)`);
   }
 }
 

@@ -130,7 +130,7 @@ for (const status of [429, 403]) {
     try {
       assert.equal(result.status, 0, result.stderr);
       const summary = JSON.parse(result.stdout);
-      assert.equal(summary.stoppedByOutage, true, JSON.stringify(summary));
+      assert.equal(summary.stoppedByOutage, false, 'a source that asks for a break is no outage');
       assert.equal(summary.outageCheckpointWritten, true, JSON.stringify(summary));
       assert.deepEqual(summary.parkedSources, ['greenhouse'], JSON.stringify(summary));
       // Every board of the streak is fetched again on resume, so none is
@@ -228,7 +228,6 @@ test('a parked source whose company list cannot be downloaded stays parked', () 
     assert.equal(resumed.status, 0, resumed.stderr);
     const summary = JSON.parse(resumed.stdout);
     assert.deepEqual(summary.parkedSources, ['greenhouse'], JSON.stringify(summary));
-    assert.equal(summary.stoppedByOutage, true, JSON.stringify(summary));
     assert.deepEqual(loggedSlugs(logFile, 'greenhouse'), []);
     const checkpoint = JSON.parse(readFileSync(join(dir, CHECKPOINT_REL), 'utf8'));
     assert.equal(checkpoint.parked?.greenhouse?.resumeAt, resumeAt, JSON.stringify(checkpoint));
