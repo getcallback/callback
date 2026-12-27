@@ -114,10 +114,11 @@ irm https://raw.githubusercontent.com/$REPO/main/install.ps1 | iex" ;;
     echo "Getting Callback into $SHOWN"
     # Beside it, and moved once it is whole: what a power cut leaves is then begun again, and never taken for Callback or for something of theirs.
     # An empty folder makes room for it. One that cannot, such as a disk or a link to another folder, is filled as it is.
+    # So is the one this runs in: without it, git does not know where it is.
     DIR=${DIR%/}
     new=$DIR.callback-unfinished
     rm -rf "$new"
-    [ ! -e "$DIR" ] || rmdir "$DIR" 2> /dev/null || new=$DIR
+    [ ! -e "$DIR" ] || { [ ! "$DIR" -ef . ] && rmdir "$DIR" 2> /dev/null; } || new=$DIR
     git clone --quiet --single-branch --no-checkout "https://github.com/$REPO.git" "$new" || stop "I could not download Callback. Check your connection, then run the same line again."
     # The newest release: what reached main after it is not released yet. The whole history comes along, so an update can tell which release goes on from which.
     release=$(git -C "$new" tag --list --sort=-v:refname 'v[0-9]*' | grep -E '^v[0-9]+(\.[0-9]+)*$' | head -n 1)

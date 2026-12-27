@@ -421,12 +421,18 @@ test('a new install is the newest release, and the same line takes the next one 
 });
 
 test('a first install that was stopped is made again by the same line, wherever it stopped', UNIX, (t) => {
-  const { app, release, gitIn, run, env, standIn } = published(t, OFFICIAL);
+  const { from, app, release, gitIn, run, env, standIn } = published(t, OFFICIAL);
   const [line, fresh] = ['line.sh', 'fresh'].map((name) => path.join(app, '..', name));
   env.CALLBACK_DIR = fresh;
   copyFileSync(path.join(ROOT, 'install.sh'), line);
+  mkdirSync(path.join(from, 'data'));
+  writeFileSync(path.join(from, 'data', '.gitkeep'), '');
   const newest = release('2.0.0');
-  mkdirSync(fresh); // an empty folder of their own is fine
+  mkdirSync(fresh); // an empty folder of their own is fine, also when their terminal is in it
+  const inside = spawnSync('sh', ['-c', 'sh ../line.sh --help && ls setup.mjs'], { cwd: fresh, env, encoding: 'utf8' });
+  assert.equal(inside.status, 0, inside.stderr);
+  rmSync(fresh, { recursive: true });
+  mkdirSync(fresh);
   // The power goes between the download and the files.
   standIn('git', `case " $* " in *' reset '*) kill -9 $PPID; exit 1 ;; esac\nPATH='${process.env.PATH}' exec git "$@"`);
   assert.equal(run('sh', line, '--help').signal, 'SIGKILL');
@@ -441,8 +447,12 @@ test('a first install that was stopped is made again by the same line, wherever 
   for (const [name, code] of [['launchctl', 113], ['systemctl', 4]]) standIn(name, `exit ${code}`); // nothing starts at login yet
   const person = path.join(app, '..', 'person.cjs');
   writeFileSync(person, 'process.stdin.isTTY = true;');
-  const asks = () => / log in\? \[Y\/n\]/.test(spawnSync(process.execPath, ['setup.mjs', '--update'], { cwd: fresh, env: { ...env, NODE_OPTIONS: `--require "${person}"` }, encoding: 'utf8', input: 'n\n' }).stdout);
+  delete env.CALLBACK_ROOT; // their files will be in this folder, and there are none yet
+  const update = () => spawnSync(process.execPath, ['setup.mjs', '--update'], { cwd: fresh, env: { ...env, NODE_OPTIONS: `--require "${person}"` }, encoding: 'utf8', input: 'n\n' }).stdout;
+  const asks = () => / log in\? \[Y\/n\]/.test(update());
   assert.equal(asks(), true);
+  release('3.0.0'); // and by now there is a newer one
+  assert.match(update(), /between programs\.\n\n  ✓ Got the newest version\n/, 'nothing of theirs is there to copy first');
   writeFileSync(path.join(fresh, '.callback', 'setup.json'), JSON.stringify({ port: 3987 }));
   assert.equal(asks(), false, 'an update of one that was set up asks nothing');
 });
@@ -651,6 +661,16 @@ test('another program on the port is never taken for Callback, by setup or by th
   put('web/server.mjs', newer);
   assert.equal(await window(first.port), `http://127.0.0.1:${first.port}/`);
   assert.equal(await page(first.port), `mine, for ${env.CALLBACK_ROOT}`);
+});
+
+test('a dry run does not count as an answer to the questions', NOTHING_OPENS, (t) => {
+  const { install, state } = whole(t);
+  const tried = install('--dry-run');
+  assert.deepEqual([tried.status, tried.port > 0, state().port], [0, true, undefined], tried.stderr);
+  const { port } = install();
+  assert.equal(state().port, port);
+  assert.equal(install('--dry-run').status, 0);
+  assert.equal(state().port, port, 'one that was set up keeps its address');
 });
 
 test('a file of the old version that cannot be removed yet does not undo a good update', NOTHING_OPENS, (t) => {

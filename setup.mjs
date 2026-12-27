@@ -167,7 +167,7 @@ export function taken(port) {
   });
 }
 
-const startHere = () => startServer([], { ...env, PORT: String(state.port) });
+const startHere = (port = state.port ?? PORT) => startServer([], { ...env, PORT: String(port) });
 
 async function choosePort() {
   const wanted = Number(process.env.PORT || state.port || PORT);
@@ -477,9 +477,9 @@ async function install() {
     login = 'none';
     notes.push(`I could not make Callback start when you log in. The reason is at the end of ${short(LOG)}.`);
   }
-  // From here on the questions count as answered. The app is remembered before it is made, so one that was cut off is made next time.
-  remember({ port, ...(wantsApp && !dry && { app }) });
-  if (!leave && (login !== 'ours' || dry)) startHere();
+  // From here on the questions count as answered, but not by a dry run. The app is remembered before it is made, so one that was cut off is made next time.
+  if (!dry || state.port) remember({ port, ...(wantsApp && !dry && { app }) });
+  if (!leave && (login !== 'ours' || dry)) startHere(port);
 
   const address = `http://127.0.0.1:${port}`; // not localhost, where another program could answer on the other kind of address
   for (let tries = 0; !leave && await whoAnswers(address, HERE) !== 'ours'; tries++) {
