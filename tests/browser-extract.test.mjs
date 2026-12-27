@@ -628,7 +628,7 @@ try {
   }
 
   // resolveAtsApi carries a per-ATS timeout for the APIs that need one (Ashby:
-  // 20 s, liveness-api.mjs:113). Both real callers pass an explicit 15 s, so
+  // 20 s). Both real callers pass an explicit 15 s, so
   // without this the dispatch silently shortens Ashby to a budget liveness
   // itself would not accept. Asserted by capturing the abort timer rather than
   // by waiting: fetch is stubbed to fail fast, so nothing here touches the
@@ -737,12 +737,14 @@ try {
       const seen = { result: undefined, sent: 0, ended: 0 };
       globalThis.fetch = async (/** @type {any} */ _url, /** @type {any} */ init) => {
         seen.sent += 1;
+        let open = true; // the time limit can also end a body that is already dropped
+        const end = () => { seen.ended += Number(open); open = false; };
         const body = new ReadableStream({
           start(stream) {
             stream.enqueue(new TextEncoder().encode('<h1>Not Found</h1>'));
-            init?.signal?.addEventListener('abort', () => { seen.ended += 1; stream.error(init.signal.reason); });
+            init?.signal?.addEventListener('abort', () => { end(); stream.error(init.signal.reason); });
           },
-          cancel() { seen.ended += 1; },
+          cancel() { end(); },
         });
         return new Response(body, { status: 404 });
       };
@@ -760,14 +762,14 @@ try {
     fail(`JD fetchers left a body open => ${JSON.stringify(discards)}`);
   }
 
-  // fetchAshbyJd is the one fetcher that needs a field off resolveAtsApi beyond
+  // The Ashby reader is the one that needs a field off resolveAtsApi beyond
   // apiUrl: Ashby's API is org-level, so the posting is picked out of the board
   // by parts.jobId. If that field is ever renamed or stops being populated the
   // lookup gets an empty id, matches nothing, and returns null — which reads
   // as "no JD here" and falls back to the browser, rather than as a bug.
   const ashbyParts = resolveAtsApi('https://jobs.ashbyhq.com/acme/ABC-123');
   if (ashbyParts && ashbyParts.parts && ashbyParts.parts.jobId === 'ABC-123') {
-    pass('resolveAtsApi populates parts.jobId for an Ashby posting (fetchAshbyJd selects on it)');
+    pass('resolveAtsApi populates parts.jobId for an Ashby posting (its reader selects on it)');
   } else {
     fail(`resolveAtsApi ashby parts => ${JSON.stringify(ashbyParts)}`);
   }

@@ -4,6 +4,7 @@
  */
 
 import { visibleMarkup } from '../posting-guard.mjs';
+import { flattenJsonLd, isJobPosting } from '../providers/_json-ld.mjs';
 import { decodeEntities } from '../providers/_html-entities.mjs';
 
 /** Lowercase A-Z only. String#toLowerCase can change the length (e.g. U+0130), which would misalign indexOf offsets with the source. */
@@ -137,7 +138,7 @@ function scriptTagEnd(src, start) {
  * @param {string} html
  * @returns {string[]}
  */
-export function ldJsonBlocks(html) {
+function ldJsonBlocks(html) {
   const src = String(html ?? '');
   const lower = asciiLower(src);
   const blocks = [];
@@ -164,6 +165,11 @@ export function ldJsonBlocks(html) {
   }
   return blocks;
 }
+
+/** Every schema.org JobPosting in the page's JSON-LD. A malformed block is normal (trailing commas, HTML comments), so it is skipped. */
+export const jobPostingNodes = (html) => ldJsonBlocks(html).flatMap((block) => {
+  try { return flattenJsonLd(JSON.parse(block.trim())).filter(isJobPosting); } catch { return []; }
+});
 
 /** Assemble a JD document from the structured fields an ATS exposes. */
 function composeJd({ title, company, location, description, employmentType }) {
@@ -192,45 +198,28 @@ export function fromLdJson(html) {
   // several, and taking the first would hand the worker some other job's JD, so
   // a rescue is only offered when exactly one posting qualifies.
   const candidates = new Map();
-  for (const block of ldJsonBlocks(html)) {
-    let parsed;
-    // A malformed block is normal (trailing commas, HTML comments wrapping the
-    // JSON). Skip it and keep looking rather than aborting the whole strategy.
-    try { parsed = JSON.parse(block.trim()); } catch { continue; }
+  for (const node of jobPostingNodes(html)) {
+    if (!node.description) continue;
 
-    const queue = [parsed];
-    for (let qi = 0; qi < queue.length; qi += 1) {
-      const node = queue[qi];
-      if (!node || typeof node !== 'object') continue;
-      if (Array.isArray(node)) { for (const child of node) queue.push(child); continue; }
-      if (Array.isArray(node['@graph'])) for (const child of node['@graph']) queue.push(child);
+    const loc = node.jobLocation;
+    const locNode = Array.isArray(loc) ? loc[0] : loc;
+    const addr = locNode?.address ?? locNode;
+    const location = [addr?.streetAddress, addr?.addressLocality, addr?.addressRegion, addr?.addressCountry]
+      .map((v) => (typeof v === 'object' ? v?.name : v))
+      // A street can carry a line break ("251 E. Huron\nSuite 100"). The Location line is read
+      // back as one line, so a break inside a part would cut off the city after it.
+      .map((v) => String(v ?? '').replace(/\s+/g, ' ').trim())
+      .filter(Boolean).join(', ');
 
-      const type = node['@type'];
-      const isJobPosting = Array.isArray(type)
-        ? type.includes('JobPosting')
-        : type === 'JobPosting';
-      if (!isJobPosting || !node.description) continue;
-
-      const loc = node.jobLocation;
-      const locNode = Array.isArray(loc) ? loc[0] : loc;
-      const addr = locNode?.address ?? locNode;
-      const location = [addr?.streetAddress, addr?.addressLocality, addr?.addressRegion, addr?.addressCountry]
-        .map((v) => (typeof v === 'object' ? v?.name : v))
-        // A street can carry a line break ("251 E. Huron\nSuite 100"). The Location line is read
-        // back as one line, so a break inside a part would cut off the city after it.
-        .map((v) => String(v ?? '').replace(/\s+/g, ' ').trim())
-        .filter(Boolean).join(', ');
-
-      const text = composeJd({
-        title: node.title,
-        company: node.hiringOrganization?.name ?? node.hiringOrganization,
-        location: location || undefined,
-        description: node.description,
-        employmentType: Array.isArray(node.employmentType)
-          ? node.employmentType.join(', ') : node.employmentType,
-      });
-      if (wordCount(text) > 0) candidates.set(text, { text, method: 'ld+json' });
-    }
+    const text = composeJd({
+      title: node.title,
+      company: node.hiringOrganization?.name ?? node.hiringOrganization,
+      location: location || undefined,
+      description: node.description,
+      employmentType: Array.isArray(node.employmentType)
+        ? node.employmentType.join(', ') : node.employmentType,
+    });
+    if (wordCount(text) > 0) candidates.set(text, { text, method: 'ld+json' });
   }
   return candidates.size === 1 ? [...candidates.values()][0] : null;
 }

@@ -36,7 +36,7 @@
 
 import { rejectUnreadable, validateUrlSecurity } from '../liveness-browser.mjs';
 import { DEFAULT_USER_AGENT } from '../user-agent.mjs';
-import { asciiLower, fromLdJson, fromEmbeddedDescription, embeddedDescriptionStrings, ldJsonBlocks, wordCount } from './jd-parse.mjs';
+import { asciiLower, fromLdJson, fromEmbeddedDescription, embeddedDescriptionStrings, jobPostingNodes, wordCount } from './jd-parse.mjs';
 import { decodeEntities } from '../providers/_html-entities.mjs';
 import { isRefusal } from './refusal.mjs';
 import { isLinkedInHost } from './linkedin-url.mjs';
@@ -127,31 +127,6 @@ async function fetchHtml(url, timeoutMs) {
   } finally {
     clearTimeout(timer);
   }
-}
-
-/**
- * Every schema.org JobPosting node in the page's JSON-LD blocks. A malformed
- * block is skipped, and a block may be an array or an @graph wrapper.
- *
- * @param {string} html
- * @returns {object[]}
- */
-function jobPostingNodes(html) {
-  const found = [];
-  for (const block of ldJsonBlocks(html)) {
-    let parsed;
-    try { parsed = JSON.parse(block.trim()); } catch { continue; }
-    const queue = [parsed];
-    for (let qi = 0; qi < queue.length; qi += 1) {
-      const node = queue[qi];
-      if (!node || typeof node !== 'object') continue;
-      if (Array.isArray(node)) { for (const child of node) queue.push(child); continue; }
-      if (Array.isArray(node['@graph'])) for (const child of node['@graph']) queue.push(child);
-      const type = node['@type'];
-      if (Array.isArray(type) ? type.includes('JobPosting') : type === 'JobPosting') found.push(node);
-    }
-  }
-  return found;
 }
 
 /** Is a posting's `validThrough` in the past? An absent or unparseable date is not evidence. */

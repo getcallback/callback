@@ -427,6 +427,7 @@ const ATS_PROVIDERS = [
       return /^[a-z0-9-]+$/.test(boardHint) ? { id, boardHint } : { id };
     },
     api: ({ id }) => `https://boards.greenhouse.io/embed/job_app?token=${id}`,
+    accept: '*/*', // the first answer is a page or a redirect
     async followEmbed(res, { id, boardHint }, signal) {
       // A closed job answers the embed with 404 and no board, so the per-job
       // API is asked on the board the careers domain names, once that board is

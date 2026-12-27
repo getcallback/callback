@@ -521,6 +521,14 @@ test('conditional text before a closure banner does not hide the banner', async 
   try { assert.equal((await fetchJdFromPage('https://careers.example.com/job/1')).closed, true); } finally { net.restore(); }
 });
 
+test('a JobPosting is one by its full schema.org address too', () => {
+  for (const type of ['https://schema.org/JobPosting', 'schema:JobPosting', ['Thing', 'http://schema.org/JobPosting']]) {
+    const page = (more) => `<script type="application/ld+json">${JSON.stringify({ '@graph': [{ '@type': type, title: 'Engineer', description: 'You will build the queue. '.repeat(40), ...more }] })}</script>`;
+    assert.equal(inspectPage(page()).found?.title, 'Engineer', String(type));
+    assert.equal(inspectPage(page({ validThrough: '2020-01-01' })).found?.closed, true, String(type));
+  }
+});
+
 test('a ">" inside a quoted script attribute does not hide the ld+json block', () => {
   const ld = JSON.stringify({ '@context': 'https://schema.org', '@type': 'JobPosting', title: 'Eng', description: `<p>${BODY}</p>`, hiringOrganization: { name: 'Acme' } });
   const out = jdOf(`<html><head><script data-x="a>b" type="application/ld+json">${ld}</script></head><body></body></html>`);
