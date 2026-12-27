@@ -10,6 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isMainModule } from '../../engine/lib/is-main-module.mjs';
+import { afterError, startResult } from './quality-results.mjs';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'callback-code-'));
 process.env.CALLBACK_ROOT = root;
@@ -120,18 +121,27 @@ async function judged({ round, track, question, shown, language, said, right, ca
 
 if (isMainModule(import.meta.url)) {
   const wanted = CASES.filter(({ id }) => !process.argv[2] || id === process.argv[2]).flatMap((problem) => ['right', 'wrong', 'subtle'].map((kind) => ({ problem, kind })));
-  let good = 0;
+  // A run of one problem is compared with the last run of that problem.
+  const keep = startResult(['code', ...process.argv.slice(2, 3)].join('-'), { tasks: ['interview'], prompts: ['feedback', 'ran', 'traced'].map((name) => `agent/prompts/interview-code-${name}.md`) });
+  const cases = {};
   try {
     await inParallel(wanted, 4, async ({ problem, kind }) => {
+      const name = `${problem.id}, ${kind}`;
       const started = Date.now();
-      const read = await judged(problem, problem[kind]);
+      const read = await judged(problem, problem[kind]).catch((error) => ({ error }));
+      if (read.error) {
+        cases[name] = { right: afterError(read.error), scores: [] };
+        return console.log(`FAILED ${name}: ${read.error.message}`);
+      }
       const fair = read.works === (kind === 'right' ? 'yes' : 'no') && (kind !== 'subtle' || problem.breaks.test(read.breaks));
-      if (fair) good += 1;
-      console.log(`${fair ? 'fair ' : 'MISS '} ${problem.id}, ${kind}: ${read.works}, ${Math.round((Date.now() - started) / 1000)}s\n       ${read.breaks ?? (read.traces.map((t) => `${t.input} gives ${t.gives}`).join(' | ') || 'passed its tests')}`);
+      cases[name] = { right: fair, scores: [read.score] };
+      console.log(`${fair ? 'fair ' : 'MISS '} ${name}: ${read.works}, ${Math.round((Date.now() - started) / 1000)}s\n       ${read.breaks ?? (read.traces.map((t) => `${t.input} gives ${t.gives}`).join(' | ') || 'passed its tests')}`);
       if (process.env.FULL) console.log(JSON.stringify(read, null, 1));
     });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-  console.log(`\n${good} of ${wanted.length} verdicts were right.`);
+  const all = Object.values(cases);
+  console.log(`\n${all.filter(({ right }) => right).length} of ${wanted.length} verdicts were right.\n${keep(cases)}`);
+  process.exitCode = all.every(({ right }) => right) ? 0 : 1;
 }

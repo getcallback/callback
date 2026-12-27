@@ -8,6 +8,7 @@
 import { inParallel } from '../../agent/claude.mjs';
 import { readerPrompt, readPost } from '../../agent/read-jobs.mjs';
 import { isMainModule } from '../../engine/lib/is-main-module.mjs';
+import { afterError, startResult } from './quality-results.mjs';
 
 export const ENGINEER = `They have 4 years of experience as a machine learning engineer in India.
 Target work: building LLM agents and the evaluations that test them. Related: ML platform work. Not wanted: dashboards, sales, support.
@@ -76,17 +77,24 @@ export const misses = (read, score, { want, score: range, never, says = {}, lack
 ];
 
 async function main() {
+  const keep = startResult('read', { tasks: ['read_job'], prompts: ['agent/prompts/read-job.md', 'modes/in/_shared.md'] });
   const results = [];
   await inParallel(CASES, 4, async (test) => {
     const [company, title] = test.job;
-    const { read, score } = await readPost({ company, title }, test.post, { system: readerPrompt(test.country ?? 'India'), notes: test.engineer ?? ENGINEER });
-    results.push({ name: test.name, wrong: misses(read, score, test), checks: Object.keys({ ...test.want, ...test.says, ...test.lacks }).length + (test.score ? 1 : 0) + (test.never ? 1 : 0) });
+    try {
+      const { read, score } = await readPost({ company, title }, test.post, { system: readerPrompt(test.country ?? 'India'), notes: test.engineer ?? ENGINEER });
+      const wrong = misses(read, score, test);
+      results.push({ name: test.name, right: !wrong.length, scores: [score], wrong, checks: Object.keys({ ...test.want, ...test.says, ...test.lacks }).length + (test.score ? 1 : 0) + (test.never ? 1 : 0) });
+    } catch (err) {
+      results.push({ name: test.name, right: afterError(err), scores: [], error: err.message, wrong: [], checks: 0 });
+    }
   });
-  for (const { name, wrong } of results) console.log(`${wrong.length ? 'WRONG' : 'right'}  ${name}${wrong.map((text) => `\n         ${text}`).join('')}`);
+  for (const { name, wrong, error } of results) console.log(`${error ? 'FAILED' : wrong.length ? 'WRONG' : 'right'}  ${name}${[error, ...wrong].filter(Boolean).map((text) => `\n         ${text}`).join('')}`);
   const checks = results.reduce((sum, r) => sum + r.checks, 0);
   const wrong = results.reduce((sum, r) => sum + r.wrong.length, 0);
-  console.log(`${checks - wrong} of ${checks} right`);
-  process.exitCode = wrong ? 1 : 0;
+  console.log(`${checks - wrong} of ${checks} right\n`);
+  console.log(keep(Object.fromEntries(results.map(({ name, right, scores }) => [name, { right, scores }]))));
+  process.exitCode = results.every(({ right }) => right) ? 0 : 1;
 }
 
 if (isMainModule(import.meta.url)) await main();

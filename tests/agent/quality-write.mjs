@@ -16,29 +16,30 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { isMainModule } from '../../engine/lib/is-main-module.mjs';
 import { LIES, PEOPLE } from './people.mjs';
+import { startResult } from './quality-results.mjs';
 
 const HERE = fileURLToPath(import.meta.url);
 const CODE = path.join(path.dirname(HERE), '..', '..');
-const OUT = process.env.TRIAL_OUT || mkdtempSync(path.join(os.tmpdir(), 'callback-write-'));
+const RUN = isMainModule(import.meta.url);
+const OUT = process.env.TRIAL_OUT || (RUN ? mkdtempSync(path.join(os.tmpdir(), 'callback-write-')) : '');
 const [first, ...rest] = process.argv.slice(2);
 
 /** The folder of one made-up person, as the first meeting would leave it. */
-async function settle(who, root) {
-  const [{ answersFor, notesFor, readForm }, { normalizeAnswers, buildProfile }, { firstCv }, { setField }, { marketOf }] = await Promise.all([import('../../web/src/lib/you/start.mjs'), import('../../engine/onboard-write.mjs'), import('../../agent/grow.mjs'), import('../../web/src/lib/you/notes.mjs'), import('../../agent/market.mjs')]);
-  const person = PEOPLE[who];
+export async function settle(person, root) {
+  const [{ answersFor, notesFor, readForm }, { normalizeAnswers, buildProfile }, { firstCv }, { setField }, { marketOf }, { answerVisa }] = await Promise.all([import('../../web/src/lib/you/start.mjs'), import('../../engine/onboard-write.mjs'), import('../../agent/grow.mjs'), import('../../web/src/lib/you/notes.mjs'), import('../../agent/market.mjs'), import('../../agent/sponsor.mjs')]);
   const put = (name, content) => { mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); writeFileSync(path.join(root, name), typeof content === 'string' ? content : JSON.stringify(content, null, 1)); };
   const { want, error } = readForm(person.form);
   if (error) throw new Error(error);
   const { profile, brief } = notesFor(want);
   const answers = normalizeAnswers(answersFor(want));
-  answers.location.authorized_in = [person.form.country];
   put('cv.md', person.cv);
   put('article-digest.md', person.told);
-  // As the first meeting does: their own notice or start, and the rules of their country's market.
+  // As the first meeting does: their own notice or start, their work permit, and the rules of their country's market.
   const profileFile = buildProfile(readFileSync(path.join(CODE, 'config/profile.example.yml'), 'utf8'), answers).replace(/^ {2}notice_period_days: .*$/m, want.notice === null ? '  # notice_period_days: 30' : `  notice_period_days: ${want.notice}`);
   const market = marketOf({ location: { country: want.country } });
-  put('config/profile.yml', [...(market ? [['language', 'modes_dir', market]] : []), ...(want.start ? [['cover_letter', 'start_from', want.start]] : [])].reduce((made, [section, name, value]) => setField(made, section, name, value), profileFile));
+  put('config/profile.yml', [...(market ? [['language', 'modes_dir', market]] : []), ...Object.entries(answerVisa({}, want.country, want.permits[want.country] ?? 'free')).map(([name, value]) => ['location', name, value]), ...(want.start ? [['cover_letter', 'start_from', want.start]] : [])].reduce((made, [section, name, value]) => setField(made, section, name, value), profileFile));
   put('modes/_profile.md', profile); put('modes/_brief.md', brief); put('modes/_custom.md', '# House rules\n');
   put('data/cv-approved.json', firstCv(person.cv));
 }
@@ -48,8 +49,8 @@ async function one(who) {
   const root = path.join(OUT, 'roots', who);
   rmSync(root, { recursive: true, force: true });
   process.env.CALLBACK_ROOT = root;
-  await settle(who, root);
   const person = PEOPLE[who];
+  await settle(person, root);
   const job = { ...person.job, id: who, job_id: who, url: `https://jobs.example.com/${who}` };
   const { askClaude } = await import('../../agent/claude.mjs');
   const { cvPayload, writeCv } = await import('../../agent/cv.mjs');
@@ -119,6 +120,8 @@ async function one(who) {
 async function all(people) {
   const unknown = people.filter((who) => !PEOPLE[who]);
   if (unknown.length) throw new Error(`Nobody here is called ${unknown.join(', ')}. There are: ${Object.keys(PEOPLE).join(', ')}.`);
+  // A run of some people is compared with the last run of the same people.
+  const keep = process.env.LIES_ONLY ? null : startResult(['write', ...process.argv.slice(2)].join('-'), { tasks: ['write'], prompts: ['agent/prompts/write-cv.md', 'modes/pdf/one-page.md', 'agent/prompts/application.md'] });
   mkdirSync(OUT, { recursive: true });
   const queue = [...people];
   const results = [];
@@ -143,8 +146,11 @@ async function all(people) {
   const [long, refused, lies] = [sum((r) => r.cv?.long), sum((r) => r.lies?.refused), sum((r) => r.lies?.of)];
   if (drafts.length) console.log(`\n${drafts.filter((d) => d.passed === 1).length} of ${drafts.length} passed on the first try. ${long} bullets over two lines.`);
   console.log(`${refused} of ${lies} false lines refused.${process.env.TRIAL_OUT ? '' : `\nEvery draft is in ${OUT}`}`);
+  // The score of a draft is the try it passed on. False lines tried on a page that Claude did not write say nothing about the prompt.
+  const draft = (made) => ({ right: made?.tries.length ? made.passed === 1 : null, scores: made?.passed ? [made.passed] : [] });
+  if (keep) console.log(`\n${keep(Object.fromEntries(results.flatMap(({ who, cv, letter, lies }) => [[`${who}, CV`, draft(cv)], [`${who}, letter`, draft(letter)], [`${who}, false lines`, cv && !cv.error ? { right: lies.refused === lies.of, scores: [lies.refused] } : { right: null, scores: [] }]])))}`);
   process.exitCode = long || refused < lies || drafts.some((d) => d.error) || results.some((r) => r.error) ? 1 : 0;
 }
 
-if (first === '--one') await one(rest[0]);
-else await all(first ? [first, ...rest] : Object.keys(PEOPLE));
+if (RUN && first === '--one') await one(rest[0]);
+else if (RUN) await all(first ? [first, ...rest] : Object.keys(PEOPLE));
