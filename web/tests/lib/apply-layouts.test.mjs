@@ -43,6 +43,7 @@ after(async () => {
 async function fill(name) {
   const page = await browser.newPage();
   page.setDefaultTimeout(3000);
+  page.setDefaultNavigationTimeout(30_000); // the first page of a cold browser is slow on a busy computer
   await page.goto(`http://127.0.0.1:${server.address().port}/${name}`);
   seen.length = 0;
   const { fields } = await extractForm(page.mainFrame());
