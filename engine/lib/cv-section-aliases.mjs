@@ -3,8 +3,7 @@
 //
 // generate-pdf.mjs reads it to order and select a rendered CV's sections
 // (sectionKey(), cv.sections). The cv.md checks read it too:
-// engine/lib/cv-markdown.mjs's isExperienceHeading() (cv-title-check.mjs,
-// verify-cv-structure.mjs).
+// engine/lib/cv-markdown.mjs's isExperienceHeading().
 // It lived inside generate-pdf.mjs, so each of those kept its own copy of the
 // names, and each copy fell behind as languages were added here: a cv.md whose
 // Experience section is "## Berufserfahrung" rendered as Experience while the

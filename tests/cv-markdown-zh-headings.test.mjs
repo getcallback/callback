@@ -4,20 +4,16 @@
 // generate-pdf.mjs and verify-ats.mjs already read 工作经历 and 技能 as the
 // Experience and Skills sections, and jd-skill-gap.mjs reads Chinese
 // requirement headings in a JD. The cv.md readers did not: engine/lib/cv-markdown.mjs
-// knew English and Spanish Experience names only, so cv-title-check and
-// verify-cv-structure reported "did not run" for a Chinese cv.md, and
-// jd-skill-gap never filled "already in Skills section".
+// knew English and Spanish Experience names only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ROOT } from './helpers.mjs';
 
-const { findExperienceSections, isExperienceHeading, EXPERIENCE_HEADING_NAMES } = await import(
+const { findExperienceSections, isExperienceHeading } = await import(
   pathToFileURL(join(ROOT, 'engine', 'lib', 'cv-markdown.mjs')).href
 );
-const { parseCvExperience, checkTitles } = await import(pathToFileURL(join(ROOT, 'engine/cv-title-check.mjs')).href);
-
 
 function cvWithSkillsHeading(heading) {
   return [
@@ -41,7 +37,6 @@ function cvWithSkillsHeading(heading) {
 for (const name of ['工作经历', '工作经验', '专业经历', '工作經歷', '工作經驗', '專業經歷']) {
   test(`"${name}" is an Experience heading`, () => {
     assert.ok(isExperienceHeading(name), `isExperienceHeading(${name})`);
-    assert.ok(EXPERIENCE_HEADING_NAMES.includes(name), `EXPERIENCE_HEADING_NAMES lists ${name}`);
   });
 }
 
@@ -57,15 +52,4 @@ test('a Chinese Experience section is found, up to the next level-2 heading', ()
   const lines = sections.flat();
   assert.ok(lines.includes('### 示例科技 — 上海'), 'the entry heading is inside the section');
   assert.ok(!lines.some((line) => line.includes('编程语言')), 'the skills section is not part of it');
-});
-
-test('cv-title-check compares titles against a Chinese cv.md', () => {
-  const cvEntries = parseCvExperience(cvWithSkillsHeading('## 技能'));
-  assert.equal(cvEntries.length, 1, 'one cv.md entry parsed');
-  const result = checkTitles(cvEntries, [
-    { company: '示例科技', title: '后端技术负责人', dates: '2021年3月 - 至今' },
-  ]);
-  assert.equal(result.mismatches.length, 1, 'the changed title is reported');
-  assert.equal(result.mismatches[0].cvTitle, '后端工程师');
-  assert.equal(result.mismatches[0].tailoredTitle, '后端技术负责人');
 });

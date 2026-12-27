@@ -1355,9 +1355,8 @@ export function factClaims(text, sourceNormalized = null) {
 // AGENTS.md treats as most serious.
 //
 // Employer, education, certification and award fields BLOCK when no source contains
-// them. The job title only WARNS: cv-title-check.mjs is deliberately warn-only
-// about titles, because reframing one is sometimes the candidate's call, and a
-// second check that blocked on the same field would overrule that choice.
+// them. The job title only WARNS, because reframing one is sometimes the
+// candidate's call.
 // A skills line is not one claim. skillToolClaims reads each token. A single
 // capitalised name, or a token with a digit or a product mark, blocks when no
 // source contains it. A Title Case phrase of more than one plain word

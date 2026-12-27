@@ -155,7 +155,7 @@ test('job-period matches regardless of dash style (hyphen, en-dash, em-dash, dou
 test('an unsourced job title in built HTML warns and does not block', () => {
   const html = build('engine/build-cv-html.mjs', htmlPayload({ ...TRUE, role: 'Principal Engineer' }), 'html');
   const result = verifyFacts(html, options());
-  assert.equal(result.verdict, 'warn', 'titles warn, as cv-title-check.mjs does');
+  assert.equal(result.verdict, 'warn', 'titles only warn');
   assert.deepEqual(kinds(result.advisoryFacts), ['title=principal engineer']);
   assert.deepEqual(result.unsupportedFacts, []);
 });

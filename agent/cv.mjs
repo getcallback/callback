@@ -397,8 +397,8 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
   };
   let printed, last, fill, unsure;
   try {
-    await script('engine/cv-title-check.mjs', json, '--summary');
-    await script('engine/verify-cv-structure.mjs', json);
+    const gaps = (payload.experience ?? []).map((job) => ['company', 'role', 'dates'].filter((field) => !String(job?.[field] ?? '').trim()).join(', '));
+    if (gaps.some(Boolean)) return failed(gaps.flatMap((none, at) => (none ? `experience[${at}] is missing ${none}` : [])).join('; '));
     await script('engine/build-cv-html.mjs', json, html, TEMPLATE);
     const known = `${theirWords(knownOf())}\n\n${vouched}`;
     // The engine reads files, and what they told me since is in none of theirs.

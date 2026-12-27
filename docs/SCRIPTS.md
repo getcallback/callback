@@ -43,7 +43,6 @@ The app and the agent start these by name, and you can run them yourself. `node 
 | `node engine/build-cv-html.mjs <payload.json> <out.html>` | Fills a CV design. A third argument names the file of another design |
 | `node engine/generate-pdf.mjs <in.html> <out.pdf>` | Prints it as a PDF. It refuses a CV with a number `cv.md` does not have, or with jobs out of order |
 | `node engine/verify-cv-facts.mjs <cv.html>` | Compares each number and claim in a CV with your own files |
-| `node engine/verify-cv-structure.mjs <payload.json>` | Compares the order and the places of your jobs with `cv.md` |
 | `node engine/verify-ats.mjs <cv.html>` | Scores how well an employer's system can read it |
 
 ## The tracker

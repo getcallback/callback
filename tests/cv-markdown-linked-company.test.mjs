@@ -1,6 +1,6 @@
 // tests/cv-markdown-linked-company.test.mjs — engine/lib/cv-markdown.mjs reads a
 // linked company heading (`### [Acme](https://acme.example) — Remote`) as its
-// link text, as cv-title-check.mjs does.
+// link text.
 //
 // parseCompanyHeading() kept the link markup in the company name, so the ATS
 // plain-text export wrote "Senior Engineer at [Acme](https://acme.example)"

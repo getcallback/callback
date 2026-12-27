@@ -274,6 +274,12 @@ test('a CV without an email takes the one they told me, and says what is missing
   writeFileSync(path.join(root, 'data', 'cv-approved.json'), JSON.stringify(cv));
   const files = Object.fromEntries(['json', 'html', 'pdf'].map((kind) => [kind, path.join(root, `cv.${kind}`)]));
   assert.match((await buildCv(cv, files)).needs, /^Your CV has no email address, .* Add it on the You page/);
+  // A job without a company, a title or its dates is theirs to complete. Of two gaps, the dates are asked for first.
+  const asked = async (...jobs) => (await buildCv({ ...cv, experience: jobs.map((job) => ({ ...cv.experience[0], ...job })) }, files)).needs;
+  assert.equal(await asked({ dates: ' ' }), 'I cannot finish your CV before I know when you were at Kitebird Labs. Tell me on Today, then try again.');
+  assert.equal(await asked({ role: '' }), 'Your job as Kitebird Labs has no job title on your CV. Add it to cv.md, then try again.');
+  assert.equal(await asked({ company: undefined }), 'Your job as Engineer has no company on your CV. Add it to cv.md, then try again.');
+  assert.equal(await asked({ role: '' }, { company: 'Acme', dates: '' }), 'I cannot finish your CV before I know when you were at Acme. Tell me on Today, then try again.');
   // A title they never held is stopped here, whoever wrote it: this is where saving a page by hand and writing one meet.
   const titled = async (title, bullet = lines[0]) => (await buildCv({ ...cv, candidate: { ...cv.candidate, email: 'tara@example.com', title }, experience: [{ ...cv.experience[0], bullets: [bullet, ...lines.slice(1)] }] }, files)).facts?.unsupportedFacts.map(({ kind, title: says, value }) => [kind, says ?? value]);
   assert.deepEqual(await titled('Principal Engineer, search'), [['headline', 'Your history does not back up "principal".']]);
