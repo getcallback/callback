@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { askClaude } from './claude.mjs';
-import { asksLess, bannedPhrase, borrowedNumber, employerLinks, guessedPronoun, inventedLink, inventedMotive, inventedNumber, leakedPay, nameIn, plainPauses, problems, toCheck, withoutGaps } from './grounding.mjs';
+import { asksLess, bannedPhrase, borrowedNumber, employerLinks, guessedPronoun, inventedLink, inventedMotive, inventedNumber, leakedPay, nameIn, overclaims, plainPauses, problems, toCheck, withoutGaps } from './grounding.mjs';
 import { marketRules } from './market.mjs';
 import { namesPay } from '../web/src/lib/money.mjs';
 import { forbiddenPhrases, hidePrivatePay, neverSay, noticeWords, privatePay, profileSections, TEMPLATE, voice, whyLooking, yearsOfExperience } from './person.mjs';
@@ -88,5 +88,5 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
         borrowedNumber(withoutGaps(all), `${said} ${`${before} ${received}`.replace(/\d[\d,.]*\s*(?:%|percent)/gi, '')}`), inventedMotive(all, `${note} ${carries}`), guessedPronoun(all, `${facts} ${prompt}`)]),
     ),
   });
-  return { subject: written.subject, ...(written.note && { note: plainPauses(written.note) }), body: plainPauses(written.body), doubts: toCheck(`${written.note ?? ''}\n${written.body}`.replace(/\b(apply(?:ing)?) (?:for|to)\b(?:[^.?!\n]|\.(?=\w))*/gi, '$1'), said, prompt), purpose, channel, to: person?.name ?? null, ...((taken || none) && { moves: true }), ...(none && { none }), ...(hand?.by && { by: hand.by }), at: new Date().toISOString() };
+  return { subject: written.subject, ...(written.note && { note: plainPauses(written.note) }), body: plainPauses(written.body), doubts: toCheck(`${written.note ?? ''}\n${written.body}`.replace(/\b(apply(?:ing)?) (?:for|to)\b(?:[^.?!\n]|\.(?=\w))*/gi, '$1'), said, prompt).concat(overclaims(plainPauses(`${written.note ?? ''}\n\n${written.body}`), `${facts}\n${note}\n${told}`)), purpose, channel, to: person?.name ?? null, ...((taken || none) && { moves: true }), ...(none && { none }), ...(hand?.by && { by: hand.by }), at: new Date().toISOString() };
 }

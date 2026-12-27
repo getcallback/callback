@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { kebab } from '../engine/lib/output-names.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { factProblems, theirFiles } from './cv.mjs';
-import { flat, inventedPay, sameCount, toCheck } from './grounding.mjs';
+import { flat, inventedPay, overclaims, sameCount, toCheck } from './grounding.mjs';
 import { loadKit } from './kits.mjs';
 import { readProfile } from './person.mjs';
 import { aboutThem, theirWords } from './told.mjs';
@@ -37,8 +37,8 @@ export const asksTerms = (question) => /\b(?:pay|salary|ctc|compensation|remuner
 
 /**
  * Claims about themselves that their history does not hold, in words they or I wrote, for them to check: what
- * `toCheck` finds, and for numbers the CV's own fact check, which here may also lean on the post, the research and
- * what they told this form. `said`: what else they told me for this one.
+ * `toCheck` and `overclaims` find, and for numbers the CV's own fact check, which here may also lean on the post,
+ * the research and what they told this form. `said`: what else they told me for this one.
  */
 export async function claimsWithoutProof(text, { kit, post = '', said = '' }, root = getCallbackRoot()) {
   const own = [theirWords(aboutThem(root)), said, ...(kit.answers ?? []).filter((a) => a.from_you).map((a) => a.answer)].join('\n');
@@ -48,7 +48,7 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
   const isTheirs = (claim) => moneyIn(claim).some((one) => !one.bare) && !inventedPay({ claim }, `${own}\n${given}\n${wanted}`);
   // "The work I want to do at Snowflake" names the company. "I built it in Snowflake" names the tool.
   const theCompany = (claim) => flat(kit.company ?? '').split(' ').includes(flat(claim)) && flat(text).split(flat(claim)).slice(0, -1).every((before) => /\b(?:at|join|joining|for)\s$/.test(before));
-  const found = toCheck(text, own, given).filter((claim) => !isTheirs(claim) && !theCompany(claim));
+  const found = [...toCheck(text, own, given).filter((claim) => !isTheirs(claim) && !theCompany(claim)), ...overclaims(text, own)];
   if (!/\d/.test(inDigits(text))) return found;
   const folder = mkdtempSync(path.join(tmpdir(), 'callback-words-'));
   try {

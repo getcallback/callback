@@ -12,7 +12,7 @@ import { loadApplications } from './applications.mjs';
 import { askClaude } from './claude.mjs';
 import { companyKey } from './companies.mjs';
 import { moneyIn, readPay } from '../web/src/lib/money.mjs';
-import { inventedNumber, inventedPay, inventedQuote, problems } from './grounding.mjs';
+import { asThem, inventedNumber, inventedPay, inventedQuote, problems, tooMuchCredit } from './grounding.mjs';
 import { loadKit, saveKit, writeWhole } from './kits.mjs';
 import { marketRules } from './market.mjs';
 import { paidIn } from './pay-range.mjs';
@@ -132,13 +132,18 @@ export async function evaluateJob({ job, post, research, openOn = null, sponsor 
   const about = hidePrivatePay(`${profileSections()}\n\n# Work visas\n\n${workRights(readProfile().location)}\n\n# Their house rules\n\n${houseRules()}\n\n# Their history\n\n${knownOf()}\n\n${passedBecause()}${ended.length ? `\n\n# Why other companies said no\n\n${ended.map((why) => `- ${why}`).join('\n')}` : ''}`);
   let pay_below_floor = Boolean(job.read?.pay_below_floor);
   const found = researchText(research);
+  const theirs = theirWords(about);
   const visa_record = sponsor && `${sponsor.says} ${sponsor.next}`;
   const judged = await ask({
     task: 'evaluate', schema: EVALUATION_SCHEMA,
     system: `${readFileSync(path.join(HERE, 'prompts', 'evaluate.md'), 'utf8')}\n\n<engineer>\n${about}\n</engineer>\n\n${marketRules('study')}`,
     prompt: `${job.title} at ${job.company}, ${job.place}. Posted: ${job.posted ?? 'not given'}. Today: ${today()}.${openOn ? ` You opened its page on ${openOn} and saw no notice that the job is closed.` : ''}${pay_below_floor ? ' The pay it states is below what they would take.' : ''}\n\n<research>\n${found}\n</research>${visa_record ? `\n\n<visa_record>\n${visa_record}\n</visa_record>` : ''}\n\n<post>\n${post}\n</post>`,
-    // Research can find pay the post left out. The writer cannot know it is too low, so I say so once.
-    check: (data, attempt) => checkEvaluation(data, { post, about: theirWords(about), found }) ?? (attempt < 2 ? talksOfInput(data) : null) ?? (attempt === 0 && !pay_below_floor && underMinimum(data.pay.stated) ? 'the pay you found is below what they would take. Weigh that in `decision`, and say in `verdict` that the pay is too low, without naming a limit of theirs.' : null),
+    check: (data, attempt) => checkEvaluation(data, { post, about: theirs, found }) ?? (attempt < 2 ? talksOfInput(data) : null) ?? (attempt > 0 ? null : problems(
+      // The letter is written from a proof. Whether one takes too much credit is not certain, so I ask once and then keep it.
+      ...data.needs.map(({ need, proof }) => { const why = proof && tooMuchCredit(asThem(proof), theirs); return why && `in the proof for "${need}", ${why}`; }),
+      // Research can find pay the post left out. The writer cannot know it is too low, so I say so once.
+      !pay_below_floor && underMinimum(data.pay.stated) && 'the pay you found is below what they would take. Weigh that in `decision`, and say in `verdict` that the pay is too low, without naming a limit of theirs.',
+    )),
   });
   pay_below_floor ||= underMinimum(judged.pay.stated);
   // A figure of theirs that is not below it, or in another currency, stays the one to give. A range that starts under it and goes well above counts.

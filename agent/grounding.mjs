@@ -210,14 +210,14 @@ const theirsToDo = (line, from) => {
   return others && !new RegExp(`\\b(?:with|and|alongside|together)\\b[^.;]{0,40}\\b${who}`, 'i').test(line) ? `${others} ${verb}` : null;
 };
 
-/** A line that takes sole credit for shared work, or shows contest work as a result of the job. @param {string[]} history its lines */
-export function droppedCredit(lines, history) {
+/** A line that takes sole credit for shared work, or shows contest work as a result of the job. @param {string[]} history its lines @param {string | null} around the words beside it, which may give the credit */
+export function droppedCredit(lines, history, around = null) {
   const known = history.map((line) => ({ line, has: telling(line) }));
   for (const line of lines) {
     const mine = [...telling(line)];
     const share = ({ has }) => mine.filter((word) => has.has(word)).length / Math.max(1, mine.length);
     const from = known.reduce((best, one) => (share(one) > share(best) ? one : best), { line: '', has: new Set() });
-    const credit = share(from) >= 0.5 && (CREDITS.map(([shared, said]) => !said.test(line) && from.line.match(shared)?.[0]).find(Boolean)
+    const credit = share(from) >= 0.5 && (CREDITS.map(([shared, said]) => !said.test(around ?? line) && from.line.match(shared)?.[0]).find(Boolean)
       || (!/\b(?:help|assist|support|contribut|participat|involve|t(?:ook|ake) part)/i.test(line) && !ownVerb(line, from.line) && from.line.match(PART)?.[0].replace(/^[-*]\s+/, ''))
       || theirsToDo(line, from.line));
     if (credit) return `"${line}" leaves out "${credit}", which its line in their history says. Put it back: "${from.line.replace(/^[-*]\s+/, '')}"`;
@@ -231,12 +231,41 @@ const LED = '(?:teams?|engineers?|developers?|designers?|scientists?|analysts?|p
 export function ledNobody(lines, history) {
   for (const line of lines) {
     // "Led calls with 3 teams" and "run with the SRE team" lead no team: a word such as "with" in between ends it.
-    const [, verb, whom] = line.match(new RegExp(`\\b(led|managed|headed|supervised|directed)\\s+(?:(?!(?:with|for|by|to|of|in|on|at|from|across|between)\\b)[\\p{L}\\d-]+\\s+){0,3}?(${LED})\\b`, 'iu')) ?? [];
+    const [, verb, whom] = line.match(new RegExp(`\\b(led|managed|headed|supervised|directed)\\s+(?:(?!(?:with|for|by|to|of|in|on|at|from|across|between)\\b)[\\p{L}\\d-]+\\s+){0,3}?(${LED})\\b(?!['’])`, 'iu')) ?? [];
     const known = whom && history.some((own) => new RegExp(`\\b${LEADS}\\b`, 'i').test(own) && new RegExp(`\\b${whom.replace(/s$/i, '')}`, 'i').test(own));
     if (whom && !known) return `"${line}" says they ${verb.toLowerCase()} ${whom.toLowerCase()}, and no line of their history says so. Say what they led in the history's own words, or leave it out.`;
   }
   return null;
 }
+
+/** "The part I also moved" with its verb first, as a line of a CV has it: "moved The part ". */
+const verbFirst = (sentence) => sentence.replace(/^(.*?)\bI\s+(?:(?:have|had|also|then|later|first|just|\p{L}+ly)\s+)*(.*)$/su, '$2 $1');
+/** Verbs that take no credit, and "built it", which does not say what. */
+const NO_CREDIT = /^(?:worked|joined|spent|learn(?:ed|t)|used|saw|watched|enjoyed|liked|loved|paired|shared|met|did not)\b|^\p{L}+ (?:it|this|that|them)\b/iu;
+const NOT_ALONE = new RegExp(`\\b(?:we|together|alongside|part of|help (?:of|from)|with (?:[\\w-]+ ){0,4}${OTHERS})\\b`, 'i');
+/** Words two sentences can share without speaking of the same work. */
+const ANY_WORK = 'one two three four five seven eight nine hundred thousand second minute hour days week month year team people';
+
+/**
+ * Why a sentence in the first person may take more credit than their history gives, by the two rules above, or null. A letter says things in
+ * its own words, so this can be wrong: it is for them to check, or for one more try, and never a reason to refuse. `around`: its paragraph.
+ */
+export function tooMuchCredit(sentence, own, around = sentence) {
+  // Without "At Kitebird," in front, and without what somebody or something else did.
+  const line = verbFirst(fullWords(sentence).replace(/^[^,]*,\s+(?=I\b)/, '')).replace(/\b(?:who|whose|which|where)\b.*$/is, '').trim();
+  const [verb = ''] = flat(line).match(/^\p{L}+/u) ?? [];
+  if (!isPast(verb) && !Object.hasOwn(SAME_VERB, verb.replace(/^re/, ''))) return null;
+  const history = historyLines(own).flatMap(sentences).map(verbFirst);
+  // The words that say what the work was. A letter has many others, and those are in every line.
+  const shared = (other) => sharedWords(line, other, [verb, ANY_WORK]);
+  const sameWork = history.filter((other) => shared(other) >= Math.max(1, shared(line) / 2));
+  return (!NO_CREDIT.test(line) && !NOT_ALONE.test(sentence) && droppedCredit([line], sameWork, around))
+    || (!/\b(?:not|never)\b/i.test(line) && ledNobody([line], history)) || null;
+}
+/** The sentences of a letter, an answer or a message that may take too much credit, for them to check. @param {string} own what we know of them */
+export const overclaims = (text, own) => String(text).split(/\n\s*\n/).flatMap((part) => sentences(part).filter((one) => tooMuchCredit(one, own, part))).map((one) => one.replace(/[.!?]+$/, ''));
+/** What is said to them, as if they said it, for the checks on what is claimed about them. */
+export const asThem = (text) => text.replace(/\byou are\b/gi, 'I am').replace(/\byour\b/gi, 'my').replace(/\byou\b/gi, 'I');
 
 export const unlinked = (text) => String(text).replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
 
