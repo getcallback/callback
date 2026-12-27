@@ -25,6 +25,7 @@ import { reasonsToPass } from './corrections.mjs';
 import { flat } from './grounding.mjs';
 import { habitsFound, limitsFound, passPatterns, plain as plainRule, teach, waysOf } from './habits.mjs';
 import { asOneStep, allKits, isUnsaved, loadKit, readJson, readText, sameQuestion, saveKit, scamFrom, takes, writeWhole } from './kits.mjs';
+import { lastChanges } from './jobs.mjs';
 import { reasonsFor, stageReached } from './outcome.mjs';
 import { install, lastLook, schedule, uninstall } from './morning.mjs';
 import { backToSent, firstName, oneOf, placesAsked, waitingAsks } from './network.mjs';
@@ -80,7 +81,7 @@ const MORE = 40;
 const LATELY = 14;
 /** What my CVs keep to once they said yes to a new start for them. */
 const START = 'On a CV, the first line under the newest job is the one with the strongest result and its number.';
-/** A no after an interview hurts. Nobody has to explain it to me before this many days have gone by. */
+/** A no hurts. Nobody has to explain it to me, or hears what to change, before this many days have gone by. */
 const LET_IT_BE = 2;
 /** A day this near makes a question urgent. */
 const SOON = 3;
@@ -804,6 +805,8 @@ const KINDS = {
     from({ applications, root }) {
       const day = localToday();
       if (openOffers(applications).length || applications.some((a) => a.interview_on === day || a.interview_on === plus(day, 1))) return [];
+      const changed = lastChanges(root);
+      if (applications.some((a) => /^rejected$/i.test(a.status) && daysFrom(changed.get(a.row), day) < LET_IT_BE)) return [];
       // The next stretch starts the day I last asked. One they still have to answer is about the stretch before it.
       const before = Object.values(load(root)).filter((entry) => entry.q?.kind === 'silence' && (entry.answer || daysFrom(entry.shown, day) >= RESTS_AFTER)).sort((a, b) => a.shown.localeCompare(b.shown));
       const last = before.at(-1);

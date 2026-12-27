@@ -637,6 +637,12 @@ test('after twenty applications without a call I propose one change, from their 
   assert.equal(ask({ 1: { interview_on: day(-1) } }), undefined, 'not the day before an interview');
   assert.equal(ask({ 1: { interview_on: day(0) } }), undefined, 'and not on its day');
   assert.equal(ask({ 1: { status: 'Offer', stage: 'offer' } }), undefined, 'not beside an open offer');
+  const saidNo = (days) => put('data/status-log.tsv', `50\t${day(days)}\tApplied\tRejected\tset-status\t\n`);
+  saidNo(1);
+  assert.equal(ask(), undefined, 'not while a no is new');
+  saidNo(2);
+  assert.ok(ask());
+  put('data/status-log.tsv', '');
   put('data/applications.md', own('data/applications.md').replace('Interview', 'Hired'));
   assert.equal(ask(), undefined, 'not once they have signed');
 

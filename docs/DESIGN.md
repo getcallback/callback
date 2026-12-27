@@ -98,7 +98,7 @@ Every question lives in one queue, `agent/questions.mjs`, and is answered on Tod
 - At most three wait at a time. One that holds up something ready is asked at once, the rest one a day. After a week without an answer it leaves Today and stays under You.
 - It is asked once. The answer is kept with its date, used everywhere, and changed or taken back under You.
 - When its reason goes, so does the question.
-- After twenty applications without a call, one question proposes one change: how the CV starts, another title, or a note to someone first. It says which facts of theirs it follows from, stays away while an offer is open or an interview is a day off, and comes once for each such stretch.
+- After twenty applications without a call, one question proposes one change: how the CV starts, another title, or a note to someone first. It says which facts of theirs it follows from, stays away while an offer is open, an interview is a day off or a no is new, and comes once for each such stretch.
 - One question is for me and not for them: a star on GitHub. It comes once, from the day after their first application, behind everything else, and never on a day that has nothing else for them. Either answer ends it, and they press the star themselves.
 - One part of the queue is asked elsewhere: the talk about their work (`agent/talk.mjs`), up to eight questions one after the other at `/you/talk`, when they choose to. They stop at any moment and go on another day. What they said goes on the CV only as a line they have said yes to.
 
