@@ -14,8 +14,8 @@ import { Say } from "./say";
 import { Title } from "./title";
 import type { Meeting } from "./types";
 
-/** cv.md has "CV --" and one contact line under another; on screen those are a name and separate lines. */
-const asRead = (cv: string) => cv.replace(/^# CV -- /m, "# ").replaceAll(" -- ", ", ").replace(/(\S)\n(?=\S)/g, "$1  \n");
+/** cv.md has "CV --" and one contact line under another; on screen those are a name, under the title of the page, and separate lines. */
+const asRead = (cv: string) => cv.replace(/^# (CV -- )?/m, "## ").replaceAll(" -- ", ", ").replace(/(\S)\n(?=\S)/g, "$1  \n");
 
 /** Who I think they are, said as I would say it to an employer, for them to put right. */
 export function Introduction({ view, act, busy, error, onRight, onAnother }: { view: Meeting; act: Act; busy: boolean; error: string | null; onRight: () => void; onAnother: () => void }) {
@@ -65,10 +65,8 @@ function CvAsRead({ view, act, busy, clash, onClash, onAnother }: { view: Meetin
       <summary className="press rounded-lg py-3 text-sm font-medium hover:text-link">The CV I will work from</summary>
       <div className="pb-6 pt-1">
         <p className="text-sm text-quiet">{view.told ? "I made it from what you told me" : "I put it into my format"}, and every number and link in it is from you. Every CV and letter I write comes from this. A one-page CV leaves some of it out, such as a summary. {street}</p>
-        <div className="mt-4 overflow-hidden rounded-xl border border-line">
-          {text === null ? <div tabIndex={0} role="region" aria-label="Your CV as I read it" className="h-[60dvh] overflow-y-auto px-5 py-4 text-sm"><Prose>{asRead(markdown)}</Prose></div>
-            : <Textarea autoFocus aria-label="Your CV" value={text} onChange={(event) => write(event.target.value)} className="h-[60dvh] border-0 px-5 py-4 text-sm" />}
-        </div>
+        {text === null ? <div tabIndex={0} role="region" aria-label="Your CV as I read it" className="mt-4 h-[60dvh] overflow-y-auto rounded-xl border border-line px-5 py-4 text-sm"><Prose>{asRead(markdown)}</Prose></div>
+          : <Textarea autoFocus aria-label="Your CV" value={text} onChange={(event) => write(event.target.value)} className="mt-4 h-[60dvh] px-5 py-4 text-sm" />}
         {clash && text !== null && <Changed now={markdown} onMine={() => void save(markdown)} onOther={close} />}
         <div className="mt-4 flex flex-wrap gap-2">
           {text === null ? <><Button variant="secondary" onClick={() => setOpen(true)}>Change something</Button><Button variant="ghost" onClick={onAnother}>{view.told ? "Change what I told you" : "Use another file"}</Button></>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "@/lib/use-router";
 import { ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -105,6 +105,11 @@ export function InterviewsScreen(data: InterviewsData) {
   const chosen = lost ? undefined : (rows.find((row) => row.key === picked) ?? (picked?.startsWith("job-") ? { key: picked } : null) ?? rows.find((row) => (row.key.startsWith("round-") ? row.key === `round-${rounds.start.id}` : row.key !== "real")) ?? rows[0])?.key;
   const list = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
+  // A link can open a row far down its list.
+  useLayoutEffect(() => {
+    const row = list.current!.querySelector<HTMLElement>("[aria-current=true]");
+    list.current!.scrollTop = row ? row.offsetTop - list.current!.clientHeight / 3 : 0;
+  }, [view]);
 
   const pick = (key: string | null) => change({ ...NOTHING, ...(key ? addressOf(key) : { view }) });
 
@@ -170,7 +175,7 @@ export function InterviewsScreen(data: InterviewsData) {
       </div>
       <div ref={pane} className={cn("relative min-h-0", !picked && "max-lg:hidden")}>
         {picked && (
-          <div className="page-edge page-top lg:hidden"><button type="button" onClick={() => { pick(null); backTo(list.current!, picked); }} className={BACK}><ArrowLeft aria-hidden className="size-4" /> Interviews</button></div>
+          <div className="page-edge page-top lg:hidden"><h1 className="sr-only">Interviews</h1><button type="button" onClick={() => { pick(null); backTo(list.current!, picked); }} className={BACK}><ArrowLeft aria-hidden className="size-4" /> Interviews</button></div>
         )}
         {round && <RoundPane key={round.id} round={round} past={past} problem={problem} onStart={start} onPick={pick} />}
         {kind === "job" && <JobPane key={value} n={value} row={jobs.find((job) => job.n === value)} past={past.filter((entry) => entry.n === value)} tracks={tracks} problem={problem} onStart={start} onDebrief={() => change({ ...NOTHING, open: "real", job: value })} />}
