@@ -12,7 +12,7 @@ import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { changeNote, readNotes, setField, setLine, startFields, startWhen } from '../web/src/lib/you/notes.mjs';
 import { changeSearch, readSearch } from '../web/src/lib/you/search.mjs';
-import { inTheirWords, NO_REASON_YET, RIGHTS, tidyLink } from '../web/src/lib/you/start.mjs';
+import { inTheirWords, isDay, NO_REASON_YET, RIGHTS, tidyLink } from '../web/src/lib/you/start.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { knownSkillsText } from '../engine/upskill.mjs';
 import { FIRST, loadApplications, openOffers } from './applications.mjs';
@@ -33,7 +33,7 @@ import { readProfile, voice, withMore } from './person.mjs';
 import { markScam, setInterview } from './reply.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { saveSettle, settling, signedFor } from './settle.mjs';
-import { answerVisa, visaFor } from './sponsor.mjs';
+import { answerVisa, permitToAsk, visaFor } from './sponsor.mjs';
 import { calledOff, daysFrom, dayWords, plus } from './timeline.mjs';
 import { says } from './untrue.mjs';
 import { lookingFor, missedTitle } from './wishes.mjs';
@@ -431,6 +431,25 @@ const KINDS = {
       const { authorized_in = [], needs_visa_in = [], needs_sponsorship = false, open_permit_in } = location ?? {};
       setProfile(root, 'location', answerVisa(location, country, value));
       return { authorized_in, needs_visa_in, needs_sponsorship, ...((open_permit_in || value === 'open') && { open_permit_in: open_permit_in ?? [] }) };
+    },
+    back: (_, before, root) => setProfile(root, 'location', before),
+  },
+  /** Whether the permit where they live ends soon. Those days may be few, so this does not wait like the rest that the first meeting left open. */
+  permit: {
+    weight: 70,
+    from({ root }) {
+      const home = permitToAsk(readProfile(root).location);
+      return home ? [{
+        id: `permit:${slug(home.name)}`, by: null, company: '', href: '/you#visa', what: home.can ? `Does your work permit in ${home.where} end on a set day?` : `Do you have a permit in ${home.where} now that ends on a set day?`,
+        why: 'If it does, I can tell you in time what has to happen before that day.', choices: [no(), { value: 'skip', say: 'Skip this' }], words: { label: 'Yes, on this day', type: 'date' },
+        otherwise: 'I cannot remind you of that day.', done: { no: 'I will not ask again.', skip: 'I will not ask again. You can add the day under You.', other: 'From half a year before it, Today says what has to happen by then.' }, to: {},
+      }] : [];
+    },
+    keep(_, { value }, root) {
+      if (!isDay(value)) return {};
+      const { permit_ends = null } = readProfile(root).location;
+      setProfile(root, 'location', { permit_ends: value });
+      return { permit_ends };
     },
     back: (_, before, root) => setProfile(root, 'location', before),
   },
@@ -922,7 +941,7 @@ export async function answerQuestion(id, { value, words = '' }, root = getCallba
   const said = String(words).replace(/\s+/g, ' ').trim().slice(0, 4000);
   const choice = q.choices.find((other) => straight(other.value) === straight(value));
   const typed = !choice && q.words && said;
-  if (typed && q.words.type === 'date' && !/^\d{4}-\d\d-\d\d$/.test(said)) throw new Error('Give the day.');
+  if (typed && q.words.type === 'date' && !isDay(said)) throw new Error('Give the day.');
   if (!typed && (!choice || (choice.words && !said))) throw new Error(q.words || choice?.words ? 'Write something first.' : 'Pick one of the answers.');
   const answer = { value: typed ? said : choice.value, say: !typed ? choice.say : q.words.type === 'date' ? dayWords(said) : said, words: choice?.words ? said : '', at: new Date().toISOString() };
   const use = async (given) => {
@@ -949,7 +968,7 @@ export async function takeBack(id, root = getCallbackRoot()) {
 }
 
 /** Changed where it stands: on the job it is about, in its own place under You, or in Settings. */
-const ON_THE_JOB = /^(doubt|when|asked|ended|which|settle|sooner|others|visa|morning|ten)$/;
+const ON_THE_JOB = /^(doubt|when|asked|ended|which|settle|sooner|others|visa|permit|morning|ten)$/;
 /** Is what they said yes to still in force? They can also change a limit or a way of writing by hand. */
 const holds = ({ kind, to }, root) => (kind === 'habit' ? voice(root).includes(to.rule) : to.company ? readText(path.join(root, 'data', 'blacklist.md')).includes(to.company) : readNotes(readText(getProfilePath(root)), readText(YOU_FILES.notes(root))).rules.includes(to.rule));
 
