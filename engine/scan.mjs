@@ -63,9 +63,8 @@ import { fingerprintText, findCrossListings } from './fingerprint-core.mjs';
 import { listingKeyOf } from './listing-fingerprint.mjs';
 import { resolveColumns, parseTrackerRow, normalizeTextKey, extractReqNumber, REQ_NUMBER_RE } from './tracker-parse.mjs';
 import { workdayDedupKey, stripWorkdayRepostSuffix, isWorkdayJobUrl } from './providers/workday.mjs';
-import { normalizeCompany, appendLedgerRows, companiesMatchIgnoringCorporateForm, LEGAL_SUFFIXES } from './tracker-utils.mjs';
+import { normalizeCompany, appendLedgerRows, companiesMatchIgnoringCorporateForm, LEGAL_SUFFIXES, loadCanonicalStates, resolveCanonicalState, stripStatusDecoration } from './tracker-utils.mjs';
 import { renameSyncWithRetry } from './lib/rename-retry.mjs';
-import { normalizeStatus } from './followup-cadence.mjs';
 import { normalizeCompanyName } from './invite-match.mjs';
 import { withPipelineLock } from './pipeline-lock.mjs';
 import { compileKeyword, compilePositiveKeyword, compileContentKeyword, buildTitleFilter, foldTitle, foldContentText, compileContentTraits } from './title-keywords.mjs';
@@ -3536,9 +3535,10 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
   // Location column; the default layout has none, so an applied role seeds the
   // wildcard and no city variant of it can resurface.
   const tracked = new Set();
+  const states = loadCanonicalStates(path.join(CODE_ROOT, 'templates', 'states.yml'));
   for (const row of trackerRoleRows(applicationsText)) {
     // Looked at and never sent: the person decided nothing, so it ages like a job that waits.
-    if (normalizeStatus(row.status) === 'evaluated' && !shouldDedupScanHistoryRow({ firstSeen: row.date }, policy)) continue;
+    if (resolveCanonicalState(stripStatusDecoration(row.status), states) === 'Evaluated' && !shouldDedupScanHistoryRow({ firstSeen: row.date }, policy)) continue;
     tracked.add(postingAttributeKey(row.url));
     const attributes = attributesFor(row.url);
     add(row.company, row.role, row.location,
