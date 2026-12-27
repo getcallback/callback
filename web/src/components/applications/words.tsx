@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Changed } from "@/components/ui/changed";
 import { Note } from "@/components/ui/note";
+import { Source } from "@/components/ui/source";
 import type { Fact, Kit } from "@/lib/agent/types";
 import { copyText } from "@/lib/copy";
 import { leftBy } from "@/lib/kept-words.mjs";
@@ -16,7 +17,6 @@ import { useDraft } from "@/lib/use-draft";
 import { dropWords, keepWords, keptWords } from "@/lib/use-rewrite";
 import { today } from "./band";
 import { Done } from "./done";
-import { siteName } from "@/components/companies/company-row";
 
 const SAVE_AFTER_MS = 700;
 const AGAIN_AFTER_MS = 4_000;
@@ -177,7 +177,7 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sources }: 
         <div className="mt-6">
           <h3 className="font-semibold">Read this before you send it</h3>
           <p className="text-sm text-quiet">The letter uses facts from {sources.length === 1 ? "this page" : "these pages"}, so they may ask you about {sources.length === 1 ? "it" : "them"}.</p>
-          <ul className="rows text-sm">{sources.map(({ fact, source }) => <li key={source}>{fact} <a href={source} target="_blank" rel="noreferrer" className="link">{siteName(source)}</a></li>)}</ul>
+          <ul className="rows text-sm">{sources.map(({ fact, source }) => <li key={source}>{fact} <Source href={source} /></li>)}</ul>
         </div>
       )}
       {jobId && (

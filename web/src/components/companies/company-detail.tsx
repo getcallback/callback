@@ -12,6 +12,7 @@ import { Head, Reader } from "@/components/ui/head";
 import { ClientNote, Note } from "@/components/ui/note";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PersonLink } from "@/components/ui/person-link";
+import { Source } from "@/components/ui/source";
 import { PutRight, SomethingWrong, takeBack, tell, type Wrong } from "@/components/corrections/wrong";
 import { SwitchAccount } from "@/components/settings/claude";
 import { KnownPeople } from "@/components/you/known-people";
@@ -268,8 +269,6 @@ function People({ people, company, application }: { people: Person[]; company: s
     </section>
   );
 }
-
-const Source = ({ href }: { href: string }) => <a href={href} target="_blank" rel="noreferrer" className="link">{siteName(href)}</a>;
 
 function Found({ research, onAgain }: { research: Research; onAgain?: () => void }) {
   return (

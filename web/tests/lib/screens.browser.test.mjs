@@ -204,6 +204,46 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("a source that is no web address is shown as words, and the interview page stands", async () => {
+    const file = path.join(root, "data", "applications", "008.json");
+    const was = fs.readFileSync(file, "utf8");
+    const kit = JSON.parse(was);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      fs.writeFileSync(file, JSON.stringify({ ...kit, research: { ...kit.research, interviews: [{ fact: "They start with a system design round.", source: "https://[their careers page" }] } }));
+      await page.goto(new URL("/interviews?application=8", url).href, { waitUntil: "networkidle" });
+      const said = page.getByText("https://[their careers page", { exact: true });
+      await said.first().waitFor();
+      assert.equal(await said.count(), 2, "at the round, and at what candidates say");
+      assert.equal(await page.getByRole("link", { name: "their careers page" }).count(), 0);
+    } finally {
+      fs.writeFileSync(file, was);
+    }
+    await page.close();
+  });
+
+  await t.test("a list of jobs that did not come whole says so, and a press brings the rest", async () => {
+    const file = path.join(root, "data", "job-reads.jsonl");
+    const was = fs.readFileSync(file, "utf8");
+    const more = Array.from({ length: 41 }, (_, i) => `${JSON.stringify({ id: `quillmoor${i}`, url: `https://jobs.example.com/quillmoor/${i}`, company: "Quillmoor", title: `Engineer ${i}`, place: "Remote", at: new Date().toISOString(), state: "unread", why: "The page could not be read" })}\n`);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    let down = true;
+    await page.route("**/api/jobs", (route) => (down ? route.abort() : route.continue()));
+    try {
+      fs.writeFileSync(file, was + more.join(""));
+      await page.goto(new URL("/jobs?view=rest&q=Quillmoor", url).href, { waitUntil: "networkidle" });
+      await page.getByText("I could not load all of your jobs.").waitFor();
+      await page.getByRole("button", { name: "Show all 40" }).waitFor();
+      down = false;
+      await page.getByRole("button", { name: "Try again" }).click();
+      await page.getByRole("button", { name: "Show all 41" }).waitFor();
+      assert.equal(await page.getByText("I could not load all of your jobs.").count(), 0);
+    } finally {
+      fs.writeFileSync(file, was);
+    }
+    await page.close();
+  });
+
   await t.test("words typed while an earlier save comes back stay", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     let saves = 0;

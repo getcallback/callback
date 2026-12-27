@@ -6,7 +6,8 @@ import { askAgent, useWorkItem } from "@/components/job-list/use-work";
 import { SwitchAccount } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
-import { dayWords, siteName, type Pitch } from "./company-row";
+import { Source } from "@/components/ui/source";
+import { dayWords, type Pitch } from "./company-row";
 
 /** Under this, the case is a guess and the page says not to send it. */
 const WORTH_SENDING = 4;
@@ -31,7 +32,7 @@ export function PitchPart({ company, pitch }: { company: string; pitch: Pitch | 
           {pitch.conviction < WORTH_SENDING && <p><strong>{pitch.role}.</strong> {pitch.need}</p>}
           <div>
             <h4 className="font-semibold">What shows it</h4>
-            <ul className="rows text-sm">{pitch.evidence.map(({ fact, source }) => <li key={fact}>{fact} <a href={source} target="_blank" rel="noreferrer" className="link">{siteName(source)}</a></li>)}</ul>
+            <ul className="rows text-sm">{pitch.evidence.map(({ fact, source }) => <li key={fact}>{fact} <Source href={source} /></li>)}</ul>
           </div>
           <div>
             <h4 className="font-semibold">Your first 90 days</h4>
@@ -46,7 +47,7 @@ export function PitchPart({ company, pitch }: { company: string; pitch: Pitch | 
           {pitch.try_first && (
             <div className="border-t border-line pt-4 text-sm">
               <h4 className="font-semibold">If you want to try something first</h4>
-              <p className="mt-1">{pitch.try_first.what} <a href={pitch.try_first.where} target="_blank" rel="noreferrer" className="link">{siteName(pitch.try_first.where)}</a></p>
+              <p className="mt-1">{pitch.try_first.what} <Source href={pitch.try_first.where} /></p>
               <p className="mt-1 text-quiet">The note is ready without it. If you do try it, add what you found in a sentence of your own.</p>
             </div>
           )}

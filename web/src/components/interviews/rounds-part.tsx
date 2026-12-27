@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Changed } from "@/components/ui/changed";
 import { Field, Select, Textarea } from "@/components/ui/field";
+import { Source } from "@/components/ui/source";
 import { trend } from "@/lib/interviews/words.mjs";
 import type { LikelyRound, PastRow, Round, RoundId, RoundSet, Target, Tracks } from "@/lib/interviews/types";
 import { onDay } from "@/components/applications/band";
@@ -46,7 +47,7 @@ export function RoundsPart({ target, rounds, tracks, past, onStart, onChanged }:
       <li key={round.id} className="flex items-baseline justify-between gap-6">
         <div className="min-w-0">
           <p className="font-medium">{round.name}</p>
-          {"from" in round && <Source round={round} known={round.from === main} />}
+          {"from" in round && <Origin round={round} known={round.from === main} />}
           {tries.length > 0 && <p className="text-sm">Your practice: {trend(tries)}.</p>}
         </div>
         {stopped ? <Link href={`/interviews/${stopped.id}`} {...press}>Continue</Link> : <button type="button" onClick={() => onStart(round.id)} {...press}>Practise</button>}
@@ -85,10 +86,10 @@ const FROM = {
 } as const;
 
 /** Where a round came from. `known`: the line above the list already says so, and only the detail is left. */
-function Source({ round: { from, said, link, held }, known }: { round: LikelyRound; known: boolean }) {
+function Origin({ round: { from, said, link, held }, known }: { round: LikelyRound; known: boolean }) {
   const words = from === "you" ? said && <>{!known && "They told you: "}&ldquo;{said}&rdquo;</>
     : from === "post" ? <>{!known && "The post says: "}&ldquo;{said}&rdquo;</>
-    : from === "reports" ? <>{said} {link && <a href={link} target="_blank" rel="noreferrer" className="link">{new URL(link).hostname.replace(/^www\./, "")}</a>}</>
+    : from === "reports" ? <>{said} {link && <Source href={link} />}</>
     : from === "study" ? <>{!known && "My guess from studying this job: "}{said}</>
     : known ? null : "Usual for this kind of work.";
   return (
