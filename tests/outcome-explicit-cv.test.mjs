@@ -30,28 +30,24 @@ function unchanged(root, tracker) {
 }
 
 for (const kind of ['missing', 'directory', 'empty']) {
-  for (const flags of [[], ['--dry-run']]) {
-    check(`${kind} explicit CV returns invalid-cv without mutation ${flags.join(' ')}`, ({ root, tracker, run }) => {
-      const path = kind === 'missing' ? join(root, 'missing.pdf') : kind === 'directory' ? root : '';
-      const r = run(['--cv', path, ...flags]);
-      assert.equal(r.status, 1, describeSpawn(r));
-      assert.equal(JSON.parse(r.stdout).code, 'invalid-cv');
-      unchanged(root, tracker);
-    });
-  }
-}
-
-for (const flags of [[], ['--dry-run']]) {
-  check(`zero-byte explicit CV returns invalid-cv without mutation ${flags.join(' ')}`, ({ root, tracker, run }) => {
-    const pdf = join(root, 'empty.pdf');
-    writeFileSync(pdf, '');
-    const r = run(['--cv', pdf, ...flags]);
+  check(`${kind} explicit CV returns invalid-cv without mutation`, ({ root, tracker, run }) => {
+    const path = kind === 'missing' ? join(root, 'missing.pdf') : kind === 'directory' ? root : '';
+    const r = run(['--cv', path]);
     assert.equal(r.status, 1, describeSpawn(r));
     assert.equal(JSON.parse(r.stdout).code, 'invalid-cv');
     unchanged(root, tracker);
-    assert.equal(readFileSync(pdf).length, 0);
   });
 }
+
+check('zero-byte explicit CV returns invalid-cv without mutation', ({ root, tracker, run }) => {
+  const pdf = join(root, 'empty.pdf');
+  writeFileSync(pdf, '');
+  const r = run(['--cv', pdf]);
+  assert.equal(r.status, 1, describeSpawn(r));
+  assert.equal(JSON.parse(r.stdout).code, 'invalid-cv');
+  unchanged(root, tracker);
+  assert.equal(readFileSync(pdf).length, 0);
+});
 
 if (process.platform !== 'win32') {
   check('a named pipe is rejected before opening without a producer', ({ root, tracker, cwd, run }) => {
@@ -92,23 +88,11 @@ check('relative CV archives the data-root PDF rather than a same-named cwd file'
   assert.equal(readFileSync(join(root, 'data', 'outcomes', '1_fictional_engineer', 'submitted_cv.pdf'), 'utf8'), '%PDF-data-root submission');
 });
 
-for (const flags of [[], ['--dry-run']]) {
-  check(`relative CV missing in the data root rejects a cwd decoy ${flags.join(' ')}`, ({ root, tracker, cwd, run }) => {
-    writeFileSync(join(cwd, 'submitted.pdf'), '%PDF-wrong cwd submission');
-    const r = run(['--cv', 'submitted.pdf', ...flags]);
-    assert.equal(r.status, 1, describeSpawn(r));
-    assert.equal(JSON.parse(r.stdout).code, 'invalid-cv');
-    unchanged(root, tracker);
-  });
-}
-
-check('relative PDF preview resolves in the data root without mutation', ({ root, tracker, run }) => {
-  mkdirSync(join(root, 'output'));
-  const pdf = join(root, 'output', 'submitted.pdf');
-  writeFileSync(pdf, '%PDF-data-root submission');
-  const r = run(['--cv', join('output', 'submitted.pdf'), '--dry-run']);
-  assert.equal(r.status, 0, describeSpawn(r));
-  assert.equal(readFileSync(pdf, 'utf8'), '%PDF-data-root submission');
+check('relative CV missing in the data root rejects a cwd decoy', ({ root, tracker, cwd, run }) => {
+  writeFileSync(join(cwd, 'submitted.pdf'), '%PDF-wrong cwd submission');
+  const r = run(['--cv', 'submitted.pdf']);
+  assert.equal(r.status, 1, describeSpawn(r));
+  assert.equal(JSON.parse(r.stdout).code, 'invalid-cv');
   unchanged(root, tracker);
 });
 

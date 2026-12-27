@@ -27,6 +27,7 @@ import { normalizeUrl } from '../engine/url-key.mjs';
 import { canonicalizeTrackerPath } from '../engine/path-resolver.mjs';
 import { mergeTracker } from '../engine/merge-tracker.mjs';
 import { loadDedupSnapshot } from '../engine/scan.mjs';
+import { ADDITION_LABELS } from './helpers.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const NODE = process.execPath;
@@ -56,7 +57,6 @@ function runScript(script, args, sandbox) {
     ...process.env,
     CALLBACK_TRACKER: sandbox.tracker,
     CALLBACK_ADDITIONS: sandbox.additions,
-    CALLBACK_BATCH_STATE: sandbox.batchState,
     CALLBACK_PDF_INDEX: '',
     CALLBACK_TRACKER_LOCK: sandbox.lock,
     // The derived SQLite index defaults to sitting beside the tracker it was
@@ -104,18 +104,13 @@ function captureLogger() {
 // Merge a sandbox's pending additions in-process: the same paths the CLI
 // would resolve from the env runScript sets, and the same code path, the
 // post-merge PDF flag sync included.
-async function merge(sb, flags = {}) {
+async function merge(sb) {
   const { logger, text } = captureLogger();
   const code = await mergeTracker({
     appsFile: canonicalizeTrackerPath(sb.tracker),
     dataRoot: sb.dir,
     additionsDir: sb.additions,
-    batchStateFile: sb.batchState,
     lockDir: sb.lock,
-    // This suite exercises column-mapping behaviour using headerless fixtures;
-    // every merge here opts into that legacy path. Callers can pass
-    // allowHeaderless: false to exercise the new refusal path.
-    flags: { allowHeaderless: true, ...flags },
     logger,
   });
   return { code, stdout: text() };
@@ -146,7 +141,6 @@ function makeSandbox(trackerContent, additions = {}) {
     // lock derived from the sandbox tracker's own path. In-process callers take
     // it as given. Either way it is unique to this sandbox.
     lock: join(dir, 'lock'),
-    batchState: join(dir, 'batch-state.tsv'),
     db: join(dir, 'applications.db'),
     reports: reportsDir,
   };
@@ -189,9 +183,10 @@ const HEADER_9 = `# Applications Tracker
 | 1 | 2026-01-01 | Acme | Engineer | 4.0/5 | Applied | ✅ | — | seed row |
 `;
 
-// TSV column order (status BEFORE score): num,date,company,role,status,score,pdf,report,notes[,location]
-const TSV_WITH_LOCATION = '2\t2026-02-02\tGlobex\tManager\tApplied\tN/A\t✅\t—\tnew row\tSingapore\n';
-const TSV_NO_LOCATION = '2\t2026-02-02\tGlobex\tManager\tApplied\tN/A\t✅\t—\tnew row\n';
+const WITH_LOCATION = ADDITION_LABELS.replace('url', 'location');
+const WITH_VIA = ADDITION_LABELS.replace('url', 'via');
+const TSV_WITH_LOCATION = WITH_LOCATION + '2\t2026-02-02\tGlobex\tManager\tApplied\tN/A\t✅\t—\tnew row\tSingapore\n';
+const TSV_NO_LOCATION = ADDITION_LABELS + '2\t2026-02-02\tGlobex\tManager\tApplied\tN/A\t✅\t—\tnew row\n';
 
 // ── Test 1: 10-column tracker merges into the correct columns ──────────────
 // Through the CLI: the one end-to-end merge, covering the exit code, the env
@@ -200,7 +195,7 @@ describe('merge-tracker CLI: 10-column tracker', () => {
   let sb, res, cells;
   before(async () => {
     sb = makeSandbox(HEADER_10, { '2-globex.tsv': TSV_WITH_LOCATION });
-    res = await runScript('engine/merge-tracker.mjs', ['--allow-headerless'], sb);
+    res = await runScript('engine/merge-tracker.mjs', [], sb);
     // cells: ['', num, date, company, role, location, score, status, pdf, report, notes, '']
     cells = cellsOf(dataRows(sb.tracker).find(l => l.includes('Globex')));
   });
@@ -306,12 +301,9 @@ describe('parseTrackerRow: Via column', () => {
   });
 });
 
-// ── Test 10: TSV `via=` tagged field merges into the Via column ──────────────
-// The batch TSV is header-less and positional; Via travels as a tagged extra
-// field (`via=Hays`) instead of another positional slot, so a stale writer
-// omitting the empty-location pad cannot silently shift columns.
-test('merge: via= tag lands in the Via column, ? company preserved', async (t) => {
-  const TSV_VIA = '3\t2026-02-02\t?\tPlatform Engineer\tApplied\t4.1/5\t✅\t—\tblind agency listing\tvia=Hays\n';
+// ── Test 10: the agency merges into the Via column ──────────────────────────
+test('merge: the agency lands in the Via column, ? company preserved', async (t) => {
+  const TSV_VIA = WITH_VIA + '3\t2026-02-02\t?\tPlatform Engineer\tApplied\t4.1/5\t✅\t—\tblind agency listing\tHays\n';
   const sb = makeSandbox(HEADER_VIA, { '3-blind.tsv': TSV_VIA });
   t.after(() => removeSandbox(sb));
   const res = await merge(sb);
@@ -322,26 +314,14 @@ test('merge: via= tag lands in the Via column, ? company preserved', async (t) =
   assert.deepEqual([cells[3], cells[4], cells[6], cells[7]], ['?', 'Hays', '4.1/5', 'Applied'], `${row}\n${res.stdout}`);
 });
 
-// ── Test 11: ambiguous TSV extras are rejected loudly, never merged ─────────
-test('merge: ambiguous extras (two untagged / duplicate via=) rejected, not merged', async (t) => {
-  const TWO_UNTAGGED = '4\t2026-02-02\tGlobex\tManager\tApplied\tN/A\t✅\t—\tnote\tSingapore\tHays\n';
-  const TWO_TAGS = '5\t2026-02-02\tGlobex\tManager\tApplied\tN/A\t✅\t—\tnote\tvia=Hays\tvia=Randstad\n';
-  const sb = makeSandbox(HEADER_VIA, { '4-a.tsv': TWO_UNTAGGED, '5-b.tsv': TWO_TAGS });
-  t.after(() => removeSandbox(sb));
-  const res = await merge(sb);
-  const rows = dataRows(sb.tracker);
-  assert.ok(!rows.some(l => l.includes('Globex')), rows.join('\n'));
-  assert.match(res.stdout, /2 skipped/);
-});
-
 // ── Test 12: cross-channel guard — ? rows never fuzzy-merge across agencies ─
 // Two blind listings for the same role via DIFFERENT agencies are distinct
 // submissions: merging them silently is exactly the double-submission
 // hazard the Via column exists to surface. Same agency + same role IS the
 // re-blast duplicate and must still merge/update.
 describe('merge: cross-channel guard for ? rows', () => {
-  const OTHER_AGENCY = '6\t2026-02-02\t?\tData Engineer\tApplied\t4.5/5\t✅\t—\tsame role, other agency\tvia=Randstad\n';
-  const SAME_AGENCY = '7\t2026-02-03\t?\tData Engineer\tApplied\t4.6/5\t✅\t—\tre-blast, higher score\tvia=Hays\n';
+  const OTHER_AGENCY = WITH_VIA + '6\t2026-02-02\t?\tData Engineer\tApplied\t4.5/5\t✅\t—\tsame role, other agency\tRandstad\n';
+  const SAME_AGENCY = WITH_VIA + '7\t2026-02-03\t?\tData Engineer\tApplied\t4.6/5\t✅\t—\tre-blast, higher score\tHays\n';
   let sb, res1, rowsAfter1, res2, hays;
   before(async () => {
     sb = makeSandbox(HEADER_VIA, { '6-other.tsv': OTHER_AGENCY });
@@ -365,14 +345,14 @@ describe('merge: cross-channel guard for ? rows', () => {
   });
 });
 
-// ── Test 12b: legacy 9-col tracker — via= tag dropped WITHOUT breaking dedup ─
+// ── Test 12b: legacy 9-col tracker — agency dropped WITHOUT breaking dedup ───
 // The tracker has no Via column, so existing rows parse with via=''. The
 // addition's via must be cleared before duplicate matching, or the
 // cross-channel guard would see 'Hays' ≠ '' and add a second ? row instead of
 // updating the same-agency re-blast.
-test('merge: legacy 9-col tracker — via= re-blast UPDATES the ? row (no duplicate)', async (t) => {
-  const FIRST = '2\t2026-02-02\t?\tData Engineer\tApplied\t4.1/5\t✅\t—\tblind listing\tvia=Hays\n';
-  const REBLAST = '3\t2026-02-10\t?\tData Engineer\tApplied\t4.3/5\t✅\t—\tre-blast, higher score\tvia=Hays\n';
+test('merge: legacy 9-col tracker — same-agency re-blast UPDATES the ? row (no duplicate)', async (t) => {
+  const FIRST = WITH_VIA + '2\t2026-02-02\t?\tData Engineer\tApplied\t4.1/5\t✅\t—\tblind listing\tHays\n';
+  const REBLAST = WITH_VIA + '3\t2026-02-10\t?\tData Engineer\tApplied\t4.3/5\t✅\t—\tre-blast, higher score\tHays\n';
   const sb = makeSandbox(HEADER_9, { '2-first.tsv': FIRST });
   t.after(() => removeSandbox(sb));
   const res1 = await merge(sb);
@@ -387,46 +367,28 @@ test('merge: legacy 9-col tracker — via= re-blast UPDATES the ? row (no duplic
 });
 
 // ── Test 17: pipe rows preserve empty interior cells ──────────────────────
-describe('merge: empty interior cells', () => {
-  const EMPTY_PDF = '| 42 | 2026-01-01 | Foo | Bar Engineer | 4.0/5 | Evaluated |  | [42](reports/042-foo-2026-01-01.md) | some note |';
-  const EMPTY_NOTES = '| 43 | 2026-01-02 | Baz | Platform Engineer | 4.1/5 | Evaluated | ✅ | [43](reports/043-baz-2026-01-02.md) |  | Singapore';
-  let sb, res, fooCells, bazCells;
-  before(async () => {
-    sb = makeSandbox(HEADER_10, { '42-foo.tsv': EMPTY_PDF, '43-baz.tsv': EMPTY_NOTES });
-    res = await merge(sb);
-    fooCells = cellsOf(dataRows(sb.tracker).find(l => l.includes('Foo')));
-    bazCells = cellsOf(dataRows(sb.tracker).find(l => l.includes('Baz')));
-  });
-  after(() => removeSandbox(sb));
-
-  test('merge: empty PDF cell does not shift Report or Notes', () => {
-    assert.equal(res.code, 0, res.stdout);
-    assert.deepEqual([fooCells[8], fooCells[9], fooCells[10]], ['', '[42](reports/042-foo-2026-01-01.md)', 'some note']);
-  });
-  test('merge: empty Notes cell does not shift a later Location', () => {
-    assert.equal(res.code, 0, res.stdout);
-    assert.deepEqual([bazCells[5], bazCells[10]], ['Singapore', '']);
-  });
+test('merge: empty Notes cell does not shift a later Location', async (t) => {
+  const EMPTY_NOTES = '| num | date | company | role | score | status | pdf | report | notes | location |\n'
+    + '| 43 | 2026-01-02 | Baz | Platform Engineer | 4.1/5 | Evaluated | ✅ | [43](reports/043-baz-2026-01-02.md) |  | Singapore |';
+  const sb = makeSandbox(HEADER_10, { '43-baz.tsv': EMPTY_NOTES });
+  t.after(() => removeSandbox(sb));
+  const res = await merge(sb);
+  const cells = cellsOf(dataRows(sb.tracker).find(l => l.includes('Baz')));
+  assert.equal(res.code, 0, res.stdout);
+  assert.deepEqual([cells[5], cells[10]], ['Singapore', '']);
 });
 
 // ── Headed tracker additions ───────────────────────────────────────
-// The TSV ingest format wrote status BEFORE score while applications.md shows
-// score BEFORE status, and the two were reconciled by identifying the score
-// cell by CONTENT (`looksLikeScoreCell`). That discriminator has an
-// undecidable case in this repo's own conventions: `—` is a score sentinel AND a status meaning Discarded, so a
-// discarded, never-scored row carries `—` in both cells and no content rule can
-// order them. Additions may now carry a HEADER row, after which columns resolve
-// by NAME through the same alias table as the tracker, and no order is
-// privileged. Headerless files keep the legacy positional path untouched.
+// `—` is a score sentinel AND a status meaning Discarded, so a discarded,
+// never-scored row carries `—` in both cells and no content rule can order
+// them. An addition carries a HEADER row, and its columns resolve by NAME
+// through the same alias table as the tracker, so no order is privileged.
 const HEADED_SCORE_FIRST_DASHES =
   'num\tdate\tcompany\trole\tscore\tstatus\tpdf\treport\tnotes\n' +
   '2\t2026-02-02\tGlobex\tManager\t—\t—\t❌\t—\tdiscarded, never scored\n';
 const HEADED_STATUS_FIRST_DASHES =
   'num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport\tnotes\n' +
   '2\t2026-02-02\tGlobex\tManager\t—\t—\t❌\t—\tdiscarded, never scored\n';
-const HEADERLESS_DASHES =
-  '2\t2026-02-02\tGlobex\tManager\t—\t—\t❌\t—\tdiscarded, never scored\n';
-
 // Merge one addition into a 9-column tracker and return { merge, row, cells }.
 // cells: ['', num, date, company, role, score, status, pdf, report, notes, '']
 async function mergeOne(tsv, name = '2-globex.tsv') {
@@ -441,7 +403,7 @@ async function mergeOne(tsv, name = '2-globex.tsv') {
 }
 
 // The exact case the maintainer named: `—` / `—` in BOTH orders. Both merge
-// under a header; neither is decidable without one.
+// under a header.
 describe('headed additions: — / — in both cells', () => {
   test('headed addition, score-first, — / — in both cells merges', async () => {
     const scoreFirst = await mergeOne(HEADED_SCORE_FIRST_DASHES);
@@ -452,14 +414,6 @@ describe('headed additions: — / — in both cells', () => {
     const statusFirst = await mergeOne(HEADED_STATUS_FIRST_DASHES);
     assert.equal(statusFirst.merge.code, 0, statusFirst.merge.stdout);
     assert.ok(statusFirst.row, statusFirst.merge.stdout);
-  });
-  // Same bytes without the header: still refused, loudly. This is the
-  // regression the header form exists to remove — pinned so the headerless
-  // path is never "fixed" by guessing an order.
-  test('headerless — / — is still refused, not guessed', async () => {
-    const headerless = await mergeOne(HEADERLESS_DASHES);
-    assert.equal(headerless.row, null, headerless.row);
-    assert.match(headerless.merge.stdout, /cannot tell score from status/);
   });
 });
 
@@ -484,7 +438,7 @@ describe('headed additions: header decides the column', () => {
 
 // An emitter whose LABELS and VALUES disagree is the silent swap in a new
 // costume. The header is authoritative, so the row is refused rather than
-// quietly un-swapped by content — the same answer the headerless path gives.
+// quietly un-swapped by content.
 test('headed addition whose values contradict its labels is refused', async () => {
   const swapped = await mergeOne(
     'num\tdate\tcompany\trole\tscore\tstatus\tpdf\treport\tnotes\n' +
@@ -576,12 +530,6 @@ test('pipe-delimited addition with a header resolves by name', async () => {
     '| 2 | 2026-02-02 | Globex | Manager | Applied | 4.5/5 | ❌ | — | pipe-delimited header |\n',
   );
   assert.deepEqual([piped.cells[5], piped.cells[6]], ['4.5/5', 'Applied'], piped.merge.stdout);
-});
-
-// Back-compat: the documented headerless 9-column form is untouched.
-test('headerless 9-column addition still merges unchanged', async () => {
-  const legacy = await mergeOne(TSV_NO_LOCATION);
-  assert.deepEqual([legacy.cells[5], legacy.cells[6]], ['N/A', 'Applied'], legacy.merge.stdout);
 });
 
 // ── an empty trailing cell is not a missing cell ────────────

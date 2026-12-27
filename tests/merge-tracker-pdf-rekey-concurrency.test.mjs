@@ -42,7 +42,6 @@ test('re-evaluation keeps a CV published after the initial manifest read', async
     try {
       const code = await mergeTracker({
         appsFile: tracker, dataRoot: workspace, additionsDir: adds, pdfIndexFile: manifest,
-        batchStateFile: join(workspace, 'no-batch.tsv'),
         logger: {
           log(message) {
             if (published || !message.startsWith('🔽 Update:')) return;

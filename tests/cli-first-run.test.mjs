@@ -37,7 +37,7 @@ test('assessment-log keeps a value that starts with a dash', () => {
   assert.equal(added.status, 0, describeSpawn(added));
   const { row } = JSON.parse(added.stdout);
   assert.deepEqual([row[1], row[4]], ['Acme-Co', '-Data-Analysis']);
-  assert.match(cli('assessment-log.mjs', '--summary').stdout, /Acme-Co[^]*Data-Analysis/);
+  assert.match(cli('assessment-log.mjs').stdout, /Acme-Co[^]*-Data-Analysis/);
 });
 
 test('verify-cv-facts reads what a reader sees: not a script, but every number in the text', () => {

@@ -2,13 +2,9 @@
 /**
  * merge-tracker.mjs — Merge batch tracker additions into applications.md
  *
- * Handles multiple TSV formats:
- * - Headed (preferred): a first row of column LABELS, then one data row. Column
- *   order is then irrelevant — fields resolve by name through the same alias
- *   table as the tracker itself.
- * - 9-col headerless: num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport\tnotes
- * - 8-col headerless: num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport (no notes)
- * - Pipe-delimited (markdown table row): | col | col | ... |
+ * An addition is a first row of column LABELS, then one data row, separated by
+ * tabs or written as Markdown table rows. Column order is irrelevant: fields
+ * resolve by name through the same alias table as the tracker itself.
  *
  * Dedup: company normalized + role fuzzy match + report number match
  * A duplicate is updated in place by a re-evaluation, higher or lower score.
@@ -23,11 +19,11 @@ import { copyFileSync, constants as fsConstants, linkSync, lstatSync, readFileSy
 import { join, basename, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { normalizeReportLink as normalizeLink } from './tracker-links.mjs';
-import { getCallbackRoot, resolveBatchStatePaths, resolveTrackerPathForWrite, canonicalizeTrackerPath } from './path-resolver.mjs';
+import { getCallbackRoot, resolveTrackerPathForWrite, canonicalizeTrackerPath } from './path-resolver.mjs';
 import { renameSyncWithRetry } from './lib/rename-retry.mjs';
 import { roleFuzzyMatch, senioritiesAgree } from './role-matcher.mjs';
 import { parsePdfIndex, livePdfIndex, normNum } from './find.mjs';
-import { LEGACY_COLMAP, TSV_REQUIRED_FIELDS, detectColumns, isHeaderRow, isUnsetUrlCell, resolveScoreStatus, looksLikeTsvHeaderRow, resolveTsvColumns, looksLikeScoreCell, parseScore, normalizeVia, SEPARATOR_ROW_RE, extractReqNumber, REQ_NUMBER_RE, extractCellUrl, parseMarkdownLinks, soleMarkdownLink, unwrapReportUrlToken, extractTrackerReportLinks, NEW_TRACKER_CONTENT, parseTrackerRow, splitTrackerCells, trackerRowCells, trackerRowSeparator } from './tracker-parse.mjs';
+import { LEGACY_COLMAP, TSV_REQUIRED_FIELDS, detectColumns, isHeaderRow, isUnsetUrlCell, looksLikeTsvHeaderRow, resolveTsvColumns, looksLikeScoreCell, parseScore, normalizeVia, SEPARATOR_ROW_RE, extractReqNumber, REQ_NUMBER_RE, extractCellUrl, parseMarkdownLinks, soleMarkdownLink, unwrapReportUrlToken, extractTrackerReportLinks, NEW_TRACKER_CONTENT, parseTrackerRow, splitTrackerCells, trackerRowCells, trackerRowSeparator } from './tracker-parse.mjs';
 // The ATS vendor table shared with analyze-patterns.mjs and the scanners, so
 // the URL cell's label and the per-vendor analysis name a board identically.
 import { atsVendorOf } from './ats-vendor.mjs';
@@ -71,10 +67,8 @@ const MERGE_TRACKER_USAGE = `Usage: node engine/merge-tracker.mjs [options]
 
 Options:
   --dry-run        Preview the merge without writing files
-  --allow-headerless  Accept legacy headerless positional TSV additions
-                      (refused by default: score/status order is ambiguous)
   -h, --help       Show this help and exit`;
-const MERGE_TRACKER_KNOWN_FLAGS = ['--dry-run', '--allow-headerless', '--help', '-h'];
+const MERGE_TRACKER_KNOWN_FLAGS = ['--dry-run', '--help', '-h'];
 
 // applications.md is gitignored. A rewrite that changes bytes keeps the
 // previous file beside it, so a bad merge can be put back. An unchanged
@@ -166,40 +160,6 @@ function putBackUnlessNewer(from, to) {
   }
 }
 
-// Cross-check against batch-state.tsv (found 2026-07-30): a worker can write
-// a well-formed tracker TSV even when its own JSON result said "failed" --
-// e.g. two workers that fabricated a placeholder score (0.0/5, "Suspicious")
-// for a posting they never actually read, after being unable to extract the
-// JD. The batch state's own status is the authority on whether an
-// offer really succeeded; a TSV whose report number maps to a "failed" row
-// there is fabricated evidence, not just cosmetically ambiguous like the
-// score/status column-swap check below -- it must never merge, however
-// well-formed the TSV itself looks in isolation.
-function reportNumbersWithStatus(paths, wanted) {
-  const nums = new Set();
-  for (const path of paths) {
-    if (!existsSync(path)) continue;
-    for (const line of readFileSync(path, 'utf-8').split(/\r?\n/)) {
-      if (!line.trim() || line.startsWith('id\t')) continue;
-      const cols = line.split('\t');
-      if (cols.length < 6) continue;
-      const status = cols[2];
-      const reportNum = cols[5];
-      if (status === wanted && reportNum && reportNum !== '-') {
-        // Digits only, positive, safe: parseInt would accept "12abc" and
-        // 9007199254740992, and an unsafe number in the occupied set makes
-        // reserveReportNumbers throw "No safe report-number range remains".
-        const n = /^\d+$/.test(reportNum) ? Number(reportNum) : NaN;
-        if (Number.isSafeInteger(n) && n > 0) nums.add(n);
-      }
-    }
-  }
-  return nums;
-}
-function loadFailedReportNumbers(paths) {
-  return reportNumbersWithStatus(paths, 'failed');
-}
-
 /**
  * Pause the async merge flow for a fixed number of milliseconds.
  *
@@ -217,9 +177,9 @@ const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 // The end of the marker mergeNotes() writes in front of an addition's notes:
 // `Re-eval {date} ({old}→{new})`, with the downgrade's superseded-report clause
 // when there is one, then `: `. The date is the addition's Date cell as it
-// arrived, which a headerless TSV passes through untrimmed and need not be
-// ISO, so any text without parentheses or a semicolon is accepted there; the
-// `(old→new)` score clause is what makes it a marker.
+// arrived, which need not be ISO, so any text without parentheses or a
+// semicolon is accepted there; the `(old→new)` score clause is what makes it a
+// marker.
 const REEVAL_MARKER_END_RE = /Re-eval\s[^();]*\([^()→]*→[^()]*\)(?: — Superseded report \[\d+\] \(was [^)]*\))?:\s+$/;
 
 function sleep(ms) {
@@ -444,12 +404,10 @@ function formatUrlCell(raw, previousCell = '') {
  *   folder; when the merge creates the tracker, it passes the new
  *   tracker's folder, both as written and with symlinks resolved.
  * @param {string} [options.additionsDir] - Pending TSVs; defaults to `<dataRoot>/batch/tracker-additions`.
- * @param {string} [options.batchStateFile] - The one batch-state.tsv to read; defaults to every file
- *   resolveBatchStatePaths(dataRoot) names: the checkout's and the data root's.
  * @param {string} [options.pdfIndexFile] - PDF manifest; defaults to `<workspace>/data/pdf-index.tsv`.
  * @param {string} [options.lockDir] - Tracker lock directory; defaults to trackerLockDirFor(appsFile).
  * @param {{timeoutMs?: number, retryMs?: number, staleMs?: number}} [options.lock] - Lock timing.
- * @param {{dryRun?: boolean, allowHeaderless?: boolean}} [options.flags]
+ * @param {{dryRun?: boolean}} [options.flags]
  * @param {number} [options.holdMs=0] - Test hook: hold the lock this long after reading the tracker.
  * @param {boolean} [options.readyIpc=false] - Test hook: tell the IPC parent once the tracker is read.
  * @param {{log: Function, warn: Function, error: Function}} [options.logger=console]
@@ -468,18 +426,9 @@ export async function mergeTracker(options = {}) {
   const TRACKER_LINK_DIRS = options.trackerLinkDirs ?? [TRACKER_DIR];
   const ADDITIONS_DIR = options.additionsDir ?? join(DATA_ROOT, 'batch/tracker-additions');
   const MERGED_DIR = join(ADDITIONS_DIR, 'merged');
-  const BATCH_STATE_FILES = options.batchStateFile ? [options.batchStateFile] : resolveBatchStatePaths(DATA_ROOT);
-  const FAILED_REPORT_NUMBERS = loadFailedReportNumbers(BATCH_STATE_FILES);
-  // Read only to explain a skip, never to lift one. Before, a failed
-  // worker's released number could be handed to the next offer, so one number
-  // carries both a "failed" and a "completed" row. The guard still has to hold
-  // there (the failed worker may have written a TSV under that number too), but
-  // the warning can say what the user is most likely looking at.
-  const COMPLETED_REPORT_NUMBERS = reportNumbersWithStatus(BATCH_STATE_FILES, 'completed');
   const DRY_RUN = Boolean(flags.dryRun);
   const MERGE_HOLD_MS = options.holdMs || 0;
   const MERGE_READY_IPC = Boolean(options.readyIpc);
-  const ALLOW_HEADERLESS = Boolean(flags.allowHeaderless);
 
   const TRACKER_LOCK_DIR = options.lockDir ?? trackerLockDirFor(APPS_FILE);
 
@@ -1258,48 +1207,6 @@ export async function mergeTracker(options = {}) {
   }
 
   /**
-   * Resolve the optional trailing TSV fields (index ≥ 9) into { via, location }.
-   *
-   * Via travels as a TAGGED field (`via=Hays`) rather than another positional
-   * slot: TSV writers are LLM agents following prompt instructions, and a writer
-   * that skips an empty padding field would silently shift a positional Via into
-   * the Location slot. A single untagged extra remains the legacy
-   * positional location (stale prompts stay valid forever). Anything ambiguous —
-   * two untagged extras, duplicate via= tags — returns null so the row is
-   * rejected loudly instead of merged with scrambled columns.
-   *
-   * @param {string[]} parts - All fields of the TSV/pipe row.
-   * @param {string} filename - Source filename used in warning messages.
-   * @returns {{via: string, location: string}|null}
-   */
-  function parseTsvExtras(parts, filename) {
-    // Drop placeholders outright. A generator emitting the documented trailing
-    // `url` field for a posting that has none writes "N/A"/"TBD"/"—", and by shape
-    // that is not a URL — it would fall into the untagged bucket and be recorded
-    // as the row's LOCATION. An absent value must read as absent, not as some
-    // other column's content.
-    const extras = parts.slice(9)
-      .map(s => String(s).trim())
-      .filter(s => s !== '' && !PLACEHOLDER_CELL.test(s));
-    const viaTags = extras.filter(s => /^via=/i.test(s));
-    // Classify trailing fields by SHAPE, not position. A URL is
-    // unambiguous (starts with http(s)://), so the posting URL and an older
-    // location cell are order-independent and a row carrying both is not read as
-    // two ambiguous locations. Location-only rows keep working untouched.
-    const urls = extras.filter(s => !/^via=/i.test(s) && /^https?:\/\//i.test(s));
-    const untagged = extras.filter(s => !/^via=/i.test(s) && !/^https?:\/\//i.test(s));
-    if (viaTags.length > 1 || untagged.length > 1 || urls.length > 1) {
-      console.warn(`⚠️  Skipping ${filename}: ambiguous extra fields [${extras.join(', ')}] — expected at most one "via=Firm" tag, one location and one URL`);
-      return null;
-    }
-    return {
-      via: viaTags.length ? viaTags[0].replace(/^via=/i, '').trim() : '',
-      location: untagged[0] || '',
-      url: urls[0] || '',
-    };
-  }
-
-  /**
    * Parse an addition's tracker number, rejecting anything that is not a whole
    * positive integer.
    *
@@ -1329,10 +1236,8 @@ export async function mergeTracker(options = {}) {
    * row. Fields resolve by NAME, so no column order is privileged and the
    * score/status pair needs no content sniffing.
    *
-   * This is the form that has no undecidable case. `resolveScoreStatus` cannot
-   * order a discarded, never-scored row (`—` is both a score sentinel and a
-   * status meaning Discarded), so the headerless path refuses it; a header row
-   * answers it outright.
+   * A row without labels cannot say which cell is which: in a discarded,
+   * never-scored row `—` is both the score and the status.
    *
    * @param {string[]} lines - Non-empty lines of the addition file.
    * @param {string} filename - Source filename used in warning messages.
@@ -1428,9 +1333,7 @@ export async function mergeTracker(options = {}) {
       // this is, so this can no longer pick an order — it only asks whether the
       // labelled cell holds what the label promises. It stays a hard gate because
       // the value it catches is an emitter that wrote its VALUES in one order and
-      // its LABELS in another, which is the silent swap in a new costume. The
-      // headerless path already refuses a score cell of this shape (neither cell
-      // score-like → undecidable), so this is the same strictness, not new.
+      // its LABELS in another, which is a silent swap of the two.
       console.warn(`⚠️  Skipping ${filename}: the column labelled "score" reads "${score}", which is not a score or a documented sentinel (X.X/5, N/A, —, -) — check the header labels match the value order`);
       return null;
     }
@@ -1448,9 +1351,7 @@ export async function mergeTracker(options = {}) {
       pdf: at('pdf'),
       report: at('report'),
       notes: optional('notes'),
-      // A `via` COLUMN carries the agency name plainly; tolerate a writer that
-      // also brings the headerless form's `via=` tag along.
-      via: optional('via').replace(/^via=/i, '').trim(),
+      via: optional('via'),
       location: optional('location'),
       url: optional('url'),
     };
@@ -1459,13 +1360,9 @@ export async function mergeTracker(options = {}) {
   /**
    * Parse a tracker-addition file into a structured addition object.
    *
-   * Two forms. A HEADED file (labels row + one data row) resolves fields by name
-   * and is the form writers should emit. A headerless file is the legacy
-   * positional form: 9-column TSV, 8-column TSV, or a pipe-delimited Markdown
-   * row, whose score/status pair is disentangled by content because the two
-   * orders in circulation disagree. Both validate status and reject additions
-   * without a usable tracker number, so malformed batch output cannot corrupt
-   * applications.md.
+   * The first line must be the labels of the columns. A file without them, or
+   * without a usable tracker number, is refused, so malformed output cannot
+   * corrupt applications.md.
    *
    * @param {string} content - Raw file content from batch/tracker-additions.
    * @param {string} filename - Source filename used in warning messages.
@@ -1477,128 +1374,28 @@ export async function mergeTracker(options = {}) {
     // absent url). Trimming first made a row's last column disappear, so the
     // width check then read the row as one cell short of its own header.
     const rawLines = String(content ?? '').split(/\r?\n/).filter(l => l.trim() !== '');
-    content = String(content ?? '').trim();
-    if (!content) {
+    if (rawLines.length === 0) {
       // Said like every other refusal: the file is kept for a re-run and named
       // as kept, so its reason must be on screen too.
       console.warn(`⚠️  Skipping ${filename}: the file is empty`);
       return null;
     }
 
-    // Headed additions resolve by name; everything below is the legacy positional
-    // path, unchanged — it keeps parsing the trimmed content, byte-for-byte as
-    // before. Detection reads only the first line.
-    if (looksLikeTsvHeaderRow(splitAdditionCells(rawLines[0]))) {
-      const headed = parseHeadedAddition(rawLines, filename);
-      if (!headed) return null;
-      // Number.isSafeInteger rather than isNaN: parseTrackerNum returns null for a
-      // cell that is not a whole positive integer, and isNaN(null) is false.
-      if (!Number.isSafeInteger(headed.num) || headed.num <= 0) {
-        console.warn(`⚠️  Skipping ${filename}: invalid entry number`);
-        return null;
-      }
-      return headed;
-    }
-
-    // Headerless: the positional form — a 9- or 8-column TSV, or a
-    // pipe-delimited Markdown row. Its score/status pair must be disentangled by
-    // content, and `—` is both a score sentinel and the Discarded
-    // status, so a discarded, never-scored row carries `—` in both cells with no
-    // content rule that can order them — an undecidable case no positional
-    // consumer can resolve, in either spelling. Headed form has no such
-    // case and resolves every field by name instead. Default: refuse headerless,
-    // loud and named; --allow-headerless keeps the legacy positional form for
-    // emitters that cannot write headers yet. The label list names the optional
-    // via/location/url columns too: a legacy row that carries one of those values
-    // and is re-headed with the nine core labels only would leave the extra cell
-    // unlabelled, and parseHeadedAddition reads by label, so the value is dropped
-    // while the file is archived.
-    if (!ALLOW_HEADERLESS) {
-      console.warn(`⚠️  Skipping ${filename}: headerless tracker-addition refused — a positional file (TSV or Markdown row) cannot say which cell is the score and which is the status. Add a header row with one matching label for every populated field — num, date, company, role, status, score, pdf, report, notes, plus via, location or url when the row carries them — in the same order as the data cells, so every field resolves by name; or re-run with --allow-headerless to accept this legacy file`);
+    if (!looksLikeTsvHeaderRow(splitAdditionCells(rawLines[0]))) {
+      // The label list names the optional via/location/url columns too: a cell
+      // without its label is dropped while the file is archived.
+      console.warn(`⚠️  Skipping ${filename}: headerless tracker-addition refused — a file without column labels cannot say which cell is the score and which is the status. Add a header row with one matching label for every populated field — num, date, company, role, status, score, pdf, report, notes, plus via, location or url when the row carries them — in the same order as the data cells, so every field resolves by name`);
       return null;
     }
 
-    let parts;
-    let addition;
-
-    // Detect pipe-delimited (markdown table row)
-    if (content.startsWith('|')) {
-      parts = content.split('|').map(s => s.trim());
-      if (parts[0] === '') parts.shift();
-      if (parts[parts.length - 1] === '') parts.pop();
-      if (parts.length < 8) {
-        console.warn(`⚠️  Skipping malformed pipe-delimited ${filename}: ${parts.length} fields`);
-        return null;
-      }
-      // Format: num | date | company | role | score | status | pdf | report | notes [| location]
-      // Identify score vs status by content, not position, so a swapped row cannot
-      // merge silently.
-      const resolved = resolveScoreStatus(parts[4], parts[5]);
-      if (!resolved) {
-        console.warn(`⚠️  Skipping ${filename}: cannot tell score from status in columns 5–6 ("${parts[4]}" | "${parts[5]}") — refusing to merge a possible column swap`);
-        return null;
-      }
-      const status = validateStatus(resolved.status);
-      if (status == null) return refuseUnknownStatus(filename, resolved.status);
-      addition = {
-        num: parseTrackerNum(parts[0]),
-        date: parts[1],
-        company: parts[2],
-        role: parts[3],
-        // Write-canonical: the tracker stores scores unbolded, so strip any markdown bold from the incoming cell.
-        score: resolved.score.replace(/\*\*/g, '').trim(),
-        status,
-        pdf: parts[6],
-        report: parts[7],
-        notes: parts[8] || '',
-      };
-      const extras = parseTsvExtras(parts, filename);
-      if (!extras) return null;
-      Object.assign(addition, extras);
-    } else {
-      // Tab-separated
-      parts = content.split('\t');
-      if (parts.length < 8) {
-        console.warn(`⚠️  Skipping malformed TSV ${filename}: ${parts.length} fields`);
-        return null;
-      }
-
-      // Column order varies: batch TSVs write (status, score), applications.md is
-      // (score, status). Identify each by content — the score cell is recognizable
-      // by pattern, a status never is — so a reordered TSV merges correctly and an
-      // undecidable row is skipped loudly instead of merging swapped data.
-      const resolved = resolveScoreStatus(parts[4].trim(), parts[5].trim());
-      if (!resolved) {
-        console.warn(`⚠️  Skipping ${filename}: cannot tell score from status in columns 5–6 ("${parts[4].trim()}" | "${parts[5].trim()}") — refusing to merge a possible column swap`);
-        return null;
-      }
-      const status = validateStatus(resolved.status);
-      if (status == null) return refuseUnknownStatus(filename, resolved.status);
-
-      addition = {
-        num: parseTrackerNum(parts[0]),
-        date: parts[1],
-        company: parts[2],
-        role: parts[3],
-        status,
-        // Write-canonical: strip any markdown bold so the stored score stays
-        // unbolded.
-        score: resolved.score.replace(/\*\*/g, '').trim(),
-        pdf: parts[6],
-        report: parts[7],
-        notes: parts[8] || '',
-      };
-      const extras = parseTsvExtras(parts, filename);
-      if (!extras) return null;
-      Object.assign(addition, extras);
-    }
-
-    // See the headed guard above: null must be rejected, and isNaN(null) is false.
+    const addition = parseHeadedAddition(rawLines, filename);
+    if (!addition) return null;
+    // Number.isSafeInteger rather than isNaN: parseTrackerNum returns null for a
+    // cell that is not a whole positive integer, and isNaN(null) is false.
     if (!Number.isSafeInteger(addition.num) || addition.num <= 0) {
       console.warn(`⚠️  Skipping ${filename}: invalid entry number`);
       return null;
     }
-
     return addition;
   }
 
@@ -1869,9 +1666,9 @@ export async function mergeTracker(options = {}) {
     // instead of reporting a success that did not happen.
     const failedAdditions = [];
     // TSVs refused before they reached the dedup: by the parser (a header that
-    // labels a column twice, a blank required cell, a possible column swap) or
-    // by the batch-state guard. Each refusal's warning asks the user to fix
-    // the file and re-run, so the file has to stay where a re-run looks.
+    // labels a column twice, a blank required cell, a possible column swap).
+    // Each refusal's warning asks the user to fix the file and re-run, so the
+    // file has to stay where a re-run looks.
     // They still count as skipped and do not fail the run, as before; they are
     // only no longer archived into merged/, where a re-run never looks.
     const refusedAdditions = [];
@@ -1906,13 +1703,13 @@ export async function mergeTracker(options = {}) {
 
     for (const file of tsvFiles) {
       // NOT trimmed here: a trailing tab is the row's final empty cell, and
-      // parseTsvContent needs to see it. It trims internally for the legacy path.
+      // parseTsvContent needs to see it.
       const content = readFileSync(join(ADDITIONS_DIR, file), 'utf-8');
       readContents.set(file, content);
       const addition = parseTsvContent(content, file);
       if (!addition) { skipped++; refusedAdditions.push(file); continue; }
 
-      // A via= tag can only be stored if the tracker has a Via column — warn
+      // An agency can only be stored if the tracker has a Via column — warn
       // instead of dropping the channel silently. Clear the value too:
       // existing rows parse with via='' on this layout, so a set addition.via would
       // make the cross-channel duplicate guard see a channel mismatch and add a
@@ -1947,16 +1744,6 @@ export async function mergeTracker(options = {}) {
       // 1. Exact report number match
       // 2. Company + role fuzzy match
       const reportNum = extractReportNum(addition.report, addition.notes);
-
-      if (reportNum && FAILED_REPORT_NUMBERS.has(reportNum)) {
-        console.warn(`⚠️  Skipping ${file}: report #${reportNum} is marked "failed" in batch-state.tsv — refusing to merge a tracker line for an offer the batch runner itself recorded as failed (possible fabricated result)`);
-        if (COMPLETED_REPORT_NUMBERS.has(reportNum)) {
-          console.warn(`   batch-state.tsv also has a "completed" row for #${reportNum}: the number was likely reused after a failure by an older batch runner. If this report is the completed offer's, set report_num to "-" on the failed row and re-run.`);
-        }
-        skipped++;
-        refusedAdditions.push(file);
-        continue;
-      }
 
       // The report cell is copied into the tracker as-is, so a link to a
       // report that is not on disk would otherwise go in silently and only surface
@@ -2295,7 +2082,7 @@ export async function mergeTracker(options = {}) {
         // whose report link now points at a different job.
         //
         // GATED ON THE COLUMN EXISTING, because without it every row parses with
-        // via='' and the addition's own tag is cleared on purpose (see the
+        // via='' and the addition's own agency is cleared on purpose (see the
         // Via column warning above): empty-vs-empty is then the NORMAL state
         // for a genuine same-agency re-blast, not a missing signal, and requiring
         // a value would turn every legacy re-blast into a duplicate row. On that
@@ -2352,7 +2139,7 @@ export async function mergeTracker(options = {}) {
         //
         // A num collision at the same company is not on its own evidence that
         // the addition is the same posting: the number can be a
-        // hand-computed "max + 1", a legacy headerless TSV value, or a number
+        // hand-computed "max + 1" or a number
         // re-reserved after its stale sentinel was collected, and a row with
         // no URL (or an aggregator URL, which reads UNKNOWN) has
         // nothing else to veto on. So the row must also pass the fuzzy tier's
@@ -2982,11 +2769,6 @@ if (isMainModule(import.meta.url)) {
       : [...new Set([dirname(appsFile), dirname(resolveTrackerPathForWrite(DATA_ROOT))])],
     // CALLBACK_ADDITIONS overrides the additions dir (used by tests, mirrors CALLBACK_TRACKER).
     additionsDir: process.env.CALLBACK_ADDITIONS || join(DATA_ROOT, 'batch/tracker-additions'),
-    // CALLBACK_BATCH_STATE names the one batch-state.tsv to read (tests set it). Without it mergeTracker reads
-    // the checkout's copy and the data root's: a
-    // merge run by hand after a batch, with the data root elsewhere, read only a
-    // file that never exists and merged rows the runner had refused.
-    batchStateFile: process.env.CALLBACK_BATCH_STATE || undefined,
     pdfIndexFile: resolvePdfIndexPath(appsFile),
     lockDir: trackerLockDirFor(appsFile),
     lock: {
@@ -2994,10 +2776,7 @@ if (isMainModule(import.meta.url)) {
       retryMs: Number(process.env.CALLBACK_TRACKER_LOCK_RETRY_MS) || 75,
       staleMs: Number(process.env.CALLBACK_TRACKER_LOCK_STALE_MS) || 10 * 60_000,
     },
-    flags: {
-      dryRun: argv.includes('--dry-run'),
-      allowHeaderless: argv.includes('--allow-headerless'),
-    },
+    flags: { dryRun: argv.includes('--dry-run') },
     holdMs: Number(process.env.CALLBACK_MERGE_HOLD_MS) || 0,
     readyIpc: process.env.CALLBACK_MERGE_READY_IPC === '1',
   });

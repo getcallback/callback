@@ -4,7 +4,7 @@
 // (top-level lock + merge), so this exercises the real merge path as a CLI
 // integration test via the CALLBACK_TRACKER / CALLBACK_ADDITIONS env
 // overrides the script already supports for test isolation.
-import { pass, fail, NODE, ROOT, isolatedBatchStatePath } from './helpers.mjs';
+import { ADDITION_LABELS, pass, fail, NODE, ROOT } from './helpers.mjs';
 import { refused } from './helpers/refusal.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -59,14 +59,14 @@ function runMergeDetailed(additions, opts = {}) {
     let exitCode = 0;
     let killedBy = null;
     try {
-      output = execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs'), '--allow-headerless'], {
+      output = execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs')], {
         encoding: 'utf-8',
         timeout: 30000,
         // Capture stderr instead of letting execFileSync echo it: the
         // separator-row fixture below deliberately triggers a loud failure,
         // and its error text would otherwise land in the suite's own log.
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: addsDir, CALLBACK_BATCH_STATE: isolatedBatchStatePath(addsDir) },
+        env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: addsDir },
       });
     } catch (e) {
       output = String(e.stdout ?? '') + String(e.stderr ?? '');
@@ -108,7 +108,7 @@ try {
   // "Hired" is canonical (states.yml) — the merge must keep it, not downgrade
   // it to "Evaluated" the way an unrecognized status would be.
   const hired = runMerge({
-    '1-acme.tsv': '1\t2026-01-01\tAcme\tML Eng\tHired\t4.5/5\t✅\t[1](reports/1-acme-2026-01-01.md)\tlanded the job\n',
+    '1-acme.tsv': ADDITION_LABELS + '1\t2026-01-01\tAcme\tML Eng\tHired\t4.5/5\t✅\t[1](reports/1-acme-2026-01-01.md)\tlanded the job\n',
   });
   const hiredRow = hired.split('\n').find(l => /\bAcme\b/.test(l)) || '';
   if (/\|\s*Hired\s*\|/.test(hiredRow) && !/\|\s*Evaluated\s*\|/.test(hiredRow)) {
@@ -119,7 +119,7 @@ try {
 
   // "accepted" is a states.yml alias of Hired — it must resolve to Hired.
   const accepted = runMerge({
-    '2-globex.tsv': '2\t2026-01-02\tGlobex\tData Eng\taccepted\t4.0/5\t✅\t[2](reports/2-globex-2026-01-02.md)\toffer accepted\n',
+    '2-globex.tsv': ADDITION_LABELS + '2\t2026-01-02\tGlobex\tData Eng\taccepted\t4.0/5\t✅\t[2](reports/2-globex-2026-01-02.md)\toffer accepted\n',
   });
   const acceptedRow = accepted.split('\n').find(l => /\bGlobex\b/.test(l)) || '';
   if (/\|\s*Hired\s*\|/.test(acceptedRow)) {
@@ -136,7 +136,7 @@ try {
     + '[7](../reports/7-initech-2026-02-01.md) | Req R5639. stretch apply |\n';
 
   const down = runMergeDetailed({
-    '8-initech.tsv': '8\t2026-03-01\tInitech\tPayments PM\tEvaluated\t3.0/5\t✅\t[8](reports/8-initech-2026-03-01.md)\tre-scored: req is 12 months old, rails gap is a gate\n',
+    '8-initech.tsv': ADDITION_LABELS + '8\t2026-03-01\tInitech\tPayments PM\tEvaluated\t3.0/5\t✅\t[8](reports/8-initech-2026-03-01.md)\tre-scored: req is 12 months old, rails gap is a gate\n',
   }, { rows: SEED });
   const downRow = down.tracker.split('\n').find(l => /\bInitech\b/.test(l)) || '';
 
@@ -183,7 +183,7 @@ try {
 
   // An upgrade must keep behaving exactly as before this change.
   const up = runMergeDetailed({
-    '9-initech.tsv': '9\t2026-03-01\tInitech\tPayments PM\tEvaluated\t4.5/5\t✅\t[9](reports/9-initech-2026-03-01.md)\tre-scored up after JD refresh\n',
+    '9-initech.tsv': ADDITION_LABELS + '9\t2026-03-01\tInitech\tPayments PM\tEvaluated\t4.5/5\t✅\t[9](reports/9-initech-2026-03-01.md)\tre-scored up after JD refresh\n',
   }, { rows: SEED });
   const upRow = up.tracker.split('\n').find(l => /\bInitech\b/.test(l)) || '';
 
@@ -202,7 +202,7 @@ try {
   // Equal scores write through too: the notes and report link are still fresher
   // than what the row holds, and no superseded marker is warranted.
   const same = runMergeDetailed({
-    '10-initech.tsv': '10\t2026-03-02\tInitech\tPayments PM\tEvaluated\t3.8/5\t✅\t[10](reports/10-initech-2026-03-02.md)\tsame score, fresher read\n',
+    '10-initech.tsv': ADDITION_LABELS + '10\t2026-03-02\tInitech\tPayments PM\tEvaluated\t3.8/5\t✅\t[10](reports/10-initech-2026-03-02.md)\tsame score, fresher read\n',
   }, { rows: SEED });
   const sameRow = same.tracker.split('\n').find(l => /\bInitech\b/.test(l)) || '';
 
@@ -225,7 +225,7 @@ try {
     // The re-eval carries a DIFFERENT report number ([9]) so the assertion can
     // prove the row keeps its own report link rather than adopting the re-eval's.
     const r = runMergeDetailed({
-      '9-dd.tsv': `9\t2026-06-25\tDoorDash\tSenior Associate, Finance & Strategy\tEvaluated\t${sentinel}\t❌\t[9](reports/9-dd.md)\tfetch failed\n`,
+      '9-dd.tsv': ADDITION_LABELS + `9\t2026-06-25\tDoorDash\tSenior Associate, Finance & Strategy\tEvaluated\t${sentinel}\t❌\t[9](reports/9-dd.md)\tfetch failed\n`,
     }, { rows: NA_SEED });
     const row = r.tracker.split('\n').find(l => /DoorDash/.test(l)) || '';
     const scoreKept = /\|\s*4\.0\/5\s*\|/.test(row);
@@ -246,7 +246,7 @@ try {
   const NOSCORE_SEED = '| 6 | 2026-06-01 | Globex | Data Eng | N/A | Evaluated | ❌ | '
     + '[6](../reports/6-globex.md) | pending eval |\n';
   const naOntoNa = runMergeDetailed({
-    '6-globex.tsv': '6\t2026-06-25\tGlobex\tData Eng\tEvaluated\tN/A\t❌\t[6](reports/6-globex.md)\trefetch, still no score\n',
+    '6-globex.tsv': ADDITION_LABELS + '6\t2026-06-25\tGlobex\tData Eng\tEvaluated\tN/A\t❌\t[6](reports/6-globex.md)\trefetch, still no score\n',
   }, { rows: NOSCORE_SEED });
   const naOntoNaRow = naOntoNa.tracker.split('\n').find(l => /Globex/.test(l)) || '';
   const wroteThrough = /🔄1 updated/.test(naOntoNa.output) && !/⏭️1 skipped/.test(naOntoNa.output);
@@ -279,8 +279,8 @@ try {
   const res = runMergeDetailed({
     // Filenames sort a → b, so 4.2 is applied first and 4.7 second: the second,
     // BETTER evaluation is exactly the one the old code dropped.
-    'a-001-acme.tsv': '1\t2026-02-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.2/5\t❌\t[1](reports/001-acme-2026-01-01.md)\tsecond look\n',
-    'b-001-acme.tsv': '1\t2026-03-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.7/5\t❌\t[1](reports/001-acme-2026-01-01.md)\tthird look\n',
+    'a-001-acme.tsv': ADDITION_LABELS + '1\t2026-02-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.2/5\t❌\t[1](reports/001-acme-2026-01-01.md)\tsecond look\n',
+    'b-001-acme.tsv': ADDITION_LABELS + '1\t2026-03-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.7/5\t❌\t[1](reports/001-acme-2026-01-01.md)\tthird look\n',
   }, { rows: seeded });
 
   const rows = dataRows(res.tracker);
@@ -306,8 +306,8 @@ try {
   // is supposed to preserve. Asserting the marker keeps the original invariant
   // under test, on the behaviour that replaced the skip.
   const downgrade = runMergeDetailed({
-    'a-001-acme.tsv': '1\t2026-02-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.7/5\t❌\t[1](reports/001-acme-2026-01-01.md)\thigh\n',
-    'b-001-acme.tsv': '1\t2026-03-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.2/5\t❌\t[1](reports/001-acme-2026-01-01.md)\tlow\n',
+    'a-001-acme.tsv': ADDITION_LABELS + '1\t2026-02-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.7/5\t❌\t[1](reports/001-acme-2026-01-01.md)\thigh\n',
+    'b-001-acme.tsv': ADDITION_LABELS + '1\t2026-03-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.2/5\t❌\t[1](reports/001-acme-2026-01-01.md)\tlow\n',
   }, { rows: seeded });
   const downgradeRows = dataRows(downgrade.tracker);
   if (downgradeRows.length === 1
@@ -329,8 +329,8 @@ try {
 console.log('\nmerge-tracker.mjs — intra-run dedup');
 try {
   const sameRole = runMergeDetailed({
-    '010-acme.tsv': '10\t2026-02-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.2/5\t❌\t[10](reports/010-acme-2026-02-01.md)\tfirst pass\n',
-    '011-acme.tsv': '11\t2026-02-02\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.6/5\t❌\t[11](reports/011-acme-2026-02-02.md)\tsecond pass\n',
+    '010-acme.tsv': ADDITION_LABELS + '10\t2026-02-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.2/5\t❌\t[10](reports/010-acme-2026-02-01.md)\tfirst pass\n',
+    '011-acme.tsv': ADDITION_LABELS + '11\t2026-02-02\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.6/5\t❌\t[11](reports/011-acme-2026-02-02.md)\tsecond pass\n',
   });
   const sameRows = dataRows(sameRole.tracker);
   if (sameRows.length === 1) {
@@ -349,8 +349,8 @@ try {
   // Control: dedup must not become greedy. Distinct roles at the same company
   // arriving in one run are two real applications and must both survive.
   const distinct = runMergeDetailed({
-    '020-acme.tsv': '20\t2026-02-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.2/5\t❌\t[20](reports/020-acme-2026-02-01.md)\tplatform\n',
-    '021-acme.tsv': '21\t2026-02-02\tAcme\tDirector of Product Marketing\tEvaluated\t4.6/5\t❌\t[21](reports/021-acme-2026-02-02.md)\tmarketing\n',
+    '020-acme.tsv': ADDITION_LABELS + '20\t2026-02-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.2/5\t❌\t[20](reports/020-acme-2026-02-01.md)\tplatform\n',
+    '021-acme.tsv': ADDITION_LABELS + '21\t2026-02-02\tAcme\tDirector of Product Marketing\tEvaluated\t4.6/5\t❌\t[21](reports/021-acme-2026-02-02.md)\tmarketing\n',
   });
   const distinctRows = dataRows(distinct.tracker);
   if (distinctRows.length === 2) {
@@ -373,7 +373,7 @@ try {
     '| 1 | 2026-01-01 | Acme | Staff Data Platform Engineer | 4.0/5 | Applied | ❌ | ' +
     '[1](reports/001-acme-2026-01-01.md) | Applied 2026-01-15. Req R_1488728. recruiter jane@acme.example |\n';
   const upgraded = runMergeDetailed({
-    '001-acme.tsv': '1\t2026-03-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.7/5\t❌\t[1](reports/001-acme-2026-01-01.md)\tre-scored after JD refresh\n',
+    '001-acme.tsv': ADDITION_LABELS + '1\t2026-03-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.7/5\t❌\t[1](reports/001-acme-2026-01-01.md)\tre-scored after JD refresh\n',
   }, { rows: APPLIED_ROW });
   const upgradedRow = dataRows(upgraded.tracker)[0] || '';
 
@@ -407,7 +407,7 @@ try {
   // "Senior Staff Data Platform Engineer" fuzzy-matches the row's title, so
   // only the req-number mismatch can keep the two rows apart.
   const sibling = runMergeDetailed({
-    '002-acme.tsv': '2\t2026-04-01\tAcme\tSenior Staff Data Platform Engineer\tEvaluated\t4.9/5\t❌\t[2](reports/002-acme-2026-04-01.md)\tReq R_1499999 separate posting\n',
+    '002-acme.tsv': ADDITION_LABELS + '2\t2026-04-01\tAcme\tSenior Staff Data Platform Engineer\tEvaluated\t4.9/5\t❌\t[2](reports/002-acme-2026-04-01.md)\tReq R_1499999 separate posting\n',
   }, { rows: `${upgradedRow}\n` });
   const siblingRows = dataRows(sibling.tracker);
   if (siblingRows.length === 2) {
@@ -431,7 +431,7 @@ try {
       '| 1 | 2026-01-01 | Acme | Staff Data Platform Engineer | 4.0/5 | Evaluated | ❌ | ' +
       `[1](reports/001-acme-2026-01-01.md) | ${ph} |\n`;
     const upgraded = runMergeDetailed({
-      '001-acme.tsv': '1\t2026-03-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.7/5\t❌\t[1](reports/001-acme-2026-01-01.md)\tre-scored after JD refresh\n',
+      '001-acme.tsv': ADDITION_LABELS + '1\t2026-03-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.7/5\t❌\t[1](reports/001-acme-2026-01-01.md)\tre-scored after JD refresh\n',
     }, { rows: row });
     const notes = (dataRows(upgraded.tracker)[0] || '').split('|').map(c => c.trim())[9] ?? '';
     if (notes === 'Re-eval 2026-03-01 (4→4.7): re-scored after JD refresh') {
@@ -466,7 +466,7 @@ try {
     '| 1 | 2026-01-01 | Acme | Administrative Assistant | 3.5/5 | Applied | ✅ | ' +
     '[1](reports/001-acme-2026-01-01.md) | on-site, general admin support |\n';
   const oneSided = runMergeDetailed({
-    '002-acme.tsv': '2\t2026-01-15\tAcme\tAdministrative Assistant\tEvaluated\t3.2/5\t✅\t[2](reports/002-acme-2026-01-15.md)\treq ADMIN-4471, different department\n',
+    '002-acme.tsv': ADDITION_LABELS + '2\t2026-01-15\tAcme\tAdministrative Assistant\tEvaluated\t3.2/5\t✅\t[2](reports/002-acme-2026-01-15.md)\treq ADMIN-4471, different department\n',
   }, { rows: NO_REQ_ROW });
   const oneSidedRows = dataRows(oneSided.tracker);
   if (oneSidedRows.length === 2) {
@@ -482,7 +482,7 @@ try {
     '| 1 | 2026-01-01 | Acme | Administrative Assistant | 3.5/5 | Applied | ✅ | ' +
     '[1](reports/001-acme-2026-01-01.md) | req ADMIN-1001, first posting |\n';
   const oneSidedReverse = runMergeDetailed({
-    '002-acme.tsv': '2\t2026-01-15\tAcme\tAdministrative Assistant\tEvaluated\t3.9/5\t✅\t[2](reports/002-acme-2026-01-15.md)\tre-scored, JD refreshed\n',
+    '002-acme.tsv': ADDITION_LABELS + '2\t2026-01-15\tAcme\tAdministrative Assistant\tEvaluated\t3.9/5\t✅\t[2](reports/002-acme-2026-01-15.md)\tre-scored, JD refreshed\n',
   }, { rows: HAS_REQ_ROW });
   const reverseRows = dataRows(oneSidedReverse.tracker);
   if (reverseRows.length === 1 && /3\.9\/5/.test(reverseRows[0]) && /ADMIN-1001/.test(reverseRows[0])) {
@@ -497,7 +497,7 @@ try {
     '| 1 | 2026-01-01 | Acme | Administrative Assistant | 3.5/5 | Applied | ✅ | ' +
     '[1](reports/001-acme-2026-01-01.md) | req ADMIN-4471, first pass |\n';
   const sameReq = runMergeDetailed({
-    '002-acme.tsv': '2\t2026-01-15\tAcme\tAdministrative Assistant\tEvaluated\t4.0/5\t✅\t[2](reports/002-acme-2026-01-15.md)\treq ADMIN-4471, re-scored\n',
+    '002-acme.tsv': ADDITION_LABELS + '2\t2026-01-15\tAcme\tAdministrative Assistant\tEvaluated\t4.0/5\t✅\t[2](reports/002-acme-2026-01-15.md)\treq ADMIN-4471, re-scored\n',
   }, { rows: SAME_REQ_ROW });
   const sameReqRows = dataRows(sameReq.tracker);
   if (sameReqRows.length === 1 && /4\.0\/5/.test(sameReqRows[0])) {
@@ -508,7 +508,7 @@ try {
 
   // Two postings with titles that look alike, each with its own number.
   const twoReqs = runMergeDetailed({
-    '002-acme.tsv': '2\t2026-01-15\tAcme\tLearning Development Curriculum Designer\tEvaluated\t4.5/5\t✅\t[2](reports/002-acme-2026-01-15.md)\tReq R_1000002, distinct posting\n',
+    '002-acme.tsv': ADDITION_LABELS + '2\t2026-01-15\tAcme\tLearning Development Curriculum Designer\tEvaluated\t4.5/5\t✅\t[2](reports/002-acme-2026-01-15.md)\tReq R_1000002, distinct posting\n',
   }, { rows: '| 1 | 2026-01-01 | Acme | Learning Development Designer III | 3.8/5 | Evaluated | ✅ | [1](reports/001-acme-2026-01-01.md) | Req R_1000001 |\n' });
   const twoReqRows = dataRows(twoReqs.tracker);
   if (twoReqRows.length === 2 && twoReqRows.some((r) => /Designer III/.test(r) && /3\.8\/5/.test(r) && /R_1000001/.test(r))) {
@@ -523,7 +523,7 @@ try {
     '| 1 | 2026-01-01 | Acme | Administrative Assistant | 3.5/5 | Applied | ✅ | ' +
     '[1](reports/001-acme-2026-01-01.md) | on-site, general admin support |\n';
   const neitherReq = runMergeDetailed({
-    '002-acme.tsv': '2\t2026-01-15\tAcme\tAdministrative assistant\tEvaluated\t4.0/5\t✅\t[2](reports/002-acme-2026-01-15.md)\tre-scored, still no req number\n',
+    '002-acme.tsv': ADDITION_LABELS + '2\t2026-01-15\tAcme\tAdministrative assistant\tEvaluated\t4.0/5\t✅\t[2](reports/002-acme-2026-01-15.md)\tre-scored, still no req number\n',
   }, { rows: NEITHER_REQ_ROW });
   const neitherReqRows = dataRows(neitherReq.tracker);
   if (neitherReqRows.length === 1 && /4\.0\/5/.test(neitherReqRows[0])) {
@@ -546,7 +546,7 @@ try {
     '[1](reports/001-acme-2026-01-01.md) | req JR-10423, first posting |\n';
 
   const differentReqs = runMergeDetailed({
-    '002-acme.tsv': '5\t2026-01-15\tAcme\tAdministrative Assistant\tEvaluated\t3.9/5\t✅\t[2](reports/002-acme-2026-01-15.md)\treq JR-10424, second posting\n',
+    '002-acme.tsv': ADDITION_LABELS + '5\t2026-01-15\tAcme\tAdministrative Assistant\tEvaluated\t3.9/5\t✅\t[2](reports/002-acme-2026-01-15.md)\treq JR-10424, second posting\n',
   }, { rows: REQ_ROW });
   const distinctRows = dataRows(differentReqs.tracker);
   const original = distinctRows.find((row) => /^\|\s*5\s*\|/.test(row)) || '';
@@ -564,7 +564,7 @@ try {
   }
 
   const sameReq = runMergeDetailed({
-    '002-acme.tsv': '5\t2026-01-15\tAcme\tAdministrative Assistant\tEvaluated\t3.9/5\t✅\t[2](reports/002-acme-2026-01-15.md)\treq JR-10423, re-scored\n',
+    '002-acme.tsv': ADDITION_LABELS + '5\t2026-01-15\tAcme\tAdministrative Assistant\tEvaluated\t3.9/5\t✅\t[2](reports/002-acme-2026-01-15.md)\treq JR-10423, re-scored\n',
   }, { rows: REQ_ROW });
   const sameReqRows = dataRows(sameReq.tracker);
   if (sameReqRows.length === 1 && /3\.9\/5/.test(sameReqRows[0]) && /JR-10423/.test(sameReqRows[0])) {
@@ -574,7 +574,7 @@ try {
   }
 
   const unknownReq = runMergeDetailed({
-    '002-acme.tsv': '5\t2026-01-15\tAcme\tAdministrative Assistant\tEvaluated\t3.9/5\t✅\t[2](reports/002-acme-2026-01-15.md)\tre-scored, req ID not restated\n',
+    '002-acme.tsv': ADDITION_LABELS + '5\t2026-01-15\tAcme\tAdministrative Assistant\tEvaluated\t3.9/5\t✅\t[2](reports/002-acme-2026-01-15.md)\tre-scored, req ID not restated\n',
   }, { rows: REQ_ROW });
   const unknownReqRows = dataRows(unknownReq.tracker);
   if (unknownReqRows.length === 1 && /3\.9\/5/.test(unknownReqRows[0]) && /JR-10423/.test(unknownReqRows[0])) {
@@ -599,7 +599,7 @@ try {
     '| 5 | 2026-01-01 | Acme | Administrative Assistant | 3.5/5 | Applied | ✅ | ' +
     '[1](reports/001-acme-2026-01-01.md) | first posting, applied 2026-01-02 |\n';
   const oneSidedReq = runMergeDetailed({
-    '002-acme.tsv': '5\t2026-01-15\tAcme\tAdministrative Assistant\tEvaluated\t3.9/5\t✅\t[2](reports/002-acme-2026-01-15.md)\treq JR-10424, second posting\n',
+    '002-acme.tsv': ADDITION_LABELS + '5\t2026-01-15\tAcme\tAdministrative Assistant\tEvaluated\t3.9/5\t✅\t[2](reports/002-acme-2026-01-15.md)\treq JR-10424, second posting\n',
   }, { rows: NO_REQ_ROW });
   const reqRows = dataRows(oneSidedReq.tracker);
   const kept = reqRows.find((row) => /001-acme-2026-01-01/.test(row)) || '';
@@ -662,7 +662,7 @@ try {
     '| 5 | 2026-01-01 | ? | Program Manager | 4.0/5 | Evaluated | ✅ | ' +
     '[1](reports/001-conf-2026-01-01.md) | fintech client |\n';
   const legacy = runMergeDetailed({
-    '002-conf.tsv': '5\t2026-01-15\t?\tProgram Manager\tEvaluated\t4.2/5\t✅\t[2](reports/002-conf-2026-01-15.md)\tre-scored\n',
+    '002-conf.tsv': ADDITION_LABELS + '5\t2026-01-15\t?\tProgram Manager\tEvaluated\t4.2/5\t✅\t[2](reports/002-conf-2026-01-15.md)\tre-scored\n',
   }, { rows: LEGACY_ROW });
   const legacyRows = dataRows(legacy.tracker);
   if (legacyRows.length === 1 && /4\.2\/5/.test(legacyRows[0])) {
@@ -680,7 +680,7 @@ try {
     '| 9 | 2026-01-05 | Acme | Product Manager | 3.8/5 | Evaluated | ✅ | ' +
     '[3](reports/003-acme-2026-01-05.md) | req JR-77 |\n';
   const rightRow = runMergeDetailed({
-    '004-acme.tsv': '5\t2026-01-15\tAcme\tProduct Manager\tEvaluated\t4.3/5\t✅\t[4](reports/004-acme-2026-01-15.md)\treq JR-77, re-scored\n',
+    '004-acme.tsv': ADDITION_LABELS + '5\t2026-01-15\tAcme\tProduct Manager\tEvaluated\t4.3/5\t✅\t[4](reports/004-acme-2026-01-15.md)\treq JR-77, re-scored\n',
   }, { rows: TWO_ROWS });
   const rightRows = dataRows(rightRow.tracker);
   const row5 = rightRows.find((row) => /^\|\s*5\s*\|/.test(row)) || '';
@@ -701,7 +701,7 @@ try {
 // evaluations existed only in merged/ afterwards.
 console.log('\nmerge-tracker.mjs — tracker with no table separator row');
 try {
-  const ADDITION = '1\t2026-03-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.7/5\t❌\t[1](reports/001-acme-2026-03-01.md)\tonly evaluation\n';
+  const ADDITION = ADDITION_LABELS + '1\t2026-03-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.7/5\t❌\t[1](reports/001-acme-2026-03-01.md)\tonly evaluation\n';
   const broken = runMergeDetailed(
     { '001-acme.tsv': ADDITION },
     { header: '# Applications Tracker\n\n', keepWorkspace: true },
@@ -766,8 +766,8 @@ try {
 console.log('\nmerge-tracker.mjs — non-Latin company names stay distinct');
 try {
   const twoCompanies = runMergeDetailed({
-    '030-zeta.tsv': '30\t2026-02-01\t株式会社ゼータ\tデータエンジニア\tEvaluated\t4.2/5\t❌\t[30](reports/030-zeta-2026-02-01.md)\tzeta eval\n',
-    '031-omega.tsv': '31\t2026-02-02\t合同会社オメガ\tデータエンジニア\tEvaluated\t4.6/5\t❌\t[31](reports/031-omega-2026-02-02.md)\tomega eval\n',
+    '030-zeta.tsv': ADDITION_LABELS + '30\t2026-02-01\t株式会社ゼータ\tデータエンジニア\tEvaluated\t4.2/5\t❌\t[30](reports/030-zeta-2026-02-01.md)\tzeta eval\n',
+    '031-omega.tsv': ADDITION_LABELS + '31\t2026-02-02\t合同会社オメガ\tデータエンジニア\tEvaluated\t4.6/5\t❌\t[31](reports/031-omega-2026-02-02.md)\tomega eval\n',
   });
   const twoCompanyRows = dataRows(twoCompanies.tracker);
   if (twoCompanyRows.length === 2 && /株式会社ゼータ/.test(twoCompanies.tracker) && /合同会社オメガ/.test(twoCompanies.tracker)) {
@@ -779,8 +779,8 @@ try {
   // Control: dedup must still fire for the SAME non-Latin company — raw
   // equality replaces the empty key, it does not disable duplicate detection.
   const sameCompany = runMergeDetailed({
-    '040-zeta.tsv': '40\t2026-02-01\t株式会社ゼータ\tデータエンジニア\tEvaluated\t4.2/5\t❌\t[40](reports/040-zeta-2026-02-01.md)\tfirst pass\n',
-    '041-zeta.tsv': '41\t2026-02-02\t株式会社ゼータ\tデータエンジニア\tEvaluated\t4.6/5\t❌\t[41](reports/041-zeta-2026-02-02.md)\tsecond pass\n',
+    '040-zeta.tsv': ADDITION_LABELS + '40\t2026-02-01\t株式会社ゼータ\tデータエンジニア\tEvaluated\t4.2/5\t❌\t[40](reports/040-zeta-2026-02-01.md)\tfirst pass\n',
+    '041-zeta.tsv': ADDITION_LABELS + '41\t2026-02-02\t株式会社ゼータ\tデータエンジニア\tEvaluated\t4.6/5\t❌\t[41](reports/041-zeta-2026-02-02.md)\tsecond pass\n',
   });
   const sameCompanyRows = dataRows(sameCompany.tracker);
   if (sameCompanyRows.length === 1 && /4\.6\/5/.test(sameCompanyRows[0])) {
@@ -802,7 +802,7 @@ try {
     '| 1 | 2026-01-01 | Acme | Staff Data Platform Engineer | 4.0/5 | Applied | ❌ | ' +
     '[1](reports/001-acme-2026-01-01.md) | Applied 2026-01-15. Remote OK |\n';
   const substringNote = runMergeDetailed({
-    '001-acme.tsv': '1\t2026-03-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.7/5\t❌\t[1](reports/001-acme-2026-01-01.md)\tRemote\n',
+    '001-acme.tsv': ADDITION_LABELS + '1\t2026-03-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.7/5\t❌\t[1](reports/001-acme-2026-01-01.md)\tRemote\n',
   }, { rows: REMOTE_ROW });
   const substringRow = dataRows(substringNote.tracker)[0] || '';
   if (/Remote OK/.test(substringRow) && /\(4→4\.7\): Remote\s*\|/.test(substringRow)) {
@@ -814,7 +814,7 @@ try {
   // Control: an incoming note IDENTICAL to an existing clause is a genuine
   // repeat — the marker is recorded, the text is not duplicated.
   const repeatNote = runMergeDetailed({
-    '001-acme.tsv': '1\t2026-03-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.7/5\t❌\t[1](reports/001-acme-2026-01-01.md)\tRemote OK\n',
+    '001-acme.tsv': ADDITION_LABELS + '1\t2026-03-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.7/5\t❌\t[1](reports/001-acme-2026-01-01.md)\tRemote OK\n',
   }, { rows: REMOTE_ROW });
   const repeatRow = dataRows(repeatNote.tracker)[0] || '';
   const remoteOkCount = (repeatRow.match(/Remote OK/g) || []).length;
@@ -837,8 +837,8 @@ try {
 console.log('\nmerge-tracker.mjs — same-run num collision with distinct roles');
 try {
   const collision = runMergeDetailed({
-    '050-acme-a.tsv': '5\t2026-02-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.2/5\t❌\t[5](reports/005-acme-2026-02-01.md)\tplatform\n',
-    '051-acme-b.tsv': '5\t2026-02-02\tAcme\tDirector of Product Marketing\tEvaluated\t4.6/5\t❌\t[6](reports/006-acme-2026-02-02.md)\tmarketing\n',
+    '050-acme-a.tsv': ADDITION_LABELS + '5\t2026-02-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.2/5\t❌\t[5](reports/005-acme-2026-02-01.md)\tplatform\n',
+    '051-acme-b.tsv': ADDITION_LABELS + '5\t2026-02-02\tAcme\tDirector of Product Marketing\tEvaluated\t4.6/5\t❌\t[6](reports/006-acme-2026-02-02.md)\tmarketing\n',
   });
   const collisionRows = dataRows(collision.tracker);
   if (collisionRows.length === 2
@@ -862,8 +862,8 @@ try {
   // Control: the same num AND the same role in one run is still one evaluation
   // re-emitted — it must keep deduping to a single row.
   const sameRoleCollision = runMergeDetailed({
-    '060-acme-a.tsv': '7\t2026-02-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.2/5\t❌\t[7](reports/007-acme-2026-02-01.md)\tfirst pass\n',
-    '061-acme-b.tsv': '7\t2026-02-02\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.6/5\t❌\t[8](reports/008-acme-2026-02-02.md)\tsecond pass\n',
+    '060-acme-a.tsv': ADDITION_LABELS + '7\t2026-02-01\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.2/5\t❌\t[7](reports/007-acme-2026-02-01.md)\tfirst pass\n',
+    '061-acme-b.tsv': ADDITION_LABELS + '7\t2026-02-02\tAcme\tStaff Data Platform Engineer\tEvaluated\t4.6/5\t❌\t[8](reports/008-acme-2026-02-02.md)\tsecond pass\n',
   });
   const sameRoleRows = dataRows(sameRoleCollision.tracker);
   if (sameRoleRows.length === 1 && /4\.6\/5/.test(sameRoleRows[0])) {
@@ -895,7 +895,7 @@ try {
     writeFileSync(join(work, 'output', '1.pdf'), '%PDF-1.4\n');
     
     // Normal run should trigger sync and flip the PDF flag
-    execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs'), '--allow-headerless'], {
+    execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs')], {
       encoding: 'utf-8',
       env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: addsDir, CALLBACK_PDF_INDEX: pdfIndex },
     });
@@ -926,9 +926,9 @@ try {
     writeFileSync(join(workDry, 'output', '1.pdf'), '%PDF-1.4\n');
     
     // Create a pending addition so the merge has something to "dry-run"
-    writeFileSync(join(addsDir, '2-globex.tsv'), '2\t2026-01-02\tGlobex\tEng\tEvaluated\t4.0/5\t❌\t[2](reports/2.md)\t\n');
+    writeFileSync(join(addsDir, '2-globex.tsv'), ADDITION_LABELS + '2\t2026-01-02\tGlobex\tEng\tEvaluated\t4.0/5\t❌\t[2](reports/2.md)\t\n');
     
-    execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs'), '--allow-headerless', '--dry-run'], {
+    execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs'), '--dry-run'], {
       encoding: 'utf-8',
       env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: addsDir, CALLBACK_PDF_INDEX: pdfIndex },
     });
@@ -965,9 +965,9 @@ try {
       writeFileSync(pdfIndex, '# report\tpdf\thtml\tformat\tdate\n' + manifest);
       for (const [name, line] of Object.entries(additions)) writeFileSync(join(addsDir, name), line);
       for (const pdf of pdfs) writeFileSync(join(workGone, 'output', pdf), '%PDF-1.4\n');
-      execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs'), '--allow-headerless', ...(dryRun ? ['--dry-run'] : [])], {
+      execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs'), ...(dryRun ? ['--dry-run'] : [])], {
         encoding: 'utf-8',
-        env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: addsDir, CALLBACK_PDF_INDEX: pdfIndex, CALLBACK_BATCH_STATE: isolatedBatchStatePath(addsDir) },
+        env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: addsDir, CALLBACK_PDF_INDEX: pdfIndex },
       });
       return {
         tracker: readFileSync(tracker, 'utf-8'),
@@ -995,7 +995,7 @@ try {
   const goneAddition = {
     rows: '',
     manifest: '041\toutput/cv-umbrella.pdf\toutput/cv-umbrella.html\tletter\t2026-01-07\n',
-    additions: { '001-umbrella.tsv': '1\t2026-01-07\tUmbrella\tEngineer\t4.1/5\tEvaluated\t❌\t[41](reports/041-umbrella-2026-01-07.md)\tok\n' },
+    additions: { '001-umbrella.tsv': ADDITION_LABELS + '1\t2026-01-07\tUmbrella\tEngineer\tEvaluated\t4.1/5\t❌\t[41](reports/041-umbrella-2026-01-07.md)\tok\n' },
   };
   const goneAdditionPresent = pdfCellOf(runManifestMerge({ ...goneAddition, pdfs: ['cv-umbrella.pdf'] }).tracker, '| 1 ');
   const goneAdditionAbsent = pdfCellOf(runManifestMerge(goneAddition).tracker, '| 1 ');
@@ -1009,7 +1009,7 @@ try {
   const goneReeval = {
     rows: '| 3 | 2026-01-04 | Acme | Backend Engineer, Payments | 4.5/5 | Evaluated | ✅ | [1](reports/001-acme-2026-01-04.md) | first |\n',
     manifest: '1\toutput/acme-1.pdf\t\t\t2026-01-04\n2\toutput/acme-2.pdf\t\t\t2026-02-01\n',
-    additions: { '002-acme.tsv': '2\t2026-02-01\tAcme\tBackend Engineer, Payments\tEvaluated\t3.9/5\t❌\t[2](reports/002-acme-2026-02-01.md)\tre-eval\n' },
+    additions: { '002-acme.tsv': ADDITION_LABELS + '2\t2026-02-01\tAcme\tBackend Engineer, Payments\tEvaluated\t3.9/5\t❌\t[2](reports/002-acme-2026-02-01.md)\tre-eval\n' },
   };
   const reportCell = (row) => (row.split('|')[8] || '').trim();
   const priorOnly = runManifestMerge({ ...goneReeval, pdfs: ['acme-1.pdf'] });
@@ -1061,7 +1061,7 @@ try {
   const SEED_4058 = `| 1 | 2026-09-01 | Acme Health | ${ROLE_A} | 4.0/5 | Evaluated | ❌ | [1](reports/1-acme.md) | |\n`;
 
   const split = runMergeDetailed({
-    '2-acme.tsv': `2\t2026-09-09\tAcme Health\t${ROLE_B}\tEvaluated\t4.1/5\t❌\t[2](reports/2-acme.md)\t\n`,
+    '2-acme.tsv': ADDITION_LABELS + `2\t2026-09-09\tAcme Health\t${ROLE_B}\tEvaluated\t4.1/5\t❌\t[2](reports/2-acme.md)\t\n`,
   }, { rows: SEED_4058 });
   const splitRows = dataRows(split.tracker);
   if (splitRows.length === 2) {
@@ -1071,7 +1071,7 @@ try {
   }
 
   const repost = runMergeDetailed({
-    '2-acme.tsv': `2\t2026-09-09\tAcme Health\t${ROLE_A}\tEvaluated\t4.1/5\t❌\t[2](reports/2-acme.md)\t\n`,
+    '2-acme.tsv': ADDITION_LABELS + `2\t2026-09-09\tAcme Health\t${ROLE_A}\tEvaluated\t4.1/5\t❌\t[2](reports/2-acme.md)\t\n`,
   }, { rows: SEED_4058 });
   const repostRows = dataRows(repost.tracker);
   if (repost.exitCode === 0 && repost.killedBy === null && repostRows.length === 1) {

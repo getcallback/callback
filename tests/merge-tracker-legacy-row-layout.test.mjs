@@ -56,7 +56,6 @@ function run(dir, script) {
     CALLBACK_ROOT: dir,
     CALLBACK_TRACKER: join(dir, 'data', 'applications.md'),
     CALLBACK_ADDITIONS: join(dir, 'batch', 'tracker-additions'),
-    CALLBACK_BATCH_STATE: join(dir, 'batch', 'batch-state.tsv'),
     CALLBACK_PDF_INDEX: join(dir, 'data', 'pdf-index.tsv'),
     CALLBACK_TRACKER_LOCK: '',
   };

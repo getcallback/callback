@@ -211,7 +211,7 @@ test('tab headers use the same column map as tab data rows', () => {
   assert.equal(parsed.notes, 'original');
 });
 
-for (const note of ['--dry-run', '--help']) {
+for (const note of ['--undo', '--help']) {
   test(`equals-form note treats ${note} as text, never a flag`, t => {
     const f = fixture(t);
     const result = run(f, ['--report', '7', 'Applied', `--note=${note}`]);
@@ -223,9 +223,9 @@ for (const note of ['--dry-run', '--help']) {
   });
 }
 
-test('separate note flag still cannot consume --dry-run as its value', t => {
+test('separate note flag still cannot consume --undo as its value', t => {
   const f = fixture(t);
-  const result = run(f, ['--report', '7', 'Applied', '--note', '--dry-run']);
+  const result = run(f, ['--report', '7', 'Applied', '--note', '--undo']);
   assert.equal(result.status, 1, describeSpawn(result));
   assert.equal(result.json.code, 'usage');
   unchanged(f, HEADER + ROW);

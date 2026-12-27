@@ -173,21 +173,6 @@ test('undo refuses a logged change with no known prior status', () => {
   } finally { s.cleanup(); }
 });
 
-test('undo --dry-run reports the revert and writes nothing', () => {
-  const s = sandbox();
-  try {
-    s.run('--row', '7', 'Applied');
-    const before = s.log();
-    const r = s.run('--row', '7', '--undo', '--dry-run', '--json');
-    assert.equal(r.status, 0, describeSpawn(r));
-    const out = JSON.parse(r.stdout);
-    assert.equal(out.oldStatus, 'Applied');
-    assert.equal(out.newStatus, 'Evaluated');
-    assert.equal(s.status7(), 'Applied');
-    assert.equal(s.log(), before);
-  } finally { s.cleanup(); }
-});
-
 test('undo takes no state argument', () => {
   const s = sandbox();
   try {

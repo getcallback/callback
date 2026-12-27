@@ -320,14 +320,6 @@ test('a transition to any status other than Interview triggers nothing', () => {
   } finally { cleanup(dir); }
 });
 
-test('--dry-run triggers nothing (nothing was written for archive-posting to attach a --report to)', () => {
-  const dir = sandbox();
-  try {
-    const r = jsonOf(setStatus(dir, ['--row', '7', 'Interview', '--dry-run', '--json']));
-    assert.equal(r.jdArchiveTriggered, undefined, 'jdArchiveTriggered must not appear on a dry run');
-  } finally { cleanup(dir); }
-});
-
 test('re-running on an already-Interview row does not retry (statusChanged gates it, same as follow-up seeding)', () => {
   const dir = sandbox();
   writeFileSync(join(dir, 'reports', '007-acme-2026-02-01.md'), '# Eval\n\n## Job Description (archived verbatim)\n\nAlready archived, so the first call resolves cleanly.\n');

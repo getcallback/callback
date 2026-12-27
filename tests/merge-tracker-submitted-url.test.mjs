@@ -2,7 +2,7 @@
 // cannot prove the incoming URL is that posting must not rewrite the row,
 // and it must not hide a later Evaluated row with the same title.
 // Every changed tracker write also keeps the previous bytes in a .bak.
-import { pass, fail, isolatedBatchStatePath } from './helpers.mjs';
+import { ADDITION_LABELS, pass, fail } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -35,7 +35,7 @@ function writeTracker(env, rows) {
   writeFileSync(env.tracker, ['# Applications Tracker', '', HEADER, SEP, ...rows, ''].join('\n'));
 }
 function addTsv(env, name, cols) {
-  writeFileSync(join(env.addDir, name), cols.join('\t'));
+  writeFileSync(join(env.addDir, name), ADDITION_LABELS + cols.join('\t'));
 }
 function runMerge(env, args = []) {
   const childEnv = {
@@ -43,11 +43,10 @@ function runMerge(env, args = []) {
     CALLBACK_ROOT: env.base,
     CALLBACK_TRACKER: env.tracker,
     CALLBACK_ADDITIONS: env.addDir,
-    CALLBACK_BATCH_STATE: isolatedBatchStatePath(env.addDir),
   };
   delete childEnv.CALLBACK_DATA_DIR;
   delete childEnv.CALLBACK_CODE_ROOT;
-  return execFileSync('node', [MERGE, '--allow-headerless', ...args], { encoding: 'utf-8', env: childEnv });
+  return execFileSync('node', [MERGE, ...args], { encoding: 'utf-8', env: childEnv });
 }
 function trackerRows(env) {
   return readFileSync(env.tracker, 'utf-8').split('\n').filter(l => l.startsWith('|') && !/^\|[\s|:-]+\|\s*$/.test(l) && !/^\|\s*#\s*\|/.test(l));

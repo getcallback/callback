@@ -10,7 +10,6 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isolatedBatchStatePath } from './helpers.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -47,7 +46,6 @@ function run(tsv) {
       CALLBACK_FOLLOWUPS: '',
       CALLBACK_TRACKER: tracker,
       CALLBACK_ADDITIONS: addsDir,
-      CALLBACK_BATCH_STATE: isolatedBatchStatePath(addsDir),
     },
   });
   const output = `${r.stdout ?? ''}${r.stderr ?? ''}`;

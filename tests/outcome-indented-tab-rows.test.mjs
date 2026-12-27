@@ -4,8 +4,8 @@
 // outcome.mjs hands the status write to set-status.mjs, which reads rows that
 // are indented or tab-separated inside the outer pipes. outcome.mjs parsed the
 // tracker without those options, so `node engine/outcome.mjs 2 rejected` stopped at
-// "No tracker row with #2" for such a row, and a company selector failed the
-// same way: the outcome could not be recorded at all. merge-tracker
+// "No tracker row with #2" for such a row, and the outcome could not be
+// recorded at all. merge-tracker
 // had the same gap.
 import { pass, fail, rmSync, ROOT } from './helpers.mjs';
 import assert from 'node:assert';
@@ -30,7 +30,7 @@ const TRACKER = [
   '',
 ].join('\n');
 
-/** Record a real (not dry-run) outcome on a fresh copy of TRACKER. */
+/** Record an outcome on a fresh copy of TRACKER. */
 function outcome(...args) {
   const root = mkdtempSync(join(tmpdir(), 'outcome-row-layout-test-'));
   try {
@@ -74,16 +74,8 @@ ok('an indented row is selected by number and its status set', () => {
   assertRecorded(outcome('2', 'rejected'), INDENTED_ROW, /2_globex_data-engineer$/);
 });
 
-ok('an indented row is selected by company', () => {
-  assertRecorded(outcome('Globex', 'rejected'), INDENTED_ROW, /2_globex_data-engineer$/);
-});
-
 ok('a tab-separated row is selected by number and its status set', () => {
   assertRecorded(outcome('3', 'rejected'), TAB_ROW, /3_initech_platform-engineer$/);
-});
-
-ok('a tab-separated row is selected by company', () => {
-  assertRecorded(outcome('Initech', 'rejected'), TAB_ROW, /3_initech_platform-engineer$/);
 });
 
 ok('a plain pipe row still records its outcome', () => {

@@ -13,7 +13,7 @@ import { execFileSync } from 'child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { pass, fail, ROOT, NODE, rmSync, isolatedBatchStatePath } from './helpers.mjs';
+import { ADDITION_LABELS, pass, fail, ROOT, NODE, rmSync } from './helpers.mjs';
 import { unwrapReportUrlToken } from '../engine/tracker-parse.mjs';
 
 console.log('\nReport URL token unwrap (balanced parentheses)');
@@ -67,21 +67,20 @@ for (const [input, expected] of cases) {
       CALLBACK_ADDITIONS: join(work, 'adds'),
       CALLBACK_DATA_DIR: work,
       CALLBACK_ROOT: work,
-      CALLBACK_BATCH_STATE: isolatedBatchStatePath(join(work, 'adds')),
       CALLBACK_PDF_INDEX: join(work, 'data/pdf-index.tsv'),
     };
-    const merge = () => execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs'), '--allow-headerless'], { cwd: ROOT, encoding: 'utf8', env, timeout: 30000 });
+    const merge = () => execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs')], { cwd: ROOT, encoding: 'utf8', env, timeout: 30000 });
 
     // First evaluation: no url field, so the key comes from the report header.
     writeFileSync(
       join(work, 'adds/001-acme.tsv'),
-      '1\t2026-10-01\tAcme\tEngineer\tEvaluated\t4.0/5\t❌\t[1](reports/001-acme-2026-10-01.md)\tfirst\n',
+      ADDITION_LABELS + '1\t2026-10-01\tAcme\tEngineer\tEvaluated\t4.0/5\t❌\t[1](reports/001-acme-2026-10-01.md)\tfirst\n',
     );
     merge();
     // Re-evaluation of the same posting, URL carried verbatim in the TSV.
     writeFileSync(
       join(work, 'adds/002-acme.tsv'),
-      `2\t2026-10-02\tAcme\tEngineer\tEvaluated\t4.2/5\t❌\t[2](reports/002-acme-2026-10-02.md)\tsecond\t${PAREN}\n`,
+      ADDITION_LABELS + `2\t2026-10-02\tAcme\tEngineer\tEvaluated\t4.2/5\t❌\t[2](reports/002-acme-2026-10-02.md)\tsecond\t${PAREN}\n`,
     );
     const out = merge();
 

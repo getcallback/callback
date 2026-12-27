@@ -73,7 +73,7 @@ describe('set-status rejects a list of tracker numbers', () => {
   test('a space after the comma is the same list', () => {
     const sb = sandbox();
     try {
-      const result = spawn(sb, ['14, 78', 'Applied', '--dry-run']);
+      const result = spawn(sb, ['14, 78', 'Applied']);
       assert.equal(result.status, 1, result.stderr);
       assert.doesNotMatch(result.stderr, /company matching/);
       assert.match(result.stderr, /node engine\/set-status\.mjs --row 14 Applied/);
@@ -124,8 +124,8 @@ describe('set-status rejects a list of tracker numbers', () => {
     const sb = sandbox();
     try {
       // "Acme, Inc." is a company name. It matches the Acme row once the
-      // legal suffix is dropped, so the preview names that row.
-      const result = spawn(sb, ['Acme, Inc.', 'Applied', '--dry-run']);
+      // legal suffix is dropped, so the answer names that row.
+      const result = spawn(sb, ['Acme, Inc.', 'Applied']);
       assert.equal(result.status, 0, result.stderr);
       assert.doesNotMatch(result.stderr, /one command per/);
       assert.match(result.stdout, /#3 Acme/);
@@ -134,10 +134,10 @@ describe('set-status rejects a list of tracker numbers', () => {
     }
   });
 
-  test('one bare number still previews that row', () => {
+  test('one bare number still changes that row', () => {
     const sb = sandbox();
     try {
-      const result = spawn(sb, ['14', 'Applied', '--dry-run']);
+      const result = spawn(sb, ['14', 'Applied']);
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /#14/);
       assert.match(result.stdout, /Fernhollow Labs/);
@@ -170,10 +170,10 @@ describe('set-status rejects a list of tracker numbers', () => {
       assert.equal(listed.status, 1, listed.stderr);
       assert.match(listed.stderr, /node engine\/set-status\.mjs --row 14 Applied/);
       assert.match(listed.stderr, /node engine\/set-status\.mjs --row 78 Applied/);
-      const bare = spawn(sb, ['14', 'Applied', '--dry-run']);
+      const bare = spawn(sb, ['14', 'Applied']);
       assert.ok(exitedNonZero(bare), describeSpawn(bare, 'a bare 14 should have been refused'));
       assert.match(bare.stderr, /report ID/);
-      const explicit = spawn(sb, ['--row', '14', 'Applied', '--dry-run']);
+      const explicit = spawn(sb, ['--row', '14', 'Applied']);
       assert.equal(explicit.status, 0, explicit.stderr);
       assert.match(explicit.stdout, /Fernhollow Labs/);
     } finally {

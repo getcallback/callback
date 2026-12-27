@@ -49,19 +49,18 @@ test('a retry names the missing history and follow-up, and writes neither', (t) 
   assert.equal(json.changed, false);
   assert.equal(json.statusLogMissing, true);
   assert.equal(json.followupMissing, true);
-  assert.match(stderr, /--repair-status-log --on/);
-  assert.match(stderr, /--repair-followup/);
+  assert.match(stderr, /status log does not show that move and it has no follow-up/);
   assert.equal(sb.ledger(), '');
   assert.equal(sb.followups(), '');
 });
 
-test('the commands it names repair both, and the next retry is silent', (t) => {
+test('the steps it names write both, and the next retry is silent', (t) => {
   const sb = sandbox(t);
-  const { json } = sb.run('Applied', '--repair-status-log', '--on', '2026-06-02', '--repair-followup');
-  assert.equal(json.statusLogRepaired, true);
-  assert.equal(json.followupSeeded?.seeded, true);
-  assert.equal(sb.ledger(), '1\t2026-06-02\t-\tApplied\tcorrection\t\n');
-  assert.match(sb.followups(), /next #1 /);
+  assert.match(sb.run('Applied').stderr, /to Evaluated and then to Applied, both with --on/);
+  sb.run('Evaluated', '--on', '2026-06-02');
+  assert.equal(sb.run('Applied', '--on', '2026-06-02').json.followupSeeded?.seeded, true);
+  assert.match(sb.ledger(), /^1\t2026-06-02\tEvaluated\tApplied\tset-status\t$/m);
+  assert.match(sb.followups(), /next #1 2026-06-09 /);
   const again = sb.run('Applied');
   assert.equal(again.json.statusLogMissing, undefined);
   assert.equal(again.json.followupMissing, undefined);
@@ -72,21 +71,8 @@ test('only the follow-up is named when the history was written', (t) => {
   const { json, stderr } = sandbox(t, { ledger: LEDGER_ROW }).run('Applied');
   assert.equal(json.statusLogMissing, undefined);
   assert.equal(json.followupMissing, true);
-  assert.doesNotMatch(stderr, /--repair-status-log/);
-  // The logged day is filled in, so the command works as printed.
-  assert.match(stderr, /--repair-followup --on 2026-06-02$/m);
-});
-
-test('the follow-up command counts from the application, not the evaluation', (t) => {
-  const sb = sandbox(t, { ledger: '1\t2026-06-20\tEvaluated\tApplied\tset-status\t\n' });
-  const printed = sb.run('Applied').stderr.match(/set-status\.mjs --row 1 (.*)$/m)[1];
-  assert.equal(sb.run(...printed.split(' ')).json.followupSeeded?.nextDate, '2026-06-27');
-});
-
-test('a repair that lacks the date it needs says so', (t) => {
-  const { json, stderr } = sandbox(t, { followups: PIN }).run('Applied', '--repair-status-log');
-  assert.equal(json.statusLogRepair.reason, 'no-history');
-  assert.match(stderr, /--repair-status-log --on YYYY-MM-DD/);
+  assert.match(stderr, /it has no follow-up/);
+  assert.doesNotMatch(stderr, /status log/);
 });
 
 test('a hand-written ledger spelling counts as Applied', (t) => {
@@ -94,45 +80,15 @@ test('a hand-written ledger spelling counts as Applied', (t) => {
   assert.equal(sandbox(t, { ledger, followups: PIN }).run('Applied').stderr, '');
 });
 
-test('a day is filled in only when the records agree on it', (t) => {
-  const ledger = LEDGER_ROW.replace('2026-06-02', '2026-06-20');
-  const day = (options, ...args) => sandbox(t, { ledger, ...options }).run('Applied', ...args)
-    .stderr.match(/--repair-followup --on (.*)$/m)?.[1];
-  const notes = 'Applied 2026-06-05';
-  assert.equal(day({}), '2026-06-20');
-  assert.equal(day({ ledger: '', notes }), '2026-06-05');
-  assert.equal(day({ notes: 'Applied 2026-06-20' }), '2026-06-20');
-  assert.equal(day({ notes: 'Applied 2026-02-31' }), '2026-06-20');
-  assert.equal(day({ notes }, '--on', '2026-06-03'), '2026-06-03');
-  // The log holds either the --on of the killed run or the day of the edit.
-  assert.match(day({ notes }), /^YYYY-MM-DD .*2026-06-05.*2026-06-20/);
-});
-
-test('the history command does not take its day from the notes', (t) => {
-  // They may still hold the day of an earlier application.
-  const line = (...args) => sandbox(t, { notes: 'Applied 2026-06-05', followups: PIN }).run('Applied', ...args).stderr;
-  assert.match(line(), /--repair-status-log --on YYYY-MM-DD/);
-  assert.match(line('--on', '2026-06-10'), /--repair-status-log --on 2026-06-10$/m);
-});
-
 test('nothing is claimed about a row whose number another row shares', (t) => {
   // The history and follow-up below could belong to either row, and so could
-  // their absence. No command is printed: the repairs go by number too.
+  // their absence.
   const other = '| 1 | 2026-06-01 | Globex | Analyst | 4.0/5 | Evaluated | ❌ | — | — |\n';
   for (const written of [{}, { ledger: LEDGER_ROW, followups: PIN }]) {
     const { json, stderr } = sandbox(t, { extraRow: other, ...written }).run('Applied', '--role', 'Engineer');
     assert.equal(json.statusLogMissing, undefined);
     assert.equal(json.followupMissing, undefined);
     assert.match(stderr, /Several rows are #1, .* not checked/);
-    assert.doesNotMatch(stderr, /--repair-/);
-  }
-  // An explicit repair writes nothing either: --undo would read the entry back
-  // as the history of whichever row it is asked about.
-  for (const ledger of ['', `${LEDGER_ROW}1\t2026-06-03\tApplied\tEvaluated\tset-status\t\n`]) {
-    const sb = sandbox(t, { extraRow: other, ledger });
-    const { json } = sb.run('Applied', '--role', 'Engineer', '--repair-status-log', '--on', '2026-06-10');
-    assert.equal(json.statusLogRepair.reason, 'shared-number');
-    assert.equal(sb.ledger(), ledger);
   }
 });
 
@@ -147,10 +103,6 @@ test('a history that ends elsewhere does not count as the move into Applied', (t
   const ledger = `${LEDGER_ROW}1\t2026-06-03\tApplied\tEvaluated\tset-status\t\n`;
   const sb = sandbox(t, { ledger, followups: PIN });
   assert.equal(sb.run('Applied').json.statusLogMissing, true);
-  // The repair is a second move into Applied. The first keeps its own date.
-  sb.run('Applied', '--repair-status-log', '--on', '2026-06-10');
-  assert.equal(sb.ledger(), `${ledger}1\t2026-06-10\tEvaluated\tApplied\tset-status\t\n`);
-  assert.equal(sb.run('Applied').stderr, '');
 });
 
 test('nothing is said about follow-ups when they are turned off', (t) => {
@@ -158,10 +110,9 @@ test('nothing is said about follow-ups when they are turned off', (t) => {
   assert.equal(json.followupMissing, undefined);
 });
 
-test('an ordinary edit, another state and a dry run stay silent', (t) => {
+test('an ordinary edit and another state stay silent', (t) => {
   assert.equal(sandbox(t).run('Applied', '--note', 'sent by email').stderr, '');
   assert.equal(sandbox(t, { status: 'Rejected' }).run('Rejected').stderr, '');
-  assert.equal(sandbox(t).run('Applied', '--dry-run').stderr, '');
 });
 
 test('a retry that repeats a note the killed run already saved still reports', (t) => {

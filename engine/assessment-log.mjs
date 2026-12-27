@@ -21,7 +21,7 @@
  * Rows from before this change have 8 or fewer cells and parse as skills-test.
  * The log stays append-only: recording a submission appends a second row for the
  * same company+report#+subject (`submit`), and the newest non-empty value wins
- * when `open` folds the rows. Nothing is ever submitted by this tool.
+ * when the rows are folded. Nothing is ever submitted by this tool.
  *
  * Future work (out of scope here): fold per-vendor staleness rates into
  * analyze-patterns.mjs the way ATS channel yield is analyzed today.
@@ -35,9 +35,7 @@
  *        [--submitted-at <ISO>] [--proof "<text or path>"]
  *      node engine/assessment-log.mjs submit --company <name> --subject <topic> \
  *        [--report <num>] --submitted-at <ISO> [--proof "<text or path>"]
- *      node engine/assessment-log.mjs open [--tz <IANA zone>] [--json]
  *      node engine/assessment-log.mjs             (JSON)
- *      node engine/assessment-log.mjs --summary   (human-readable)
  */
 
 import { readFileSync, existsSync, appendFileSync, mkdirSync } from 'fs';
@@ -46,16 +44,13 @@ import { getCallbackRoot, getProfilePath } from './path-resolver.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
-import { flagValue, hasFlag } from './lib/cli-flags.mjs';
 
 const CALLBACK = getCallbackRoot();
 const LOG_PATH = join(CALLBACK, 'data/assessments.tsv');
 
-const KNOWN_FLAGS = ['--summary', '--help', '-h'];
+const KNOWN_FLAGS = ['--help', '-h'];
 const ADD_VALUE_FLAGS = ['--company', '--report', '--platform', '--subject', '--threshold', '--score', '--stale',
   '--kind', '--deadline', '--deliverable', '--requirements-url', '--submitted-at', '--proof'];
-const OPEN_VALUE_FLAGS = ['--tz'];
-const OPEN_FLAGS = ['--json'];
 const KINDS = ['skills-test', 'take-home'];
 const DELIVERABLES = ['video', 'file', 'link'];
 const WARN_HOURS = 48;
@@ -64,9 +59,7 @@ const USAGE = `Usage:
   node engine/assessment-log.mjs add --company <name> [--report <num>] --platform <vendor> --subject <topic> [--threshold <pct>] [--score <pct>] [--stale "<note>"]
   node engine/assessment-log.mjs add --kind take-home --company <name> --platform <channel> --subject <topic> --deadline <ISO with offset> [--deliverable video|file|link] [--requirements-url <url>] [--submitted-at <ISO>] [--proof "<text|path>"]
   node engine/assessment-log.mjs submit --company <name> --subject <topic> [--report <num>] --submitted-at <ISO> [--proof "<text|path>"]   # records a submission you already made; submits nothing
-  node engine/assessment-log.mjs open [--tz <IANA zone>] [--json]   # open take-homes by deadline, converted to your timezone
   node engine/assessment-log.mjs                         # print the assessment log as JSON
-  node engine/assessment-log.mjs --summary               # print a human-readable summary
   node engine/assessment-log.mjs --help                  # print this usage block and exit (-h is an alias)`;
 
 const HEADER_COMMENT = [
@@ -127,7 +120,7 @@ export function summarize(rows, malformed = []) {
   let staleFlagged = 0;
   for (const r of rows) {
     // Take-home assignments have no threshold/score; counting them would pad
-    // every platform's "unknown outcome" tally. They are read via `open`.
+    // every platform's "unknown outcome" tally. openTakeHomes reads them.
     if (r.kind === 'take-home') continue;
     byPlatform[r.platform] ??= { count: 0, staleFlagged: 0, passed: 0, failed: 0, unknownOutcome: 0 };
     const agg = byPlatform[r.platform];
@@ -313,19 +306,6 @@ export function openTakeHomes(rows, { tz, now = new Date() }) {
   });
 }
 
-function printOpen(open, tz, source) {
-  console.log(`\nOPEN TAKE-HOME ASSIGNMENTS — deadlines shown in ${tz} (${source})\n`);
-  if (!open.length) { console.log('  None open.\n'); return; }
-  for (const a of open) {
-    const mark = a.overdue ? 'OVERDUE' : a.warn ? `DUE IN ${Math.floor(a.hoursLeft)}h` : '       ';
-    const ref = a.reportNum ? ` (#${a.reportNum})` : '';
-    const how = a.deliverable ? ` [${a.deliverable}]` : '';
-    console.log(`  ${a.overdue || a.warn ? '⚠' : ' '} ${a.deadlineLocal ?? 'no deadline'}  ${a.company}${ref} — ${a.subject}${how}  ${mark}`.trimEnd());
-    if (a.requirementsUrl) console.log(`      requirements: ${a.requirementsUrl}`);
-  }
-  console.log('');
-}
-
 function addEntry(args, mode = 'add') {
   const fields = {};
   for (let i = 0; i < args.length; i++) {
@@ -392,68 +372,6 @@ function addEntry(args, mode = 'add') {
   console.log(JSON.stringify({ added: true, row: row.split('\t') }, null, 2));
 }
 
-// --- Output ---
-function printSummary(result) {
-  const { aggregates, quality, assessments } = result;
-  console.log('\nSKILLS ASSESSMENTS — per-application events\n');
-
-  if (!assessments.length) {
-    console.log('  No assessments logged yet.');
-    console.log('  Log one: node engine/assessment-log.mjs add --company <name> --platform <vendor> --subject <topic>');
-  } else {
-    console.log('  Events:');
-    for (const a of assessments) {
-      if (a.kind === 'take-home') {
-        console.log(`  ${a.date} ${a.company}${a.reportNum ? ` (#${a.reportNum})` : ''} — take-home: ${a.subject}${a.submittedAt ? ` (submitted ${a.submittedAt})` : ''}`);
-        continue;
-      }
-      const ref = a.reportNum ? ` (#${a.reportNum})` : '';
-      const outcome = a.threshold !== null && a.score !== null
-        ? `${a.score}% vs threshold ${a.threshold}% — ${a.score >= a.threshold ? 'passed' : 'failed'}`
-        : [a.score !== null ? `score ${a.score}%` : null, a.threshold !== null ? `threshold ${a.threshold}%` : null].filter(Boolean).join(', ') || 'no score/threshold reported';
-      console.log(`  ${a.date} ${a.company}${ref} — ${a.platform}: ${a.subject}`);
-      console.log(`      ${outcome}`);
-      if (a.staleNote) console.log(`      ⚠ stale: ${a.staleNote}`);
-    }
-    console.log('\n  By platform:');
-    for (const [platform, agg] of Object.entries(aggregates.byPlatform)) {
-      const stale = agg.staleFlagged ? `, ${agg.staleFlagged} stale-flagged` : '';
-      console.log(`  ${platform}: ${agg.count} event${agg.count === 1 ? '' : 's'} (${agg.passed} passed, ${agg.failed} failed, ${agg.unknownOutcome} unknown${stale})`);
-    }
-  }
-
-  console.log('\n  Data quality:');
-  console.log(`  stale-flagged (candidate-observed): ${quality.staleFlagged} of ${quality.total}`);
-  console.log(`  without score: ${quality.withoutScore}, without threshold: ${quality.withoutThreshold}`);
-  if (quality.malformedLines.length) {
-    console.log(`  ⚠ ${quality.malformedLines.length} malformed line${quality.malformedLines.length === 1 ? '' : 's'} skipped (need date, company, platform, subject):`);
-    for (const m of quality.malformedLines) console.log(`      "${m.line}"`);
-  } else {
-    console.log('  malformed lines: none');
-  }
-  console.log('');
-}
-
-function openCommand(args) {
-  let zone;
-  try {
-    // flagValue/hasFlag read `--tz=Zone` as well as `--tz Zone`; indexOf()
-    // cannot see the `=` form at all.
-    const tz = flagValue(args, '--tz');
-    if (hasFlag(args, '--tz') && (tz === undefined || tz === '' || tz.startsWith('--'))) {
-      throw new Error('--tz requires an IANA timezone (e.g. America/Toronto)');
-    }
-    zone = resolveTimeZone(tz);
-  } catch (e) {
-    console.error(`assessment-log: ${e.message}`);
-    process.exit(1);
-  }
-  const content = existsSync(LOG_PATH) ? readFileSync(LOG_PATH, 'utf-8') : '';
-  const open = openTakeHomes(parseAssessments(content).rows, { tz: zone.tz });
-  if (args.includes('--json')) console.log(JSON.stringify({ timeZone: zone.tz, timeZoneSource: zone.source, open }, null, 2));
-  else printOpen(open, zone.tz, zone.source);
-}
-
 function main() {
   const args = process.argv.slice(2);
 
@@ -465,7 +383,7 @@ function main() {
   // Values passed to the add subcommand remain positional data even when they
   // start with a dash (for example an explicitly unknown "-" percentage).
   // Only a leading-dash argument outside those value slots is a CLI flag.
-  const valueFlags = args[0] === 'add' || args[0] === 'submit' ? ADD_VALUE_FLAGS : args[0] === 'open' ? OPEN_VALUE_FLAGS : [];
+  const valueFlags = args[0] === 'add' || args[0] === 'submit' ? ADD_VALUE_FLAGS : [];
   const consumedValueIndices = new Set();
   if (valueFlags.length) {
     args.forEach((arg, index) => {
@@ -475,9 +393,9 @@ function main() {
     });
   }
 
-  const validFlags = [...KNOWN_FLAGS, ...valueFlags, ...(args[0] === 'open' ? OPEN_FLAGS : [])];
+  const validFlags = [...KNOWN_FLAGS, ...valueFlags];
   // A `--flag=value` token names the part before '='; it is valid only for a
-  // value-taking flag (a boolean like --json with '=...' stays unknown), and it
+  // value-taking flag (a boolean like --help with '=...' stays unknown), and it
   // is self-contained so nothing marks the next index consumed. Same reading
   // engine/lib/cli-flags.mjs's validateFlags() gives.
   const unknownFlags = args.filter((arg, index) => {
@@ -492,17 +410,10 @@ function main() {
   }
 
   if (args[0] === 'add' || args[0] === 'submit') { addEntry(args.slice(1), args[0]); return; }
-  if (args[0] === 'open') { openCommand(args.slice(1)); return; }
 
   const content = existsSync(LOG_PATH) ? readFileSync(LOG_PATH, 'utf-8') : '';
   const { rows, malformed } = parseAssessments(content);
-  const result = summarize(rows, malformed);
-
-  if (args.includes('--summary')) {
-    printSummary(result);
-  } else {
-    console.log(JSON.stringify(result, null, 2));
-  }
+  console.log(JSON.stringify(summarize(rows, malformed), null, 2));
 }
 
 if (isMainModule(import.meta.url)) {

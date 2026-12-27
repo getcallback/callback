@@ -74,15 +74,10 @@ syncBuiltinESMExports();
   const other = '| 1 | 2026-01-08 | Fictional | Designer | 4/5 | Applied | — | — | other notes |';
   writeFileSync(tracker, initial + other + '\n');
   writeFileSync(journal, previous);
-  check('a duplicate tracker number requires a role and can then update only that role', () => {
+  check('a duplicate tracker number is refused and nothing is written', () => {
     const ambiguous = run();
     assert.equal(ambiguous.status, 3, describeSpawn(ambiguous));
     assert.equal(JSON.parse(ambiguous.stdout).code, 'ambiguous-match');
     assert.equal(readFileSync(tracker, 'utf8'), initial + other + '\n');
-    const result = run([], ['--role', 'Engineer']);
-    assert.equal(result.status, 0, describeSpawn(result));
-    const lines = readFileSync(tracker, 'utf8').split('\n');
-    assert.match(lines.find(line => line.includes('| Engineer |')), /\| Hired \|/);
-    assert.ok(lines.includes(other));
   });
 } finally { rmSync(root, { recursive: true, force: true, maxRetries: 10 }); }

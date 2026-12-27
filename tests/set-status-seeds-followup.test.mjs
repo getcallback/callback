@@ -135,24 +135,6 @@ test('re-running on an already-Applied row does not stack a second pin', () => {
   }
 });
 
-test('--dry-run previews the seed and writes nothing', () => {
-  // The row is deliberately NOT written on a dry run, so seedFollowup re-reads
-  // a row that is still Evaluated. Without forcing the preview it reports a
-  // failure for the one thing the real run is about to do — which is why the
-  // message matters here, not just the absence of a file.
-  const dir = sandbox();
-  try {
-    const r = setStatus(dir, ['--row', '7', 'Applied', '--dry-run']);
-    assert.equal(r.status, 0, describeSpawn(r));
-    assert.match(r.all, /Follow-up would be seeded/, `dry run did not preview the seed:\n${r.all}`);
-    assert.doesNotMatch(r.all, /follow-up seeding failed/, 'dry run reported a failure');
-    assert.ok(!existsSync(followups(dir)), 'dry run wrote a follow-ups file');
-    assert.match(readFileSync(join(dir, 'data', 'applications.md'), 'utf-8'), /Evaluated/, 'dry run wrote the tracker');
-  } finally {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
-  }
-});
-
 test('a transition to any other status seeds nothing', () => {
   const dir = sandbox();
   try {
@@ -332,42 +314,20 @@ test('a first change from Evaluated to Applied still uses today', () => {
   }
 });
 
-test('a repair skips status text that was copied into Notes', () => {
+test('status text that moves into Notes does not set the day of the follow-up', () => {
   const dated = northwind('Applied 2026-01-02 via referral', 'Applied 2026-09-20');
   const fromNotes = northwind('Evaluated', 'Applied 2026-09-20');
   const fromCell = northwind('Evaluated');
   try {
     const first = jsonOf(setStatus(dated, ['--row', '7', 'Applied', '--json']));
     assert.equal(first.followupSeeded?.seeded, true, JSON.stringify(first.followupSeeded));
-    rmSync(followups(dated), { force: true });
-    const repair = jsonOf(setStatus(dated, ['--row', '7', 'Applied', '--repair-followup', '--json']));
     const noted = jsonOf(setStatus(fromNotes, ['--row', '7', 'Applied', '--json']));
     const january = jsonOf(setStatus(fromCell, ['--row', '7', 'Applied', '--on', '2026-01-02', '--json']));
-    assert.equal(repair.followupSeeded?.seeded, true, JSON.stringify(repair.followupSeeded));
     assert.equal(pinDate(dated), noted.followupSeeded.nextDate);
     assert.notEqual(pinDate(dated), january.followupSeeded.nextDate);
     assert.match(rowLine(dated), /Applied 2026-01-02 via referral/);
   } finally {
     for (const dir of [dated, fromNotes, fromCell]) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
-  }
-});
-
-test('a repair of an older copied line still prefers the later notes date', () => {
-  const dated = northwind('Applied', 'Applied 2026-01-02 via referral; Applied 2026-09-20');
-  const fromNotes = northwind('Evaluated', 'Applied 2026-09-20');
-  const authoredFirst = northwind('Applied', 'Applied 2026-01-02 via referral; Applied 2026-09-20');
-  const january = northwind('Evaluated');
-  try {
-    writeFileSync(join(dated, 'data', 'status-log.tsv'), '7\t2026-11-01\tApplied\tApplied\tset-status\t\n');
-    writeFileSync(join(authoredFirst, 'data', 'status-log.tsv'), '7\t2026-11-01\tEvaluated\tApplied\tset-status\t\n');
-    const repair = jsonOf(setStatus(dated, ['--row', '7', 'Applied', '--repair-followup', '--json']));
-    const noted = jsonOf(setStatus(fromNotes, ['--row', '7', 'Applied', '--json']));
-    const kept = jsonOf(setStatus(authoredFirst, ['--row', '7', 'Applied', '--repair-followup', '--json']));
-    const fromCell = jsonOf(setStatus(january, ['--row', '7', 'Applied', '--on', '2026-01-02', '--json']));
-    assert.equal(repair.followupSeeded.nextDate, noted.followupSeeded.nextDate);
-    assert.equal(kept.followupSeeded.nextDate, fromCell.followupSeeded.nextDate);
-  } finally {
-    for (const dir of [dated, fromNotes, authoredFirst, january]) rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
   }
 });
 
@@ -384,29 +344,5 @@ test('--on wins over the day already on an Applied cell', () => {
   } finally {
     rmSync(dated, { recursive: true, force: true, maxRetries: 10 });
     rmSync(explicit, { recursive: true, force: true, maxRetries: 10 });
-  }
-});
-
-test('--dry-run does not promise a pin the real run would refuse', () => {
-  // The preview has to relax the Applied-status guard, because on a dry run the
-  // row was deliberately not written and is still Evaluated. What it must NOT
-  // relax is idempotency: a row that already carries a pin gets `already-seeded`
-  // from a real run, so a preview claiming a fresh pin is a preview of something
-  // that will not happen.
-  const dir = sandbox();
-  try {
-    setStatus(dir, ['--row', '7', 'Applied']);      // a pin now exists
-    setStatus(dir, ['--row', '7', 'Interview']);    // so the next Applied is a real transition again
-
-    const dry = jsonOf(setStatus(dir, ['--row', '7', 'Applied', '--dry-run', '--json']));
-    assert.equal(dry.followupSeeded?.seeded, false, 'the preview promised a pin on a row that already has one');
-    assert.equal(dry.followupSeeded?.reason, 'already-seeded');
-
-    const real = jsonOf(setStatus(dir, ['--row', '7', 'Applied', '--json']));
-    assert.equal(real.followupSeeded?.seeded, false, 'the real run seeded a duplicate');
-    assert.equal(real.followupSeeded?.reason, dry.followupSeeded?.reason, 'the preview and the real run disagree');
-    assert.equal(pinsFor(dir, 7), 1, 'a duplicate pin was written');
-  } finally {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
   }
 });

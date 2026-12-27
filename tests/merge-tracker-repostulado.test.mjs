@@ -1,7 +1,7 @@
 // tests/merge-tracker-repostulado.test.mjs — merge-tracker's addition status
 // check read `Repostulado` (Spanish: re-applied) as a repost marker and
 // recorded Discarded. A real repost marker still maps to Discarded.
-import { pass, fail } from './helpers.mjs';
+import { ADDITION_LABELS, pass, fail } from './helpers.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,17 +18,14 @@ function merge(status) {
     const adds = join(work, 'adds');
     mkdirSync(adds);
     writeFileSync(tracker, HEADER);
-    writeFileSync(join(adds, '1-acme.tsv'), `1\t2026-09-09\tAcme Health\tPlatform Engineer\t${status}\t4.1/5\t❌\t[1](reports/1-acme.md)\t\n`);
+    writeFileSync(join(adds, '1-acme.tsv'), ADDITION_LABELS + `1\t2026-09-09\tAcme Health\tPlatform Engineer\t${status}\t4.1/5\t❌\t[1](reports/1-acme.md)\t\n`);
     try {
-      execFileSync(process.execPath, [join(ROOT, 'engine/merge-tracker.mjs'), '--allow-headerless'], {
+      execFileSync(process.execPath, [join(ROOT, 'engine/merge-tracker.mjs')], {
         stdio: 'pipe',
         env: {
           ...process.env,
           CALLBACK_TRACKER: tracker,
           CALLBACK_ADDITIONS: adds,
-          // Isolate from the checkout's batch history: a failed report #1 there
-          // would make the batch-state guard refuse this fixture.
-          CALLBACK_BATCH_STATE: join(work, 'batch-state.tsv'),
           CALLBACK_PDF_INDEX: '',
         },
       });

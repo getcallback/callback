@@ -32,11 +32,8 @@ function addTsv(root, report) {
 }
 function run(root, args = [], envExtra = { CALLBACK_ROOT: root }) {
   const env = { ...process.env, ...envExtra };
-  for (const k of ['CALLBACK_DATA_DIR', 'CALLBACK_TRACKER', 'CALLBACK_ADDITIONS', 'CALLBACK_BATCH_STATE', 'CALLBACK_PDF_INDEX']) delete env[k];
+  for (const k of ['CALLBACK_DATA_DIR', 'CALLBACK_TRACKER', 'CALLBACK_ADDITIONS', 'CALLBACK_PDF_INDEX']) delete env[k];
   if (!('CALLBACK_ROOT' in envExtra)) delete env.CALLBACK_ROOT;
-  // The default batch-state.tsv is the checkout's, so a developer's own batch
-  // history could decide whether a fixture row merges. Name the fixture's.
-  env.CALLBACK_BATCH_STATE = join(root, 'batch', 'batch-state.tsv');
   const r = spawnSync(process.execPath, [join(CODE_ROOT, 'engine/merge-tracker.mjs'), ...args], { cwd: CODE_ROOT, env, encoding: 'utf-8', timeout: 30_000 });
   assert.equal(r.error, undefined);
   return { status: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };

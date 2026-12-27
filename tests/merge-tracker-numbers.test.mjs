@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { pass, fail, run, rmSync, ROOT, NODE } from './helpers.mjs';
+import { ADDITION_LABELS, pass, fail, run, rmSync, ROOT, NODE } from './helpers.mjs';
 
 // The report-number dedup check was not company-guarded: a TSV for NewCo
 // with report [1] would find the existing tracker row [1] for OtherCo and
@@ -28,9 +28,9 @@ try {
 
     // NewCo TSV also carries report number [1] — cross-company collision
     writeFileSync(join(col912Additions, '001-newco.tsv'),
-      '1\t2026-01-05\tNewCo\tNew Role\tEvaluated\t2.7/5\t❌\t[1](reports/001-newco-2026-01-05.md)\tcollision\n');
+      ADDITION_LABELS + '1\t2026-01-05\tNewCo\tNew Role\tEvaluated\t2.7/5\t❌\t[1](reports/001-newco-2026-01-05.md)\tcollision\n');
 
-    const col912Result = run(NODE, ['engine/merge-tracker.mjs', '--allow-headerless'], {
+    const col912Result = run(NODE, ['engine/merge-tracker.mjs'], {
       env: { ...process.env, CALLBACK_TRACKER: col912Tracker, CALLBACK_ADDITIONS: col912Additions },
     });
     if (col912Result === null) {
@@ -99,9 +99,9 @@ try {
     // "ahead" of the naive maxNum(0) computed from the hidden row, but already
     // used.
     writeFileSync(join(staleNumAdditions, '001-newco.tsv'),
-      '9\t2026-01-10\tNewCo\tFresh Role\tEvaluated\t2.9/5\t❌\t—\tstale number\n');
+      ADDITION_LABELS + '9\t2026-01-10\tNewCo\tFresh Role\tEvaluated\t2.9/5\t❌\t—\tstale number\n');
 
-    const staleNumResult = run(NODE, ['engine/merge-tracker.mjs', '--allow-headerless'], {
+    const staleNumResult = run(NODE, ['engine/merge-tracker.mjs'], {
       env: { ...process.env, CALLBACK_TRACKER: staleNumTracker, CALLBACK_ADDITIONS: staleNumAdditions },
     });
     if (staleNumResult === null) {
@@ -161,8 +161,8 @@ try {
       '| 10 | 2026-01-10 | LaterCo | Engineer | 4.0/5 | Evaluated | ❌ | — | finished first |\n');
 
     writeFileSync(join(reservedAdditions, '005-early.tsv'),
-      '5\t2026-01-05\tEarlyCo\tEngineer\tEvaluated\t4.1/5\t❌\t[5](reports/005-early-2026-01-05.md)\treserved first\n');
-    const preserveResult = run(NODE, ['engine/merge-tracker.mjs', '--allow-headerless'], {
+      ADDITION_LABELS + '5\t2026-01-05\tEarlyCo\tEngineer\tEvaluated\t4.1/5\t❌\t[5](reports/005-early-2026-01-05.md)\treserved first\n');
+    const preserveResult = run(NODE, ['engine/merge-tracker.mjs'], {
       env: { ...process.env, CALLBACK_TRACKER: reservedTracker, CALLBACK_ADDITIONS: reservedAdditions },
     });
     const afterPreserve = readFileSync(reservedTracker, 'utf-8');
@@ -173,8 +173,8 @@ try {
     }
 
     writeFileSync(join(reservedAdditions, '005-collision.tsv'),
-      '5\t2026-01-11\tCollisionCo\tAnalyst\tEvaluated\t3.8/5\t❌\t—\tstale reservation\n');
-    const collisionResult = spawnSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs'), '--allow-headerless'], {
+      ADDITION_LABELS + '5\t2026-01-11\tCollisionCo\tAnalyst\tEvaluated\t3.8/5\t❌\t—\tstale reservation\n');
+    const collisionResult = spawnSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs')], {
       cwd: ROOT,
       encoding: 'utf-8',
       env: { ...process.env, CALLBACK_TRACKER: reservedTracker, CALLBACK_ADDITIONS: reservedAdditions },

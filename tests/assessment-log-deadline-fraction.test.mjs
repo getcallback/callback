@@ -130,9 +130,7 @@ for (const deadline of [...legacyDeadlines, '2026-11-27T12:30Z', '2026-11-27T12:
       assert.equal(rows[1].deliverable, 'file');
       assert.equal(rows[1].requirementsUrl, 'https://example.com/requirements');
       assert.equal(JSON.parse(result.stdout).row[9], deadline ?? '-');
-      const open = cli('open', '--tz', 'UTC', '--json');
-      assert.equal(open.status, 0, describeSpawn(open, 'expected open success'));
-      assert.deepEqual(JSON.parse(open.stdout).open, []);
+      assert.deepEqual(openTakeHomes(rows, { tz: 'UTC' }), []);
     });
   });
 }

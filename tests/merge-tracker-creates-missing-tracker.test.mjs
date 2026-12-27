@@ -5,7 +5,7 @@
 // while the Pipeline tab stayed empty. A merge with pending additions now
 // creates the tracker at the canonical write path (AGENTS.md: first-run
 // creation targets {DATA_ROOT}/data/applications.md) and merges into it.
-import { pass, fail, isolatedBatchStatePath } from './helpers.mjs';
+import { pass, fail } from './helpers.mjs';
 import { describeSpawn } from './helpers/describe-spawn.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } from 'node:fs';
@@ -38,7 +38,6 @@ function merge(env, { args = [], trackerOverride } = {}) {
     ...process.env,
     CALLBACK_ROOT: env.base,
     CALLBACK_ADDITIONS: env.addDir,
-    CALLBACK_BATCH_STATE: isolatedBatchStatePath(env.addDir),
     CALLBACK_FOLLOWUPS: '',
     CALLBACK_REPORTS_DIR: '',
     CALLBACK_PDF_INDEX: '',

@@ -172,21 +172,3 @@ export function resolveTrackerPathForWrite(root) {
   }
   return join(root, 'data/applications.md');
 }
-
-
-/**
- * Every batch/batch-state.tsv to take report numbers from. An older version kept
- * the file in the checkout, wherever the data root is. A data root can hold a copy
- * of its own, and the failed rows in it still name reports that must not be
- * merged or handed out again. The runner never copies them into the checkout's
- * file, so both are read: preferring the checkout's once it existed dropped
- * them. In the default layout the two are one file.
- *
- * @param {string} rootDir The Callback data root directory
- * @returns {string[]} Absolute paths, the checkout's first; a reader skips one that does not exist
- */
-export function resolveBatchStatePaths(rootDir) {
-  const checkout = join(CODE_ROOT, 'batch', 'batch-state.tsv');
-  const dataRoot = resolve(rootDir, 'batch', 'batch-state.tsv');
-  return dataRoot === checkout ? [checkout] : [checkout, dataRoot];
-}

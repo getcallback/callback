@@ -14,7 +14,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isolatedBatchStatePath } from './helpers.mjs';
+import { ADDITION_LABELS } from './helpers.mjs';
 
 const MERGE = join(dirname(fileURLToPath(import.meta.url)), '..', 'engine/merge-tracker.mjs');
 const HEADER = '| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |';
@@ -39,17 +39,16 @@ function merge(env, { num, report = num, role = ROLE, notes }) {
   const reportFile = `${report}-fixture-labs-2026-11-21.md`;
   writeFileSync(join(env.base, 'reports', reportFile), `# Fixture Labs\n\n**URL:** (pasted)\n`);
   writeFileSync(join(env.additions, `${num}-fixture-labs.tsv`),
-    [String(num), '2026-11-21', 'Fixture Labs', role, 'Evaluated', '4.2/5', '❌', `[${report}](reports/${reportFile})`, notes, ''].join('\t'));
+    ADDITION_LABELS + [String(num), '2026-11-21', 'Fixture Labs', role, 'Evaluated', '4.2/5', '❌', `[${report}](reports/${reportFile})`, notes, ''].join('\t'));
   const childEnv = {
     ...process.env,
     CALLBACK_ROOT: env.base,
     CALLBACK_TRACKER: env.tracker,
     CALLBACK_ADDITIONS: env.additions,
-    CALLBACK_BATCH_STATE: isolatedBatchStatePath(env.additions),
   };
   delete childEnv.CALLBACK_DATA_DIR;
   delete childEnv.CALLBACK_CODE_ROOT;
-  execFileSync(process.execPath, [MERGE, '--allow-headerless'], { encoding: 'utf-8', env: childEnv });
+  execFileSync(process.execPath, [MERGE], { encoding: 'utf-8', env: childEnv });
   return readFileSync(env.tracker, 'utf-8').split('\n')
     .filter((l) => l.startsWith('|') && !/^\|[\s|:-]+\|\s*$/.test(l) && !/^\|\s*#\s*\|/.test(l));
 }

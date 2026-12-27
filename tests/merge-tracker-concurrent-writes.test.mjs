@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { pass, fail, warn, rmSync, ROOT, NODE } from './helpers.mjs';
+import { ADDITION_LABELS, pass, fail, warn, rmSync, ROOT, NODE } from './helpers.mjs';
 
 // Report-number reservation is atomic now, but tracker merges are a
 // separate read/modify/write step. If two merge-tracker processes read the same
@@ -36,13 +36,12 @@ try {
       let readyMarked = false;
       const ready = new Promise(resolve => { markReady = resolve; });
       const result = new Promise(resolve => {
-        const child = spawn(NODE, ['engine/merge-tracker.mjs', '--allow-headerless'], {
+        const child = spawn(NODE, ['engine/merge-tracker.mjs'], {
           cwd: ROOT,
           env: {
             ...process.env,
             CALLBACK_TRACKER: join(mergeTmp, 'data', 'applications.md'),
             CALLBACK_ADDITIONS: additionsDir,
-            CALLBACK_BATCH_STATE: join(mergeTmp, 'batch-state.tsv'),
             CALLBACK_TRACKER_LOCK: join(mergeTmp, 'callback-merge-tracker-fixture.lock'),
             CALLBACK_MERGE_HOLD_MS: String(holdMs),
             CALLBACK_MERGE_READY_IPC: '1',
@@ -106,9 +105,9 @@ try {
       writeFileSync(join(mergeTmp, 'reports', '010-alpha-2026-01-07.md'), '# fixture\n');
       writeFileSync(join(mergeTmp, 'reports', '011-beta-2026-01-07.md'), '# fixture\n');
       writeFileSync(join(additionsA, '010-alpha.tsv'),
-        '10\t2026-01-07\tAlpha\tPlatform Engineer\tEvaluated\t4.1/5\t❌\t[10](reports/010-alpha-2026-01-07.md)\tfirst concurrent merge\n');
+        ADDITION_LABELS + '10\t2026-01-07\tAlpha\tPlatform Engineer\tEvaluated\t4.1/5\t❌\t[10](reports/010-alpha-2026-01-07.md)\tfirst concurrent merge\n');
       writeFileSync(join(additionsB, '011-beta.tsv'),
-        '11\t2026-01-07\tBeta\tData Engineer\tEvaluated\t4.2/5\t❌\t[11](reports/011-beta-2026-01-07.md)\tsecond concurrent merge\n');
+        ADDITION_LABELS + '11\t2026-01-07\tBeta\tData Engineer\tEvaluated\t4.2/5\t❌\t[11](reports/011-beta-2026-01-07.md)\tsecond concurrent merge\n');
 
       const first = spawnMerge(additionsA, 350);
       await waitForReady(first.ready, 10_000); // Widen to 10s

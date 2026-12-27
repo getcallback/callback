@@ -98,17 +98,6 @@ test('an existing claim on the same report does not block the status change (adv
   } finally { cleanup(dir, activityDir); }
 });
 
-test('--dry-run claims nothing', () => {
-  const dir = sandbox();
-  const activityDir = mkdtempSync(join(tmpdir(), 'session-activity-'));
-  try {
-    const r = jsonOf(setStatus(dir, ['--row', '7', 'Applied', '--dry-run', '--json'], { activityDir }));
-    assert.equal(r.dryRun, true);
-    const sentinels = readdirSync(activityDir).filter((f) => f.endsWith('.json'));
-    assert.deepEqual(sentinels, [], '--dry-run must never claim, so nothing is left to release either');
-  } finally { cleanup(dir, activityDir); }
-});
-
 test('a row with no report number falls back to a company+role key', () => {
   const dir = sandbox({ reportCell: '—' });
   const activityDir = mkdtempSync(join(tmpdir(), 'session-activity-'));

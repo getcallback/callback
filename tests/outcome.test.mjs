@@ -66,15 +66,18 @@ try {
     check('Non-existent row selector exits with code 2', err.status === 2);
   }
 
-  // Test 4: Dry-run mode
-  const dryRunOut = execFileSync(NODE, [OUTCOME_SCRIPT, '1', 'interview_progress', '--stage', 'Tech Screen', '--dry-run', '--json'], {
-    cwd: testDir,
-    env: { ...process.env, CALLBACK_TRACKER: join(testDir, 'data', 'applications.md') },
-    encoding: 'utf-8',
-  });
-  const dryRunJson = JSON.parse(dryRunOut);
-  check('Dry-run returns structured JSON', dryRunJson.dryRun === true && dryRunJson.num === 1);
-  check('Dry-run does not create outcome directory', !existsSync(dryRunJson.outcomeDir));
+  // Test 4: Only a row number names the row
+  try {
+    execFileSync(NODE, [OUTCOME_SCRIPT, 'Acme Corp', 'rejected'], {
+      cwd: testDir,
+      env: { ...process.env, CALLBACK_TRACKER: join(testDir, 'data', 'applications.md') },
+      encoding: 'utf-8',
+      stdio: 'pipe',
+    });
+    fail('A company name should be refused');
+  } catch (err) {
+    check('A company name is refused and nothing is written', err.status === 1 && /not a row number/.test(err.stderr) && !existsSync(join(testDir, 'data', 'outcomes')));
+  }
 
   // Test 5: Real execution for interview_progress
   const outcome1Out = execFileSync(NODE, [
@@ -107,7 +110,7 @@ try {
   // Test 6: Append-only and idempotency with second outcome entry
   const outcome2Out = execFileSync(NODE, [
     OUTCOME_SCRIPT,
-    'Acme',
+    '1',
     'offer_received',
     '--stage', 'Final Offer',
     '--feedback', 'Received formal offer letter with comp package.',

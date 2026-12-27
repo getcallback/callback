@@ -3,7 +3,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { pass, fail, run, rmSync, ROOT, NODE } from './helpers.mjs';
+import { ADDITION_LABELS, pass, fail, run, rmSync, ROOT, NODE } from './helpers.mjs';
 
 // buildRow used to emit rows from a hardcoded column list (num/date/company/
 // [via]/role/[location]/score/status/pdf/report/notes/[url]), ignoring the
@@ -32,10 +32,10 @@ try {
       writeFileSync(join(widthTmp, 'reports', `${n}.md`), '# fixture\n');
     }
     writeFileSync(join(additionsDir, '003-acme.tsv'),
-      '3\t2026-01-05\tAcme\tData Engineer\tEvaluated\t4.6/5\t❌\t[3](reports/003-acme-2026-01-05.md)\tnew eval\n');
+      ADDITION_LABELS + '3\t2026-01-05\tAcme\tData Engineer\tEvaluated\t4.6/5\t❌\t[3](reports/003-acme-2026-01-05.md)\tnew eval\n');
 
     const widthEnv = { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additionsDir };
-    const widthResult = run(NODE, ['engine/merge-tracker.mjs', '--allow-headerless'], { env: widthEnv });
+    const widthResult = run(NODE, ['engine/merge-tracker.mjs'], { env: widthEnv });
     if (widthResult === null) {
       fail('merge-tracker.mjs crashed on a 10-column custom-header tracker');
     } else {
@@ -75,8 +75,8 @@ try {
       // it just wrote (extractReportNum falls back to the Notes-embedded link),
       // not append a duplicate.
       writeFileSync(join(additionsDir, '003-acme-reeval.tsv'),
-        '3\t2026-01-06\tAcme\tData Engineer\tEvaluated\t4.8/5\t❌\t[3](reports/003-acme-2026-01-05.md)\tre-eval\n');
-      const rerun = run(NODE, ['engine/merge-tracker.mjs', '--allow-headerless'], { env: widthEnv });
+        ADDITION_LABELS + '3\t2026-01-06\tAcme\tData Engineer\tEvaluated\t4.8/5\t❌\t[3](reports/003-acme-2026-01-05.md)\tre-eval\n');
+      const rerun = run(NODE, ['engine/merge-tracker.mjs'], { env: widthEnv });
       if (rerun === null) {
         fail('merge-tracker.mjs crashed on re-evaluation against a Notes-embedded report link');
       } else {
@@ -94,8 +94,8 @@ try {
       // Without seeding from the row's current cells, the '—' fill would
       // wipe both on every update.
       writeFileSync(join(additionsDir, '004-streamco.tsv'),
-        '4\t2026-01-07\tStreamCo\tPlatform Engineer\tEvaluated\t4.7/5\t❌\t[4](reports/004-acme-2026-01-06.md)\tre-eval of seeded row\n');
-      const preserveRun = run(NODE, ['engine/merge-tracker.mjs', '--allow-headerless'], { env: widthEnv });
+        ADDITION_LABELS + '4\t2026-01-07\tStreamCo\tPlatform Engineer\tEvaluated\t4.7/5\t❌\t[4](reports/004-acme-2026-01-06.md)\tre-eval of seeded row\n');
+      const preserveRun = run(NODE, ['engine/merge-tracker.mjs'], { env: widthEnv });
       if (preserveRun === null) {
         fail('merge-tracker.mjs crashed while updating a row with populated custom columns');
       } else {
@@ -121,12 +121,11 @@ try {
   fail(`merge-tracker custom header width tests crashed: ${e.message}`);
 }
 
-// Batch TSVs write (status, score); applications.md is (score, status). A
-// generator that swaps the two must not merge silently — the score column is
-// identified by content pattern, and an undecidable pair is skipped loudly.
-console.log('merge-tracker TSV column-order tolerance...');
+// A writer that swaps score and status must not merge silently: the cell under
+// "score" has to look like one, or the addition is skipped loudly.
+console.log('merge-tracker score cells...');
 try {
-  const { resolveScoreStatus, looksLikeScoreCell } = await import(pathToFileURL(join(ROOT, 'engine/tracker-parse.mjs')).href);
+  const { looksLikeScoreCell } = await import(pathToFileURL(join(ROOT, 'engine/tracker-parse.mjs')).href);
 
   // Unit: content-pattern discriminator
   if (looksLikeScoreCell('4.2/5') && looksLikeScoreCell('5/5') && looksLikeScoreCell('N/A') && looksLikeScoreCell('DUP') && looksLikeScoreCell('**3.5/5**')) {
@@ -140,20 +139,6 @@ try {
     fail('looksLikeScoreCell matched a non-score cell');
   }
 
-  const std = resolveScoreStatus('Evaluated', '4.2/5');
-  const swp = resolveScoreStatus('4.2/5', 'Evaluated');
-  if (std && std.score === '4.2/5' && std.status === 'Evaluated' &&
-      swp && swp.score === '4.2/5' && swp.status === 'Evaluated') {
-    pass('resolveScoreStatus maps both column orders to the same result');
-  } else {
-    fail(`resolveScoreStatus order handling: std=${JSON.stringify(std)} swp=${JSON.stringify(swp)}`);
-  }
-  if (resolveScoreStatus('Evaluated', 'Applied') === null && resolveScoreStatus('4.2/5', '5/5') === null) {
-    pass('resolveScoreStatus returns null when neither or both cells look like a score');
-  } else {
-    fail('resolveScoreStatus should be undecidable for two statuses or two scores');
-  }
-
   // Em dash / hyphen recognized as score-cell sentinels, matching the
   // tracker's own "no data" convention used in every other column, alongside
   // the pre-existing N/A / DUP sentinels — for backfilled no-score entries
@@ -163,23 +148,7 @@ try {
   } else {
     fail('looksLikeScoreCell rejected the em-dash/hyphen sentinels');
   }
-  const backfilled = resolveScoreStatus('—', 'Rejected');
-  const backfilledSwapped = resolveScoreStatus('Rejected', '—');
-  if (backfilled && backfilled.score === '—' && backfilled.status === 'Rejected' &&
-      backfilledSwapped && backfilledSwapped.score === '—' && backfilledSwapped.status === 'Rejected') {
-    pass('resolveScoreStatus resolves a backfilled em-dash score against a status in either order');
-  } else {
-    fail(`resolveScoreStatus backfilled em-dash handling: std=${JSON.stringify(backfilled)} swp=${JSON.stringify(backfilledSwapped)}`);
-  }
-  // The guard must still refuse truly ambiguous rows: two sentinel-like
-  // cells give no way to tell score from status.
-  if (resolveScoreStatus('—', '-') === null && resolveScoreStatus('—', 'N/A') === null) {
-    pass('resolveScoreStatus still refuses two sentinel-like cells as ambiguous (guard intact)');
-  } else {
-    fail('resolveScoreStatus should stay undecidable for two sentinel-like cells');
-  }
-
-  // End-to-end: a swapped-column TSV merges correctly; an undecidable one is skipped.
+  // End-to-end: swapped cells are skipped, a bold score merges.
   const colTmp = mkdtempSync(join(tmpdir(), 'callback-colorder-'));
   try {
     mkdirSync(join(colTmp, 'data'));
@@ -192,36 +161,25 @@ try {
       '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n' +
       '|---|------|---------|------|-------|--------|-----|--------|-------|\n' +
       '| 1 | 2026-01-04 | AnchorCo | Platform Engineer | 4.0/5 | Evaluated | ❌ | [1](../reports/001-anchorco-2026-01-04.md) | existing |\n');
-    for (const n of ['001-anchorco-2026-01-04', '002-swapco-2026-01-05', '003-ambigco-2026-01-05', '004-boldco-2026-01-05']) {
+    for (const n of ['001-anchorco-2026-01-04', '002-swapco-2026-01-05', '004-boldco-2026-01-05']) {
       writeFileSync(join(colTmp, 'reports', `${n}.md`), '# fixture\n');
     }
-    // Swapped order: score BEFORE status (4.6/5 then Evaluated).
+    // The labels say status, then score; the cells are the other way round.
     writeFileSync(join(additionsDir, '002-swapco.tsv'),
-      '2\t2026-01-05\tSwapCo\tData Engineer\t4.6/5\tEvaluated\t❌\t[2](reports/002-swapco-2026-01-05.md)\tswapped cols\n');
-    // Undecidable: two status-like cells, no score → must be skipped, not merged.
-    writeFileSync(join(additionsDir, '003-ambigco.tsv'),
-      '3\t2026-01-05\tAmbigCo\tAnalyst\tEvaluated\tApplied\t❌\t[3](reports/003-ambigco-2026-01-05.md)\tno score\n');
+      ADDITION_LABELS + '2\t2026-01-05\tSwapCo\tData Engineer\t4.6/5\tEvaluated\t❌\t[2](reports/002-swapco-2026-01-05.md)\tswapped cols\n');
     // Bold score cell → detected AND persisted write-canonical (unbolded).
     writeFileSync(join(additionsDir, '004-boldco.tsv'),
-      '4\t2026-01-05\tBoldCo\tSRE\tEvaluated\t**4.7/5**\t❌\t[4](reports/004-boldco-2026-01-05.md)\tbold score\n');
+      ADDITION_LABELS + '4\t2026-01-05\tBoldCo\tSRE\tEvaluated\t**4.7/5**\t❌\t[4](reports/004-boldco-2026-01-05.md)\tbold score\n');
 
-    const mergeResult = run(NODE, ['engine/merge-tracker.mjs', '--allow-headerless'], { env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additionsDir } });
+    const mergeResult = run(NODE, ['engine/merge-tracker.mjs'], { env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: additionsDir } });
     if (mergeResult === null) {
-      fail('merge-tracker.mjs crashed during column-order test');
+      fail('merge-tracker.mjs crashed during the score cell test');
     } else {
       const merged = readFileSync(tracker, 'utf-8');
-      const swapRow = merged.split('\n').find(l => l.includes('SwapCo')) || '';
-      // buildRow writes `| … | score | status | … |`, so the score must land in the
-      // score column and status in the status column despite the swapped input.
-      if (swapRow.includes('| 4.6/5 | Evaluated |')) {
-        pass('swapped-column TSV merges with score and status in the correct columns');
+      if (!merged.includes('SwapCo')) {
+        pass('swapped score and status are skipped, not merged');
       } else {
-        fail(`swapped TSV mis-merged: "${swapRow.trim()}"`);
-      }
-      if (!merged.includes('AmbigCo')) {
-        pass('undecidable score/status row is skipped, not merged (no silent swap)');
-      } else {
-        fail('undecidable row was merged instead of skipped');
+        fail('swapped score and status were merged');
       }
       const boldRow = merged.split('\n').find(l => l.includes('BoldCo')) || '';
       if (boldRow.includes('| 4.7/5 | Evaluated |') && !boldRow.includes('**')) {
@@ -280,13 +238,13 @@ try {
     // Re-evaluation of BOTH existing roles at a higher score. Correct behavior
     // is two in-place updates and zero new rows.
     writeFileSync(join(hAdditions, '002-acme-corp.tsv'),
-      '2\t2026-01-06\tAcme Corp\tDirector, Data Platform\tEvaluated\t4.8/5\t❌\t' +
+      ADDITION_LABELS + '2\t2026-01-06\tAcme Corp\tDirector, Data Platform\tEvaluated\t4.8/5\t❌\t' +
       '[2](reports/002-acme-corp-2026-01-05.md)\tre-evaluated after JD update\n');
     writeFileSync(join(hAdditions, '001-empresa-ejemplo.tsv'),
-      '1\t2026-01-06\tEmpresa Ejemplo\tData Lead\tEvaluated\t4.1/5\t❌\t' +
+      ADDITION_LABELS + '1\t2026-01-06\tEmpresa Ejemplo\tData Lead\tEvaluated\t4.1/5\t❌\t' +
       '[1](reports/001-empresa-ejemplo-2026-01-05.md)\tre-evaluated after JD update\n');
 
-    const hOut = run(NODE, ['engine/merge-tracker.mjs', '--allow-headerless'], {
+    const hOut = run(NODE, ['engine/merge-tracker.mjs'], {
       env: { ...process.env, CALLBACK_TRACKER: hTracker, CALLBACK_ADDITIONS: hAdditions },
     });
 

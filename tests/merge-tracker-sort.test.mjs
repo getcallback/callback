@@ -10,7 +10,7 @@
 // CLI integration, like tests/merge-tracker.test.mjs: importing
 // merge-tracker.mjs would run the merge at import time, so these drive the real
 // script through the CALLBACK_TRACKER / CALLBACK_ADDITIONS overrides.
-import { pass, fail, NODE, ROOT, rmSync, isolatedBatchStatePath } from './helpers.mjs';
+import { ADDITION_LABELS, pass, fail, NODE, ROOT, rmSync } from './helpers.mjs';
 import { join } from 'path';
 import { execFileSync } from 'child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'fs';
@@ -47,11 +47,11 @@ function runMerge(opts = {}) {
     }
     let output = '';
     try {
-      output = execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs'), '--allow-headerless', ...(opts.args ?? [])], {
+      output = execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs'), ...(opts.args ?? [])], {
         encoding: 'utf-8',
         timeout: 30000,
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: addsDir, CALLBACK_BATCH_STATE: isolatedBatchStatePath(addsDir) },
+        env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: addsDir },
       });
     } catch (e) {
       output = String(e.stdout ?? '') + String(e.stderr ?? '');
@@ -74,8 +74,8 @@ try {
   const merged = runMerge({
     rows: [row(3, 'Cyberdyne'), row(9, 'Initech')],
     additions: {
-      '5-acme.tsv': '5\t2026-02-01\tAcme\tML Eng\tEvaluated\t4.5/5\t❌\t[5](reports/5-acme-2026-02-01.md)\tnew\n',
-      '7-globex.tsv': '7\t2026-02-02\tGlobex\tData Eng\tEvaluated\t4.1/5\t❌\t[7](reports/7-globex-2026-02-02.md)\tnew\n',
+      '5-acme.tsv': ADDITION_LABELS + '5\t2026-02-01\tAcme\tML Eng\tEvaluated\t4.5/5\t❌\t[5](reports/5-acme-2026-02-01.md)\tnew\n',
+      '7-globex.tsv': ADDITION_LABELS + '7\t2026-02-02\tGlobex\tData Eng\tEvaluated\t4.1/5\t❌\t[7](reports/7-globex-2026-02-02.md)\tnew\n',
     },
   });
   const mergedNums = numColumn(merged.tracker);
@@ -89,7 +89,7 @@ try {
   const repaired = runMerge({
     rows: [row(4, 'Delta'), row(12, 'Lima'), row(2, 'Bravo'), row(11, 'Kilo'), row(1, 'Alfa')],
     additions: {
-      '6-echo.tsv': '6\t2026-02-03\tEcho\tPM\tEvaluated\t4.0/5\t❌\t[6](reports/6-echo-2026-02-03.md)\tnew\n',
+      '6-echo.tsv': ADDITION_LABELS + '6\t2026-02-03\tEcho\tPM\tEvaluated\t4.0/5\t❌\t[6](reports/6-echo-2026-02-03.md)\tnew\n',
     },
   });
   const repairedNums = numColumn(repaired.tracker);
@@ -120,7 +120,7 @@ try {
   const sentinel = runMerge({
     rows: sentinelRows,
     additions: {
-      '5-acme.tsv': '5\t2026-02-01\tAcme\tML Eng\tEvaluated\t4.5/5\t❌\t[5](reports/5-acme-2026-02-01.md)\tnew\n',
+      '5-acme.tsv': ADDITION_LABELS + '5\t2026-02-01\tAcme\tML Eng\tEvaluated\t4.5/5\t❌\t[5](reports/5-acme-2026-02-01.md)\tnew\n',
     },
   });
   const sentinelNums = numColumn(sentinel.tracker);
@@ -149,7 +149,7 @@ try {
       '| N/A | 2026-01-05 | Sierra | Eng | N/A | Applied | ❌ | — | backfilled, no evaluation |',
     ],
     additions: {
-      '5-acme.tsv': '5\t2026-02-01\tAcme\tML Eng\tEvaluated\t4.5/5\t❌\t[5](reports/5-acme-2026-02-01.md)\tnew\n',
+      '5-acme.tsv': ADDITION_LABELS + '5\t2026-02-01\tAcme\tML Eng\tEvaluated\t4.5/5\t❌\t[5](reports/5-acme-2026-02-01.md)\tnew\n',
     },
   });
   const prefixedNums = numColumn(prefixed.tracker);
@@ -164,7 +164,7 @@ try {
   const dry = runMerge({
     rows: scrambled,
     additions: {
-      '6-echo.tsv': '6\t2026-02-03\tEcho\tPM\tEvaluated\t4.0/5\t❌\t[6](reports/6-echo-2026-02-03.md)\tnew\n',
+      '6-echo.tsv': ADDITION_LABELS + '6\t2026-02-03\tEcho\tPM\tEvaluated\t4.0/5\t❌\t[6](reports/6-echo-2026-02-03.md)\tnew\n',
     },
     args: ['--dry-run'],
   });

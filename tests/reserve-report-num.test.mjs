@@ -1,7 +1,7 @@
 // tests/reserve-report-num.test.mjs: which report number comes next, and who may give one back.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { formatReportNumber, releaseReportNumbers, reserveReportNumbers } from '../engine/reserve-report-num.mjs';
@@ -16,7 +16,7 @@ function scratch(files = [], rows = '') {
   mkdirSync(join(root, 'reports'));
   for (const file of files) writeFileSync(join(root, 'reports', file), '# x\n');
   writeFileSync(join(root, 'applications.md'), `# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|---|---|---|---|---|---|---|---|\n${rows}`);
-  const options = { rootDir: root, reportsDir: join(root, 'reports'), trackerPath: join(root, 'applications.md'), batchStateFile: join(root, 'batch-state.tsv') };
+  const options = { rootDir: root, reportsDir: join(root, 'reports'), trackerPath: join(root, 'applications.md') };
   return { options, held: () => readdirSync(options.reportsDir).filter((name) => name.endsWith('-RESERVED.md')).sort(), next: async (count = 1) => (await reserveReportNumbers(count, options)).map(formatReportNumber).join(' ') };
 }
 
@@ -56,5 +56,4 @@ test('numbers too large to count and counts out of range fail before anything is
   await assert.rejects(reserveReportNumbers(2, options), RangeError);
   for (const count of [0, 51, 1.5]) await assert.rejects(reserveReportNumbers(count, options), RangeError);
   assert.deepEqual(held(), []);
-  assert.equal(existsSync(join(options.rootDir, 'batch-state.tsv')), false);
 });

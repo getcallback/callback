@@ -10,7 +10,7 @@
 // where the bug lives, so the resulting rows are what proves the fix. The
 // over-merge guards below matter more than the fix itself, because folding two
 // rows is destructive and splitting them is only untidy.
-import { pass, fail, isolatedBatchStatePath } from './helpers.mjs';
+import { ADDITION_LABELS, pass, fail } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -37,12 +37,12 @@ function writeTracker(env, rows) {
   writeFileSync(env.tracker, ['# Applications Tracker', '', HEADER, SEP, ...rows, ''].join('\n'));
 }
 function addTsv(env, name, cols) {
-  writeFileSync(join(env.addDir, name), cols.join('\t'));
+  writeFileSync(join(env.addDir, name), ADDITION_LABELS + cols.join('\t'));
 }
 function runMerge(env, args = []) {
-  return execFileSync('node', [MERGE, '--allow-headerless', ...args], {
+  return execFileSync('node', [MERGE, ...args], {
     encoding: 'utf-8',
-    env: { ...process.env, CALLBACK_TRACKER: env.tracker, CALLBACK_ADDITIONS: env.addDir, CALLBACK_BATCH_STATE: isolatedBatchStatePath(env.addDir) },
+    env: { ...process.env, CALLBACK_TRACKER: env.tracker, CALLBACK_ADDITIONS: env.addDir },
   });
 }
 function trackerRows(env) {

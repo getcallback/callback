@@ -168,36 +168,6 @@ export function isHeaderRow(line) {
 }
 
 /**
- * Given the two adjacent cells that carry score and status in EITHER order,
- * identify which is which by content. This lets HEADERLESS TSV ingestion
- * tolerate the two known column orders (legacy batch TSV writes
- * status-then-score; `applications.md` is score-then-status) instead of
- * trusting position.
- *
- * This discriminator is INCOMPLETE, and that is why headed additions exist. The comment here used to claim "statuses never are" recognizable as
- * a score. That is false: `looksLikeScoreCell` accepts `—` and `-` as score
- * sentinels, and older trackers use the same two glyphs
- * (plus empty) as a status meaning Discarded. So a discarded, never-scored row
- * carries `—` in BOTH cells and no content rule can order them. That row is
- * refused rather than guessed at — but refusing is still a failure to ingest,
- * so writers should emit a header row and let ingestion resolve by NAME
- * (`resolveTsvColumns`), which has no undecidable case at all.
- *
- * Returns null when the order is undecidable — neither cell, or BOTH cells, look
- * like a score — so callers can fail loudly rather than merge a silent swap.
- *
- * @param {string} a - first of the two cells
- * @param {string} b - second of the two cells
- * @returns {{score: string, status: string}|null}
- */
-export function resolveScoreStatus(a, b) {
-  const aScore = looksLikeScoreCell(a);
-  const bScore = looksLikeScoreCell(b);
-  if (aScore === bScore) return null; // ambiguous: neither, or both
-  return aScore ? { score: a, status: b } : { score: b, status: a };
-}
-
-/**
  * The canonical fields a HEADED tracker addition must label before its header
  * is usable. Deliberately wider than REQUIRED_HEADER_FIELDS (which describes
  * `applications.md`, a file whose optional columns are the user's business):
@@ -856,7 +826,7 @@ function scanNotesForReportLinks(notesCell) {
  * Shared by every Via consumer (merge-tracker dedup guard, analyze-patterns
  * channel buckets) so agency identity cannot drift between scripts.
  *
- * @param {string} name - Raw Via cell or via= tag value.
+ * @param {string} name - Raw Via cell.
  * @returns {string} Case-folded, punctuation-free, script-preserving key.
  */
 export function normalizeVia(name) {

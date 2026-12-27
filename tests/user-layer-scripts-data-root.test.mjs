@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { ADDITION_LABELS } from './helpers.mjs';
 import { describeSpawn } from './helpers/describe-spawn.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -33,7 +34,6 @@ const MODES = ['CALLBACK_ROOT', 'CALLBACK_DATA_DIR', 'marker'];
 // the code path under test, is cleared before the per-case env is applied.
 const CLEARED_ENV = [
   'CALLBACK_ROOT', 'CALLBACK_DATA_DIR', 'CALLBACK_TRACKER', 'CALLBACK_PROFILE',
-  'CALLBACK_BATCH_STATE',
   // merge-tracker.mjs moves the TSVs it merges out of the additions directory,
   // and reserve-report-num.mjs writes a sentinel into the reports directory.
   'CALLBACK_ADDITIONS', 'CALLBACK_REPORTS_DIR', 'CALLBACK_FOLLOWUPS',
@@ -118,74 +118,29 @@ function reserveOne(f, env) {
   write(join(f.code, 'reserve-one.mjs'), "import { formatReportNumber, reserveReportNumbers } from './engine/reserve-report-num.mjs';\nconsole.log(formatReportNumber((await reserveReportNumbers(1))[0]));\n");
   return run(f, 'reserve-one.mjs', [], env);
 }
-//
-// batch/batch-runner.sh keeps batch-state.tsv beside itself, in the code root,
-// and exports its path to the workers it starts. Both scripts skip a report
-// number it recorded as failed, but run by hand they looked for the file under
-// the data root, where the runner never writes it: a merge after the batch
-// added the row the runner had refused, and a reservation handed the number out
-// again.
 
-const BATCH_STATE_HEADER = 'id\turl\tstatus\tstarted_at\tcompleted_at\treport_num\tscore\terror\tretries\n';
-const failedRow = (num) => `1\thttps://example.com/job\tfailed\t-\t-\t${num}\t-\tworker exited 1\t1\n`;
-const completedRow = (num) => `2\thttps://example.com/other\tcompleted\t-\t-\t${num}\t4.1\t-\t0\n`;
-
-function mergeFixture(t, stateRoot) {
-  const f = fixture(t, 'engine/merge-tracker.mjs', { nodeModules: true, assets: ['templates/states.yml', 'engine/tracker-aliases.json'] });
-  write(join(f[stateRoot], 'batch', 'batch-state.tsv'), BATCH_STATE_HEADER + failedRow('005'));
-  write(join(f.data, 'data', 'applications.md'), '# Applications Tracker\n\n'
-    + '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n'
-    + '|---|------|---------|------|-------|--------|-----|--------|-------|\n');
-  write(join(f.data, 'reports', '005-acme-2026-11-02.md'), '# Acme\n');
-  write(join(f.data, 'batch', 'tracker-additions', '005-acme.tsv'),
-    'num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport\tnotes\n'
-    + '5\t2026-11-02\tAcme\tData Engineer\tEvaluated\t4.6/5\t❌\t[005](reports/005-acme-2026-11-02.md)\tfrom a failed worker\n');
-  return f;
-}
-
-function assertRefused(f, result) {
-  assert.match(result.output, /Skipping 005-acme\.tsv: report #5 is marked "failed"/, describeSpawn(result));
-  assert.doesNotMatch(readFileSync(join(f.data, 'data', 'applications.md'), 'utf-8'), /Acme/,
-    'the batch runner refused this row, so a merge run by hand must not add it');
-}
+const TRACKER = '# Applications Tracker\n\n'
+  + '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n'
+  + '|---|------|---------|------|-------|--------|-----|--------|-------|\n';
 
 for (const mode of MODES) {
-  test(`merge-tracker.mjs reads batch-state.tsv from the code root (${mode})`, (t) => {
-    const f = mergeFixture(t, 'code');
-    assertRefused(f, run(f, 'engine/merge-tracker.mjs', [], envFor(mode, f)));
+  test(`merge-tracker.mjs adds the row to the tracker of the data root (${mode})`, (t) => {
+    const f = fixture(t, 'engine/merge-tracker.mjs', { nodeModules: true, assets: ['templates/states.yml', 'engine/tracker-aliases.json'] });
+    for (const root of [f.code, f.data]) write(join(root, 'data', 'applications.md'), TRACKER);
+    write(join(f.data, 'batch', 'tracker-additions', '005-acme.tsv'),
+      `${ADDITION_LABELS}5\t2026-11-02\tAcme\tData Engineer\tEvaluated\t4.6/5\t❌\t—\tnew\n`);
+    const result = run(f, 'engine/merge-tracker.mjs', [], envFor(mode, f));
+    assert.equal(result.status, 0, describeSpawn(result));
+    assert.match(readFileSync(join(f.data, 'data', 'applications.md'), 'utf-8'), /\| 5 \| 2026-11-02 \| Acme \|/);
+    assert.equal(readFileSync(join(f.code, 'data', 'applications.md'), 'utf-8'), TRACKER);
   });
-}
 
-test('merge-tracker.mjs reads the data root batch-state.tsv when the code root has none', (t) => {
-  const f = mergeFixture(t, 'data');
-  assertRefused(f, run(f, 'engine/merge-tracker.mjs', [], envFor('CALLBACK_ROOT', f)));
-});
-
-for (const mode of MODES) {
-  test(`reserve-report-num.mjs reads batch-state.tsv from the code root (${mode})`, (t) => {
+  test(`reserve-report-num.mjs counts the reports of the data root (${mode})`, (t) => {
     const f = fixture(t, 'engine/reserve-report-num.mjs', { nodeModules: true, assets: ['engine/tracker-aliases.json'] });
-    write(join(f.code, 'batch', 'batch-state.tsv'), BATCH_STATE_HEADER + failedRow('001'));
+    write(join(f.code, 'reports', '007-globex-2026-11-02.md'), '# Globex\n');
+    write(join(f.data, 'reports', '001-acme-2026-11-02.md'), '# Acme\n');
     const result = reserveOne(f, envFor(mode, f));
     assert.equal(result.status, 0, describeSpawn(result));
-    assert.equal(result.stdout.trim(), '002', `001 is recorded as failed and must not be handed out:\n${result.output}`);
+    assert.equal(result.stdout.trim(), '002', result.output);
   });
 }
-
-// A data root can keep a batch-state.tsv of its own. The runner never copies
-// its rows into the code root's file, so once the code root had one, the
-// numbers the data root's file recorded as failed were no longer read.
-
-test('merge-tracker.mjs still refuses a number the data root batch-state.tsv recorded as failed', (t) => {
-  const f = mergeFixture(t, 'data');
-  write(join(f.code, 'batch', 'batch-state.tsv'), BATCH_STATE_HEADER + completedRow('003'));
-  assertRefused(f, run(f, 'engine/merge-tracker.mjs', [], envFor('CALLBACK_ROOT', f)));
-});
-
-test('reserve-report-num.mjs skips a number the data root batch-state.tsv recorded as failed', (t) => {
-  const f = fixture(t, 'engine/reserve-report-num.mjs', { nodeModules: true, assets: ['engine/tracker-aliases.json'] });
-  write(join(f.data, 'batch', 'batch-state.tsv'), BATCH_STATE_HEADER + failedRow('001'));
-  write(join(f.code, 'batch', 'batch-state.tsv'), BATCH_STATE_HEADER + completedRow('-'));
-  const result = reserveOne(f, envFor('CALLBACK_ROOT', f));
-  assert.equal(result.status, 0, describeSpawn(result));
-  assert.equal(result.stdout.trim(), '002', `001 is recorded as failed in the data root and must not be handed out:\n${result.output}`);
-});

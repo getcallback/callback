@@ -26,7 +26,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isolatedBatchStatePath } from './helpers.mjs';
+import { ADDITION_LABELS } from './helpers.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -64,16 +64,14 @@ function merge(opts) {
     const report = opts.additionReport ?? 2;
     const fields = ['2', '2026-02-10', '?', opts.additionRole, 'Evaluated', '3.6/5', '❌',
       `[${report}](reports/00${report}-b-2026-02-10.md)`, 'second application'];
-    if (opts.additionVia) fields.push(`via=${opts.additionVia}`);
-    writeFileSync(join(addsDir, '002-b.tsv'), `${fields.join('\t')}\n`);
+    if (opts.additionVia) fields.push(opts.additionVia);
+    writeFileSync(join(addsDir, '002-b.tsv'), `${ADDITION_LABELS.replace('url', 'via')}${fields.join('\t')}\n`);
 
-    // The `via=` TAG is the headerless form's own field, so this
-    // fixture stays headerless and opts into it explicitly.
-    execFileSync(process.execPath, [join(ROOT, 'engine/merge-tracker.mjs'), '--allow-headerless'], {
+    execFileSync(process.execPath, [join(ROOT, 'engine/merge-tracker.mjs')], {
       encoding: 'utf-8',
       timeout: 30_000,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: addsDir, CALLBACK_BATCH_STATE: isolatedBatchStatePath(addsDir) },
+      env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: addsDir },
     });
 
     const text = readFileSync(tracker, 'utf-8');
@@ -145,12 +143,10 @@ test('a LEGACY tracker with no Via column keeps its existing behaviour', () => {
       '',
     ].join('\n'));
     writeFileSync(join(addsDir, '002-b.tsv'),
-      ['2', '2026-02-10', '?', 'Data Engineer', 'Applied', '4.3/5', '✅', '—', 're-blast', 'via=Hays'].join('\t') + '\n');
-    // The `via=` TAG is the headerless form's own field, so this
-    // fixture stays headerless and opts into it explicitly.
-    execFileSync(process.execPath, [join(ROOT, 'engine/merge-tracker.mjs'), '--allow-headerless'], {
+      ADDITION_LABELS.replace('url', 'via') + ['2', '2026-02-10', '?', 'Data Engineer', 'Applied', '4.3/5', '✅', '—', 're-blast', 'Hays'].join('\t') + '\n');
+    execFileSync(process.execPath, [join(ROOT, 'engine/merge-tracker.mjs')], {
       encoding: 'utf-8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: addsDir, CALLBACK_BATCH_STATE: isolatedBatchStatePath(addsDir) },
+      env: { ...process.env, CALLBACK_TRACKER: tracker, CALLBACK_ADDITIONS: addsDir },
     });
     const rows = readFileSync(tracker, 'utf-8').split('\n').filter((l) => /^\|\s*\d+\s*\|/.test(l));
     assert.equal(rows.length, 1, 'a legacy same-agency re-blast must still update in place');

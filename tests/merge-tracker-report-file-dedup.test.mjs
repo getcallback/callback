@@ -6,7 +6,7 @@
 // tests/merge-tracker-url-dedup.test.mjs) — the merge path is where the bug
 // lived, so asserting on the resulting tracker rows is what actually proves
 // the fix.
-import { pass, fail, isolatedBatchStatePath } from './helpers.mjs';
+import { ADDITION_LABELS, pass, fail } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -36,12 +36,12 @@ function writeTracker(env, rows) {
   writeFileSync(env.tracker, ['# Applications Tracker', '', HEADER, SEP, ...rows, ''].join('\n'));
 }
 function addTsv(env, name, cols) {
-  writeFileSync(join(env.addDir, name), cols.join('\t'));
+  writeFileSync(join(env.addDir, name), ADDITION_LABELS + cols.join('\t'));
 }
 function runMerge(env, args = []) {
-  return execFileSync('node', [MERGE, '--allow-headerless', ...args], {
+  return execFileSync('node', [MERGE, ...args], {
     encoding: 'utf-8',
-    env: { ...process.env, CALLBACK_TRACKER: env.tracker, CALLBACK_ADDITIONS: env.addDir, CALLBACK_BATCH_STATE: isolatedBatchStatePath(env.addDir) },
+    env: { ...process.env, CALLBACK_TRACKER: env.tracker, CALLBACK_ADDITIONS: env.addDir },
   });
 }
 function trackerRows(env) {
@@ -135,11 +135,11 @@ ok('the report-file tier does not stat every existing row\'s report', () => {
       'syncBuiltinESMExports();',
       "process.on('exit', () => fs.writeFileSync(process.env.COUNT_STAT_FILE, String(n)));",
     ].join('\n'));
-    execFileSync('node', ['--import', pathToFileURL(counter).href, MERGE, '--allow-headerless'], {
+    execFileSync('node', ['--import', pathToFileURL(counter).href, MERGE], {
       encoding: 'utf-8',
       env: {
         ...process.env,
-        CALLBACK_TRACKER: env.tracker, CALLBACK_ADDITIONS: env.addDir, CALLBACK_BATCH_STATE: isolatedBatchStatePath(env.addDir),
+        CALLBACK_TRACKER: env.tracker, CALLBACK_ADDITIONS: env.addDir,
         // Both spellings: macOS reports a tmpdir path as /var or /private/var.
         COUNT_STAT_DIRS: JSON.stringify([env.reportsDir, realpathSync(env.reportsDir)]),
         COUNT_STAT_FILE: countFile,

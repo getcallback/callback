@@ -49,7 +49,7 @@ function escaped(path) {
 test('a missing tracker names the canonical write path', () => {
   const dir = mkdtempSync(join(tmpdir(), 'co-status-missing-'));
   try {
-    const r = run(dir, ['1', 'Applied', '--dry-run']);
+    const r = run(dir, ['1', 'Applied']);
     const writePath = join(dir, 'data', 'applications.md');
     const legacy = join(dir, 'applications.md');
     assert.equal(r.status, 2, r.all);
@@ -67,7 +67,7 @@ test('an existing legacy tracker at the data root is still read', () => {
   const dir = mkdtempSync(join(tmpdir(), 'co-status-legacy-'));
   try {
     writeFileSync(join(dir, 'applications.md'), TRACKER);
-    const r = run(dir, ['1', 'Interview', '--dry-run']);
+    const r = run(dir, ['1', 'Rejected']);
     assert.equal(r.status, 0, r.all);
     assert.doesNotMatch(r.all, /No tracker found/i);
     assert.equal(existsSync(join(dir, 'data', 'applications.md')), false);
@@ -80,7 +80,7 @@ test('CALLBACK_TRACKER still names the file when that override is missing', () =
   const dir = mkdtempSync(join(tmpdir(), 'co-status-env-'));
   const tracker = join(dir, 'custom-tracker.md');
   try {
-    const r = run(dir, ['1', 'Applied', '--dry-run'], { CALLBACK_TRACKER: tracker });
+    const r = run(dir, ['1', 'Applied'], { CALLBACK_TRACKER: tracker });
     assert.equal(r.status, 2, r.all);
     assert.match(r.all, new RegExp(escaped(tracker)));
     assert.match(r.all, /created when you evaluate your first offer/);

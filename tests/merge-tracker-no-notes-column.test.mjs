@@ -3,7 +3,7 @@
 // it has to say so. A row can also run wider than that header: a merge that could
 // not read the header's labels fell back to the legacy layout and stored notes in
 // a ninth cell. A rebuild must not delete those cells.
-import { pass, fail, isolatedBatchStatePath } from './helpers.mjs';
+import { pass, fail } from './helpers.mjs';
 import { describeSpawn } from './helpers/describe-spawn.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
@@ -39,7 +39,6 @@ function merge(env, { score = '4.4/5', notes = 'referred by a former colleague' 
     CALLBACK_ROOT: env.base,
     CALLBACK_TRACKER: env.tracker,
     CALLBACK_ADDITIONS: env.addDir,
-    CALLBACK_BATCH_STATE: isolatedBatchStatePath(env.addDir),
     CALLBACK_FOLLOWUPS: '',
     CALLBACK_REPORTS_DIR: '',
     CALLBACK_PDF_INDEX: '',
