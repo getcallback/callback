@@ -171,13 +171,19 @@ test('a post that would not open is tried three times', () => {
 
 test('when a hiring system gives too little to be a post, its page is opened too', async () => {
   const url = 'https://job-boards.greenhouse.io/acme/jobs/12';
+  const open = (start) => openPost(url, start, async () => false);
   const ways = (page) => { const asked = []; return [asked, async (script) => { asked.push(script); return script.includes('fetch-jd') ? { code: 0, stdout: 'Engineer\n\nRequirements' } : page; }]; };
   const whole = 'You build agents in Python. '.repeat(20);
   const [asked, start] = ways({ code: 0, stdout: JSON.stringify({ url, text: whole }) });
-  assert.deepEqual(await openPost(url, start), { text: whole, at: url });
+  assert.deepEqual(await open(start), { text: whole, at: url });
   assert.deepEqual(asked, ['engine/fetch-jd.mjs', 'engine/browser-extract.mjs']);
-  for (const stderr of ['', '{"code":"access_blocked"}', '{"code":"empty_text","body_text":"Menu"}']) assert.deepEqual(await openPost(url, ways({ code: 1, stdout: '', stderr })[1]), { text: 'Engineer\n\nRequirements' }, 'the little there is stays');
-  assert.deepEqual(await openPost(url, async (script) => (script.includes('fetch-jd') ? { code: 0, stdout: whole } : assert.fail('a whole post needs no browser'))), { text: whole });
+  for (const stderr of ['', '{"code":"access_blocked"}', '{"code":"empty_text","body_text":"Menu"}']) assert.deepEqual(await open(ways({ code: 1, stdout: '', stderr })[1]), { text: 'Engineer\n\nRequirements' }, 'the little there is stays');
+  assert.deepEqual(await open(async (script) => (script.includes('fetch-jd') ? { code: 0, stdout: whole } : assert.fail('a whole post needs no browser'))), { text: whole });
+});
+
+test('a page that robots.txt closes to everyone is not opened', async () => {
+  const url = 'https://jobs.example.com/12';
+  assert.deepEqual(await openPost(url, () => assert.fail('nothing opens it'), async () => true), { refused: true });
 });
 
 test("a post on Oracle's hiring site is read from the address the page itself uses", async () => {

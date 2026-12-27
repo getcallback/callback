@@ -39,7 +39,7 @@ import { findOwners } from './owners.mjs';
 import { isNew, yearsWords } from '../web/src/lib/you/start.mjs';
 import { codesOf, experienceOf, hidePrivatePay, profileSections, readProfile, underMinimum, wherePerson } from './person.mjs';
 import { knownOf } from './told.mjs';
-import { KEEP_OUT, refusesSoftware } from './refused.mjs';
+import { closedToRobots, KEEP_OUT, refusesSoftware } from './refused.mjs';
 import { fitScore } from './score.mjs';
 import { postSigns, saysPosted } from './signs.mjs';
 import { boardFacts } from './sources.mjs';
@@ -244,7 +244,8 @@ async function seenOnly(url, { seen, at }, title) {
 }
 
 /** The employer's API first, a hidden browser second, also when the first gives too little to be a post. A site that says no is not asked a second way. */
-export async function openPost(url, start = run) {
+export async function openPost(url, start = run, closed = closedToRobots) {
+  if (await closed(url)) return { refused: true };
   let given = await oraclePost(url);
   if (given && !(given.text?.length < SHORT_POST)) return given;
   const api = await start('engine/fetch-jd.mjs', [url]);
