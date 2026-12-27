@@ -2,16 +2,17 @@
 /**
  * Where Callback looks for jobs, and what each place did last time.
  *
- *   node agent/sources.mjs [--since N]   scan the person's list and the sources that are due
+ *   node agent/sources.mjs   scan the person's list and the sources that are due
  *
  * The feeds are in agent/sources.yml. The person's own portals.yml is only read, and it wins
  * over a feed both of them name.
  */
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { atsVendorOf, KNOWN_ATS_VENDORS } from '../engine/ats-vendor.mjs';
-import { flagValue, validateFlags } from '../engine/lib/cli-flags.mjs';
+import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { resolveAtsApi } from '../engine/liveness-api.mjs';
@@ -127,15 +128,28 @@ function runScan(args, root, portalsFile) {
   });
 }
 
-export async function scanSources({ since, root = getCallbackRoot(), today = new Date().toLocaleDateString('en-CA'), scan = runScan } = {}) {
+/** Where the reads file keeps the last look that finished. The scan passes over a place without a name, so none can be called this. */
+const LAST_LOOK = '';
+const SHORTEST_LOOK = 14;
+
+/** What the search looks for, as one short mark. Another mark means they changed their titles, places or companies. */
+const lookedFor = ({ title_filter, location_filter, tracked_companies, job_boards }) => createHash('sha256').update(JSON.stringify([title_filter, location_filter, tracked_companies, job_boards])).digest('hex');
+
+/** Looks back to the last look that finished, and over the full time once after they changed what they look for. */
+export async function scanSources({ root = getCallbackRoot(), today = new Date().toLocaleDateString('en-CA'), scan = runScan } = {}) {
   const before = readJson(readsFile(root)) ?? {};
-  const all = scanList(loadYaml(readText(path.join(root, 'portals.yml'))) ?? {}, dueSources(today, before, wherePerson(root).country));
+  const portals = loadYaml(readText(path.join(root, 'portals.yml'))) ?? {};
+  const mark = lookedFor(portals);
+  const last = before[LAST_LOOK]?.mark === mark ? before[LAST_LOOK] : null;
+  const all = scanList(portals, dueSources(today, last ? before : {}, wherePerson(root).country));
   const awake = (entries) => entries.filter(({ name }) => !rests(before[name], today));
   const list = { ...all, ...(all.tracked_companies && { tracked_companies: awake(all.tracked_companies) }), job_boards: awake(all.job_boards) };
-  const receipt = await scan(since ? ['--quiet', '--since', String(since)] : [], root, listFile('scan-list.yml', list, root));
+  // One day more, because that look was somewhere in the middle of its day.
+  const receipt = await scan(last ? ['--since', String(Math.max(SHORTEST_LOOK, daysBetween(last.day, today) + 1))] : [], root, listFile('scan-list.yml', list, root));
   const { reads, warnings } = readsAfter(receipt, before, today);
-  writeWhole(readsFile(root), `${JSON.stringify(reads, null, 1)}\n`);
-  if (receipt.scanned && !receipt.board_counts?.length) throw new Error('No job board could be read. Check the internet connection.');
+  const finished = Boolean(receipt.board_counts?.length);
+  writeWhole(readsFile(root), `${JSON.stringify({ ...reads, ...(finished && { [LAST_LOOK]: { day: today, mark } }) }, null, 1)}\n`);
+  if (receipt.scanned && !finished) throw new Error('No job board could be read. Check the internet connection.');
   return { added: receipt.added, warnings };
 }
 
@@ -194,10 +208,9 @@ export async function boardFacts(url, http = makeHttpCtx()) {
 }
 
 if (isMainModule(import.meta.url)) {
-  const args = process.argv.slice(2);
-  validateFlags(args, ['--since', '--help'], 'Usage: node agent/sources.mjs [--since N]', { valueFlags: ['--since'], requireOperand: true, rejectPositionals: true });
+  validateFlags(process.argv.slice(2), ['--help'], 'Usage: node agent/sources.mjs', { rejectPositionals: true });
   try {
-    const { added, warnings } = await scanSources({ since: flagValue(args, '--since') });
+    const { added, warnings } = await scanSources();
     for (const warning of warnings) console.log(warning);
     console.log(`${added} new jobs`);
   } catch (err) {

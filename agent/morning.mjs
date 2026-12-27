@@ -212,7 +212,7 @@ async function lookOutside(root, part, { asked, step } = {}) {
   await part('Adding LinkedIn alerts', () => script('engine/linkedin-watch.mjs'));
   const found = await part(FINDING, async () => {
     await online(asked && { forMs: 0 }); // someone is waiting for the answer
-    return asked ? asked() : throughQueue({ kind: 'find', subject: 'all', label: 'Finding new jobs', input: { since: 14 } }, root);
+    return asked ? asked() : throughQueue({ kind: 'find', subject: 'all', label: 'Finding new jobs' }, root);
   });
   await part('Asking for the newest version', () => askNewest(root));
   await part('Finding logos', () => findLogos(root));

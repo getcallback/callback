@@ -113,8 +113,7 @@ test('a scan reads the merged list, leaves portals.yml alone and says when nothi
     scanned = { args, names: [...list.tracked_companies, ...list.job_boards].map((entry) => entry.name) };
     return { scanned: 2, added: 3, board_counts: [{ company: 'NoDesk', jobs: 10 }] };
   };
-  assert.deepEqual(await scanSources({ root, today: TODAY, since: '14', scan }), { added: 3, warnings: [] });
-  assert.deepEqual(scanned.args, ['--quiet', '--since', '14']);
+  assert.deepEqual(await scanSources({ root, today: TODAY, scan }), { added: 3, warnings: [] });
   assert.ok(scanned.names.includes('Acme') && scanned.names.includes('NoDesk'));
   assert.equal(readFileSync(path.join(root, 'portals.yml'), 'utf8'), portals);
   await scanSources({ root, today: TODAY, scan });
@@ -125,6 +124,32 @@ test('a scan reads the merged list, leaves portals.yml alone and says when nothi
   await scanSources({ root, today: '2026-12-28', scan });
   assert.ok(scanned.names.includes('Acme'), 'and is asked again after a few days');
   await assert.rejects(scanSources({ root, today: TODAY, scan: async () => ({ scanned: 9, added: 0, board_counts: [] }) }), /No job board could be read/);
+});
+
+test('a look goes back to the last one that finished, and over the full time once after a change', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'sources-'));
+  mkdirSync(path.join(root, 'data'));
+  const want = (text) => writeFileSync(path.join(root, 'portals.yml'), text);
+  let scanned;
+  const look = async (today, boards = [{ company: 'Acme', jobs: 10 }]) => {
+    await scanSources({ root, today, scan: async (args, _root, file) => {
+      scanned = { args, names: loadYaml(readFileSync(file, 'utf8')).job_boards.map(({ name }) => name) };
+      return { scanned: 1, added: 0, board_counts: boards };
+    } }).catch((err) => assert.match(err.message, /No job board could be read/));
+    return scanned.args;
+  };
+  want('title_filter:\n  positive: [Engineer]\ntracked_companies:\n  - name: Acme\n');
+  assert.deepEqual(await look('2026-11-01'), [], 'the first look has the full time');
+  assert.deepEqual(await look('2026-11-02'), ['--since', '14'], 'a normal day');
+  assert.deepEqual(await look('2026-11-23', []), ['--since', '22'], 'a break of three weeks');
+  assert.deepEqual(await look('2026-11-24'), ['--since', '23'], 'the look before read nothing, so it does not count');
+  assert.deepEqual(await look('2026-11-25', [{ company: 'NoDesk', jobs: 5 }]), ['--since', '14']);
+  for (const [what, text] of [['a title', 'title_filter:\n  positive: [Designer]\ntracked_companies:\n  - name: Acme\n'], ['a place', 'title_filter:\n  positive: [Designer]\nlocation_filter:\n  allow: [Pune]\ntracked_companies:\n  - name: Acme\n'], ['a company', 'title_filter:\n  positive: [Designer]\nlocation_filter:\n  allow: [Pune]\ntracked_companies:\n  - name: Acme\n  - name: Globex\n']]) {
+    want(text);
+    assert.deepEqual(await look('2026-11-25'), [], `after ${what} changed`);
+    assert.ok(scanned.names.includes('NoDesk'), 'also in a feed that was read today');
+    assert.deepEqual(await look('2026-11-25'), ['--since', '14'], 'once');
+  }
 });
 
 test('the board says whose it is and when the job was first posted', async () => {
