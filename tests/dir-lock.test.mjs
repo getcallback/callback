@@ -326,8 +326,12 @@ test('a lock from before the computer started does not count, even when its numb
   const uptime = t.mock.method(os, 'uptime', () => 3_600);
   made(0.9);
   assert.equal(lockRecoveryVerdict(lockDir, 1), RECOVER_LIVE, 'made since the start, so its owner still runs');
+  made(1 + 2 / 3_600);
+  assert.equal(lockRecoveryVerdict(lockDir, 1), RECOVER_LIVE, 'too close to the start to tell');
   made(2);
   assert.equal(lockRecoveryVerdict(lockDir, 1), RECOVER_STALE);
+  made(1 + 30 / 3_600);
+  assert.equal(lockRecoveryVerdict(lockDir, 1), RECOVER_STALE, 'left half a minute before a quick restart');
   uptime.mock.mockImplementation(() => { throw new Error('not allowed here'); });
   assert.equal(lockRecoveryVerdict(lockDir, 1), RECOVER_LIVE, 'nobody can say when it started');
   uptime.mock.mockImplementation(() => 3_600);
