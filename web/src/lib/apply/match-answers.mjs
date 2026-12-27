@@ -135,12 +135,16 @@ export function rightToWork(field, { profile, kit = null }) {
   return { about: true, answer: fitted(field, value), note };
 }
 
+/** I chose this from the form's own list, and nothing they told me shows that it is true. A choice has no words they can put right, so it waits for them. */
+const isGuess = (answer) => Boolean(answer?.options?.length && answer.doubts?.length);
+
 /** Why I leave a question about the person themselves to them. */
 function whyTheirs(label, category) {
   const kind = sensitiveCategory(label);
   if (category === "eeo" || kind === "demographic") return "This is personal, so I never fill it in.";
   if (kind === "legal" || kind === "consent") return "You answer for this one yourself, so I never fill it in.";
   if (category === "salary-history" || kind === "salary") return "What you earn now is yours to give or to leave out.";
+  if (category === "years") return "I cannot tell which number of years to give here.";
   return "Your history does not say.";
 }
 
@@ -195,7 +199,7 @@ export function matchFields({ fields: read, kit, profile, asks = null, today = n
     const fromThem = stated && { ...answered(stated, once?.from ?? "profile"), ...(once?.matched && { matched: once.matched }), ...(!visa && once?.note && { note: once.note }) };
     if (isPersonal(field)) return fromThem || offered("personal", once ? once.suggestion : draft || said);
 
-    if (saved?.needs_you || (once && !stated && !draft)) return fromThem || offered("personal", draft || once?.suggestion);
+    if (saved?.needs_you || isGuess(saved) || (once && !stated && !draft)) return fromThem || offered("personal", draft || once?.suggestion);
     const value = fitted(field, draft);
     if (value) return answered(value, saved?.answer ? "kit" : "letter");
     if (fromThem) return fromThem;
@@ -255,7 +259,7 @@ export function withWritten(questions, asked, written) {
   const answers = new Map(asked.map((q, i) => [q.id, written[i]]));
   return questions.map((q) => {
     const { answer = "", needs_you: theirs = false } = answers.get(q.id) ?? {};
-    if (theirs) return { ...q, why: "personal", ...(answer ? { suggestion: answer, fits: fitted(q, answer) !== null } : {}) };
+    if (theirs || isGuess(answers.get(q.id))) return { ...q, why: "personal", ...(answer ? { suggestion: answer, fits: fitted(q, answer) !== null } : {}) };
     const value = fitted(q, answer);
     return value ? { ...q, value, from: "kit", yours: false } : q;
   });

@@ -15,6 +15,7 @@ import { readPay } from "../money.mjs";
 import { loadYaml } from "../core/yaml-document.mjs";
 import { getProfilePath } from "../core/profile-path.mjs";
 import { isAiDirectedField } from "./ai-directed-field.mjs";
+import { othersIn } from "./told-once.mjs";
 
 /**
  * @param {string} root
@@ -34,8 +35,22 @@ export function readApplyProfile(root) {
   }
 }
 
+/** The ways a form asks how long they have worked, or whether it was so many years. */
+const ASKS_YEARS = [
+  /\bhow many (?:[\w-]+ ){0,3}?(?:years?|yrs?)\b|\bnumber of (?:[\w-]+ ){0,2}?(?:years?|yrs?)\b|\bhow long have you\b|\byoe\b/,
+  /\b(?:years?|yrs?)\b['’]?(?: [\p{L}\d&/+#.-]+){0,5}? (?:experience|exp)\b/u,
+  /\b(?:experience|exp)\b[^.?!]{0,40}?(?:\bin |[(\-–:,/] ?)(?:in |no\.? of |number of |total )?(?:years?|yrs?)\b/,
+  /^\W*(?:years|yrs) (?:of|in|with|using|as|on|at|working)\b/,
+  /(?<!\b(?:last|past|previous|next|for|in|within|every) )\b\d+ ?\+? ?(?:or more |plus )?(?:years?|yrs?) (?:of (?!age\b)|in |with |using |as |\w+ing )/,
+  /\bhave you\b.*\bfor (?:[a-z]+ ){0,3}\d+ ?\+? ?(?:years?|yrs?)\b/,
+];
+const LIVED = /\b(?:liv(?:e|ed|ing)|resid\w*|address)\b/;
+/** The words that ask for all their years and nothing else. One other word, such as "Kubernetes", "managing" or "relevant", asks about a part of them, and there all their years are a false number. */
+const ALL_YEARS = "how many much long number no of total overall altogether combined all in years year yrs yr yoe experience exp work working worked been professional professionally what s is are your the a do you have had so far to date currently please enter state provide specify mention indicate select choose required optional numbers digits";
+const asksYears = (q, options) => (ASKS_YEARS.some((way) => way.test(q)) && !LIVED.test(q)) || (/\b(?:experience|exp)\b/.test(q) && options.some((option) => /\d.*\b(?:years?|yrs?)\b/i.test(option)));
+
 /**
- * @param {{ type?: string, label?: string } | null | undefined} field
+ * @param {{ type?: string, label?: string, options?: string[] } | null | undefined} field
  * @returns {string | null}
  */
 export function classifyApplyQuestion(field) {
@@ -49,13 +64,7 @@ export function classifyApplyQuestion(field) {
   if (visa) return visa;
   if (/salary|compensation|pay expectation|desired pay|\bwage\b/.test(q)) return "salary";
   if (/how did you hear|where did you hear|how did you find|referral source/.test(q)) return "source";
-  // "in total do you have" and a bare "overall" are the profile total.
-  // "in Total Rewards" names a discipline, so it stays blank, as do "with Python"
-  // and "for Python".
-  if (/years of (?:relevant )?experience in total(?:\s+do\s+you\s+have\b)?(?:\s*[?.!]|$)/.test(q)) return "years";
-  if (/years of (?:relevant )?experience (?:overall|altogether)\b/.test(q)) return "years";
-  if (/years of (?:relevant )?experience (?:with|in|using|as|on|for)\b/.test(q)) return "years-specific";
-  if (/years of experience|years of relevant/.test(q)) return "years";
+  if (asksYears(q, field.options ?? [])) return othersIn(q, ALL_YEARS).length || !/\b(?:experience|exp|yoe|work(?:ed|ing)?)\b/.test(q) ? "years-specific" : "years";
   if (/start date|earliest start|when can you start|date you can start/.test(q)) return "start-date";
   if (/relocat/.test(q)) return "relocation";
   if (/role description|responsibilit/.test(q)) return null;
@@ -136,6 +145,20 @@ function optionOrText(field, value) {
   return hit ?? null;
 }
 
+/** Whether one choice of a list, such as "2-4", "5+ years", "Less than a year" or "Over 10", is true of this many years. Null for one I cannot read. */
+export function holdsYears(option, years) {
+  const said = String(option).toLowerCase().replace(/\ba year\b/, "1 year");
+  const [all, low, high] = said.match(/(\d+(?:\.\d+)?)(?:\s*(?:years?|yrs?))?(?:\s*(?:-|–|—|to|and)\s*(\d+(?:\.\d+)?))?/) ?? [];
+  if (!all) return /^\W*(?:none|no experience)\b/.test(said) ? years === 0 : null;
+  if (/month/.test(said) || /\d/.test(said.replace(all, ""))) return null;
+  const [from, to] = [Number(low), Number(high ?? low)];
+  if (/(?:\b(?:more than|over|above)|>)\s*\d/.test(said)) return years > from;
+  if (/(?:\b(?:less than|fewer than|under|below)|<)\s*\d/.test(said)) return years < from;
+  if (/\+|≥|\b(?:or|and) (?:more|above|over|up)\b|\bat least\b|\bminimum\b/.test(said)) return years >= from;
+  if (/≤|\bup to\b|\bat most\b|\bor (?:less|fewer|under|below)\b/.test(said)) return years <= to;
+  return from <= years && years <= to;
+}
+
 // A number box cannot hold "$150K-200K", so it gets the low end of a year's pay. A box for rupees may
 // count in lakhs, so that one is left for them.
 function digitsForNumberBox(range, currency) {
@@ -209,7 +232,10 @@ export function statedAnswer(category, field, profile) {
     if (asRecord(doc.candidate).doctoral_years) return null;
     const years = String(raw).trim();
     if (!/^\d+(\.\d+)?$/.test(years)) return null;
-    return years;
+    if (!field.options?.length) return years;
+    // With "3-5" and "5-8" in the list, 5 years fit both, and only they know which.
+    const fits = field.options.filter((option) => holdsYears(option, Number(years)));
+    return fits.length === 1 ? fits[0] : null;
   }
 
   if (category === "start-date") {

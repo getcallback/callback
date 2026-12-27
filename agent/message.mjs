@@ -40,9 +40,9 @@ const soFar = ({ interview_on: on, interview, test, hear_by: by, offered }) => [
 function wrongYears(text, own) {
   const years = yearsOfExperience();
   const told = (n) => new RegExp(`(?<![\\d.])${n.replace('.', '\\.')}\\+?[ -]years?\\b`, 'i').test(own);
-  const bad = !years ? null : text.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => /\b(?:I|my)\b/i.test(sentence) && !/\byour?\b|\bpost\b/i.test(sentence))
+  const bad = years === null ? null : text.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => /\b(?:I|my)\b/i.test(sentence) && !/\byour?\b|\bpost\b/i.test(sentence))
     .flatMap((sentence) => [...sentence.matchAll(/(?<![\d.])(\d+(?:\.\d+)?)(\+?)[ -]years?\b/gi)]).find(([, n, more]) => Number(n) !== years && !(more && Number(n) === Math.floor(years)) && !told(n));
-  return bad && `"${bad[0]}" is not a time they gave. They have ${years} years in all, so say that or leave the years out.`;
+  return bad && `"${bad[0]}" is not a time they gave. ${years ? `They have ${years} years in all, so say that or leave` : 'They are new to the work, so leave'} the years out.`;
 }
 
 /** `job` is the kit, with the letter and messages this company already has. `received`: what the company wrote, when this answers it. */

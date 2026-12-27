@@ -101,6 +101,9 @@ test('years in a message are all their years, or a time they gave', async () => 
   assert.match(await wrong('I am 4 years into building search.'), /"4 years" is not a time they gave/);
   for (const body of ['I have 4.5 years in search.', 'I have 4+ years in search.', 'You built this over 20 years.']) assert.doesNotMatch(await wrong(body), /not a time they gave/, body);
   assert.doesNotMatch(await wrong('I ran search for 3 years.', 'I ran search for 3 years at Hilltop.'), /not a time they gave/);
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'candidate:\n  years_of_experience: 0\n');
+  assert.match(await wrong('I have 6 years of experience with search.', 'I wrote 6 tools.'), /"6 years" is not a time they gave\. They are new to the work/);
+  assert.doesNotMatch(await wrong('I built search for a course.'), /not a time they gave/);
 });
 
 test('the name of the job they apply for is no claim about them', async () => {

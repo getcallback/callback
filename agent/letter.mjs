@@ -8,12 +8,14 @@ import { promisify } from 'node:util';
 import { kebab } from '../engine/lib/output-names.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { factProblems, theirFiles } from './cv.mjs';
-import { flat, inventedPay, overclaims, sameCount, toCheck } from './grounding.mjs';
+import { flat, historyLines, inventedPay, overclaims, sameCount, saysMore, sentences, thingsIn, toCheck, yearsGiven, yearsIn } from './grounding.mjs';
 import { loadKit } from './kits.mjs';
 import { readProfile } from './person.mjs';
 import { permitWords } from './sponsor.mjs';
 import { aboutThem, theirWords } from './told.mjs';
 import { tellable } from './research.mjs';
+import { classifyApplyQuestion, holdsYears } from '../web/src/lib/apply/blank-unknown.mjs';
+import { isSensitiveQuestion } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { inDigits, moneyIn } from '../web/src/lib/money.mjs';
 
 const CODE_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -68,6 +70,35 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+}
+
+const ASKS_WORK = /\bexperience\b|\bhave you\b|\b(?:proficien|familiar|skill|expert|hands-on)/i;
+/** What they would do is theirs to wish. */
+const ASKS_WISH = /\b(?:would you(?! rate| describe)|interested|willing|want|open to|happy to|like to)\b/i;
+/** Words of a question that claim nothing. */
+const FILLS = /\b(?:at least|minimum|total|overall|professional)\b/gi;
+/**
+ * A choice from a list, a "Yes" or a number says something about them only beside its question. The two together, when no line of
+ * theirs backs that, for them to check. @param {string} own what we know of them
+ */
+export function choiceWithoutProof({ question, options = [] }, answer, own) {
+  if (isSensitiveQuestion(question) || ASKS_WISH.test(question) || /^\W*(?:no|none|not|never|0)\b/i.test(answer)) return [];
+  const said = `${question.replace(/[\s*:]+$/, '')} ${answer}`;
+  const kind = classifyApplyQuestion({ label: question, options });
+  const [things, lines, number] = [thingsIn(question), historyLines(own).flatMap(sentences), inDigits(answer).match(/\d+(?:\.\d+)?/g) ?? []];
+  const backs = (line) => !saysMore(said.replace(FILLS, ' '), line);
+  let shown;
+  if (kind === 'years-specific') {
+    // After "Yes" the years are those of the question: "5+ years of experience with Kafka?"
+    const least = Number(inDigits(question).match(/\d+(?:\.\d+)?/)?.[0] ?? 0);
+    const fits = (years) => (number.length ? holdsYears(inDigits(answer), years) : years >= least);
+    shown = things.length ? yearsGiven(things, own, fits) : lines.some((line) => yearsIn(line).some(fits) && backs(line));
+  } else {
+    if (kind === 'years' || !(options.length || answer.split(/\s+/).length < 5) || !(things.length || ASKS_WORK.test(question))) return [];
+    const known = thingsIn(own);
+    shown = things.every((thing) => known.includes(thing)) && lines.some((line) => backs(line) && number.every((n) => (inDigits(line).match(/\d+(?:\.\d+)?/g) ?? []).includes(n)));
+  }
+  return shown ? [] : [said];
 }
 
 const words = (text) => new Set(String(text).toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}-]*/gu)?.filter((word) => word.length > 4 || /\d/.test(word)).map((word) => word.replace(/s$/, '')));

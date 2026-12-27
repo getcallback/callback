@@ -11,7 +11,7 @@ import { bannedPhrase, borrowedNumber, employerLinks, flat, inventedLink, invent
 import { pageText } from './cv-text.mjs';
 import { allKits, openAnswers, readJson, sameQuestion, saveKit } from './kits.mjs';
 import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
-import { claimsWithoutProof } from './letter.mjs';
+import { choiceWithoutProof, claimsWithoutProof } from './letter.mjs';
 import { marketRules } from './market.mjs';
 import { forbiddenPhrases, neverSay, privatePay, profileSections, readProfile, underMinimum, voice } from './person.mjs';
 import { tellable } from './research.mjs';
@@ -136,12 +136,14 @@ const withoutMine = (data, own) => ({ ...data, answers: data.answers.map((a, i) 
 /** Each answer as the form has it, with what in it they should check. */
 async function asSaved(answers, questions, { evaluation, company, said }, about) {
   const saved = [];
+  const facts = `${theirWords(aboutThem())}\n${about.said ?? ''}`;
   for (const [i, a] of answers.entries()) {
     const { question, options } = questions[i];
     const own = mine(questions[i], { evaluation, company, said });
     if (own) { saved.push({ question, options, ...own }); continue; }
     const answer = options.length ? a.answer : plainPauses(a.answer);
-    const doubts = answer && !options.length ? await claimsWithoutProof(answer, about) : [];
+    const claims = answer && !options.length ? await claimsWithoutProof(answer, about) : [];
+    const doubts = answer && !claims.length ? choiceWithoutProof(questions[i], answer, facts) : claims;
     saved.push({ ...a, answer, question, options, ...(doubts.length && { doubts }) });
   }
   return saved;

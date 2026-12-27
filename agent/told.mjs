@@ -45,8 +45,8 @@ const inFiles = (root) => [readText(path.join(root, 'article-digest.md')).trim()
 
 /** All of it, for whoever asks next. `practice`: false where it is proof for a CV, because in a practice they also say what they would do. */
 export const everythingTold = (root = getCallbackRoot(), { practice = true } = {}) => [hidePrivatePay(inFiles(root), root), toldElsewhere(root, { practice })].filter(Boolean).join('\n');
-/** The same without my questions, because no fact about them comes from one. Only after a plain "Yes" is the question itself what they said. */
-export const theirWords = (told) => told.replace(/^(?:Asked:|- Not true of them:) .*$/gm, '').replace(/^(\W*|- .+?: )Asked ".*?" (?!"Yes\b[^"]{0,20}"$)(?=Said by them|")/gm, '$1');
+/** The same without my questions, because no fact about them comes from one. Only after a plain "Yes" is the question itself what they said, and "3" says how many years only with the question that asked for them. */
+export const theirWords = (told) => told.replace(/^(\W*|- .+?: )Asked "(How many years\b[^"\d]*)" (?:Said by them on \S+ )?"([1-9][\d.]*)\+?(?: years?)?\.?"$/gim, '$1$3 years: $2').replace(/^(?:Asked:|- Not true of them:) .*$/gm, '').replace(/^(\W*|- .+?: )Asked ".*?" (?!"Yes\b[^"]{0,20}"$)(?=Said by them|")/gm, '$1');
 
 /**
  * Their history and all they told me since, wherever that was: what every step knows about them, and what every claim about them is checked against.

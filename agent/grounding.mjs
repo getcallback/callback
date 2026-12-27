@@ -308,6 +308,29 @@ export function unknownName(lines, own) {
   return bad.length ? `their history never names ${bad.map((word) => `"${word}"`).join(', ')}. Use the history's own names, or leave it out.` : null;
 }
 
+const YEARS_SAID = /(?<![\d.])(\d+(?:\.\d+)?)(\+?)[ -](?:years?|yrs?)\b/gi;
+const LEADING = new RegExp(`\\b${LEADS}\\b[^.;]{0,30}\\b${LED}\\b|\\b(?:people|team|engineering) (?:management|leadership|managers?|lead)\\b`, 'i');
+/** What somebody can have years of: each tool a text names, and leading people. */
+export const thingsIn = (text) => [...extractSkills(text), ...(LEADING.test(text) ? ['leading people'] : [])];
+/** The numbers of years a sentence gives. */
+export const yearsIn = (said) => [...inDigits(said).matchAll(YEARS_SAID)].map(([, n]) => Number(n));
+/** Whether for each of these things one sentence of theirs gives such a number of years with it. @param {(years: number) => boolean} fits */
+export function yearsGiven(things, own, fits) {
+  const told = historyLines(own).flatMap(sentences).filter((said) => yearsIn(said).some(fits)).map(thingsIn);
+  return things.every((thing) => told.some((said) => said.includes(thing)));
+}
+const NEXT_CLAIM = /[,;:()—–]|\b(?:but|where|when|while|because|since|which)\b|\band (?:I|have|\p{L}+ed|built|led|ran|wrote|made|cut)\b/u;
+/** "I have 5 years of experience with Kubernetes": five can be all their years, beside one line that names the tool. Whether nothing of theirs gives that time with it. */
+function yearsUnproven(sentence, own) {
+  const text = inDigits(sentence);
+  return [...text.matchAll(YEARS_SAID)].some(({ 0: said, 1: n, 2: more, index }) => {
+    const [before, after] = [text.slice(0, index), text.slice(index + said.length).split(NEXT_CLAIM)[0]];
+    if (/^\W*(?:at|ago|later|old|before|after|in (?:all|total))\b/i.test(after)) return false;
+    const things = thingsIn(`${/\bfor (?:[a-z]+ ){0,3}$/i.test(before) ? before : ''} ${after}`);
+    return things.length > 0 && !yearsGiven(things, own, (years) => (more ? years >= Number(n) : years === Number(n)));
+  });
+}
+
 const straight = (text) => String(text).replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
 const PASSAGE = /(?<![\p{L}\d])(["'])(?=\S)((?:\S+\s+){3,}?\S+?)\1(?![\p{L}\d])/gu;
 const I_AM = /^I(?:['’]\w+)?$/;
@@ -324,13 +347,14 @@ export function toCheck(draft, own, given = null) {
   const text = withoutGaps(draft);
   const all = `${own}\n${given ?? ''}`;
   const [numbered, skills, seen] = [knownNumbers(own), extractSkills(own), flat(all)];
-  const told = (given === null ? [text] : sentences(text).filter(aboutThem)).flatMap((sentence) => [
+  const about = given === null ? [text] : sentences(text).filter(aboutThem);
+  const told = about.flatMap((sentence) => [
     ...[...extractSkills(sentence)].filter((skill) => !skills.has(skill)),
     ...newNames(sentence, all).filter((word) => !I_AM.test(word) && !extractSkills(word).size),
     ...(inDigits(sentence).match(/\d[\d,.]*(?:%|\s+\p{L}+)?/gu) ?? []).filter((said) => !sentence.includes(said) && !/^1\b/.test(said) && !numbered.has(plainNumber(numbers(said)[0]))), // "one of" counts nothing
   ]);
   return [...new Set([
-    ...told, ...(String(text).match(CLOCK) ?? []).filter((hour) => !seen.includes(flat(hour))), ...addresses(text, false).filter((site) => !seen.includes(bareLink(site))),
+    ...told, ...about.flatMap(sentences).filter((sentence) => yearsUnproven(sentence, own)).map((sentence) => plainPauses(sentence).replace(/[.!?]+$/, '')), ...(String(text).match(CLOCK) ?? []).filter((hour) => !seen.includes(flat(hour))), ...addresses(text, false).filter((site) => !seen.includes(bareLink(site))),
     ...[...straight(text).matchAll(PASSAGE)].map((match) => match[2]).filter((passage) => !seen.includes(flat(passage).replace(/[.,!?]$/, ''))),
   ])];
 }

@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { test } from "node:test";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { classifyApplyQuestion, prepareFillAnswers, readApplyProfile, statedAnswer } from "../../src/lib/apply/blank-unknown.mjs";
+import { classifyApplyQuestion, holdsYears, prepareFillAnswers, readApplyProfile, statedAnswer } from "../../src/lib/apply/blank-unknown.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -399,14 +399,108 @@ test("total years fill only a total-experience question", () => {
   assert.equal(kept.total.value, "8");
   assert.equal(kept.intotal.value, "8");
   assert.equal(kept.overall.value, "8");
-  assert.equal(kept.python.value, "2");
+  assert.equal(kept.python.value, "", "years with one thing are theirs to say");
   assert.equal(kept.address.value, "3");
   const filled = prepareFillAnswers({ fields, profile });
   assert.equal(filled.total, "8");
   assert.equal(filled.intotal, "8");
   assert.equal(filled.overall, "8");
-  assert.equal("python" in filled, false);
+  assert.equal(filled.python, "");
   assert.equal("address" in filled, false);
+});
+
+// Somebody with 5 years of work, 1 of them with Kubernetes. "" is a field that stays empty for them.
+const YES_NO = ["Yes", "No"];
+const YEARS_ASKED = [
+  // All their years.
+  ["Years of experience", [], "5"],
+  ["Total years of experience", [], "5"],
+  ["Total Years of Exp.", [], "5"],
+  ["Years of experience (required)", [], "5"],
+  ["Overall work experience (in years)", [], "5"],
+  ["Work experience in years", [], "5"],
+  ["Total YOE", [], "5"],
+  ["How many years of experience do you have?", [], "5"],
+  ["How many years of experience do you have in total?", [], "5"],
+  ["How many total years of professional experience do you have?", [], "5"],
+  ["How many years of work experience do you currently have?", [], "5"],
+  ["How many years have you worked?", [], "5"],
+  ["How long have you been working?", [], "5"],
+  ["Please enter your total number of years of professional experience", [], "5"],
+  // A menu, where exactly one choice has to hold them.
+  ["How many years of experience do you have?", ["0-1", "2-4", "5+"], "5+"],
+  ["Years of experience", ["Less than 1 year", "1-3 years", "4-6 years", "More than 6 years"], "4-6 years"],
+  ["Total years of experience", ["Up to 2", "3 to 5", "6 or more"], "3 to 5"],
+  ["How much experience do you have?", ["0-2 years", "3-5 years", "6+ years"], "3-5 years"],
+  ["Years of experience", ["1-3 years", "3-5 years", "5-8 years"], ""],
+  ["Years of experience", ["Less than 5 years", "More than 5 years"], ""],
+  ["Years of experience", ["6 months to 1 year", "10+ years"], ""],
+  ["Years of experience", ["Junior", "Senior"], ""],
+  // One skill.
+  ["How many years of experience do you have with Kubernetes?", [], ""],
+  ["How many years of experience do you have with Kubernetes?", ["0-1", "2-4", "5+"], ""],
+  ["How many years of experience do you have in Java?", [], ""],
+  ["How many years of experience do you have using Terraform in production?", [], ""],
+  ["How many years of experience with Python do you have?", [], ""],
+  ["How many years of professional experience do you have with Go?", [], ""],
+  ["How many years of hands-on production experience do you have with AWS?", [], ""],
+  ["How many years of React?", [], ""],
+  ["How many years have you worked with Kafka?", [], ""],
+  ["How long have you used PostgreSQL?", [], ""],
+  ["Years with Rust", [], ""],
+  ["Kubernetes experience (years)", [], ""],
+  ["Experience with SQL, in years", [], ""],
+  ["YOE in C++", [], ""],
+  ["How much experience do you have with Docker?", ["None", "1-2 years", "3-5 years"], ""],
+  ["How many years of experience do you have? (Kubernetes only)", [], ""],
+  // One kind of work.
+  ["How many years of relevant experience do you have?", [], ""],
+  ["Years of software engineering experience", [], ""],
+  ["How many years of experience do you have as a data engineer?", [], ""],
+  ["How many years of experience do you have building machine learning systems?", [], ""],
+  ["How many years of industry experience do you have in fintech?", [], ""],
+  ["How many years of experience do you have in this role?", [], ""],
+  ["Total IT experience in years", [], ""],
+  ["How many years have you worked for us?", [], ""],
+  // Leading people.
+  ["How many years of experience do you have managing engineers?", [], ""],
+  ["How many years of management experience do you have?", [], ""],
+  ["Number of years leading a team", [], ""],
+  ["How long have you been a people manager?", [], ""],
+  // So many years, or not.
+  ["Do you have at least 5 years of experience?", YES_NO, ""],
+  ["Do you have 5+ years of professional experience?", YES_NO, ""],
+  ["Do you have 5 or more years of experience with Kubernetes?", YES_NO, ""],
+  ["Do you have at least 3 years of experience leading a team?", YES_NO, ""],
+  ["Do you have 5+ years managing people?", YES_NO, ""],
+  ["Have you worked with Java for at least 5 years?", YES_NO, ""],
+];
+
+test("a form gets all their years only where it asks for all of them", () => {
+  const profile = { candidate: { years_of_experience: 5 } };
+  for (const [label, options, wanted] of YEARS_ASKED) {
+    const field = { id: "a", type: options.length ? "select" : "text", label, options };
+    const guess = options.at(-1) ?? "5";
+    assert.equal(prepareFillAnswers({ fields: [field], answers: { a: guess }, profile }).a, wanted, `${label} [${options.join(" | ")}]`);
+  }
+  assert.ok(YEARS_ASKED.length >= 40);
+});
+
+test("a question about other years is no question about their experience", () => {
+  for (const label of ["How many years have you lived at your current address?", "Where do you see yourself in 5 years?", "Are you at least 18 years of age?", "What did you build in the last 2 years?", "Year of graduation", "Tell us about your experience over the past 3 years", "Have you applied here in the last 2 years?"]) {
+    assert.doesNotMatch(String(classifyApplyQuestion({ type: "text", label })), /^years/, label);
+  }
+});
+
+test("a choice from a list is read as the years it stands for", () => {
+  const held = (option) => [0, 1, 2.5, 5, 12].filter((years) => holdsYears(option, years));
+  assert.deepEqual(held("None"), [0]);
+  assert.deepEqual(held("Less than a year"), [0]);
+  assert.deepEqual(held("1-3 years"), [1, 2.5]);
+  assert.deepEqual(held("Entry level (0 to 2 years)"), [0, 1]);
+  assert.deepEqual(held("5 years or more"), [5, 12]);
+  assert.deepEqual([held("Over 5"), held("> 5"), held("10 years and above"), held("5+")], [[12], [12], [12], [5, 12]]);
+  assert.deepEqual([held("Tier 1: 3-5 years"), held("6 months"), held("A lot")], [[], [], []], "one I cannot read is true of nobody");
 });
 
 test("years with a named skill stay blank, and race is a whole word", () => {
