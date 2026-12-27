@@ -4,7 +4,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { answerWords } from '../web/src/lib/applications.mjs';
 import { lastDay } from '../web/src/lib/interviews/words.mjs';
-import { FIRST, stillAhead } from './applications.mjs';
+import { FIRST, lapsed, stillAhead } from './applications.mjs';
 import { lastCopy } from './backup.mjs';
 import { OUT } from './claude.mjs';
 import { fullWords } from './full-words.mjs';
@@ -49,14 +49,12 @@ const count = (n, one, many = `${one}s`) => `${NUMBERS[n] ?? n.toLocaleString('e
 const plural = (n, one, many = `${one}s`) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
 const and = new Intl.ListFormat('en', { type: 'conjunction' });
 
-/** A note this late only reads as an afterthought, so I stop bringing it up. It stays with the application. */
-const LAPSES_AFTER = 14;
 /** The notes that only ask for news, on or after their day. */
-export const newsDue = (applications, day = localToday()) => applications.filter((a) => a.due && !a.wrote && !a.owes && !FIRST.test(a.message.purpose) && daysFrom(a.due, day) <= LAPSES_AFTER);
+export const newsDue = (applications, day = localToday()) => applications.filter((a) => a.due && !a.wrote && !a.owes && !FIRST.test(a.message.purpose) && !lapsed(a, day));
 
-/** Who has their application on a day when nothing needs them, so the day off is a real one. */
+/** Who has their application on a day when nothing needs them, so the day off is a real one. The same ones as under "Waiting for them" on Applications. */
 function underway(applications, day) {
-  const out = applications.filter((a) => (a.stage === 'applied' && !a.scam) || (a.stage === 'interview' && !a.yours));
+  const out = applications.filter((a) => /^(applied|interview)$/.test(a.stage) && !a.yours);
   const names = [...new Set(out.map((a) => a.company))];
   const next = out.filter((a) => a.message?.on > day).sort((a, b) => a.message.on.localeCompare(b.message.on))[0];
   return names.length ? `${names.length > 3 ? `${names.length} companies` : and.format(names)} ${names.length === 1 ? 'has' : 'have'} your application, and it is their turn.${next ? ` If ${next.company} does not answer, we write again on ${dayWords(next.message.on)}.` : ''} ` : '';
@@ -237,6 +235,17 @@ export function whileAway({ since, day = localToday(), applications, jobs, resti
   };
 }
 
+/** The ones that moved to "No answer" by themselves since the visit before this one. Said on the day of one visit. */
+function putAsideSince(before, applications) {
+  const those = applications.filter((a) => a.put_aside > before);
+  if (!those.length) return null;
+  const names = [...new Set(those.map((a) => a.company))];
+  return {
+    numbers: those.map((a) => a.n), title: `I moved ${names.length > 3 ? `${those.length} applications` : and.format(names)} to “No answer”.`,
+    why: `A month went by without a word. If ${names.length === 1 ? 'they write' : 'one of them writes'}, it comes back by itself.`,
+  };
+}
+
 /** What is holding me up, what still works, and when I go on. Null when nothing is. */
 export function stuck({ work, last, looks, now = Date.now() }) {
   const [first, ...others] = [...Map.groupBy(work.filter((item) => item.status === 'waiting'), (item) => item.error)].map(([why, items]) => ({ why, wait: count(items.length, 'thing waits', 'things wait') }));
@@ -260,11 +269,13 @@ export function todayNow({ applications, jobs, schedule = null }, root = getCall
   const signed = signedFor(applications, root);
   const screen = screenNow({ applications, jobs, looks, daily: schedule?.can ?? true, now }, root);
   const since = visit ? lastVisit(root, day) : null;
+  const aside = visit ? putAsideSince(readJson(path.join(root, 'data', VISIT))?.before ?? '', applications) : null;
   const { waiting: questions, resting } = questionsNow({ applications, jobs, quiet: screen.next.kind === 'quiet' }, root, day);
   if (screen.next.kind === 'quiet' && questions.length) Object.assign(screen.next, { title: `${count(questions.length, 'question')} for you, and nothing else today.`, why: 'I continue without the answer if you would rather not say.', button: null });
   return {
     ...screen, questions, signed: signed && { n: signed.n, company: signed.company }, permit: permitDay(readProfile(root).location, { today: day, company: signed?.company }), away: since && !signed ? whileAway({ since, day, applications, jobs, resting: resting.filter((q) => daysFrom(q.shown, since) < RESTS_AFTER) }) : null,
     stuck: signed ? null : stuck({ work: listWork(root), last: schedule?.last ?? null, looks, now }),
-    newer: newerVersion(root), copy: copyDue(root, day, { visit }),
+    // One line at a time: what can be said on any other day waits for the next one.
+    aside, newer: aside ? null : newerVersion(root), copy: aside ? null : copyDue(root, day, { visit }),
   };
 }

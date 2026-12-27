@@ -28,6 +28,7 @@ import { loadKit, readJson, readText, writeWhole } from './kits.mjs';
 import { loadReads } from './job-reads.mjs';
 import { findLogos } from './logos.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
+import { putAside } from './no-answer.mjs';
 import { toLookFor } from './people.mjs';
 import { yearsOfExperience } from './person.mjs';
 import { prepareBest } from './prepare-best.mjs';
@@ -301,6 +302,7 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
     return auto && away() ? 0 : Math.min(PREPARE_EACH_MORNING, Math.max(0, READY_AT_MOST - written));
   };
   const prepared = rests || problems.some((line) => line.endsWith(KEEPS_FAILING)) ? [] : await part('Getting jobs ready', async () => prepareBest({ limit: await room(), root, start }));
+  await part('Putting aside what nobody answered', async () => putAside(await applicationsNow(root), root));
   await part('Writing the messages that are due', async () => draftMessages(await applicationsNow(root), root));
   if (!rests) await part('Finding who to write to', async () => findMissingPeople(await applicationsNow(root), root));
   if (!rests && !problems.some((line) => line.startsWith(FINDING))) {

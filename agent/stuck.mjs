@@ -4,7 +4,7 @@ import { loadTrackerRows } from '../engine/company-history.mjs';
 import { funnelStageRank, parseStatusLogStages } from '../engine/funnel-stages.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { listSessions } from './interview.mjs';
-import { loadKit, readText } from './kits.mjs';
+import { loadKit, NO_ANSWER, readText } from './kits.mjs';
 import { STAGES, stageReached } from './outcome.mjs';
 import { daysFrom } from './timeline.mjs';
 
@@ -16,7 +16,7 @@ const [SENT, CALL, ROUNDS, OFFER] = [0, 1, 2, 3];
  */
 const STEPS = [{ from: SENT, least: 20, low: 0.05 }, { from: CALL, least: 8, low: 0.2 }, { from: ROUNDS, least: 8, low: 0.2 }];
 /** An application that heard nothing for this long is not going to. */
-const QUIET_DAYS = 30;
+export const QUIET_DAYS = 30;
 
 /**
  * @param {{ reached: number, over: boolean, unsure?: boolean }[]} applications `over`: nothing more will come of it. `unsure`: I do not know how far past the first call it went.
@@ -48,7 +48,7 @@ export function howFar(root, today = localToday()) {
     const kept = kit?.offer ? OFFER : stage > 2 ? ROUNDS : stage > 0 ? CALL : SENT;
     const reached = Math.max(kept, rank >= funnelStageRank('Offer') ? OFFER : rank > funnelStageRank('Applied') ? CALL : SENT);
     const quiet = /^applied$/i.test(row.status) && daysFrom(row.date, today) > QUIET_DAYS;
-    return [{ n: report ? String(Number(report)) : null, reached, over: no || quiet || kit?.outcome?.reason === 'They never answered', unsure: reached === CALL && !kit?.outcome?.stage }];
+    return [{ n: report ? String(Number(report)) : null, reached, over: no || quiet || kit?.outcome?.reason === NO_ANSWER, unsure: reached === CALL && !kit?.outcome?.stage }];
   });
 }
 

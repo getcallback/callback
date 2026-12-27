@@ -62,7 +62,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   if (!job) return NextResponse.json({ error: "This job is no longer on your list." }, { status: 404 });
   const root = callbackRoot();
   if (job.tracked?.report) {
-    const { bringBack, setStatus } = await agent<{ bringBack(root: string, report: string): Promise<unknown>; setStatus(root: string, ...args: string[]): Promise<unknown> }>("questions");
+    const { bringBack, setStatus } = await agent<{ bringBack(root: string, report: string): Promise<unknown>; setStatus(root: string, ...args: string[]): Promise<unknown> }>("status");
     await (passed ? setStatus(root, "--report", job.tracked.report, "SKIP") : bringBack(root, job.tracked.report));
     return NextResponse.json({ ok: true });
   }

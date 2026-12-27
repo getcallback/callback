@@ -151,6 +151,7 @@ const GROUPS = [
   { id: "looked", title: "Not ready yet" },
   { id: "unsent", title: "Nothing left to do", about: "You signed, so these can rest.", folded: true },
   { id: "weak", title: "Studied, and I would skip", folded: true },
+  { id: "silent", title: "No answer", about: "If one of them writes, it comes back by itself.", folded: true },
   { id: "closed", title: "Closed", folded: true },
 ];
 
@@ -160,6 +161,7 @@ function groupOf(entry) {
   if (signed(entry) && !wrote) return "signed";
   if (entry.signed_with && !yours) return "unsent";
   if (wrote || inPlay(entry)) return yours ? "yours" : "theirs";
+  if (entry.no_answer) return "silent";
   if (after) return "behind";
   if (stage === "looked" && ((doubt && !found && !late) || (score !== null && score < WORTH_APPLYING))) return "weak";
   if (doubt && !found && (entry.skip || (score !== null && score < WORTH_APPLYING))) return "weak";
@@ -186,7 +188,7 @@ export function rowOf(entry, today, work = null) {
   if (day && stage === "interview" && (!message || (owes && day >= today))) return say(callWords(day, time), clash ? `Overlaps with ${clash.company}` : closing);
   if (inPlay(entry) && !yours) return say(waits ? since : next);
   if (inPlay(entry)) return say(!owes && due && due < today && message && "purpose" in message && message.purpose !== "reply" ? `Due since ${midSentence(dayWords(due))}` : since);
-  if (stage === "closed") return say(next);
+  if (stage === "closed") return say(entry.no_answer ? null : next); // the group says it already
   if (late) return say(null);
   if (stage === "looked" && work) return work === "failed" ? { ...say("I stopped halfway"), act: "Try again" } : say(work === "waiting" ? "It waits for Claude" : "I am getting it ready");
   if (stage === "looked") return say(found ?? (/^(Get ready to apply|Decide: apply or skip)$/.test(next) ? null : next));

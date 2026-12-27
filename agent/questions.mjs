@@ -5,7 +5,6 @@
  */
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
@@ -20,7 +19,6 @@ import { FIRST, loadApplications, openOffers, writesFirst } from './applications
 import { avoidCompany, loadCompanies, loadNameBook, stopAvoiding } from './companies.mjs';
 import { lastDay } from '../web/src/lib/interviews/words.mjs';
 import { addEmployers, moreEmployers } from './employers.mjs';
-import { run } from './evaluate.mjs';
 import { datedJob, endedIn, goesOn, isDates, jobsOf } from './cv-text.mjs';
 import { countGaps, hasFigure, thinLines, TOPICS, withDates } from './grow.mjs';
 import { reasonsToPass } from './corrections.mjs';
@@ -35,6 +33,7 @@ import { markScam, setInterview } from './reply.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { saveSettle, settling, signedFor } from './settle.mjs';
 import { answerVisa, permitToAsk, visaFor } from './sponsor.mjs';
+import { setStatus } from './status.mjs';
 import { silentStretch } from './stuck.mjs';
 import { calledOff, daysFrom, dayWords, plus } from './timeline.mjs';
 import { says } from './untrue.mjs';
@@ -58,7 +57,6 @@ export function dayNamed(text, today = localToday()) {
   return new Set(days).size === 1 ? days[0] : null;
 }
 
-const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 /** More than this at once is a form, not a question. */
 const MOST = 3;
 /** After this many days without an answer, I stop asking and carry on. */
@@ -199,15 +197,6 @@ function reword(root, from, to) {
 }
 const KEEP_OUT = 'Claims To Keep Out';
 const dropLine = (text, line) => text.split('\n').filter((other) => other !== line).join('\n');
-
-export const setStatus = (root, ...args) => run(process.execPath, [path.join(CODE_ROOT, 'engine/set-status.mjs'), ...args, '--json'], { env: { ...process.env, CALLBACK_ROOT: root }, timeout: 60_000 });
-
-/** The status a job had before they passed on it. A row changed by hand has the last one the log knows, and Evaluated when it knows none. */
-export const bringBack = (root, report) => setStatus(root, '--report', report, '--undo').catch((err) => {
-  const { code, lastLogged } = JSON.parse(err.stdout || '{}');
-  if (!/^(nothing-to-undo|undo-stale|undo-unknown-prior)$/.test(code)) throw err;
-  return setStatus(root, '--report', report, code === 'undo-stale' ? lastLogged : 'Evaluated');
-});
 
 const WHY = 'Your Exit Narrative';
 const LEAVE_OUT = 'Leave it out';

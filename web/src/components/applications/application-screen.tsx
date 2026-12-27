@@ -201,7 +201,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
           <span className="sr-only">Where this stands</span>
           <Filter on={!before && stage !== "closed"} value={status} disabled={saving} onChange={(e) => setStatus(e.target.value)}>
             {!STATUSES.some(([id]) => id === status) && <option value={status}>{status}</option>}
-            {STATUSES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            {STATUSES.map(([id, name]) => <option key={id} value={id}>{id === status && application.no_answer ? "No answer" : name}</option>)}
           </Filter>
         </label>
         {url && <a href={url} target="_blank" rel="noreferrer" className="press inline-flex min-h-8 items-center gap-1 font-medium hover:text-ink finger:min-h-11">See the post <ArrowUpRight aria-hidden className="size-4" /></a>}

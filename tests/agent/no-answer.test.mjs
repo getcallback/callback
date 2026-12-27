@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+const root = mkdtempSync(path.join(tmpdir(), 'callback-no-answer-'));
+process.env.CALLBACK_ROOT = root;
+const { applicationsNow } = await import('../../agent/applications.mjs');
+const { passPatterns } = await import('../../agent/habits.mjs');
+const { jobId } = await import('../../agent/job-reads.mjs');
+const { loadJobs } = await import('../../agent/jobs.mjs');
+const { loadKit, saveKit } = await import('../../agent/kits.mjs');
+const { putAside, waitOn } = await import('../../agent/no-answer.mjs');
+const { answerReply, keepReply } = await import('../../agent/reply.mjs');
+const { today, todayNow } = await import('../../agent/today.mjs');
+const { localToday } = await import('../../engine/lib/local-today.mjs');
+const { grouped } = await import('../../web/src/lib/applications.mjs');
+test.after(() => rmSync(root, { recursive: true, force: true }));
+
+const DAY = 86_400_000;
+const ago = (days) => localToday(new Date(Date.now() - days * DAY));
+mkdirSync(path.join(root, 'data'), { recursive: true });
+mkdirSync(path.join(root, 'config'), { recursive: true });
+writeFileSync(path.join(root, 'config', 'profile.yml'), 'candidate:\n  full_name: Tara Demo\nlocation:\n  country: India\n  city: Pune\n');
+const track = (rows) => writeFileSync(path.join(root, 'data', 'applications.md'), `# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|------|---------|------|-------|--------|-----|--------|-------|\n${rows.map(([company, status, days], i) => `| ${i + 1} | ${ago(days)} | ${company} | Engineer | 4.5/5 | ${status} | ❌ | [00${i + 1}](../reports/00${i + 1}-demo.md) | |`).join('\n')}\n`);
+const now = () => applicationsNow(root, []);
+const one = async (n) => (await now()).find((a) => a.n === n);
+const group = async (id) => (await now().then(grouped)).find((entry) => entry.id === id)?.items.map(({ n }) => n) ?? [];
+
+test('after a month without a word an application moves to "No answer", is said on one visit, and Undo gives it another month', async () => {
+  track([['Silent Co', 'Applied', 31], ['Thirty Co', 'Applied', 30], ['Replied Co', 'Responded', 60], ['Met Co', 'Interview', 60], ['Noted Co', 'Applied', 60], ['Promised Co', 'Applied', 60], ['Receipt Co', 'Applied', 60], ['Reopened Co', 'Applied', 60], ['Unsent Co', 'Evaluated', 60]]);
+  saveKit(5, { people: { at: null, found: [{ name: 'Noor Demo', message: { body: 'x', sent: ago(3) } }] } }, root);
+  saveKit(6, { hear_by: ago(-2) }, root);
+  saveKit(7, { replies: [{ at: new Date(Date.now() - 10 * DAY).toISOString(), kind: 'receipt', kept: 'x', text: 'We have it.' }] }, root);
+  saveKit(8, { outcome: { reason: 'They never answered', stage: null, said: null, at: '2026-01-01T10:00:00Z' } }, root);
+  writeFileSync(path.join(root, 'data', 'today.json'), JSON.stringify({ last: ago(1), before: ago(2) }));
+
+  assert.deepEqual(await putAside(await now(), root), ['1'], 'only where nobody wrote, nothing went out lately and no day is promised');
+  assert.deepEqual([(await one('1')).status, await group('silent'), await group('closed')], ['Discarded', ['1'], []]);
+  assert.match(readFileSync(path.join(root, 'data', 'status-log.tsv'), 'utf8'), /^1\t.*\tApplied\tDiscarded\t/m, 'the engine wrote it, with its log');
+  const visit = async (days = 0) => todayNow({ applications: await now(), jobs: [] }, root, { visit: true, now: Date.now() + days * DAY });
+  assert.deepEqual((await visit()).aside, { numbers: ['1'], title: 'I moved Silent Co to “No answer”.', why: 'A month went by without a word. If they write, it comes back by itself.' });
+  assert.equal((await visit()).aside.numbers.length, 1, 'it stays for the day');
+  assert.equal((await visit(1)).aside, null, 'and is not said again');
+
+  await waitOn(['1', '3'], root);
+  assert.deepEqual([(await one('1')).status, (await one('3')).status, loadKit(1, root).outcome], ['Applied', 'Responded', undefined]);
+  assert.deepEqual(await putAside(await now(), root), [], 'not again the next morning');
+  assert.deepEqual(await putAside((await now()).slice(0, 0).concat(await one('1')), root, ago(-31)), ['1']);
+});
+
+test('when they do write, it comes back by itself, whatever the message is', async () => {
+  const wrote = async (n, made, text) => { await answerReply(n, loadKit(n, root), () => {}, { text }, async () => ({ interview: null, test: null, hear_by: null, asks: [], answer: false, scam: false, quote: text, meaning: 'x', ...made })); return one(n); };
+  assert.equal((await one('1')).status, 'Discarded');
+  const back = await wrote('1', { kind: 'question' }, 'Which city do you live in?');
+  assert.deepEqual([back.status, back.no_answer, back.next, await group('yours').then((list) => list.includes('1'))], ['Applied', false, 'See what they wrote', true]);
+  assert.equal(loadKit(1, root).replies[0].status, 'Responded', 'and it goes on as if it had never moved');
+  await waitOn(['1'], root);
+  await putAside([{ ...(await one('1')), wrote: false }], root, ago(-32));
+  assert.equal((await one('1')).status, 'Discarded');
+  await wrote('1', { kind: 'receipt' }, 'We are still going through all applications.');
+  await keepReply('1', loadKit(1, root).replies[0].at, {}, root);
+  assert.deepEqual([(await one('1')).status, await group('theirs').then((list) => list.includes('1'))], ['Applied', true]);
+});
+
+test('Today and Applications count the same ones as waiting for a company', async () => {
+  track([['A Co', 'Applied', 29], ['B Co', 'Applied', 27], ['C Co', 'Applied', 2], ['Gone Co', 'Applied', 50], ['Old Co', 'Applied', 70]]);
+  for (const n of [1, 3, 5, 6, 7, 8]) saveKit(n, { outcome: undefined, people: null, replies: [], hear_by: null, waits_from: null }, root);
+  await putAside(await now(), root);
+  const applications = await now();
+  const waiting = await group('theirs');
+  assert.deepEqual(waiting.toSorted(), ['1', '2', '3'], 'a follow-up nobody sent in time leaves it with them, and not on both lists');
+  assert.match(today({ applications, jobs: [], looks: '07:00' }).next.why, /^A Co, B Co, and C Co have your application, and it is their turn\./);
+});
+
+test('a job they applied to still counts as one they wanted, after nobody answered', () => {
+  const job = (id, tracked, view = 'applied') => ({ id, ids: [id], company: `Co ${id}`, title: 'Engineer', view, tracked, read: { workplace: 'office', office_days: 5, employer_type: 'agency' }, score: 4.2, trust: { verdict: 'verified' } });
+  const passed = ['a', 'b', 'c'].map((id) => job(id, null, 'passed'));
+  const kept = Array.from({ length: 9 }, (_, i) => ({ ...job(`k${i}`, null, 'best'), read: { workplace: 'remote' } }));
+  assert.ok(passPatterns([...passed, ...kept]).length > 0);
+  // Gone Co, from the test above.
+  writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), JSON.stringify({ id: jobId('https://a.example/1'), url: 'https://a.example/1', company: 'Gone Co', title: 'Engineer', posted: ago(60), at: `${ago(60)}T00:00Z`, state: 'read', score: 4.2, trust: { verdict: 'verified', reasons: [] }, read: { workplace: 'office' } }));
+  const [{ tracked }] = loadJobs(root);
+  assert.deepEqual([tracked.status, tracked.no_answer], ['Discarded', true]);
+  assert.deepEqual(passPatterns([...passed, ...kept, job('sent', tracked)]), []);
+});

@@ -20,8 +20,9 @@ import { whoHires } from './companies.mjs';
 import { guessedPronoun, inventedQuote, plainPauses, problems, within } from './grounding.mjs';
 import { ROUNDS } from './interview.mjs';
 import { loadPost } from './job-reads.mjs';
-import { loadKit, saveKit } from './kits.mjs';
+import { loadKit, neverAnswered, saveKit } from './kits.mjs';
 import { TIME_GAP, writeMessage } from './message.mjs';
+import { comeBack } from './no-answer.mjs';
 import { houseRules, hidePrivatePay, profileSections, readProfile } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { filesLate, permitEnds, workRights } from './sponsor.mjs';
@@ -170,6 +171,7 @@ export async function answerReply(n, kit, step, { text: received, wrong, instead
   const answered = kit.messages?.some((message) => message.purpose === 'reply' && message.at >= last?.at);
   const again = last?.answer && !answered && last.text === messageIn(received) && last.at !== instead && !wrong && !real ? last : null;
   if (!again && !wrong && !real && kit.replies?.some(({ at, text: before }) => at !== instead && before === messageIn(received))) throw new Error('You pasted this message before. What I made of it is still on this page.');
+  if (neverAnswered((await here()).status, kit)) await comeBack(String(Number(n)));
   const { status, sent } = await here();
   const reply = again ?? await readReply({ company: kit.company, title: kit.title, status, received, wrong, real, ask });
   if (!again) saveKit(n, (now) => { const { replies, messages } = without(now, instead); return { company: kit.company, title: kit.title, job_id: kit.job_id, replies: [{ ...reply, logged: sent.length }, ...replies.filter(({ text: before }) => before !== reply.text)], messages }; });

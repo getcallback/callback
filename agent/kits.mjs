@@ -152,6 +152,11 @@ export const holdsUp = (kit) => kit.evaluation.score >= WORTH_APPLYING && kit.ev
 /** The message from them that reads like a scam, once they have seen what I say about it and not said I am wrong. One that only used the company's name (`posed`) says nothing about the job. */
 export const scamFrom = (kit) => kit?.replies?.find((reply) => reply.scam && reply.kept && !reply.posed) ?? null;
 
+/** Why an application is over when nobody there ever wrote. */
+export const NO_ANSWER = 'They never answered';
+/** Closed for that reason: by me after a month, or by them. */
+export const neverAnswered = (status, kit) => /^discarded$/i.test(status) && kit?.outcome?.reason === NO_ANSWER;
+
 /** Merge `changes` into the kit. A part that failed to rebuild leaves the last good one in place. To change a list, pass a function: it gets the kit as it is now, so a save made at the same time is not lost. */
 export function saveKit(n, changes, root) {
   return asOneStep(fileOf(n, root), () => {

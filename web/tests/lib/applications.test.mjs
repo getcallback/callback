@@ -44,6 +44,12 @@ test("the list opens with what waits on them, and an answer from a company is th
   assert.deepEqual(list.map(({ title, items }) => [title, items[0].n]), [["Signed", "1"], ["Waiting for you", "3"], ["Ready for you to send", "4"], ["Waiting for them", "2"], ["One question first", "6"], ["Waiting for another one first", "7"], ["Not ready yet", "8"], ["Nothing left to do", "9"], ["Studied, and I would skip", "5"]]);
 });
 
+test("one that nobody answered is in a folded group of its own, and back with the others once they write", () => {
+  const silent = (over = {}) => entry({ stage: "closed", status: "Discarded", yours: false, no_answer: true, next: "They never answered", ...over });
+  assert.deepEqual(grouped([silent(), silent({ n: "2", no_answer: false, next: "You closed it" }), silent({ n: "3", wrote: true, yours: true })]).map(({ title, folded, items }) => [title, folded, items[0].n]), [["Waiting for you", undefined, "3"], ["No answer", true, "1"], ["Closed", true, "2"]]);
+  assert.deepEqual(rowOf(silent(), "2026-03-02"), { act: null, fact: null, careful: null }, "the group says it");
+});
+
 test("a row names the step only when it is theirs, and one fact beside it", () => {
   const today = "2026-03-02";
   const row = (over) => { const { act, fact, careful } = rowOf(entry(over), today); return [act, fact, careful]; };

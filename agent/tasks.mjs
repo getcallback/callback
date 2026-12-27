@@ -37,7 +37,7 @@ import { A_LOOK, jobReader } from './read-jobs.mjs';
 import { addWork, countIn, limitIn } from './work.mjs';
 import { refreshCvs } from './contact.mjs';
 import { findPay } from './pay-range.mjs';
-import { setStatus } from './questions.mjs';
+import { setStatus } from './status.mjs';
 import { writeProfiles } from './profiles.mjs';
 import { planFirstDays } from './settle.mjs';
 import { lookBack } from './redflags.mjs';

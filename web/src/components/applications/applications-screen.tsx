@@ -75,6 +75,7 @@ export function ApplicationsScreen({ applications, weighed, wrote, preparing }: 
             {folded ? (
               <details>
                 <summary className="text-lg font-semibold" id={`stage-${id}`}>{title} ({items.length})</summary>
+                {about && <p className="text-sm text-quiet">{about}</p>}
                 {list(items)}
               </details>
             ) : (

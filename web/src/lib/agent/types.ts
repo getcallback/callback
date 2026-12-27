@@ -112,6 +112,8 @@ export type Application = {
   clash: { n: string; company: string; asked: boolean; say: string } | null;
   /** Who there to write to now, once they applied. */
   person: { name: string; title: string; written: boolean; after: boolean } | null;
+  /** Closed because nobody there ever answered. `put_aside`: the day I moved it there by myself. */
+  no_answer: boolean; put_aside: string | null;
   /** Who there to write to before this one goes, once they asked me to say so. */
   write_first: { name: string; written: boolean } | null;
   /** The times they offer, while none is picked. `theirs`: in the company's own words. `taken`: who has the user then. */
@@ -208,7 +210,7 @@ export type Kit = {
   settle?: { plan?: FirstDays };
   /** Who to write to there. `at`: when I looked, or null when they only named somebody themselves. */ people?: { at: string | null; found: Found[] };
   /** What was there before I wrote the letter and answers again. `back`: they went back to the older ones, so these are the new ones. */ letter_before?: { letter: string; answers?: { question: string; answer?: string }[]; on: string; back: boolean; /** What they asked for that nothing about them shows is true. */ left_out?: string[] };
-  messages?: Message[]; replies?: Reply[]; interview?: Interview | null; hear_by?: string | null; /** What going over the interview of that day showed. */ review?: { on: string; thank_you: string[] }; outcome?: { stage: string | null; reason: string; said: string | null; at: string };
+  messages?: Message[]; replies?: Reply[]; interview?: Interview | null; hear_by?: string | null; /** What going over the interview of that day showed. */ review?: { on: string; thank_you: string[] }; outcome?: { stage: string | null; reason: string; said: string | null; at: string; /** I moved it there after a month without a word. */ by_itself?: true };
   test?: { what: string; hand_in: string | null; on: string | null; at: string | null; plan: TestPlan | null; sent: string | null; /** All of their task, and whether they allow AI on it, as the person gave them for the check. */ brief?: string; ai?: "allowed" | "unsaid"; check?: TestCheck };
   signs?: Signs;
   offer?: {

@@ -101,12 +101,12 @@ test('one I doubt is a question, so Today never says send it', () => {
 });
 
 test('a quiet day says so, and only promises to look when it will', () => {
-  const applications = [application({ stage: 'applied', status: 'Applied', due: null })];
+  const applications = [application({ stage: 'applied', status: 'Applied', yours: false, due: null })];
   const old = { ...job, foundAt: '2026-01-01T01:00Z' };
   const now = Date.parse('2026-01-09T10:00');
   const quiet = today({ jobs: [old], applications, looks: '07:00', now });
   assert.match(quiet.next.why, /^Lumen Labs has your application, and it is their turn\. I look for new jobs again at 07:00 tomorrow/);
-  const later = today({ jobs: [], looks: '07:00', now, applications: [application({ stage: 'applied', message: { purpose: 'follow_up', on: '2026-01-12' } })] });
+  const later = today({ jobs: [], looks: '07:00', now, applications: [application({ stage: 'applied', yours: false, message: { purpose: 'follow_up', on: '2026-01-12' } })] });
   assert.match(later.next.why, /If Lumen Labs does not answer, we write again on Monday,? 12 January\./);
   assert.equal(quiet.list.length, 1, 'the job is still on the page, just not a chore');
   assert.equal(today({ jobs: [old], applications, now }).next.kind, 'job', 'without a morning run nobody else gets it ready');
@@ -117,7 +117,7 @@ test('a quiet day says so, and only promises to look when it will', () => {
 test('an empty day shows at most three jobs a little under the line, each with its catch, and no other day does', () => {
   const near = (id, over = {}) => ({ id, ids: [id], company: `Co ${id}`, title: 'AI Engineer', view: 'weak', score: 3.8, tracked: null, stretch: false, quality: { aside: false }, trust: { verdict: 'verified' }, foundAt: '2026-01-01T01:00Z', read: { top_worry: 'It asks for Go.', dealbreakers: [] }, ...over });
   const jobs = [near('a'), near('b', { score: 3.9 }), near('c'), near('d', { score: 3.7 }), near('e', { company: 'Co b' }), near('low', { score: 3.6 }), near('aside', { quality: { aside: true } }), near('check', { trust: { verdict: 'check' } }), near('rule', { read: { top_worry: 'x', dealbreakers: [{}] } })];
-  const applications = [application({ stage: 'applied', status: 'Applied', due: null })];
+  const applications = [application({ stage: 'applied', status: 'Applied', yours: false, due: null })];
   const quiet = today({ jobs, applications, looks: '07:00' });
   assert.deepEqual([quiet.next.kind, quiet.list_is, quiet.list.map((row) => row.job.id)], ['quiet', 'near', ['b', 'a', 'c']]);
   assert.equal(today({ jobs: [...jobs, { ...job, foundAt: '2026-01-01T01:00Z' }], applications, looks: '07:00' }).list_is, 'best');

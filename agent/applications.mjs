@@ -9,13 +9,13 @@ import { loadNameBook } from './companies.mjs';
 import { offerChanges, offerFigures } from './ctc.mjs';
 import { jobId } from './job-reads.mjs';
 import { loadJobs, plainName } from './jobs.mjs';
-import { loadKit, readJson, scamFrom, studyDoubt } from './kits.mjs';
+import { loadKit, neverAnswered, readJson, scamFrom, studyDoubt } from './kits.mjs';
 import { ruleCountry } from './leaving-rules.mjs';
 import { firstName, GIVE_THEM, loadAsks, placeOf, placesAsked } from './network.mjs';
 import { readProfile } from './person.mjs';
 import { fitWords, WORTH_APPLYING } from './score.mjs';
 import { openTests } from './test-task.mjs';
-import { cadence, calledOff, clock, dueWords, nextMessage, plus, standing, whoWaits } from './timeline.mjs';
+import { cadence, calledOff, clock, daysFrom, dueWords, nextMessage, plus, standing, whoWaits } from './timeline.mjs';
 import { hasClosed } from './trust.mjs';
 import { isWork, listWork } from './work.mjs';
 
@@ -37,7 +37,7 @@ const WRITE = { reply: 'Reply to them', follow_up: 'Follow up', thank_you: 'Than
 const weekday = (day) => new Date(`${day}T00:00`).toLocaleDateString('en-GB', { weekday: 'long' });
 
 /** The one thing to do next, in the words the button and the lists use. `reading`: I am going through their offer. `due`: the message whose day has come. `wrote`: a message I read and they have not saved. `been`: the interview is over. `after`: another one here goes first. `untrue`: a line on its CV is not true, and I am writing it again ("writing") or could not ("stopped"). `rests`: they signed elsewhere, and only a note asking for news was left. `owes`: my answer to what the company wrote has not gone out. `scam`: a message from them reads like a scam. `asked`: someone there who may put in a word first, or who is waiting for theirs (`back`). */
-export function nextStep({ stage, status, score, skip = false, due = null, offered = true, reading = false, doubt = false, late = false, test = null, wrote = false, been = false, after = null, untrue = null, signed_with = null, owes = false, scam = null, asked = null }) {
+export function nextStep({ stage, status, score, skip = false, due = null, offered = true, reading = false, doubt = false, late = false, test = null, wrote = false, been = false, after = null, untrue = null, signed_with = null, owes = false, scam = null, asked = null, no_answer = false }) {
   if (wrote) return 'See what they wrote';
   if (due === 'withdraw') return WRITE.withdraw;
   if (signed_with) return /^interview$/i.test(status) && !been ? 'Decide if you still go' : 'Nothing to do here';
@@ -48,6 +48,7 @@ export function nextStep({ stage, status, score, skip = false, due = null, offer
   if (due) return WRITE[due];
   if (stage === 'interview') return been || /assessment/i.test(status) ? 'Wait for their answer' : 'Practise for the interview';
   if (stage === 'applied') return /responded/i.test(status) ? 'Wait for their answer' : 'Wait, then follow up';
+  if (no_answer) return 'They never answered';
   if (stage === 'closed') return { rejected: 'They said no', discarded: 'You closed it', skip: 'You skipped it' }[status.toLowerCase()] ?? 'The job has closed';
   if (late) return "Check that it is still open";
   if (stage === 'ready' && after) return after.sent ? 'Wait for the one you sent' : after.chosen ? 'Send the one you chose first' : 'Send the better one first';
@@ -64,6 +65,9 @@ const isYours = ({ stage, status, due, test, wrote, been, owes, scam, asked, sig
 
 /** What a person there is waiting to read comes before a note that only asks for news. */
 export const FIRST = /^(reply|thank_you|withdraw|sooner)$/;
+/** A note for news this late only reads as an afterthought, so I stop bringing it up, and it is their turn again. It stays with the application. */
+const LAPSES_AFTER = 14;
+export const lapsed = ({ due, message }, today) => Boolean(due) && !FIRST.test(message.purpose) && daysFrom(due, today) > LAPSES_AFTER;
 /** Is the interview still ahead? A note that asks them to decide sooner can go out before it. */
 export const stillAhead = ({ status, message, interview_on: on, off = false }, today) => /^interview$/i.test(status) && !off && (!message || (message.purpose === 'sooner' && !(on < today)) || (!on && message.on > today));
 /** Whose turn it is, most pressing first: their own words, a test with hours left, a talk, a reply, any test, a note. The rest can wait. */
@@ -213,6 +217,7 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
     const meets = planned?.purpose === 'thank_you' && planned.on === today && !isOver(kit);
     const message = meets ? null : planned;
     const due = message?.on <= today ? message.on : null;
+    const no_answer = neverAnswered(row.status, kit);
     const open = tests.get(n);
     const test = /^assessment$/i.test(row.status) && !kit?.test?.sent && !kit?.out_since && !scam && !signed_with ? { what: open?.subject ?? null, due: open && dueWords(open), hours_left: open?.hoursLeft ?? null, soon: Boolean(open?.warn || open?.overdue) } : null;
     const off = calledOff(kit);
@@ -244,8 +249,9 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
     const hope = who ? askedAt(who, job?.read?.closes_on, today) : null;
     return {
       n, row: String(row.num), report_link: row.report, job_id: url ? jobId(url) : null, url, company: plainName(row.company), title: row.role, date: row.date, applied, status: row.status, score, words: score === null ? null : fitWords(score),
-      stage, next: nextStep({ stage, status: row.status, score, skip, due: due && message.purpose, offered: Boolean(kit?.offer), reading, doubt, late, test, wrote, been, untrue, signed_with, owes: owes && (kit.interview_on !== today || been), scam, asked: hope }), doubt, skip, late, untrue, written: kit?.cv ? 'cv' : kit?.letter ? 'letter' : null, yours: isYours({ stage, status: row.status, due, test, wrote, been, owes, scam, asked: hope, signed_with }), check, signed_with, due, message, test, wrote, owes, scam, asked: hope, sent: sent.map(({ num, date }) => ({ num, date })), waits, meets, draft: draft?.at ?? null, drafted, unanswered, question: kit?.evaluation?.ask_first?.[0] ?? null, found: found?.what ?? null, here: 1, after: null, rescored: job?.rescored ?? null, closing: stage === 'closed' ? null : late ? 'Its closing date has passed' : job?.closing ?? null, off, interview_on: kit?.interview_on ?? null, ...(kit?.interview && kit.interview.on === kit.interview_on ? { interview_at: kit.interview.at, interview_round: kit.interview.round } : { interview_at: null, interview_round: null }), clash: null, first: Boolean(kit?.first), has_cv: Boolean(kit?.cv),
+      stage, next: nextStep({ stage, status: row.status, score, skip, due: due && message.purpose, offered: Boolean(kit?.offer), reading, doubt, late, test, wrote, been, untrue, signed_with, owes: owes && (kit.interview_on !== today || been), scam, asked: hope, no_answer }), doubt, skip, late, untrue, written: kit?.cv ? 'cv' : kit?.letter ? 'letter' : null, yours: isYours({ stage, status: row.status, due: lapsed({ due, message }, today) ? null : due, test, wrote, been, owes, scam, asked: hope, signed_with }), check, signed_with, due, message, test, wrote, owes, scam, asked: hope, sent: sent.map(({ num, date }) => ({ num, date })), waits, meets, draft: draft?.at ?? null, drafted, unanswered, question: kit?.evaluation?.ask_first?.[0] ?? null, found: found?.what ?? null, here: 1, after: null, rescored: job?.rescored ?? null, closing: stage === 'closed' ? null : late ? 'Its closing date has passed' : job?.closing ?? null, off, interview_on: kit?.interview_on ?? null, ...(kit?.interview && kit.interview.on === kit.interview_on ? { interview_at: kit.interview.at, interview_round: kit.interview.round } : { interview_at: null, interview_round: null }), clash: null, first: Boolean(kit?.first), has_cv: Boolean(kit?.cv),
       person: /^applied$/i.test(row.status) && !kit?.replies?.length && !rests && !scam ? personToWrite(kit, applied, today) : null,
+      no_answer, put_aside: no_answer && kit.outcome.by_itself ? localToday(new Date(kit.outcome.at)) : null,
       write_first: asks && stage === 'ready' && !doubt && !asks.has(keyOf(plainName(row.company))) ? writeBefore(kit, job?.known) : null,
       offer, answer_by, answer_at, in_hand: hand, against: wrote && Boolean(kit.replies[0].against?.length), times: wrote && !scam && kit.replies[0].interview?.times?.length ? kit.replies[0].interview.times.filter((time) => !(Date.parse(time.starts) <= Date.now())).map((time) => ({ ...time, minutes: kit.replies[0].interview.minutes })) : null,
     };

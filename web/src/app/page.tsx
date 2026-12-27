@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Check } from "lucide-react";
+import { Done } from "@/components/applications/done";
 import { Papers } from "@/components/applications/papers";
 import { Looking } from "@/components/today/looking";
 import { Questions } from "@/components/today/questions";
@@ -41,7 +42,7 @@ async function papersFor(href: string) {
 export default async function TodayPage({ searchParams }: { searchParams: Promise<{ all?: string }> }) {
   // Someone new starts with the first meeting. There is nothing to show them here before it.
   if (readUser() === null) redirect("/start");
-  const [{ next: step, waiting, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, stuck, signed, permit, newer, copy }, { listWork }, { all: everything }, claude] = await Promise.all([readToday(), work(), searchParams, findClaude()]);
+  const [{ next: step, waiting, list, list_is: kind, ready, open, fresh, closest, sent, questions, away, aside, stuck, signed, permit, newer, copy }, { listWork }, { all: everything }, claude] = await Promise.all([readToday(), work(), searchParams, findClaude()]);
   const none = step.href === "/start";
   const works = listWork(callbackRoot());
   const next = step.kind === "find" && none ? (works.some(isLook) ? LOOKING : NONE_YET) : step;
@@ -95,6 +96,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
             {sent && <p className={cn("text-sm", rows.length > 0 && "mt-3")}><Link href="/applications?wrote" className="link-alone">A company wrote to me</Link></p>}
           </section>
         )}
+        {aside && <Done title={aside.title} path="/api/applications/no-answer" body={{ numbers: aside.numbers }}>{aside.why}</Done>}
         <Questions questions={questions} />
         {signed ? <Looking n={signed.n} company={signed.company} /> : !none && <section aria-labelledby="best-jobs">
           <div className="flex items-baseline justify-between gap-6">

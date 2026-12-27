@@ -14,7 +14,7 @@ import { CITY, companyKey, companyRatings, loadNameBook } from './companies.mjs'
 import { corrector } from './corrections.mjs';
 import { ruler } from './habits.mjs';
 import { jobId, loadPost, loadReads } from './job-reads.mjs';
-import { loadKit, readText, studyDoubt } from './kits.mjs';
+import { loadKit, neverAnswered, readText, studyDoubt } from './kits.mjs';
 import { knownByJob } from './network.mjs';
 import { profileSections, readProfile, underMinimum, wherePerson } from './person.mjs';
 import { isAboveSenior, quality } from './quality.mjs';
@@ -220,6 +220,7 @@ function afterStudy({ read, place, trust, tracked, said }, by_post, root) {
     place: place === NO_PLACE && study?.where?.countries.length ? anyOf.format(study.where.countries.slice(0, 3)) : place,
     rescored: study?.before ? scoreChange(study.before, study, { studied: true }) : scoreChange({ ...read, score: by_post }, study),
     read: read && study?.needs ? asStudied(read, study) : read,
+    tracked: kit && neverAnswered(tracked.status, kit) ? { ...tracked, no_answer: true } : tracked,
   };
 }
 

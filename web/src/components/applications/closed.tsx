@@ -15,7 +15,7 @@ export type Ending = { reasons: string[]; stages: string[]; stage: string; after
 
 /** An application that is over: why, in one tap, and what to do with it. */
 export function Closed({ application, kit, ending }: { application: Application; kit: Kit | null; ending: Ending | null }) {
-  const { n, status, company } = application;
+  const { n, status, company, no_answer: silent, put_aside: aside } = application;
   const router = useRouter();
   const kept = kit?.outcome && ending?.reasons.includes(kit.outcome.reason) ? kit.outcome : null;
   const [changing, setChanging] = useState(false);
@@ -33,9 +33,9 @@ export function Closed({ application, kit, ending }: { application: Application;
     setChanging(false);
     router.refresh();
   };
-  const title = no ? `${company} said no.` : "You closed this one.";
+  const title = no ? `${company} said no.` : silent ? `${company} did not answer.` : "You closed this one.";
   if (kept && !changing) return (
-    <Band title={title} why={<>Your reason: {(/^I /.test(kept.reason) ? "I" : kept.reason[0].toLowerCase()) + kept.reason.slice(1)}. {no && kept.stage && `It ended ${kept.stage === ending.stages[0] ? "before any call" : `after ${kept.stage.toLowerCase()}`}. `}{no && kept.reason !== ending.reasons[0] ? "We will work on that when you practise." : "I have kept what you sent."}</>}>
+    <Band title={title} why={silent ? `${aside ? "I put it aside after a month without a word." : "I have kept what you sent."} If they write, paste it under “${company} wrote to me”, and it comes back by itself.` : <>Your reason: {(/^I /.test(kept.reason) ? "I" : kept.reason[0].toLowerCase()) + kept.reason.slice(1)}. {no && kept.stage && `It ended ${kept.stage === ending.stages[0] ? "before any call" : `after ${kept.stage.toLowerCase()}`}. `}{no && kept.reason !== ending.reasons[0] ? "We will work on that when you practise." : "I have kept what you sent."}</>}>
       <div className="flex flex-wrap items-center gap-2">
         {no && kept.stage !== ending.stages[0] ? <Link href={`/interviews?open=real&job=${n}`} className={buttonVariants()}>Go over what they asked</Link> : kept.reason !== "I took another job" && <Link href="/jobs" className={buttonVariants({ variant: "secondary" })}>See your best jobs</Link>}
         <Button variant="ghost" onClick={() => setChanging(true)}>Change</Button>
