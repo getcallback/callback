@@ -67,6 +67,9 @@ export function cvUploadName({ fullName, role } = {}) {
   return [fileWords(fullName ?? '', { recaseCaps: true }), fileWords(shortRole(role ?? '')), 'CV'].filter(Boolean).join('-') + '.pdf';
 }
 
+/** `First-Last-Letter-Company.pdf`. @param {{ fullName?: string, company?: string }} opts */
+export const letterUploadName = ({ fullName, company } = {}) => `${fileWords(`${fullName ?? ''} Letter ${company ?? ''}`)}.pdf`;
+
 /**
  * What fillSession passes to setInputFiles: the path itself when there is no
  * display name, else Playwright's file payload carrying that name and the
