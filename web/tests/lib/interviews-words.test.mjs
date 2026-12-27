@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byQuestion, clock, dayWords, dueRound, gradeWords, isMissing, isNear, lastDay, noStop, openTitle, scoreWords, starterOf, testsWords, timeWords, trend } from '../../src/lib/interviews/words.mjs';
+import { byQuestion, clock, dayWords, dueRound, gradeWords, isMissing, isNear, lastDay, noStop, notOnCv, openTitle, scoreWords, starterOf, testsWords, timeWords, trend } from '../../src/lib/interviews/words.mjs';
 
 test('a score reads as one plain word', () => {
   assert.deepEqual([4, 3.9, 3, 2.9, 2.2, 2.1].map(scoreWords), ['Strong', 'Good', 'Good', 'Fair', 'Fair', 'Weak']);
@@ -24,6 +24,11 @@ test('a last day says how near it is, beside the date', () => {
 test('a story part the agent left for them counts as missing', () => {
   assert.equal(isMissing('Yours to add'), true);
   assert.equal(isMissing('I would show scientists sooner.'), false);
+});
+
+test('one claim that is not on the CV is "it", and two are "them"', () => {
+  assert.deepEqual(notOnCv(['Rust']), { title: '“Rust” is not on your CV.', says: 'So I leave it out of the answers I suggest. If it is true,', add: 'add it to your CV' });
+  assert.deepEqual(notOnCv(['Rust', '40 people']), { title: '“Rust” and “40 people” are not on your CV.', says: 'So I leave them out of the answers I suggest. If they are true,', add: 'add them to your CV' });
 });
 
 test('progress and time read as words, not as marks', () => {

@@ -457,9 +457,10 @@ export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUnd
           ))}
         </div>
       </div>
+      {/* Outside of what scrolls sideways, or it goes away with the page. */}
+      <div className="bg-canvas px-5 pt-2 sm:hidden"><button type="button" onClick={() => setZoomed(!zoomed)} className="flex min-h-11 items-center link text-sm">{zoomed ? "Fit the page to the screen" : "Zoom in to edit"}</button></div>
       <div data-desk role="region" aria-label="Your CV" tabIndex={0} className="min-h-0 flex-1 overflow-auto bg-canvas px-3 py-4 md:px-5 md:py-6">
         <div ref={desk} className="relative">
-          <button type="button" onClick={() => setZoomed(!zoomed)} className="mb-2 ml-2 flex min-h-11 items-center link text-sm sm:hidden">{zoomed ? "Fit the page to the screen" : "Zoom in to edit"}</button>
           {/* Its room is kept until I know how wide the sheet can be, so nothing beside it or under it moves. */}
           <div className={cn("relative mx-auto overflow-hidden rounded-paper bg-white shadow-paper", !room && "invisible")} style={room ? { width: sheet.width * scale, height: (fit?.height ?? sheet.height) * scale } : { maxWidth: sheet.width * 1.5, aspectRatio: sheet.width / sheet.height }}>
             <iframe ref={frame} title="Your CV. Click a line to change it." srcDoc={source} className="absolute left-0 top-0 origin-top-left border-0" style={{ width: sheet.width, height: fit?.height ?? sheet.height, transform: `scale(${scale})` }} />

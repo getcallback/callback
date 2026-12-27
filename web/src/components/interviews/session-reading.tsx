@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -21,6 +21,13 @@ import { send } from "./use-session";
 const MOVE_ON = { yes: "Yes, I would take you to the next round.", close: "Almost, but not yet.", no: "Not yet." } as const;
 const WENT = { strong: "Strong", fair: "Fair", gap: "Weak" } as const;
 
+/** One level under the title above it: the name of the round beside the list, or the heading of its own page. */
+const Level = createContext<"h2" | "h3">("h2");
+function Title({ children }: { children: string }) {
+  const Heading = useContext(Level);
+  return <Heading className="text-lg font-semibold">{children}</Heading>;
+}
+
 /** A finished practice round or a real interview: the debrief first, then every question. */
 export function SessionReading({ session, roundName, act, error, inList = false, onDeleted }: {
   session: Practice | Real; roundName: string | null; act: (body: Record<string, unknown>) => Promise<boolean>; error: string | null; inList?: boolean; onDeleted?: () => void;
@@ -35,7 +42,7 @@ export function SessionReading({ session, roundName, act, error, inList = false,
   const again = async () => setProblem(await startPractice(router, { ...(practice ? { round: session.round } : { after: session.id }), n: job?.n ?? null, track: session.track }));
 
   return (
-    <article className={inList ? "flex h-full min-h-0 flex-col" : undefined}>
+    <Level value={inList ? "h3" : "h2"}><article className={inList ? "flex h-full min-h-0 flex-col" : undefined}>
       <Head
         {...(inList ? { level: "h2" as const } : { back: { href: placeOf(session), label: "Interviews" } })}
         tile={job?.company} title={practice ? `${roundName}: how you did` : `Your interview at ${job?.company}`}
@@ -65,7 +72,7 @@ export function SessionReading({ session, roundName, act, error, inList = false,
           {session.debrief?.new_story && !working.debrief && <KeepStory session={session.id} story={session.debrief.new_story} from={practice ? `Practice: ${roundName}` : `Interview at ${job?.company}`} kept={session.kept} />}
           {session.kind === "practice" ? (
             <section>
-              <h3 className="text-lg font-semibold">Every question</h3>
+              <Title>Every question</Title>
               <ol className="divide-y divide-line">
                 {byQuestion(session.turns.filter((turn) => turn.feedback)).map((tries, i) => <Question key={i} number={i + 1} tries={tries} />)}
               </ol>
@@ -75,14 +82,14 @@ export function SessionReading({ session, roundName, act, error, inList = false,
           )}
         </div>
       </div>
-    </article>
+    </article></Level>
   );
 }
 
 function Points({ title, items }: { title: string; items: string[] }) {
   return (
     <div>
-      <h3 className="text-lg font-semibold">{title}</h3>
+      <Title>{title}</Title>
       <ul className="rows">{items.map((item) => <li key={item}><Coded text={item} /></li>)}</ul>
     </div>
   );
@@ -103,7 +110,7 @@ function PracticeDebriefBody({ debrief: d, before }: { debrief: PracticeDebrief;
       </div>
       {d.say_better && d.say_better.length > 0 && (
         <section>
-          <h3 className="text-lg font-semibold">What to say better</h3>
+          <Title>What to say better</Title>
           <ul className="rows">
             {d.say_better.map(({ said, better }) => <li key={said} className="space-y-1"><p className="text-sm text-quiet">You said: “{said}”</p><p><span className="font-semibold">Say:</span> <WithGaps text={better} /></p></li>)}
           </ul>
@@ -111,19 +118,19 @@ function PracticeDebriefBody({ debrief: d, before }: { debrief: PracticeDebrief;
       )}
       {good.length > 0 && <Points title="What already works" items={good} />}
       <section>
-        <h3 className="text-lg font-semibold">{d.work_on.length === 1 ? "Work on this" : "Work on these"}</h3>
+        <Title>{d.work_on.length === 1 ? "Work on this" : "Work on these"}</Title>
         <ol className="rows">
           {d.work_on.map(({ what, how, kind, better }, i) => (
             <li key={what} className="flex items-baseline gap-3">
               <span className="text-sm tabular-nums">{i + 1}</span>
-              <div><p className="font-semibold"><Coded text={what} /></p>{kind === "never_done" && <p className="text-sm text-quiet">If you have not done this yet, build or measure it first.</p>}<p><Coded text={how} /></p>{better && <Better title="Say it like this">{better}</Better>}</div>
+              <div className="min-w-0 flex-1"><p className="font-semibold"><Coded text={what} /></p>{kind === "never_done" && <p className="text-sm text-quiet">If you have not done this yet, build or measure it first.</p>}<p><Coded text={how} /></p>{better && <Better title="Say it like this">{better}</Better>}</div>
             </li>
           ))}
         </ol>
       </section>
       {d.stories.length > 0 && (
         <section>
-          <h3 className="text-lg font-semibold">Stories to prepare</h3>
+          <Title>Stories to prepare</Title>
           <ul className="rows">
             {d.stories.map(({ story, use_for, add }) => (
               <li key={story}>
@@ -144,7 +151,7 @@ function RealDebriefBody({ debrief: d, job }: { debrief: RealDebrief; job: Real[
     <>
       <p className="text-lg leading-relaxed">{d.headline}</p>
       <section>
-        <h3 className="text-lg font-semibold">Do this next</h3>
+        <Title>Do this next</Title>
         <ol className="rows">
           {d.do_next.map((item, i) => <li key={item} className="flex items-baseline gap-3"><span className="text-sm tabular-nums">{i + 1}</span><span>{item}</span></li>)}
         </ol>
@@ -157,7 +164,7 @@ function RealDebriefBody({ debrief: d, job }: { debrief: RealDebrief; job: Real[
         </div>
       )}
       <section>
-        <h3 className="text-lg font-semibold">What they asked</h3>
+        <Title>What they asked</Title>
         <ul className="divide-y divide-line">
           {d.questions.map((q, i) => (
             <li key={i}>
@@ -206,7 +213,7 @@ function KeepStory({ session, story, from, kept }: { session: string; story: New
   };
   return (
     <section>
-      <h3 className="text-lg font-semibold">{title ? "The story you told" : "You told a story you have not saved"}</h3>
+      <Title>{title ? "The story you told" : "You told a story you have not saved"}</Title>
       <div className="mt-3 rounded-2xl bg-soft px-5 py-4">
         <p className="font-semibold">{story.title}</p>
         <StoryWords story={story} />

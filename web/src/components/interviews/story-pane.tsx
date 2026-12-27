@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Changed } from "@/components/ui/changed";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
-import { isMissing } from "@/lib/interviews/words.mjs";
+import { isMissing, notOnCv } from "@/lib/interviews/words.mjs";
 import type { Story } from "@/lib/interviews/types";
 import { noMarkdownImages } from "@/lib/markdown-options.mjs";
 import { useOpener } from "@/lib/use-opener";
@@ -34,6 +34,7 @@ export function StoryPane({ story, problem, onStart, onMoved }: { story: Story; 
   const rename = useOpener(renaming);
   const [stuck, setStuck] = useState<string | null>(null);
   const missing = PARTS.filter(([part]) => isMissing(story[part]));
+  const claims = notOnCv(story.unconfirmed);
   return (
     <Pane
       title={story.title}
@@ -47,7 +48,7 @@ export function StoryPane({ story, problem, onStart, onMoved }: { story: Story; 
       {(problem ?? stuck) && <Note kind="problem" title={(problem ?? stuck)!} />}
       {renaming && <Rename title={story.title} onClose={() => setRenaming(false)} onMoved={onMoved} />}
       {missing.length > 0 && <Note title={`${missing.map(([, name]) => name).join(" and ")} ${missing.length === 1 ? "is" : "are"} missing.`}>Interviewers ask for exactly this. Two honest sentences are enough.</Note>}
-      {story.unconfirmed.length > 0 && <Note title={`${story.unconfirmed.map((x) => `“${x}”`).join(" and ")} ${story.unconfirmed.length === 1 ? "is" : "are"} not on your CV.`}>So I leave {story.unconfirmed.length === 1 ? "it" : "them"} out of the answers I suggest. If it is true, <Link href="/you/work" className="link">add it to your CV</Link>.</Note>}
+      {story.unconfirmed.length > 0 && <Note title={claims.title}>{claims.says} <Link href="/you/work" className="link">{claims.add}</Link>.</Note>}
       {PARTS.map(([part, name, ask]) => <StoryPart key={part} story={story} part={part} name={name} ask={ask} />)}
     </Pane>
   );
@@ -97,7 +98,7 @@ function StoryPart({ story, part, name, ask }: { story: Story; part: Part; name:
       </div>
       {editing ? (
         <div className="mt-3" onKeyDown={(event) => { if (event.key === "Escape") setEditing(false); }}>
-          <Textarea autoFocus aria-label={name} placeholder={ask} value={text} onChange={(event) => write(event.target.value)} />
+          <Textarea autoFocus aria-label={name} placeholder={ask} value={text} onChange={(event) => write(event.target.value)} className="field-sizing-content" />
           {state.now !== undefined ? <Changed now={state.now} onMine={() => void save(state.now)} onOther={done} /> : state.problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{state.problem}</p>}
           <div className="mt-4 flex gap-2"><Button variant="secondary" onClick={() => void save()} disabled={!text.trim() || state.saving}>{state.saving ? "Saving" : "Save"}</Button><Button variant="ghost" onClick={() => setEditing(false)}>Cancel</Button></div>
         </div>

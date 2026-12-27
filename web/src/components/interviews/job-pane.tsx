@@ -151,7 +151,7 @@ function PlanForm({ n, before, day, rounds, next, onPlan, onCancel }: { n: strin
         <Field label="Day of the interview"><Input type="date" required min={today()} value={date} onChange={(event) => setDate(event.target.value)} /></Field>
         <Field label="Round"><Select value={round} onChange={(event) => setRound(event.target.value as RoundId)}>{rounds.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
         <Field label="Hours a day"><Input type="number" required min={0.5} max={12} step={0.5} value={hours} onChange={(event) => setHours(event.target.value)} /></Field>
-        <Field label="Anything you know about it" hint="Who is interviewing, the format, what the recruiter said." className="sm:col-span-3"><Textarea value={notes} onChange={(event) => setNotes(event.target.value)} /></Field>
+        <Field label="Anything you know about it" hint="Who is interviewing, the format, what the recruiter said." className="sm:col-span-3"><Textarea value={notes} onChange={(event) => setNotes(event.target.value)} className="field-sizing-content" /></Field>
       </div>
       {problem && <p role="alert" className="mt-3 text-sm font-medium text-problem">{problem}</p>}
       <div className="mt-6 flex gap-2"><Button type="submit" variant="secondary" disabled={sending}>{sending ? "Saving" : "Plan my practice"}</Button><Button variant="ghost" onClick={onCancel}>Cancel</Button></div>

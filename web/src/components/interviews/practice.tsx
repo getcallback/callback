@@ -80,11 +80,12 @@ function Asking({ session, round, languages, error, act }: { session: Practice; 
         </>}
       />
       <div className="page-edge pb-24"><div className="max-w-reading">
-        {past.length > 0 && (
-          <ol aria-label="Questions so far" className="mt-3 border-b border-line">
+        {past.length > 0 && <>
+          <h2 className="sr-only">Questions so far</h2>
+          <ol className="mt-3 border-b border-line">
             {byQuestion(past).map((tries, i) => <Question key={i} number={i + 1} tries={tries} />)}
           </ol>
-        )}
+        </>}
         <div ref={here} className="pt-6 md:pt-10">
           {error && <Note kind="problem" title={error} className="mb-6" />}
           {waiting || !current ? (

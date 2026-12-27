@@ -23,8 +23,10 @@ function problems({ phone }) {
   const found = [];
   const seen = (el) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && el.getBoundingClientRect().width > 1;
   const words = (el) => `<${el.tagName.toLowerCase()}> "${(el.innerText || el.getAttribute("aria-label") || el.name || el.className || "").toString().trim().slice(0, 40)}"`;
-  const h1 = [...document.querySelectorAll("h1")].filter(seen);
+  const headings = [...document.querySelectorAll("h1, h2, h3, h4")].filter((el) => el.checkVisibility()); // one for a screen reader alone counts too
+  const h1 = headings.filter((el) => el.tagName === "H1");
   if (h1.length !== 1) found.push(`${h1.length} main headings`);
+  headings.forEach((el, i) => { if (i && el.tagName[1] - headings[i - 1].tagName[1] > 1) found.push(`a level of headings is left out before ${words(el)}`); });
   if (document.documentElement.scrollWidth > innerWidth) found.push(`${document.documentElement.scrollWidth - innerWidth}px too wide`);
   // While a page streams in, React holds the arriving half in a hidden block for a moment.
   const ids = [...document.querySelectorAll("[id]")].filter((el) => !el.closest("[hidden]")).map((el) => el.id);
@@ -84,11 +86,13 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
   const { id: practice } = startPractice({ round: "dsa", track: "backend" }, root);
   const checks = { language: "Python", solution: "def double(n): return n * 2", cases: [{ what: "The example", run: "double(4)", expect: "8", shown: true }] };
   await change(practice, () => ({ language: "Python", wants_next: false, turns: [freshTurn({ question: "Give me twice the number.", shown: "double(4) -> 8", tests: "Nothing", follow_up: false, checks })] }), root);
+  const { id: finished } = startPractice({ round: "manager", track: "backend" }, root);
+  await change(finished, () => ({ ended: new Date().toISOString(), wants_next: false, turns: [], debrief: { move_on: "close", headline: "Say the number first.", ready: ["You explain it well."], not_ready: [], work_on: [{ kind: "told_badly", what: "The result comes last", how: "Start with it.", better: "Wrong answers fell from 14% to 3%." }], stories: [], new_story: null } }), root);
   const screens = [
     "/", "/jobs", "/companies", "/applications", "/interviews", "/you", "/you/work", "/you/cv", "/settings", "/start", "/activity",
     ...applications.map((n) => `/applications/${n}`),
     ...applications.slice(0, 1).map((n) => `/applications/${n}/cv`),
-    `/interviews/${practice}`, "/this-page-does-not-exist",
+    `/interviews/${practice}`, `/interviews/${finished}`, `/interviews?past=${finished}`, `/interviews?application=${applications[0]}`, "/this-page-does-not-exist",
   ];
 
   for (const { name, ...look } of LOOKS) {
