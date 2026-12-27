@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { awardsForRoom, buildCv, changesWork, withAwards, countedThere, headlineProblem, cvPayload, cvSchema, factFixes, joined, largerType, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withoutLines, withoutLong, withTold, workLeft, writeCv } from '../../agent/cv.mjs';
+import { awardsForRoom, buildCv, changesWork, withAwards, countedThere, headlineProblem, cvPayload, cvSchema, factFixes, joined, largerType, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withoutLines, withoutLong, withTold, workLeft, writeCv, isMade } from '../../agent/cv.mjs';
 import { sectionOrder, withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
 import { goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
@@ -96,6 +96,8 @@ test('a summary is held to their history like every other line, and leaves the p
   assert.equal(wrong(summary), null);
   assert.match(wrong('Teacher who built a timetable tool in Python for 90 teachers'), /90/);
   assert.match(wrong('Teacher who built a timetable tool in Kubernetes'), /never names "Kubernetes"/);
+  const helped = `${facts}\n- Helped migrate the school records to PostgreSQL`;
+  assert.match(unproven(page('Teacher who built a timetable tool for **25 teachers.** Migrated the school records to PostgreSQL.'), approved, helped).wrong, /"Migrated the school records to PostgreSQL\." leaves out "Helped"/, 'each sentence is held to its own line');
   assert.match(pageText(page(summary)), /^Teacher who built a timetable tool in Python/m, 'the letter and the reader of the page see it');
   const draft = { ...written, summary, asks: [], left_out: [] };
   assert.deepEqual([withoutLines(draft, ['25 teachers'], approved).summary, withoutLines(draft, ['90 people'], approved).summary], [null, summary]);
@@ -171,6 +173,18 @@ test('the next page for a job is held to the same needs, and a line that is stil
 test('a title on any line of the page has to stand in their history, and a short form of it is fine', () => {
   const page = { summary: 'Senior engineer who ships.', experience: [{ context: '', bullets: ['Staff engineer for **payments**', 'Reported to the head of data', 'Mentored two junior engineers'] }], projects: [{ name: 'Kite', description: 'A tool', badge: 'Tech Lead' }], skills: [{ items: 'Go | SQL' }] };
   assert.deepEqual(unheldTitles(page, 'Senior Software Engineer at Lumen. My manager was the head of data.').map(({ value }) => value), ['staff engineer', 'tech lead']);
+});
+
+test('a summary opens on a title they have held, or on no title', () => {
+  const said = (summary, role = 'Physics Teacher') => unheldTitles({ summary, experience: [] }, '', [{ role, company: 'Fern', dates: '2018 - 2024' }]).map(({ value }) => value);
+  assert.deepEqual(['Software developer who built a web app', 'Physics teacher turned Node.js developer. Built a web app.'].map((summary) => said(summary)), [['software developer'], ['node.js developer']]);
+  assert.deepEqual(['Physics teacher who built a web app with a data engineer', 'Trained a data analyst, and wrote the guides', undefined].flatMap((summary) => said(summary)), []);
+  assert.deepEqual([said('Former data analyst who built models', 'Data Analyst, Growth'), said('Analyst who built models', 'Data Analyst, Growth'), said('Senior data analyst who built models', 'Data Analyst, Growth')], [[], [], ['senior data analyst']]);
+});
+
+test('what stands under Projects is what they made, when its line has no verb and names nobody else', () => {
+  const made = (description) => isMade({ sourceLine: `Star Log -- ${description}` }, { projects: [{ name: 'Star Log', description }, { name: 'Other', description: 'A tool' }] });
+  assert.deepEqual([made('A web app in React where 60 students log the night sky'), made('Maintains a web app in React'), made('A web app in React, made with two friends'), isMade({ sourceLine: 'Star Log -- A web app' }, null)], [true, false, false, false]);
 });
 
 test('two true lines in one are theirs to check, and a stronger verb is not', () => {
@@ -270,6 +284,9 @@ test('a CV without an email takes the one they told me, and says what is missing
   const [short, sized] = [() => readFileSync(files.html, 'utf8').includes('--font-size: 10pt;'), { ...cv, candidate: { ...cv.candidate, email: 'tara@example.com' } }];
   const roomy = await buildCv(sized, files);
   assert.deepEqual([short(), roomy.fill < 70], [true, true], JSON.stringify(roomy));
+  // 420 letters: three lines in the usual type, and four in the larger one, which is what they see.
+  const summary = `Engineer who ${Array(7).fill('built the search that 200 people use every day to find a claim').join(', ')}.`.slice(0, 420);
+  assert.match((await buildCv({ ...sized, summary }, files)).polish, /"Engineer who .* runs to 4 lines \(limit 3\)/);
   const many = Array.from({ length: 40 }, (_, i) => lines[i % 3]);
   const full = await buildCv({ ...sized, experience: [{ ...cv.experience[0], bullets: many }] }, files);
   assert.deepEqual([short(), full.fill >= 70], [false, true], JSON.stringify(full));

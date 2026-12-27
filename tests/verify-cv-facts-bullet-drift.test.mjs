@@ -235,6 +235,15 @@ check('reads markdown bullets',
 check('prose outside a list is not anchored',
   drift('<p>Led a Kafka migration for the billing service.</p>').length === 0, null);
 
+// A summary speaks of several pieces of work, and each sentence is held to its own.
+const summary = (text, options) => drift(`<div class="summary-text">${text}</div>${ul('Used Kafka for event ingestion in the billing service')}`, options);
+for (const text of ['Engineer who has used Kafka for event ingestion. <strong>Led</strong> a Kafka migration for the billing service.', 'Senior software engineer who led a Kafka migration for the billing service']) {
+  const claims = summary(text);
+  check(`a summary sentence is held to its verb ("${text.slice(0, 30)}...")`, claims.length === 1 && claims[0].added.join() === 'led' && claims[0].blocking, claims);
+}
+for (const text of ['Engineer who used Kafka for event ingestion in the billing service.', 'Experienced engineer with Kafka event ingestion in the billing service.', 'Engineering lead for Kafka event ingestion in the billing service.', 'Payments engineer with Kafka event ingestion in the billing service.'])
+  check(`who they are is no verb ("${text.slice(0, 30)}...")`, summary(text).length === 0, summary(text));
+
 // Through verifyFacts: blocking verdict, config, de-duplication, language skip.
 const tmp = mkdtempSync(join(tmpdir(), 'callback-bullet-drift-'));
 try {

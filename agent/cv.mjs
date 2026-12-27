@@ -74,7 +74,7 @@ export function cvSchema(approved, needs = [], wish = null, summary = false) {
   const jobs = approved.experience.filter((job) => !isBreak(job));
   return shape({
     headline: text,
-    ...(summary && { summary: { type: ['string', 'null'], description: 'Null when the headline and the first bullets already show work of the kind this job is, which is usual. Only when the jobs they had are another kind of work, such as a teacher who applies as a developer: what they did, then what they have done that this job needs. Two or three plain sentences from their history, each about one piece of work and each held to it like a bullet, with no wish and no praise. At most 330 characters. With its heading it takes five of the printed lines' } }),
+    ...(summary && { summary: { type: ['string', 'null'], description: 'Null when the headline and the first bullets already show work of the kind this job is, which is usual. Only when the jobs they had are another kind of work, such as a teacher who applies as a developer: a title they have held and what they did there, then what they have done that this job needs. Two or three plain sentences from their history, each about one piece of work and each held to it like a bullet, with no wish and no praise. At most 330 characters. With its heading it takes five of the printed lines' } }),
     experience: list(jobs.length, shape({ job: jobs.length ? { enum: jobs.map(jobName) } : text, bullets: list(10) })),
     projects: list(5, shape({ name: { ...text, description: 'Its name exactly as their history has it, with nothing added' }, badge: text, description: text })),
     skills: list(7, shape({ category: text, items: { ...text, description: 'Separated by " | "' } })),
@@ -116,11 +116,19 @@ export const headlineProblem = (headline, approved) => headlineFault(headline, a
 /** A job title a sentence can claim: "tech lead", "principal engineer", "head of data". */
 const TITLE = /\b(?:(?:tech(?:nical)?|team) lead|(?:junior|senior|staff|principal|lead|chief|founding|distinguished)(?: [\p{L}/&-]+){0,2} (?:engineer|developer|scientist|architect|researcher|manager)|(?:head|director|vp) of [\p{L}-]+|engineering manager|c[te]o)\b/giu;
 const titlesIn = (words) => flat(words).match(TITLE) ?? [];
-/** The titles a page claims outside its headline that nothing in `known` has. "Senior engineer" is a fair short form of "Senior Software Engineer". */
-export function unheldTitles(cv, known) {
+const JOB = /^(?:(?!(?:an?|the|to|of|for|by|in|as)\b)[\p{L}\d+#.-]+ ){0,3}(?:engineer|developer|programmer|scientist|analyst|designer|researcher|architect|manager)$/u;
+/** The jobs a summary opens with: "Teacher turned software developer who" has one of a kind that is hired here. */
+const openingTitles = (summary) => flat(summary ?? '').split(/[.:;](?:\s|$)|\b(?:who|whose|with|that)\b/)[0].split(/,|\/|&|\b(?:and|turned)\b/).map((part) => part.trim().replace(/^(?:an?|the) /, '')).filter((part) => JOB.test(part) && !titlesIn(part).length);
+/**
+ * The titles a page claims outside its headline that nothing in `known` has. "Senior engineer" is a fair short form of "Senior Software Engineer".
+ * A summary opens as a headline does, on a title they have held in one of their `jobs`.
+ */
+export function unheldTitles(cv, known, jobs = cv.experience) {
+  const roles = jobs.filter((job) => !isBreak(job) && !isIntern(job)).map((job) => flat(job.role));
+  const isHeld = (title) => roles.some((role) => title.split(' ').every((word) => role.split(/[\s,/()|-]+/).includes(word)) || (title.includes(role.replace(/\s*[(,|].*/, '')) && (title.match(RANK) ?? []).every((rank) => role.includes(rank))));
   const held = titlesIn(known).map((title) => new Set(title.split(' ')));
   const lines = [...plainLines(cv), ...cv.experience.map((job) => job.context), ...(cv.projects ?? []).map((project) => project.badge), ...(cv.skills ?? []).map((group) => group.items)].filter(Boolean);
-  return lines.flatMap((line) => titlesIn(line).filter((title) => !held.some((words) => title.split(' ').every((word) => words.has(word)))).map((value) => ({ kind: 'title', value, line })));
+  return [...openingTitles(cv.summary).filter((title) => !isHeld(title)).map((value) => ({ kind: 'title', value, line: sentences(cv.summary)[0] })), ...lines.flatMap((line) => titlesIn(line).filter((title) => !held.some((words) => title.split(' ').every((word) => words.has(word)))).map((value) => ({ kind: 'title', value, line })))];
 }
 
 /** What only their history can settle, before the page is built. `fresh` are the lines a rule cannot settle, for them to check. */
@@ -338,6 +346,10 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   return added.filter((verb) => !(tookPart && /^t(?:ook|ake)$/.test(verb)) && !(verb === 'helped' && next ? inHistory([next], from) || [next, `${next}d`, `${next}ed`].some(proven) : proven(verb)));
 }
 
+const WITH_SOMEBODY = /\bwith (?:[\p{L}\d-]+ ){0,3}(?:friends?|colleagues?|classmates?|students?|people|others?|engineers?|developers?)\b/u;
+/** What stands under Projects is what they made, so "Built Star Log" is true of "Star Log: a web app". Not when its line has a verb of its own, or names others. */
+export const isMade = ({ sourceLine = '' }, approved) => (approved?.projects ?? []).some(({ name, description = '' }) => flat(unlinked(sourceLine)).replace(/^[-\s]+/, '').startsWith(flat(unlinked(name))) && /^(?:an?|the)\b/i.test(description) && ![NOT_ALONE, WITH_SOMEBODY].some((others) => others.test(flat(description))));
+
 /**
  * The engine compares a line with one line of their history. When every word it misses stands in another line about the same work, two true lines may
  * have been joined: no rule can tell. A verb from a line about other work proves nothing: "led" of the weekly calls does not make "Led the backend engineers" open.
@@ -350,12 +362,12 @@ export const joined = ({ kind, value, line, added }, own) => {
 };
 
 /** What the engine has against a page, without what a line of their history proves in other words. */
-export function notProven(found, payload, own) {
+export function notProven(found, payload, own, approved = null) {
   const said = inDigits(plainLines(payload).join('\n'));
   const drifted = ({ kind, added }) => kind === 'drift' && added?.length;
   return {
     invented: stillInvented(found.invented, plainLines(payload), own).filter((claim) => !countedThere(claim, own) && !sameCount(claim, said, inDigits(own.join('\n')))),
-    unsupportedFacts: found.unsupportedFacts.map((fact) => (drifted(fact) ? { ...fact, added: unprovenVerbs(fact, own) } : fact)).filter((fact, i) => !drifted(found.unsupportedFacts[i]) || fact.added.length),
+    unsupportedFacts: found.unsupportedFacts.map((fact) => (drifted(fact) ? { ...fact, added: unprovenVerbs(fact, own).filter((verb) => !(MADE.test(verb) && isMade(fact, approved))) } : fact)).filter((fact, i) => !drifted(found.unsupportedFacts[i]) || fact.added.length),
   };
 }
 
@@ -383,7 +395,7 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
     const output = outputOf(await script('engine/generate-pdf.mjs', html, pdf, `--format=${payload.page_format ?? 'a4'}`, `--max-pages=${most}`, '--strict-pages', '--allow-reorder', '--skip-fact-check').catch(async (err) => { await canDraw(); throw err; }));
     return { output, fill: Number(output.match(/Page fill: (\d+)%/)?.[1]) || null };
   };
-  let printed, fill, unsure;
+  let printed, last, fill, unsure;
   try {
     await script('engine/cv-title-check.mjs', json, '--summary');
     await script('engine/verify-cv-structure.mjs', json);
@@ -395,10 +407,10 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
     const found = await factProblems(html, [...theirFiles(), since]).finally(() => rmSync(since, { force: true }));
     const approved = approvedCv();
     const own = [...historyLines(known), ...(approved ? plainLines(approved) : [])];
-    const { invented, unsupportedFacts: unproved } = notProven(found, payload, own);
+    const { invented, unsupportedFacts: unproved } = notProven(found, payload, own, approved);
     // Whoever wrote the page: I, or they, by hand. The title of their own CV is theirs already.
     const fault = approved && payload.candidate.title !== approved.candidate.title && headlineFault(payload.candidate.title, approved);
-    const claimed = [...(fault ? [{ kind: 'headline', value: payload.candidate.title, ...fault }] : []), ...unheldTitles(payload, `${known} ${JSON.stringify(approved)}`)];
+    const claimed = [...(fault ? [{ kind: 'headline', value: payload.candidate.title, ...fault }] : []), ...unheldTitles(payload, `${known} ${JSON.stringify(approved)}`, approved?.experience)];
     const unsupportedFacts = [...unproved, ...claimed];
     const facts = { ...found, invented, unsupportedFacts, verdict: claimed.length ? 'block' : invented.length || unsupportedFacts.length || found.forbidden.length ? found.verdict : 'pass' };
     const open = facts.unsupportedFacts.filter((fact) => joined(fact, known));
@@ -412,19 +424,21 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
     const voice = voiceTellMessage(voiceIssues(page, `${readFileSync(path.join(getCallbackRoot(), 'cv.md'), 'utf8')}\n${candidateOwnWords(getCallbackRoot())}`), 'the CV');
     if (voice) return failed(voice);
     await script('engine/verify-ats.mjs', html);
-    printed = await print();
+    printed = last = await print();
     ({ fill } = printed);
     const larger = largerType();
     if (larger && fill && fill < larger.under) {
       writeFileSync(html, injectThemeStyle(page, { '--font-size': larger.size }));
-      ({ fill } = await print().catch(() => { writeFileSync(html, page); return print(); }));
+      last = await print().catch(() => { writeFileSync(html, page); return print(); });
+      ({ fill } = last);
     }
   } catch (err) {
     if (typeof err.code !== 'number') throw err;
     return failed(complaints(outputOf(err)) || outputOf(err).trim().slice(-900));
   }
-  // Room is measured at the usual size: how much more could stand on the page.
-  const polish = printed.output.split('\n').filter((line) => /⚠️ {2}(Page fill|Line check)/.test(line)).map((line) => line.replace(/^⚠️\s*/, '')).join(' ');
+  const said = ({ output }, what) => output.split('\n').filter((line) => line.startsWith(`⚠️  ${what}`)).map((line) => line.replace(/^⚠️\s*/, ''));
+  // Room is measured at the usual size: how much more could stand on the page. Lines are counted at the size that is printed.
+  const polish = [...said(printed, 'Page fill'), ...said(last, 'Line check')].join(' ');
   return { polish: polish || null, fill, unsure };
 }
 
