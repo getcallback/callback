@@ -10,6 +10,9 @@ const MODELS = Object.freeze({
   opus: 'claude-opus-5-6',
 });
 
+/** The first Claude Code that can use all three: https://code.claude.com/docs/en/model-config */
+export const LEAST_CLAUDE_CODE = '2.1.354';
+
 const TASKS = Object.freeze({
   sort_titles: { model: MODELS.haiku, effort: 'low', timeoutMs: 120_000 },
   match_answers: { model: MODELS.sonnet, effort: 'low', timeoutMs: 120_000 },

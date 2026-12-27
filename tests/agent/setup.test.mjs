@@ -260,6 +260,22 @@ test('Anthropic\'s installer, which can replace another copy of Claude Code, doe
   assert.match(readFileSync(path.join(ROOT, 'setup.mjs'), 'utf8'), /ask\(`May I run Anthropic's own installer.*may replace another copy that was installed with npm/);
 });
 
+// setup.mjs looks beside Node first, and a real Claude Code there would be updated.
+const NONE_BESIDE_NODE = { ...UNIX, skip: UNIX.skip || (existsSync(path.join(path.dirname(process.execPath), 'claude')) && 'a real Claude Code is beside Node') };
+test('a Claude Code that is too old is updated after a yes, and once it is new nothing is asked', NONE_BESIDE_NODE, (t) => {
+  const { app, setup, standIn } = published(t, OFFICIAL);
+  const [did, version] = ['did', 'version'].map((name) => path.join(app, '..', name));
+  const claude = (update) => standIn('claude', `[ "$1" = --version ] && cat '${version}'\n[ "$1" = update ] && { echo update >> '${did}'; ${update}; }\nexit 0`);
+  writeFileSync(version, '2.1.219 (Claude Code)');
+  claude(':');
+  const said = (...flags) => { const { stdout } = setup(...flags); return [/too old for the models it uses/.test(stdout), existsSync(did) ? readFileSync(did, 'utf8').trim().split('\n').length : 0]; };
+  assert.deepEqual(said(), [true, 0], 'nobody was there to say yes');
+  assert.deepEqual(said('--dry-run', '--yes'), [false, 0]);
+  assert.deepEqual(said('--yes'), [true, 1]);
+  claude(`echo '9.0.0 (Claude Code)' > '${version}'`);
+  assert.deepEqual([said('--yes'), said('--yes')], [[true, 2], [false, 2]]);
+});
+
 test('two installs at once do not take each other apart', UNIX, (t) => {
   const { app, cutOff, setup } = published(t, OFFICIAL);
   const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)', 'setup.mjs'], { stdio: 'ignore' });

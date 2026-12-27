@@ -17,6 +17,7 @@ let cache: { at: number; key: string; body: Awaited<ReturnType<typeof look>> } |
 async function look(env: NodeJS.ProcessEnv) {
   const bin = await findClaude();
   if (!bin) return { installed: false, email: null, limits: null as Limits };
+  if (await (await accountModule()).isOld(callbackRoot())) return { installed: true, old: true, email: null, limits: null as Limits };
   const email = await signedInAs(bin, env);
   const limits = email ? await (readPlanUsage({ candidates: [bin], env }) as Promise<Limits>) : null;
   return { installed: true, email, limits: limitsHere(limits) };
@@ -28,10 +29,11 @@ export async function GET() {
   if (wasRefused(root) && (await signedInAgain(root))) await claudeIsBack();
   const env = claudeEnv(process.env, root);
   const key = env.CLAUDE_CONFIG_DIR ?? "";
-  // A signed-out answer is not kept, so the next look sees the sign-in at once. Work that had to stop for Claude since then knows better too.
+  // The answer that they have to sign in or update is not kept, so the next look sees it at once when they did. Work that had to stop for Claude since then knows better too.
   const { at = 0 } = cache ?? {};
   const stopped = (await work()).listWork(root).some((item) => item.status === "waiting" && Date.parse(item.endedAt ?? "") > at);
-  if (!cache?.body.email || cache.key !== key || stopped || Date.now() - at > CACHE_MS) cache = { at: Date.now(), key, body: await look(env) };
+  // Not during an update: a look starts Claude Code, and Windows cannot replace a program that runs.
+  if (!(installing && cache?.body.old) && (!cache?.body.email || cache.key !== key || stopped || Date.now() - at > CACHE_MS)) cache = { at: Date.now(), key, body: await look(env) };
   const { active, accounts, shown_as: shownAs } = readAccounts(root);
   // Claude Code can call a sign-in good that Claude itself no longer accepts. Only a real call finds out, and then they have to sign in again.
   const refused = cache.body.email !== null && wasRefused(root);
@@ -62,18 +64,23 @@ async function startSignIn() {
 
 let installing: Promise<boolean> | null = null;
 
-/** Anthropic's own installer, as setup.mjs runs it. It takes about a minute, and pressing twice waits for the same one. */
+/** Anthropic's own installer, or what updates the copy that is here, as setup.mjs runs them. It takes about a minute, and pressing twice waits for the same one. */
 async function install() {
-  const { INSTALL_CLAUDE: [command, args] } = await accountModule();
+  const { INSTALL_CLAUDE, updateClaude, byHand, claudeEnv, isOld } = await accountModule();
+  const [root, bin] = [callbackRoot(), await findClaude()];
+  const { admin, update } = byHand(bin, null);
+  if (admin) return NextResponse.json({ error: `Only an administrator can update this copy of Claude Code. Run: ${update}` }, { status: 409 });
+  const [command, args] = bin ? updateClaude(bin) : INSTALL_CLAUDE;
   installing ??= new Promise<boolean>((resolve) => {
-    execFile(command, args, { timeout: 10 * 60_000, maxBuffer: 8e6, windowsHide: true }, (err, stdout, stderr) => { if (err) console.error("installing Claude Code:", err, stdout, stderr); resolve(!err); });
+    execFile(command, args, { env: bin ? claudeEnv(process.env, root) : process.env, timeout: 10 * 60_000, maxBuffer: 8e6, windowsHide: true }, (err, stdout, stderr) => { if (err) console.error(`${command} ${args.join(" ")}:`, err, stdout, stderr); resolve(!err); });
   }).finally(() => { installing = null; });
-  if (!(await installing) || !(await findClaude())) return NextResponse.json({ error: "I could not install Claude Code. Check your internet connection, then try again." }, { status: 502 });
+  if (!(await installing) || !(await findClaude())) return NextResponse.json({ error: `I could not ${bin ? "update" : "install"} Claude Code. Check your internet connection, then try again.` }, { status: 502 });
+  if (await isOld(root)) return NextResponse.json({ error: "The newest version I could get is still too old. Some copies of Claude Code get a new version about a week later than others, so try again in a few days." }, { status: 502 });
   await claudeIsBack();
   return GET();
 }
 
-/** Install Claude Code, sign in to it, or use another of the sign-ins the user already added. */
+/** Install Claude Code or update it, sign in to it, or use another of the sign-ins the user already added. */
 export async function POST(req: Request) {
   const body = await readJsonObject<{ dir?: unknown; signIn?: unknown; install?: unknown }>(req);
   if (body?.install === true) return install();

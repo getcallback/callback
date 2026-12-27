@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { awayIn, BUSY, ClaudeLimitError, MISSING, OUT } from '../../agent/claude.mjs';
+import { awayIn, BUSY, ClaudeLimitError, MISSING, OLD, OUT } from '../../agent/claude.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
 import { addWork, listWork, pauseWork, reasonFor, removeWork, restWork, runQueue, seePages, seeWork, stopWork, waitFor, wakeWork, watchWork, WorkBusyError } from '../../agent/work.mjs';
 
@@ -39,9 +39,9 @@ test('a used-up account keeps the work waiting, and the next run finishes it', a
   assert.ok(listWork(root).every((i) => i.status === 'done'));
 });
 
-test('no connection, a busy Claude and no Claude Code are waited for like a used-up account, and what was read is not read again', async (t) => {
+test('no connection, a busy Claude, no Claude Code and an old one are waited for like a used-up account, and what was read is not read again', async (t) => {
   const root = scratch(t);
-  for (const said of [NO_LINE, BUSY, MISSING, OUT]) {
+  for (const said of [NO_LINE, BUSY, MISSING, OLD, OUT]) {
     const pages = [];
     addWork({ kind: 'find', subject: said }, root);
     const work = async ({ kept }, step) => { pages.push(kept?.pages ?? 0); step('Reading', { pages: 40 }); if (pages.length === 1) throw awayIn(said); };

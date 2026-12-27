@@ -4,12 +4,13 @@
  * No file means the CLI's own default sign-in. The demo sets `shown_as`, so a screenshot never shows a real address.
  */
 import { execFile } from 'node:child_process';
-import { readdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { TERMINAL, WIN, withFolders } from '../engine/lib/computer.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { readJson, writeWhole } from './kits.mjs';
+import { LEAST_CLAUDE_CODE } from './models.mjs';
 
 function accountsFile(root = getCallbackRoot()) {
   return path.join(root, 'data', 'claude-accounts.json');
@@ -34,13 +35,32 @@ export const INSTALL_CLAUDE = WIN
   ? ['powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "$ErrorActionPreference = 'Stop'; irm https://claude.ai/install.ps1 | iex"]]
   : ['bash', ['-c', 'set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash']];
 
-/** The same two steps for when a button fails: what to type, and where. `bin`: the copy that was found, because a new one is often not in PATH yet. */
+/** What brings the copy at `bin` up to date: a command and its arguments. Homebrew and WinGet update what they installed, and any other copy updates itself. */
+export function updateClaude(bin) {
+  const file = realpathSync(bin);
+  const [, homebrew, cask] = file.match(/^(.+)\/Caskroom\/([^/]+)\//) ?? [];
+  if (cask) return [path.join(homebrew, 'bin', 'brew'), ['upgrade', cask]];
+  return /[\\/]WinGet[\\/]/i.test(file) ? ['winget', ['upgrade', 'Anthropic.ClaudeCode']] : [bin, ['update']];
+}
+
+const PACKAGES = { '/usr/bin/apt': 'sudo apt update && sudo apt upgrade claude-code', '/usr/bin/dnf': 'sudo dnf upgrade claude-code', '/sbin/apk': 'apk update && apk upgrade claude-code' };
+/** What updates a copy that came with apt, dnf or apk, or null for any other copy. It takes an administrator, so they type it and I never run it. npm has its own folder in /usr. */
+export function packageUpdate(file, has = existsSync) {
+  return (/^\/usr\/(?!local\/)(?!.*\/node_modules\/)/.test(file) && PACKAGES[Object.keys(PACKAGES).find(has)]) || null;
+}
+
+/** The same steps for when a button fails: what to type, and where. `bin`: the copy that was found, because a new one is often not in PATH yet. `admin`: no button can update it. */
 export function byHand(bin, dir = null) {
   const claude = bin ?? (WIN ? path.join(homedir(), '.local', 'bin', 'claude.exe') : 'claude');
+  const typed = WIN ? `& "${claude}"` : /\s/.test(claude) ? `"${claude}"` : claude;
+  const [updater, args] = bin ? updateClaude(bin) : [];
+  const byAdmin = bin && packageUpdate(realpathSync(bin));
   return {
     place: TERMINAL,
     install: WIN ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash',
-    signIn: WIN ? `${dir ? `$env:CLAUDE_CONFIG_DIR = "${dir}"; ` : ''}& "${claude}" auth login` : `${dir ? `CLAUDE_CONFIG_DIR="${dir}" ` : ''}${/\s/.test(claude) ? `"${claude}"` : claude} auth login`,
+    admin: Boolean(byAdmin),
+    update: !bin ? null : byAdmin ?? (updater === bin ? `${typed} update` : [path.basename(updater), ...args].join(' ')),
+    signIn: `${!dir ? '' : WIN ? `$env:CLAUDE_CONFIG_DIR = "${dir}"; ` : `CLAUDE_CONFIG_DIR="${dir}" `}${typed} auth login`,
   };
 }
 
@@ -83,7 +103,21 @@ const signInUsed = (root) => claudeEnv(process.env, root).CLAUDE_CONFIG_DIR ?? n
 /** Whether Claude turned the sign-in in use away, which Claude Code itself does not notice. True until a call goes through or they sign in again. */
 export const wasRefused = (root = getCallbackRoot()) => { const refused = readJson(refusedFile(root)); return refused !== null && refused.dir === signInUsed(root); };
 export function notRefused(root = getCallbackRoot()) {
-  if (wasRefused(root)) rmSync(refusedFile(root), { force: true });
+  if (wasRefused(root) || readJson(refusedFile(root))?.version !== undefined) rmSync(refusedFile(root), { force: true });
+}
+
+/** Whether what `claude --version` printed is a version too old for my models. One that cannot be read is not an old one. */
+export const tooOld = (printed) => (versionIn(printed) ?? LEAST_CLAUDE_CODE).localeCompare(LEAST_CLAUDE_CODE, 'en', { numeric: true }) < 0;
+const versionIn = (printed) => String(printed).match(/\d+\.\d+\.\d+/)?.[0] ?? null;
+const versionNow = (root) => new Promise((resolve) => {
+  execFile('claude', ['--version'], { env: claudeEnv(process.env, root), timeout: 15_000, windowsHide: true }, (_err, out) => resolve(versionIn(out)));
+});
+/** Claude turned this version of Claude Code away. An employer can ask for a newer one than I do, so it is kept. */
+export const setOld = async (root = getCallbackRoot()) => writeWhole(refusedFile(root), `${JSON.stringify({ at: new Date().toISOString(), version: await versionNow(root) })}\n`);
+/** Whether Claude Code has to be updated before Claude can be asked anything. */
+export async function isOld(root = getCallbackRoot()) {
+  const version = await versionNow(root);
+  return tooOld(version) || version === readJson(refusedFile(root))?.version;
 }
 
 /** What Claude Code knows of the sign-in in use: whether there is one, and when it ends. It asks Claude Code on this computer, and nothing is sent. */

@@ -10,6 +10,7 @@ export function AccountStatus() {
   const fullest = account?.limits?.rows.toSorted((a, b) => b.percent - a.percent)[0];
   const text = !account ? null
     : !account.installed ? "Claude Code is not installed"
+    : account.old ? "Claude Code has to be updated"
     : !account.email ? "Claude is signed out. Sign in"
     : !fullest || fullest.percent < 85 ? null
     : fullest.percent >= 100 ? `Claude is used up${fullest.resets ? ` until ${fullest.resets}` : ""}`

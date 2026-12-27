@@ -11,7 +11,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileS
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { claudeEnv, notRefused, setRefused } from './account.mjs';
+import { claudeEnv, notRefused, setOld, setRefused } from './account.mjs';
 import { emptied, inFull, problems } from './grounding.mjs';
 import { modelFor } from './models.mjs';
 import { NO_LINE, OFFLINE, whileOnline } from './online.mjs';
@@ -21,6 +21,7 @@ import { NO_LINE, OFFLINE, whileOnline } from './online.mjs';
 const WEB_TOOLS = 'WebSearch';
 const LIMIT_RE = /(?:hit|reached) your .{0,40}limit|(?:usage|hour|weekly|session) limit reached/i;
 const REFUSED_RE = /usage policy|safeguards flagged|can't help with this|content filtering|unable to respond to this request/i;
+const OLD_RE = /Claude Code [\d.]+ (?:does not support this model|or later is required)|older than the minimum version|claude_code_version_too_old/i; // code.claude.com/docs/en/errors
 const RESET_RE = /(?:resets?|until)\s+(?:at\s+)?([^·\n.(]+)/i; // without the "(Europe/Paris)" after it: it is this computer's own time
 
 /** The account's allowance is used up. Retrying before `resets` cannot work. */
@@ -36,8 +37,10 @@ export const OUT = 'Claude is signed out.';
 export const SIGNED_OUT = `${OUT} Sign in, then try again.`; // on the screen, "Sign in" is the link (`Said`)
 export const BUSY = 'Claude is busy right now.';
 export const MISSING = 'Claude Code is not on this computer.';
+export const OLD = 'Claude Code has to be updated.';
 /** Why Claude cannot be asked anything for now, besides a used-up account: what the error is called, what is said while work waits, and what is said when nothing waits. */
-const AWAY = [['signedOut', OUT, SIGNED_OUT], ['offline', NO_LINE, OFFLINE], ['busy', BUSY, `${BUSY} Try again in a few minutes.`], ['missing', MISSING, `${MISSING} The Settings page says how to add it.`]];
+const AWAY = [['signedOut', OUT, SIGNED_OUT], ['offline', NO_LINE, OFFLINE], ['busy', BUSY, `${BUSY} Try again in a few minutes.`], ['missing', MISSING, `${MISSING} The Settings page says how to add it.`],
+  ['old', OLD, `${OLD} The Settings page says how.`]];
 const away = (name, cause) => Object.assign(new Error(AWAY.find(([known]) => known === name)[2], { cause }), { [name]: true });
 /** The same reason again from words that hold it: what a script said last, or what a piece of work waits for. Null when it is another one. */
 export function awayIn(text, cause) {
@@ -112,6 +115,7 @@ function claudeProblem(text, prose = false) {
   const cause = text.slice(0, 1_000);
   if (refused) return Object.assign(new Error("Claude's own safety checks stopped this one, and asking again will not change that.", { cause }), { refused, final: true });
   if (prose) return new Error('Claude did not answer in the way I asked. Try again.', { cause });
+  if (OLD_RE.test(text)) return away('old', cause); // first, because a version can hold a number such as 401
   if (/log ?in|logged out|oauth|authenticat|401|subscription access|access has not been granted/i.test(text)) return away('signedOut', cause);
   if (/overloaded|529|high load|rate.?limit|temporarily/i.test(text)) return away('busy', cause);
   if (/ENOTFOUND|ECONN|ETIMEDOUT|network|fetch failed|connection/i.test(text)) return away('offline', cause);
@@ -181,6 +185,7 @@ async function askUntilRight({ task, system, systemFile, prompt, schema, check, 
       problem = Object.assign(new Error(`I tried ${attempt + 1} times and each draft failed one of my own checks, so I threw them away. Try again.`), { fix: wrong, answer });
     } catch (err) {
       if (log && err.signedOut) await setRefused();
+      if (log && err.old) await setOld();
       if ((claudeIsAway(err) && !err.busy) || err.refused || err.theirs || (err.slow && problem?.slow)) throw err; // slow once can be a laptop that slept
       problem = err;
     }

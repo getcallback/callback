@@ -18,8 +18,8 @@ import { commandLine, startApart } from '../engine/lib/computer.mjs';
 import { acquireDirLock, releaseOrWarn } from '../engine/lib/dir-lock.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
-import { signedIn, wasRefused } from './account.mjs';
-import { awayIn, BUSY, claudeIsAway, ClaudeLimitError, MISSING, OUT, whyAway } from './claude.mjs';
+import { isOld, signedIn, wasRefused } from './account.mjs';
+import { awayIn, BUSY, claudeIsAway, ClaudeLimitError, MISSING, OLD, OUT, whyAway } from './claude.mjs';
 import { isUnsaved, readJson, readText, writeWhole } from './kits.mjs';
 import { isOnline, NO_LINE } from './online.mjs';
 
@@ -390,12 +390,13 @@ export function waitFor(resets, now = new Date()) {
 
 const MINUTE_MS = 60_000;
 /**
- * Is what this waits for over? It asks Claude itself nothing. A sign-in, Claude Code and the internet are seen as soon as they are there; for the rest there is
+ * Is what this waits for over? It asks Claude itself nothing. A sign-in, Claude Code, a newer one and the internet are seen as soon as they are there; for the rest there is
  * only the time. Someone Claude calls signed in and still turns away is asked for again after minutes. `held`: how often in a row it had to stop for the same.
  */
-export async function isBack({ error, resets = null, held = 1, endedAt }, { isIn = signedIn, refused = wasRefused, reach = isOnline, now = Date.now } = {}) {
+export async function isBack({ error, resets = null, held = 1, endedAt }, { isIn = signedIn, refused = wasRefused, old = isOld, reach = isOnline, now = Date.now } = {}) {
   const waited = now() - Date.parse(endedAt); // by the clock, because a timer stands still while the computer sleeps
   if (error === OUT || error === MISSING) return await isIn() && (waited >= TRY_AGAIN_MS || !refused());
+  if (error === OLD) return !(await old());
   if (error === NO_LINE) return waited >= (held - 1) * MINUTE_MS && await reach();
   return waited >= (error === BUSY ? Math.min(TRY_AGAIN_MS * 2 ** (held - 1), HOUR_MS) : waitFor(resets, new Date(endedAt)));
 }

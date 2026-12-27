@@ -38,7 +38,7 @@ function pace(view: View): number | null {
 }
 
 /** The first meeting: their CV, a short talk, and one job. Everything is saved by the app, so this only shows where it is. */
-export function FirstMeeting({ initial, claude, copies }: { initial: View; claude: Pick<Account, "installed" | "by_hand"> & { signedIn: boolean } | null; copies: Copy[] }) {
+export function FirstMeeting({ initial, claude, copies }: { initial: View; claude: Pick<Account, "installed" | "old" | "by_hand"> & { signedIn: boolean } | null; copies: Copy[] }) {
   const [view, setView] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -53,7 +53,7 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
   const over = view.moment === "job";
   useEffect(() => { if (over) for (const key of Object.keys(localStorage)) if (/^callback:(draft|words):first-/.test(key)) localStorage.removeItem(key); }, [over]);
   const [back, setBack] = useState(false);
-  const [account, setAccount] = useState<Account | null>(claude && { installed: claude.installed, email: claude.signedIn ? "Signed in" : null, limits: null, accounts: [], by_hand: claude.by_hand });
+  const [account, setAccount] = useState<Account | null>(claude && { installed: claude.installed, old: claude.old, email: claude.signedIn ? "Signed in" : null, limits: null, accounts: [], by_hand: claude.by_hand });
   const [checked, setChecked] = useState(0);
   // An older look that lands after a newer move would put the screen back a step.
   const moves = useRef(0);
@@ -106,7 +106,7 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
   if (account && !(account.installed && account.email) && view.moment !== "job") {
     return (
       <Room>
-        <Title>{account.installed ? "First, sign in to Claude" : "First, get Claude Code"}</Title>
+        <Title>{!account.installed ? "First, get Claude Code" : account.old ? "First, update Claude Code" : "First, sign in to Claude"}</Title>
         {!("questions" in view) && <p className="mt-3 max-w-sentence text-pretty text-lg text-quiet">Then give me your CV. I will read it, ask you a few questions, and come back with one real job, ready to apply to.</p>}
         <div className="mt-6"><ClaudeSetup account={account} onCheck={() => setChecked(checked + 1)} /></div>
       </Room>
