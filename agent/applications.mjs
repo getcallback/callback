@@ -219,7 +219,7 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
     const due = message?.on <= today ? message.on : null;
     const no_answer = neverAnswered(row.status, kit);
     const open = tests.get(n);
-    const test = /^assessment$/i.test(row.status) && !kit?.test?.sent && !kit?.out_since && !scam && !signed_with ? { what: open?.subject ?? null, due: open && dueWords(open), hours_left: open?.hoursLeft ?? null, soon: Boolean(open?.warn || open?.overdue) } : null;
+    const test = /^assessment$/i.test(row.status) && !kit?.test?.sent && !kit?.out_since && !scam && !signed_with ? { what: open?.subject ?? null, due: open && dueWords(open), hours_left: open?.hoursLeft ?? null, on: open?.hoursLeft == null ? null : localToday(new Date(open.deadline)), soon: Boolean(open?.warn || open?.overdue) } : null;
     const off = calledOff(kit);
     const been = /^interview$/i.test(row.status) && !stillAhead({ status: row.status, message, interview_on: kit?.interview_on, off }, today); // there is something else to write only once it has been
     const wrote = Boolean(kit?.replies?.[0] && !kit.replies[0].kept);

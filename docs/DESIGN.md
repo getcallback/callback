@@ -81,7 +81,7 @@ The system font: SF Pro on a Mac or an iPhone. Apple's licence keeps its font fi
 
 The person should be able to rest. The measure is how little of their day I take, while nothing they would want to decide is decided for them.
 
-**I just do it, and tell them after**, when it is private and can be undone: finding, checking, studying, preparing, drafting a message before its day, looking again at a job, using a fact they already gave me. An application without a word for a month moves to "No answer" and leaves the counts: Today says it once, with Undo, and it comes back by itself when they write.
+**I just do it, and tell them after**, when it is private and can be undone: finding, checking, studying, preparing, drafting a message before its day, looking again at a job, using a fact they already gave me, saving a clear no they pasted. An application without a word for a month moves to "No answer" and leaves the counts: Today says it once, with Undo, and it comes back by itself when they write.
 
 **I ask first** for three reasons only:
 
@@ -121,6 +121,6 @@ The agent speaks as "I" to "you", like a good agent on the phone: direct, specif
 - A button says what it does, and the result uses the same word.
 - An error names what went wrong and how to fix it. It never apologises and never says "Oops".
 - An empty screen says what will be here and gives the way to start.
-- Bad news comes with what it means, what is still going and whether anything has to be done, in that order. Questions about it wait a couple of days.
+- Bad news comes with what it means, what is still going and whether anything has to be done, in that order. Questions about it wait a couple of days. After time away, the dates that passed come first, and "Nothing is lost" is said only when it is true.
 - No exclamation marks, no "Welcome back", no "AI-powered", no dashes used as pauses.
 - A thing has one name everywhere: job, company, application, interview, CV, letter, answers, agent.

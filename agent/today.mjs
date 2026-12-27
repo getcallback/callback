@@ -90,7 +90,8 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   const settled = applications.filter((entry) => !entry.wrote);
   const wrote = applications.filter((entry) => entry.wrote).map((a) => step('wrote', wants(a) ?? `${a.company} wrote to you.`, a.clash ? `The time they ask for overlaps with ${a.clash.company}. See it before you answer.` : a.against ? 'Something in it goes against what you told me. See it before you answer.' : `I have read it. See what it means, then save it.${a.answer_by >= localToday(new Date(now)) ? ` They want your answer to the offer by ${answerWords(a, new Date(now))}.` : ''}`, a.next, `/applications/${a.n}#next`, a.company, a.title));
   const tests = settled.filter((entry) => entry.test).sort((x, y) => (x.test.hours_left ?? Infinity) - (y.test.hours_left ?? Infinity));
-  const doTest = (a) => step('test', a.test.hours_left === null ? `${a.company} sent you a test.` : `${a.company}'s test is due ${a.test.due}.`, a.test.what ?? "Paste what they sent. I will find the deadline and plan it with you.", 'Do their test', `/applications/${a.n}#next`, a.company, which(a, a.test.hours_left === null ? 'A test to do' : `Test due ${a.test.due}`));
+  const whenDue = ({ hours_left: hours, due }) => (hours < 0 ? due : `due ${due}`);
+  const doTest = (a) => step('test', a.test.hours_left === null ? `${a.company} sent you a test.` : `${a.company}'s test is ${whenDue(a.test)}.`, a.test.what ?? "Paste what they sent. I will find the deadline and plan it with you.", 'Do their test', `/applications/${a.n}#next`, a.company, which(a, a.test.hours_left === null ? 'A test to do' : `Test ${whenDue(a.test)}`));
   const write = (a) => {
     const [unwritten, written, about] = WRITE[a.message.purpose](a);
     return step(a.message.purpose.replace('_', '-'), a.drafted ? written : unwritten, [a.waits?.line, a.message.why].filter(Boolean).join(' '), a.drafted ? 'Read it and send it' : a.next, `/applications/${a.n}#next`, a.company, which(a, about));
@@ -217,18 +218,32 @@ export function copyDue(root, day, { visit = false, last = lastCopy(root) } = {}
   return { title: last ? `The copy of your files is ${days} days old.` : 'There is no whole copy of your files yet.', why: `${last ? 'What came after it' : 'Everything I keep for you'} is only on this computer. One button copies it.` };
 }
 
-/** Everything that changed since `since`, in a few calm sentences: what is new, what I got ready, what is gone. */
+/** The dates that went by since `since`, in order: what was due from them, and the interviews. */
+function datesPassed({ since, day, applications, jobs }) {
+  return applications.filter((a) => !a.scam).flatMap((a) => [
+    [/^offer$/i.test(a.status) && a.answer_by, `your answer to the offer from ${a.company}`],
+    [/^interview$/i.test(a.status) && a.interview_on, `your interview with ${a.company}`],
+    [a.test?.on, `the test from ${a.company}`],
+    [a.due && a.message.purpose === 'reply' && a.due, `your answer to ${a.company}`],
+    [a.stage === 'ready' && a.late && jobs.find((job) => job.ids.includes(a.job_id))?.read?.closes_on, `the closing date at ${a.company}`],
+  ]).filter(([on]) => on && on >= since && on < day).sort(([a], [b]) => a.localeCompare(b)).map(([on, what]) => `${what} on ${dayWords(on)}`);
+}
+
+/** Everything that changed since `since`, in a few calm sentences: what they missed, what is new, what I got ready. */
 export function whileAway({ since, day = localToday(), applications, jobs, resting = [] }) {
   const after = (at) => Boolean(at) && localToday(new Date(at)) > since;
   const good = jobs.filter((job) => /^(best|applied)$/.test(job.view) && after(job.foundAt)).length;
   const ready = applications.filter((a) => a.stage === 'ready' && !a.doubt && a.date > since).length;
   const drafts = applications.filter((a) => a.drafted).length;
   const gone = applications.filter((a) => a.stage === 'closed' && /^evaluated$/i.test(a.status)).filter((a) => jobs.some((job) => job.ids.includes(a.job_id) && after(job.opened))).map((a) => a.company);
+  const passed = datesPassed({ since, day, applications, jobs });
+  const missed = passed.length || gone.length || applications.some((a) => a.owes || a.wrote || lapsed(a, day));
   return {
-    title: `You were away for ${plural(daysFrom(since, day), 'day')}. Nothing is lost.`,
+    title: `You were away for ${plural(daysFrom(since, day), 'day')}.${missed ? '' : ' Nothing is lost.'}`,
     lines: [
-      good || ready ? `${good ? `I found ${plural(good, 'new job')} worth your time` : 'I found nothing new worth your time'}${ready ? `, and got ${ready === good ? (ready === 1 ? 'it' : 'them all') : ready} ready to send` : ''}.` : 'I found nothing new worth your time.',
+      passed.length && `${passed.length === 1 ? 'One date' : 'These dates'} passed: ${and.format(passed)}. What you can still do is below.`,
       gone.length && `${and.format(gone)} closed before you sent ${gone.length === 1 ? 'yours' : 'them'}. What I wrote is kept.`,
+      good || ready ? `${good ? `I found ${plural(good, 'new job')} worth your time` : 'I found nothing new worth your time'}${ready ? `, and got ${ready === good ? (ready === 1 ? 'it' : 'them all') : ready} ready to send` : ''}.` : 'I found nothing new worth your time.',
       drafts && `${count(drafts, 'message is', 'messages are')} written and waiting for you. None went out.`,
       resting.length && `I stopped asking ${resting.length === 1 ? 'one question' : `${plural(resting.length, 'question')}`}, and continued without the answer.`,
     ].filter(Boolean),

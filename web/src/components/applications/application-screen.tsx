@@ -18,6 +18,7 @@ import { Busy, today } from "./band";
 import { BeforePart } from "./before-part";
 import { AnswersPart, Copy, LetterPart } from "./words";
 import { CvPart } from "./cv-part";
+import { Done } from "./done";
 import { JobPart } from "./job-part";
 import { LookUp, type Part } from "./look-up";
 import { PayPart } from "./pay-talk";
@@ -177,6 +178,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
       {problem && !panel && <Note kind="problem" title={problem} />}
       {!before && client && stage !== "closed" && <ClientNote client={client} />}
       {moved === status && !sent && <Note kind="good" title={`Saved. This now says “${statusName(status)}”.`} action={<Button size="sm" variant="secondary" disabled={saving} onClick={undoStatus}>Undo</Button>} />}
+      {moved === null && status === "Rejected" && newest?.by_itself && !kit?.outcome && <Done title={`Saved. This now says “${statusName(status)}”.`} path={`/api/applications/${n}/reply`} method="POST" body={{ at: newest.at, undo: true }}>If I read it wrong, undo it and tell me.</Done>}
       {stopped && !(panel && away) && !(stage === "offer" && stopped.kind === "offer" && !kit?.offer) && <Note title={stopped.error ?? "Your Claude account is used up."} action={<SwitchAccount />}>I will continue with this when it is back.</Note>}
     </div>
   );

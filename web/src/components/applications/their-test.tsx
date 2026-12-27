@@ -37,7 +37,7 @@ export function TestPart({ application, kit, test, main }: { application: Applic
   const look = (what: typeof next) => (main && next === what ? "primary" : "secondary");
   return (
     <div className="space-y-10">
-      <Band title={due && !/no deadline/.test(due) ? `The test from ${company} is due ${due}.` : `${company} sent you a test.`} why={test.what}>
+      <Band title={due && !/no deadline/.test(due) ? `The test from ${company} is ${application.test!.hours_left! < 0 ? "" : "due "}${due}.` : `${company} sent you a test.`} why={test.what}>
         {wrong && <Note kind="problem" title={wrong} />}
         <div className="flex flex-wrap items-center gap-2">
           {!test.plan && <Button variant={look("plan")} disabled={busy} onClick={plan}>{busy ? "Planning it" : "Plan it with me"}</Button>}

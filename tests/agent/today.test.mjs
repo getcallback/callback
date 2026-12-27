@@ -140,8 +140,22 @@ test('after a while away they get one calm summary, true to what is there', () =
   const applications = [application({ n: '1', date: '2026-01-10' }), application({ n: '2', company: 'Gone Co', stage: 'closed', status: 'Evaluated', job_id: 'g' }), application({ n: '3', stage: 'applied', drafted: true })];
   const jobs = [{ ...job, foundAt: '2026-01-10T05:00Z' }, { ...job, id: 'g', ids: ['g'], view: 'closed', foundAt: '2025-12-01T05:00Z', opened: '2026-01-12' }];
   const { title, lines } = whileAway({ since: '2026-01-05', day: '2026-01-15', applications, jobs, resting: [{}] });
-  assert.equal(title, 'You were away for 10 days. Nothing is lost.');
-  assert.deepEqual(lines, ['I found 1 new job worth your time, and got it ready to send.', 'Gone Co closed before you sent yours. What I wrote is kept.', 'One message is written and waiting for you. None went out.', 'I stopped asking one question, and continued without the answer.']);
+  assert.equal(title, 'You were away for 10 days.', 'one was lost');
+  assert.deepEqual(lines, ['Gone Co closed before you sent yours. What I wrote is kept.', 'I found 1 new job worth your time, and got it ready to send.', 'One message is written and waiting for you. None went out.', 'I stopped asking one question, and continued without the answer.']);
+});
+
+test('after a while away the dates that passed come first, and "nothing is lost" is said only when it is true', () => {
+  const back = (applications, jobs = []) => whileAway({ since: '2026-01-05', day: '2026-01-15', applications, jobs });
+  const { title, lines } = back([
+    application({ n: '1', company: 'Kite', stage: 'interview', status: 'Interview', interview_on: '2026-01-13' }), application({ n: '2', company: 'Sol', stage: 'offer', status: 'Offer', answer_by: '2026-01-09' }),
+    application({ n: '3', company: 'Orbit', stage: 'interview', status: 'Assessment', test: { on: '2026-01-05' } }), application({ n: '4', company: 'Tern', stage: 'applied', status: 'Responded', owes: true, due: '2026-01-12', message: { purpose: 'reply', on: '2026-01-12' } }),
+    application({ n: '5', company: 'Late Co', late: true, job_id: 'a' }), application({ n: '6', company: 'Ahead', stage: 'interview', status: 'Interview', interview_on: '2026-01-15' }), application({ n: '7', company: 'Before', stage: 'offer', status: 'Offer', answer_by: '2026-01-02' }),
+  ], [{ ...job, read: { closes_on: '2026-01-14' } }]);
+  assert.equal(title, 'You were away for 10 days.');
+  assert.equal(lines[0].replaceAll('day,', 'day'), 'These dates passed: the test from Orbit on Monday 5 January, your answer to the offer from Sol on Friday 9 January, your answer to Tern on Monday 12 January, your interview with Kite on Tuesday 13 January, and the closing date at Late Co on Wednesday 14 January. What you can still do is below.');
+  const kept = back([application(), application({ n: '2', stage: 'interview', status: 'Interview', interview_on: '2026-01-16' })]);
+  assert.deepEqual([kept.title, kept.lines], ['You were away for 10 days. Nothing is lost.', ['I found nothing new worth your time.']]);
+  assert.equal(back([application({ stage: 'applied', status: 'Responded', owes: true })]).title, 'You were away for 10 days.', 'somebody still waits for them');
 });
 
 test('when I am stuck I say what still works and when I go on', () => {
@@ -169,6 +183,7 @@ test('a test due within two days comes before an interview, and one with time le
   const { next } = today({ jobs: [], applications: [meets, doing(30)] });
   assert.match(next.title, /^Lumen Labs's test is due in 30 hours\.$/);
   assert.equal(today({ jobs: [], applications: [meets, doing(90)] }).next.kind, 'interview');
+  assert.equal(today({ jobs: [], applications: [application({ stage: 'interview', status: 'Assessment', test: { what: 'x', due: 'past its deadline', hours_left: -5, soon: true } })] }).next.title, "Lumen Labs's test is past its deadline.");
 });
 
 test('an interview says its time, and one that overlaps with another says that first', () => {

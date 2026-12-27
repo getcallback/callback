@@ -121,7 +121,7 @@ export type Application = {
   /** That message is written and waits to be sent. */
   drafted: boolean;
   /** A test not sent in yet. `due` is in words. */
-  test: { what: string | null; due: string | null; hours_left: number | null; soon: boolean } | null;
+  test: { what: string | null; due: string | null; hours_left: number | null; on: string | null; soon: boolean } | null;
   /** They wrote, I read it, and the user has not saved it. */
   wrote: boolean;
   /** My answer to what they wrote is still to be sent. */
@@ -171,7 +171,7 @@ export type Message = { subject: string | null; body: string; doubts?: Doubt[]; 
 export type Reply = {
   at: string; text: string; from: string | null; kind: "interview" | "test" | "offer" | "rejection" | "question" | "receipt" | "other"; /** Not on one read before I looked for it. */ scam?: boolean; /** Somebody else wrote it in their name. */ posed?: boolean; status: string | null; meaning: string; quote: string;
   interview: Interview | null; test: { what: string; hand_in: string | null; on: string | null; at: string | null } | null;
-  hear_by: string | null; answer_by?: string | null; answer_at?: string | null; asks: string[]; /** What in it goes against their limits, in sentences. */ against?: string[]; answer: boolean; clash: string | null; kept: string | null;
+  hear_by: string | null; answer_by?: string | null; answer_at?: string | null; asks: string[]; /** What in it goes against their limits, in sentences. */ against?: string[]; answer: boolean; clash: string | null; kept: string | null; /** A clear no, saved as it came. */ by_itself?: true;
 };
 export type Interview = { on: string | null; at: string | null; starts: string | null; minutes: number | null; link: string | null; round: string | null; round_name: string | null; with: string[]; notes: string[]; /** They took it off and named no new day. */ off?: boolean; /** None of the times they offered works. */ none?: boolean };
 type TestPlan = { win: string; steps: { do: string; minutes: number }[]; leave_out: string[]; ask_first: string[]; explain: string[] };

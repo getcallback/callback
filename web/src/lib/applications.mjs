@@ -184,7 +184,7 @@ export function rowOf(entry, today, work = null) {
   if (stage === "offer") return say(by && !signed(entry) ? by >= today ? `Answer by ${answerWords(entry, new Date(`${today}T12:00`))}` : `They wanted to hear by ${midSentence(dayWords(by))}` : waits?.since ?? null);
   const since = waits?.since ?? null;
   if (wrote) return say(since);
-  if (test) return say(test.due ? `Due ${test.due}` : since);
+  if (test) return say(test.hours_left < 0 ? "Past its deadline" : test.due ? `Due ${test.due}` : since);
   if (day && stage === "interview" && (!message || (owes && day >= today))) return say(callWords(day, time), clash ? `Overlaps with ${clash.company}` : closing);
   if (inPlay(entry) && !yours) return say(waits ? since : next);
   if (inPlay(entry)) return say(!owes && due && due < today && message && "purpose" in message && message.purpose !== "reply" ? `Due since ${midSentence(dayWords(due))}` : since);

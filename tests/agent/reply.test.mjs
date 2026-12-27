@@ -11,7 +11,7 @@ const { makeDemo } = await import('../../agent/demo.mjs');
 const { emailText } = await import('../../agent/email.mjs');
 const { applicationsNow, loadApplications } = await import('../../agent/applications.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
-const { answerReply, checkReply, dayClash, dropReply, interviewCalendar, keepReply, markScam, momentOf, readReply, whoWrote } = await import('../../agent/reply.mjs');
+const { answerReply, checkReply, dayClash, dropReply, interviewCalendar, keepReply, markScam, momentOf, readReply, undoNo, whoWrote } = await import('../../agent/reply.mjs');
 const { writeMessage } = await import('../../agent/message.mjs');
 const { run } = await import('../../agent/evaluate.mjs');
 const { today } = await import('../../agent/today.mjs');
@@ -395,4 +395,28 @@ test('a question they never answered, a call taken off and a message after the t
   await wrote('We have to move it', { ...talk(null, { off: true }), answer: true });
   assert.equal((await now())[3], null, 'the old day is gone');
   mock.timers.reset();
+});
+
+test('a clear no is saved as it is pasted, Undo asks again, and a no with anything else in it is asked first', async () => {
+  const { n, row } = loadApplications(root).find((entry) => entry.company === 'Kestrel Maps');
+  const now = () => loadApplications(root).find((entry) => entry.n === n);
+  const paste = async (text, made = {}, more = {}) => {
+    await setStatus(row, 'Applied');
+    saveKit(n, { replies: [], messages: [] }, root);
+    const no = { ...nothing, kind: 'rejection', meaning: 'They chose somebody else.', quote: text.slice(0, 12), ...made };
+    await answerReply(n, loadKit(n, root), () => {}, { text, ...more }, async ({ schema }) => (schema.properties.kind ? no : { subject: 'x', body: 'Hello,\n\nYes, gladly.\n\nTara' }));
+    return [now().status, now().wrote];
+  };
+  assert.deepEqual(await paste('We went with somebody else this time. Good luck with your search.'), ['Rejected', false]);
+  assert.match(readFileSync(path.join(root, 'data', 'status-log.tsv'), 'utf8').trim().split('\n').at(-1), /\tApplied\tRejected\t/, 'through the engine, with its log');
+  const [{ at, kept, by_itself }] = loadKit(n, root).replies;
+  assert.deepEqual([Boolean(kept), by_itself], [true, true]);
+  await undoNo(n, at, root);
+  assert.deepEqual([now().status, now().wrote, now().next], ['Applied', true, 'See what they wrote']);
+  await assert.rejects(undoNo(n, at, root), /no longer here/, 'only a no that I saved');
+
+  assert.deepEqual(await paste('Unfortunately this role is filled. May we keep your CV for the next one?', { asks: ['Say if they may keep your CV'], answer: true }), ['Applied', true], 'they wait for an answer');
+  assert.deepEqual(await paste('We cannot decide now. We would like to schedule an interview in March.'), ['Applied', true], 'two readings do not agree');
+  assert.deepEqual(await paste('We went with somebody else for now, and tell you more in March.', { hear_by: '2027-03-31' }), ['Applied', true], 'they will write again');
+  assert.deepEqual(await paste('We went with somebody else this time.', {}, { wrong: 'It is a no' }), ['Applied', true], 'they are putting me right, so they have the last word');
 });

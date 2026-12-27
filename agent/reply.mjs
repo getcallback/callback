@@ -26,6 +26,7 @@ import { comeBack } from './no-answer.mjs';
 import { houseRules, hidePrivatePay, profileSections, readProfile } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { filesLate, permitEnds, workRights } from './sponsor.mjs';
+import { setStatus } from './status.mjs';
 import { addTest } from './test-task.mjs';
 import { dayWords, workingDayAfter } from './timeline.mjs';
 import { addWork } from './work.mjs';
@@ -40,6 +41,9 @@ const messageIn = (received) => received.trim().slice(0, LONGEST_REPLY);
 /** The tracker state each kind of message leads to. A receipt changes nothing, and nothing but a no takes them back from an offer. */
 const STATUS_AFTER = Object.freeze({ interview: 'Interview', test: 'Assessment', offer: 'Offer', rejection: 'Rejected', question: 'Responded', receipt: null, other: null });
 const statusAfter = (kind, status) => ((kind !== 'rejection' && /^(offer|hired)$/i.test(status)) || (kind === 'question' && !/^(evaluated|applied)$/i.test(status)) ? null : STATUS_AFTER[kind]);
+
+/** What the quick word match may say of a no. When it sees an offer, a call or something to do, the two readings do not agree. */
+const FITS_A_NO = /^(Rejected|Unknown|Auto-confirmation)$/;
 
 const text = (description) => ({ type: 'string', description });
 const maybe = (description) => ({ type: ['string', 'null'], description });
@@ -148,8 +152,9 @@ export async function readReply({ company, title, status, received, wrong = '', 
   const against = scam ? [] : [filesLate(data.permit_by?.date, permitEnds(location)), ...(data.against ?? []).map(({ says }) => plainPauses(says))].filter(Boolean);
   const interview = data.kind === 'interview' && !scam ? { ...momentOf(data.interview ?? {}, home), off: data.interview?.off === true, times: offeredTimes(data.interview ?? {}, home, today), was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, home), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
   const test = data.kind === 'test' && !scam ? { what: data.test.what, hand_in: data.test.hand_in, ...momentOf(data.test, home, true) } : null;
+  const clear = data.kind === 'rejection' && FITS_A_NO.test(type) && !scam && !data.answer && !data.asks.length && !data.hear_by;
   return {
-    at: new Date().toISOString(), text: said, from: letter.from || null, kind: data.kind, scam, status: scam ? null : statusAfter(data.kind, status), meaning: plainPauses(data.meaning), quote: data.quote,
+    ...(clear && { clear }), at: new Date().toISOString(), text: said, from: letter.from || null, kind: data.kind, scam, status: scam ? null : statusAfter(data.kind, status), meaning: plainPauses(data.meaning), quote: data.quote,
     interview, test, hear_by: scam ? null : data.hear_by, answer_by: scam ? null : data.answer_by ?? null, ...(!scam && data.answer_by && data.answer_at && { answer_at: data.answer_at }), asks: scam ? [] : data.asks.map(plainPauses), against, answer: data.answer && !scam, clash: scam ? null : [data.interview?.date ?? data.test?.date, ...(data.interview?.times ?? []).map(({ date }) => date)].map((day) => dayClash(day, said)).find(Boolean) ?? null, kept: null,
   };
 }
@@ -175,6 +180,7 @@ export async function answerReply(n, kit, step, { text: received, wrong, instead
   const { status, sent } = await here();
   const reply = again ?? await readReply({ company: kit.company, title: kit.title, status, received, wrong, real, ask });
   if (!again) saveKit(n, (now) => { const { replies, messages } = without(now, instead); return { company: kit.company, title: kit.title, job_id: kit.job_id, replies: [{ ...reply, logged: sent.length }, ...replies.filter(({ text: before }) => before !== reply.text)], messages }; });
+  if (reply.clear && !wrong && !real && /^(applied|responded|assessment|interview)$/i.test(status)) return saveNo(n, reply.at, status);
   if (reply.kind === 'offer' && !reply.scam) {
     // What to write back comes with reading the offer. Once I have read one, only they say that a new version replaces it.
     if (!kit.offer && holdsOffer(reply.text)) addWork({ kind: 'offer', subject: String(Number(n)), label: `${kit.company}: read the offer`, input: { offer: reply.text, promised: '' } });
@@ -250,6 +256,28 @@ export function setInterview(n, { date, time = null }, root = getCallbackRoot())
 
 /** What they say about a message I took for a scam. @param {{ scam?: boolean, posed?: boolean }} said `posed`: somebody else wrote it in the company's name */
 export const markScam = (n, at, said, root = getCallbackRoot()) => saveKit(n, ({ replies = [] }) => ({ replies: replies.map((entry) => (entry.at === at ? { ...entry, ...said, kept: entry.kept ?? new Date().toISOString() } : entry)) }), root);
+
+const keptAs = (n, at, how, root) => saveKit(n, ({ replies = [] }) => ({ replies: replies.map((entry) => (entry.at === at ? { ...entry, ...how } : entry)) }), root);
+
+/** A clear no leaves nothing to decide, so it is saved as it comes. When that fails, the page asks, as it does for any message. */
+async function saveNo(n, at, status, root = getCallbackRoot()) {
+  try {
+    await setStatus(root, '--report', String(Number(n)), 'Rejected', '--expect-status', status);
+  } catch (err) {
+    return console.error('A clear no', n, err);
+  }
+  keptAs(n, at, { kept: new Date().toISOString(), by_itself: true }, root);
+}
+
+/** "Undo" after a no I saved: it stands where it stood, and the page asks what the message is. */
+export async function undoNo(n, at, root = getCallbackRoot()) {
+  if (!loadKit(n, root)?.replies?.some((entry) => entry.at === at && entry.by_itself)) throw new Error('That message is no longer here. Paste it again.');
+  await setStatus(root, '--report', String(Number(n)), '--undo', '--expect-status', 'Rejected').catch((err) => {
+    console.error('Undo a no', n, err);
+    throw new Error('I could not take it back. Change it where it says “They said no”, at the top of this page.');
+  });
+  keptAs(n, at, { kept: null, by_itself: undefined }, root);
+}
 
 /** Take a message back off the page. */
 export const dropReply = (n, at, root = getCallbackRoot()) => saveKit(n, (kit) => without(kit, at), root);
