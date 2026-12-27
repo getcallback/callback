@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { atsVendorOf } from '../engine/ats-vendor.mjs';
-import { jdHtmlToText, leftPosting } from '../engine/browser-extract.mjs';
+import { jdHtmlToText, leftPosting, SHORT_POST } from '../engine/browser-extract.mjs';
 import { loadTrackerRows } from '../engine/company-history.mjs';
 import { boardOfPosting, titleTokens } from '../engine/confirm-at-employer.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -233,24 +233,27 @@ async function seenOnly(url, { seen, at }, title) {
   return describes(seen, title) && !seen.includes('\n…\n') ? { text: seen, posted: await firstPosted(at ?? url) } : {};
 }
 
-/** The employer's API first, a hidden browser second. A site that says no is not asked a second way. */
-async function openPost(url) {
-  const oracle = await oraclePost(url);
-  if (oracle) return oracle;
-  const api = await run('engine/fetch-jd.mjs', [url]);
-  if (api.code === 0 && api.stdout.trim()) return { text: api.stdout };
+/** The employer's API first, a hidden browser second, also when the first gives too little to be a post. A site that says no is not asked a second way. */
+export async function openPost(url, start = run) {
+  let given = await oraclePost(url);
+  if (given && !(given.text?.length < SHORT_POST)) return given;
+  const api = await start('engine/fetch-jd.mjs', [url]);
+  if (api.code === 0 && api.stdout.trim()) {
+    given = { text: api.stdout };
+    if (api.stdout.length >= SHORT_POST) return given;
+  }
   if (api.code === 3) return { closed: 'The employer says it is closed' };
   if (api.code === 5) return { refused: true };
-  const page = await run('engine/browser-extract.mjs', [url, '--max-chars', String(POST_CAP)]);
+  const page = await start('engine/browser-extract.mjs', [url, '--max-chars', String(POST_CAP)]);
   try {
     const { text, closed, code, url: at, body_text: seen } = JSON.parse(page.stdout || page.stderr);
-    if (code === 'access_blocked' || code === 'bot_challenge') return { refused: true };
+    if (code === 'access_blocked' || code === 'bot_challenge') return given ?? { refused: true };
     if (closed || code === 'unavailable') return { closed: 'The page says it is closed' };
-    if (text || seen) return { ...(text ? { text } : { seen }), at };
+    if (text || (seen && !given)) return { ...(text ? { text } : { seen }), at };
   } catch {
     // no readable page: reported below
   }
-  return {};
+  return given ?? {};
 }
 
 const words = (title) => String(title).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();

@@ -160,9 +160,9 @@ async function pageOf(url, http) {
     try {
       return await http.fetchText(url, { headers: { accept: 'text/html' }, redirect: 'manual' });
     } catch (err) {
-      if (!err.location) throw err;
+      if (!err.location || err.status < 300 || err.status > 399) throw err;
       url = new URL(err.location, url).href;
-      if (refusesSoftware(url)) throw err;
+      if (!/^https?:/.test(url) || refusesSoftware(url)) throw err;
     }
   }
   throw new Error('Too many redirects.');

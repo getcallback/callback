@@ -84,6 +84,8 @@ const WORKDAY_TIMEOUT_MS = 10_000;
 // Only jd mode gets this guard: an empty `listing` result is legitimate — a
 // company with no open roles.
 const MIN_JD_TEXT_CHARS = 200;
+/** Less text than this from a hiring system is no whole post: the rest can be in a part that its copy hides, so the page itself is opened. */
+export const SHORT_POST = 300;
 
 // Anchor labels that are navigation chrome, not job postings. Kept small and
 // lowercase; matched against the trimmed label.
@@ -366,7 +368,7 @@ async function fetchWorkdayJd(apiUrl, postingUrl, textCap, timeoutMs) {
  * classifyAshbyBoard's match logic without importing it, since that function
  * returns a liveness verdict, not a job record.
  *
- * `descriptionHtml` comes first: only markup shows which text the page hides. `descriptionPlain` is the fallback.
+ * `descriptionHtml` comes first: only markup shows which text the page hides. `descriptionPlain` is only for a post without it.
  * The metadata header carries what the rendered page shows and the description
  * does not, same rationale as normalizeWorkdayJob.
  *
@@ -382,7 +384,7 @@ export function normalizeAshbyJob(json, jobId, postingUrl, textCap = JD_TEXT_CAP
   if (!job) return null;
 
   const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '');
-  const body = jdHtmlToText(job.descriptionHtml) || str(job.descriptionPlain);
+  const body = str(job.descriptionHtml) ? jdHtmlToText(job.descriptionHtml) : str(job.descriptionPlain);
   if (!body) return null;
 
   const meta = [];
@@ -585,10 +587,9 @@ export function normalizeLeverJob(json, postingUrl, textCap = JD_TEXT_CAP) {
         .filter(Boolean)
         .join('\n\n')
     : '';
-  // The markup first: only it shows which text the page hides.
-  const intro = jdHtmlToText(json.description) || str(json.descriptionPlain);
-  const pay = jdHtmlToText(json.salaryDescription) || str(json.salaryDescriptionPlain);
-  const closing = jdHtmlToText(json.additional) || str(json.additionalPlain);
+  // The plain text only where there is no markup: only markup shows which text the page hides.
+  const part = (name) => (str(json[name]) ? jdHtmlToText(json[name]) : str(json[`${name}Plain`]));
+  const [intro, pay, closing] = ['description', 'salaryDescription', 'additional'].map(part);
   const body = [intro, lists, pay, closing].filter(Boolean).join('\n\n');
   if (!body) return null;
 
@@ -793,7 +794,7 @@ async function fetchZohoJd(apiUrl, id, postingUrl, textCap, timeoutMs) {
 export function normalizeHireHiveJob(json, id, postingUrl, textCap = JD_TEXT_CAP) {
   if (!json || String(json.id) !== String(id)) return null;
   const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '');
-  const body = jdHtmlToText(json.description?.html) || str(json.description?.text);
+  const body = str(json.description?.html) ? jdHtmlToText(json.description.html) : str(json.description?.text);
   if (!body) return null;
   const meta = [];
   const location = buildLocation(json);
@@ -1549,34 +1550,45 @@ export async function readDom(page) {
 
     // innerText leaves out what is not drawn, but keeps text that is drawn and that nobody can see: with no size,
     // see-through, left of the page, or in the colour of what is behind it. That text is emptied for the read, then put back.
+    // Colour alone empties only what is less than the rest: the dark ground of a whole page can be drawn by something else than what holds the text.
     // Opacity is left alone: many pages fade a part in only when it is scrolled to.
     const colour = (value) => (/^rgba?\(/.test(value) ? value.match(/[\d.]+/g).map(Number) : null);
+    /** Whether nobody can see it, or 'colour' when only its colour says so. */
     const unseen = (text) => {
       const el = text.parentElement;
-      if (!el || el.getClientRects().length === 0) return false;
       const range = text.ownerDocument.createRange();
       range.selectNodeContents(text);
       const style = getComputedStyle(el);
-      if (parseFloat(style.fontSize) <= 1 || range.getBoundingClientRect().right + scrollX <= 0) return true;
+      if (parseFloat(style.fontSize) <= 2 || range.getBoundingClientRect().right + scrollX <= 0) return true;
       const ink = style.backgroundClip === 'text' ? null : colour(style.color);
-      if (!ink || ink[3] <= 0.01) return Boolean(ink);
+      if (!ink || ink[3] <= 0.05) return Boolean(ink);
       // Only a colour written into the text itself: a page's own white title often stands on a picture I cannot tell from here.
-      if (!el.closest('[style*="color" i], font[color]')) return false;
+      let own = el;
+      while (own && !own.style?.color && !own.matches('font[color]')) own = own.parentElement;
+      if (!own) return false;
       for (let at = el; at; at = at.parentElement) {
         const { backgroundImage, backgroundColor } = getComputedStyle(at);
         const ground = colour(backgroundColor);
         if (backgroundImage !== 'none' || !ground) return false;
-        if (ground[3] !== 0) return ground.length === 3 && ground.every((part, i) => Math.abs(part - ink[i]) <= 8);
+        if (ground[3] !== 0) return ground.length === 3 && ground.every((part, i) => Math.abs(part - ink[i]) <= 8) && 'colour';
       }
-      return ink.slice(0, 3).every((part) => part >= 247);
+      return ink.slice(0, 3).every((part) => part >= 247) && 'colour';
     };
     const emptied = [];
     const emptyUnseen = (root) => {
       const texts = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       const found = [];
-      while (texts.nextNode()) if (texts.currentNode.data.trim() && unseen(texts.currentNode)) found.push([texts.currentNode, texts.currentNode.data]);
-      for (const [node] of found) node.data = '';
-      emptied.push(...found);
+      const letters = { true: 0, false: 0, colour: 0 };
+      while (texts.nextNode()) {
+        const { currentNode: node } = texts;
+        if (!node.data.trim() || !node.parentElement?.getClientRects().length) continue;
+        const why = unseen(node);
+        letters[why] += node.data.trim().length;
+        if (why) found.push([node, node.data, why]);
+      }
+      const gone = found.filter(([, , why]) => why === true || letters.colour < letters.false);
+      for (const [node] of gone) node.data = '';
+      emptied.push(...gone);
     };
     if (document.body) emptyUnseen(document.body);
 
@@ -1750,7 +1762,7 @@ async function main() {
       process.exitCode = 1;
       return;
     }
-    if (result) {
+    if (result?.text.length >= Math.min(SHORT_POST, maxChars)) {
       emitJd(apiResult ?? { url, title: result.title, text: result.text }, maxChars);
       return;
     }
