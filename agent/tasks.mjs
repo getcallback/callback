@@ -394,10 +394,10 @@ const WORK = {
     return firstJob(step);
   },
   /** What I do each morning, at the moment they ask for it. */
-  async morning(_, step, _input, { kept, addedAt }) {
+  async morning(_, step, input, { kept, addedAt }) {
     const since = Date.now() - Date.parse(kept?.since) < PAGES_HOLD_MS ? kept.since : addedAt; // started again after a stop, it is the same look
     step('Starting', { since });
-    const { found, good } = await morning(getCallbackRoot(), { step, since, asked: () => WORK.find('all', step, { since: 14 }, { kept }) });
+    const { found, good } = await morning(getCallbackRoot(), { step, since, auto: Boolean(input?.auto), asked: () => WORK.find('all', step, { since: 14 }, { kept }) });
     return { found, good };
   },
   /** `since`: only posts this many days old, for the run each morning. When Claude stopped me after the pages, I go on with the reading and do not get the pages again. */
