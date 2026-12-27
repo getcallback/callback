@@ -112,7 +112,7 @@ export type Application = {
   clash: { n: string; company: string; asked: boolean; say: string } | null;
   /** Who there to write to now, once they applied. */
   person: { name: string; title: string; written: boolean; after: boolean } | null;
-  /** Closed because nobody there ever answered. `put_aside`: the day I moved it there by myself. */
+  /** Closed because nobody there ever answered. `put_aside`: the moment I moved it there by myself. */
   no_answer: boolean; put_aside: string | null;
   /** Who there to write to before this one goes, once they asked me to say so. */
   write_first: { name: string; written: boolean } | null;

@@ -80,12 +80,7 @@ export async function lastLook(): Promise<Looked | null> {
 
 // A page and its title both ask for it.
 export const readApplications = oncePerPage(async (): Promise<Application[]> => {
-  const { applicationsNow } = await agent<{ applicationsNow(root: string, jobs: AgentJob[]): Promise<Application[]> }>("applications");
-  const { putAside } = await agent<{ putAside(applications: Application[], root: string): Promise<string[]> }>("no-answer");
-  const now = async () => applicationsNow(callbackRoot(), await readJobs());
-  const applications = await now();
-  // The morning run does this too, and not every computer has one.
-  return (await putAside(applications, callbackRoot())).length ? now() : applications;
+  return (await agent<{ listAndPutAside(root: string, jobs: AgentJob[]): Promise<Application[]> }>("no-answer")).listAndPutAside(callbackRoot(), await readJobs());
 });
 
 /** The company they signed with, for as long as the search rests because of it. */

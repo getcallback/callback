@@ -250,10 +250,15 @@ export function whileAway({ since, day = localToday(), applications, jobs, resti
   };
 }
 
-/** The ones that moved to "No answer" by themselves since the visit before this one. Said on the day of one visit. */
-function putAsideSince(before, applications) {
-  const those = applications.filter((a) => a.put_aside > before);
+/** The ones that moved to "No answer" by themselves and that I have not told them of. Said on the day of one visit, so Undo is still there when they come back to the page. */
+function putAsideSince(root, day, applications) {
+  const file = path.join(root, 'data', VISIT);
+  const seen = readJson(file);
+  const from = (seen?.aside?.day === day ? seen.aside.from : seen?.aside?.to) ?? '';
+  const those = applications.filter((a) => a.put_aside > from);
   if (!those.length) return null;
+  const to = those.map((a) => a.put_aside).sort().at(-1);
+  if (seen?.aside?.day !== day || seen.aside.to !== to) saveVisit(file, { ...seen, aside: { day, from, to } });
   const names = [...new Set(those.map((a) => a.company))];
   return {
     numbers: those.map((a) => a.n), title: `I moved ${names.length > 3 ? `${those.length} applications` : and.format(names)} to “No answer”.`,
@@ -284,7 +289,7 @@ export function todayNow({ applications, jobs, schedule = null }, root = getCall
   const signed = signedFor(applications, root);
   const screen = screenNow({ applications, jobs, looks, daily: schedule?.can ?? true, now }, root);
   const since = visit ? lastVisit(root, day) : null;
-  const aside = visit ? putAsideSince(readJson(path.join(root, 'data', VISIT))?.before ?? '', applications) : null;
+  const aside = visit ? putAsideSince(root, day, applications) : null;
   const { waiting: questions, resting } = questionsNow({ applications, jobs, quiet: screen.next.kind === 'quiet' }, root, day);
   if (screen.next.kind === 'quiet' && questions.length) Object.assign(screen.next, { title: `${count(questions.length, 'question')} for you, and nothing else today.`, why: 'I continue without the answer if you would rather not say.', button: null });
   return {

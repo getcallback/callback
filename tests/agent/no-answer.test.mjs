@@ -6,12 +6,13 @@ import test from 'node:test';
 
 const root = mkdtempSync(path.join(tmpdir(), 'callback-no-answer-'));
 process.env.CALLBACK_ROOT = root;
-const { applicationsNow } = await import('../../agent/applications.mjs');
+const { applicationsNow, loadApplications } = await import('../../agent/applications.mjs');
 const { passPatterns } = await import('../../agent/habits.mjs');
 const { jobId } = await import('../../agent/job-reads.mjs');
 const { loadJobs } = await import('../../agent/jobs.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
-const { putAside, waitOn } = await import('../../agent/no-answer.mjs');
+const { keepAsk, idOf } = await import('../../agent/network.mjs');
+const { listAndPutAside, putAside, waitOn } = await import('../../agent/no-answer.mjs');
 const { answerReply, keepReply } = await import('../../agent/reply.mjs');
 const { today, todayNow } = await import('../../agent/today.mjs');
 const { localToday } = await import('../../engine/lib/local-today.mjs');
@@ -84,4 +85,38 @@ test('a job they applied to still counts as one they wanted, after nobody answer
   const [{ tracked }] = loadJobs(root);
   assert.deepEqual([tracked.status, tracked.no_answer], ['Discarded', true]);
   assert.deepEqual(passPatterns([...passed, ...kept, job('sent', tracked)]), []);
+});
+
+/** New applications, sent `days` ago by the log, with nothing kept from the tests above. */
+function sent(rows) {
+  track(rows);
+  for (let n = 1; n <= 9; n += 1) saveKit(n, { outcome: undefined, people: null, replies: [], hear_by: null, waits_from: null }, root);
+  writeFileSync(log, rows.map(([, , , days], i) => `${i + 1}\t${ago(days)}\tEvaluated\tApplied\tset-status\t\n`).join(''));
+}
+const log = path.join(root, 'data', 'status-log.tsv');
+
+test('Undo in two windows at once leaves it where it stood, and what the log knows of the day it went out', async () => {
+  sent([['Twice Co', 'Applied', 60, 59]]);
+  await putAside(await now(), root);
+  await Promise.all([waitOn(['1'], root), waitOn(['1'], root)]);
+  const { status, applied } = await one('1');
+  assert.deepEqual([status, applied], ['Applied', ago(59)]);
+});
+
+test('nothing moves when I do not know the days, or while a note to someone they know there is new', async () => {
+  sent([['Fresh Co', 'Applied', 45, 1], ['Friend Co', 'Applied', 60, 59], ['Quiet Co', 'Applied', 60, 59]]);
+  keepAsk(idOf('Noor Demo', 'Friend Co', root), { name: 'Noor Demo', company: 'Friend Co', sent: ago(1), at: new Date().toISOString() }, root);
+  assert.deepEqual(await putAside(loadApplications(root, { jobs: [] }), root), [], 'what applicationsNow gives when the days could not be worked out');
+  assert.deepEqual(await putAside(await now(), root), ['3']);
+});
+
+test('a page does not wait for the move, and Today tells it once, on the next visit, also when that is another day', async () => {
+  sent([['Behind Co', 'Applied', 60, 59]]);
+  const visit = async (days = 0) => todayNow({ applications: await now(), jobs: [] }, root, { visit: true, now: Date.now() + days * DAY }).aside?.numbers ?? null;
+  assert.equal(await visit(), null);
+  const [{ status }] = await listAndPutAside(root, []);
+  assert.deepEqual([status, /\| Applied \|/.test(readFileSync(path.join(root, 'data', 'applications.md'), 'utf8'))], ['Applied', true], 'the page is there before the move');
+  await putAside([], root); // its turn comes after the one that was started
+  assert.equal((await one('1')).status, 'Discarded');
+  assert.deepEqual([await visit(1), await visit(1), await visit(2)], [['1'], ['1'], null]);
 });
