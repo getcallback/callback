@@ -45,6 +45,8 @@ test('the browser they use is recognised by what the system says about it', () =
   assert.equal(programIn(''), null);
   assert.equal(commandsFor('google-chrome.desktop')[0], 'google-chrome');
   assert.ok(commandsFor('chromium_chromium.desktop').includes('chromium'), 'the one from the snap store');
+  for (const name of ['com.google.Chrome', 'com.brave.Browser', 'com.microsoft.Edge']) assert.equal(commandsFor(`${name}.desktop`)[0], name, 'the one from Flatpak');
+  assert.equal(commandsFor('microsoft-edge.desktop')[0], 'microsoft-edge');
   assert.deepEqual(commandsFor('firefox.desktop'), [], 'it has no window without bars');
 });
 
