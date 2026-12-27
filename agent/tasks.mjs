@@ -83,7 +83,7 @@ async function study(id, step, { again = false } = {}) {
   const number = job.tracked?.report ?? null;
   const kit = number ? loadKit(number) : null;
   if (kit?.evaluation && !again) return { ...kit, job, post };
-  step(`Researching ${job.company}`);
+  step(`Researching ${job.company || 'the job'}`);
   const research = await researchCompany({ company: job.company, title: job.title, url: job.url });
   const sponsor = await sponsorOf(job, readProfile().location);
   step('Comparing the job with your CV');

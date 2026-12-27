@@ -2325,6 +2325,10 @@ export async function mergeTracker(options = {}) {
         if (COLMAP.via == null
             && (String(addition.company).trim() === '?' || String(app.company).trim() === '?')
             && normalizeVia(addition.via || '') !== normalizeVia(app.via || '')) return false;
+        // An unnamed employer is no evidence, so two addresses that differ are two jobs. A pasted post has its file as its address.
+        if ((String(addition.company).trim() === '?' || String(app.company).trim() === '?')
+            && !isUnsetUrlCell(addition.url) && !isUnsetUrlCell(app.url)
+            && (addUrl || addition.url.trim()) !== (normalizeUrl(postingUrl(app)) || app.url.trim())) return false;
         // Req/job-number guard (widened by an earlier change): a similarly-worded
         // title at the same company can still be a genuinely distinct posting
         // when a req/job number in the Notes column proves it (employers like

@@ -28,7 +28,8 @@ function loadPeople(root = getCallbackRoot()) {
 export const companyKey = (name) => normalizeCompany(String(name ?? '').replace(/\s*\([^()]*\)\s*$/, '')) || normalizeCompany(String(name ?? ''));
 /** "Private Limited" as the engine knows it. "Private" alone can be part of a name. */
 const shortForm = (name) => String(name ?? '').replace(/\bprivate\s+(?=(?:limited|ltd)\b)/i, 'Pvt ');
-export const sameCompany = (a, b) => companyKey(a) === companyKey(b) || companiesMatchIgnoringCorporateForm(shortForm(a), shortForm(b));
+/** Two employers without a name are never the same one. */
+export const sameCompany = (a, b) => Boolean(companyKey(a)) && (companyKey(a) === companyKey(b) || companiesMatchIgnoringCorporateForm(shortForm(a), shortForm(b)));
 
 export const CITY = /\b(?:bengaluru|bangalore|mumbai|hyderabad|gurugram|gurgaon|noida|delhi|pune|chennai|kolkata|ahmedabad|kochi|jaipur|coimbatore|indore|nagpur|chandigarh|gandhinagar|trivandrum|thiruvananthapuram)\b/i;
 

@@ -97,4 +97,5 @@ test('an employer is looked up once, however many studies ask for it at the same
   assert.deepEqual([asked, one], [1, two]);
   await assert.rejects(researchCompany({ company: 'Hooli' }, { root, ask: async () => { throw new Error('no line'); } }));
   assert.equal((await researchCompany({ company: 'Hooli' }, { root, ask })).company, 'Hooli', 'one that failed is asked again');
+  assert.deepEqual([await researchCompany({ company: '' }, { root, ask }), asked], [{}, 2], 'a post that names no employer never gets what was found about another one');
 });

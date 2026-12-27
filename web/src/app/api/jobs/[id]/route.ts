@@ -36,7 +36,12 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   if (!job) return NextResponse.json({ error: "This job is no longer on your list." }, { status: 404 });
   const { recordJob } = await agent<{ recordJob(input: { job: AgentJob; post: string | null }, root: string): Promise<string> }>("evaluate");
   const post = await readAnyPost(job);
-  const n = job.tracked?.report ?? String(Number(await recordJob({ job, post }, callbackRoot())));
+  let n = job.tracked?.report;
+  try {
+    n ??= String(Number(await recordJob({ job, post }, callbackRoot())));
+  } catch (err) {
+    return NextResponse.json({ error: (await work()).reasonFor(err) }, { status: 409 });
+  }
   const application = (await readApplications()).find((entry) => entry.n === n);
   if (!application) return NextResponse.json({ error: "That did not save. Try again." }, { status: 500 });
   // They will be asked about it, so I study it now, and not when they press for it.

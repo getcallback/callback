@@ -43,6 +43,20 @@ test('a second role at one company takes a line of its own when no link tells th
   assert.equal(lines().length, 2, 'the same title in another spelling is the same job');
 });
 
+test('a post that names no employer is in the list with a question mark, and a second one does not take its line', async () => {
+  const pasted = (title, id) => ({ id, url: `local:jds/${id}.md`, company: '', title, score: 4.2, trust: { verdict: 'check' } });
+  const unnamed = () => loadApplications(root).filter((entry) => entry.company === '?').map(({ n, title, after }) => [n, title, after ?? null]).sort();
+  const add = async (id) => String(Number(await recordJob({ job: pasted('Senior Data Engineer', id), post: 'A post.' }, root)));
+  const first = await add('bank');
+  assert.deepEqual(unnamed(), [[first, 'Senior Data Engineer', null]]);
+  const second = await add('hospital');
+  assert.deepEqual(unnamed(), [[first, 'Senior Data Engineer', null], [second, 'Senior Data Engineer', null]].sort());
+  for (const n of [first, second]) saveKit(n, { cv: { json: 'output/x.json' }, letter: 'Hi' }, root);
+  assert.ok(unnamed().every(([, , after]) => after === null), 'one does not wait for the other, as two jobs at one company do');
+  await assert.rejects(recordJob({ job: pasted('', 'no-title'), post: 'A post.' }, root), /could not add this job to your list, because its post gives no job title/);
+  assert.deepEqual(readdirSync(path.join(root, 'batch', 'tracker-additions')).filter((file) => file.endsWith('.tsv')), []);
+});
+
 test('a job studied again keeps its number, its place in the tracker and how far it got', async () => {
   const applied = loadApplications(root).find((entry) => entry.status === 'Applied' && loadKit(entry.n, root)?.evaluation);
   const job = loadJobs(root).find((entry) => entry.id === applied.job_id);

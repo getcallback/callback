@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { askClaude } from './claude.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
+import { companyKey } from './companies.mjs';
 import { mistakenFor, researchFile } from './corrections.mjs';
 import { flat, inventedNumber, problems } from './grounding.mjs';
 import { readJson, writeWhole } from './kits.mjs';
@@ -47,12 +48,13 @@ export function checkResearch(data) {
 }
 
 export function loadResearch(company, root = getCallbackRoot()) {
-  return readJson(researchFile(company, root));
+  return companyKey(company) ? readJson(researchFile(company, root)) : null;
 }
 
 const going = new Map();
 /** One search for each employer at a time: whoever asks while it runs gets the same answer. */
 export function researchCompany(job, { root = getCallbackRoot(), again = false, ask = askClaude } = {}) {
+  if (!companyKey(job.company)) return Promise.resolve({}); // the post names no employer, so there is nobody to look up
   const file = researchFile(job.company, root);
   if (!going.has(file)) going.set(file, research(job, { root, again, ask }).finally(() => going.delete(file)));
   return going.get(file);

@@ -134,7 +134,7 @@ function oneAtATime(list) {
     const lead = chosen || (same[0].stage === 'ready' ? same.toSorted((a, b) => a.doubt - b.doubt || (b.score ?? 0) - (a.score ?? 0))[0] : same[0]);
     for (const entry of same) {
       entry.here = same.length;
-      if (entry === lead || entry.stage !== 'ready') continue;
+      if (entry === lead || entry.stage !== 'ready' || !normalizeCompany(entry.company)) continue; // two employers without a name are not one company
       entry.after = { n: lead.n, title: lead.title, sent: lead.stage !== 'ready', chosen: Boolean(chosen) };
       entry.next = nextStep(entry);
       entry.yours = entry.wrote;

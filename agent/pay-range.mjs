@@ -10,7 +10,7 @@ import { htmlToText } from '../engine/providers/_html-to-text.mjs';
 import { boardOfPosting, titleSimilarity } from '../engine/confirm-at-employer.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { askClaude, inParallel } from './claude.mjs';
-import { companyKey } from './companies.mjs';
+import { companyKey, sameCompany } from './companies.mjs';
 import { boardReader } from './confirm.mjs';
 import { currencyIn, likely, moneyAt, moneyIn, readPay, sayMoney, sayPay } from '../web/src/lib/money.mjs';
 import { placeName } from '../web/src/lib/you/start.mjs';
@@ -74,7 +74,7 @@ export async function findPay(kit, { root = getCallbackRoot(), post = '', ask = 
     }
     if (![entry.low, entry.high ?? entry.low].every((amount) => seen.some((shown) => about(shown, amount)))) continue;
     const times = { year: 1, month: 12, hour: HOURS_A_YEAR }[entry.per];
-    const named = flat(page).includes(companyKey(kit.company)) || flat(page).includes(flat(kit.company));
+    const named = companyKey(kit.company) && (flat(page).includes(companyKey(kit.company)) || flat(page).includes(flat(kit.company)));
     figures.push({ ...entry, who: named ? entry.who : 'similar', site: siteOf(entry.url), low: entry.low * times, high: (entry.high ?? entry.low) * times, as_of: entry.as_of && page.includes(entry.as_of.match(/20\d\d/)?.[0] ?? '\0') ? entry.as_of : null });
   }
   const post_says = statedIn(kit, post);
@@ -145,7 +145,7 @@ function postsLikeIt(kit, currency, root) {
     if (own?.read?.min_years && job.read.min_years && Math.abs(own.read.min_years - job.read.min_years) > YEARS_APART) return [];
     const pay = readPay(job.read.pay, { home: moneyAt(job.place) });
     if (!pay?.low || pay.currency !== currency || !['year', 'month'].includes(pay.per)) return [];
-    return [{ low: pay.low, high: pay.high, currency, covers: pay.covers, who: companyKey(job.company) === companyKey(kit.company) ? 'company' : 'similar', what: `${job.title} at ${job.company}, ${job.place}`, url: job.url, job: job.id, site: siteOf(job.url), reports: null, as_of: job.posted }];
+    return [{ low: pay.low, high: pay.high, currency, covers: pay.covers, who: sameCompany(job.company, kit.company) ? 'company' : 'similar', what: `${job.title} at ${job.company}, ${job.place}`, url: job.url, job: job.id, site: siteOf(job.url), reports: null, as_of: job.posted }];
   }).slice(0, POSTS);
 }
 const ourCurrency = (root) => { const { target_range: goal, currency = null } = readProfile(root).compensation ?? {}; return currencyIn(String(goal ?? ''), currency) ?? currency; };

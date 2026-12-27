@@ -6,7 +6,7 @@ import { appendContact } from '../engine/contact-extract.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { askClaude } from './claude.mjs';
-import { companyNamed, emptyCompany, loadCompanies } from './companies.mjs';
+import { companyKey, companyNamed, emptyCompany, loadCompanies } from './companies.mjs';
 import { mistakenFor } from './corrections.mjs';
 import { flat, guessedPronoun, inventedLink, problems } from './grounding.mjs';
 import { loadPost, loadReads } from './job-reads.mjs';
@@ -80,7 +80,7 @@ const employer = (name, root) => companyNamed(loadCompanies([], root), name) ?? 
 /** Is a stranger the one to write to here? Not where they work now or at a client of it, and not where somebody they know can put in a word. */
 export function toLookFor(company, root = getCallbackRoot()) {
   const place = employer(company, root);
-  return !place.client && !oneOf(currentEmployers(root))(company) && !knownAt(place, root).some((person) => person.can);
+  return Boolean(companyKey(company)) && !place.client && !oneOf(currentEmployers(root))(company) && !knownAt(place, root).some((person) => person.can);
 }
 
 const TYPE = { lead: 'hiring-manager', recruiter: 'recruiter', peer: 'peer' };
