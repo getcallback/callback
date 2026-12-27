@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync, rmSync } from 'fs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { pass, fail, ROOT } from './helpers.mjs';
-import { SCRATCH_PREFIX } from '../engine/lib/scratch-dirs.mjs';
+import { SCRATCH_PREFIX } from '../engine/lib/walk-tree.mjs';
 
 console.log('\nstates — canonical load from states.yml');
 

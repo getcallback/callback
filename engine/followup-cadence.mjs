@@ -262,7 +262,7 @@ export function parseAppliedDate(notes, options = {}) {
     && (!validateCalendar || isRealCalendarDate(m.date)));
 
   // First-wins is preserved among a row's OWN dates: a later status date must
-  // not displace the submission date (see the fixture in test-all.mjs).
+  // not displace the submission date (see tests/followup-cadence-rules.test.mjs).
   // Cross-reference filtering is orthogonal to that ordering rule.
   // Certainty belongs to the selected own mention, not another date in the
   // note. An estimated first date must not fall through to a later exact one.
@@ -727,8 +727,8 @@ export function parseFollowups(content) {
 }
 
 // `parseFollowups` is the disk-agnostic content parser upstream/main and its
-// callers use internally (analyzeFromContent, external scripts); the branch's
-// test-all.mjs imports it as `parseFollowupsContent`. Same function, two names.
+// callers use internally (analyzeFromContent, external scripts);
+// tests/followup-cadence-rules.test.mjs imports it as `parseFollowupsContent`. Same function, two names.
 export { parseFollowups as parseFollowupsContent };
 
 // --- Next-date overrides (pins) ---
@@ -1315,8 +1315,8 @@ const USAGE = `Usage:
 // --- Run (CLI only; guarded so the module is safely importable for tests) ---
 if (isMainModule(import.meta.url)) {
   // Must run inside this guard, not at module top level: CADENCE (above) is a
-  // module-level singleton built at import time, and test-all.mjs section 12
-  // dynamic-imports this module in-process to read it — validating the host
+  // module-level singleton built at import time, and its tests import
+  // this module in-process to read it — validating the host
   // process's own argv there would false-positive on the test runner's flags.
   validateFlags(process.argv.slice(2), KNOWN_FLAGS, USAGE);
 

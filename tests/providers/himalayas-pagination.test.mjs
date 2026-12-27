@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { pass, fail, results } from '../helpers.mjs';
+import { pass, fail } from '../helpers.mjs';
 import himalayas from '../../engine/providers/himalayas.mjs';
 
 async function check(name, run) {
@@ -161,5 +161,3 @@ for (const [status, attempts] of [[404, 1], [503, 3]]) {
     assert.equal(calls, 1 + attempts);
   });
 }
-
-if (results().failed) process.exitCode = 1;

@@ -158,7 +158,7 @@ let reportNum = null;
 function parseCliArgs(args) {
   // Reject a mistyped flag (--comany, --reprot) before any work, and handle
   // --help/-h wherever they appear. Inside the function, not at module scope:
-  // this file is imported for its exports (test-all.mjs does), and a
+  // this file is imported for its exports (its tests do), and a
   // module-scope call would read the IMPORTER's argv and exit(1) on flags that
   // are perfectly valid for it.
   validateFlags(args, KNOWN_FLAGS, HELP_TEXT, {

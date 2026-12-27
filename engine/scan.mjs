@@ -253,8 +253,8 @@ export function emitJsonReceipt(receipt, exitCode) {
 // How a keyword matches text lives in title-keywords.mjs, because
 // other code needs it too and cannot import this file (scan.mjs
 // creates data/ at import time). There is one implementation and this file
-// re-exports it, so existing importers — scan-ats-full.mjs and test-all.mjs's
-// sections 11b and 44 among them — keep resolving it from here.
+// re-exports it, so existing importers — scan-ats-full.mjs and the
+// title filter tests among them — keep resolving it from here.
 // compileContentKeyword shares the `word:`/`stem:` prefix machinery but skips
 // the title filter's short-acronym auto-anchor.
 export { compileKeyword, compilePositiveKeyword, compileContentKeyword, buildTitleFilter, foldContentText, compileContentTraits };

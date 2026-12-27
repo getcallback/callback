@@ -1071,7 +1071,7 @@ export function loadCanonicalStates(statesPath) {
  * would silently need extending on every future alias containing an `i`.
  *
  * No canonical state, label or alias legitimately contains U+0307, so this
- * cannot collapse two different states together (asserted in test-all).
+ * cannot collapse two different states together (tests/status-turkish-uppercase.test.mjs).
  *
  * @param {*} input - Raw status text.
  * @returns {string} Lowercased, mark-folded, bold/whitespace-stripped status.

@@ -11,10 +11,6 @@
 // bind decision is observable from the child's stdout, and the startup notice
 // from its stderr.
 //
-// Lives in tests/lib/ rather than mirroring server.mjs's position at the web
-// root because test-all.mjs's web-suite parity check fails any web suite outside
-// tests/lib.
-//
 // Run:  node --test tests/lib/server-launcher.test.mjs
 
 import { test } from "node:test";

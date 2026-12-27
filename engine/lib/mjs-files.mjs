@@ -1,47 +1,7 @@
-/**
- * mjs-files.mjs — the one definition of "every .mjs file in this repository".
- *
- * Two things syntax-check this repo: `scripts/check-syntax.mjs` (run as
- * `npm run lint`) and section 1 of `test-all.mjs`. They used to disagree about
- * what "every file" meant, and only one of them said so.
- *
- * `test-all.mjs` read the repository root with a NON-recursive `readdirSync`,
- * so its gate covered 121 of the ~575 `.mjs` files here — and it printed one
- * `{file} syntax OK` line per file, so a reader watching 121 green lines had no
- * way to tell that the directory holding 263 of them was never opened. Worse,
- * the gate NARROWED every time a file moved out of the root and never
- * mentioned it: an earlier change moved eleven suites into `tests/` and another moved nine,
- * and each one silently left the gate. The shortfall was eventually noticed
- * only as a two-check arithmetic discrepancy in an unrelated PR, which
- * is not a way to find out.
- *
- * Sharing the walker is the fix rather than copying the recursion into
- * `test-all.mjs`: two independently maintained definitions of the same set is
- * exactly the drift that caused this, and a second copy would be free to
- * re-diverge the next time one of them learned about a directory.
- *
- * Two exports, answering two DIFFERENT questions — which is not the drift
- * above, and the distinction is worth stating so nobody collapses them:
- *
- *   `collectMjsFiles` — every `.mjs` in the WORKING TREE, skip-list and all.
- *                       What the syntax gates want: the file you just wrote and
- *                       have not `git add`ed yet still has to parse.
- *   `trackedFiles`    — every file the INDEX holds, at any depth, no skip-list.
- *                       What the repo-scanning guards want: they grade what the
- *                       repository ships, and git already knows which trees are
- *                       not that. Four guards each kept their own walk with
- *                       their own skip-list until this was fixed; every one of them
- *                       carried the same silent narrowing as the gate above.
- */
-
+// The files that git holds: what the tests that read the whole repository look at.
 import { execFileSync } from 'child_process';
 import { lstatSync } from 'fs';
 import { join } from 'path';
-import { walkTree } from './walk-tree.mjs';
-
-// Re-exported so the historical import site keeps working; `engine/lib/walk-tree.mjs`
-// owns the predicate now, because the walk that consults it lives there.
-export { isNestedCheckout } from './walk-tree.mjs';
 
 /**
  * Stat failures that mean "this indexed path is not in the working tree", and
@@ -55,15 +15,9 @@ const UNSTATTABLE_SKIP_CODES = new Set(['ENOTDIR', 'EACCES']);
 /**
  * Every file `root` TRACKS, as absolute paths, sorted.
  *
- * The enumerator for repo-scanning guards, as distinct from `collectMjsFiles`
- * below, which walks the working tree. The two answer different questions on
- * purpose and the difference is not drift: a syntax gate wants the file you
- * just wrote and have not added yet, and a guard grading what the repository
- * SHIPS wants the index — which is also the only definition that needs no
- * skip-list. `node_modules`, `output/`, `data/`, a gitignored worktree and a
- * half-finished scratch file are all excluded because git already knows they
- * are not repository content, not because four separate walkers each remembered
- * to name them.
+ * The index needs no list of folders to skip: `node_modules`, `output/`, `data/`
+ * and a half-finished scratch file are left out because git already knows that
+ * they are not repository content.
  *
  * Every hand-maintained walker in this repo carried the defect in some
  * form: it scanned directories it should not, it missed newly tracked files
@@ -83,8 +37,7 @@ const UNSTATTABLE_SKIP_CODES = new Set(['ENOTDIR', 'EACCES']);
  * rather than never. But it means a pre-commit run and a CI run legitimately
  * disagree, and a contributor debugging that discrepancy should find the reason
  * written down here rather than infer it from `ls-files`. Stage first, then
- * trust the guard. `collectMjsFiles` is the export that does not care, which is
- * why the syntax gates use it.
+ * trust the guard.
  *
  * `filter` receives the repo-relative path with FORWARD slashes on every
  * platform (`ls-files` emits POSIX separators), so `rel.startsWith('modes/')`
@@ -109,7 +62,7 @@ export function trackedFiles(root, filter = () => true) {
   // Deliberately uncaught. A `git` that cannot run, or a `root` that is not a
   // working tree, is a scan that did not happen — and the one thing this module
   // exists to prevent is a scan that did not happen reading as a scan that
-  // passed. The same reasoning as the missing-root throw in collectMjsFiles.
+  // passed.
   const out = execFileSync('git', ['-C', root, 'ls-files', '-z'], {
     encoding: 'utf-8',
     maxBuffer: 64 * 1024 * 1024,
@@ -156,8 +109,7 @@ export function trackedFiles(root, filter = () => true) {
   //               one offender gets reported once per link, and a link
   //               pointing outside the checkout puts source this repository
   //               does not own under a guard that grades it — the hazard
-  //               `isNestedCheckout` exists for. `collectMjsFiles` below skips
-  //               them for exactly this reason; so does this.
+  //               `isNestedCheckout` exists for.
   //   DIRECTORY   An initialised submodule is a gitlink: one index entry, a
   //               directory on disk. `existsSync` says yes and `readFileSync`
   //               throws EISDIR.
@@ -213,53 +165,4 @@ export function trackedFiles(root, filter = () => true) {
   }
 
   return files.sort();
-}
-
-/**
- * Directories excluded from the walk BY NAME.
- *
- * `.git` and `node_modules` are not repository source. `output`, `data`,
- * `coverage` and `test-results` hold generated or user content, so including
- * them would make the result depend on what a given checkout happens to have
- * run — a clean clone and a working install would disagree about how many
- * files were checked, and a stray `.mjs` dropped in `output/` could fail the
- * lint of a repository whose source is fine.
- *
- * A name is not enough to keep git's storage out on its own — see
- * `isNestedCheckout` in `engine/lib/walk-tree.mjs`, which the walk consults on every
- * descent whether a caller remembers it or not.
- */
-export const SKIP_DIRS = new Set(['.git', 'node_modules', 'output', 'data', 'coverage', 'test-results']);
-
-/**
- * Every `.mjs` file under `root`, recursively, sorted by full path.
- *
- * Sorted because both callers report per-file results in iteration order and a
- * run-to-run reordering of that output is noise in a diff — the readdir order
- * is not guaranteed across platforms or filesystems.
- *
- * @param {string} root - Absolute path to walk.
- * @returns {string[]} Absolute paths, lexicographically sorted.
- */
-export function collectMjsFiles(root) {
-  return walkTree(root, {
-    skip: (entry) => SKIP_DIRS.has(entry.name),
-    // Symlinked directories can point outside the checkout or back into it;
-    // neither should make the walk recurse unpredictably. (walkTree's default,
-    // named here because this walk's result is a gate's file list.)
-    links: 'skip',
-    // A scratch copy left by an interrupted `test-all.mjs` (no `.git`, named
-    // unpredictably) is skipped by walkTree itself, beside the nested-checkout
-    // guard, so every walker inherits it rather than rediscovering an earlier change.
-    // Below the root, ENOENT is a race with readdir — a concurrent checkout, a
-    // branch switch, a test tearing down a temp tree. At the ROOT it throws,
-    // which is walkTree's contract and the one this gate needs: an empty list
-    // would make the syntax check report "0 .mjs files" and pass.
-    onError: 'ignore',
-  })
-    .filter((f) => f.endsWith('.mjs'))
-    // Sorted by FULL PATH, not left in walkTree's per-level entry order: both
-    // callers report one line per file in iteration order, and a run-to-run
-    // reordering of that output is noise in a diff.
-    .sort();
 }

@@ -8,7 +8,7 @@ import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
  * one place that lists them.
  *
  * When that file cannot be read, CANONICAL_STATES below stands in: the names
- * only, without their aliases. test-all.mjs section 55 compares it with
+ * only, without their aliases. tests/web-core-formats.test.mjs compares it with
  * states.yml, so it cannot fall behind.
  */
 type CanonicalState = {

@@ -7,7 +7,6 @@
     "node": "^22.19.0 || >=23.4.0"
   },
   "scripts": {
-    "lint": "node scripts/check-syntax.mjs",
     "scan": "node engine/scan.mjs",
     "scan:full": "node engine/scan-ats-full.mjs",
     "archive": "node engine/archive-posting.mjs",

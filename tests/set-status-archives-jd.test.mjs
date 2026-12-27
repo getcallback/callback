@@ -20,7 +20,7 @@ import { copyFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SCRATCH_PREFIX } from '../engine/lib/scratch-dirs.mjs';
+import { SCRATCH_PREFIX } from '../engine/lib/walk-tree.mjs';
 import { describeSpawn } from './helpers/describe-spawn.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));

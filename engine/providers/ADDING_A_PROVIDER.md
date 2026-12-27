@@ -649,7 +649,7 @@ provider only fetches. Never solve or pass on a CAPTCHA, and never pretend to be
 ## 3. Tests
 
 One file: `tests/providers/{name}.test.mjs`. Auto-discovered
-(`tests/**/*.test.mjs`) — nothing to register in `test-all.mjs`. RSS/HTML
+(`tests/**/*.test.mjs`) — nothing to register. RSS/HTML
 providers should export their pure parser function for direct unit testing.
 
 Do not re-prove the shared helpers (`_safe-url`, `_html-entities`) — their own
@@ -731,7 +731,7 @@ are fictional (`Acme`, `ExampleCo`, `BigCo`) — never real companies. A
 comment citing real observed data (e.g. why a page-limit constant was
 chosen) is welcome — it documents that the number is not arbitrary.
 
-Dev loop: `node tests/test-all.mjs --only engine/providers/{name}`. Before you commit: the full
+Dev loop: `node tests/test-all.mjs --only providers/{name}`. Before you commit: the full
 `node tests/test-all.mjs` (`--only` is not a merge gate).
 
 ## 4. Reference modules

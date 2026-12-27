@@ -246,7 +246,7 @@ test('renderHtmlToPdf: auto records the sheet the country calls for', () => {
 
 // The command line cannot take a stub browser, so this needs a real Chromium and
 // skips where none is installed, except where the browser is required
-// (`test-all.mjs --needs browser`). The sheet is the PDF's MediaBox: 595x842pt
+// (tests/required-tools.mjs). The sheet is the PDF's MediaBox: 595x842pt
 // is A4, 612x792pt is Letter.
 const chromiumReady = (() => {
   const res = spawnSync(NODE, ['-e',

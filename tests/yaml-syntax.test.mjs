@@ -2,8 +2,8 @@
 //
 // Matches *.yml/*.yaml case-insensitively over `git ls-files` and parses each
 // one with the repo's js-yaml. A file that does not parse fails the check. This
-// is the only YAML validation in the suite — `npm run lint` runs `node --check`
-// on .mjs files only.
+// is the only YAML validation in the suite; tests/syntax.test.mjs reads .mjs files
+// only.
 //
 // Parse-only, not schema validation: it catches a value that silently
 // restructures the document (an unquoted scalar with an embedded `: `, a bad

@@ -41,7 +41,7 @@ jobs:
         run: npm --prefix web run typecheck
       - name: Test the app
         run: npm --prefix web test
-      # The engine has about 1,200 test files of its own, and one system runs them. pdftotext lets them read the PDFs they make.
+      # The engine has about 1,000 test files of its own, and one system runs them. pdftotext lets them read the PDFs they make.
       - name: Test the engine
         if: runner.os == 'Linux'
         run: |

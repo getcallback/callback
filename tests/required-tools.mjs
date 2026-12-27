@@ -5,13 +5,9 @@
 // (node:test) or warn (pass/fail) when the tool is missing, and a green run then
 // says nothing about them.
 //
-// A run with the tool turns the skip into a failure. A suite declares what it needs by calling
-// toolRequired(tool) (node:test: in its `skip` condition) or toolUnavailable()
-// from tests/helpers.mjs (pass/fail: in its "cannot launch" branch).
-// `node tests/test-all.mjs --needs <tool>` selects every suite that declares the tool
-// and sets its variable below to 1, so a missing tool fails there instead of
-// skipping. tests/required-tools-declared.test.mjs keeps a new browser suite
-// from leaving that selection by skipping its own way.
+// With the variable below set to 1 the tool must be there, and its absence is a
+// failure. A suite asks with toolRequired(tool) (node:test: in its `skip`
+// condition) or toolUnavailable() from tests/helpers.mjs (pass/fail).
 //
 // Kept apart from tests/helpers.mjs on purpose: node:test suites import this,
 // and helpers.mjs sets up the pass/fail suite sandbox as it loads.
@@ -19,12 +15,6 @@
 /** Each tool, and the variable that turns its absence into a failure. */
 export const REQUIRED_TOOL_ENV = Object.freeze({
   browser: 'CALLBACK_REQUIRE_BROWSER',
-});
-
-// One fixed pattern per tool, never a RegExp built from the name: `--needs`
-// hands test-all.mjs the name straight from the command line.
-const DECLARATION_RE = Object.freeze({
-  browser: /\btool(?:Required|Unavailable)\(\s*['"]browser['"]/,
 });
 
 function envFor(tool) {
@@ -37,27 +27,9 @@ function envFor(tool) {
 /**
  * Whether this run must have `tool`: true when its variable is exactly "1".
  *
- * Read on every call, not once at load, because test-all.mjs sets the variable
- * after it has already imported the suites' helpers.
- *
  * @param {'browser'} tool
  * @returns {boolean}
  */
 export function toolRequired(tool) {
   return process.env[envFor(tool)] === '1';
-}
-
-/**
- * Whether a suite's source declares that it needs `tool`.
- *
- * Expects comment-stripped source, so a suite that only mentions the helpers
- * in a comment is not selected.
- *
- * @param {string} src
- * @param {'browser'} tool
- * @returns {boolean}
- */
-export function declaresTool(src, tool) {
-  envFor(tool);
-  return DECLARATION_RE[tool].test(src);
 }

@@ -102,10 +102,7 @@ voice-dna.md
 .resolved-prompt-*
 node_modules
 bun.lock
-# Working copy the test suite makes under the repo root (test-all.mjs
-# `mkdtempSync(join(ROOT, '.tmp-script-test-'))`). A clean run deletes it; a
-# run interrupted mid-way leaves ~650MB of duplicated repo behind, which a
-# reflexive `git add .` would then stage as ~1000 new files.
+# The scratch folder of a test that must work inside the checkout (SCRATCH_PREFIX in engine/lib/walk-tree.mjs).
 .tmp-script-test-*/
 
 # Report-number reservation sentinels (ephemeral, created by reserve-report-num.mjs)
