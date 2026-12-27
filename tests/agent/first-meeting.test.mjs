@@ -595,7 +595,7 @@ test('a first search that was stopped goes on from there, and keeps the pages it
         writeFileSync(file('scan-history.tsv'), 'seen');
         if (stop === 'scan') throw new Error('stopped');
         writeFileSync(file('pipeline.md'), urls.map((url, i) => `- [ ] ${url} | Mock ${i} | ML Engineer\n`).join(''));
-        return;
+        return { stdout: '\nErrors (1):\n  ✗ Open job index: HTTP 503\n' };
       }
       const left = Number(args.at(-1));
       did.push(`read ${left}`);
@@ -612,7 +612,7 @@ test('a first search that was stopped goes on from there, and keeps the pages it
   stop = null;
   await look(() => {}, root, parts);
   assert.deepEqual(did.slice(5), ['read 11', 'read 2'], 'the five it read are not read again');
-  assert.deepEqual([viewLook(root).stage, viewLook(root).found], ['found', 20]);
+  assert.deepEqual([viewLook(root).stage, viewLook(root).found, viewLook(root).missed], ['found', 20, true], 'when the biggest list is down, that is known at the end');
 
   await saveAnswer({ id: 'work', picked: ['backend'] }, root);
   await look(() => {}, root, parts);

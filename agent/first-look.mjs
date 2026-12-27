@@ -69,11 +69,13 @@ const SYSTEMS = ['greenhouse', 'ashby', 'lever', 'workable', 'gem', 'recruitee',
 const ENOUGH_FOUND = 300;
 const LOCAL_SYSTEMS = { India: ['keka', 'darwinbox', 'zoho_recruit'], Germany: ['personio'], Austria: ['personio'], Switzerland: ['personio'], Netherlands: ['personio'], Spain: ['personio'] };
 const FIRST_EMPLOYERS = 40;
+/** One list with most of the jobs of a first search on it. When it is down, what I found is not all there is. */
+const INDEX = 'Open job index';
 
 /** Their own search, cut down to what answers in seconds: the best employers for them and the open index. */
 export function quickPortals(portals, { country, remote, cities, tracks }) {
   return scanList({ ...portals, max_posting_age_days: FRESH_DAYS, tracked_companies: bestEmployers({ country, remote, cities, tracks, limit: FIRST_EMPLOYERS, quick: true }),
-    job_boards: [{ name: 'Open job index', provider: 'stapply', systems: [...SYSTEMS.slice(0, 2), ...(LOCAL_SYSTEMS[country] ?? []), ...SYSTEMS.slice(2)], enough: ENOUGH_FOUND, enabled: true }] }, []);
+    job_boards: [{ name: INDEX, provider: 'stapply', systems: [...SYSTEMS.slice(0, 2), ...(LOCAL_SYSTEMS[country] ?? []), ...SYSTEMS.slice(2)], enough: ENOUGH_FOUND, enabled: true }] }, []);
 }
 
 /* Looking */
@@ -113,7 +115,8 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
     await writeSetup(dir, m, setup.want);
     const portals = path.join(dir, 'portals.yml');
     writeFileSync(portals, JSON.stringify(quickPortals(loadYaml(readFileSync(portals, 'utf8')), facts))); // JSON is YAML
-    await whileOnline((signal) => script('engine/scan.mjs', ['--quiet'], signal));
+    const scan = await whileOnline((signal) => script('engine/scan.mjs', ['--quiet'], signal));
+    progress(root, { missed: Boolean(scan?.stdout.includes(`✗ ${INDEX}: `)) }); // with --json one silent board would end the whole look
   }
 
   let picked = goesOn ? last.picked : undefined;
@@ -279,10 +282,10 @@ export function viewLook(root = getCallbackRoot()) {
   const items = listWork(root).filter((item) => item.kind === 'look' || item.kind === 'first').sort((a, b) => b.addedAt.localeCompare(a.addedAt));
   const stopped = items[0] && ['failed', 'waiting'].includes(items[0].status) ? { limit: items[0].status === 'waiting', final: items[0].final, message: items[0].status === 'waiting' ? `${items[0].error} I go on by myself when it is back.` : items[0].error } : null;
   const preparing = listWork(root).filter((item) => item.kind === 'prepare' && item.status === 'running').map(({ label, step }) => ({ company: label.replace(/: application$/, ''), step }));
-  if (!now) return { stage: items.length ? 'search' : null, best: [], found: 0, chosen: 0, read: 0, good: 0, boards: null, now: null, quiet: 0, preparing, stopped };
+  if (!now) return { stage: items.length ? 'search' : null, best: [], found: 0, missed: false, chosen: 0, read: 0, good: 0, boards: null, now: null, quiet: 0, preparing, stopped };
   const good = ranked(now.carried ? root : lookDir(root)).filter(canBeFirst);
   // Counted after the good ones: another post can come in between.
   const read = [...loadReads(now.carried ? root : lookDir(root)).values()].filter(({ state }) => state === 'read').length;
   const best = good.slice(0, 3).map(({ company, title }) => ({ company, title }));
-  return { stage: now.stage, best, found: now.found ?? 0, chosen: now.chosen ?? 0, read, good: good.length, boards: now.boards ?? null, now: now.now?.at(-1) ?? null, quiet: Math.round((Date.now() - statSync(progressFile(root)).mtimeMs) / 1000), preparing, stopped };
+  return { stage: now.stage, best, found: now.found ?? 0, missed: now.missed ?? false, chosen: now.chosen ?? 0, read, good: good.length, boards: now.boards ?? null, now: now.now?.at(-1) ?? null, quiet: Math.round((Date.now() - statSync(progressFile(root)).mtimeMs) / 1000), preparing, stopped };
 }

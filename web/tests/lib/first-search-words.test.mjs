@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { count, doing, kept, progress } from "../../src/components/start/looking.ts";
 
 test("the line about the first search never says I am looking once it has stopped", () => {
-  const look = { stage: "search", found: 0, chosen: 0, read: 0, good: 0, best: [], boards: null, now: null, quiet: 0, preparing: [], stopped: null };
+  const look = { stage: "search", found: 0, missed: false, chosen: 0, read: 0, good: 0, best: [], boards: null, now: null, quiet: 0, preparing: [], stopped: null };
   assert.match(progress(look), /^I have started looking/);
   assert.match(progress({ ...look, stopped: { limit: false, message: "x" } }), /stopped early/);
   assert.equal(progress({ ...look, stopped: { limit: true, message: "Used up." } }), "Used up.");

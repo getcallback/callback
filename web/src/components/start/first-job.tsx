@@ -145,7 +145,7 @@ function Nothing({ look }: { look: Look }) {
   return (
     <>
       <Title>I found nothing that fits yet</Title>
-      <p className="mt-3 max-w-sentence text-pretty text-quiet">{look.found ? `I went through ${some(look.found, "opening", "openings")} and none fits what you told me.` : "None of the first boards I asked has an opening for this."} {looking && "I am going through more boards now, and what I find shows up in Jobs. "}If you add a place or a kind of work, I will find more.</p>
+      <p className="mt-3 max-w-sentence text-pretty text-quiet">{look.found ? `I went through ${some(look.found, "opening", "openings")} and none fits what you told me.` : "None of the first boards I asked has an opening for this."} {look.missed && "The biggest list of jobs did not answer, so this is not all there is. I ask it again with every search. "}{looking && "I am going through more boards now, and what I find shows up in Jobs. "}If you add a place or a kind of work, I will find more.</p>
       <Link href="/you#want" className={buttonVariants({ className: "mt-6" })}>Change what I look for</Link>
     </>
   );
