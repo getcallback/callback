@@ -468,6 +468,36 @@ test('signing puts away all that looks for jobs, also what is running, and takin
   assert.equal(listWork(root).length, 6, 'it comes back once');
 });
 
+test('what they asked for in their own words comes back beside what they asked for since, however often it was put away', async (t) => {
+  const root = scratch(t);
+  const ask = (wish) => { addWork({ kind: 'cv', subject: 'a', input: { wish } }, root); return new Promise((resolve) => setTimeout(resolve, 2)); };
+  for (const wish of ['Shorter', 'More about Kafka']) {
+    await ask(wish);
+    assert.equal(await restWork(root, { start: () => {} }), true);
+  }
+  await ask('One page');
+  wakeWork(root, { start: () => {} });
+  assert.deepEqual(listWork(root).map(({ status, input }) => [status, input.wish]).sort(), [['queued', 'More about Kafka'], ['queued', 'One page'], ['queued', 'Shorter']]);
+});
+
+test('what failed with their words in it stays when they ask for something else, and what I chose myself makes room', async (t) => {
+  const root = scratch(t);
+  const fails = async (input) => { addWork({ kind: 'reply', subject: '7', input }, root); await runQueue(async () => { throw new Error('I could not read it.'); }, root, { idleMs: 5 }); };
+  await fails({ text: 'Are you free on Monday?' });
+  await fails({ text: 'Please send your papers too.' });
+  assert.deepEqual(listWork(root).map(({ input }) => input.text).sort(), ['Are you free on Monday?', 'Please send your papers too.']);
+  addWork({ kind: 'cv', subject: 'a', input: { wish: 'Shorter', auto: true } }, root);
+  await runQueue(async () => { throw new Error('It is not one page.'); }, root, { idleMs: 5 });
+  addWork({ kind: 'cv', subject: 'a' }, root);
+  assert.equal(listWork(root).filter(({ kind }) => kind === 'cv').length, 1);
+  addWork({ kind: 'letter', subject: 'a', input: { wish: 'Shorter' } }, root);
+  await runQueue(async () => { throw new Error('It is too long.'); }, root, { idleMs: 5 });
+  addWork({ kind: 'letter', subject: 'a' }, root);
+  await restWork(root, { start: () => {} });
+  wakeWork(root, { start: () => {} });
+  assert.deepEqual(listWork(root).filter(({ kind }) => kind === 'letter').map(({ status }) => status).sort(), ['failed', 'queued'], 'and it takes no place of what I put away');
+});
+
 test('what they opened is news no longer, until it is done again', async (t) => {
   const root = scratch(t);
   const { id } = addWork({ kind: 'skills', subject: 'all' }, root);
