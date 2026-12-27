@@ -13,6 +13,7 @@ import { htmlToText } from '../engine/providers/_html-to-text.mjs';
 import { readPasted } from '../web/src/lib/pasted.mjs';
 import { aiRule } from '../web/src/lib/their-task.mjs';
 import { askClaude } from './claude.mjs';
+import { whoHires } from './companies.mjs';
 import { flat, inventedNumber, inventedQuote, problems, sentences } from './grounding.mjs';
 import { get } from './logos.mjs';
 import { list, shape } from './schema.mjs';
@@ -156,7 +157,7 @@ export async function checkTest({ company, title, brief, ai, given }, { root = g
   step('Holding it against their task');
   const { requirements, questions } = await ask({
     task: 'review', schema: CHECK_SCHEMA, exact: ['quote', 'proof', 'about'], system: readFileSync(PROMPT, 'utf8'),
-    prompt: `The test for ${title} at ${company}.\n\n<their_task>\n${brief}\n</their_task>\n\n<files>\n${names.join('\n')}\n</files>\n\n${left.length ? `Not read, or not to the end: ${left.map((file) => file.name).join(', ')}.\n\n` : ''}<work>\n${work}\n</work>`,
+    prompt: `The test for ${title} at ${whoHires(company)}.\n\n<their_task>\n${brief}\n</their_task>\n\n<files>\n${names.join('\n')}\n</files>\n\n${left.length ? `Not read, or not to the end: ${left.map((file) => file.name).join(', ')}.\n\n` : ''}<work>\n${work}\n</work>`,
     check: (made, attempt) => problems(
       inventedQuote(made.requirements.map((one) => one.quote), brief)?.replace('not in the post', 'not in the task'),
       inventedQuote([...made.requirements.map((one) => one.proof), ...made.questions.map((one) => one.about)], words)?.replace('not in the post', 'not in the work').replace(', or use null', ''),

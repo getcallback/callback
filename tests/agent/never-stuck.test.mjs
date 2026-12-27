@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -17,6 +17,7 @@ const { makeDemo } = await import('../../agent/demo.mjs');
 await makeDemo(root, { pdfs: false });
 const { addWork, listWork, runQueue, watchWork, WITHOUT } = await import('../../agent/work.mjs');
 const { can, doWork } = await import('../../agent/tasks.mjs');
+const { loadApplications } = await import('../../agent/applications.mjs');
 const { loadJobs } = await import('../../agent/jobs.mjs');
 const { allKits, loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { answerQuestion, loadAsked } = await import('../../agent/questions.mjs');
@@ -186,4 +187,27 @@ test('a worker that is killed in the middle is noticed, and the work goes on wit
   await until(() => itemOf('research').status === 'failed');
   assert.deepEqual([itemOf('research').final, claude.told().length], [true, 1]);
   await next.ended;
+});
+
+test('for a post that names no employer I look nobody up, and what I ask Claude says so in a true sentence', async (t) => {
+  quick(t);
+  const claude = standIn(t);
+  for (const { n, company } of loadApplications(root).filter((entry) => ['4', '7', '9', String(Number(quill.n))].includes(entry.n))) {
+    if (loadKit(n, root)) saveKit(n, { company: '' }, root);
+    for (const [file, was, is] of [['applications.md', `| ${company} |`, '| ? |'], ['job-reads.jsonl', `"company":"${company}"`, '"company":""']]) {
+      const at = path.join(root, 'data', file);
+      writeFileSync(at, readFileSync(at, 'utf8').replaceAll(was, is));
+    }
+  }
+  saveKit(quill.n, { cv: { json: 'data/cv-approved.json', told: [] } }, root);
+  const web = [];
+  for (const kind of ['evaluate', 'cv', 'review', 'letter', 'message', 'reply', 'test', 'check', 'offer', 'pay', 'people', 'settle']) {
+    claude.now('refuses');
+    await doWork({ kind, subject: ASKS[kind][0], input: kind === 'people' ? { again: true } : ASKS[kind][1] ?? null }, () => {}).catch(() => {});
+    const told = claude.told();
+    if (told.some((call) => call.web)) web.push(kind);
+    if (kind === 'people') assert.deepEqual(told, []);
+    else assert.ok(told.length && told.every(({ prompt }) => prompt.includes('an employer that the post does not name')), `${kind}: ${told.map(({ prompt }) => prompt.slice(0, 300))}`);
+  }
+  assert.deepEqual(web, ['pay'], 'what such a job pays can be found without a name');
 });

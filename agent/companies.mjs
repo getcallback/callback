@@ -31,6 +31,9 @@ const shortForm = (name) => String(name ?? '').replace(/\bprivate\s+(?=(?:limite
 /** Two employers without a name are never the same one. */
 export const sameCompany = (a, b) => Boolean(companyKey(a)) && (companyKey(a) === companyKey(b) || companiesMatchIgnoringCorporateForm(shortForm(a), shortForm(b)));
 
+/** The employer in what I ask Claude. A post can leave it out, and "Engineer at ." tells it nothing. */
+export const whoHires = (name) => (companyKey(name) ? name : 'an employer that the post does not name');
+
 export const CITY = /\b(?:bengaluru|bangalore|mumbai|hyderabad|gurugram|gurgaon|noida|delhi|pune|chennai|kolkata|ahmedabad|kochi|jaipur|coimbatore|indore|nagpur|chandigarh|gandhinagar|trivandrum|thiruvananthapuram)\b/i;
 
 /** Whether the notes on a company say it hires where the person lives. Anything unsure is a no. */

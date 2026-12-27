@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { askClaude } from './claude.mjs';
+import { whoHires } from './companies.mjs';
 import { pageText } from './cv-text.mjs';
 import { inventedQuote } from './grounding.mjs';
 import { shape } from './schema.mjs';
@@ -29,7 +30,7 @@ export async function reviewCv({ job, post, research, cv }) {
   const page = pageText(cv);
   const review = await askClaude({
     task: 'review', schema: REVIEW_SCHEMA, system: readFileSync(PROMPT, 'utf8'),
-    prompt: `<post>\n${post}\n</post>\n\n<your_company>\n${companyAsKnown(research)}\n</your_company>\n\n<cv>\n${page}\n</cv>\n\nThe job: ${job.title} at ${job.company}.`,
+    prompt: `<post>\n${post}\n</post>\n\n<your_company>\n${companyAsKnown(research)}\n</your_company>\n\n<cv>\n${page}\n</cv>\n\nThe job: ${job.title} at ${whoHires(job.company)}.`,
     check: (data) => inventedQuote([...data.convinced, ...data.doubts].map((item) => item.quote), page)?.replace('in the post', 'on the CV') ?? null,
   });
   return { ...review, at: new Date().toISOString() };

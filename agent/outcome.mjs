@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { loadApplications } from './applications.mjs';
+import { whoHires } from './companies.mjs';
 import { run } from './evaluate.mjs';
 import { allKits, loadKit } from './kits.mjs';
 
@@ -53,4 +54,4 @@ export async function fileOutcome(n, { row, status }, root = getCallbackRoot()) 
 
 /** Why the last few ended, for practice to push on and a study to weigh. `named`: false for a text whose reader writes to employers. "They did not say" teaches nothing. */
 export const lessons = (root = getCallbackRoot(), named = true) => allKits(root).filter((kit) => kit.outcome?.reason in REASONS.Rejected && (kit.outcome.said || kit.outcome.reason !== "They did not say"))
-  .sort((a, b) => b.outcome.at.localeCompare(a.outcome.at)).slice(0, 5).map(({ company, title, outcome }) => `${title}${named ? ` at ${company}` : ''}, at "${outcome.stage}": ${outcome.reason}.${outcome.said ? ` They wrote: "${outcome.said}"` : ''}`);
+  .sort((a, b) => b.outcome.at.localeCompare(a.outcome.at)).slice(0, 5).map(({ company, title, outcome }) => `${title}${named ? ` at ${whoHires(company)}` : ''}, at "${outcome.stage}": ${outcome.reason}.${outcome.said ? ` They wrote: "${outcome.said}"` : ''}`);

@@ -10,7 +10,7 @@ import { formatReportNumber, releaseReportNumbers, reserveReportNumbers } from '
 import { asciiFold } from '../engine/lib/ascii-fold.mjs';
 import { loadApplications } from './applications.mjs';
 import { askClaude } from './claude.mjs';
-import { companyKey } from './companies.mjs';
+import { companyKey, whoHires } from './companies.mjs';
 import { moneyIn, readPay } from '../web/src/lib/money.mjs';
 import { asThem, inventedNumber, inventedPay, inventedQuote, problems, tooMuchCredit } from './grounding.mjs';
 import { loadKit, saveKit, writeWhole } from './kits.mjs';
@@ -137,7 +137,7 @@ export async function evaluateJob({ job, post, research, openOn = null, sponsor 
   const judged = await ask({
     task: 'evaluate', schema: EVALUATION_SCHEMA,
     system: `${readFileSync(path.join(HERE, 'prompts', 'evaluate.md'), 'utf8')}\n\n<engineer>\n${about}\n</engineer>\n\n${marketRules('study')}`,
-    prompt: `${job.title} at ${job.company}, ${job.place}. Posted: ${job.posted ?? 'not given'}. Today: ${today()}.${openOn ? ` You opened its page on ${openOn} and saw no notice that the job is closed.` : ''}${pay_below_floor ? ' The pay it states is below what they would take.' : ''}\n\n<research>\n${found}\n</research>${visa_record ? `\n\n<visa_record>\n${visa_record}\n</visa_record>` : ''}\n\n<post>\n${post}\n</post>`,
+    prompt: `${job.title} at ${whoHires(job.company)}, ${job.place}. Posted: ${job.posted ?? 'not given'}. Today: ${today()}.${openOn ? ` You opened its page on ${openOn} and saw no notice that the job is closed.` : ''}${pay_below_floor ? ' The pay it states is below what they would take.' : ''}\n\n<research>\n${found}\n</research>${visa_record ? `\n\n<visa_record>\n${visa_record}\n</visa_record>` : ''}\n\n<post>\n${post}\n</post>`,
     check: (data, attempt) => checkEvaluation(data, { post, about: theirs, found }) ?? (attempt < 2 ? talksOfInput(data) : null) ?? (attempt > 0 ? null : problems(
       // The letter is written from a proof. Whether one takes too much credit is not certain, so I ask once and then keep it.
       ...data.needs.map(({ need, proof }) => { const why = proof && tooMuchCredit(asThem(proof), theirs); return why && `in the proof for "${need}", ${why}`; }),

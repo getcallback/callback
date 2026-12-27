@@ -12,7 +12,7 @@ import { guardPosting } from '../engine/posting-guard.mjs';
 import { extractCellUrl, parseScore } from '../engine/tracker-parse.mjs';
 import { homeCurrency, moneyAt, readPay } from '../web/src/lib/money.mjs';
 import { bareHost } from './boards.mjs';
-import { companyFile, companyKey } from './companies.mjs';
+import { companyFile, companyKey, whoHires } from './companies.mjs';
 import { cleanPost, jobId, loadReads } from './job-reads.mjs';
 import { cityName, lastChanges, passedIds, placeFilters } from './jobs.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
@@ -167,7 +167,7 @@ const REASONS = 15;
 export const reasonsToPass = (root = getCallbackRoot()) => standing(root).filter((entry) => entry.kind === 'no').slice(0, REASONS);
 /** Why they passed on jobs, in their own words, for whoever reads the next ones. "" when they never said. The titles came from posts, so a job that gives orders in its title is left out. */
 export function passedBecause(root = getCallbackRoot()) {
-  const lines = reasonsToPass(root).flatMap(({ job, company, line }) => { const facts = factsLine([job.title, company], ' at '); return facts ? `- ${facts}: ${line}` : []; });
+  const lines = reasonsToPass(root).flatMap(({ job, company, line }) => { const facts = factsLine([job.title, whoHires(company)], ' at '); return facts ? `- ${facts}: ${line}` : []; });
   return lines.length ? `## Jobs they passed on, and why\n\n${lines.join('\n')}` : '';
 }
 

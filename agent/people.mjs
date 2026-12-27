@@ -61,6 +61,7 @@ const workOnly = (summary) => (/\byours?\b/i.test(summary) ? '' : summary.replac
 
 /** Up to three people, the one to write to first at the top. What cannot be proven after a second look is left out. */
 export async function findPeople({ company, title, url = '', place = '', summary = '' }, { root = getCallbackRoot(), ask = askClaude } = {}) {
+  if (!companyKey(company)) return []; // the post names no employer, so anybody at all would pass for somebody there
   const { site, other } = mistakenFor(company, root);
   let proven = [];
   await ask({

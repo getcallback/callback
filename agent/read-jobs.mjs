@@ -280,7 +280,7 @@ export async function choose(jobs, { work, place, avoid = '', before = '', ...th
     task: 'first_pick', system: readFileSync(path.join(HERE, 'prompts', 'first-pick.md'), 'utf8'),
     schema: { type: 'object', additionalProperties: false, required: ['best'], properties: { best: { type: 'array', maxItems: limit, items: { type: 'integer' } } } },
     // The list can have thousands of lines, so it comes first and the question last.
-    prompt: `<openings>\n${jobs.map((job, i) => `${i + 1}. ${job.title} | ${job.company} | ${job.place || 'place not given'} | ${job.posted ? `${Math.max(0, Math.floor((Date.now() - Date.parse(job.posted)) / 864e5))} days ago` : 'no date'}`).join('\n')}\n</openings>\n\nThey want: ${work}\nWhere: ${place}\nExperience: ${isNew(them) ? 'a new graduate' : yearsWords(them)}${avoid ? `\n\n<they_said_no_to>\n${avoid}\n</they_said_no_to>` : ''}${before ? `\n\n<what_happened_before>\n${before}\n</what_happened_before>` : ''}\n\nReturn up to ${limit} numbers, best first.`,
+    prompt: `<openings>\n${jobs.map((job, i) => `${i + 1}. ${job.title} | ${job.company || 'company not given'} | ${job.place || 'place not given'} | ${job.posted ? `${Math.max(0, Math.floor((Date.now() - Date.parse(job.posted)) / 864e5))} days ago` : 'no date'}`).join('\n')}\n</openings>\n\nThey want: ${work}\nWhere: ${place}\nExperience: ${isNew(them) ? 'a new graduate' : yearsWords(them)}${avoid ? `\n\n<they_said_no_to>\n${avoid}\n</they_said_no_to>` : ''}${before ? `\n\n<what_happened_before>\n${before}\n</what_happened_before>` : ''}\n\nReturn up to ${limit} numbers, best first.`,
     check: ({ best: made }) => (made.some((n) => n < 1 || n > jobs.length) ? `use only the numbers 1 to ${jobs.length}.` : new Set(made).size < made.length ? 'a number is there twice.' : null),
   }).catch(ifRefused({ best: jobs.slice(0, limit).map((_, i) => i + 1) }));
   return best.map((n) => jobs[n - 1]);
@@ -306,7 +306,7 @@ export async function sortTitles(jobs, notes, { ask = askClaude } = {}) {
   await inParallel(batches, 4, async (batch) => {
     const { drop } = await ask({
       task: 'sort_titles', system, schema: SORT_SCHEMA,
-      prompt: `Which of these should be dropped?\n\n${batch.map((j, i) => `${i + 1}. ${j.title} | ${j.company} | ${j.place || 'place not given'}`).join('\n')}`,
+      prompt: `Which of these should be dropped?\n\n${batch.map((j, i) => `${i + 1}. ${j.title} | ${j.company || 'company not given'} | ${j.place || 'place not given'}`).join('\n')}`,
       check: (data) => (data.drop.some((d) => d.n < 1 || d.n > batch.length) ? `use only the numbers 1 to ${batch.length}.` : null),
     }).catch(ifRefused({ drop: [] }));
     for (const { n, why } of drop) dropped.set(batch[n - 1].id, why);
@@ -334,7 +334,7 @@ export async function readPost(job, text, { country = wherePerson().country, sys
   const clean = text.slice(0, POST_CAP);
   const read = await ask({
     task: 'read_job', system: `${system}\n${engineer(notes)}`, schema: READ_SCHEMA, check: (data) => checkRead(data, clean, notes),
-    prompt: `Company: ${job.company}\nTitle: ${job.title}\nPlace on the listing: ${job.place || 'not given'}\nPosted: ${job.posted ?? 'not given'}\n\n<post>\n${clean}\n</post>`,
+    prompt: `Company: ${job.company || 'not given'}\nTitle: ${job.title || 'not given'}\nPlace on the listing: ${job.place || 'not given'}\nPosted: ${job.posted ?? 'not given'}\n\n<post>\n${clean}\n</post>`,
   });
   read.pay_below_floor = underMinimum(read.pay);
   if (read.legal_name && inventedQuote([read.legal_name], clean)) read.legal_name = null; // the name on the listing, or one it knew: not worth a second reading

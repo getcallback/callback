@@ -10,7 +10,7 @@ import { writeAsk } from './ask.mjs';
 import { beforeRewrite, keepTyped, writeApplication } from './application.mjs';
 import { restoreCopy, saveCopy } from './backup.mjs';
 import { applicationsNow, loadApplications } from './applications.mjs';
-import { companyNamed, emptyCompany, loadCompanies } from './companies.mjs';
+import { companyKey, companyNamed, emptyCompany, loadCompanies } from './companies.mjs';
 import { draftFiles, publishCv, toldAfter, withTold, writeCv } from './cv.mjs';
 import { claudeIsAway } from './claude.mjs';
 import { evaluateJob, run, saveReport } from './evaluate.mjs';
@@ -282,6 +282,7 @@ const WORK = {
   /** Find who to write to about this job, and write to the first of them. With a `name`, only the message to that person. */
   async people(n, step, input, { kept } = {}) {
     const kit = await tracked(n);
+    if (!input?.name && !companyKey(kit.company)) return; // the page says why there is nobody to look for
     const found = input?.name ? [input] : (input?.auto && kit.people?.at && kit.people.found) || kept?.people || (step(`Looking for who to write to at ${kit.company}`), await lookForPeople(n, kit));
     const first = found[0] ?? savedAt(kit.company);
     if (!first || (!input?.name && found.some((person) => person.message))) return;

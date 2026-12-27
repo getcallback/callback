@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { askClaude } from './claude.mjs';
-import { sameCompany } from './companies.mjs';
+import { sameCompany, whoHires } from './companies.mjs';
 import { formQuestions } from './form.mjs';
 import { bannedPhrase, borrowedNumber, employerLinks, flat, inventedLink, inventedMotive, inventedNumber, leakedPay, plainPauses, problems, repeatedRun } from './grounding.mjs';
 import { pageText } from './cv-text.mjs';
@@ -173,7 +173,7 @@ export async function writeAnswers({ kit, post, questions, ask = askClaude }) {
   const own = questions.map((question) => mine(question, kit));
   // The long material first, and what to do with it last.
   const given = `<post>\n${post}\n</post>\n\n${forWriter(kit.evaluation, kit.research)}${withPage(page)}\n\n<letter>\n${kit.letter ?? ''}\n</letter>`;
-  const task = `Answer these questions for ${kit.title} at ${kit.company}. The letter is written already and stays as it is.\n\n<questions>\n${listed(questions, own)}\n</questions>`;
+  const task = `Answer these questions for ${kit.title} at ${whoHires(kit.company)}. The letter is written already and stays as it is.\n\n<questions>\n${listed(questions, own)}\n</questions>`;
   const { answers } = await ask({
     task: 'answer_form', schema: shape({ answers: ANSWERS }), prompt: `${given}${used.text}\n\n${task}`, retries: 2, system: systemWith(about, false),
     check: (data, attempt) => checkEach(own, { questions, sources: `${facts} ${given} ${task}`, own: facts, company: kit.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), used, theirs: kit.letter }, 2)({ letter: '', ...data }, attempt),
@@ -199,7 +199,7 @@ export async function writeApplication({ job, post, evaluation, research, page =
   const own = questions.map((question) => mine(question, { evaluation, company: job.company, said }));
   // The long material first, and what to do with it last.
   const given = `<post>\n${post}\n</post>\n\n${forWriter(evaluation, research)}${withPage(page)}`;
-  const task = `${now ? `<application_now>\n${JSON.stringify(now)}\n</application_now>\n\n` : ''}Write the application for ${job.title} at ${job.company}, ${job.place}.\n\n<questions>\n${listed(questions, own)}\n</questions>${wish ? `\n\nThe engineer asked for this change: ${wish}${now ? '\nStart from <application_now>, which holds their own edits. Change only what they asked for.' : ''}` : ''}`;
+  const task = `${now ? `<application_now>\n${JSON.stringify(now)}\n</application_now>\n\n` : ''}Write the application for ${job.title} at ${whoHires(job.company)}, ${job.place}.\n\n<questions>\n${listed(questions, own)}\n</questions>${wish ? `\n\nThe engineer asked for this change: ${wish}${now ? '\nStart from <application_now>, which holds their own edits. Change only what they asked for.' : ''}` : ''}`;
   const written = await ask({
     task: 'write', schema: wish ? REWRITE_SCHEMA : APPLICATION_SCHEMA, prompt: `${given}${now ? '' : used.text}\n\n${task}`, retries: 3,
     system: systemWith(about),

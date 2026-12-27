@@ -94,9 +94,9 @@ export function JobPart({ application, kit, people, post, study, pay }: { applic
         {pages.length > 0 && <details className="border-t border-line"><summary className="py-3 font-semibold">Where I found what I say about them</summary><ul className="pb-4 text-sm">{pages.map((href) => <li key={href}><a href={href} target="_blank" rel="noreferrer" className="block truncate py-1 text-link max-md:py-3 underline-offset-4 hover:underline">{href.replace(/^https?:\/\/(www\.)?/, "")}</a></li>)}</ul></details>}
         {saved}
       </div>
-      <p className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold text-link">
+      {/[\p{L}\p{N}]/u.test(application.company) && <p className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold text-link">
         <Link href={`/companies?company=${encodeURIComponent(application.company)}`} className="link min-w-0 content-center finger:min-h-11">{people.length ? `More about ${application.company}, and ${people.length} ${people.length === 1 ? "person" : "people"} there` : `More about ${application.company}`}</Link>
-      </p>
+      </p>}
     </div>
   );
 }
