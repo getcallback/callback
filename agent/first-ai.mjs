@@ -16,7 +16,7 @@ import { askClaude } from './claude.mjs';
 import { change, factsOf, KINDS, loadMeeting, payGuess, questionsOf, startLooking } from './first-meeting.mjs';
 import { flat, inventedNumber, inventedQuote, nameIn, plainDigits, plainPauses, problems } from './grounding.mjs';
 import { firstCv, fullYears, importCv, leftOff } from './grow.mjs';
-import { codesOf } from './person.mjs';
+import { codesOf, yearsWorked } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { problemOf } from './work.mjs';
 
@@ -55,26 +55,8 @@ const ANSWER_SCHEMA = shape({
 
 const GENDERED = /\b(?:he|she|him|her|his|hers|himself|herself)\b/i;
 
-/** "2021-08" as a month counted from the year 0. A year alone begins in January. */
-const monthOf = (day) => { const [year, month = 1] = day.split('-').map(Number); return year * 12 + month - 1; };
 /** Every number of years a text names: "nine years", "10+ years". */
 const yearsIn = (words) => (inDigits(words).match(/\b\d+(?:\.\d+)?\+?(?= years?\b)/g) ?? []).map((n) => Number.parseFloat(n));
-
-/** The years of experience their jobs come to. A month counts once, also with two jobs in it, a part-time one for its share, and nothing is rounded up. */
-export function yearsWorked(jobs, now = new Date()) {
-  const running = now.getFullYear() * 12 + now.getMonth(); // this month is not over
-  const worked = new Map();
-  let undated = 0;
-  for (const { dates, from, to, share } of jobs) {
-    const part = share ?? 1;
-    if (!from) for (const [, n, unit] of inDigits(dates).matchAll(/(\d+(?:\.\d+)?)\+?[\s-]*(y(?:ea)?rs?|mo(?:nth)?s?)\b/gi)) undated += (/^y/i.test(unit) ? n * 12 : Number(n)) * part;
-    // "2022 - 2022" names no month. Four is what a stay inside one year comes to on average.
-    const end = Math.min(running, !to ? running : to.length > 4 ? monthOf(to) + 1 : monthOf(to) + (from === to ? 4 : 0));
-    for (let month = from ? monthOf(from) : end; month < end; month += 1) worked.set(month, Math.min(1, (worked.get(month) ?? 0) + part));
-  }
-  const months = Math.round([...worked.values()].reduce((sum, part) => sum + part, undated) * 100) / 100;
-  return months < 24 ? Math.floor((months * 10) / 12) / 10 : Math.floor(months / 12);
-}
 
 /** How many of those years were a doctorate, or null without one. */
 export const doctorateIn = (jobs) => { const own = jobs.filter(({ what }) => what === 'doctorate'); return own.length ? yearsWorked(own) : null; };

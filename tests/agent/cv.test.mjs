@@ -119,6 +119,9 @@ test('someone new to work opens on what they studied, and a researcher has paper
   assert.deepEqual([start({ years_of_experience: 6 }, 'Research Scientist'), start({ years_of_experience: 0, doctoral_years: 5 })], Array(2).fill('experience awards projects education'));
   assert.equal(start({ years_of_experience: 0 }, 'Research Scientist'), 'education experience awards projects');
   assert.equal(start({ years_of_experience: 6 }, 'Research Scientist', 'Awards'), usual, 'awards alone are no papers');
+  const first = (...jobs) => sectionOrder({ experience: jobs.map(([role, dates]) => ({ role, dates })) }, { candidate: { years_of_experience: 0 } })[0];
+  for (const jobs of [[['Physics Teacher', 'Jun 2018 - Present']], [['Physics Teacher', '2 years']], [['Physics Teacher', "Jun'18 - till date"]], [['Teacher', '2017 - 2018'], ['Tutor', '2018 - 2019']]]) assert.equal(first(...jobs), 'experience', 'years in other work');
+  for (const jobs of [[], [['Software Engineer', 'Jan 2026 - Aug 2026']], [['Data Science Intern', '2022 - 2024'], ['Career break', '2024 - 2026']], [['Tutor', '']]]) assert.equal(first(...jobs), 'education', JSON.stringify(jobs));
 });
 
 test('the words of a page come in the order it was saved with, and an old page keeps the one it had', () => {

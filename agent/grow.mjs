@@ -9,6 +9,7 @@ import { extractSkills } from '../engine/skill-extract.mjs';
 import { orderOf } from '../web/src/lib/cv-page/paper.mjs';
 import { contactFrom, inDigits, isNew, tidyLink } from '../web/src/lib/you/start.mjs';
 import { aggregateGaps, knownSkillsText } from '../engine/upskill.mjs';
+import { parsePeriod } from '../engine/cv-experience-order.mjs';
 import { resolveTrackerPath } from '../engine/tracker-utils.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 import { askClaude } from './claude.mjs';
@@ -20,7 +21,7 @@ import { droppedCredit, flat, historyLines, inventedLink, inventedNumber, invent
 import { loadJobs, viewOf } from './jobs.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { get } from './logos.mjs';
-import { experienceOf, history, isBreak, isIntern, profileSections, readProfile, yearsOfExperience } from './person.mjs';
+import { experienceOf, history, isBreak, isIntern, profileSections, readProfile, yearsOfExperience, yearsWorked } from './person.mjs';
 import { trackOf } from './rounds.mjs';
 import { list, shape } from './schema.mjs';
 import { STORY, storyProblems, storyWords } from './story.mjs';
@@ -605,14 +606,21 @@ export function firstCv(cv) {
   };
 }
 
+/** The years on a CV in work of any kind, internships left out. */
+function yearsOn({ experience = [] }) {
+  const day = ({ year, month }) => (year === Infinity ? null : [year, ...(month ? [String(month).padStart(2, '0')] : [])].join('-'));
+  return yearsWorked(experience.filter((job) => !isBreak(job) && !/\b(?:intern(?:ship)?|trainee)\b/i.test(job.role)).map(({ dates }) => { const at = parsePeriod(fullYears(dates)); return { dates, from: at && day(at.start), to: at && day(at.end) }; }));
+}
+
 /**
- * The sections of a new CV from top to bottom, for who they are now. Someone new to work opens on what they studied, and a
- * researcher has papers right after the jobs. Papers share a list with awards, so the name of that section tells them apart.
+ * The sections of a new CV from top to bottom, for who they are now. Someone new to work opens on what they studied, unless they
+ * have worked for years in another job, which are not in their years of experience. A researcher has papers right after the jobs.
+ * Papers share a list with awards, so the name of that section tells them apart.
  */
 export function sectionOrder(cv, profile = readProfile()) {
   const them = experienceOf(profile);
   const papers = /publication|paper/i.test(cv.sections?.awards ?? '') && (them.doctorate !== null || trackOf(profile.target_roles?.primary?.[0] ?? '') === 'research');
-  return orderOf({ order: [...(isNew(them) ? ['education'] : []), 'experience', ...(papers ? ['awards'] : [])] });
+  return orderOf({ order: [...(isNew(them) && isNew({ years: yearsOn(cv) }) ? ['education'] : []), 'experience', ...(papers ? ['awards'] : [])] });
 }
 
 /** Their CV, where a job with no dates has the ones they wrote in cv.md since. */
