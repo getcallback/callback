@@ -170,6 +170,40 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("a company that wrote and a real interview are saved once, however fast the second press comes", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const saved = [];
+    /** Answers instead of the app, so that nothing is asked of Claude. */
+    const answer = (to, body) => page.route(to, async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      saved.push(new URL(route.request().url()).pathname);
+      await page.waitForTimeout(500);
+      await route.fulfill({ json: body });
+    });
+    await answer("**/api/applications", { n: "1" });
+    await answer("**/api/work", {});
+    await answer("**/api/interviews", { id: practice });
+
+    await page.goto(new URL("/applications?wrote", url).href, { waitUntil: "networkidle" });
+    await page.getByLabel(/^What they wrote/).fill("Hello, we would like to talk to you next week.");
+    await page.getByRole("button", { name: "Tell me what it means" }).click();
+    await page.getByLabel("Which one is it from?").selectOption("Another company");
+    await page.getByLabel("The company", { exact: true }).fill("Quillmoor");
+    await page.getByLabel("The title of the job").fill("Backend Engineer");
+    await page.getByRole("button", { name: "Tell me what it means" }).dblclick();
+    await page.waitForURL("**/applications/1#next");
+    assert.deepEqual(saved.splice(0), ["/api/applications", "/api/work"]);
+
+    await page.goto(new URL("/interviews?open=real", url).href, { waitUntil: "networkidle" });
+    await page.getByLabel("What happened in the interview").fill("They asked how I would keep a queue in order, and I said one worker for each key.");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await page.waitForURL(`**/interviews/${practice}`);
+    assert.deepEqual(saved, ["/api/interviews"]);
+    await page.unrouteAll({ behavior: "wait" });
+    await page.close();
+  });
+
   await t.test("words typed while an earlier save comes back stay", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     let saves = 0;

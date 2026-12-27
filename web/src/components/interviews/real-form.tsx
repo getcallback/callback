@@ -8,6 +8,7 @@ import { today } from "@/components/applications/band";
 import { dayWords, midSentence } from "@/lib/interviews/words.mjs";
 import type { JobRow, Round } from "@/lib/interviews/types";
 import { useDraft } from "@/lib/use-draft";
+import { useOnce } from "@/lib/use-once";
 import { AnswerBox } from "./answer-box";
 import { Pane } from "./pane";
 import { useDictation } from "./use-dictation";
@@ -34,7 +35,8 @@ export function RealForm({ rounds, jobs, job }: { rounds: Round[]; jobs: JobRow[
   const [sending, setSending] = useState(false);
   const dictation = useDictation(tell);
   const speakFirst = dictation.supported && !told.trim();
-  const debrief = async () => {
+  const once = useOnce();
+  const debrief = () => once(async () => {
     dictation.finish();
     setSending(true);
     const { data, error } = await send<{ id: string }>("/api/interviews", { do: "real", n: n || null, company, round: round || null, date, told });
@@ -44,7 +46,7 @@ export function RealForm({ rounds, jobs, job }: { rounds: Round[]; jobs: JobRow[
     write("");
     save("");
     router.push(`/interviews/${data.id}`);
-  };
+  });
   return (
     <Pane title="Go over what they asked" facts={<span>I will find the gaps, write stronger answers and tell you what comes next.</span>}>
       {row && !changing ? (

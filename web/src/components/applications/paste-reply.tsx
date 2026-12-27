@@ -9,6 +9,7 @@ import { Note } from "@/components/ui/note";
 import { namedIn } from "@/lib/applications.mjs";
 import { cn } from "@/lib/cn";
 import { draftKey, useDraft } from "@/lib/use-draft";
+import { useOnce } from "@/lib/use-once";
 
 const LONGEST = 20_000;
 
@@ -67,8 +68,8 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
     if (!made?.n) setProblem(made?.error ?? "That did not save. Try again.");
     return made?.n;
   };
-  const read = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const once = useOnce();
+  const read = async () => {
     if (picked === NEW && !(them.company.trim() && them.title.trim())) return setProblem("Tell me the company and the title of the job, so that I can start a page for it.");
     let to = n ?? (picked === NEW ? await start() : picked);
     if (to === undefined) return;
@@ -91,7 +92,7 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
   // The ones it may be about come first, and the rest stay in reach.
   const choices = asked && [...applications].sort((a, b) => Number(asked.includes(b.n)) - Number(asked.includes(a.n)));
   return (
-    <form ref={form} onSubmit={read} className="space-y-4" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files[0]); }}>
+    <form ref={form} onSubmit={(event) => { event.preventDefault(); void once(read); }} className="space-y-4" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files[0]); }}>
       <Field label={known ? `What ${company ?? "they"} wrote` : `Did ${company ?? "a company"} write to you?`} hint="Paste the email or message, or drop its file here. I will say what it means, keep the dates and write your answer.">
         <Textarea value={text} maxLength={LONGEST} readOnly={busy} onChange={(e) => { setText(e.target.value); setAsked(null); setProblem(null); }} className={cn("field-sizing-content max-h-64 min-h-24 read-only:bg-fill", over && "border-accent")} />
       </Field>
