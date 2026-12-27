@@ -158,7 +158,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
         </div>
       )}
       <Band
-        title={month ? `About ${monthly(month)} a month in your bank.` : whole ? `${money(whole, currency)} in a full year.` : "The offer does not say what it pays."}
+        title={month ? `About ${monthly(month)} a month in your bank.` : whole ? `${money(whole, currency)} in a full year.` : "I could not find what it pays in the offer."}
         why={<>{[soon && `They want your answer by ${answerWords(application)}.`, short].filter(Boolean).map((line) => <span key={String(line)} className="mb-1 block font-medium text-careful">{line}</span>)}{[month ? total && `They call it ${money(total.amount, currency)} a year.` : leftOut(figures), wrote ?? (answer && !soon && (answer < new Date().toLocaleDateString("en-CA") ? `They wanted your answer by ${lastDay(answer)}, so ask if it still stands.` : `They want your answer by ${answerWords(application)}.`)), settle.length ? "Settle a few things in writing before you sign." : "I found nothing missing from what they promised."].filter(Boolean).join(" ")}{beside && <> <Link href="/applications#beside" className="link">See it beside your other offers</Link></>}</>}
       />
       {soon && wait && <LookUp part={wait} />}

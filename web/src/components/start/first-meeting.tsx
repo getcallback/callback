@@ -43,7 +43,7 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [paper, setPaper] = useState<string | null>(null);
-  const [another, setAnother] = useState(false);
+  const [another, setAnother] = useState<"file" | "tell" | null>(null);
   // Kept, so adding to it does not mean typing it again.
   const [name, setName] = useDraft("first-name");
   const [words, setWords] = useDraft("first-words");
@@ -96,7 +96,7 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
     form.set(typeof cv === "string" ? "text" : "file", cv);
     if (own) form.set("told", "yes");
     if (!(await act(form))) return;
-    setAnother(false);
+    setAnother(null);
     setPaper(null);
     if (typeof cv === "string" || !/\.pdf$/i.test(cv.name)) return;
     const picture = await fetch("/api/start/picture", { method: "POST", body: cv }).then((res) => (res.ok ? res.blob() : null)).catch(() => null);
@@ -112,11 +112,11 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
       </Room>
     );
   }
-  if (!("questions" in view) || another) return <Room>{copies.length > 0 && !another && <BringBack copies={copies} />}<GiveCv found={!another && "found" in view && view.found} own={"told" in view && (view.told || Boolean(view.problem?.more))} busy={busy} error={error} told={told} onTold={setTold} onGive={give} onExisting={() => void act({ do: "existing" })} onCancel={another ? () => setAnother(false) : undefined} /></Room>;
+  if (!("questions" in view) || another) return <Room>{copies.length > 0 && !another && <BringBack copies={copies} />}<GiveCv found={!another && "found" in view && view.found} own={"told" in view && (view.told || another === "tell")} busy={busy} error={error} told={told} onTold={setTold} onGive={give} onExisting={() => void act({ do: "existing" })} onCancel={another ? () => setAnother(null) : undefined} /></Room>;
   if (view.moment === "job") return <FirstJob view={view} />;
   const shared = { view, act, busy, error };
-  if (view.moment === "reading") return <Room paper={paper}><Reading {...shared} onAnother={() => setAnother(true)} /></Room>;
-  if (view.moment === "introduction" || back) return <Room paper={paper}><Introduction {...shared} onRight={async () => { if (view.moment !== "introduction" || (await act({ do: "agree" }))) setBack(false); }} onAnother={() => setAnother(true)} /></Room>;
+  if (view.moment === "reading") return <Room paper={paper}><Reading {...shared} onAnother={setAnother} /></Room>;
+  if (view.moment === "introduction" || back) return <Room paper={paper}><Introduction {...shared} onRight={async () => { if (view.moment !== "introduction" || (await act({ do: "agree" }))) setBack(false); }} onAnother={() => setAnother("file")} /></Room>;
   if (view.moment === "talk") return <Room><Talk {...shared} onStart={() => setBack(true)} /></Room>;
   return <Room><Plan {...shared} /></Room>;
 }

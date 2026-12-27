@@ -231,7 +231,11 @@ export function ApplyScreen({ application }: { application: Application }) {
     );
   }
 
-  const save = (id: string, value: string) => act({ do: "answer", id, value });
+  const save = async (id: string, value: string) => {
+    const wrong = await act({ do: "answer", id, value });
+    if (!wrong) setProblem(null); // it was about what was open before this answer
+    return wrong;
+  };
   const yours = questions.filter((q) => q.yours);
   const needed = yours.filter((q) => q.required || q.suggestion);
   const optional = yours.filter((q) => !needed.includes(q));

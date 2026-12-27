@@ -80,6 +80,10 @@ test('pay in Kenya is in shillings, two figures are both kept, and money I have 
   assert.equal(pay().words, `KES 5,500,000. You said: “${said}”`);
   await saveAnswer({ id: 'lowest', said: '350k KES a month' }, root);
   assert.equal(factsOf(loadMeeting(root)).floor, 'KES 350,000 a month');
+  const least = 'KES 5 million, but I would take less for a job near my parents';
+  await saveAnswer({ id: 'lowest', said: least }, root);
+  await understood(root, 'lowest', { floor: 'KES 5 million' });
+  assert.equal(viewMeeting(root).questions.find((q) => q.id === 'lowest').words, `KES 5,000,000. You said: “${least}”`, 'they see that I use the figure alone');
   await saveAnswer({ id: 'pay', said: 'My friend at a bank gets KES 4 million, what is normal?' }, root);
   await understood(root, 'pay', {});
   assert.equal(factsOf(loadMeeting(root)).payWords, '', 'the pay of a friend is not their goal');
