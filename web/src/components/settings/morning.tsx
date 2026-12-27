@@ -12,6 +12,7 @@ export type Schedule = { /** Whether this kind of computer can do it. */ can: bo
 const when = (at: string) => `${new Date(at).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} at ${clockAt(at)}`;
 const jobs = (n: number) => `${n} ${n === 1 ? "job" : "jobs"}`;
 
+/** `signed`: what they chose, in words, while the search rests because of it. */
 export function Morning({ schedule: loaded, signed }: { schedule: Schedule; signed: string | null }) {
   const [schedule, setSchedule] = useState(loaded);
   const [busy, setBusy] = useState(false);
@@ -24,7 +25,7 @@ export function Morning({ schedule: loaded, signed }: { schedule: Schedule; sign
     setProblem(error);
     if (data) setSchedule(data);
   };
-  if (signed) return <p>You signed with {signed}, so I do not look for new jobs. To start again, press Look for jobs again on <Link href="/jobs" className="link">Jobs</Link>.</p>;
+  if (signed) return <p>{signed}, so I do not look for new jobs. To start again, press Look for jobs again on <Link href="/jobs" className="link">Jobs</Link>.</p>;
   if (!schedule.can) return <p>This computer cannot start me by itself, because on Linux that needs systemd. After the first search I look when you ask, with the button on <Link href="/jobs" className="link">Jobs</Link>.</p>;
   return (
     <div className="space-y-4">

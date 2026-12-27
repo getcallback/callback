@@ -23,6 +23,7 @@ import { planAhead, ROUNDS } from './interview.mjs';
 import { loadPost } from './job-reads.mjs';
 import { loadKit, neverAnswered, readText, saveKit } from './kits.mjs';
 import { TIME_GAP, writeMessage } from './message.mjs';
+import { presentJobs } from './network.mjs';
 import { comeBack } from './no-answer.mjs';
 import { houseRules, hidePrivatePay, profileSections, readProfile } from './person.mjs';
 import { list, shape } from './schema.mjs';
@@ -169,7 +170,7 @@ export async function readReply({ company, title, status, received, wrong = '', 
   const owed = money && !ORDINARY.test(money);
   const data = await ask({
     task: 'message', schema: REPLY_SCHEMA, system: readFileSync(PROMPT, 'utf8'),
-    prompt: `Today is ${weekday} ${today}. The engineer is in ${home}. They applied for ${title} at ${whoHires(company)}. The app has it down as "${status}".${kit?.interview_on >= today ? ` An interview is set for ${kit.interview_on}.` : ''}${kit?.test ? ` They ${kit.test.sent ? 'sent in' : 'have'} this test already: ${kit.test.what}` : ''}${evidence.length ? ` A quick word match reads it as "${type}", from: ${evidence.join('; ')}. Trust the message over that.` : ''}${wrong.trim() ? ` You read this message before and got it wrong. The engineer says: "${wrong.trim().slice(0, 400)}"` : ''}\n\n${within('they_wrote', said)}\n\n<their_limits>\n${limits}\n</their_limits>`,
+    prompt: `Today is ${weekday} ${today}. The engineer is in ${home}. ${kit?.keeps ? `They work at ${whoHires(company)} now, so what it offers is for staying` : `They applied for ${title} at ${whoHires(company)}`}. The app has it down as "${status}".${kit?.interview_on >= today ? ` An interview is set for ${kit.interview_on}.` : ''}${kit?.test ? ` They ${kit.test.sent ? 'sent in' : 'have'} this test already: ${kit.test.what}` : ''}${evidence.length ? ` A quick word match reads it as "${type}", from: ${evidence.join('; ')}. Trust the message over that.` : ''}${wrong.trim() ? ` You read this message before and got it wrong. The engineer says: "${wrong.trim().slice(0, 400)}"` : ''}\n\n${within('they_wrote', said)}\n\n<their_limits>\n${limits}\n</their_limits>`,
     check: (made, attempt = 0) => problems(checkReply(made, said), money && !made.scam && attempt < (owed ? LAST_TRY : 1)
       && `the message asks for money: "${money}". People who pretend to hire do that, so \`scam\` is true, and \`meaning\` opens with that warning. Keep it false only for a cost that real employers name too, such as their own travel or a bonus to pay back.`),
   });
@@ -366,6 +367,14 @@ export function interviewCalendar(kit) {
     uid: `callback-interview-${kit.n}@callback`, startMs, endMs: startMs + (interview.minutes ?? 60) * 60_000, summary: `Interview: ${company}, ${title}`,
     description: [interview.link, interview.with.length && `With ${interview.with.join(', ')}`, ...interview.notes].filter(Boolean).join('\n'),
   }]);
+}
+
+/** The job they have now, when a message no application matches comes from there: the company stands in the address, or in a short line where the message is signed. A stranger who praises their work names it too, in a sentence. */
+export function fromWhereTheyWork(received, root = getCallbackRoot()) {
+  const { from } = normalizeCandidate(parseFileInput(received));
+  const end = received.trim().split('\n').filter((line) => line.trim()).slice(-3).filter((line) => line.length < 60).join('\n');
+  const job = presentJobs(root).find(({ company }) => matchCandidates([{ from, subject: '', body_snippet: end }], [{ num: '1', company, role: '', status: 'Applied', notes: '', url: '' }]).some((match) => match.application_num));
+  return job ? { company: job.company, title: job.role } : null;
 }
 
 /** Which application a message is about, by its sender, company and role. More than one when it cannot tell. One they sent comes before one the tracker has as not sent, which may be behind. When it names no company, an address that wrote before says which. */

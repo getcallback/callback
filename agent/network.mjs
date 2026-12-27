@@ -45,13 +45,15 @@ function loadConnections(root) {
   return { at: localToday(stat.mtime), total: read.connections.length };
 }
 
-/** Where they work now. Nobody there is ever suggested: a manager could hear of it. A company they told me they have left is not one, whatever their CV still says. */
-export function currentEmployers(root = getCallbackRoot()) {
+/** The jobs they have now. One at a company they told me they have left is not one, whatever their CV still says. */
+export function presentJobs(root = getCallbackRoot()) {
   const profile = readProfile(root);
   const left = oneOf(noNotice(profile) ? [profile.cover_letter.left_company].filter((name) => typeof name === 'string') : []);
   const jobs = [...(approvedCv(root)?.experience ?? []), ...jobsOf(readText(path.join(root, 'cv.md'))).filter((job) => job.role)];
-  return [...new Set(jobs.filter((job) => goesOn(job.dates) && !left(job.company)).map((job) => job.company))];
+  return jobs.filter((job) => goesOn(job.dates) && !left(job.company));
 }
+/** Where they work now. Nobody there is ever suggested: a manager could hear of it. */
+export const currentEmployers = (root = getCallbackRoot()) => [...new Set(presentJobs(root).map((job) => job.company))];
 
 /** Where a stranger may have been too: their past employers and schools, newest first. */
 export function pastPlaces(root = getCallbackRoot()) {

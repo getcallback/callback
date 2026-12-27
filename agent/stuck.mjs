@@ -42,6 +42,7 @@ export function howFar(root, today = localToday()) {
   return loadTrackerRows(root).rows.flatMap((row) => {
     const report = row.report?.match(/\[(\d+)\]/)?.[1];
     const kit = report ? loadKit(report, root) : null;
+    if (kit?.keeps) return []; // nobody applies where they work already
     // A no is an answer, and not a step further.
     const rank = Math.max(...[row.status, ...(before.get(Number(row.num)) ?? []).flatMap(({ from, to }) => [from, to])].filter((status) => !/^(rejected|skip)$/i.test(status)).map(funnelStageRank), 0);
     const no = /^rejected$/i.test(row.status);

@@ -157,7 +157,7 @@ export function nextMessage({ status, entry, kit, offer = null, today }) {
   const at = status.toLowerCase();
   const { sent, word, owes } = standing(kit, entry);
   const last = sent.at(-1)?.date ?? null;
-  if (kit?.out_since && /^(applied|responded|assessment|interview|offer)$/.test(at)) return sent.some(({ date, notes }) => date >= kit.out_since && GOODBYE.test(notes)) ? { stop: 'You told them you are no longer applying.', out: true } : { purpose: 'withdraw', on: kit.out_since, why: 'You took another job, and they may be holding a place for you.' };
+  if (kit?.out_since && /^(applied|responded|assessment|interview|offer)$/.test(at)) return sent.some(({ date, notes }) => date >= kit.out_since && GOODBYE.test(notes)) ? { stop: 'You told them you are no longer applying.', out: true } : { purpose: 'withdraw', on: kit.out_since, why: 'You are no longer applying, and they may be holding a place for you.' };
   // A thank-you sent before the day they promised does not settle the promise, though the engine drops its own date for it.
   const asks = kit?.hear_by && (entry?.nextOverride ?? (last && last <= kit.hear_by ? workingDayAfter(kit.hear_by) : null));
   const promise = asks ? { purpose: 'chase', on: asks, why: `They said they would write by ${dayWords(kit.hear_by)}. If they have not, you can send a short note.` } : null;

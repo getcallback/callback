@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
 import { Button } from "@/components/ui/button";
@@ -9,10 +10,10 @@ import { Fold } from "@/components/ui/fold";
 import { Note } from "@/components/ui/note";
 import { Press } from "@/components/ui/press";
 import type { FirstDays, Settling } from "@/lib/agent/types";
-import { unnamed } from "@/lib/applications.mjs";
+import { chosen, unnamed } from "@/lib/applications.mjs";
 import { dayWords, midSentence } from "@/lib/interviews/words.mjs";
 import { Band, send, today } from "./band";
-import { longDay } from "./offer-figures";
+import { longDay } from "@/lib/offers.mjs";
 import { Looking } from "@/components/today/looking";
 import { Copy } from "./words";
 
@@ -54,6 +55,12 @@ export function Settle({ n, settling: s }: { n: string; settling: Settling }) {
     if (!wrong) router.refresh();
     return !wrong;
   };
+  if (s.keeps) return (
+    <div className="space-y-10">
+      <Band title={`${chosen(s)}.`} why={<>If another company still waits for you, I ask about it on <Link href="/" className="link">Today</Link>, and the short note to it is there once it is written.</>} />
+      <Looking n={n} {...s} />
+    </div>
+  );
   const save: Save = (change) => put(`/api/applications/${n}/settle`, "PATCH", change);
   const askNotice = s.now && s.stage === "resign" && !s.notice_days && <Ask name="notice" type="number" min={0} max={365} label="How many days’ notice do you have to give?" hint={`Your contract with ${s.now.company} says. I work out your last day from it.`} onSave={(value) => put("/api/you/note", "POST", { key: "notice", value })} />;
   const askStart = !s.start_on && <Ask name="start" min={today()} label={unnamed(`When do you start at ${s.company}?`)} hint="The offer did not say, or I have not read it." onSave={(start_on) => save({ start_on })} />;

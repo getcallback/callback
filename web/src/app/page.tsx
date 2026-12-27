@@ -120,7 +120,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
         )}
         {aside && <Done title={aside.title} path="/api/applications/no-answer" body={{ numbers: aside.numbers }}>{aside.why}</Done>}
         <Questions questions={questions} />
-        {signed ? <Looking n={signed.n} company={signed.company} /> : !none && <section aria-labelledby="best-jobs">
+        {signed ? <Looking {...signed} /> : !none && <section aria-labelledby="best-jobs">
           <div className="flex items-baseline justify-between gap-6">
             <h2 id="best-jobs" className="text-lg font-semibold">{HEADINGS[kind]}</h2>
             {all.words && <Link href={all.href} className="link-alone -my-2 shrink-0 text-sm">{all.words}</Link>}

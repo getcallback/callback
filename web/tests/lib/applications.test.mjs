@@ -142,6 +142,7 @@ test("the note to the people they name is there once the company asks for refere
 test("the company and the job come from the mail when it names them, and stay empty when it does not", () => {
   assert.deepEqual(namedIn("From: Farah <farah@tallgrass.example>\nHi, thank you for applying for the Senior Backend Engineer role at Tallgrass. Can we talk on Tuesday?"), { company: "Tallgrass", title: "Senior Backend Engineer" });
   assert.deepEqual(namedIn("From: Farah <farah@tallgrass.example>\nWe would like to talk about the position of Data Engineer, Payments."), { company: "Tallgrass", title: "Data Engineer" });
+  assert.equal(namedIn("We would like you to stay, with a raise and the title Lead AI Engineer. Sunil").title, "Lead AI Engineer");
   assert.deepEqual(namedIn("From: Sam <sam@gmail.com>\nare you free tomorrow?"), { company: "", title: "" });
   assert.deepEqual(["priya@kitelabs.co.in", "hr@mail.kitelabs.com", "no-reply@bamboohr.com"].map((from) => namedIn(`From: ${from}\nHello`).company), ["Kitelabs", "Kitelabs", ""]);
 });

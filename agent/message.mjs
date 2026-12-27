@@ -7,11 +7,11 @@ import { whoHires } from './companies.mjs';
 import { asksLess, bannedPhrase, borrowedNumber, employerLinks, guessedPronoun, inventedLink, inventedMotive, inventedNumber, leakedPay, nameIn, overclaims, plainPauses, problems, toCheck, within, withoutGaps } from './grounding.mjs';
 import { marketRules } from './market.mjs';
 import { plainName } from './jobs.mjs';
-import { currentEmployers } from './network.mjs';
+import { currentEmployers, firstName } from './network.mjs';
 import { asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { toWhom } from '../web/src/lib/applications.mjs';
 import { namesPay } from '../web/src/lib/money.mjs';
-import { forbiddenPhrases, hidePrivatePay, neverSay, noticeWords, privatePay, profileSections, TEMPLATE, voice, whatTheyEarn, whyLooking, yearsOfExperience } from './person.mjs';
+import { approvedCv, forbiddenPhrases, hidePrivatePay, neverSay, noticeWords, privatePay, profileSections, TEMPLATE, voice, whatTheyEarn, whyLooking, yearsOfExperience } from './person.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { dayWords, invitations } from './timeline.mjs';
 
@@ -50,6 +50,14 @@ function wrongYears(text, own) {
   return bad && `"${bad[0]}" is not a time they gave. ${years ? `They have ${years} years in all, so say that or leave` : 'They are new to the work, so leave'} the years out.`;
 }
 
+/** That they are out because they stay where they work now. The same few sentences fit every company, so nobody has to write them, and none says where that is or what it pays. */
+function stayingNote({ title, offered }, to, channel) {
+  const greeting = firstName(to?.name) ? `Hi ${firstName(to.name)},` : 'Hello,';
+  const said = offered ? 'Thank you for the offer, and for the time you gave me. I have decided to stay where I work now, so I will not accept it.' : `I have decided to stay where I work now, so I am no longer applying for the ${title} job. Thank you for the time you gave me.`;
+  const mail = channel === 'Email';
+  return { subject: mail ? `${offered ? 'Your offer' : 'My application'} for ${title}` : null, body: mail ? [greeting, said, 'I hope we speak again one day.', approvedCv()?.candidate?.name].filter(Boolean).join('\n\n') : `${greeting} ${said}`, doubts: [], purpose: 'withdraw', stays: true, channel, to: to?.name ?? null, ...(to?.how === 'found' && { found: true }), at: new Date().toISOString() };
+}
+
 /** `job` is the kit, with the letter and messages this company already has. `received`: what the company wrote, when this answers it. */
 /** `person`: whom the engineer chose, `false` for the hiring team, or null to let `toWhom` choose. `job.gone`: how many messages have gone out. */
 /** `others`: what colleagues of this person have had from the engineer. */
@@ -59,6 +67,7 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
   if (!PURPOSES[purpose]) throw new Error(`Unknown kind of message "${purpose}".`);
   if (purpose === 'reply' && !received.trim()) throw new Error('Paste what they wrote first.');
   const to = person ?? toWhom(job, purpose, job.gone);
+  if (purpose === 'withdraw' && job.staying) return stayingNote(job, to, channel);
   const carries = purpose === 'thank_you' && job.review && job.review.on === job.interview_on ? job.review.thank_you.map((point) => `- ${point}`).join('\n') : '';
   const more = purpose === 'more_time' && until ? `The company wants an answer to its offer${job.answer_by ? ` by ${dayWords(job.answer_by)}` : ''}. They ask for until ${dayWords(until)}.` : purpose === 'chase' && !job.interview_on && invitations(job).length ? 'The company asked to talk, and no day is set yet. That day is what the engineer asks for.' : '';
   const hand = purpose === 'sooner' ? job.in_hand : null;

@@ -93,6 +93,15 @@ test('a note asking them to decide sooner tells of the offer, and gives away nei
   assert.equal((await about(null, 'Hello,\n\nI have an offer from another company. When do you expect to decide?'))[1], null);
 });
 
+test('that they stay where they work is said in fixed words, and never where that is', async () => {
+  const note = (job, more) => writeMessage({ job: { company: 'Sol', title: 'AI Engineer', staying: true, ...job }, purpose: 'withdraw', channel: 'Email', ask: () => assert.fail('nobody has to write this'), ...more });
+  const [offered, applied, short] = [await note({ offered: true, replies: [{ from: 'Noor Haddad <noor@sol.example>', kind: 'offer' }] }), await note({}), await note({}, { channel: 'LinkedIn' })];
+  assert.deepEqual([offered.to, offered.purpose, offered.stays], ['Noor Haddad', 'withdraw', true]);
+  assert.match(offered.body, /^Hi Noor,\n\nThank you for the offer, .*I have decided to stay where I work now, so I will not accept it\./);
+  assert.match(applied.body, /^Hello,\n\nI have decided to stay where I work now, so I am no longer applying for the AI Engineer job\./);
+  assert.ok(short.subject === null && short.body.length <= 200, 'LinkedIn takes no more with an invitation');
+});
+
 test('a note asking for more time names the day, and never the other company', async () => {
   const job = { company: 'Sol', title: 'AI Engineer', offered: true, answer_by: '2026-12-31' };
   const asked = async (body) => {

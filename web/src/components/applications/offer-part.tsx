@@ -15,24 +15,23 @@ import { cn } from "@/lib/cn";
 import { addressFor, answerWords, offerWait, unnamed } from "@/lib/applications.mjs";
 import { isNear, lastDay } from "@/lib/interviews/words.mjs";
 import { holdsOffer, money, moneyName } from "@/lib/money.mjs";
-import { askAboutShares, leftOut, monthly } from "@/lib/offers.mjs";
+import { againstNow, askAboutShares, leftOut, longDay, monthly, sayNo, sayYes } from "@/lib/offers.mjs";
 import { useDraft } from "@/lib/use-draft";
 import { Band, Busy, send } from "./band";
 import type { PayNotes } from "./application-screen";
 import { Send, SentToday, unsent, Write } from "./message";
 import { LookUp, type Part } from "./look-up";
-import { longDay, Money, SignsNote, tied, Ties } from "./offer-figures";
+import { Money, SignsNote, tied, Ties } from "./offer-figures";
 import { openGiven } from "./paste-reply";
 import { isRunning } from "./use-page-work";
 import { Copy } from "./words";
 
 const SHORTEST_OFFER = 80;
 const and = new Intl.ListFormat("en", { type: "conjunction" });
-const A_NO = "Thank you for the offer, and for the time you all gave me. I have thought about it, and I will not accept it. I hope we speak again one day.";
 
 /** The offer: pasted or dropped, then what it comes to, what to settle and what to write back. The rest folds away. `named`: the pay they told this company. `backing`: work of theirs that supports asking for more. `short`: how far it is under their lowest and under the post. `time`: the day to ask for instead of theirs. `reason`: the other offer they could give as one. `beside`: I have read another offer too. `main`: nothing else on the page is more pressing. `onStatus`: they signed it, or said no. */
 export function OfferPart({ application, kit, work, pay: mine, named, backing, short, time, reason, reasoning, beside, people, saving, onStatus, main = true }: { application: Application; kit: Kit | null; /** Reading it. */ work?: Work; pay: PayNotes | null; named: string | null; backing: string[]; short: string | null; time: MoreTime | null; reason: Reason | null; /** Writing the reply with it. */ reasoning?: Work; beside: boolean; people: Person[]; saving: boolean; onStatus: (next: string) => Promise<boolean>; main?: boolean }) {
-  const { n, company } = application;
+  const { n, company, keeps } = application;
   const router = useRouter();
   const offer = kit?.offer;
   const [again, setAgain] = useState(false);
@@ -84,7 +83,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   if (!offer || !application.offer || again) {
     return (
       <form onSubmit={sends(read)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void take(e.dataTransfer.files[0]); }}>
-        <Band title={offer ? "Their new version." : `${company} made you an offer.`} why={`${offer ? "" : "Congratulations. If they only told you on the phone, thank them, agree to nothing yet, and ask for it in writing with the day they want your answer. "}Before you answer them, paste the letter or drop the file. I will tell you what it pays each month, what is missing and by when they want to hear from you.`}>
+        <Band title={offer ? "Their new version." : `${company} ${keeps ? "wants to keep you" : "made you an offer"}.`} why={`${offer ? "" : keeps ? "If they only told you, agree to nothing yet, and ask for it in writing with the day they want your answer. " : "Congratulations. If they only told you on the phone, thank them, agree to nothing yet, and ask for it in writing with the day they want your answer. "}Before you answer them, paste the letter or drop the file. I will tell you what it pays each month, what is missing and by when they want to hear from you.`}>
           <Field label="The offer" hint="It is saved on this computer. I send it to Claude to read it, and to nobody else."><Textarea value={text} readOnly={opening} onChange={(e) => { setText(e.target.value); setProblem(null); }} className="field-sizing-content max-h-64 min-h-24" /></Field>
           <details><summary className="text-sm font-medium">Did they promise you anything else?</summary><Field label="What they promised" hint="On a call or by email: pay, bonus, office days, start date." className="mt-2"><Textarea value={promised} onChange={(e) => setPromised(e.target.value)} className="field-sizing-content min-h-24" /></Field></details>
           {(problem ?? (work?.status === "failed" ? work.error : null)) && <Note kind="problem" title={problem ?? work?.error ?? ""} />}
@@ -120,6 +119,9 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
     ...[...(offer.settle ?? []), ...askAboutShares(figures.stock_terms)].map((item) => ({ ...item, state: "Ask them" })),
   ];
   const { changes } = application.offer;
+  const against = keeps ? againstNow({ ...application, offer: application.offer }) : [];
+  // Where they work already there is no first day.
+  const ties = { ...figures, answer_by: answer, ...(keeps && { start_on: null }) };
   const others = time?.others.length ? `${time.others.length > 3 ? `${time.others.length} other companies` : and.format(time.others)} ${time.others.length === 1 ? "has" : "have"} not decided yet` : time?.offers.length ? `You also have an offer from ${and.format(time.offers)}` : null;
   const wait: Part | null = time || later ? { id: "more-time", name: "Ask for more time", about: later ? null : others, open: soon || Boolean(later), body: (
     <div className="max-w-reading">
@@ -136,7 +138,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
         {known.length > 0 && <div><h3 className="font-semibold">To compare it with</h3><dl className="rows">{known.map(([name, figure]) => <div key={name} className="flex justify-between gap-6 text-sm"><dt>{name}</dt><dd className="text-right font-medium">{figure}</dd></div>)}</dl></div>}
       </div>
     ) },
-    ...(tied({ ...figures, answer_by: answer }) ? [{ id: "ties", name: "Dates and ties", about: figures.start_on && `Start on ${longDay(figures.start_on)}`, body: <Ties figures={{ ...figures, answer_by: answer }} at={application.answer_at} company={company} /> }] : []),
+    ...(tied(ties) ? [{ id: "ties", name: "Dates and ties", about: ties.start_on && `Start on ${longDay(ties.start_on)}`, body: <Ties figures={ties} at={application.answer_at} company={company} /> }] : []),
     ...(wait && !soon ? [wait] : []),
     { id: "call", name: "Practise the call", body: (
       <div>
@@ -163,6 +165,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
       />
       {soon && wait && <LookUp part={wait} />}
       <div className="max-w-reading space-y-10">
+        {against.length > 0 && <div><h3 className="text-lg font-semibold">What it changes for you</h3><Points items={against} /></div>}
         {kit.signs && <SignsNote signs={kit.signs} company={company} />}
         <div>
           <h3 className="text-lg font-semibold">{answered && wrote && !newer && !writing ? `You are waiting for ${company}` : "Your reply to them"}</h3>
@@ -188,13 +191,14 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
         )}
         <div>
           <h3 className="text-lg font-semibold">When you have decided</h3>
-          <p className="mt-1 max-w-sentence text-sm text-quiet">Say yes to them first. When you have both signed, tell me here, and I stop looking for jobs. I read this offer with Claude, and we can be wrong. Ask a lawyer about the legal parts before you sign.</p>
+          <p className="mt-1 max-w-sentence text-sm text-quiet">{keeps ? "If you stay, say yes to them first. Once you have it in writing, tell me here, and I stop looking for jobs." : "Say yes to them first. When you have both signed, tell me here, and I stop looking for jobs."} I read this offer with Claude, and we can be wrong. Ask a lawyer about the legal parts before you sign.</p>
+          <Words title={settle.length ? "How to say yes, once the points above are settled" : "How to say yes"} text={sayYes({ ...application, offer: application.offer })} what="how to say yes">{settle.length > 0 && <p className="mt-3 max-w-sentence text-sm font-medium">This says yes to the offer as they wrote it. Settle the points above first, or it says yes without them.</p>}</Words>
+          <Words title="How to say no" text={sayNo(keeps)} what="how to say no" />
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button variant="secondary" disabled={saving} onClick={() => onStatus("Hired")}>We have both signed</Button>
+            <Button variant="secondary" disabled={saving} onClick={() => onStatus("Hired")}>{keeps ? "I am staying" : "We have both signed"}</Button>
             <Button variant="secondary" disabled={saving} onClick={decline}>I said no to this offer</Button>
           </div>
-          <p className="mt-3 max-w-sentence text-sm text-quiet">If you said yes on the phone, wait until both of you have signed before you resign or turn anything else down.</p>
-          <details className="mt-3"><summary className="text-sm font-medium">How to say no</summary><p className="mt-3 rounded-2xl px-5 py-4 shadow-ring">{A_NO}</p><div className="mt-3"><Copy text={A_NO} what="how to say no" /></div></details>
+          <p className="mt-3 max-w-sentence text-sm text-quiet">{keeps ? "If you said yes in a talk, wait until you have it in writing before you turn anything else down." : "If you said yes on the phone, wait until both of you have signed before you resign or turn anything else down."}</p>
         </div>
       </div>
       <div>{rest.map((part) => <LookUp key={part.id} part={part} />)}</div>
@@ -225,6 +229,9 @@ function GiveReason({ n, company, reason, given, work }: { n: string; company: s
     </div>
   );
 }
+
+/** A message that is always the same few words, to copy when they need it. */
+const Words = ({ title, text, what, children }: { title: string; text: string; what: string; children?: React.ReactNode }) => <details className="mt-3"><summary className="text-sm font-medium">{title}</summary>{children}<p className="mt-3 rounded-2xl px-5 py-4 shadow-ring">{text}</p><div className="mt-3"><Copy text={text} what={what} /></div></details>;
 
 /** One row for each thing: what it is, where it stands, and why. What is good news is not in the colour of a warning. */
 const Points = ({ items }: { items: { what: string; why: string; state: string }[] }) => <ul className="rows">{items.map((item) => <li key={`${item.what}${item.state}`}><div className="flex items-baseline justify-between gap-6"><span className="font-medium">{item.what}</span><span className={cn("shrink-0 text-sm font-medium", item.state === "Better" ? "text-good" : /^(New|New words|Different)$/.test(item.state) ? "text-quiet" : "text-careful")}>{item.state}</span></div><p className="max-w-sentence text-sm text-quiet">{item.why}</p></li>)}</ul>;

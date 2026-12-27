@@ -132,9 +132,10 @@ export function notOnCv({ n, company }, root = getCallbackRoot(), today = localT
  * Everything the page shows once they have signed.
  * `stage`: 'resign' before they told their employer, 'notice' until their last day, 'start' after it or when they leave no job: none on their CV, or no notice to serve. Also from the first day on when they never told me that they resigned.
  */
-/** `company`: from their list, because a job they added by hand has nothing prepared for it. */
+/** `company`: from their list, because a job they added by hand has nothing prepared for it. `keeps`: they stay where they work, so there is no first day, no notice and no paper to get. */
 export function settling(n, company, root = getCallbackRoot(), today = localToday()) {
   const kit = loadKit(n, root) ?? {};
+  if (kit.keeps) return { company, keeps: true, stage: 'start', now: null, start_on: null, gap: null, papers: [], done: [], plan: null, looking: kit.settle?.looking === true };
   const profile = readProfile(root);
   const cv = approvedCv(root);
   const saved = kit.settle ?? {};
@@ -192,7 +193,7 @@ export function itTook(applications, root = getCallbackRoot()) {
   const rounds = listSessions(root).filter((session) => session.kind === 'real' && session.debrief);
   const told = (n) => rounds.filter(({ job }) => String(Number(job?.n)) === n).length;
   const untold = (n) => Math.max(0, metOnce(n, root) - told(n));
-  const missing = applications.some((a) => /^(interview|offer|hired)$/i.test(a.status) && !told(a.n) && !untold(a.n));
+  const missing = applications.some((a) => !a.keeps && /^(interview|offer|hired)$/i.test(a.status) && !told(a.n) && !untold(a.n));
   return missing ? null : { applications: howFar(root).length, conversations: applications.reduce((sum, a) => sum + untold(a.n), rounds.length) };
 }
 

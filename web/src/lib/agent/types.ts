@@ -130,8 +130,10 @@ export type Application = {
   wrote: boolean;
   /** My answer to what they wrote is still to be sent. */
   owes: boolean;
-  /** They signed with this company, and this application never went out. */
-  signed_with: string | null;
+  /** They signed with this company, and this application never went out. `staying`: it is where they work already. */
+  signed_with: string | null; staying: boolean;
+  /** They work at this company now, so its offer is for staying. */
+  keeps: boolean;
   /** Who waits for whom, and since when. `line` says it whole, `since` only the last thing that happened. */
   waits: { on: "you" | "them" | null; since: string | null; line: string } | null;
   /** `at` of my newest message, while it has not gone out. */
@@ -145,7 +147,7 @@ export type Application = {
   /** "Closes tomorrow", when the last day to apply is within a week. */
   closing: string | null;
   /** An offer I have read: its pay, how many promises it does not repeat, and what changed since the version before. */
-  offer: { figures: OfferFigures; not_written: number; /** Their first answer to it has gone out, whatever came back since. */ answered: boolean; changes: { what: string; why: string; state: string }[] | null } | null;
+  offer: { figures: OfferFigures; /** What they have now, when it is from where they work. */ now?: { role: string | null; pay: string | null }; not_written: number; /** Their first answer to it has gone out, whatever came back since. */ answered: boolean; changes: { what: string; why: string; state: string }[] | null } | null;
   /** I am going through their offer. */
   reading: boolean;
   /** The day they want an answer to the offer, from it or from the message that came with it. */
@@ -171,7 +173,7 @@ export type Signs = { level: "none" | "caution" | "warning"; rounds: number; sig
 /** `by`: only for `sooner`, the day they have to answer the offer they have, when somebody named one. */
 type NextMessage = { purpose: "reply" | "follow_up" | "thank_you" | "chase" | "withdraw" | "sooner"; on: string; why: string; by?: string };
 
-export type Message = { subject: string | null; body: string; doubts?: Doubt[]; purpose: string; channel: string; to: string | null; /** `to` is a name from the web, and they have never been in touch. */ found?: boolean; by?: string; at: string; /** How many messages had gone out when I wrote it. Missing on older ones. */ logged?: number };
+export type Message = { subject: string | null; body: string; doubts?: Doubt[]; purpose: string; /** It says that they stay in their job. */ stays?: boolean; channel: string; to: string | null; /** `to` is a name from the web, and they have never been in touch. */ found?: boolean; by?: string; at: string; /** How many messages had gone out when I wrote it. Missing on older ones. */ logged?: number };
 
 /** What a company wrote, as I read it. `kept` once the user saved what it sets. */
 export type Reply = {
@@ -261,7 +263,7 @@ type RuleLink = { name: string; url: string; unread?: boolean } | null;
 export type FirstDays = { proof: string; parts: { when: string; goal: string; steps: { do: string; from: { from: string; note: string; quote: string | null } | null }[] }[]; ask: string[]; from_interviews: boolean };
 /** From a signed offer to the first 90 days. `now`: the job they leave. `gap`: days between the last day and the start. */
 export type Settling = {
-  /** What has to be settled before they resign. */ wait: string; /** Where they need a visa for this job, in their own words. */ visa: string | null; probation_ends: string | null;
+  /** They stay where they work: with it come only `company` and `looking`. */ keeps?: boolean; /** What has to be settled before they resign. */ wait: string; /** Where they need a visa for this job, in their own words. */ visa: string | null; probation_ends: string | null;
   company: string; looking: boolean; now: { company: string; role: string } | null; country: string; stage: "resign" | "notice" | "start"; start_on: string | null; notice_days: number | null; last_day: string | null; resign_by: string | null; gap: number | null; resigned_on: string | null;
   done: string[]; letters: { id: string; to: string; name: string; subject: string | null; note: string; body: string }[]; papers: { id: string; when: "old" | "before" | "new"; what: string; why: string; link: RuleLink }[]; careful: { what: string; link: RuleLink }[]; checked: string | null; interviews: number; plan: FirstDays | null;
 };

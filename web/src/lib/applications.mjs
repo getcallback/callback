@@ -84,12 +84,15 @@ export function addressFor({ to }, replies, people) {
 const MAIL_ONLY = /^(?:gmail|googlemail|outlook|hotmail|live|yahoo|icloud|proton|protonmail|greenhouse|greenhouse-mail|ashbyhq|lever|hire|workablemail|smartrecruiters|calendly|linkedin|myworkday|bamboohr|zoho|zohorecruit|freshteam|keka|darwinbox|icims|jobvite|teamtailor|teamtailor-mail|recruitee|breezy|personio|successfactors|taleo|oraclecloud|eightfold|rippling|hackerrank|hackerearth|codesignal|codility|goodtime|indeed|naukri|instahyre|wellfound)$/;
 /** The company and the job a message names, for the user to check. Empty when I cannot tell. @param {string} text */
 export function namedIn(text) {
-  const title = text.match(/\b(?:role|position|job|post) of (?:an? |the )?([A-Z][\w/&+()' -]{3,70}?)(?= at | with | in |[.,;:!?\n]|$)/)?.[1] ?? text.match(/\b(?:the|our|an?) ([A-Z][\w/&+(),' -]{3,70}?) (?:role|position|opening|opportunity)\b/)?.[1] ?? "";
+  const title = text.match(/\b(?:(?:role|position|job|post) of|title(?: of)?) (?:an? |the )?([A-Z][\w/&+()' -]{3,70}?)(?= at | with | in |[.,;:!?\n]|$)/)?.[1] ?? text.match(/\b(?:the|our|an?) ([A-Z][\w/&+(),' -]{3,70}?) (?:role|position|opening|opportunity)\b/)?.[1] ?? "";
   const host = addressIn(text.match(/^from:.*$/im)?.[0])?.split("@")[1].split(".") ?? [];
   const site = host.at(host.length > 2 && /^(?:com?|net|org|ac|gov)$/i.test(host.at(-2) ?? "") ? -3 : -2) ?? "";
   const company = text.match(/\b(?:at|with|from) ([A-Z][\w&'-]*(?: [A-Z][\w&'-]*){0,3})(?=[.,;:!?\n]| (?:and|as|for|is|has|on|we)\b)/)?.[1] ?? (site && !MAIL_ONLY.test(site) ? site[0].toUpperCase() + site.slice(1) : "");
   return { company: company.trim(), title: title.trim() };
 }
+
+/** What they chose, once the search rests: a new company, or to stay where they work (`keeps`). @param {{ company: string, keeps?: boolean }} job */
+export const chosen = ({ company, keeps = false }) => (keeps ? `You are staying at ${company}` : `You signed with ${company}`);
 
 /** "What ? wrote" as "What the company wrote": "?" stands for an employer that the post does not name. @param {string} text */
 export const unnamed = (text) => text.replace(/^\?(?=[ '’])/, "The company").replace(/ \?(?=[ .,?'’”]|$)/g, " the company");
@@ -145,7 +148,7 @@ function written(kit, unanswered) {
 export function beforeApplying({ application, kit, ready, step = null, weighing = false, asks = false, away = null, failed = null, final = false }) {
   const { company, score, late, late_why: lateWhy, after, found, doubt, check, question, asked, unanswered } = application;
   const untrue = kit?.cv?.untrue ?? [];
-  if (application.signed_with && step === null) return { title: `You signed with ${application.signed_with}.`, why: `So there is nothing to do here.${kit?.cv || kit?.letter ? " What I wrote stays, if you ever want it." : ""}`, act: "none" };
+  if (application.signed_with && step === null) return { title: `${chosen({ company: application.signed_with, keeps: application.staying })}.`, why: `So there is nothing to do here.${kit?.cv || kit?.letter ? " What I wrote stays, if you ever want it." : ""}`, act: "none" };
   if (!ready) {
     if (step !== null) return { title: untrue.length ? `I am writing your CV for ${company} again.` : `I am getting ${company} ready.`, why: `${step ? `${step}.` : "I start in a moment."} You can leave this page.`, act: "none" };
     if (away) return { title: `${company} waits for Claude.`, why: `${away} I start on this by myself once it is back.`, act: "none" };
@@ -199,7 +202,7 @@ const GROUPS = [
   { id: "doubt", title: "One question first", about: "I would not send these yet." },
   { id: "behind", title: "Waiting for another one first", about: "A company gets one application at a time, the best one first." },
   { id: "looked", title: "Not ready yet", about: "Open one to get it ready now." },
-  { id: "unsent", title: "Nothing left to do", about: "You signed, so these can rest.", folded: true },
+  { id: "unsent", title: "Nothing left to do", about: "You have decided, so these can rest.", folded: true },
   { id: "weak", title: "Studied, and I would skip", folded: true },
   { id: "silent", title: "No answer", about: "If one of them writes, paste it and it comes back.", folded: true },
   { id: "closed", title: "Closed", folded: true },
@@ -219,7 +222,8 @@ function groupOf(entry) {
 }
 
 /** Every application in its group, in the order they came. A group with nothing in it is left out. @param {Application[]} applications */
-export const grouped = (applications) => GROUPS.map((group) => ({ ...group, items: applications.filter((entry) => groupOf(entry) === group.id) })).filter(({ items }) => items.length);
+export const grouped = (applications) => GROUPS.map((group) => ({ ...group, items: applications.filter((entry) => groupOf(entry) === group.id) })).filter(({ items }) => items.length)
+  .map((group) => (group.id === "signed" && group.items.every(({ keeps }) => keeps) ? { ...group, title: "Where you stay" } : group));
 
 /**
  * One row: what they do next, only when it is their turn, then the one fact that matters for it. `careful`: a day that runs out, or a clash.

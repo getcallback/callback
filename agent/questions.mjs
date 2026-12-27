@@ -533,7 +533,7 @@ const KINDS = {
     from({ applications, root }) {
       const today = localToday();
       const waits = (a) => a.owes || a.wrote || (a.due && FIRST.test(a.message.purpose)) || a.sent.some(({ date }) => date === today);
-      return openOffers(applications).slice(0, 1).flatMap((offer) => {
+      return openOffers(applications).filter((a) => !a.keeps).slice(0, 1).flatMap((offer) => {
         const open = applications.filter((a) => /^(applied|responded|assessment|interview)$/i.test(a.status) && a.company !== offer.company && !a.scam && !a.message?.stop && loadKit(a.n, root)?.sooner?.offer !== offer.n);
         const talking = open.filter((a) => !/^applied$/i.test(a.status));
         const everyone = open.map((a) => ({ n: a.n, company: a.company, later: Boolean(waits(a)) }));
@@ -569,10 +569,10 @@ const KINDS = {
     weight: 70,
     from({ applications, root }) {
       const signed = signedFor(applications, root);
-      const open = signed ? applications.filter((a) => /^(responded|assessment|interview|offer)$/i.test(a.status) && !loadKit(a.n, root)?.out_since) : [];
+      const open = signed ? applications.filter((a) => /^(responded|assessment|interview|offer)$/i.test(a.status) && !a.keeps && !loadKit(a.n, root)?.out_since) : [];
       return open.length ? [{
-        id: `others:${signed.n}`, now: true, by: null, company: signed.company, href: '/applications', what: `Shall I write to ${few(open.map((a) => a.company), 3)} that you took another job?`,
-        why: 'They still expect you, and after a kind note you can write to them again one day. If a signature, a background check or a visa is still open, wait for that first.', choices: [yes('Yes, write it for me to send', { best: true }), no('No, I will tell them')],
+        id: `others:${signed.n}`, now: true, by: null, company: signed.company, href: '/applications', what: `Shall I write to ${few(open.map((a) => a.company), 3)} that you ${signed.keeps ? 'are staying where you are' : 'took another job'}?`,
+        why: `They still expect you, and after a kind note you can write to them again one day. ${signed.keeps ? `Wait until what you agreed with ${signed.company} is in writing.` : 'If a signature, a background check or a visa is still open, wait for that first.'}`, choices: [yes('Yes, write it for me to send', { best: true }), no('No, I will tell them')],
         otherwise: 'I write nothing, and they go on expecting you.', done: { yes: 'It is on Today once it is written. You send it.', no: 'I leave it to you.' }, to: { all: open.map(({ n, company }) => ({ n, company })) },
       }] : [];
     },

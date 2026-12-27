@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { offerRows } from '../web/src/lib/offers.mjs';
+import { FIRST_DAY, offerRows } from '../web/src/lib/offers.mjs';
 import { loadApplications, openOffers } from './applications.mjs';
 import { askClaude } from './claude.mjs';
 import { bannedPhrase, inventedNumber, inventedPay, plainPauses, problems, sentences, standsIn } from './grounding.mjs';
@@ -16,19 +16,23 @@ import { addWork } from './work.mjs';
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'weigh.md');
 const FILE = path.join('data', 'offers-weighed.json');
 const WANTS = ['Your Target Roles', 'Your Natural Level & Company-Stage Calibration', 'Your Exit Narrative', 'Your Comp Targets', 'Dealbreakers (hard no)', 'Your Location Policy'];
-const NOT_MINE_TO_SAY = ['safe to sign', 'risky', 'red flag', 'enforceable', 'you must', 'you should sign', 'no-brainer', 'market rate'];
+const NOT_MINE_TO_SAY = ['most people', 'safe to sign', 'risky', 'red flag', 'enforceable', 'you must', 'you should sign', 'no-brainer', 'market rate'];
 const text = { type: 'string' };
 
-/** What the table shows of each offer, what else it says, and what I made of the job. The day to answer by is a date here, because "in 3 days" is another text tomorrow. */
+/** The first day an offer names, and whether their notice is over by then. Without a notice I know, only the day. */
+const startOf = ({ start_on: on, leaving }) => on && `${FIRST_DAY}: ${on}.${leaving ? ` Their notice where they work now ${leaving.short_by ? 'is not over by then' : 'can be over before it'}.` : ''}`;
+
+/** What the table shows of each offer, what else it says, and what I made of the job. The days are dates here, because "in 3 days" and "if you resign today" are another text tomorrow. */
 function toWeigh(applications, root) {
   const offers = openOffers(applications).filter((entry) => entry.offer);
   if (offers.length < 2 || applications.some(({ status }) => /^hired$/i.test(status))) return null;
-  const rows = offerRows(offers).filter(({ name }) => name !== 'Answer by');
+  const rows = offerRows(offers).filter(({ name }) => name !== 'Answer by' && name !== FIRST_DAY);
   const told = offers.map((entry, i) => {
     const { offer, evaluation, signs } = loadKit(entry.n, root) ?? {};
     const name = offers.some((other) => other !== entry && other.company === entry.company) ? `${entry.company}, ${entry.title}` : entry.company;
     return { name, n: entry.n, company: entry.company, says: [
       `The job: ${entry.title}`, ...rows.map((row) => `${row.name}: ${[row.cells[i].main, ...row.cells[i].notes].join('. ')}`), entry.answer_by && `Answer by: ${entry.answer_by}`,
+      entry.keeps ? 'They work here now, and this is what it offers so that they stay.' : startOf(entry.offer.figures),
       ...(offer?.clauses ?? []).map(({ about, says }) => `${about}: ${says}`), ...(offer?.promised ?? []).filter(({ state }) => state !== 'in the offer').map(({ promise, note }) => `Promised and not settled: ${promise}. ${note}`),
       signs?.signs.length && `What happened in their interviews there: ${signs.signs.map(({ what }) => what).join(' ')}`,
       evaluation?.verdict && `What I made of the job before: ${evaluation.verdict}`,

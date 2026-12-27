@@ -13,12 +13,12 @@ import { statusName } from "@/lib/statuses.mjs";
 import { useDraft } from "@/lib/use-draft";
 import { Band, callWords, clock, onDay, send } from "./band";
 
-function headline({ kind, scam, interview, test }: Reply, company: string) {
+function headline({ kind, scam, interview, test }: Reply, company: string, keeps: boolean) {
   if (scam) return `A message from ${company} reads like a job scam.`;
   const meet = interview?.off ? "took your interview off" : (interview || kind === "interview") && `wants to meet you${interview?.on ? ` ${onDay(interview.on)}${interview.at ? ` at ${clock(interview.at)}` : ""}` : ""}`;
   const task = (test || kind === "test") && `sent you a test${test?.on ? `, due ${onDay(test.on)}` : ""}`;
   if (meet || task) return `${company} ${[meet, task].filter(Boolean).join(", and ")}.`;
-  return { offer: `${company} wants to hire you.`, rejection: `${company} said no.`, question: `${company} needs something from you.`, receipt: `${company} has your application.`, other: `Nothing changes with ${company} for now.` }[kind as "offer"];
+  return { offer: `${company} wants to ${keeps ? "keep" : "hire"} you.`, rejection: `${company} said no.`, question: `${company} needs something from you.`, receipt: `${company} has your application.`, other: `Nothing changes with ${company} for now.` }[kind as "offer"];
 }
 
 /** What is known about a call: who, how long, where and what to have ready. */
@@ -82,7 +82,7 @@ const Times = ({ times, disabled, onPick }: { times: NonNullable<Application["ti
 );
 
 /** What they wrote, read and waiting for one press. */
-export function ReplyCard({ n, company, reply, clash, times, status, onStatus, onKept, onDone }: { n: string; company: string; reply: Reply; clash: Application["clash"]; times: Application["times"]; status: string; onStatus: (next: string) => Promise<boolean>; /** Saved, and it can be taken back. */ onKept: (moved: boolean) => void; onDone: () => void }) {
+export function ReplyCard({ n, company, keeps, reply, clash, times, status, onStatus, onKept, onDone }: { n: string; company: string; /** They work there now. */ keeps: boolean; reply: Reply; clash: Application["clash"]; times: Application["times"]; status: string; onStatus: (next: string) => Promise<boolean>; /** Saved, and it can be taken back. */ onKept: (moved: boolean) => void; onDone: () => void }) {
   const set = reply.interview ?? reply.test;
   const [[date, time], setWhen] = useState([set?.on ?? "", set?.at ?? ""]);
   const [changing, setChanging] = useState(false);
@@ -130,7 +130,7 @@ export function ReplyCard({ n, company, reply, clash, times, status, onStatus, o
     </Band>
   );
   return (
-    <Band title={headline(reply, company)} why={reply.meaning}>
+    <Band title={headline(reply, company, keeps)} why={reply.meaning}>
       {reply.interview && <Meeting interview={reply.interview} />}
       {times && <Times times={times} disabled={saving} onPick={(picked) => keep({ picked })} />}
       {reply.asks.length > 0 && <div className="max-w-reading"><h3 className="text-sm font-semibold">They ask you to</h3><ul className="mt-1 list-disc space-y-1 pl-5 text-sm marker:text-quiet">{reply.asks.map((ask) => <li key={ask}>{ask}</li>)}</ul></div>}

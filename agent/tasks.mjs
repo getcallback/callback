@@ -108,7 +108,7 @@ async function study(id, step, { again = false } = {}) {
 async function tracked(n) {
   const row = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
   if (!row) throw final('This application is no longer in your list.');
-  return { job_id: row.job_id, url: row.url, company: row.company, title: row.title, ...loadKit(n), applied: ['ready', 'looked'].includes(row.stage) ? null : row.applied, gone: row.sent.length, offered: row.stage === 'offer', clash: row.clash, answer_by: row.answer_by, in_hand: row.in_hand, asks: payToAsk(loadKit(n), row.row) };
+  return { job_id: row.job_id, url: row.url, company: row.company, title: row.title, ...loadKit(n), applied: ['ready', 'looked'].includes(row.stage) ? null : row.applied, gone: row.sent.length, offered: row.stage === 'offer', clash: row.clash, answer_by: row.answer_by, in_hand: row.in_hand, staying: row.staying, asks: payToAsk(loadKit(n), row.row) };
 }
 
 /** `mine`: the change is my own idea, not theirs. */
@@ -352,7 +352,7 @@ const WORK = {
       saveKit(n, ({ offer_halves: kept }) => ({ offer_halves: { ...(kept?.of === of && kept), of, [half]: made } }));
       return made;
     };
-    const halves = await Promise.allSettled([once('read', () => readOffer({ company: kit.company, title: kit.title, stated: kit.evaluation?.pay?.stated, place: loadJobs().find(({ ids }) => ids.includes(kit.job_id))?.place, asks: kit.asks, proof: backing(kit), wrote: wroteBefore(kit, input.offer), ...input })), once('package', () => readPackage({ company: kit.company, title: kit.title, offer: input.offer }))]);
+    const halves = await Promise.allSettled([once('read', () => readOffer({ company: kit.company, title: kit.title, stated: kit.evaluation?.pay?.stated, place: loadJobs().find(({ ids }) => ids.includes(kit.job_id))?.place, asks: kit.asks, proof: backing(kit), wrote: wroteBefore(kit, input.offer), keeps: kit.keeps, ...input })), once('package', () => readPackage({ company: kit.company, title: kit.title, offer: input.offer }))]);
     const failed = halves.flatMap(({ reason }) => reason ?? []);
     if (failed.length) throw failed.find(claudeIsAway) ?? failed[0];
     const [read, parts] = halves.map(({ value }) => value);

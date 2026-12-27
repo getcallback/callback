@@ -11,7 +11,7 @@ const { makeDemo } = await import('../../agent/demo.mjs');
 const { emailText } = await import('../../agent/email.mjs');
 const { applicationsNow, loadApplications } = await import('../../agent/applications.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
-const { answerReply, checkReply, dayClash, dropReply, interviewCalendar, keepReply, markScam, momentOf, readReply, undoReply, whoWrote, writtenOn } = await import('../../agent/reply.mjs');
+const { answerReply, checkReply, dayClash, dropReply, interviewCalendar, fromWhereTheyWork, keepReply, markScam, momentOf, readReply, undoReply, whoWrote, writtenOn } = await import('../../agent/reply.mjs');
 const { writeMessage } = await import('../../agent/message.mjs');
 const { run } = await import('../../agent/evaluate.mjs');
 const { today } = await import('../../agent/today.mjs');
@@ -127,6 +127,13 @@ test('a weekday that does not match its date is pointed out', () => {
 test('a test with a day and no time is due at the end of that day', () => {
   const due = momentOf({ date: '2027-01-08', time: null, zone: null }, 'Asia/Kolkata', true);
   assert.deepEqual([due.on, due.at, due.starts], ['2027-01-08', null, '2027-01-08T18:29:00.000Z']);
+});
+
+test('a message from where they work now is known by its address or its last lines, and not by a stranger who names it', () => {
+  const now = { company: 'Kitebird Labs', title: 'Senior AI Engineer' };
+  assert.deepEqual(fromWhereTheyWork('Hi Tara,\n\nWe would like you to stay, with a raise from 1 February.\n\nBest,\nSunil, Kitebird Labs', root), now);
+  assert.deepEqual(fromWhereTheyWork('From: Sunil <sunil@kitebirdlabs.example>\n\nCan we talk about your pay?', root), now);
+  assert.equal(fromWhereTheyWork('Hi Tara,\n\nI liked what you built at Kitebird Labs, and we are looking for somebody who has done it before.\n\nBest,\nFarah', root), null);
 });
 
 test('a message finds its application by the company it names', () => {
