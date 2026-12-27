@@ -190,7 +190,7 @@ test('after they applied there is one person to write to, and the next one once 
   row('Applied'); found(null);
   assert.deepEqual(on('2026-01-03'), { name: 'Imran Vale', title: 'Head of Search', written: true, after: false });
   const { next } = today({ jobs: [], applications: loadApplications(root, { today: '2026-01-03' }) });
-  assert.deepEqual([next.title, next.button, next.href], ['Write to Imran Vale at Quillstack.', 'Read it and send it', '/applications/1#follow-up']);
+  assert.deepEqual([next.title, next.button, next.href], ['Write to Imran Vale at Quillstack.', 'Read your message and send it', '/applications/1#follow-up']);
   assert.deepEqual([Boolean(on('2026-01-05')), on('2026-01-06')], [true, null], 'said for a few days, then left alone');
   found('2026-01-03');
   assert.equal(on('2026-01-05'), null, 'one at a time');
