@@ -192,10 +192,18 @@ export const saysClosed = (url, bodyText) => isClosureEvidence(classifyLiveness(
 
 const MOVED = 'Its link now opens another page of theirs, so it has closed or moved';
 const TOO_SHORT = 60;
-/** How much of a title's own words a page repeats, from 0 to 1. */
-const repeats = (title, text) => { const words = titleTokens(title).filter((word) => word.length > 2); return words.length ? words.filter((word) => text.toLowerCase().includes(word)).length / words.length : 1; };
+// Japanese, Chinese and Thai put no spaces between words, so the platform's own word lists count them.
+const WORDS = new Intl.Segmenter(undefined, { granularity: 'word' });
+const wordsOf = (text) => [...WORDS.segment(text)].filter(({ isWordLike }) => isWordLike).map(({ segment }) => segment);
+const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+/** How much of a title's own words a page repeats, from 0 to 1. Both are read without accents, as `titleTokens` does. */
+const repeats = (title, text) => {
+  const words = (NO_SPACES.test(title) ? wordsOf(title).flatMap(titleTokens) : titleTokens(title)).filter((word) => word.length > (NO_SPACES.test(word) ? 1 : 2));
+  const page = text.normalize('NFKD').replace(/\p{Mn}/gu, '').toLowerCase();
+  return words.length ? words.filter((word) => page.includes(word)).length / words.length : 1;
+};
 /** A page that never mentions the job, or has only its title and a button, describes no job: a form, a cookie notice, a list. */
-export const describes = (text, title) => text.split(/\s+/).length >= TOO_SHORT && repeats(title, text) >= 0.25;
+export const describes = (text, title) => wordsOf(text).length >= TOO_SHORT && repeats(title, text) >= 0.25;
 
 /** Whether a link to one job ended on another page: the list above it, or one that has lost the job's number and title. */
 export function leftFor(from, to, text, title) {

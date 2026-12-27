@@ -196,6 +196,22 @@ test('a page that lost the job is closed, and one that never mentions it describ
   assert.equal(describes(`Data Scientist\n${words}`, 'Lead Data Scientist'), true);
   assert.equal(describes(`All open roles. First name. Email. ${words}`, 'AI Analyst'), false);
   assert.equal(describes('Data Scientist, Pune. Apply now', 'Data Scientist'), false);
+  assert.equal(describes(`Développeur logiciel\n${words}`, 'Développeur logiciel'), true);
+});
+
+test('a post in a language without spaces is a post, and a cookie notice in it is none', () => {
+  const japanese = '機械学習エンジニア\n株式会社サンプル地図は、地図データを扱うソフトウェアを開発しています。あなたは推薦モデルの設計、学習、評価、本番運用までを担当します。Python を使った開発経験が三年以上必要です。勤務地は東京都渋谷区、週三日出社です。応募資格は、機械学習モデルを本番環境で運用した経験と、日本語での会話力です。選考は書類、技術面接、最終面接の順に進みます。';
+  const thai = 'วิศวกรซอฟต์แวร์\nบริษัทตัวอย่างแผนที่พัฒนาซอฟต์แวร์สำหรับข้อมูลแผนที่ คุณจะออกแบบและพัฒนาระบบค้นหา ดูแลระบบที่ใช้งานจริง และทำงานร่วมกับทีมขนาดเล็กในกรุงเทพ ผู้สมัครต้องมีประสบการณ์เขียนโปรแกรมอย่างน้อยสามปี เข้าใจฐานข้อมูล และสื่อสารภาษาไทยได้ดี เราสัมภาษณ์สองรอบ รอบแรกคุยกับทีม และรอบที่สองทำโจทย์ร่วมกัน';
+  const chinese = '机器学习工程师\n示例地图公司开发处理地图数据的软件。你将负责推荐模型的设计、训练、评估和上线运行。要求三年以上开发经验，熟悉数据库，并有在生产环境中运行机器学习模型的经验。工作地点在上海，每周三天到办公室。面试包括简历筛选、技术面试和最终面试，通过后我们会在一周内给你答复。';
+  const jobs = [['機械学習エンジニア', japanese], ['วิศวกรซอฟต์แวร์', thai], ['机器学习工程师', chinese]];
+  for (const [title, post] of jobs) assert.equal(describes(post, title), true, title);
+  const cookies = [
+    '当サイトでは、利便性の向上とアクセス解析のためにクッキーを使用しています。「同意する」をクリックすると、すべてのクッキーの使用に同意したことになります。設定はいつでも変更できます。詳しくはプライバシーポリシーをご覧ください。',
+    'เว็บไซต์นี้ใช้คุกกี้เพื่อพัฒนาประสบการณ์การใช้งานของคุณ คุณสามารถศึกษารายละเอียดได้ที่นโยบายความเป็นส่วนตัว และเปลี่ยนการตั้งค่าได้ทุกเมื่อ ยอมรับทั้งหมด ตั้งค่าคุกกี้',
+    '本网站使用 Cookie 来改善您的浏览体验并分析访问量。点击“接受”即表示您同意我们使用所有 Cookie。您可以随时更改设置。详情请参阅我们的隐私政策。',
+  ];
+  for (const [i, notice] of cookies.entries()) for (const text of [notice, notice.repeat(4)]) assert.equal(describes(text, jobs[i][0]), false, text);
+  for (const [title, post] of jobs) assert.equal(describes(post.slice(0, 40), title), false, 'a title and a button are too short in any language');
 });
 
 test("the day a post was put up comes from the employer's own hiring system", async () => {
