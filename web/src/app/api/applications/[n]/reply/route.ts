@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { agent } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
-import { isRealISODate } from "@/lib/followups";
+import { isDay } from "@/lib/you/start.mjs";
 import { readJsonObject } from "@/lib/json-body";
 
 export const runtime = "nodejs";
@@ -15,7 +15,7 @@ export async function POST(req: Request, { params }: Params) {
   const { n } = await params;
   const body = await readJsonObject<{ at?: unknown; date?: unknown; time?: unknown; none?: unknown; undo?: unknown }>(req);
   const { date, time } = { date: body?.date || null, time: body?.time || null };
-  if (!/^\d{1,6}$/.test(n) || typeof body?.at !== "string" || (date !== null && (typeof date !== "string" || !isRealISODate(date))) || (time !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(time)))) return NextResponse.json({ error: "Give a real day and time." }, { status: 400 });
+  if (!/^\d{1,6}$/.test(n) || typeof body?.at !== "string" || (date !== null && (typeof date !== "string" || !isDay(date))) || (time !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(time)))) return NextResponse.json({ error: "Give a real day and time." }, { status: 400 });
   try {
     const { keepReply, undoReply } = await agent<ReplyModule>("reply");
     await (body.undo === true ? undoReply(n, body.at, callbackRoot()) : keepReply(n, body.at, { date: date as string | null, time: time as string | null, none: body.none === true }, callbackRoot()));

@@ -1,36 +1,12 @@
 /**
- * jd-extract.mjs — plain text out of an uploaded job description file.
+ * The words of a PDF or a Word file. Nothing here writes a file, and nothing in the document is run.
  *
- * Add job → Paste text → Choose file reads a posting that arrived as a file: a
- * recruiter's PDF, a DOCX from a referral, a .md or .txt someone saved. The
- * text it returns goes into the Paste text box for the user to check, and from
- * there through the same capture as pasted text. Nothing here writes a file,
- * and nothing in the document is run.
+ *   .pdf   pdf.js, in a Node process of its own (web/scripts/jd-pdf-text.mjs) with a small heap: it
+ *          parses on the thread that calls it, so only another process can be stopped in the middle.
+ *   .docx  A reader for the entries of the ZIP that hold the text, inflated no further than a limit. No
+ *          other entry is opened and none is written to disk, so its paths, links and macros do nothing.
  *
- *   .pdf        pdf.js, the reader the CV upload already uses (pdf-text.mjs),
- *               so there is no external tool to be missing. It runs in a child
- *               Node process (web/scripts/jd-pdf-text.mjs) with a capped heap,
- *               killed past a time limit: pdf.js parses on the thread that
- *               calls it, so only a separate process can be stopped mid-parse.
- *               Page count and text length are capped too.
- *   .docx       A central-directory ZIP reader for the entries that hold the
- *               text, word/document.xml and the headers of its pages, and a
- *               WordprocessingML text reader.
- *               Node's zlib inflates it, with the output capped before and
- *               while it is inflated. Nothing else in the archive is opened,
- *               and no entry is ever written to disk, so entry paths, links
- *               and macros are never acted on.
- *   .md / .txt  Strict UTF-8, refused when it decodes to binary.
- *
- * Everything else is refused by jd-upload.mjs before it gets here.
- *
- * Adapted from the reader in an earlier change by Eli Robinson. The review findings fixed
- * here: numeric entities outside Unicode threw a RangeError; a deflate bomb
- * inflated without a limit; XML was decoded before its size was checked; PDF
- * extraction needed pdftotext on PATH; and the entry point could throw.
- *
- * Server-only: node:zlib and node:child_process. Plain .mjs so `node --test`
- * drives it directly.
+ * Only for the server: node:zlib and node:child_process.
  */
 
 import { execFile } from "node:child_process";
@@ -39,7 +15,6 @@ import path from "node:path";
 import { crc32, inflateRawSync } from "node:zlib";
 import { resolveCodeRoot } from "./core/code-root.mjs";
 import { extractPdfText } from "./pdf-text.mjs";
-import { jdUploadError, jdUploadFormat } from "./jd-upload.mjs";
 
 /** The longest post I keep, in characters: MAX_PASTED_JD_CHARS in capture-jd.mjs. */
 export const MAX_JD_CHARS = 200_000;
@@ -122,8 +97,7 @@ export function readZipEntry(bytes, wanted, { maxBytes = MAX_DOCX_XML_BYTES } = 
   // The EOCD is last, but a trailing comment can push it up to 64 KiB back,
   // and the comment can hold the same four signature bytes. A candidate is
   // taken only when its directory's layout holds (directoryFits). Failing
-  // that, the last candidate is kept, so a damaged archive gets the same
-  // answer as before.
+  // that, the last candidate is kept, and the archive is called damaged.
   let eocd = -1;
   for (let i = buf.length - 22, floor = Math.max(0, buf.length - 22 - 0xffff); i >= floor; i--) {
     if (buf.readUInt32LE(i) !== EOCD_SIG || i + 22 + buf.readUInt16LE(i + 20) > buf.length) continue;
@@ -564,40 +538,7 @@ function readPdfAnswer(stdout) {
   return fail(JD_PDF.messages.invalid);
 }
 
-/* ── Markdown and plain text ──────────────────────────────────────────────── */
-
-// C0 controls other than tab, newline, form feed and carriage return, and DEL.
-// A few are stripped (stray bytes from an editor); more than that is binary.
-const CONTROL = /[\u0001-\u0008\u000b\u000e-\u001f\u007f]/g;
-
-/** The most a Markdown or text file may hold: four bytes for each character. */
-export const MAX_TEXT_FILE_BYTES = MAX_JD_CHARS * 4;
-const TEXT_FILE_TOO_LARGE = `That text file is larger than ${MAX_TEXT_FILE_BYTES / 1000} KB, more than this reader takes for one job description. ${PASTE}`;
-
-/**
- * @param {Uint8Array} bytes
- * @returns {Extracted}
- */
-export function extractText(bytes) {
-  // Each character is at most four UTF-8 bytes, so a file this large holds
-  // more characters than the cap even before tidying. It is refused before it
-  // is decoded, with a message that names this limit: tidying might have
-  // shortened it, so "too long to store" would not be known to be true.
-  if (bytes.length > MAX_TEXT_FILE_BYTES) return fail(TEXT_FILE_TOO_LARGE);
-  let text;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return fail(`That file is not UTF-8 text. Save it as UTF-8, or ${PASTE.toLowerCase()}`);
-  }
-  const binary = `That file looks like binary data, not text. ${PASTE}`;
-  if (text.includes("\0")) return fail(binary);
-  const stripped = text.replace(CONTROL, "");
-  if (text.length - stripped.length > Math.max(8, text.length / 100)) return fail(binary);
-  return finish(stripped, `That file is empty. ${PASTE}`);
-}
-
-/* ── entry point ──────────────────────────────────────────────────────────── */
+/* ── Tidying ──────────────────────────────────────────────────────────────── */
 
 /**
  * Line endings, page breaks, stray controls, trailing spaces and runs of blank
@@ -627,28 +568,4 @@ function finish(raw, emptyMessage) {
   if (!text) return fail(emptyMessage);
   if (text.length > MAX_JD_CHARS) return fail(TOO_LONG);
   return { ok: true, text };
-}
-
-/**
- * Plain text out of an uploaded file, dispatched on its extension after
- * jd-upload.mjs's checks (type, empty, size). Never throws: any fault in a
- * reader fed these bytes becomes a refusal that says how to go on.
- *
- * @param {Uint8Array} bytes
- * @param {string} filename
- * @param {{ pdf?: { timeoutMs?: number, script?: string } }} [options]  Test seam.
- * @returns {Promise<Extracted>}
- */
-export async function extractJdFile(bytes, filename, { pdf } = {}) {
-  try {
-    if (!(bytes instanceof Uint8Array)) return fail(`That file could not be read. ${PASTE}`);
-    const refused = jdUploadError({ name: filename, size: bytes.length });
-    if (refused) return fail(refused);
-    const format = jdUploadFormat(filename);
-    if (format === "pdf") return await extractPdf(bytes, pdf);
-    if (format === "docx") return extractDocx(bytes);
-    return extractText(bytes);
-  } catch {
-    return fail(`That file could not be read. ${PASTE}`);
-  }
 }

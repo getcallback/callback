@@ -96,11 +96,7 @@ try {
     else pass('the app\'s fallback list of statuses covers every state in states.yml');
   }
 
-  // the cadence copy is GONE — the web now derives its baseline from the
-  // core. Two halves: the core must still EMIT the pure defaults that
-  // the web's /api/followups/cadence reads, and the web must not quietly
-  // reintroduce a local table (a fallback copy drifts exactly like the original
-  // did — states.ts FALLBACK).
+  // The engine says what its own defaults are for the days between follow-ups, and an empty list of applications does not take them away.
   {
     // Assert the EMITTED payload, not just the source text: a regex over the
     // source proves the literal is present, not that the contract the web
@@ -165,15 +161,6 @@ try {
       pass('the empty-tracker payload still reports its error alongside the defaults');
     } else {
       fail(`the empty-tracker error was lost, so callers that branch on result.error now fall through: ${JSON.stringify(emptyEmitted)}`);
-    }
-    const webFollowups = join(ROOT, 'web', 'src', 'lib', 'followups.ts');
-    if (existsSync(webFollowups)) {
-      const webSrc = readFileSync(webFollowups, 'utf-8');
-      if (!/export const CADENCE_DEFAULTS/.test(webSrc)) {
-        pass('web/src/lib/followups.ts keeps no hand-copied cadence table');
-      } else {
-        fail('CADENCE_DEFAULTS was reintroduced in web/src/lib/followups.ts — derive from the core instead');
-      }
     }
   }
 

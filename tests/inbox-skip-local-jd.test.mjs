@@ -8,7 +8,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { applyInboxSkip, inboxRowTarget, setInboxSkip } from '../web/src/lib/core/inbox-skip.mjs';
-import { withPipelineLock } from '../engine/pipeline-lock.mjs';
 
 const REF = 'local:jds/2026-11-20_acme_platform-engineer_0123456789abcdef.md';
 const OTHER = 'local:jds/2026-11-20_acme_platform-engineer_fedcba9876543210.md';
@@ -71,7 +70,7 @@ test('setInboxSkip writes the reference row under the pipeline lock', async (t) 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'pipeline.md');
   writeFileSync(file, FIXTURE);
-  const result = await setInboxSkip(file, REF, true, withPipelineLock);
+  const result = await setInboxSkip(file, REF, true);
   assert.equal(result.ok, true);
   assert.match(readFileSync(file, 'utf-8'), new RegExp(`^- \\[x\\] ${REF.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\| Acme \\| Platform Engineer$`, 'm'));
 });

@@ -4,9 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { rootFile } from "./code-root.mjs";
 
-// THE one place every user-layer write goes through. The core's #1 historical
-// pain was data-loss; these guards make a web write
-// crash-safe + non-clobbering by construction:
+// Every write to a file of the person goes through here, so that none of them can lose it:
 //   - atomic: write a UNIQUE temp file (pid + uuid → no concurrent-write race on
 //     a single long-lived Next pid) in the SAME dir, then rename (atomic on POSIX),
 //     so a kill mid-write can never truncate the real file. The words are on the
@@ -71,10 +69,7 @@ const rename = (from: string, to: string): void => fromEngine("engine/lib/rename
 export function atomicWrite(file: string, content: string): void {
   const target = resolveUserFileWriteTarget(file);
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  // Same shape as the core's writeFileAtomic (tracker-utils.mjs): dot-prefixed,
-  // in the destination's own directory, `.tmp` suffixed. It used to be
-  // `${file}.tmp-${pid}-${uuid}`, a SECOND shape that .gitignore's atomic-write
-  // rule then had to cover separately — and did not.
+  // The shape of the engine's writeFileAtomic (tracker-utils.mjs), so that one rule in .gitignore covers both.
   const tmp = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.${Date.now()}.${randomUUID()}.tmp`);
   try {
     const mode = fs.statSync(/* turbopackIgnore: true */ target, { throwIfNoEntry: false })?.mode;

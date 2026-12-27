@@ -3,8 +3,8 @@ import { NextResponse } from "next/server";
 import { findCompany, readDesk } from "@/app/api/companies/load";
 import { agent, kits, questions, readApplications, readJobs, readPost, work } from "@/lib/agent/server";
 import type { AgentJob } from "@/lib/agent/types";
-import { callbackRoot, rootScript } from "@/lib/callback";
-import { setInboxSkip } from "@/lib/inbox-skip.mjs";
+import { callbackRoot } from "@/lib/callback";
+import { setInboxSkip } from "@/lib/core/inbox-skip.mjs";
 import { readJsonObject } from "@/lib/json-body";
 import { typeset } from "@/lib/typeset.mjs";
 import { network } from "@/lib/you/server";
@@ -66,6 +66,6 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     await (passed ? setStatus(root, "--report", job.tracked.report, "SKIP") : bringBack(root, job.tracked.report));
     return NextResponse.json({ ok: true });
   }
-  const { ok } = await setInboxSkip(path.join(root, "data", "pipeline.md"), job.listing, passed, { lockModule: rootScript("engine/pipeline-lock") });
+  const { ok } = await setInboxSkip(path.join(root, "data", "pipeline.md"), job.listing, passed);
   return ok ? NextResponse.json({ ok }) : NextResponse.json({ error: "That did not save. Try again." }, { status: 409 });
 }

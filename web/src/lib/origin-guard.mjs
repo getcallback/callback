@@ -108,10 +108,8 @@ export function isLoopbackHost(host) {
  * An origin in the one spelling the allowlist compares on.
  *
  * Lowercased, stripped of trailing slashes, and — for http(s) — of a port that
- * is the scheme's default. The browser never sends one: a page served from
- * http://localhost:80 sets `Origin: http://localhost`. Comparing raw strings
- * therefore rejected an allowlist entry that spelled the port out, which is a
- * spelling someone writing the entry by hand has every reason to choose.
+ * is the scheme's default, which a person can write in the allowlist and the
+ * browser never sends: http://localhost:80 sets `Origin: http://localhost`.
  *
  * Anything the URL parser refuses falls back to the plain string form, so an
  * unparseable entry still matches itself rather than vanishing from the list.

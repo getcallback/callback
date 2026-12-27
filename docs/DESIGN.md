@@ -54,7 +54,7 @@ The same thing looks the same everywhere, so use the part that is there:
 ## Shape
 
 - What sits inside is never rounder than what holds it.
-- Depth is a thin ring and a faint shadow (`shadow-ring`, `shadow-sheet`). Only menus and dialogs float (`shadow-float`). Only paper looks like paper (`shadow-paper`), and it lies on `canvas`, never on white. A CV sheet appears once its words are drawn.
+- Depth is a thin ring and a faint shadow (`shadow-ring`). Only menus and dialogs float (`shadow-float`). Only paper looks like paper (`shadow-paper`), and it lies on `canvas`, never on white. A CV sheet appears once its words are drawn.
 - Space separates first, a line second, a box last.
 
 ## Type

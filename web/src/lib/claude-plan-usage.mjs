@@ -1,10 +1,5 @@
-// Real plan limits for the web usage meter, from `claude -p "/usage"`.
-//
-// `/usage` is answered locally by the Claude CLI (no model call, no tokens),
-// using the CLI's own login, so the web app never touches a credential. The
-// answer is human-readable text inside the JSON `result` field, so it is parsed
-// with a few patterns; anything unrecognised returns null and the caller falls
-// back to the local-log estimate.
+// How much of their Claude plan is used, from `claude -p "/usage"`. The program answers that by itself with its own
+// login: no model runs, and the app never sees a password or a key. An answer in words I do not know gives null.
 
 import { execFile } from "node:child_process";
 import fsPromises from "node:fs/promises";

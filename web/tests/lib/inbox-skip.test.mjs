@@ -15,12 +15,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LIB = path.join(HERE, "..", "..", "src", "lib");
-const CORE = process.env.CALLBACK_ROOT || path.join(HERE, "..", "..", "..");
-const LOCK = path.join(CORE, "engine/pipeline-lock.mjs");
-const HAS_LOCK = fs.existsSync(LOCK);
 
-const { setInboxSkip } = await import(pathToFileURL(path.join(LIB, "inbox-skip.mjs")).href);
-const { postingUrl, applyInboxSkip } = await import(pathToFileURL(path.join(LIB, "core", "inbox-skip.mjs")).href);
+const { postingUrl, applyInboxSkip, setInboxSkip } = await import(pathToFileURL(path.join(LIB, "core", "inbox-skip.mjs")).href);
 
 const ACME = "https://boards.greenhouse.io/acme/jobs/1";
 const BETA = "https://jobs.lever.co/beta/2";
@@ -199,17 +195,17 @@ test("finds the Pending section in a non-English mode (German: Offen / Verarbeit
   );
 });
 
-test("setInboxSkip writes the fixture file, then undo restores it", { skip: HAS_LOCK ? false : "pipeline-lock.mjs not resolvable" }, async () => {
+test("setInboxSkip writes the fixture file, then undo restores it", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "inbox-skip-"));
   const file = path.join(dir, "pipeline.md");
   fs.writeFileSync(file, FIXTURE);
   try {
-    const skipped = await setInboxSkip(file, BETA, true, { lockModule: LOCK, timeoutMs: 5_000 });
+    const skipped = await setInboxSkip(file, BETA, true);
     assert.equal(skipped.ok, true);
     const afterSkip = fs.readFileSync(file, "utf8");
     assert.equal(afterSkip, SKIPPED_FIXTURE);
 
-    const undone = await setInboxSkip(file, BETA, false, { lockModule: LOCK, timeoutMs: 5_000 });
+    const undone = await setInboxSkip(file, BETA, false);
     assert.equal(undone.ok, true);
     assert.equal(fs.readFileSync(file, "utf8"), FIXTURE);
   } finally {

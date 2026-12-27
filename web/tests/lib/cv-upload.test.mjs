@@ -6,8 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { docxFixture } from "../helpers/docx-fixture.mjs";
 import { fileText } from "../../src/lib/cv/file-text.mjs";
-import { CV_UPLOAD_ACCEPT, cvUploadError, MAX_CV_UPLOAD_BYTES, TOO_LARGE } from "../../src/lib/cv/upload.mjs";
-import { jdUploadError, REFUSED } from "../../src/lib/jd-upload.mjs";
+import { CV_UPLOAD_ACCEPT, cvUploadError, MAX_CV_UPLOAD_BYTES, REFUSED, TOO_LARGE } from "../../src/lib/cv/upload.mjs";
 
 // test-all runs this from the checkout, and the PDF reader is looked for next to the folder it runs in.
 process.env.CALLBACK_CODE_ROOT ||= fileURLToPath(new URL("../../..", import.meta.url));
@@ -74,10 +73,9 @@ test("upload validation accepts PDF and TeX and rejects empty, oversized and uns
   assert.match(cvUploadError({ name: "resume.pdf", size: 0 }), /empty/);
   assert.equal(cvUploadError({ name: "resume.tex", size: MAX_CV_UPLOAD_BYTES + 1 }), TOO_LARGE);
   assert.match(cvUploadError({ name: "resume.exe", size: 100 }), /Choose/);
-  // A format people do send gets its own way out, in the words the job post upload uses.
+  // A format people do send gets its own way out.
   for (const name of ["resume.doc", "Resume.RTF", "resume.odt", "resume.pages"]) {
     assert.match(cvUploadError({ name, size: 100 }), /(?:Save it as \.docx or PDF|Export to PDF or Word), or paste the text\.$/, name);
-    assert.equal(cvUploadError({ name, size: 100 }), jdUploadError({ name, size: 100 }), name);
   }
   // A picker that leaves them out shows them grey, and nobody reads that way out.
   for (const [ending, words] of Object.entries(REFUSED)) {

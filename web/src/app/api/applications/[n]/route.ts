@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
 import { agent, habits, kits, questions, readApplications, readPost } from "@/lib/agent/server";
 import type { Doubt, Kit } from "@/lib/agent/types";
-import { isRealISODate } from "@/lib/followups";
+import { isDay } from "@/lib/you/start.mjs";
 import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
 
@@ -26,7 +26,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ n: str
     const day = body.interview_on || null;
     // An application made before Callback has no kit yet, so this can start one.
     const time = body.interview_at || null;
-    if ((day !== null && (typeof day !== "string" || !isRealISODate(day))) || (time !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(time))) || !(await readApplications()).some((entry) => entry.n === n)) return NextResponse.json({ error: "Give the day of the interview." }, { status: 400 });
+    if ((day !== null && (typeof day !== "string" || !isDay(day))) || (time !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(time))) || !(await readApplications()).some((entry) => entry.n === n)) return NextResponse.json({ error: "Give the day of the interview." }, { status: 400 });
     (await agent<{ setInterview(n: string, when: { date: string | null; time: string | null }, root: string): unknown }>("reply")).setInterview(n, { date: day, time: time as string | null }, callbackRoot());
     return NextResponse.json({ ok: true });
   }

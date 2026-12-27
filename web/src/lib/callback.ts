@@ -15,12 +15,8 @@ export function callbackRoot(): string {
   // resolveDataRoot() needs it explicitly because relative env values and marker
   // contents resolve against it; see data-root.mjs for why that base matters.
   //
-  // Via resolveCodeRoot(), NOT a hardcoded `..`, so this agrees with rootScript()
-  // just below — which already resolves the checkout that way. With
-  // CALLBACK_CODE_ROOT set and a RELATIVE data root, the two were computing
-  // from different bases: the script came from the configured checkout and the
-  // data root from the process's parent. Identical when the variable is unset,
-  // which is every default install.
+  // Via resolveCodeRoot(), NOT a hardcoded `..`, so that a relative data root and
+  // rootScript() start from the same checkout when CALLBACK_CODE_ROOT is set.
   const coreRoot = resolveCodeRoot(process.cwd(), process.env);
   return resolveDataRoot(
     coreRoot,
@@ -42,10 +38,8 @@ export function callbackRoot(): string {
  * bundler statically traces such literals as module imports and fails the
  * production build otherwise.
  *
- * Scripts live in the checkout — never in the data root. Under the split layout
- * (CALLBACK_ROOT pointing at a data-only directory) the data root has no `.mjs`
- * files, so resolving here made every script-driven endpoint report the checkout as missing.
- * CALLBACK_CODE_ROOT selects the checkout explicitly.
+ * Scripts live in the checkout, never in the data root, which can be a folder of
+ * its own (CALLBACK_ROOT). CALLBACK_CODE_ROOT names the checkout.
  */
 export function rootScript(nameNoExt: string): string {
   // resolveRootScript() already returns the absolute `<checkout>/<name>.mjs`, and

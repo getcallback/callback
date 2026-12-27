@@ -192,7 +192,7 @@ function setSection(lines, section, values) {
  * The edited text must parse to exactly `expected`, the document the route's
  * own merge produced. When it does not, or the file uses a shape the line edit
  * does not place (a flow `section: { … }`, a block scalar, an anchor), this
- * returns null and the caller writes `yaml.dump(expected)` as before, so no
+ * returns null and the caller writes `yaml.dump(expected)` instead, so no
  * input writes a different document than the merge did.
  *
  * @param {string} source the profile text the route parsed

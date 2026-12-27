@@ -1,13 +1,5 @@
-// Tests for jd-extract.mjs: plain text out of an uploaded job description file.
-//
-// The DOCX fixtures are real ZIPs assembled byte by byte here, not checked-in
-// binaries, so each hostile case (a deflate bomb, a lying size, a bad CRC, a
-// duplicate entry) reads as data. The PDF fixtures are real minimal PDFs read by
-// the same pdf.js the CV upload uses; the tool-missing and timeout branches use
-// the loader seam so they run without one.
-//
-// Adapted from the tests in an earlier change by Eli Robinson, with the review findings on
-// that PR added as cases.
+// The .docx files here are real ZIPs, put together byte by byte, so that each hostile case (a bomb, a wrong
+// size, a bad CRC, an entry twice) reads as data. The PDFs are small real ones, read by pdf.js.
 //
 // Run (from web/):  node --test tests/lib/jd-extract.test.mjs
 
@@ -22,16 +14,14 @@ import {
   MAX_JD_CHARS,
   MAX_DOCX_XML_BYTES,
   MAX_PDF_PAGES,
-  MAX_TEXT_FILE_BYTES,
   MAX_ZIP_ENTRIES,
   docxXmlToText,
   extractDocx,
-  extractJdFile,
   extractPdf,
-  extractText,
   readPdf,
   readZipEntry,
 } from "../../src/lib/jd-extract.mjs";
+import { fileText } from "../../src/lib/cv/file-text.mjs";
 
 // The PDF reader script is found from the checkout, which the server takes to
 // be the parent of its working directory (web/). test-all runs these suites
@@ -539,54 +529,13 @@ test("extractDocx: text over the job description cap is refused, not cut", () =>
   assert.match(result.error, /too long to store/);
 });
 
-// ── Markdown and plain text ────────────────────────────────────────────────────
+// ── Tidying ──────────────────────────────────────────────────────────────────
 
-test("extractText: UTF-8 text, line endings tidied, a BOM and stray controls dropped", () => {
-  assert.deepEqual(extractText(Buffer.from("﻿# Role\r\n\r\n\r\n\r\nDetails \u0007here\r\n")), { ok: true, text: "# Role\n\nDetails here" });
-  assert.deepEqual(extractText(Buffer.from("Café — Zürich, 東京 🚀")), { ok: true, text: "Café — Zürich, 東京 🚀" });
-});
-
-test("extractText: invalid UTF-8, NUL bytes and binary are refused", () => {
-  for (const [bytes, message] of [
-    [Buffer.from([0x50, 0x6f, 0x73, 0x74, 0xff, 0xfe, 0x00]), /is not UTF-8/],
-    [Buffer.from("plain text\u0000with a NUL"), /binary/],
-    [Buffer.from(Array.from({ length: 400 }, (_, i) => (i % 3 ? 0x41 : 0x01))), /binary/],
-  ]) {
-    const result = extractText(bytes);
-    assert.equal(result.ok, false);
-    assert.match(result.error, message);
-  }
-});
-
-test("extractText: too much text is refused, the largest files before decoding", () => {
-  assert.match(extractText(Buffer.alloc(MAX_JD_CHARS + 1, 0x61)).error, /too long to store/);
-  assert.equal(extractText(Buffer.alloc(MAX_JD_CHARS, 0x61)).ok, true);
-  // Past four bytes a character, the file is refused before it is decoded,
-  // with a message naming that limit, not the character cap: tidying might
-  // have shortened it. Bytes that are not UTF-8 would otherwise be refused as
-  // not text, so this message says nothing was decoded.
-  const tooLarge = /larger than 800 KB/;
-  assert.match(extractText(Buffer.alloc(9 * 1024 * 1024, 0xff)).error, tooLarge);
-  assert.match(extractText(Buffer.from(`${" ".repeat(810_000)}${POSTING.join("\n")}`)).error, tooLarge);
-  assert.match(extractText(Buffer.alloc(MAX_TEXT_FILE_BYTES + 1, 0x20)).error, tooLarge);
-  // At the limit it is decoded and tidied: the padding goes, the posting stays.
-  const padded = Buffer.from(`${" ".repeat(MAX_TEXT_FILE_BYTES - POSTING.join("\n").length)}${POSTING.join("\n")}`);
-  assert.equal(padded.length, MAX_TEXT_FILE_BYTES);
-  assert.deepEqual(extractText(padded), { ok: true, text: POSTING.join("\n") });
-});
-
-linear("tidying is linear: a long run of spaces that ends in text, not a newline", () => {
-  // Trailing spaces are trimmed before each newline. Tried at every space of a
-  // run that does not end in one, the old pattern rescanned the run each time.
-  for (const pad of [" ", "\t", " \t"]) {
-    const text = `${POSTING.join("\n")}\n${pad.repeat(Math.floor(600_000 / pad.length))}x \nend`;
-    assert.equal(extractText(Buffer.from(text)).ok, false, `${JSON.stringify(pad)}: over the character cap either way`);
-  }
-  assert.equal(extractText(Buffer.from("a  \t \nb\t\n\n\n\nc   x")).text, "a\nb\n\nc   x");
-});
-
-test("extractText: whitespace only is an empty file", () => {
-  assert.match(extractText(Buffer.from(" \n\t\r\n ")).error, /empty/);
+linear("the text is tidied in linear time, with a long run of spaces that ends in text", () => {
+  const read = (...lines) => extractDocx(docx(lines));
+  // Tried at every space of such a run, the plain pattern for spaces at the end of a line reads the rest of it each time.
+  for (const pad of [" ", "\t", " \t"]) assert.match(read(`a${pad.repeat(390_000 / pad.length)}x `, "end").error ?? "", /too long to store/, JSON.stringify(pad));
+  assert.deepEqual(read("a  \t ", "b\t", "", "", "", "c   x"), { ok: true, text: "a\nb\n\nc   x" });
 });
 
 // ── PDF ────────────────────────────────────────────────────────────────────────
@@ -708,58 +657,26 @@ test("extractPdf: the reader is started without the server's NODE_OPTIONS", asyn
   assert.deepEqual(await extractPdf(pdf(), { script }), { ok: true, text: "unset" });
 });
 
-test("extractJdFile: dispatches a PDF on the extension, case-insensitively", { skip: skipPdf }, async () => {
-  assert.equal((await extractJdFile(pdf(), "posting.Pdf")).ok, true);
-});
+// ── What the app calls ─────────────────────────────────────────────────────────
 
-test("extractJdFile: refuses formats it cannot read, each with its own way out", async () => {
-  for (const [name, pattern] of [
-    ["old.doc", /\.docx or PDF/],
-    ["notes.rtf", /\.docx or PDF/],
-    ["cv.odt", /\.docx or PDF/],
-    ["jd.pages", /Export to PDF/],
-    ["archive.zip", /Choose a PDF/],
-    ["macro.docm", /Choose a PDF/],
-    ["page.html", /Choose a PDF/],
-    ["noextension", /Choose a PDF/],
-    [".txt", /Choose a PDF/],
-  ]) {
-    const result = await extractJdFile(Buffer.from("anything"), name);
-    assert.equal(result.ok, false, name);
-    assert.match(result.error, pattern, name);
-  }
-});
-
-test("extractJdFile: an empty file, an oversized one and a non-buffer are refused", async () => {
-  assert.match((await extractJdFile(Buffer.alloc(0), "x.md")).error, /empty/);
-  assert.match((await extractJdFile(Buffer.alloc(11 * 1024 * 1024), "x.pdf")).error, /larger than 10 MB/);
-  assert.equal((await extractJdFile("not a buffer", "x.md")).ok, false);
-});
-
-/** Fuzzes extractJdFile: each base file, half noise and half a few bytes flipped. */
-async function fuzz(valid) {
+/** Half of the files are noise, and half are a good one with a few bytes changed. */
+async function fuzz(ext, base, times) {
   const rand = prng(7854);
-  for (const [ext, base] of Object.entries(valid)) {
-    for (let i = 0; i < (ext === "pdf" ? 40 : 300); i++) {
-      // Half pure noise, half a valid file with a few bytes flipped.
-      const bytes = Buffer.from(base);
-      if (i % 2) {
-        for (let k = 0; k < 1 + Math.floor(rand() * 8); k++) bytes[Math.floor(rand() * bytes.length)] = Math.floor(rand() * 256);
-      } else {
-        for (let k = 0; k < bytes.length; k++) bytes[k] = Math.floor(rand() * 256);
-      }
-      const result = await extractJdFile(bytes, `fuzz.${ext}`);
-      assert.equal(typeof result.ok, "boolean", `${ext} #${i}`);
-      if (result.ok) assert.equal(typeof result.text, "string");
-      else assert.match(result.error, /\S/);
-    }
+  for (let i = 0; i < times; i++) {
+    const bytes = Buffer.from(base);
+    if (i % 2) for (let k = 0; k < 1 + Math.floor(rand() * 8); k++) bytes[Math.floor(rand() * bytes.length)] = Math.floor(rand() * 256);
+    else for (let k = 0; k < bytes.length; k++) bytes[k] = Math.floor(rand() * 256);
+    const read = await fileText(bytes, `fuzz.${ext}`).catch((error) => error);
+    assert.ok(typeof read === "string" || /^(?:I could not read that file|That file is|That is longer)/.test(read.message), `${ext} #${i}: ${read}`);
   }
 }
 
-test("extractJdFile: never throws on hostile bytes, as .docx or text", { timeout: 120_000 }, async () => {
-  await fuzz({ docx: docx(), txt: Buffer.from(POSTING.join("\n")) });
+test("fileText: whatever is in a Word file, it is read or refused in words for the person", { timeout: 120_000 }, async () => {
+  await fuzz("docx", docx(), 300);
+  await assert.rejects(fileText(/** @type {any} */ (null), "cv.docx"), /^Error: I could not read that file\. Paste the text instead\.$/, "a fault in the reader too");
 });
 
-test("extractJdFile: never throws on hostile bytes, as a PDF", { skip: skipPdf, timeout: 120_000 }, async () => {
-  await fuzz({ pdf: pdf() });
+test("fileText: and a PDF", { skip: skipPdf, timeout: 120_000 }, async () => {
+  assert.ok((await fileText(pdf(), "CV.Pdf")).includes(POSTING[0]), "the ending in any case");
+  await fuzz("pdf", pdf(), 40);
 });

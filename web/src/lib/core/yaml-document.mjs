@@ -9,7 +9,7 @@
  * copy against the core helper.
  *
  * A copy, not an import: Turbopack's root is pinned to web/ and refuses modules
- * outside it (see next.config.mjs and profile-path.mjs's header).
+ * outside it (see next.config.mjs).
  */
 import * as yaml from "js-yaml";
 

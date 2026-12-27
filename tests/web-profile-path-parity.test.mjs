@@ -13,8 +13,6 @@
 // block), with the places they differ on purpose pinned on both sides:
 //   - no root argument semantics are the web's "derived data root" case, where
 //     the CALLBACK_PROFILE override (trimmed; blank counts as unset) wins;
-//   - an explicit root names <root>/config/profile.yml and the override does
-//     NOT beat it;
 //   - the default is <root>/config/profile.yml;
 //   - a relative override resolves like core's CALLBACK_PORTALS /
 //     CALLBACK_PIPELINE / CALLBACK_SCAN_HISTORY: against the cwd the core CLI
@@ -23,7 +21,7 @@
 //     root as their cwd); an absolute one is unchanged.
 // Compare against path-resolver.mjs's getProfilePath when changing either side.
 // Unlike core's getProfilePath(rootDir), the web's first argument is the data
-// root and the env wins unless explicitRoot is true. A relative override is the
+// root and the env wins over it. A relative override is the
 // other deliberate difference: core resolves it against the cwd, the web against
 // the root it passes.
 
@@ -55,7 +53,6 @@ if (!existsSync(join(ROOT, 'web'))) {
     ['blank override counts as unset', getProfilePath(root, { env: { CALLBACK_PROFILE: ' \t ' } }), def],
     ['relative override resolves against the root the web passes', getProfilePath(root, { env: { CALLBACK_PROFILE: 'profiles/me.yml' } }), join(root, 'profiles', 'me.yml')],
     ['absolute override is unchanged', getProfilePath(root, { env: { CALLBACK_PROFILE: override } }), override],
-    ['explicit root beats the override', getProfilePath(root, { explicitRoot: true, env: { CALLBACK_PROFILE: override } }), def],
   ];
   for (const [label, got, want] of cases) {
     if (got === want) pass(label);
@@ -104,11 +101,6 @@ if (!existsSync(join(ROOT, 'web'))) {
       if (fromCore === fromWeb) pass(`web mirror equals core getProfilePath() for ${label}`);
       else fail(`web mirror and core getProfilePath() differ for ${label}: web ${fromWeb}, core ${fromCore}`);
     }
-    const coreExplicit = withCore(elsewhere, dataRoot, () => coreGetProfilePath(dataRoot));
-    const webExplicit = web(dataRoot, { explicitRoot: true, env: { CALLBACK_PROFILE: elsewhere } });
-    if (coreExplicit === webExplicit) pass('web explicitRoot equals core getProfilePath(rootDir): the override does not redirect an explicit root');
-    else fail(`explicit-root semantics differ: web ${webExplicit}, core ${coreExplicit}`);
-
     // The deliberate difference: a relative override names a file relative to the
     // cwd the core CLI runs in, but the web's own cwd is web/, so it anchors to
     // the root it passes. Both are pinned, so neither drifts unnoticed.

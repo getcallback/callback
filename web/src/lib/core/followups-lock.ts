@@ -4,35 +4,10 @@ import { pathToFileURL } from "node:url";
 import { resolveCodeRoot } from "./code-root.mjs";
 
 /**
- * ACL for the core's follow-ups file lock (`followup-seed.mjs`).
- *
- * WHY A WEB ROUTE NEEDS IT. `data/follow-ups.md` is a read-modify-write from
- * two directions: the web's log/override routes AND the core's cadence seeder
- * (`followup-seed.mjs`, which takes this same lock). `atomicWrite` makes the
- * WRITE atomic, not the read-modify-write around it — two writers each read the
- * whole file, each edit, each rename their full copy back, and one change
- * silently reverts. Same failure family as the tracker, same cure.
- *
- * NOT `withLogLock` (followups-server.ts): that is an in-process promise queue.
- * It serializes THIS process's own requests and is blind to the user's CLI —
- * "no cross-process lock needed" is true for web-vs-web and false for
- * web-vs-seeder. Two guards, different scopes; they compose (see
- * `withFollowupsWrite`), neither substitutes for the other.
- *
- * WE DO NOT DERIVE THE LOCK DIRECTORY. The core computes it from a sha256 of the
- * resolved path, entirely inside `followup-seed.mjs`. We import `withFollowupsLock`
- * and pass our path; the core resolves the path and the lockDir. Recomputing the
- * hash web-side would birth a second body of the same truth that has to stay in
- * sync forever — the exact class of bug this whole change closes.
- *
- * THE LOCK IS NOT REENTRANT (no owner/pid self-check in the core). A caller
- * holding it must never orchestrate a core script that also takes it — that
- * self-deadlocks until the timeout.
- *
- * `finally`-release lives in the core export, so it cannot be forgotten here.
- * The web timeout is deliberately far shorter than the CLI's 60s default: a
- * minute of silence inside an HTTP handler is indistinguishable from a hang, so
- * we fail fast and answer the caller "busy, retry" (→ 409) instead.
+ * The engine's lock on data/follow-ups.md (engine/followup-seed.mjs), because the app and the engine both read the file and write
+ * it back. The engine works out where the lock is from the path, so that is never done here a second time. Whoever holds the lock
+ * must not start a script of the engine that takes it too: it would wait for itself. A page cannot wait the minute that the
+ * command line does, so this gives up after 5 seconds.
  */
 
 type CoreWithFollowupsLock = (
@@ -56,7 +31,7 @@ export class FollowupsSeederMissingError extends Error {
 /** Resolve the core export from the engine checkout (the code root, never the
  *  data root). A missing seeder is an error, not "nothing to race": the core's
  *  set-status.mjs still writes follow-ups.md through it, so running unlocked
- *  would reopen the lost update this module exists to prevent. */
+ *  could lose a line of either. */
 async function loadCoreLock(): Promise<CoreWithFollowupsLock> {
   const file = path.join(resolveCodeRoot(process.cwd(), process.env), "engine/followup-seed.mjs");
   const cached = modCache.get(file);

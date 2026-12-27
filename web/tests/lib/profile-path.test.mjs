@@ -1,15 +1,5 @@
-// The web's profile.yml path resolver mirrors the core's getProfilePath()
-// (path-resolver.mjs) where the two contracts agree: the CALLBACK_PROFILE
-// override wins when no root is stated, and an explicit root names its own
-// config/profile.yml. It differs on purpose in two places: its first
-// argument is the data root (so the override wins unless explicitRoot is set,
-// where core's rootDir argument always beats it), and a relative override
-// resolves against that root, not the cwd.
-//
-// The web cannot import the core helper (Turbopack's root is pinned to web/), so
-// this is a mirror; tests/web-profile-path-parity.test.mjs in the root suite
-// compares it with the core helper itself and is the guard that keeps the two
-// from drifting.
+// The web's copy of the core's getProfilePath() (engine/path-resolver.mjs). Its first argument is the data root, and a
+// relative override starts there, not at the cwd. tests/web-profile-path-parity.test.mjs compares the two.
 //
 // Run:  node --test tests/lib/profile-path.test.mjs
 
@@ -37,10 +27,6 @@ test("override is trimmed", () => {
 test("empty or whitespace override counts as unset", () => {
   assert.equal(getProfilePath(ROOT, { env: { CALLBACK_PROFILE: "" } }), DEFAULT);
   assert.equal(getProfilePath(ROOT, { env: { CALLBACK_PROFILE: "   \t " } }), DEFAULT);
-});
-
-test("an explicit root beats the override", () => {
-  assert.equal(getProfilePath(ROOT, { explicitRoot: true, env: { CALLBACK_PROFILE: OVERRIDE } }), DEFAULT);
 });
 
 test("reads process.env by default", () => {

@@ -8,13 +8,8 @@
  * NEVER-SUBMIT is by construction for the planner's ACTION VOCABULARY
  * (`web/AGENTS.md`: "There is no exception, no flag"): there is no "submit"
  * action to issue, a control this guard recognises as a submit control is
- * listed with no ref so it cannot be named, and the guard cannot rest on a
- * string the planner never saw. The snapshot labels an element
- * `aria-label || placeholder || text || value || name`; the click guard used
- * to test `innerText || value` only, which is empty for an icon-only
- * `<button aria-label="Submit application">`, against a regex of English and
- * Spanish words, which does not contain "Absenden" or "Отправить". Both call
- * sites now read the same element facts and call the same predicate.
+ * listed with no ref so it cannot be named, and both call sites read the same
+ * facts of an element, so neither rests on a string that the other never saw.
  *
  * What this guard cannot see: an allowed control's own JS handler can call
  * `form.submit()`/`requestSubmit()`, or become the submit button after it was

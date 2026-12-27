@@ -55,8 +55,7 @@ export function loadPortalsDocument(file) {
  */
 
 /**
- * The companies in tracked_companies, scanned ones first, so the Portals page
- * can list them before any health check runs.
+ * The companies in tracked_companies, those that I scan first.
  *
  * @param {Record<string, unknown>} doc
  * @returns {WatchedCompany[]}

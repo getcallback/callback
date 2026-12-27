@@ -1,11 +1,6 @@
 /**
- * pipeline-sections.mjs — algorithm mirror of the core's `engine/lib/pipeline-sections.mjs`, so the web inbox finds the Pending heading in every language a mode
- * ships, not only English and Spanish.
- *
- * Plain .mjs (same pattern as the other web/src/lib/core mirrors) so node:test
- * and client bundles can import it without reaching outside the web root. The
- * SECTION_PAIRS table and the folding rule are kept in step with the core;
- * pipeline-sections-parity.test.mjs guards the two against drift.
+ * The headings of data/pipeline.md in every language: a copy of engine/lib/pipeline-sections.mjs, which is outside what Next bundles.
+ * pipeline-sections-parity.test.mjs holds the two together.
  */
 
 const SECTION_PAIRS = [

@@ -27,8 +27,7 @@ type EgressLaunch = ApplyLaunch & { proxy?: { server: string; bypass?: string } 
 
 /** The launch options with the core egress filter (engine/lib/egress-proxy.mjs) as the
  *  browser's proxy. installApplyEgressGuard's route() sees only the first URL of
- *  a redirected request, so a page that redirected into private space was
- *  loaded (GHSA-wwfx); the filter sees every connection, redirect hops included,
+ *  a redirected request; the filter sees every connection, redirect hops included,
  *  and checks the address it dials. */
 async function withEgressFilter(options: ApplyLaunch): Promise<EgressLaunch> {
   const file = rootFile("engine/lib/egress-proxy");
@@ -83,9 +82,6 @@ async function gotoResilient(page: Page, url: string): Promise<Response | null> 
   throw lastErr instanceof Error ? lastErr : new Error("could not open the page");
 }
 
-/** Distinguish a real APPLICATION form from a careers-listing / job-search form
- *  (a closed Greenhouse posting redirects to the board, whose keyword/department
- *  filters would otherwise look like a fillable form). */
 /** A password box is a sign-in or account page, even when it also asks for an email. */
 function formHasPassword(form: ExtractedForm): boolean {
   return form.fields.some((f) => f.type === "password" || /\bpassword\b/i.test(f.label || ""));
@@ -102,6 +98,7 @@ async function pageHasPassword(page: Page): Promise<boolean> {
   return false;
 }
 
+/** A closed posting can lead to the list of jobs, and the filters there are no application form. */
 function looksLikeApplicationForm(form: ExtractedForm): boolean {
   if (formHasPassword(form)) return false;
   const fs = form.fields;
@@ -408,9 +405,6 @@ export function isApplicationFormFn(form: ExtractedForm): boolean {
   return looksLikeApplicationForm(form);
 }
 
-/** After the streamed drive loop reaches a form, extract+enrich it (Tier-3
- *  interpret as a last resort), UPDATE the open session, and return the fields +
- *  issues. Returns null if no real application form materialised. */
 /** Whether an open session's page has moved onto a refused host (Workday,
  *  iCIMS, UKG or the apply.handoff_hosts read when it opened): the page itself,
  *  or the frame its form would be read from. A hit closes the session's window,
@@ -437,6 +431,7 @@ async function refuseSessionAt(id: string, s: Session, hrefs: string[]): Promise
   return null;
 }
 
+/** Reads the form that the drive reached into the open session, with the AI only when the page does not say enough. Null when there is no application form. */
 export async function finalizeDrivenSession(id: string, ask: Ask): Promise<{ title: string; fields: ApplyField[]; issues: ApplyIssue[] } | { unsupported: UnsupportedApplySession["unsupported"] } | null> {
   const s = SESSIONS.get(id);
   if (!s) return null;
@@ -653,7 +648,7 @@ export async function fillSession(
         const current = (await loc.inputValue().catch(() => "")).trim();
         // Remember only values this session wrote, without surrounding spaces.
         // The live value is trimmed too, so a padded answer still matches on
-        // the next run and a dashboard correction can replace it. A different
+        // the next run and a correction in Callback can replace it. A different
         // value already on the form was typed there, so a later run leaves it.
         const answer = value.trim();
         const remembered = s.written?.get(fid);

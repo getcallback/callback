@@ -1,9 +1,5 @@
-// The PDF half of Add job → Paste text → Choose file, in a process of
-// its own. jd-extract.mjs starts it with a capped heap and kills it past a time
-// limit, because pdf.js parses on the thread that calls it and a hostile PDF
-// could otherwise hold the web server. The PDF arrives on stdin; one JSON line
-// goes out on stdout: { ok: true, text } or { ok: false, error }. The parent
-// checks that answer again before using it.
+// Reads a PDF for jd-extract.mjs in a process of its own, which can be stopped in the middle of a hostile file.
+// The PDF comes in on stdin, and one line of JSON goes out: { ok: true, text } or { ok: false, error }.
 
 import { readPdf } from "../src/lib/jd-extract.mjs";
 

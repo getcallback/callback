@@ -104,8 +104,7 @@ function httpUrlForGuard(url) {
  * Same host check as archive-posting.mjs / liveness-browser.mjs.
  *
  * It does NOT see redirect hops: Playwright calls a route handler only for the
- * first URL of a redirected request, so a page that answered 302 into private
- * space got through it (GHSA-wwfx). Those hops are refused by the egress filter
+ * first URL of a redirected request. Those hops are refused by the egress filter
  * session.ts launches the browser with (engine/lib/egress-proxy.mjs), which sees every
  * connection the browser opens.
  *

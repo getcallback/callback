@@ -2,21 +2,9 @@
  * sensitive-questions.mjs - the questions this system never answers for the user.
  *
  * Legal, visa, work-authorization, salary and demographic questions are the
- * candidate's own to answer. That has always been the rule, and until now it
- * rested entirely on the planner honouring one bullet in its prompt and setting
- * needs_confirmation on those fields. That is the planner agreeing to refuse.
- *
- * A planner that returns needs_confirmation:false instead - a refusal arriving
- * as a fluent, confident, entirely invented sentence about the candidate's
- * immigration status or pay - had its value used: typed into a real employer's
- * form, or written into a report and re-read before the next application. A
- * prompt instruction is not an enforcement point.
- *
- * So the rule is a predicate, tested, applied at every point where a generated
- * answer could reach a field. It is the same defense-in-depth the apply flow
- * already applied to legal consent checkboxes, generalized from one bespoke
- * regex at one call site to one policy every caller shares. Callers must not
- * re-implement it; a second copy is a second thing to forget.
+ * candidate's own to answer. A prompt can ask the planner to leave them, but only
+ * code can hold it to that, so this is checked wherever a generated answer could
+ * reach a field. Callers must not write a check of their own.
  *
  * The list leans deliberately wide. A false positive costs the candidate one
  * answer they were going to write themselves anyway. A false negative is an
@@ -85,14 +73,8 @@ export const SENSITIVE_PATTERNS = [
   },
   {
     // Consent and agreement. An affirmative acceptance is the human's to give,
-    // never the system's. This category is what the apply flow's original
-    // consent-checkbox regex covered, and it must stay a superset of it: a
-    // checkbox labelled only "Terms *" was caught by that regex's bare `terms`.
-    //
-    // The lookbehind is what makes keeping that word affordable. This predicate
-    // now runs on free-text questions too, and "In terms of impact, what are you
-    // proudest of?" is an ordinary question that must stay draftable. Excluding
-    // the one idiom keeps the label coverage without eating the question.
+    // never the system's. A checkbox can be labelled only "Terms *", so the bare
+    // word counts, but not in "In terms of impact, what are you proudest of?".
     category: "consent",
     pattern:
       /\b(i (?:have )?read|i agree|i consent|i accept|consent to|(?:be|being) recorded|privacy (?:notice|policy|statement)|(?<!\bin )terms\b|gdpr|data protection|personal (?:information|data) (?:policy|protection)|processing of (?:my |your )?personal (?:data|information))\b/i,

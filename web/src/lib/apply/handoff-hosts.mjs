@@ -14,7 +14,7 @@
  *     handoff_hosts: ["gupy.io", "linkedin.com", "apply.workable.com"]
  *
  * and Apply treats them like the ATSs it cannot fill (unsupported-ats.mjs): no
- * browser is opened, and the existing refusal panel offers the posting link
+ * browser is opened, and the page offers the posting link
  * (opened in the user's own browser, where they are signed in) and the CV path
  * and answers. A host matches itself and any subdomain. No list → no change.
  */

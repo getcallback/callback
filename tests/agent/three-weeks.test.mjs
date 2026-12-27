@@ -41,7 +41,7 @@ const { saveSettle } = await import('../../agent/settle.mjs');
 const { sentTest } = await import('../../agent/test-task.mjs');
 const { todayNow } = await import('../../agent/today.mjs');
 const { runQueue } = await import('../../agent/work.mjs');
-const INBOX = new URL('../../web/src/lib/inbox-skip.mjs', import.meta.url);
+const INBOX = new URL('../../web/src/lib/core/inbox-skip.mjs', import.meta.url);
 const { setInboxSkip } = existsSync(INBOX) ? await import(INBOX) : {};
 
 const file = (...names) => path.join(root, ...names);
