@@ -5,6 +5,7 @@ import { ApplyScreen, Header } from "@/components/apply/apply-screen";
 import { buttonVariants } from "@/components/ui/button";
 import { kits, readApplications } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
+import { unnamed } from "@/lib/applications.mjs";
 
 type Props = { params: Promise<{ n: string }> };
 
@@ -12,7 +13,7 @@ const find = async (n: string) => (await readApplications()).find((entry) => ent
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const application = await find((await params).n);
-  return { title: application ? `Apply to ${application.company}` : "Apply" };
+  return { title: application ? unnamed(`Apply to ${application.company}`) : "Apply" };
 }
 
 export default async function ApplyPage({ params }: Props) {

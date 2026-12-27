@@ -148,7 +148,7 @@ test("the company and the job come from the mail when it names them, and stay em
 });
 
 test("an employer without a name is called the company, and a question keeps its mark", () => {
-  assert.deepEqual(["? said no.", "What ? wrote", "It is not from ?", "Did ? write to you?", "Do you want to apply to ??", "Do you want Kite?"].map(unnamed), ["The company said no.", "What the company wrote", "It is not from the company", "Did the company write to you?", "Do you want to apply to the company?", "Do you want Kite?"]);
+  assert.deepEqual(["? said no.", "What ? wrote", "It is not from ?", "Did ? write to you?", "Do you want to apply to ??", "Do you want Kite?", "?", "?, AI Engineer"].map(unnamed), ["The company said no.", "What the company wrote", "It is not from the company", "Did the company write to you?", "Do you want to apply to the company?", "Do you want Kite?", "Company not named", "AI Engineer"]);
 });
 
 test("the part to paste in is called one thing, and what points to it uses that name", () => {

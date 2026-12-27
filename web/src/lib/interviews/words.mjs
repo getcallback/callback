@@ -135,5 +135,5 @@ export function openTitle(address, { jobs, past, rounds }) {
   const round = [...rounds.likely, ...rounds.others].find(({ id }) => id === address.get("round"));
   const before = past.find(({ id }) => id === address.get("past"));
   const open = job ?? before;
-  return [open ? [open.title, open.company] : round?.name ?? address.get("story") ?? { wrote: "Paste what a company wrote", real: "Go over what they asked", plan: "Practice plan" }[address.get("open") ?? ""], "Interviews"].flat().filter(Boolean).join(", ");
+  return [open ? [open.title, open.company === "?" ? null : open.company] : round?.name ?? address.get("story") ?? { wrote: "Paste what a company wrote", real: "Go over what they asked", plan: "Practice plan" }[address.get("open") ?? ""], "Interviews"].flat().filter(Boolean).join(", ");
 }

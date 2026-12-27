@@ -11,7 +11,7 @@ type Props = { searchParams: Promise<{ job?: string; view?: string }> };
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
   const { job } = await searchParams;
   const open = job && (await readJobs()).find((entry) => entry.ids.includes(job));
-  return { title: open ? `${open.title}, ${open.company}, Jobs` : "Jobs" };
+  return { title: open ? [open.title, open.company, "Jobs"].filter(Boolean).join(", ") : "Jobs" };
 }
 export const dynamic = "force-dynamic";
 

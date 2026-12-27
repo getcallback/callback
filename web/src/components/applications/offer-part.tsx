@@ -125,9 +125,9 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const others = time?.others.length ? `${time.others.length > 3 ? `${time.others.length} other companies` : and.format(time.others)} ${time.others.length === 1 ? "has" : "have"} not decided yet` : time?.offers.length ? `You also have an offer from ${and.format(time.offers)}` : null;
   const wait: Part | null = time || later ? { id: "more-time", name: "Ask for more time", about: later ? null : others, open: soon || Boolean(later), body: (
     <div className="max-w-reading">
-      {time && !later && <p className="mb-4 max-w-sentence text-quiet">{company} wants your answer by {lastDay(time.by)}. I can write a short note that asks them to wait. It does not say that you are talking to anyone else.</p>}
+      {time && !later && <p className="mb-4 max-w-sentence text-quiet">{unnamed(`${company} wants`)} your answer by {lastDay(time.by)}. I can write a short note that asks them to wait. It does not say that you are talking to anyone else.</p>}
       {later && later === draft ? <Send key={later.at} application={application} replies={kit?.replies} message={later} people={people} main={main && soon} />
-        : later ? <div className="space-y-3"><p className="text-quiet">You asked {company} for more time. When they answer, paste it below and I will change the day.</p>{!answered && <SentToday application={application} />}</div>
+        : later ? <div className="space-y-3"><p className="text-quiet">{unnamed(`You asked ${company} for`)} more time. When they answer, paste it below and I will change the day.</p>{!answered && <SentToday application={application} />}</div>
         : <Write n={n} company={company} purpose="more_time" people={people} until={time!.until} main={main && soon} />}
     </div>
   ) } : null;
@@ -168,11 +168,11 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
         {against.length > 0 && <div><h3 className="text-lg font-semibold">What it changes for you</h3><Points items={against} /></div>}
         {kit.signs && <SignsNote signs={kit.signs} company={company} />}
         <div>
-          <h3 className="text-lg font-semibold">{answered && wrote && !newer && !writing ? `You are waiting for ${company}` : "Your reply to them"}</h3>
+          <h3 className="text-lg font-semibold">{answered && wrote && !newer && !writing ? unnamed(`You are waiting for ${company}`) : "Your reply to them"}</h3>
           {soon && <p className="mt-1 max-w-sentence text-sm font-medium">Send the note above first. This one can wait for their answer.</p>}
           {newer ? <div className="mt-3"><Send key={newer.at} application={application} replies={kit.replies} message={newer} people={people} main={main && !soon} /></div>
             : writing ? <p role="status" className="mt-1 text-quiet">I am writing it now. It takes about half a minute.</p>
-            : answered && wrote ? <div className="mt-1 space-y-3"><p className="max-w-sentence text-quiet">When {company} answers, <a href="#wrote" className="link">paste it here</a>. I tell you what it means and write your next reply.</p><SentToday application={application} /></div>
+            : answered && wrote ? <div className="mt-1 space-y-3"><p className="max-w-sentence text-quiet">{unnamed(`When ${company} answers`)}, <a href="#wrote" className="link">paste it here</a>. I tell you what it means and write your next reply.</p><SentToday application={application} /></div>
             : answered ? <div className="mt-3"><Write n={n} company={company} purpose="reply" people={people} received={kit.replies?.find((reply) => reply.kept && reply.answer)?.text} main={main && !soon} /></div>
             : <>
               <p className="mt-3 whitespace-pre-line rounded-2xl px-5 py-4 shadow-ring">{offer.lever?.reply ?? offer.reply}</p>

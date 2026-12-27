@@ -7,6 +7,7 @@ import { SwitchAccount } from "@/components/settings/claude";
 import { Button } from "@/components/ui/button";
 import { Empty, Note } from "@/components/ui/note";
 import { Page } from "@/components/ui/page";
+import { unnamed } from "@/lib/applications.mjs";
 
 /** The application is here but its CV is not, or its file has gone. */
 export function NoCv({ n, jobId, company }: { n: string; jobId: string; company: string }) {
@@ -25,7 +26,7 @@ export function NoCv({ n, jobId, company }: { n: string; jobId: string; company:
   }, [progress, router]);
   const write = async () => setProblem(await askAgent("cv", jobId, `${company}: write the CV`));
   return (
-    <Page back={{ href: `/applications/${n}`, label: `${company} application` }} title={`Your CV for ${company}`}>
+    <Page back={{ href: `/applications/${n}`, label: unnamed(`${company} application`) }} title={unnamed(`Your CV for ${company}`)}>
       <Empty
         title={busy ? "I am writing it now." : "It is not written yet."}
         action={busy ? <p role="status" className="font-semibold">{busy.step ?? "Starting"}</p> : !waits && !failed?.final && <Button onClick={write}>Write the CV</Button>}

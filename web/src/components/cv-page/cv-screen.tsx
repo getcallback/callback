@@ -17,6 +17,7 @@ import { openKept } from "@/lib/cv-page/kept.mjs";
 import { paperText, plain } from "@/lib/cv-page/paper.mjs";
 import type { Cv, CvFile, LeftOut, Problem, Stays } from "@/lib/cv-page/types";
 import { Copy } from "@/components/applications/words";
+import { unnamed } from "@/lib/applications.mjs";
 import { Paper, type ChangedBy } from "./paper";
 import { SidePanel } from "./side-panel";
 
@@ -201,8 +202,8 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
     <div className="flex flex-col lg:h-[calc(100dvh-1rem)]">
       <header className="flex flex-wrap items-end justify-between page-top gap-x-6 gap-y-3 px-5 pb-4">
         <div className="min-w-0">
-          <Back href={job ? `/applications/${job.n}` : "/you"} label={job ? `${job.company} application` : "You"} />
-          <h1 className="text-xl font-semibold md:text-2xl">{job ? `Your CV for ${job.company}` : "Your CV"}</h1>
+          <Back href={job ? `/applications/${job.n}` : "/you"} label={job ? unnamed(`${job.company} application`) : "You"} />
+          <h1 className="text-xl font-semibold md:text-2xl">{job ? unnamed(`Your CV for ${job.company}`) : "Your CV"}</h1>
           <p className="text-sm text-quiet">{job ? job.title : <><span className="max-md:hidden">Click any line to change it. </span>Every CV I write for a job starts from this one.</>}</p>
           {!job && file.mayChoose && (
             <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">

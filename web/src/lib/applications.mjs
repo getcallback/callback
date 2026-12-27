@@ -94,8 +94,8 @@ export function namedIn(text) {
 /** What they chose, once the search rests: a new company, or to stay where they work (`keeps`). @param {{ company: string, keeps?: boolean }} job */
 export const chosen = ({ company, keeps = false }) => (keeps ? `You are staying at ${company}` : `You signed with ${company}`);
 
-/** "What ? wrote" as "What the company wrote": "?" stands for an employer that the post does not name. @param {string} text */
-export const unnamed = (text) => text.replace(/^\?(?=[ '’])/, "The company").replace(/ \?(?=[ .,?'’”]|$)/g, " the company");
+/** "What ? wrote" as "What the company wrote", and "?, AI Engineer" as "AI Engineer": "?" stands for an employer that the post does not name. @param {string} text */
+export const unnamed = (text) => (text === "?" ? "Company not named" : text).replace(/^\?, /, "").replace(/^\?(?=[ '’])/, "The company").replace(/ \?(?=[ .,?'’”]|$)/g, " the company");
 
 /** What the part of the page is called where they put what a company wrote. @param {string} company */
 export const pasteName = (company) => unnamed(`Paste what ${company} wrote`);

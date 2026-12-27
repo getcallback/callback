@@ -215,7 +215,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   return (
     <article>
       <ToPart />
-      <Head back={{ href: "/applications", label: "Applications" }} tile={company} title={title} titleRef={top} under={company} {...(before && !ready ? { score: application.score, words: application.words } : {})} facts={<>
+      <Head back={{ href: "/applications", label: "Applications" }} tile={company} title={title} titleRef={top} under={unnamed(company)} {...(before && !ready ? { score: application.score, words: application.words } : {})} facts={<>
         <label className={before || stage === "closed" ? "-ml-3" : undefined}>
           <span className="sr-only">Where this stands</span>
           <Filter on={!before && stage !== "closed"} value={status} disabled={saving} onChange={(e) => setStatus(e.target.value)}>

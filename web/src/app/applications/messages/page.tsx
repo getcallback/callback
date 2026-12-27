@@ -7,7 +7,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Empty } from "@/components/ui/note";
 import { Page } from "@/components/ui/page";
 import { readMessages } from "@/lib/agent/server";
-import { toWhom } from "@/lib/applications.mjs";
+import { toWhom, unnamed } from "@/lib/applications.mjs";
 
 export const metadata: Metadata = { title: "Follow-ups" };
 
@@ -21,7 +21,7 @@ export default async function MessagesPage() {
       <ul className="max-w-reading space-y-10">
         {messages.map(({ application, kit, message, people }, at) => (
           <li key={application.n}>
-            <h2 className="mb-3 font-semibold"><Link href={`/applications/${application.n}`} className="hover:underline">{application.title}</Link> <span className="font-normal text-quiet">{application.company}</span></h2>
+            <h2 className="mb-3 font-semibold"><Link href={`/applications/${application.n}`} className="hover:underline">{application.title}</Link> <span className="font-normal text-quiet">{unnamed(application.company)}</span></h2>
             {message ? <Send application={application} replies={kit?.replies} message={message} people={people} main={at === 0} />
               : application.due && application.message && "on" in application.message ? <Write n={application.n} company={application.company} purpose={application.message.purpose} first={toWhom(kit, application.message.purpose, application.sent.length)} people={people} main={at === 0} />
               : <SentToday application={application} />}

@@ -9,7 +9,7 @@ import { Empty } from "@/components/ui/note";
 import { Tile } from "@/components/ui/tile";
 import { ToPart } from "@/components/ui/to-part";
 import type { Application, Weighed } from "@/lib/agent/types";
-import { grouped, rowOf } from "@/lib/applications.mjs";
+import { grouped, rowOf, unnamed } from "@/lib/applications.mjs";
 import { today } from "./band";
 import { CompareOffers } from "./compare-offers";
 import { PasteReply } from "./paste-reply";
@@ -21,7 +21,7 @@ function Row({ entry, work }: { entry: Application; work?: string }) {
     <li>
       <Link href={`/applications/${entry.n}`} className="row grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 @reading:grid-cols-[auto_minmax(0,1fr)_40%]">
         <Tile name={entry.company} className="@max-reading:row-span-2 @max-reading:self-start" />
-        <span className="min-w-0"><span className="line-clamp-2 text-sm font-medium">{entry.title}</span><span className="block truncate text-xs text-quiet">{entry.company}</span></span>
+        <span className="min-w-0"><span className="line-clamp-2 text-sm font-medium">{entry.title}</span><span className="block truncate text-xs text-quiet">{unnamed(entry.company)}</span></span>
         {/* The fit is for deciding. Once it is ready or sent, it has done its work. */}
         {entry.stage === "looked" && !act && !fact && !careful ? <Fit score={entry.score} className="justify-self-end text-sm" />
           : (
