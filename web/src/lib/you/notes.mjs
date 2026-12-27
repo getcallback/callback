@@ -40,13 +40,20 @@ export const KEYS = [...Object.keys(FIELDS), "happy", "rules"];
 
 const DAYS = { d: 1, w: 7, m: 30, y: 365 };
 /** They have no job to leave, whatever length stands beside it: "laid off two months ago". */
-const NO_JOB = /\b(?:laid off|let go|redundan(?:t|cy)|unemployed|between (?:jobs|roles)|out of work|(?:not|no longer|stopped) (?:currently )?(?:working|employed)|no (?:current )?(?:job|employer)|not have a job|(?:already|have) left|(?:left|quit) my (?:last )?job)\b/i;
+const NO_JOB = /\b(?:laid off|let go|redundan(?:t|cy)|unemployed|between (?:jobs|roles)|out of work|(?:not|no longer|stopped) (?:currently )?(?:working|employed)|no (?:current )?(?:job|employer)|not have a job|(?:already|have) left|I (?:just )?left|(?:left|quit|lost) my (?:last )?job|last day was|(?:job|contract) (?:has )?ended)\b/i;
+/** It has still to happen: "I will be laid off in March", "once I have left". */
+const NOT_YET = /\b(?:will|going to|about to|being|getting|once|when|after|until|if)\b/i;
+/** Each thing they say, by itself: "I was laid off in May" and "from August". */
+const partsOf = (/** @type {string} */ said) => said.split(/(?:[.,;]\s*|\s+)(?:and|but|so)\s+|[.,;]\s+/i);
+const saysLeft = (/** @type {string} */ part) => NO_JOB.test(part) && !NOT_YET.test(part);
+/** Do they say that they have no job to leave? @param {string} said */
+export const hasLeft = (said) => partsOf(said).some(saysLeft);
 const AT_ONCE = /\b(?:now|immediate(?:ly)?|at once|(?:right|straight) away|any ?time|no notice)\b|^(?:none|nil|no)\b\W*$/i;
 const COUNT = "\\d+(?:[.,]\\d+)?|half an?|an?";
 const LENGTH = new RegExp(`\\b(?:(?:${COUNT})\\s*(?:-|–|to|or)\\s*)?(${COUNT})(\\s+and\\s+a\\s+half)?[\\s-]*(d(?:ays?)?|w(?:eeks?)?|m(?:onths?)?|y(?:ears?)?)\\b`, "i");
 /** Their notice in days, from their own words: the first length they name, and the longer end of a range. 0 when they can start at once or have no job to leave, null when they name none. @param {string} said */
 export function noticeDays(said) {
-  if (NO_JOB.test(said)) return 0;
+  if (hasLeft(said)) return 0;
   const words = inDigits(said);
   const [, count, half, unit] = words.match(LENGTH) ?? [];
   if (!unit && AT_ONCE.test(said)) return 0;
@@ -59,10 +66,19 @@ const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|jul
 const A_DATE = new RegExp(`\\b\\d{4}-\\d{2}\\b|\\b\\d{1,2}[/.]\\d{1,2}[/.]\\d{2,4}\\b|\\b${MONTH}\\b[.,]?\\s*(?:\\d|$)|\\d(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}\\b|\\b(?:in|by|from|until|till|after|early|mid|late|of)[\\s-]+${MONTH}\\b`, "i");
 /** "next summer", "after my defence", "in 2027". */
 const A_TIME = /\b20\d\d\b|\b(?:spring|summer|autumn|fall|winter)\b|\b(?:after|once|when|until)\s+\w/i;
-/** When they can start, from their own words: their notice in days, or else the month, the day or the event as they said it. Null when it is neither. @param {string} said */
-export const startWhen = (said) => (A_DATE.test(said) ? said.trim() : noticeDays(said) ?? (A_TIME.test(said) ? said.trim() : null));
-/** The two fields that is kept in, one of them empty. @param {number | string} when */
-export const startFields = (when) => (typeof when === "number" ? { notice_period_days: when, start_from: "" } : { notice_period_days: "", start_from: when });
+/**
+ * When they can start, from their own words: their notice in days, or else the month, the day or the event as they said it. Null when it is neither.
+ * It goes on forms, so how or when they left the last job is no part of it. @param {string} said @returns {number | string | null}
+ */
+export function startWhen(said) {
+  if (!hasLeft(said)) return A_DATE.test(said) ? said.trim() : noticeDays(said) ?? (A_TIME.test(said) ? said.trim() : null);
+  return partsOf(said).find((part) => !saysLeft(part) && !/\b(?:ago|since)\b/i.test(part) && (A_DATE.test(part) || LENGTH.test(part) || A_TIME.test(part)))?.trim() ?? 0;
+}
+/** The two fields that is kept in. With a day they named, a notice of 0 says that they have no job to leave. @param {number | string} said @param {unknown} [before] the notice kept so far */
+export function startFields(said, before) {
+  const when = startWhen(String(said));
+  return typeof when === "number" ? { notice_period_days: when, start_from: "" } : { notice_period_days: before === 0 || hasLeft(String(said)) ? 0 : "", start_from: when ?? "" };
+}
 /** The years someone means by "5.5 yrs", "five" or "6+", or null. @param {string} said */
 export function yearsOf(said) {
   const years = Number(inDigits(said).match(/^(\d+(?:\.\d+)?)\+?(?: ?(?:years?|yrs?))?(?: of experience)?$/i)?.[1] ?? NaN);
@@ -173,7 +189,7 @@ export function changeNote(files, key, value) {
   let { profile, notes, brief } = files;
   const before = readNotes(profile, notes);
   let moved = 0;
-  if (key === "notice") for (const [name, field] of Object.entries(startFields(/** @type {number | string} */ (value)))) profile = setField(profile, "cover_letter", name, field);
+  if (key === "notice") for (const [name, field] of Object.entries(startFields(/** @type {number | string} */ (value), /** @type {any} */ (loadYaml(profile))?.cover_letter?.notice_period_days))) profile = setField(profile, "cover_letter", name, field);
   else if (FIELDS[key]) profile = setField(profile, FIELDS[key][0], FIELDS[key][1], value);
   const both = (heading, briefHeading, mark, line) => {
     notes = setLine(notes, heading, mark, line);

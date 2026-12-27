@@ -29,7 +29,7 @@ import { asOneStep, allKits, isUnsaved, loadKit, readJson, readText, sameQuestio
 import { reasonsFor, stageReached } from './outcome.mjs';
 import { install, lastLook, schedule, uninstall } from './morning.mjs';
 import { backToSent, firstName, waitingAsks } from './network.mjs';
-import { readProfile, voice, withMore } from './person.mjs';
+import { noNotice, readProfile, voice, withMore } from './person.mjs';
 import { markScam, setInterview } from './reply.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { saveSettle, settling, signedFor } from './settle.mjs';
@@ -150,10 +150,12 @@ const isFact = (q) => q.needs_you && sameQuestion(q.question) !== null && !PRIVA
 function factQuestion({ same, question, options, company }) {
   const notice = same === NOTICE;
   const asked = question.trim().replace(/[\s*.]+$/, '');
-  const picks = options?.length ? options : notice ? ['I can start now', '30 days', '60 days', '90 days'] : [];
+  // What a form gets from someone who has left is that they have no notice, and not why.
+  const picks = (options?.length ? options : notice ? ['I can start now', '30 days', '60 days', '90 days'] : []).map((say) => ({ value: say, say }));
+  if (notice && !options?.length) picks.unshift({ value: 'None', say: 'I have already left' });
   return {
-    id: `fact:${slug(same)}`, company, what: notice ? 'What is your notice period?' : asked.endsWith('?') ? asked : `${company} asks for “${asked}”. What should I put?`,
-    choices: picks.map((say) => ({ value: say, say })), words: options?.length ? null : { label: notice ? 'Another notice period' : 'Your answer', type: 'text' },
+    id: `fact:${slug(same)}`, company, what: notice ? 'Do you have a notice period?' : asked.endsWith('?') ? asked : `${company} asks for “${asked}”. What should I put?`,
+    choices: picks, words: options?.length ? null : { label: notice ? 'Another length, or the day you can start' : 'Your answer', type: 'text' },
     otherwise: 'I leave it blank, and you fill it in on the form.', done: 'I put it on every form that asks.', to: { same },
   };
 }
@@ -563,7 +565,7 @@ const KINDS = {
       const name = (company) => ready.some((a) => a.company === company.name) || company.jobs.some((id) => good.has(id));
       return loadCompanies(jobs, root).filter((company) => company.client === 'maybe' && name(company)).map((company) => ({
         id: `client:${company.key}`, now: ready.some((a) => a.company === company.name), by: null, company: company.name, href: `/companies?company=${encodeURIComponent(company.name)}`,
-        what: `Does your employer work for ${company.name}?`, why: 'If so, someone there may know your manager.', choices: [yes('Yes, they are a client'), no('No, they are not')],
+        what: `If you have a job now, does your employer work for ${company.name}?`, why: 'If so, someone there may know your manager.', choices: [yes('Yes, they are a client'), no()],
         otherwise: 'I will not write to them, and I tell you to be careful.', done: { yes: 'I will not write to them, and I warn you before you apply.', no: 'I will treat them like any other company.' }, to: { name: company.name },
       }));
     },
@@ -583,15 +585,21 @@ const KINDS = {
   /** Why they would move, or a gap on their CV. The first job needed neither, and an interviewer will ask. */
   why: {
     weight: 25,
-    from: ({ root }) => (metDaysAgo(root)?.intro?.questions ?? []).filter((q) => /^(leaving|gap)$/.test(q.kind) && !(q.kind === 'leaving' && readProfile(root).narrative?.exit_story)).map((q) => ({
-      id: `why:${slug(q.ask)}`, by: null, company: '', href: '/you', what: q.ask, why: q.kind === 'gap' ? 'An interviewer may ask, and you choose what we say about it.' : 'Interviewers ask this, and only you know.', choices: [...q.options, ...(q.kind === 'gap' ? [LEAVE_OUT] : [])].map((say) => ({ value: say, say })),
-      words: { label: 'In your own words', type: 'text' }, otherwise: 'I give no reason, and never make one up.', done: q.kind === 'gap' ? { [LEAVE_OUT]: 'I do not bring it up.', other: 'I use it when a form or an interviewer asks. It is not on your CV.' } : 'I use it in letters and when we practise.', to: { ask: q.ask, leaving: q.kind === 'leaving' },
-    })),
+    from: ({ root }) => (metDaysAgo(root)?.intro?.questions ?? []).filter((q) => /^(leaving|gap)$/.test(q.kind) && !(q.kind === 'leaving' && readProfile(root).narrative?.exit_story)).map((q) => {
+      // What would make them leave is no question for someone who has left. They get the one an employer will ask.
+      const left = q.kind === 'leaving' && noNotice(readProfile(root));
+      const [ask, options] = left ? ['What should I say when an employer asks why you are looking for a job?', ['My job was cut', 'My contract ended', 'I decided to leave']] : [q.ask, q.options];
+      const theirs = left || q.kind === 'gap';
+      return {
+        id: `why:${slug(q.ask)}`, by: null, company: '', href: '/you', what: ask, why: theirs ? 'An interviewer may ask, and you choose what we say about it.' : 'Interviewers ask this, and only you know.', choices: [...options, ...(theirs ? [LEAVE_OUT] : [])].map((say) => ({ value: say, say })),
+        words: { label: 'In your own words', type: 'text' }, otherwise: 'I give no reason, and never make one up.', done: theirs ? { [LEAVE_OUT]: 'I do not bring it up.', other: 'I use it when a form or an interviewer asks. It is not on your CV.' } : 'I use it in letters and when we practise.', to: { ask, leaving: q.kind === 'leaving' },
+      };
+    }),
     keep({ ask, leaving }, { value }, root) {
       const line = `${inTheirWords([{ ask, words: value, on: localToday() }])} ${value === LEAVE_OUT ? 'Never bring it up. When a form asks, the answer is theirs to give.' : 'This was said to their agent. To an employer, say it kindly and in a sentence.'}`;
       const first = leaving && readText(YOU_FILES.notes(root)).includes(NO_REASON_YET);
       changeYou(root, ({ notes }) => ({ notes: setLine(notes, WHY, first ? NO_REASON_YET : line, line) }));
-      if (leaving) setProfile(root, 'narrative', { exit_story: value });
+      if (leaving && value !== LEAVE_OUT) setProfile(root, 'narrative', { exit_story: value });
       return { line, first };
     },
     back({ leaving }, { line, first }, root) {
@@ -847,7 +855,7 @@ function keepNotice(root, same, said) {
   const when = same === NOTICE ? startWhen(said) : null;
   if (when === null) return {};
   const { notice_period_days = '', start_from = '' } = readProfile(root).cover_letter ?? {};
-  setProfile(root, 'cover_letter', startFields(when));
+  setProfile(root, 'cover_letter', startFields(said, notice_period_days));
   return { before: { notice_period_days, start_from } };
 }
 /** In the profile, in their history and on every CV that has not gone out, as the You page changes it. */

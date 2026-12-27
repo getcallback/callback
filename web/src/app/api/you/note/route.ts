@@ -76,9 +76,9 @@ export async function POST(req: Request) {
   }
   if (key === "pages") return body?.value === 1 || body?.value === 2 ? NextResponse.json(saveNote(key, body.value)) : no("A CV is one page or two.");
   if (key === "notice") {
-    const when = startWhen(line(body?.value));
-    if (when === null) return no("Write your notice, such as 60 days or 2 months, or when you can start, such as June 2027. If you have no job now, write “not working”.");
-    return NextResponse.json(saveNote(key, when));
+    const said = line(body?.value);
+    if (startWhen(said) === null) return no("Write when you can start, such as now or June 2027. If you have a job to leave, write your notice, such as 60 days or 2 months.");
+    return NextResponse.json(saveNote(key, said));
   }
   if (LISTS.includes(key)) {
     const list = Array.isArray(body?.value) ? [...new Set(body.value.map(line).flatMap((text) => (key === "roles" ? text.split(/\s*[,;]\s*/) : text)).filter(Boolean))].slice(0, 30) : null;

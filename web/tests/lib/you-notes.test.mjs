@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { changeNote, noticeDays, readNotes, startWhen, yearsOf } from "../../src/lib/you/notes.mjs";
+import { changeNote, hasLeft, noticeDays, readNotes, startWhen, yearsOf } from "../../src/lib/you/notes.mjs";
 
 const profile = `# About me
 candidate:
@@ -117,6 +117,16 @@ test("a month, a day or an event is an answer to when they can start, and takes 
   const { files } = changeNote({ profile: "cover_letter:\n  notice_period_days: 60\n", notes: "", brief: "" }, "notice", "June 2027");
   assert.equal(readNotes(files.profile, "").notice, "June 2027");
   assert.equal(readNotes(changeNote(files, "notice", 30).files.profile, "").notice, "30 days after you sign");
+});
+
+test("someone who has left can start now or on the day they say, and a form never hears how they left", () => {
+  const starts = { "I left in November": 0, "I lost my job in October 2026": 0, "My last day was 30 November": 0, "Laid off in May, so from 1 August": "from 1 August", "I have already left and can start in 2 weeks": "can start in 2 weeks", "I was laid off, 2 months ago": 0 };
+  assert.deepEqual(Object.keys(starts).map(startWhen), Object.values(starts));
+  assert.deepEqual(["I will be laid off in 2 months", "2 months after I have left"].map((said) => [hasLeft(said), startWhen(said)]), [[false, 60], [false, 60]], "it has still to happen");
+  const start = (said, files = { profile: "cover_letter:\n  notice_period_days: 60\n", notes: "", brief: "" }) => changeNote(files, "notice", said).files;
+  assert.match(start("I was laid off, so from 1 August").profile, /notice_period_days: 0\n\s+start_from: "from 1 August"/);
+  assert.match(start("June 2027", start("now")).profile, /notice_period_days: 0\n\s+start_from: "?June 2027"?/, "a later day gives nobody a job to leave");
+  assert.doesNotMatch(start("June 2027").profile, /notice_period_days: \d/);
 });
 
 test("notice and years are read the way people write them", () => {

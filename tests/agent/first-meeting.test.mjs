@@ -14,7 +14,7 @@ import { jobId, saveRead } from '../../agent/job-reads.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
 import { saveKit } from '../../agent/kits.mjs';
 import { begin, change, factsOf, loadMeeting, lookFor, resumeMeeting, saveAnswer, settle, viewMeeting, wantOf } from '../../agent/first-meeting.mjs';
-import { noticeWords, privatePay } from '../../agent/person.mjs';
+import { noticeWords, privatePay, whyLooking } from '../../agent/person.mjs';
 import { answerQuestion, takeBack, told } from '../../agent/questions.mjs';
 import { viewTalk } from '../../agent/talk.mjs';
 import { addWork, listWork, runQueue, workId } from '../../agent/work.mjs';
@@ -427,7 +427,7 @@ test('when they can start is one tap, or a month from their CV or in their own w
   await saveAnswer({ id: 'own1', said: 'I can come next summer after my defence' }, root);
   await understood(root, 'own1', { start: 'next summer after my defence' });
   assert.deepEqual(when(), [null, 'next summer after my defence']);
-  assert.deepEqual(row().options.map(({ name }) => name), ['Now', 'In 1 month', 'In 2 months', 'In 3 months']);
+  assert.deepEqual(row().options.map(({ name }) => name), ['I have already left Mock Metals', 'Now', 'In 1 month', 'In 2 months', 'In 3 months']);
   await saveAnswer({ id: 'start', picked: ['30'] }, root);
   assert.deepEqual([when(), row().words], [[30, ''], 'In 1 month']);
   assert.deepEqual(await saveAnswer({ id: 'start', said: '45 days' }, root), [], 'a plain length needs no Claude');
@@ -449,6 +449,29 @@ test('when they can start is one tap, or a month from their CV or in their own w
   assert.match(checkIntro({ ...intro, start: 'June 2019' }, `${CV} June 2019`), /`start` is "June 2019"/, 'long over');
 });
 
+test('someone who has already left is asked for no notice, and no question takes a job for granted', async (t) => {
+  const settled = async (answer) => {
+    const root = await meeting(t);
+    for (const id of ['work', 'where', 'own1', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
+    assert.deepEqual(await saveAnswer({ id: 'start', ...answer }, root), []);
+    const row = viewMeeting(root).questions.find(({ id }) => id === 'start').words;
+    await settle({ start: () => {} }, root);
+    const { notice_period_days: notice, start_from: from } = loadYaml(readFileSync(path.join(root, 'config/profile.yml'), 'utf8')).cover_letter;
+    return { root, row, kept: [notice, from] };
+  };
+  const { root, row, kept } = await settled({ picked: ['left'] });
+  assert.deepEqual([row, kept], ['Now', [0, undefined]]);
+  assert.match(whyLooking(root), /never write that they work there now/);
+  assert.deepEqual((await settled({ picked: ['left'], said: 'from March 2027' })).kept, [0, 'from March 2027'], 'or on the day they say');
+  assert.deepEqual((await settled({ picked: ['left'], said: '2 weeks' })).kept, [0, '14 days after you sign'], 'and a length of time is no notice');
+  assert.deepEqual((await settled({ said: 'I was laid off in October, so from March 2027' })).kept, [0, 'from March 2027'], 'an employer reads when, and not why');
+  assert.equal(noticeWords({ cover_letter: { notice_period_days: 0, start_from: 'March 2027' } }), 'They can start from then, in their own words: "March 2027". They have no notice to serve.');
+  const other = await meeting(t);
+  assert.deepEqual(await saveAnswer({ id: 'start', said: 'I will be laid off on the 31st of January 2027' }, other), ['answer:start'], 'a whole sentence is read first, because what is kept goes on forms');
+  const asked = viewMeeting(other).questions.flatMap((q) => [q.ask, q.why, q.box, ...q.options.map(({ name }) => name)]).join('\n');
+  assert.doesNotMatch(asked, /where you work now|^Your notice period|my employer/m);
+});
+
 test('the last day of a permit is kept as a day, wherever they said it, and only with a permit', async (t) => {
   const root = await meeting(t, { intro: { ...intro, country: 'United States', city: 'Austin', cities: [] } });
   await saveAnswer({ id: 'where', picked: ['city:Austin'] }, root);
@@ -457,7 +480,7 @@ test('the last day of a permit is kept as a day, wherever they said it, and only
   await saveAnswer({ id: 'own1', said: 'anyone who can file for me before Feb 11' }, root);
   await understood(root, 'own1', { note: 'Anyone who can file in time', permit_ends: { on: '2027-02-11', quote: 'before Feb 11' } });
   for (const id of ['work', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
-  assert.match(viewMeeting(root).questions.find(({ id }) => id === 'permit:United States').words, /goes with your employer.* Its last day is 11 February 2027\.$/);
+  assert.match(viewMeeting(root).questions.find(({ id }) => id === 'permit:United States').words, /for one employer only.* Its last day is 11 February 2027\.$/);
   await settle({ start: () => {} }, root);
   assert.equal(loadYaml(readFileSync(path.join(root, 'config/profile.yml'), 'utf8')).location.permit_ends, '2027-02-11');
   const said = { ...NOTHING, permit_ends: { on: '2027-02-11', quote: 'before Feb 11' } };

@@ -19,7 +19,7 @@ const WANTS: { title: string; rows: Row[] }[] = [
     { key: "goal", says: "Pay to ask for", hint: "For a year, before tax. I write this when an application asks what you expect.", missing: "I do not know what to ask for yet." },
     { key: "floor", says: "Lowest you would take", hint: "I use this to warn you about low pay. I never tell an employer.", secret: true, missing: "Not told yet." },
     { key: "happy", says: "You would say yes to", hint: "I use this when we talk about an offer. I never tell an employer.", secret: true, missing: "Not told yet." },
-    { key: "notice", says: "When you can start", hint: "Your notice in days or months, or when you can start, such as June 2027. If you have no job now, write “not working”.", missing: "Not told yet." },
+    { key: "notice", says: "When you can start", hint: "Now, or a month such as June 2027. If you have a job to leave, your notice in days or months.", missing: "Not told yet." },
   ] },
   { title: "What you bring", rows: [
     { key: "years", says: "Your experience", hint: "In years. A job that asks for a lot more goes under Harder to get.", missing: "Not told yet." },

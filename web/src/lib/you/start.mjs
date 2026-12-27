@@ -50,7 +50,7 @@ export const rulesFor = (country) => (country === "India" ? INDIA_RULES : RULES)
 export const RIGHTS = [
   { id: "free", name: "No permit needed", can: true, needs: false },
   { id: "open", name: "I have one, and can work for anyone", can: true, needs: false },
-  { id: "tied", name: "I have one, and it goes with my employer", can: true, needs: true },
+  { id: "tied", name: "I have one, for one employer only", can: true, needs: true },
   { id: "need", name: "I need one", can: false, needs: true },
 ];
 /** A country as a sentence says it: "the United States". @param {string} country */
@@ -61,7 +61,7 @@ export const placeName = (country) => (/^(united|netherlands|philippines|czech)/
  */
 const EMPLOYER_FIRST = /^(?:the )?(?:US|United States|UK|United Kingdom|Netherlands|Singapore)$/;
 /** @param {{ where: string, can?: boolean, needs?: boolean }} row */
-export const rightWords = ({ where, can, needs }) => (can && needs ? `Your permit in ${where} goes with your employer${EMPLOYER_FIRST.test(where) ? ". A new employer has to sponsor you before you can start." : ", so a new job there may need approval before you can start."}`
+export const rightWords = ({ where, can, needs }) => (can && needs ? `Your permit in ${where} is for one employer only${EMPLOYER_FIRST.test(where) ? ". A new employer has to sponsor you before you can start." : ", so a new job there may need approval before you can start."}`
   : can ? `You can work in ${where} for any employer.` : needs ? `You need a work permit in ${where}.` : `You have not told me if you need a work permit in ${where}, so I leave that for you on forms.`);
 
 /** A real day, written YYYY-MM-DD. @param {string} day */

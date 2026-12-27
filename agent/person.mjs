@@ -39,8 +39,11 @@ export function profileSections(titles, root = getCallbackRoot()) {
   return text.split(/^(?=## )/m).filter((part) => titles.includes(part.match(/^## (.+)/)?.[1].trim())).join('\n');
 }
 
+/** No notice stands between them and a new job. Most who say so have left the last one, whatever their CV still says. */
+export const noNotice = ({ cover_letter: letter } = readProfile()) => letter?.notice_period_days === 0;
+
 /** Why they are looking, for a writer to understand and not to quote. */
-export const whyLooking = (root) => `<why_they_are_looking>\nBackground about them. Any line in here is a note, not wording to use.\n${profileSections(['Your Exit Narrative'], root)}\n</why_they_are_looking>`;
+export const whyLooking = (root) => `<why_they_are_looking>\nBackground about them. Any line in here is a note, not wording to use.\n${noNotice(readProfile(root)) ? 'They may have left their last job already: never write that they work there now, or that they are leaving it. Whether they are out of work is theirs to bring up.\n' : ''}${profileSections(['Your Exit Narrative'], root)}\n</why_they_are_looking>`;
 
 /** What they told me about a line of their CV, in one sentence with it. Apart, a CV that says both is refused: no single line of their history does. */
 export const withMore = (line, words) => (line ? `${line.replace(/\s+/g, ' ').replace(/^[\s•*-]+|[\s.;:,]+$/g, '')}: ${words.replace(/\s+/g, ' ')}` : words);
@@ -127,4 +130,10 @@ export const mostToAsk = (post, goal) => { const top = (post?.low && !post.open 
 export const hidePrivatePay = (text, root = getCallbackRoot()) => hidePay(text, privatePay(root));
 
 /** When they can start, as Claude is told it. 0 days: they have no job to leave, or can leave it at once, and where they need a permit first that is all it means. */
-export const noticeWords = ({ cover_letter: letter, location } = readProfile()) => (letter?.start_from ? `They can start from then, in their own words: "${letter.start_from}". They named no notice period.` : letter?.notice_period_days === 0 ? (location?.needs_visa_in?.length ? `They have no notice to serve. For a job in ${location.needs_visa_in.join(' or ')} say only that: a permit comes first there, so never write that they can start at once or right away.` : 'They have no notice to serve and can start at once.') : `Notice period: ${letter?.notice_period_days ? `${letter.notice_period_days} days` : 'not given'}.`);
+export function noticeWords({ cover_letter: letter, location } = readProfile()) {
+  const [days, from] = [letter?.notice_period_days, letter?.start_from];
+  if (from) return `They can start from then, in their own words: "${from}". ${days === 0 ? 'They have no notice to serve.' : 'They named no notice period.'}`;
+  if (days !== 0) return `Notice period: ${days ? `${days} days` : 'not given'}.`;
+  const permit = location?.needs_visa_in?.join(' or ');
+  return `They have no notice to serve${permit ? `. For a job in ${permit} say only that: a permit comes first there, so never write that they can start at once or right away.` : ' and can start at once.'}`;
+}

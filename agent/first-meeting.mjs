@@ -16,7 +16,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot, getProfilePath, resolveTrackerPath, resolveTrackerPathForWrite } from '../engine/path-resolver.mjs';
 import { NEW_TRACKER_CONTENT } from '../engine/tracker-parse.mjs';
 import { homeCurrency, moneyIn, moneyOf, readPay, sayMoney } from '../web/src/lib/money.mjs';
-import { setField, startWhen } from '../web/src/lib/you/notes.mjs';
+import { hasLeft, setField, startWhen } from '../web/src/lib/you/notes.mjs';
 import { answersFor, contactFrom, isNew, longDate, notesFor, officeWords, placeName, readForm, RIGHTS, rightWords, rulesFor, TRACKS } from '../web/src/lib/you/start.mjs';
 import { avoidCompany } from './companies.mjs';
 import { inHistory } from './contact.mjs';
@@ -95,7 +95,7 @@ function ticked(id, picked, country) {
   if (id === 'pay') return { goal: picked[0] };
   if (id === 'lowest') return { floor: picked[0] };
   if (id === 'never') return { rules: picked.filter((value) => !value.startsWith('avoid:')), avoid: after('avoid:') };
-  if (id === 'start') return picked.length ? { notice: Number(picked[0]) } : {};
+  if (id === 'start') return picked[0] === LEFT ? { left: true } : picked.length ? { notice: Number(picked[0]) } : {};
   return { country };
 }
 
@@ -172,13 +172,14 @@ export function factsOf(m) {
   const aboutPay = answers.pay?.skipped || !answers.pay?.read?.goal ? '' : answers.pay.said ?? '';
   const payWords = moneyIn(aboutPay, homeCurrency(country)).filter((one) => one.sign || one.unit).length > ['goal', 'floor', 'current'].filter((key) => answers.pay?.read?.[key]).length ? aboutPay : '';
   // How long they need, or from when they can start. Their own words come before what the CV says.
-  const when = first('start', (a) => typeof a.notice === 'number' || a.start) ?? { start: intro?.start };
+  const when = first('start', (a) => a.left || typeof a.notice === 'number' || a.start) ?? { start: intro?.start };
+  const left = Boolean(when.left) || when.notice === 0; // no job to leave, so no notice either
   return {
     contact, country, years: details.years ?? intro?.years ?? null, doctorate: intro?.doctorate ?? null,
     tracks: work?.work ?? [], own: work?.own ?? null, remote: where?.remote === true, cities: where?.cities ?? [], permits, office: first('where', (a) => a.office_days)?.office_days ?? null,
     permitEnds: /^(?:open|tied)$/.test(permits[country]) ? first(`permit:${country}`, (a) => a.permit_ends)?.permit_ends.on ?? null : null,
     goal, payWords, floor, current: details.current ? payIn(details.current, country)?.words ?? details.current : pay('', 'current'),
-    rules: all('rules'), avoid: all('avoid'), notice: when.start ? null : when.notice ?? null, start: when.start || '',
+    rules: all('rules'), avoid: all('avoid'), left, notice: (when.start ? null : when.notice) ?? (left ? 0 : null), start: when.start || '',
     // Their own words about places hold more than a list of cities does ("Berlin only if it is great").
     wish: inWords('work'), place: ['where', 'where+'].flatMap(inWords),
     told: Object.fromEntries(Object.keys(KINDS).map((kind) => [kind, told(kind)])),
@@ -239,9 +240,10 @@ export function questionsOf(m) {
     { id: 'pay', name: 'Pay', ask: 'What pay should I ask for?', why: `For a year, before tax.${home === 'India' ? ' Fixed pay is the part without bonus or stock.' : ''} I write this when an application asks what you expect.`, box: example,
       ...guesses, suggested: [], needed: false },
     { id: 'lowest', name: 'Lowest', ask: 'What is the lowest you would take?', why: crossed ? `You said ${facts.floor} before, and that is more than the pay you want me to ask for.` : `${tooLittle}I skip jobs that pay less${tooLittle ? ' than the lowest' : ''}. I never write this in an application.`, box: goal ? 'Another number' : example, options: lowestPicks(goal), suggested: [], needed: false },
-    { id: 'never', name: 'Never', many: true, ask: 'Which jobs should I never show you?', why: '', box: 'Anything else you do not want',
-      options: [...(intro.employer ? [pick(`avoid:${intro.employer}`, `Jobs at ${intro.employer}, where you work now`)] : []), ...rulesFor(home).map((rule) => pick(rule, capital(ruledOut(rule))))], suggested: intro.employer ? [`avoid:${intro.employer}`] : [], needed: false },
-    { id: 'start', name: 'Can start', ask: 'When could you start a new job?', why: intro.employer ? 'Your notice period, counted from the day you sign.' : 'Counted from the day you sign.', box: 'Or a month, such as June 2027', options: STARTS.map((days) => pick(String(days), startWords(days))), suggested: [], needed: false },
+    { id: 'never', name: 'Never', many: true, ask: 'Which jobs should I never show you?', why: intro.employer ? `I ticked ${intro.employer}, because it is the newest job on your CV.` : '', box: 'Anything else you do not want',
+      options: [...(intro.employer ? [pick(`avoid:${intro.employer}`, `Jobs at ${intro.employer}`)] : []), ...rulesFor(home).map((rule) => pick(rule, capital(ruledOut(rule))))], suggested: intro.employer ? [`avoid:${intro.employer}`] : [], needed: false },
+    { id: 'start', name: 'Can start', ask: 'When could you start a new job?', why: `Counted from the day you sign.${intro.employer ? ` If you still work at ${intro.employer}, that is your notice period.` : ''}`, box: 'Or a month, such as June 2027',
+      options: [...(intro.employer ? [pick(LEFT, `I have already left ${intro.employer}`)] : []), ...STARTS.map((days) => pick(String(days), startWords(days)))], suggested: [], needed: false },
   ];
   const known = { where: facts.remote || facts.cities.length > 0, pay: Boolean(facts.goal), lowest: Boolean(facts.floor) && !crossed, start: facts.notice !== null || Boolean(facts.start), ...Object.fromEntries(Object.entries(facts.permits).map(([country, right]) => [`permit:${country}`, right === 'free'])) };
   // Without a pay to ask for, the lowest is only shown when they gave one.
@@ -256,6 +258,8 @@ export function questionsOf(m) {
 
 const rank = (order, id) => (order.includes(id) ? order.indexOf(id) : order.length);
 
+/** The answer of someone whose CV still has a job they no longer have. */
+const LEFT = 'left';
 /** The days before they can start that I offer to tap. */
 const STARTS = [0, 30, 60, 90];
 const startWords = (days) => (days === 0 ? 'Now' : days % 30 ? `In ${days} days` : `In ${days / 30} ${days === 30 ? 'month' : 'months'}`);
@@ -282,7 +286,8 @@ const ticksOf = ({ picked, read }) => [...new Set([...picked, ...(read?.work ?? 
 /** Is there more in this answer than the ticks and a plain figure? Then Claude reads it. */
 const needsReading = (id, said, country) => {
   if (!said) return false;
-  if (id === 'start') return startWhen(said) === null;
+  // What they can start on goes on forms as it stands, and a whole sentence may say more than an employer has to know.
+  if (id === 'start') { const when = startWhen(said); return when === null || (typeof when === 'string' && when.split(/\s+/).length > 6); }
   if (id !== 'pay' && id !== 'lowest') return true;
   const pay = payIn(said, country);
   return !pay || /\d/.test(pay.rest) || pay.rest.split(/\s+/).filter((word) => /[a-z]{4,}/i.test(word) && !/^(fixed|base|about|around|year|yearly|month|monthly|annual|euros?|dollars|gross|total)$/i.test(word)).length > 0;
@@ -306,7 +311,7 @@ export async function saveAnswer({ id, skipped = false, from, ...given }, root =
     if (!skipped && question.needed && !said && !picked.length) throw new Error('I cannot start looking without this one.');
     const { country } = factsOf(m);
     steps = !skipped && needsReading(id, said, country) ? [`answer:${id}`] : [];
-    const own = id === 'pay' ? { goal: said } : id === 'lowest' ? { floor: said } : id === 'start' ? { [typeof startWhen(said) === 'number' ? 'notice' : 'start']: startWhen(said) } : null;
+    const own = id === 'pay' ? { goal: said } : id === 'lowest' ? { floor: said } : id === 'start' ? { left: hasLeft(said), [typeof startWhen(said) === 'number' ? 'notice' : 'start']: startWhen(said) } : null;
     // Nothing ticked under work or place, and nothing said, is the same as going by the CV.
     const empty = !said && !picked.length;
     const byCv = ((skipped || empty) && (id === 'work' || id === 'where')) || (skipped && id === 'never') ? question.suggested : null;
@@ -367,11 +372,11 @@ export function wantOf(m, timezone = 'UTC') {
   const facts = factsOf(m);
   const { contact, told } = facts;
   // "In 1 month", from someone with no job to leave, is a start and no notice period.
-  const later = !m.intro?.employer && facts.notice > 0 && (facts.notice === 30 ? '1 month after you sign' : `${facts.notice} days after you sign`);
+  const later = (facts.left || !m.intro?.employer) && facts.notice > 0 && (facts.notice === 30 ? '1 month after you sign' : `${facts.notice} days after you sign`);
   return readForm({
     name: contact.full_name, email: contact.email, phone: contact.phone, linkedin: contact.linkedin, github: contact.github, portfolio: contact.portfolio_url, location: contact.location,
     country: facts.country, permits: facts.permits, permitEnds: facts.permitEnds, cities: facts.cities, remote: facts.remote, timezone, tracks: facts.tracks, own: facts.own, years: facts.years ?? '', doctorate: facts.doctorate,
-    goal: facts.goal, payWords: facts.payWords, floor: facts.floor, current: facts.current, notice: later ? null : facts.notice, start: later || facts.start, office: facts.office, rules: facts.rules,
+    goal: facts.goal, payWords: facts.payWords, floor: facts.floor, current: facts.current, notice: facts.left ? 0 : later ? null : facts.notice, start: later || facts.start, office: facts.office, rules: facts.rules,
     more: [...facts.wish, ...told.more], companies: told.companies, place: facts.place, proof: m.intro?.proof, corrected: corrections(m, facts.country),
   });
 }

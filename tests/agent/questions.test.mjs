@@ -88,11 +88,13 @@ test('every kind of question can be answered and taken back, and changes the rea
       await answerQuestion(q.id, { value: 'typed', words }, root);
       assert.equal(readProfile(root).cover_letter.notice_period_days, days, words);
     }
+    await answerQuestion(q.id, { value: 'None' }, root);
+    assert.deepEqual([q.choices[0].say, loadKit(ready.n, root).answers[0].answer, readProfile(root).cover_letter.notice_period_days], ['I have already left', 'None', 0], 'the form does not hear that they left');
     await answerQuestion(q.id, { value: 'typed', words: 'It depends on the handover' }, root);
     await takeBack(q.id, root);
     assert.equal(loadKit(ready.n, root).answers[0].answer, '');
     saveKit(ready.n, { answers: [{ question: 'Can your notice period be bought out?', answer: '', needs_you: true, options: ['Yes', 'No'] }, { question: 'What is your notice period?', answer: '', needs_you: true, options: [] }] }, root);
-    assert.deepEqual((await open()).filter((other) => other.kind === 'fact').map((other) => other.what), ['Can your notice period be bought out?', 'What is your notice period?'], 'two questions, not one');
+    assert.deepEqual((await open()).filter((other) => other.kind === 'fact').map((other) => other.what), ['Can your notice period be bought out?', 'Do you have a notice period?'], 'two questions, not one');
     saveKit(ready.n, { answers: [] }, root);
     toldOnForm({ question: 'Notice period (days)', company: ready.company, answer: '30' }, root);
     assert.deepEqual([told(root).answers[0].answer.say, readProfile(root).cover_letter.notice_period_days], ['30', 30], 'the same number for the resign-by day');
@@ -486,6 +488,17 @@ test('every kind of question can be answered and taken back, and changes the rea
     assert.equal(readProfile(root).narrative.exit_story, 'I want to own a product');
     assert.deepEqual(await mine(), ['morning', 'why:what-happened-in-2023'], 'the other keeps its name, so it is not asked again');
     await takeBack('why:what-would-make-you-move', root);
+    const profile = path.join(root, 'config', 'profile.yml');
+    const employed = readFileSync(profile, 'utf8');
+    writeFileSync(profile, employed.replace(/notice_period_days:.*/, 'notice_period_days: 0'));
+    const left = openQuestions({ applications: [], jobs: [] }, root).find((q) => q.id === 'why:what-would-make-you-move');
+    assert.deepEqual([left.what, left.choices.at(0).say, left.choices.at(-1).say], ['What should I say when an employer asks why you are looking for a job?', 'My job was cut', 'Leave it out'], 'someone who has left is not asked what would make them leave');
+    await show('why:what-would');
+    await answerQuestion('why:what-would-make-you-move', { value: 'Leave it out' }, root);
+    assert.match(profileSections(['Your Exit Narrative'], root), /"Leave it out" Never bring it up/);
+    assert.ok(!readProfile(root).narrative.exit_story);
+    await takeBack('why:what-would-make-you-move', root);
+    writeFileSync(profile, employed);
     await takeBack('why:what-happened-in-2023', root);
     assert.equal(profileSections(['Your Exit Narrative'], root).trim(), before);
     assert.ok(!readProfile(root).narrative.exit_story);
