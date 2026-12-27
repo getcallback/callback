@@ -81,14 +81,30 @@ function Start-Setup($Here, $Flags) {
   elseif ((Test-Path -LiteralPath $folder) -and (Get-ChildItem -Force -LiteralPath $folder)) { throw "$folder already has something else in it, so I left it alone. To put Callback somewhere else, first run: `$env:CALLBACK_DIR = 'C:\somewhere'" }
   else {
     Write-Host "Getting Callback into $folder"
-    & git clone --quiet --single-branch --no-checkout "https://github.com/$Repo.git" $folder
+    # Beside it, and moved once it is whole: what a power cut leaves is then begun again, and never taken for Callback or for something of theirs.
+    # An empty folder makes room for it. One that cannot, or that is a link to another folder, is filled as it is.
+    $folder = $folder -replace '[\\/]+$'
+    $new = "$folder.callback-unfinished"
+    if (Test-Path -LiteralPath $new) { Remove-Item -LiteralPath $new -Recurse -Force }
+    if (Test-Path -LiteralPath $folder) {
+      if ((Get-Item -Force -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint) { $new = $folder }
+      else { try { Remove-Item -LiteralPath $folder -Force } catch { $new = $folder } }
+    }
+    & git clone --quiet --single-branch --no-checkout "https://github.com/$Repo.git" $new
     if ($LASTEXITCODE -ne 0) { throw 'I could not download Callback. Check your connection, then run the same line again.' }
     # The newest release: what reached main after it is not released yet. The whole history comes along, so an update can tell which release goes on from which.
-    $release = @(& git -C $folder tag --list '--sort=-v:refname' 'v[0-9]*' | Where-Object { $_ -match '^v[0-9]+(\.[0-9]+)*$' })[0]
-    if ($release) { & git -C $folder reset --quiet --hard $release }
+    $release = @(& git -C $new tag --list '--sort=-v:refname' 'v[0-9]*' | Where-Object { $_ -match '^v[0-9]+(\.[0-9]+)*$' })[0]
+    if ($release) { & git -C $new reset --quiet --hard $release }
     if (-not $release -or $LASTEXITCODE -ne 0) {
-      Remove-Item -LiteralPath $folder -Recurse -Force
+      Remove-Item -LiteralPath $new -Recurse -Force
       throw "I found no release of Callback to install, so I left nothing in $folder. Run the same line again later."
+    }
+    # A virus scanner may still look into it, and Windows does not move it then.
+    for ($try = 1; $new -ne $folder; $try++) {
+      try { Move-Item -LiteralPath $new $folder; break } catch {
+        if ($try -eq 100) { throw "Windows would not let me move what I downloaded to $folder, because another program looks into it. Run the same line again." }
+        Start-Sleep -Milliseconds 100
+      }
     }
   }
 

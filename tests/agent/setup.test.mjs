@@ -369,6 +369,33 @@ test('a new install is the newest release, and the same line takes the next one 
   assert.equal(gitIn(fresh, 'rev-parse', 'HEAD'), next);
 });
 
+test('a first install that was stopped is made again by the same line, wherever it stopped', UNIX, (t) => {
+  const { app, release, gitIn, run, env, standIn } = published(t, OFFICIAL);
+  const [line, fresh] = ['line.sh', 'fresh'].map((name) => path.join(app, '..', name));
+  env.CALLBACK_DIR = fresh;
+  copyFileSync(path.join(ROOT, 'install.sh'), line);
+  const newest = release('2.0.0');
+  mkdirSync(fresh); // an empty folder of their own is fine
+  // The power goes between the download and the files.
+  standIn('git', `case " $* " in *' reset '*) kill -9 $PPID; exit 1 ;; esac\nPATH='${process.env.PATH}' exec git "$@"`);
+  assert.equal(run('sh', line, '--help').signal, 'SIGKILL');
+  rmSync(path.join(env.PATH.split(':')[0], 'git'));
+  const { status, stdout, stderr } = run('sh', line, '--help');
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /^Getting Callback into /);
+  assert.deepEqual([gitIn(fresh, 'rev-parse', 'HEAD'), gitIn(fresh, 'status', '--porcelain')], [newest, '']);
+  assert.deepEqual(readdirSync(path.join(app, '..')).filter((name) => name.startsWith('fresh')), ['fresh'], 'nothing is left beside it');
+
+  // It stopped once more, before the questions were answered. A person is there, who says no.
+  for (const [name, code] of [['launchctl', 113], ['systemctl', 4]]) standIn(name, `exit ${code}`); // nothing starts at login yet
+  const person = path.join(app, '..', 'person.cjs');
+  writeFileSync(person, 'process.stdin.isTTY = true;');
+  const asks = () => / log in\? \[Y\/n\]/.test(spawnSync(process.execPath, ['setup.mjs', '--update'], { cwd: fresh, env: { ...env, NODE_OPTIONS: `--require "${person}"` }, encoding: 'utf8', input: 'n\n' }).stdout);
+  assert.equal(asks(), true);
+  writeFileSync(path.join(fresh, '.callback', 'setup.json'), JSON.stringify({ port: 3987 }));
+  assert.equal(asks(), false, 'an update of one that was set up asks nothing');
+});
+
 test('when the newest release cannot be read, nothing is installed and nothing is updated', UNIX, (t) => {
   const { from, app, gitIn, run, env, setup, same } = published(t, OFFICIAL);
   const line = path.join(app, '..', 'line.sh');

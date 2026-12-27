@@ -112,10 +112,17 @@ irm https://raw.githubusercontent.com/$REPO/main/install.ps1 | iex" ;;
     stop "$SHOWN already has something else in it, so I left it alone. To put Callback somewhere else, end the line with: | CALLBACK_DIR=~/somewhere sh"
   else
     echo "Getting Callback into $SHOWN"
-    git clone --quiet --single-branch --no-checkout "https://github.com/$REPO.git" "$DIR" || stop "I could not download Callback. Check your connection, then run the same line again."
+    # Beside it, and moved once it is whole: what a power cut leaves is then begun again, and never taken for Callback or for something of theirs.
+    # An empty folder makes room for it. One that cannot, such as a disk or a link to another folder, is filled as it is.
+    DIR=${DIR%/}
+    new=$DIR.callback-unfinished
+    rm -rf "$new"
+    [ ! -e "$DIR" ] || rmdir "$DIR" 2> /dev/null || new=$DIR
+    git clone --quiet --single-branch --no-checkout "https://github.com/$REPO.git" "$new" || stop "I could not download Callback. Check your connection, then run the same line again."
     # The newest release: what reached main after it is not released yet. The whole history comes along, so an update can tell which release goes on from which.
-    release=$(git -C "$DIR" tag --list --sort=-v:refname 'v[0-9]*' | grep -E '^v[0-9]+(\.[0-9]+)*$' | head -n 1)
-    [ -n "$release" ] && git -C "$DIR" reset --quiet --hard "$release" || { rm -rf "$DIR"; stop "I found no release of Callback to install, so I left nothing in $SHOWN. Run the same line again later."; }
+    release=$(git -C "$new" tag --list --sort=-v:refname 'v[0-9]*' | grep -E '^v[0-9]+(\.[0-9]+)*$' | head -n 1)
+    [ -n "$release" ] && git -C "$new" reset --quiet --hard "$release" || { rm -rf "$new"; stop "I found no release of Callback to install, so I left nothing in $SHOWN. Run the same line again later."; }
+    [ "$new" = "$DIR" ] || mv "$new" "$DIR"
   fi
 
   node=$(command -v node || true)

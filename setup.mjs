@@ -389,7 +389,7 @@ async function install() {
   const app = appFile;
   let wantsApp = Boolean(app && state.app);
   if (app && !wantsApp && existsSync(app)) notes.push(`${short(app)} belongs to another copy of Callback, so I left it as it is.`);
-  if (!has('--updated')) {
+  if (!has('--updated') || !state.port) { // pasted again after a first install that stopped, the same line counts as an update
     const canStart = login === 'none';
     const canBeApp = app && !wantsApp && !existsSync(app);
     const question = canBeApp ? `Make Callback an app on this ${COMPUTER}${canStart ? ', ready whenever you log in' : ''}?` : 'Start Callback by itself when you log in?';
@@ -412,7 +412,7 @@ async function install() {
   const port = await choosePort(wasUp);
   env.PORT = String(port);
   await stopRunning();
-  remember({ port, pid: null, by: null }); // the new version is whole
+  remember({ pid: null, by: null }); // the new version is whole
 
   if (wantsApp && dry) say(`  Would put a Callback app at ${short(app)}`);
   else if (wantsApp) {
@@ -430,6 +430,7 @@ async function install() {
     login = 'none';
     notes.push(`I could not make Callback start when you log in. The reason is at the end of ${short(LOG)}.`);
   }
+  remember({ port }); // from here on the questions count as answered
   if (login !== 'ours' || dry) startHere();
 
   const address = `http://127.0.0.1:${port}`; // not localhost, where another program could answer on the other kind of address
@@ -519,7 +520,7 @@ async function uninstall() {
 }
 
 async function main() {
-  // --updated is this script calling itself after --update: the questions were answered the first time.
+  // --updated is this script calling itself after --update.
   validateFlags(args, ['--update', '--updated', '--put-back', '--uninstall', '--yes', '--dry-run', '--help', '-h'], 'Usage: node setup.mjs [--update | --uninstall] [--yes] [--dry-run]', { rejectPositionals: true });
   mkdirSync(OURS, { recursive: true });
   if (has('--uninstall')) return uninstall();
