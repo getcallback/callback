@@ -78,7 +78,7 @@ export const countIn = (line, say, step) => (text) => {
 const WITHOUT_CLAUDE = /^(outcome|contact|backup|restore)$/;
 /** What goes on when only this model is used up. A kind in neither needs both. The message that `people` ends with still waits for Opus, and what `morning` learns last is left for the next one. */
 export const WITHOUT = {
-  Opus: /^(look|morning|find|read|wider|add|people|research|pay)$/,
+  Opus: /^(look|morning|find|read|reread|wider|add|people|research|pay)$/,
   Sonnet: /^(cv|review|letter|message|ask|reply|test|check|offer|reason|weigh|settle|profiles|talk|lines|work)$/,
 };
 /** What goes on once they have signed: what others wait for, the new start, and their own files. The rest looks for jobs or gets one ready. */
