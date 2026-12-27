@@ -26,7 +26,7 @@
  *
  * Four more refusals keep a wrong JD from reaching the evaluate worker, which
  * trusts what it is handed instead of fetching it:
- *   - LinkedIn is never fetched: its terms keep software out;
+ *   - a site that keeps software out is never fetched, nor when a link forwards to it;
  *   - a posting whose `validThrough` is past is closed, so it is a miss and the
  *     worker's own closed-posting rule decides;
  *   - a page answering HTTP 404 or 410 is closed, as in classifyLiveness;
@@ -34,12 +34,12 @@
  *     longest description on it.
  */
 
-import { rejectUnreadable, validateUrlSecurity } from '../liveness-browser.mjs';
+import { refusesSoftware } from '../../agent/refused.mjs';
+import { rejectPrivateOrInvalid, validateUrlSecurity } from '../liveness-browser.mjs';
 import { DEFAULT_USER_AGENT } from '../user-agent.mjs';
 import { asciiLower, fromLdJson, fromEmbeddedDescription, embeddedDescriptionStrings, jobPostingNodes, wordCount } from './jd-parse.mjs';
 import { decodeEntities } from '../providers/_html-entities.mjs';
 import { isRefusal } from './refusal.mjs';
-import { isLinkedInHost } from './linkedin-url.mjs';
 import { classifyLiveness, isClosureEvidence } from '../liveness-core.mjs';
 // Imported for its side effect: it installs the connect-time dns.lookup guard
 // that providerFetchContext switches on. _http.mjs gets it the same way.
@@ -64,6 +64,14 @@ async function readCapped(res, maxBytes) {
     chunks.push(value);
   }
   return Buffer.concat(chunks).toString('utf8');
+}
+
+/** Why a page must not be opened, or null. Besides an address inside this computer or its network, it refuses each site that keeps software out. For every page read here and every step of a forward, from the app or a terminal. */
+export function rejectUnreadable(url) {
+  const unsafe = rejectPrivateOrInvalid(url);
+  if (unsafe) return unsafe;
+  const site = refusesSoftware(url);
+  return site ? { code: 'access_blocked', reason: `${site} does not let software read its pages` } : null;
 }
 
 /**
@@ -708,6 +716,7 @@ function withoutExpiryViews(html) {
  * no expiry, and a closure banner lives in the visible markup that the JD
  * extraction never reads, so check it with the repo's own classifier. Exported for tests.
  *
+ * @param {{title?: string}|null} [post] the post that this page holds. "Job expired" is then a word on another job, or an alert that waits.
  * @returns {string|null} evidence, or null when the page does not say so
  */
 export function visibleClosureEvidence(html, url, finalUrl = url, now = new Date(), post = null) {
@@ -716,7 +725,6 @@ export function visibleClosureEvidence(html, url, finalUrl = url, now = new Date
   // show or hide it with script. Static HTML cannot say which, so the banner text proves
   // nothing there; only structured data (validThrough, an ATS flag) can still close it.
   // Only a marker in the page's own markup counts: one inside a script, style or comment
- * @param {{title?: string}|null} [post] the post that this page holds. "Job expired" is then a word on another job, or an alert that waits.
   // (a bundle that merely names the class) must not suppress a separate closure banner.
   // The expiry view itself is dropped; any other closure banner on the page still counts.
   const markup = withoutExpiryViews(withoutScripts(html));
@@ -751,9 +759,6 @@ export function markCappedAtsText(text, cap) {
  * @returns {Promise<{url: string, title: string, text: string, method: string, closed?: boolean, evidence?: string, ambiguous?: boolean}|{refused: number}|null>}
  */
 export async function fetchJdFromPage(url, textCap = 20_000, timeoutMs = 15_000, opts = {}) {
-  let host;
-  try { host = new URL(url).hostname; } catch { return null; }
-  if (isLinkedInHost(host)) return null;
   const page = await fetchHtml(url, timeoutMs);
   if (!page || page.refused) return page;
   if (page.finalUrl && !sameDocument(url, page.finalUrl)) return null;

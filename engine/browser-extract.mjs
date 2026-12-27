@@ -31,16 +31,16 @@
  * printing `{ "error": "...", "code": "..." }`. An empty/near-empty jd-mode
  * extraction is one of those hard errors (`code: "empty_text"`) rather than a
  * successful-looking empty JD. So is a Cloudflare challenge or block page served in place
- * of the posting (`code: "bot_challenge"`). A LinkedIn address is refused before
+ * of the posting (`code: "bot_challenge"`). The address of a site that keeps software out is refused before
  * anything opens it (`code: "access_blocked"`, as for a site that says no). Reuses
  * liveness-browser.mjs's SSRF host guard and realistic-UA context so it is not
  * instantly bot-walled.
  */
 
-import { LIVENESS_CONTEXT_OPTIONS, rejectPrivateOrInvalid, rejectUnreadable, turnedAway } from './liveness-browser.mjs';
+import { LIVENESS_CONTEXT_OPTIONS, rejectPrivateOrInvalid, turnedAway } from './liveness-browser.mjs';
 import { resolveAtsApi, JD_TEXT_API_ATS } from './liveness-api.mjs';
 import { resolveHimalayasPosting, retrieveHimalayasPosting } from './himalayas-posting.mjs';
-import { fetchJdFromPage } from './lib/jd-page-fetch.mjs';
+import { fetchJdFromPage, rejectUnreadable } from './lib/jd-page-fetch.mjs';
 import { fetchJson } from './providers/_http.mjs';
 import { isRefusal } from './lib/refusal.mjs';
 import { classifyLiveness, cloudflareInterstitial, isClosureEvidence, JOB_ID_PATTERN } from './liveness-core.mjs';

@@ -14,7 +14,6 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { inProviderFetch } from '../engine/providers/_ip-guard.mjs';
 import { setHostResolver } from '../engine/liveness-browser.mjs';
-import { isLinkedInHost } from '../engine/lib/linkedin-url.mjs';
 import { cpuMs } from './helpers/cpu-ms.mjs';
 
 const sentence = 'You will design, build and operate production services that process customer data safely. ';
@@ -211,22 +210,18 @@ test('capJdText prefers a paragraph boundary near the cap', () => {
   assert.ok(capped.startsWith('x'.repeat(70)) && !capped.includes('y'), 'cut at the paragraph break, not mid-sentence');
 });
 
-test('LinkedIn hosts are recognised, and lookalikes are not', () => {
-  for (const host of ['linkedin.com', 'www.linkedin.com', 'uk.linkedin.com', 'LinkedIn.com.', 'WWW.LINKEDIN.COM', 'lnkd.in']) assert.ok(isLinkedInHost(host), host);
-  for (const host of ['notlinkedin.com', 'linkedin.com.evil.example', 'example.com', '']) assert.equal(isLinkedInHost(host), false, host);
-});
-
-test('fetchJdFromPage never requests LinkedIn, directly or by redirect', async () => {
-  const net = stubNetwork((url) => new URL(url).hostname === 'careers.example.com'
-    ? new Response(null, { status: 302, headers: { location: 'https://www.linkedin.com/jobs/view/4486063768/' } })
-    : html(page(`<p>${BODY}</p>`)));
-  try {
-    assert.equal(await fetchJdFromPage('https://www.linkedin.com/jobs/view/4486063768/'), null);
-    assert.equal(await fetchJdFromPage('https://uk.linkedin.com/jobs/view/1/'), null);
-    assert.deepEqual(net.calls, [], 'no request may reach LinkedIn');
-    assert.equal(await fetchJdFromPage('https://careers.example.com/job/1'), null);
-    assert.deepEqual(net.calls, ['https://careers.example.com/job/1'], 'the redirect target must not be requested');
-  } finally { net.restore(); }
+test('fetchJdFromPage never requests a site that keeps software out, directly or by redirect', async () => {
+  for (const refused of ['https://www.linkedin.com/jobs/view/4486063768/', 'https://uk.linkedin.com/jobs/view/1/', 'https://www.glassdoor.co.in/job-listing/1', 'https://in.indeed.com/viewjob?jk=1']) {
+    const net = stubNetwork((url) => ({
+      'https://careers.example.com/job/1': new Response(null, { status: 302, headers: { location: 'https://careers.example.com/go/1' } }), 'https://careers.example.com/go/1': new Response(null, { status: 302, headers: { location: refused } }),
+    })[url] ?? html(page(`<p>${BODY}</p>`)));
+    try {
+      assert.equal(await fetchJdFromPage(refused), null);
+      assert.deepEqual(net.calls, [], refused);
+      assert.equal(await fetchJdFromPage('https://careers.example.com/job/1'), null);
+      assert.deepEqual(net.calls, ['https://careers.example.com/job/1', 'https://careers.example.com/go/1'], 'the redirect target must not be requested');
+    } finally { net.restore(); }
+  }
 });
 
 test('every hop runs inside the connect-time address guard (DNS-rebinding defence)', async () => {
@@ -405,16 +400,16 @@ test('a visible closure banner makes the page closed even with no JSON-LD expiry
   try {
     const out = await fetchJdFromPage('https://careers.example.com/job/1');
     assert.equal(out.closed, true);
+    assert.equal(out.text, '', 'a closed page must not hand its JD to a scorer');
+    assert.match(out.evidence, /^page text:/);
+  } finally { net.restore(); }
+});
+
 test('a page with a post of its own is not closed by a word on another job, or by an alert that waits', async () => {
   for (const body of ['<h2>Open positions</h2><p>Night Baker</p><p>Job expired</p>', '<div class="alert d-none">Job expired</div>', '<p>Data Analyst</p><p>The Data Analyst position has been filled.</p>']) {
     const net = stubNetwork(() => html(page(`<p>${BODY}</p>`, { body })));
     try { assert.equal((await fetchJdFromPage('https://careers.example.com/job/1')).title, 'Staff Engineer', body); } finally { net.restore(); }
   }
-});
-
-    assert.equal(out.text, '', 'a closed page must not hand its JD to a scorer');
-    assert.match(out.evidence, /^page text:/);
-  } finally { net.restore(); }
 });
 
 test('closure wording inside a script or style is not visible page text', async () => {

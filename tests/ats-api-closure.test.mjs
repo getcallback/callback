@@ -122,7 +122,8 @@ for (const c of CASES) {
     const run = runCli(c, 'engine/browser-extract.mjs', [c.url, '--mode', 'jd']);
     assert.equal(run.status, 1, describeSpawn(run));
     assert.equal(run.stdout, '');
-    assert.deepEqual(JSON.parse(run.stderr.trim()), { error: c.flag, code: 'unavailable', url: c.url });
+    // SmartRecruiters is on the list of sites that keep software out, so its address is not opened at all.
+    assert.deepEqual(JSON.parse(run.stderr.trim()), c.api === 'api.smartrecruiters.com' ? { error: 'SmartRecruiters does not let software read its pages', code: 'access_blocked' } : { error: c.flag, code: 'unavailable', url: c.url });
   });
 
   test(`${c.flag}: jd-years reads it as closed, not as a JD`, async () => {
