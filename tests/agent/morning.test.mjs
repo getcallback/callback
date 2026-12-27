@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { localToday } from '../../engine/lib/local-today.mjs';
 import { awayIn, ClaudeLimitError } from '../../agent/claude.mjs';
+import { loadEmployers } from '../../agent/employers.mjs';
 import { keepEdit } from '../../agent/habits.mjs';
 import { saveKit } from '../../agent/kits.mjs';
 import { alertArgs, alertText, draftMessages, findMissingPeople, install, lastLook, launchdPlist, morning, online, rootIn, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
@@ -13,6 +14,7 @@ import { jobId, savePost } from '../../agent/job-reads.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
 import { isStarted, onePerCompanyFirst } from '../../agent/prepare-best.mjs';
 import { dueForRecheck } from '../../agent/recheck.mjs';
+import { partOf } from '../../agent/sources.mjs';
 import { addWork, listWork, runQueue } from '../../agent/work.mjs';
 
 test('the alert is one sentence, about the most urgent thing', () => {
@@ -43,7 +45,13 @@ test('a Mac that has just woken up gets time to come online, and one that stays 
 
 test('a company they follow whose jobs all went is worth a line, a busy board is not', () => {
   const lines = ['Acme had 50 openings on 2 January and shows none now. Its page may have changed.', "Acme did not answer. I try again next time.", 'Big Feed had 900 openings on 2 January and shows none now. Its page may have changed.'];
-  assert.deepEqual([wentQuiet(lines, [{ name: 'Acme' }]), wentQuiet(lines, undefined)], [[lines[0]], []]);
+  assert.deepEqual([wentQuiet(lines, { tracked_companies: [{ name: 'Acme' }], job_boards: null }), wentQuiet(lines, null)], [[lines[0]], []]);
+});
+
+test('a page read in part is worth a line when they added it themselves, and not when it is one of the employers on my list', () => {
+  const [employer] = loadEmployers();
+  const lines = ['Acme', 'Their Board', employer.name, 'My Feed'].map(partOf);
+  assert.deepEqual(wentQuiet(lines, { tracked_companies: [{ name: 'Acme' }, { name: employer.name }], job_boards: [{ name: 'Their Board' }] }), lines.slice(0, 2));
 });
 
 test('messages are written the day before, and never twice', (t) => {

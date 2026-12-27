@@ -530,8 +530,8 @@ try {
     } finally {
       console.error = origError;
     }
-    Array.isArray(kept) && kept.length === 10 && kept.eightfoldTruncated === true
-      ? pass('eightfold keeps the pages it read when a 5xx outlasts the retry budget, and marks the board partial')
+    Array.isArray(kept) && kept.length === 10 && kept.eightfoldTruncated === true && kept.truncated?.reason === 'fetch-error'
+      ? pass('eightfold keeps the pages it read when a 5xx outlasts the retry budget, and marks the board partial, not refused')
       : fail(`5xx after budget: ${Array.isArray(kept) ? `${kept.length} jobs` : kept}`);
     firstPage instanceof Error && firstPage.status === 503
       ? pass('eightfold still throws when the very first page fails with a 5xx')

@@ -89,6 +89,7 @@ const WENT_QUIET_FROM = 20;
 const AS_PLANNED = /^(?:(?:(?:page|job|item)-)?cap|(?:page|time)-budget|structural|counted|descriptions-omitted)$/;
 const dayWords = (day) => new Date(`${day}T00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 
+export const partOf = (company) => `I could read only part of ${company} this time.`;
 const turnedAway = (kind) => kind === 'auth' || kind === 'rate_limited';
 
 /** What this scan learned about each place, and what the person should hear about. */
@@ -105,7 +106,10 @@ export function readsAfter(receipt, before, today) {
     warnings.push(refused ? `${company} turned software away, so I left it alone.` : kind === 'slug_gone' ? `${company} has no job board at the address I have.` : `${company} did not answer. I try again next time.`);
     reads[company] = { ...before[company], ...(refused && { refused: today }) };
   }
-  for (const { company, reason } of receipt.partial ?? []) if (!AS_PLANNED.test(reason)) warnings.push(`I could read only part of ${company} this time.`);
+  for (const { company, reason } of receipt.partial ?? []) {
+    if (!AS_PLANNED.test(reason)) warnings.push(partOf(company));
+    if (reason === 'rate-limited') reads[company] = { ...reads[company], refused: today };
+  }
   return { reads, warnings };
 }
 

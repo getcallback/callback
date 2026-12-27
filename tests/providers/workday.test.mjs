@@ -986,6 +986,31 @@ try {
   }, { sinceMs }));
   if (wordRequests === 3 && wordJobs.length === 60) pass('workday.fetch() reads every page of a search by words, also after an old job');
   else fail(`workday search by words: requests=${wordRequests}, jobs=${wordJobs.length} (expected 3/60)`);
+
+  // A board with a filter for the country is asked by it, without the word. Each page is one list of ages.
+  const askByPlace = async (pages, { refuse = false } = {}) => {
+    const asked = [];
+    const jobs = await workday.fetch({ ...entry, keywords: ['India'] }, mkWorkdayCtx(async (_url, opts) => {
+      const { offset, searchText, appliedFacets } = JSON.parse(opts.body);
+      asked.push(`${searchText || JSON.stringify(appliedFacets)} ${offset / 20}`);
+      if (refuse && !searchText) throw Object.assign(new Error('HTTP 403'), { status: 403 });
+      const facets = [{ facetParameter: 'jobFamily', values: [{ id: 'no', descriptor: 'India' }] }, { facetParameter: 'locationMainGroup', values: [{ facetParameter: 'a', descriptor: 'Country', values: [{ id: 'us', descriptor: 'India, Texas' }, { id: 'in', descriptor: 'India' }] }] }];
+      return { total: pages.length * 20, facets, jobPostings: Array.from({ length: 20 }, (_, i) => ({ title: `Job ${offset + i}`, externalPath: `/job/board/${offset + i}`, postedOn: `Posted ${pages[offset / 20][i < 10 ? 0 : 1]} Days Ago` })) };
+    }, { sinceMs }));
+    return { asked, jobs };
+  };
+  const byPlace = '{"a":["in"]}';
+  const inOrder = await askByPlace([[2, 3], [4, 20], [21, 22], [23, 24]]);
+  const mixed = await askByPlace([[20, 2], [21, 3], [2, 22]]);
+  const turnedAway = await askByPlace([[2, 3], [4, 5]], { refuse: true });
+  for (const [what, got, want] of [
+    ['asks by the filter for the country and ends at an old page', inOrder.asked, ['India 0', `${byPlace} 0`, `${byPlace} 1`]],
+    ['reads all pages when the newest job is not first', mixed.asked, ['India 0', `${byPlace} 0`, `${byPlace} 1`, `${byPlace} 2`]],
+    ['asks nothing more after a refusal, and keeps the page it has', [...turnedAway.asked, turnedAway.jobs.length, turnedAway.jobs.workdayTruncated], ['India 0', `${byPlace} 0`, 20, 'transient']],
+  ]) {
+    if (JSON.stringify(got) === JSON.stringify(want)) pass(`workday.fetch() ${what}`);
+    else fail(`workday.fetch() ${what}: ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
+  }
   if (!earlyStopWarnings.some(w => /truncated at/.test(w))) {
     pass('workday.fetch() does NOT warn about max_pages when it stopped early on --since');
   } else {

@@ -23,6 +23,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { applicationsNow } from './applications.mjs';
 import { awayIn, claudeIsAway, OUT, whyAway } from './claude.mjs';
+import { loadEmployers } from './employers.mjs';
 import { lookForHabits, lookForLimits } from './habits.mjs';
 import { loadKit, readJson, readText, writeWhole } from './kits.mjs';
 import { loadReads } from './job-reads.mjs';
@@ -39,6 +40,7 @@ import { KEEPS_FAILING, leftToRead } from './read-jobs.mjs';
 import { askEmployers, findEmployers, recheck } from './recheck.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { signedFor } from './settle.mjs';
+import { partOf } from './sources.mjs';
 import { daysSinceVisit, lastCall, lookedAt, screenNow } from './today.mjs';
 import { checkBoards } from './watching.mjs';
 import { addWork, listWork, reasonFor, startWorker } from './work.mjs';
@@ -200,8 +202,17 @@ export async function online({ find = lookup, everyMs = 20_000, forMs = 10 * 60_
 export const alertArgs = (text) => ['-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title "Callback"', '-e', 'end run', '--', text];
 const showAlert = async (text) => (WIN ? showToast(text) : MAC ? run('osascript', alertArgs(text)) : run('notify-send', ['--app-name=Callback', '--', 'Callback', text]));
 
-/** What the scan noticed that they would want to know: a company they follow whose jobs are all gone at once. A board that was busy, or a feed of mine, is mine to sort out. */
-export const wentQuiet = (warnings, followed) => warnings.filter((line) => / shows none now\b/.test(line) && (followed ?? []).some(({ name }) => line.startsWith(`${name} had `)));
+/**
+ * What the scan noticed that they would want to know: a company they follow whose jobs are all gone at once, and a page
+ * they added themselves that I could read only in part. A board that was busy, a feed of mine, or a part of one of the
+ * hundreds of employers on my own list is mine to sort out.
+ */
+export function wentQuiet(warnings, portals) {
+  const [followed, boards] = [portals?.tracked_companies ?? [], portals?.job_boards ?? []];
+  const mine = new Set(loadEmployers().map(({ name }) => name));
+  const added = new Set([...followed.filter(({ name }) => !mine.has(name)), ...boards].map(({ name }) => partOf(name)));
+  return warnings.filter((line) => added.has(line) || (/ shows none now\b/.test(line) && followed.some(({ name }) => line.startsWith(`${name} had `))));
+}
 
 const FINDING = 'Finding and reading jobs';
 const LEARNING = 'Learning'; // it comes last and the next morning does it too, so a search never waits for it
@@ -220,7 +231,7 @@ async function lookOutside(root, part, { asked, step } = {}) {
   await part('Checking whose hiring pages they are', () => askEmployers({ root, step }));
   await part("Finding employers' own links", () => findEmployers({ root, step }));
   await part('Checking the companies you follow', () => checkBoards({ root }));
-  return { looked: found !== null, closed: again?.closed.length ?? 0, quiet: wentQuiet(found?.warnings ?? [], loadYaml(readText(path.join(root, 'portals.yml')))?.tracked_companies) };
+  return { looked: found !== null, closed: again?.closed.length ?? 0, quiet: wentQuiet(found?.warnings ?? [], loadYaml(readText(path.join(root, 'portals.yml')))) };
 }
 
 /** Write the messages due today or tomorrow, so on the day they only have to read one and send it. An answer to a company is written when its message comes in. */

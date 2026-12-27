@@ -784,7 +784,7 @@ export default {
       if (query === null) fullWalkTotal = total;
       if (rateLimited) {
         console.error(`⚠️  eightfold: ${label} stopped early on ${typeof stoppedOn === 'number' ? `HTTP ${stoppedOn}` : 'a transient error'} (${read}${total === null ? '' : ` of ${total}`} jobs) — the board is partial, not empty`);
-        partialReasons.add('rate-limited');
+        partialReasons.add(isRefusal({ status: stoppedOn }) ? 'rate-limited' : 'fetch-error');
       } else if (failed) {
         const cause = failed instanceof Error ? failed.message : String(failed);
         console.error(`⚠️  eightfold: ${label} failed after ${read} jobs (${cause}) — the board is partial`);

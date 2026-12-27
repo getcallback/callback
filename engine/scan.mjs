@@ -50,7 +50,7 @@ import path from 'path';
 import { loadYaml } from './lib/yaml-document.mjs';
 
 import { makeHttpCtx } from './providers/_http.mjs';
-import { isCloudflareChallenge } from './lib/refusal.mjs';
+import { isCloudflareChallenge, isRefusal } from './lib/refusal.mjs';
 import { configureHostPacing, hostPacingStats } from './providers/_host-pacing.mjs';
 import { formatHttpCacheWindow, httpCacheStats, resolveHttpCacheTtlMs, withHttpCache } from './providers/_http-cache.mjs';
 import { buildTrustValidator } from './providers/_trust-validator.mjs';
@@ -5515,13 +5515,14 @@ async function main() {
   const tasks = targets.map(company => async () => {
     let provider = company._provider;
     const st = boardStat(company);
-    const observation = { requests: 0, successfulResponses: 0, lastStatus: null };
+    const observation = { requests: 0, successfulResponses: 0, lastStatus: null, refused: false };
     const ctx = {
       ...makeHttpCtx({
         onRequest: () => { observation.requests++; },
         onResponse: status => {
           observation.lastStatus = status;
           if (status >= 200 && status < 300) observation.successfulResponses++;
+          if (isRefusal({ status })) observation.refused = true;
         },
       }),
       sinceMs: earlyStopSinceMs,
@@ -5592,6 +5593,8 @@ async function main() {
       company._found = jobs.length;
       st.fetched += jobs.length;
       const truncation = boardTruncation(jobs);
+      // Readers call a page that failed by several names. When the site said no, the caller must know, to leave it alone for a while.
+      if (truncation && observation.refused && /fetch-error|transient|incomplete/.test(truncation.reason)) truncation.reason = 'rate-limited';
       if (jobs.queryScope) {
         queryScopedTargets.set(company, { company: company.name, provider: provider.id, ...jobs.queryScope });
       }

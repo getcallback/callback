@@ -96,38 +96,17 @@ export function workdayRefusalKey(url) {
 // Tenants that answered 429 or a bot check: no more requests to them this run.
 const refusedTenants = new Set();
 
-// Circuit breaker. Once WORKDAY_BREAKER_HOSTS distinct tenant hosts have refused
-// with no success in between, every later Workday request in this run fails at
-// once. Three is the number of parent proxies Workday traffic is spread across,
-// so three different hosts refusing means the refusal is not one tenant's.
-// CALLBACK_WORKDAY_BREAKER_HOSTS overrides it.
-export const WORKDAY_BREAKER_HOSTS = envLimit('CALLBACK_WORKDAY_BREAKER_HOSTS', 3);
-const breaker = { hosts: new Set(), open: false };
-
-/** True once the breaker has stopped Workday requests for this run. */
-export function workdayBreakerOpen() {
-  return breaker.open;
-}
-
 /** Forget every refusal. Exported for the test suite. */
 export function resetWorkdayRefusals() {
   refusedTenants.clear();
-  breaker.hosts.clear();
-  breaker.open = false;
 }
 
-/** Whether Workday requests to this address have ended for this run. */
-const refused = (url) => breaker.open || refusedTenants.has(workdayRefusalKey(url));
+/** Whether requests to this tenant have ended for this run. */
+const refused = (url) => refusedTenants.has(workdayRefusalKey(url));
 
 function noteRefused(url, err) {
-  const key = workdayTenantKey(url);
   refusedTenants.add(workdayRefusalKey(url));
-  breaker.hosts.add(key);
-  console.error(`⚠️  workday: ${key} answered ${err.message}, so it is not asked again this run`);
-  if (!breaker.open && breaker.hosts.size >= WORKDAY_BREAKER_HOSTS) {
-    breaker.open = true;
-    console.error(`⚠️  workday: circuit breaker open: ${breaker.hosts.size} different tenant hosts refused in a row (${[...breaker.hosts].join(', ')}); no further Workday requests this run`);
-  }
+  console.error(`⚠️  workday: ${workdayTenantKey(url)} answered ${err.message}, so it is not asked again this run`);
 }
 
 function wdFetchJson(ctx, url, opts, policy = RETRY_POLICY) {
@@ -136,9 +115,7 @@ function wdFetchJson(ctx, url, opts, policy = RETRY_POLICY) {
       throw Object.assign(new Error('workday turned software away earlier in this run'), { status: 429, attempts: 0 });
     }
     try {
-      const out = await fetchJsonWithRetry(ctx, url, opts, policy);
-      breaker.hosts.clear();
-      return out;
+      return await fetchJsonWithRetry(ctx, url, opts, policy);
     } catch (err) {
       if (err?.status === 429 || isCloudflareChallenge(err)) noteRefused(url, err);
       throw err;
@@ -490,6 +467,27 @@ export function pageIsPastWindow(pageJobs, sinceMs) {
   const dated = pageJobs.map((j) => j.postedAt).filter((v) => typeof v === 'number');
   if (dated.length === 0) return false;
   return Math.min(...dated) < sinceMs - EARLY_STOP_MARGIN_MS;
+}
+
+/** Whether the days only go down, give or take the margin. */
+function newestFirst(jobs) {
+  let oldest = Infinity;
+  for (const { postedAt } of jobs) {
+    if (postedAt > oldest + EARLY_STOP_MARGIN_MS) return false;
+    if (postedAt < oldest) oldest = postedAt;
+  }
+  return true;
+}
+
+/** The filter for the place with exactly this name. A filter can hold groups of filters. */
+function placeFilter(facets, name) {
+  for (const facet of facets) {
+    if (!Array.isArray(facet?.values)) continue;
+    const place = facetLooksLikeLocation(facet) && facet.values.find((value) => value?.id && String(value.descriptor).trim().toLowerCase() === name.toLowerCase());
+    const found = place ? { [facet.facetParameter]: [place.id] } : placeFilter(facet.values, name);
+    if (found) return found;
+  }
+  return null;
 }
 
 // A careers page: `https://{tenant}.{instance}.myworkdayjobs.com[/{locale}]/{site}`.
@@ -1240,9 +1238,20 @@ export default {
       // FETCH_ERROR must NOT produce the "raise max_pages" advice: that knob
       // does nothing for a tenant that died on a rate limit rather than hit the cap.
       let stopReason = STOP_REASON.COMPLETE;
+      // By its filter a country comes newest first, so an old page ends the read. By its name it comes in no order.
+      const place = searchText && sinceMs !== null && pagesToFetch > 1 ? placeFilter(facets, searchText) : null;
+      if (place && !Object.keys(place).some((key) => appliedFacets[key])) {
+        await sleep(INTER_PAGE_DELAY_MS, ctx);
+        try {
+          return await runQuery({ ...appliedFacets, ...place }, '', label);
+        } catch (err) {
+          if (isRefusal(err)) stopReason = STOP_REASON.FETCH_ERROR; // after any other failure the name still works
+        }
+      }
       // With a search text the order is not known, so an old page says nothing about the next one.
       const windowMs = searchText ? null : sinceMs;
-      if (pageIsPastWindow(jobs, windowMs)) stopReason = STOP_REASON.EARLY_STOP;
+      const isPast = (pageJobs) => pageIsPastWindow(pageJobs, windowMs) && newestFirst(jobs);
+      if (isPast(jobs)) stopReason = STOP_REASON.EARLY_STOP;
       // A clamped query is still worth paginating: everything up to the ceiling
       // is real and distinct, and it is the coverage floor the split builds on.
       // Only the pages *past* the ceiling are duplicates, and `total` being
@@ -1283,7 +1292,7 @@ export default {
           jobs.push(...pageJobs);
           lastRawCount = Array.isArray(json?.jobPostings) ? json.jobPostings.length : 0;
           if (total === null && lastRawCount < PAGE_SIZE) break; // short page → last page reached
-          if (pageIsPastWindow(pageJobs, windowMs)) { stopReason = STOP_REASON.EARLY_STOP; break; }
+          if (isPast(pageJobs)) { stopReason = STOP_REASON.EARLY_STOP; break; }
         }
         // A cap stop needs a full last page and the entry's own cap, not a
         // probe's ctx.maxPages (verify-portals/discover-ats probe with 1).
