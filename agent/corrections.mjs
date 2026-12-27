@@ -160,7 +160,7 @@ function standing(root) {
 export const learned = (root = getCallbackRoot()) => standing(root).map(shown);
 
 /** What strangers wrote about a job, as one clean line for Claude. "" when it gives orders. */
-const factsLine = (facts, between) => (guardPosting(facts.join('\n'), 'text').findings.instruction_shaped.length ? '' : cleanPost(facts.join(between)).replace(/[<>\s]+/g, ' ').trim().slice(0, LINE));
+const factsLine = (facts, between) => (guardPosting(facts.join('\n')).findings.instruction_shaped.length ? '' : cleanPost(facts.join(between)).replace(/[<>\s]+/g, ' ').trim().slice(0, LINE));
 
 const REASONS = 15;
 /** The jobs they passed on and said why, newest first. */

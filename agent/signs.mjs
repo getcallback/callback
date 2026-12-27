@@ -178,7 +178,7 @@ export function postSigns(post, { title = '', url = '', company = '' } = {}) {
     if (named) found.set('pool', named === title ? title : 'evergreen');
   }
   if (!found.has('ai')) {
-    const aimed = guardPosting(String(post), 'text').findings.instruction_shaped.find(({ label }) => ORDERS.test(label));
+    const aimed = guardPosting(String(post)).findings.instruction_shaped.find(({ label }) => ORDERS.test(label));
     if (aimed) found.set('ai', aimed.excerpt.slice(0, LONGEST));
   }
   return [...found].map(([kind, quote]) => ({ kind, quote }));

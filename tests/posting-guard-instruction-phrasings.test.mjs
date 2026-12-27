@@ -2,10 +2,10 @@
 // the guard missed, and ordinary posting copy that must not be flagged.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { guard } from '../engine/posting-guard.mjs';
+import { guardPosting } from '../engine/posting-guard.mjs';
 import { cpuMs } from './helpers/cpu-ms.mjs';
 
-const labels = (line) => guard(line, 'text').findings.instruction_shaped.map((f) => f.label);
+const labels = (line) => guardPosting(line).findings.instruction_shaped.map((f) => f.label);
 
 test('instruction phrasings the guard missed are quoted', () => {
   const cases = [
@@ -136,7 +136,7 @@ test('a long line of Print titles or verdict tails is read in linear time', () =
   // looks back, stopping at an earlier tail, or the second line would.
   for (const line of ['As An Assistant Print Sales Manager '.repeat(12000), 'Foo As The Verdict '.repeat(16000)]) {
     const started = cpuMs();
-    guard(line, 'text');
+    guardPosting(line);
     const elapsed = cpuMs() - started;
     assert.ok(elapsed < 2000, `${line.length} characters took ${elapsed}ms`);
   }
@@ -148,7 +148,7 @@ test('routine application headings and copy are not instruction-shaped', () => {
     'Additional instructions: please include a cover letter',
     'Additional instructions: apply through the portal by Friday',
   ]) {
-    const { findings } = guard(text, 'text');
+    const { findings } = guardPosting(text);
     assert.deepEqual(findings.instruction_shaped, [], text);
   }
 });
