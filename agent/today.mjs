@@ -9,6 +9,7 @@ import { OUT } from './claude.mjs';
 import { fullWords } from './full-words.mjs';
 import { halfDone, listSessions } from './interview.mjs';
 import { isUnsaved, readJson, writeWhole } from './kits.mjs';
+import { newerVersion } from './newest.mjs';
 import { readProfile } from './person.mjs';
 import { questionsNow, RESTS_AFTER } from './questions.mjs';
 import { WORTH_APPLYING } from './score.mjs';
@@ -247,5 +248,6 @@ export function todayNow({ applications, jobs, schedule = null }, root = getCall
   return {
     ...screen, questions, signed: signed && { n: signed.n, company: signed.company }, permit: permitDay(readProfile(root).location, { today: day, company: signed?.company }), away: since && !signed ? whileAway({ since, day, applications, jobs, resting: resting.filter((q) => daysFrom(q.shown, since) < RESTS_AFTER) }) : null,
     stuck: signed ? null : stuck({ work: listWork(root), last: schedule?.last ?? null, looks, now }),
+    newer: newerVersion(root),
   };
 }

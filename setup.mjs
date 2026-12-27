@@ -24,6 +24,7 @@ import { validateFlags } from './engine/lib/cli-flags.mjs';
 import { appFile, commandLine, forgetWindows, installLine, MAC, makeApp, MORNING, moveFolder, npmCommand, OPENER, OURS, PORT, SERVICE, serverPid, setupState, short, startServer, stopServer, WIN, withFolders } from './engine/lib/computer.mjs';
 import { isMainModule } from './engine/lib/is-main-module.mjs';
 import { nodeFloor } from './engine/lib/node-floor.mjs';
+import { newestIn, RELEASES } from './engine/lib/releases.mjs';
 import { renameSyncWithRetry } from './engine/lib/rename-retry.mjs';
 import { carriedEnv, runArgs } from './web/src/lib/web-service.mjs';
 
@@ -313,11 +314,8 @@ function mayStartOver(here, newest) {
  * Asked there and not here, because a copy that was cut off at one commit has none of the releases from before it.
  */
 function newestRelease() {
-  const tags = git('ls-remote', '--quiet', '--tags', '--sort=-v:refname')?.split('\n').map((line) => line.split('\t')).filter(([, name]) => /^refs\/tags\/v\d+(\.\d+)*(\^\{\})?$/.test(name));
-  if (!tags?.length) return tags ? '' : null;
-  // A signed tag is a thing of its own. The line that ends in ^{} has the commit it stands on.
-  const name = tags[0][1].replace('^{}', '');
-  return (tags.find(([, on]) => on === `${name}^{}`) ?? tags[0])[0];
+  const answer = git(...RELEASES);
+  return answer === null ? null : newestIn(answer)?.commit ?? '';
 }
 
 /** A version is a release. What reached main after the newest one is fetched too, but nothing moves to it. */
