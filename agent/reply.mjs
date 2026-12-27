@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { clearNextPin, replaceNextPin } from '../engine/followup-seed.mjs';
 import { extractConstraints, isAIInterviewerPlatform } from '../engine/invite-match.mjs';
 import { findMeetingUrl, formatInZone, isValidZone, parseIcs, resolveDisplayZone, wallToInstant } from '../engine/ics-interview.mjs';
+import { inviteEvidence } from '../engine/lib/invite-evidence.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { normalizeCandidate, parseFileInput } from '../engine/paste-reply.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -44,6 +45,9 @@ const statusAfter = (kind, status) => ((kind !== 'rejection' && /^(offer|hired)$
 
 /** What the quick word match may say of a no. When it sees an offer, a call or something to do, the two readings do not agree. */
 const FITS_A_NO = /^(Rejected|Unknown|Auto-confirmation)$/;
+/** A no for one role can invite them for another, and one "unfortunately" makes the quick word match call all of it a no. In the languages it knows. */
+const INVITES = /\b(?:would|['’]d) (?:like|love) to (?:talk|speak|chat|meet)\b|\b(?:are|would) you (?:be )?(?:available|free|open to)\b|\b(?:can|could|shall) we (?:have|set up|arrange|schedule|talk|speak|meet)\b|\bvous (?:rencontrer|inviter|convier|proposer un (?:premier |autre )?(?:entretien|échange))|-vous disponible|邀请|安排面试|预约|приглаша/i;
+const invites = (said) => { const { direct, strong } = inviteEvidence({ text: said }); return direct || strong > 0 || INVITES.test(said); };
 
 const text = (description) => ({ type: 'string', description });
 const maybe = (description) => ({ type: ['string', 'null'], description });
@@ -152,7 +156,7 @@ export async function readReply({ company, title, status, received, wrong = '', 
   const against = scam ? [] : [filesLate(data.permit_by?.date, permitEnds(location)), ...(data.against ?? []).map(({ says }) => plainPauses(says))].filter(Boolean);
   const interview = data.kind === 'interview' && !scam ? { ...momentOf(data.interview ?? {}, home), off: data.interview?.off === true, times: offeredTimes(data.interview ?? {}, home, today), was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, home), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
   const test = data.kind === 'test' && !scam ? { what: data.test.what, hand_in: data.test.hand_in, ...momentOf(data.test, home, true) } : null;
-  const clear = data.kind === 'rejection' && FITS_A_NO.test(type) && !scam && !data.answer && !data.asks.length && !data.hear_by;
+  const clear = data.kind === 'rejection' && FITS_A_NO.test(type) && !scam && !data.answer && !data.asks.length && !data.hear_by && !data.interview && !data.test && !invites(said);
   return {
     ...(clear && { clear }), at: new Date().toISOString(), text: said, from: letter.from || null, kind: data.kind, scam, status: scam ? null : statusAfter(data.kind, status), meaning: plainPauses(data.meaning), quote: data.quote,
     interview, test, hear_by: scam ? null : data.hear_by, answer_by: scam ? null : data.answer_by ?? null, ...(!scam && data.answer_by && data.answer_at && { answer_at: data.answer_at }), asks: scam ? [] : data.asks.map(plainPauses), against, answer: data.answer && !scam, clash: scam ? null : [data.interview?.date ?? data.test?.date, ...(data.interview?.times ?? []).map(({ date }) => date)].map((day) => dayClash(day, said)).find(Boolean) ?? null, kept: null,

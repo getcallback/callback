@@ -420,3 +420,13 @@ test('a clear no is saved as it is pasted, Undo asks again, and a no with anythi
   assert.deepEqual(await paste('We went with somebody else for now, and tell you more in March.', { hear_by: '2027-03-31' }), ['Applied', true], 'they will write again');
   assert.deepEqual(await paste('We went with somebody else this time.', {}, { wrong: 'It is a no' }), ['Applied', true], 'they are putting me right, so they have the last word');
 });
+
+test('a no that also invites them, for another role, is no clear no, and one that only thanks them is', async () => {
+  const clear = async (received, made = {}) => (await readReply({ company: 'Demo', title: 'Engineer', status: 'Applied', received, ask: async () => ({ ...nothing, kind: 'rejection', meaning: 'x', quote: received.slice(0, 9), ...made }) })).clear ?? false;
+  const call = { date: '2027-03-02', time: null, zone: null };
+  assert.equal(await clear('That role is filled. For the other one we see you on Tuesday.', { interview: call }), false);
+  assert.equal(await clear('That role is filled. For the other one there is a short task.', { test: { ...call, what: 'A task', hand_in: null } }), false);
+  // The words count too, when the reading leaves the call out.
+  for (const other of ['We would like to invite you to an interview for another role.', 'Can we have a call about another role?', 'Pick a time for the other role: https://calendly.com/demo/30min', 'Wir möchten Sie gerne zu einem Gespräch für eine andere Stelle einladen.', 'Nous aimerions vous proposer un entretien pour un autre poste.', '我们想邀请您参加另一个职位的面试。']) assert.equal(await clear(`Unfortunately this role is filled. ${other}`), false, other);
+  for (const plain of ['Thank you for the interview. Unfortunately we chose somebody else.', 'Unfortunately we decided not to invite you to an interview. We keep your CV for future roles.', 'Leider können wir Sie nicht zu einem Gespräch einladen.']) assert.equal(await clear(plain), true, plain);
+});

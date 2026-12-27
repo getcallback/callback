@@ -218,13 +218,12 @@ export function copyDue(root, day, { visit = false, last = lastCopy(root) } = {}
   return { title: last ? `The copy of your files is ${days} days old.` : 'There is no whole copy of your files yet.', why: `${last ? 'What came after it' : 'Everything I keep for you'} is only on this computer. One button copies it.` };
 }
 
-/** The dates that went by since `since`, in order: what was due from them, and the interviews. */
+/** The dates that went by since `since`, in order: what was due from them, and the interviews. To one on the day of that visit they may well have gone. */
 function datesPassed({ since, day, applications, jobs }) {
   return applications.filter((a) => !a.scam).flatMap((a) => [
     [/^offer$/i.test(a.status) && a.answer_by, `your answer to the offer from ${a.company}`],
-    [/^interview$/i.test(a.status) && a.interview_on, `your interview with ${a.company}`],
+    [/^interview$/i.test(a.status) && a.interview_on > since && a.interview_on, `your interview with ${a.company}`],
     [a.test?.on, `the test from ${a.company}`],
-    [a.due && a.message.purpose === 'reply' && a.due, `your answer to ${a.company}`],
     [a.stage === 'ready' && a.late && jobs.find((job) => job.ids.includes(a.job_id))?.read?.closes_on, `the closing date at ${a.company}`],
   ]).filter(([on]) => on && on >= since && on < day).sort(([a], [b]) => a.localeCompare(b)).map(([on, what]) => `${what} on ${dayWords(on)}`);
 }
@@ -237,11 +236,13 @@ export function whileAway({ since, day = localToday(), applications, jobs, resti
   const drafts = applications.filter((a) => a.drafted).length;
   const gone = applications.filter((a) => a.stage === 'closed' && /^evaluated$/i.test(a.status)).filter((a) => jobs.some((job) => job.ids.includes(a.job_id) && after(job.opened))).map((a) => a.company);
   const passed = datesPassed({ since, day, applications, jobs });
-  const missed = passed.length || gone.length || applications.some((a) => a.owes || a.wrote || lapsed(a, day));
+  const owed = [...new Set(applications.filter((a) => a.owes).map((a) => a.company))];
+  const missed = passed.length || gone.length || owed.length || applications.some((a) => a.wrote || lapsed(a, day));
   return {
     title: `You were away for ${plural(daysFrom(since, day), 'day')}.${missed ? '' : ' Nothing is lost.'}`,
     lines: [
       passed.length && `${passed.length === 1 ? 'One date' : 'These dates'} passed: ${and.format(passed)}. What you can still do is below.`,
+      owed.length && `${and.format(owed)} still ${owed.length === 1 ? 'waits' : 'wait'} for your answer.`,
       gone.length && `${and.format(gone)} closed before you sent ${gone.length === 1 ? 'yours' : 'them'}. What I wrote is kept.`,
       good || ready ? `${good ? `I found ${plural(good, 'new job')} worth your time` : 'I found nothing new worth your time'}${ready ? `, and got ${ready === good ? (ready === 1 ? 'it' : 'them all') : ready} ready to send` : ''}.` : 'I found nothing new worth your time.',
       drafts && `${count(drafts, 'message is', 'messages are')} written and waiting for you. None went out.`,

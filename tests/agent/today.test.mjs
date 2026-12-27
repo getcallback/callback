@@ -148,11 +148,12 @@ test('after a while away the dates that passed come first, and "nothing is lost"
   const back = (applications, jobs = []) => whileAway({ since: '2026-01-05', day: '2026-01-15', applications, jobs });
   const { title, lines } = back([
     application({ n: '1', company: 'Kite', stage: 'interview', status: 'Interview', interview_on: '2026-01-13' }), application({ n: '2', company: 'Sol', stage: 'offer', status: 'Offer', answer_by: '2026-01-09' }),
-    application({ n: '3', company: 'Orbit', stage: 'interview', status: 'Assessment', test: { on: '2026-01-05' } }), application({ n: '4', company: 'Tern', stage: 'applied', status: 'Responded', owes: true, due: '2026-01-12', message: { purpose: 'reply', on: '2026-01-12' } }),
+    application({ n: '3', company: 'Orbit', stage: 'interview', status: 'Assessment', test: { on: '2026-01-05' } }), application({ n: '4', company: 'Tern', stage: 'applied', status: 'Responded', owes: true, due: '2026-01-15', message: { purpose: 'reply', on: '2026-01-15' } }), application({ n: '8', company: 'Same Day', stage: 'interview', status: 'Interview', interview_on: '2026-01-05' }),
     application({ n: '5', company: 'Late Co', late: true, job_id: 'a' }), application({ n: '6', company: 'Ahead', stage: 'interview', status: 'Interview', interview_on: '2026-01-15' }), application({ n: '7', company: 'Before', stage: 'offer', status: 'Offer', answer_by: '2026-01-02' }),
   ], [{ ...job, read: { closes_on: '2026-01-14' } }]);
   assert.equal(title, 'You were away for 10 days.');
-  assert.equal(lines[0].replaceAll('day,', 'day'), 'These dates passed: the test from Orbit on Monday 5 January, your answer to the offer from Sol on Friday 9 January, your answer to Tern on Monday 12 January, your interview with Kite on Tuesday 13 January, and the closing date at Late Co on Wednesday 14 January. What you can still do is below.');
+  assert.equal(lines[0].replaceAll('day,', 'day'), 'These dates passed: the test from Orbit on Monday 5 January, your answer to the offer from Sol on Friday 9 January, your interview with Kite on Tuesday 13 January, and the closing date at Late Co on Wednesday 14 January. What you can still do is below.');
+  assert.equal(lines[1], 'Tern still waits for your answer.');
   const kept = back([application(), application({ n: '2', stage: 'interview', status: 'Interview', interview_on: '2026-01-16' })]);
   assert.deepEqual([kept.title, kept.lines], ['You were away for 10 days. Nothing is lost.', ['I found nothing new worth your time.']]);
   assert.equal(back([application({ stage: 'applied', status: 'Responded', owes: true })]).title, 'You were away for 10 days.', 'somebody still waits for them');
