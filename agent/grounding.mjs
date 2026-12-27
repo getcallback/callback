@@ -402,6 +402,15 @@ export function inOnePart(sentence, parts) {
 }
 /** Whether these words stand in the source in this order, whatever the punctuation and the bold. */
 export const standsIn = (quote, source) => ` ${words(source).join(' ')} `.includes(` ${words(quote).join(' ')} `);
+const SCALE = { k: 1e3, thousand: 1e3, m: 1e6, mn: 1e6, mio: 1e6, million: 1e6, millions: 1e6, millionen: 1e6, b: 1e9, bn: 1e9, mrd: 1e9, billion: 1e9, billions: 1e9, milliarden: 1e9, lakh: 1e5, lakhs: 1e5, crore: 1e7, crores: 1e7 };
+const FIGURE = new RegExp(`(?<![\\p{L}\\d.,])(\\d(?:[\\d.,]*\\d)?)(?:\\s?(${Object.keys(SCALE).join('|')})\\b)?`, 'giu');
+/** Each figure written one way: "$40M" is "$40 million", and "1200" is "1,200". */
+const inOneWay = (text) => String(text).replace(FIGURE, (_, n, scale) => (scale ? String(Math.round(Number(plainNumber(n)) * SCALE[scale.toLowerCase()])) : plainNumber(n)));
+/** Whether a quote was copied from the source. Words may be left out where it says "...", and a figure may be written another way. */
+export function copiedFrom(quote, source) {
+  const parts = quote.split(/\[?(?:\.{3}|…)\]?/).filter((part) => words(part).length);
+  return parts.length > 0 && parts.every((part) => standsIn(part, source) || standsIn(inOneWay(part), inOneWay(source)) || flat(source).includes(flat(part))); // Japanese has no spaces between words
+}
 /** Whether a sentence says what they did: "I built", "we had". Not "I would build". */
 export const saysTheyDid = (sentence) => [...sentence.matchAll(/\b(?:I|[Ww]e)\s+((?:\p{L}+\s+){0,2}\p{L}+)/gu)].some(([, next]) => { const all = next.toLowerCase().split(/\s+/); return all.some(isPast) && !all.some((word) => /^(?:would|will|could|should|might|may|can|do)$/.test(word)); });
 
