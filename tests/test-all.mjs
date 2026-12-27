@@ -7683,7 +7683,7 @@ try {
 // column was the only thing distinguishing them. Covers: (a) same-looking
 // titles + different req numbers → NOT a duplicate, (b) same-looking titles +
 // same req number → still a duplicate, (c) no req number on either side →
-// existing fuzzy-match behavior unchanged, (d) req number on only one side →
+// the same title is one job, (d) req number on only one side →
 // falls back to fuzzy-match behavior (cannot prove a mismatch without both).
 console.log('\n🧪 Testing merge-tracker req/job-number dedup guard...');
 try {
@@ -7714,9 +7714,9 @@ try {
     // (b) Same-looking title, SAME req number → still a duplicate (lower score → skipped, row untouched).
     writeFileSync(join(reqAdditions, '005-fabrikam.tsv'),
       '5\t2026-01-02\tFabrikam\tLearning Development Designer III (Repost)\tEvaluated\t3.0/5\t❌\t[5](reports/005-fabrikam-2026-01-02.md)\tReq R_1000001 — same posting repost\n');
-    // (c) No req number on either side → existing fuzzy-match behavior unchanged (still deduped).
+    // (c) No req number and no link on either side → the same title is one job, however its capitals are written.
     writeFileSync(join(reqAdditions, '006-fabrikam.tsv'),
-      '6\t2026-01-02\tFabrikam\tCurriculum Program Coordinator II\tEvaluated\t3.9/5\t❌\t[6](reports/006-fabrikam-2026-01-02.md)\tno req number, higher score\n');
+      '6\t2026-01-02\tFabrikam\tCurriculum program coordinator\tEvaluated\t3.9/5\t❌\t[6](reports/006-fabrikam-2026-01-02.md)\tno req number, higher score\n');
     // (d) Req number on only one side → cannot prove a mismatch, falls back to fuzzy-match (still deduped).
     writeFileSync(join(reqAdditions, '007-northwind.tsv'),
       '7\t2026-01-02\tNorthwind\tOperations Analyst\tEvaluated\t3.2/5\t❌\t[7](reports/007-northwind-2026-01-02.md)\tno req number on this side\n');
@@ -7746,13 +7746,13 @@ try {
         fail('(#1524b) same req number should have been deduped away, not added as a new row');
       }
 
-      // (c) No req number on either side: existing fuzzy-match-only behavior preserved — deduped and
+      // (c) No req number on either side: the same title is one job — deduped and
       // updated in place (higher score), not appended as a new row.
-      const coordinatorRows = reqRows.filter(r => r.includes('Curriculum Program Coordinator'));
+      const coordinatorRows = reqRows.filter(r => /Curriculum Program Coordinator/i.test(r));
       if (coordinatorRows.length === 1 && coordinatorRows[0].includes('3.9/5')) {
-        pass('(#1524c) no req number on either side → fuzzy-match behavior unchanged (updated in place)');
+        pass('(#1524c) no req number on either side → the same title is updated in place');
       } else {
-        fail(`(#1524c) fuzzy-match-only behavior regressed: expected 1 'Curriculum Program Coordinator' row at 3.9/5, got ${coordinatorRows.length}`);
+        fail(`(#1524c) the same title was not deduped: expected 1 'Curriculum Program Coordinator' row at 3.9/5, got ${coordinatorRows.length}`);
       }
 
       // (d) Req number on only one side (existing row has "Job 2026-55501", addition has none):

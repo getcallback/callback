@@ -10,7 +10,7 @@ const { makeDemo } = await import('../../agent/demo.mjs');
 const { checkEvaluation, recordJob, recordTalk, reportMarkdown, saveReport, talksOfInput, workAuth } = await import('../../agent/evaluate.mjs');
 const { loadApplications } = await import('../../agent/applications.mjs');
 const { loadJobs } = await import('../../agent/jobs.mjs');
-const { loadKit } = await import('../../agent/kits.mjs');
+const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
 test('a job applied to without the agent becomes an application with its post kept', async () => {
@@ -30,6 +30,17 @@ test('a company I never heard of becomes an application from its name and a titl
   assert.equal(await recordTalk({ company: 'pebble & pine', title: 'backend engineer' }, root), n);
   const [made, ...more] = loadApplications(root).filter((entry) => entry.company === 'Pebble & Pine');
   assert.deepEqual([made.n, made.title, made.status, made.url, made.score, more], [n, 'Backend Engineer', 'Applied', '', null, []]);
+});
+
+test('a second role at one company takes a line of its own when no link tells the two apart', async () => {
+  const pasted = (title, id) => ({ id, url: `local:jds/${id}.md`, company: 'Fern & Co', title, score: 4.2, trust: { verdict: 'verified' } });
+  const first = await recordTalk({ company: 'Fern & Co', title: 'Machine Learning Engineer' }, root);
+  saveKit(first, { replies: [{ text: 'We would like to talk to you.' }] }, root);
+  const second = String(Number(await recordJob({ job: pasted('Senior Machine Learning Engineer', 'fern-senior'), post: 'A post.' }, root)));
+  const lines = () => loadApplications(root).filter((entry) => entry.company === 'Fern & Co').map(({ n, title, status }) => [n, title, status]).sort();
+  assert.deepEqual(lines(), [[first, 'Machine Learning Engineer', 'Applied'], [second, 'Senior Machine Learning Engineer', 'Evaluated']].sort());
+  await recordJob({ job: pasted('Sr. Machine Learning Engineer', 'fern-again'), post: 'A post.' }, root);
+  assert.equal(lines().length, 2, 'the same title in another spelling is the same job');
 });
 
 test('a job studied again keeps its number, its place in the tracker and how far it got', async () => {

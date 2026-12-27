@@ -6,7 +6,7 @@
 //
 // states.yml resolves beside the script (System Layer), so the only way to take
 // it away without touching the checkout is a throwaway code root: the flat
-// scripts plus engine/lib/, node_modules linked (as in verifiers-plugin-providers).
+// scripts of engine/ and agent/, node_modules linked (as in verifiers-plugin-providers).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -31,7 +31,7 @@ test('merge-tracker merges with the status as written when templates/states.yml 
     const codeRoot = join(tmp, 'code');
     const dataRoot = join(tmp, 'user');
     mkdirSync(codeRoot, { recursive: true });
-    cpSync(join(ROOT, 'engine'), join(codeRoot, 'engine'), { recursive: true });
+    for (const part of ['engine', 'agent']) cpSync(join(ROOT, part), join(codeRoot, part), { recursive: true });
     // linkNodeModules() rather than a raw symlinkSync: a bare call leaves a
     // dangling link when the tree is absent, so merge-tracker dies at module
     // load and every assertion below passes vacuously. The helper returns a
@@ -78,7 +78,7 @@ test('an Applied row keeps its posting when templates/states.yml is missing', (t
     const codeRoot = join(tmp, 'code');
     const dataRoot = join(tmp, 'user');
     mkdirSync(codeRoot, { recursive: true });
-    cpSync(join(ROOT, 'engine'), join(codeRoot, 'engine'), { recursive: true });
+    for (const part of ['engine', 'agent']) cpSync(join(ROOT, part), join(codeRoot, part), { recursive: true });
     const depsReason = linkNodeModules(codeRoot, ROOT);
     if (depsReason) return t.skip(depsReason);
 
