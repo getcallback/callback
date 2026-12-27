@@ -8,13 +8,16 @@ import { yearsWords } from '../../web/src/lib/you/start.mjs';
 import { checkAnswer, checkIntro, copy, doctorateIn, take, yearsWorked } from '../../agent/first-ai.mjs';
 import { bestEmployers } from '../../agent/employers.mjs';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
-import { firstOf, hearing, look, quickPortals, viewLook } from '../../agent/first-look.mjs';
+import { makeDemo } from '../../agent/demo.mjs';
+import { firstOf, firstReady, hearing, look, quickPortals, viewLook } from '../../agent/first-look.mjs';
 import { jobId, saveRead } from '../../agent/job-reads.mjs';
+import { loadJobs } from '../../agent/jobs.mjs';
+import { saveKit } from '../../agent/kits.mjs';
 import { begin, change, factsOf, loadMeeting, lookFor, resumeMeeting, saveAnswer, settle, viewMeeting, wantOf } from '../../agent/first-meeting.mjs';
 import { noticeWords, privatePay } from '../../agent/person.mjs';
 import { answerQuestion, takeBack, told } from '../../agent/questions.mjs';
 import { viewTalk } from '../../agent/talk.mjs';
-import { addWork, listWork, workId } from '../../agent/work.mjs';
+import { addWork, listWork, runQueue, workId } from '../../agent/work.mjs';
 import { detectColumns, NEW_TRACKER_CONTENT } from '../../engine/tracker-parse.mjs';
 
 const PAY = new URL('../../web/src/lib/you/start.mjs', import.meta.url);
@@ -555,6 +558,19 @@ test('a first search that was stopped goes on from there, and keeps the pages it
   assert.deepEqual(did.slice(7), ['scan with its pages', 'choose', 'read 16', 'read 2']);
 });
 
+test('while they still talk, I read on the web only about the employer of the best job so far', async (t) => {
+  const root = await meeting(t);
+  await saveAnswer({ id: 'work', picked: ['ai'] }, root);
+  await saveAnswer({ id: 'where', skipped: true }, root);
+  const dir = path.join(root, 'data', 'first-look');
+  await makeDemo(dir, { pdfs: false });
+  writeFileSync(path.join(dir, 'progress.json'), JSON.stringify({ for: lookFor(loadMeeting(root)), stage: 'read', picked: 9 }));
+  const about = [];
+  await look(() => {}, root, { script: async () => {}, research: async ({ company }) => { about.push(company); } });
+  const { best } = viewLook(root);
+  assert.deepEqual([about, best.length], [[best[0].company], 3]);
+});
+
 test('a good job whose CV broke off is shown as good, and one I judged and turned down as only the closest', async (t) => {
   const root = await meeting(t);
   const [turnedDown, brokeOff] = [{ id: 'aaaaaaaaaaaa' }, { id: 'bbbbbbbbbbbb' }];
@@ -569,6 +585,33 @@ test('a good job whose CV broke off is shown as good, and one I judged and turne
   assert.deepEqual(firstOf(null, [turnedDown, brokeOff], root, 4), { id: brokeOff.id, ready: false, unfinished: true });
   assert.deepEqual(firstOf(turnedDown, [turnedDown, brokeOff], root, 4), { id: turnedDown.id, ready: true });
   assert.deepEqual(firstOf(null, [], root, 4), { id: null, ready: false });
+});
+
+test('one application at a time for the first job, and the next only when the one before it fell short or broke off', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'first-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.mock.method(console, 'error', () => {});
+  await makeDemo(root, { pdfs: false });
+  const jobs = ['Orrery Science', 'Hollis Voice', 'Quillstack', 'Lumen Labs'].map((name) => loadJobs(root, { years: 5 }).find(({ company }) => company === name));
+  const does = {
+    'Orrery Science': ({ tracked }) => saveKit(tracked.report, ({ evaluation }) => ({ evaluation: { ...evaluation, score: 3.2 } }), root),
+    'Hollis Voice': () => { throw new Error('It broke off.'); },
+    Quillstack: ({ tracked }) => saveKit(tracked.report, { cv: { json: 'output/cv.json' } }, root),
+  };
+  const [prepared, together] = [[], new Set()];
+  let ready = null;
+  addWork({ kind: 'first', subject: 'first job' }, root);
+  await runQueue(async ({ kind, subject }) => {
+    if (kind === 'first') { ready = await firstReady(jobs, root, { wait: 1 }); return; }
+    const job = jobs.find(({ id }) => id === subject);
+    prepared.push(job.company);
+    together.add(subject);
+    assert.equal(together.size, 1, 'never two at once');
+    await new Promise((done) => { setTimeout(done, 20); });
+    together.delete(subject);
+    does[job.company](job);
+  }, root, { idleMs: 1 });
+  assert.deepEqual([ready?.company, prepared], ['Quillstack', ['Orrery Science', 'Hollis Voice', 'Quillstack']], 'nothing is written for the fourth');
 });
 
 test('the first search shows the boards it has checked and the job it is on, from what its scripts print', (t) => {

@@ -61,7 +61,7 @@ function Working({ look }: { look: Look }) {
       <Title>{!stopped ? "I am getting your first job ready" : !stopped.limit ? "I had to stop" : stopped.message.includes("internet") ? "I am waiting for your connection" : "I am waiting for Claude"}</Title>
       {stopped ? <Stopped stopped={stopped} again={["first", "first job", "Get your first job ready"]}>{stopped.limit ? "What I found so far is saved. You can close this page and leave the computer on. The job will be on Today." : `What I found so far is saved${stopped.final ? "" : ", and I go on from there"}.`}</Stopped> : (
         <>
-          <p className="mt-3 text-pretty text-quiet">This takes five to ten minutes. You can close this page and leave the computer on. The job will be on Today.</p>
+          <p className="mt-3 text-pretty text-quiet">This takes five to ten minutes, or longer when the first job I study is not good enough. You can close this page and leave the computer on. The job will be on Today.</p>
           <Quick />
         </>
       )}

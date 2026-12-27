@@ -40,9 +40,8 @@ const READ_AT_ONCE = 8;
 const FRESH_DAYS = 30;
 /** Read once more, by everything they said, before I judge them. */
 const PROMISING = 3.5;
-/** Prepared side by side, so a job that disappoints up close costs no time. */
-const AT_ONCE = 2;
-const TRIES = 2;
+/** So many are prepared, one after another, before I show the one that came closest. */
+const TRIES = 4;
 
 const lookDir = (root) => path.join(root, 'data', 'first-look');
 const progressFile = (root) => path.join(lookDir(root), 'progress.json');
@@ -141,21 +140,22 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
   if (top.length < ENOUGH_GOOD && picked > READ_FIRST) top = await read(picked);
 
   stage(root, 'research');
-  step('Reading about the best employers');
-  if (!loadMeeting(root).done) await readAbout(top, dir, { heard: hearing(root), research });
+  step('Reading about the employer of the best one');
+  if (!loadMeeting(root).done) await readAbout(top[0], dir, { heard: hearing(root), research });
   stage(root, 'found');
 }
 
 /**
  * What the web says about an employer needs nothing about the person, so it can be ready before their rules are, or while I read by them.
- * `ranked` puts one job from each employer before any second one. A search that fails is done again when the job is studied.
+ * Only for the job I prepare first, as the others may never need it. A search that fails is done again when the job is studied.
  */
-const readAbout = (top, root, { heard = () => {}, research = researchCompany } = {}) => inParallel(top.slice(0, AT_ONCE + 1), AT_ONCE + 1, async (job) => {
+async function readAbout(job, root, { heard = () => {}, research = researchCompany } = {}) {
+  if (!job) return;
   const about = `| ${job.company} | ${job.title}`;
   heard(`reading ${about}`);
   await research({ company: job.company, title: job.title, url: job.url }, { root }).catch((err) => { if (claudeIsAway(err)) throw err; });
   heard(`1/1 ${about}`);
-});
+}
 
 /** Look for what they want. If they change the work or the place meanwhile, look again. `parts` are the things that reach outside this folder, so a test can stand in for them. */
 export async function look(step = () => {}, root = getCallbackRoot(), parts = {}) {
@@ -212,21 +212,20 @@ async function readAgain(root, step) {
 
 const workFor = (job, root) => listWork(root).find((item) => item.id === workId('prepare', job.id));
 
-/** Wait until one of these has its CV. Returns it, or null when none was worth applying to. */
-async function firstReady(jobs, root, { wait = 1_500 } = {}) {
-  for (const job of jobs) addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: { auto: true } }, root);
-  for (;;) {
-    const items = jobs.map((job) => ({ job, item: workFor(job, root) }));
-    const now = loadJobs(root);
-    for (const { job } of items) {
-      const kit = kitOf(now.find((entry) => entry.ids.includes(job.id)), root);
+/** Prepare these one after another: the next only when the one before it was not worth applying to, or broke off. Returns the first that has its CV, or null. */
+export async function firstReady(jobs, root, { wait = 1_500 } = {}) {
+  for (const job of jobs) {
+    addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: { auto: true } }, root);
+    for (;;) {
+      const item = workFor(job, root);
+      const kit = kitOf(loadJobs(root).find((entry) => entry.ids.includes(job.id)), root);
       if (kit?.cv && kit.evaluation.score >= WORTH_APPLYING) return job;
+      if (item?.status === 'waiting') throw awayIn(item.error);
+      if (!item || ['done', 'failed'].includes(item.status)) break;
+      await new Promise((resolve) => { setTimeout(resolve, wait); });
     }
-    const waits = items.find(({ item }) => item?.status === 'waiting');
-    if (waits) throw awayIn(waits.item.error);
-    if (items.every(({ item }) => !item || ['done', 'failed'].includes(item.status))) return null;
-    await new Promise((resolve) => { setTimeout(resolve, wait); });
   }
+  return null;
 }
 const kitOf = (job, root) => (job?.tracked?.report ? loadKit(job.tracked.report, root) : null);
 
@@ -248,20 +247,16 @@ export async function firstJob(step = () => {}, root = getCallbackRoot()) {
       rmSync(path.join(lookDir(root), 'data'), { recursive: true, force: true }); // theirs now, and the pages it kept are big
     }
     // Their logos, for the page that shows them. A job without one shows its initial.
-    // Reading about the employers goes on while the best jobs are studied: each study waits only for its own.
-    readAbout(ranked(root, years).filter(canBeFirst), root).catch((err) => console.error('research:', err));
+    // Reading about the employer of the best one begins now, and its study waits for what is left of it.
+    readAbout(ranked(root, years).find(canBeFirst), root).catch((err) => console.error('research:', err));
     await Promise.all([readAgain(root, step), findLogos(root).catch((err) => console.error('logos:', err))]);
     const best = ranked(root, years).filter((job) => canBeFirst(job) && loadPost(job.id, root));
     const good = best.filter(({ company }, i) => best.findIndex((job) => job.company === company) === i); // two to one employer read as unsure
     stage(root, 'prepare', { good: good.length });
     step('Getting the best one ready');
-    let ready = null;
-    for (let i = 0; i < TRIES && !ready; i += 1) {
-      const next = good.slice(i * AT_ONCE, (i + 1) * AT_ONCE);
-      if (!next.length) break;
-      ready = await firstReady(next, root);
-    }
-    await change(() => ({ first: firstOf(ready, good.slice(0, TRIES * AT_ONCE), root, years) }), root);
+    const tried = good.slice(0, TRIES);
+    const ready = await firstReady(tried, root);
+    await change(() => ({ first: firstOf(ready, tried, root, years) }), root);
     stage(root, 'ready');
   } catch (err) {
     if (claudeIsAway(err)) throw err; // tried again when Claude is back
