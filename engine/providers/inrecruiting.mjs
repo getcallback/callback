@@ -36,6 +36,7 @@
 import { fetchTextWithRetry, sleep } from './_http.mjs';
 import { decodeEntities } from './_html-entities.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 const INRECRUITING_HOST_RE = /^[a-z0-9][a-z0-9-]*\.intervieweb\.it$/;
 
@@ -209,13 +210,6 @@ export function parsePageResponse(text) {
   return json.data;
 }
 
-/** @param {import('./_types.js').PortalEntry} entry */
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
-}
-
 /** @type {Provider} */
 export default {
   id: 'inrecruiting',
@@ -230,7 +224,7 @@ export default {
     if (!tenant) throw new Error(`inrecruiting: cannot derive a <tenant>.intervieweb.it career URL for ${entry.name}`);
     const careerUrl = `${tenant.origin}/${tenant.lang}/career`;
 
-    const maxPages = resolveMaxPages(entry);
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     // verify-portals' liveness probe sets ctx.maxPages: 1 — kept apart from
     // maxPages so the "raise max_pages" warning never fires on a probe cap.
     const probing = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0;

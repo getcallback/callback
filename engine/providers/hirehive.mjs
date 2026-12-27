@@ -43,6 +43,7 @@ import { htmlToText } from './_html-to-text.mjs';
 import { hasWholeWord as containsWholeWord } from './_country.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 const HIREHIVE_HOST_RE = /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.hirehive\.com$/;
 
@@ -87,13 +88,6 @@ export function resolveOrigin(entry) {
   if (parsed.protocol !== 'https:') return null;
   const tenant = hireHiveTenantOf(parsed.hostname);
   return tenant ? `https://${tenant}.hirehive.com` : null;
-}
-
-/** @param {import('./_types.js').PortalEntry} entry */
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
 }
 
 /** @param {unknown} v */
@@ -226,7 +220,7 @@ export default {
     }
     const ctxMaxPages = Number(ctx?.maxPages);
     const probing = ctxMaxPages > 0;
-    const pagesToFetch = probing ? Math.min(resolveMaxPages(entry), ctxMaxPages) : resolveMaxPages(entry);
+    const pagesToFetch = probing ? Math.min(maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP), ctxMaxPages) : maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
 
     /** @type {import('./_types.js').Job[]} */
     const jobs = [];

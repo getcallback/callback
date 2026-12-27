@@ -43,7 +43,7 @@
  */
 
 import { readFileSync, existsSync, mkdirSync, realpathSync, statSync } from 'fs';
-import { join, dirname, basename, resolve, isAbsolute, relative, sep } from 'path';
+import { join, dirname, basename, resolve, isAbsolute } from 'path';
 import { createHash } from 'crypto';
 // The lock protocol is engine/lib/dir-lock.mjs, shared with every other core lock;
 // this module only picks the follow-ups lock directory, timing and error.
@@ -52,10 +52,11 @@ import { acquireDirLock, releaseOrWarn } from './lib/dir-lock.mjs';
 // mode preserved) shared by every user-layer writer. A local mirror here
 // drifted — no flush, no mode — so the copy is gone and this imports the one
 // implementation (tests/followup-seed-atomic-write.test.mjs pins that).
-import { writeFileAtomic } from './tracker-utils.mjs';
+import { pathIsInside, writeFileAtomic } from './tracker-utils.mjs';
 import { tmpdir } from 'os';
 import { resolveColumns, parseTrackerRow } from './tracker-parse.mjs';
 import { localToday } from './lib/local-today.mjs';
+import { parseDate } from './lib/parse-date.mjs';
 import {
   resolveCadenceConfig,
   loadFollowupsEnabled,
@@ -63,7 +64,6 @@ import {
   parseAppliedDate,
   parseFollowups,
   parseNextOverrides,
-  parseDate,
   addDays,
   isRealCalendarDate,
   parseRedirects,
@@ -92,14 +92,10 @@ export class SeedError extends Error {
   }
 }
 
-function todayStr() {
-  return localToday();
-}
-
 /**
  * Validate a `YYYY-MM-DD` string is both well-formed AND a real calendar date.
  *
- * `parseDate` (followup-cadence.mjs) happily accepts `2026-02-31` because the
+ * `parseDate` happily accepts `2026-02-31` because the
  * underlying `Date` constructor silently rolls invalid days over into the next
  * month. Round-tripping the parsed date back through `toISOString` catches
  * that: a real date always survives the round trip unchanged.
@@ -121,7 +117,7 @@ export function isValidCalendarDate(str) {
  *
  * The `date` column used to be excluded on the grounds that it is the
  * evaluation date, not the submission date. True, but it was the wrong
- * conclusion, because the alternative was `todayStr()` — and today is not a
+ * conclusion, because the alternative was `localToday()` — and today is not a
  * neutral default here, it is the single most damaging guess available:
  *
  *   - the evaluation date is early by however long the user took to apply,
@@ -168,7 +164,7 @@ export function resolveAppliedDate(row, explicitDate, statusChangeDate) {
   if (isValidCalendarDate(columnDate)) {
     return { appliedDate: columnDate, appDateSource: 'evaluation-date' };
   }
-  return { appliedDate: todayStr(), appDateSource: 'today' };
+  return { appliedDate: localToday(), appDateSource: 'today' };
 }
 
 /**
@@ -231,11 +227,6 @@ function isAlreadySeeded(content, appNum, liveNums) {
 }
 
 // --- Locking (mirrors merge-tracker.mjs's tracker lock, scoped to follow-ups) --
-
-function pathIsInside(childPath, parentDir) {
-  const relativePath = relative(parentDir, childPath);
-  return relativePath === '' || (relativePath !== '..' && !relativePath.startsWith(`..${sep}`) && !isAbsolute(relativePath));
-}
 
 function resolveFollowupsLockDir(envValue, lockKey) {
   const tmpRoot = realpathSync(tmpdir());
@@ -598,7 +589,7 @@ export async function seedFollowup(appNum, options = {}) {
   const { appliedDate, appDateSource } = resolveAppliedDate(datedRow, options.date, options.statusChangeDate);
   const cadence = resolveCadenceConfig({ profilePath: options.profilePath });
   const nextDate = addDays(parseDate(appliedDate), cadence.applied_first);
-  const setDate = todayStr();
+  const setDate = localToday();
   const pin = formatPinLine(appNum, nextDate, setDate);
 
   if (options.dryRun) {

@@ -5,6 +5,7 @@ import { workplaceField } from './_workplace-type.mjs';
 import { assertTrustedUrl, safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 /** @typedef {import('./_types.js').Provider} Provider */
 
@@ -88,13 +89,6 @@ const MAX_METROS = 5;
 const SETTINGS = new Set(['filters', 'fetchDetails', 'detailLimit']);
 
 const assertFeedUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'a16z-speedrun-talent', (host) => host === TRUSTED_HOST, TRUSTED_HOST);
-
-/** Resolve the page cap: a positive integer `max_pages` on the entry, capped. */
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
-}
 
 /** Optional server-side query: `q:` on the entry, else joined `keywords:`. */
 function resolveQuery(entry) {
@@ -363,7 +357,7 @@ export default {
 
   async fetch(entry, ctx) {
     assertFeedUrl(FEED_BASE);
-    const maxPages = resolveMaxPages(entry);
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     // verify-portals' health probe sets ctx.maxPages (1): it
     // only needs to know the feed is live, so it reads that many pages and is
     // never warned about or marked as a max_pages cut. Kept apart from

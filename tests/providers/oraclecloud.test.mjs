@@ -780,13 +780,6 @@ try {
     fail(`equal caps warned: ${JSON.stringify(eq.lines)}`);
   }
 
-  if (mod.resolveMaxPages({}) === 25 && mod.resolveMaxPages({ max_pages: 0 }) === 25 && mod.resolveMaxPages({ max_pages: 'x' }) === 25
-      && mod.resolveMaxPages({ max_pages: 60 }) === 60 && mod.resolveMaxPages({ max_pages: 9999 }) === mod.HARD_MAX_PAGES) {
-    pass('oraclecloud.resolveMaxPages() defaults to 25, honours a positive integer, caps at HARD_MAX_PAGES');
-  } else {
-    fail('resolveMaxPages mapping wrong');
-  }
-
   // ── oracle_host: an exact, opt-in branded host (Dell) ──────────────
   {
     const dell = {

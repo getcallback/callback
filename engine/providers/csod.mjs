@@ -36,6 +36,7 @@ import { sleep } from './_http.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { parseShortDate } from './_dates.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 const PAGE_SIZE = 25; // server default; verified OHB serves exactly 25/page
 const MAX_PAGES = 40; // safety cap on request count (40*25 = 1000 postings)
@@ -150,13 +151,6 @@ export function parseRequisitions(json, cfg) {
   return out;
 }
 
-/** Resolve the page cap: positive integer `max_pages`, else default. */
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES);
-  return MAX_PAGES;
-}
-
 /** @type {Provider} */
 export default {
   id: 'csod',
@@ -200,7 +194,7 @@ export default {
     const token = extractToken(html);
     if (!token) throw new Error(`csod: no anonymous token on ${cfg.homeUrl}`);
 
-    const entryMaxPages = resolveMaxPages(entry);
+    const entryMaxPages = maxPagesOf(entry, MAX_PAGES, MAX_PAGES);
     const ctxCap = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0 ? ctx.maxPages : Infinity;
     const maxPages = Math.min(entryMaxPages, ctxCap);
     const jobs = [];

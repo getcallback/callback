@@ -1,5 +1,5 @@
 // @ts-check
-import { decodeEntities } from './_html-entities.mjs';
+import { tagText } from './_html-entities.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { normalizeEmploymentType } from './_employment-type.mjs';
 import { isAssignedCountryCode } from './_country.mjs';
@@ -39,19 +39,6 @@ export default {
     return parseWwrFeed(text, fallbackCompany(entry));
   },
 };
-
-// Resolve a tag's inner text: unwrap a CDATA section, else decode entities.
-function extractText(inner) {
-  const cdata = inner.match(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/);
-  if (cdata) return cdata[1].trim();
-  return decodeEntities(inner).trim();
-}
-
-// Extract the text of the first <tag>...</tag> in a block. Returns '' when absent.
-function tagText(block, tag) {
-  const m = block.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, 'i'));
-  return m ? extractText(m[1]) : '';
-}
 
 /**
  * The ISO 3166-1 alpha-2 code behind the flag emoji in `<country>`

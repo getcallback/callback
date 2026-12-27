@@ -48,7 +48,7 @@ import { walkTree } from './lib/walk-tree.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { getCallbackRoot, getProfilePath, hasProfileOverride } from './path-resolver.mjs';
 import { USER_PATHS, isGeneratedTemplateArtifact, isUserConfiguredTemplateVariant } from './lib/user-paths.mjs';
-import { renameSyncWithRetry } from './lib/rename-retry.mjs';
+import { renameSyncWithRetry, sleepSync } from './lib/rename-retry.mjs';
 
 const CODE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -76,10 +76,6 @@ export function describeFsError(error) {
   if (error?.errno !== undefined) bits.push(`errno ${error.errno}`);
   if (error?.syscall) bits.push(`syscall ${error.syscall}`);
   return bits.length ? `${error.message} (${bits.join(', ')})` : String(error?.message ?? error);
-}
-
-function sleepSync(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 /**

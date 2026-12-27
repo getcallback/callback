@@ -40,7 +40,7 @@ export function isRenameContention(err) {
  * @param {number} ms - Milliseconds to sleep.
  * @returns {void}
  */
-function sleepSync(ms) {
+export function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 

@@ -426,16 +426,12 @@ const DEFAULT_MAX_PAGES = 100;  // when the entry sets no max_pages
 const MAX_PAGES_CAP = 1500;     // hard ceiling even for a user override
                                // — neither is tied to ctx.maxPages or to
                                //   what the source reports
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
-}
+const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP); // from _config-utils.mjs
 ```
 
 A source-reported value enters the formula only through `Math.min(...)` with
 this ceiling, never on its own. Reference: `engine/providers/workday.mjs`
-(`DEFAULT_MAX_PAGES`, `MAX_PAGES_CAP`, `resolveMaxPages()`). When the ceiling
+(`DEFAULT_MAX_PAGES`, `MAX_PAGES_CAP`). When the ceiling
 truncated the list, warn the user (`raise max_pages on this entry`) so a
 partial list is not mistaken for a complete one.
 
@@ -488,7 +484,7 @@ the probe has no use for it. Reference `engine/providers/workday.mjs`:
 ```js
 const ctxMaxPages = Number(ctx?.maxPages);
 const ctxCap = ctxMaxPages > 0 ? ctxMaxPages : Infinity;
-const pagesToFetch = Math.min(resolveMaxPages(entry), ctxCap);
+const pagesToFetch = Math.min(maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP), ctxCap);
 ```
 
 A provider that ignores the hint is not *incorrect* — the probe wraps

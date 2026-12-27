@@ -2,6 +2,7 @@
 /** @typedef {import('./_types.js').Provider} Provider */
 import { decodeEntities } from './_html-entities.mjs';
 import { parseShortDate } from './_dates.mjs';
+import { inlineText } from './_html-to-text.mjs';
 
 // softgarden provider — the hosted job widgets at
 // https://{tenant}.softgarden.io/{lang}/widgets/jobs (e.g. RENK:
@@ -26,11 +27,6 @@ import { parseShortDate } from './_dates.mjs';
 // slashes M/D/YY) — same heuristic as the successfactors CSB parser.
 
 const MAX_JOBS = 1000; // cap postings taken from one widget page
-
-/** @param {string} s */
-function clean(s) {
-  return decodeEntities(s.replace(/<[^>]*(>?)/g, (tag, close) => (close ? ' ' : tag))).replace(/\s+/g, ' ').trim();
-}
 
 /** Resolve the widget URL: explicit /widgets/jobs URLs pass through, any other
  * *.softgarden.io URL defaults to the German jobs widget. */
@@ -68,7 +64,7 @@ export function parseWidget(html, widgetUrl) {
     if (!id || seen.has(id)) continue;
     const linkM = block.match(/<a href="([^"]*\/job\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/);
     if (!linkM) continue;
-    const title = clean(linkM[2]);
+    const title = inlineText(linkM[2]);
     if (!title) continue;
     let url;
     try {
@@ -87,7 +83,7 @@ export function parseWidget(html, widgetUrl) {
     const cityRe = /class="location-view-item"[^>]*>([\s\S]*?)<\/span>/g;
     let cm;
     while ((cm = cityRe.exec(block)) !== null) {
-      const c = clean(cm[1]);
+      const c = inlineText(cm[1]);
       if (c && !cities.includes(c)) cities.push(c);
     }
     const dateM = block.match(/class="matchValue date"[^>]*>([\s\S]*?)<\/div>/);
@@ -97,7 +93,7 @@ export function parseWidget(html, widgetUrl) {
       title,
       url,
       location: cities.join(' / '),
-      postedAt: parseShortDate(dateM ? clean(dateM[1]) : undefined),
+      postedAt: parseShortDate(dateM ? inlineText(dateM[1]) : undefined),
     });
   }
   return out;

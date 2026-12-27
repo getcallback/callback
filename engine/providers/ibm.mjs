@@ -22,6 +22,7 @@ import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { hasWholeWord as containsWholeWord } from './_country.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 const API_URL = 'https://www-api.ibm.com/search/api/v2';
 const PAGE_SIZE = 30;
@@ -93,13 +94,6 @@ export function parseIbmResponse(json) {
   return out;
 }
 
-/** Resolve the page cap: a positive integer `max_pages` on the entry, capped. */
-export function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
-}
-
 /** @type {Provider} */
 export default {
   id: 'ibm',
@@ -115,7 +109,7 @@ export default {
     /** @type {Array<{title: string, url: string, company: string, location: string}>} */
     const out = [];
 
-    const maxPages = resolveMaxPages(entry);
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     // verify-portals' liveness probe sets `ctx.maxPages: 1`. Kept apart from
     // maxPages so the probe's cap never reads as a truncated board.
     const ctxCap = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0 ? ctx.maxPages : Infinity;

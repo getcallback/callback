@@ -117,6 +117,18 @@ const STRICT_REF = /&(#[xX][0-9a-fA-F]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]*);/g;
 const ATTRIBUTE_REF = /&(?:(#[xX][0-9a-fA-F]+|#[0-9]+);?|([a-zA-Z][a-zA-Z0-9]*)(;?))/g;
 const LEGACY_MAX = 6;
 
+/** The text inside a tag of a feed: a CDATA section as it is, anything else decoded. @param {string} inner */
+export function feedText(inner) {
+  const cdata = inner.match(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/);
+  return (cdata ? cdata[1] : decodeEntities(inner)).trim();
+}
+
+/** The text of the first <tag> in a block of a feed, or '' without one. The name can have a namespace (tt:city). @param {string} block @param {string} tag */
+export function tagText(block, tag) {
+  const m = block.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, 'i'));
+  return m ? feedText(m[1]) : '';
+}
+
 /**
  * @param {string} s
  * @param {{bareNumeric?: boolean}} [opts]

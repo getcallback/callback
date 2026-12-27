@@ -1,5 +1,5 @@
 // @ts-check
-import { decodeEntities } from './_html-entities.mjs';
+import { decodeEntities, tagText } from './_html-entities.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { assertTrustedUrl, httpsLink } from './_safe-url.mjs';
 /** @typedef {import('./_types.js').Provider} Provider */
@@ -36,19 +36,6 @@ export default {
     return parseNodeskFeed(text, fallbackCompany(entry));
   },
 };
-
-// Resolve a tag's inner text: unwrap a CDATA section, else decode entities.
-function extractText(inner) {
-  const cdata = inner.match(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/);
-  if (cdata) return cdata[1].trim();
-  return decodeEntities(inner).trim();
-}
-
-// Extract the text of the first <tag>...</tag> in a block. Returns '' when absent.
-function tagText(block, tag) {
-  const m = block.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, 'i'));
-  return m ? extractText(m[1]) : '';
-}
 
 // NoDesk encodes the company in the RSS title as "Role at Company".
 function splitTitle(rawTitle, defaultCompany) {

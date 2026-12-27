@@ -622,7 +622,7 @@ export function pathIsInside(childPath, parentDir, pathMod = { relative, isAbsol
  * @param {string} pathValue - Absolute candidate path.
  * @returns {string} The candidate, or its nearest existing ancestor.
  */
-function nearestExistingPath(pathValue) {
+export function nearestExistingPath(pathValue) {
   let candidate = pathValue;
   while (true) {
     try {

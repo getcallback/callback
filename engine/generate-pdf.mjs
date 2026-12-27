@@ -73,14 +73,14 @@
 
 import { resolve, dirname, relative, sep, isAbsolute, basename, join } from 'path';
 import { readFile } from 'fs/promises';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { randomUUID } from 'node:crypto';
 import { getCallbackRoot, getProfilePath, hasProfileOverride } from './path-resolver.mjs';
 import { readStyleTokens, injectThemeStyle, readCvSectionOrder, readLockedSections, readCvPageBudget } from './theme-style.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { validateCvExperienceOrder } from './cv-experience-order.mjs';
-import { resolvePdfIndexPath, resolveTrackerPath, resolveWorkspaceRootFor, writeFileAtomic } from './tracker-utils.mjs';
+import { nearestExistingPath, resolvePdfIndexPath, resolveTrackerPath, resolveWorkspaceRootFor, writeFileAtomic } from './tracker-utils.mjs';
 import { withPipelineLock } from './pipeline-lock.mjs';
 import { linkedReportNumbers, parseTrackerRow, resolveColumns } from './tracker-parse.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
@@ -1675,21 +1675,6 @@ export function workspaceRelativeManifestPath(pathValue, rootDir = currentWorksp
 }
 
 /** @deprecated Use workspaceRelativeManifestPath. */
-
-function nearestExistingPath(pathValue) {
-  let candidate = pathValue;
-  while (true) {
-    try {
-      lstatSync(candidate);
-      return candidate;
-    } catch (error) {
-      if (error?.code !== 'ENOENT') throw error;
-      const parent = dirname(candidate);
-      if (parent === candidate) throw error;
-      candidate = parent;
-    }
-  }
-}
 
 /**
  * Confirm a PDF destination is lexically and canonically inside its workspace.

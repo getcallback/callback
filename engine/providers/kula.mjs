@@ -48,7 +48,7 @@
 // fetched: they are parsed only for the numeric job id, and one that is not on
 // careers.kula.ai under this tenant's slug drops that item.
 
-import { decodeEntities } from './_html-entities.mjs';
+import { feedText } from './_html-entities.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { fetchTextWithRetry } from './_http.mjs';
 import { employmentTypeField } from './_employment-type.mjs';
@@ -188,9 +188,7 @@ function tagInners(block, tag) {
 // '' when absent.
 function tagText(block, tag) {
   const inner = tagInner(block, tag);
-  if (inner === null) return '';
-  const cdata = inner.match(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/);
-  return (cdata ? cdata[1] : decodeEntities(inner)).trim();
+  return inner === null ? '' : feedText(inner);
 }
 
 /**

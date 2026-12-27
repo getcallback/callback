@@ -19,5 +19,18 @@ export function intInRange(val, def, min, max) {
   return Math.min(max, Math.max(min, Math.trunc(n)));
 }
 
+/**
+ * How many pages of a board to read: `max_pages` of the entry when it is a whole
+ * number above 0, never more than `most`; else `usual`.
+ * @param {any} entry
+ * @param {number} usual
+ * @param {number} most
+ * @returns {number}
+ */
+export function maxPagesOf(entry, usual, most) {
+  const pages = entry?.max_pages;
+  return Number.isInteger(pages) && pages > 0 ? Math.min(pages, most) : usual;
+}
+
 /** @param {string} text */
 export const hasControlChar = (text) => [...text].some((c) => c < ' ' || c === '\u007f');

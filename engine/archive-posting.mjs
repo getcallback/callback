@@ -226,14 +226,6 @@ function parseCliArgs(args) {
 
 // ── Utilities ────────────────────────────────────────────────────────────────
 
-// The LOCAL calendar day. This names the capture file, and AGENTS.md is explicit
-// that a date-named capture "stops resolving the day after it is written" -- with
-// the UTC day an evening run west of Greenwich writes TOMORROW's date, so the
-// name is already stale at the moment it is created, before a single day passes.
-function today() {
-  return localToday();
-}
-
 /**
  * Build the capture filename. With --report the name leads with the zero-padded
  * report number, which is what makes the capture findable later: the date and
@@ -246,7 +238,8 @@ function captureFilename(company, role, url) {
   // gets when no company was detected at all: an empty field (`015-…__role_…`)
   // matched no lookup, so outcome.mjs reported the posting missing after
   // archiving it, and archived it again on every run.
-  const base = `${today()}_${captureSlug(company) || 'unknown'}_${captureSlug(role)}_${identity}.pdf`;
+  // The day where the person is: on an evening in the Americas the UTC day is already tomorrow.
+  const base = `${localToday()}_${captureSlug(company) || 'unknown'}_${captureSlug(role)}_${identity}.pdf`;
   return reportNum ? `${reportPrefix(reportNum)}-${base}` : base;
 }
 

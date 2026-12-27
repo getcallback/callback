@@ -10,6 +10,7 @@ import { decodeEntities } from './_html-entities.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 // Phenom People provider — the "CareerConnect" career sites many large
 // enterprises run (branded domains like careers.exampleco.com). The search
@@ -166,13 +167,6 @@ export function parseRefineSearch(json, cfg) {
   return { total, rows, rawCount: list.length };
 }
 
-/** Resolve the page cap: a positive integer `max_pages` on the entry, capped. */
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
-}
-
 /** @type {Provider} */
 export default {
   id: 'phenom',
@@ -181,7 +175,7 @@ export default {
     const cfg = resolveConfig(entry);
     if (!cfg) throw new Error(`phenom: cannot resolve origin for ${entry?.name}`);
 
-    const maxPages = resolveMaxPages(entry);
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     // Honor a context page cap — verify-portals' liveness probe sets
     // `ctx.maxPages: 1` so it only needs to know a board is live, not its
     // full count (mirrors engine/providers/workday.mjs). Kept separate from

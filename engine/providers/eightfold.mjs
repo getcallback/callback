@@ -76,6 +76,7 @@ import { coerceId } from './_ids.mjs';
 import { markKeywordScope, markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { assertTrustedUrl } from './_safe-url.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 const EIGHTFOLD_HOST_RE = /^[a-z0-9-]+\.eightfold\.ai$/i;
 // A bare DNS name with at least two labels and an alphabetic TLD. That shape
@@ -432,8 +433,7 @@ export function parseEightfoldResponse(json, tenant, companyName) {
  * @returns {number}
  */
 function resolveMaxPages(entry, ctx) {
-  const v = entry?.max_pages;
-  const fromEntry = Number.isInteger(v) && v > 0 ? Math.min(v, MAX_PAGES_CAP) : DEFAULT_MAX_PAGES;
+  const fromEntry = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
   const hint = Number(ctx?.maxPages);
   return Number.isFinite(hint) && hint > 0 ? Math.min(fromEntry, Math.floor(hint)) : fromEntry;
 }

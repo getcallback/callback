@@ -55,7 +55,7 @@
 
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { cachedLookup } from './_cached-lookup.mjs';
-import { intInRange } from './_config-utils.mjs';
+import { intInRange, maxPagesOf } from './_config-utils.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { coerceId } from './_ids.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
@@ -108,13 +108,6 @@ function parseConfig(entry) {
     fetchDetails: cfg.fetchDetails === true,
     detailLimit: intInRange(cfg.detailLimit, 25, 1, 100),
   };
-}
-
-/** @param {any} entry */
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
 }
 
 /**
@@ -254,7 +247,7 @@ export default {
     const headers = apiHeaders(orgoid);
     const cfg = { site, companyName: entry.name };
 
-    const maxPages = resolveMaxPages(entry);
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     const ctxCap = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0 ? ctx.maxPages : Infinity;
     const pageLimit = Math.min(maxPages, ctxCap);
 

@@ -1,11 +1,12 @@
 // @ts-check
-import { decodeEntities } from './_html-entities.mjs';
+import { tagText } from './_html-entities.mjs';
 import { fetchTextWithRetry, resolveDefaultTimeoutMs, sleep } from './_http.mjs';
 import { isWorkModelOnly } from './greenhouse.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { SUBDOMAIN_RESERVED_LABELS } from '../lib/ats-board-url.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { assertTrustedUrl, httpsLink } from './_safe-url.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 /** @typedef {import('./_types.js').Provider} Provider */
 
 // Teamtailor provider — per-tenant public RSS feed.
@@ -95,13 +96,6 @@ const WALK_END_MS = 5 * 60_000 - 50_000;
 const RETRIES = 2;
 const RETRY_WAIT_CAP_MS = 32_000;
 
-/** @param {import('./_types.js').PortalEntry} entry */
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
-}
-
 function fallbackCompany(entry) {
   return typeof entry?.name === 'string' && entry.name.trim() ? entry.name.trim() : 'Teamtailor';
 }
@@ -125,7 +119,7 @@ export default {
     // assertFeedUrl above it keeps the walk pinned to the trusted host
     // (*.teamtailor.com, or the branded host the user explicitly configured).
     const company = fallbackCompany(entry);
-    const maxPages = resolveMaxPages(entry);
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     // verify-portals' liveness probe sets `ctx.maxPages: 1`; kept apart from
     // maxPages so the "raise max_pages" warning never fires for a probe cap.
     const ctxCap = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0 ? ctx.maxPages : Infinity;
@@ -236,20 +230,6 @@ function rawItems(xml) {
     out.push(tagText(m[0], 'link') || m[0]);
   }
   return out;
-}
-
-// Resolve a tag's inner text: unwrap a CDATA section, else decode entities.
-function extractText(inner) {
-  const cdata = inner.match(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/);
-  if (cdata) return cdata[1].trim();
-  return decodeEntities(inner).trim();
-}
-
-// Extract the text of the first <tag>...</tag> in a block. Returns '' when
-// absent. Tag names may contain a namespace colon (e.g. tt:city).
-function tagText(block, tag) {
-  const m = block.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, 'i'));
-  return m ? extractText(m[1]) : '';
 }
 
 // Every place a posting is open in, each once, in the feed's order: the

@@ -4,6 +4,7 @@ import { decodeEntities } from './_html-entities.mjs';
 import { boardTruncation, markTruncated } from '../lib/board-truncation.mjs';
 import { fetchTextWithRetry } from './_http.mjs';
 import { parseShortDate } from './_dates.mjs';
+import { inlineText } from './_html-to-text.mjs';
 
 // SAP SuccessFactors provider — Recruiting Marketing (RMK, ex-jobs2web) career
 // sites (Career Site Builder's branded job boards). These are the portals big
@@ -164,11 +165,6 @@ export function resolveConfig(entry) {
   };
 }
 
-/** @param {string} s */
-function clean(s) {
-  return decodeEntities(s.replace(/<[^>]*(>?)/g, (tag, close) => (close ? ' ' : tag))).replace(/\s+/g, ' ').trim();
-}
-
 // RMK job paths encode the city as the leading slug segment:
 //   /job/{City-Words}-{Title-Words}-{reqCode}/{id}/
 // When the tenant does not render a dedicated city field we recover the city by
@@ -226,7 +222,7 @@ export function parseTiles(htmlText, jobBase) {
     const urlM = block.match(/data-url="([^"]+)"/);
     if (!urlM) continue;
     const titleM = block.match(/class="jobTitle-link[^"]*"[^>]*>([\s\S]*?)<\/a>/);
-    const title = titleM ? clean(titleM[1]) : '';
+    const title = titleM ? inlineText(titleM[1]) : '';
     if (!title) continue;
     // data-url is an HTML attribute, so a literal "&" in the path arrives as
     // &amp;. Decode entities (but not percent-encoding — %28 etc. stays) before
@@ -237,7 +233,7 @@ export function parseTiles(htmlText, jobBase) {
     // span references the same id via aria-describedby, so a looser match would
     // swallow the "City" label text too.
     const cityM = block.match(/id="[^"]*-section-city-value">([\s\S]*?)<\/div>/);
-    const city = cityM ? clean(cityM[1]) : cityFromSlug(path, title);
+    const city = cityM ? inlineText(cityM[1]) : cityFromSlug(path, title);
     const trimmedPath = path.trim();
     if (!trimmedPath) continue;
     if (trimmedPath.startsWith('//')) {
@@ -308,14 +304,14 @@ const CSB_MONTH_FIRST_LOCALES = new Set(['en_US', 'es_US']);
 // empties, and join multiple locations with " / ".
 //
 // The jobs API also appends a comma after the last field ("Bend, OR, USA, ").
-// clean() is shared with titles, which may legitimately end in a comma, so
+// inlineText() is shared with titles, which may legitimately end in a comma, so
 // the extra comma comes off here only. Interior commas and a postal code stay.
 /** @param {unknown} raw */
 export function cleanCsbLocation(raw) {
   const parts = Array.isArray(raw) ? raw : raw == null ? [] : [raw];
   const cleaned = [];
   for (const p of parts) {
-    const s = clean(String(p)).replace(/,+$/, '').trim();
+    const s = inlineText(String(p)).replace(/,+$/, '').trim();
     if (s && !cleaned.includes(s)) cleaned.push(s);
   }
   return cleaned.join(' / ');
@@ -332,7 +328,7 @@ export function parseCsbJobs(json, cfg, locale) {
     const r = item?.response;
     if (!r) continue;
     const id = r.id != null ? String(r.id) : '';
-    const title = clean(String(r.unifiedStandardTitle || r.jobTitle || ''));
+    const title = inlineText(String(r.unifiedStandardTitle || r.jobTitle || ''));
     if (!id || !title) continue;
     // The site builds the slug from urlTitle/unifiedUrlTitle. The slug is purely
     // cosmetic — the server keys only on the {id}-{locale} tail (a stub slug

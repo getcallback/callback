@@ -4,7 +4,7 @@
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { decodeEntities } from './_html-entities.mjs';
 import { htmlToText } from './_html-to-text.mjs';
-import { intInRange } from './_config-utils.mjs';
+import { intInRange, maxPagesOf } from './_config-utils.mjs';
 import { identityId } from './_ids.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 
@@ -141,13 +141,6 @@ function parseDetailText(json) {
     .join('\n\n');
 }
 
-/** @param {any} entry */
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
-}
-
 /** @type {Provider} */
 export default {
   id: 'ukg-ready',
@@ -164,7 +157,7 @@ export default {
     }
     const companyName = text(entry?.name);
     const base = requisitionsBase(board);
-    const maxPages = resolveMaxPages(entry);
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     const ctxCap = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0 ? ctx.maxPages : Infinity;
     const probing = ctxCap !== Infinity;
     const pagesToFetch = Math.min(maxPages, ctxCap);

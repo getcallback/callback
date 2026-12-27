@@ -76,14 +76,12 @@
  * the arguments were unusable.
  */
 
-import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 import './providers/_dns-cache.mjs';
 import { DEFAULT_MAX_BODY_BYTES } from './providers/_http.mjs';
 import { providerFetchContext } from './providers/_ip-guard.mjs';
-import { normalizeCompany } from './tracker-utils.mjs';
-import { renameSyncWithRetry } from './lib/rename-retry.mjs';
+import { normalizeCompany, writeFileAtomic } from './tracker-utils.mjs';
 import { companyTokens, fillerTokens, matchCompany, parseCsv } from './linkedin-join.mjs';
 import { resolveColumns, parseTrackerRow } from './tracker-parse.mjs';
 import { entryPosting, pipelineEntries } from './lib/pipeline-md.mjs';
@@ -1141,7 +1139,7 @@ export async function refreshCache({
   }
 
   mkdirSync(cacheDir, { recursive: true });
-  writeAtomic(csvPath, csvText);
+  writeFileAtomic(csvPath, csvText);
 
   const meta = {
     fetchedAt: new Date().toISOString(),
@@ -1156,21 +1154,9 @@ export async function refreshCache({
     bytes: Buffer.byteLength(csvText, 'utf-8'),
     columns: parsed.header,
   };
-  writeAtomic(metaPath, `${JSON.stringify(meta, null, 2)}\n`);
+  writeFileAtomic(metaPath, `${JSON.stringify(meta, null, 2)}\n`);
 
   return { meta, csvText };
-}
-
-/** Write via temp file + rename, so a reader never sees a partial file. */
-function writeAtomic(filePath, text) {
-  const tempPath = `${filePath}.tmp-${process.pid}-${randomUUID()}`;
-  try {
-    writeFileSync(tempPath, text, 'utf-8');
-    renameSyncWithRetry(tempPath, filePath);
-  } catch (err) {
-    try { unlinkSync(tempPath); } catch { /* best effort */ }
-    throw err;
-  }
 }
 
 /**

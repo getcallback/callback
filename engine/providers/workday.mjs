@@ -15,6 +15,7 @@ import { createKeyedLimiter, fetchJsonWithRetry, sleep, providerInfo } from './_
 import { isCloudflareChallenge, isRefusal } from '../lib/refusal.mjs';
 import { markKeywordScope, markTruncated } from '../lib/board-truncation.mjs';
 import { currentAbortSignal } from './_connection-scope.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 // Why one paginated pass (the unfaceted root crawl, or one facet-split slice)
 // stopped. COMPLETE covers both "ran out of pages" and "hit the offset
@@ -188,13 +189,6 @@ const MIN_SPLIT_FACET_COVERAGE = 0.5;
 // margin only needs to clear that; 2 is double it as a plain safety factor,
 // not a second measurement.
 const EARLY_STOP_MARGIN_MS = 2 * 86_400_000;
-
-/** Resolve the page cap: a positive integer `max_pages` on the entry, capped. */
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
-}
 
 // ── Dead-tenant detection ────────────────────────────────────────
 //
@@ -1139,7 +1133,7 @@ export default {
     };
     const makeBody = (offset, appliedFacets, searchText) => JSON.stringify({ limit: PAGE_SIZE, offset, searchText, appliedFacets });
     const sinceMs = typeof ctx?.sinceMs === 'number' ? ctx.sinceMs : null;
-    const maxPages = resolveMaxPages(entry);
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
 
     // Honor a context page cap — verify-portals' liveness probe sets
     // `ctx.maxPages: 1` so it only needs to know a board is live, not its full

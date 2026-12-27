@@ -13,6 +13,7 @@
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { pass, fail } from './helpers.mjs';
+import { parseDate } from '../engine/lib/parse-date.mjs';
 
 console.log('\nfollowup-cadence.mjs — follow-up cadence');
 
@@ -57,7 +58,6 @@ try {
 const {
   computeNextFollowupDate,
   addDays,
-  parseDate,
   DEFAULT_CADENCE,
   parseFollowups,
   analyzeFromContent,

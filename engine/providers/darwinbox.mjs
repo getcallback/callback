@@ -8,6 +8,7 @@ import { coerceId } from './_ids.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 
 const DARWINBOX_HOST_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.darwinbox\.(?:in|com)$/;
@@ -38,13 +39,6 @@ export function resolveBoard(entry) {
     if (m) return { origin: `https://${parsed.hostname}`, companyId: m[1] };
   }
   return null;
-}
-
-/** @param {any} entry @returns {number} */
-export function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
 }
 
 /**
@@ -160,7 +154,7 @@ export default {
     }
     const endpoint = `${board.origin}/ms/candidateapi/job/alljobs?companyId=${board.companyId}`;
 
-    const maxPages = resolveMaxPages(entry);
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     const ctxMaxPages = Number(ctx?.maxPages);
     const probing = ctxMaxPages > 0;
     const pagesToFetch = probing ? Math.min(maxPages, ctxMaxPages) : maxPages;

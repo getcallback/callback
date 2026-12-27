@@ -55,6 +55,7 @@ import { assertTrustedUrl, safeEncodeURIComponent } from './_safe-url.mjs';
 import { isWorkModelOnly } from './greenhouse.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 // `oraclecloud(?:[1-9][0-9]?)?` = oraclecloud.com plus oraclecloud1.com …
 // oraclecloud99.com. No leading zero, at most two digits — a bounded family,
@@ -278,18 +279,6 @@ export function parseOracleResponse(json, site, companyName) {
   return out;
 }
 
-/**
- * Page cap for an entry: a positive integer `max_pages` up to HARD_MAX_PAGES,
- * else the default. Exported for unit tests.
- * @param {{max_pages?: unknown}} entry
- */
-export function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  return Number.isInteger(v) && /** @type {number} */ (v) > 0
-    ? Math.min(/** @type {number} */ (v), HARD_MAX_PAGES)
-    : MAX_PAGES;
-}
-
 /** @type {Provider} */
 export default {
   id: 'oraclecloud',
@@ -307,7 +296,7 @@ export default {
     const site = resolveSite(entry);
     if (!site) throw new Error(`oraclecloud: cannot derive API URL for ${entry?.name}`);
 
-    let entryMaxPages = resolveMaxPages(entry);
+    let entryMaxPages = maxPagesOf(entry, MAX_PAGES, HARD_MAX_PAGES);
     // An entry's own max_pages is the user's choice and is kept as set. Without
     // one, a tenant that reports TotalJobsCount already bounds the walk, so the
     // default rises to cover that total, up to HARD_MAX_PAGES: a fixed 25 pages

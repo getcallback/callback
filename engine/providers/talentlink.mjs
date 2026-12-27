@@ -8,6 +8,7 @@ import { coerceId } from './_ids.mjs';
 import { cachedLookup } from './_cached-lookup.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 // Lumesse TalentLink (Cornerstone) career sites — one employer per entry, so
 // entries go under `tracked_companies:`.
@@ -339,13 +340,6 @@ export function parseJobsResponse(json, { detailPage, company, locations, jobIdP
   return { jobs, rawCount: rows.length, total };
 }
 
-/** @param {any} entry */
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
-}
-
 /** @param {string} siteId */
 function apiHeaders(siteId) {
   return {
@@ -434,7 +428,7 @@ export default {
       }
     }
 
-    const maxPages = Math.min(resolveMaxPages(entry), probing ? ctxMaxPages : Infinity);
+    const maxPages = Math.min(maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP), probing ? ctxMaxPages : Infinity);
     const jobs = [];
     const seen = new Set();
     /** @type {'complete'|'cap'|'fetch-error'} */

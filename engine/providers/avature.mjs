@@ -1,7 +1,7 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 import { decodeEntities } from './_html-entities.mjs';
-import { replaceScriptStyleBlocks, stripHtmlComments } from './_html-to-text.mjs';
+import { inlineText, replaceScriptStyleBlocks, stripHtmlComments } from './_html-to-text.mjs';
 import { fetchTextWithRetry, isRetryableError, sleep } from './_http.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
@@ -151,11 +151,6 @@ function isListingPage(html) {
   return LISTING_PAGE.test(replaceScriptStyleBlocks(markup, ' '));
 }
 
-/** @param {string} s */
-function clean(s) {
-  return decodeEntities(s.replace(/<[^>]*(>?)/g, (tag, close) => (close ? ' ' : tag))).replace(/\s+/g, ' ').trim();
-}
-
 // "Posted 02-May-2026" → epoch ms (UTC midnight). Undefined when absent/unparseable.
 /** @param {string} block */
 function parsePosted(block) {
@@ -192,12 +187,12 @@ function parseLocation(block) {
     block.match(/class="[^"]*\blocation\b[^"]*"[^>]*>([\s\S]*?)<\/(?:span|div|li)>/i) ||
     block.match(/glyphicon-map-marker[\s\S]{0,80}?>([^<]{2,60})</i) ||
     block.match(/icon-address[^>]*><\/span>([^<]{2,80})</i);
-  if (m) return clean(m[1]);
+  if (m) return inlineText(m[1]);
   // FolderDetail tenants put the cities in a bare span under the title. Scoped to
   // those cards: elsewhere the same subtitle holds job ids and dates.
   if (!FOLDER_LINK.test(block)) return '';
   const sub = block.match(/article__header__text__subtitle[^>]*>\s*<span>([^<]*)<\/span>/);
-  return sub ? clean(sub[1]) : '';
+  return sub ? inlineText(sub[1]) : '';
 }
 
 /**
@@ -295,7 +290,7 @@ export function parseArticlesDetailed(htmlText, origin) {
     // holds for a `Job-Description` page in place of `JobDetail`.
     const urlM = TITLE_LINK.reduce((m, re) => m || block.match(re), /** @type {RegExpMatchArray | null} */ (null));
     if (!urlM) continue;
-    const title = clean(urlM[2]);
+    const title = inlineText(urlM[2]);
     if (!title) continue;
     let url = decodeEntities(urlM[1]);
     // Always validate and resolve through new URL so malformed https:// links

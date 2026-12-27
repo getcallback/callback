@@ -49,7 +49,7 @@ import { assertTrustedUrl, safeEncodeURIComponent } from './_safe-url.mjs';
 // detail calls.
 
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
-import { intInRange } from './_config-utils.mjs';
+import { intInRange, maxPagesOf } from './_config-utils.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
@@ -347,13 +347,6 @@ function parseAdpConfig(entry) {
   };
 }
 
-/** Resolve the page cap: a positive integer `max_pages` on the entry, capped. */
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
-}
-
 /** @type {Provider} */
 export default {
   id: 'adp-workforcenow',
@@ -369,7 +362,7 @@ export default {
     const { cid, ccId, lang } = tenant;
     const cfg = { cid, ccId, companyName: entry.name };
 
-    const maxPages = resolveMaxPages(entry);
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     // verify-portals' liveness probe sets ctx.maxPages — cooperate the same
     // way workday.mjs does, so the probe costs one request.
     const ctxCap = Number.isInteger(ctx?.maxPages) && ctx.maxPages > 0 ? ctx.maxPages : Infinity;

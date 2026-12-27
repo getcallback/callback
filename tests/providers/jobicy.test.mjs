@@ -45,7 +45,7 @@ function pagedCtx(pages, extra = {}) {
 try {
   const jobicyModule = await import(pathToFileURL(join(ROOT, 'engine/providers/jobicy.mjs')).href);
   const jobicy = jobicyModule.default;
-  const { parseJobicyResponse, jobicyFilters, buildJobicyUrl, resolveMaxPages } = jobicyModule;
+  const { parseJobicyResponse, jobicyFilters, buildJobicyUrl } = jobicyModule;
 
   if (jobicy.id === 'jobicy') pass('jobicy.id is "jobicy"');
   else fail(`jobicy.id is ${JSON.stringify(jobicy.id)}`);
@@ -129,11 +129,6 @@ try {
   } else {
     fail(`buildJobicyUrl() = ${pageUrl.href}`);
   }
-
-  const capCases = [[undefined, 25], [3, 3], [100, 100], [1000, 100], [0, 25], [-2, 25], ['5', 25], [1.5, 25]];
-  const capWrong = capCases.filter(([v, want]) => resolveMaxPages({ max_pages: v }) !== want);
-  if (capWrong.length === 0) pass('resolveMaxPages(): default 25, positive integers honored, capped at 100');
-  else fail(`resolveMaxPages() wrong for ${JSON.stringify(capWrong)}`);
 
   // ── parser (unchanged) ────────────────────────────────────────────────────
 

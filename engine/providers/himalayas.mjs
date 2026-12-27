@@ -16,7 +16,7 @@
 //
 // Wire in via a `job_boards:` entry with `provider: himalayas`.
 
-import { hasControlChar } from './_config-utils.mjs';
+import { hasControlChar, maxPagesOf } from './_config-utils.mjs';
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { normalizeEmploymentType } from './_employment-type.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
@@ -235,8 +235,7 @@ export default {
    */
   async fetch(entry, ctx) {
     const filters = himalayasFilters(entry);
-    const maxPages = Number.isInteger(entry.max_pages) && entry.max_pages > 0
-      ? Math.min(entry.max_pages, MAX_PAGES_CAP) : DEFAULT_MAX_PAGES;
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     const probeCap = Number.isInteger(ctx.maxPages) && ctx.maxPages > 0 ? ctx.maxPages : Infinity;
     const pageLimit = Math.min(maxPages, probeCap);
     const retryOpts = probeCap === Infinity ? {} : { retries: 0 };

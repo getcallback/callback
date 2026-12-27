@@ -5,6 +5,7 @@ import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
+import { maxPagesOf } from './_config-utils.mjs';
 
 // Polymer Hire provider (→ tracked_companies:). A tenant's public board is
 // https://jobs.polymer.co/<slug>, and the board reads a public no-auth JSON
@@ -74,13 +75,6 @@ function extractSlug(raw) {
  */
 function resolveSlug(entry) {
   return extractSlug(entry?.api) || extractSlug(entry?.careers_url);
-}
-
-/** @param {import('./_types.js').PortalEntry} entry */
-function resolveMaxPages(entry) {
-  const v = entry?.max_pages;
-  if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
-  return DEFAULT_MAX_PAGES;
 }
 
 /** @param {unknown} value @returns {string} */
@@ -177,7 +171,7 @@ export default {
     if (!slug) {
       throw new Error(`polymer: cannot derive the organization slug for ${entry?.name}. Set careers_url to https://${BOARD_HOST}/<slug>`);
     }
-    const maxPages = resolveMaxPages(entry);
+    const maxPages = maxPagesOf(entry, DEFAULT_MAX_PAGES, MAX_PAGES_CAP);
     const ctxMaxPages = Number(ctx?.maxPages);
     const probing = Number.isInteger(ctxMaxPages) && ctxMaxPages > 0;
     const pagesToFetch = Math.min(maxPages, probing ? ctxMaxPages : Infinity);

@@ -1,6 +1,6 @@
 // @ts-check
 import { employmentTypeField } from './_employment-type.mjs';
-import { decodeEntities } from './_html-entities.mjs';
+import { decodeEntities, feedText } from './_html-entities.mjs';
 import { fetchTextWithRetry, sleep } from './_http.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { assertTrustedUrl } from './_safe-url.mjs';
@@ -389,13 +389,6 @@ function jsonObjectEnd(text, start) {
   return -1;
 }
 
-// Resolve a tag's inner text: unwrap a CDATA section, else decode entities.
-function extractText(inner) {
-  const cdata = inner.match(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/);
-  if (cdata) return cdata[1].trim();
-  return decodeEntities(inner).trim();
-}
-
 // Looped to a fixed point rather than a single pass: a single global replace
 // only removes non-overlapping matches in one left-to-right sweep, which
 // CodeQL flags as an incomplete sanitizer (js/incomplete-sanitization) since
@@ -413,7 +406,7 @@ function stripTags(s) {
 // Extract the text of the first <tag>…</tag> in a block. Returns '' when absent.
 function tagText(block, tag) {
   const m = block.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`));
-  return m ? extractText(m[1]) : '';
+  return m ? feedText(m[1]) : '';
 }
 
 /**
@@ -476,7 +469,7 @@ export function parsePersonioXml(xml, companyName, host) {
     const offices = [];
     const seen = new Set();
     for (const om of scalar.matchAll(/<office\b[^>]*>([\s\S]*?)<\/office>/g)) {
-      const name = extractText(om[1]);
+      const name = feedText(om[1]);
       if (name && !seen.has(name)) {
         seen.add(name);
         offices.push(name);
