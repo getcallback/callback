@@ -107,8 +107,6 @@ try {
   assert.throws(() => b.assertSafeDestination(join(root, 'out', 'bk'), root, join(tmp, 'code')), /inside/);
   assert.throws(() => b.assertSafeDestination(root, root, join(tmp, 'code')), /inside/);
   b.assertSafeDestination(join(tmp, 'elsewhere'), root, join(tmp, 'code'));
-  b.assertSafeDestination(join(root, '.callback', 'copies', 'a'), root, root); // what an update keeps
-  assert.throws(() => b.assertSafeDestination(join(root, '.callback', 'copies', 'a'), root, join(tmp, 'code')), /inside/);
   assert.throws(() => b.assertSafeDestination(tmp, root, join(tmp, 'code')), /contains/);
   // A case-different spelling of the data root is the same folder on a case-insensitive volume.
   if (existsSync(root.toUpperCase()) && root.toUpperCase() !== root) {

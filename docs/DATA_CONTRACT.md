@@ -59,7 +59,7 @@ Everything else: the app in `web/`, the agent in `agent/`, the engine in `engine
 
 **If a file is in the System Layer, it can be safely replaced with the latest version.**
 
-`node setup.mjs --update` does this with git. Before it moves to a new version it copies the User Layer to `.callback/copies/` in the checkout, where the last two of these copies stay. It changes nothing when the new version would write over a file of yours or when a system file was changed in this folder. Put a customization in the user layer (`modes/_profile.md`, `modes/_custom.md`, `config/profile.yml`) rather than in a system file.
+`node setup.mjs --update` does this with git. Before it moves to a new version it copies the User Layer, without `.env` and `data/cache/`, to `.callback/copies/` in the checkout (`engine/lib/copy-before-update.mjs`). The copies of the last two versions stay there. It changes nothing when the new version would write over a file of yours or when a system file was changed in this folder. Put a customization in the user layer (`modes/_profile.md`, `modes/_custom.md`, `config/profile.yml`) rather than in a system file.
 
 ## Custom Data Directory
 

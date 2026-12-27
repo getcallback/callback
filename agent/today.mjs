@@ -216,7 +216,7 @@ export function copyDue(root, day, { visit = false, last = lastCopy(root) } = {}
   const seen = readJson(file);
   if (days <= COPY_AGES || (seen?.copy && seen.copy !== day && daysFrom(seen.copy, day) < COPY_AGES)) return null;
   if (visit && seen?.copy !== day) saveVisit(file, { ...seen, copy: day });
-  return { title: last ? `The copy of your files is ${days} days old.` : 'There is no copy of your files yet.', why: `${last ? 'What came after it' : 'Everything I keep for you'} is only on this computer. One button copies it.` };
+  return { title: last ? `The copy of your files is ${days} days old.` : 'There is no whole copy of your files yet.', why: `${last ? 'What came after it' : 'Everything I keep for you'} is only on this computer. One button copies it.` };
 }
 
 /** Everything that changed since `since`, in a few calm sentences: what is new, what I got ready, what is gone. */

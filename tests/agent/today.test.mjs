@@ -261,9 +261,9 @@ test('Today speaks of an old copy, or of none, on one day and then not for thirt
   assert.equal(said('2026-03-31', null), null, 'nobody has begun here');
   writeFileSync(path.join(root, 'data', 'first-meeting.json'), JSON.stringify({ at: '2026-03-01T12:00:00' }));
   assert.equal(said('2026-03-31', null), null, 'thirty days');
-  assert.match(said('2026-04-01', null, false), /no copy/, 'the morning can look without using it up');
-  assert.match(said('2026-04-02', null), /no copy/);
-  assert.match(said('2026-04-02', null), /no copy/, 'the same day');
+  assert.match(said('2026-04-01', null, false), /no whole copy/, 'the morning can look without using it up');
+  assert.match(said('2026-04-02', null), /no whole copy/);
+  assert.match(said('2026-04-02', null), /no whole copy/, 'the same day');
   assert.deepEqual([said('2026-04-03', null), said('2026-05-01', null)], [null, null]);
   assert.equal(said('2026-05-02', '2026-04-20T12:00:00'), null, 'the copy is new');
   assert.equal(said('2026-05-21', '2026-04-20T12:00:00'), 'The copy of your files is 31 days old.');

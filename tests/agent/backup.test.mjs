@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { backupFolder, compareCopy, copies, copyBeforeUpdate, lastCopy, nextFolder, restoreCopy, saveCopy } from '../../agent/backup.mjs';
+import { backupFolder, compareCopy, copies, lastCopy, nextFolder, restoreCopy, saveCopy } from '../../agent/backup.mjs';
 
 const temp = () => mkdtempSync(path.join(tmpdir(), 'callback-copy-'));
 const put = (root, files) => { for (const [file, text] of Object.entries(files)) { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), text); } };
@@ -94,24 +94,15 @@ test('a copy that failed says so', async () => {
   await assert.rejects(saveCopy({}, { base: path.join(root, 'inside'), root }), /could not save the copy/);
 });
 
-test('before an update everything is copied, the last two of these stay, and their own copy is not counted among them', async () => {
-  const [root, base] = [temp(), path.join(temp(), 'copies')];
-  put(root, { 'cv.md': 'one', 'config/benchmarks.yml': 'mine', 'batch/tracker-additions/1.tsv': 'row' });
-  const own = path.join(temp(), 'copy');
-  const { at } = await saveCopy({}, { base: own, root });
-  const first = await copyBeforeUpdate(root, base);
-  assert.deepEqual(['cv.md', 'config/benchmarks.yml', 'batch/tracker-additions/1.tsv'].map((file) => read(first, file)), ['one', 'mine', 'row']);
-  put(base, { '2026-01-01T10-00-00.000Z/cv.md': 'a copy that a power cut ended', 'notes/mine.txt': 'not one of these' });
-  put(root, { 'cv.md': 'two' });
-  const second = await copyBeforeUpdate(root, base);
-  put(root, { 'cv.md': 'three' });
-  const third = await copyBeforeUpdate(root, base);
-  assert.deepEqual(readdirSync(base).sort(), [path.basename(second), path.basename(third), 'notes']);
-  assert.deepEqual([read(second, 'cv.md'), read(third, 'cv.md')], ['two', 'three']);
-  assert.equal(lastCopy(root), at);
-
-  await assert.rejects(copyBeforeUpdate(root, path.join(root, 'inside')), /could not save the copy/);
-  assert.deepEqual(readdirSync(path.join(root, 'inside')), [], 'half a copy does not stay');
+test('a copy that missed a file is not the last copy they made', (t) => {
+  const [root, base, at] = [temp(), path.join(temp(), 'copy'), '2026-12-24T10:00:00.000Z'];
+  const before = process.env.CALLBACK_BACKUP_DIR;
+  t.after(() => { if (before === undefined) delete process.env.CALLBACK_BACKUP_DIR; else process.env.CALLBACK_BACKUP_DIR = before; });
+  process.env.CALLBACK_BACKUP_DIR = base;
+  put(root, { 'data/cache/last-copy.txt': at });
+  assert.equal(lastCopy(root), at, 'it is on a disk that is not here now');
+  const made = (failed) => { put(base, { '.callback-backup.json': JSON.stringify({ lastRun: at, found: 2, failed }) }); return lastCopy(root); };
+  assert.deepEqual([made(1), made(0)], [null, at]);
 });
 
 test('work that ended differently is not a changed file, and a damaged one does not stop the rest coming back', () => {

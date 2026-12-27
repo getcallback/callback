@@ -320,22 +320,26 @@ test('an update takes the newest release, and never what reached main after it',
   assert.notEqual(git('rev-parse', '@{upstream}'), newest, 'main went on, and was fetched');
 });
 
-test('an update copies their files first, and without a copy it changes nothing', UNIX, (t) => {
-  const { app, release, env, setup, same } = published(t, OFFICIAL);
-  const kept = () => (existsSync(path.join(app, '.callback', 'copies')) ? readdirSync(path.join(app, '.callback', 'copies')) : []);
-  writeFileSync(path.join(env.CALLBACK_ROOT, 'cv.md'), '# CV of Tara Quill');
+test('an update copies their files first, also when parts are missing and nobody is there', UNIX, (t) => {
+  const { app, release, env, setup } = published(t, OFFICIAL); // it has no js-yaml, as after an install that was cut off
+  delete env.CALLBACK_ROOT;
+  const copies = path.join(app, '.callback', 'copies');
+  mkdirSync(path.join(app, 'data'));
+  writeFileSync(path.join(app, 'data', '.gitkeep'), '');
   release('2.0.0');
-  const { status, stdout, stderr } = setup('--update');
-  assert.equal(status, 1);
-  assert.match(stdout, /Parts of Callback are missing\. To put them back first, run: sh .*install\.sh$/m);
-  assert.match(stderr, /I changed nothing/);
-  same();
-  assert.deepEqual(kept(), []);
+  const first = setup('--update').stdout;
+  assert.match(first, /Got the newest version/);
+  assert.doesNotMatch(first, /copy|copies/, 'nothing of theirs is here yet');
 
-  cpSync(path.join(ROOT, 'node_modules', 'js-yaml'), path.join(app, 'node_modules', 'js-yaml'), { recursive: true });
-  assert.match(setup('--update').stdout, /Kept a copy of your files, in .*copies.*\n.*Got the newest version/);
-  assert.equal(kept().length, 1);
-  assert.equal(readFileSync(path.join(app, '.callback', 'copies', kept()[0], 'cv.md'), 'utf8'), '# CV of Tara Quill');
+  writeFileSync(path.join(app, 'cv.md'), '# CV of Tara Quill');
+  assert.doesNotMatch(setup('--uninstall', '--dry-run').stdout, /updates made/);
+  rmSync(copies, { recursive: true });
+  writeFileSync(copies, 'no folder can be here');
+  assert.match(setup('--update').stdout, /that did not work: .+\n.*Got the newest version/);
+  rmSync(copies);
+  assert.match(setup('--update').stdout, /A copy of your files from today is in .*copies.*\n.*Got the newest version/);
+  assert.deepEqual(readdirSync(copies).map((name) => readFileSync(path.join(copies, name, 'cv.md'), 'utf8')), ['# CV of Tara Quill']);
+  assert.match(setup('--uninstall', '--dry-run').stdout, /The copies of your files that updates made go too/);
 });
 
 test('a new install is the newest release, and the same line takes the next one later', UNIX, (t) => {
