@@ -116,11 +116,11 @@
 import { readFileSync, existsSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { extractTrackerReportNumbers, resolveColumns, parseTrackerRow, normalizeTextKey, splitTrackerCells, trackerRowSeparator, trackerRowIdentity } from './tracker-parse.mjs';
+import { extractTrackerReportNumbers, looksLikeScoreCell, resolveColumns, parseTrackerRow, normalizeTextKey, trackerRowCells, trackerRowSeparator, trackerRowIdentity } from './tracker-parse.mjs';
 import { roleFuzzyMatch } from './role-matcher.mjs';
 import { localToday } from './lib/local-today.mjs';
 import {
-  resolveTrackerPath, writeFileAtomic, loadCanonicalStates, resolveCanonicalState, stripStatusDecoration, statusTextAfterDate, statusDateInCell,
+  resolveTrackerPath, writeFileAtomic, loadCanonicalStates, readStatus, resolveCanonicalState, stripStatusDecoration, statusTextAfterDate, statusDateInCell,
   prependNote, hasNoteEntry, normalizeCompany, cell, CLI_EXIT, makeCliFailWith, makeCliFailUsage, acquireTrackerLockForCli,
   appendLedgerRows, companiesMatchIgnoringCorporateForm,
 } from './tracker-utils.mjs';
@@ -657,12 +657,19 @@ if (flags.role && !flags.force && !roleMatchesTarget) {
   );
 }
 const oldStatus = target.status;
+// A pipe in the company or the role moves every cell after it one place: the
+// score stands under Status, and a new status would be written over it.
+if (looksLikeScoreCell(oldStatus) && !/^[-—]$/.test(oldStatus)) {
+  failWith(EXIT_USAGE, 'score-in-status',
+    `Nothing was changed. In row #${target.num} the score ${oldStatus} stands under Status, so a cell is out of its place. `
+      + `Look for a "|" in the company or the role in ${APPS_FILE}, and write "/" there`);
+}
 // A status outside states.yml (a hand-typed legacy value) is compared as
 // written rather than refused, so the caller still gets "status changed" and
 // not a usage error for a row it was right to show.
 // A dated cell (`Interview 2026-09-05`) is the state it names: --undo and
 // --expect-status compare states, not the spelling of the cell.
-const statusKey = value => resolveCanonicalState(stripStatusDecoration(value), states) ?? String(value ?? '').trim();
+const statusKey = value => readStatus(value, states);
 // The ledger takes a canonical state or "-", and a row with anything else is
 // dropped by its readers. A legacy cell (`Applied 2026-01-02`) is a known state
 // once its date is off; copied raw, the change was lost to the funnel and to
@@ -824,8 +831,7 @@ let loggedAppliedDate = null;
 try {
   // Rebuild only the matched line: change the Status cell, append the note, keep
   // every other cell exactly as parsed.
-  const parts = splitTrackerCells(rawLine);
-  while (parts.length <= Math.max(colmap.status, colmap.notes ?? 0)) parts.push('');
+  const parts = trackerRowCells(rawLine, colmap, parseOptions);
 
   const replaceCellValue = (index, value) => {
     const original = parts[index] ?? '';

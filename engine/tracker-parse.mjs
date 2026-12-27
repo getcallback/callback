@@ -58,7 +58,7 @@ const HEADER_ALIASES = (() => {
 })();
 
 /**
- * A score cell in the tracker: `N/5` or `N.N/5` (any precision), or the
+ * A score cell in the tracker: `N/5`, `N.N/5` or `N,N/5` (any precision), or the
  * sentinels `N/A` / `DUP` / `—` (em dash) / `-` (hyphen). Markdown bold is
  * stripped first. `—`/`-` mirror the tracker's own "no data" convention used
  * in every other column (Report, PDF, etc.) —: a backfilled entry
@@ -67,11 +67,11 @@ const HEADER_ALIASES = (() => {
  * never matches this, which is what makes it a reliable discriminator between
  * the score and status columns regardless of their order.
  */
-const SCORE_CELL_RE = /^\d+(?:\.\d+)?\/5$/;
+const SCORE_CELL_RE = /^\d+(?:[.,]\d+)?\/5$/;
 
 /** @param {string} v @returns {boolean} whether the cell reads as a score. */
 export function looksLikeScoreCell(v) {
-  const t = String(v ?? '').replace(/\*\*/g, '').trim();
+  const t = foldScoreText(v).replace(/\*\*/g, '').trim();
   return SCORE_CELL_RE.test(t) || t === 'N/A' || t === 'DUP' || t === '—' || t === '-';
 }
 
@@ -164,7 +164,7 @@ function headerSchemaMap(cells) {
  */
 export function isHeaderRow(line) {
   if (typeof line !== 'string' || !line.startsWith('|')) return false;
-  return headerSchemaMap(line.split('|').map(s => s.trim().toLowerCase())) !== null;
+  return headerSchemaMap(splitPipes(line).map(s => s.trim().toLowerCase())) !== null;
 }
 
 /**
@@ -270,19 +270,22 @@ export function resolveTsvColumns(cells) {
   return { map, missing, duplicates, unknown };
 }
 
+/** In a Markdown table `\|` is a pipe inside a cell, and does not end it. */
+const splitPipes = (line) => line.split(/(?<!\\)\|/);
+
 // The dashboard also reads legacy rows with a leading pipe and tab-separated
 // cells. Opt in only where readers/writers handle that format: other writers
 // still rebuild pipe rows and must not silently start accepting tab rows. A tab
 // inside a normal pipe table is ordinary whitespace, not a column delimiter.
 export function trackerRowSeparator(line) {
-  return line.includes('\t') && line.split('|').length <= 3 ? '\t' : '|';
+  return line.includes('\t') && splitPipes(line).length <= 3 ? '\t' : '|';
 }
 
 /** Return raw cells in the same index space as line.split('|'). */
 export function splitTrackerCells(line) {
-  if (trackerRowSeparator(line) === '|') return line.split('|');
+  if (trackerRowSeparator(line) === '|') return splitPipes(line);
   const opening = line.indexOf('|');
-  if (opening < 0) return line.split('|');
+  if (opening < 0) return splitPipes(line);
   const closing = line.trimEnd().endsWith('|') ? line.lastIndexOf('|') : -1;
   const body = line.slice(opening + 1, closing > opening ? closing : undefined);
   return [line.slice(0, opening), ...body.split('\t'), ...(closing > opening ? [line.slice(closing + 1)] : [])];
@@ -301,7 +304,7 @@ export function splitTrackerCells(line) {
 export function detectColumns(lines, { allowTabs = false, allowIndentation = false } = {}) {
   for (const line of lines) {
     if (!(allowIndentation ? line.trimStart() : line).startsWith('|')) continue;
-    const cells = allowTabs ? splitTrackerCells(line) : line.split('|');
+    const cells = allowTabs ? splitTrackerCells(line) : splitPipes(line);
     const map = headerSchemaMap(cells.map(s => s.trim().toLowerCase()));
     if (map) {
       // Real cell count, not the map's highest index: an unmapped trailing
@@ -338,6 +341,75 @@ export function resolveColumns(lines, options) {
   return LEGACY_COLMAP;
 }
 
+// The physical width of the header a column map came from. `parseTrackerRow`
+// needs it to tell a row with a stray pipe from a row that is simply wider than
+// the map: a layout whose last column is one no field claims (a user's own
+// `| Contact |`) leaves that column out of the map, so the map's highest index
+// is one short of the file's real width, and folding on it would swallow the
+// user's column into Notes. A WeakMap keeps the map's own shape unchanged -
+// every caller does `Math.max(...Object.values(colmap))` on it.
+const COLMAP_WIDTH = new WeakMap();
+
+/**
+ * The cells of one row as they are written, in the index space of `line.split('|')`: a pipe typed into Notes is part of
+ * Notes, and a URL cell that is missing at the end is there, empty. Joined again with the row's separator they give the
+ * row back byte for byte, or whole when that cell was missing.
+ *
+ * @param {string} line - One line from applications.md.
+ * @param {Object<string,number>} colmap - From resolveColumns().
+ * @param {{allowTabs?: boolean}} [options]
+ * @returns {string[]|null} null for a row that is too short to read.
+ */
+export function trackerRowCells(line, colmap, { allowTabs = false } = {}) {
+  const parts = allowTabs ? splitTrackerCells(line) : splitPipes(line);
+  const closed = /(?<!\\)\|\s*$/.test(line);
+  const last = Math.max(...Object.values(colmap));
+  // Dynamic width guard: a complete row splits into leading '' + one cell per
+  // column (+ trailing '' when the row ends with a pipe). Anything shorter is
+  // missing a cell, and a missing INTERIOR cell shifts every later column one
+  // left while the trailing empty cell keeps the count plausible — so require
+  // the full width rather than mere coverage of the highest mapped index.
+  // Hand-edited rows without the trailing pipe are one part narrower but
+  // still complete (tracker-utils rebuildRow supports them).
+  const width = last + (closed ? 2 : 1);
+  if (parts.length === width - 1 && colmap.url === last && lacksOnlyTheLast(parts, colmap)) {
+    // A person who adds the URL column does not add its cell to every row.
+    if (closed) parts.splice(-1, 0, ' ');
+    else parts.splice(-1, 1, `${parts.at(-1).trimEnd()} `, ' ', line.slice(line.trimEnd().length));
+    return parts;
+  }
+  if (parts.length < width) return null;
+  // A pipe typed into a free-text cell splits it into extra cells, and every
+  // column to its right moves one place: `asked about C|C++` in Notes left the
+  // URL cell holding `C++`, which `extractCellUrl` then reads as no URL at all.
+  // Notes is the column users type prose into, so the extra cells fold back
+  // there and the columns the layout declares to its right keep their own
+  // values. This is the
+  // shared reader, so every script that goes through it sees the same row.
+  const notesAt = colmap.notes;
+  // The file's own column count when the map came from a header; the map's
+  // highest index only when it did not (the legacy layout, a bare colmap).
+  const physical = COLMAP_WIDTH.get(colmap) ?? last;
+  if (notesAt != null && parts.length > physical + (closed ? 2 : 1)) {
+    const trailing = physical - notesAt;
+    const tailStart = parts.length - (closed ? 1 : 0) - trailing;
+    if (trailing >= 0 && tailStart > notesAt) {
+      parts.splice(notesAt, tailStart - notesAt, parts.slice(notesAt, tailStart).join(allowTabs ? trackerRowSeparator(line) : '|'));
+    }
+  }
+  return parts;
+}
+
+/** Is the one missing cell the last? With another one missing, the score or the report would hold something else. */
+function lacksOnlyTheLast(parts, { score, report }) {
+  const isReport = (cell) => extractTrackerReportLinks(cell).length > 0;
+  return report != null && (isUnsetUrlCell(parts[score]) || looksLikeScoreCell(parts[score]))
+    && (isUnsetUrlCell(parts[report]) || isReport(parts[report])) && !parts.slice(0, report).some(isReport);
+}
+
+/** What a cell says: without the space around it, and with a plain pipe for `\|`. */
+const cellText = (cell) => splitPipes(cell).map((part) => part.trim()).join(' | ').replaceAll('\\|', '|');
+
 /**
  * Parse one markdown table row into a tracker object using a column map.
  *
@@ -349,54 +421,10 @@ export function resolveColumns(lines, options) {
  * @param {{allowTabs?: boolean, allowIndentation?: boolean}} [options] - Opt in only when writes preserve this layout.
  * @returns {object|null} `{num,date,company,role,score,status,pdf,report,notes,url,location?,via?,raw}`.
  */
-// The physical width of the header a column map came from. `parseTrackerRow`
-// needs it to tell a row with a stray pipe from a row that is simply wider than
-// the map: a layout whose last column is one no field claims (a user's own
-// `| Contact |`) leaves that column out of the map, so the map's highest index
-// is one short of the file's real width, and folding on it would swallow the
-// user's column into Notes. A WeakMap keeps the map's own shape unchanged -
-// every caller does `Math.max(...Object.values(colmap))` on it.
-const COLMAP_WIDTH = new WeakMap();
-
 export function parseTrackerRow(line, colmap = LEGACY_COLMAP, { allowTabs = false, allowIndentation = false } = {}) {
   if (typeof line !== 'string' || !(allowIndentation ? line.trimStart() : line).startsWith('|')) return null;
-  const parts = (allowTabs ? splitTrackerCells(line) : line.split('|')).map(s => s.trim());
-  // Dynamic width guard: a complete row splits into leading '' + one cell per
-  // column (+ trailing '' when the row ends with a pipe). Anything shorter is
-  // missing a cell, and a missing INTERIOR cell shifts every later column one
-  // left while the trailing empty cell keeps the count plausible — so require
-  // the full width rather than mere coverage of the highest mapped index.
-  // Hand-edited rows without the trailing pipe are one part narrower but
-  // still complete (tracker-utils rebuildRow supports them).
-  const width = Math.max(...Object.values(colmap)) + (line.trimEnd().endsWith('|') ? 2 : 1);
-  if (parts.length < width) return null;
-  // A pipe typed into a free-text cell splits it into extra cells, and every
-  // column to its right moves one place: `asked about C|C++` in Notes left the
-  // URL cell holding `C++`, which `extractCellUrl` then reads as no URL at all.
-  // Notes is the column users type prose into, so the extra cells fold back
-  // there and the columns the layout declares to its right keep their own
-  // values. This is the
-  // shared reader, so every script that goes through it sees the same row.
-  let cells = parts;
-  const notesAt = colmap.notes;
-  // The file's own column count when the map came from a header; the map's
-  // highest index only when it did not (the legacy layout, a bare colmap).
-  const physical = COLMAP_WIDTH.get(colmap) ?? Math.max(...Object.values(colmap));
-  const expected = physical + (line.trimEnd().endsWith('|') ? 2 : 1);
-  if (notesAt != null && parts.length > expected) {
-    const trailing = physical - notesAt;
-    const tailStart = parts.length - (line.trimEnd().endsWith('|') ? 1 : 0) - trailing;
-    if (trailing >= 0 && tailStart > notesAt) {
-      cells = [
-        ...parts.slice(0, notesAt),
-        parts.slice(notesAt, tailStart).join(' | '),
-        ...parts.slice(tailStart),
-      ];
-    }
-  }
-  // Read the number from the folded cells: a layout that puts Notes left of
-  // the number is legal, and there the fold rewrites the cells the number
-  // sits in - a number read from the pre-fold split is the note's tail.
+  const cells = trackerRowCells(line, colmap, { allowTabs })?.map(cellText);
+  if (!cells) return null;
   const num = parseInt(cells[colmap.num], 10);
   if (isNaN(num)) return null;
   const at = (k) => (colmap[k] != null ? (cells[colmap[k]] ?? '') : '');

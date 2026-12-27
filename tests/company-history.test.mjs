@@ -22,3 +22,19 @@ test('every row of the tracker is read, and a missing tracker has no rows', () =
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a status in other letters, in bold, with a date or in another language is the same word for every reader', () => {
+  const root = mkdtempSync(join(tmpdir(), 'company-history-'));
+  try {
+    mkdirSync(join(root, 'data'));
+    const written = ['applied', '**Applied**', 'Applied 2026-11-20', 'Aplicado', 'Rejected 2026-11-01', 'skip', 'Phone screen'];
+    writeFileSync(join(root, 'data', 'applications.md'), [
+      '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |',
+      '|---|------|---------|------|-------|--------|-----|--------|-------|',
+      ...written.map((status, i) => `| ${i + 1} | 2026-01-01 | Acme ${i + 1} | Engineer | 4/5 | ${status} | ❌ | — | |`),
+    ].join('\n'));
+    assert.deepEqual(loadTrackerRows(root).rows.map(({ status }) => status), ['Applied', 'Applied', 'Applied', 'Applied', 'Rejected', 'SKIP', 'Phone screen']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

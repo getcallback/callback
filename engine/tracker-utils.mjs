@@ -456,10 +456,9 @@ const CONTROL_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/g;
 /**
  * Neutralize characters that would corrupt the applications.md table.
  *
- * Tracker rows are read with a raw `line.split('|')`, so a literal pipe or a
- * newline in a free-text value (company/role/location/notes) would shift every
- * later column. Replace rather than backslash-escape: `\|` would still split
- * on the inner pipe. Additive — normal cells are unchanged; only values that
+ * A literal pipe or a newline in a free-text value (company/role/location/notes)
+ * would shift every later column. Replace rather than backslash-escape: older
+ * versions split on the pipe of `\|` too. Additive — normal cells are unchanged; only values that
  * would already break the table get sanitized.
  *
  * Control characters get the same treatment for the same reason, and
@@ -1105,6 +1104,9 @@ export function resolveCanonicalState(input, states) {
 // The bold and date a Status cell carries live in their own module: liveness-core
 // reads the same cells and the web app loads it without an npm install.
 export { stripStatusDecoration, statusTextAfterDate, statusDateInCell } from './tracker-parse.mjs';
+
+/** The state that a Status cell names, in the one word everybody compares, or the cell as it is when it names none. */
+export const readStatus = (cell, states) => resolveCanonicalState(stripStatusDecoration(cell), states) ?? String(cell ?? '').trim();
 
 /**
  * A Notes cell with `entry` put first, as its own entry. set-status.mjs reads

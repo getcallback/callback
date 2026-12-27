@@ -102,6 +102,48 @@ test('--report reads legacy bold status and fills a compact empty Notes cell', t
   assert.equal(readFileSync(f.tracker, 'utf8'), before.replace('**Evaluated**', 'Interview').replace('||', '| scheduled |'));
 });
 
+const WITH_URL = HEADER.replace(' Notes |', ' Notes | URL |');
+for (const [name, row, whole] of [
+  ['closed', ROW, ROW.replace('original |', 'original | |')],
+  ['open', ROW.replace(' |\n', '\n'), ROW.replace('original |', 'original | |')],
+  ['with a Windows line end', ROW.replace('\n', '\r\n'), ROW.replace('original |\n', 'original | |\r\n')],
+  ['with tabs', ROW.replaceAll(' | ', '\t'), ROW.replaceAll(' | ', '\t').replace('original |', 'original \t |')],
+]) {
+  test(`a row without a cell for a new URL column is changed and written whole: ${name}`, t => {
+    const f = fixture(t, WITH_URL + row);
+    const result = run(f);
+    assert.equal(result.status, 0, describeSpawn(result));
+    assert.equal(readFileSync(f.tracker, 'utf8'), WITH_URL + whole.replace('Evaluated', 'Applied'));
+  });
+}
+
+test('a pipe with a backslash before it stays in the company, and the score keeps its value', t => {
+  const before = HEADER + ROW.replace('Example Co', 'Example \\| Labs');
+  const f = fixture(t, before);
+  const result = run(f);
+  assert.equal(result.status, 0, describeSpawn(result));
+  assert.equal(result.json.company, 'Example | Labs');
+  assert.equal(readFileSync(f.tracker, 'utf8'), before.replace('Evaluated', 'Applied'));
+});
+
+test('a pipe in the company moves the score under Status, and then nothing is written', t => {
+  const before = HEADER + ROW.replace('Example Co', 'Example | Labs');
+  const f = fixture(t, before);
+  const result = run(f, ['--row', '42', 'Applied']);
+  assert.equal(result.status, 1, describeSpawn(result));
+  assert.equal(result.json.code, 'score-in-status');
+  unchanged(f, before);
+});
+
+test('a pipe in notes that stand before the status changes no other cell', t => {
+  const header = '| # | Notes | Company | Role | Score | Status |\n';
+  const row = '| 42 | asked about C|C++ | Example Co | Engineer | 4.2/5 | Evaluated |\n';
+  const f = fixture(t, header + row);
+  const result = run(f, ['--row', '42', 'Applied']);
+  assert.equal(result.status, 0, describeSpawn(result));
+  assert.equal(readFileSync(f.tracker, 'utf8'), header + row.replace('Evaluated', 'Applied'));
+});
+
 test('tab whitespace inside a pipe cell does not become a column separator', t => {
   const before = HEADER + ROW.replace('original', 'original\tnote');
   const f = fixture(t, before);

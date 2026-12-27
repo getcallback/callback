@@ -72,5 +72,7 @@ const legacyRows = loadTrackerRows(legacyFile);
 
 ok('legacy tracker: row loads', legacyRows.length === 1);
 ok('legacy tracker: status still correct', legacyRows[0].status === 'Applied');
+writeFileSync(legacyFile, legacy.replace('| Applied |', '| **aplicado** 2026-01-05 |'), 'utf-8');
+ok('a status with a date, in another language, is the one word for it', loadTrackerRows(legacyFile)[0].status === 'Applied');
 ok('legacy tracker: score still correct', legacyRows[0].score === 4.5);
 ok('legacy tracker: company still correct', legacyRows[0].company === 'Acme');

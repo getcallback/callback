@@ -27,7 +27,7 @@ import { getCallbackRoot, resolveBatchStatePaths, resolveTrackerPathForWrite, ca
 import { renameSyncWithRetry } from './lib/rename-retry.mjs';
 import { roleFuzzyMatch, senioritiesAgree } from './role-matcher.mjs';
 import { parsePdfIndex, livePdfIndex, normNum } from './find.mjs';
-import { LEGACY_COLMAP, TSV_REQUIRED_FIELDS, detectColumns, isHeaderRow, isUnsetUrlCell, resolveScoreStatus, looksLikeTsvHeaderRow, resolveTsvColumns, looksLikeScoreCell, parseScore, normalizeVia, SEPARATOR_ROW_RE, extractReqNumber, REQ_NUMBER_RE, extractCellUrl, parseMarkdownLinks, soleMarkdownLink, unwrapReportUrlToken, extractTrackerReportLinks, NEW_TRACKER_CONTENT, parseTrackerRow, splitTrackerCells, trackerRowSeparator } from './tracker-parse.mjs';
+import { LEGACY_COLMAP, TSV_REQUIRED_FIELDS, detectColumns, isHeaderRow, isUnsetUrlCell, resolveScoreStatus, looksLikeTsvHeaderRow, resolveTsvColumns, looksLikeScoreCell, parseScore, normalizeVia, SEPARATOR_ROW_RE, extractReqNumber, REQ_NUMBER_RE, extractCellUrl, parseMarkdownLinks, soleMarkdownLink, unwrapReportUrlToken, extractTrackerReportLinks, NEW_TRACKER_CONTENT, parseTrackerRow, splitTrackerCells, trackerRowCells, trackerRowSeparator } from './tracker-parse.mjs';
 // The ATS vendor table shared with analyze-patterns.mjs and the scanners, so
 // the URL cell's label and the per-vendor analysis name a board identically.
 import { atsVendorOf } from './ats-vendor.mjs';
@@ -1132,7 +1132,7 @@ export async function mergeTracker(options = {}) {
     // overwrite only the fields Callback owns. New rows pass no `raw` and keep
     // the plain '—' fill.
     if (o.raw) {
-      const prev = String(o.raw).split('|').map(s => s.trim());
+      const prev = trackerRowCells(o.raw, COLMAP).map(s => s.trim());
       for (let i = 0; i < cells.length; i++) {
         if (prev[i + 1] !== undefined) cells[i] = prev[i + 1];
       }
@@ -1217,32 +1217,8 @@ export async function mergeTracker(options = {}) {
    * @returns {object|null} Parsed tracker row, or null for non-data rows.
    */
   function parseAppLine(line) {
-    const parts = line.split('|').map(s => s.trim());
-    const maxIdx = Math.max(...Object.values(COLMAP));
-    if (parts.length <= maxIdx) return null;
-    const num = parseInt(parts[COLMAP.num]);
-    if (isNaN(num) || num === 0) return null;
-    return {
-      num,
-      date: parts[COLMAP.date],
-      company: parts[COLMAP.company],
-      via: COLMAP.via != null ? parts[COLMAP.via] : '',
-      role: parts[COLMAP.role],
-      location: COLMAP.location != null ? parts[COLMAP.location] : '',
-      score: parts[COLMAP.score],
-      status: parts[COLMAP.status],
-      // Null-safe: a header without dedicated PDF/Report columns leaves those
-      // keys off COLMAP entirely (see extractReportNum's Notes fallback).
-      pdf: COLMAP.pdf != null ? (parts[COLMAP.pdf] ?? '') : '',
-      report: COLMAP.report != null ? (parts[COLMAP.report] ?? '') : '',
-      notes: COLMAP.notes != null ? (parts[COLMAP.notes] || '') : '',
-      // The posting URL, when the tracker carries the column. Always the HREF:
-      // the cell is WRITTEN as a markdown link (see formatUrlCell), older rows
-      // are still bare, and normalizeUrl() reads a markdown-wrapped cell as ''
-      // — i.e. as "no URL" — which drops the row out of Pass 0 silently.
-      url: COLMAP.url != null ? extractCellUrl(parts[COLMAP.url] || '') : '',
-      raw: line,
-    };
+    const row = parseTrackerRow(line, COLMAP);
+    return row && row.num !== 0 ? { via: '', location: '', ...row } : null;
   }
 
   // A trailing field a generator emits for a value it does not have. By shape
@@ -1705,14 +1681,11 @@ export async function mergeTracker(options = {}) {
     // touched; any prose or second table further down the file is left alone.
     // Returns the number of rows whose position changed.
     function sortTrackerRowsInPlace(lines) {
-      let sepIdx = -1;
-      for (let i = 0; i < lines.length; i++) {
-        if (SEPARATOR_ROW_RE.test(lines[i])) { sepIdx = i; break; }
-      }
-      if (sepIdx < 0) return 0;
-      let end = sepIdx + 1;
+      const start = mergeInsertIndex(lines);
+      if (start < 0) return 0;
+      let end = start;
       while (end < lines.length && lines[end].startsWith('|')) end++;
-      const block = lines.slice(sepIdx + 1, end);
+      const block = lines.slice(start, end);
       if (block.length < 2) return 0;
       // Bare parseInt, deliberately — the same reading of the `#` cell that
       // parseAppLine and the usedNumbers pass use. It accepts a numeric prefix, so
@@ -1724,8 +1697,7 @@ export async function mergeTracker(options = {}) {
       // the problem this sort exists to solve. The sentinels that matter (`N/A`,
       // `—`, `-`) are NaN under both readings and land at the end either way.
       const numOf = (line) => {
-        const parts = line.split('|').map(s => s.trim());
-        const n = parseInt(parts[COLMAP.num], 10);
+        const n = parseInt(splitTrackerCells(line)[COLMAP.num], 10);
         return Number.isNaN(n) ? null : n;
       };
       const decorated = block.map((line, i) => ({ line, i, num: numOf(line) }));
@@ -1741,7 +1713,7 @@ export async function mergeTracker(options = {}) {
       const sorted = decorated.map(d => d.line);
       let moved = 0;
       for (let i = 0; i < sorted.length; i++) if (sorted[i] !== block[i]) moved++;
-      lines.splice(sepIdx + 1, block.length, ...sorted);
+      lines.splice(start, block.length, ...sorted);
       return moved;
     }
 
@@ -1763,7 +1735,7 @@ export async function mergeTracker(options = {}) {
         // buildRow allocated one cell too few and put('notes'), the last
         // column, failed silently on every row it built: a new row lost its
         // notes and an updated row lost the notes it had.
-        const width = line.split('|').length;
+        const width = splitTrackerCells(line).length;
         return line.trimEnd().endsWith('|') ? width : width + 1;
       }
       return null;
@@ -1812,7 +1784,7 @@ export async function mergeTracker(options = {}) {
     const MAX_COL_IDX = Math.max(...Object.values(COLMAP));
     for (const line of appLines) {
       if (!line.startsWith('|')) continue;
-      const parts = line.split('|').map(s => s.trim());
+      const parts = splitTrackerCells(line);
       if (parts.length <= MAX_COL_IDX) continue;
       const n = parseInt(parts[COLMAP.num]);
       if (!isNaN(n) && n !== 0) {
