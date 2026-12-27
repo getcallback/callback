@@ -5,7 +5,7 @@ import { findBin } from "@/lib/clis";
 import { agent } from "./server";
 
 type Accounts = { active: string | null; accounts: { dir: string; email: string }[]; shown_as?: string };
-type ByHand = { place: string; install: string; update: string | null; signIn: string };
+type ByHand = { place: string; install: string; admin: boolean; update: string | null; signIn: string };
 type AccountModule = { INSTALL_CLAUDE: [string, string[]]; updateClaude(bin: string): [string, string[]]; isOld(root: string): Promise<boolean>; byHand(bin: string | null, dir: string | null): ByHand; claudeFolders(): string[]; readAccounts(root: string): Accounts; switchAccount(dir: string, root: string): boolean; wasRefused(root: string): boolean; notRefused(root: string): void; signedInAgain(root: string): Promise<boolean>; claudeEnv(env: NodeJS.ProcessEnv, root: string): NodeJS.ProcessEnv };
 export const accountModule = () => agent<AccountModule>("account");
 

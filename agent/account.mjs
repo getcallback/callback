@@ -4,7 +4,7 @@
  * No file means the CLI's own default sign-in. The demo sets `shown_as`, so a screenshot never shows a real address.
  */
 import { execFile } from 'node:child_process';
-import { readdirSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { TERMINAL, WIN, withFolders } from '../engine/lib/computer.mjs';
@@ -43,15 +43,23 @@ export function updateClaude(bin) {
   return /[\\/]WinGet[\\/]/i.test(file) ? ['winget', ['upgrade', 'Anthropic.ClaudeCode']] : [bin, ['update']];
 }
 
-/** The same steps for when a button fails: what to type, and where. `bin`: the copy that was found, because a new one is often not in PATH yet. */
+const PACKAGES = { '/usr/bin/apt': 'sudo apt update && sudo apt upgrade claude-code', '/usr/bin/dnf': 'sudo dnf upgrade claude-code', '/sbin/apk': 'apk update && apk upgrade claude-code' };
+/** What updates a copy that came with apt, dnf or apk, or null for any other copy. It takes an administrator, so they type it and I never run it. npm has its own folder in /usr. */
+export function packageUpdate(file, has = existsSync) {
+  return (/^\/usr\/(?!local\/)(?!.*\/node_modules\/)/.test(file) && PACKAGES[Object.keys(PACKAGES).find(has)]) || null;
+}
+
+/** The same steps for when a button fails: what to type, and where. `bin`: the copy that was found, because a new one is often not in PATH yet. `admin`: no button can update it. */
 export function byHand(bin, dir = null) {
   const claude = bin ?? (WIN ? path.join(homedir(), '.local', 'bin', 'claude.exe') : 'claude');
   const typed = WIN ? `& "${claude}"` : /\s/.test(claude) ? `"${claude}"` : claude;
   const [updater, args] = bin ? updateClaude(bin) : [];
+  const byAdmin = bin && packageUpdate(realpathSync(bin));
   return {
     place: TERMINAL,
     install: WIN ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash',
-    update: !bin ? null : updater === bin ? `${typed} update` : [path.basename(updater), ...args].join(' '),
+    admin: Boolean(byAdmin),
+    update: !bin ? null : byAdmin ?? (updater === bin ? `${typed} update` : [path.basename(updater), ...args].join(' ')),
     signIn: `${!dir ? '' : WIN ? `$env:CLAUDE_CONFIG_DIR = "${dir}"; ` : `CLAUDE_CONFIG_DIR="${dir}" `}${typed} auth login`,
   };
 }

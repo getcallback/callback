@@ -1,0 +1,28 @@
+// The page asks for the account every few seconds. During an update that may not start Claude Code, because Windows cannot replace a program that runs.
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import "../helpers/web-ts-alias-loader.mjs";
+
+test("an old Claude Code is not asked for its version while it is updated", { skip: process.platform === "win32" && "a script cannot stand in for a program there" }, async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "callback-update-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, "data"));
+  const [asked, go] = [path.join(root, "asked"), path.join(root, "go")];
+  // The update takes until the file `go` is there, and it brings nothing newer.
+  writeFileSync(path.join(root, "claude"), `#!/bin/sh\necho "$1" >> '${asked}'\n[ "$1" = update ] && while [ ! -e '${go}' ]; do sleep 0.05; done\necho '2.1.219 (Claude Code)'\n`, { mode: 0o755 });
+  process.env.CALLBACK_ROOT = root;
+  process.env.PATH = `${root}${path.delimiter}${process.env.PATH}`;
+  const { GET, POST } = await import("../../src/app/api/account/route.ts");
+  const calls = () => (existsSync(asked) ? readFileSync(asked, "utf8").trim().split("\n") : []);
+  assert.equal((await (await GET()).json()).old, true);
+  const update = POST(new Request("http://127.0.0.1/api/account", { method: "POST", body: JSON.stringify({ install: true }) }));
+  while (!calls().includes("update")) await new Promise((done) => setTimeout(done, 20));
+  const [{ old }, during] = [await (await GET()).json(), calls()];
+  writeFileSync(go, "");
+  const { error } = await (await update).json();
+  assert.deepEqual([old, during], [true, ["--version", "update"]]);
+  assert.match(error, /still too old/);
+});

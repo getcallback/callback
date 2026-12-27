@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
-import { byHand, claudeEnv, claudeFolders, isOld, notRefused, setOld, tooOld, updateClaude } from '../../agent/account.mjs';
+import { byHand, claudeEnv, claudeFolders, isOld, notRefused, packageUpdate, setOld, tooOld, updateClaude } from '../../agent/account.mjs';
 import { askClaude, ClaudeLimitError, inParallel, plainQuotes, SIGNED_OUT } from '../../agent/claude.mjs';
 import { whileOnline } from '../../agent/online.mjs';
 
@@ -232,6 +232,15 @@ test('Homebrew and WinGet update the copy they installed, and any other copy upd
   assert.equal(byHand(copy('c', 'WinGet', 'Packages', 'Anthropic.ClaudeCode')).update, 'winget upgrade Anthropic.ClaudeCode');
   const own = copy('d', 'versions', '2.1.219');
   assert.deepEqual([updateClaude(own), byHand(own).update, byHand(null).update], [[own, ['update']], `${own} update`, null]);
+});
+
+test('a copy from apt, dnf or apk is updated by an administrator, and one from npm or in the home folder is not', () => {
+  const on = (tool) => (file) => packageUpdate(file, (at) => at === tool);
+  assert.equal(on('/usr/bin/apt')('/usr/bin/claude'), 'sudo apt update && sudo apt upgrade claude-code');
+  assert.equal(on('/usr/bin/dnf')('/usr/bin/claude'), 'sudo dnf upgrade claude-code');
+  assert.equal(on('/sbin/apk')('/usr/bin/claude'), 'apk update && apk upgrade claude-code');
+  assert.equal(on(null)('/usr/bin/claude'), null, 'another system');
+  for (const file of ['/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js', '/usr/local/bin/claude', '/home/mira/.local/share/claude/versions/2.1.219']) assert.equal(on('/usr/bin/apt')(file), null, file);
 });
 
 test('a quotation mark escaped twice loses its backslash, and nothing else changes', () => {

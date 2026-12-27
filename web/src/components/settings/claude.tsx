@@ -9,7 +9,7 @@ import { askAccount, useAccount } from "@/components/shell/use-account";
 import { send } from "@/components/you/post";
 import { copyText } from "@/lib/copy";
 
-export type Account = { installed: boolean; /** Claude Code has to be updated first. Nobody is asked who is signed in then. */ old?: boolean; email: string | null; /** Claude turned a saved sign-in away. */ refused?: boolean; limits: { rows: { label: string; percent: number; resets: string | null }[] } | null; accounts: { dir: string; email: string; active: boolean }[]; /** What to type, and where, when a button fails. */ by_hand: { place: string; install: string; update: string | null; signIn: string } };
+export type Account = { installed: boolean; /** Claude Code has to be updated first. Nobody is asked who is signed in then. */ old?: boolean; email: string | null; /** Claude turned a saved sign-in away. */ refused?: boolean; limits: { rows: { label: string; percent: number; resets: string | null }[] } | null; accounts: { dir: string; email: string; active: boolean }[]; /** What to type, and where, when a button fails. */ by_hand: { place: string; install: string; /** No button can update it, so they type `update`. */ admin: boolean; update: string | null; signIn: string } };
 
 /** Asked before anybody pays. The figure is from Anthropic's own page, 25 December 2026. */
 const Price = () => <>The cheapest, Claude Pro, costs 20 dollars a month before tax. <a href="https://claude.com/pricing" target="_blank" rel="noreferrer" className="link">See the prices</a></>;
@@ -60,6 +60,12 @@ export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: (
   };
   const active = account.accounts.find((entry) => entry.active);
   const { old } = account;
+  if (old && account.by_hand.admin) return (
+    <div className="space-y-4">
+      <p>I read and write with Claude Code, and the one on this computer is too old for the models I use. It takes an administrator to update it, so I cannot. Run this in {account.by_hand.place}, and I continue by myself:</p>
+      <Command>{account.by_hand.update!}</Command>
+    </div>
+  );
   if (!account.installed || old) return (
     <div className="space-y-4">
       {old ? <p>I read and write with Claude Code, and the one on this computer is too old for the models I use. Once it is updated, I continue by myself.</p>

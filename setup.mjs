@@ -169,13 +169,15 @@ async function getClaude() {
     // Without it the rest still works, and the app has a button that tries again.
     if (!await step(['Installing Claude Code', 'Installed Claude Code'], 'about a minute', ...INSTALL_CLAUDE).then(() => true, () => false)) return "I could not install Claude Code. Callback can try again when you open it.";
   } else if (tooOld(stdout)) {
-    if (dry) return 'Would ask to update Claude Code, which is too old for the models Callback uses.';
     const [, folders] = Object.entries(claudeEnv(env)).find(([name]) => name.toUpperCase() === 'PATH');
     const bin = folders.split(path.delimiter).map((folder) => path.join(folder, WIN ? 'claude.exe' : 'claude')).find((file) => existsSync(file));
+    const { admin, update } = byHand(bin);
+    if (admin) return `Callback cannot read or write until you update Claude Code, which is too old for the models it uses. It takes an administrator. Run: ${update}`;
+    if (dry) return 'Would ask to update Claude Code, which is too old for the models Callback uses.';
     say(`Callback does its thinking with Claude Code, and the one on this ${COMPUTER} is too old for the models it uses.`);
-    if (!await ask(`May I update it? This runs: ${byHand(bin).update}`)) return 'Callback cannot read or write until Claude Code is updated. It has a button for that when you open it.';
+    if (!await ask(`May I update it? This runs: ${update}`)) return 'Callback cannot read or write until Claude Code is updated. It has a button for that when you open it.';
     const updated = await step(['Updating Claude Code', 'Updated Claude Code'], 'about a minute', ...updateClaude(bin)).then(() => !tooOld(claude('--version').stdout), () => false);
-    if (!updated) return `I could not get a Claude Code that is new enough. Callback can try again when you open it, or you run: ${byHand(bin).update}`;
+    if (!updated) return `I could not get a Claude Code that is new enough. Callback can try again when you open it, or you run: ${update}`;
   }
   return signedIn() ? null : `One thing is left: sign in to Claude. Callback has a button for that${existsSync(path.join(await personalFolder(), 'cv.md')) ? ' in Settings' : ' on its first page'}.`;
 }
