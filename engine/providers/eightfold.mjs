@@ -734,10 +734,11 @@ export default {
             rateLimited = true;
             stoppedOn = status ?? 'error';
             break;
-          } else if (query !== null && !probing && !isRefusal(err)) {
+          } else if ((query !== null || all.length > 0) && !probing && !isRefusal(err)) {
             // One query failing (a 5xx or network error after retries, a failed
             // PCSX fallback, a malformed PCSX page)
-            // keeps what the other queries read, as google.mjs does. A probe
+            // keeps what the other queries read, as google.mjs does. A full walk
+            // that fails after its first page keeps the pages read. A probe
             // still rethrows unwrapped (verify-portals needs it).
             failed = err;
             if (pagesRead === 0) {

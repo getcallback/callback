@@ -241,18 +241,20 @@ export default {
     for (let page = 1; page <= pagesToFetch; page++) {
       if (page > 1) await sleep(INTER_PAGE_DELAY_MS, ctx);
       const url = `${origin}/api/v2/jobs?page=${page}&page_size=${PAGE_SIZE}`;
-      let json;
+      let parsed;
       try {
-        json = await fetchJsonWithRetry(ctx, url, { redirect: 'error' });
+        parsed = parseHireHivePage(await fetchJsonWithRetry(ctx, url, { redirect: 'error' }), entry.name);
       } catch (err) {
         if (page === 1 && err?.status === 404) {
           const gone = new Error(`hirehive: ${origin} answered 404 — no such HireHive tenant`);
           /** @type {any} */ (gone).status = 404;
           throw gone;
         }
-        throw err;
+        // A failed first page is a broken board, and a probe needs the error as it is.
+        if (page === 1 || probing) throw err;
+        console.warn(`hirehive: ${entry.name}: page ${page} failed (${err.message}); keeping ${jobs.length} postings`);
+        return markTruncated(jobs, 'fetch-error', { fetched: jobs.length });
       }
-      const parsed = parseHireHivePage(json, entry.name);
       for (const job of parsed.jobs) {
         if (seen.has(job.url)) continue;
         seen.add(job.url);

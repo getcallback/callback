@@ -371,6 +371,16 @@ try {
     else fail('ultipro.fetch() should tag a full page at the cap as potentially truncated');
   }
 
+  {
+    let calls = 0;
+    const jobs = await ultipro.fetch({ name: 'ExampleCo', careers_url: `https://recruiting.ultipro.ca/${TENANT}/JobBoard/${BOARD_ID}/` }, {
+      sleep: async () => {},
+      fetchJson: async () => { if (++calls === 1) return { opportunities: mkPageOpps(1, 50), totalCount: 120 }; throw Object.assign(new Error('HTTP 404'), { status: 404 }); },
+    });
+    if (jobs.length === 50 && jobs.truncated?.reason === 'fetch-error') pass('ultipro.fetch() keeps the pages read when a later page fails, and marks the board partial');
+    else fail(`ultipro later page failure: ${jobs.length} jobs, ${JSON.stringify(jobs.truncated)}`);
+  }
+
   // ── malformed / error responses are NOT silently treated as zero jobs ──
 
   {

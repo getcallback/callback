@@ -581,6 +581,10 @@ try {
       // 40 tile pages and the /search/ page, which lists no locale here.
       if (jobs.length === 1000 && calls.n === 41 && warns.length === 1 && /RmkCo truncated at max_pages=40, max_jobs=1000/.test(warns[0])) pass('successfactors RMK default cap warns when still receiving new postings');
       else fail(`successfactors RMK default cap wrong: ${jobs.length} jobs, ${calls.n} calls, warns=${JSON.stringify(warns)}`);
+      // A default read that fails on its third page keeps the first two and marks the board partial.
+      jobs = await sf.fetch({ name: 'RmkCo', careers_url: 'https://jobs.rmkco.example' }, { sleep: async () => {}, fetchText: async (u) => { const at = Number(new URL(u).searchParams.get('startrow')); if (at >= 50) throw Object.assign(new Error('HTTP 404'), { status: 404 }); return tilePage(at); } });
+      if (jobs.length === 50 && jobs.truncated && !['page-cap', 'job-cap'].includes(jobs.truncated.reason)) pass('successfactors RMK keeps the pages read when a later page fails, and marks the board partial');
+      else fail(`successfactors RMK later page failure: ${jobs.length} jobs, ${JSON.stringify(jobs.truncated)}`);
       warns.length = 0; calls = { n: 0 };
       jobs = await sf.fetch({ name: 'RmkCo', careers_url: 'https://jobs.rmkco.example', max_pages: 60, max_jobs: 1500 }, rmkCtx(calls));
       if (jobs.length === 1500 && calls.n === 61 && warns.length === 1) pass('successfactors RMK opt-in raises the cap (and still warns when the new cap is hit)');

@@ -977,6 +977,15 @@ try {
   } else {
     fail(`workday early-stop: requests=${earlyStopRequests}, jobs=${earlyStopJobs.length} (expected 2/40)`);
   }
+  // A search by words has no known order: one old job says nothing about the next page.
+  let wordRequests = 0;
+  const wordJobs = await workday.fetch({ ...entry, keywords: ['India'] }, mkWorkdayCtx(async (_url, opts) => {
+    wordRequests++;
+    const page = JSON.parse(opts.body).offset / 20;
+    return { total: 60, jobPostings: Array.from({ length: 20 }, (_, i) => ({ title: `Job ${page}-${i}`, externalPath: `/job/board/${page}-${i}`, postedOn: page === 0 && i === 19 ? 'Posted 20 Days Ago' : 'Posted Today' })) };
+  }, { sinceMs }));
+  if (wordRequests === 3 && wordJobs.length === 60) pass('workday.fetch() reads every page of a search by words, also after an old job');
+  else fail(`workday search by words: requests=${wordRequests}, jobs=${wordJobs.length} (expected 3/60)`);
   if (!earlyStopWarnings.some(w => /truncated at/.test(w))) {
     pass('workday.fetch() does NOT warn about max_pages when it stopped early on --since');
   } else {

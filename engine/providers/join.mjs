@@ -4,6 +4,7 @@
 import { fetchJsonWithRetry, fetchTextWithRetry, sleep } from './_http.mjs';
 import { cachedLookup } from './_cached-lookup.mjs';
 import { htmlToText } from './_html-to-text.mjs';
+import { markTruncated } from '../lib/board-truncation.mjs';
 
 // join.com provider — single-company ATS adapter for `tracked_companies:`.
 // Auto-detects from careers_url matching join.com/companies/<slug>.
@@ -256,42 +257,50 @@ export default {
     const maxPages = resolveMaxPages(entry);
     const gqlCtx = rateLimitAware(ctx);
 
-    // A page that still fails after the retries fails the whole board: a
-    // partial list would read as postings that closed. The truncation warning
-    // and tag below are only for the page cap.
+    // A page after the first that still fails after the retries keeps the pages
+    // read and marks the board partial.
     const allItems = [];
+    let failed = false;
     let reportedPageCount = 1;
     let page = 1;
     for (; page <= Math.min(reportedPageCount, maxPages, ctxCap); page++) {
       if (page > 1) await sleep(INTER_PAGE_DELAY_MS, ctx);
-      const json = /** @type {any} */ (await fetchJsonWithRetry(gqlCtx, GRAPHQL_URL, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          operationName: 'PublicJobsList',
-          query: PUBLIC_JOBS_QUERY,
-          variables: { input: { companyId, paginationPage: { page, pageSize: PAGE_SIZE }, filters: {} } },
-        }),
-        redirect: 'error',
-      }, RETRY_POLICY));
-      if (Array.isArray(json?.errors) && json.errors.length > 0) {
-        throw new Error(`join: publicJobs failed: ${json.errors[0]?.message || 'unknown GraphQL error'}`);
+      try {
+        const json = /** @type {any} */ (await fetchJsonWithRetry(gqlCtx, GRAPHQL_URL, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            operationName: 'PublicJobsList',
+            query: PUBLIC_JOBS_QUERY,
+            variables: { input: { companyId, paginationPage: { page, pageSize: PAGE_SIZE }, filters: {} } },
+          }),
+          redirect: 'error',
+        }, RETRY_POLICY));
+        if (Array.isArray(json?.errors) && json.errors.length > 0) {
+          throw new Error(`join: publicJobs failed: ${json.errors[0]?.message || 'unknown GraphQL error'}`);
+        }
+        const items = json?.data?.publicJobs?.items;
+        if (!Array.isArray(items)) throw new Error('join: publicJobs response has no items array');
+        // A missing page count would end the walk after this page and return a
+        // partial board, so it fails like any other unexpected envelope. 0 is a
+        // valid count: an empty board reports it. A page that has jobs but a
+        // count below its own number ends the walk the same way, so it fails too.
+        const pageCount = json.data.publicJobs.pageInfo?.pageCount;
+        if (!Number.isInteger(pageCount) || pageCount < 0) {
+          throw new Error(`join: publicJobs response has no valid pageInfo.pageCount (got ${JSON.stringify(pageCount)})`);
+        }
+        if (items.length > 0 && pageCount < page) {
+          throw new Error(`join: publicJobs page ${page} has ${items.length} jobs but pageInfo.pageCount is ${pageCount}`);
+        }
+        allItems.push(...items);
+        reportedPageCount = pageCount;
+      } catch (err) {
+        // A failed first page is a broken board, and a probe needs the error as it is.
+        if (page === 1 || ctxCap !== Infinity) throw err;
+        console.error(`⚠️  join: ${entry.name} truncated at page ${page} (${allItems.length} jobs): ${err.message}`);
+        failed = true;
+        break;
       }
-      const items = json?.data?.publicJobs?.items;
-      if (!Array.isArray(items)) throw new Error('join: publicJobs response has no items array');
-      // A missing page count would end the walk after this page and return a
-      // partial board, so it fails like any other unexpected envelope. 0 is a
-      // valid count: an empty board reports it. A page that has jobs but a
-      // count below its own number ends the walk the same way, so it fails too.
-      const pageCount = json.data.publicJobs.pageInfo?.pageCount;
-      if (!Number.isInteger(pageCount) || pageCount < 0) {
-        throw new Error(`join: publicJobs response has no valid pageInfo.pageCount (got ${JSON.stringify(pageCount)})`);
-      }
-      if (items.length > 0 && pageCount < page) {
-        throw new Error(`join: publicJobs page ${page} has ${items.length} jobs but pageInfo.pageCount is ${pageCount}`);
-      }
-      allItems.push(...items);
-      reportedPageCount = pageCount;
     }
     const fetchedPages = page - 1;
     const truncated = fetchedPages === maxPages && reportedPageCount > maxPages && ctxCap === Infinity;
@@ -332,8 +341,11 @@ export default {
           ...(language ? { language } : {}),
         };
       });
-    // Tag a cap-truncated board (the workdayTruncated convention) so a caller can tell without reading stderr.
-    if (truncated) /** @type {any} */ (jobs).joinTruncated = true;
+    // Tag a truncated board (the workdayTruncated convention) so a caller can tell without reading stderr.
+    if (truncated || failed) {
+      /** @type {any} */ (jobs).joinTruncated = true;
+      markTruncated(jobs, failed ? 'fetch-error' : 'page-cap', { fetched: jobs.length });
+    }
     return jobs;
   },
 };

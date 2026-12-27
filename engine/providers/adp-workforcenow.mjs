@@ -51,6 +51,7 @@ import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { intInRange } from './_config-utils.mjs';
 import { htmlToText } from './_html-to-text.mjs';
+import { markTruncated } from '../lib/board-truncation.mjs';
 
 const ADP_HOST = 'workforcenow.adp.com';
 const API_BASE = `https://${ADP_HOST}/mascsr/default/careercenter/public/events/staffing/v1`;
@@ -409,21 +410,31 @@ export default {
     // whether meta.totalNumber was ever present, so a tenant that omits it
     // still gets a truncation signal instead of a silent partial board.
     let cappedIncomplete = false;
+    let failed = false; // a page after the first did not answer
 
     for (let page = 0; page < pageLimit; page++) {
       if (page > 0) await sleep(INTER_PAGE_DELAY_MS, ctx);
       const listUrl = assertAdpUrl(buildListUrl(cid, ccId, skip, lang));
-      const json = await fetchJsonWithRetry(ctx, listUrl, { redirect: 'error' }, RETRY_POLICY);
+      let parsed;
+      try {
+        const json = await fetchJsonWithRetry(ctx, listUrl, { redirect: 'error' }, RETRY_POLICY);
 
-      // The endpoint documents a `jobRequisitions` array — a response that
-      // has neither that array nor a `meta` object at all is not "zero
-      // postings", it is a shape we do not recognize (surface it loudly rather
-      // than silently reporting an empty board forever).
-      if (json && typeof json === 'object' && !Array.isArray(json.jobRequisitions) && json.meta === undefined) {
-        throw new Error(`adp-workforcenow: unrecognized job-requisitions response for ${entry.name} — keys: ${Object.keys(json).join(', ') || '(none)'}`);
+        // The endpoint documents a `jobRequisitions` array — a response that
+        // has neither that array nor a `meta` object at all is not "zero
+        // postings", it is a shape we do not recognize (surface it loudly rather
+        // than silently reporting an empty board forever).
+        if (json && typeof json === 'object' && !Array.isArray(json.jobRequisitions) && json.meta === undefined) {
+          throw new Error(`adp-workforcenow: unrecognized job-requisitions response for ${entry.name} — keys: ${Object.keys(json).join(', ') || '(none)'}`);
+        }
+        parsed = parseListPage(json, cfg);
+      } catch (err) {
+        // A failed first page is a broken board, and a probe needs the error as it is.
+        if (page === 0 || ctxCap !== Infinity) throw err;
+        console.error(`⚠️  adp-workforcenow: ${entry.name} truncated at page ${page + 1} (${jobs.length} jobs): ${err.message}`);
+        failed = true;
+        break;
       }
-
-      const { jobs: pageJobs, total: pageTotal, raw } = parseListPage(json, cfg);
+      const { jobs: pageJobs, total: pageTotal, raw } = parsed;
       if (pageTotal !== null) total = pageTotal;
 
       // An empty page — whether "no rows at all" or "every row on this page
@@ -493,7 +504,10 @@ export default {
     // workdayTruncated) — re-applied here because
     // .map() above produces a
     // fresh array that would not otherwise carry it.
-    if (truncated) /** @type {any} */ (result).adpTruncated = true;
+    if (truncated || failed) {
+      /** @type {any} */ (result).adpTruncated = true;
+      markTruncated(result, failed ? 'fetch-error' : 'page-cap', { fetched: result.length });
+    }
     return result;
   },
 };

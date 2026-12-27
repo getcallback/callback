@@ -4,6 +4,7 @@
 import { hasControlChar } from './_config-utils.mjs';
 import { decodeEntities } from './_html-entities.mjs';
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
+import { markTruncated } from '../lib/board-truncation.mjs';
 
 // Jobicy provider — board-wide remote-jobs aggregator feed, for a `job_boards:`
 // entry with `provider: jobicy` (https://jobicy.com/api/v2/remote-jobs).
@@ -222,7 +223,10 @@ export default {
     }
     // A cap or a broken page leaves the board partial; tag it (the
     // workdayTruncated convention) so a caller can tell without reading stderr.
-    if (stopReason !== 'complete') /** @type {any} */ (jobs).jobicyTruncated = true;
+    if (stopReason !== 'complete') {
+      /** @type {any} */ (jobs).jobicyTruncated = true;
+      markTruncated(jobs, stopReason === 'cap' ? 'page-cap' : stopReason, { fetched: jobs.length });
+    }
     return jobs;
   },
 };

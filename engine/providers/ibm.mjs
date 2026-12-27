@@ -168,6 +168,7 @@ export default {
           body: JSON.stringify(body),
           redirect: 'error',
         });
+        out.push(...parseIbmResponse(json));
       } catch (err) {
         // A failed first page is a broken board, not an empty one, and a probe
         // needs the rejection unwrapped (ProbePageBudgetReached). Past page one
@@ -177,8 +178,6 @@ export default {
         stopReason = 'fetch-error';
         break;
       }
-
-      out.push(...parseIbmResponse(json));
 
       // Stop on the first short page; IBM's `total` is not trusted.
       lastPageFull = json.hits.hits.length >= PAGE_SIZE;

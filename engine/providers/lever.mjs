@@ -265,6 +265,9 @@ export default {
         let page;
         try {
           page = await fetchJsonWithRetry(ctx, assertLeverUrl(pageUrl.href), { redirect: 'error', timeoutMs: LEVER_TIMEOUT_MS, maxBytes: PAGE_BYTES });
+          if (!Array.isArray(page)) throw new Error(`lever: ${entry.name} returned a non-array page (${typeof page}) for skip=${skip}`);
+          // A server that ignores `limit` must not amplify the total: refuse the page.
+          if (page.length > limit) throw new Error(`lever: ${entry.name} returned ${page.length} postings for limit=${limit}`);
         } catch (err) {
           // A page over the body cap: retry the same offset with a smaller limit.
           if (/** @type {any} */ (err)?.code === 'response_too_large' && pageSize > MIN_PAGE && requests < maxRequests) {
@@ -281,11 +284,8 @@ export default {
           lastPageFull = false;
           break;
         }
-        if (!Array.isArray(page)) throw new Error(`lever: ${entry.name} returned a non-array page (${typeof page}) for skip=${skip}`);
         lastTooLarge = null;
         if (page.length === 0) { lastPageFull = false; ended = true; break; }
-        // A server that ignores `limit` must not amplify the total: refuse the page.
-        if (page.length > limit) throw new Error(`lever: ${entry.name} returned ${page.length} postings for limit=${limit}`);
         // UTF-8 bytes of the serialized page, checked before the page is retained, so the
         // aggregate bound is never exceeded by the page that crosses it.
         const pageBytes = Buffer.byteLength(JSON.stringify(page), 'utf8');

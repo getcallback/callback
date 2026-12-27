@@ -90,14 +90,16 @@ test('a board that went quiet, refused or broke off is a warning, and a small on
   const { reads, warnings } = readsAfter({
     board_counts: [{ company: 'Acme', jobs: 0 }, { company: 'Tiny', jobs: 0 }, { company: 'New', jobs: 7 }],
     failed_boards: [{ company: 'Shut', kind: 'rate_limited' }, { company: 'Down', kind: 'network' }, { company: 'Gone', kind: 'slug_gone' }],
-    partial: [{ company: 'Big', reason: 'page-cap' }, { company: 'Half', reason: 'fetch-error' }],
+    partial: [{ company: 'Big', reason: 'page-cap' }, { company: 'Long', reason: 'time-budget' }, { company: 'Half', reason: 'fetch-error' }, { company: 'Odd', reason: 'repeated-page' }, { company: 'New one', reason: 'a reason I do not know' }],
   }, before, TODAY);
   assert.deepEqual(warnings, [
     'Acme had 50 openings on 23 December and shows none now. Its page may have changed.',
     'Shut turned software away, so I left it alone.',
     "Down did not answer. I try again next time.",
     'Gone has no job board at the address I have.',
-    'Half stopped answering halfway, so I read only part of it.',
+    'I could read only part of Half this time.',
+    'I could read only part of Odd this time.',
+    'I could read only part of New one this time.',
   ]);
   assert.deepEqual(reads, { Acme: { day: TODAY, jobs: 0 }, Tiny: { day: TODAY, jobs: 0 }, New: { day: TODAY, jobs: 7 }, Shut: { day: '2026-12-23', jobs: 9, refused: TODAY }, Down: {}, Gone: {} });
 });

@@ -386,19 +386,21 @@ try {
       : fail(`pcsx probe ${label}: got ${caught && caught.message} status=${caught && caught.status}`);
   }
 
-  // A later PCSX page that decodes to null must fail with the descriptive error,
-  // not a TypeError from `'positions' in null`.
+  // A later PCSX page that decodes to null must say so with the descriptive error,
+  // not a TypeError from `'positions' in null`, and the page before it is kept.
   {
     const { ctx } = recording((c) => {
       if (c.url.includes('/api/apply/v2/jobs')) throw httpErr(403, 'Not authorized for PCSX');
       const start = Number(new URL(c.url).searchParams.get('start') || 0);
       return start === 0 ? pcsxPage(Array.from({ length: 10 }, (_, i) => position(String(i), `R${i}`)), 25) : null;
     });
-    let caught = null;
-    await ef.fetch(TENANT, ctx).catch((e) => { caught = e; });
-    caught && !(caught instanceof TypeError) && /unrecognized \/api\/pcsx\/search body at start=10/.test(caught.message)
-      ? pass('eightfold reports a null PCSX page as an unrecognized body, not a TypeError')
-      : fail(`null pcsx page: ${caught && caught.constructor.name}: ${caught && caught.message}`);
+    const said = [];
+    const origError = console.error;
+    console.error = (...args) => said.push(args.join(' '));
+    const kept = await ef.fetch(TENANT, ctx).finally(() => { console.error = origError; });
+    kept.length === 10 && kept.truncated?.reason === 'fetch-error' && said.some((line) => /unrecognized \/api\/pcsx\/search body at start=10/.test(line))
+      ? pass('eightfold reports a null PCSX page as an unrecognized body, not a TypeError, and keeps the page before it')
+      : fail(`null pcsx page: ${kept.length} jobs, ${JSON.stringify(said)}`);
   }
 
   // Only the first page decides the API. A 403 after v2 has served pages ends
@@ -549,10 +551,12 @@ try {
         return pageOf(url);
       },
     };
-    const err = await ef.fetch(TENANT, ctx).then(() => null, (e) => e);
-    err instanceof SyntaxError && calls === 2 && waits.every((w) => w <= 250)
-      ? pass('eightfold does not retry or spend budget on a malformed JSON body')
-      : fail(`malformed JSON: ${err}, ${calls} calls, waits=${waits.join(',')}`);
+    const origError = console.error;
+    console.error = () => {};
+    const kept = await ef.fetch(TENANT, ctx).finally(() => { console.error = origError; });
+    kept.length === 10 && kept.truncated?.reason === 'fetch-error' && calls === 2 && waits.every((w) => w <= 250)
+      ? pass('eightfold does not retry a malformed JSON body on a later page, and keeps the pages read as a partial board')
+      : fail(`malformed JSON: ${kept.length} jobs, ${JSON.stringify(kept.truncated)}, ${calls} calls, waits=${waits.join(',')}`);
   }
   {
     // Page 2 fails once with the given error, then succeeds; returns what the

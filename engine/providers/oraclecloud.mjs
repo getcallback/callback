@@ -53,6 +53,7 @@ import { decodeEntities } from './_html-entities.mjs';
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { isWorkModelOnly } from './greenhouse.mjs';
+import { markTruncated } from '../lib/board-truncation.mjs';
 
 // `oraclecloud(?:[1-9][0-9]?)?` = oraclecloud.com plus oraclecloud1.com …
 // oraclecloud99.com. No leading zero, at most two digits — a bounded family,
@@ -350,10 +351,19 @@ export default {
       assertOracleUrl(apiUrl, brandedOracleHost(entry)); // SSRF guard before every fetch
       if (page > 0) await sleep(INTER_PAGE_DELAY_MS, ctx);
 
-      const json = await fetchJsonWithRetry(ctx, apiUrl, {
-        redirect: 'error',
-        headers: { Accept: 'application/json' },
-      }, RETRY_POLICY);
+      let json;
+      try {
+        json = await fetchJsonWithRetry(ctx, apiUrl, {
+          redirect: 'error',
+          headers: { Accept: 'application/json' },
+        }, RETRY_POLICY);
+      } catch (err) {
+        // A failed first page is a broken board, and a probe needs the error as it is.
+        if (page === 0 || ctxCap !== Infinity) throw err;
+        console.error(`⚠️  oraclecloud: ${entry.name} truncated at page ${page + 1} (${all.length} jobs): ${err.message}`);
+        markTruncated(all, 'fetch-error', { fetched: all.length, ...(total === null ? {} : { total }) });
+        return all;
+      }
 
       const parsed = parseOracleResponse(json, site, entry?.name);
       all.push(...parsed);

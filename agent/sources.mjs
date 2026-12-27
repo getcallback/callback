@@ -84,6 +84,8 @@ export async function placesIRead(portals, root) {
 }
 
 const WENT_QUIET_FROM = 20;
+/** A board cut at a limit of its reader, or read whole but for some descriptions. Any other reason means I missed jobs. */
+const AS_PLANNED = /^(?:(?:(?:page|job|item)-)?cap|(?:page|time)-budget|structural|counted|descriptions-omitted)$/;
 const dayWords = (day) => new Date(`${day}T00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 
 /** What this scan learned about each place, and what the person should hear about. */
@@ -100,8 +102,7 @@ export function readsAfter(receipt, before, today) {
     warnings.push(refused ? `${company} turned software away, so I left it alone.` : kind === 'slug_gone' ? `${company} has no job board at the address I have.` : `${company} did not answer. I try again next time.`);
     reads[company] = { ...before[company], ...(refused && { refused: today }) };
   }
-  // A board cut at its own page limit is as planned. One cut by an error is not.
-  for (const { company, reason } of receipt.partial ?? []) if (reason === 'fetch-error' || reason === 'rate-limited') warnings.push(`${company} stopped answering halfway, so I read only part of it.`);
+  for (const { company, reason } of receipt.partial ?? []) if (!AS_PLANNED.test(reason)) warnings.push(`I could read only part of ${company} this time.`);
   return { reads, warnings };
 }
 

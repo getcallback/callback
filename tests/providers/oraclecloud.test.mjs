@@ -657,6 +657,15 @@ try {
     try { return { result: await fn(), lines }; } finally { console.error = orig; }
   };
 
+  // A later page that fails keeps the pages read and marks the board partial.
+  const brokenPages = pagedCtx(500, { n: 0 });
+  const broken = await captureWarn(() => oc.fetch({ name: 'Broken', careers_url: careers }, {
+    ...brokenPages,
+    fetchJson: async (url) => { if (new URL(url).searchParams.get('offset') === '400' || /offset=400/.test(url)) throw Object.assign(new Error('HTTP 404'), { status: 404 }); return brokenPages.fetchJson(url); },
+  }));
+  if (broken.result.length === 400 && broken.result.truncated?.reason === 'fetch-error') pass('oraclecloud.fetch() keeps the pages read when a later page fails, and marks the board partial');
+  else fail(`later page failure: ${broken.result.length} jobs, ${JSON.stringify(broken.result.truncated)}`);
+
   // No max_pages and a reported total: the default follows the total, so the
   // whole board is read and nothing is cut.
   const defCount = { n: 0 };

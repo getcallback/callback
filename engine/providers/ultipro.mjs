@@ -57,6 +57,7 @@ import { fetchJsonWithRetry, fetchTextWithRetry, sleep } from './_http.mjs';
 import { intInRange } from './_config-utils.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { markTruncated } from '../lib/board-truncation.mjs';
 
 // Allowlist PATTERN, not a fixed host string — see the header comment above
 // for why a fixed `=== 'recruiting.ultipro.com'` check is wrong here. `\d*`
@@ -383,18 +384,28 @@ export default {
     // while ctxCap is finite: a probe's single-page cap is expected, not an
     // incomplete-board condition).
     let cappedIncomplete = false;
+    // Why the board was not read to its end, when it was not our own page cap.
+    let failure = null;
 
     for (let page = 0; page < pageLimit; page++) {
       if (page > 0) await sleep(INTER_PAGE_DELAY_MS, ctx);
       const body = JSON.stringify(buildListBody(skip, PAGE_SIZE));
-      const json = await fetchJsonWithRetry(ctx, listUrl, {
-        method: 'POST',
-        redirect: 'error',
-        headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body,
-      }, RETRY_POLICY);
-
-      const { jobs: pageJobs, total: pageTotal, raw } = parseListPage(json, cfg);
+      let parsed;
+      try {
+        parsed = parseListPage(await fetchJsonWithRetry(ctx, listUrl, {
+          method: 'POST',
+          redirect: 'error',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body,
+        }, RETRY_POLICY), cfg);
+      } catch (err) {
+        // A failed first page is a broken board, and a probe needs the error as it is.
+        if (page === 0 || ctxCap !== Infinity) throw err;
+        console.error(`⚠️  ultipro: ${entry.name} truncated at page ${page + 1} (${jobs.length} jobs): ${err.message}`);
+        failure = 'fetch-error';
+        break;
+      }
+      const { jobs: pageJobs, total: pageTotal, raw } = parsed;
       if (pageTotal !== null) total = pageTotal;
 
       // An empty page — whether "no rows at all" or "every row on this page
@@ -415,6 +426,7 @@ export default {
       if (fresh === 0) {
         if (!shortPage && ctxCap === Infinity) {
           cappedIncomplete = true;
+          failure = 'repeated-page';
           console.error(`⚠️  ultipro: ${entry.name} pagination made no progress on a full page; results may be incomplete`);
         }
         break;
@@ -470,7 +482,10 @@ export default {
     // The tag lives on the returned array (mirrors workday.mjs's
     // workdayTruncated) — re-applied here because
     // .map() above produces a fresh array that would not otherwise carry it.
-    if (truncated) /** @type {any} */ (result).ultiproTruncated = true;
+    if (truncated || failure) {
+      /** @type {any} */ (result).ultiproTruncated = true;
+      markTruncated(result, failure ?? 'page-cap', { fetched: result.length });
+    }
     return result;
   },
 };

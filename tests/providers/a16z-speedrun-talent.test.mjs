@@ -436,8 +436,8 @@ try {
   // ── transient upstream failures must not kill the whole board ──
   // 350 pages at 50/page: one 5xx anywhere in that range used to abort the
   // provider and return NOTHING. Retries are bounded, use ctx.sleep so the
-  // test never wall-clock waits, and a PERSISTENT failure must still throw —
-  // a silent partial board is worse than a loud empty one.
+  // test never wall-clock waits. A PERSISTENT failure throws on the first page,
+  // and on a later one keeps the pages read and marks the board partial.
   const okPage = { jobs: [{ id: 'a1', title: 'Backend Engineer', company_name: 'Acme', url: 'https://speedrun-talent-network.com/jobs/a1' }], total_pages: 1 };
 
   {
@@ -463,7 +463,17 @@ try {
   }
 
   {
-    // Persistent failure: still throws, no silent partial.
+    let calls = 0;
+    const partial = await provider.fetch({}, {
+      sleep: async () => {},
+      fetchJson: async () => { if (++calls === 1) return { ...okPage, total_pages: 3 }; throw Object.assign(new Error('HTTP 404'), { status: 404 }); },
+    });
+    if (partial.length === 1 && partial.truncated?.reason === 'fetch-error') pass('fetch() keeps the pages read when a later page fails, and marks the board partial');
+    else fail(`later page failure: ${partial.length} jobs, ${JSON.stringify(partial.truncated)}`);
+  }
+
+  {
+    // Persistent failure on the first page: still throws.
     let attempts = 0;
     const deadCtx = {
       sleep: async () => {},

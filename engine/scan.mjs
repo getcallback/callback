@@ -5002,7 +5002,7 @@ async function main() {
   // as a filter; one flag name should not mean two different things.
   //
   // It additionally unlocks an optimisation. engine/providers/workday.mjs returns
-  // postings newest-first and can stop paginating once a page is entirely past
+  // postings newest-first when no words are searched, and can then stop paginating once a page is entirely past
   // the window, but that only fires when ctx carries sinceMs — and scan.mjs
   // built a bare makeHttpCtx(), so every Workday tenant paginated to its
   // max_pages cap on every run however stale the deep pages were.

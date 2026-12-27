@@ -198,7 +198,7 @@ export const WORKDAY_SOFT_BUDGET_MS = envLimit('CALLBACK_WORKDAY_SOFT_BUDGET_MS'
 // on one spends a slice query per posting it can reach.
 const MIN_SPLIT_FACET_COVERAGE = 0.5;
 
-// Workday returns postings newest-first, so pagination can stop once a
+// Without a search text Workday returns postings newest-first, so pagination can stop once a
 // page's oldest *dated* posting is well past --since — no point paying for
 // (and rate-limit-risking) pages that are entirely stale. Only unambiguous
 // numeric ages ("Posted N Days Ago", N < 30) count for this; the unbounded
@@ -1240,7 +1240,9 @@ export default {
       // FETCH_ERROR must NOT produce the "raise max_pages" advice: that knob
       // does nothing for a tenant that died on a rate limit rather than hit the cap.
       let stopReason = STOP_REASON.COMPLETE;
-      if (pageIsPastWindow(jobs, sinceMs)) stopReason = STOP_REASON.EARLY_STOP;
+      // With a search text the order is not known, so an old page says nothing about the next one.
+      const windowMs = searchText ? null : sinceMs;
+      if (pageIsPastWindow(jobs, windowMs)) stopReason = STOP_REASON.EARLY_STOP;
       // A clamped query is still worth paginating: everything up to the ceiling
       // is real and distinct, and it is the coverage floor the split builds on.
       // Only the pages *past* the ceiling are duplicates, and `total` being
@@ -1281,7 +1283,7 @@ export default {
           jobs.push(...pageJobs);
           lastRawCount = Array.isArray(json?.jobPostings) ? json.jobPostings.length : 0;
           if (total === null && lastRawCount < PAGE_SIZE) break; // short page → last page reached
-          if (pageIsPastWindow(pageJobs, sinceMs)) { stopReason = STOP_REASON.EARLY_STOP; break; }
+          if (pageIsPastWindow(pageJobs, windowMs)) { stopReason = STOP_REASON.EARLY_STOP; break; }
         }
         // A cap stop needs a full last page and the entry's own cap, not a
         // probe's ctx.maxPages (verify-portals/discover-ats probe with 1).
@@ -1291,7 +1293,7 @@ export default {
         }
       }
 
-      // Postings come newest-first, so a query that early-stopped has already
+      // Only a query without words stops early. Its postings come newest-first, so it has already
       // read every posting inside the --since window, all of it below the
       // offset ceiling. Splitting it would re-read the same window once per
       // facet value (circlek, hitachi, fivebelow: 50-100 slices each on a 3-day

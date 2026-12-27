@@ -35,6 +35,7 @@
 
 import { fetchTextWithRetry, sleep } from './_http.mjs';
 import { decodeEntities } from './_html-entities.mjs';
+import { markTruncated } from '../lib/board-truncation.mjs';
 
 const INRECRUITING_HOST_RE = /^[a-z0-9][a-z0-9-]*\.intervieweb\.it$/;
 
@@ -334,7 +335,10 @@ export default {
     if (stopReason === 'cap') {
       console.error(`⚠️  inrecruiting: ${entry.name} truncated at max_pages=${maxPages} (${jobs.length} jobs) — raise max_pages on this entry for more`);
     }
-    if (stopReason === 'cap' || stopReason === 'fetch-error') /** @type {any} */ (jobs).inrecruitingTruncated = true;
+    if (stopReason === 'cap' || stopReason === 'fetch-error') {
+      /** @type {any} */ (jobs).inrecruitingTruncated = true;
+      markTruncated(jobs, stopReason === 'cap' ? 'page-cap' : stopReason, { fetched: jobs.length });
+    }
 
     return jobs;
   },

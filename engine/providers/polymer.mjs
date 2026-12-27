@@ -3,6 +3,7 @@
 
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { markTruncated } from '../lib/board-truncation.mjs';
 
 // Polymer Hire provider (→ tracked_companies:). A tenant's public board is
 // https://jobs.polymer.co/<slug>, and the board reads a public no-auth JSON
@@ -235,7 +236,10 @@ export default {
     if (stopReason === 'cap') {
       console.error(`⚠️  polymer: ${entry.name} truncated at max_pages=${maxPages} (${jobs.length} jobs). Raise max_pages on this entry for more`);
     }
-    if (stopReason !== 'complete') /** @type {any} */ (jobs).polymerTruncated = true;
+    if (stopReason !== 'complete') {
+      /** @type {any} */ (jobs).polymerTruncated = true;
+      markTruncated(jobs, stopReason === 'cap' ? 'page-cap' : stopReason, { fetched: jobs.length });
+    }
     return jobs;
   },
 };

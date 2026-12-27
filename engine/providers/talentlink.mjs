@@ -452,14 +452,14 @@ export default {
     for (; page < maxPages; page++) {
       if (page > 0) await sleep(INTER_PAGE_DELAY_MS, ctx);
       const url = `${api}/jobs?firstResult=${page * PAGE_SIZE}&maxResults=${PAGE_SIZE}&sortBy=DPOSTINGSTART&sortOrder=desc`;
-      let json;
+      let parsed;
       try {
-        json = await fetchJsonWithRetry(ctx, url, {
+        parsed = parseJobsResponse(await fetchJsonWithRetry(ctx, url, {
           method: 'POST',
           body: JSON.stringify({ searchCriteria: {} }),
           redirect: 'error',
           headers,
-        });
+        }), { detailPage, company: entry.name, locations, jobIdPrefix });
       } catch (err) {
         if (probing) throw err;
         if (page === 0) {
@@ -470,7 +470,6 @@ export default {
         stopReason = 'fetch-error';
         break;
       }
-      const parsed = parseJobsResponse(json, { detailPage, company: entry.name, locations, jobIdPrefix });
       // A past-the-end page reports jobsCount 0, so only a positive count bounds the walk.
       if (page === 0 && parsed.total) total = parsed.total;
       lastRaw = parsed.rawCount;
