@@ -198,6 +198,11 @@ test('what has its day today is said before the search starts, and it is the onl
   assert.deepEqual(await run(() => assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { ...before, said: [{ on: day(0), text: 'Kitebird Labs interviews you today at 11:59 pm.' }] })), ['Kitebird Labs interviews you today at 11:59 pm.', 'search']);
   assert.deepEqual(await run(), ['search'], 'and never twice, also when the morning starts again');
 
+  appendFileSync(path.join(root, 'data', 'applications.md'), `| 2 | ${day(-9)} | Oakline | AI Engineer | 4.4/5 | Offer | x | [002](reports/002-o.md) | | https://b.example/2 |\n`);
+  saveKit('2', { company: 'Oakline', title: 'AI Engineer', replies: [{ at: `${day(-3)}T09:00:00Z`, kept: true, answer_by: day(0) }] }, root);
+  writeFileSync(file, JSON.stringify({ ...before, said: [{ on: day(-3), text: 'Oakline made you an offer.' }] }));
+  assert.deepEqual(await run(), ['Oakline wants your answer today. Kitebird Labs interviews you today at 11:59 pm.', 'search'], 'all that is today, in one alert, also an offer they heard of before');
+
   writeFileSync(path.join(root, 'data', 'applications.md'), '');
   writeFileSync(file, JSON.stringify(before));
   const find = () => appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: jobId('https://jobs.example.com/1'), url: 'https://jobs.example.com/1', company: 'Harbourline', title: 'AI Engineer', at: new Date().toISOString(), state: 'read', score: 4.4, trust: { verdict: 'verified', reasons: [] }, read: { company: 'Harbourline', title: 'AI Engineer', workplace: 'remote' } })}\n`);

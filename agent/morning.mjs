@@ -52,8 +52,6 @@ const morningFile = (root) => path.join(root, 'data', 'morning.json');
 
 /** An alert is not repeated within this many days. */
 const SAID_FOR_DAYS = 14;
-/** The interview, the last day for their answer to an offer, or the end of a test is today. */
-const isToday = ({ interview_on: meets, answer_by: by, test }, day) => meets === day || by === day || /\btoday\b/.test(test?.due);
 /** Not opened for this long, they are taking a break. Only something with a day of its own is worth an alert then. */
 const BREAK_DAYS = 3;
 /** What can wait until they open the app, however long that is. */
@@ -266,8 +264,7 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   const said = (last?.said ?? []).filter(({ on }) => Date.parse(localToday()) - Date.parse(on) < SAID_FOR_DAYS * 86_400_000);
   const mayTell = () => !asked && !said.some(({ on }) => on === localToday());
   const keep = (what) => writeWhole(morningFile(root), `${JSON.stringify(what, null, 2)}\n`);
-  const tell = async (about) => {
-    const text = alertText({ ...about, said: said.map((alerted) => alerted.text) });
+  const tell = async (text) => {
     if (!text) return false;
     await part('Sending the alert', () => alert(text));
     return said.push({ on: localToday(), text });
@@ -278,8 +275,10 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   const searches = asked || !await signed();
   // The search can take hours, and by then today's interview is over. Saved at once, so a morning that starts again does not repeat it.
   if (searches && mayTell()) {
-    const { next } = screenNow({ applications: (await applicationsNow(root)).filter((a) => isToday(a, localToday())), jobs: [] }, root);
-    if (await tell({ next }) && last) keep({ ...last, said });
+    const { next, waiting } = screenNow({ applications: await applicationsNow(root), jobs: [] }, root);
+    // An interview, an answer to an offer and a test say their day in the title. All that is today goes into the one alert.
+    const today = [next, ...waiting].filter(({ kind, title }) => !CAN_WAIT.test(kind) && /\btoday\b/.test(title)).map(({ title }) => title);
+    if (await tell(today.join(' ')) && last) keep({ ...last, said });
   }
   const { looked = false, closed = 0, quiet = [] } = searches ? await look(root, unlessSigned, { asked, step }) : {};
   const rests = await signed();
@@ -304,10 +303,10 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   const jobs = jobsNow();
   const applications = await applicationsNow(root, jobs);
   const found = new Set((prepared ?? []).filter(isNew).map((job) => job.id));
-  const told = await tell({
+  const told = await tell(alertText({
     next: screenNow({ applications, jobs }, root).next, ask: rests ? openQuestions({ applications, jobs }, root).find((q) => q.kind === 'settle')?.what : null, ready: applications.filter((a) => a.stage === 'ready' && !a.doubt && !a.after && found.has(a.job_id)), newJobs: newJobs().filter((job) => !job.tracked),
-    away: daysSinceVisit(root, localToday()) > BREAK_DAYS, signedOut: problems.some((line) => line.includes(OUT)),
-  });
+    away: daysSinceVisit(root, localToday()) > BREAK_DAYS, signedOut: problems.some((line) => line.includes(OUT)), said: said.map((alerted) => alerted.text),
+  }));
   if (told) keep(result);
   return result;
 }
