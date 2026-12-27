@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { fileText } from "../../src/lib/cv/file-text.mjs";
 import { CV_UPLOAD_ACCEPT, cvUploadError, MAX_CV_UPLOAD_BYTES } from "../../src/lib/cv/upload.mjs";
+import { jdUploadError } from "../../src/lib/jd-upload.mjs";
 
 // test-all runs this from the checkout, and the PDF reader is looked for next to the folder it runs in.
 process.env.CALLBACK_CODE_ROOT ||= fileURLToPath(new URL("../../..", import.meta.url));
@@ -72,4 +73,9 @@ test("upload validation accepts PDF and TeX and rejects empty, oversized and uns
   assert.match(cvUploadError({ name: "resume.pdf", size: 0 }), /empty/);
   assert.match(cvUploadError({ name: "resume.tex", size: MAX_CV_UPLOAD_BYTES + 1 }), /too large/);
   assert.match(cvUploadError({ name: "resume.exe", size: 100 }), /Choose/);
+  // A format people do send gets its own way out, in the words the job post upload uses.
+  for (const name of ["resume.doc", "Resume.RTF", "resume.odt", "resume.pages"]) {
+    assert.match(cvUploadError({ name, size: 100 }), /(?:Save it as \.docx or PDF|Export to PDF or Word), or paste the text\.$/, name);
+    assert.equal(cvUploadError({ name, size: 100 }), jdUploadError({ name, size: 100 }), name);
+  }
 });
