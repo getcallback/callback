@@ -158,7 +158,7 @@ test('after a while away they get one calm summary, true to what is there', () =
 });
 
 test('after a while away the dates that passed come first, and "nothing is lost" is said only when it is true', () => {
-  const back = (applications, jobs = []) => whileAway({ since: '2026-01-05', day: '2026-01-15', applications, jobs });
+  const back = (applications, jobs = []) => whileAway({ since: '2026-01-05', day: '2026-01-15', applications, jobs, looked: '2026-01-12T07:00' });
   const { title, lines } = back([
     application({ n: '1', company: 'Kite', stage: 'interview', status: 'Interview', interview_on: '2026-01-13' }), application({ n: '2', company: 'Sol', stage: 'offer', status: 'Offer', answer_by: '2026-01-09' }),
     application({ n: '3', company: 'Orbit', stage: 'interview', status: 'Assessment', test: { on: '2026-01-05' } }), application({ n: '4', company: 'Tern', stage: 'applied', status: 'Responded', owes: true, due: '2026-01-15', message: { purpose: 'reply', on: '2026-01-15' } }), application({ n: '8', company: 'Same Day', stage: 'interview', status: 'Interview', interview_on: '2026-01-05' }),
