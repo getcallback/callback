@@ -62,8 +62,8 @@ async function readNow(n: string | null, file: string) {
   if (n === null) return { ...found, cv: main };
   const stage = (await readApplications()).find((entry) => entry.n === String(Number(n)))?.stage;
   if (stage !== "ready" && stage !== "looked") return found;
-  const { withDetails } = await agent<{ withDetails(cv: Cv, approved: Cv): Cv }>("contact");
-  return { ...found, cv: withDetails(found.cv, main) };
+  const { withDetails } = await agent<{ withDetails(cv: Cv, approved: Cv, study: unknown, root: string): Cv }>("contact");
+  return { ...found, cv: withDetails(found.cv, main, (await kits()).loadKit(n, callbackRoot())?.evaluation, callbackRoot()) };
 }
 
 export async function openCv(n: string | null): Promise<CvFile | null> {

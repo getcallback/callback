@@ -120,17 +120,22 @@ type ContactModule = { inHistory(cv: string, field: string, value: string): stri
 /** Change how employers reach the user, everywhere it is written. `cvs` is how many of theirs are being printed again. */
 export async function saveDetail(key: DetailKey, value: string) {
   const saved = saveNote(key, value);
-  const { inHistory, onCv, countOutdated } = await agent<ContactModule>("contact");
+  const { inHistory, onCv } = await agent<ContactModule>("contact");
   const [history, approved] = [readOwn(inRoot("cv.md")), readOwn(inRoot("data/cv-approved.json"))];
   if (history !== null) saveOwn(inRoot("cv.md"), inHistory(history, key, value));
   if (approved !== null) saveOwn(inRoot("data/cv-approved.json"), JSON.stringify(onCv(JSON.parse(approved), key, value), null, 1));
-  const cvs = countOutdated(callbackRoot());
+  return { ...saved, cvs: await printAgain() };
+}
+
+/** Every CV that has not gone out and shows an older detail of theirs. Says how many. */
+async function printAgain() {
+  const cvs = (await agent<ContactModule>("contact")).countOutdated(callbackRoot());
   if (cvs) {
     const { addWork, startWorker } = await work();
     addWork({ kind: "contact", subject: "cvs" }, callbackRoot());
     startWorker(callbackRoot());
   }
-  return { ...saved, cvs };
+  return cvs;
 }
 
 type Location = Record<string, string | boolean | string[]>;
@@ -141,6 +146,7 @@ type SponsorModule = {
   visaFor(jobs: AgentJob[], location?: Location): Omit<Visa, "answer"> | null;
   legalNames(company: string, reads: AgentJob["read"][], root: string): string[];
   checkSponsor(company: string, country: string, names: string[], root: string): Promise<Sponsor>;
+  permitWords(where: { countries?: string[]; permission?: string | null } | undefined, location?: Location): { line: string | null; note: string | null };
   sponsorOf(job: AgentJob, location: Location | undefined, root: string): Promise<Sponsor>;
 };
 export const sponsor = () => agent<SponsorModule>("sponsor");
@@ -166,8 +172,9 @@ export async function saveVisa(country: string, right: string) {
 }
 /** The last day of their permit where they live, or "" when it has none. */
 export const savePermitEnd = (day: string) => savePlace({ permit_ends: day });
-function savePlace(changed: Location) {
+async function savePlace(changed: Location) {
   saveOwn(getProfilePath(callbackRoot()), Object.entries(changed).reduce((text, [name, value]) => setField(text, "location", name, value), profileText()));
+  await printAgain();
   return readVisas();
 }
 

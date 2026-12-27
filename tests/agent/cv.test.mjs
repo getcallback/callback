@@ -103,6 +103,12 @@ test('a summary is held to their history like every other line, and leaves the p
   assert.deepEqual([long, withoutLong(draft, long).summary, withoutLong(draft, long).left_out], [[summary], null, []]);
 });
 
+test('where they may work stands under their name, for whoever reads the page', () => {
+  const permit = 'May work in Germany without a sponsor';
+  assert.match(pageText(cvPayload(approved, written, permit)), /^May work in Germany without a sponsor$/m);
+  assert.ok(!('permit' in cvPayload(approved, written).candidate));
+});
+
 test('what they told me beside the CV reaches the writer, once, and what they took back comes out', () => {
   const said = (fact, more) => ({ about: 'Terraform', words: fact, fact, ...more });
   assert.match(withTold([said('moved two regions'), said('ran it alone', { gone: true })], 'Lead with Go.'), /told me: "moved two regions".*\n.*"ran it alone", and they have taken that back.*\nLead with Go\./s);

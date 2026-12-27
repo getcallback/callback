@@ -426,13 +426,14 @@ const KINDS = {
         choices: RIGHTS.map(({ id, name }) => ({ value: id, say: name })), otherwise: 'I keep showing you jobs there.', done: { free: 'I will not ask again.', open: 'I will not ask again.', other: 'Every job there now says so, with what I know about the company.' }, to: { country: visa.name },
       }];
     },
-    keep({ country }, { value }, root) {
+    async keep({ country }, { value }, root) {
       const { location } = readProfile(root);
       const { authorized_in = [], needs_visa_in = [], needs_sponsorship = false, open_permit_in } = location ?? {};
       setProfile(root, 'location', answerVisa(location, country, value));
+      await printAgain(root);
       return { authorized_in, needs_visa_in, needs_sponsorship, ...((open_permit_in || value === 'open') && { open_permit_in: open_permit_in ?? [] }) };
     },
-    back: (_, before, root) => setProfile(root, 'location', before),
+    back: (_, before, root) => { setProfile(root, 'location', before); return printAgain(root); },
   },
   /** Whether the permit where they live ends soon. Those days may be few, so this does not wait like the rest that the first meeting left open. */
   permit: {
@@ -851,12 +852,17 @@ function keepNotice(root, same, said) {
 }
 /** In the profile, in their history and on every CV that has not gone out, as the You page changes it. */
 async function setLinkedIn(root, link) {
-  const { countOutdated, inHistory, onCv } = await import('./contact.mjs');
+  const { inHistory, onCv } = await import('./contact.mjs');
   setProfile(root, 'candidate', { linkedin: link });
   const [cv, approved] = [path.join(root, 'cv.md'), path.join(root, 'data', 'cv-approved.json')];
   writeWhole(cv, inHistory(readText(cv), 'linkedin', link));
   const json = readJson(approved);
   if (json) writeWhole(approved, JSON.stringify(onCv(json, 'linkedin', link), null, 1));
+  await printAgain(root);
+}
+/** Every CV that has not gone out and shows an older detail of theirs. */
+async function printAgain(root) {
+  const { countOutdated } = await import('./contact.mjs');
   if (countOutdated(root)) addWork({ kind: 'contact', subject: 'cvs' }, root);
 }
 /** In their history and on the CV that every other one starts from. */

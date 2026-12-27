@@ -18,10 +18,11 @@ import { withDates } from './grow.mjs';
 import { candidateOwnWords, voiceIssues, voiceTellMessage } from '../engine/cv-voice.mjs';
 import { CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, isForeign, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unknownNumber, unlinked } from './grounding.mjs';
 import { pagePicture } from './page-picture.mjs';
-import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, neverSay, pagesOf, privatePay, profileSections } from './person.mjs';
+import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, neverSay, pagesOf, privatePay, profileSections, readProfile } from './person.mjs';
 import { knownOf, theirWords, toldElsewhere } from './told.mjs';
 import { trackOf } from './rounds.mjs';
 import { list, shape } from './schema.mjs';
+import { permitWords } from './sponsor.mjs';
 import { deniedClaim, plainLines, untrueOn } from './untrue.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -142,10 +143,10 @@ const nameOf = (item) => flat(unlinked(item.name ?? item.title));
 const asTheirs = (items, key, theirs = []) => items.map((item) => ({ ...item, [key]: theirs.find((own) => nameOf(own) === nameOf(item))?.[key] ?? item[key] }));
 
 /** The writer's choices laid over the facts it is not allowed to change. A line copied from their history is written in full here: `inFull` leaves a copy alone. Jobs in an order that hides newer work are put newest first, because no employer reads a page that does. */
-export function cvPayload(approved, written) {
+export function cvPayload(approved, written, permit = null) {
   return {
     ...approved,
-    candidate: { ...approved.candidate, title: written.headline },
+    candidate: { ...approved.candidate, title: written.headline, ...(permit && { permit }) },
     ...(written.summary && { summary: fullWords(written.summary) }),
     experience: newestFirst(approved.experience, (job) => job.dates).map((job) => ({ ...job, bullets: (written.experience.find((w) => w.job === jobName(job))?.bullets ?? []).map(fullWords) })).filter((job) => job.bullets.length || isBreak(job)),
     projects: asTheirs(written.projects, 'name', approved.projects).map((project) => ({ ...project, description: fullWords(project.description) })),
@@ -572,9 +573,10 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
   const [spare, spareAwards] = [(byThem ? null : (now ?? approved).projects) ?? [], (byThem ? null : (now ?? approved).awards) ?? []];
   const theirOwn = new Set([now?.summary, ...(now?.experience ?? []).flatMap((job) => job.bullets), ...(now?.projects ?? []).map((project) => project.description)]);
   const room = roomFor(approved, pages);
+  const { line: permit } = permitWords(evaluation.where, readProfile().location);
   /** A draft against everything I check. `words`: what it was refused for. */
   const judge = async (data) => {
-    const payload = cvPayload(approved, data);
+    const payload = cvPayload(approved, data, permit);
     const loose = inventedLink(JSON.stringify([payload.projects, payload.awards, payload.certifications]).replaceAll('\\"', '"'), `${facts} ${JSON.stringify(approved)}`);
     const secret = leakedPay(JSON.stringify(payload), privatePay());
     const { wrong: claims, fresh } = unproven(payload, approved, facts, post);

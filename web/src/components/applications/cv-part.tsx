@@ -24,6 +24,7 @@ export function CvPart({ n, kit, cv, jobId, company, open }: { n: string; kit: K
           <a href={`${file}?download`} className={LINK}>Download</a>
         </div>
         {open && <p>I checked it against your own history, and hiring software can read it. I cannot judge every claim, so read it once before you send it.</p>}
+        {open && cv.permit_note && <p>{cv.permit_note}</p>}
         {open && !!cv.new_wording?.length && (
           <div>
             <h3 className="font-semibold">New wording, please check</h3>

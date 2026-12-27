@@ -7,7 +7,7 @@ import { callbackRoot } from "@/lib/callback";
 import { forReading } from "@/lib/old-study.mjs";
 import { typeset } from "@/lib/typeset.mjs";
 import type { Application, Fact, Kit, MoreTime, OfferFigures, PayTalk, Reason, Settling } from "@/lib/agent/types";
-import { inRoot, readOwn, readUser } from "@/lib/you/server";
+import { inRoot, readLocation, readOwn, readUser, sponsor } from "@/lib/you/server";
 
 type OutcomeModule = { STAGES: string[]; reasonsFor(status: string): string[]; whyEnded(kit: Kit | null, status: string): Kit["outcome"]; stageReached(kit: Kit | null, sessions: unknown[]): string; afterNo(stage: string, applications: Application[]): string };
 type Props = { params: Promise<{ n: string }>; searchParams: Promise<{ applied?: string }> };
@@ -38,6 +38,6 @@ export default async function ApplicationPage({ params, searchParams }: Props) {
   const reason = offered && application.offer ? reasonToGive(application, applications) : null;
   // The letter, the answers and the messages are the user's to send, so they show exactly as saved.
   const ask = typeset((await questions()).studyQuestion(application, callbackRoot()));
-  const shown = kit && { ...kit, outcome: whyEnded(kit, application.status), evaluation: typeset(kit.evaluation), cv: typeset(kit.cv), offer: kit.offer && { ...typeset(kit.offer), reply: kit.offer.reply, lever: withReason(kit.offer, reason) ?? undefined } };
+  const shown = kit && { ...kit, outcome: whyEnded(kit, application.status), evaluation: typeset(kit.evaluation), cv: kit.cv && typeset({ ...kit.cv, permit_note: (await sponsor()).permitWords(kit.evaluation?.where, readLocation()).note }), offer: kit.offer && { ...typeset(kit.offer), reply: kit.offer.reply, lever: withReason(kit.offer, reason) ?? undefined } };
   return <ApplicationScreen application={application} kit={shown} past={pastPlaces(callbackRoot())} connected={whereTheyKnowSomeone([], callbackRoot()) !== null} people={people} client={client} ask={ask} post={kit?.job_id ? loadPost(kit.job_id, callbackRoot()) : old?.post ?? null} study={old?.study ?? null} known={known} upNext={upNext} pay={offered ? readUser() : null} named={namedPay(kit, application.row)} backing={offered ? backing(kit) : []} time={offered ? moreTime(application, applications) : null} reason={reason} beside={applications.some((entry) => entry.n !== n && entry.stage === "offer" && entry.offer)} practice={halfDone(sessions, applications).get(n) ?? null} short={offered && application.offer ? shortfall(application.offer.figures, kit?.evaluation?.pay.stated) : null} ending={reasons.length ? { reasons, stages: STAGES, stage, after: afterNo(stage, applications) } : null} sources={kit ? leansOn(kit) : []} talk={payTalk(kit, callbackRoot())} settling={application.status === "Hired" ? settling(n, application.company, callbackRoot()) : null} took={application.status === "Hired" ? itTook(applications, callbackRoot()) : null} justApplied={applied === "seen" ? "seen" : applied === "1"} />;
 }

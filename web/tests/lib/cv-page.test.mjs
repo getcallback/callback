@@ -33,7 +33,7 @@ const flat = (html) => html.replace(/\s+/g, " ").replace(/> </g, "> <").trim();
 test("the page in the editor is the page that prints", (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "cv-page-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  for (const cv of [CV, { ...CV, summary: "Teacher who built a **timetable tool** \u2013 used by 25 teachers." }]) {
+  for (const cv of [CV, { ...CV, candidate: { ...CV.candidate, permit: "May work in Germany without a sponsor" }, summary: "Teacher who built a **timetable tool** \u2013 used by 25 teachers." }]) {
     writeFileSync(path.join(dir, "cv.json"), JSON.stringify(cv));
     execFileSync(process.execPath, [path.join(ROOT, "engine/build-cv-html.mjs"), path.join(dir, "cv.json"), path.join(dir, "cv.html"), path.join(ROOT, "templates/one-page/cv-template.one-page.html")], { stdio: "pipe" });
     const printed = normalizeTextForATS(readFileSync(path.join(dir, "cv.html"), "utf8")).html;

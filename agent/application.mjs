@@ -16,6 +16,7 @@ import { marketRules } from './market.mjs';
 import { forbiddenPhrases, neverSay, privatePay, profileSections, readProfile, underMinimum, voice } from './person.mjs';
 import { tellable } from './research.mjs';
 import { shape } from './schema.mjs';
+import { letterWithPermit, permitWords } from './sponsor.mjs';
 import { aboutThem, theirWords } from './told.mjs';
 import { rightToWork } from '../web/src/lib/apply/match-answers.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
@@ -189,7 +190,9 @@ export async function writeApplication({ job, post, evaluation, research, page =
     system: systemWith(about),
     check: (data) => checkApplication(withoutMine(data, own), { questions, sources: `${facts} ${given} ${task}`, own: facts, company: job.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: said }),
   });
-  const known = { kit: { ...job, research }, post, said: wish ?? '' };
+  const known = { kit: { ...job, research, evaluation }, post, said: wish ?? '' };
   const letter = plainPauses(written.letter);
-  return { letter, letter_doubts: await claimsWithoutProof(letter, known), real_questions: real, answers: await asSaved(written.answers, questions, { evaluation, company: job.company, said }, known), ...(wish && { left_out: written.left_out }) };
+  // A letter that is only changed keeps what it says of this, or that it says nothing.
+  const whole = now ? letter : letterWithPermit(letter, permitWords(evaluation.where, readProfile().location).line);
+  return { letter: whole, letter_doubts: await claimsWithoutProof(letter, known), real_questions: real, answers: await asSaved(written.answers, questions, { evaluation, company: job.company, said }, known), ...(wish && { left_out: written.left_out }) };
 }

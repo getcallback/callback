@@ -143,9 +143,9 @@ const has = (value) => value !== undefined && value !== null;
 const address = (url) => (/^(https?|mailto|tel):/i.test(url) ? url : /^[a-z][a-z0-9+.-]*:/i.test(url) ? "" : `https://${url}`);
 const link = (url, text) => (address(url) ? `<a href="${escape(address(url))}">${text}</a>` : text);
 
-function contact({ phone, email, linkedin, github, portfolio, location }) {
+function contact({ phone, email, linkedin, github, portfolio, location, permit }) {
   const site = (entry) => entry?.url && link(entry.url, toHtml(entry.display || entry.url));
-  return [phone && link(`tel:${String(phone).replace(/\s+/g, "")}`, toHtml(phone)), email && link(`mailto:${email}`, toHtml(email)), site(linkedin), site(github), site(portfolio), location && `<span>${toHtml(location)}</span>`]
+  return [phone && link(`tel:${String(phone).replace(/\s+/g, "")}`, toHtml(phone)), email && link(`mailto:${email}`, toHtml(email)), site(linkedin), site(github), site(portfolio), location && `<span>${toHtml(location)}</span>`, permit && `<span>${toHtml(permit)}</span>`]
     .filter(Boolean).join("\n      ");
 }
 
