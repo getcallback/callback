@@ -29,7 +29,7 @@
  *   node engine/scan.mjs --help                       # print this usage block and exit
  */
 
-import { buildWorkplacePolicy, countryKeywordCodes, countrySlot, homeCountryCodes, isCountryKeyword, namesPlaceOutsideHome, placeCountryCodes, withUsStateComma, withoutCityCountryCode, withoutForeignRegionCode } from './providers/_country.mjs';
+import { buildWorkplacePolicy, countryKeywordCodes, countrySlot, homeCountryCodes, isCountryKeyword, isRemoteAtHome, namesHome, namesPlaceOutsideHome, placeCountryCodes, withUsStateComma, withoutCityCountryCode, withoutForeignRegionCode } from './providers/_country.mjs';
 import {
   closeSync,
   existsSync,
@@ -763,11 +763,13 @@ const BARE_US_LABELS = new Set(['united states', 'united states of america', 'us
 // "Remote - US", "Remote-US", "Remote (US)", "US; Remote": the same label with the
 // word remote in it, so it says on its own that the role is remote.
 const REMOTE_LABEL_WORDS = /(?<![\p{L}\p{N}])(?:(?:fully|100%)[\s-]+)?remote(?:ly)?(?![\p{L}\p{N}])/gu;
-function isRemoteUsLabel(lower) {
-  const rest = lower.replace(REMOTE_LABEL_WORDS, ' ').replace(/[()[\],;:|/·–—-]+/g, ' ').replace(/\s+/g, ' ').trim();
-  return lower.search(REMOTE_LABEL_WORDS) >= 0 && BARE_US_LABELS.has(rest);
-}
+const withoutRemoteWords = (lower) => lower.replace(REMOTE_LABEL_WORDS, ' ').replace(/[()[\],;:|/·–—-]+/g, ' ').replace(/\s+/g, ' ').trim();
+const isRemoteUsLabel = (lower) => lower.search(REMOTE_LABEL_WORDS) >= 0 && BARE_US_LABELS.has(withoutRemoteWords(lower));
 
+// Cities that boards write without a state, as the whole label. A city of the same name elsewhere is much smaller, or is written with its country.
+const US_CITY_LABELS = new Set(['san francisco', 'san francisco bay area', 'sf bay area', 'bay area', 'los angeles', 'seattle', 'chicago', 'boston', 'austin', 'denver', 'atlanta', 'miami', 'dallas', 'houston', 'philadelphia', 'san diego', 'palo alto', 'mountain view', 'menlo park', 'nyc', 'new york city', 'washington dc']);
+
+const WORLDWIDE_KEYWORD = /^(?:worldwide|global)$/;
 const GENERIC_REMOTE_ALLOW = new Set(['remote', 'remote work', 'work from home', 'anywhere', 'distributed', ...locationNameVariants('remote')]);
 const US_STATE_NAMES = new Set(USPS_STATES.map(([name]) => name).filter(name => !US_STATE_NAMES_ALSO_COUNTRIES.has(name)));
 const US_STATE_NAME_MATCHERS = [...US_STATE_NAMES].map(compileLocationKeyword);
@@ -841,7 +843,15 @@ export function buildLocationFilter(locationFilter) {
   });
   const homeCountries = genericRemoteAllow.size > 0 ? homeCountryCodes(homeKeywords, US_STATE_NAMES) : new Set();
   // The URL hint can name a place the display string leaves out ("Remote").
-  const usHome = homeCountryCodes(homeKeywords, US_STATE_NAMES).has('US');
+  // "Worldwide" beside a country is how someone says that they also take a remote job. It is no place, so it does not hide which country is home.
+  const placeKeywords = homeKeywords.filter((k) => !WORLDWIDE_KEYWORD.test(k));
+  const home = homeCountryCodes(placeKeywords, US_STATE_NAMES);
+  const usHome = home.has('US');
+  const remoteHome = placeKeywords.length < homeKeywords.length ? home : new Set();
+  // A country in `always_allow` lets in all of it, so another name for it and its known cities count too.
+  // Not for the US: its state codes are also countries, and the rules for them are above.
+  const wholeCountry = homeCountryCodes(alwaysAllowKeywords.filter(isCountryKeyword));
+  wholeCountry.delete('US');
   const outsideHome = (original, hint) => namesPlaceOutsideHome(hint ? `${original}; ${withUsStateComma(hint)}` : original, homeCountries, segment => US_STATE_NAME_MATCHERS.some(m => m(segment)));
   const block = compileLocationKeywordList(locationFilter.block);
   const blockHard = compileLocationKeywordList(locationFilter.block_hard);
@@ -890,8 +900,12 @@ export function buildLocationFilter(locationFilter) {
     if (allowHits.some(m => !genericRemoteAllow.has(m))) return true;
     if (matchesMetro(original, [...alwaysAllow, ...allow].filter(m => !m.isExact))) return true;
     if (allowHits.length > 0) return !outsideHome(original, hint);
-    if (usHome && BARE_US_LABELS.has(lower) && offerWorkMode(offer) === 'remote') return true;
-    if (usHome && isRemoteUsLabel(lower) && ['', 'remote'].includes(offerWorkMode(offer))) return true;
+    const mayBeRemote = ['', 'remote'].includes(offerWorkMode(offer));
+    if (usHome && BARE_US_LABELS.has(lower) && (remoteHome.size ? mayBeRemote : offerWorkMode(offer) === 'remote')) return true;
+    if (usHome && isRemoteUsLabel(lower) && mayBeRemote) return true;
+    if (usExpansion && US_CITY_LABELS.has(withoutRemoteWords(lower))) return true;
+    if (namesHome(original, wholeCountry)) return true;
+    if (remoteHome.size && mayBeRemote && isRemoteAtHome(original, remoteHome) && !namesPlaceOutsideHome(withUsStateComma(hint), remoteHome)) return true;
     if (!strict && countryOnlyAllow && WORLDWIDE_LOCATION_LABELS.has(lower)) return true;
     // Last resort only. Deliberately placed AFTER `block` so a remote title can
     // never rescue a blocked location — "Program Manager - Remote" in Bengaluru
