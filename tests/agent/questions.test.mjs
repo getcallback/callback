@@ -16,6 +16,7 @@ const { keepAsk } = await import('../../agent/network.mjs');
 const { history, profileSections, readProfile } = await import('../../agent/person.mjs');
 const { answerQuestion, bringBack, choose, dayNamed, openQuestions, questionsNow, setStatus, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
 const { permitDay } = await import('../../agent/sponsor.mjs');
+const { startFields } = await import('../../web/src/lib/you/notes.mjs');
 const { listWork } = await import('../../agent/work.mjs');
 const { saveCorrection } = await import('../../agent/corrections.mjs');
 const { lookForLimits, passPatterns, wrongLimit } = await import('../../agent/habits.mjs');
@@ -299,6 +300,44 @@ test('every kind of question can be answered and taken back, and changes the rea
     await takeBack(q.id, root);
     assert.deepEqual([JSON.parse(file(files[1])).experience[0].dates, file(files[0]).includes(dates)], ['', false]);
     files.forEach((name, i) => writeFileSync(path.join(root, name), before[i]));
+  });
+
+  await t.test('someone who has left is asked once for their last month at a job their CV still has, and every CV follows', async () => {
+    const { countOutdated } = await import('../../agent/contact.mjs'); // it makes a folder, and the demo wants an empty one
+    const files = ['config/profile.yml', 'cv.md', 'data/cv-approved.json'];
+    const before = files.map((name) => file(name));
+    const { cv } = loadKit(written, root);
+    const main = JSON.parse(before[2]);
+    const [{ company, role, dates }] = main.experience;
+    writeFileSync(path.join(root, 'output/unsent.json'), before[2]);
+    saveKit(written, { cv: { ...cv, json: 'output/unsent.json', html: 'output/unsent.html', pdf: 'output/unsent.pdf' } }, root);
+    const asked = async () => (await open()).find((q) => q.kind === 'left');
+    const say = (words) => writeFileSync(path.join(root, files[0]), JSON.stringify({ ...readProfile(root), cover_letter: startFields(words) }));
+    say('now');
+    assert.equal(await asked(), undefined, 'they can start at once, and may still work there');
+    say('I was laid off last month');
+    const { id, what } = await show('left:');
+    assert.equal(what, `Your CV says that you still work at ${company}. What was your last month there?`);
+    for (const words of ['2026', 'Oct or Nov 2026', 'March 2199', 'May 1999']) await assert.rejects(answerQuestion(id, { value: '', words }, root), /Write the month and the year/, words);
+    for (const value of ['still', 'left']) {
+      await answerQuestion(id, { value }, root);
+      assert.deepEqual([file('cv.md'), file(files[2]), questionsNow(await now(), root).waiting.some((q) => q.id === id)], [before[1], before[2], false], 'no month is made up, and I do not ask again');
+    }
+    const older = countOutdated(root);
+    await answerQuestion(id, { value: '', words: 'november 2026' }, root);
+    const ended = dates.replace(/\w+$/, 'Nov 2026');
+    assert.match(ended, /^\w{3} \d{4} [-–] Nov 2026$/);
+    assert.deepEqual([file('cv.md'), JSON.parse(file(files[2])).experience[0].dates], [before[1].replace(`**${role}**\n${dates}\n`, `**${role}**\n${ended}\n`), ended]);
+    assert.ok(countOutdated(root) > older && listWork(root).some((item) => item.kind === 'contact'), 'the CV that has not gone out is made again');
+    assert.equal(await asked(), undefined);
+    writeFileSync(path.join(root, 'output/unsent.json'), file(files[2])); // printed since
+    assert.equal(countOutdated(root), older);
+    await answerQuestion(id, { value: '', words: 'October 2026' }, root);
+    assert.deepEqual([JSON.parse(file(files[2])).experience[0].dates, countOutdated(root)], [ended.replace('Nov', 'Oct'), older + 1], 'a month they put right reaches it too');
+    await takeBack(id, root);
+    assert.deepEqual([file('cv.md'), JSON.parse(file(files[2])).experience[0].dates, (await asked())?.id], [before[1], dates, id]);
+    files.forEach((name, i) => writeFileSync(path.join(root, name), before[i]));
+    saveKit(written, { cv }, root);
   });
 
   await t.test('a skill they have never written down is added, or never claimed', async () => {

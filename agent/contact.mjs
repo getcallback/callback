@@ -1,6 +1,7 @@
 /** The user's own contact details: in their history, on the CV they approved, and on every CV not sent yet. */
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { parseExperienceStart } from '../engine/cv-experience-order.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { loadApplications } from './applications.mjs';
 import { buildCv, draftFiles, publishCv } from './cv.mjs';
@@ -38,15 +39,19 @@ export function onCv(cv, field, value) {
   return { ...cv, candidate };
 }
 
-/** A CV with their details as they are on the approved one, and what they told me about working where the job of this `study` is. */
+/** By when it began too: someone can come back to the same job. */
+const sameJob = (a, b) => a.company === b.company && a.role === b.role && JSON.stringify(parseExperienceStart(a.dates)) === JSON.stringify(parseExperienceStart(b.dates));
+
+/** A CV with their details and the dates of their jobs as they are on the approved one, and what they told me about working where the job of this `study` is. */
 export function withDetails(cv, approved, study, root) {
   const kept = Object.fromEntries(Object.entries(cv.candidate).filter(([field]) => !SHOWN.includes(field)));
   const details = Object.fromEntries(FIELDS.filter((field) => approved.candidate[field] !== undefined).map((field) => [field, approved.candidate[field]]));
   const { line: permit } = permitWords(study?.where, readProfile(root).location);
-  return { ...cv, candidate: { ...kept, ...details, ...(permit && { permit }) } };
+  const experience = cv.experience?.map((job) => ({ ...job, dates: approved.experience.find((one) => sameJob(one, job))?.dates ?? job.dates }));
+  return { ...cv, candidate: { ...kept, ...details, ...(permit && { permit }) }, experience };
 }
 
-const contactOf = (candidate) => JSON.stringify(SHOWN.map((field) => candidate[field] || null));
+const detailsOf = ({ candidate, experience }) => JSON.stringify([SHOWN.map((field) => candidate[field] || null), experience?.map(({ dates }) => dates)]);
 
 /** Every CV that still shows older details. One already sent stays as the employer has it. */
 function outdated(root) {
@@ -59,7 +64,7 @@ function outdated(root) {
     const { cv: made, evaluation } = loadKit(entry.n, root) ?? {};
     const cv = made?.json && readJson(file(made.json));
     const now = cv && withDetails(cv, approved, evaluation, root);
-    if (!cv || contactOf(cv.candidate) === contactOf(now.candidate)) return [];
+    if (!cv || detailsOf(cv) === detailsOf(now)) return [];
     return [{ files: { json: file(made.json), html: file(made.html), pdf: file(made.pdf) }, cv: now, n: entry.n, said: cv.candidate.permit, name: `Your CV for ${entry.company}`, most: pagesFor(made) }];
   })];
 }

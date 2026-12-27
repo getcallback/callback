@@ -1,4 +1,6 @@
 /** cv.md taken apart: its sections, and the jobs under Experience. */
+import { parseExperienceStart } from '../engine/cv-experience-order.mjs';
+import { localToday } from '../engine/lib/local-today.mjs';
 import { orderOf } from '../web/src/lib/cv-page/paper.mjs';
 
 /** "Feb 2023 - Present", with what they add after it, or only how long it was, as someone new says it: "2 months". */
@@ -8,6 +10,15 @@ export const LISTED = /^(?:[-*•]|\d{1,2}[.)])\s+/;
 export const isDates = (line) => DATES.test(line);
 /** Whether these dates have no end: "Mar 2021 - Present", "Jan'22 – till date", "Since 2021" and "2021 -". */
 export const goesOn = (dates) => /\b(?:now|present|current|today|ongoing|heute|(?:till|to) date)\W*$|\d\s*[-–—]\s*$|^\W*since\b/i.test(dates ?? '');
+/** Dates that go on, with the month they ended in, written the way they begin: "Mar 2021 - Oct 2026". Null when these words name no month, one still to come, or one before the job began. */
+export function endedIn(dates, said, today = localToday()) {
+  const end = /^(?:\d{1,2}(?:st|nd|rd|th)? )?(?:\p{L}{3,9}\.?,? |\d{1,2}[/.-])\d{4}$/u.test(said) ? parseExperienceStart(said) : null;
+  const [, began, dash = '-'] = dates.replace(/^\W*since\s+/i, '').match(/^(.*\d)\s*(?:([-–—])|to\b|till\b)?\D*$/i) ?? [];
+  const start = parseExperienceStart(dates);
+  const months = ({ year, month }) => year * 12 + (month ?? 1);
+  if (!end?.month || !began || months(end) > months(parseExperienceStart(today)) || (start && months(end) < months(start))) return null;
+  return `${began} ${dash} ${new Date(Date.UTC(end.year, end.month - 1)).toLocaleDateString('en-US', { month: /\p{L}{4,}/u.test(began) ? 'long' : 'short', year: 'numeric', timeZone: 'UTC' })}`;
+}
 export const plain = (words) => words.replace(/\*\*|`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\\([*_`#[\]()~|+.!-])/g, '$1').trim();
 
 export const partsOf = (cv) => Object.fromEntries(cv.split(/^## /m).slice(1).map((part) => [part.split('\n')[0].trim(), part.split('\n').slice(1).map((line) => line.trim()).filter(Boolean)]));
@@ -27,14 +38,14 @@ export function jobsOf(cv) {
   return experience;
 }
 
-/** cv.md with these dates under one job, in the place `jobsOf` reads them from. `off` takes them away again. */
-export function datedJob(cv, { company, role }, dates, { off = false } = {}) {
+/** cv.md with these dates under one job, in the place `jobsOf` reads them from. `was`: the ones they replace. Empty dates take those away. */
+export function datedJob(cv, { company, role }, dates, was = '') {
   let at = null;
   return cv.split('\n').flatMap((line) => {
     if (line.startsWith('#')) at = line.startsWith('### ') && plain(line.slice(4).split(/ (?:--|\u2014) /)[0]) === company ? 'job' : null;
     else if (at === 'job' && line.startsWith('**')) at = plain(line) === role ? 'role' : null;
-    else if (at === 'role' && off && plain(line) === dates) return [];
-    return at === 'role' && !off && plain(line) === role ? [line, dates] : [line];
+    else if (at === 'role' && was && plain(line) === was) return dates ? [dates] : [];
+    return at === 'role' && !was && plain(line) === role ? [line, dates] : [line];
   }).join('\n');
 }
 

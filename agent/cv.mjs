@@ -18,7 +18,7 @@ import { sectionOrder, withDates } from './grow.mjs';
 import { candidateOwnWords, voiceIssues, voiceTellMessage } from '../engine/cv-voice.mjs';
 import { CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, isForeign, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unknownNumber, unlinked } from './grounding.mjs';
 import { pagePicture } from './page-picture.mjs';
-import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, neverSay, pagesOf, privatePay, profileSections, readProfile } from './person.mjs';
+import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, mayHaveLeft, neverSay, pagesOf, privatePay, profileSections, readProfile } from './person.mjs';
 import { knownOf, theirWords, toldElsewhere } from './told.mjs';
 import { trackOf } from './rounds.mjs';
 import { list, shape } from './schema.mjs';
@@ -592,7 +592,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
     await ask({
       task: 'write', schema: cvSchema(approved, asks.map(({ need }) => need), wish, changesWork(approved, job.title)), retries: TRIES - 1,
       system: [readFileSync(path.join(HERE, 'prompts', 'write-cv.md'), 'utf8'), `<design_rules>\n${designRules()}\n</design_rules>`,
-        `<their_rules>\n${hidePrivatePay(`${houseRules()}\n\n${profileSections(['Claims To Keep Out', 'Your Adaptive Framing'])}`)}${neverSay()}\n</their_rules>`,
+        `<their_rules>\n${mayHaveLeft()}${hidePrivatePay(`${houseRules()}\n\n${profileSections(['Claims To Keep Out', 'Your Adaptive Framing'])}`)}${neverSay()}\n</their_rules>`,
         `<their_history>\n${known}\n</their_history>`, `<approved_cv>\n${JSON.stringify(approved)}\n</approved_cv>`].join('\n\n'),
       // The long material first, and what to do with it last.
       prompt: `<post>\n${post}\n</post>\n\n<evaluation>\n${JSON.stringify({ cv_plan, needs, keywords, level_plan })}\n</evaluation>${now ? `\n\n<cv_now>\n${JSON.stringify(now)}\n</cv_now>` : ''}\n\nWrite the CV for ${job.title} at ${job.company}.\n\n${pages > 1 ? `${TWO_PAGES}\n\nThe two pages have` : 'The page has'} room for ${room} printed lines of bullets, projects, skill rows, awards and certificates together. A bullet or a project of up to 130 characters is one line and a longer one is two. Every other row is one. Add them up row by row in your thinking before you answer: over ${room} the page runs over and is sent back, and under ${Math.round(room * 0.85)} it has room that strong proof for this job should fill, when their history has any left. A bullet over ${THIRD_LINE} characters prints on three lines and is sent back, so write ${BULLET} or fewer.${!wish ? '' : byThem ? `\n\nThe engineer asked for this change: ${wish}${now ? '\nStart from <cv_now>, which holds their own edits. Change only what they asked for.' : ''}` : `\n\n${wish}\nThe engineer has seen none of this, so \`left_out\` and \`not_done\` never say that they asked for it.${now ? '\nStart from <cv_now>. Change only what a doubt is about, and keep the first bullet of each job first unless a doubt names it.' : ''}`}`,

@@ -22,7 +22,7 @@ An interviewer can ask about any line, so each is compared with their history be
 
 ## Choose for this job
 
-- Work at their current employer comes first and gets the most room.
+- Work at the employer they are with now, or were with last, comes first and gets the most room.
 - Order the bullets by how close the work is to what this job needs most, and only then by how big the result is. The reader looks for their own problem first: a backend job opens with the backend this person built, also when a system of another kind has the larger number. Give the first bullet everything measured about that work in one place: how good, against what, and what changed for the people using it. Between two that are equally close, the one with a result goes first.
 - A tool, a method or a kind of system that the post asks for by name keeps its name in the line that proves it, with its number, and that line stands among the first four. "Built 9 Kafka consumers" shortened to "built 9 consumers" loses the word the reader and their search look for. Weigh how much the job needs a thing by how strong the proof of it is: an important need with thin proof is a gap, and belongs in `asks` without a line, not in the opening.
 - Spend the room on proof this job would ask about. One full bullet about a system beats two thin ones, and a named result beats a list of tools.

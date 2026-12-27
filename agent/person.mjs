@@ -42,8 +42,10 @@ export function profileSections(titles, root = getCallbackRoot()) {
 /** No notice stands between them and a new job. Most who say so have left the last one, whatever their CV still says. */
 export const noNotice = ({ cover_letter: letter } = readProfile()) => letter?.notice_period_days === 0;
 
+/** For whoever writes for them, while their CV may still say that they work where they have left. */
+export const mayHaveLeft = (root) => (noNotice(readProfile(root)) && readProfile(root).cover_letter.left_company !== false ? 'They may have left their last job already: never write that they work there now, or that they are leaving it. Whether they are out of work is theirs to bring up.\n' : '');
 /** Why they are looking, for a writer to understand and not to quote. */
-export const whyLooking = (root) => `<why_they_are_looking>\nBackground about them. Any line in here is a note, not wording to use.\n${noNotice(readProfile(root)) ? 'They may have left their last job already: never write that they work there now, or that they are leaving it. Whether they are out of work is theirs to bring up.\n' : ''}${profileSections(['Your Exit Narrative'], root)}\n</why_they_are_looking>`;
+export const whyLooking = (root) => `<why_they_are_looking>\nBackground about them. Any line in here is a note, not wording to use.\n${mayHaveLeft(root)}${profileSections(['Your Exit Narrative'], root)}\n</why_they_are_looking>`;
 
 /** What they told me about a line of their CV, in one sentence with it. Apart, a CV that says both is refused: no single line of their history does. */
 export const withMore = (line, words) => (line ? `${line.replace(/\s+/g, ' ').replace(/^[\s•*-]+|[\s.;:,]+$/g, '')}: ${words.replace(/\s+/g, ' ')}` : words);

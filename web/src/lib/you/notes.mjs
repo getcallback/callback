@@ -40,21 +40,24 @@ export const KEYS = [...Object.keys(FIELDS), "happy", "rules"];
 
 const DAYS = { d: 1, w: 7, m: 30, y: 365 };
 /** They have no job to leave, whatever length stands beside it: "laid off two months ago". */
-const NO_JOB = /\b(?:laid off|let go|redundan(?:t|cy)|unemployed|between (?:jobs|roles)|out of work|(?:not|no longer|stopped) (?:currently )?(?:working|employed)|no (?:current )?(?:job|employer)|not have a job|(?:already|have) left|I (?:just )?left|(?:left|quit|lost) my (?:last )?job|last day was|(?:job|contract) (?:has )?ended)\b/i;
+const NO_JOB = /\b(?:laid off|let go|redundan(?:t|cy)|unemployed|between (?:jobs|roles)|out of work|(?:not|no longer|stopped) (?:currently )?(?:working|employed)|no (?:current )?(?:job|employer)|not have a job|(?:already|have) left|I (?:just )?left|(?:left|quit|lost) my (?:last )?job|last day was|(?:job|contract) (?:has )?ended|(?:was|were|got|been) (?:just )?(?:fired|sacked|dismissed|terminated))\b/i;
 /** It has still to happen: "I will be laid off in March", "once I have left". */
 const NOT_YET = /\b(?:will|going to|about to|being|getting|once|when|after|until|if)\b/i;
+/** They are told to go, and still work there: "my last day is 15 January", "my notice runs until March". */
+const STILL_THERE = /^(?!.*\b(?:was|ended|ran|today|no|without)\b).*(?:\blast (?:working )?day\b|\bnotice\b.*(?:\b(?:runs?|running|ends?|lasts?|until|till)\b|\d)|\b(?:serving|working|on) (?:out )?(?:my |the )?notice\b)/i;
 /** Each thing they say, by itself: "I was laid off in May" and "from August". */
 const partsOf = (/** @type {string} */ said) => said.split(/(?:[.,;]\s*|\s+)(?:and|but|so)\s+|[.,;]\s+/i);
 const saysLeft = (/** @type {string} */ part) => NO_JOB.test(part) && !NOT_YET.test(part);
+const stillThere = (/** @type {string} */ said) => partsOf(said).some((part) => STILL_THERE.test(part));
 /** Do they say that they have no job to leave? @param {string} said */
-export const hasLeft = (said) => partsOf(said).some(saysLeft);
+export const hasLeft = (said) => partsOf(said).some(saysLeft) && !stillThere(said);
 const AT_ONCE = /\b(?:now|immediate(?:ly)?|at once|(?:right|straight) away|any ?time|no notice)\b|^(?:none|nil|no)\b\W*$/i;
 const COUNT = "\\d+(?:[.,]\\d+)?|half an?|an?";
 const LENGTH = new RegExp(`\\b(?:(?:${COUNT})\\s*(?:-|–|to|or)\\s*)?(${COUNT})(\\s+and\\s+a\\s+half)?[\\s-]*(d(?:ays?)?|w(?:eeks?)?|m(?:onths?)?|y(?:ears?)?)\\b`, "i");
 /** Their notice in days, from their own words: the first length they name, and the longer end of a range. 0 when they can start at once or have no job to leave, null when they name none. @param {string} said */
 export function noticeDays(said) {
   if (hasLeft(said)) return 0;
-  const words = inDigits(said);
+  const words = inDigits(said).replace(new RegExp(`${LENGTH.source}\\s+ago\\b`, "gi"), ""); // "2 weeks ago" is no notice
   const [, count, half, unit] = words.match(LENGTH) ?? [];
   if (!unit && AT_ONCE.test(said)) return 0;
   const many = /^half/i.test(count ?? "") ? 0.5 : /^an?$/i.test(count ?? "") ? 1 : Number((count ?? words.match(/(?<![-\d.])\d+/)?.[0])?.replace(",", "."));
@@ -71,13 +74,18 @@ const A_TIME = /\b20\d\d\b|\b(?:spring|summer|autumn|fall|winter)\b|\b(?:after|o
  * It goes on forms, so how or when they left the last job is no part of it. @param {string} said @returns {number | string | null}
  */
 export function startWhen(said) {
-  if (!hasLeft(said)) return A_DATE.test(said) ? said.trim() : noticeDays(said) ?? (A_TIME.test(said) ? said.trim() : null);
-  return partsOf(said).find((part) => !saysLeft(part) && !/\b(?:ago|since)\b/i.test(part) && (A_DATE.test(part) || LENGTH.test(part) || A_TIME.test(part)))?.trim() ?? 0;
+  const parts = partsOf(said), others = parts.filter((part) => !saysLeft(part));
+  if (!hasLeft(said)) {
+    const words = (others.length < parts.length ? others.join(", ") : said).replace(new RegExp(`^.*${NO_JOB.source}\\s*`, "i"), "").trim();
+    return A_DATE.test(words) ? words : noticeDays(said) ?? (A_TIME.test(words) ? words : null);
+  }
+  return others.find((part) => !/\b(?:ago|since|was|ended|ran)\b/i.test(part) && (A_DATE.test(part) || LENGTH.test(part) || A_TIME.test(part)))?.trim() ?? 0;
 }
-/** The two fields that is kept in. With a day they named, a notice of 0 says that they have no job to leave. @param {number | string} said @param {unknown} [before] the notice kept so far */
+/** The fields that is kept in. With a day they named, a notice of 0 says that they have no job to leave. `left_company` is true until I know which one they left. @param {number | string} said @param {unknown} [before] the notice kept so far */
 export function startFields(said, before) {
   const when = startWhen(String(said));
-  return typeof when === "number" ? { notice_period_days: when, start_from: "" } : { notice_period_days: before === 0 || hasLeft(String(said)) ? 0 : "", start_from: when ?? "" };
+  const left = hasLeft(String(said));
+  return { ...(typeof when === "number" ? { notice_period_days: when, start_from: "" } : { notice_period_days: (before === 0 && !stillThere(String(said))) || left ? 0 : "", start_from: when ?? "" }), ...(left && { left_company: true }) };
 }
 /** The years someone means by "5.5 yrs", "five" or "6+", or null. @param {string} said */
 export function yearsOf(said) {

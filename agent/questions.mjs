@@ -13,6 +13,7 @@ import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs'
 import { changeNote, readNotes, setField, setLine, startFields, startWhen } from '../web/src/lib/you/notes.mjs';
 import { changeSearch, readSearch } from '../web/src/lib/you/search.mjs';
 import { inTheirWords, isDay, NO_REASON_YET, RIGHTS, tidyLink } from '../web/src/lib/you/start.mjs';
+import { newestFirst } from '../engine/cv-experience-order.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { knownSkillsText } from '../engine/upskill.mjs';
 import { FIRST, loadApplications, openOffers } from './applications.mjs';
@@ -20,7 +21,7 @@ import { avoidCompany, loadCompanies, loadNameBook, stopAvoiding } from './compa
 import { lastDay } from '../web/src/lib/interviews/words.mjs';
 import { addEmployers, moreEmployers } from './employers.mjs';
 import { run } from './evaluate.mjs';
-import { datedJob, isDates } from './cv-text.mjs';
+import { datedJob, endedIn, goesOn, isDates, jobsOf } from './cv-text.mjs';
 import { countGaps, thinLines, TOPICS, withDates } from './grow.mjs';
 import { reasonsToPass } from './corrections.mjs';
 import { flat } from './grounding.mjs';
@@ -28,8 +29,8 @@ import { habitsFound, limitsFound, passPatterns, plain as plainRule, teach } fro
 import { asOneStep, allKits, isUnsaved, loadKit, readJson, readText, sameQuestion, saveKit, scamFrom, takes, writeWhole } from './kits.mjs';
 import { reasonsFor, stageReached } from './outcome.mjs';
 import { install, lastLook, schedule, uninstall } from './morning.mjs';
-import { backToSent, firstName, waitingAsks } from './network.mjs';
-import { noNotice, readProfile, voice, withMore } from './person.mjs';
+import { backToSent, firstName, oneOf, waitingAsks } from './network.mjs';
+import { isBreak, noNotice, readProfile, voice, withMore } from './person.mjs';
 import { markScam, setInterview } from './reply.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { saveSettle, settling, signedFor } from './settle.mjs';
@@ -282,7 +283,37 @@ const KINDS = {
       setDates(root, job, dates);
       return { dates };
     },
-    back: (job, { dates }, root) => setDates(root, job, dates, { off: true }),
+    back: (job, { dates }, root) => setDates(root, job, '', dates),
+  },
+  /** They have left, and their CV says that they still work there. Until I know the month, every new CV says so too, so this cannot wait. */
+  left: {
+    weight: 93,
+    from({ root }) {
+      const profile = readProfile(root);
+      const left = noNotice(profile) && profile.cover_letter.left_company;
+      if (!left) return [];
+      const jobs = newestFirst(readJson(path.join(root, 'data', 'cv-approved.json'))?.experience ?? [], ({ dates }) => dates).filter((one) => !isBreak(one));
+      const job = left === true ? jobs[0] : jobs.find(({ company, dates }) => oneOf([left])(company) && goesOn(dates));
+      const own = job && goesOn(job.dates) && jobsOf(readText(path.join(root, 'cv.md'))).find(({ company, role, dates }) => company === job.company && role === job.role && goesOn(dates));
+      return own ? [{
+        id: `left:${slug(`${own.role} ${own.company}`)}`, now: true, by: null, company: own.company, href: '/you', what: `Your CV says that you still work at ${own.company}. What was your last month there?`,
+        why: 'You told me that you have left, and employers check these dates.', choices: [{ value: 'left', say: 'Skip the month' }, { value: 'still', say: 'I still work there' }], words: { label: 'The month, such as October 2026', type: 'text' },
+        otherwise: 'The dates on your CV go on saying that you work there.', done: { still: 'Your CV stays as it is.', left: 'The dates on your CV go on saying that you work there. You can still give me the month under You.', other: 'It is on your CV now, and on every new one. The ones you have not sent are printed again.' }, to: { company: own.company, role: own.role, was: own.dates },
+      }] : [];
+    },
+    async keep({ was, ...job }, { value }, root) {
+      const { left_company = '' } = readProfile(root).cover_letter ?? {};
+      const month = !/^(?:left|still)$/.test(value);
+      const dates = month ? endedIn(was, value) : null;
+      if (month && !dates) throw new Error('Write the month and the year, such as October 2026. It cannot be before you began there, or still to come.');
+      setProfile(root, 'cover_letter', { left_company: value !== 'still' && job.company });
+      if (dates) await setEnd(root, job, dates, was);
+      return { dates, left_company };
+    },
+    async back({ was, ...job }, { dates, left_company }, root) {
+      setProfile(root, 'cover_letter', { left_company });
+      if (dates) await setEnd(root, job, was, dates);
+    },
   },
   /** Most forms ask for it, and I leave it out of what a form asks them, because I fill it in from what I know. */
   linkedin: {
@@ -854,9 +885,10 @@ const changeTitles = async (root, edit) => (await import('./watching.mjs')).chan
 function keepNotice(root, same, said) {
   const when = same === NOTICE ? startWhen(said) : null;
   if (when === null) return {};
-  const { notice_period_days = '', start_from = '' } = readProfile(root).cover_letter ?? {};
-  setProfile(root, 'cover_letter', startFields(said, notice_period_days));
-  return { before: { notice_period_days, start_from } };
+  const { notice_period_days = '', start_from = '', left_company = '' } = readProfile(root).cover_letter ?? {};
+  // The button gives a form "None", and only here does it say why.
+  setProfile(root, 'cover_letter', startFields(said === 'None' ? 'I have already left' : said, notice_period_days));
+  return { before: { notice_period_days, start_from, left_company } };
 }
 /** In the profile, in their history and on every CV that has not gone out, as the You page changes it. */
 async function setLinkedIn(root, link) {
@@ -873,12 +905,16 @@ async function printAgain(root) {
   const { countOutdated } = await import('./contact.mjs');
   if (countOutdated(root)) addWork({ kind: 'contact', subject: 'cvs' }, root);
 }
-/** In their history and on the CV that every other one starts from. */
-function setDates(root, job, dates, { off = false } = {}) {
+/** In their history and on the CV that every other one starts from. `was`: the dates they replace. */
+function setDates(root, job, dates, was = '') {
   const [cv, approved] = [path.join(root, 'cv.md'), path.join(root, 'data', 'cv-approved.json')];
-  writeWhole(cv, datedJob(readText(cv), job, dates, { off }));
+  writeWhole(cv, datedJob(readText(cv), job, dates, was));
   const json = readJson(approved);
-  writeWhole(approved, JSON.stringify({ ...json, experience: json.experience.map((other) => (other.company === job.company && other.role === job.role ? { ...other, dates: off ? '' : dates } : other)) }, null, 1));
+  writeWhole(approved, JSON.stringify({ ...json, experience: json.experience.map((other) => (other.company === job.company && other.role === job.role && ((other.dates ?? '') === was || (goesOn(was) && goesOn(other.dates))) ? { ...other, dates } : other)) }, null, 1));
+}
+async function setEnd(root, job, dates, was) {
+  setDates(root, job, dates, was);
+  await printAgain(root);
 }
 function setClient(name, client, root) {
   const file = path.join(root, 'data', 'companies.json');
