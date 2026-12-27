@@ -4,7 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import "../helpers/web-ts-alias-loader.mjs";
+
+process.chdir(fileURLToPath(new URL("../..", import.meta.url))); // the app finds the agent from the folder it runs in
 
 test("an old Claude Code is not asked for its version while it is updated", { skip: process.platform === "win32" && "a script cannot stand in for a program there" }, async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "callback-update-"));
