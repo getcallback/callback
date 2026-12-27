@@ -763,11 +763,14 @@ const BARE_US_LABELS = new Set(['united states', 'united states of america', 'us
 // "Remote - US", "Remote-US", "Remote (US)", "US; Remote": the same label with the
 // word remote in it, so it says on its own that the role is remote.
 const REMOTE_LABEL_WORDS = /(?<![\p{L}\p{N}])(?:(?:fully|100%)[\s-]+)?remote(?:ly)?(?![\p{L}\p{N}])/gu;
-const withoutRemoteWords = (lower) => lower.replace(REMOTE_LABEL_WORDS, ' ').replace(/[()[\],;:|/·–—-]+/g, ' ').replace(/\s+/g, ' ').trim();
+const withoutRemoteWords = (lower) => lower.replace(REMOTE_LABEL_WORDS, ' ').replace(/\b(?:only|in|within|the|based)\b/g, ' ').replace(/[()[\],;:|/·–—-]+/g, ' ').replace(/\s+/g, ' ').trim();
 const isRemoteUsLabel = (lower) => lower.search(REMOTE_LABEL_WORDS) >= 0 && BARE_US_LABELS.has(withoutRemoteWords(lower));
 
 // Cities that boards write without a state, as the whole label. A city of the same name elsewhere is much smaller, or is written with its country.
 const US_CITY_LABELS = new Set(['san francisco', 'san francisco bay area', 'sf bay area', 'bay area', 'los angeles', 'seattle', 'chicago', 'boston', 'austin', 'denver', 'atlanta', 'miami', 'dallas', 'houston', 'philadelphia', 'san diego', 'palo alto', 'mountain view', 'menlo park', 'nyc', 'new york city', 'washington dc']);
+
+// "Los Angeles, USA": a place in the country, and not only "Remote, USA".
+const CITY_IN_US = /^(?!.*\bremote)[\p{L}\p{M}.' ]+,\s*(?:usa|us|u\.s\.a?\.?)$/u;
 
 const WORLDWIDE_KEYWORD = /^(?:worldwide|global)$/;
 const GENERIC_REMOTE_ALLOW = new Set(['remote', 'remote work', 'work from home', 'anywhere', 'distributed', ...locationNameVariants('remote')]);
@@ -852,7 +855,8 @@ export function buildLocationFilter(locationFilter) {
   // Not for the US: its state codes are also countries, and the rules for them are above.
   const wholeCountry = homeCountryCodes(alwaysAllowKeywords.filter(isCountryKeyword));
   wholeCountry.delete('US');
-  const outsideHome = (original, hint) => namesPlaceOutsideHome(hint ? `${original}; ${withUsStateComma(hint)}` : original, homeCountries, segment => US_STATE_NAME_MATCHERS.some(m => m(segment)));
+  const namesUsState = (segment) => US_STATE_NAME_MATCHERS.some(m => m(segment));
+  const outsideHome = (original, hint) => namesPlaceOutsideHome(hint ? `${original}; ${withUsStateComma(hint)}` : original, homeCountries, namesUsState);
   const block = compileLocationKeywordList(locationFilter.block);
   const blockHard = compileLocationKeywordList(locationFilter.block_hard);
   // Opt-in: fail closed when there is nothing to judge on. Only meaningful when
@@ -903,9 +907,9 @@ export function buildLocationFilter(locationFilter) {
     const mayBeRemote = ['', 'remote'].includes(offerWorkMode(offer));
     if (usHome && BARE_US_LABELS.has(lower) && (remoteHome.size ? mayBeRemote : offerWorkMode(offer) === 'remote')) return true;
     if (usHome && isRemoteUsLabel(lower) && mayBeRemote) return true;
-    if (usExpansion && US_CITY_LABELS.has(withoutRemoteWords(lower))) return true;
-    if (namesHome(original, wholeCountry)) return true;
-    if (remoteHome.size && mayBeRemote && isRemoteAtHome(original, remoteHome) && !namesPlaceOutsideHome(withUsStateComma(hint), remoteHome)) return true;
+    if (usExpansion && (US_CITY_LABELS.has(withoutRemoteWords(lower)) || CITY_IN_US.test(lower))) return true;
+    if (namesHome(original, wholeCountry, namesUsState)) return true;
+    if (remoteHome.size && mayBeRemote && isRemoteAtHome(original, remoteHome) && !namesPlaceOutsideHome(withUsStateComma(hint), remoteHome, namesUsState)) return true;
     if (!strict && countryOnlyAllow && WORLDWIDE_LOCATION_LABELS.has(lower)) return true;
     // Last resort only. Deliberately placed AFTER `block` so a remote title can
     // never rescue a blocked location — "Program Manager - Remote" in Bengaluru
