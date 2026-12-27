@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
+import { canonicalCountryName, homeCountryCodes } from '../engine/providers/_country.mjs';
 import { moneyIn, readPay } from '../web/src/lib/money.mjs';
 import { hidePay } from './grounding.mjs';
 import { readJson, readText } from './kits.mjs';
@@ -14,6 +15,8 @@ export function wherePerson(root) {
   const { country, city } = readProfile(root).location ?? {};
   return { country: String(country ?? '').trim(), cities: String(city ?? '').split(/\s*(?:[,;/]|\band\b|\bor\b)\s*/i).filter(Boolean) };
 }
+/** The codes the engine reads places with, for a country as they wrote it. Empty when it is none I know. */
+export const codesOf = (country) => homeCountryCodes([canonicalCountryName(country.replace(/^the /i, ''))]);
 /** Their years of work, null when they have not said, and how many of them were a doctorate: null without one. */
 export function experienceOf({ candidate } = readProfile()) {
   const years = Number.parseFloat(candidate?.years_of_experience);
@@ -36,8 +39,13 @@ export function profileSections(titles, root = getCallbackRoot()) {
   return text.split(/^(?=## )/m).filter((part) => titles.includes(part.match(/^## (.+)/)?.[1].trim())).join('\n');
 }
 
+/** No notice stands between them and a new job. Most who say so have left the last one, whatever their CV still says. */
+export const noNotice = ({ cover_letter: letter } = readProfile()) => letter?.notice_period_days === 0;
+
+/** For whoever writes for them, while their CV may still say that they work where they have left. */
+export const mayHaveLeft = (root) => (noNotice(readProfile(root)) && readProfile(root).cover_letter.left_company !== false ? 'They may have left their last job already: never write that they work there now, or that they are leaving it. Whether they are out of work is theirs to bring up.\n' : '');
 /** Why they are looking, for a writer to understand and not to quote. */
-export const whyLooking = (root) => `<why_they_are_looking>\nBackground about them. Any line in here is a note, not wording to use.\n${profileSections(['Your Exit Narrative'], root)}\n</why_they_are_looking>`;
+export const whyLooking = (root) => `<why_they_are_looking>\nBackground about them. Any line in here is a note, not wording to use.\n${mayHaveLeft(root)}${profileSections(['Your Exit Narrative'], root)}\n</why_they_are_looking>`;
 
 /** What they told me about a line of their CV, in one sentence with it. Apart, a CV that says both is refused: no single line of their history does. */
 export const withMore = (line, words) => (line ? `${line.replace(/\s+/g, ' ').replace(/^[\s•*-]+|[\s.;:,]+$/g, '')}: ${words.replace(/\s+/g, ' ')}` : words);
@@ -52,10 +60,11 @@ export const houseRules = (root = getCallbackRoot()) => readText(path.join(root,
 // shortcut: when the example changes, the sha256 of the one before goes in this list, or everyone's old copy counts as their own voice.
 const OLD_EXAMPLES = ['730779a1caaf574daed077ad3c8dbab45776c339ed7ec12bad1f197859c4fe9c'];
 const isExample = (text) => text === readText(fileURLToPath(new URL('../templates/voice-dna.template.md', import.meta.url))) || OLD_EXAMPLES.includes(createHash('sha256').update(text).digest('hex'));
+/** What stands in their own file about how they write, or "" while that is still the example. */
+export const ownVoice = (root = getCallbackRoot()) => { const own = readText(path.join(root, 'voice-dna.md')); return isExample(own) ? '' : own; };
 /** How they write: their own notes, then the habits they said yes to, which learn.mjs keeps under Output Preferences. */
 export function voice(root = getCallbackRoot()) {
-  const own = readText(path.join(root, 'voice-dna.md'));
-  return [isExample(own) ? '' : own, ...houseRules(root).replace(/^\(none yet.*/gm, '').split(/^(?=## )/m).filter((part) => /^## Output Preferences\s+\S/.test(part))].join('\n\n').trim()
+  return [ownVoice(root), ...houseRules(root).replace(/^\(none yet.*/gm, '').split(/^(?=## )/m).filter((part) => /^## Output Preferences\s+\S/.test(part))].join('\n\n').trim()
     || 'They have not shown how they write yet. Write plainly, and put on no style.';
 }
 export const forbiddenPhrases = (root = getCallbackRoot()) => JSON.parse(readText(path.join(root, 'config', 'cv-facts.json')) || '{}').forbidden_phrases ?? [];
@@ -124,4 +133,10 @@ export const mostToAsk = (post, goal) => { const top = (post?.low && !post.open 
 export const hidePrivatePay = (text, root = getCallbackRoot()) => hidePay(text, privatePay(root));
 
 /** When they can start, as Claude is told it. 0 days: they have no job to leave, or can leave it at once, and where they need a permit first that is all it means. */
-export const noticeWords = ({ cover_letter: letter, location } = readProfile()) => (letter?.start_from ? `They can start from then, in their own words: "${letter.start_from}". They named no notice period.` : letter?.notice_period_days === 0 ? (location?.needs_visa_in?.length ? `They have no notice to serve. For a job in ${location.needs_visa_in.join(' or ')} say only that: a permit comes first there, so never write that they can start at once or right away.` : 'They have no notice to serve and can start at once.') : `Notice period: ${letter?.notice_period_days ? `${letter.notice_period_days} days` : 'not given'}.`);
+export function noticeWords({ cover_letter: letter, location } = readProfile()) {
+  const [days, from] = [letter?.notice_period_days, letter?.start_from];
+  if (from) return `They can start from then, in their own words: "${from}". ${days === 0 ? 'They have no notice to serve.' : 'They named no notice period.'}`;
+  if (days !== 0) return `Notice period: ${days ? `${days} days` : 'not given'}.`;
+  const permit = location?.needs_visa_in?.join(' or ');
+  return `They have no notice to serve${permit ? `. For a job in ${permit} say only that: a permit comes first there, so never write that they can start at once or right away.` : ' and can start at once.'}`;
+}

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, oneEach, oraclePost, readPost, saysClosed, waitingJobs, worthAnotherTry, sortTitles, openPost } from '../../agent/read-jobs.mjs';
+import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, oneEach, oraclePost, readPost, saysClosed, waitingJobs, worthAnotherTry, sortTitles, openPost, placesAbroad, readerPrompt } from '../../agent/read-jobs.mjs';
 import { fitScore, fitWords, mostAgainst, scoreChange } from '../../agent/score.mjs';
 import { closingWords, pastClosing } from '../../agent/trust.mjs';
 
@@ -117,6 +117,35 @@ test('the first pick hears their hard rules, so no place goes to a job the next 
   writeFileSync(path.join(root, 'data', 'applications.md'), '| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-12-01 | Mock Metals | Data Engineer | 3.2/5 | Interview | | | | |\n');
   await bestToRead({ waiting }, 1, { ask: async ({ prompt }) => { asked = prompt; return { best: [2] }; } });
   assert.match(asked, /<what_happened_before>\n## What happened with jobs before\n[\s\S]*\n- Data Engineer: it led to an interview\n<\/what_happened_before>\n\nReturn/);
+});
+
+test('a place they picked abroad is named to who sorts the titles and who reads the posts, and nobody else hears of one', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-abroad-'));
+  const before = process.env.CALLBACK_ROOT;
+  process.env.CALLBACK_ROOT = root;
+  t.after(() => { if (before === undefined) delete process.env.CALLBACK_ROOT; else process.env.CALLBACK_ROOT = before; rmSync(root, { recursive: true, force: true }); });
+  mkdirSync(path.join(root, 'config'));
+  const lives = (location) => writeFileSync(path.join(root, 'config', 'profile.yml'), JSON.stringify({ candidate: { location: 'Lagos, or Austin, TX' }, location })); // JSON is YAML
+  const job = { id: 'a', company: 'Mock Metals', title: 'ML Engineer', place: 'Berlin' };
+  const told = async () => {
+    const heard = [];
+    await sortTitles([job], 'notes', { ask: async ({ system }) => { heard.push(system); return { drop: [] }; } });
+    await readPost(job, 'A post.', { notes: 'notes', ask: async ({ system }) => { heard.push(system); return read({ fit: fit(4), open_to_them: 'unclear' }); } });
+    return heard;
+  };
+  lives({ country: 'Nigeria', city: 'London and Berlin' });
+  for (const system of await told()) {
+    assert.match(system, /places they picked[^\n]*: London, Berlin\. /);
+    assert.doesNotMatch(system, /\{\w+\}/);
+  }
+  lives({ country: 'Nigeria', city: 'Lagos' });
+  for (const system of await told()) assert.doesNotMatch(system, /places they picked|\{\w+\}/);
+  assert.equal(readerPrompt('Nigeria', ['Berlin']).split('\n').length, readerPrompt('Nigeria').split('\n').length + 1, 'one line more, and every other one as it was');
+
+  const abroad = (location) => { lives(location); return placesAbroad(root); };
+  for (const [country, city] of [['Nigeria', 'Lagos, Hamburg'], ['Nigeria', 'Lagos, Europe'], ['Germany', 'Berlin, Basel'], ['United States', 'Austin, London'], ['United States', 'Austin, Toronto'], ['Canada', 'Toronto, Oslo']]) assert.deepEqual(abroad({ country, city }), city.split(', '), 'a place I do not know, or one that is known best in another country');
+  for (const [country, city] of [['United States', 'Austin'], ['India', 'Pune and Kochi'], ['the Netherlands', 'Amsterdam'], ['', 'Hamburg']]) assert.deepEqual(abroad({ country, city, needs_visa_in: ['United Kingdom'] }), [], country);
+  assert.deepEqual(abroad({}), []);
 });
 
 test('sites that refuse software are never opened by it', async () => {

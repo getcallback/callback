@@ -73,23 +73,26 @@ export function noticeAnswer({ label, type, options = [] }, profile, today) {
   const start = ASKS_START.test(label) && !ANOTHER_START.test(label) && plainly(label);
   if (!start && !asksNotice(label) && !/^\W*notice\W*$/i.test(label)) return null;
   const notice = Number.parseInt(profile?.cover_letter?.notice_period_days, 10);
-  const from = words(profile?.cover_letter?.start_from); // a month, from someone who studies
-  if (!(notice >= 0)) return !from ? { note: "You have not told me your notice period." } : options.length || type !== "text" || /\bin days\W*$/i.test(label) ? { note: `You told me when you can start: ${from}.` } : { value: from };
+  const from = words(profile?.cover_letter?.start_from); // a month, from someone who studies or has left their job
+  if (!from && !(notice >= 0)) return { note: "You have not told me when you can start." };
+  // With both, they have no job to leave, and start on the day they named.
+  if (from && (start || options.length || !(notice >= 0))) return options.length || type !== "text" || /\bin days\W*$/i.test(label) ? { note: `You told me when you can start: ${from}.` } : { value: from };
+  const yours = notice ? `Your notice is ${days(notice)}.` : "You told me that you have no notice to serve.";
   const permitFirst = notice === 0 && profile?.location?.needs_visa_in?.length > 0; // nobody starts now where a permit comes first
   if (options.length) {
     const fits = options.map((option) => [option, daysOf(option)]).filter(([, range]) => range && range[0] <= notice && notice <= range[1]);
     const [option] = fits.find(([, [from, to]]) => from === to) ?? fits[0] ?? [];
-    return option ? { value: option } : { note: `None of their choices fits your notice of ${days(notice)}.` };
+    return option ? { value: option } : { note: `${yours} None of their choices fits.` };
   }
-  if (type === "date") return { suggestion: new Date(Date.parse(today) + notice * 86_400_000).toISOString().slice(0, 10), note: `This is today and your ${days(notice)} of notice.` };
+  if (type === "date") return { suggestion: new Date(Date.parse(today) + notice * 86_400_000).toISOString().slice(0, 10), note: notice ? `This is today and your ${days(notice)} of notice.` : "This is today, because you told me that you have no notice to serve." };
   if (type === "number") {
-    if (start && !/\b(?:days?|weeks?|months?)\b/i.test(label)) return { note: `Your notice is ${days(notice)}. I cannot tell which number they want.` };
+    if (start && !/\b(?:days?|weeks?|months?)\b/i.test(label)) return { note: `${yours} I cannot tell which number they want.` };
     const inUnit = notice / (/\bweeks?\b/i.test(label) ? 7 : /\bmonths?\b/i.test(label) ? 30 : 1);
-    return Number.isInteger(inUnit) ? { value: String(inUnit) } : { note: `Your notice is ${days(notice)}.` };
+    return Number.isInteger(inUnit) ? { value: String(inUnit) } : { note: yours };
   }
   if (start && permitFirst) return { note: "You need a permit before you can start." };
   if (start) return { value: notice ? `After my notice period of ${days(notice)}` : "I can start now" };
-  return { value: /\bin days\W*$/i.test(label) ? String(notice) : notice ? days(notice) : permitFirst ? "None" : "None, I can start now" };
+  return { value: /\bin days\W*$/i.test(label) ? String(notice) : notice ? days(notice) : permitFirst || from ? "None" : "None, I can start now" };
 }
 
 /** They ask for the figure itself: a year's pay. "Does our range work for you?", "Equity expectations", "Expected salary p.m." and "The least you would accept" want another answer. */

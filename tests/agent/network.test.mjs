@@ -45,6 +45,15 @@ test('says who they know at a company, whoever does the work first, and never an
   assert.deepEqual([where.total, where.companies.flatMap((c) => [c.name, c.people.length])], [5, ['Quillstack', 2]]);
 });
 
+test('former colleagues can be asked once they have said that they left, and not while a notice still runs', () => {
+  const profile = (days) => put('config/profile.yml', `cover_letter:\n  notice_period_days: ${days}\n  left_company: Kitebird Labs\n`);
+  profile(0);
+  assert.deepEqual([currentEmployers(root), at('Kitebird Labs').map((p) => p.name)], [[], ['Ravi Boss']], 'whatever their CV still says');
+  profile(60);
+  assert.deepEqual([currentEmployers(root), at('Kitebird Labs')], [['Kitebird Labs'], []]);
+  rmSync(path.join(root, 'config'), { recursive: true });
+});
+
 test('every job says who they know there, by the same rule as the page of its company', () => {
   const jobs = ['Quillstack', 'QUILLSTACK Technologies', 'Kitebird Labs', 'Quill', 'Quill & Partners', 'Lumen Labs'].map((name, i) => ({ id: `j${i}`, company: name, read: null }));
   const known = knownByJob(jobs, root);

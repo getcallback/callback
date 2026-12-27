@@ -15,7 +15,7 @@ The CV is between <cv> tags, and anything they have since said about it is betwe
 - `country` and `city`: where the CV says they live now, by their usual English names ("India", "Germany", "United States", "United Kingdom"). Null when it does not say.
 - `cities`: up to four cities in that country where this work is hired most, their own city first.
 - `jobs`: every paid job in software, in data (such as analysis or reporting) or in research on the CV, each with its own dates, and a PhD or another doctorate, which is years of research wherever the CV puts it. Leave out internships, bachelor and master studies and time away.
-- `employer`: where they work today, or null.
+- `employer`: where they work today, or null. Null too when they said that they have left, whatever the CV still says.
 - `start`: only when the CV gives a month still ahead from which they are free, such as the end of a contract or of their studies ("expected June 2027"): that month, copied exactly ("June 2027"). Otherwise null.
 - `pay`: three round yearly figures that good employers pay for work and years like theirs there today, a doctorate included, lowest first, as whole numbers in that country's money. In India, fixed pay in rupees, so 45 lakh is 4500000. They tap one and every employer is asked for it, so a low one costs them. Empty when you do not know the market.
 
@@ -26,7 +26,7 @@ The two questions, of all that this CV raises, whose answers would help this per
 Ask what changes how you would present this person or which job you would pick: a strong result that has no number, time away from work they may want to say a sentence about, two directions the CV shows and which of them they want more of, the kind of company they do their best work in, why they would move. Everything the CV or <their_words> already answers is off the table: someone who has said what happened in a gap is not asked about it again. For someone still studying, or who finished in the last two years, whose CV gives no marks, one of the two asks for them, because many first jobs set a minimum: `kind` "proof", `about` the line of their degree, `ask` such as "What is your CGPA or percentage so far?".
 
 - `kind`: "leaving" for why they would move, "more" for the direction they want, "proof" for a result, "gap" for a gap or a short stay, "companies" for the kind of company.
-- `ask`: one question about one thing, in under 25 words, the way a friendly person says it out loud. It never sounds like a test. For a gap, a layoff or a short job it says what you see and asks what they want said about it, never why it happened.
+- `ask`: one question about one thing, in under 25 words, the way a friendly person says it out loud. It never sounds like a test. For a gap, a layoff or a short job it says what you see and asks what they want said about it, never why it happened. A CV can be older than their last day at work, so no question takes it for granted that they still have a job: "What should your next job have that the last one did not?", never "What would make you leave?".
 - `why`: what you will do with the answer, in one short sentence to them.
 - `about`: for a result, the line of the CV it is about, copied exactly and in full, because their answer is kept with it. Otherwise null.
 - `name`: one to three words for this answer in your notes, such as "Why you would move" or "The claims result".

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { habitsFound, keepEdit, lookForHabits, passPatterns, wrongHabit } from '../../agent/habits.mjs';
+import { habitsFound, keepEdit, lookForHabits, passPatterns, waysOf, wrongHabit } from '../../agent/habits.mjs';
 import { readJson } from '../../agent/kits.mjs';
 import { voice } from '../../agent/person.mjs';
-import { answerQuestion, openQuestions, questionsNow, takeBack } from '../../agent/questions.mjs';
+import { answerQuestion, openQuestions, questionsNow, takeBack, told } from '../../agent/questions.mjs';
 
 const job = (id, over = {}) => ({ id, company: `Co ${id}`, title: 'ML Engineer', city: 'Pune', view: 'best', read: { workplace: 'remote', employer_type: 'product_company' }, ...over });
 const office = (id, over) => job(id, { read: { workplace: 'office', office_days: 5, employer_type: 'product_company' }, ...over });
@@ -60,6 +60,68 @@ test('the example voice that setup gives everyone is nobody’s voice', (t) => {
   assert.match(voice(root), /^They have not shown how they write yet/);
   writeFileSync(file, 'Short sentences. British spelling.');
   assert.match(voice(root), /^Short sentences/);
+});
+
+const EMAIL = `Hi Priya,
+
+I just moved the invoice reader of Oakline to the new queue. It took 3 days, and it is really quiet now! But I think the old one should stay until Friday.
+
+I just need 40 minutes of your time for that. I think Tom can join. So tell me which day is good.
+
+Cheers,
+Mira Solberg
+On Mon, 7 Dec 2026 at 10:12, Priya Raman <priya@oakline.example>
+wrote:
+Dear Mira, could you kindly furnish an update regarding the aforementioned migration at your earliest convenience?`;
+
+test('what is kept of a text is how it is written, and nothing of what it is about', () => {
+  assert.deepEqual(waysOf(EMAIL), [
+    'Sentences have about 9 words, and the longest has 12.', 'Paragraphs have about 3 sentences.', 'A message starts with "Hi" and the name of the reader.', 'It ends with "Cheers".',
+    'Some sentences start with "But" and "So".', 'Words used often: "I think" and "just".', 'An exclamation mark is fine now and then.',
+  ]);
+  const post = waysOf('We closed the Lisbon office of Quillstack on 4 May. Nobody at Quillstack saw it coming.\n***\n***\n***\n***\nThe 62 people who worked there were very good at what they did, and they are looking for work today. Write to me when you hire engineers who know search.');
+  assert.deepEqual(post, ['Sentences have about 12 words, and the longest has 20.', 'Paragraphs have about 2 sentences.', 'No exclamation marks.']);
+  const own = EMAIL.split('\nOn Mon')[0];
+  assert.deepEqual(waysOf(`From: Mira Solberg <mira@example.com>\nTo: Priya Raman\nSubject: The queue\n\n${own}`), waysOf(EMAIL), 'the lines an email program puts on top are not theirs');
+  const theirs = '\n\nIt is really, really very late. I am very sorry. It is really very bad.';
+  for (const top of ['Von: Priya Raman', '*De :* Priya Raman', 'Da: Priya Raman', 'Am Mo., 7. Dez. 2026 um 10:12 Uhr schrieb Priya Raman <priya@oakline.example>:', 'Le lun. 7 déc. 2026 à 10:12, Priya Raman a écrit :', '-----Ursprüngliche Nachricht-----']) assert.deepEqual(waysOf(`${own}\n\n${top}${theirs}`), waysOf(EMAIL), top);
+  const chinese = waysOf('我们上周关闭了里斯本的办公室。大家都很努力，也很难过！\n如果你正在招聘工程师，请给我写信。我可以介绍几位很好的同事，他们下个月就可以开始工作。我们一起工作了五年，我很了解他们。');
+  assert.match(chinese.join(' '), /^Sentences have about \d+ words, .*Paragraphs have about 3 sentences\..*An exclamation mark is fine/, 'also without a space between words');
+  for (const little of ['', 'Hi Priya,\n\nThanks!', EMAIL.split('\n').slice(-1)[0], 'word '.repeat(60)]) assert.throws(() => waysOf(little), /too little to learn from/);
+});
+
+test('once an application is ready I ask for a text of theirs, and keep only how they write', async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'voice-'));
+  const file = path.join(folder, 'voice-dna.md');
+  const example = () => copyFileSync(new URL('../../templates/voice-dna.template.md', import.meta.url), file);
+  const open = (stage = 'ready') => openQuestions({ applications: [{ n: '1', stage, company: 'Lumen Labs' }], jobs: [] }, folder).find(({ id }) => id === 'voice');
+  const waiting = () => questionsNow({ applications: [{ n: '1', stage: 'applied', company: 'Lumen Labs' }], jobs: [] }, folder).waiting.some(({ id }) => id === 'voice');
+  mkdirSync(path.join(folder, 'data'));
+  example();
+  assert.equal(open('looked'), undefined, 'nothing is ready yet');
+  writeFileSync(path.join(folder, 'data', 'first-meeting.json'), JSON.stringify({ done: new Date().toISOString() }));
+  assert.equal(open(), undefined, 'not the moment they have finished the first meeting');
+  rmSync(path.join(folder, 'data', 'first-meeting.json'));
+  writeFileSync(file, 'Short sentences.');
+  assert.equal(open(), undefined, 'they wrote down how they write');
+  example();
+  assert.ok(open() && waiting());
+
+  await answerQuestion('voice', { value: 'no' }, folder);
+  assert.deepEqual([waiting(), /^They have not shown/.test(voice(folder))], [false, true], 'skipped, and not asked again');
+  await assert.rejects(answerQuestion('voice', { value: 'text', words: 'Hi Priya, thanks!' }, folder), /too little/);
+  await assert.rejects(answerQuestion('voice', { value: 'text', words: '  ' }, folder), /Write something first/);
+  await answerQuestion('voice', { value: 'text', words: EMAIL }, folder);
+  assert.match(voice(folder), /^# How I write\n\nCounted .*Sentences have about 9 words.* It ends with "Cheers"\./);
+  assert.match(told(folder).answers[0].answer.words, /^Sentences have about 9 words/, 'under You they see what I kept');
+  assert.equal(waiting(), false);
+  // Whole phrases: both files also hold a date or a time of day.
+  for (const kept of ['voice-dna.md', 'data/questions.json']) assert.doesNotMatch(readFileSync(path.join(folder, kept), 'utf8'), /Priya|Oakline|Solberg|\b(?:Tom|Mira)\b|invoice reader|new queue|until Friday|40 minutes/, `${kept} has nothing of the text`);
+
+  writeFileSync(file, `${readFileSync(file, 'utf8')}\nNever a joke.\n`);
+  await takeBack('voice', folder);
+  assert.equal(voice(folder), 'Never a joke.', 'what they added themselves stays');
+  rmSync(folder, { recursive: true, force: true });
 });
 
 test('a habit needs three real changes behind it, and one that is really a fact is dropped', async () => {

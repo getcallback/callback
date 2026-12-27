@@ -70,7 +70,7 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
         {field("country", "Country you live in", facts.country, (value) => ({ country: value }), { autoComplete: "country-name" })}
         {field("years", "Years of experience", facts.years === null ? "" : String(facts.years), (value) => ({ years: value === "" ? null : Number(value) }), { inputMode: "decimal", hint: facts.doctorate ? "The years of your doctorate are counted in it" : undefined })}
         {/* Only to put right what I heard. Nobody is asked for it here. */}
-        {facts.current && field("current", "What you earn now", facts.current, (value) => ({ current: value }), { hint: "Private. I never write it in an application" })}
+        {facts.current && field("current", "What you earn now, or earned last", facts.current, (value) => ({ current: value }), { hint: "Private. I never write it in an application" })}
       </div>
     </details>
   );

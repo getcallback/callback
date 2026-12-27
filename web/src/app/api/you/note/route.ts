@@ -4,7 +4,7 @@ import { movedOn } from "@/lib/kept-words.mjs";
 import { readPay, sayMoney, tidyPay } from "@/lib/money.mjs";
 import { DETAILS, KEYS, LISTS, startWhen, yearsOf } from "@/lib/you/notes.mjs";
 import { tooLoose } from "@/lib/you/search.mjs";
-import { followWish, listBusy, payCurrency, readUser, saveDetail, saveNote } from "@/lib/you/server";
+import { followWish, listBusy, payCurrency, readUser, saveDetail, saveNote, savePicked } from "@/lib/you/server";
 import { tidyLink } from "@/lib/you/start.mjs";
 import type { DetailKey, NoteKey, Notes, SearchWas } from "@/lib/you/types";
 
@@ -44,7 +44,8 @@ async function saveWish(now: Notes, change: { roles: string[] } | { places: stri
   try {
     const searched = await followWish(now, change, back);
     const [[key, value]] = Object.entries(change);
-    return NextResponse.json({ ...saveNote(key as NoteKey, value), searched });
+    const picked = "places" in change ? await savePicked(now.places, change.places, back) : {};
+    return NextResponse.json({ ...saveNote(key as NoteKey, value), searched: searched && { ...searched, was: { ...searched.was, ...picked } } });
   } catch (err) {
     if (listBusy(err)) return NextResponse.json({ error: listBusy(err) }, { status: 503 });
     throw err;
@@ -53,7 +54,7 @@ async function saveWish(now: Notes, change: { roles: string[] } | { places: stri
 
 /** The lists of the search as they were before a change, which the page got with it and sends to take the change back. */
 function listsIn(value: unknown): SearchWas | undefined {
-  const lists = ["titles", "block", "places"].flatMap((name) => { const list = (value as Record<string, unknown> | null)?.[name]; return Array.isArray(list) ? [[name, [...new Set(list.map(line).filter(Boolean))].slice(0, 200)]] : []; });
+  const lists = ["titles", "block", "places", "city", "work_in"].flatMap((name) => { const list = (value as Record<string, unknown> | null)?.[name]; return Array.isArray(list) ? [[name, [...new Set(list.map(line).filter(Boolean))].slice(0, 200)]] : []; });
   const back = Object.fromEntries(lists) as SearchWas;
   // An empty list would let every job through.
   return (back.titles ?? back.places)?.length ? back : undefined;
@@ -75,9 +76,9 @@ export async function POST(req: Request) {
   }
   if (key === "pages") return body?.value === 1 || body?.value === 2 ? NextResponse.json(saveNote(key, body.value)) : no("A CV is one page or two.");
   if (key === "notice") {
-    const when = startWhen(line(body?.value));
-    if (when === null) return no("Write your notice, such as 60 days or 2 months, or when you can start, such as June 2027. If you have no job now, write “not working”.");
-    return NextResponse.json(saveNote(key, when));
+    const said = line(body?.value);
+    if (startWhen(said) === null) return no("Write when you can start, such as now or June 2027. If you have a job to leave, write your notice, such as 60 days or 2 months.");
+    return NextResponse.json(saveNote(key, said));
   }
   if (LISTS.includes(key)) {
     const list = Array.isArray(body?.value) ? [...new Set(body.value.map(line).flatMap((text) => (key === "roles" ? text.split(/\s*[,;]\s*/) : text)).filter(Boolean))].slice(0, 30) : null;

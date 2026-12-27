@@ -12,7 +12,8 @@ import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { changeNote, readNotes, setField, setLine, startFields, startWhen } from '../web/src/lib/you/notes.mjs';
 import { changeSearch, readSearch } from '../web/src/lib/you/search.mjs';
-import { inTheirWords, isDay, NO_REASON_YET, RIGHTS, tidyLink } from '../web/src/lib/you/start.mjs';
+import { inTheirWords, isDay, longDate, NO_REASON_YET, RIGHTS, tidyLink } from '../web/src/lib/you/start.mjs';
+import { newestFirst } from '../engine/cv-experience-order.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { knownSkillsText } from '../engine/upskill.mjs';
 import { FIRST, loadApplications, openOffers } from './applications.mjs';
@@ -20,16 +21,16 @@ import { avoidCompany, loadCompanies, loadNameBook, stopAvoiding } from './compa
 import { lastDay } from '../web/src/lib/interviews/words.mjs';
 import { addEmployers, moreEmployers } from './employers.mjs';
 import { run } from './evaluate.mjs';
-import { datedJob, isDates } from './cv-text.mjs';
+import { datedJob, endedIn, goesOn, isDates, jobsOf } from './cv-text.mjs';
 import { countGaps, thinLines, TOPICS, withDates } from './grow.mjs';
 import { reasonsToPass } from './corrections.mjs';
 import { flat } from './grounding.mjs';
-import { habitsFound, limitsFound, passPatterns, plain as plainRule, teach } from './habits.mjs';
+import { habitsFound, limitsFound, passPatterns, plain as plainRule, teach, waysOf } from './habits.mjs';
 import { asOneStep, allKits, isUnsaved, loadKit, readJson, readText, sameQuestion, saveKit, scamFrom, takes, writeWhole } from './kits.mjs';
 import { reasonsFor, stageReached } from './outcome.mjs';
 import { install, lastLook, schedule, uninstall } from './morning.mjs';
-import { backToSent, firstName, waitingAsks } from './network.mjs';
-import { readProfile, voice, withMore } from './person.mjs';
+import { backToSent, firstName, oneOf, waitingAsks } from './network.mjs';
+import { isBreak, noNotice, ownVoice, readProfile, voice, withMore } from './person.mjs';
 import { markScam, setInterview } from './reply.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { saveSettle, settling, signedFor } from './settle.mjs';
@@ -63,7 +64,7 @@ const MOST = 3;
 export const RESTS_AFTER = 7;
 /** What only makes the next CV better is asked this seldom, all of it together, or it turns into a quiz. */
 const BETTER_EVERY = 7;
-const BETTER = /^(skill|result|ten)$/;
+const BETTER = /^(skill|result|ten|voice)$/;
 /** Two scores this near say the same thing, so which goes first is a matter of taste. */
 const CLOSE = 0.3;
 /** With fewer good jobs than this, a limit of theirs may be costing them more than they know. */
@@ -124,6 +125,7 @@ const lower = (text) => (/^\p{Lu}\p{Ll}/u.test(text) ? text[0].toLowerCase() + t
 const yes = (say = 'Yes', more = {}) => ({ value: 'yes', say, ...more });
 const no = (say = 'No', more = {}) => ({ value: 'no', say, ...more });
 
+const voiceFile = (root) => path.join(root, 'voice-dna.md');
 const YOU_FILES = { profile: getProfilePath, notes: (root) => path.join(root, 'modes', '_profile.md'), brief: (root) => path.join(root, 'modes', '_brief.md') };
 const readYou = (root) => Object.fromEntries(Object.entries(YOU_FILES).map(([name, file]) => [name, readText(file(root))]));
 /** Change what the You page shows, in every file that repeats it. */
@@ -150,10 +152,12 @@ const isFact = (q) => q.needs_you && sameQuestion(q.question) !== null && !PRIVA
 function factQuestion({ same, question, options, company }) {
   const notice = same === NOTICE;
   const asked = question.trim().replace(/[\s*.]+$/, '');
-  const picks = options?.length ? options : notice ? ['I can start now', '30 days', '60 days', '90 days'] : [];
+  // What a form gets from someone who has left is that they have no notice, and not why.
+  const picks = (options?.length ? options : notice ? ['I can start now', '30 days', '60 days', '90 days'] : []).map((say) => ({ value: say, say }));
+  if (notice && !options?.length) picks.unshift({ value: 'None', say: 'I have already left' });
   return {
-    id: `fact:${slug(same)}`, company, what: notice ? 'What is your notice period?' : asked.endsWith('?') ? asked : `${company} asks for “${asked}”. What should I put?`,
-    choices: picks.map((say) => ({ value: say, say })), words: options?.length ? null : { label: notice ? 'Another notice period' : 'Your answer', type: 'text' },
+    id: `fact:${slug(same)}`, company, what: notice ? 'Do you have a notice period?' : asked.endsWith('?') ? asked : `${company} asks for “${asked}”. What should I put?`,
+    choices: picks, words: options?.length ? null : { label: notice ? 'Another length, or the day you can start' : 'Your answer', type: 'text' },
     otherwise: 'I leave it blank, and you fill it in on the form.', done: 'I put it on every form that asks.', to: { same },
   };
 }
@@ -280,7 +284,37 @@ const KINDS = {
       setDates(root, job, dates);
       return { dates };
     },
-    back: (job, { dates }, root) => setDates(root, job, dates, { off: true }),
+    back: (job, { dates }, root) => setDates(root, job, '', dates),
+  },
+  /** They have left, and their CV says that they still work there. Until I know the month, every new CV says so too, so this cannot wait. */
+  left: {
+    weight: 93,
+    from({ root }) {
+      const profile = readProfile(root);
+      const left = noNotice(profile) && profile.cover_letter.left_company;
+      if (!left) return [];
+      const jobs = newestFirst(readJson(path.join(root, 'data', 'cv-approved.json'))?.experience ?? [], ({ dates }) => dates).filter((one) => !isBreak(one));
+      const job = left === true ? jobs[0] : jobs.find(({ company, dates }) => oneOf([left])(company) && goesOn(dates));
+      const own = job && goesOn(job.dates) && jobsOf(readText(path.join(root, 'cv.md'))).find(({ company, role, dates }) => company === job.company && role === job.role && goesOn(dates));
+      return own ? [{
+        id: `left:${slug(`${own.role} ${own.company}`)}`, now: true, by: null, company: own.company, href: '/you', what: `Your CV says that you still work at ${own.company}. What was your last month there?`,
+        why: 'You told me that you have left, and employers check these dates.', choices: [{ value: 'left', say: 'Skip the month' }, { value: 'still', say: 'I still work there' }], words: { label: 'The month, such as October 2026', type: 'text' },
+        otherwise: 'The dates on your CV go on saying that you work there.', done: { still: 'Your CV stays as it is.', left: 'The dates on your CV go on saying that you work there. You can still give me the month under You.', other: 'It is on your CV now, and on every new one. The ones you have not sent are printed again.' }, to: { company: own.company, role: own.role, was: own.dates },
+      }] : [];
+    },
+    async keep({ was, ...job }, { value }, root) {
+      const { left_company = '' } = readProfile(root).cover_letter ?? {};
+      const month = !/^(?:left|still)$/.test(value);
+      const dates = month ? endedIn(was, value) : null;
+      if (month && !dates) throw new Error('Write the month and the year, such as October 2026. It cannot be before you began there, or still to come.');
+      setProfile(root, 'cover_letter', { left_company: value !== 'still' && job.company });
+      if (dates) await setEnd(root, job, dates, was);
+      return { dates, left_company };
+    },
+    async back({ was, ...job }, { dates, left_company }, root) {
+      setProfile(root, 'cover_letter', { left_company });
+      if (dates) await setEnd(root, job, was, dates);
+    },
   },
   /** Most forms ask for it, and I leave it out of what a form asks them, because I fill it in from what I know. */
   linkedin: {
@@ -563,7 +597,7 @@ const KINDS = {
       const name = (company) => ready.some((a) => a.company === company.name) || company.jobs.some((id) => good.has(id));
       return loadCompanies(jobs, root).filter((company) => company.client === 'maybe' && name(company)).map((company) => ({
         id: `client:${company.key}`, now: ready.some((a) => a.company === company.name), by: null, company: company.name, href: `/companies?company=${encodeURIComponent(company.name)}`,
-        what: `Does your employer work for ${company.name}?`, why: 'If so, someone there may know your manager.', choices: [yes('Yes, they are a client'), no('No, they are not')],
+        what: `If you have a job now, does your employer work for ${company.name}?`, why: 'If so, someone there may know your manager.', choices: [yes('Yes, they are a client'), no()],
         otherwise: 'I will not write to them, and I tell you to be careful.', done: { yes: 'I will not write to them, and I warn you before you apply.', no: 'I will treat them like any other company.' }, to: { name: company.name },
       }));
     },
@@ -583,15 +617,21 @@ const KINDS = {
   /** Why they would move, or a gap on their CV. The first job needed neither, and an interviewer will ask. */
   why: {
     weight: 25,
-    from: ({ root }) => (metDaysAgo(root)?.intro?.questions ?? []).filter((q) => /^(leaving|gap)$/.test(q.kind) && !(q.kind === 'leaving' && readProfile(root).narrative?.exit_story)).map((q) => ({
-      id: `why:${slug(q.ask)}`, by: null, company: '', href: '/you', what: q.ask, why: q.kind === 'gap' ? 'An interviewer may ask, and you choose what we say about it.' : 'Interviewers ask this, and only you know.', choices: [...q.options, ...(q.kind === 'gap' ? [LEAVE_OUT] : [])].map((say) => ({ value: say, say })),
-      words: { label: 'In your own words', type: 'text' }, otherwise: 'I give no reason, and never make one up.', done: q.kind === 'gap' ? { [LEAVE_OUT]: 'I do not bring it up.', other: 'I use it when a form or an interviewer asks. It is not on your CV.' } : 'I use it in letters and when we practise.', to: { ask: q.ask, leaving: q.kind === 'leaving' },
-    })),
+    from: ({ root }) => (metDaysAgo(root)?.intro?.questions ?? []).filter((q) => /^(leaving|gap)$/.test(q.kind) && !(q.kind === 'leaving' && readProfile(root).narrative?.exit_story)).map((q) => {
+      // What would make them leave is no question for someone who has left. They get the one an employer will ask.
+      const left = q.kind === 'leaving' && noNotice(readProfile(root));
+      const [ask, options] = left ? ['What should I say when an employer asks why you are looking for a job?', ['My job was cut', 'My contract ended', 'I decided to leave']] : [q.ask, q.options];
+      const theirs = left || q.kind === 'gap';
+      return {
+        id: `why:${slug(q.ask)}`, by: null, company: '', href: '/you', what: ask, why: theirs ? 'An interviewer may ask, and you choose what we say about it.' : 'Interviewers ask this, and only you know.', choices: [...options, ...(theirs ? [LEAVE_OUT] : [])].map((say) => ({ value: say, say })),
+        words: { label: 'In your own words', type: 'text' }, otherwise: 'I give no reason, and never make one up.', done: theirs ? { [LEAVE_OUT]: 'I do not bring it up.', other: 'I use it when a form or an interviewer asks. It is not on your CV.' } : 'I use it in letters and when we practise.', to: { ask, leaving: q.kind === 'leaving' },
+      };
+    }),
     keep({ ask, leaving }, { value }, root) {
       const line = `${inTheirWords([{ ask, words: value, on: localToday() }])} ${value === LEAVE_OUT ? 'Never bring it up. When a form asks, the answer is theirs to give.' : 'This was said to their agent. To an employer, say it kindly and in a sentence.'}`;
       const first = leaving && readText(YOU_FILES.notes(root)).includes(NO_REASON_YET);
       changeYou(root, ({ notes }) => ({ notes: setLine(notes, WHY, first ? NO_REASON_YET : line, line) }));
-      if (leaving) setProfile(root, 'narrative', { exit_story: value });
+      if (leaving && value !== LEAVE_OUT) setProfile(root, 'narrative', { exit_story: value });
       return { line, first };
     },
     back({ leaving }, { line, first }, root) {
@@ -809,6 +849,26 @@ const KINDS = {
       if (said) await teach(root, { op: 'remove', oldLine: `- ${rule}` }, { quote, said: 'Take that back' });
     },
   },
+  /** How they write, from a text of their own. Until then the letters of everyone sound alike. `hear` counts before anything is saved, so the text itself is never kept. */
+  voice: {
+    weight: 37,
+    from: ({ applications, root }) => (!justMet(root) && !ownVoice(root) && applications.some((a) => /^(ready|applied|interview|offer)$/.test(a.stage)) ? [{
+      id: 'voice', by: null, company: '', href: '/you', what: 'Shall I learn how you write, from an email or a post you wrote yourself?', why: 'Then your letters sound like you. I keep how you write, such as how long your sentences are, and not the text.',
+      choices: [{ value: 'text', say: 'Yes, from a text of mine', best: true, words: { label: 'Your email or post' } }, no('Skip this')], otherwise: 'I write plainly, in a style that is not your own.',
+      done: { text: 'I write like this from now on. I did not keep your text.', no: 'I will not ask again.' }, to: {},
+    }] : []),
+    hear: (text) => (text.trim() ? waysOf(text).join(' ') : ''),
+    keep(_, { words }, root) {
+      if (!words) return {};
+      const text = `# How I write\n\nCounted in a text of mine on ${longDate(localToday())}. ${words}\n`;
+      writeWhole(voiceFile(root), [ownVoice(root).trimEnd(), text].filter(Boolean).join('\n\n'));
+      return { text };
+    },
+    // What they have changed in that file since is theirs, and stays.
+    back(_, { text }, root) {
+      if (text) writeWhole(voiceFile(root), ownVoice(root).replace(text, ''));
+    },
+  },
   /** Only they were in the room. A no without a round behind it is not worth a question. */
   ended: {
     weight: 10,
@@ -846,9 +906,10 @@ const changeTitles = async (root, edit) => (await import('./watching.mjs')).chan
 function keepNotice(root, same, said) {
   const when = same === NOTICE ? startWhen(said) : null;
   if (when === null) return {};
-  const { notice_period_days = '', start_from = '' } = readProfile(root).cover_letter ?? {};
-  setProfile(root, 'cover_letter', startFields(when));
-  return { before: { notice_period_days, start_from } };
+  const { notice_period_days = '', start_from = '', left_company = '' } = readProfile(root).cover_letter ?? {};
+  // The button gives a form "None", and only here does it say why.
+  setProfile(root, 'cover_letter', startFields(said === 'None' ? 'I have already left' : said, notice_period_days));
+  return { before: { notice_period_days, start_from, left_company } };
 }
 /** In the profile, in their history and on every CV that has not gone out, as the You page changes it. */
 async function setLinkedIn(root, link) {
@@ -865,12 +926,16 @@ async function printAgain(root) {
   const { countOutdated } = await import('./contact.mjs');
   if (countOutdated(root)) addWork({ kind: 'contact', subject: 'cvs' }, root);
 }
-/** In their history and on the CV that every other one starts from. */
-function setDates(root, job, dates, { off = false } = {}) {
+/** In their history and on the CV that every other one starts from. `was`: the dates they replace. */
+function setDates(root, job, dates, was = '') {
   const [cv, approved] = [path.join(root, 'cv.md'), path.join(root, 'data', 'cv-approved.json')];
-  writeWhole(cv, datedJob(readText(cv), job, dates, { off }));
+  writeWhole(cv, datedJob(readText(cv), job, dates, was));
   const json = readJson(approved);
-  writeWhole(approved, JSON.stringify({ ...json, experience: json.experience.map((other) => (other.company === job.company && other.role === job.role ? { ...other, dates: off ? '' : dates } : other)) }, null, 1));
+  writeWhole(approved, JSON.stringify({ ...json, experience: json.experience.map((other) => (other.company === job.company && other.role === job.role && ((other.dates ?? '') === was || (goesOn(was) && goesOn(other.dates))) ? { ...other, dates } : other)) }, null, 1));
+}
+async function setEnd(root, job, dates, was) {
+  setDates(root, job, dates, was);
+  await printAgain(root);
 }
 function setClient(name, client, root) {
   const file = path.join(root, 'data', 'companies.json');
@@ -944,7 +1009,7 @@ export async function answerQuestion(id, { value, words = '' }, root = getCallba
   const entry = load(root)[id];
   if (!entry) throw new Error('That question is no longer open.');
   const { q } = entry;
-  const said = String(words).replace(/\s+/g, ' ').trim().slice(0, 4000);
+  const said = KINDS[q.kind].hear?.(String(words).slice(0, 4000)) ?? String(words).replace(/\s+/g, ' ').trim().slice(0, 4000);
   const choice = q.choices.find((other) => straight(other.value) === straight(value));
   const typed = !choice && q.words && said;
   if (typed && q.words.type === 'date' && !isDay(said)) throw new Error('Give the day.');

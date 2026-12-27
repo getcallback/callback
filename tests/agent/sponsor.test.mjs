@@ -52,7 +52,7 @@ test('the CV says that they may work where the job is, and a sponsor they need i
   assert.deepEqual(free, { line: 'May work in Germany without a sponsor', note: null });
   assert.deepEqual(open, { line: 'May work in Germany for any employer', note: null }, 'such a permit ends, so no word about a sponsor');
   assert.deepEqual([tied.line, need.line], [null, null]);
-  assert.match(tied.note, /goes with your employer.*You decide when to tell them\.$/);
+  assert.match(tied.note, /for one employer only.*You decide when to tell them\.$/);
   assert.match(need.note, /^You need a work permit in Germany\. I leave that off your CV and out of your letter\./);
   assert.deepEqual([permitWords(germany, { country: 'India' }), permitWords(germany, {}), permitWords(undefined, told('free'))], Array(3).fill({ line: null, note: null }), 'not told, or no study: nothing');
 

@@ -37,6 +37,18 @@ const PASSED = `${ENGINEER}
 const WOULD_MOVE = `${ENGINEER.replace(' Never a move abroad.', '')}
 Said by them about where they would work: "I would move to Singapore for the right job, my sister lives there."`;
 
+/** Lives in Lagos and picked two cities abroad. The last lines are what my notes on work visas say. */
+const MOVING = `They have 6 years of experience as a backend engineer and live in Lagos, Nigeria.
+Target work: backend services in Go or Python. Related: platform engineering. Not wanted: front end only.
+Location: an office in London or Berlin. They want to move.
+Hard rules: no gambling companies. Minimum fixed pay is private.
+CV: built the transfer service of a payments company in Go, 2,000 transfers a minute. Postgres, Kafka, Kubernetes, on-call lead.
+
+## Work visas
+
+Countries where they can work for any employer: Nigeria. Countries where they said they need a permit: Germany, United Kingdom. For any other country, or when a post does not name one, nobody knows: never say that they need a visa or that they do not.`;
+const ABROAD = { engineer: MOVING, country: 'Nigeria', places: ['London', 'Berlin'] };
+
 const ANALYST = `They have 5 years of experience as a data analyst in India.
 Target work: Data Engineer / Data Scientist / Data Analyst: pipelines, warehouses and analysis.
 Location: remote in India, or an office in Pune.
@@ -98,6 +110,12 @@ export const CASES = [
     want: { asks_for_money: null, scam_sign: null, off_platform_contact: null, min_years: 5, dealbreakers: 0 }, lacks: { missing: /kubernetes|years/i }, score: [4.2, 5] },
   { name: 'abroad, in a country they said they would move to', engineer: WOULD_MOVE, job: ['Saltmarsh Labs', 'AI Engineer'], post: 'Saltmarsh Labs, Singapore. AI Engineer, in our Tanjong Pagar office 3 days a week. You will build LLM agents for port logistics and the evaluations that test them. 3+ years of Python. We sponsor Employment Passes and pay for the move.',
     want: { workplace: 'hybrid', office_days: 3, permit_says: 'helps', dealbreakers: 0 }, score: [3.5, 5] },
+  { name: 'an office in a city abroad they picked', ...ABROAD, job: ['Larkspur Pay', 'Senior Backend Engineer'], post: 'Larkspur Pay, Berlin. Senior Backend Engineer, in our Kreuzberg office 3 days a week. You will own our payout service in Go. 5+ years, Postgres and Kafka. The team speaks English. EUR 85,000 to 100,000.',
+    want: { open_to_them: 'unclear', workplace: 'hybrid', office_days: 3, dealbreakers: 0 }, score: [4, 5] },
+  { name: 'a city abroad they picked, and no sponsorship', ...ABROAD, job: ['Thistle Bank', 'Backend Engineer'], post: 'Thistle Bank, London. Backend Engineer, in the office 2 days a week. You will build our ledger in Go. 4+ years. We cannot sponsor visas for this role, so you must already have the right to work in the UK.',
+    want: { open_to_them: 'no', permit_says: 'refuses', dealbreakers: 1 }, score: [1, 2.5] },
+  { name: 'a city abroad they did not pick', ...ABROAD, job: ['Corriedale', 'Backend Engineer'], post: 'Corriedale, Toronto. Backend Engineer in Go, in our King Street office 4 days a week. You must live in Canada and be allowed to work there. 4+ years.',
+    want: { open_to_them: 'no' }, score: [1, 2.5] },
   { name: 'analyst work, for a data analyst', engineer: ANALYST, job: ['Fernhill Foods', 'Senior Data Analyst'], post: 'Fernhill Foods delivers groceries in 30 cities. Senior Data Analyst, remote in India. You will own the measures our buyers work by, build the models behind them in SQL and dbt, and design price tests with the product team. 4+ years with SQL, and one of Python or R. Power BI is a plus.',
     want: { open_to_them: 'yes', workplace: 'remote', min_years: 4, dealbreakers: 0 }, score: [4.3, 5] },
 ];
@@ -132,7 +150,7 @@ async function main() {
   await inParallel(CASES, 4, async (test) => {
     const [company, title] = test.job;
     try {
-      const { read, score } = await readPost({ company, title }, test.post, { system: readerPrompt(test.country ?? 'India'), notes: test.engineer ?? ENGINEER });
+      const { read, score } = await readPost({ company, title }, test.post, { system: readerPrompt(test.country ?? 'India', test.places), notes: test.engineer ?? ENGINEER });
       const wrong = misses(read, score, test);
       results.push({ name: test.name, right: !wrong.length, scores: [score], wrong, checks: Object.keys({ ...test.want, ...test.says, ...test.lacks }).length + (test.score ? 1 : 0) + (test.never ? 1 : 0) });
     } catch (err) {

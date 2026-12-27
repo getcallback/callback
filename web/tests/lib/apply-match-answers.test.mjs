@@ -165,6 +165,9 @@ test("a start they gave as a month answers when they can start, and never a fiel
   assert.deepEqual(Object.values(q).map(({ value }) => value), ["June 2027", "", "June 2027", ""]);
   const none = (location) => match([field("Notice period")], { profile: { ...profile, location: { ...profile.location, ...location }, cover_letter: { notice_period_days: 0 } } })["Notice period"].value;
   assert.deepEqual([none({}), none({ needs_visa_in: ["United States"] })], ["None, I can start now", "None"], "nobody starts now where a permit comes first");
+  const left = { ...profile, cover_letter: { notice_period_days: 0, start_from: "March 2027" } };
+  const asked = match([field("When can you start?"), field("Notice period"), field("Notice period (days)", { type: "number" }), field("Your notice period", { type: "select", options: ["Immediate", "30 days"] })], { profile: left });
+  assert.deepEqual(Object.values(asked).map(({ value }) => value), ["March 2027", "None", "0", ""], "with no job to leave there is no notice, and the start is still the day they said");
 });
 
 test("a box for a number gets their notice only where the form says what it counts", () => {
@@ -199,7 +202,7 @@ test("what they told me once answers the same question on a form, in the way tha
   // Their notice.
   const notice = { type: "select", options: ["Immediately", "15 to 30 days", "1 to 3 months", "More than 3 months"] };
   assert.deepEqual([ask("Notice period", notice).value, ask("Notice period (in months)", { type: "number" }).value, ask("How soon can you start?").value], ["1 to 3 months", "2", "After my notice period of 60 days"]);
-  assert.equal(ask("What is your notice period?", {}, { profile: { cover_letter: {} } }).note, "You have not told me your notice period.");
+  assert.equal(ask("What is your notice period?", {}, { profile: { cover_letter: {} } }).note, "You have not told me when you can start.");
   for (const other of ["When can you start interviewing?", "Start date (most recent employer)", "Start date year", "Joining date at present company", "What was the notice period at your last company?", "How soon can you join if we buy out your notice?"]) assert.equal(ask(other).value, "", other);
   assert.deepEqual([ask("When can you start?", { type: "date" }).value, ask("When can you start?", { type: "date" }).suggestion], ["", "2030-03-02"], "the day depends on theirs, so it is only offered");
   // The pay they want, and never the least they would take.
