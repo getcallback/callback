@@ -175,6 +175,47 @@ test('at the end of a practice without stops, one answer I cannot read does not 
   assert.equal(over.turns[0].answer, 'it was fine');
 });
 
+test('an answer I cannot read is tried again only at the end, and the summary keeps the numbers of the screen', async (t) => {
+  const root = rootWith(t);
+  const { id } = startPractice({ round: 'projects' }, root);
+  await choosePace(id, true, root);
+  const read = [];
+  let summed = '';
+  const ask = async ({ schema, prompt }) => {
+    if (schema.properties.headline) { summed = prompt; return summary; }
+    const question = prompt.match(/The question: (.+)/)[1];
+    read.push(question);
+    if (question === 'What did you build?') throw new Error('No.');
+    return plain;
+  };
+  for (const question of ['What did you build?', 'What broke first?', 'Why this company?']) {
+    await thinkOfQuestion(id, root, asks(question));
+    await saveAnswer(id, { text: `it was fine: ${question}` }, root);
+    await judgeAnswer(id, root, ask);
+  }
+  assert.deepEqual(read, ['What did you build?', 'What broke first?', 'Why this company?']);
+  await finish(id, root);
+  await writeDebrief(id, root, ask);
+  assert.deepEqual(read.slice(3), ['What did you build?']);
+  assert.match(summed, /QUESTION 1\. What did you build\?\nTHEM: I could not read this answer, so leave it out\.\s+QUESTION 2\. What broke first\?\nTHEM: it was fine/);
+});
+
+test('nothing Claude was away for goes on after the end but the summary', async (t) => {
+  const root = rootWith(t);
+  const { id } = startPractice({ round: 'projects' }, root);
+  await choosePace(id, true, root);
+  await thinkOfQuestion(id, root, asks('What did you build?'));
+  await saveAnswer(id, { text: 'it was fine' }, root);
+  const away = async () => { throw awayIn(BUSY); };
+  await Promise.all([judgeAnswer(id, root, away), thinkOfQuestion(id, root, away)]);
+  assert.deepEqual(Object.values(loadSession(id, root).problems).map((problem) => problem.limit), [true, true]);
+  await finish(id, root);
+  await change(id, ({ problems }) => ({ problems: Object.fromEntries(Object.entries(problems).map(([name, problem]) => [name, problem && { ...problem, at: new Date(0).toISOString() }])) }), root);
+  const started = [];
+  await resumeSession(id, root, async (_id, names) => { started.push(...names); });
+  assert.deepEqual(started, []);
+});
+
 test('the summary waits for a process that is still reading an answer, and does not read it twice', async (t) => {
   const root = rootWith(t);
   const { id } = startPractice({ round: 'projects' }, root);

@@ -11,20 +11,22 @@ export const send = <T,>(url: string, body?: unknown, method = "POST") => post<T
 /** How soon to look again, or null when nothing changes by itself. When Claude is away I go on by myself, and this is how the page hears of it. */
 const pace = ({ working, problems }: Session) => (Object.values(working).some(Boolean) ? 1_000 : Object.values(problems).some((problem) => problem?.limit) ? 15_000 : null);
 
-/** One saved session, read again while it changes. */
-export function useSession<S extends Session>(initial: S) {
+/** One saved session, read again while it changes. `stay`: what is on the screen may not go yet, though this newer one came. */
+export function useSession<S extends Session>(initial: S, stay?: (next: S, now: S) => boolean) {
   const [session, setSession] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   // An older read that lands after a newer move would put the screen back a step.
   const moves = useRef(0);
   const every = pace(session);
   const { id } = session;
+  const waits = useRef(stay);
+  useEffect(() => { waits.current = stay; });
   useEffect(() => {
     if (!every) return;
     const timer = setInterval(async () => {
       const move = moves.current;
       const { data } = await send<{ session: S }>(`/api/interviews/${id}`, undefined, "GET");
-      if (data && move === moves.current) setSession(data.session);
+      if (data && move === moves.current) setSession((now) => (waits.current?.(data.session, now) ? now : data.session));
     }, every);
     return () => clearInterval(timer);
   }, [every, id]);

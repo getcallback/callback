@@ -340,7 +340,8 @@ export async function runExamples(id, { language, text }, root) {
 /** Show the next question, or note that they are waiting for it. */
 export const nextQuestion = (id, root) => change(id, (s) => (s.next ? { turns: [...s.turns, freshTurn(s.next)], next: null } : { wants_next: true }), root);
 export const answerAgain = (id, root) => change(id, (s) => ({ turns: [...s.turns, freshTurn(s.turns.at(-1), true)] }), root);
-export const finish = (id, root) => change(id, (s) => ({ ended: new Date().toISOString(), turns: s.turns.filter((t) => (s.straight ? t.answer !== null : t.feedback)), next: null, wants_next: false }), root);
+/** What Claude was away for is over too: what is left to read is read with the summary, and no question comes after the end. */
+export const finish = (id, root) => change(id, (s) => ({ ended: new Date().toISOString(), turns: s.turns.filter((t) => (s.straight ? t.answer !== null : t.feedback)), next: null, wants_next: false, problems: { ...s.problems, question: null, feedback: null } }), root);
 
 export function startReal({ n = null, company = '', round = null, date, told }, root) {
   const target = n ? loadTarget(n, root) : null;

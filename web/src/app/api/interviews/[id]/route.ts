@@ -11,6 +11,7 @@ type Context = { params: Promise<{ id: string }> };
 const refuse = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const GONE = "This practice was deleted.";
 const LONGEST_CODE = 20_000;
+const KEPT = "What you wrote is still in the box, so copy it if you need it. Then open this page again.";
 const seconds = (value: unknown) => (typeof value === "number" && value > 0 ? Math.round(value) : null);
 
 export async function GET(_req: Request, { params }: Context) {
@@ -23,7 +24,7 @@ export async function POST(req: Request, { params }: Context) {
   const { id } = await params;
   const root = callbackRoot();
   const agent = await interviews();
-  const body = await readJsonObject<{ do?: string; text?: unknown; seconds?: unknown; spent?: unknown; code?: Partial<Code> | null; straight?: unknown }>(req);
+  const body = await readJsonObject<{ do?: string; at?: unknown; text?: unknown; seconds?: unknown; spent?: unknown; code?: Partial<Code> | null; straight?: unknown }>(req);
   const found = agent.loadSession(id, root);
   if (!found) return refuse(GONE, 404);
   const session = agent.viewSession(found, root);
@@ -40,7 +41,9 @@ export async function POST(req: Request, { params }: Context) {
     }
     return show(agent.startSteps(id, ["debrief"], root));
   }
-  if (session.kind !== "practice" || session.ended) return refuse("This one is finished.", 409);
+  if (session.kind !== "practice" || session.ended) return refuse(body?.do === "answer" ? `This practice was finished in another window. ${KEPT}` : "This one is finished.", 409);
+  // `at`: the place of the question they answer. Another window can have gone on to the next one, and this is no answer to that.
+  if (body?.do === "answer" && last && (last.answer !== null || (typeof body.at === "number" && body.at !== session.turns.length - 1))) return refuse(`This question was answered in another window. ${KEPT}`, 409);
   if (busy) return refuse("I am still reading your last answer.", 409);
 
   if (body?.do === "pace" && typeof body.straight === "boolean") return show(agent.choosePace(id, body.straight, root));
@@ -60,7 +63,7 @@ export async function POST(req: Request, { params }: Context) {
   }
   if (body?.do === "answer") {
     const text = typeof body.text === "string" ? body.text.trim().slice(0, 20_000) : "";
-    if (!last || last.answer !== null) return refuse("There is no question waiting for an answer.", 409);
+    if (!last) return refuse("There is no question waiting for an answer.", 409);
     if (!text && !code) return refuse(agent.roundFor(session.round, session).code ? "Write some code or say your approach first." : "Say or type an answer first.");
     await agent.saveAnswer(id, { text, seconds: seconds(body.seconds), spent: seconds(body.spent), code }, root);
     // The last question of the round has nothing after it to think of, unless they ask for one more.

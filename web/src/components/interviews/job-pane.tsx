@@ -60,7 +60,7 @@ export function JobPane({ n, row, past, tracks, problem, onStart, onDebrief }: {
   // One round to start with: the one they stopped in, or what their plan has for today, or the likely one.
   const due = rounds.carry_on ? null : dueRound(plan?.plan, past, today());
   const next = every.find((round) => round.id === (due ?? rounds.start.id))!;
-  const carryOn = due ? past.find((entry) => entry.kind === "practice" && !entry.done && entry.round === due)?.id : rounds.carry_on;
+  const carryOn = due ? past.find((entry) => entry.kind === "practice" && !entry.ended && entry.round === due)?.id : rounds.carry_on;
   const makePlan = async (wish: Wish) => {
     const { data, error } = await send<{ plan: Planned }>("/api/interviews", { do: "plan", n, ...wish });
     if (data) {

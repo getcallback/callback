@@ -73,8 +73,8 @@ export const readInterviews = oncePerPage(async (track: string | null = null): P
       // A practice that never got its first question holds nothing to read or carry on with.
       if (s.kind === "plan" || (s.kind === "practice" && !s.turns.length)) return [];
       const base = { id: s.id, n: s.job?.n ?? null, company: s.job?.company ?? null, score: s.score, verdict: s.kind === "practice" ? s.debrief?.move_on ?? null : null, round: s.round };
-      if (s.kind === "real") return [{ ...base, kind: "real", title: nameOf(s) ?? "Interview", at: s.date, answers: s.debrief?.questions.length ?? 0, done: Boolean(s.debrief) }];
-      return [{ ...base, kind: "practice", title: nameOf(s) ?? "Practice", at: new Date(s.at).toLocaleDateString("en-CA"), answers: s.turns.filter((t) => t.answer !== null).length, done: Boolean(s.ended) }];
+      if (s.kind === "real") return [{ ...base, kind: "real", title: nameOf(s) ?? "Interview", at: s.date, answers: s.debrief?.questions.length ?? 0, ended: s.date, done: Boolean(s.debrief) }];
+      return [{ ...base, kind: "practice", title: nameOf(s) ?? "Practice", at: new Date(s.at).toLocaleDateString("en-CA"), answers: s.turns.filter((t) => t.answer !== null).length, ended: s.ended && new Date(s.ended).toLocaleDateString("en-CA"), done: Boolean(s.ended) && s.score !== null }];
     }),
   };
 });

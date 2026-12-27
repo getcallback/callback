@@ -41,7 +41,7 @@ export function RoundsPart({ target, rounds, tracks, past, onStart, onChanged }:
     // Newest first in `past`, and a trend reads from the oldest.
     const mine = past.filter((entry) => entry.kind === "practice" && entry.round === round.id);
     const tries = mine.filter((entry) => entry.done).reverse();
-    const stopped = mine.find((entry) => !entry.done);
+    const stopped = mine.find((entry) => !entry.ended);
     const press = { className: "link-alone -my-2 shrink-0 text-sm", "aria-label": `${stopped ? "Continue" : "Practise"} ${round.name}` };
     return (
       <li key={round.id} className="flex items-baseline justify-between gap-6">
