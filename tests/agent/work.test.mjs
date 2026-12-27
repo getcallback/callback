@@ -7,7 +7,7 @@ import path from 'node:path';
 import { awayIn, BUSY, ClaudeLimitError, MISSING, OLD, OUT } from '../../agent/claude.mjs';
 import { asOneStep } from '../../agent/kits.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
-import { addWork, listWork, pauseWork, reasonFor, removeWork, restWork, runQueue, seePages, seeWork, stopWork, waitFor, wakeWork, watchWork, WorkBusyError } from '../../agent/work.mjs';
+import { addWork, alive, listWork, pauseWork, reasonFor, removeWork, restWork, runQueue, seePages, seeWork, stopWork, waitFor, wakeWork, watchWork, WorkBusyError } from '../../agent/work.mjs';
 
 function scratch(t) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'callback-work-'));
@@ -180,7 +180,8 @@ test('while the app is open, a worker that was killed is started again, one that
   const { id } = addWork({ kind: 'cv', subject: 'a' }, root);
   await look();
   assert.equal(started, 1);
-  const hangs = path.join(root, 'work.mjs');
+  const hangs = path.join(root, 'agent', 'work.mjs');
+  mkdirSync(path.dirname(hangs));
   writeFileSync(hangs, 'setInterval(() => {}, 1000);');
   const child = spawn(process.execPath, [hangs], { detached: true, stdio: 'ignore' });
   const ended = new Promise((done) => child.once('exit', done));
@@ -378,6 +379,22 @@ test('the number of a worker that ended can belong to another program', async (t
   assert.equal(await runQueue(async () => {}, root), true);
 });
 
+test('only our own program counts as the worker, not one that has such a word in its path', async (t) => {
+  const root = scratch(t);
+  const run = (file) => {
+    const at = path.join(root, file);
+    mkdirSync(path.dirname(at), { recursive: true });
+    writeFileSync(at, 'setInterval(() => {}, 1000)');
+    const child = spawn(process.execPath, [at]);
+    t.after(() => child.kill());
+    return new Promise((done) => { child.once('spawn', () => done(child.pid)); });
+  };
+  assert.equal(alive(await run('workspace/server.js')), false);
+  assert.equal(alive(await run('good-morning/agent.js')), false);
+  assert.equal(alive(await run('agent/work.mjs')), true);
+  assert.equal(alive(await run('agent/morning.mjs')), true);
+});
+
 test('what is running stops with everything it started, and the rest begins again', { skip: process.platform === 'win32' }, async (t) => {
   const root = scratch(t);
   addWork({ kind: 'find', subject: 'all' }, root);
@@ -431,7 +448,7 @@ test('signing puts away all that looks for jobs, also what is running, and takin
   const worker = path.join(root, 'data', 'work', 'worker.pid');
   while (listWork(root).filter((item) => item.step === 'Reading').length < 5) await new Promise((go) => setTimeout(go, 50));
   const pid = Number(readFileSync(worker, 'utf8'));
-  const run = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000); // morning.mjs'], { detached: true, stdio: 'ignore' });
+  const run = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000); // agent/morning.mjs'], { detached: true, stdio: 'ignore' });
   writeFileSync(path.join(root, 'data', 'work', 'morning.pid'), String(run.pid));
   const ended = new Promise((resolve) => run.on('exit', resolve));
   let started = 0;

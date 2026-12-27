@@ -184,7 +184,7 @@ function tidy(root, now = Date.now()) {
 }
 
 /** Is this number still a program of ours: `mine`, or else a worker or the morning run? After a restart another program can have it. */
-export const alive = (pid, mine = /\bnode\b.*(work|morning)/) => pid === process.pid || mine.test(commandLine(pid));
+export const alive = (pid, mine = /\bnode\b.*\bagent[\\/](?:work|morning)\.mjs/) => pid === process.pid || mine.test(commandLine(pid));
 
 /** What is said about work they stopped, and `stopped` on it: they know, so nothing calls for their attention. */
 const BY_THEM = 'You stopped this. What I finished is saved.';
