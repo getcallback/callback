@@ -92,7 +92,8 @@ const MOVING = /^(applied|responded|assessment|interview)$/i;
 /** The applications with the messages whose day has come. Every screen and the morning alert use this. @param {object[]} [jobs] the job list, when it is already loaded */
 export async function applicationsNow(root = getCallbackRoot(), jobs = loadJobs(root)) {
   const list = loadApplications(root, { jobs });
-  if (!list.some(({ status }) => MOVING.test(status) || /^offer$/i.test(status))) return list;
+  // Only the log says whether a message has gone out, also once everything is closed.
+  if (!list.some(({ status, draft }) => draft || MOVING.test(status) || /^offer$/i.test(status))) return list;
   // Without the dates the list is still worth showing.
   return loadApplications(root, { jobs, followUps: await cadence(root).catch(() => new Map()) });
 }

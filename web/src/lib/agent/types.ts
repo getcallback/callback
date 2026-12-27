@@ -154,7 +154,7 @@ export type OfferFigures = {
   month: { low: number; high: number; more: number | null; assumed: string[] } | null;
   variable_terms: { promised: boolean; paid: string | null; depends_on: string | null } | null;
   once: ({ name: string; amount: number | null; currency: string | null; in_total: boolean; back_within_months: number | null; back: string | null } & Quoted)[];
-  stock_terms: { what: string; in_total: boolean; years: number | null; first_months: number | null; leaving: string | null; /** The whole grant, in the currency the offer states it in. */ value: { amount: number; currency: string } | null } | null;
+  stock_terms: { what: string; in_total: boolean; years: number | null; first_months: number | null; leaving: string | null; /** The whole grant, in the currency the offer states it in. */ value: { amount: number; currency: string } | null; /** These five are not on an offer read before I looked for them. The last three are the words of the offer, or null when it does not say. */ options?: boolean; listed?: boolean; of_all?: string | null; price?: string | null; last_price?: string | null } | null;
   start_on: string | null; answer_by: string | null; notice: ({ days: number } & Quoted) | null; probation: ({ months: number; says: string } & Quoted) | null; bond: ({ says: string } & Quoted) | null; place: string | null;
   leaving: { mine: number; last_day: string; resign_by: string | null; short_by: number } | null;
 };

@@ -70,6 +70,13 @@ test('a figure has to be in the words quoted for it', () => {
   assert.match(checkPackage(made(1_800_000), text), /1800000 is not in its quote/);
 });
 
+test('what an offer says about its shares is in its own words', () => {
+  const text = 'You get 2,000 stock options at ₹10 each, which is 0.1% of the company.';
+  const made = (over) => offer({ stock: { amount: null, quote: '2,000 stock options', of_all: '0.1% of the company', price: 'at ₹10 each', last_price: null, ...over } });
+  assert.equal(checkPackage(made({}), text), null);
+  assert.match(checkPackage(made({ last_price: '₹900 a share' }), text), /"₹900 a share" is not in the offer/);
+});
+
 test('an offer read before this still shows its figures', () => {
   const figures = offerFigures({ pay: { currency: 'INR', fixed: 4_000_000, variable: 500_000, joining: 200_000, benefits: null, equity: 'Options' } }, { today: day });
   assert.deepEqual([figures.paid, figures.variable, figures.whole, figures.once[0].amount], [4_000_000, 500_000, 4_500_000, 200_000]);

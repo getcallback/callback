@@ -16,6 +16,23 @@ export const monthly = ({ low, high }) => (high - low < 2000 ? rupees(low) : `${
 /** The whole grant in its own currency: "$100,000 over 4 years". Null when the offer gives it no value. @param {OfferFigures["stock_terms"]} shares */
 export const sharesWorth = (shares) => (shares?.value ? `${money(shares.value.amount, shares.value.currency)}${shares.years ? ` over ${months(shares.years * 12)}` : ""}` : null);
 
+/**
+ * What an offer with shares does not say, as questions for the company. Nothing for an offer read before I looked for it, because I cannot tell what it leaves out.
+ * What is known to all about a company on a stock exchange is not asked. @param {OfferFigures["stock_terms"]} shares @returns {{ what: string, why: string }[]}
+ */
+export function askAboutShares(shares) {
+  if (shares?.listed === undefined) return [];
+  const { options, listed, of_all: all, price, last_price: last, years, first_months: first, leaving } = shares;
+  return [
+    !listed && !all && { what: "How many shares are there in all?", why: "The offer does not say what part of the company yours are." },
+    options && !price && { what: "What do I pay for each share?", why: "These are options, so you buy the shares before they are yours, and the offer names no price." },
+    years === null ? { what: "When do the shares become mine?", why: `The offer does not say after how many years all of them are yours${first === null ? ", or when the first part is" : ""}.` }
+      : first === null && { what: "When is the first part of the shares mine?", why: "The offer does not say after how many months." },
+    !leaving && { what: "What happens to my shares when I leave?", why: `The offer does not say which ones you keep${options ? ", or by when you have to buy them" : ""}.` },
+    !listed && !last && { what: "What was the last price of one share?", why: "The offer does not say what somebody last paid for one, and without it you cannot tell what yours are worth." },
+  ].filter((one) => one !== false && one !== undefined);
+}
+
 /** What the sum for a full year leaves out, as a sentence, or null when it has everything. @param {OfferFigures} figures */
 export function leftOut({ once, stock, stock_terms: shares, currency }) {
   const parts = [
