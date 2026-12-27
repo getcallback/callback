@@ -2197,6 +2197,9 @@ export function shouldDedupScanHistoryRow({ firstSeen, status = 'added' }, { rec
   return ageDays < recheckAfterDays;
 }
 
+/** After this many days, a new link with a known company and title is a new opening. The old link stays known. */
+const SAME_JOB_DAYS = 90;
+
 /**
  * The `scan_history` recheck policy portals.yml sets, in the shape
  * collectSeenUrls and loadSeenUrls take. Exported so every scanner that builds
@@ -3442,14 +3445,15 @@ function recordLanguages(languagesByKey, key, requisitions, languages) {
  *   so when the canonical posting dies, its city variants and a new requisition
  *   with the same title become eligible again on the next scan. A tracker
  *   or pending pipeline row for the same role still seeds the key.
- * - Seeding honours `scan_history.recheck_after_days` via the existing
- *   `shouldDedupScanHistoryRow` predicate, so the role key cannot outlive the URL
- *   key it mirrors.
+ * - Seeding ends after the days `policy` gives, by the same
+ *   `shouldDedupScanHistoryRow` predicate as the URL. A waiting `- [ ]` pipeline
+ *   row ends with the history rows of its URL. A `- [x]` row and a tracker row
+ *   never end: those are the jobs the person applied to or turned down.
  *
  * @param {{applicationsText?: string, scanHistoryText?: string, pipelineText?: string}} sources
  *   Raw text of each dedupe source; absent sources default to empty.
- * @param {{recheckAfterDays?: number|null, today?: string}} [policy] - Scan-history
- *   recheck policy, shared with `loadSeenUrls`.
+ * @param {{recheckAfterDays?: number|null, today?: string}} [policy] - How long a
+ *   role stays known. Without it, for ever.
  * @param {(name: unknown) => string} [canonicalize=defaultCompanyNormalizer] -
  *   Company canonicalizer shared with scan-side dedupe.
  * @param {{includeLocation?: boolean, locatedBases?: Set<string>|null}} [options] -
@@ -3529,7 +3533,9 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
   // `row.location` is present only when the user's tracker actually has a
   // Location column; the default layout has none, so an applied role seeds the
   // wildcard and no city variant of it can resurface.
+  const tracked = new Set();
   for (const row of trackerRoleRows(applicationsText)) {
+    tracked.add(postingAttributeKey(row.url));
     const attributes = attributesFor(row.url);
     add(row.company, row.role, row.location,
       requisitionIdsForDedup({ url: row.url, text: row.notes, requisitionId: attributes.requisitionId }),
@@ -3549,12 +3555,17 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
   rows.forEach((row, i) => {
     if (row.url && row.status === 'skipped_expired') lastExpiredAt.set(seenJobKey(row.url.trim()), i);
   });
+  // Per URL, whether one of its `added` rows still seeds: a young one, or one in the tracker, which can spell the title its own way.
+  const stillKnown = new Map();
   for (const [i, row] of rows.entries()) {
     const status = row.status || 'added';
     if (!row.url) continue;
     if (status !== 'added') continue;
-    if ((lastExpiredAt.get(seenJobKey(row.url.trim())) ?? -1) > i) continue;
-    if (!shouldDedupScanHistoryRow({ firstSeen: row.first_seen, status }, policy)) continue;
+    const urlKey = seenJobKey(row.url.trim());
+    const known = tracked.has(urlKey) || shouldDedupScanHistoryRow({ firstSeen: row.first_seen, status }, policy);
+    stillKnown.set(urlKey, known || stillKnown.get(urlKey) === true);
+    if ((lastExpiredAt.get(urlKey) ?? -1) > i) continue;
+    if (!known) continue;
     add(row.company, row.title, row.location,
       requisitionIdsForDedup({ url: row.url, requisitionId: row.requisition_id }),
       languageFormsForDedup(row.language));
@@ -3581,7 +3592,8 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
   // contribute no pair at all — see entryPosting in engine/lib/pipeline-md.mjs. Same failure the
   // applications.md branch above fixed earlier: a positional regex read the
   // wrong cells, so the seen-set keyed on garbage.
-  for (const { pair, postingUrl } of pipelineRoleRows(pipelineText, resolveLocalRef)) {
+  for (const { pair, postingUrl, finished } of pipelineRoleRows(pipelineText, resolveLocalRef)) {
+    if (!finished && stillKnown.get(postingAttributeKey(postingUrl)) === false) continue;
     const attributes = attributesFor(postingUrl);
     let requisition = requisitionIdsForDedup({ url: postingUrl, requisitionId: attributes.requisitionId });
     if (requisition.length === 0 && typeof postingUrl === 'string' && postingUrl && !recordedInHistory(postingUrl)) {
@@ -3618,7 +3630,7 @@ function pipelineRoleRows(pipelineText, resolveLocalRef) {
     const pair = entryPosting(entry);
     if (!pair) continue;
     const postingUrl = (typeof resolveLocalRef === 'function' && LOCAL_JD_REF.test(pair.url) && resolveLocalRef(pair.url)) || pair.url;
-    rows.push({ pair, postingUrl });
+    rows.push({ pair, postingUrl, finished: entry.finished });
   }
   return rows;
 }
@@ -4101,7 +4113,8 @@ function readDedupHistory(eachLine, { attributeKeys = null, fingerprints = false
  * them anyway — scan-history appends are not locked).
  *
  * @param {{recheckAfterDays?: number|null, today?: string}} [policy] -
- *   Scan-history recheck policy, shared by the URL and company+role sets.
+ *   Scan-history recheck policy of the URLs, and of the company+role keys
+ *   unless `rolePolicy` gives them their own.
  * @param {(name: unknown) => string} [canonicalize=defaultCompanyNormalizer] -
  *   Company canonicalizer for the role keys.
  * @returns {{seen: Set<string>, recheckEligible: number, seenCompanyRoles: Set<string>, seenCompanyRoleBases: Set<string>, seenCompanyRoleRequisitions: Map<string, Set<string>>, locatedRequisitionsByBase: Map<string, Set<string>>, seenCompanyRoleLanguages: Map<string, Set<string>>, locatedLanguagesByBase: Map<string, Set<string>>, fingerprintHistory: Array<{url: string, dateStr: string, company: string, title: string, fingerprint: string}>, historyDates: Map<string, number>}}
@@ -4114,6 +4127,7 @@ export function loadDedupSnapshot(policy = {}, canonicalize = defaultCompanyNorm
   applicationsPath = APPLICATIONS_PATH,
   includeLocation = false,
   ageCutoff = null,
+  rolePolicy = policy,
 } = {}) {
   const pipelineText = readIfExists(pipelinePath);
   const applicationsText = readIfExists(applicationsPath);
@@ -4138,7 +4152,7 @@ export function loadDedupSnapshot(policy = {}, canonicalize = defaultCompanyNorm
   const locatedRequisitionsByBase = new Map();
   const seenCompanyRoleLanguages = new Map();
   const locatedLanguagesByBase = new Map();
-  const seenCompanyRoles = collectSeenCompanyRoles({ applicationsText, pipelineText, historyRows }, policy, canonicalize, {
+  const seenCompanyRoles = collectSeenCompanyRoles({ applicationsText, pipelineText, historyRows }, rolePolicy, canonicalize, {
     includeLocation,
     locatedBases: seenCompanyRoleBases,
     requisitionsByBase: seenCompanyRoleRequisitions,
@@ -5333,6 +5347,7 @@ async function main() {
   const dedupSnapshot = loadDedupSnapshot(historyPolicy, canonicalizeCompany, {
     includeLocation: dedupIncludeLocation,
     ageCutoff: postingAgeFilter.cutoff,
+    rolePolicy: { recheckAfterDays: historyPolicy.recheckAfterDays ?? SAME_JOB_DAYS },
   });
   // The earliest date scan-history knows for a URL, for the age filter.
   const historyDates = dedupSnapshot.historyDates ?? new Map();

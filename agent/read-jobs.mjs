@@ -19,11 +19,12 @@ import { boardOfPosting, titleTokens } from '../engine/confirm-at-employer.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { extractCellUrl } from '../engine/tracker-parse.mjs';
 import { normalizeCompany } from '../engine/tracker-utils.mjs';
-import { detectReposts, parseScanHistory } from '../engine/detect-reposts.mjs';
+import { companyKey, detectReposts, parseScanHistory } from '../engine/detect-reposts.mjs';
 import { isRefusal } from '../engine/lib/refusal.mjs';
 import { flagValue, hasFlag, validateFlags } from '../engine/lib/cli-flags.mjs';
 import { classifyLiveness, isClosureEvidence } from '../engine/liveness-core.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
+import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 import { ownersOf } from './boards.mjs';
 import { askClaude, claudeIsAway, inParallel } from './claude.mjs';
@@ -331,7 +332,10 @@ function repostCounts(root) {
     if (err.code === 'ENOENT') return counts;
     throw err;
   }
-  for (const { appearances } of detectReposts(parseScanHistory(history))) {
+  // An agency lists the jobs of many employers under its own name, so one title there is many jobs.
+  const { tracked_companies: companies, job_boards: boards } = loadYaml(readText(path.join(root, 'portals.yml'))) ?? {};
+  const agencies = new Set([...(companies ?? []), ...(boards ?? [])].filter((entry) => entry?.aggregator === true).map(({ name }) => companyKey({ company: name })));
+  for (const { appearances } of detectReposts(parseScanHistory(history).filter((row) => !agencies.has(companyKey(row))))) {
     for (const { url } of appearances) counts.set(jobId(url), appearances.length);
   }
   return counts;

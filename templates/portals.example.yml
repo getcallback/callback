@@ -12,6 +12,10 @@
 # Permanent invalid statuses such as blocked host or malformed URL still remain
 # deduped forever.
 #
+# A new URL with the same company and title is the same job for 90 days, or for
+# recheck_after_days when you set it. A job you applied to or turned down stays
+# known however old it is.
+#
 # scan_history:
 #   recheck_after_days: 30
 

@@ -310,3 +310,50 @@ tracked_companies:
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+// ── 10. END-TO-END: a job posted again long after ───────────────────────────
+// A board gives no number, so the company and the title are all there is. After
+// 90 days a new URL is a new opening, but not when the person applied to that
+// job or turned it down.
+{
+  const OLD = 'https://boards.example.com/fixture/900';
+  const daysAgo = (n) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+  const applied = (role, url = '') => `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |
+|---|------|---------|------|-------|--------|-----|--------|-------|-----|
+| 1 | ${daysAgo(400)} | Fixture Defense | ${role} | 4.0/5 | Applied | ✅ | — | | ${url} |\n`;
+  const CASES = [
+    ['still waiting after 400 days, so the new post is shown', { age: 400, box: ' ' }, true],
+    ['first seen 60 days ago, so it is the same job', { age: 60, box: ' ' }, false],
+    ['turned down 400 days ago, so it stays known', { age: 400, box: 'x' }, false],
+    ['applied to 400 days ago, so it stays known', { age: 400, tracker: applied('Strategic Finance Manager') }, false],
+    ['applied to under another title, so its link keeps it known', { age: 400, box: ' ', tracker: applied('Finance Manager', OLD) }, false],
+  ];
+  for (const [label, { age, box, tracker = EMPTY_TRACKER }, wanted] of CASES) {
+    const dir = mkdtempSync(join(tmpdir(), 'scan-again-'));
+    try {
+      mkdirSync(join(dir, 'data'));
+      writeFileSync(join(dir, 'data', 'applications.md'), tracker);
+      writeFileSync(join(dir, 'data', 'pipeline.md'), `# Pipeline\n\n## Pending\n\n${box ? `- [${box}] ${OLD} | Fixture Defense | Strategic Finance Manager\n` : ''}`);
+      writeFileSync(join(dir, 'data', 'scan-history.tsv'), `${HISTORY_HEADER}\n${OLD}\t${daysAgo(age)}\tlocal-parser\tStrategic Finance Manager\tFixture Defense\tadded\tCosta Mesa, CA\n`);
+      const portals = join(dir, 'portals.yml');
+      writeFileSync(portals, `title_filter:
+  positive:
+    - "Strategic Finance"
+tracked_companies:
+  - name: Fixture Defense
+    careers_url: https://boards.example.com/fixture
+    parser:
+      command: node
+      script: tests/fixtures/three-city-board.mjs
+`);
+      execFileSync(NODE, [join(ROOT, 'engine/scan.mjs')], { cwd: dir, env: { ...process.env, CALLBACK_ROOT: dir, CALLBACK_PORTALS: portals }, stdio: ['ignore', 'pipe', 'pipe'] });
+      const shown = /fixture\/100\d/.test(readFileSync(join(dir, 'data', 'pipeline.md'), 'utf-8'));
+      if (shown === wanted) pass(`posted again: ${label}`);
+      else fail(`posted again: ${label} — the new post was ${shown ? '' : 'not '}added`);
+    } catch (err) {
+      fail(`posted again: ${label} — ${err.message}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+}
