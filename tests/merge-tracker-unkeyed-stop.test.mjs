@@ -21,14 +21,14 @@ const MARKDOWN = (url) => `# Evaluation: ExampleCo\n\n**Score:** 4.0/5 | **URL:*
 async function scenario(name, {
   status = 'SKIP', oldNotes = 'A previous decision; original posting identity was not recorded.',
   newNotes = 'fresh evaluation', newUrl = URL, oldUrl = '', oldReport = '-',
-  entryNum = '69', newNum = '078', expected = 2, sameFile = false, directTsv = false,
+  entryNum = '69', newNum = '078', expected = 2, oldRole = OLD_ROLE, sameFile = false, directTsv = false,
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'tracker-unkeyed-stop-'));
   try {
     mkdirSync(join(root, 'data'));
     mkdirSync(join(root, 'reports'));
     const tracker = join(root, 'data', 'applications.md');
-    const oldRow = `| ${entryNum} | 2026-10-01 | ExampleCo | ${OLD_ROLE} | N/A | ${status} | ❌ | ${oldReport} | ${oldNotes} |`;
+    const oldRow = `| ${entryNum} | 2026-10-01 | ExampleCo | ${oldRole} | N/A | ${status} | ❌ | ${oldReport} | ${oldNotes} |`;
     // Include unrelated rows to prove the stopped record and neighbouring data
     // survive the insert, rather than merely counting the resulting rows.
     const otherRow = '| 2 | 2026-10-01 | OtherCo | Analyst | 3.5/5 | Applied | ❌ | - | preserve this decision |';
@@ -73,10 +73,11 @@ await scenario('canonical Discarded aliases protect historical decisions', { sta
 await scenario('canonical Unicode aliases use the shared status resolver', { status: 'UYGUN DEĞİL' });
 await scenario('a known req key also protects an unkeyed stopped entry-number collision', { entryNum: '78', newUrl: '', newNotes: 'req EX-10423, fresh evaluation' });
 await scenario('the same recorded req preserves normal re-evaluation', { oldNotes: 'req EX-10423, previous decision', newNotes: 'req EX-10423, fresh evaluation', expected: 1 });
-await scenario('an Evaluated placeholder retains existing fuzzy completion behavior', { status: 'Evaluated', expected: 1 });
-await scenario('unknown statuses are not invented as terminal decisions', { status: 'Unrecognized custom state', expected: 1 });
-await scenario('a legacy invalid incoming URL does not invent a posting identity', { newUrl: 'N/A', directTsv: true, expected: 1 });
+await scenario('an Evaluated placeholder retains existing completion behavior', { status: 'Evaluated', oldRole: NEW_ROLE, expected: 1 });
+await scenario('an Evaluated placeholder with another title stays a row of its own', { status: 'Evaluated' });
+await scenario('unknown statuses are not invented as terminal decisions', { status: 'Unrecognized custom state', oldRole: NEW_ROLE, expected: 1 });
+await scenario('a legacy invalid incoming URL does not invent a posting identity', { newUrl: 'N/A', directTsv: true, oldRole: NEW_ROLE, expected: 1 });
 await scenario('a known report ID stays authoritative when its posting URL is absent', { oldReport: `[78](../reports/${OLD_FILE})`, newUrl: '', expected: 1 });
-await scenario('a known report target is not an unkeyed historical stop', { oldReport: `[50](../reports/${OLD_FILE})`, expected: 1 });
+await scenario('a known report target is not an unkeyed historical stop', { oldReport: `[50](../reports/${OLD_FILE})`, oldRole: NEW_ROLE, expected: 1 });
 await scenario('an exact known posting URL stays authoritative over a stopped status', { oldReport: `[50](../reports/${OLD_FILE})`, oldUrl: URL, expected: 1 });
 await scenario('the identical report file stays authoritative over a stopped status', { oldReport: `[50](../reports/${NEW_FILE})`, sameFile: true, newUrl: '', expected: 1 });

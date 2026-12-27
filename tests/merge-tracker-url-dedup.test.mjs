@@ -575,11 +575,10 @@ ok('UNCHANGED: one LinkedIn job id with "Senior" on one title only stays ONE row
   assertMerged(rows, 'the same aggregator id proves one posting');
 });
 
-ok('UNCHANGED: a row with no URL still takes an aggregator re-eval with "Senior" on one title only', () => {
-  const rows = mergeTitledPair(
-    { role: 'Senior Technical Account Manager', url: '' },
-    { role: 'Technical Account Manager', url: 'https://www.linkedin.com/jobs/view/4001' });
-  assertMerged(rows, 'an unkeyed row has no URL pair to compare');
+ok('a row with no URL takes a posting with an equal title, and "Senior" on one title only makes a second row', () => {
+  const merged = (role) => mergeTitledPair({ role: 'Senior Technical Account Manager', url: '' }, { role, url: 'https://www.linkedin.com/jobs/view/4001' });
+  assertMerged(merged('Sr. Technical Account Manager'), 'one title in two spellings');
+  assert.equal(merged('Technical Account Manager').length, 2, 'an unkeyed row has no URL pair to compare, so the title decides');
 });
 
 // ─────────────── which URL the merged row keys on ───────────────

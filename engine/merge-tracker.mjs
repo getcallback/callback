@@ -40,6 +40,7 @@ import { isMainModule } from './lib/is-main-module.mjs';
 import { loadMachineSummary } from './lib/machine-summary.mjs';
 import { syncTrackerPdfFlags } from './sync-pdf-flags.mjs';
 import { withPipelineLock } from './pipeline-lock.mjs';
+import { titleKey } from '../agent/same-job.mjs';
 import { occupiedTrackerNumbersFromLedgers } from './reserve-report-num.mjs';
 
 /**
@@ -2260,6 +2261,12 @@ export async function mergeTracker(options = {}) {
         if (!companiesMatch(app.company, addition.company)
             && !(widenToCorporateForm && companiesMatchIgnoringCorporateForm(app.company, addition.company))) return false;
         if (!roleFuzzyMatch(addition.role, app.role)) return false;
+        // With no link, req number or pasted post on both sides, the title is the only evidence, so only equal
+        // titles are one job: "Senior" on one side alone can be a second opening.
+        const comparable = (addUrl && normalizeUrl(postingUrl(app)))
+          || (additionReqNum && extractReqNumber(app.notes) === additionReqNum)
+          || (additionJdRef && jdReferenceNote(app.notes) === additionJdRef);
+        if (!comparable && titleKey(addition.role) !== titleKey(app.role)) return false;
         // Two different posting URLs are two different postings — a fuzzy title
         // collision must never collapse them. This is the structural version of
         // the req-number guard, and the tier where an unkeyed addition is
