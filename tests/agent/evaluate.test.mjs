@@ -7,7 +7,7 @@ import test from 'node:test';
 const root = mkdtempSync(path.join(os.tmpdir(), 'callback-record-'));
 process.env.CALLBACK_ROOT = root;
 const { makeDemo } = await import('../../agent/demo.mjs');
-const { checkEvaluation, recordJob, recordTalk, reportMarkdown, saveReport, talksOfInput, workAuth } = await import('../../agent/evaluate.mjs');
+const { checkEvaluation, evaluateJob, recordJob, recordTalk, reportMarkdown, saveReport, talksOfInput, workAuth } = await import('../../agent/evaluate.mjs');
 const { loadApplications } = await import('../../agent/applications.mjs');
 const { loadJobs } = await import('../../agent/jobs.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
@@ -75,7 +75,26 @@ test('a job the research found closed is never a plain yes, and every problem co
   const given = { post: 'You know Go.', about: 'Built 3 services in Go' };
   assert.equal(checkEvaluation(data, given), null);
   for (const tier of ['High Confidence', 'Proceed with Caution']) assert.match(checkEvaluation({ ...data, legitimacy: { tier, doubt: { about: 'closed', what: 'Their careers page no longer lists it.' } } }, given), /names a doubt/);
-  assert.match(checkEvaluation({ ...data, closes_on: 'soon', fit: { ...five, work: 1 } }, given), /YYYY-MM-DD.*under 4\.0/s);
+  assert.match(checkEvaluation({ ...data, closes_on: 'soon', needs: [{ need: 'Rust', quote: 'you know Rust', match: 'none', proof: null }] }, given), /YYYY-MM-DD.*you know Rust/s);
+});
+
+test('a need is a strong match only with the work that proves it', () => {
+  const needs = (match, proof) => checkEvaluation({ needs: [{ need: 'Go', quote: 'you know Go', match, proof }], dealbreakers: [], fit: { work: 5, skills: 5, level: 5, place: 5, company: 5 }, decision: 'Apply', closes_on: null, where: { quote: null, permission_quote: null }, legitimacy: { tier: 'High Confidence', doubt: null } }, { post: 'You know Go.', about: 'Built 3 services in Go' });
+  assert.match(needs('strong', null), /"Go" has the match "strong" and no `proof`/);
+  assert.deepEqual([needs('strong', 'Built 3 services in Go'), needs('none', null)], [null, null]);
+});
+
+test('"Apply" under 4.0 becomes "Consider" with the marks as they were given, and nothing is asked again', async () => {
+  const fit = { work: 4, skills: 3.5, level: 4, place: 4, company: 4 }; // comes to 3.9
+  const fit_why = { work: 'They build search.', skills: 'They want four years of Go, and I found none in your history.', level: 'Senior, as you are.', place: 'In your city.', company: 'A small product team.' };
+  const made = { fit, fit_why, needs: [], dealbreakers: [], decision: 'Apply', verdict: 'Apply: the work is what you want.', closes_on: null, where: { quote: null, permission_quote: null, countries: [], permission: null }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, gaps: [], strengths: [], level_plan: '', risks: [], ask_first: [], ask_you: null, pay: { stated: null, market: 'I found no figures.', ask: 'Ask for the budget first.', found: null, more: null } };
+  const study = (changes) => evaluateJob({ job: { company: 'Sol', title: 'Engineer', url: 'https://sol.example', place: 'Pune' }, post: 'We build search.', research: {}, ask: async ({ check }) => { const answer = { ...made, ...changes }; assert.equal(check(answer, 0, ''), null); return answer; } });
+  const under = await study({});
+  assert.deepEqual([under.score, under.decision, under.fit], [3.9, 'Consider', fit]);
+  assert.equal(under.verdict, 'I would apply to better matches first. They want four years of Go, and I found none in your history.');
+  const skipped = await study({ decision: 'Skip' });
+  const good = await study({ fit: { ...fit, skills: 4 } });
+  assert.deepEqual([skipped.decision, skipped.verdict, good.score, good.decision, good.verdict], ['Skip', made.verdict, 4, 'Apply', made.verdict]);
 });
 
 test('a study that talks about its own request is sent back, and the same words about their work are not', () => {

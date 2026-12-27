@@ -16,7 +16,7 @@ Rate each part for itself, from what you were given. Learn from what happened be
 - `fit_why`: for each rating, the one fact that decides it, by name, in a sentence of about 20 words: what the post or your research says, and what they have or lack. "They want four years of Go, and I found none in your history." "The listing names only Toronto and Seattle, and not Pune." It stands alone on a card as the reason to take this job or to leave it, so leave the rating out. "Your skills are a weaker match" would be true of any job and tells them nothing.
 - `dealbreakers`: only their own hard rules, and only when one is met. `quote` is the post's words that show it, or null when you know it from the research.
 
-A program adds the ratings up to one score: `work` counts 30%, `skills` 25%, `place` 20%, `level` 15% and `company` 10%. Half a point comes off when the first line says that the pay is below what they would take, and a dealbreaker keeps the score at 2.5 or under. Work this sum out step by step before you choose `decision`, because under 4.0 the decision is never "Apply".
+A program adds the ratings up to one score: `work` counts 30%, `skills` 25%, `place` 20%, `level` 15% and `company` 10%. Half a point comes off when the first line says that the pay is below what they would take, and a dealbreaker keeps the score at 2.5 or under. Work this sum out step by step before you choose `decision`: under 4.0 it is never "Apply", and no rating goes up to change that.
 
 ## Match the needs
 
@@ -25,7 +25,7 @@ List what the post asks for, most important first, up to 12.
 - `quote`: the part of the post that asks for it, one short run of its own words copied exactly.
 - `importance`: "must", "should" or "nice". Judge by where it sits and how often it returns as well as by the word "required".
 - `match`: "strong" needs a finished piece of their work that proves it. "partial" is close. "none" is an honest answer.
-- `proof`: the strongest proof from their CV in one short sentence, with its real number. Null when there is none.
+- `proof`: the strongest proof from their CV in one short sentence, with its real number. Null when there is none, and then the match is not "strong".
 
 ## The rest
 
