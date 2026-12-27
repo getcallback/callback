@@ -75,6 +75,13 @@ function workingDaysBefore(day, count) {
 /** The last day of their permit, or null. A profile can be written by hand, and "11 Feb 2027" is no day I can count from. */
 export const permitEnds = (location) => (isDay(String(location?.permit_ends)) ? String(location.permit_ends) : null);
 
+/** Where they live, when they have a permit there or need one, and have not said whether it ends on a set day. "" is their answer that it does not. */
+export function permitToAsk(location) {
+  const home = visaAnswers(location).find(({ name }) => sameCountry(name, location.country ?? ''));
+  const own = home && named(location.open_permit_in).some((name) => sameCountry(name, home.name));
+  return home && (home.needs || own) && !permitEnds(location) && location.permit_ends !== '' ? home : null;
+}
+
 /**
  * The last day of their permit where they live, for the few who gave me one, and what it asks of them. Only for the US do I know
  * how long a step before the filing takes, so only there do I name the last day an offer can still help. `company`: where they have signed.

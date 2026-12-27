@@ -23,7 +23,7 @@ function Rights({ row, busy, onPick }: { row: VisaAnswer; busy: boolean; onPick:
   );
 }
 
-/** Only for someone with a permit where they live: the last day of it, when it has one. */
+/** Only for someone with a permit where they live, or who needs one there: the last day of the one they have, when it has one. */
 function Ends({ row, busy, onSave }: { row: VisaAnswer; busy: boolean; onSave: (day: string) => void }) {
   return (
     <form className="mt-4 flex max-w-field flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); onSave(String(new FormData(event.currentTarget).get("ends"))); }}>
@@ -63,11 +63,11 @@ export function VisaFacts({ visas: loaded }: { visas: VisaAnswer[] }) {
           {visas.map((row) => (
             <li key={row.name}>
               <div className="flex items-baseline justify-between gap-6">
-                <p className="min-w-0 break-words">{rightWords(row)}{row.ends && ` Its last day is ${longDate(row.ends)}.`}{row.guessed && <span className="block text-sm text-quiet">Your CV names no permit, so I took this from where you live. Change it if it is wrong.</span>}</p>
+                <p className="min-w-0 break-words">{rightWords(row)}{row.ends && ` ${row.can ? "Its last day is" : "The one you have now ends on"} ${longDate(row.ends)}.`}{row.guessed && <span className="block text-sm text-quiet">Your CV names no permit, so I took this from where you live. Change it if it is wrong.</span>}</p>
                 <button type="button" aria-expanded={open === row.name} onClick={() => { setPermit(false); setOpen(open === row.name ? null : row.name); }} aria-label={`Change this for ${row.where}`} className="-my-2 min-h-11 link shrink-0 text-sm">{open === row.name ? (permit ? "Close" : "Cancel") : row.can || row.needs ? "Change" : "Tell me"}</button>
               </div>
               {open === row.name && <Rights row={row} busy={busy} onPick={(right) => void save({ country: row.name, right }, row.home && /^(open|tied)$/.test(right))} />}
-              {open === row.name && row.home && (permit || row.ends || (row.can && row.needs)) && <Ends row={row} busy={busy} onSave={(ends) => void save({ ends })} />}
+              {open === row.name && row.home && (permit || row.ends || row.needs) && <Ends row={row} busy={busy} onSave={(ends) => void save({ ends })} />}
             </li>
           ))}
         </ul>

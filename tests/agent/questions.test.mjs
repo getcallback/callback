@@ -15,6 +15,7 @@ const { localToday } = await import('../../engine/lib/local-today.mjs');
 const { keepAsk } = await import('../../agent/network.mjs');
 const { history, profileSections, readProfile } = await import('../../agent/person.mjs');
 const { answerQuestion, bringBack, choose, dayNamed, openQuestions, questionsNow, setStatus, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
+const { permitDay } = await import('../../agent/sponsor.mjs');
 const { listWork } = await import('../../agent/work.mjs');
 const { saveCorrection } = await import('../../agent/corrections.mjs');
 const { lookForLimits, passPatterns, wrongLimit } = await import('../../agent/habits.mjs');
@@ -98,6 +99,39 @@ test('every kind of question can be answered and taken back, and changes the rea
     toldOnForm({ question: 'Notice period (days)', company: ready.company, answer: '300' }, root);
     await takeBack(q.id, root);
     assert.equal(readProfile(root).cover_letter.notice_period_days, notice, 'and what was there before they typed comes back');
+  });
+
+  await t.test('whether a permit where they live ends on a set day is asked once, and used where the advice is', async () => {
+    const profile = path.join(root, 'config', 'profile.yml');
+    const before = readFileSync(profile, 'utf8');
+    const { country, ...rest } = readProfile(root).location;
+    const live = (location) => writeFileSync(profile, JSON.stringify({ ...readProfile(root), location: { ...rest, country: 'United States', authorized_in: ['United States'], needs_visa_in: [], open_permit_in: [], ...location } }));
+    const asked = async () => (await open()).find((q) => q.kind === 'permit')?.what ?? null;
+    live({});
+    assert.equal(await asked(), null, 'they need no permit');
+    live({ country, authorized_in: [country], needs_visa_in: ['United States'] });
+    assert.equal(await asked(), null, 'a permit somewhere else has no last day yet');
+    live({ needs_visa_in: ['United States'], permit_ends: '2027-02-11' });
+    assert.equal(await asked(), null, 'I know the day');
+    live({ needs_visa_in: ['United States'], permit_ends: '' });
+    assert.equal(await asked(), null, 'they said under You that it has none');
+    live({ authorized_in: [], needs_visa_in: ['United States'] });
+    assert.equal(await asked(), 'Do you have a permit in the US now that ends on a set day?');
+    live({ open_permit_in: ['United States'] });
+    assert.equal(await asked(), 'Does your work permit in the US end on a set day?', 'their own ends as well');
+    live({ needs_visa_in: ['United States'] });
+    const { id } = await show('permit:');
+    await assert.rejects(answerQuestion(id, { value: '', words: '2027-02-30' }, root), /Give the day/);
+    for (const value of ['skip', 'no']) {
+      await answerQuestion(id, { value }, root);
+      assert.deepEqual([readProfile(root).location.permit_ends, questionsNow(await now(), root).waiting.some((q) => q.id === id)], [undefined, false], 'it can be skipped, and is not asked again');
+    }
+    await answerQuestion(id, { value: '', words: '2027-02-11' }, root);
+    assert.match(permitDay(readProfile(root).location, { today: '2026-12-27' }).title, /11 February, 46 days from now/);
+    await takeBack(id, root);
+    assert.equal(permitDay(readProfile(root).location, { today: '2026-12-27' }), null);
+    assert.ok(await asked(), 'open again');
+    writeFileSync(profile, before);
   });
 
   await t.test('a story or a private matter waits on the form', async () => {
