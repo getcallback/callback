@@ -99,23 +99,35 @@ async function film() {
     await hold(seconds);
   };
   const down = async (pixels) => { for (let i = 0; i < pixels / 50; i++) { await page.mouse.wheel(0, 50); await frame(); } };
+  // On a phone the film is too small to read the app in it, so a few words in large type say what is seen.
+  const say = (words) => page.evaluate((text) => {
+    const line = document.getElementById('film-words') ?? document.body.appendChild(Object.assign(document.createElement('div'), { id: 'film-words', style: 'position:fixed;z-index:9998;inset:auto 0 0;padding:14px 32px 18px;background:#143d30;color:#fff;font-size:34px;font-weight:600;line-height:1.2;text-align:center;pointer-events:none' }));
+    line.textContent = text;
+  }, words);
   const link = (name) => page.getByRole('link', { name }).first();
   const menu = (href) => page.locator(`a[href="${href}"]`).first();
 
   await page.goto(`http://localhost:${PORT}/jobs`, { waitUntil: 'networkidle' });
+  const view = page.locator('main select').first();
+  const best = await view.inputValue();
+  await view.selectOption('rest');
+  await say('It says which posts to skip, and why');
   await page.mouse.move(at.x, at.y);
-  await hold(2.5); // the best matches, and why the first one fits
-  await press(link(/AI Engineer, Search/), 2.5);
-  await page.locator('main select').first().selectOption('rest');
-  await hold(1);
-  await press(link(/Remote AI Specialist/), 3.5); // a post it says to skip
+  await hold(0.5);
+  await press(link(/Remote AI Specialist/), 4);
   await save('demo-poster', await page.screenshot({ style: '#film-pointer { display: none }' })); // what the website shows before the film is played
+  await view.selectOption(best);
+  await say('The good ones get a score, a reason and a catch');
+  await hold(1);
+  await press(link(/AI Engineer, Search/), 3);
+  await say('Your CV, letter and answers are ready. You send them');
   await press(menu('/applications'), 1.5);
   await press(link(/Quillstack/), 3.5); // one that is ready
   await down(450);
   await hold(1.5);
+  await say('It reads the offer, and finds what is missing');
   await press(menu('/applications'), 1);
-  await press(link(/Brindle/), 3.5); // and an offer, read
+  await press(link(/Brindle/), 3.5);
   await down(500);
   await hold(2.5);
   await context.close();

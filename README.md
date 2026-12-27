@@ -10,7 +10,7 @@
 
 <p align="center"><a href="#install-it">Install it</a> &nbsp; <a href="#what-it-does-by-itself">What it does</a> &nbsp; <a href="#what-leaves-your-computer">What leaves your computer</a> &nbsp; <a href="#keep-it-or-remove-it">Update or remove it</a></p>
 
-<p align="center"><img src="site/img/demo.gif" width="800" height="500" alt="Half a minute of Callback at work: the best jobs with their scores, a post it says to skip because it looks fake, an application that is ready, and an offer explained. Every name in it is made up."></p>
+<p align="center"><img src="site/img/demo.gif" width="800" height="500" alt="Half a minute of Callback at work: a post it says to skip because it looks fake, the best jobs with their scores, an application that is ready, and an offer explained. Every name in it is made up."></p>
 
 ## Why I built this
 
