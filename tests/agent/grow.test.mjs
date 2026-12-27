@@ -212,6 +212,23 @@ test('a line from what they said claims no more than that, keeps what the old li
   assert.deepEqual(onPage(firstCv(cv), cv, placeEntry(cv, { section: 'Work Experience', role: null, title: 'x', entry: now, instead: old })).experience[0].bullets, [now.slice(2)]);
 });
 
+test('faults in some lines are all named at once, and in the end cost only those lines', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-lines-'));
+  writeFileSync(path.join(root, 'cv.md'), CV);
+  const line = (entry) => ({ about: 1, instead: null, section: 'Work Experience', role: null, title: 'x', entry, facts: [{ fact: 'x', quote: 'I helped with the claims screen' }] });
+  const made = () => ({ entries: [line('- Helped with the claims screen'), line('- Led the claims screen'), line('- Helped with the claims screen, 77% faster')], stories: [] });
+  let named;
+  const { entries } = await proposeFromAnswers([{ question: 'What did you do?', work: 'Northwind', line: null, answer: 'I helped with the claims screen.' }], root, async ({ check }) => {
+    named = check(made(), 0);
+    const last = made();
+    assert.equal(check(last, 2), null);
+    return last;
+  });
+  assert.match(named, /led it.* Also: .*77/s);
+  assert.deepEqual(entries.map(({ entry }) => entry), ['- Helped with the claims screen']);
+  await proposeFromAnswers([{ question: 'x', answer: 'x' }], root, async ({ check }) => { assert.match(check({ entries: [line('- Led the claims screen')] }, 2), /led it/, 'nothing is left to keep'); return { entries: [] }; });
+});
+
 test('a line in place of one with bold words stands where that one stood, in bold too', () => {
   const [old, now] = ['- Built **the order screens**, used by **the shop**', '- Built **the order screens**, used by **about 40 people** in the shop'];
   const [site, told] = ['- **Kite** (Open Source) -- A site for **3 teams**, in React', '- **Kite** (Open Source) -- A site for **3 teams**, in React, with **80 stars**'];

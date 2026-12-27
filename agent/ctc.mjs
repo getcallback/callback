@@ -9,7 +9,7 @@ import { computeAllIn } from '../engine/all-in-comp.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { askClaude } from './claude.mjs';
 import { inDigits, moneyIn, namesPay, sayMoney } from '../web/src/lib/money.mjs';
-import { flat, inventedQuote, plainPauses, problems } from './grounding.mjs';
+import { flat, inventedQuote, plainPauses, problems, within } from './grounding.mjs';
 import { marketRules } from './market.mjs';
 import { list, shape } from './schema.mjs';
 import { dates } from './settle.mjs';
@@ -64,7 +64,7 @@ export function checkPackage(data, offer) {
 export async function readPackage({ company, title, offer, today = localToday(), ask = askClaude }) {
   const data = await ask({
     task: 'evaluate', schema: PACKAGE_SCHEMA, system: `${readFileSync(PROMPT, 'utf8')}\n\n${marketRules('offer')}`,
-    prompt: `${title} at ${company}. Today is ${today}.\n\n<offer>\n${offer}\n</offer>`,
+    prompt: `${title} at ${company}. Today is ${today}.\n\n${within('offer', offer)}`,
     check: (made) => checkPackage(made, offer),
   });
   return JSON.parse(JSON.stringify(data), (key, value) => (typeof value === 'string' && key !== 'quote' ? plainPauses(value) : value));

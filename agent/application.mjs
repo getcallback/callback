@@ -46,6 +46,7 @@ const GIVES_DAYS = new RegExp(`\\b${COUNT}\\b[^.\\n]{0,30}\\bdays?\\b[^.\\n]{0,4
 export function checkApplication(data, { questions, sources, own = sources, company = '', forbidden, secretPay = [], used = { letters: [], answers: [] }, theirs = '' }) {
   if (data.answers.length !== questions.length) return `there are ${questions.length} questions and you answered ${data.answers.length}. Answer each once, in order.`;
   const written = [data.letter, ...data.answers.map((a) => a.answer)].join('\n');
+  const inMyWords = [data.letter, ...data.answers.filter((_, i) => !questions[i].options.length).map((a) => a.answer)].join('\n'); // a choice is in the words of the form
   const words = data.letter.split(/\s+/).length;
   const daysKnown = GIVES_DAYS.test(`${own}\n${theirs}`);
   const open = openAnswers(data).map((a) => a.answer).join('\n');
@@ -61,7 +62,7 @@ export function checkApplication(data, { questions, sources, own = sources, comp
     }),
     words > LETTER_WORDS && `the letter is ${words} words. Cut it to 220 or fewer.`,
     // Each on its own: "30 days" of notice under an answer about pay is no pay.
-    [data.letter, ...data.answers.map((a) => a.answer)].map((part) => leakedPay(part, secretPay)).find(Boolean), bannedPhrase(written, [...forbidden, ...TELLS]), inventedNumber({ 'the application': written }, sources), borrowedNumber(written, `${own} ${theirs} ${listed(questions)}`), inventedLink(written, `${own} ${theirs} ${employerLinks(sources, company)}`), inventedMotive(written, theirs),
+    [data.letter, ...data.answers.map((a) => a.answer)].map((part) => leakedPay(part, secretPay)).find(Boolean), bannedPhrase(inMyWords, [...forbidden, ...TELLS]), inventedNumber({ 'the application': written }, sources), borrowedNumber(written, `${own} ${theirs} ${listed(questions)}`), inventedLink(written, `${own} ${theirs} ${employerLinks(sources, company)}`), inventedMotive(written, theirs),
     repeatedRun(data.letter, used.letters), repeatedRun(open, used.answers), deniedWords(written, own),
   );
 }
@@ -134,6 +135,16 @@ function mine({ question, options }, { evaluation, company, said = '' }) {
 /** A draft without what it wrote where the answer is mine: nothing there goes out, so nothing there is checked. */
 const withoutMine = (data, own) => ({ ...data, answers: data.answers.map((a, i) => (own[i] ? { ...a, answer: '', needs_you: true } : a)) });
 
+/** The check of each try. On the last one an answer that still cannot pass is left to them, so that it takes neither the letter nor the other answers with it. */
+const checkEach = (own, given, last) => (data, attempt) => {
+  const wrong = checkApplication(withoutMine(data, own), given);
+  if (!wrong || !(attempt >= last) || data.answers.length !== given.questions.length) return wrong;
+  withoutMine(data, own).answers.forEach((a, i) => {
+    if (checkApplication({ letter: '', answers: [a] }, { ...given, questions: [given.questions[i]] })) Object.assign(data.answers[i], { answer: '', needs_you: true, note: 'What I wrote here did not pass my own checks, so this one is yours to answer.' });
+  });
+  return checkApplication(withoutMine(data, own), given);
+};
+
 /** Each answer as the form has it, with what in it they should check. */
 async function asSaved(answers, questions, { evaluation, company, said }, about) {
   const saved = [];
@@ -165,7 +176,7 @@ export async function writeAnswers({ kit, post, questions, ask = askClaude }) {
   const task = `Answer these questions for ${kit.title} at ${kit.company}. The letter is written already and stays as it is.\n\n<questions>\n${listed(questions, own)}\n</questions>`;
   const { answers } = await ask({
     task: 'answer_form', schema: shape({ answers: ANSWERS }), prompt: `${given}${used.text}\n\n${task}`, retries: 2, system: systemWith(about, false),
-    check: (data) => checkApplication({ letter: '', ...withoutMine(data, own) }, { questions, sources: `${facts} ${given} ${task}`, own: facts, company: kit.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), used, theirs: kit.letter }),
+    check: (data, attempt) => checkEach(own, { questions, sources: `${facts} ${given} ${task}`, own: facts, company: kit.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), used, theirs: kit.letter }, 2)({ letter: '', ...data }, attempt),
   });
   return asSaved(answers, questions, kit, { kit, post });
 }
@@ -192,7 +203,7 @@ export async function writeApplication({ job, post, evaluation, research, page =
   const written = await ask({
     task: 'write', schema: wish ? REWRITE_SCHEMA : APPLICATION_SCHEMA, prompt: `${given}${now ? '' : used.text}\n\n${task}`, retries: 3,
     system: systemWith(about),
-    check: (data) => checkApplication(withoutMine(data, own), { questions, sources: `${facts} ${given} ${task}`, own: facts, company: job.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: said }),
+    check: checkEach(own, { questions, sources: `${facts} ${given} ${task}`, own: facts, company: job.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: said }, 3),
   });
   const known = { kit: { ...job, research, evaluation }, post, said: wish ?? '' };
   const letter = plainPauses(written.letter);

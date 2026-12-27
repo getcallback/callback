@@ -453,6 +453,9 @@ export function emptied(answer, schema, exact = []) {
   return read(answer, schema);
 }
 
+/** What somebody else wrote, between marks that nothing inside it can close. */
+export const within = (mark, text) => `<${mark}>\n${text.replace(new RegExp(`<\\s*/?\\s*${mark}[^>]*>`, 'gi'), '')}\n</${mark}>`;
+
 /** Every problem at once, so one retry can fix them all. */
 export const problems = (...found) => found.filter(Boolean).join(' Also: ') || null;
 

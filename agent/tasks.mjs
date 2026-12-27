@@ -147,6 +147,9 @@ export const toImprove = ({ review: made }) => !made || Boolean(made.improving);
 /** The doubts another wording can answer. What only a new fact settles is asked beside the page, and no rewriting helps it. */
 export const canAnswer = ({ doubts }) => doubts.filter((d) => !d.needs_fact);
 
+/** Nothing else needs this part, so what is finished stands without it. Claude out of reach is waited for. */
+const unlessAway = (err) => { if (claudeIsAway(err)) throw err; console.error('One part was left out:', err); };
+
 /** Read the CV as the hiring manager, answer the doubts that true facts can answer, and read it once more. The page that reads better stays, with what was said about it. A page that would get them called stays as it is, unless they `asked`. */
 async function improve(kit, step, asked = false) {
   const { n } = kit;
@@ -230,7 +233,7 @@ const WORK = {
     if (!kit.cv || kit.cv.untrue?.length) await cv(kit, step).catch((err) => { wrong = err; });
     if (wrong && claudeIsAway(wrong)) throw wrong;
     const writing = [wrong ? Promise.reject(wrong) : (async () => {
-      if (toImprove(loadKit(kit.n).cv)) await improve(kit, step);
+      if (toImprove(loadKit(kit.n).cv)) await improve(kit, step).catch(unlessAway);
       if (!loadKit(kit.n).letter) step('Writing the letter and answers');
     })(), kit.letter ? null : application({ ...kit, cv: loadKit(kit.n).cv }, () => {})];
     const failed = (await Promise.allSettled(writing)).flatMap(({ reason }) => reason ?? []);
@@ -330,13 +333,25 @@ const WORK = {
   async offer(n, step, input) {
     const kit = await tracked(n);
     step('Reading the offer');
-    const [read, parts] = await Promise.all([readOffer({ company: kit.company, title: kit.title, stated: kit.evaluation?.pay?.stated, place: loadJobs().find(({ ids }) => ids.includes(kit.job_id))?.place, asks: kit.asks, proof: backing(kit), wrote: wroteBefore(kit, input.offer), ...input }), readPackage({ company: kit.company, title: kit.title, offer: input.offer })]);
+    // Each half is kept once it is done, so another try pays only for the one that is missing.
+    const of = JSON.stringify(input);
+    const once = async (half, read) => {
+      if (kit.offer_halves?.of === of && kit.offer_halves[half]) return kit.offer_halves[half];
+      const made = await read();
+      saveKit(n, ({ offer_halves: kept }) => ({ offer_halves: { ...(kept?.of === of && kept), of, [half]: made } }));
+      return made;
+    };
+    const halves = await Promise.allSettled([once('read', () => readOffer({ company: kit.company, title: kit.title, stated: kit.evaluation?.pay?.stated, place: loadJobs().find(({ ids }) => ids.includes(kit.job_id))?.place, asks: kit.asks, proof: backing(kit), wrote: wroteBefore(kit, input.offer), ...input })), once('package', () => readPackage({ company: kit.company, title: kit.title, offer: input.offer }))]);
+    const failed = halves.flatMap(({ reason }) => reason ?? []);
+    if (failed.length) throw failed.find(claudeIsAway) ?? failed[0];
+    const [read, parts] = halves.map(({ value }) => value);
     const { sent } = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
     // Read again as it was, it is the same version, and the one before it stays the one before.
     saveKit(n, ({ offer: last, offer_before: before }) => ({ offer: { at: new Date().toISOString(), logged: sent.length, text: input.offer, ...read, package: parts }, ...(last && { offer_before: last.text.trim() === input.offer.trim() ? before : last }) }));
     if (kit.offer?.lever) await WORK.reason(n, step); // they agreed to it, and this is a new reply to the same company
     step('Looking back at your interviews');
-    await lookBack(n).finally(() => weighAgain()); // what they saw there is part of the weighing
+    await lookBack(n).catch(unlessAway).finally(() => weighAgain()); // what they saw there is part of the weighing
+    saveKit(n, { offer_halves: undefined });
   },
   async weigh(_, step) {
     step('Weighing your offers against what you want');
