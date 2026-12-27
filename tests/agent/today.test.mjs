@@ -184,6 +184,14 @@ test('an interview today or tomorrow comes before what a company wrote, and a la
   assert.deepEqual([kinds('2026-01-06'), kinds('2026-01-07')], [['interview', 'wrote'], ['wrote', 'interview']]);
 });
 
+test('an interview today or tomorrow comes before an offer, unless the offer is unread or runs out by then', () => {
+  const seen = (day, over) => { const { next, waiting } = today({ jobs: [], now: Date.parse('2026-01-05T10:00Z'), practising: new Map([['2', 'half']]), applications: [application({ n: '3', company: 'Sol', stage: 'offer', status: 'Offer', offer: {}, ...over }), application({ n: '2', company: 'Kite', stage: 'interview', status: 'Interview', interview_on: day })] }); return [next, ...waiting]; };
+  const kinds = (...given) => seen(...given).map((s) => s.kind);
+  for (const over of [{}, { answer_by: '2026-01-07' }, { answer_by: '2026-01-04' }]) assert.deepEqual([kinds('2026-01-05', over), kinds('2026-01-06', over), kinds('2026-01-07', over)], [['interview', 'offer'], ['interview', 'offer'], ['offer', 'interview']], JSON.stringify(over));
+  for (const over of [{ offer: null }, { answer_by: '2026-01-05' }, { answer_by: '2026-01-06' }]) assert.deepEqual(kinds('2026-01-05', over), ['offer', 'interview'], JSON.stringify(over));
+  assert.deepEqual(['2026-01-05', '2026-01-06'].map((day) => seen(day)[0].href), ['/applications/2#next', '/interviews/half'], 'on the day they need the time and the link, not a practice');
+});
+
 test('an answer they wait for tops its company, except on the day of the interview', () => {
   const now = Date.parse('2026-01-05T10:00Z');
   const kinds = (over) => { const { next, waiting } = today({ jobs: [], now, applications: [application({ company: 'Kite', stage: 'interview', status: 'Interview', owes: true, ...over })] }); return [next, ...waiting].map((s) => s.kind); };
