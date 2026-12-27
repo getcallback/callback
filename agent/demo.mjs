@@ -26,7 +26,7 @@ const daysAgo = (n) => new Date(Date.now() - n * 86_400_000).toLocaleDateString(
 const FOUND = {
   entries: [
     { section: 'Work Experience', role: 'Kitebird Labs -- Bengaluru | Senior AI Engineer', title: 'Fewer pages read for each answer', entry: '- Cut the pages that go into reranking from 200 to 40 for each question, by filtering the search on claim type first, and kept recall on the 1,800-question set within half a point', facts: [{ fact: 'You added a filter on claim type before the reranker.', quote: 'filter by claim type first, 200 -> 40 passages' }, { fact: 'You measured what it did to recall.', quote: 'recall on the full set 0.941 -> 0.937' }], gain: 5, from: 'claims-search' },
-    { section: 'Experiments', role: null, title: 'Small Models as Judges', entry: '- **Small Models as Judges** (Aug 2026) -- Compared four small open models with two adjusters on 600 answers. The best agreed with them on 88%, for a fortieth of the price of the large one', facts: [{ fact: 'You compared four models on 600 answers.', quote: '4 judges x 600 answers, two human labels each' }, { fact: 'The best one agreed with the adjusters on 88%.', quote: 'best agreement 0.88' }], gain: 4, from: 'judge-notes.md' },
+    { section: 'Experiments', role: null, title: 'Small Models as Judges', entry: '- **Small Models as Judges** (Aug 2026) -- Compared four small open models with two adjusters on 600 answers. The best agreed with them on 88%', facts: [{ fact: 'You compared four models on 600 answers.', quote: 'Aug 2026: 4 judges x 600 answers, two human labels each' }, { fact: 'The best one agreed with the adjusters on 88%.', quote: 'best agreement 0.88' }], gain: 4, from: 'judge-notes.md' },
   ],
   stories: [{ theme: 'Failure', title: 'The release that made search slower', situation: 'A new index went out on a Friday, and answers took 20 seconds.', task: 'I was on call for the service.', action: 'I sent all questions back to the old index, then ran the same load on the new one and found a missing filter.', result: 'Search was back in 12 minutes, and every release now runs that load first.', reflection: 'Yours to add', good_for: 'Failure, working under pressure' }],
   seen: [{ id: 'github:tara-quill/claims-search', name: 'claims-search', what: 'The search behind the claims assistant.', on: daysAgo(0) }],
@@ -65,7 +65,7 @@ Mar 2024 - Now
 - Brought **the slowest answers down from 11 seconds to 3** by caching search results, reranking 40 passages instead of 200 and streaming the reply, with no loss on the evaluation set
 - **Halved the cost of each answer** by sending easy questions to a smaller model, and passing a question up when the small model's answer and its source do not agree
 - Moved all 2.4 million claims to a new search index **with no downtime**, by filling it beside the old one and sending both the same questions until **their answers matched for two weeks**
-- Built **the screen where adjusters mark a wrong answer**, which now feeds **200 new test questions a month** and shows the team which kinds of claim still need work
+- Turned wrong answers into **200 new test questions a month** by building **the screen where adjusters mark them**, which also shows the team which kinds of claim still need work
 - Runs the on-call rota for the service with two other engineers, and wrote the guide that took **the usual outage from 50 minutes to 12**
 
 ### Fernway Systems -- Pune
@@ -147,9 +147,9 @@ const JOBS = [
   ['Tidewell', 'Senior AI Engineer', null, 'remote', null, 5, null, 33, [4.5, 4.5, 5, 5, 4], 'Answer questions about water networks.', 'It was a strong match.', 'It closed last week.', [], { closed: 'Their own page says the job is no longer open' }],
   ['Glasshouse Security', 'ML Engineer, Detection', 'Bengaluru', 'hybrid', 3, 4, null, 40, [4, 3.5, 4.5, 4.5, 4], 'Spot odd logins.', 'It was a good match.', 'It closed before you could apply.', [], { closed: 'Their own page says the job is no longer open' }],
   // Weaker.
-  ['Nimbus Freight', 'Data Scientist, Pricing', 'Bengaluru', 'office', 5, 4, '₹32 lakh', 5, [2.5, 3, 4, 2.5, 3], 'Set lorry prices from last year\'s trips.', 'Good people and clear hours.', 'The pay is lower than you want, and it is not AI work.', ['Pricing models', 'Spark'], {}],
-  ['Umbra Games', 'Machine Learning Engineer', null, 'remote', null, 4, null, 13, [2.5, 2.5, 4, 4.5, 3], 'Match players of the same skill.', 'Remote, with a team that finishes at six.', 'Little of it uses language models.', ['C++', 'Low-latency serving'], {}],
-  ['Stillwater Energy', 'AI Consultant', 'Bengaluru', 'hybrid', 4, 5, null, 16, [2.5, 3.5, 3.5, 3, 2], 'Advise power companies on AI.', 'You would meet a lot of people.', 'It is slides more than building.', ['Client presentations'], {}],
+  ['Nimbus Freight', 'Data Scientist, Pricing', 'Hamburg', 'office', 5, 4, '€48,000', 5, [2.5, 3, 4, 1, 3], 'Set lorry prices from last year\'s trips.', 'Good people and clear hours.', 'You would have to move, and it is not AI work.', ['Pricing models', 'Spark'], { abroad: 'Germany' }],
+  ['Umbra Games', 'Machine Learning Engineer', null, 'remote', null, 4, '₹32 lakh', 13, [2.5, 2.5, 4, 4.5, 3], 'Match players of the same skill.', 'Remote, with a team that finishes at six.', 'The pay is lower than you want, and little of it uses language models.', ['C++', 'Low-latency serving'], {}],
+  ['Stillwater Energy', 'AI Consultant', 'Denver', 'hybrid', 4, 5, '$120,000', 16, [2.5, 3.5, 3.5, 1, 2], 'Advise power companies on AI.', 'You would meet a lot of people.', 'It is slides more than building.', ['Client presentations'], { abroad: 'United States' }],
   ['Brindle', 'AI Product Engineer', 'Bengaluru', 'hybrid', 2, 4, '₹50 to 62 lakh', 18, [4.5, 4, 5, 4.5, 4], 'Own one feature from sketch to release.', 'You like seeing people use what you made.', 'Half the week is frontend.', ['React', 'TypeScript'], {}],
 ];
 
@@ -166,23 +166,23 @@ const HONEST = {
   'Kafka or streaming data': "You have not run Kafka. Talk about streaming each reply as it is written, and how you found what was slowing it down.",
   'A/B tests on live traffic': 'You compare releases on 1,800 fixed questions instead. Say what a live test would show you that those cannot.',
   'A/B testing of models': 'You compare releases on 1,800 fixed questions instead. Say what a live test would show you that those cannot.',
-  'Voice or speech work': 'You have only worked with text. Show how you would score a transcript, because that part is the same.',
-  Kubernetes: "Someone else ran the cluster at Kitebird Labs. Say what you did on call, and that you would need a week with their setup.",
-  'Kubernetes in production': "Someone else ran the cluster at Kitebird Labs. Say what you did on call, and that you would need a week with their setup.",
+  'Voice or speech work': 'You have not worked with speech. Show how you would score a transcript, because that part is close to what you do.',
+  Kubernetes: "You have not run a cluster. Say what you do on call, and ask how much of theirs would be yours to run.",
+  'Kubernetes in production': "You have not run a cluster. Say what you do on call, and ask how much of theirs would be yours to run.",
   'Published research': 'You have one workshop paper, on tables. Offer to walk them through the evaluation set, which is closer to their work.',
-  React: 'You built one screen, where adjusters mark a wrong answer. Bring it, and say a designer drew it.',
+  React: 'You built one screen, where adjusters mark a wrong answer. Bring it, and ask how much of the job is work on screens.',
 };
 
 const slugOf = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
 export function jobFrom([company, title, city, workplace, office, years, pay, ago, [work, skills, level, place, employer], summary, reason, worry, missing, odd = {}], i) {
   const url = `https://jobs.example.com/${slugOf(company)}/${1000 + i}`;
-  const placeName = city ?? 'Remote, India';
+  const placeName = odd.abroad ? `${city}, ${odd.abroad}` : city ?? 'Remote, India';
   const post = `${title}\n${company}, ${placeName}\n\n${summary}\n\nWhat you will do\n- ${summary}\n- Decide how we measure whether it works, and keep measuring\n- Work with the people who use it every week\n\nWhat we are looking for\n- ${years}+ years of building software\n- Python, and a service you kept running\n- Experience with language models or search\n${missing.filter((gap) => !/years/.test(gap)).map((gap) => `- Nice to have: ${gap}`).join('\n')}\n\n${pay ? `Pay: ${pay}\n` : ''}${odd.asksForMoney ?? ''}${odd.offPlatformContact ?? ''}`;
   const read = {
-    company, title, summary, employer_type: 'startup', open_to_them: /^Remote with no/.test(worry) || /no country/.test(worry) ? 'unclear' : 'yes', workplace, office_days: office, city, min_years: years, pay, pay_below_floor: /lower than you want/.test(worry), closes_on: null,
+    company, title, summary, employer_type: 'startup', open_to_them: odd.abroad ? 'no' : /^Remote with no/.test(worry) || /no country/.test(worry) ? 'unclear' : 'yes', workplace, office_days: office, city, min_years: years, pay, pay_below_floor: /lower than you want/.test(worry), closes_on: null,
     must_have: [...(years > FORM.years ? [] : [`${years}+ years`]), 'Python', 'Language models or search'], missing, ask_first: [pay ? 'How is the team set up?' : 'What is the pay range?', office === null ? 'Which hours do you share with the team?' : 'Are the office days fixed?'],
-    dealbreakers: [], fit: { work, skills, level, place, company: employer }, top_reason: reason, top_worry: worry,
+    dealbreakers: odd.abroad ? [{ what: 'It is not open to people in India', quote: null }] : [], fit: { work, skills, level, place, company: employer }, top_reason: reason, top_worry: worry,
     employer_named: odd.employerNamed ?? true, asks_for_money: odd.asksForMoney ?? null, off_platform_contact: odd.offPlatformContact ?? null,
   };
   return { id: jobId(url), url, company, title, place: placeName, posted: daysAgo(ago), at: new Date(Date.now() - (i % 3) * 36_000_000).toISOString(), state: odd.closed ? 'closed' : 'read', read, score: fitScore(read), post, theirs: odd.employerPage ?? true, ...(odd.closed && { trust: { verdict: 'closed', reasons: [odd.closed] } }) };
@@ -309,7 +309,7 @@ const found = (company, people) => ({ at: `${daysAgo(1)}T09:40:00.000Z`, found: 
 const TO_WRITE = {
   Quillstack: () => found('Quillstack', [['Imran Vale', 'Head of Search', 'lead', 'Imran leads the search team, and this job is in it.',
     'Hello Imran, I build search that insurance adjusters use every week. I am applying for AI Engineer, Search, and would like to connect.',
-    'Thank you for connecting, Imran. The work of mine closest to your team is a reranker trained on 9,000 pairs that adjusters had judged. With it, wrong answers fell from 14% to 3%.\n\nWould a short call make sense? I would like to hear what makes ranking hard when people search their own writing.']]),
+    'Thank you for connecting, Imran. The work of mine closest to your team is a reranker trained on 9,000 pairs that adjusters had judged. With it, a hybrid index and a rule to quote the source, wrong answers fell from 14% to 3%.\n\nWould a short call make sense? I would like to hear what makes ranking hard when people search their own writing.']]),
   Saltmarsh: () => found('Saltmarsh', [['Rhea Castellan', 'Engineering Manager, Fraud', 'lead', 'Rhea leads the fraud team, as their own team page says.',
     'Hello Rhea, I build AI systems that are tested before they ship. I applied for AI Engineer, Fraud, and would like to connect.',
     'Thank you for connecting, Rhea. I write the test before I touch the model. My last one has 1,800 real questions, and no release goes out without it.\n\nWould a short call make sense? I would like to know how your team checks a model against takeovers it has not seen yet.'],
@@ -337,7 +337,6 @@ export async function makeDemo(root, { pdfs = true } = {}) {
   const bold = new Map([...CV.matchAll(/^- (?:.* -- )?(.*)$/gm)].map(([, line]) => [line.replaceAll('**', ''), line]));
   for (const job of approved.experience) job.bullets = job.bullets.map((line) => bold.get(line));
   for (const project of approved.projects) project.description = bold.get(project.description);
-  approved.candidate.title = 'Senior AI Engineer building document assistants people rely on';
   const put = (name, content) => {
     mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
     writeFileSync(path.join(root, name), typeof content === 'string' ? content : `${JSON.stringify(content, null, 1)}\n`);

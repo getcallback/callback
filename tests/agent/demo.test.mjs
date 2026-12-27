@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -22,6 +22,25 @@ test('the demo fills every list, and never writes over a folder with something i
   for (const stage of ['interview', 'applied', 'looked', 'closed']) assert.ok(stages.has(stage), stage);
   assert.doesNotMatch(readFileSync(path.join(root, 'data', 'job-reads.jsonl'), 'utf8'), /https:\/\/(?!jobs\.example\.com)/);
   await assert.rejects(makeDemo(root, { pdfs: false }), /not empty/);
+});
+
+test('the CV in the demo passes every check a real one goes through, and so do the lines found for it', async () => {
+  const { buildCv, cvFiles, sameOpening, unproven } = await import('../../agent/cv.mjs');
+  const { wrongEntries } = await import('../../agent/grow.mjs');
+  const { approvedCv } = await import('../../agent/person.mjs');
+  const { knownOf, theirWords } = await import('../../agent/told.mjs');
+  const [cv, approved] = [readFileSync(path.join(root, 'cv.md'), 'utf8'), approvedCv(root)];
+  assert.ok(approved.experience.some(({ role }) => role === approved.candidate.title), `"${approved.candidate.title}" is no title they held`);
+  mkdirSync(path.join(root, 'output'), { recursive: true });
+  for (const jobs of [3, 2]) { // their own CV, and the page for a job, which leaves the internship out
+    const page = { ...approved, experience: approved.experience.slice(0, jobs) };
+    assert.deepEqual(unproven(page, approved, theirWords(knownOf(root))), { wrong: null, fresh: [] });
+    assert.equal(sameOpening(page.experience.flatMap((job) => job.bullets)), null);
+    const { wrong, polish, unsure } = await buildCv(page, cvFiles('000', `Page ${jobs}`, 'Tara Quill', root));
+    assert.deepEqual({ wrong, polish, unsure }, { wrong: undefined, polish: null, unsure: [] });
+  }
+  const { entries } = JSON.parse(readFileSync(path.join(root, 'data', 'found.json'), 'utf8'));
+  for (const entry of entries) assert.equal(wrongEntries([entry], { cv, theirs: `${cv}\n${entry.facts.map(({ quote }) => quote).join('\n')}` }), null, entry.title);
 });
 
 test('every letter in the demo would pass the check on a real one, beside all the others', async () => {

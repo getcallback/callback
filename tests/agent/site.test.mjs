@@ -15,10 +15,13 @@ test('the website says about each job what the demo says', () => {
   const quoted = [...page.matchAll(/<blockquote>(.+?)<\/blockquote>/g), ...page.split('<dl>')[1].split('</dl>')[0].matchAll(/<dd>(.+?)<\/dd>/g)].map(([, words]) => text(words));
   assert.equal(quoted.length, 5);
   for (const words of quoted) assert.ok(demo.includes(words), words);
-  for (const [, job] of page.matchAll(/<p class="job">(.+?)<\/p>/g)) {
-    const [, title, company, pay] = job.match(/^(.+) at (.+?)(?:, (₹.+))?$/);
-    assert.ok(demo.includes(`['${company}', '${title}',`), job);
-    if (pay) assert.match(demo.split(`['${company}', '${title}',`)[1].split('\n')[0], new RegExp(pay));
+  const jobs = [...page.matchAll(/<p class="job">(.+?)<\/p>/g)].map(([, job]) => job);
+  for (const sign of ['€', '$', '₹']) assert.ok(jobs.some((job) => job.includes(sign)), `the examples are from more than one country: ${sign}`);
+  for (const job of jobs) {
+    const [, title, place] = job.match(/^(.+) at (.+)$/);
+    const [company, ...more] = place.split(', ');
+    const row = demo.split('\n').find((line) => line.includes(`['${company}', '${title}',`)) ?? '';
+    for (const words of [title, ...more]) assert.ok(row.includes(`'${words}'`), `${job}: ${words}`);
   }
 });
 
