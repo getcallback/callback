@@ -30,6 +30,7 @@
 import { fetchTextWithRetry, isRefusedRedirectError } from './_http.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 const DEEL_HOST = 'jobs.deel.com';
 // First path segment = the tenant slug. Restricted to URL-safe characters, so it
@@ -57,13 +58,6 @@ function resolveSlug(entry) {
     if (slug && SLUG_RE.test(slug)) return slug;
   }
   return null;
-}
-
-/** @param {unknown} value */
-function toEpochMs(value) {
-  if (!value || typeof value !== 'string') return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /** @type {Provider} */

@@ -1,6 +1,7 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 import { decodeEntities } from './_html-entities.mjs';
+import { parseShortDate } from './_dates.mjs';
 
 // softgarden provider — the hosted job widgets at
 // https://{tenant}.softgarden.io/{lang}/widgets/jobs (e.g. RENK:
@@ -53,32 +54,6 @@ export function resolveWidgetUrl(entry) {
   return `${u.origin}/${lang}/widgets/jobs`;
 }
 
-// Widget dates are the locale's SHORT form: de widgets emit D.M.YY with dots,
-// en variants M/D/YY with slashes. Separator infers the field order; 2-digit
-// years are 20YY. Junk → undefined ("unknown date", never a bogus timestamp).
-/** @param {unknown} raw @returns {number | undefined} */
-export function parseSoftgardenDate(raw) {
-  if (typeof raw !== 'string') return undefined;
-  const s = raw.trim();
-  let a, b, year;
-  const slash = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
-  const dot = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/);
-  if (slash) {
-    [, a, b, year] = slash; // M/D/Y
-  } else if (dot) {
-    [, b, a, year] = dot; // D.M.Y → swap to month/day
-  } else {
-    return undefined;
-  }
-  const month = Number(a);
-  const day = Number(b);
-  let y = Number(year);
-  if (y < 100) y += 2000;
-  if (month < 1 || month > 12 || day < 1 || day > 31) return undefined;
-  const ms = Date.UTC(y, month - 1, day);
-  return new Date(ms).getUTCDate() === day ? ms : undefined;
-}
-
 /**
  * Parse the widget page into raw {id, title, url, location, postedAt} records.
  * @param {string} html @param {string} widgetUrl
@@ -122,7 +97,7 @@ export function parseWidget(html, widgetUrl) {
       title,
       url,
       location: cities.join(' / '),
-      postedAt: parseSoftgardenDate(dateM ? clean(dateM[1]) : undefined),
+      postedAt: parseShortDate(dateM ? clean(dateM[1]) : undefined),
     });
   }
   return out;

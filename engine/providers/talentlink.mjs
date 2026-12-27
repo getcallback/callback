@@ -7,6 +7,7 @@ import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { coerceId } from './_ids.mjs';
 import { cachedLookup } from './_cached-lookup.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // Lumesse TalentLink (Cornerstone) career sites — one employer per entry, so
 // entries go under `tracked_companies:`.
@@ -229,14 +230,6 @@ function isSiteValues(v) {
   if (typeof v !== 'string') return false;
   const [host, id, detail, extra] = v.split(' ');
   return extra === undefined && FO_HOST_RE.test(host || '') && SITE_ID_RE.test(id || '') && /^https:\/\/[^\s?#]+$/.test(detail || '');
-}
-
-/** @param {unknown} value */
-function toEpochMs(value) {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
-  if (typeof value !== 'string' || !value) return undefined;
-  const parsed = /^\d+$/.test(value) ? Number(value) : Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /** @param {unknown} s */

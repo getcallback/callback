@@ -9,6 +9,7 @@ import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { decodeEntities } from './_html-entities.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // Phenom People provider — the "CareerConnect" career sites many large
 // enterprises run (branded domains like careers.exampleco.com). The search
@@ -122,14 +123,6 @@ export function localePrefix(locale) {
   return lang ? `${country}/${lang}`.toLowerCase() : 'global/en';
 }
 
-// Phenom postedDate is an ISO-8601 instant ("2026-05-07T18:25:30.000+0000").
-/** @param {unknown} raw @returns {number | undefined} */
-export function parsePhenomDate(raw) {
-  if (typeof raw !== 'string' || !raw.trim()) return undefined;
-  const ms = Date.parse(raw.trim());
-  return Number.isFinite(ms) ? ms : undefined;
-}
-
 // The widget returns a flat "City, State, Country" via several fields; prefer
 // the explicit `location`, else assemble from city/state/country. Strips markup
 // and collapses whitespace.
@@ -167,7 +160,7 @@ export function parseRefineSearch(json, cfg) {
       url: `${cfg.origin}/${cfg.urlPrefix || localePrefix(job.locale)}/job/${encodedId}/${slugify(title)}`,
       location: jobLocation(job),
       // dateCreated is the draft: Workday's own start date equals postedDate on Roche, Adobe and Cisco.
-      postedAt: parsePhenomDate(job.postedDate || job.dateCreated),
+      postedAt: toEpochMs(job.postedDate || job.dateCreated),
     });
   }
   return { total, rows, rawCount: list.length };

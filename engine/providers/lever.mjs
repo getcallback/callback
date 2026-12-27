@@ -7,6 +7,7 @@ import { departmentTeamFields } from './_department-team.mjs';
 import { employmentTypeField } from './_employment-type.mjs';
 import { workplaceField } from './_workplace-type.mjs';
 import { isWorkModelOnly } from './greenhouse.mjs';
+import { assertTrustedUrl } from './_safe-url.mjs';
 
 // Lever provider — hits the public postings endpoint.
 // Auto-detects from careers_url via jobs.(eu.)?lever.co/<slug>.
@@ -21,21 +22,7 @@ const ALLOWED_LEVER_HOSTS = new Set(['api.lever.co', 'api.eu.lever.co']);
 // verify-portals.mjs probes Lever boards with it too, so both read the same board.
 export const LEVER_TIMEOUT_MS = 30_000;
 
-/** @param {string} url */
-function assertLeverUrl(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`lever: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) {
-    throw new Error(`lever: URL must use HTTPS on default port without credentials: ${url}`);
-  }
-  if (!ALLOWED_LEVER_HOSTS.has(parsed.hostname))
-    throw new Error(`lever: untrusted hostname "${parsed.hostname}" — must be one of: ${[...ALLOWED_LEVER_HOSTS].join(', ')}`);
-  return url;
-}
+const assertLeverUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'lever', (host) => ALLOWED_LEVER_HOSTS.has(host), [...ALLOWED_LEVER_HOSTS].join(', '));
 
 /** @param {import('./_types.js').PortalEntry} entry */
 function resolveApiUrl(entry) {

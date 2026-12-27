@@ -51,6 +51,8 @@ import { attrsOf } from './_html-attrs.mjs';
 import { decodeEntities } from './_html-entities.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { compensationCurrency, compensationPeriod, parseAnnualCompensation } from './_salary-text.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { httpsLink } from './_safe-url.mjs';
 
 const FEED_HOST = 'feed.homerun.co';
 
@@ -158,35 +160,6 @@ function linkHref(masked) {
   return alternate?.href ? decodeEntities(alternate.href).trim() : '';
 }
 
-/** @param {string} value */
-function httpsUrl(value) {
-  if (!value) return '';
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === 'https:' ? parsed.href : '';
-  } catch {
-    return '';
-  }
-}
-
-// An ISO date-time that states its zone (Z or an offset).
-const ISO_WITH_ZONE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i;
-
-/**
- * Entry `<updated>` is `YYYY-MM-DD HH:MM:SS` with no offset. Read as UTC: the
- * feed-level `<updated>` (ISO, `+00:00`) equals the newest entry's value.
- * @param {string} value
- */
-function toEpochMs(value) {
-  if (!value) return undefined;
-  const naive = value.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/);
-  // Anything else must carry Z or an offset: Date.parse reads an offset-less
-  // ISO date-time as local time, and V8 accepts loose strings like "Foo 12".
-  if (!naive && !ISO_WITH_ZONE_RE.test(value)) return undefined;
-  const parsed = Date.parse(naive ? `${naive[1]}T${naive[2]}Z` : value);
-  return Number.isNaN(parsed) ? undefined : parsed;
-}
-
 /**
  * `<salary_indication>` is free text — `€60000.00 to €70000.00 per year`,
  * `€75000.00 per year`, `N/A`. Only an annual figure is kept.
@@ -240,7 +213,7 @@ export function parseHomerunFeed(xml, companyName) {
 
   for (const masked of blocks) {
     const title = tagText(masked, parts, 'title');
-    const url = httpsUrl(linkHref(masked));
+    const url = httpsLink(linkHref(masked));
     if (!title || !url) continue;
 
     const author = masked.match(/<author\b[^>]*>([\s\S]*?)<\/author>/i);

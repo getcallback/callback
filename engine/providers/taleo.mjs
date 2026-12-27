@@ -9,6 +9,7 @@
 import { fetchJsonWithRetry, fetchTextWithRetry, sleep } from './_http.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 const TALEO_HOST_RE = /^[a-z0-9-]+\.taleo\.net$/i;
 const TALEO_BUSINESS_EDITION_HOST = 'tre.taleo.net';
@@ -42,6 +43,7 @@ function parseUrl(raw) {
   } catch { return null; }
 }
 
+// Its own check, not assertTrustedUrl: the path must name a section too.
 function assertTaleoUrl(raw) {
   const parsed = parseUrl(raw);
   if (!parsed) throw new Error(`taleo: untrusted or invalid TEE URL: ${raw}`);
@@ -139,12 +141,6 @@ function parseColumns(row, headings) {
   const location = parseLocationField(locationIndex >= 0 ? values[locationIndex] : textValue(row?.location || row?.locationsColumns));
   const posted = postedIndex >= 0 ? values[postedIndex] : '';
   return { title, location, posted };
-}
-
-function toEpochMs(value) {
-  if (!value) return undefined;
-  const n = Date.parse(value);
-  return Number.isNaN(n) ? undefined : n;
 }
 
 /** @param {any} json @param {{url:URL,section:string}} board @param {string[]} headings @param {string} company */

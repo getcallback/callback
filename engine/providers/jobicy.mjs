@@ -5,6 +5,7 @@ import { hasControlChar } from './_config-utils.mjs';
 import { decodeEntities } from './_html-entities.mjs';
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // Jobicy provider — board-wide remote-jobs aggregator feed, for a `job_boards:`
 // entry with `provider: jobicy` (https://jobicy.com/api/v2/remote-jobs).
@@ -240,12 +241,6 @@ export default {
  */
 export function parseJobicyResponse(json, defaultCompany = 'Jobicy') {
   if (!json || !Array.isArray(json.jobs)) return [];
-
-  const toEpochMs = (value) => {
-    if (!value) return undefined;
-    const parsed = Date.parse(value);
-    return Number.isNaN(parsed) ? undefined : parsed;
-  };
 
   return json.jobs
     .map(j => {

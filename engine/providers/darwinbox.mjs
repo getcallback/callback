@@ -7,6 +7,7 @@ import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { coerceId } from './_ids.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 
 const DARWINBOX_HOST_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.darwinbox\.(?:in|com)$/;
@@ -72,10 +73,7 @@ export function jobLocation(row) {
  * @returns {number | undefined}
  */
 function postedAtMs(row) {
-  if (Number.isFinite(row?.posted_on) && row.posted_on > 0) return row.posted_on * 1000;
-  if (typeof row?.created_on !== 'string' || !row.created_on) return undefined;
-  const parsed = Date.parse(row.created_on);
-  return Number.isNaN(parsed) ? undefined : parsed;
+  return toEpochMs(row?.posted_on) ?? toEpochMs(row?.created_on);
 }
 
 /** @param {unknown} value @returns {number | undefined} */

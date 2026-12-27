@@ -15,22 +15,7 @@
 
 const BREEZY_HOST_RE = /^[a-z0-9][a-z0-9-]*\.breezy\.hr$/;
 
-/** @param {string} url */
-function assertBreezyUrl(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`breezy: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:') throw new Error(`breezy: URL must use HTTPS: ${url}`);
-  if (parsed.username || parsed.password) throw new Error(`breezy: URL must not include credentials: ${url}`);
-  const host = parsed.hostname.replace(/\.$/, '').toLowerCase();
-  if (!BREEZY_HOST_RE.test(host)) {
-    throw new Error(`breezy: untrusted hostname "${parsed.hostname}" — must match <tenant>.breezy.hr`);
-  }
-  return url;
-}
+const assertBreezyUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'breezy', (host) => BREEZY_HOST_RE.test(host), '<tenant>.breezy.hr');
 
 /**
  * Resolve the tenant origin (`https://<tenant>.breezy.hr`) from an entry.
@@ -84,6 +69,8 @@ export default {
  * @param {string} word
  */
 import { hasWholeWord as containsWholeWord } from './_country.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { assertTrustedUrl } from './_safe-url.mjs';
 
 /**
  * Append `country` to a ready-made location name that does not already name it.
@@ -168,10 +155,8 @@ export function parseBreezyResponse(json, companyName) {
       location,
     };
 
-    if (typeof j.published_date === 'string' && j.published_date.trim()) {
-      const ts = Date.parse(j.published_date);
-      if (!Number.isNaN(ts)) job.postedAt = ts;
-    }
+    const postedAt = toEpochMs(j.published_date);
+    if (postedAt !== undefined) job.postedAt = postedAt;
 
     out.push(job);
   }

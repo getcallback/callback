@@ -1,7 +1,7 @@
 // @ts-check
 /** @typedef {import('./_types.js').Provider} Provider */
 
-import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { assertTrustedUrl, safeEncodeURIComponent } from './_safe-url.mjs';
 
 // ADP Workforce Now Recruitment provider — hits the public, no-auth
 // "staffing" event API behind a tenant's recruitment page. A single-company
@@ -52,6 +52,7 @@ import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { intInRange } from './_config-utils.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 const ADP_HOST = 'workforcenow.adp.com';
 const API_BASE = `https://${ADP_HOST}/mascsr/default/careercenter/public/events/staffing/v1`;
@@ -159,22 +160,7 @@ function buildDetailUrl(itemId, cid, ccId, lang) {
   return u.href;
 }
 
-/**
- * @param {string} url
- */
-function assertAdpUrl(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`adp-workforcenow: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:') throw new Error(`adp-workforcenow: URL must use HTTPS: ${url}`);
-  if (parsed.hostname.toLowerCase() !== ADP_HOST) {
-    throw new Error(`adp-workforcenow: untrusted hostname "${parsed.hostname}" — must be ${ADP_HOST}`);
-  }
-  return url;
-}
+const assertAdpUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'adp-workforcenow', (host) => host === ADP_HOST, ADP_HOST);
 
 // customFieldGroup is ADP's generic OData-ish name/value list, split by type
 // (stringFields, dateFields, ...). Each entry carries nameCode.codeValue as
@@ -195,15 +181,6 @@ export function extractExternalJobId(customFieldGroup) {
   const field = findCustomField(customFieldGroup, 'stringFields', 'ExternalJobID');
   const v = field?.stringValue;
   return typeof v === 'string' && v.trim() ? v.trim() : null;
-}
-
-// NaN-safe Date.parse — `|| undefined` would also coerce a valid epoch 0.
-/** @param {unknown} value */
-function toEpochMs(value) {
-  if (!value) return undefined;
-  if (typeof value !== 'string' && typeof value !== 'number') return undefined;
-  const parsed = Date.parse(String(value));
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /** @param {any} job */

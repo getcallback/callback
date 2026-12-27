@@ -20,6 +20,8 @@ import { hasControlChar } from './_config-utils.mjs';
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { normalizeEmploymentType } from './_employment-type.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { assertTrustedUrl, httpsLink } from './_safe-url.mjs';
 
 const FEED_URL = 'https://himalayas.app/jobs/api?limit=20';
 const SEARCH_URL = 'https://himalayas.app/jobs/api/search';
@@ -188,36 +190,10 @@ function himalayasRejection(err) {
   return clean ? `Himalayas rejected the request (HTTP 400): ${clean}` : null;
 }
 
-/** @param {string} url */
-function assertHimalayasUrl(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`himalayas: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:') throw new Error(`himalayas: URL must use HTTPS: ${url}`);
-  if (parsed.hostname !== TRUSTED_HOST) {
-    throw new Error(`himalayas: untrusted hostname "${parsed.hostname}" - must be ${TRUSTED_HOST}`);
-  }
-  return url;
-}
+const assertHimalayasUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'himalayas', (host) => host === TRUSTED_HOST, TRUSTED_HOST);
 
 function cleanText(value) {
   return typeof value === 'string' ? value.trim() : '';
-}
-
-function cleanHimalayasUrl(value) {
-  const raw = cleanText(value);
-  if (!raw) return '';
-  try {
-    const parsed = new URL(raw);
-    const host = parsed.hostname.toLowerCase();
-    const trusted = host === TRUSTED_HOST || host.endsWith(`.${TRUSTED_HOST}`);
-    return parsed.protocol === 'https:' && trusted ? parsed.href : '';
-  } catch {
-    return '';
-  }
 }
 
 function locationText(value) {
@@ -228,21 +204,6 @@ function locationText(value) {
     .filter(v => typeof v === 'string' && v.trim())
     .map(v => v.trim())
     .join(', ');
-}
-
-// Himalayas pubDate is currently epoch seconds. Accept milliseconds and
-// parseable date strings too so the parser survives small API shape changes.
-function toEpochMs(value) {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value < 1_000_000_000_000 ? value * 1000 : value;
-  }
-  if (typeof value === 'string' && value.trim()) {
-    const numeric = Number(value);
-    if (Number.isFinite(numeric)) return numeric < 1_000_000_000_000 ? numeric * 1000 : numeric;
-    const parsed = Date.parse(value);
-    return Number.isNaN(parsed) ? undefined : parsed;
-  }
-  return undefined;
 }
 
 const unexpected = (json) => `himalayas: unexpected API response - expected { jobs: [...] }, got keys: [${json ? Object.keys(json).join(', ') : 'null'}]`;
@@ -380,7 +341,7 @@ export function parseHimalayasResponse(json) {
     const title = cleanText(item.title);
     if (!title) continue;
 
-    const url = cleanHimalayasUrl(item.applicationLink) || cleanHimalayasUrl(item.guid);
+    const url = httpsLink(item.applicationLink, TRUSTED_HOST) || httpsLink(item.guid, TRUSTED_HOST);
     if (!url) continue;
 
     /** @type {{title: string, url: string, company: string, location: string, isRemote: true, minAgeDays?: number, employmentType?: import('./_employment-type.mjs').EmploymentType}} */

@@ -3,6 +3,7 @@
 import { decodeEntities } from './_html-entities.mjs';
 import { boardTruncation, markTruncated } from '../lib/board-truncation.mjs';
 import { fetchTextWithRetry } from './_http.mjs';
+import { parseShortDate } from './_dates.mjs';
 
 // SAP SuccessFactors provider — Recruiting Marketing (RMK, ex-jobs2web) career
 // sites (Career Site Builder's branded job boards). These are the portals big
@@ -299,37 +300,8 @@ export function extractLocales(html) {
 // CSB posting dates are rendered in the query locale's short format: en_US
 // sends M/D/YY ("6/18/26"), de_DE D.M.YY ("20.11.23"), fr_FR and pt_BR
 // D/M/YYYY ("05/10/2026"), hu_HU "2025. 07. 03.". Slashes are month-first only
-// for the US locales; with no locale they stay month-first as before. A 2-digit
-// year is 20YY. Anything unexpected yields undefined so a consumer sees
-// "unknown date" rather than a bogus timestamp.
+// for the US locales.
 const CSB_MONTH_FIRST_LOCALES = new Set(['en_US', 'es_US']);
-
-/** @param {unknown} raw @param {string} [locale] */
-export function parseCsbDate(raw, locale) {
-  if (typeof raw !== 'string') return undefined;
-  const s = raw.trim();
-  let month, day, year;
-  const slash = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
-  const dot = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/);
-  const yearFirst = s.match(/^(\d{4})[.\-/]\s*(\d{1,2})[.\-/]\s*(\d{1,2})\.?$/);
-  if (slash) {
-    [, month, day, year] = slash;
-    if (locale && !CSB_MONTH_FIRST_LOCALES.has(locale)) [month, day] = [day, month];
-  } else if (dot) {
-    [, day, month, year] = dot;
-  } else if (yearFirst) {
-    [, year, month, day] = yearFirst;
-  } else {
-    return undefined;
-  }
-  const m = Number(month);
-  const d = Number(day);
-  let y = Number(year);
-  if (y < 100) y += 2000;
-  if (m < 1 || m > 12 || d < 1 || d > 31) return undefined;
-  const ms = Date.UTC(y, m - 1, d);
-  return new Date(ms).getUTCDate() === d ? ms : undefined;
-}
 
 // jobLocationShort is an array of strings like "Karlovy Vary, CZE, 36004<br/>"
 // (one per work location). Strip the trailing <br/> and any other markup, drop
@@ -382,7 +354,7 @@ export function parseCsbJobs(json, cfg, locale) {
       title,
       url,
       location: cleanCsbLocation(r.jobLocationShort),
-      postedAt: parseCsbDate(r.unifiedStandardStart, locale),
+      postedAt: parseShortDate(r.unifiedStandardStart, !CSB_MONTH_FIRST_LOCALES.has(locale)),
     });
   }
   return out;

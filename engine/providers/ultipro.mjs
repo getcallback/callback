@@ -56,8 +56,9 @@
 import { fetchJsonWithRetry, fetchTextWithRetry, sleep } from './_http.mjs';
 import { intInRange } from './_config-utils.mjs';
 import { htmlToText } from './_html-to-text.mjs';
-import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { assertTrustedUrl, safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // Allowlist PATTERN, not a fixed host string — see the header comment above
 // for why a fixed `=== 'recruiting.ultipro.com'` check is wrong here. `\d*`
@@ -125,20 +126,7 @@ function resolveTenant(entry) {
   return null;
 }
 
-/** @param {string} url */
-export function assertUltiproUrl(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`ultipro: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:') throw new Error(`ultipro: URL must use HTTPS: ${url}`);
-  if (!HOST_RE.test(parsed.hostname)) {
-    throw new Error(`ultipro: untrusted hostname "${parsed.hostname}" — must match recruiting[N].ultipro.com/.ca`);
-  }
-  return url;
-}
+const assertUltiproUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'ultipro', (host) => HOST_RE.test(host), 'recruiting[N].ultipro.com/.ca');
 
 /** @param {string} origin @param {string} tenant @param {string} boardId */
 function buildListUrl(origin, tenant, boardId) {
@@ -171,14 +159,6 @@ function buildListBody(skip, top) {
       SkippedSkills: [],
     },
   };
-}
-
-// NaN-safe Date.parse — `|| undefined` would also coerce a valid epoch 0.
-/** @param {unknown} value */
-function toEpochMs(value) {
-  if (!value) return undefined;
-  const parsed = Date.parse(String(value));
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /**

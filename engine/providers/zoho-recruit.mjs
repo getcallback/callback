@@ -44,6 +44,7 @@ import { htmlToText } from './_html-to-text.mjs';
 import { fetchTextWithRetry, sleep } from './_http.mjs';
 import { compensationCurrency, parseAnnualCompensation } from './_salary-text.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // Closed list of Zoho regional domains; the tenant is captured as group 1.
 export const ZOHO_HOST_RE = /^([a-z0-9][a-z0-9-]*)\.zohorecruit\.(?:com|ca|eu|in|com\.au|jp|sa|com\.cn)$/;
@@ -53,13 +54,6 @@ const DETAIL_PACE_MS = 250;
 /** @param {unknown} value */
 function str(value) {
   return typeof value === 'string' ? value.trim() : '';
-}
-
-/** @param {unknown} value */
-function toEpochMs(value) {
-  if (!value || typeof value !== 'string') return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /**

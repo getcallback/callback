@@ -2,6 +2,8 @@
 import { employmentTypeField } from './_employment-type.mjs';
 import { decodeEntities } from './_html-entities.mjs';
 import { fetchTextWithRetry, sleep } from './_http.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { assertTrustedUrl } from './_safe-url.mjs';
 /** @typedef {import('./_types.js').Provider} Provider */
 /** @typedef {import('./_types.js').Job} Job */
 
@@ -66,22 +68,7 @@ const INTER_LANGUAGE_DELAY_MS = 200;
 // portals.yml entry makes; live tenants carry a handful at most.
 const MAX_EXTRA_LANGUAGES = 5;
 
-/** @param {string} url */
-function assertPersonioUrl(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`personio: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:') throw new Error(`personio: URL must use HTTPS: ${url}`);
-  if (parsed.username || parsed.password || parsed.port) {
-    throw new Error(`personio: URL must not specify credentials or a custom port: ${url}`);
-  }
-  if (!PERSONIO_HOST_RE.test(parsed.hostname))
-    throw new Error(`personio: untrusted hostname "${parsed.hostname}" — must match <slug>.jobs.personio.(de|com)`);
-  return url;
-}
+const assertPersonioUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'personio', (host) => PERSONIO_HOST_RE.test(host), '<slug>.jobs.personio.(de|com)');
 
 /**
  * Resolve the tenant host (e.g. `acme.jobs.personio.de`) from a careers_url.
@@ -158,13 +145,6 @@ function languageQuery(language) {
 /** @param {string} host @param {string|null} language */
 function careersPageUrl(host, language) {
   return assertPersonioUrl(`https://${host}/${languageQuery(language)}`);
-}
-
-// NaN-safe Date.parse — `|| undefined` would also coerce a valid epoch 0.
-function toEpochMs(value) {
-  if (!value) return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /** @type {Provider} */

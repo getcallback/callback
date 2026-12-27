@@ -20,8 +20,8 @@
 
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { hasWholeWord as containsWholeWord } from './_country.mjs';
-import { parseDate } from '../lib/parse-date.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 const API_URL = 'https://www-api.ibm.com/search/api/v2';
 const PAGE_SIZE = 30;
@@ -49,18 +49,6 @@ export function buildPostFilter(cfg) {
   const country = typeof cfg.country === 'string' ? cfg.country.trim() : '';
   if (country) must.push({ term: { field_keyword_05: country } });
   return { bool: { must } };
-}
-
-/**
- * Epoch ms (UTC midnight) for `dcdate`, or undefined when absent or not a real
- * YYYY-MM-DD calendar day. parseDate round-trips the date, so an impossible one
- * like 2026-02-30 is rejected instead of rolling over to 2 March.
- * @param {unknown} value
- */
-function toEpochMs(value) {
-  if (typeof value !== 'string') return undefined;
-  const date = parseDate(value);
-  return date ? date.getTime() : undefined;
 }
 
 /**

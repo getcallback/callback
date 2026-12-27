@@ -3,6 +3,7 @@
 
 import { countryNameFromIso } from './_country.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // Taleez provider — single-company ATS adapter for `tracked_companies:`.
 // Taleez is a French ATS used mostly by French startups and SMEs. Each
@@ -118,14 +119,6 @@ function formatLocation(loc) {
   const out = [];
   for (const p of parts) if (p && !out.includes(p)) out.push(p);
   return out.join(', ');
-}
-
-/**
- * A Taleez timestamp (epoch ms) or undefined.
- * @param {unknown} value
- */
-function toEpochMs(value) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
 /**

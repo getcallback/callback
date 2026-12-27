@@ -8,7 +8,7 @@ console.log('\nProvider — ultipro (UKG Pro / UltiPro Recruiting)');
 try {
   const mod = await import(pathToFileURL(join(ROOT, 'engine/providers/ultipro.mjs')).href);
   const ultipro = mod.default;
-  const { parseListPage, assertUltiproUrl, extractLocations, extractCandidateOpportunityDetail } = mod;
+  const { parseListPage, extractLocations, extractCandidateOpportunityDetail } = mod;
 
   // Fictional fixture tenant/board — GUID-shaped boardId, alphanumeric tenant,
   // matching the real observed shape without a real company.
@@ -63,19 +63,6 @@ try {
     } else {
       fail(`ultipro.detect() should reject: ${url}`);
     }
-  }
-
-  try {
-    assertUltiproUrl('https://evil.com/T/JobBoard/B/');
-    fail('assertUltiproUrl() should reject an off-allowlist host directly');
-  } catch {
-    pass('assertUltiproUrl() rejects an off-allowlist host directly');
-  }
-  try {
-    assertUltiproUrl('http://recruiting.ultipro.com/T/JobBoard/B/');
-    fail('assertUltiproUrl() should reject non-HTTPS URLs directly');
-  } catch {
-    pass('assertUltiproUrl() rejects non-HTTPS URLs directly');
   }
 
   // fetch() on an off-allowlist host must throw BEFORE any network call —

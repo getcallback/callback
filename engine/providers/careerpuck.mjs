@@ -40,6 +40,8 @@ import { htmlToText } from './_html-to-text.mjs';
 import { decodeEntities } from './_html-entities.mjs';
 import { coerceId } from './_ids.mjs';
 import { workplaceField } from './_workplace-type.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { httpsLink } from './_safe-url.mjs';
 
 export const CAREERPUCK_APP_HOST = 'app.careerpuck.com';
 const API_ORIGIN = 'https://api.careerpuck.com';
@@ -84,13 +86,6 @@ function apiUrl(permalink) {
   return `${API_ORIGIN}/v1/public/job-boards/${encodeURIComponent(permalink)}`;
 }
 
-/** @param {unknown} value */
-function toEpochMs(value) {
-  if (!value || typeof value !== 'string') return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
-}
-
 /** @param {unknown} v */
 function str(v) {
   return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
@@ -103,21 +98,10 @@ function str(v) {
  * @returns {string | null}
  */
 export function postingUrl(row) {
-  const apply = httpsUrl(row?.applyUrl);
+  const apply = httpsLink(row?.applyUrl);
   if (apply) return apply;
-  const page = httpsUrl(row?.publicUrl);
-  return page && new URL(page).hostname.toLowerCase() === CAREERPUCK_APP_HOST ? page : null;
-}
-
-/** @param {unknown} raw */
-function httpsUrl(raw) {
-  if (typeof raw !== 'string' || !raw.trim()) return null;
-  try {
-    const u = new URL(raw.trim());
-    return u.protocol === 'https:' && u.hostname ? u.href : null;
-  } catch {
-    return null;
-  }
+  const page = httpsLink(row?.publicUrl);
+  return page && new URL(page).hostname === CAREERPUCK_APP_HOST ? page : null;
 }
 
 /**

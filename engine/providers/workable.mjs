@@ -35,6 +35,8 @@ import { decodeEntities } from './_html-entities.mjs';
 import { replaceScriptStyleBlocks } from './_html-to-text.mjs';
 import { fetchJsonWithRetry, fetchTextWithRetry } from './_http.mjs';
 import { isRefusal } from '../lib/refusal.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { assertTrustedUrl } from './_safe-url.mjs';
 
 const ALLOWED_WORKABLE_HOSTS = new Set(['apply.workable.com']);
 
@@ -55,21 +57,7 @@ function serialized(fn) {
   return result;
 }
 
-function assertWorkableUrl(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`workable: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) {
-    throw new Error(`workable: URL must use HTTPS on default port without credentials: ${url}`);
-  }
-  if (!ALLOWED_WORKABLE_HOSTS.has(parsed.hostname)) {
-    throw new Error(`workable: untrusted hostname "${parsed.hostname}" — must be one of: ${[...ALLOWED_WORKABLE_HOSTS].join(', ')}`);
-  }
-  return url;
-}
+const assertWorkableUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'workable', (host) => ALLOWED_WORKABLE_HOSTS.has(host), [...ALLOWED_WORKABLE_HOSTS].join(', '));
 
 const API_ACCOUNT_RE = /^\/api\/v\d+\/(?:widget\/)?accounts\/([^/]+)/i;
 
@@ -318,8 +306,8 @@ export function parseWorkableWidget(payload, companyName, boardSlug) {
     const description = toPlainText(raw?.description);
     if (description) job.description = description;
 
-    const stamp = Date.parse(raw?.published_on || raw?.created_at || '');
-    if (Number.isFinite(stamp)) job.postedAt = stamp;
+    const postedAt = toEpochMs(raw?.published_on || raw?.created_at);
+    if (postedAt !== undefined) job.postedAt = postedAt;
 
     const department = sourceLabel(raw?.department);
     if (department) job.department = department;

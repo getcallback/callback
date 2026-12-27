@@ -2,6 +2,7 @@
 /** @typedef {import('./_types.js').Provider} Provider */
 
 import { htmlToText } from './_html-to-text.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // RemoteOK provider — board-wide aggregator feed (https://remoteok.com/api).
 // Returns the latest ~100 remote postings as a JSON array; index 0 is a
@@ -25,13 +26,6 @@ function repairFeedText(value) {
     // invalid UTF-8. Leave the entire value intact in that case.
     return value;
   }
-}
-
-/** Epoch ms for a feed date string, or undefined when absent or unparseable. */
-function toEpochMs(value) {
-  if (typeof value !== 'string' || !value.trim()) return undefined;
-  const parsed = Date.parse(value.trim());
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /**

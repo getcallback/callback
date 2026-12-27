@@ -200,9 +200,11 @@ file's header comment must name the target list — reference
   the URL instead.
 - If the final URL is built from `portals.yml` data (`entry.api`,
   `entry.careers_url`), check the hostname against an allowlist **before**
-  any network call. Reference: `assertGreenhouseUrl` in
-  `engine/providers/greenhouse.mjs` — parse the URL (throws if malformed), reject a
-  non-`https:` protocol, reject a hostname not in `ALLOWED_GREENHOUSE_HOSTS`.
+  any network call with `assertTrustedUrl` from [`_safe-url.mjs`](_safe-url.mjs):
+  it throws on a malformed URL, on anything but `https:`, on a name, password or
+  port in the address, and on a host you do not trust. Reference:
+  `assertGreenhouseUrl` in `engine/providers/greenhouse.mjs`. A link that a
+  posting gives, and that is only kept, goes through `httpsLink` from the same file.
   A test must prove the guard runs before `ctx.fetchJson` / `ctx.fetchText`
   (see section 3).
 - A **wildcard-tenant** ATS (`<tenant>.<vendor-domain>`, e.g.
@@ -345,18 +347,10 @@ surface instead of reading as `0` jobs forever. Three outcomes:
   de-dup, but key each pass's stop off the source's own page shape (an empty
   page, or a count `< PAGE_SIZE`). Reference: `engine/providers/oraclecloud.mjs`
   (`item.requisitionList.length`).
-- Dates: a date *string* through `Date.parse` can return `NaN`. Do not write
-  `Date.parse(s) || undefined` (it also nulls a valid epoch `0` — a
-  `1970-01-01` timestamp) — use a NaN-safe helper. Its `!value` guard is for
-  the absent/empty field, before parsing:
-
-  ```js
-  function toEpochMs(value) {
-    if (!value) return undefined;
-    const parsed = Date.parse(value);
-    return Number.isNaN(parsed) ? undefined : parsed;
-  }
-  ```
+- Dates go through `toEpochMs` from [`_dates.mjs`](_dates.mjs), never through
+  `Date.parse`: it takes text, seconds or milliseconds, reads a date without a
+  zone as UTC, and gives `undefined` for a missing, impossible or placeholder
+  date. A short date in digits (`3.7.26`) goes through `parseShortDate`.
 
 - Rows missing a required field (`title`, `url`) — filter them out, do not
   throw.
@@ -652,7 +646,7 @@ One file: `tests/providers/{name}.test.mjs`. Auto-discovered
 (`tests/**/*.test.mjs`) — nothing to register. RSS/HTML
 providers should export their pure parser function for direct unit testing.
 
-Do not re-prove the shared helpers (`_safe-url`, `_html-entities`) — their own
+Do not re-prove the shared helpers (`_safe-url`, `_dates`, `_html-entities`) — their own
 tests cover that. A provider test checks only that *this provider's* output
 went through them. Must cover:
 
@@ -783,7 +777,7 @@ provider whose tuning needs differ from the shared default
       different container key), and for a scraper a selector or embedded
       blob that matches nothing at all. A single bad row is skipped
       (`continue` / `null` + `.filter`), not fatal to the target.
-- [ ] Dates are NaN-safe (`toEpochMs` pattern).
+- [ ] Dates go through `engine/providers/_dates.mjs`, not a local copy.
 - [ ] HTML/XML entities go through `engine/providers/_html-entities.mjs`, not a
       local copy.
 - [ ] `job.url` from a per-posting `id` / `slug` goes through

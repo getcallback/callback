@@ -60,6 +60,7 @@ import { htmlToText } from './_html-to-text.mjs';
 import { coerceId } from './_ids.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 const HOST = 'myjobs.adp.com';
 const API_BASE = `https://${HOST}/public/staffing/v1`;
@@ -178,14 +179,6 @@ export function buildPostingUrl(site, reqId) {
   u.searchParams.set('rb', 'CareerSite');
   u.searchParams.set('reqId', reqId);
   return u.href;
-}
-
-// NaN-safe: `Date.parse(s) || undefined` would also null a valid epoch 0.
-/** @param {unknown} value */
-function toEpochMs(value) {
-  if (!value || typeof value !== 'string') return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /**

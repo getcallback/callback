@@ -5,6 +5,7 @@ import { fetchJsonWithRetry, fetchTextWithRetry, sleep } from './_http.mjs';
 import { cachedLookup } from './_cached-lookup.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // join.com provider — single-company ATS adapter for `tracked_companies:`.
 // Auto-detects from careers_url matching join.com/companies/<slug>.
@@ -108,14 +109,6 @@ export function formatLocation(j) {
   const place = [city, country].filter(Boolean).join(', ');
   if (j?.workplaceType === 'HYBRID') return place ? `${place} (hybrid)` : 'Hybrid';
   return place;
-}
-
-// NaN-safe ISO → epoch ms; an absent or unparseable date leaves postedAt unset
-// so the age filters treat the posting as undated instead of as epoch zero.
-function toEpochMs(value) {
-  if (typeof value !== 'string') return undefined;
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
 /** Resolve the page cap: a positive integer `max_pages` on the entry, capped. */

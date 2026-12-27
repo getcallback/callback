@@ -18,6 +18,7 @@
 import { employmentTypeField } from './_employment-type.mjs';
 import { htmlToText } from './_html-to-text.mjs';
 import { fetchJsonWithRetry } from './_http.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 const HOST_RE = /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.mynexthire\.com$/;
 const VENDOR_LABELS = new Set(['www', 'app', 'api']);
@@ -63,14 +64,14 @@ export function parseMyNextHire(json, company, tenant) {
   for (const row of json.reqDetailsBOList) {
     const title = text(row?.reqTitle);
     if (!title || !Number.isSafeInteger(row.reqId)) continue;
-    const postedAt = Date.parse(row.approvedOn);
+    const postedAt = toEpochMs(row.approvedOn);
     const description = htmlToText(row.jdDisplay);
     jobs.push({
       title,
       url: postingUrl(tenant, row.reqId),
       company,
       location: text(row.location),
-      ...(Number.isNaN(postedAt) ? {} : { postedAt }),
+      ...(postedAt !== undefined && { postedAt }),
       ...(description && { description }),
       ...employmentTypeField(row.employmentType),
       listingIdentity: { ats_provider: 'mynexthire', board_slug: tenant, posting_id: String(row.reqId) },

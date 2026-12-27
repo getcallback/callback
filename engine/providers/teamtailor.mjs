@@ -4,6 +4,8 @@ import { fetchTextWithRetry, resolveDefaultTimeoutMs, sleep } from './_http.mjs'
 import { isWorkModelOnly } from './greenhouse.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { SUBDOMAIN_RESERVED_LABELS } from '../lib/ats-board-url.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { assertTrustedUrl, httpsLink } from './_safe-url.mjs';
 /** @typedef {import('./_types.js').Provider} Provider */
 
 // Teamtailor provider — per-tenant public RSS feed.
@@ -54,26 +56,8 @@ const TEAMTAILOR_HOST_RE = /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.teamtailor\.com$
 // validator and the URL builder read too.
 const VENDOR_SHELL_LABELS = new Set(SUBDOMAIN_RESERVED_LABELS.teamtailor);
 
-/**
- * Validate a feed URL before fetching. Always HTTPS-only. The hostname is
- * pinned to `*.teamtailor.com` for auto-detected entries; an explicit
- * `provider: teamtailor` entry may use its configured branded host.
- * @param {string} url
- * @param {{ explicit?: boolean }} [opts]
- */
-function assertFeedUrl(url, { explicit = false } = {}) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`teamtailor: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:') throw new Error(`teamtailor: URL must use HTTPS: ${url}`);
-  if (!explicit && !TEAMTAILOR_HOST_RE.test(parsed.hostname)) {
-    throw new Error(`teamtailor: untrusted hostname "${parsed.hostname}" — must be <slug>.teamtailor.com (or set "provider: teamtailor" to use a branded careers domain)`);
-  }
-  return url;
-}
+// An entry that says `provider: teamtailor` may use the employer's own host.
+const assertFeedUrl = (/** @type {string} */ url, explicit = false) => assertTrustedUrl(url, 'teamtailor', (host) => explicit || TEAMTAILOR_HOST_RE.test(host), '<slug>.teamtailor.com (or set "provider: teamtailor" to use a branded careers domain)');
 
 // Derive the RSS feed URL from a tracked_companies entry by normalizing any
 // path on the configured host to /jobs.rss. Auto-detection (explicit=false)
@@ -136,7 +120,7 @@ export default {
     const explicit = entry?.provider === 'teamtailor';
     const feedUrl = resolveFeedUrl(entry, { explicit });
     if (!feedUrl) throw new Error(`teamtailor: cannot derive jobs.rss URL for ${fallbackCompany(entry)}`);
-    assertFeedUrl(feedUrl, { explicit });
+    assertFeedUrl(feedUrl, explicit);
     // Every page request carries redirect:'error' (SSRF guard); combined with
     // assertFeedUrl above it keeps the walk pinned to the trusted host
     // (*.teamtailor.com, or the branded host the user explicitly configured).
@@ -268,26 +252,6 @@ function tagText(block, tag) {
   return m ? extractText(m[1]) : '';
 }
 
-// NaN-safe Date.parse — `|| undefined` would also coerce a valid epoch 0.
-function toEpochMs(value) {
-  if (!value) return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
-}
-
-// Keep only absolute HTTPS links. Teamtailor job URLs frequently live on a
-// branded custom domain, so — unlike the feed host — the link host is not
-// pinned; we only require a well-formed https URL.
-function cleanUrl(value) {
-  if (!value) return '';
-  try {
-    const parsed = new URL(value.trim());
-    return parsed.protocol === 'https:' ? parsed.href : '';
-  } catch {
-    return '';
-  }
-}
-
 // Every place a posting is open in, each once, in the feed's order: the
 // <tt:city> and <tt:country> of each <tt:location> in its <tt:locations> block
 // (one block per place on the feeds read on 2026-11-23). Each block is read on
@@ -334,7 +298,8 @@ export function parseTeamtailorFeed(xml, defaultCompany = 'Teamtailor') {
   const blocks = xml.match(/<item\b[^>]*>[\s\S]*?<\/item>/gi) || [];
 
   for (const item of blocks) {
-    const url = cleanUrl(tagText(item, 'link'));
+    // Any host: the link is often on the employer's own domain.
+    const url = httpsLink(tagText(item, 'link'));
     if (!url) continue;
 
     const title = tagText(item, 'title');

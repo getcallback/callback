@@ -4,6 +4,7 @@ import { decodeEntities } from './_html-entities.mjs';
 import { replaceScriptStyleBlocks, stripHtmlComments } from './_html-to-text.mjs';
 import { fetchTextWithRetry, isRetryableError, sleep } from './_http.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // Avature provider — parses the public Avature career-site job list.
 // Auto-detects from a careers_url on `*.avature.net`; a branded custom domain
@@ -95,8 +96,6 @@ const TITLE_LINK = [
   new RegExp(String.raw`<a[^>]*href="(${DETAIL_HREF})"[^>]*>([\s\S]*?)<\/a>`),
 ];
 
-const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
-
 // Reserved keys the provider itself controls per page request. Stripped out
 // of any facet query string on the entry so a stray same-named facet can
 // never collide with (or be silently overwritten by) our own pagination key.
@@ -160,12 +159,7 @@ function clean(s) {
 // "Posted 02-May-2026" → epoch ms (UTC midnight). Undefined when absent/unparseable.
 /** @param {string} block */
 function parsePosted(block) {
-  const m = block.match(/Posted\s+(\d{1,2})-([A-Za-z]{3})-(\d{4})/);
-  if (!m) return undefined;
-  const mon = MONTHS[m[2].toLowerCase()];
-  if (mon === undefined) return undefined;
-  const ms = Date.UTC(Number(m[3]), mon, Number(m[1]));
-  return Number.isNaN(ms) ? undefined : ms;
+  return toEpochMs(block.match(/Posted\s+(\d{1,2}-[A-Za-z]{3}-\d{4})/)?.[1]);
 }
 
 /**

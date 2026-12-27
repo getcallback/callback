@@ -2,6 +2,7 @@
 /** @typedef {import('./_types.js').Provider} Provider */
 
 import { coerceId, identityId } from './_ids.mjs';
+import { assertTrustedUrl } from './_safe-url.mjs';
 
 // Atlassian provider — Atlassian runs a custom careers site (iCIMS-backed).
 // The postings are spread over several iCIMS portals, and those portals answer
@@ -33,19 +34,7 @@ const ALLOWED_HOST = 'www.atlassian.com';
 const COMPOSITION_MARKER = '_uniformPreloadedComposition=';
 const GALLERY_TYPE = 'careersGallery';
 
-/** @param {string} url */
-function assertAtlassianUrl(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`atlassian: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:') throw new Error(`atlassian: URL must use HTTPS: ${url}`);
-  if (parsed.hostname !== ALLOWED_HOST)
-    throw new Error(`atlassian: untrusted hostname "${parsed.hostname}" — must be ${ALLOWED_HOST}`);
-  return url;
-}
+const assertAtlassianUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'atlassian', (host) => host === ALLOWED_HOST, ALLOWED_HOST);
 
 /**
  * The JSON object that starts at `text[start]` (a `{`), string-aware.

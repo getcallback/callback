@@ -197,7 +197,7 @@ try {
     fail(`row 0 location = ${JSON.stringify(jobs[0]?.location)}`);
   }
 
-  if (jobs[0]?.postedAt === Date.parse('2026-06-27T10:00:00')) {
+  if (jobs[0]?.postedAt === Date.parse('2026-06-27T10:00:00Z')) {
     pass('parseJobicyResponse parses pubDate -> postedAt');
   } else {
     fail(`row 0 postedAt = ${JSON.stringify(jobs[0]?.postedAt)}`);

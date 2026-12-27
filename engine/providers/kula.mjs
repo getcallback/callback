@@ -54,6 +54,8 @@ import { fetchTextWithRetry } from './_http.mjs';
 import { employmentTypeField } from './_employment-type.mjs';
 import { normalizeWorkplaceType } from './_workplace-type.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
+import { assertTrustedUrl } from './_safe-url.mjs';
 
 const KULA_HOST = 'careers.kula.ai';
 const KULA_ORIGIN = `https://${KULA_HOST}`;
@@ -140,20 +142,7 @@ function feedUrlForSlug(slug) {
   return `${KULA_ORIGIN}/${slug}/feed`;
 }
 
-/** @param {string} url */
-function assertKulaFeedUrl(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`kula: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:') throw new Error(`kula: URL must use HTTPS: ${url}`);
-  if (parsed.hostname !== KULA_HOST) {
-    throw new Error(`kula: untrusted hostname "${parsed.hostname}" — must be ${KULA_HOST}`);
-  }
-  return url;
-}
+const assertKulaFeedUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'kula', (host) => host === KULA_HOST, KULA_HOST);
 
 /** @param {import('./_types.js').PortalEntry} entry */
 function entryName(entry) {
@@ -202,13 +191,6 @@ function tagText(block, tag) {
   if (inner === null) return '';
   const cdata = inner.match(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/);
   return (cdata ? cdata[1] : decodeEntities(inner)).trim();
-}
-
-// NaN-safe Date.parse — `|| undefined` would also coerce a valid epoch 0.
-function toEpochMs(value) {
-  if (!value) return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /**

@@ -4,6 +4,7 @@
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // Polymer Hire provider (→ tracked_companies:). A tenant's public board is
 // https://jobs.polymer.co/<slug>, and the board reads a public no-auth JSON
@@ -87,13 +88,6 @@ function text(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-/** @param {unknown} value @returns {number | undefined} */
-function toEpochMs(value) {
-  if (typeof value !== 'string' || !value) return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
-}
-
 /**
  * @param {any} row
  * @returns {string}
@@ -137,11 +131,7 @@ function postingUrl(row, slug) {
  * @returns {number | undefined}
  */
 function postedAtOf(row) {
-  const fromIso = toEpochMs(row?.published_at);
-  if (fromIso !== undefined) return fromIso;
-  const ts = row?.published_at_timestamp;
-  if (typeof ts === 'number' && Number.isFinite(ts)) return ts * 1000;
-  return undefined;
+  return toEpochMs(row?.published_at) ?? toEpochMs(row?.published_at_timestamp);
 }
 
 /**

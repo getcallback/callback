@@ -2,8 +2,9 @@
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
 import { coerceId } from './_ids.mjs';
 import { workplaceField } from './_workplace-type.mjs';
-import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { assertTrustedUrl, safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 /** @typedef {import('./_types.js').Provider} Provider */
 
@@ -86,20 +87,7 @@ const ENUM_FILTERS = /** @type {Record<string, string[]>} */ ({
 const MAX_METROS = 5;
 const SETTINGS = new Set(['filters', 'fetchDetails', 'detailLimit']);
 
-/** @param {string} url */
-function assertFeedUrl(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`a16z-speedrun-talent: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:') throw new Error(`a16z-speedrun-talent: URL must use HTTPS: ${url}`);
-  if (parsed.hostname !== TRUSTED_HOST) {
-    throw new Error(`a16z-speedrun-talent: untrusted hostname "${parsed.hostname}" — must be ${TRUSTED_HOST}`);
-  }
-  return url;
-}
+const assertFeedUrl = (/** @type {string} */ url) => assertTrustedUrl(url, 'a16z-speedrun-talent', (host) => host === TRUSTED_HOST, TRUSTED_HOST);
 
 /** Resolve the page cap: a positive integer `max_pages` on the entry, capped. */
 function resolveMaxPages(entry) {
@@ -249,13 +237,6 @@ function salaryOf(j) {
     period: 'year',
     posted: { ...(lo !== undefined ? { min: lo } : {}), ...(hi !== undefined ? { max: hi } : {}) },
   };
-}
-
-// NaN-safe Date.parse — `|| undefined` would also coerce a valid epoch 0.
-function toEpochMs(value) {
-  if (typeof value !== 'string' || !value) return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /**

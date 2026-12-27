@@ -24,6 +24,7 @@
 import { isRefusal } from '../lib/refusal.mjs';
 import { fetchTextWithRetry } from './_http.mjs';
 import { openParquet } from './_parquet.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 const HOME = 'https://storage.stapply.ai/jobs/v1';
 const AT_ONCE = 6;
@@ -79,7 +80,7 @@ export default {
       });
       for (const group of groups) {
         const { posted_at: dates } = await group.columns(['posted_at']);
-        const times = dates.map((date) => Date.parse(date ?? ''));
+        const times = dates.map((date) => toEpochMs(date) ?? 0);
         if (!times.some((time) => time >= since)) continue;
         const [name, place] = await Promise.all([group.columns(['title', 'company']), group.columns(['location', 'country_iso'])]);
         /** @param {number} i @param {boolean} remote */

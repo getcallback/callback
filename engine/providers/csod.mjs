@@ -35,6 +35,7 @@ import { decodeEntities } from './_html-entities.mjs';
 import { sleep } from './_http.mjs';
 import { safeEncodeURIComponent } from './_safe-url.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { parseShortDate } from './_dates.mjs';
 
 const PAGE_SIZE = 25; // server default; verified OHB serves exactly 25/page
 const MAX_PAGES = 40; // safety cap on request count (40*25 = 1000 postings)
@@ -105,21 +106,6 @@ export function extractToken(html) {
   return m ? m[1] : '';
 }
 
-// postingEffectiveDate is US-format M/D/YYYY ("7/3/2026") → epoch ms (UTC for
-// determinism; consumers only use this for coarse recency ranking).
-/** @param {unknown} raw @returns {number | undefined} */
-export function parseCsodDate(raw) {
-  const m = typeof raw === 'string' ? raw.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/) : null;
-  if (!m) return undefined;
-  const month = Number(m[1]);
-  const day = Number(m[2]);
-  const year = Number(m[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return undefined;
-  const ms = Date.UTC(year, month - 1, day);
-  if (new Date(ms).getUTCDate() !== day) return undefined; // catches 4/31, 2/30, etc.
-  return Number.isFinite(ms) ? ms : undefined;
-}
-
 // locations is an array of {city, state, country}. City is the useful part;
 // append the country code when present ("Bremen, DE"). Multiple work locations
 // join with " / ".
@@ -158,7 +144,7 @@ export function parseRequisitions(json, cfg) {
       title,
       url: `${cfg.origin}/ux/ats/careersite/${cfg.siteId}/home/requisition/${seg}?c=${encodeURIComponent(cfg.corpName)}`,
       location: cleanLocations(r.locations),
-      postedAt: parseCsodDate(r.postingEffectiveDate),
+      postedAt: parseShortDate(r.postingEffectiveDate),
     });
   }
   return out;

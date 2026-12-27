@@ -51,9 +51,10 @@
 
 import { decodeEntities } from './_html-entities.mjs';
 import { fetchJsonWithRetry, sleep } from './_http.mjs';
-import { safeEncodeURIComponent } from './_safe-url.mjs';
+import { assertTrustedUrl, safeEncodeURIComponent } from './_safe-url.mjs';
 import { isWorkModelOnly } from './greenhouse.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 // `oraclecloud(?:[1-9][0-9]?)?` = oraclecloud.com plus oraclecloud1.com …
 // oraclecloud99.com. No leading zero, at most two digits — a bounded family,
@@ -101,31 +102,7 @@ function isTrustedOracleHost(hostname, branded) {
   return ORACLE_HOST_RE.test(hostname) || (branded !== null && hostname.toLowerCase() === branded);
 }
 
-/** @param {string} url @param {string|null} [branded] */
-function assertOracleUrl(url, branded = null) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`oraclecloud: invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== 'https:') throw new Error(`oraclecloud: URL must use HTTPS: ${url}`);
-  if (parsed.username || parsed.password || parsed.port) {
-    throw new Error(`oraclecloud: URL must not specify credentials or a custom port: ${url}`);
-  }
-  if (!isTrustedOracleHost(parsed.hostname, branded)) {
-    throw new Error(`oraclecloud: untrusted hostname "${parsed.hostname}" — must match *.fa[.<region>][.ocs].oraclecloud[1-99].com or the entry's oracle_host`);
-  }
-  return url;
-}
-
-// NaN-safe Date.parse — `|| undefined` would also coerce a valid epoch 0.
-// (copied from greenhouse.mjs)
-function toEpochMs(value) {
-  if (!value) return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
-}
+const assertOracleUrl = (/** @type {string} */ url, /** @type {string | null} */ branded) => assertTrustedUrl(url, 'oraclecloud', (host) => isTrustedOracleHost(host, branded), "*.fa[.<region>][.ocs].oraclecloud[1-99].com or the entry's oracle_host");
 
 /**
  * Resolve ORC coordinates from a portal entry. `entry.api` takes precedence

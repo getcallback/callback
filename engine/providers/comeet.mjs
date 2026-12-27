@@ -20,6 +20,7 @@
 // https://www.comeet.com origin, rebuilt from the validated slug and uid.
 
 import { cachedLookup } from './_cached-lookup.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 const COMEET_API_HOST = 'www.comeet.co';
 // Comeet documents its posting links on www.comeet.co/jobs/<slug>/<uid>/...; that
@@ -112,6 +113,7 @@ function isComeetApiUrl(raw) {
   );
 }
 
+// Its own check, not assertTrustedUrl: the address holds the token of the board, which must not reach a message.
 /** @param {string} url */
 function assertComeetUrl(url) {
   let parsed;
@@ -189,13 +191,6 @@ async function resolveApiUrlFromPage(tenant, ctx) {
   const url = new URL(`https://${COMEET_API_HOST}/careers-api/2.0/company/${tenant.uid}/positions`);
   url.searchParams.set('token', token);
   return assertComeetUrl(url.href);
-}
-
-// NaN-safe Date.parse — `|| undefined` would also coerce a valid epoch 0.
-function toEpochMs(value) {
-  if (!value) return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /** @type {Provider} */

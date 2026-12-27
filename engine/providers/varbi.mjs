@@ -1,5 +1,6 @@
 // @ts-check
 import { decodeEntities } from './_html-entities.mjs';
+import { toEpochMs } from './_dates.mjs';
 
 /** @typedef {import('./_types.js').Provider} Provider */
 /** @typedef {import('./_types.js').PortalEntry} PortalEntry */
@@ -129,13 +130,6 @@ function readRoot(xml) {
 /** @param {XmlElement} element @param {string} name */
 function tagText(element, name) {
   return element.children.find((child) => child.name === name)?.text.trim() ?? '';
-}
-
-/** @param {string} value */
-function toEpochMs(value) {
-  if (!value) return undefined;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 /**
