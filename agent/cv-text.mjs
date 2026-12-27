@@ -40,7 +40,7 @@ export function datedJob(cv, { company, role }, dates, { off = false } = {}) {
 /** The words on a finished page, in reading order. */
 export function pageText(cv) {
   if (!cv) return '';
-  const lines = [cv.candidate.title, cv.candidate.location];
+  const lines = [cv.candidate.title, cv.candidate.location, cv.summary];
   for (const job of cv.experience) lines.push([job.role, job.company, job.dates].filter(Boolean).join(', '), job.context ?? '', ...job.bullets.map((bullet) => `- ${bullet}`));
   for (const project of cv.projects ?? []) lines.push([`${project.name}${project.badge ? ` (${project.badge})` : ''}`, project.description].filter(Boolean).join(': '));
   for (const award of cv.awards ?? []) lines.push([award.title, award.org].filter(Boolean).join(', '));

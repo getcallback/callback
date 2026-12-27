@@ -33,14 +33,16 @@ const flat = (html) => html.replace(/\s+/g, " ").replace(/> </g, "> <").trim();
 test("the page in the editor is the page that prints", (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "cv-page-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(path.join(dir, "cv.json"), JSON.stringify(CV));
-  execFileSync(process.execPath, [path.join(ROOT, "engine/build-cv-html.mjs"), path.join(dir, "cv.json"), path.join(dir, "cv.html"), path.join(ROOT, "templates/one-page/cv-template.one-page.html")], { stdio: "pipe" });
-  const printed = normalizeTextForATS(readFileSync(path.join(dir, "cv.html"), "utf8")).html;
-  const body = printed.slice(printed.indexOf("<body>") + 6, printed.indexOf("</body>")).replace(/<!--[\s\S]*?-->/g, "");
-  const ours = paperHtml(CV)
-    .replace(/<span data-path="skills\.\d+\.category">(.*?)<\/span>:<\/span>/g, "$1:</span>").replace(/<span data-path="skills\.\d+\.items">(.*?)<\/span><\/div>/g, "$1</div>")
-    .replace(/ data-(?:path|item|fact)="[^"]*"/g, "");
-  assert.equal(flat(ours), flat(body));
+  for (const cv of [CV, { ...CV, summary: "Teacher who built a **timetable tool** \u2013 used by 25 teachers." }]) {
+    writeFileSync(path.join(dir, "cv.json"), JSON.stringify(cv));
+    execFileSync(process.execPath, [path.join(ROOT, "engine/build-cv-html.mjs"), path.join(dir, "cv.json"), path.join(dir, "cv.html"), path.join(ROOT, "templates/one-page/cv-template.one-page.html")], { stdio: "pipe" });
+    const printed = normalizeTextForATS(readFileSync(path.join(dir, "cv.html"), "utf8")).html;
+    const body = printed.slice(printed.indexOf("<body>") + 6, printed.indexOf("</body>")).replace(/<!--[\s\S]*?-->/g, "");
+    const ours = paperHtml(cv)
+      .replace(/<span data-path="skills\.\d+\.category">(.*?)<\/span>:<\/span>/g, "$1:</span>").replace(/<span data-path="skills\.\d+\.items">(.*?)<\/span><\/div>/g, "$1</div>")
+      .replace(/ data-(?:path|item|fact)="[^"]*"/g, "");
+    assert.equal(flat(ours), flat(body));
+  }
 });
 
 test("the page as text has every word of it, a line for each bullet, and no markup", () => {
@@ -93,6 +95,8 @@ test("saving never changes a job, a date, contact details or education, and drop
   assert.equal(saved.experience[0].bullets.length, 3);
   assert.deepEqual(saved.certifications, [CV.certifications[1]]);
   assert.equal(saved.projects.length, 2);
+  const summed = (summary) => withEdits(CV, { ...CV, summary }, [CV]);
+  assert.deepEqual([summed(" Teaches  **Python** ").summary, "summary" in summed(" "), "summary" in saved], ["Teaches **Python**", false, false]);
 });
 
 test("a need stays with its line while the line is edited, and loses it when the line goes", () => {

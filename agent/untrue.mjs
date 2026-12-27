@@ -6,7 +6,7 @@ import { flat, historyLines, newWording, sentences, unlinked } from './grounding
 import { readJson } from './kits.mjs';
 
 /** A CV's sentences about their work, as they read on the page. */
-export const plainLines = (cv) => [...cv.experience.flatMap((job) => job.bullets), ...(cv.projects ?? []).map((project) => `${project.name}: ${project.description}`)].map((line) => line.replaceAll('**', ''));
+export const plainLines = (cv) => [...(cv.summary ? [cv.summary] : []), ...cv.experience.flatMap((job) => job.bullets), ...(cv.projects ?? []).map((project) => `${project.name}: ${project.description}`)].map((line) => line.replaceAll('**', ''));
 
 // A letter says "I led" where the CV says "Led".
 const bare = (sentence) => flat(fullWords(sentence)).replace(/^i /, '').replace(/[.!?]+$/, '');

@@ -201,7 +201,7 @@ export function paperHtml(cv) {
       ${contact(cv.candidate)}
     </div>
   </div>
-  ${has(cv.summary) ? section("summary", `<div class="summary-text"${line("summary")}>${toHtml(cv.summary)}</div>`) : ""}
+  ${cv.summary ? section("summary", `<div class="summary-text"${line("summary")}>${toHtml(cv.summary)}</div>`) : ""}
   ${cv.competencies?.length ? section("competencies", `<div class="competencies-grid">\n      ${cv.competencies.map((tag, n) => `<span class="competency-tag"${item(`competencies.${n}`)}${line(`competencies.${n}`)}>${toHtml(tag)}</span>`).join("\n      ")}\n    </div>`) : ""}
   ${lists.join("\n\n  ")}
   <div class="cv-consent">${toHtml((cv.consent ?? "").trim())}</div>
