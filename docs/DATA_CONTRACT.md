@@ -4,7 +4,7 @@ Which files are yours, and which belong to Callback and are replaced when it is 
 
 ## User Layer (preserved by updates)
 
-What you wrote, and what Callback found or made for you. The same list, as code, is `USER_PATHS` in `engine/lib/user-paths.mjs`: a backup copies it (`engine/backup.mjs`), and an update never writes over it (`setup.mjs --update`). An update may create or replace only these system-owned `.gitkeep` scaffolds inside user-layer directories: `data/.gitkeep`, `data/offers/.gitkeep`, `data/parser-output/.gitkeep`, `jds/.gitkeep`, `output/.gitkeep`, and `reports/.gitkeep`. It never checks out or modifies any other user file in those directories.
+What you wrote, and what Callback found or made for you. The same list, as code, is `USER_PATHS` in `engine/lib/user-paths.mjs`: a backup copies it (`engine/backup.mjs`), and an update never writes over it (`setup.mjs --update`). An update may create or replace only these system-owned `.gitkeep` scaffolds inside user-layer directories: `batch/tracker-additions/.gitkeep`, `data/.gitkeep`, `data/offers/.gitkeep`, `data/parser-output/.gitkeep`, `interview-prep/.gitkeep`, `jds/.gitkeep`, `output/.gitkeep`, and `reports/.gitkeep`. It never checks out or modifies any other user file in those directories.
 
 | File | Purpose |
 |------|---------|

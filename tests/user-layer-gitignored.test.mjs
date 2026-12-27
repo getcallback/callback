@@ -296,8 +296,11 @@ const exportedCopyProbes = [
   'cv.docx',
   'CV.PDF',
   'Resume.Docx',
+  // What isGeneratedTemplateArtifact in engine/lib/user-paths.mjs calls the person's own.
+  'templates/cv-jane-acme.html',
+  'templates/cover-jane-acme.html',
 ];
-const committableProbes = ['reports/.gitkeep', 'docs/__gitignore_probe__.pdf'];
+const committableProbes = ['reports/.gitkeep', 'docs/__gitignore_probe__.pdf', 'templates/cv-template.html', 'templates/one-page/cv-template.one-page.html'];
 
 const rulesRepo = mkdtempSync(join(tmpdir(), 'callback-gitignore-rules-'));
 try {
