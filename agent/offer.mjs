@@ -11,9 +11,9 @@ import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { leaving } from './ctc.mjs';
-import { currencyIn, readPay, sayMoney } from '../web/src/lib/money.mjs';
+import { currencyIn, inDigits, readPay, sayMoney } from '../web/src/lib/money.mjs';
 import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
-import { asksLess, bannedPhrase, inventedPay, inventedQuote, leakedPay, nameIn, plainPauses, problems, within } from './grounding.mjs';
+import { asksLess, bannedPhrase, employerLinks, inventedPay, inventedQuote, leakedPay, nameIn, plainPauses, problems, within } from './grounding.mjs';
 import { readText } from './kits.mjs';
 import { ruleCountry } from './leaving-rules.mjs';
 import { marketRules } from './market.mjs';
@@ -55,7 +55,7 @@ export async function readOffer({ company, title, offer, stated = null, place = 
   const given = [offer, stated, place, promised, wrote, asks?.words, script, ...proof, notice, free?.last_day, own].join('\n');
   // Their own figure is only a secret while the offer and the post do not name it.
   const secret = privatePay().filter((n) => !leakedPay(`${offer}\n${stated ?? ''}\n${wrote}`, [n]));
-  const known = { own, said: `${own}\n${promised}`, figures: given, given, secret, company, to: title };
+  const known = { own, said: `${own}\n${promised}`, figures: given, links: `${own} ${promised} ${script} ${proof.join(' ')} ${employerLinks(`${offer} ${wrote}`, company)}`, given, secret, company, to: title, asked: true };
   const data = await ask({
     task: 'evaluate', schema: OFFER_SCHEMA,
     system: `${readFileSync(PROMPT, 'utf8')}\n\n<their_voice>\n${voice()}\n</their_voice>\n\n<negotiation_script>\n${script}\n</negotiation_script>\n\n${marketRules('offer')}`,
@@ -71,7 +71,8 @@ export async function readOffer({ company, title, offer, stated = null, place = 
     ),
   });
   const reply = plainPauses(data.reply.replace(/^\s*subject:.*\n+/i, '')); // it goes into the thread they started
-  return { ...data, reply, doubts: toSettle(reply, known) };
+  const terms = ` ${inDigits(offer)}`; // "three months" of notice stands in the offer
+  return { ...data, reply, doubts: toSettle(reply, known).filter((one) => !(/^\d+ \p{L}+$/u.test(one) && terms.includes(` ${one}`))) };
 }
 
 /** What another offer pays, in words they can say to a company, and never who made it. */
@@ -100,7 +101,7 @@ export function reasonToGive({ n, offer }, applications) {
 export async function replyWithReason({ company, offer: { text: offer, reply: before }, reason, ask = askClaude }) {
   const known = `${before}\n${reason.better ?? ''}\n${offer}`;
   const own = theirWords(hidePrivatePay(knownOf()));
-  const about = { own, given: `${known}\n${own}`, figures: `${known}\n${own}`, secret: privatePay().filter((n) => !leakedPay(known, [n])), company, offer: true };
+  const about = { own, given: `${known}\n${own}`, figures: `${known}\n${own}`, links: `${before} ${own}`, secret: privatePay().filter((n) => !leakedPay(known, [n])), company, offer: true, asked: true };
   const { reply } = await ask({
     task: 'message', schema: shape({ reply: text }), system: readFileSync(REASON, 'utf8'),
     prompt: `The reply goes to ${whoHires(company)}.\n\n<reply_now>\n${before}\n</reply_now>\n\n<better_in_the_other_offer>\n${reason.better ?? 'Nothing better.'}\n</better_in_the_other_offer>`,

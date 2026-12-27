@@ -36,8 +36,9 @@ const refused = (who, lies) => { const about = as(who); for (const [said, why] o
 const shown = (who, claims) => { const about = as(who); for (const said of claims) { assert.equal(untrue(said, about), null, said); assert.deepEqual(toSettle(said, about), [said.replace(/\.$/, '')], said); } };
 
 test('a true sentence is not refused and not doubted, whatever words it is in', async () => {
-  for (const [who, { says, company, title, post }] of Object.entries(TRUTHS)) {
+  for (const [who, { says, unread = [], company, title, post }] of Object.entries(TRUTHS)) {
     const about = as(who);
+    for (const said of unread) assert.equal(untrue(said, about), null, said);
     for (const said of says) {
       assert.equal(untrue(said, about), null, said);
       assert.deepEqual(toSettle(said, about), [], said);
@@ -52,16 +53,41 @@ test('a true sentence is not refused and not doubted, whatever words it is in', 
 test('a degree, a title, a promotion, a certificate or a clearance that is not theirs is refused', () => {
   refused('teacher', [
     ["I hold a master's degree in physics.", /speaks of a master's degree/], ['With my PhD I know how to explain.', /speaks of a doctorate/],
-    ["I'm a senior developer at Larkfield Software.", /calls them "senior developer"/], ['As tech lead I built the timetable screen.', /calls them "tech lead"/],
-    ['I was promoted last spring.', /speaks of a promotion/], ['I am a certified Scrum master.', /speaks of a certificate/], ['I hold an active security clearance.', /speaks of a security clearance/], ['I was named teacher of the year.', /speaks of an award/],
+    ["I'm a senior developer at Larkfield Software.", /calls them "senior developer"/], ['My title was tech lead.', /calls them "tech lead"/],
+    ['I was promoted last spring.', /speaks of a promotion/], ['I am a certified Scrum master.', /speaks of a certificate/], ['I hold an active security clearance.', /speaks of a security clearance/],
   ]);
-  shown('teacher', ['I have a computer science degree.']);
+  shown('teacher', ['I have a computer science degree.', 'As tech lead I built the timetable screen.', 'I was named teacher of the year.', 'I published a book about teaching.']);
   shown('returner', ['I hold a certificate in network security.']);
 });
 
-test('longer in a job than its dates, more years than they have and a bigger team are refused', () => {
+test('a loose word, somebody else and a "no" in their history are no proof', () => {
+  // "Cleared the backlog", "two PhD researchers", "I do not have a master's degree"
+  refused('nurse', [['I hold an active security clearance.', /security clearance/], ['I hold a PhD in statistics.', /a doctorate/], ["I have a master's degree in statistics.", /a master's degree/]]);
+});
+
+test('what a sentence about the company says of them counts', () => {
+  refused('nurse', [['You can count on me: I hold an active security clearance.', /security clearance/], ['You will like that I was promoted twice.', /a promotion/]]);
+  refused('german', [['You will see that waiting times fell by 35% because of my service.', /uses the number 35%?/]]);
+  shown('nurse', ['The role asks for a team lead, which I was for years.', 'You ask for a principal engineer, and that is what I am.']);
+});
+
+test('longer in a job than its dates, and more years of experience than they have, are refused, and other years are shown', () => {
   refused('teacher', [['I spent five years at Larkfield Software.', /gives 5 years at Larkfield Software, and the dates/]]);
-  refused('analyst', [['I have ten years of experience with SQL.', /"10 years" is not a time they gave\. They have 5 years/], ['I did the churn work in a team of nine.', /team of 9/], ['I did it with a 12-person team.', /team of 12/]]);
+  refused('analyst', [['I have ten years of experience with SQL.', /"10 years" is not a time they gave\. They have 5 years/]]);
+  shown('german', ['I bring two decades of experience.']);
+  shown('nurse', ['I bring a decade of experience in data.']);
+  // One reason for one sentence.
+  assert.doesNotMatch(untrue('I have spent nine years of experience at Copperhill Energy.', as('analyst')), /Also/);
+  const about = as('nurse');
+  put('data/cv-approved.json', JSON.stringify({ experience: [{ role: 'Nurse', company: '', dates: '' }, { role: 'Porter' }] }));
+  assert.equal(untrue('I spent nine years on wards.', about), null, 'a job without a company or dates breaks nothing');
+  put('data/cv-approved.json', JSON.stringify({ experience: [{ role: 'Nurse', company: 'The Larch Group', dates: 'Jan 2020 - Dec 2020' }] }));
+  assert.deepEqual(toSettle('The ward I ran was full for three years.', about), [], '"The" is not The Larch Group');
+});
+
+test('a bigger team, work done alone and a crowd that no line counts are shown', () => {
+  shown('analyst', ['I did the churn work in a team of nine.']);
+  shown('freelance', ['I wrote the move to one app by myself.', 'Hundreds of banks use the screens I built.']);
 });
 
 test('a tool they are learning is no tool they know', () => {
@@ -73,16 +99,11 @@ test('a tool they are learning is no tool they know', () => {
 });
 
 test('what only the post names is no proof about them', () => {
-  refused('teacher', [['I built lessons for Pearson.', /worked with or for Pearson/], ['I use Classmate as a user of Brightwell Learning.', /have used what Brightwell Learning makes/], ['I love your app.', /have used what/]]);
+  shown('teacher', ['I built lessons for Pearson.', 'I use Classmate as a user of Brightwell Learning.', 'I love your app.', 'Pearson was one of my clients.']);
+  shown('nurse', ['I have used Pulsewell with my own patients.']);
 });
 
-test('a result that nobody measured is shown, and one their history contradicts is refused', () => {
-  shown('analyst', ['My dashboard increased revenue in two regions.', 'I rewrote the slow queries without a single outage.']);
-  as('staff');
-  put('cv.md', TRUTHS.staff.cv.replace('with no downtime', 'with 40 minutes of downtime'));
-  const own = theirWords(aboutThem());
-  assert.match(untrue('I moved the rows from MySQL to PostgreSQL with no downtime.', { own, given: own }), /there was no downtime, and their history does not: “.*40 minutes/);
-});
+test('a result that nobody measured is shown', () => shown('analyst', ['My dashboard increased revenue in two regions.', 'I rewrote the slow queries without a single outage.']));
 
 test('the figure of one project said of another is shown', () => shown('staff', ['Ledgerbook has 900 users.', 'I wrote Pocket Tide, which has 2,300 stars on GitHub.']));
 
@@ -92,20 +113,47 @@ test('words in quotes that nobody said are refused, and the name of a thing is n
   assert.equal(untrue('Your post says "We make arms that pick fruit", and I want to see them.', as('researcher')), null);
 });
 
-test('the least they would take and what they earn are refused in words and as a share', () => {
+test('the least they would take and what they earn are refused in words, rounded and as a share', () => {
   const about = as('analyst');
   for (const said of ['I would need at least fifty-seven and a half thousand pounds.', 'The least I would take is 57.5k.', 'I would take fifty seven thousand five hundred.']) assert.match(untrue(said, about), /reveals a private pay figure/, said);
-  for (const said of ['My present salary is about 75% of what you offer.', 'I currently earn a quarter less than this.']) assert.match(untrue(said, about), /as a share/, said);
+  for (const said of ['My present salary is about 75% of what you offer.', 'I currently earn a quarter less than this.', 'I would not take less than nearly sixty thousand pounds.', 'My floor is just under £60k.']) assert.match(untrue(said, { ...about, given: `${about.given} £60,000`, figures: `${about.own} £60,000 60k` }), /as a share or a round figure/, said);
+  for (const said of ['Is the ten percent bonus part of my salary for the pension?', 'I would accept the base with the ten percent bonus as it stands.', 'My salary expectation is about £60,000.']) assert.equal(untrue(said, { ...about, given: `${about.given} £60,000`, figures: `${about.own} £60,000` }), null, said);
   assert.deepEqual(['fifty-seven and a half thousand', 'fifty-seven thousand five hundred', '2 thousand people'].map(inDigits), ['57.5 thousand', '57500', '2 thousand people']);
 });
 
 test('another offer, or a yes or a no to this one, is refused unless they said so', () => {
-  const about = as('staff');
-  for (const said of ['I have a better offer from another company.', 'A second company has offered me more.']) assert.match(untrue(said, about), /none is saved here/, said);
-  for (const said of ['I accept the offer.', "I'll sign the contract today.", 'I have to decline.', 'I will sign on Monday.']) assert.match(untrue(said, about), /answers the offer for them/, said);
-  for (const said of ['Before I sign, I have two questions.', 'If we can agree on the base, I would be glad to accept.', 'Could you send me the terms I would sign?']) assert.equal(untrue(said, about), null, said);
+  const about = { ...as('staff'), asked: true };
+  for (const said of ['I have a better offer from another company.', 'A second company has offered me more.', 'I have an offer from Corvane.']) assert.match(untrue(said, about), /none is saved here/, said);
+  for (const said of ['I accept the offer.', "I'll sign the contract today.", 'I have to decline.', 'I will sign on Monday.', 'The offer is accepted.', 'We have a deal.', 'Yes, I will join you on 1 March.']) assert.match(untrue(said, { ...about, given: `${about.given} 1 March`, figures: `${about.own} 1` }), /answers the offer for them/, said);
+  for (const said of ['I will sign today if you do.', 'I have already said yes to another company.']) { assert.equal(untrue(said, about), null, said); assert.deepEqual(toSettle(said, about), [said.replace(/\.$/, '')], said); }
+  for (const said of ['Before I sign, I have two questions.', 'If we can agree on the base, I would be glad to accept.', 'Once the base is settled, I would be glad to sign.', 'Could you send me the terms I would sign?', 'I have read the contract with care.', 'I can sign as soon as these two points are in the contract.', 'I accept that the bonus depends on the results.', 'I accept the interview on Monday.', 'I can sign the NDA today.']) { assert.equal(untrue(said, about), null, said); assert.deepEqual(toSettle(said, about).filter((one) => one !== 'NDA'), [], said); }
   assert.equal(untrue('I have another offer.', { ...about, offer: true }), null);
   assert.equal(untrue('I accept the offer.', { ...about, typed: 'Tell them that I accept.' }), null);
+});
+
+test('the words of others prove nothing about them: a question on a form, a letter I wrote, an offer', async () => {
+  as('nurse');
+  const { company, title, post } = TRUTHS.nurse;
+  let wrong;
+  const write = async (body, more = {}) => (await writeMessage({ job: { company, title, place: 'Leeds', url: '', applied: '2026-12-01', letter: `I want to work at ${company}.` }, post, purpose: 'follow_up', channel: 'Email', ...more, ask: async ({ check }) => { const made = { subject: 'Hello', note: null, body }; wrong = check(made, 0, ''); return made; } })).doubts;
+  await write('I hold an active security clearance.', { answers: [{ question: 'Do you hold an active security clearance?', answer: 'No', needs_you: true }] });
+  assert.match(wrong, /security clearance/);
+  assert.deepEqual(await write('I love your app.'), ['I love your app']);
+  const reply = (said) => readOffer({ company, title, offer: 'We offer £62,000 and three months of notice. Aileen led 40 engineers and cut costs by 87%. See https://pay.example.net/a', ask: async ({ check }) => { const made = { summary: 'x', clauses: [], promised: [], questions_for_them: [], lawyer_questions: [], settle: [], reply: said }; wrong = check(made, 0, ''); return made; } });
+  for (const said of ['I led 40 engineers', 'I cut costs by 87%']) assert.equal((await reply(`${said}.`)).doubts.at(-1), said);
+  assert.deepEqual((await reply('I noticed that the contract gives three months of notice.')).doubts, []);
+  assert.equal(wrong, null);
+  await reply('My work is at https://pay.example.net/a');
+  assert.match(wrong, /in none of the sources/);
+});
+
+test('a long text without a full stop does not hold the queue', () => {
+  const about = as('staff');
+  for (const words of ['my security clearance ', 'my own long certificate list with my ']) {
+    const began = performance.now();
+    untrue(words.repeat(60_000 / words.length), about);
+    assert.ok(performance.now() - began < 5000, words);
+  }
 });
 
 test('what they keep out proves nothing', () => {

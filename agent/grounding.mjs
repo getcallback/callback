@@ -97,8 +97,9 @@ export const sentences = (text) => String(text).split(/(?<=[.!?])\s+|\n+/).filte
 const WISH = /\bI\s+(?:(?:also|really|still|just)\s+)?(?:want|would|will|hope|aim|plan|intend|look forward|am (?:applying|looking|keen|ready)|can)\b/;
 const onlyAWish = (sentence) => WISH.test(sentence) && !saysTheyDid(sentence) && !/\b(?:[Mm]y|[Mm]ine|[Ww]e|[Oo]ur|I (?:have|had|am (?:running|leading|building)|run|lead|built|own))\b/.test(sentence.replace(WISH, ' '));
 
-const CLAUSE = /;\s+|,\s+(?=(?:and|but|so|because|while|where|which|who|I)\b)|\s+(?=(?:and|but|so|because|while)\s+(?:I|you|we|they|the|your|my)\b)/;
-const NOT_THEM = /^\W*(?:(?:and|but|so|because|while|as|if|since|that|where|when)\s+)?(?:you|your|the (?:post|role|job|position))\b/i;
+const CLAUSE = /[;:]\s+|,\s+(?=(?:and|but|so|because|while|where|which|who|I)\b)|\s+(?=(?:and|but|so|because|while)\s+(?:I|you|we|they|the|your|my)\b)/;
+// "You will see that waiting times fell because of my service" does claim something.
+const NOT_THEM = /^\W*(?:(?:and|but|so|because|while|as|if|since|that|where|when)\s+)?(?:I (?:think|know|see|believe) (?:that )?)?(?:you|your|the (?:post|role|job|position))\b(?!.*\b(?:that (?:my|our|(?:I|we) (?!like|love|want|would|enjoy|find|know|recogni[sz]e))|(?:because of|due to|thanks to|through|by) (?:my|our|me)\b))/i;
 /** The parts of a sentence about them that claim something: not what they wish, and not "You serve 300 schools" beside it. */
 export const partsOf = (sentence) => withoutGaps(sentence).split(CLAUSE).filter((part) => part?.trim() && !onlyAWish(part) && !NOT_THEM.test(part));
 
@@ -116,6 +117,8 @@ const OTHER_LANGUAGE = /[^\x00-\x7f\p{P}\p{S}\p{Z}]|(?<!\p{L})(?:und|mit|auf|von
 const ENGLISH = /\b(?:the|and|of|for|with|to|that|from)\b/i;
 /** Whether a line of their history is in another language than the page I write. */
 export const isForeign = (line) => OTHER_LANGUAGE.test(line) && !ENGLISH.test(line);
+/** Those lines. "Betreute 12.000 Kunden" shows no sign of its own, so among others that do, it is one of them. @param {string[]} lines */
+export const foreignLines = (lines) => { const many = lines.filter(isForeign).length > 1; return lines.filter((line) => (many ? !ENGLISH.test(line) : isForeign(line))); };
 /** "900.000" and "1,4" there are 900,000 and 1.4 here. */
 export const digitsOnly = (text) => text.replace(/(?<=\d)[.,\u00a0\u202f ](?=\d{3}(?!\d))/g, '').replace(/(?<=\d),(?=\d)/g, '.');
 /**
@@ -183,12 +186,12 @@ export function repeatedRun(text, used, size = 8) {
 }
 
 const NEVER_SAID = [
-  /\bI(?:'ve| have)?(?: \w+)? (?:read|saw|noticed|came across|come across|watched|followed|been following|listened to) (?:your|about|that|how|the)\b(?! (?:job|role|opening|position)\b)/i,
+  /\bI(?:'ve| have)?(?: \w+)? (?:read|saw|noticed|came across|come across|watched|followed|been following|listened to) (?:your|about|that|how|the)\b(?! (?:\w+ )?(?:job|role|opening|position|offer|contract|terms|draft|right|correctly)\b)/i,
   /\b(?:after )?(?:reading|seeing|watching|following) (?:your|about your)\b/i,
   /\b(?:caught|got|grabbed|held) my (?:eye|attention)\b|\b(?:stood out to|struck|drew|pulled|stuck with|stayed with) me\b/i,
   // "That is why I wrote the checking tool as well" is about their work, and no reason for writing in.
   /\bwhy (?:I am|I) (?:writing|applying)\b|\bwhy I (?:wrote|applied)(?= (?:to you|to your|for|in|here|now|today)\b|[.,:;!?]|$)|\b(?:writing|applying) because of\b|\b(?:made|makes) me (?:want|apply|write)\b/i,
-  /\b(?:post|paper|essay|blog|article|talk)\b[^.!?]{0,60}\bis (?:why|what|the reason)\b/i,
+  /\b(?:post|paper|essay|blog|article|talk)\b[^.!?]{0,60}\bis (?:why|what|the reason)\b(?! I (?:have|am|was|did|do)\b)/i,
 ];
 
 /** The research step found the employer's posts and papers. The person may never have seen them. @param {string} theirs what the person typed or wrote themselves */
@@ -391,7 +394,7 @@ function yearsUnproven(sentence, own) {
 }
 
 export const straight = (text) => String(text).replace(/[“”„«»]/g, '"').replace(/[‘’]/g, "'");
-const PASSAGE = /(?<![\p{L}\d])(["'])(?=\S)((?:\S+\s+){3,}?\S+?)\1(?![\p{L}\d])/gu;
+const PASSAGE = /(?<![\p{L}\d])(["'])(?=\S)((?:\S+\s+){3,80}?\S+?)\1(?![\p{L}\d])/gu;
 /** The passages in quotes that nobody gave us. The name of a thing that stands in what we were given is none. */
 export const madeUpQuotes = (text, known) => [...straight(text).matchAll(PASSAGE)].map((match) => match[2]).filter((passage) => !flat(known).includes(flat(passage).replace(/[.,!?]$/, '')) && !copiedFrom(passage, known));
 export const DAY = /^(?:mon|tues|wednes|thurs|fri|satur|sun)days?$/i;

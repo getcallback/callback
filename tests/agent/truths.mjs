@@ -1,4 +1,5 @@
-// Five made-up people, a post for each, and true sentences about them in the words that people use. No check may refuse or doubt one of them.
+// Eight made-up people, a post for each, and true sentences about them in the words that people use. No check may refuse or doubt one of them.
+// `unread`: true as well, but I cannot read their history. Such a sentence may be shown, and never refused.
 export const TRUTHS = {
   teacher: {
     years: 2, company: 'Brightwell Learning', title: 'Software Developer',
@@ -294,6 +295,179 @@ Mar 2012 - Jul 2019
       "I have been doing this for fourteen years, and I still like reading other people's code.",
       'I would not call myself a manager.',
       'I spent seven years at Hobbin Search.',
+    ],
+  },
+  german: {
+    years: 12, company: 'The Lantern Group', title: 'Senior Backend Engineer',
+    post: 'We build routing software that 40 hospitals use. You bring 5+ years of Java, know Kafka and have led engineers. Our German customers expect calm people. We cut waiting times by 35% last year.',
+    cv: `# CV -- Jonas Wiedemann
+
+**Location:** Hannover, Germany
+
+## Work Experience
+
+### Software Nord AG -- Hannover
+
+**Leitender Softwareentwickler**
+03/2021 - heute
+
+- Leitung eines Teams von 6 Entwicklern für den Abrechnungsdienst
+- Abrechnungsdienst für 900.000 Verträge in Java und Kafka gebaut
+- Release-Dauer von 45 auf 8 Minuten gesenkt
+- Auszeichnung als bestes Team des Jahres 2023
+
+### KVB -- Walldorf
+
+**Softwareentwickler**
+01/2015 - 12/2017
+
+- Schnittstellen für die Lohnabrechnung in Java entwickelt
+
+## Education
+
+- Dr.-Ing., Informatik, Beispiel Universität (2014)
+
+## Skills
+
+- **Tools:** Java, Kotlin, SQL, Kafka, Docker
+`,
+    told: `# What they told me
+
+- Why they look: Ich möchte wieder näher am Produkt arbeiten.
+`,
+    says: [
+      'I have worked in software for twelve years.',
+      'I bring more than ten years of experience.',
+      'I have been at Software Nord for five years.',
+      'At KVB I built the interfaces for payroll.',
+      'I worked with the payroll team at KVB on the interfaces.',
+      'I hold a doctorate in engineering.',
+      'I have a computer science degree.',
+      'I have used the same rule for years: ship small, and look at the numbers.',
+      'I would take half of the on-call weeks from the first month.',
+      'I worked with German customers, and they told us early when a bill was wrong.',
+      'At night the billing run has to finish alone, and I built it so that it does.',
+    ],
+    unread: ['As the lead developer for billing I own the service end to end.', 'My team won an award in 2023.', 'I was promoted to lead developer at Software Nord.', 'For the last five years I have led six developers, and most of that time went into one service.'],
+  },
+  nurse: {
+    years: 3, company: 'Data Harbour', title: 'Senior Data Analyst',
+    post: 'Own the reporting for 80 clinics. You know SQL, Looker and dbt. You bring 3+ years of experience as an analyst. You want to "disagree in the open, then commit". Our award-winning app Pulsewell is used by 2 million patients. We partner with Corvane.',
+    cv: `# CV -- Aileen Mercer
+
+**Location:** Leeds, United Kingdom
+
+## Professional Summary
+
+Registered nurse who became a data analyst. 3 years of analysis for hospitals.
+
+## Work Experience
+
+### University Hospital Westbrook -- Leeds
+
+**Data Analyst**
+Nov 2023 - Present
+
+- Built the bed report in SQL and Tableau that 14 wards read every morning
+- Cleared the backlog of 400 data requests in five months
+- Work with two PhD researchers on the falls study
+
+### St Hild Infirmary -- Leeds
+
+**Staff Nurse**
+Sep 2018 - Oct 2023
+
+- Looked after 8 patients a shift on a 28-bed ward
+
+### Carrow General -- York
+
+**Nurse**
+Sep 2014 - Aug 2018
+
+- Worked nights in the emergency department
+
+## Education
+
+- BSc in Nursing, Example University (2010 - 2014)
+
+## Skills
+
+- **Tools:** SQL, Python, Tableau, Excel
+- **Learning now:** dbt (beginner)
+`,
+    told: `# What they told me
+
+- Why data: I kept a paper list of falls on the ward, and the pattern in it changed how we staffed nights.
+- I do not have a master's degree, and I am fine with that.
+`,
+    says: [
+      'I was a nurse for nine years before I became an analyst.',
+      'I studied nursing for four years at university.',
+      'I used data about falls, beds and nights.',
+      'I see myself as a lead analyst one day, but first I want to know your data.',
+      'When another team offered to take over the night report, I said yes.',
+      'Your 80 clinics each have a morning like the ones I know.',
+      'I think your 80 clinics deserve a report they can trust.',
+      'With strong SQL I can pick up dbt in a few weeks.',
+      'Your post asks for "disagree in the open, then commit", and that is how we worked on nights.',
+      'My old ward was cleared for the study in a week.',
+    ],
+  },
+  freelance: {
+    years: 7, company: 'Open Road Health', title: 'Lead Mobile Engineer',
+    post: 'Own our two mobile apps, used by 300,000 patients. You have led a team of 4 or more. Flutter is a plus, and so is an AWS certificate. We partner with Corvane and the Red Cross. Our crash rate is 0.2%.',
+    cv: `# CV -- Tomasz Bellamy
+
+**Location:** Bristol, United Kingdom
+
+## Work Experience
+
+### Self-employed -- Bristol
+
+**Freelance Mobile Developer**
+Feb 2025 - Present
+
+- Built a booking app for 3 climbing gyms with Kotlin, live since June 2025
+
+### Signal Bank -- Bristol
+
+**Senior iOS Engineer**
+Apr 2021 - Jan 2025
+
+- Rewrote the payment screens in SwiftUI with 2 other engineers, for 1.1 million customers
+- Cut the crash rate from 1.8% to 0.3% in six months
+- Led a team of 7 engineers for the move to one app
+- Won the internal Craft Award in 2023 for the accessibility work
+
+## Certifications
+
+- AWS Certified Developer (2024)
+
+## Education
+
+- BA in Philosophy, Example University (2017)
+
+## Skills
+
+- **Tools:** Swift, Kotlin, SwiftUI, Firebase, Git
+- **Learning now:** Flutter
+`,
+    told: `# What they told me
+
+- Signal Bank cut 120 jobs in January 2025, and mine was one of them.
+- I turned down a manager job in 2022 because I wanted to keep writing code.
+`,
+    says: [
+      'At Signal Bank three of us rewrote the payment screens in SwiftUI.',
+      'As the team lead I hired slowly and gave people time.',
+      'I am an AWS Certified Developer.',
+      'I have not used Flutter at work yet, but I am learning it.',
+      'I accepted a job at Signal Bank in 2021, and I am still glad I did.',
+      'I turned down a job as a manager in 2022, because I wanted to keep writing code.',
+      'I signed off every release of the payment screens for two years.',
+      'Working with the Red Cross would mean a lot to me.',
+      'I would sign up for the on-call rota from the first week.',
+      'I worked at Signal Bank for almost four years.',
     ],
   },
 };

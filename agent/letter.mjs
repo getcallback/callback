@@ -61,10 +61,9 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
     writeFileSync(page, `<html><body>${text.split(/\n{2,}/).map((part) => `<p>${escape(part)}</p>`).join('')}</body></html>`);
     writeFileSync(all, `${own}\n${given}`);
     const { invented, unsupportedFacts } = await factProblems(page, [...theirFiles(root), all]);
-    const years = Number(readProfile().candidate?.years_of_experience) || 0; // time in one job comes from its dates
     // "A team of six. People" is two sentences, so only the number in it is a claim.
     const claims = invented.flatMap((claim) => { const [, n] = claim.match(/^(\d[\d,]*)\. /) ?? []; return !n ? [claim] : new RegExp(`(?<![\\d.,])${n}(?![\\d.,]*\\d)`).test(inDigits(own)) ? [] : [n]; });
-    const counted = claims.filter((claim) => !isTheirs(claim) && !sameCount(claim, inDigits(text), inDigits(own)) && !(Number.parseInt(claim, 10) <= years && /^\d+ years?$/.test(claim)) && !byDates(claim, text, root));
+    const counted = claims.filter((claim) => !isTheirs(claim) && !sameCount(claim, inDigits(text), inDigits(own)) && !byDates(claim, text, root));
     // The fact check says "₹90l" for "₹90 lakh". They see their own words.
     const asWritten = (claim) => { const [sum] = moneyIn(claim); return (sum && !sum.bare && moneyIn(text).find(({ low, high }) => low === sum.low && high === sum.high)?.said) || claim; };
     return [...new Set([...counted.map(asWritten), ...unsupportedFacts.map((fact) => fact.value), ...found.filter((claim) => !counted.some((said) => Number.parseFloat(said) === Number.parseFloat(claim)))])];

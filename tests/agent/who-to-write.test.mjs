@@ -93,12 +93,16 @@ test('on LinkedIn a short note goes with the invitation, and everywhere else the
 test('years in a message are all their years, or a time they gave', async () => {
   mkdirSync(path.join(root, 'config'), { recursive: true });
   writeFileSync(path.join(root, 'config', 'profile.yml'), 'candidate:\n  years_of_experience: 4.5\n');
+  let doubts;
   const wrong = async (body, note = '') => {
     let said;
-    await writeMessage({ job: { company: 'Sol', title: 'AI Engineer' }, post: 'Our 4 teams run on trust, built over 20 years.', purpose: 'intro', channel: 'Email', note, ask: async ({ check }) => { said = check({ subject: 'x', note: null, body }); return { subject: 'x', note: null, body }; } });
+    ({ doubts } = await writeMessage({ job: { company: 'Sol', title: 'AI Engineer' }, post: 'Our 4 teams run on trust, built over 20 years.', purpose: 'intro', channel: 'Email', note, ask: async ({ check }) => { said = check({ subject: 'x', note: null, body }); return { subject: 'x', note: null, body }; } }));
     return said ?? '';
   };
-  assert.match(await wrong('I am 4 years into building search.'), /"4 years" is not a time they gave/);
+  assert.match(await wrong('I have 9 years of experience in search.'), /"9 years" is not a time they gave/);
+  // Fewer than all their years can be true, so they are shown.
+  assert.equal(await wrong('I am 4 years into building search.'), '');
+  assert.deepEqual(doubts, ['I am 4 years into building search']);
   for (const body of ['I have 4.5 years in search.', 'I have 4+ years in search.', 'You built this over 20 years.']) assert.doesNotMatch(await wrong(body), /not a time they gave/, body);
   assert.doesNotMatch(await wrong('I ran search for 3 years.', 'I ran search for 3 years at Hilltop.'), /not a time they gave/);
   writeFileSync(path.join(root, 'config', 'profile.yml'), 'candidate:\n  years_of_experience: 0\n');
