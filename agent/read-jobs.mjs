@@ -190,7 +190,7 @@ export async function firstPosted(url, { facts = boardFacts, list = boardReader(
 const dayAbove = (text) => text.slice(0, 600).match(/^Posted: (\d{4}-\d{2}-\d{2})$/m)?.[1];
 
 /** An employer's feed can still hand out a post whose own words say it is over. */
-export const saysClosed = (url, bodyText) => isClosureEvidence(classifyLiveness({ status: 200, requestedUrl: url, finalUrl: url, bodyText }));
+export const saysClosed = (url, bodyText, title) => isClosureEvidence(classifyLiveness({ status: 200, requestedUrl: url, finalUrl: url, bodyText, expectedTitle: title }));
 
 const MOVED = 'Its link now opens another page of theirs, so it has closed or moved';
 const TOO_SHORT = 60;
@@ -233,7 +233,7 @@ export async function fetchPost(url, title = '', look = openPost) {
     const copy = await fetchPost(there, title, look);
     return copy.text ? { ...copy, url: there } : copy;
   }
-  if (saysClosed(url, post.text)) return { closed: "The post says it has closed" };
+  if (saysClosed(url, post.text, title)) return { closed: "The post says it has closed" };
   return describes(post.text, title) ? { text: post.text, posted: post.posted ?? dayAbove(post.text) ?? await firstPosted(post.at ?? url) } : { empty: true };
 }
 

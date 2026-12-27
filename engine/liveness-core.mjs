@@ -103,7 +103,7 @@ const CLOSURE_SENTENCE = new RegExp(`(?<!\\b(?:until|till|til|once|if|when|whene
 // "Job not found" and "Job expired" count only as a line of their own: in a sentence they speak of a queue or an alert.
 // The last two are all that UKG and HiBob show in place of a job that is gone.
 const NOTICE_START = String.raw`^[^a-z\n]{0,12}(?:(?:(?:we're|we are) )?(?:sorry|oops|error|status)[^a-z\n]{0,12})?`;
-const CLOSURE_LINE_NOTICE = new RegExp(`^[ \\t]*${CLOSURE_BARE_NOUN}\\s+${CLOSURE_PREDICATE}\\b(?!-)|${NOTICE_START}job(?:\\s+listing)?\\s+not\\s+found[ \\t]*(?:$|[.!|(–—-])|^[ \\t]*(?:this opportunity is currently not available|no job openings match this url)[ \\t]*(?:$|[.!])`, 'im');
+const CLOSURE_LINE_NOTICE = new RegExp(`^[ \\t]*${CLOSURE_BARE_NOUN}\\s+${CLOSURE_PREDICATE}\\b(?!-)|(?:${NOTICE_START}|^[^\\n]{1,60}[ \\t][|–—-][ \\t]+)job(?:\\s+listing)?\\s+not\\s+found[ \\t]*(?:$|[.,:!|(–—-]|or\\b)|^[ \\t]*(?:this opportunity is currently not available|no job openings match this url)[ \\t]*(?:$|[.!])`, 'im');
 // A line that ends a sentence, optionally after a closing quote or bracket.
 const LINE_ENDS_SENTENCE = /[.!?:;]["'”’)\]]*$/;
 // A word that cannot end a sentence: the noun after it is the one the next line
@@ -890,6 +890,24 @@ function pageNamesTitle(bodyText, title) {
   return found / words.length >= 0.6;
 }
 
+const JOB_NOUN = '(?:job|position|role|posting|opening|vacancy|requisition|req|listing)';
+const JOB_NAME = String.raw`((?:(?!(?:this|that|you|your|our|its|the)\b)[^\s.!?;:,]+[ \t]+){0,7}?(?!(?:this|that|you|your|our|its|the)\b)[^\s.!?;:,]+)`;
+const NAMED_FILLED = new RegExp(String.raw`\b(?:the|our|an?)[ \t]+(?:${JOB_NOUN}[ \t]+(?:of|for)[ \t]+(?:(?:an?|the)[ \t]+)?${JOB_NAME}|${JOB_NAME}[ \t]+${JOB_NOUN})(?:[ \t]+(?:at|in|with)\b[^\n.!?;]{0,50}?)?[ \t]+has been filled\b`, 'gi');
+// "The advertised position" names no job.
+const SAYS_WHICH = /^(?:above|advertised|applicable|available|corresponding|current|desired|following|full|job|listed|mentioned|open|original|part|permanent|posted|previous|referenced|relevant|requested|respective|said|searched|selected|specific|temporary|time|vacant|work)$/;
+
+/**
+ * The text without each "has been filled" that names another job: on the page of a baker, that the data analyst was found is news.
+ * With no title, the name must stand somewhere else on the page too, unless the notice is about all there is.
+ */
+function withoutOtherJobs(text, title) {
+  const about = ` ${squashWords(title ? normalizeForMatch(title) : text.trim().length < MIN_CONTENT_CHARS ? text : text.replace(NAMED_FILLED, ' '))} `;
+  return text.replace(NAMED_FILLED, (notice, after, before) => {
+    const name = squashWords(after ?? before).split(' ').filter((word) => !SAYS_WHICH.test(word)).join(' ');
+    return !name || about.includes(` ${name} `) ? notice : ' ';
+  });
+}
+
 // A sign-in page is a refusal of the request, not evidence the posting closed.
 // The body test needs a sentence that asks for sign-in, so a "Sign in" link in a
 // landing page's navigation does not match.
@@ -980,7 +998,7 @@ export function classifyLiveness({ status = 0, requestedUrl = '', finalUrl = '',
   // paragraph breaks kept, joining them left two spaces and a notice set under a
   // break ("Job" / blank line / "not found.") missed, so the page read as a
   // sign-in wall instead of a closed posting.
-  const structuralText = cutAtRelatedRail(bodyLines);
+  const structuralText = withoutOtherJobs(cutAtRelatedRail(bodyLines), expectedTitle);
   if (lostJobId && !reissued && (signInUrl
     || (signInCopy
       && !firstStatedMatch(HARD_EXPIRED_PATTERNS, structuralText.replace(/\n+/g, '\n'))

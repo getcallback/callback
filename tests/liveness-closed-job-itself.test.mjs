@@ -29,13 +29,16 @@ const OPEN = [
   'This position is not available for visa sponsorship.',
   'This opportunity is currently not available to agencies.',
   'This role is closed to agencies.',
+  'Troubleshooting notes - job not found in the queue',
+  // News about another job.
+  'The Data Analyst position has been filled.', 'Our Data Analyst role has been filled!', 'The position of Data Analyst has been filled.', 'The data analyst vacancy has been filled.',
 ];
 
 // One sentence at least for each language that the rules know today.
 const CLOSED = [
-  'Job not found', 'Job listing not found.', '404 - Job Not Found', "We're sorry, job not found. It may have been removed.", 'Job\n\nnot found.',
+  'Job not found', 'Job listing not found.', '404 - Job Not Found', "We're sorry, job not found. It may have been removed.", 'Job\n\nnot found.', 'Job not found or no longer available', 'Job not found, it may have been filled', 'Lumenfield Careers - Job not found',
   'JOB EXPIRED', 'Job expired on 12 November 2026', 'This job expired 3 days ago.',
-  'This job has expired.', 'This job has closed.', 'This vacancy has now closed.', 'This position has filled.', 'This position has been filled.', 'This posting has been removed.', 'This opening has been withdrawn.', 'This role is closed.',
+  'This job has expired.', 'This job has closed.', 'This vacancy has now closed.', 'This position has filled.', 'This position has been filled.', 'The Senior Backend Engineer position has been filled.', 'The position of Senior Backend Engineer has been filled.', 'The advertised position has been filled.', 'The job you are trying to apply for has been filled.', 'This posting has been removed.', 'This opening has been withdrawn.', 'This role is closed.',
   'The job you are looking for may have closed.', 'Applications for this job are now closed.', 'This job is no longer available.', 'Posting no longer available.', 'Sorry, this job was removed at 08:47 p.m.',
   'You cannot apply for this appointment. The application deadline has passed.', 'This opportunity is currently not available.', 'No job openings match this URL',
   'Diese Stelle ist bereits besetzt.', 'Diese Stellenanzeige ist nicht mehr verfügbar.', 'Die Bewerbungsfrist ist abgelaufen.',
@@ -57,3 +60,12 @@ for (const [reader, closes] of Object.entries(readers)) {
     for (const line of CLOSED) assert.equal(closes(around(line)), true, line);
   });
 }
+
+test('a notice that names a job closes the page of that job, and a page that shows nothing else', () => {
+  const closes = (bodyText, expectedTitle) => isClosureEvidence(classifyLiveness({ status: 200, requestedUrl: URL_, finalUrl: URL_, bodyText, expectedTitle }));
+  const notice = 'The Data Analyst position has been filled.';
+  assert.equal(closes(notice), true);
+  assert.equal(closes(notice, 'Data Analyst (m/f/d)'), true);
+  assert.equal(closes(notice, 'Night Baker'), false);
+  assert.equal(closes(`Other jobs: Data Analyst\n${around(notice)}`, 'Senior Backend Engineer'), false);
+});

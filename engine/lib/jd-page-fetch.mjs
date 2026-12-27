@@ -710,17 +710,18 @@ function withoutExpiryViews(html) {
  *
  * @returns {string|null} evidence, or null when the page does not say so
  */
-export function visibleClosureEvidence(html, url, finalUrl = url, now = new Date()) {
+export function visibleClosureEvidence(html, url, finalUrl = url, now = new Date(), post = null) {
   // Phenom career sites (observed on careers.roberthalf.com, every live posting) ship the
   // "the job you are trying to apply for has been filled" view inside the page markup and
   // show or hide it with script. Static HTML cannot say which, so the banner text proves
   // nothing there; only structured data (validThrough, an ATS flag) can still close it.
   // Only a marker in the page's own markup counts: one inside a script, style or comment
+ * @param {{title?: string}|null} [post] the post that this page holds. "Job expired" is then a word on another job, or an alert that waits.
   // (a bundle that merely names the class) must not suppress a separate closure banner.
   // The expiry view itself is dropped; any other closure banner on the page still counts.
   const markup = withoutExpiryViews(withoutScripts(html));
-  const verdict = classifyLiveness({ status: 200, requestedUrl: url, finalUrl, bodyText: visibleText(markup), now });
-  return isClosureEvidence(verdict)
+  const verdict = classifyLiveness({ status: 200, requestedUrl: url, finalUrl, bodyText: visibleText(markup), expectedTitle: post?.title, now });
+  return isClosureEvidence(verdict) && !(post && verdict.code === 'expired_body_soft')
     ? `page text: ${verdict.reason}`.slice(0, 200)
     : null;
 }
@@ -779,7 +780,7 @@ export async function fetchJdFromPage(url, textCap = 20_000, timeoutMs = 15_000,
     return null;
   }
   if (found.closed) return { url, title: '', text: '', method: found.method, closed: true, evidence: found.evidence };
-  const visibleClosure = visibleClosureEvidence(page.html, url, page.finalUrl);
+  const visibleClosure = visibleClosureEvidence(page.html, url, page.finalUrl, new Date(), found);
   if (visibleClosure) return { url, title: '', text: '', method: 'visible-closure', closed: true, evidence: visibleClosure };
   return { url, title: found.title ?? '', text: capJdText(found.text, textCap), method: found.method };
 }

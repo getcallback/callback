@@ -405,6 +405,13 @@ test('a visible closure banner makes the page closed even with no JSON-LD expiry
   try {
     const out = await fetchJdFromPage('https://careers.example.com/job/1');
     assert.equal(out.closed, true);
+test('a page with a post of its own is not closed by a word on another job, or by an alert that waits', async () => {
+  for (const body of ['<h2>Open positions</h2><p>Night Baker</p><p>Job expired</p>', '<div class="alert d-none">Job expired</div>', '<p>Data Analyst</p><p>The Data Analyst position has been filled.</p>']) {
+    const net = stubNetwork(() => html(page(`<p>${BODY}</p>`, { body })));
+    try { assert.equal((await fetchJdFromPage('https://careers.example.com/job/1')).title, 'Staff Engineer', body); } finally { net.restore(); }
+  }
+});
+
     assert.equal(out.text, '', 'a closed page must not hand its JD to a scorer');
     assert.match(out.evidence, /^page text:/);
   } finally { net.restore(); }

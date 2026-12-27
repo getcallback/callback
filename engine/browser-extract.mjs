@@ -939,7 +939,7 @@ export async function fetchJdViaKnownApi(url, textCap = JD_TEXT_CAP, timeoutMs =
  */
 export function withApiTextClosure(result, url, ats) {
   if (!result || result.closed || !result.text) return result;
-  const verdict = classifyLiveness({ status: 200, requestedUrl: url, finalUrl: url, bodyText: result.text });
+  const verdict = classifyLiveness({ status: 200, requestedUrl: url, finalUrl: url, bodyText: result.text, expectedTitle: result.title });
   if (!isClosureEvidence(verdict)) return result;
   return { ...result, ...closedPosting(url, result.title ?? '', `closure text in the ${ats} API description: ${verdict.code}`, result.text) };
 }
