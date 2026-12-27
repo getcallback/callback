@@ -6,6 +6,8 @@ import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { asksLess, bannedPhrase, borrowedNumber, employerLinks, guessedPronoun, inventedLink, inventedMotive, inventedNumber, leakedPay, nameIn, overclaims, plainPauses, problems, toCheck, within, withoutGaps } from './grounding.mjs';
 import { marketRules } from './market.mjs';
+import { plainName } from './jobs.mjs';
+import { currentEmployers } from './network.mjs';
 import { asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { toWhom } from '../web/src/lib/applications.mjs';
 import { namesPay } from '../web/src/lib/money.mjs';
@@ -82,7 +84,7 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
     task: 'message', schema: MESSAGE_SCHEMA, prompt, system: `${readFileSync(PROMPT, 'utf8')}\n\n<their_voice>\n${voice()}\n</their_voice>\n\n<engineer>\n${about}\n</engineer>${purpose === 'reply' ? `\n\n${marketRules('reply')}` : ''}${neverSay(TEMPLATE)}`,
     check: ({ subject, note: invitation, body }) => problems(
       invites !== Boolean(invitation) && (invites ? 'on LinkedIn, `note` holds the line that goes with the invitation.' : '`note` is only for a first message on LinkedIn, so it must be null.'),
-      ['follow_up', 'chase', 'withdraw', 'more_time', 'sooner'].includes(purpose) && /\[[^\]]+\]/.test(body) && 'it has a gap in brackets, and they send this one as it stands. Write it without.',
+      ['follow_up', 'chase', 'withdraw', 'after_no', 'more_time', 'sooner'].includes(purpose) && /\[[^\]]+\]/.test(body) && 'it has a gap in brackets, and they send this one as it stands. Write it without.',
       purpose === 'reply' && asksLess(body, job.asks, `${before}\n${received}`),
       taken && !/\[[^\]]+\]/.test(body) && 'they are already taken at the time of this interview. Do not say yes to it: ask for another time, with a gap in square brackets for the times that suit them.',
       open && body.split(TIME_GAP).length !== 2 && `it has to say yes to the time they pick with ${TIME_GAP}, exactly once.`,
@@ -93,6 +95,7 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
       hand?.by && !new RegExp(`\\b${Number(hand.by.slice(8))}(?!\\d)`).test(body) && `it has to say that they answer their offer by ${dayWords(hand.by)}.`,
       hand && !hand.by && A_DAY.test(body) && 'it names a day, and nobody gave one. Ask when they expect to decide, and name no day and no deadline.',
       hand && (nameIn(hand.company).test(`${subject ?? ''} ${body}`) || namesPay(body)) && 'it gives away the other offer. Leave out who made it and every amount of money.',
+      ...(invitation ? currentEmployers() : []).map(plainName).filter((name) => nameIn(name).test(invitation)).map((name) => `the note names ${name}, where they work now. Leave that out: the first message can say it.`),
       channel === 'LinkedIn' && !invites && purpose !== 'reply' && body.length > LINKEDIN_LIMIT && `the message is ${body.length} characters. LinkedIn allows ${LINKEDIN_LIMIT} with an invitation, and they may not be connected yet.`,
       invitation?.length > LINKEDIN_LIMIT && `the note is ${invitation.length} characters. LinkedIn allows ${LINKEDIN_LIMIT}.`,
       wrongYears(`${invitation ?? ''}\n${body}`, said),

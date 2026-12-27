@@ -29,6 +29,16 @@ test('a note asking for news knows what happened, and never has a gap in it', as
   assert.match((await asked('thank_you', 'Hello Mina,\n\nThank you.'))[0], /The thank-you carries:\n- You promised to send the design note\./);
   assert.doesNotMatch((await asked('chase', 'Hello,'))[0], /thank-you carries/, 'only the thank-you says it');
   assert.equal((await asked('thank_you', 'Hello Mina,\n\nThank you. I can talk on [Tuesday 29 or Thursday 31, and the times].'))[1], null, 'a gap claims nothing');
+  assert.match((await asked('after_no', 'Hello [name],\n\nThank you for the time you gave me.'))[1], /gap in brackets/);
+});
+
+test('the note to a stranger on LinkedIn leaves out where they work now, and the message after it may say it', async () => {
+  const cv = path.join(process.env.CALLBACK_ROOT, 'cv.md');
+  writeFileSync(cv, '# CV -- Tara Quill\n\n## Work Experience\n\n### Kitebird Labs Pvt. Ltd. -- Bengaluru\n\n**Engineer**\nMar 2024 - Now\n\n- Built search\n\n### Fernway -- Pune\n\n**Engineer**\nJul 2021 - Feb 2024\n\n- Read invoices\n');
+  const wrong = async (note, body = 'Hello,') => { let said; await writeMessage({ job: { company: 'Sol', title: 'AI Engineer' }, purpose: 'intro', channel: 'LinkedIn', ask: async ({ check }) => { said = check({ subject: null, note, body }); return { subject: null, note, body }; } }); return said; };
+  assert.match(await wrong('I build search at Kitebird Labs. May I ask you one question?'), /names Kitebird Labs, where they work now/);
+  assert.equal(await wrong('I built search at Fernway. May I ask you one question?', 'I build search at Kitebird Labs.'), null);
+  rmSync(cv);
 });
 
 test('a follow-up is for the person who is known, and one from the web is no sure thing', async () => {

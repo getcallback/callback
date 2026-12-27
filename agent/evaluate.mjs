@@ -12,6 +12,7 @@ import { loadApplications } from './applications.mjs';
 import { askClaude } from './claude.mjs';
 import { companyKey, whoHires } from './companies.mjs';
 import { moneyIn, readPay } from '../web/src/lib/money.mjs';
+import { isDay } from '../web/src/lib/you/start.mjs';
 import { asThem, inventedNumber, inventedPay, inventedQuote, problems, tooMuchCredit } from './grounding.mjs';
 import { loadKit, saveKit, writeWhole } from './kits.mjs';
 import { marketRules } from './market.mjs';
@@ -105,7 +106,7 @@ const researchText = (research) => Object.entries(research).filter(([, value]) =
 export function checkEvaluation(data, { post, about, found = '', last = false, given = '', days = [] }) {
   fitScore(data); // throws on a mark that is not from 1 to 5, so the study is asked for again
   return problems(
-    data.closes_on && !/^\d{4}-\d{2}-\d{2}$/.test(data.closes_on) && '`closes_on` must be YYYY-MM-DD, or null.',
+    data.closes_on && !isDay(data.closes_on) && '`closes_on` must be a real day, written YYYY-MM-DD, or null.',
     inventedQuote([...data.needs.map((n) => n.quote), ...data.dealbreakers.map((d) => d.quote), data.where.quote, data.where.permission_quote], post),
     ...(last ? [] : data.needs.filter(unproven)).map((n) => `"${n.need}" has the match "strong" and no \`proof\`. Give the proof, or change the match to "partial" or "none".`),
     inventedNumber(Object.fromEntries(data.needs.filter((n) => n.proof).map((n) => [`the proof for "${n.need}"`, n.proof])), about),

@@ -71,7 +71,17 @@ test('one they closed because they took another job is not asked about', () => {
 
 test('how far it got is read from what happened', () => {
   const real = { kind: 'real', job: { n: '4' } };
-  assert.deepEqual([stageReached({ n: '004' }), stageReached({ n: '004', test: {} }), stageReached({ n: '004', interview_on: '2027-01-01' }), stageReached({ n: '004' }, [real, real])], ['No call yet', 'Their test', 'The first call', 'The later rounds']);
+  assert.deepEqual([stageReached({ n: '004' }), stageReached({ n: '004', test: {} }), stageReached({ n: '004', interview_on: '2026-01-01' }), stageReached({ n: '004' }, [real, real])], ['No call yet', 'Their test', 'The first call', 'The later rounds']);
+  const said = (kind, day, more) => ({ kind, at: `${day}T12:00:00Z`, kept: 'x', ...more });
+  const [task, no] = [(day) => said('test', day, { test: {} }), (day) => said('rejection', day)];
+  const talk = { interview_on: '2026-01-10', test: {} };
+  assert.equal(stageReached({ ...talk, replies: [no('2026-01-20'), task('2026-01-12')] }), 'Their test', 'a call, then a test, then a no');
+  assert.equal(stageReached({ n: '004', replies: [no('2026-01-20'), task('2026-01-12')] }, [{ ...real, date: '2026-01-10' }]), 'Their test', 'also when they only told me of the call afterwards');
+  assert.equal(stageReached({ ...talk, replies: [no('2026-01-20'), task('2026-01-05')] }), 'The first call', 'the call came last');
+  assert.equal(stageReached({ interview_on: '2026-01-10', replies: [no('2026-01-08')] }), 'No call yet', 'a call that a no took away');
+  assert.equal(stageReached({ interview_on: '2099-01-10' }), 'No call yet', 'a call that is still ahead');
+  assert.equal(stageReached({ interview_on: '2099-01-10', met: { on: '2026-01-10' } }), 'The first call', 'they never had the second one');
+  assert.equal(stageReached({ interview_on: '2026-02-10', met: { on: '2026-01-10' } }), 'The later rounds');
 });
 
 test('after a no I say what it means and who is still in play, and never make it up', () => {

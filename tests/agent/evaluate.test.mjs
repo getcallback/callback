@@ -78,6 +78,7 @@ test('a job the research found closed is never a plain yes, and every problem co
   assert.equal(checkEvaluation(data, given), null);
   for (const tier of ['High Confidence', 'Proceed with Caution']) assert.match(checkEvaluation({ ...data, legitimacy: { tier, doubt: { about: 'closed', what: 'Their careers page no longer lists it.' } } }, given), /names a doubt/);
   assert.match(checkEvaluation({ ...data, closes_on: 'soon', needs: [{ need: 'Rust', quote: 'you know Rust', match: 'none', proof: null }] }, given), /YYYY-MM-DD.*you know Rust/s);
+  assert.match(checkEvaluation({ ...data, closes_on: '2027-02-29' }, given), /real day/);
 });
 
 test('a need that is still not in the words of the post after the last try is left out, and the study stays', async () => {

@@ -123,6 +123,7 @@ function PracticeDebriefBody({ debrief: d, before }: { debrief: PracticeDebrief;
         </section>
       )}
       {good.length > 0 && <Points title="What already works" items={good} />}
+      {d.move_on !== "yes" && d.not_ready.length > 0 && <Points title="What is not ready yet" items={d.not_ready.slice(0, 3)} />}
       <section>
         <Title>{d.work_on.length === 1 ? "Work on this" : "Work on these"}</Title>
         <ol className="rows">

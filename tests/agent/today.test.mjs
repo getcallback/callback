@@ -253,6 +253,16 @@ test('of two interviews on one day the first one comes first', () => {
   assert.deepEqual([next, ...waiting].map((s) => s.company), ['Early', 'Late']);
 });
 
+test('on the night when the clocks change, today is today and tomorrow is tomorrow', (t) => {
+  const zone = process.env.TZ;
+  t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+  process.env.TZ = 'Europe/Berlin';
+  const meet = (n, interview_on) => application({ n, company: n, stage: 'interview', status: 'Interview', interview_on });
+  const says = (now, ...days) => { const { next, waiting } = today({ jobs: [], now: new Date(...now).getTime(), applications: [application({ n: '9', company: 'Sol', stage: 'applied', wrote: true }), ...days.map((day) => meet(day, day))] }); return [next, ...waiting].map((s) => s.title); };
+  assert.deepEqual(says([2026, 9, 25, 0, 30], '2026-10-25', '2026-10-26'), ['2026-10-25 interviews you today.', '2026-10-26 interviews you tomorrow.', 'Sol wrote to you.'], 'a day of 25 hours');
+  assert.deepEqual(says([2026, 2, 28, 23, 30], '2026-03-29', '2026-03-30'), ['2026-03-29 interviews you tomorrow.', 'Sol wrote to you.', '2026-03-30 interviews you on Monday 30 March.'], 'a day of 23 hours');
+});
+
 test('an interview today stays on Today when their last message is not saved yet', () => {
   const { next, waiting } = today({ jobs: [], now: Date.parse('2026-01-05T05:00Z'), applications: [
     application({ n: '3', company: 'Sol', stage: 'offer', status: 'Offer', offer: {}, answer_by: '2026-01-15' }),

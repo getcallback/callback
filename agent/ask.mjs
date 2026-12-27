@@ -7,7 +7,7 @@ import { findContactsByCompany } from '../engine/contact-lookup.mjs';
 import { parseContacts } from '../engine/contacts.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { loadApplications } from './applications.mjs';
+import { applicationsNow } from './applications.mjs';
 import { askClaude } from './claude.mjs';
 import { companyNamed, emptyCompany, loadCompanies } from './companies.mjs';
 import { bannedPhrase, borrowedNumber, inventedLink, inventedMotive, inventedNumber, leakedPay, overclaims, plainPauses, problems, toCheck } from './grounding.mjs';
@@ -16,20 +16,21 @@ import { loadJobs, viewOf } from './jobs.mjs';
 import { readText } from './kits.mjs';
 import { idOf, keepAsk, knownAt, loadAsks, personKey, stepOf, whatFollows } from './network.mjs';
 import { forbiddenPhrases, hidePrivatePay, neverSay, privatePay, profileSections, TEMPLATE, voice, whyLooking, yearsOfExperience } from './person.mjs';
+import { dayWords } from './timeline.mjs';
 import { knownOf, theirWords } from './told.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'ask.md');
 const employer = (name, root) => companyNamed(loadCompanies([], root), name) ?? emptyCompany(name);
 
 /** The job this is about: the application it was asked from, else the best open one there. */
-function jobAt(company, n, root) {
-  const applications = loadApplications(root);
+async function jobAt(company, n, root) {
+  const applications = await applicationsNow(root);
   const jobs = loadJobs(root, { years: yearsOfExperience() });
   const known = companyNamed(loadCompanies(jobs, root), company) ?? emptyCompany(company);
   const best = jobs.filter((job) => known.jobs.includes(job.id) && ['best', 'stretch', 'applied'].includes(viewOf(job))).sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0];
   const row = applications.find((entry) => (n ? entry.n === String(Number(n)) : entry.job_id === best?.id));
   if (!row) return best ? { ...best, applied: null } : null;
-  return { id: row.job_id, url: row.url, title: row.title, applied: ['ready', 'looked'].includes(row.stage) ? null : row.date };
+  return { id: row.job_id, url: row.url, title: row.title, applied: ['ready', 'looked'].includes(row.stage) ? null : row.applied === row.date ? 'They have applied.' : `They applied on ${dayWords(row.applied)}.` }; // `date` is the day of the study
 }
 
 const text = { type: 'string' };
@@ -68,10 +69,10 @@ export async function writeAsk({ company, name, how = '', last = null, n = null,
   if (before && !(remind ? next && !before.reminder : next)) throw new Error(`There is nothing more to ask ${name} for.`);
   const known = before ? before.how : how.trim();
   const step = remind ? stepOf(before) : before ? next.then : !known ? 'view' : last === 'years' || (!last && person.old) ? 'hello' : 'ask';
-  const job = jobAt(company, n ?? before?.n, root);
+  const job = await jobAt(company, n ?? before?.n, root);
   const about = hidePrivatePay([whyLooking(root), profileSections(['Claims To Keep Out'], root), knownOf(root)].join('\n\n'), root);
   const facts = theirWords(about);
-  const stage = !job ? 'There is no open job there right now.' : `The job: ${job.title} at ${company}. ${job.applied ? `They applied on ${job.applied}.` : 'They have not applied yet.'}`;
+  const stage = !job ? 'There is no open job there right now.' : `The job: ${job.title} at ${company}. ${job.applied ?? 'They have not applied yet.'}`;
   const talked = before ? soFar(before, said.trim()) : '';
   const prompt = `To: ${person.name}${person.title ? `, ${person.title}` : ''} at ${company}.\nThis message: ${KIND[step]}${remind ? ' It is a reminder, because the last one got no answer.' : ''}\n${stage}\n\n<how_they_know_each_other>\n${known || `Connected on LinkedIn. ${before ? 'They had never talked before these messages.' : 'They have never really talked.'}`}\n</how_they_know_each_other>${talked && `\n\n<so_far>\n${talked}\n</so_far>`}\n\n<post>\n${(job?.id && loadPost(job.id, root) || '').slice(0, 9000)}\n</post>`;
   const theirs = `${known} ${talked}`;

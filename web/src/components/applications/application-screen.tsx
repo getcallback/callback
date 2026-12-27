@@ -38,6 +38,7 @@ import { NextPart } from "./next-part";
 import { PasteReply } from "./paste-reply";
 import { OnHold, ReplyCard } from "./reply-card";
 import { SentPart } from "./sent-part";
+import { TestPart } from "./their-test";
 import { isRunning, usePageWork } from "./use-page-work";
 
 const toCheck = (list: unknown[] | undefined, one: string) => (list?.length ? `${list.length} ${one}${list.length === 1 ? "" : "s"} to check` : undefined);
@@ -150,6 +151,13 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const purpose = application.message && "purpose" in application.message ? application.message.purpose : null;
   /** They took another job, so an offer here gets a polite no. */
   const out = purpose === "withdraw";
+  // A test that came after the offer stands beside it, what is due first comes first.
+  const test = application.test && kit?.test ? kit.test : null;
+  const testFirst = Boolean(test) && !application.test!.later;
+  const offers = [
+    <section key="offer" id={test ? "offer" : undefined} className="scroll-mt-24"><OfferPart application={application} kit={kit} work={find("offer")} pay={pay} named={named} backing={backing} short={short} time={time} reason={reason} reasoning={find("reason")} beside={beside} people={people} saving={saving} onStatus={setStatus} main={!testFirst} /></section>,
+    test && <section key="test" id="test" className="scroll-mt-24"><TestPart application={application} kit={kit!} test={test} main={testFirst} /></section>,
+  ];
   const thread = (mine: Message[]): Part[] => (mine.length + received.length ? [{ id: "messages", name: "Messages", body: (
     <ul className="max-w-reading divide-y divide-line">
       {[...mine.map((message) => ({ at: message.at, body: <><Written message={message} /><Copy text={message.body} what="what you wrote" /></> })), ...received.map((entry) => ({ at: entry.at, body: <><p className="text-sm text-quiet">{entry.posed ? unnamed(`Somebody else wrote this in the name of ${company}`) : "They wrote"}</p><p className="mt-2 whitespace-pre-line break-words">{entry.text}</p></> }))].sort((a, b) => b.at.localeCompare(a.at)).map(({ at, body }) => <li key={at} className="py-6 first:pt-0">{body}</li>)}
@@ -228,7 +236,13 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
           <div hidden={reading}>{theirs ? theirs
             : before ? <BeforePart application={application} kit={kit} ready={ready} known={known.some(({ draft }) => draft?.sent || draft?.last) ? [] : known.map(({ name }) => name)} client={client} step={busy ? busy.step ?? "" : null} weighing={weighing} asks={askFirst && Boolean(ask)} away={away ? away.error ?? "Your Claude account is used up." : null} failed={failed ? failed.error ?? "Something went wrong." : null} final={Boolean(failed?.final)} problem={problem} saving={saving} onPrepare={getReady} onSkip={() => setStatus("SKIP")} />
             : sent ? <SentPart company={company} seen={justApplied === "seen"} person={application.person} until={application.message && "on" in application.message ? application.message.on : null} blank={unanswered} next={upNext} saving={saving} onUndo={undoStatus} />
-            : stage === "offer" && !out ? settling ? <Settle n={n} settling={settling} /> : <OfferPart application={application} kit={kit} work={find("offer")} pay={pay} named={named} backing={backing} short={short} time={time} reason={reason} reasoning={find("reason")} beside={beside} people={people} saving={saving} onStatus={setStatus} />
+            : stage === "offer" && !out ? settling ? <Settle n={n} settling={settling} /> : (
+              <div className="space-y-10">
+                {kit?.test?.sent === today() && <Done title="You sent the test in." path={`/api/applications/${n}/test`} />}
+                {test && <p className="mb-4 text-sm"><a href={testFirst ? "#offer" : "#test"} className="link">{testFirst ? "Their offer" : "The test they sent"}</a> is further down.</p>}
+                {testFirst ? offers.toReversed() : offers}
+              </div>
+            )
             : stage === "closed" ? <Closed application={application} kit={kit} people={people} ending={ending} />
             : <NextPart application={application} kit={kit} people={people} practice={practice} planned={planned} />}
             {out && !theirs && stage === "offer" && <p className="mt-3 text-sm"><Press type="button" className="link min-h-11" disabled={saving} onClick={() => setStatus("Discarded")}>I have told them already</Press></p>}</div>

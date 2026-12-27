@@ -121,6 +121,15 @@ test('after an answer comes the next step, after silence one reminder, and after
   assert.equal(at('Quillstack')[1].draft.step, 'talk');
 });
 
+test('a friend is told the day the application went out, and no day when only the day of the study is known', async () => {
+  const asked = async (company, name, n) => { let said; await writeAsk({ company, name, n, how: 'We studied together', last: 'recent' }, root, async ({ prompt }) => { said = prompt.match(/They (?:have )?(?:not )?applied[^\n]*/)?.[0]; return { message: 'Hello', forward: null, over: false }; }); return said; };
+  const row = (n, company, status) => `| ${n} | 2026-11-02 | ${company} | Engineer | 4.5/5 | ${status} | x | [00${n}](../reports/00${n}-x.md) | | https://${n}.example/job |\n`;
+  put('data/applications.md', `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n${row(1, 'Quillstack', 'Applied')}${row(2, 'Quill Partners', 'Applied')}`);
+  put('data/status-log.tsv', '1\t2026-11-20\tEvaluated\tApplied\tset-status\n');
+  assert.equal(await asked('Quill Partners', 'Mina Else', '2'), 'They have applied.');
+  assert.equal(await asked('Quillstack', 'Omar Finch', '1'), 'They applied on Friday 20 November.');
+});
+
 test('everyone is listed once, whatever spelling they came with', () => {
   put('data/contacts.tsv', `${get('data/contacts.tsv')}NOOR ASHBY\tQuillstack Pvt Ltd\tpeer\tEngineer\t\t\t\t\t\nImran Vale\tQuillstack\thiring-manager\tHead of Search\t\t\t\t\t\nImrán Vale\tQuillstack\tpeer\t\t\t\t\t\t\nरवि\tQuillstack\tpeer\t\t\t\t\t\t\nरवा\tQuillstack\tpeer\t\t\t\t\t\t\n`);
   assert.deepEqual(othersAt(company('Quillstack'), root).map((p) => p.name), ['Imran Vale', 'रवि', 'रवा']);

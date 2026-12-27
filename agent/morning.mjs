@@ -40,6 +40,7 @@ import { askEmployers, findEmployers, recheck } from './recheck.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { signedFor } from './settle.mjs';
 import { partOf } from './sources.mjs';
+import { plus } from './timeline.mjs';
 import { daysSinceVisit, lastCall, lookedAt, screenNow } from './today.mjs';
 import { checkBoards } from './watching.mjs';
 import { addWork, listWork, reasonFor, startWorker } from './work.mjs';
@@ -253,7 +254,7 @@ export async function lookOutside(root, part, { asked, step, reach } = {}) {
 }
 
 /** Write the messages due today or tomorrow, so on the day they only have to read one and send it. An answer to a company is written when its message comes in. */
-export function draftMessages(applications, root, day = localToday(new Date(Date.now() + 86_400_000))) {
+export function draftMessages(applications, root, day = plus(localToday(), 1)) {
   // `meets`: the interview is today, and the thank-you should be there when they come out of it.
   const due = applications.filter(({ message, meets, drafted, owes }) => !drafted && !owes && (meets || (message?.purpose && message.purpose !== 'reply' && message.on <= day)));
   for (const { n, company, message } of due) addWork({ kind: 'message', subject: n, label: `${company}: message`, input: { purpose: message?.purpose ?? 'thank_you', channel: 'Email', auto: true } }, root);

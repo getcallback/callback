@@ -4,7 +4,7 @@ import { apart, askAboutShares, leftOut, offerRows } from "../../src/lib/offers.
 
 const figures = (over) => ({ currency: "INR", total: null, paid: 4e6, fixed: 4e6, variable: null, stock: null, whole: 4e6, missing: 0, kept: [], month: null, variable_terms: null, once: [], stock_terms: null, start_on: null, answer_by: null, notice: null, probation: null, bond: null, place: null, leaving: null, ...over });
 const shares = (value) => ({ what: "0.15% in options", in_total: false, years: 4, first_months: 12, leaving: null, value });
-const joining = { name: "Joining bonus", amount: 1e6, currency: "INR", in_total: true, back_within_months: 24, back: "You repay all of it if you leave within 24 months.", quote: "" };
+const joining = { name: "Joining bonus", amount: 1e6, currency: "INR", in_total: true, back: "You repay all of it if you leave within 24 months.", quote: "" };
 
 test("a full year says what it leaves out, and in which money the shares are", () => {
   assert.equal(leftOut(figures({ stock_terms: shares({ amount: 100_000, currency: "USD" }) })), "Without the shares, which are in US dollars.");

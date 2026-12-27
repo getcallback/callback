@@ -75,6 +75,14 @@ test('messages are written the day before, and never twice', (t) => {
   assert.deepEqual(listWork(root).map((item) => [item.subject, item.input.purpose, item.input.auto]).sort(), [['1', 'follow_up', true], ['7', 'thank_you', true]]);
 });
 
+test('the day before is the day before, also on the night when the clocks change', (t) => {
+  const [root, zone] = [mkdtempSync(path.join(tmpdir(), 'morning-')), process.env.TZ];
+  t.after(() => { rmSync(root, { recursive: true, force: true }); if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+  process.env.TZ = 'Europe/Berlin';
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 9, 25, 0, 30) });
+  assert.equal(draftMessages([{ n: '1', company: 'Sol', drafted: false, message: { purpose: 'follow_up', on: '2026-10-26' } }], root), 1);
+});
+
 test('what is ready to send and has nobody to write to gets somebody, a few each morning', (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

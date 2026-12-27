@@ -17,7 +17,7 @@ What you wrote, and what Callback found or made for you. The same list, as code,
 | `modes/_brief.md` | The same in short, for the first look at a post |
 | `modes/_custom.md` | Your house rules |
 | `portals.yml` | The employers and job boards that are watched, and the title and place filters |
-| `interview-prep/*` | Your interview stories (`story-bank.md`), your practice plan and what was noticed in real rounds |
+| `interview-prep/*` | Your interview stories (`story-bank.md`) and your practice plan |
 | `data/applications.md` | Your tracker: one row per job, with its score and status |
 | `data/pipeline.md` | The jobs found and not read yet |
 | `data/follow-ups.md` | When you followed up, and with whom |

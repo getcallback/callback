@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -16,7 +16,7 @@ test('one moment is not a warning, and the same thing in two rounds counts doubl
   assert.equal(warningLevel([sign('scope', 1), sign('scope', 2), sign('process', 1), sign('process', 2)]), 'warning');
 });
 
-test('only real interviews at that company count, and Callback gets its own file', async (t) => {
+test('only real interviews at that company count', async (t) => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'cb-signs-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   saveKit('001', { company: 'Acme Pvt Ltd', title: 'AI Engineer' }, root);
@@ -37,5 +37,4 @@ test('only real interviews at that company count, and Callback gets its own file
   assert.equal((await lookBack('001', root, ask)).level, 'caution');
   assert.doesNotMatch(asked, /Fine\./);
   assert.match(loadKit('001', root).signs.signs[0].round, /^Hiring manager, 2027-01-02$/);
-  assert.match(readFileSync(path.join(root, 'interview-prep', 'acme-pvt-ltd-redflags.md'), 'utf8'), /\*\*Warning level:\*\* ⚠️ Enter with eyes open[\s\S]*\| Scope ambiguity \| 2\/2 \| pattern \|/);
 });
