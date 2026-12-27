@@ -43,13 +43,23 @@ export function jdUploadFormat(filename) {
 }
 
 /**
+ * What to do with a format that is refused by name, or null for every other file. The CV upload says the same.
+ * @param {string} filename
+ * @returns {string | null}
+ */
+export function refusedFormat(filename) {
+  const ext = extensionOf(filename);
+  return Object.hasOwn(REFUSED, ext) ? REFUSED[ext] : null;
+}
+
+/**
  * Why this file is refused before anything reads it, or null when it may be sent.
  * @param {{ name: string, size: number }} file
  * @returns {string | null}
  */
 export function jdUploadError(file) {
-  const ext = extensionOf(file?.name);
-  if (Object.hasOwn(REFUSED, ext)) return REFUSED[ext];
+  const refused = refusedFormat(file?.name);
+  if (refused) return refused;
   if (!jdUploadFormat(file?.name)) return "Choose a PDF, Word (.docx), Markdown or text file, or paste the text.";
   if (!file.size) return "That file is empty. Choose the job description itself.";
   if (file.size > MAX_JD_UPLOAD_BYTES) return "That file is larger than 10 MB. Choose the job description itself, or paste the text.";
