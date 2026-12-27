@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { bannedPhrase, borrowedNumber, droppedCredit, employerLinks, foreignName, guessedPronoun, hidePay, inventedLink, inventedMotive, inventedNumber, inventedQuote, leakedPay, ledNobody, newNames, plainPauses, problems, repeatedRun, sameCount, toCheck, unknownName, unknownNumber } from '../../agent/grounding.mjs';
+import { bannedPhrase, borrowedNumber, droppedCredit, employerLinks, foreignName, guessedPronoun, hidePay, inventedLink, inventedMotive, inventedNumber, inventedQuote, leakedPay, ledNobody, newNames, overclaims, plainPauses, problems, repeatedRun, sameCount, toCheck, unknownName, unknownNumber } from '../../agent/grounding.mjs';
 import { unknownSource } from '../../agent/pitch.mjs';
 import { aboveGoal, privatePay, underMinimum } from '../../agent/person.mjs';
 
@@ -191,9 +191,20 @@ test('leading work is not leading people', () => {
   assert.match(ledNobody(['Led the ML teams of 3 banks'], history), /says they led teams/);
   assert.equal(ledNobody(['Led weekly calls with 3 teams', 'Managed the release with the platform team'], history), null);
   assert.equal(ledNobody(['Led a team of 4 engineers'], ['- Ran a team of 4 engineers for a year']), null);
+  assert.equal(ledNobody(["Managed the team's release notes"], history), null, 'what belongs to a team is no team');
 });
 
 test('what they want to do with a figure of the company claims nothing they did', () => {
   assert.equal(borrowedNumber('I want to make booking fast for a person over 60.', 'Built 6 agents'), null);
   assert.match(borrowedNumber('I want to bring my 60 services with me.', 'Built 6 agents'), /number 60/);
+});
+
+test('a letter that takes alone what their history shares is found, and the same fact in other words is not', () => {
+  const own = '- Helped the payments team move the billing system to Go\n- Built the ticket router in three weeks\n- Built the search service with two engineers\n- Planned bus routes for the Open Transit Challenge, reaching 84% on-time trips in winter\n- Wrote the matcher. It found 3,100 duplicates and the support team merged them\n- Said by them: "I assisted the data team with the nightly export of invoices"';
+  for (const said of ['I moved the billing system to Go', 'At Kitebird, I have also moved the billing system to Go', 'I moved the billing system to Go, which helped everyone', 'I built the search service', 'I merged 3,100 duplicates', 'I wrote the nightly export of invoices', 'I built the router and led a team of engineers']) assert.deepEqual(overclaims(`Hello.\n\n${said}.`, own), [said]);
+  for (const said of [
+    'I helped the payments team move the billing system to Go.', 'I worked on moving the billing system to Go.', 'I was part of the team that moved the billing system to Go.', 'I moved the billing system to Go with the payments team.', 'With two engineers, I built the search service.',
+    'I built the ticket router in three weeks.', 'I built it in three weeks.', 'I wrote the matcher, and the support team merged the 3,100 duplicates it found.', 'At the Open Transit Challenge I planned bus routes. I reached 84% on-time trips in winter.',
+    'I have never led a team.', 'I reported to Ana, who managed a team of engineers.', 'We moved the billing system to Go.', 'You moved the billing system to Go.', 'I want to move your billing system to Go.', 'I did not move the billing system to Go.',
+  ]) assert.deepEqual(overclaims(said, own), [], said);
 });

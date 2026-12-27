@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { writeAnswers } from '../../agent/application.mjs';
-import { checkResearch, tellable } from '../../agent/research.mjs';
+import { checkResearch, researchCompany, tellable } from '../../agent/research.mjs';
 
 const source = 'https://kestrel.example/blog';
 const theirs = { fact: 'Kestrel Maps answers 4 million searches a day.', source, figures: [{ quote: 'We answer 4 million searches a day', whose: null }] };
@@ -20,7 +23,34 @@ test('a fact with a number of somebody else says whose it is', () => {
   const check = (fact) => checkResearch({ ai_work: [fact] });
   assert.deepEqual([check(theirs), check(customers), check({ fact: 'They write about search.', source, figures: [] })], [null, null, null]);
   assert.match(check({ ...customers, fact: 'Kestrel Maps answers in under 800 milliseconds.' }), /is about Fern Bank.*does not say so/);
-  assert.match(check({ ...theirs, source: 'their blog' }), /no page address/);
+  for (const page of ['their blog', 'https://www.kestrel.example (interviews)', 'https://kestrel.example/blog (interviews)', 'https://kestrel.example:x/blog']) assert.match(check({ ...theirs, source: page }), /no page address/, page);
+});
+
+/** What a search gives back: the pages it found, and what it says of them. */
+const seen = `\nLinks: [{"title":"Blog","url":"${source}/"},{"title":"Jobs","url":"https://www.kestrel.example/jobs?team=2"}]\\n\\nWe answer 4 million searches a day, says **Kestrel Maps**. It is hiring in Pune.`;
+
+test('a page and a quote that no search gave are refused, and what a search gave in another form is not', () => {
+  const check = (fact, found = seen) => checkResearch({ ai_work: [fact] }, found);
+  assert.equal(check(theirs), null);
+  assert.equal(check({ fact: 'They hire in Pune.', source: 'https://kestrel.example/jobs?team=2', figures: [{ quote: 'says Kestrel Maps. It is', whose: null }] }), null, 'without www, and without the bold');
+  assert.match(check({ ...theirs, source: 'https://kestrel.example/press' }), /no search result gave the page https:\/\/kestrel\.example\/press/);
+  assert.match(check({ ...theirs, figures: [{ quote: 'We answer 9 million searches a day', whose: null }] }), /the quote "We answer 9 million searches a day".*is in no search result/);
+  assert.equal(check({ ...theirs, source: 'https://kestrel.example/press' }, ''), null, 'what the search said was not kept, so nothing can be compared');
+});
+
+test('a fact that is still wrong after the last try is left out, and the rest is kept', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'research-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const invented = { fact: 'They raised 40 million dollars.', source: 'https://news.example/kestrel', figures: [{ quote: 'raised 40 million dollars', whose: null }] };
+  const said = [];
+  const ask = async ({ check, retries }) => {
+    const answer = { ai_work: [theirs], stage: [invented], pay: [] };
+    for (let attempt = 0; attempt <= retries; attempt += 1) said.push(check(answer, attempt, seen));
+    return answer;
+  };
+  const { ai_work, stage, pay } = await researchCompany({ company: 'Kestrel Maps' }, { root, ask });
+  assert.match(said[0], /news\.example/);
+  assert.deepEqual([said.length, said.at(-1), ai_work, stage, pay], [3, null, [theirs], [], []]);
 });
 
 test('whoever writes to the company never sees a number of its customer', async () => {

@@ -59,7 +59,7 @@ test('ordinary styles that look similar stay visible', () => {
     'opacity: 0.5',
     'color: rgba(0,0,0,0.5)',
     'color: rgb(0 0 0 / 80%)',
-    'color: #ffffff80',
+    'color: #00000080',
     'color: #333',
     'font-size: 12px',
     'font-size: 0.8em',

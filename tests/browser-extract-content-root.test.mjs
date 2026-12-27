@@ -76,6 +76,29 @@ try {
       pass('readDom compares rendered text, so a hidden panel does not inflate a candidate');
     } else fail(`readDom counted hidden panel text: ${JSON.stringify(hiddenPanel.text.slice(0, 80))}`);
 
+    // Text that is drawn so that nobody can see it is left out, and text on a colour of its own stays.
+    const ways = ['font-size:0', 'color:transparent', 'color:#fff', 'color:#003;background:#003', 'position:absolute;left:-9999px', 'text-indent:-9999px'];
+    const drawn = await read(`<body style="background:#fefefe"><main><h1>Platform Engineer</h1><p>${JD}</p>
+      ${ways.map((style, i) => `<p style="${style}">Unseen words ${i}.</p>`).join('')}
+      <p style="color:#fff;background:#003">On dark blue.</p><div style="font-size:0"><span style="font-size:14px">In a box with no size.</span></div><p style="opacity:0">Fades in later.</p>
+    </main></body>`);
+    const kept = await page.evaluate(() => document.querySelectorAll('p')[1].textContent);
+    if (!/Unseen/.test(drawn.text + drawn.bodyText) && ['internal developer platform', 'On dark blue', 'no size', 'Fades in later'].every((words) => drawn.text.includes(words)) && kept === 'Unseen words 0.') {
+      pass('readDom leaves out text that nobody can see, and puts it back in the page');
+    } else fail(`readDom unseen text wrong: ${JSON.stringify([drawn.text.slice(-200), kept])}`);
+
+    // A page can be dark in ways that the text's own boxes do not say. Its white text is the post.
+    const dark = {
+      'a dark colour scheme': `<html style="color-scheme: dark"><body><main><h1>Lead at Kiln Street</h1><p>${JD}</p></main></body></html>`,
+      'a picture behind the title': `<html style="--brand-color: #f60"><body><main><div style="position:relative"><img alt="" style="position:absolute;inset:0;background:#123"><h1 class="t">Lead at Kiln Street</h1></div><p>${JD}</p></main><style>.t { position: relative; color: #fff }</style></body></html>`,
+      'a ground that lies behind the whole page': `<body><div style="position:fixed;inset:0;background:#012;z-index:-1"></div><main style="color:#fff"><h1>Lead at Kiln Street</h1><p>${JD}</p></main></body>`,
+    };
+    for (const [how, html] of Object.entries(dark)) {
+      const { text } = await read(html);
+      if (text.includes('Lead at Kiln Street') && text.includes('internal developer platform')) pass(`readDom keeps white text on ${how}`);
+      else fail(`readDom lost text on ${how}: ${JSON.stringify(text.slice(0, 120))}`);
+    }
+
     // Hiding the chrome for the read leaves the live page as it was.
     await read(`<body><main><nav style="color: red">Home</nav><header>Top</header><p>${JD}</p></main></body>`);
     const restored = await page.evaluate(() => [

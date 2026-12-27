@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, oneEach, oraclePost, readPost, saysClosed, waitingJobs, worthAnotherTry, sortTitles } from '../../agent/read-jobs.mjs';
+import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, oneEach, oraclePost, readPost, saysClosed, waitingJobs, worthAnotherTry, sortTitles, openPost } from '../../agent/read-jobs.mjs';
 import { fitScore, fitWords, mostAgainst, scoreChange } from '../../agent/score.mjs';
 import { closingWords, pastClosing } from '../../agent/trust.mjs';
 
@@ -127,11 +127,23 @@ test('a post that would not open is tried three times', () => {
   assert.deepEqual([{ state: 'unread' }, { state: 'unread', tries: 2 }, { state: 'unread', tries: 3 }, { state: 'read' }, { state: 'closed' }].map(worthAnotherTry), [true, true, false, false, false]);
 });
 
+test('when a hiring system gives too little to be a post, its page is opened too', async () => {
+  const url = 'https://job-boards.greenhouse.io/acme/jobs/12';
+  const ways = (page) => { const asked = []; return [asked, async (script) => { asked.push(script); return script.includes('fetch-jd') ? { code: 0, stdout: 'Engineer\n\nRequirements' } : page; }]; };
+  const whole = 'You build agents in Python. '.repeat(20);
+  const [asked, start] = ways({ code: 0, stdout: JSON.stringify({ url, text: whole }) });
+  assert.deepEqual(await openPost(url, start), { text: whole, at: url });
+  assert.deepEqual(asked, ['engine/fetch-jd.mjs', 'engine/browser-extract.mjs']);
+  for (const stderr of ['', '{"code":"access_blocked"}', '{"code":"empty_text","body_text":"Menu"}']) assert.deepEqual(await openPost(url, ways({ code: 1, stdout: '', stderr })[1]), { text: 'Engineer\n\nRequirements' }, 'the little there is stays');
+  assert.deepEqual(await openPost(url, async (script) => (script.includes('fetch-jd') ? { code: 0, stdout: whole } : assert.fail('a whole post needs no browser'))), { text: whole });
+});
+
 test("a post on Oracle's hiring site is read from the address the page itself uses", async () => {
   const asked = [];
   const get = (item) => async (url) => { asked.push(url); return { ok: true, json: async () => ({ items: item ? [item] : [] }) }; };
   const url = 'https://acme.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/2108';
-  const text = await oraclePost(url, get({ Title: 'AI Lead', PrimaryLocation: 'Bengaluru, India', ExternalPostedStartDate: '2026-12-12T00:00:00+00:00', ExternalDescriptionStr: '<p>Build agents.</p><ul><li>In Python</li></ul>' }));
+  const text = await oraclePost(url, get({ Title: 'AI Lead', PrimaryLocation: 'Bengaluru, India', ExternalPostedStartDate: '2026-12-12T00:00:00+00:00', ExternalDescriptionStr: '<p>Build agents.</p><ul><li>In Python</li></ul><p style="display:none">Not on the page</p>' }));
+  assert.doesNotMatch(text.text, /Not on the page/);
   assert.match(text.text, /^AI Lead\n\nBengaluru, India\n\nBuild agents\./);
   assert.match(asked[0], /^https:\/\/acme\.fa\.us2\.oraclecloud\.com\/hcmRestApi\/.*Id=%222108%22,siteNumber=CX_1001$/);
   assert.equal(text.posted, '2026-12-12');

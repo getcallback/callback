@@ -6,7 +6,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { askClaude } from './claude.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { companyFile } from './companies.mjs';
-import { bannedPhrase, borrowedNumber, inventedLink, inventedMotive, inventedNumber, leakedPay, plainPauses, problems, toCheck } from './grounding.mjs';
+import { asThem, bannedPhrase, borrowedNumber, inventedLink, inventedMotive, inventedNumber, leakedPay, overclaims, plainPauses, problems, sentences, tooMuchCredit, toCheck } from './grounding.mjs';
 import { readJson, writeWhole } from './kits.mjs';
 import { forbiddenPhrases, hidePrivatePay, neverSay, privatePay, profileSections, readProfile, TEMPLATE, voice, whyLooking } from './person.mjs';
 import { knownOf, theirWords } from './told.mjs';
@@ -57,8 +57,6 @@ export function notToThem({ need, role, first_90_days: days, proof, who, risk, m
   }
   return null;
 }
-/** What is said to them, as if they said it, for the checks on what is claimed about them. */
-const asThem = (text) => text.replace(/\byou are\b/gi, 'I am').replace(/\byour\b/gi, 'my').replace(/\byou\b/gi, 'I');
 
 export async function writePitch({ company, research, root = getCallbackRoot(), ask = askClaude }) {
   const web = Object.values(research).filter(Array.isArray).flat().filter(tellable).map(({ fact, source }) => ({ fact, source }));
@@ -73,7 +71,8 @@ export async function writePitch({ company, research, root = getCallbackRoot(), 
       notToThem(made, name), unknownSource(made.evidence, facts.map((fact) => fact.source)), wrongTry(made, facts.map((fact) => fact.source)), leakedPay(made.message, privatePay()), bannedPhrase(made.message, [...forbiddenPhrases(), ...TEMPLATE]), inventedNumber({ 'the message': made.message, 'the proof': made.proof, 'the need': made.need, 'the thing to try': made.try_first?.what ?? '' }, `${proven} ${prompt}`), inventedMotive(made.message), borrowedNumber(`${made.message}\n${asThem(made.proof)}`, about), inventedLink(`${made.message}\n${made.proof}`, about),
     ),
   });
-  const entry = { company: company.name, at: new Date().toISOString(), ...pitch, message: plainPauses(pitch.message), doubts: toCheck(`${pitch.message}\n${asThem(pitch.proof)}`, proven, prompt) };
+  const entry = { company: company.name, at: new Date().toISOString(), ...pitch, message: plainPauses(pitch.message),
+    doubts: [...toCheck(`${pitch.message}\n${asThem(pitch.proof)}`, proven, prompt), ...overclaims(plainPauses(pitch.message), proven), ...sentences(pitch.proof).filter((one) => tooMuchCredit(asThem(one), proven))] };
   writeWhole(fileOf(company.name, root), JSON.stringify(entry, null, 1));
   return entry;
 }

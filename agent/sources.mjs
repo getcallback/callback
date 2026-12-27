@@ -154,6 +154,20 @@ const followEmbed = async ({ apiUrl, parts, followEmbed: follow }) => {
   return follow(await fetch(apiUrl, { headers: { 'user-agent': DEFAULT_USER_AGENT }, redirect: 'manual', signal }), parts, signal);
 };
 
+/** The page of a hiring system, which may send a link on to its full address. Each step is asked for on its own, so that each goes through the check of the first. */
+async function pageOf(url, http) {
+  for (let step = 0; step < 5; step++) {
+    try {
+      return await http.fetchText(url, { headers: { accept: 'text/html' }, redirect: 'manual' });
+    } catch (err) {
+      if (!err.location || err.status < 300 || err.status > 399) throw err;
+      url = new URL(err.location, url).href;
+      if (!/^https?:/.test(url) || refusesSoftware(url)) throw err;
+    }
+  }
+  throw new Error('Too many redirects.');
+}
+
 /**
  * What the hiring system itself says about one opening: whose board it is on, and the day it was
  * first posted. Anyone can open a board under any name, so compare this with the employer.
@@ -170,7 +184,7 @@ export async function boardFacts(url, http = makeHttpCtx()) {
       return { company: job.company_name?.trim() || null, posted: dayOf(job.first_published) };
     }
     const vendor = KNOWN_ATS_VENDORS.find((id) => id === atsVendorOf(url));
-    const html = await http.fetchText(url, { headers: { accept: 'text/html' }, redirect: vendor ? 'follow' : 'error' });
+    const html = vendor ? await pageOf(url, http) : await http.fetchText(url, { headers: { accept: 'text/html' }, redirect: 'error' });
     const job = jsonLdNodes(html).find(isJobPosting);
     const named = [job?.hiringOrganization?.name ?? job?.hiringOrganization, vendor && headerName(html, vendor)].find((name) => typeof name === 'string' && name.trim());
     return { company: named?.trim() ?? null, posted: dayOf(job?.datePosted) };

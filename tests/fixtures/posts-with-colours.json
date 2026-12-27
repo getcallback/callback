@@ -1,0 +1,26 @@
+[
+  {
+    "name": "a dark page: the text is white, and the dark ground is only in the style sheet",
+    "html": "<div><h2 style=\"color:#ff6a13\">AI Engineer at Juniper Loom</h2><p style=\"color:#ffffff\">You build agents that answer questions from weavers.</p><h3 style=\"color:#ff6a13\">Requirements</h3><ul><li style=\"color:#ffffff\">Four years of Python</li><li style=\"color:#ffffff\">You have run a service in production</li></ul><p style=\"color:#ffffff\">Pay: ₹45 lakh to ₹60 lakh. Pune, two days in the office.</p></div>",
+    "shown": ["AI Engineer at Juniper Loom", "answer questions from weavers", "Four years of Python", "run a service in production", "₹45 lakh to ₹60 lakh", "Pune"],
+    "gone": []
+  },
+  {
+    "name": "a white title on a dark strip, light grey small print and a dark table head",
+    "html": "<div style=\"background-color:hsl(210, 60%, 15%);padding:24px\"><h2 style=\"color:white\">Backend Engineer</h2><p style=\"color:rgb(235, 235, 235)\">Fernwick Robotics, Kochi</p></div><p style=\"color:#333333\">You own the service that plans the routes of our robots.</p><table><tr bgcolor=\"1b2a41\"><th><font color=\"ffffff\">What we look for</font></th></tr><tr><td>Go or Rust, and Postgres</td></tr></table><p style=\"color:#cccccc;font-size:11px\">We answer everyone within two weeks.</p>",
+    "shown": ["Backend Engineer", "Fernwick Robotics, Kochi", "plans the routes", "What we look for", "Go or Rust, and Postgres", "within two weeks"],
+    "gone": []
+  },
+  {
+    "name": "a dark post with a few words that nobody can see",
+    "html": "<p style=\"color:#222\">Marrow Studio looks for a Data Engineer in Lisbon.</p><p style=\"color:#222\">You move our reports from nightly runs to live ones, with a team of five.</p><p style=\"color:hsl(0, 0%, 100%)\">quiet words one</p><p><font color=\"ffffff\">quiet words two</font></p><p style=\"color:snow\">quiet words three</p><p style=\"color:rgb(100%, 100%, 100%)\">quiet words four</p><p style=\"color:#222\">Pay: €60,000 to €75,000.</p>",
+    "shown": ["Data Engineer in Lisbon", "from nightly runs to live ones", "€60,000 to €75,000"],
+    "gone": ["quiet words"]
+  },
+  {
+    "name": "a post without end tags, with a note that its page hides",
+    "html": "<h2>Platform Engineer</h2><p hidden>note for the editor<p>Umbra Health runs clinics in nine cities, and you keep their systems up.<ul><li style=\"display:none\">old line<li>Kubernetes and Terraform<li>On call one week in six</ul><p style=\"color:#004d40\">Remote in India.",
+    "shown": ["Platform Engineer", "clinics in nine cities", "Kubernetes and Terraform", "one week in six", "Remote in India"],
+    "gone": ["note for the editor", "old line"]
+  }
+]

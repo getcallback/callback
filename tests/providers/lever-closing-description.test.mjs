@@ -20,8 +20,9 @@ test('Lever retains HTML-only closing copy after the intro and requirements', ()
   }
 });
 
-test('Lever prefers non-empty plain closing copy without duplicating the HTML', () => {
+test('Lever closing copy is taken once: plain for the scan, from the HTML for the post itself', () => {
   const posting = { additionalPlain: 'Closing text.', additional: '<p>Alternate HTML.</p>' };
   assert.equal(leverDescription(posting), 'Closing text.');
-  assert.equal(normalizeLeverJob(posting, url)?.text, 'Closing text.');
+  // Only the HTML shows which text the page hides.
+  assert.equal(normalizeLeverJob(posting, url)?.text, 'Alternate HTML.');
 });

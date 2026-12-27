@@ -7,6 +7,7 @@ import { loadSources } from '../../agent/refused.mjs';
 import { boardFacts, dueSources, placesIRead, readsAfter, refusedEntry, scanList, scanSources } from '../../agent/sources.mjs';
 import { buildStaffingAgencyFilter } from '../../engine/lib/staffing-agency-filter.mjs';
 import { loadYaml } from '../../engine/lib/yaml-document.mjs';
+import { fetchText } from '../../engine/providers/_http.mjs';
 import { loadProviders } from '../../engine/providers/_registry.mjs';
 
 const TODAY = '2026-12-24';
@@ -138,4 +139,20 @@ test('the board says whose it is and when the job was first posted', async () =>
   assert.equal((await boardFacts('https://blog.example.com/jobs/4', header('Some Blog'))).company, null);
   assert.equal(await boardFacts('https://himalayas.app/companies/acme/jobs/engineer', page(ld({ name: 'Acme' }))), null);
   assert.equal(await boardFacts(ashby, { fetchText: async () => { throw new Error('HTTP 403'); } }), null);
+});
+
+test('a link that a hiring system sends on is followed, but only to another page of the web', async (t) => {
+  const sentOn = { 'https://apply.workable.com/j/1': '/acme/j/1', 'https://apply.workable.com/j/2': 'http://127.0.0.1:8080/', 'https://apply.workable.com/j/3': 'http://[::ffff:192.168.0.1]/', 'https://apply.workable.com/j/4': 'data:text/html,<title>Engineer - Other</title>', 'https://apply.workable.com/gone': 'https://apply.workable.com/' };
+  const asked = [];
+  // As fetch does it: 'follow' goes on by itself, 'manual' hands back the new address.
+  const open = async (url, { redirect }) => {
+    asked.push(url);
+    if (!sentOn[url]) return new Response('<title>Engineer - Acme</title>');
+    return redirect === 'follow' ? open(new URL(sentOn[url], url).href, { redirect }) : new Response(null, { status: url.endsWith('/gone') ? 404 : 302, headers: { location: sentOn[url] } });
+  };
+  t.mock.method(globalThis, 'fetch', open);
+  const [good, ...others] = await Promise.all(Object.keys(sentOn).map((url) => boardFacts(url, { fetchText })));
+  assert.equal(good?.company, 'Acme');
+  assert.deepEqual(others, [null, null, null, null]);
+  assert.deepEqual(asked.sort(), [...Object.keys(sentOn), 'https://apply.workable.com/acme/j/1'].sort(), 'only a web address that the hiring system sends the link on to is asked');
 });

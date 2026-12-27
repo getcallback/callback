@@ -10,7 +10,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { loadApplications } from './applications.mjs';
 import { askClaude } from './claude.mjs';
 import { companyNamed, emptyCompany, loadCompanies } from './companies.mjs';
-import { bannedPhrase, borrowedNumber, inventedLink, inventedMotive, inventedNumber, leakedPay, plainPauses, problems, toCheck } from './grounding.mjs';
+import { bannedPhrase, borrowedNumber, inventedLink, inventedMotive, inventedNumber, leakedPay, overclaims, plainPauses, problems, toCheck } from './grounding.mjs';
 import { loadPost } from './job-reads.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { readText } from './kits.mjs';
@@ -95,7 +95,7 @@ export async function writeAsk({ company, name, how = '', last = null, n = null,
     step, reminder: remind, over: Boolean(said.trim()) && written.over, name, company, n: job ? n ?? before?.n ?? null : null, message: `${plainPauses(written.message).trim()}${link}`,
     // What they can paste into the form is still good once they have said yes.
     forward: remind || step === 'thanks' ? (written.over ? null : before.forward) : written.forward && plainPauses(written.forward),
-    doubts: toCheck(`${written.message}\n${written.forward ?? ''}`, `${facts} ${theirs} ${stage}`, prompt), how: known, said: remind ? '' : said.trim(), at: new Date().toISOString(), sent: null, last: before,
+    doubts: [...toCheck(`${written.message}\n${written.forward ?? ''}`, `${facts} ${theirs} ${stage}`, prompt), ...overclaims(plainPauses(`${written.message}\n\n${written.forward ?? ''}`), `${facts}\n${known}`)], how: known, said: remind ? '' : said.trim(), at: new Date().toISOString(), sent: null, last: before,
   };
   keepAsk(id, draft, root);
   return { company };

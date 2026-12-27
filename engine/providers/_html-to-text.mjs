@@ -38,7 +38,7 @@ const HTML_MEDIA_OPEN_RE = /<(script|style)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gi;
  * quadratic again on text with many `<!--` and no `-->`. An unterminated
  * `<!--` is left in place for the tag matcher and the final opener cleanup.
  *
- * Exported for browser-extract.mjs, which strips with HTML_TAG_RE too.
+ * Exported for avature.mjs, which reads a whole page.
  *
  * @param {string} text
  * @returns {string}

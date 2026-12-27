@@ -5,9 +5,10 @@
 import { asciiFold } from '../engine/lib/ascii-fold.mjs';
 import { guardPosting } from '../engine/posting-guard.mjs';
 
-const MONEY = String.raw`(?:₹|rs\.?|inr|usd|eur|gbp|[$€£])\s?\d[\d,.]*|\d[\d,.]*\s?(?:rupees|dollars|euros|usdt|usdc)`;
+// Below, a long run of letters or digits is read from its start or up to a length, so that one very long line takes no longer than many short ones.
+const MONEY = String.raw`(?:₹|rs\.?|inr|usd|eur|gbp|[$€£])\s?\d[\d,.]{0,20}|\d[\d,.]{0,20}\s?(?:rupees|dollars|euros|usdt|usdc)`;
 const FREE_MAIL = String.raw`(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|icloud|proton|protonmail|rediffmail|aol|gmx|mail|zohomail)`;
-const PLAIN_MAIL = String.raw`[\w.+-]+@${FREE_MAIL}\.[a-z.]{2,6}`;
+const PLAIN_MAIL = String.raw`(?<![\w.+-])[\w.+-]+@${FREE_MAIL}\.[a-z.]{2,6}`;
 const any = (...parts) => new RegExp(parts.join('|'), 'i');
 
 const COST = String.raw`\b(?:fees?|charges?|costs?|expenses|deposits?|amount)\b`;
@@ -53,7 +54,7 @@ export const SIGNS = {
     fake: true, why: 'It asks you to apply through a personal account',
     says: any(
       // An address written so that software misses it.
-      String.raw`(?!${PLAIN_MAIL})[\w.+-]+(?:@| ?[([{]? ?at ?[)\]}] ?)${FREE_MAIL}(?:\.| ?[([{]? ?dot ?[)\]}]? ?)[a-z.]{2,6}`, String.raw`\b(?:send|share|apply|message|contact|reach|ping|text|dm|write|connect)\b.{0,90}\btelegram\b`, String.raw`\bt\.me/\w`,
+      String.raw`(?!${PLAIN_MAIL})(?<![\w.+-])[\w.+-]+(?:@| ?[([{]? ?at ?[)\]}] ?)${FREE_MAIL}(?:\.| ?[([{]? ?dot ?[)\]}]? ?)[a-z.]{2,6}`, String.raw`\b(?:send|share|apply|message|contact|reach|ping|text|dm|write|connect)\b.{0,90}\btelegram\b`, String.raw`\bt\.me/\w`,
       String.raw`\btelegram\b.{0,50}(?:@\w{4,}|to (?:apply|start|begin))`,
     ),
   },
@@ -66,7 +67,7 @@ export const SIGNS = {
   },
   whatsapp: {
     why: 'It asks you to apply on WhatsApp',
-    says: any(String.raw`\bwa\.me/\d`, String.raw`\bwhats ?app\b.{0,60}\+?\d[\d\s-]{8,}`, String.raw`\b(?:send|share|submit|drop|forward)\b.{0,60}\b(?:cv|resume|résumé|profile|details)\b.{0,60}\bwhats ?app\b`, String.raw`\+?\d[\d\s-]{8,}.{0,30}\bwhats ?app\b`),
+    says: any(String.raw`\bwa\.me/\d`, String.raw`\bwhats ?app\b.{0,60}\+?\d[\d\s-]{8,}`, String.raw`\b(?:send|share|submit|drop|forward)\b.{0,60}\b(?:cv|resume|résumé|profile|details)\b.{0,60}\bwhats ?app\b`, String.raw`(?<!\d)\d[\d\s-]{8,20}.{0,30}\bwhats ?app\b`),
   },
   code: {
     fake: true, why: 'It asks you to run their software on your own computer before you have met them',
@@ -155,7 +156,7 @@ const quoteOf = (line, at) => (line.length <= LONGEST ? line : line.slice(Math.m
 
 /** @returns {{ kind: string, quote: string }[]} one of each kind, in the post's own words */
 export function postSigns(post, { title = '', url = '', company = '' } = {}) {
-  const lines = String(post).replace(HIDDEN, '').replace(/\*\*|__/g, '').replace(/<\/?[a-z][^>]*>/gi, '\n').split(/\n+|(?<=[.!?])(?<!\b(?:incl|approx|[Rr]s|[Nn]o)\.)\s+(?=[A-Z0-9])/).map((line) => line.trim()).filter(Boolean);
+  const lines = String(post).replace(HIDDEN, '').replace(/\*\*|__/g, '').replace(/<\/?[a-z][^<>]*>/gi, '\n').split(/\n+|(?<=[.!?])(?<!\b(?:incl|approx|[Rr]s|[Nn]o)\.)\s+(?=[A-Z0-9])/).map((line) => line.trim()).filter(Boolean);
   const found = new Map();
   const unnamed = (line) => (company?.length > 1 ? line.replaceAll(company, '_'.repeat(company.length)) : line);
   for (const [i, line] of lines.entries()) {
@@ -170,7 +171,7 @@ export function postSigns(post, { title = '', url = '', company = '' } = {}) {
       found.set(kind, quoteOf(line, text.length === line.length ? match.index : 0));
     }
   }
-  const lookAlike = [...String(post).matchAll(/[\w.+-]+@([\w-]+)\.[a-z.]{2,8}\b/gi)].find(([, label]) => looksLike(label, company));
+  const lookAlike = [...String(post).matchAll(/(?<![\w.+-])[\w.+-]+@([\w-]+)\.[a-z.]{2,8}\b/gi)].find(([, label]) => looksLike(label, company));
   if (lookAlike) found.set('mail', lookAlike[0]);
   if (!found.has('pool')) {
     const named = [title, decodeURIComponent(url.replace(/%(?![0-9a-f]{2})/gi, ''))].find((text) => /\bever-?green\b|talent[- ](?:pool|pipeline|community|network)|general[- ]application|expression of interest/i.test(text));
