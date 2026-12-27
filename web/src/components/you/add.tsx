@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
-import { CV_UPLOAD_ACCEPT } from "@/lib/cv/upload.mjs";
+import { CV_UPLOAD_ACCEPT, cvUploadError } from "@/lib/cv/upload.mjs";
 import { useDraft } from "@/lib/use-draft";
 import { placeIn } from "@/lib/you/found.mjs";
 import type { Proposal } from "@/lib/you/types";
@@ -26,6 +26,12 @@ export function Add({ start, quiet = false, onPlace, onChange }: { start?: { ski
   const picker = useRef<HTMLInputElement>(null);
   const result = useRef<HTMLDivElement>(null);
 
+  const pick = (picked?: File) => {
+    if (!picked) return;
+    const wrong = cvUploadError(picked);
+    setProblem(wrong);
+    setFile(wrong ? null : picked);
+  };
   const propose = async () => {
     const place = onPlace && !file && placeIn(text);
     if (place) { setText(""); onPlace(place); return; }
@@ -69,7 +75,7 @@ export function Add({ start, quiet = false, onPlace, onChange }: { start?: { ski
         <Textarea autoFocus={Boolean(start)} value={text} onChange={(e) => setText(e.target.value)} placeholder="I built a tool that…" className="field-sizing-content" />
       </Field>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 text-sm">
-        <input ref={picker} type="file" accept={CV_UPLOAD_ACCEPT} hidden onChange={(e) => { setFile(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+        <input ref={picker} type="file" accept={CV_UPLOAD_ACCEPT} hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
         {file ? <p className="min-w-0 truncate">{file.name} <button type="button" onClick={() => setFile(null)} className="min-h-11 pl-2 link">Remove</button></p>
           : <button type="button" onClick={() => picker.current?.click()} className="min-h-11 link">Choose a file</button>}
       </div>

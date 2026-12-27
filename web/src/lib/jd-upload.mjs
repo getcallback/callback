@@ -14,8 +14,8 @@ export const MAX_JD_UPLOAD_BYTES = 10_000_000;
 /** @type {Record<string, "pdf" | "docx" | "text">} */
 const FORMATS = { ".pdf": "pdf", ".docx": "docx", ".md": "text", ".markdown": "text", ".txt": "text" };
 
-/** Formats people do send, refused with their own way out rather than misread. */
-const REFUSED = {
+/** Formats people do send, refused with their own way out rather than misread. A file picker lets them be picked, so that the way out is read. */
+export const REFUSED = {
   ".doc": "Old Word .doc files cannot be read reliably. Save it as .docx or PDF, or paste the text.",
   ".rtf": "RTF is not supported. Save it as .docx or PDF, or paste the text.",
   ".odt": "OpenDocument .odt is not supported. Save it as .docx or PDF, or paste the text.",

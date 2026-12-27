@@ -1,6 +1,6 @@
-import { refusedFormat } from "../jd-upload.mjs";
+import { REFUSED, refusedFormat } from "../jd-upload.mjs";
 
-export const CV_UPLOAD_ACCEPT = ".pdf,.tex,.md,.markdown,.txt,.docx";
+export const CV_UPLOAD_ACCEPT = [".pdf", ".tex", ".md", ".markdown", ".txt", ".docx", ...Object.keys(REFUSED)].join();
 export const MAX_CV_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_CV_SOURCE_CHARS = 60_000;
 
