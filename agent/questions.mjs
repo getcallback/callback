@@ -63,6 +63,8 @@ export function dayNamed(text, today = localToday()) {
 const MOST = 3;
 /** After this many days without an answer, I stop asking and carry on. */
 export const RESTS_AFTER = 7;
+/** The star is asked for on one day only, as it says. */
+const restsAfter = (id) => (id === 'star' ? 1 : RESTS_AFTER);
 /** What only makes the next CV better is asked this seldom, all of it together, or it turns into a quiz. */
 const BETTER_EVERY = 7;
 const BETTER = /^(skill|result|ten|voice)$/;
@@ -1072,13 +1074,13 @@ export function openQuestions({ applications, jobs, quiet = false }, root = getC
   return Object.entries(KINDS).filter(([kind]) => !rests || WHILE_RESTING.test(kind)).flatMap(([kind, { from, weight }]) => from({ applications, ready, jobs, closes, root, quiet }).map((q) => ({ kind, weight, now: false, words: null, ...q })));
 }
 
-const rested = (entry, day) => !entry.answer && !entry.gone && !entry.turn && daysFrom(entry.shown, day) >= RESTS_AFTER;
+const rested = (entry, day) => !entry.answer && !entry.gone && !entry.turn && daysFrom(entry.shown, day) >= restsAfter(entry.q?.id);
 
 /** The ones to show today, most pressing first: what was asked already, anything that cannot wait, and at most one more. Of the doubts, one a day, the best job's, unless a job is about to close. */
 export function choose(open, state, day) {
   const soon = (q) => Boolean(q.by) && daysFrom(day, q.by) <= SOON;
   const waiting = open.filter((q) => !state[q.id]?.answer);
-  const asked = waiting.filter((q) => state[q.id] && daysFrom(state[q.id].shown, day) < RESTS_AFTER);
+  const asked = waiting.filter((q) => state[q.id] && daysFrom(state[q.id].shown, day) < restsAfter(q.id));
   const fresh = waiting.filter((q) => !state[q.id]);
   const order = (a, b) => soon(b) - soon(a) || b.now - a.now || b.weight - a.weight;
   const newToday = Object.values(state).some((entry) => entry.shown === day && !entry.now);

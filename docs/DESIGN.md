@@ -96,10 +96,11 @@ Every question lives in one queue, `agent/questions.mjs`, and is answered on Tod
 - One sentence, why I ask in a few words, and the answers as buttons, my recommendation first. On a fact I recommend nothing, because a nudge invites a guess. A box only when words are needed.
 - It says what I do if they do not answer, and that is what happens. No question stops other work.
 - At most three wait at a time. One that holds up something ready is asked at once, the rest one a day. After a week without an answer it leaves Today and stays under You.
+- Jobs stand on Today for a week and then make room for the next. While an offer is open, none are listed: they wait on Jobs.
 - It is asked once. The answer is kept with its date, used everywhere, and changed or taken back under You.
 - When its reason goes, so does the question.
 - After twenty applications without a call, one question proposes one change: how the CV starts, another title, or a note to someone first. It says which facts of theirs it follows from, stays away while an offer is open, an interview is a day off or a no is new, and comes once for each such stretch.
-- One question is for me and not for them: a star on GitHub. It comes once, from the day after their first application, behind everything else, and never on a day that has nothing else for them. Either answer ends it, and they press the star themselves.
+- One question is for me and not for them: a star on GitHub. It comes on one day only, from the day after their first application, behind everything else, and never on a day that has nothing else for them. Either answer ends it, and they press the star themselves.
 - One part of the queue is asked elsewhere: the talk about their work (`agent/talk.mjs`), up to eight questions one after the other at `/you/talk`, when they choose to. They stop at any moment and go on another day. What they said goes on the CV only as a line they have said yes to.
 
 Everything they have done is in one place, `/you/work`. They tell me, in one box for words, links and files, and I work out what it is. Or I look myself: first only at names, then they tick what I may open. Or I ask. All three end in the same lines, each with where its facts came from. A line I found goes into their history and not onto the CV they start from, because there can be forty of them and that page is one page. Work that belongs to an employer is never ticked for them, and its name stays out of the lines.

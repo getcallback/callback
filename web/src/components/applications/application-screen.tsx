@@ -145,7 +145,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const newest = kit?.replies?.[0];
   const reply = find("reply");
   const reading = isRunning(reply) && reply!.step !== "Writing your reply";
-  const unread = newest && !newest.kept ? <ReplyCard key={newest.at} n={n} company={company} keeps={keeps} reply={newest} clash={application.clash} times={application.times} status={status} onStatus={setStatus} onKept={(changed) => { setKept(newest.at); if (!changed) setMoved(null); }} onDone={() => router.refresh()} /> : null;
+  const unread = newest && !newest.kept ? <ReplyCard key={newest.at} n={n} company={company} keeps={keeps} reply={newest} clash={application.clash} times={application.times} status={status} first={settling?.start_on ?? null} onStatus={setStatus} onKept={(changed) => { setKept(newest.at); if (!changed) setMoved(null); }} onDone={() => router.refresh()} /> : null;
   const suspect = application.scam && !unread ? received.find((entry) => entry.scam && !entry.posed) : null;
   const theirs = unread ?? (suspect ? <OnHold n={n} company={company} reply={suspect} why={application.scam!} saving={saving} sent={!before} onLetGo={() => setStatus(before ? "SKIP" : "Discarded")} onDone={() => router.refresh()} /> : null);
   const purpose = application.message && "purpose" in application.message ? application.message.purpose : null;

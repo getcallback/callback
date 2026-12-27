@@ -5,10 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { canonicalCountryName, hasWholeWord } from '../engine/providers/_country.mjs';
+import { canonicalCountryName, hasWholeWord, homeCountryCodes } from '../engine/providers/_country.mjs';
 import { locationNameVariants } from '../engine/providers/_location-names.mjs';
 import { namesIn } from '../engine/lib/h1b/api.mjs';
 import { isDay, RIGHTS, rightWords } from '../web/src/lib/you/start.mjs';
+import { marketOf } from './market.mjs';
 import { loadResearch } from './research.mjs';
 import { dayWords, daysFrom, plus } from './timeline.mjs';
 
@@ -32,6 +33,13 @@ export const countryOf = (place) => {
 const bareCountry = (name) => { const bare = String(name ?? '').trim().replace(/^the /i, ''); return (canonicalCountryName(bare) || bare).toLowerCase(); };
 /** "UAE" and "the United Arab Emirates" are one country, and so are "England" and "UK". */
 export const sameCountry = (a, b) => bareCountry(a) === bareCountry(b) || (countryOf(a) !== null && countryOf(a) === countryOf(b));
+/** The country at the end of the place they live in, by its usual name. Null when it names none for sure, as "Berlin", "Atlanta, GA" and "Tbilisi, Georgia" do not: the last can be a state. */
+export function countryNamed(place) {
+  const parts = String(place).split(/[,;/|()]|\s-\s/).map((part) => part.trim().replace(/^the /i, '')).filter(Boolean);
+  const name = parts.at(-1) ?? '';
+  if (/^georgia$/i.test(name)) return null;
+  return (homeCountryCodes([name]).size ? canonicalCountryName(name).replace(/ SAR .*$/, '') : parts.length > 1 && countryOf(name)?.name) || null;
+}
 const named = (list) => (Array.isArray(list) ? list.map((name) => String(name).trim()).filter(Boolean) : []);
 const inWords = (name) => countryOf(name)?.where ?? (/^(?:United|Netherlands|Philippines|UAE|EU\b|European)/.test(name) ? `the ${name}` : name);
 
@@ -40,6 +48,17 @@ export function visaAnswers({ authorized_in: can, needs_visa_in: needs } = {}) {
   const [cans, needed] = [named(can), named(needs)];
   const has = (list, name) => list.some((other) => sameCountry(other, name));
   return [...cans, ...needed.filter((name) => !has(cans, name))].map((name) => ({ name, where: inWords(name), can: has(cans, name), needs: has(needed, name) })).sort((a, b) => a.where.localeCompare(b.where));
+}
+
+/** What changes in the profile once they live in another country, as [section, name, value]. What I had for the old one alone goes: the last day of a permit, my guess that they need none, and how hiring works there. */
+export function movedTo({ location = {}, language = {} }, country) {
+  const { permit_ends: ends, permit_guessed: guessed, authorized_in: cans } = location;
+  return [
+    ['location', 'country', country],
+    ...(ends != null ? [['location', 'permit_ends', null]] : []),
+    ...(guessed ? [['location', 'permit_guessed', false], ['location', 'authorized_in', named(cans).filter((name) => !sameCountry(name, location.country ?? ''))]] : []),
+    ...(language.modes_dir && language.modes_dir === marketOf({ location }) ? [['language', 'modes_dir', 'modes']] : []),
+  ];
 }
 
 /** The profile's fields after one answer. `right`: an id of RIGHTS. `needs_sponsorship` is the engine's own, for its scoring: true while any country needs a sponsor. `open_permit_in`: where the permit is their own, and still ends one day. Without a permit, the last day of one is gone too. `permit_guessed`: what is there for where they live came from me, until they answer. */

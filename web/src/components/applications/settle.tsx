@@ -11,6 +11,7 @@ import { Note } from "@/components/ui/note";
 import { Press } from "@/components/ui/press";
 import type { FirstDays, Settling } from "@/lib/agent/types";
 import { chosen, unnamed } from "@/lib/applications.mjs";
+import { cn } from "@/lib/cn";
 import { dayWords, midSentence } from "@/lib/interviews/words.mjs";
 import { Band, send, today } from "./band";
 import { longDay } from "@/lib/offers.mjs";
@@ -152,8 +153,9 @@ function Papers({ s, save }: { s: Settling; save: Save }) {
   return order.map((when) => ({ when, items: s.papers.filter((paper) => paper.when === when) })).filter(({ items }) => items.length).map(({ when, items }) => (
     <Part key={when} id={`papers-${when}`} title={WHEN[when](s)} side={`${items.filter(({ id }) => isDone(id)).length} of ${items.length} done`} open={s.stage === "start" ? when === "new" : s.stage === "notice" && when !== "new"}>
       <ul className="rows">
-        {items.map(({ id, what, why, link }) => (
+        {items.map(({ id, what, why, link, by }) => (
           <li key={id}>
+            {by && <h3 className={cn("mb-1 text-sm font-semibold", !isDone(id) && by <= today() && "text-careful")}>{by < today() ? `The day was ${longDay(by)}` : `By ${longDay(by)}`}</h3>}
             <label className="flex cursor-pointer gap-3">
               <input type="checkbox" checked={isDone(id)} onChange={(e) => tick(id, e.target.checked)} className="mt-1" />
               <span className="min-w-0"><span className={isDone(id) ? "text-quiet line-through" : "font-medium"}>{what}</span><span className="block text-sm text-quiet">{why}</span></span>

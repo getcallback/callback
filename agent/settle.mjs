@@ -62,6 +62,9 @@ export function lastDay(country, day, days) {
   return monthEnd(free);
 }
 
+/** In Germany they register as looking for work three months before the end, or within three days of knowing the end when that is nearer (SGB III, section 38). */
+const registerBy = (last, resigned) => { const by = monthsOn(last, -3); return by >= resigned ? by : plus(resigned, 3); };
+
 const weekend = (day) => [0, 6].includes(utc(day).getUTCDay());
 /** The latest working day to resign and still be free the day before `start`. Null when that day has gone. */
 function resignBy(country, start, days, today) {
@@ -151,7 +154,7 @@ export function settling(n, company, root = getCallbackRoot(), today = localToda
   const begun = Boolean(start && start <= today);
   const stage = !now ? 'start' : !saved.resigned_on ? (begun ? 'start' : 'resign') : when.last_day && when.last_day < today ? 'start' : 'notice';
   const name = cv?.candidate?.name ?? profile.candidate?.full_name ?? '';
-  const rules = leavingRules(country, { company, now, years: now && yearsThere(now, today) });
+  const rules = leavingRules(country, { company, now, years: now && yearsThere(now, today), register_by: saved.resigned_on && when.last_day ? registerBy(when.last_day, saved.resigned_on) : null });
   const there = jobCountry(kit, country, root);
   // Their own words about a permit. Nothing here guesses that somebody needs one.
   const visa = visaAnswers(profile.location).find(({ name, needs }) => needs && ruleCountry(name) === there)?.where ?? null;

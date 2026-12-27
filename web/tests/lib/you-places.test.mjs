@@ -28,3 +28,23 @@ test("a place added on the You page goes to the profile too, and taking the chan
   assert.deepEqual([location(), loadYaml(readFileSync(portals, "utf8"))], [{ ...was, taken_out: [] }, list]);
   assert.match(readFileSync(profile, "utf8"), /^# mine\n[^]*# where I live/);
 });
+
+test("the country in the profile follows where they live, and stays when the place does not name one", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "co-lives-"));
+  const before = Object.fromEntries(["CALLBACK_ROOT", "CALLBACK_CODE_ROOT"].map((key) => [key, process.env[key]]));
+  Object.assign(process.env, { CALLBACK_ROOT: root, CALLBACK_CODE_ROOT: fileURLToPath(new URL("../../..", import.meta.url)) });
+  t.after(() => { for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value; rmSync(root, { recursive: true, force: true }); });
+  for (const folder of ["config", "modes"]) mkdirSync(join(root, folder));
+  const [profile, notes] = [join(root, "config", "profile.yml"), join(root, "modes", "_profile.md")];
+  writeFileSync(profile, "candidate:\n  location: Bengaluru, India\nlocation:\n  # where I live\n  country: India\n  authorized_in: [India]\n  permit_guessed: true\n");
+  writeFileSync(notes, "## Your Location Policy\n\n- Bengaluru\n");
+  const { POST } = await import("@/app/api/you/note/route.ts");
+  const save = async (value) => (await (await POST(new Request("http://127.0.0.1/", { method: "POST", body: JSON.stringify({ key: "location", value }) }))).json()).country;
+  const country = () => loadYaml(readFileSync(profile, "utf8")).location.country;
+
+  assert.deepEqual([await save("Berlin"), country()], [{ is: "India", moved: false }, "India"]);
+  assert.deepEqual([await save("Pune, India"), country()], [null, "India"]);
+  assert.deepEqual([await save("Berlin, Germany"), country()], [{ is: "Germany", moved: true }, "Germany"]);
+  assert.match(readFileSync(profile, "utf8"), /# where I live/);
+  assert.match(readFileSync(notes, "utf8"), /They live here now[^\n]* Berlin, Germany\.\n/);
+});

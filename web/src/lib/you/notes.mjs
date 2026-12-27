@@ -174,7 +174,7 @@ function movePay(text, from, to, isAbout) {
 }
 
 /** Change one field of config/profile.yml and leave every other line as it is.
- * @param {string} profile @param {string} section @param {string} name @param {string | number | boolean | string[]} value */
+ * @param {string} profile @param {string} section @param {string} name @param {string | number | boolean | string[] | null} value */
 export function setField(profile, section, name, value) {
   const doc = /** @type {Record<string, any>} */ (loadYaml(profile) ?? {});
   const expected = { ...doc, [section]: { ...doc[section], [name]: value } };
@@ -183,6 +183,7 @@ export function setField(profile, section, name, value) {
 
 const TITLES = "**Job titles they want now:**";
 const WHERE = "- **In their own words, and first when a line here disagrees:**";
+const LIVES = "- **They live here now, whatever an older line says:**";
 const WALK_AWAY = "- **Walk-away:**";
 const ASK = "- **Pay to ask for now, in place of an older figure here:**";
 const YEARS = "- **Years of experience:**";
@@ -205,6 +206,7 @@ export function changeNote(files, key, value) {
   };
   if (key === "roles") both(ROLES, "Target Archetypes", TITLES, `${TITLES} ${/** @type {string[]} */ (value).join(", ")}.`);
   if (key === "places") both(PLACES, "Location Scoring", WHERE, `${WHERE} ${value}`);
+  if (key === "location") both(PLACES, "Location Scoring", LIVES, `${LIVES} ${value}.`);
   if (key === "happy") notes = setLine(notes, PAY, HAPPY, `- **They would happily accept ${value}.** Never tell an employer that.`);
   if (key === "rules") {
     notes = setRules(notes, /** @type {string[]} */ (value));

@@ -18,7 +18,7 @@ import { loadTrackerRows } from '../engine/company-history.mjs';
 import { applicationsNow, isBooked } from './applications.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
-import { guessedPronoun, inventedQuote, plainPauses, problems, within } from './grounding.mjs';
+import { flat, guessedPronoun, inventedQuote, plainPauses, problems, within } from './grounding.mjs';
 import { planAhead, ROUNDS } from './interview.mjs';
 import { loadPost } from './job-reads.mjs';
 import { loadKit, neverAnswered, readText, saveKit } from './kits.mjs';
@@ -75,6 +75,7 @@ const REPLY_SCHEMA = shape({
   hear_by: maybe('YYYY-MM-DD. The last day by which the company says it will write again'),
   answer_by: maybe('YYYY-MM-DD. The last day by which they want the engineer to answer an offer'),
   answer_at: maybe('HH:MM, 24 hours. The hour of that day, only when the message names one'),
+  start_on: orNull('Their first day at work, when the company states it as set or moved. Null when it only asks, offers or proposes one', { date: text('YYYY-MM-DD'), quote: text('Their words for it with the day in them, copied exactly') }),
   permit_by: orNull('When they say by which day they file or apply for a visa or a permit for the engineer. Null when they name no day', { date: maybe('YYYY-MM-DD. The last day it can be: "by the end of February" is the last day of February'), quote: text('Their words for it, copied exactly') }),
   against: list(3, shape({ says: text('What in the message goes against one of <their_limits>, and which limit that is, in one short sentence to them'), quote: text('The words of the message, copied exactly') })),
   asks: { type: 'array', maxItems: 6, items: text('One thing the company needs from the engineer, starting with a verb') },
@@ -85,12 +86,12 @@ const REPLY_SCHEMA = shape({
 
 export function checkReply(data, said) {
   const offered = data.interview?.times ?? [];
-  const days = [data.interview?.date, ...offered.map(({ date }) => date), data.interview?.was, data.test?.date, data.hear_by, data.answer_by, data.permit_by?.date].filter(Boolean);
+  const days = [data.interview?.date, ...offered.map(({ date }) => date), data.interview?.was, data.test?.date, data.hear_by, data.answer_by, data.permit_by?.date, data.start_on?.date].filter(Boolean);
   const times = [data.interview?.time, ...offered.map(({ time }) => time), data.test?.time, data.answer_at].filter(Boolean);
   const zones = [data.interview?.zone, data.test?.zone].filter(Boolean);
   const people = data.interview?.with.find((name) => inventedQuote([name], said));
   return problems(
-    inventedQuote([data.quote, data.permit_by?.quote ?? null, ...(data.against ?? []).map(({ quote }) => quote), ...(data.interview?.says ?? [])], said)?.replace('not in the post', 'not in the message').replace(', or use null', ''),
+    inventedQuote([data.quote, data.permit_by?.quote ?? null, data.start_on?.quote ?? null, ...(data.against ?? []).map(({ quote }) => quote), ...(data.interview?.says ?? [])], said)?.replace('not in the post', 'not in the message').replace(', or use null', ''),
     people && `"${people}" is not named in the message.`,
     guessedPronoun([data.meaning, ...(data.asks ?? []), ...(data.against ?? []).map(({ says }) => says)].join('\n'), said),
     days.some((day) => !isDay(day)) && 'every date must be a real day, written YYYY-MM-DD, or null.',
@@ -124,6 +125,16 @@ export function dayClash(day, said) {
   if (!named || WEEKDAYS[right].startsWith(named)) return null;
   const [theirs, ours] = [WEEKDAYS.find((name) => name.startsWith(named)), WEEKDAYS[right]].map((name) => name[0].toUpperCase() + name.slice(1));
   return `They wrote ${theirs}, but that date is a ${ours}. Ask which one they mean.`;
+}
+
+/** Words around a day that ask for it or propose it. */
+const ASKED = /\?|\b(?:whether|if (?:that|this|it|you (?:can|could|agree|accept|are))|(?:could|can|would|are|were) you|we(?:'d| would) like|we (?:could|propose|suggest))\b/;
+/** Is this first day settled in their own words? The day stands in them, and the sentence neither asks nor proposes, whatever I read into it. */
+function settledIn({ date, quote }, said) {
+  const [all, words] = [flat(said), flat(quote)];
+  const from = all.indexOf(words);
+  const sentence = all.slice(0, from).split(/[.!?]\s/).at(-1) + words + all.slice(from + words.length).match(/^[^.!?]*[.!?]?/)[0];
+  return new RegExp(`(?<!\\d)0?${Number(date.slice(8))}(?!\\d)`).test(words) && !ASKED.test(sentence);
 }
 
 /** One moment in the user's own time zone. A day without a time stays a day. */
@@ -184,10 +195,12 @@ export async function readReply({ company, title, status, received, wrong = '', 
   const meets = data.kind === 'interview' || (data.kind === 'test' && Boolean(data.interview && (data.interview.date || data.interview.off || data.interview.times?.length)));
   const interview = meets && !scam ? { ...momentOf(data.interview ?? {}, home), off: data.interview?.off === true, times: offeredTimes(data.interview ?? {}, home, today), was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, home), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], says: (data.interview?.says ?? []).filter((line) => hidePrivatePay(line) === line), notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
   const test = (data.kind === 'test' || (both && (!known || (task.on ? task.on !== known.on : known.sent)))) && !scam ? { what: data.test.what, hand_in: data.test.hand_in, ...task } : null;
+  // Only the company they signed with moves their first day, and only they put it down.
+  const start = !scam && !kit?.keeps && /^hired$/i.test(status) && data.start_on?.date >= today && data.start_on.date !== (kit?.settle?.start_on ?? kit?.offer?.package?.start_on) && settledIn(data.start_on, said) ? { on: data.start_on.date, quote: data.start_on.quote } : null;
   const clear = data.kind === 'rejection' && FITS_A_NO.test(type) && !scam && !data.answer && !data.asks.length && !data.hear_by && !data.interview && !data.test && !invites(said);
   return {
     ...(clear && { clear }), at: new Date().toISOString(), dated: writtenOn(said, today), text: said, from: letter.from || null, kind: data.kind, scam, status: scam ? null : statusAfter(data.kind, status, { interview, kit }), meaning: plainPauses(data.meaning), quote: data.quote,
-    interview, test, hear_by: scam ? null : data.hear_by, answer_by: scam ? null : data.answer_by ?? null, ...(!scam && data.answer_by && data.answer_at && { answer_at: data.answer_at }), asks: scam ? [] : data.asks.map(plainPauses), against, answer: data.answer && !scam, clash: scam ? null : [data.interview?.date, data.test?.date, ...(data.interview?.times ?? []).map(({ date }) => date)].map((day) => dayClash(day, said)).find(Boolean) ?? null, kept: null,
+    interview, test, ...(start && { start_on: start }), hear_by: scam ? null : data.hear_by, answer_by: scam ? null : data.answer_by ?? null, ...(!scam && data.answer_by && data.answer_at && { answer_at: data.answer_at }), asks: scam ? [] : data.asks.map(plainPauses), against, answer: data.answer && !scam, clash: scam ? null : [data.interview?.date, data.test?.date, start?.on, ...(data.interview?.times ?? []).map(({ date }) => date)].map((day) => dayClash(day, said)).find(Boolean) ?? null, kept: null,
   };
 }
 
@@ -241,8 +254,8 @@ function carriedOver(before, now) {
 /** The talk they had, once the next one takes its place: its day, its kind and who was there stay known. */
 const heldBefore = ({ interview_on: on, interview }) => ({ met: { on, ...(interview?.on === on ? { round: interview.round, round_name: interview.round_name, with: interview.with } : { round: null, round_name: null, with: [] }) } });
 
-/** Save what a message set: the interview, the test and the day to write again. `none`: none of the times they offer works. The status is saved apart, through the tracker's own route. */
-export async function keepReply(n, at, { date = null, time = null, none = false } = {}, root = getCallbackRoot()) {
+/** Save what a message set: the interview, the test and the day to write again. `none`: none of the times they offer works. `start`: the first day at work it names is theirs from now on. The status is saved apart, through the tracker's own route. */
+export async function keepReply(n, at, { date = null, time = null, none = false, start = false } = {}, root = getCallbackRoot()) {
   const kit = loadKit(n, root);
   const read = kit?.replies?.find((entry) => entry.at === at);
   if (!read) throw new Error('That message is no longer here. Paste it again.');
@@ -261,13 +274,14 @@ export async function keepReply(n, at, { date = null, time = null, none = false 
   const next = reply.interview && !off && !ahead && on !== kit.interview_on;
   // What stood before, for Undo.
   const { interview_on = null, interview = null, met = null, hear_by = null, test = null } = kit;
-  const stood = { interview_on, interview, met, hear_by, test, pins, read: { interview: read.interview, test: read.test }, ...(none && { messages: (kit.messages ?? []).filter((message) => message.purpose === 'reply' && message.at >= at) }) };
+  const stood = { interview_on, interview, met, hear_by, test, pins, read: { interview: read.interview, test: read.test }, ...(start && { start_on: kit.settle?.start_on ?? null }), ...(none && { messages: (kit.messages ?? []).filter((message) => message.purpose === 'reply' && message.at >= at) }) };
   const saved = saveKit(n, (now) => ({
     replies: now.replies.map((entry) => (entry.at === at ? { ...reply, kept: new Date().toISOString(), stood } : entry.stood ? { ...entry, stood: undefined } : entry)),
     ...(next && kit.interview_on && heldBefore(kit)),
     ...(picked && now.messages && { messages: now.messages.map((message) => (message.at > at ? withTime(message, picked.theirs) : message)) }),
     ...(none && now.messages && { messages: now.messages.filter((message) => message.purpose !== 'reply' || message.at < at) }), // it said yes
     ...(on ? { interview_on: on, interview: carriedOver(next ? null : kit.interview, reply.interview) } : next || (off && ahead && (!was || was === kit.interview_on)) ? { interview_on: null, interview: null } : link && ahead && kit.interview ? { interview: { ...kit.interview, link } } : {}),
+    ...(start && read.start_on && { settle: { ...now.settle, start_on: read.start_on.on } }),
     ...(reply.hear_by || reply.status ? { hear_by: reply.hear_by } : {}), // a receipt leaves an earlier promise standing
   }), root);
   if (on) planIt(n, root);
@@ -282,7 +296,7 @@ function planIt(n, root) {
 /** "Undo" right after a message was saved: the talk, the test and the promise stand where they stood, and the page asks what the message is. */
 async function unkeep(n, kit, { at, stood, test, hear_by, interview }, root) {
   const row = rowOf(n, root);
-  const { read, messages, pins = [], ...before } = stood;
+  const { read, messages, pins = [], start_on, ...before } = stood;
   if (row && (stood.hear_by || hear_by)) {
     await clearNextPin(Number(row.num), { followupsPath: followUps(root) });
     if (pins.length) await restorePins(Number(row.num), { pins, before: pins }, { followupsPath: followUps(root) });
@@ -290,7 +304,7 @@ async function unkeep(n, kit, { at, stood, test, hear_by, interview }, root) {
   if (test) dropTest(n, root);
   const gap = (message) => (interview?.picked && message.at > at && message.purpose === 'reply' ? { ...message, body: message.body.replaceAll(interview.picked, TIME_GAP) } : message);
   return saveKit(n, (now) => ({
-    ...before, replies: now.replies.map((entry) => (entry.at === at ? { ...entry, ...read, kept: null, stood: undefined } : entry)),
+    ...before, ...(start_on !== undefined && { settle: { ...now.settle, start_on } }), replies: now.replies.map((entry) => (entry.at === at ? { ...entry, ...read, kept: null, stood: undefined } : entry)),
     ...(now.messages && { messages: messages ? [...messages, ...now.messages.filter((message) => !message.none)].sort((a, b) => b.at.localeCompare(a.at)) : now.messages.map(gap) }),
   }), root);
 }

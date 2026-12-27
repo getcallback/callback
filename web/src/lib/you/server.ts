@@ -117,14 +117,26 @@ export function saveNote(key: NoteKey, value: string | number | string[]) {
 
 type ContactModule = { inHistory(cv: string, field: string, value: string): string; onCv(cv: object, field: string, value: string): object; countOutdated(root: string): number };
 
-/** Change how employers reach the user, everywhere it is written. `cvs` is how many of theirs are being printed again. */
+/** Their country follows the place they live in now, when that names one. When it does not, the country stays, and they see which one I have. */
+async function saveCountry(place: string): Promise<{ is: string; moved: boolean } | null> {
+  const { countryNamed, movedTo, sameCountry } = await sponsor();
+  const profile = (loadYaml(profileText()) ?? {}) as { location?: Location };
+  const [named, had] = [countryNamed(place), String(profile.location?.country ?? "").trim()];
+  if (!named) return { is: had, moved: false };
+  if (sameCountry(named, had)) return null;
+  saveOwn(getProfilePath(callbackRoot()), movedTo(profile, named).reduce((text, [section, name, value]) => setField(text, section, name, value), profileText()));
+  return { is: named, moved: true };
+}
+
+/** Change how employers reach the user, everywhere it is written. `cvs` is how many of theirs are being printed again. `country`: what the place they live in did to their country, when it is not the one it was for sure. */
 export async function saveDetail(key: DetailKey, value: string) {
   const saved = saveNote(key, value);
+  const country = key === "location" ? await saveCountry(value) : null;
   const { inHistory, onCv } = await agent<ContactModule>("contact");
   const [history, approved] = [readOwn(inRoot("cv.md")), readOwn(inRoot("data/cv-approved.json"))];
   if (history !== null) saveOwn(inRoot("cv.md"), inHistory(history, key, value));
   if (approved !== null) saveOwn(inRoot("data/cv-approved.json"), JSON.stringify(onCv(JSON.parse(approved), key, value), null, 1));
-  return { ...saved, cvs: await printAgain() };
+  return { ...saved, country, cvs: await printAgain() };
 }
 
 /** Every CV that has not gone out and shows an older detail of theirs. Says how many. */
@@ -140,6 +152,9 @@ async function printAgain() {
 
 type Location = Record<string, string | boolean | string[]>;
 type SponsorModule = {
+  countryNamed(place: string): string | null;
+  movedTo(profile: { location?: Location }, country: string): [section: string, name: string, value: string | boolean | string[] | null][];
+  sameCountry(a: string, b: string): boolean;
   visaAnswers(location?: Location): VisaAnswer[];
   answerVisa(location: Location | undefined, country: string, right: string): Location;
   permitEnds(location?: Location): string | null;

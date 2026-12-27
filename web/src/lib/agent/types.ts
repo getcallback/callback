@@ -179,7 +179,7 @@ export type Message = { subject: string | null; body: string; doubts?: Doubt[]; 
 export type Reply = {
   at: string; /** The day the message itself names as its own. */ dated?: string | null; text: string; from: string | null; kind: "interview" | "test" | "offer" | "rejection" | "question" | "receipt" | "other"; /** Not on one read before I looked for it. */ scam?: boolean; /** Somebody else wrote it in their name. */ posed?: boolean; status: string | null; meaning: string; quote: string;
   interview: Interview | null; test: { what: string; hand_in: string | null; on: string | null; at: string | null } | null;
-  hear_by: string | null; answer_by?: string | null; answer_at?: string | null; asks: string[]; /** What in it goes against their limits, in sentences. */ against?: string[]; answer: boolean; clash: string | null; kept: string | null; /** A clear no, saved as it came. */ by_itself?: true;
+  /** The first day at work they say is settled, when it is not the one I have. */ start_on?: { on: string; quote: string }; hear_by: string | null; answer_by?: string | null; answer_at?: string | null; asks: string[]; /** What in it goes against their limits, in sentences. */ against?: string[]; answer: boolean; clash: string | null; kept: string | null; /** A clear no, saved as it came. */ by_itself?: true;
 };
 export type Interview = { on: string | null; at: string | null; starts: string | null; minutes: number | null; link: string | null; round: string | null; round_name: string | null; with: string[]; /** Their sentences about what happens in it. Not on one read before I kept them. */ says?: string[]; notes: string[]; /** They took it off and named no new day. */ off?: boolean; /** None of the times they offered works. */ none?: boolean };
 type TestPlan = { win: string; steps: { do: string; minutes: number }[]; leave_out: string[]; ask_first: string[]; explain: string[] };
@@ -265,7 +265,7 @@ export type FirstDays = { proof: string; parts: { when: string; goal: string; st
 export type Settling = {
   /** They stay where they work: with it come only `company` and `looking`. */ keeps?: boolean; /** What has to be settled before they resign. */ wait: string; /** Where they need a visa for this job, in their own words. */ visa: string | null; probation_ends: string | null;
   company: string; looking: boolean; now: { company: string; role: string } | null; country: string; stage: "resign" | "notice" | "start"; start_on: string | null; notice_days: number | null; last_day: string | null; resign_by: string | null; gap: number | null; resigned_on: string | null;
-  done: string[]; letters: { id: string; to: string; name: string; subject: string | null; note: string; body: string }[]; papers: { id: string; when: "old" | "before" | "new"; what: string; why: string; link: RuleLink }[]; careful: { what: string; link: RuleLink }[]; checked: string | null; interviews: number; plan: FirstDays | null;
+  done: string[]; letters: { id: string; to: string; name: string; subject: string | null; note: string; body: string }[]; papers: { id: string; when: "old" | "before" | "new"; what: string; why: string; link: RuleLink; /** The day the law sets for it. */ by?: string | null }[]; careful: { what: string; link: RuleLink }[]; checked: string | null; interviews: number; plan: FirstDays | null;
 };
 
 export type ProfileField = { key: string; name: string; text: string; note: string | null; count: number; doubts: Doubt[]; most?: number; state: "new" | "copied" | "changed"; on: string | null };

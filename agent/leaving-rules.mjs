@@ -59,9 +59,9 @@ const RULES = {
       { what: 'If your contract limits where you can work next, ask Acas or a solicitor what it means before you resign.', link: null }, visa,
     ],
   }),
-  germany: () => ({
+  germany: ({ register_by }) => ({
     papers: [
-      item('register', 'before', 'Register as looking for work', 'The law asks you to, even with a new contract signed: three months before the end, or within three days once you know the date. It is free, and it protects you if the new job falls through.', page('SGB III, section 38', 'https://www.gesetze-im-internet.de/sgb_3/__38.html')),
+      { ...item('register', 'before', 'Register as looking for work', 'The law asks you to, even with a new contract signed: three months before the end, or within three days once you know the date. It is free, and it protects you if the new job falls through.', page('SGB III, section 38', 'https://www.gesetze-im-internet.de/sgb_3/__38.html')), by: register_by ?? null },
       item('zeugnis', 'old', 'Arbeitszeugnis, your written reference', 'You have a right to one. Ask for the full kind, which covers how you worked.', page('GewO, section 109', 'https://www.gesetze-im-internet.de/gewo/__109.html')),
       item('leave', 'old', 'A note of the leave you took this year', 'They must give you one. Leave you cannot take any more has to be paid out.', page('BUrlG, sections 6 and 7', 'https://www.gesetze-im-internet.de/burlg/__6.html')),
       item('tax', 'old', 'Lohnsteuerbescheinigung, your tax statement', 'They send it to the tax office, and you need your copy for your tax return.', page('EStG, section 41b', 'https://www.gesetze-im-internet.de/estg/__41b.html')),
@@ -98,7 +98,7 @@ export const ruleCountry = (name) => { const said = String(name ?? '').trim().to
 /** The countries whose own pages I have read. */
 export const RULED = Object.keys(RULES);
 
-/** @param {string} country from `ruleCountry` @param {{ company: string, now: { company: string } | null, years: number | null }} job */
+/** @param {string} country from `ruleCountry` @param {{ company: string, now: { company: string } | null, years: number | null, register_by?: string | null }} job `register_by`: the day the law sets for it, once they have resigned */
 export function leavingRules(country, job) {
   const known = RULES[country]?.(job);
   if (known) return { known: true, ...known };

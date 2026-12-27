@@ -76,6 +76,35 @@ test('what they wrote about the interview is kept in their words, without the pa
   assert.match(checkReply({ ...nothing, ...made, interview: { ...made.interview, says: ['Bring your own laptop.'] } }, said), /"Bring your own laptop\." is not in the message/);
 });
 
+test('a first day they moved is theirs to keep with one press, and one they only ask about is not agreed', async () => {
+  const made = (date, quote) => ({ kind: 'other', meaning: 'It is about your first day.', quote, start_on: { date, quote } });
+  const start = async (said, date, quote, over) => (await read(said, made(date, quote), { status: 'Hired', kit: { offer: { package: { start_on: '2027-05-03' } } }, ...over })).start_on;
+  const moved = ['Hi Tara,\nWe have moved your start to 1 June.\nCould you send us your bank details?\nImran', '2027-06-01', 'We have moved your start to 1 June'];
+  assert.deepEqual(await start(...moved), { on: '2027-06-01', quote: moved[2] });
+  for (const [said, quote] of [
+    ['Could you start on 1 June?', 'start on 1 June'], ['Können Sie am 1. Juni anfangen? Wir freuen uns.', 'am 1. Juni'], ['We would like you to start on 1 June. Tell us what you think.', 'start on 1 June'],
+    ['Your first day is 1 June if that works for you.', 'Your first day is 1 June'], ['Your start moves back by four weeks.', 'moves back by four weeks'],
+  ]) assert.equal(await start(said, '2027-06-01', quote), undefined, said);
+  assert.equal(await start(...moved, { status: 'Offer' }), undefined, 'only for a job they signed for');
+  assert.equal(await start(...moved, { kit: { settle: { start_on: '2027-06-01' } } }), undefined, 'I have that day already');
+  assert.match(checkReply({ ...nothing, ...made('2027-06-31', moved[2]) }, moved[0]), /real day/);
+  assert.match(checkReply({ ...nothing, ...made('2027-06-01', 'You start on 1 June') }, moved[0]), /not in the message/);
+
+  const { n } = loadApplications(root).find((entry) => entry.company === 'Saltmarsh');
+  const { replies, settle } = loadKit(n, root);
+  const at = '2027-01-02T09:00:00Z';
+  const put = () => saveKit(n, { replies: [{ ...nothing, at, kind: 'other', status: null, start_on: { on: '2027-06-01', quote: moved[2] } }], settle: { start_on: '2027-05-03', done: ['ids'] } }, root);
+  put();
+  await keepReply(n, at, {}, root);
+  assert.equal(loadKit(n, root).settle.start_on, '2027-05-03', 'never by itself');
+  put();
+  await keepReply(n, at, { start: true }, root);
+  assert.deepEqual(loadKit(n, root).settle, { start_on: '2027-06-01', done: ['ids'] });
+  await undoReply(n, at, root);
+  assert.deepEqual([loadKit(n, root).settle.start_on, loadKit(n, root).replies[0].kept], ['2027-05-03', null]);
+  saveKit(n, { replies, settle }, root);
+});
+
 test('one person on the call is not a panel, and two are', async () => {
   const said = 'Subject: Interview with Lumen Labs\n\nHi Tara,\nYou will speak with Asha Rao, Head of Data, and Noor Ashby on Wednesday 6 January at 10:00.';
   const notes = async (people) => (await read(said, { kind: 'interview', meaning: 'They want to meet you.', quote: 'You will speak with', interview: { date: '2027-01-06', time: '10:00', zone: null, minutes: null, round: null, with: people } })).interview.notes.join(' ');

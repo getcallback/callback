@@ -6,6 +6,7 @@ import type { DetailKey, NoteKey, Notes as NotesData, Searched } from "@/lib/you
 import { MoreTitles } from "@/components/settings/more-titles";
 import { Fact, type Refused } from "./fact";
 import { send } from "./post";
+import { placeName } from "@/lib/you/start.mjs";
 import { Press } from "@/components/ui/press";
 
 type Row = { key: Exclude<NoteKey, "pages">; says: string; hint: string; secret?: boolean; long?: boolean; missing: string };
@@ -37,8 +38,11 @@ const DETAILS: (Row & { key: DetailKey })[] = [
   { key: "portfolio", says: "Website", hint: "Your own site or portfolio.", missing: "Not on your CV." },
 ];
 
+/** What the place they live in now did to their country, which rules, permits and pay go by. */
+const countryWords = ({ is, moved }: { is: string; moved: boolean }) => moved ? `Your country is ${placeName(is)} now. Look at “Where you will work” and your work permit too.`
+  : is ? `I still have ${placeName(is)} as your country. If you moved to another one, write it after the city.` : "I do not know which country that is in. Write it after the city.";
 /** `searched`: after a change to the titles or the places, what the search does from then on. Null when there is no search yet. */
-type Saved = { notes: NotesData; cvs?: number; searched?: Searched | null };
+type Saved = { notes: NotesData; cvs?: number; searched?: Searched | null; /** After a change to where they live: another country, or none that I can tell. */ country?: { is: string; moved: boolean } | null };
 const LONG_LIST = 12;
 /** "India, Pune and Goa". The two words for a remote job anywhere are for the search, not for them. */
 const named = (words: string[]) => new Intl.ListFormat("en-GB").format([...new Set(words.map((word) => (/^(worldwide|global)$/i.test(word) ? "anywhere remote" : word)))]);
@@ -69,7 +73,7 @@ export function Notes({ notes: loaded, details = false, after = {} }: { notes: N
     if (!data) return { error, now };
     setNotes(data.notes);
     setSaved({ ...data, key, before: shown(notes, key) });
-    if (data.searched) router.refresh(); // the search is shown further down
+    if (data.searched || data.country?.moved) router.refresh(); // the search and the permits are shown further down
     return null;
   };
   /** Added to the titles as they are now, whatever this window still shows. */
@@ -84,7 +88,7 @@ export function Notes({ notes: loaded, details = false, after = {} }: { notes: N
           <Fact {...row} note={secret ? "Only you see this" : key === "years" && notes.doctorate ? "Your doctorate is counted in it" : undefined} value={shown(notes, key)} onOpen={() => { setSaved(null); setProblem(null); }} save={save(key)}>
             {saved?.key === key && (
               <p data-said className="mt-1 text-pretty text-sm">
-                <span className="font-medium text-good">Saved.</span>{saved.cvs ? ` I am putting it on ${saved.cvs === 1 ? "your CV" : `your ${saved.cvs} unsent CVs`} now.` : ""}{saved.searched && ` ${searchWords(key, saved.searched)}`}
+                <span className="font-medium text-good">Saved.</span>{saved.cvs ? ` I am putting it on ${saved.cvs === 1 ? "your CV" : `your ${saved.cvs} unsent CVs`} now.` : ""}{saved.searched && ` ${searchWords(key, saved.searched)}`}{saved.country && ` ${countryWords(saved.country)}`}
                 {saved.searched && <> <Press type="button" onClick={undo} className="link min-h-8 finger:min-h-11">Take this back</Press></>}
               </p>
             )}
