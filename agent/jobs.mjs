@@ -22,6 +22,7 @@ import { employerKey, hostOf, numberInUrl, openings, plainTitle, titleKey } from
 import { fitScore, fitWords, mostAgainst, scoreChange, WORTH_APPLYING } from './score.mjs';
 import { visaNeeded } from './sponsor.mjs';
 import { ageOf, closingWords, judge, loadKnown, openedOn, ownPage, pastClosing, saidOf, signsOf } from './trust.mjs';
+import { outOfPlace } from './wishes.mjs';
 
 /** Above this many years asked for, a job is a stretch for most people two levels below it. */
 const STRETCH_YEARS_OVER = 1.5;
@@ -110,7 +111,7 @@ function bestCopy(copies) {
 }
 
 /** Every listing of one opening, as one job, with what the tracker knows from any of them. */
-function asOneJob(copies, cityNames) {
+function asOneJob(copies, cityNames, outOf) {
   const kept = bestCopy(copies);
   const own = kept.posted && kept.ageDays !== null ? kept : copies.find((copy) => copy.ageDays !== null) ?? kept;
   // Tracked twice: an application on its way counts most, then the newest word on it.
@@ -124,6 +125,7 @@ function asOneJob(copies, cityNames) {
     place: cities.length > 1 && !/^remote$/i.test(kept.place) ? `${/^remote/i.test(kept.place) ? 'Remote, ' : ''}${anyOf.format(cities.slice(0, 3))}` : kept.place,
     posted: own.ageDays === null ? null : own.posted, ageDays: own.ageDays, trust: verdictWith(kept, copies),
     passed: tracked ? /^skip$/i.test(tracked.status) : copies.some((copy) => copy.passed), ruled: copies.map((copy) => copy.ruled).find(Boolean) ?? null, let_go: copies.some((copy) => copy.let_go),
+    elsewhere: copies.every(outOf) ? outOf(kept) : null, // one listing of it in a place they want is enough
   };
 }
 
@@ -152,6 +154,7 @@ export function loadJobs(root = getCallbackRoot(), { years = null, now = new Dat
   const openingKey = ({ company, title }) => `${employer(company)}|${titleKey(title)}`;
   const avoids = avoider(readText(path.join(root, 'data', 'blacklist.md')), keyOf);
   const rules = ruler(root);
+  const outOf = outOfPlace(root);
   const { country } = wherePerson(root);
   const cityNames = new Set(entries.flatMap(({ read }) => parts(cityName(read?.city))).map((name) => name.split(',')[0].trim().toLowerCase()));
   const tracker = trackerByJob(rows, openingKey, new Set(entries.flatMap((entry) => [entry.id, ...(entry.listed ? [jobId(entry.listed)] : [])])), lastChanges(root));
@@ -185,12 +188,12 @@ export function loadJobs(root = getCallbackRoot(), { years = null, now = new Dat
   });
   const wanted = companyRatings(root, keyOf);
   const jobs = openings(listings, { keyOf, post: (id) => loadPost(id, root) })
-    .map((copies) => asOneJob(copies, cityNames))
+    .map((copies) => asOneJob(copies, cityNames, outOf))
     .map(({ listed, judged, by_post, ...job }) => ({ ...job, ...afterStudy(job, by_post, root) }))
     .map(corrector(root));
   const people = knownByJob(jobs, root);
   const above = isAboveSenior(profileSections(['Your Target Roles'], root));
-  return jobs.map((job) => ({ ...job, known: people.get(job.id) ?? [], visa: visaNeeded(job, location) }))
+  return jobs.map((job) => ({ ...job, known: people.get(job.id) ?? [], visa: visaNeeded(job, location), elsewhere: job.elsewhere && outOf(job) }))
     .map((job) => ({ ...job, quality: quality(job, wanted.get(keyOf(job.company)) ?? null, above) }))
     .sort(bestFirst);
 }

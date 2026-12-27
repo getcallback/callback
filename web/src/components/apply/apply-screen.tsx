@@ -37,7 +37,7 @@ function stopWords({ code, name }: { code: string; name?: string }, site: string
     case "no-browser": return { title: "I need Google Chrome for this", text: "Install Google Chrome, then try again. I open the form in it.", again: "Try again" };
     case "no-link": case "bad-link": return { title: "I have no link to their form", text: `Find the job on the company’s own site. ${byHand}` };
     case "claude": return { title: name!, text: `The post does not open their form by itself, and I need Claude to find it. Open the form again when it is back. ${byHand}`, again: "Try again" };
-    case "profile": return { title: "I cannot read your profile", text: "There is a mistake in config/profile.yml. Fix it, then try again.", again: "Try again" };
+    case "profile": return { title: "I cannot read your file with your details", text: "There is a mistake in config/profile.yml. Fix it, then try again.", again: "Try again" };
     case "closed": return { title: "The form’s window was closed", text: "Your answers are saved. Open the form again to go on.", again: "Open it again" };
     case "unreachable": case "rate-limited": case "server-error": return { title: `${site || "The site"} did not answer`, text: `Check your connection and try again. ${byHand}`, again: "Try again" };
     default: return { title: "I could not finish with this form", text: `Try once more. If it stops again, fill it in yourself. ${byHand}`, again: "Try again" };

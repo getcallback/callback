@@ -370,11 +370,11 @@ async function canDraw() {
 }
 
 /**
- * Check a CV and turn it into a PDF. `fill` is in percent of one page, so 140 is a second page that is 40% full. `most`: the pages it may take.
+ * Check a CV and turn it into a PDF. `fill` is in percent of one page, so 140 is a second page that is 40% full. `most`: the pages it may take. `vouched`: lines of it that they say are true, which their history does not have yet.
  * @returns {Promise<{ wrong: string, needs: string | null, facts?: object } | { polish: string | null, fill: number | null, unsure: string[] }>}
  *   `wrong` must be fixed. `needs`: the same for them to read, when only they can fix it. `facts`: the claims their history does not hold. `polish` would only make the page look better. `unsure`: lines for them to check.
  */
-export async function buildCv(payload, { json, html, pdf }, most = pagesOf()) {
+export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vouched = '') {
   writeFileSync(json, JSON.stringify(payload, null, 1));
   const script = (name, ...args) => run(process.execPath, [path.join(CODE_ROOT, name), ...args], { cwd: getCallbackRoot(), maxBuffer: 8e6 });
   const failed = (wrong, facts) => ({ wrong, needs: onlyThey(wrong, payload), ...(facts && { facts }) });
@@ -388,10 +388,10 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf()) {
     await script('engine/cv-title-check.mjs', json, '--summary');
     await script('engine/verify-cv-structure.mjs', json);
     await script('engine/build-cv-html.mjs', json, html, TEMPLATE);
-    const known = theirWords(knownOf());
+    const known = `${theirWords(knownOf())}\n\n${vouched}`;
     // The engine reads files, and what they told me since is in none of theirs.
     const since = path.join(path.dirname(html), 'told.md');
-    writeFileSync(since, theirWords(toldElsewhere()));
+    writeFileSync(since, `${theirWords(toldElsewhere())}\n${vouched}`);
     const found = await factProblems(html, [...theirFiles(), since]).finally(() => rmSync(since, { force: true }));
     const approved = approvedCv();
     const own = [...historyLines(known), ...(approved ? plainLines(approved) : [])];

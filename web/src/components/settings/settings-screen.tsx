@@ -22,12 +22,13 @@ export function SettingsScreen({ search: loaded, schedule, signed, broken, copy,
     <div className="max-w-reading">
       <Section id="claude" title="Claude"><Claude /></Section>
       <Section id="morning" title="Each morning"><Morning schedule={schedule} signed={signed} /></Section>
-      <Section id="where" title="Where I look">{!search ? <NoSearch /> : "error" in search ? <Note kind="problem" title={search.error} /> : <Watching search={search} broken={broken} onChange={setSearch} />}</Section>
+      <Section id="where" title="Companies and job boards I check">{!search ? <NoSearch /> : "error" in search ? <Note kind="problem" title={search.error} /> : <Watching search={search} broken={broken} onChange={setSearch} />}</Section>
       <Section id="copy" title="Keep a copy">{copy}</Section>
       <Section title="Light or dark"><Look /></Section>
-      <Section title="What I send out" intro="Your files stay here, and there is no tracking."><details><summary className="font-medium">Everything that goes out, and to whom</summary><Leaves remove={lines.remove} place={lines.place} /></details></Section>
+      <Section title="What I send out" intro="Your files are saved on this computer. To read and write for you, I send Claude what is in them. There is no tracking."><details><summary className="font-medium">Everything that goes out, and to whom</summary><Leaves /></details></Section>
       <Section id="report" title="Report a problem"><Report /></Section>
       <p id="update" className="border-t border-line pt-6 text-sm text-quiet">{newer ? `Version ${newer} is out. To get it` : "To get the newest version"}, run <code className="break-words">{lines.update}</code> in {lines.place}. It also puts back what I need and cannot find, such as the browser that draws your PDFs. I copy your files first, and they stay as they are.</p>
+      <p className="mt-3 text-sm text-quiet">To delete everything, run <code className="break-words">{lines.remove}</code> in {lines.place}, and say no when it asks whether to keep your files. The older versions I keep of your CV and profile go with them.</p>
     </div>
   );
 }

@@ -54,7 +54,7 @@ async function saveWish(now: Notes, change: { roles: string[] } | { places: stri
 
 /** The lists of the search as they were before a change, which the page got with it and sends to take the change back. */
 function listsIn(value: unknown): SearchWas | undefined {
-  const lists = ["titles", "block", "places", "city", "work_in"].flatMap((name) => { const list = (value as Record<string, unknown> | null)?.[name]; return Array.isArray(list) ? [[name, [...new Set(list.map(line).filter(Boolean))].slice(0, 200)]] : []; });
+  const lists = ["titles", "block", "places", "city", "work_in", "taken_out"].flatMap((name) => { const list = (value as Record<string, unknown> | null)?.[name]; return Array.isArray(list) ? [[name, [...new Set(list.map(line).filter(Boolean))].slice(0, 200)]] : []; });
   const back = Object.fromEntries(lists) as SearchWas;
   // An empty list would let every job through.
   return (back.titles ?? back.places)?.length ? back : undefined;

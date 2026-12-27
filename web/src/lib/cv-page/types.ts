@@ -14,5 +14,7 @@ export type Cv = {
 /** A thing in the user's history that is not on this page, ready to go on it. */
 export type Extra = { list: "experience" | "projects" | "awards" | "certifications" | "skills"; job: Cv["experience"][number] | null; text: string; entry: unknown };
 export type LeftOut = { what: string; why: string; extra: Extra | null };
-export type Problem = { path: string | null; title: string; why: string };
+export type Problem = { path: string | null; title: string; why: string; /** What the line said before they changed it. */ before?: string };
+/** What stays as it was after their own CV is saved: `still`, lines of their history with the old words, and how many CVs are written and not sent. */
+export type Stays = { still: { was: string; text: string }[]; unsent: number };
 export type CvFile = { cv: Cv; version: string; css: string; /** The type size of a page with less than `under` percent on it. */ larger: { under: number; size: string } | null; hasPdf: boolean; /** The most pages it may take. */ pages: number; /** They have the years for two pages, so the choice is theirs. */ mayChoose: boolean };

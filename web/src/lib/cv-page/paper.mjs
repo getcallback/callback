@@ -128,10 +128,10 @@ export function toggleBold(markdown, start, end) {
 
 const LOCKED = {
   contact: "Change your name and contact details on the You page.",
-  job: "Companies, job titles and dates are facts, so they stay as they are.",
-  dates: "Dates are facts, so they stay as they are.",
-  education: "Your education is a fact, so it stays as it is.",
-  certificate: "Certificate names are facts. You can move one or take it off.",
+  job: "To change a company, a job title or a date, open Your work. A CV I have already written stays as it is.",
+  dates: "To change this, open Your work.",
+  education: "To change your education, open Your work.",
+  certificate: "To change its name, open Your work. You can move it or take it off here.",
   section: "Section names are part of the design.",
 };
 

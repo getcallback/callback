@@ -63,7 +63,7 @@ export function Finder({ place, hasGithub, folders, open, reading, act, onRead }
       <ul className="rows max-w-reading">
         <Way title="Your GitHub" about="All your repositories, private ones too when GitHub’s own program is signed in on this computer."><Button variant="secondary" disabled={reading} onClick={() => look("github")}>Look at my GitHub</Button></Way>
         <Way title="A folder on this computer" about="Repositories, papers, reports, certificates and old CVs."><Button variant="secondary" disabled={reading} onClick={() => setAt("folder")}>Choose a folder</Button></Way>
-        <Way title="What only you know" about={open ? `${open === 1 ? "One question waits" : `${open} questions wait`} for you, about a minute each.` : "I ask you about your work, one question at a time, about a minute each. Stop whenever you like."}><Link href="/you/talk" className={buttonVariants({ variant: "secondary" })}>Interview me</Link></Way>
+        <Way title="A talk about your work" about={open ? `${open === 1 ? "One question waits" : `${open} questions wait`} for you, about a minute each.` : "I ask you about your work, one question at a time, about a minute each. Stop whenever you like."}><Link href="/you/talk" className={buttonVariants({ variant: "secondary" })}>Ask me</Link></Way>
       </ul>
     );
   }

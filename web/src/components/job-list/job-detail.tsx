@@ -32,9 +32,11 @@ import { askAgent, useWork } from "./use-work";
 type Detail = { job: AgentJob; how: string | null; ask: Question | null; post: string | null; client: boolean | "maybe"; known: Known[]; people: Person[] };
 
 const LOW_PAY = "Below your lowest pay";
+const ELSEWHERE = "Not where you want to work";
 /** Why a job that fits well enough is still not among the best matches. */
 const ASIDE: Record<string, string> = {
   [LOW_PAY]: "Because of the pay, it is not among your best matches and I do not get it ready by myself. You can still choose it.",
+  [ELSEWHERE]: "Because of the place, it is not among your best matches and I do not get it ready by myself. You can still choose it.",
   "Limits who may work there": "The post will not sponsor a work permit, or takes only some people, such as citizens. Read its words here before you spend time on it.",
   "Collects CVs": "This ad collects CVs for later. There may be no job behind it today, so it is not among your best matches.",
   "Recruiter’s ad": "A recruiter posted this for someone else. Ask who the employer is before you spend time on it.",
@@ -121,8 +123,9 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
   const [busy, failed, waiting] = [/^(queued|running)$/.test(prepare?.status ?? ""), prepare?.status === "failed", prepare?.status === "waiting"];
   const [fake, closed] = [row.view === "fake", row.view === "closed"];
   const good = (row.score ?? 0) >= WORTH_APPLYING;
-  const lowPay = row.note === LOW_PAY;
-  const worth = !fake && !lowPay && !row.held && good;
+  /** They told me they do not want this, so its score is not what counts. */
+  const unwanted = row.note === LOW_PAY || row.note === ELSEWHERE ? row.note : null;
+  const worth = !fake && !unwanted && !row.held && good;
   /** Still theirs to go for or leave. */
   const undecided = !closed && row.view !== "applied";
   /** The CV and the letter are written. A study alone has neither. */
@@ -139,7 +142,7 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
     <Reader
       head={
         <Head
-          level="h2" titleRef={heading} tile={row.company} title={row.title} {...(fake || closed || row.score === null ? {} : { score: row.score, words: lowPay && good ? LOW_PAY : row.words })}
+          level="h2" titleRef={heading} tile={row.company} title={row.title} {...(fake || closed || row.score === null ? {} : { score: row.score, words: (good && unwanted) || row.words })}
           facts={<>
             <Link href={`/companies?company=${encodeURIComponent(row.company)}`} className="link max-md:link-alone">{row.company}</Link>
             <span>{row.place}</span>

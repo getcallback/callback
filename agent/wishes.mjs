@@ -153,7 +153,7 @@ function landOf(place) {
 
 /**
  * The same change for `location` in their profile: `city` is the places they picked, which the posts are read by, and `work_in` the countries, for the titles there.
- * A city whose country I cannot tell is kept, and a country stays while such a city could be in it.
+ * A city whose country I cannot tell is kept, and a country stays while such a city could be in it. `taken_out`: the places they picked before and do not name any more.
  * @param {string} before @param {string} after what they said, in their own words
  */
 export function placesPicked(before, after, root) {
@@ -168,5 +168,30 @@ export function placesPicked(before, after, root) {
   const unclear = places.some((place) => !lands.get(place) && !isAtHome(place, profile));
   const stay = [profile.location?.work_in ?? []].flat().filter((land) => unclear || [country, ...lands.values()].some(same(land)));
   const found = [...lands.values()].filter((land) => land && ![country, ...stay].some(same(land)));
-  return { city: places.join(' and '), work_in: [...stay, ...new Set(found)] };
+  const earlier = [profile.location?.taken_out ?? []].flat();
+  const taken_out = [...new Set([...earlier, ...cities.filter(dropped)])].filter((place) => !has(places, place));
+  return { city: places.join(' and '), work_in: [...stay, ...new Set(found)], ...((earlier.length || taken_out.length) && { taken_out }) };
+}
+
+const NO_OFFICE = /\b(?:no|not|never|without)(?: (?:an|any|in|more|the))* (?:hybrid|offices?|on-?site)\b(?: (?:days?|jobs?|work))?(?: (?:any ?more|at all))?/gi;
+const REMOTE_FROM = new RegExp(`\\b[Rr]emote(?:ly)?,? (?:from|in|within) (?:the )?${NAME.source}`, 'gu');
+/** "Only remote" and nothing else: any other word, such as "prefer" or a city, leaves a doubt. */
+const ONLY_REMOTE = /\b(?:from|fully|home|i|jobs?|just|now|on|only|please|remote(?:ly)?|want|wfh|work(?:ing)?)\b|[^\p{L}]/giu;
+const ANY_PLACE = /\b(?:all|any\w*|every\w*|mov(?:e|ing)|open|relocat\w*|whole)\b/i;
+
+/** Why a job is in a place they do not want any more, or null. With a doubt about their words or about the place it is null, and then only the marks speak. */
+export function outOfPlace(root) {
+  const { compensation, location } = readProfile(root);
+  const { cities } = wherePerson(root);
+  const words = String(compensation?.location_flexibility ?? '');
+  const office = words.replace(NO_OFFICE, ' ').replace(REMOTE_FROM, ' ');
+  const remote = REMOTE.test(words) && !office.replace(ONLY_REMOTE, '');
+  const clear = cities.length > 0 && !ANY_PLACE.test(office) && !placesIn(office).some((place) => codesOf(place).size);
+  const gone = clear ? [location?.taken_out ?? []].flat() : [];
+  return ({ city, read }) => {
+    if (!/^(?:hybrid|office)$/.test(read?.workplace) || read.office_days === 0) return null;
+    if (remote) return `It is in ${city || 'an office'}, and you want only remote now.`;
+    const isIn = (place) => says(city, place) || citiesIn(place).some((name) => citiesIn(city).includes(name));
+    return city && gone.some(isIn) && !cities.some(isIn) ? `It is in ${city}, and you do not want to work there now.` : null;
+  };
 }

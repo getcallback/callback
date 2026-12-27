@@ -4,17 +4,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { callbackRoot } from "@/lib/callback";
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
-import { agent, engine, habits, kits, readApplications } from "@/lib/agent/server";
+import { agent, engine, habits, kits, questions, readApplications } from "@/lib/agent/server";
 import { inRoot, readOwn } from "@/lib/you/server";
 import { historyOf, namedIn } from "./left-out.mjs";
-import { withEdits } from "./edits.mjs";
+import { getAt, linesOf as pageLines, tidy, withEdits } from "./edits.mjs";
 import { inWords } from "./problems.mjs";
-import type { Cv, CvFile, LeftOut, Problem } from "./types";
+import { rightAt, saidBefore } from "./your-word.mjs";
+import type { Cv, CvFile, LeftOut, Problem, Stays } from "./types";
 
 type Files = { json: string; html: string; pdf: string };
 type CvModule = {
   largerType(): CvFile["larger"];
-  buildCv(cv: Cv, files: Files, most?: number): Promise<{ wrong: string; needs: string | null; facts?: Parameters<typeof inWords>[0] } | { polish: string | null; fill: number | null; unsure: string[] }>;
+  buildCv(cv: Cv, files: Files, most?: number, vouched?: string): Promise<{ wrong: string; needs: string | null; facts?: Parameters<typeof inWords>[0] } | { polish: string | null; fill: number | null; unsure: string[] }>;
   publishCv(from: Files, to: Files): Promise<void>;
   draftFiles(root: string): Files & { clear(): void };
 };
@@ -88,30 +89,50 @@ export async function withSources(notes: { what: string; why: string }[], cv: Cv
 /** The lines a person rewrites on a CV: its summary, its bullets and what each project was. */
 const linesOf = (cv: Cv) => [cv.summary, ...cv.experience.flatMap((job) => job.bullets), ...(cv.projects ?? []).map((project) => project.description)].filter(Boolean).join("\n");
 
-type Saved = { version: string; fill: number | null } | { status: number; error: string; stale?: boolean; problems?: Problem[] };
+type Saved = { version: string; fill: number | null; stays?: Stays } | { status: number; error: string; stale?: boolean; problems?: Problem[]; /** The lines I would save if they say that these are true. */ vouch?: string[] };
 
-/** Check the edited CV, and only when it passes put it and its PDF in place of the old ones. */
-export async function saveCv(n: string | null, version: string, sent: Cv): Promise<Saved> {
+/** Check the edited CV, and only when it passes put it and its PDF in place of the old ones. `vouch`: the lines of their own CV that they say are true, in the words they saw. */
+export async function saveCv(n: string | null, version: string, sent: Cv, vouch: string[] = []): Promise<Saved> {
   const files = await filesOf(n);
   const stored = files && await readNow(n, files.json);
   if (!files || !stored?.cv) return { status: 404, error: "This CV is not here any more. Make it again from the application." };
   if (stored.version !== version) return { status: 409, stale: true, error: "This CV changed after you opened it, so I did not save over it." };
   const base = await approved();
-  const certifications = historyOf(readOwn(inRoot("cv.md")) ?? "", base ?? stored.cv).filter((extra) => extra.list === "certifications").map((extra) => extra.entry);
+  const history = readOwn(inRoot("cv.md")) ?? "";
+  const certifications = historyOf(history, base ?? stored.cv).filter((extra) => extra.list === "certifications").map((extra) => extra.entry);
   const cv = withEdits(stored.cv, sent, [stored.cv, ...(base ? [base] : []), { experience: [], certifications } as unknown as Cv]);
+  const [old, lines] = [pageLines(stored.cv), pageLines(cv)];
+  const lineOf = (words: string) => lines.find(({ text }) => text === words)?.path;
+  /** The line of their history to change, for a line of their own CV. */
+  const right = (words: string) => { const at = n === null && lineOf(words); return at ? rightAt(stored.cv!, cv, at, history) : null; };
+  const vouched = vouch.flatMap((words) => right(words) ?? []);
   const { buildCv, publishCv, draftFiles } = await agent<CvModule>("cv");
   fs.mkdirSync(inRoot("output"), { recursive: true });
   const draft = draftFiles(callbackRoot());
   try {
-    const built = await buildCv(cv, draft, (await person()).pagesFor(n === null ? null : (await kits()).loadKit(n, callbackRoot())?.cv ?? {}));
+    const built = await buildCv(cv, draft, (await person()).pagesFor(n === null ? null : (await kits()).loadKit(n, callbackRoot())?.cv ?? {}), vouched.map(({ start, now }) => start + now).join("\n"));
     if ("wrong" in built) {
       if (/pages; the allowed maximum/.test(built.wrong)) return { status: 422, error: "It is too long for the page. Take a line out, then save again." };
-      const problems = built.facts && !built.needs ? inWords(built.facts, sent) : [];
-      return { status: 422, error: problems.length ? "I did not save this, because your history does not back it up." : built.needs ?? `The CV did not pass its checks. ${built.wrong}`, problems };
+      const found = (built.facts && !built.needs ? inWords(built.facts, sent) : []).map((problem) => {
+        const words = problem.path && !problem.why ? tidy(getAt(sent, problem.path)) : "";
+        const at = words && lineOf(words);
+        return { problem: { ...problem, before: (at && saidBefore(stored.cv!, cv, at)?.replaceAll("**", "")) || undefined }, words, right: right(words) };
+      });
+      const problems = found.map(({ problem }) => problem);
+      return {
+        status: 422, error: problems.length ? "I did not save this, because your history does not back it up." : built.needs ?? `The CV did not pass its checks. ${built.wrong}`, problems,
+        ...(found.length && found.every((one) => one.right) && { vouch: [...new Set([...vouched.map(({ now }) => now), ...found.map(({ words }) => words)])] }),
+      };
     }
     const next = versionOf(fs.readFileSync(draft.json, "utf8"));
     if (readCv(files.json)?.version !== version) return { status: 409, stale: true, error: "This CV changed while I was checking yours, so I did not save over it." };
+    for (const line of vouched) await (await questions()).putRight(line, callbackRoot());
     await publishCv(draft, files);
+    if (n === null && JSON.stringify(old.map(({ text }) => text)) !== JSON.stringify(lines.map(({ text }) => text))) {
+      const still = lines.flatMap(({ text }) => right(text) ?? []).filter(({ path }) => !vouched.some((line) => line.path === path));
+      const unsent = (await readApplications()).filter(({ stage, has_cv }) => has_cv && (stage === "ready" || stage === "looked")).length;
+      return { version: next, fill: built.fill, stays: { still: still.map(({ start, was, now }) => ({ was: start + was, text: start + now })), unsent } };
+    }
     if (n !== null) {
       const { loadKit, saveKit } = await kits();
       const kit = loadKit(n, callbackRoot());

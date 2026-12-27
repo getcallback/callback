@@ -62,7 +62,7 @@ function Thing({ part, item, onSaved }: { part: string; item: Item; onSaved: (sa
   }
   return (
     <li onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}>
-      <Field label={item.title} hint="A line that starts with - is one point, ** stands around bold words, and # marks a title. Leave those signs as they are.">
+      <Field label={item.title} hint="Change the words, and leave the signs #, ** and - where they are.">
         <Textarea autoFocus value={text} onChange={(event) => write(event.target.value)} className="field-sizing-content text-sm" />
       </Field>
       {state.now !== undefined ? <Changed now={state.now} onMine={() => void save(state.now)} onOther={() => done()} /> : state.problem && <p role="alert" className="mt-2 text-sm font-medium text-problem">{state.problem}</p>}

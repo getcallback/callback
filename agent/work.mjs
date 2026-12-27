@@ -250,13 +250,13 @@ const OF_A_POST = /^(first|look|add|read|reread|prepare|evaluate|cv|review|lette
 const STILL_FRESH = 30;
 const tooOld = ({ kind, addedAt }) => OF_A_POST.test(kind) && Date.now() - Date.parse(addedAt) > STILL_FRESH * 86_400_000;
 
-/** Go on with what was put away, from what is saved. What they asked for again meanwhile stays as it is, and another request of theirs waits beside it, and what was about a post of long ago is left out. */
+/** Go on with what was put away, from what is saved. What they asked for again meanwhile stays as it is, another request of theirs waits beside it, and what was about a post of long ago is left out. */
 export function wakeWork(root, { start = startWorker } = {}) {
   inQueue(root, () => {
     for (const item of listIn(restingDir(root))) {
       const known = listWork(root);
       const covers = isTheirs(item.input) ? (one) => wordsOf(one.input) === wordsOf(item.input) : (one) => one.status !== 'failed';
-      if (known.filter(isWork(item.kind, item.subject)).some(covers) && !tooOld(item)) continue;
+      if (tooOld(item) || known.filter(isWork(item.kind, item.subject)).some(covers)) continue;
       save({ ...item, id: freeId(item.kind, item.subject, known), status: 'queued', step: null, error: null }, root);
     }
   });

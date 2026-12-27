@@ -9,6 +9,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { changeHistory } from '../web/src/lib/you/history.mjs';
 import { changeNote, readNotes, setField, setLine, startFields, startWhen } from '../web/src/lib/you/notes.mjs';
 import { changeSearch, readSearch } from '../web/src/lib/you/search.mjs';
 import { inTheirWords, isDay, longDate, NO_REASON_YET, RIGHTS, tidyLink } from '../web/src/lib/you/start.mjs';
@@ -20,7 +21,7 @@ import { avoidCompany, loadCompanies, loadNameBook, stopAvoiding } from './compa
 import { lastDay } from '../web/src/lib/interviews/words.mjs';
 import { addEmployers, moreEmployers } from './employers.mjs';
 import { datedJob, endedIn, goesOn, isDates, jobsOf } from './cv-text.mjs';
-import { countGaps, hasFigure, thinLines, TOPICS, withDates } from './grow.mjs';
+import { afterEdit, countGaps, hasFigure, thinLines, TOPICS, withDates } from './grow.mjs';
 import { reasonsToPass } from './corrections.mjs';
 import { flat } from './grounding.mjs';
 import { habitsFound, limitsFound, passPatterns, plain as plainRule, teach, waysOf } from './habits.mjs';
@@ -516,8 +517,11 @@ const KINDS = {
       if (set) saveSettle(n, { [key]: set }, root);
       return { set, was };
     },
-    back({ n, key, job }, { set, was, dates, before }, root) {
-      if (key === 'ended') return void (dates && (redate(root, job, dates, job.dates), setProfile(root, 'cover_letter', before)));
+    async back({ n, key, job }, { set, was, dates, before }, root) {
+      if (key === 'ended' && dates) {
+        await setEnd(root, job, job.dates, dates);
+        setProfile(root, 'cover_letter', before);
+      }
       if (set) saveSettle(n, { [key]: was }, root);
     },
   },
@@ -706,6 +710,19 @@ const KINDS = {
       ontoCv(root, n, (told) => told.flatMap((other) => (other.fact !== said.fact ? other : other.done ? { ...said, gone: true } : [])));
     },
   },
+  /** A line they put right on their own CV and said is true, through `putRight`. It stands in their history in place of the old one. */
+  right: {
+    weight: 0,
+    from: () => [],
+    keep({ start, was, now }, { value }, root) {
+      // As it is on the page, with its bold words, until they change it here.
+      const line = `${start}${now.replaceAll('**', '') === value ? now : value}`;
+      if (!changeLine(root, `${start}${was}`, line)) throw new Error('That line is not in your history any more. Open Your work to see what it says now.');
+      return { line };
+    },
+    // What they have changed in that line since is theirs, and stays.
+    back: ({ start, was }, { line }, root) => { changeLine(root, line, `${start}${was}`); },
+  },
   /** What they said in their own words when we met. It stands in their files word for word, so changing it is changing it there. */
   met: {
     weight: 0,
@@ -744,7 +761,7 @@ const KINDS = {
       return !left && !thin ? [] : [{
         id: `ten:${nos.length}${begun ? '-more' : ''}`, by: null, company: '', href: '/you/talk', ...(begun
           ? { what: `Shall we finish our talk about your work? ${left === 1 ? 'One question is' : `${word(left)[0].toUpperCase()}${word(left).slice(1)} questions are`} left.`, why: 'What you told me so far is saved.' }
-          : { what: 'Do you have ten minutes to tell me about your work?', why: WHY_TALK }),
+          : { what: 'Do you have ten minutes to talk about your work?', why: WHY_TALK }),
         choices: [{ value: 'yes', say: begun ? 'Go on' : 'Start', href: '/you/talk', best: true }, no('Not now')],
         otherwise: 'I write from what your CV says.', done: 'You can start it under You whenever you like.', to: {},
       }];
@@ -1006,16 +1023,26 @@ async function setEnd(root, job, dates, was) {
   setDates(root, job, dates, was);
   await printAgain(root);
 }
-const redate = (root, job, before, after) => { setDates(root, job, before, { off: true }); setDates(root, job, after); };
 /** The job they left ends on the CV, written like its start, and its notice is no longer theirs to give. */
-function endJob(root, job, day, notice) {
+async function endJob(root, job, day, notice) {
   const from = job.dates.replace(/^\W*since\s+/i, '').split(/\s*[-–—]\s*/)[0];
   const month = /\p{L}{4,}/u.test(from) ? 'long' : /\p{L}/u.test(from) ? 'short' : undefined;
   const dates = `${from} - ${new Date(`${day}T00:00`).toLocaleDateString('en-US', { month, year: 'numeric' })}`;
   const { notice_period_days = '', start_from = '' } = readProfile(root).cover_letter ?? {};
-  redate(root, job, job.dates, dates);
+  await setEnd(root, job, dates, job.dates);
   setProfile(root, 'cover_letter', { notice_period_days: notice ?? '', start_from: '' });
   return { dates, before: { notice_period_days, start_from } };
+}
+/** One line of their history, in other words. The CV that every other one starts from follows. False when the line is not there. */
+function changeLine(root, from, to) {
+  const [cv, approved] = [path.join(root, 'cv.md'), path.join(root, 'data', 'cv-approved.json')];
+  const was = readText(cv);
+  const now = changeHistory(was, from, to);
+  if (now === null) return false;
+  const page = readJson(approved);
+  writeWhole(cv, now);
+  if (page) writeWhole(approved, JSON.stringify(afterEdit(page, was, now).page, null, 1));
+  return true;
 }
 function setClient(name, client, root) {
   const file = path.join(root, 'data', 'companies.json');
@@ -1179,4 +1206,19 @@ export async function tellOnCv({ n, need = null, doubt = null, words }, root = g
   for (const skill of skills) if ((skill === q.to.start || extractSkills(words).has(skill)) && load(root)[`skill:${slug(skill)}`]?.answer?.value === 'no') await takeBack(`skill:${slug(skill)}`, root);
   change(root, (state) => { state[q.id] = { shown: day, ...state[q.id], q }; });
   return answerQuestion(q.id, { value: 'typed', words }, root);
+}
+
+/** They put a line right on their own CV, and say that it is true: `start` is the sign before it in their history, `was` and `now` are its words. A line put right twice is one answer. */
+export async function putRight({ start, was, now }, root = getCallbackRoot(), day = localToday()) {
+  const state = load(root);
+  const again = Object.values(state).find(({ q, answer, undo }) => q?.kind === 'right' && answer && undo.line === `${start}${was}`);
+  const first = again?.q.to.was ?? was;
+  const q = {
+    kind: 'right', id: again?.q.id ?? `right:${slug(first)}`, company: '', href: '/you/cv', what: `Your CV said “${first.replaceAll('**', '')}”. What is true?`, why: 'You put it right on your CV.',
+    choices: [], words: { label: 'What is true?', type: 'text' }, otherwise: 'It stays as it is.', done: 'It is in your history now, and I use it whenever I write for you.', to: { start, was: first, now },
+  };
+  if (again) await takeBack(q.id, root);
+  if (now === first) return;
+  change(root, (all) => { all[q.id] = { shown: day, ...all[q.id], q }; });
+  return answerQuestion(q.id, { value: 'typed', words: now.replaceAll('**', '') }, root);
 }

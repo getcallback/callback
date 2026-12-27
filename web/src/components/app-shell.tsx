@@ -1,6 +1,11 @@
+import fs from "node:fs";
+import path from "node:path";
 import { AddJob } from "@/components/job-list/add-job";
 import { Menu } from "@/components/shell/menu";
 import { Page } from "@/components/ui/page";
+import { callbackRoot } from "@/lib/callback";
+import { getProfilePath } from "@/lib/core/profile-path.mjs";
+import { resolveUserFileWriteTarget } from "@/lib/core/safe-write";
 import { readUser } from "@/lib/you/server";
 
 /** Every page reads the profile, and it is a file they can change by hand. With a mistake in it no page can load, so I say where the mistake is. */
@@ -9,12 +14,13 @@ function readProfile() {
     return { newHere: readUser() === null };
   } catch (err) {
     if ((err as Error).name !== "YAMLException") throw err;
-    return { newHere: false, mistake: (err as Error).message };
+    const file = resolveUserFileWriteTarget(getProfilePath(callbackRoot()));
+    return { newHere: false, mistake: (err as Error).message, older: fs.readdirSync(path.dirname(file)).some((name) => name.startsWith(`${path.basename(file)}.bak-`)) };
   }
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { newHere, mistake } = readProfile();
+  const { newHere, mistake, older } = readProfile();
   return (
     <>
       <a href="#main-content" className="sr-only rounded-xl bg-action px-4 py-3 text-sm font-medium text-action-ink focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50">Skip to the page</a>
@@ -22,8 +28,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Menu />
         <main id="main-content" tabIndex={-1} className="sheet min-w-0 flex-1 focus:outline-none">
           {mistake ? (
-            <Page title="I cannot read your profile" intro="There is a mistake in config/profile.yml. Fix it, then load this page again. This is the place:">
+            <Page title="I cannot read your file with your details" intro="There is a mistake in config/profile.yml. Fix it, then load this page again. This is the place:">
               <pre tabIndex={0} aria-label="Where the mistake is" className="code max-w-reading overflow-x-auto rounded-2xl bg-soft px-5 py-4">{mistake}</pre>
+              {older && <p className="mt-4">Older versions are beside it. Their names start with profile.yml.bak.</p>}
             </Page>
           ) : children}
         </main>

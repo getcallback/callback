@@ -24,11 +24,11 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const body = await readJsonObject<{ n?: unknown; version?: unknown; cv?: unknown }>(req);
+  const body = await readJsonObject<{ n?: unknown; version?: unknown; cv?: unknown; vouch?: unknown }>(req);
   const cv = body?.cv as Cv | undefined;
   if (typeof body?.version !== "string" || (body.n !== null && typeof body.n !== "string") || !cv || typeof cv !== "object" || !cv.candidate || !Array.isArray(cv.experience)) {
     return NextResponse.json({ error: "Only part of that CV arrived. Save it again." }, { status: 400 });
   }
-  const saved = await saveCv(body.n as string | null, body.version, cv);
+  const saved = await saveCv(body.n as string | null, body.version, cv, Array.isArray(body.vouch) ? body.vouch.filter((line): line is string => typeof line === "string").slice(0, 40) : []);
   return "error" in saved ? NextResponse.json(saved, { status: saved.status }) : NextResponse.json(saved);
 }

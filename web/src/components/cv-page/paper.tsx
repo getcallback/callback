@@ -108,13 +108,13 @@ function select(el: HTMLElement, start: number, end = start) {
   selection?.addRange(range);
 }
 
-export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUndo, onRedo, canUndo, canRedo, onSave, fresh }: {
+export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUndo, onRedo, canUndo, canRedo, onSave, save, fresh }: {
   /** The CV all the others start from: longer than a page is fine there. */
   main: boolean;
   /** The most pages it may take. They are drawn as one sheet, with a line where the next one starts. */
   pages: number;
   cv: Cv; by: ChangedBy; css: string; larger: CvFile["larger"]; shown: string | null; fresh: Set<string> | null;
-  onChange: (cv: Cv, typedIn: string | null) => void; onUndo: () => void; onRedo: () => void; canUndo: boolean; canRedo: boolean; onSave: () => void;
+  onChange: (cv: Cv, typedIn: string | null) => void; onUndo: () => void; onRedo: () => void; canUndo: boolean; canRedo: boolean; onSave: () => void; /** The button, where the head of the page scrolls away with it. */ save: React.ReactNode;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const desk = useRef<HTMLDivElement>(null);
@@ -444,13 +444,14 @@ export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUnd
   return (
     <div className="flex min-h-0 min-w-0 flex-col">
       <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-x-6 border-b border-line bg-page px-5 py-1 md:top-2 lg:static">
-        <p className="flex min-h-9 finger:min-h-11 flex-wrap items-center gap-x-4 text-sm">
+        <p className="flex min-h-9 min-w-24 flex-1 finger:min-h-11 flex-wrap items-center gap-x-4 text-sm">
           <span className={cn("inline-flex items-center gap-2", fit?.over && !main ? "font-semibold text-problem" : "text-ink")}>{Boolean(fit?.over) && !main && <TriangleAlert aria-hidden className="size-4" />}<span>{fits}</span></span>
           {fit && !fit.over && fit.fill < 90 && fit.room > 0 && <span className="text-quiet">Room for about {lineWord(fit.room)} more</span>}
           {fit && !fit.over && !main && fit.fill > 100 && fit.fill < 135 && <span className="text-careful">Take out {lineWord(fit.past)} and it is one page, or add more to the second</span>}
           {fit && fit.long.length > 0 && <span className="text-careful">{fit.long.length === 1 ? "1 line is" : `${fit.long.length} lines are`} too long</span>}
         </p>
         <span role="status" className="sr-only">{fits}</span>
+        <span className="flex items-center gap-2 lg:hidden">{save}</span>
         <div role="toolbar" aria-label="Edit the page" className="-mx-2 flex max-sm:w-full max-sm:justify-between" onMouseDown={(event) => event.preventDefault()}>
           {tools.map(({ name, keys, icon: Icon, can, act }) => (
             <button key={name} type="button" aria-label={name} title={`${name} (${keys})`} aria-disabled={!can} onClick={() => can && act()} className={cn("press grid size-9 place-items-center rounded-lg text-quiet hover:bg-fill hover:text-ink finger:size-11", !can && "opacity-35 hover:bg-transparent hover:text-quiet")}><Icon aria-hidden className="size-5" /></button>

@@ -14,7 +14,7 @@ const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { localToday } = await import('../../engine/lib/local-today.mjs');
 const { idOf, keepAsk } = await import('../../agent/network.mjs');
 const { history, houseRules, profileSections, readProfile } = await import('../../agent/person.mjs');
-const { answerQuestion, choose, dayNamed, openQuestions, questionsNow, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
+const { answerQuestion, choose, dayNamed, openQuestions, putRight, questionsNow, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
 const { bringBack, setStatus } = await import('../../agent/status.mjs');
 const { permitDay } = await import('../../agent/sponsor.mjs');
 const { startFields } = await import('../../web/src/lib/you/notes.mjs');
@@ -339,6 +339,26 @@ test('every kind of question can be answered and taken back, and changes the rea
     assert.deepEqual([file('cv.md'), JSON.parse(file(files[2])).experience[0].dates, (await asked())?.id], [before[1], dates, id]);
     files.forEach((name, i) => writeFileSync(path.join(root, name), before[i]));
     saveKit(written, { cv }, root);
+  });
+
+  await t.test('a line they put right on their CV and call true takes the place of the old one, and can be changed and taken back', async () => {
+    const [cv, page] = [file('cv.md'), JSON.parse(file('data/cv-approved.json'))];
+    const bullets = () => JSON.parse(file('data/cv-approved.json')).experience.flatMap((job) => job.bullets);
+    const [was] = page.experience[0].bullets.filter((line) => line.includes('14% to 3%') && cv.includes(`\n- ${line}\n`));
+    const as = (share) => was.replace('14% to 3%', `14% to ${share}`);
+    const said = () => told(root).answers.filter(({ kind }) => kind === 'right');
+    await putRight({ start: '- ', was, now: as('5%') }, root);
+    assert.equal(file('cv.md'), cv.replace(was, as('5%')), 'only that line changes, and its bold words stay');
+    assert.ok(bullets().includes(as('5%')), 'the CV that others start from follows');
+    await putRight({ start: '- ', was: as('5%'), now: as('4%') }, root);
+    assert.deepEqual(said().map(({ what, answer }) => [what.includes('14% to 3%'), answer.say.includes('14% to 4%')]), [[true, true]], 'put right twice, it is one answer');
+    await answerQuestion(said()[0].id, { value: '', words: as('6%').replaceAll('**', '') }, root);
+    assert.ok(file('cv.md').includes(`\n- ${as('6%').replaceAll('**', '')}\n`));
+    await takeBack(said()[0].id, root);
+    assert.deepEqual([file('cv.md'), bullets().includes(was), said()], [cv, true, []]);
+    await assert.rejects(putRight({ start: '- ', was: 'Nobody wrote this', now: 'Somebody did' }, root), /not in your history any more/);
+    assert.equal(file('cv.md'), cv);
+    writeFileSync(path.join(root, 'data', 'cv-approved.json'), JSON.stringify(page, null, 1));
   });
 
   await t.test('a skill they have never written down is added, or never claimed', async () => {

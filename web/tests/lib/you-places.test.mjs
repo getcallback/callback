@@ -23,8 +23,8 @@ test("a place added on the You page goes to the profile too, and taking the chan
 
   const { searched } = await save({ value: "Lagos or London" });
   assert.deepEqual(searched.looks, ["Nigeria", "Lagos", "London"]);
-  assert.deepEqual(location(), { country: "Nigeria", city: "Lagos and London", work_in: ["Nigeria", "Germany", "United Kingdom"] });
+  assert.deepEqual(location(), { country: "Nigeria", city: "Lagos and London", work_in: ["Nigeria", "Germany", "United Kingdom"], taken_out: ["Hamburg"] });
   await save({ value: "Hamburg or Lagos", back: searched.was });
-  assert.deepEqual([location(), loadYaml(readFileSync(portals, "utf8"))], [was, list]);
+  assert.deepEqual([location(), loadYaml(readFileSync(portals, "utf8"))], [{ ...was, taken_out: [] }, list]);
   assert.match(readFileSync(profile, "utf8"), /^# mine\n[^]*# where I live/);
 });

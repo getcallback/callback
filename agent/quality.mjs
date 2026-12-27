@@ -19,6 +19,7 @@ const AGAINST = [
   { when: ({ said }) => said && !/^(?:open|real)$/.test(said), down: 1, aside: true, note: null },
   { when: ({ signs }) => signs?.length, down: 1, aside: true, note: 'Warning in the post' },
   { when: ({ read }) => read && read.employer_named === false, down: 0.6, aside: true, note: 'Employer not named' },
+  { when: ({ elsewhere }) => elsewhere, down: 0.6, aside: true, note: 'Not where you want to work' },
   { when: ({ read }) => read?.employer_type === 'services_or_consulting', down: 0.4, note: 'Services firm' },
   { when: ({ ageDays }) => ageDays > VERY_OLD_DAYS, down: 0.4, note: 'Old post' },
   { when: ({ ageDays }) => ageDays > OLD_AFTER_DAYS, down: 0.2, note: 'Old post' },

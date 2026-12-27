@@ -33,7 +33,7 @@ export default async function WorkPage() {
         <h2 id="all" className="mb-3 text-lg font-semibold">What I have</h2>
         <History parts={readHistory(cv)} />
         <Fold id="stories" title={<h3>Stories for interviews</h3>} side={stories.length || "None yet"}>
-          {stories.length < ENOUGH_STORIES && <p className="max-w-reading text-sm text-quiet">Interviewers ask about a failure, a disagreement, a hard choice and more, so {ENOUGH_STORIES} stories are a good number to have ready. Tell me one at the top of this page, or <Link href="/you/talk" className="link">let me ask you</Link>.</p>}
+          {stories.length < ENOUGH_STORIES && <p className="max-w-reading text-sm text-quiet">Interviewers ask about a failure, a disagreement, a hard choice and more, so {ENOUGH_STORIES} stories are a good number to have ready. Tell me one at the top of this page, or <Link href="/you/talk" className="link">talk about your work</Link>.</p>}
           <ul className="rows mt-1 max-w-reading">
             {stories.map(({ title, theme }) => (
               <li key={title} className="flex items-baseline justify-between gap-6">

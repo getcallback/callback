@@ -252,9 +252,17 @@ export function placeEntry(cv, { section, role, title, entry, instead = null }) 
   return lines.join('\n');
 }
 
+/** The one job they put right by hand in cv.md, before and after. With nothing left of the old one it is another job, and that is null too. */
+function jobPutRight(before = [], after) {
+  const changed = before.length === after.length ? before.map((job, i) => [job, after[i]]).filter(([a, b]) => JSON.stringify(a) !== JSON.stringify(b)) : [];
+  const still = ([a, b]) => ['company', 'role', 'dates'].some((fact) => a[fact] && flat(a[fact]) === flat(b[fact])) || a.bullets.some((line) => b.bullets.includes(line));
+  return changed.length === 1 && still(changed[0]) ? changed[0] : null;
+}
+
 /**
  * The approved CV with what an entry brought to cv.md, in the job and beside the line it stands beside there. What they wrote on that page themselves stays.
  * The same page comes back when it has no place for the entry, such as a job they took off it, or a line in place of one they have put in other words there.
+ * The company, title, place and dates of a job they put right in cv.md follow, where the page still has the old ones.
  */
 export function onPage(page, was, now) {
   const [old, fresh] = [firstCv(was), firstCv(now)];
@@ -266,9 +274,15 @@ export function onPage(page, was, now) {
   const inBold = (text) => lines.find((line) => line.replaceAll('**', '').trim() === text) ?? text;
   const more = (list) => (fresh[list] ?? []).filter((one) => !(old?.[list] ?? []).some((other) => same(one, other)));
   const jobIn = (jobs, { company, role }) => jobs?.find((job) => same([job.company, job.role], [company, role]));
+  const [from, to] = jobPutRight(old?.experience, fresh.experience) ?? [];
+  const named = page.experience.filter((job) => from && same([job.company, job.role], [from.company, from.role]));
+  const it = named.find((job) => job.dates === from.dates) ?? (named.length === 1 ? named[0] : null);
   const experience = page.experience.map((job) => {
-    const [before, after] = [jobIn(old?.experience, job)?.bullets ?? [], jobIn(fresh.experience, job)?.bullets ?? []];
-    return { ...job, bullets: after.reduce((bullets, line, i) => {
+    const [had, has] = job === it ? [from, to] : from ? [] : [jobIn(old?.experience, job), jobIn(fresh.experience, job)];
+    const [before, after] = [had?.bullets ?? [], has?.bullets ?? []];
+    // A job without dates stops every CV, so none are taken off the page.
+    const facts = job === it && Object.fromEntries(['company', 'role', 'location', 'dates'].filter((fact) => same([job[fact] ?? ''], [from[fact]]) && (to[fact] || fact === 'location')).map((fact) => [fact, to[fact]]));
+    return { ...job, ...facts, bullets: after.reduce((bullets, line, i) => {
       if (before.includes(line) || bullets.some((other) => same(other, line))) return bullets;
       // A line that says more now stands where the old one stood, and only there.
       if (before.length === after.length && !after.includes(before[i])) return bullets.map((other) => (same(other, before[i]) ? inBold(line) : other));
@@ -276,7 +290,7 @@ export function onPage(page, was, now) {
       return bullets.toSpliced(beside < 0 ? bullets.length : beside + 1, 0, inBold(line));
     }, job.bullets) };
   });
-  const jobs = more('experience').filter((job) => !jobIn(old?.experience, job) && !jobIn(experience, job));
+  const jobs = more('experience').filter((job) => job !== to && !jobIn(old?.experience, job) && !jobIn(experience, job));
   const skills = more('skills').reduce((all, { category, items }) => {
     const at = all.findIndex((one) => same(one.category, category));
     const known = at < 0 ? [] : all[at].items.split(' | ');
@@ -286,9 +300,13 @@ export function onPage(page, was, now) {
   const rest = Object.fromEntries(['projects', 'awards', 'certifications', 'education'].flatMap((list) => {
     const [add, gone] = [more(list).map((one) => (one.description ? { ...one, description: inBold(one.description) } : one)), (old?.[list] ?? []).filter((one) => !(fresh[list] ?? []).some((other) => same(one, other)))];
     if (!add.length) return [];
-    return [[list, add.length === 1 && gone.length === 1 ? (page[list] ?? []).map((one) => (same(one, gone[0]) ? add[0] : one)) : [...(page[list] ?? []), ...add]]];
+    // Under a project they describe in their own words on the page, its date still follows.
+    const instead = (one) => (same(one, gone[0]) ? add[0] : one.name && gone[0].badge !== add[0].badge && same([one.name, one.badge], [gone[0].name, gone[0].badge]) ? { ...one, badge: add[0].badge } : one);
+    return [[list, add.length === 1 && gone.length === 1 ? (page[list] ?? []).map(instead) : [...(page[list] ?? []), ...add]]];
   }));
-  return { ...page, ...rest, sections: { ...fresh.sections, ...page.sections }, experience: [...jobs, ...experience], skills };
+  // The title at the top is that of their newest job, until they write their own.
+  const candidate = it && same([page.candidate.title], [old.candidate.title]) ? { ...page.candidate, title: fresh.candidate.title } : page.candidate;
+  return { ...page, candidate, ...rest, sections: { ...fresh.sections, ...page.sections }, experience: [...jobs, ...experience], skills };
 }
 
 export const ENTRY = { section: text, role: { type: ['string', 'null'] }, title: text, entry: text, instead: { type: ['string', 'null'], description: 'The line of the CV that this entry takes the place of, copied exactly, when what they gave is one more fact for that line, such as the grade of a degree that is there. The entry then says everything that line says, and the new fact. A line in a job is never replaced, so this is null when `role` is set. Otherwise null' }, facts: { type: 'array', minItems: 1, maxItems: 8, items: shape({ fact: text, quote: text }) } };
