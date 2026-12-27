@@ -511,7 +511,10 @@ export function recursiveDirWalkers(src) {
 
 // The two walks that stay hand-rolled, each with the reason it cannot be the
 // shared one. An entry here is a review event, not a formality.
-const EXEMPT = new Map();
+const EXEMPT = new Map([
+  // It has to name each file that it could not copy, and each link, which a walk that skips them cannot.
+  ['engine/lib/copy-before-update.mjs', ['copy']],
+]);
 
 test('engine/lib/walk-tree.mjs holds the only recursive directory walker in the repo', () => {
   const offenders = [];

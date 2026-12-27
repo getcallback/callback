@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { copyBeforeUpdate } from '../engine/lib/copy-before-update.mjs';
+import { listTree } from '../engine/lib/walk-tree.mjs';
 
 const put = (root, files) => { for (const [file, text] of Object.entries(files)) { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), text); } };
 const read = (root, file) => readFileSync(path.join(root, file), 'utf8');
@@ -23,7 +24,7 @@ test('everything of theirs is in the copy, and an empty install has nothing to c
   put(root, { 'cv.md': 'cv', 'config/profile.yml': 'name: "Tara\n  bad: [', 'config/benchmarks.yml': 'mine', 'batch/tracker-additions/1.tsv': 'row', 'data/contacts.tsv': 'Asha', 'data/cache/x': 'x', 'package.json': 'not theirs' });
   const { folder, left } = copyBeforeUpdate(root, base, 'v1.0.0');
   assert.deepEqual(left, []);
-  assert.deepEqual(readdirSync(folder, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => one.name).sort(), ['1.tsv', 'How to bring this back.txt', 'benchmarks.yml', 'contacts.tsv', 'cv.md', 'profile.yml']);
+  assert.deepEqual(listTree(folder).map((file) => path.basename(file)).sort(), ['1.tsv', 'How to bring this back.txt', 'benchmarks.yml', 'contacts.tsv', 'cv.md', 'profile.yml']);
 });
 
 test('the last two versions they left have one copy each, and half a copy never stays', (t) => {
