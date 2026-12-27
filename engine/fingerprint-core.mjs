@@ -63,7 +63,7 @@ export function fingerprintText(text) {
   const tokens = normalized.split(' ');
   // Length alone can pass on <3 tokens (e.g. an unspaced CJK body normalizes
   // to one giant token). No shingle would ever be hashed, leaving an all-zero
-  // hash that similarity() would score 1.0 against every other degenerate
+  // hash that would score 1.0 against every other degenerate
   // body — treat it as unfingerprintable instead.
   if (tokens.length < 3) return '';
   const weights = new Array(64).fill(0);
@@ -130,21 +130,6 @@ function splitFingerprint(fp) {
 }
 
 /**
- * Similarity of two fingerprints: 1 − hammingDistance/64. Empty or malformed
- * fingerprints never match (returns 0).
- *
- * @param {string} a - 16-hex-char fingerprint.
- * @param {string} b - 16-hex-char fingerprint.
- * @returns {number} 0..1.
- */
-export function similarity(a, b) {
-  if (!FINGERPRINT_RE.test(a || '') || !FINGERPRINT_RE.test(b || '')) return 0;
-  const x = splitFingerprint(a);
-  const y = splitFingerprint(b);
-  return 1 - (popcount32(x.hi ^ y.hi) + popcount32(x.lo ^ y.lo)) / 64;
-}
-
-/**
  * Largest Hamming distance (0..64) that still scores at or above `threshold`,
  * or -1 when no distance does.
  *
@@ -197,9 +182,8 @@ function companyKey(name) {
  * fingerprint halves are computed once when `recent` is built, each offer's
  * once per offer, and the threshold is converted once into a maximum bit
  * distance. The inner loop is then two integer compares plus four table
- * lookups. Results are byte-identical to the per-pair similarity() version —
- * see tests/fingerprint-core.test.mjs, which differentially tests this against
- * a reference copy of the old implementation.
+ * lookups. tests/fingerprint-core.test.mjs compares it with the plain
+ * one-pair-at-a-time version.
  *
  * @param {Array<{url: string, company: string, title: string, fingerprint?: string}>} offers
  * @param {Array<{url: string, dateStr: string, company: string, title: string, fingerprint?: string}>} historyRows
@@ -212,9 +196,9 @@ export function findCrossListings(offers, historyRows, opts = {}) {
   const today = opts.today ? new Date(opts.today) : new Date();
   const cutoff = today.getTime() - windowDays * 86400000;
   const maxDist = maxDistanceFor(threshold);
-  // A malformed (or absent) fingerprint on either side scores 0, exactly as
-  // similarity()'s regex guard did. 0 is still a match for a caller passing
-  // threshold <= 0, so the zero-score branch is kept rather than dropped.
+  // A malformed (or absent) fingerprint on either side scores 0. 0 is
+  // still a match for a caller passing threshold <= 0, so the zero-score branch
+  // is kept rather than dropped.
   const zeroScores = 0 >= threshold;
 
   // One pass over history: the date filter, companyKey and fingerprint split

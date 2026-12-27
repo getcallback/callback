@@ -5,7 +5,7 @@
 // ignored, the value flag it was meant to be falls back to its default, and
 // the script reports a result for inputs nobody asked for at exit 0. Already
 // fixed in scan-ats-full.mjs, reply-watch.mjs,
-// scan.mjs, doctor.mjs and application-artifacts.mjs.
+// scan.mjs and application-artifacts.mjs.
 //
 // HERMETIC: paths use tmpdir fixtures; nothing reads or writes the real data.
 import { test } from 'node:test';
@@ -36,25 +36,6 @@ function runScriptWithEnv(env, script, ...args) {
 
 function runScript(script, ...args) {
   return runScriptWithEnv({}, script, ...args);
-}
-
-// Each script paired with a realistic typo of one of ITS OWN flags
-const SCRIPTS = [
-  ['engine/validate-portals.mjs', '--fiel'],
-  ['engine/validate-portals.mjs', '--self-tst'],
-  ['engine/verify-portals.mjs', '--stict'],
-  ['engine/verify-portals.mjs', '--flie'],
-  ['engine/salary-gap.mjs', '--sumary'],
-  ['engine/salary-gap.mjs', '--relocaton'],
-];
-
-for (const [script, typo] of SCRIPTS) {
-  test(`${script} rejects ${typo} instead of falling back to its default`, () => {
-    const r = runScript(script, typo, 'some-value');
-    assert.equal(r.status, 1, describeSpawn(r, `${script} ${typo} exited ${r.status}, want 1`));
-    assert.match(r.all, /unrecognized flag/i, `${script} did not name the unrecognized flag`);
-    assert.ok(r.all.includes(typo), `${script} did not echo ${typo} back`);
-  });
 }
 
 // --- analyze-patterns specific: numeric value flags must be strict ----------
@@ -103,41 +84,16 @@ test('analyze-patterns rejects a trailing --min-vendor-n without an operand', ()
 // A different defect than an unrecognized flag: the flag is spelled right,
 // but nothing (or another flag) follows it, so flagValue()/indexOf() reads
 // the wrong thing as the value and the script proceeds on it silently at
-// exit 0 — doctor.mjs diagnosing a directory literally named "--json" is the
-// sharpest case. validateFlags's `requireOperand` option closes this for
+// exit 0. validateFlags's `requireOperand` option closes this for
 // callers that opt in; each case below fails inside validateFlags itself,
 // before any data/ access, so — like the --today/--summary case above — no
 // fixture is needed.
 
-test('doctor: --target --json does not diagnose a directory named "--json"', () => {
-  const r = runScript('engine/doctor.mjs', '--target', '--json');
-  assert.equal(r.status, 1, describeSpawn(r, `want exit 1, got ${r.status}`));
-  assert.match(r.all, /--target requires a value/);
-});
-
-test('detect-reposts: --window --summary does not silently fall back to the default window', () => {
-  const r = runScript('engine/detect-reposts.mjs', '--window', '--summary');
-  assert.equal(r.status, 1, describeSpawn(r, `want exit 1, got ${r.status}`));
-  assert.match(r.all, /--window requires a value/);
-});
-
-test('process-quality: --file --min-threshold does not read --min-threshold as a path', () => {
-  const r = runScript('engine/process-quality.mjs', '--file', '--min-threshold');
-  assert.equal(r.status, 1, describeSpawn(r, `want exit 1, got ${r.status}`));
-  assert.match(r.all, /--file requires a value/);
-});
-
-test('process-quality: --min-threshold --summary does not silently fall back to threshold 1', () => {
-  const r = runScript('engine/process-quality.mjs', '--min-threshold', '--summary');
-  assert.equal(r.status, 1, describeSpawn(r, `want exit 1, got ${r.status}`));
-  assert.match(r.all, /--min-threshold requires a value/);
-});
-
 // archive-posting.mjs hand-rolls its own argv loop rather than going through
 // validateFlags, so its --company/--role handling needed its own adjacency
 // check (the same class of bug through a different door — see archive-posting.mjs).
-test('archive-posting: --company --pipeline does not set the company slug to "--pipeline"', () => {
-  const r = runScript('engine/archive-posting.mjs', 'https://example.com/job', '--company', '--pipeline');
+test('archive-posting: --company --dry-run does not set the company slug to "--dry-run"', () => {
+  const r = runScript('engine/archive-posting.mjs', 'https://example.com/job', '--company', '--dry-run');
   assert.equal(r.status, 1, describeSpawn(r, `want exit 1, got ${r.status}`));
   assert.match(r.all, /--company requires a value/);
 });
@@ -208,102 +164,6 @@ test('merge-tracker.mjs --help exits 0 and prints usage', () => {
   }
 });
 
-// validate-portals.mjs read --file with nothing else before
-// There was no --help, and a mistyped flag was dropped, so
-// `--fiel templates/portals.example.yml` validated the user's own portals.yml
-// instead and exited 0 with its counts. The path on the first output line was
-// the only hint that the named file was never read — the exact failure class
-// engine/lib/cli-flags.mjs exists to end.
-test('validate-portals.mjs --help exits 0 and prints usage without validating', () => {
-  const r = runScript('engine/validate-portals.mjs', '--help');
-  assert.equal(r.status, 0, describeSpawn(r, `validate-portals.mjs --help exited ${r.status}, want 0`));
-  assert.match(r.all, /Usage:/i, 'validate-portals.mjs --help printed no usage block');
-  assert.doesNotMatch(r.all, /errors, \d+ warnings/, '--help still ran the validation');
-});
-
-test('validate-portals.mjs -h exits 0 and prints usage', () => {
-  const r = runScript('engine/validate-portals.mjs', '-h');
-  assert.equal(r.status, 0, describeSpawn(r, `validate-portals.mjs -h exited ${r.status}, want 0`));
-  assert.match(r.all, /Usage:/i, 'validate-portals.mjs -h printed no usage block');
-});
-
-test('validate-portals.mjs --help --bogus still errors', () => {
-  const r = runScript('engine/validate-portals.mjs', '--help', '--bogus');
-  assert.equal(r.status, 1, describeSpawn(r, `validate-portals.mjs --help --bogus exited ${r.status}, want 1`));
-  assert.match(r.all, /unrecognized flag/i);
-});
-
-// requireOperand: without it, `--file --help` reads --help as the
-// file path (flagValue() returns args[idx+1] unconditionally), and a bare
-// trailing --file reaches resolve('') — the current directory — which the
-// reader then rejects with a raw filesystem error instead of a usage error.
-// Same shape, same fix as verify-portals.mjs.
-for (const [form, args] of [
-  ['a trailing --file', ['--file']],
-  ['--file --help', ['--file', '--help']],
-]) {
-  test(`validate-portals.mjs rejects ${form} instead of validating`, () => {
-    const r = runScript('engine/validate-portals.mjs', ...args);
-    assert.equal(r.status, 1, describeSpawn(r, `validate-portals.mjs ${args.join(' ')} exited ${r.status}, want 1`));
-    assert.match(r.all, /--file requires a value/);
-    assert.doesNotMatch(r.all, /errors, \d+ warnings/, 'a missing operand still ran the validation');
-  });
-}
-
-// An explicit but empty `--file=` is rejected as a missing operand by requireOperand.
-test('validate-portals.mjs rejects an empty --file= as a missing operand', () => {
-  const r = runScript('engine/validate-portals.mjs', '--file=');
-  assert.equal(r.status, 1, describeSpawn(r, `validate-portals.mjs --file= exited ${r.status}, want 1`));
-  assert.match(r.all, /--file requires a value/, 'the empty --file= must report a missing operand');
-  assert.doesNotMatch(r.all, /unrecognized flag/i, '--file= must not read as an unrecognized flag');
-});
-
-// The two working paths test-all.mjs already depends on, pinned here so the
-// flag validation cannot regress them: --file must still accept its value in
-// both spellings and exit 0 on the shipped example.
-for (const [form, args] of [
-  ['--file <path>', ['--file', 'templates/portals.example.yml']],
-  ['--file=<path>', ['--file=templates/portals.example.yml']],
-]) {
-  test(`validate-portals.mjs still validates the example file with ${form}`, () => {
-    const r = runScript('engine/validate-portals.mjs', ...args);
-    assert.equal(r.status, 0, describeSpawn(r, `validate-portals.mjs ${args.join(' ')} exited ${r.status}, want 0`));
-    assert.match(r.all, /portals\.example\.yml/, 'the named file was not the one read');
-    assert.doesNotMatch(r.all, /unrecognized flag|requires a value/i);
-  });
-}
-
-test('salary-gap.mjs --help --bogus still errors', () => {
-  const r = runScript('engine/salary-gap.mjs', '--help', '--bogus');
-  assert.equal(r.status, 1, describeSpawn(r, `salary-gap.mjs --help --bogus exited ${r.status}, want 1`));
-  assert.match(r.all, /unrecognized flag/i);
-});
-
-// A value flag with no operand used to take the NEXT flag as its value:
-// `--posting-location --home-location X` compared against a city named
-// "--home-location" and exited 0.
-test('salary-gap.mjs rejects a value flag whose operand is another flag', () => {
-  const root = mkdtempSync(join(tmpdir(), 'co-salary-gap-flags-'));
-  try {
-    const r = runScriptWithEnv({ CALLBACK_ROOT: root }, 'engine/salary-gap.mjs',
-      '--relocation', '--gross', '100000', '--posting-location', '--home-location', 'Toronto, ON');
-    assert.equal(r.status, 1, describeSpawn(r, `exited ${r.status}, want 1`));
-    assert.match(r.all, /--posting-location requires a value/);
-    assert.equal(r.stdout, '', 'it printed a comparison anyway');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-// cv-templates.mjs exits 2 for a usage error: exit 1 already means the
-// resolve/lint itself failed, and pdf/cover read that distinction.
-test('cv-templates.mjs rejects a mistyped flag', () => {
-  const r = runScript('engine/cv-templates.mjs', 'resolve', '--fallbck');
-  assert.equal(r.status, 2, describeSpawn(r, `exited ${r.status}, want 2`));
-  assert.match(r.all, /unrecognized flag/i);
-  assert.ok(r.all.includes('--fallbck'), 'did not echo the typo back');
-});
-
 for (const flag of ['--help', '-h']) {
   test(`generate-pdf.mjs ${flag} prints usage without requiring file paths`, () => {
     const r = runScript('engine/generate-pdf.mjs', flag);
@@ -316,18 +176,4 @@ test('generate-pdf.mjs with no arguments still reports missing paths', () => {
   const r = runScript('engine/generate-pdf.mjs');
   assert.equal(r.status, 1, describeSpawn(r, `exited ${r.status}, want 1`));
   assert.match(r.stderr, /^Usage: node engine\/generate-pdf\.mjs /m);
-});
-
-for (const flag of ['--help', '-h']) {
-  test(`cv-templates.mjs ${flag} exits 0 and prints usage`, () => {
-    const r = runScript('engine/cv-templates.mjs', flag);
-    assert.equal(r.status, 0, describeSpawn(r, `exited ${r.status}, want 0`));
-    assert.match(r.stdout, /^Usage:/m);
-  });
-}
-
-test('cv-templates.mjs --help --bogus still errors', () => {
-  const r = runScript('engine/cv-templates.mjs', '--help', '--bogus');
-  assert.equal(r.status, 2, describeSpawn(r, `exited ${r.status}, want 2`));
-  assert.match(r.all, /unrecognized flag/i);
 });

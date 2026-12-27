@@ -32,8 +32,9 @@
  * scan-ats-full.mjs pass in portals.yml `host_pacing`), so unit tests that
  * stub fetch and the other entry points keep their current timing. Then a
  * family is paced at its portals.yml rate, or at its defaultRequestsPerMinute
- * when portals.yml sets none. Workday has no default (see
- * SUGGESTED_REQUESTS_PER_MINUTE); Greenhouse and the open index have one.
+ * when portals.yml sets none. Workday has no default: on 2026-11-20 a run of
+ * its 90 boards at 60 a minute met the same 83 challenges as an unpaced one.
+ * Greenhouse and the open index have one.
  */
 
 import { currentAbortSignal, currentPaceMeter, meterWait } from './_connection-scope.mjs';
@@ -76,19 +77,6 @@ export const HOST_FAMILIES = Object.freeze([
     defaultRequestsPerMinute: 720,
   }),
 ]);
-
-/**
- * Suggested request rate per family, requests per minute — NOT applied unless
- * portals.yml `host_pacing.<family>.requests_per_minute` sets a rate.
- *
- * Measured 2026-11-20: pacing does not cure the Workday challenges seen on
- * 2026-11-19/20. A run of page 0 of all 90 Workday boards through this pacer
- * at <= 60/min (the adaptive backoff took it down to 7.5/min) still had 83
- * of 90 answer `429 cf-mitigated: challenge`, the same 83 the unpaced scan
- * lost. So pacing is opt-in: it costs minutes per scan, and it is the right
- * tool if a family is ever shown to be rate-triggered.
- */
-export const SUGGESTED_REQUESTS_PER_MINUTE = Object.freeze({ workday: 60 });
 
 // Cooldown applied to the whole family after a 429/challenge without a usable
 // Retry-After. The edge was measured clear "minutes later"; 30 s is the floor,

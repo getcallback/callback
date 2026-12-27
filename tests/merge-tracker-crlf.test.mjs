@@ -47,21 +47,9 @@ test('a merged addition keeps every line CRLF', () => {
   assert.ok(noBareLf(out), 'every line must still end in CRLF');
 });
 
-test('--migrate-via keeps every line CRLF', () => {
-  const out = run(['--migrate-via']);
-  assert.match(out, /\| Via \|/);
-  assert.ok(noBareLf(out), 'every line must still end in CRLF');
-});
-
-test('--backfill-urls keeps every line CRLF', () => {
-  const out = run(['--backfill-urls']);
-  assert.match(out, /x\.example\/1/);
-  assert.ok(noBareLf(out), 'every line must still end in CRLF');
-});
-
 test('an LF tracker stays LF', () => {
-  const out = run(['--migrate-via'], { eol: '\n' });
-  assert.match(out, /\| Via \|/);
+  const out = run([], { additions: true, eol: '\n' });
+  assert.match(out, /Newco/);
   assert.ok(!out.includes('\r'));
 });
 

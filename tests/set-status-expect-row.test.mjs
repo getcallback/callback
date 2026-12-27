@@ -1,10 +1,9 @@
 // tests/set-status-expect-row.test.mjs — the row-scoped review guards.
 //
-// reply-watch shows a row, asks the user, then hands the write to set-status.
+// The app shows a row, the person picks a status, then set-status writes it.
 // --expect-row and --expect-status let set-status check, under its lock, that
-// the row it writes is still the one that was shown. Unlike --expect-tracker
-// they look at that row only, so a write to another row in the meantime does
-// not void the user's answer.
+// the row it writes is still the one that was shown. They look at that row only,
+// so a write to another row in the meantime does not void the person's answer.
 //
 // Run:  node --test tests/set-status-expect-row.test.mjs
 
@@ -97,25 +96,6 @@ test('a status changed since review is refused and named', (t) => {
   assert.equal(r.json.code, 'status-changed');
   assert.equal(r.json.currentStatus, 'Rejected');
   assert.equal(readFileSync(f.file, 'utf8'), tracker([moved, ROW_2]));
-});
-
-test('keeping the status still requires it to match the reviewed status', (t) => {
-  const f = fixture(t);
-  const moved = ROW_1.replace('| Applied |', '| Rejected |');
-  writeFileSync(f.file, tracker([moved, ROW_2]));
-  const args = ['--row', '1', '--keep-status', '--note', 'screen complete', '--expect-status'];
-  const stale = run(f, ...args, 'Applied');
-  assert.equal(stale.status, 3, describeSpawn(stale));
-  assert.equal(stale.json.code, 'status-changed');
-  assert.equal(stale.json.currentStatus, 'Rejected');
-  assert.equal(readFileSync(f.file, 'utf8'), tracker([moved, ROW_2]));
-
-  const matched = run(f, ...args, 'Rejected');
-  assert.equal(matched.status, 0, describeSpawn(matched));
-  const result = readFileSync(f.file, 'utf8');
-  assert.match(result, /\| Rejected \|/);
-  assert.match(result, /screen complete/);
-  assert.equal(existsSync(join(f.data, 'status-log.tsv')), false);
 });
 
 test('a row already at the new status is a no-op, not a status conflict', (t) => {

@@ -3,21 +3,15 @@
 //
 // The BOM sits in front of the first character of the file, so it breaks any
 // reader that treats the first line specially: the first outcome journal entry
-// header, the scan-runs header, a `## Pending` heading on line 1 and a scan
+// header, a `## Pending` heading on line 1 and a scan
 // history header row.
 //
 // Run:  node --test tests/bom-readers.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseOutcomeJournal } from '../engine/calibrate.mjs';
-import { computeRunStats } from '../engine/stats.mjs';
 import { scanHistoryDataLines } from '../engine/lib/scan-history-columns.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 const BOM = '\uFEFF';
 
@@ -38,15 +32,6 @@ test('scan history: a BOM header row is a header, not a posting', () => {
   assert.equal(scanHistoryDataLines(BOM + headerless)[0].startsWith('https://'), true);
 });
 
-test('stats: a BOM scan-runs header still names its columns', () => {
-  const runs = 'timestamp\tstatus\tfound\tnew_added\tfiltered_title\n2026-12-01T10:00:00Z\tcompleted\t10\t4\t2\n';
-  const want = computeRunStats(runs);
-  assert.equal(want.totalRuns, 1);
-  assert.deepEqual(computeRunStats(BOM + runs), want);
-  assert.equal(computeRunStats(BOM), null);
-  assert.equal(computeRunStats(''), null);
-});
-
 test('yaml: a BOM before a leading comment does not hide the document', () => {
   // portals.yml and profile.yml both open with a comment line from their templates.
   const text = '# Portal Scanner Configuration\ntitle_filter:\n  positive: [Operations]\n';
@@ -58,16 +43,4 @@ test('yaml: a BOM before a leading comment does not hide the document', () => {
   assert.equal(loadYaml(BOM + '# only a comment\n'), null);
   // The BOM only ever leads the file: one inside a value is left alone.
   assert.equal(loadYaml(`a: "x${BOM}y"\n`).a, `x${BOM}y`);
-});
-
-test('validate-portals: the portals.yml template saved with a BOM validates', (t) => {
-  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-  const dataRoot = mkdtempSync(join(tmpdir(), 'co-bom-portals-'));
-  t.after(() => rmSync(dataRoot, { recursive: true, force: true, maxRetries: 10 }));
-  writeFileSync(join(dataRoot, 'portals.yml'), BOM + readFileSync(join(root, 'templates', 'portals.example.yml'), 'utf8'));
-  const r = spawnSync(process.execPath, [join(root, 'engine/validate-portals.mjs')], {
-    cwd: dataRoot, encoding: 'utf8', timeout: 60_000, windowsHide: true,
-    env: { ...process.env, CALLBACK_ROOT: dataRoot, CALLBACK_DATA_DIR: '', CALLBACK_PORTALS: join(dataRoot, 'portals.yml') },
-  });
-  assert.equal(r.status, 0, `validate-portals exited ${r.status}: ${r.stdout}${r.stderr}`);
 });

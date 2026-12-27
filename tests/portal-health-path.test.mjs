@@ -13,9 +13,8 @@
 // pollution but left scan.mjs with two rules for where user data lives: this
 // path followed the shell, while SCAN_HISTORY_PATH, PIPELINE_PATH and
 // APPLICATIONS_PATH had already followed DATA_ROOT since the data-root feature
-// landed in 02daaf1 -- and stats.mjs:39, the only reader of this file, reads it
-// at join(DATA_ROOT, 'data', 'portal-health.tsv'). A user with a data root
-// configured got rows written somewhere their own reader never looked.
+// landed in 02daaf1. A user with a data root configured got rows written
+// somewhere their next scan never looked.
 //
 // So isolation now comes from CALLBACK_ROOT, the mechanism the rest of the
 // suite already uses, rather than from the cwd. This spawns a real child with a
@@ -83,9 +82,8 @@ try {
     fail(`expected ${rootHealthPath} to contain the fixture row, it does not`);
   }
 
-  // 1b. And NOT under the cwd, which is a different directory here. stats.mjs
-  //     reads this file at the data root; a row under the cwd is a row its only
-  //     reader will never see.
+  // 1b. And NOT under the cwd, which is a different directory here: the next
+  //     scan reads this file at the data root.
   const cwdHealthPath = join(sandboxCwd, 'data', 'portal-health.tsv');
   if (!existsSync(cwdHealthPath)) {
     pass('nothing was written under the cwd, which no reader looks at');

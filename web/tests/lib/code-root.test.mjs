@@ -36,7 +36,7 @@ test("the data root is never consulted — scripts never resolve into it", () =>
 });
 
 test("resolveRootScript assembles <codeRoot>/<name>.mjs", () => {
-  assert.equal(resolveRootScript("/checkout", "engine/doctor"), path.join("/checkout", "engine/doctor.mjs"));
+  assert.equal(resolveRootScript("/checkout", "engine/set-status"), path.join("/checkout", "engine/set-status.mjs"));
   assert.equal(resolveRootScript("/checkout", "agent/work"), path.join("/checkout", "agent/work.mjs"));
 });
 
@@ -48,7 +48,7 @@ test("blank CALLBACK_CODE_ROOT falls back like an unset var", () => {
 // ── rootScript(), the composition the routes call ────────────────────────────
 //
 // The helpers above kept passing while rootScript() joined their absolute result
-// onto the checkout again (`<checkout>/<checkout>/doctor.mjs`), so it is tested
+// onto the checkout again (`<checkout>/<checkout>/set-status.mjs`), so it is tested
 // here as a route runs it: real process.cwd() and process.env. It lives in
 // callback.ts, reached through the shared @/ alias hook.
 const skipTs = !process.features?.typescript && "this Node cannot import callback.ts (no type stripping)";
@@ -64,11 +64,11 @@ function tmpdir(prefix) {
 function fakeCheckout() {
   const root = tmpdir("code-root-checkout-");
   for (const dir of ["web", "engine"]) fs.mkdirSync(path.join(root, dir));
-  fs.writeFileSync(path.join(root, "engine/doctor.mjs"), "");
+  fs.writeFileSync(path.join(root, "engine/set-status.mjs"), "");
   return root;
 }
 
-/** rootScript("engine/doctor") as a route calls it: from `cwd`, with only `env` set. */
+/** rootScript("engine/set-status") as a route calls it: from `cwd`, with only `env` set. */
 function rootScriptFrom(cwd, env) {
   const keys = ["CALLBACK_CODE_ROOT", "CALLBACK_ROOT", "CALLBACK_DATA_DIR"];
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
@@ -77,7 +77,7 @@ function rootScriptFrom(cwd, env) {
   for (const k of keys) delete process.env[k];
   Object.assign(process.env, env);
   try {
-    return rootScript("engine/doctor");
+    return rootScript("engine/set-status");
   } finally {
     process.chdir(priorCwd);
     for (const k of keys) {
@@ -90,19 +90,19 @@ function rootScriptFrom(cwd, env) {
 test("rootScript: by default the checkout web/ lives in, even with CALLBACK_ROOT on a data-only dir", { skip: skipTs }, () => {
   const checkout = fakeCheckout();
   const dataOnly = tmpdir("code-root-data-");
-  assert.equal(rootScriptFrom(path.join(checkout, "web"), { CALLBACK_ROOT: dataOnly }), path.join(checkout, "engine/doctor.mjs"));
+  assert.equal(rootScriptFrom(path.join(checkout, "web"), { CALLBACK_ROOT: dataOnly }), path.join(checkout, "engine/set-status.mjs"));
 });
 
 test("rootScript: the absolute script path is returned once, not joined onto the checkout again", { skip: skipTs }, () => {
   const checkout = fakeCheckout();
   const script = rootScriptFrom(path.join(checkout, "web"), {});
   assert.ok(path.isAbsolute(script), script);
-  // The check the doctor route makes before it spawns anything.
+  // The check a route makes before it spawns anything.
   assert.ok(fs.existsSync(script), `expected an existing script, got ${script}`);
 });
 
 test("rootScript: CALLBACK_CODE_ROOT overrides the checkout", { skip: skipTs }, () => {
   const checkout = fakeCheckout();
   const engine = fakeCheckout();
-  assert.equal(rootScriptFrom(path.join(checkout, "web"), { CALLBACK_CODE_ROOT: engine }), path.join(engine, "engine/doctor.mjs"));
+  assert.equal(rootScriptFrom(path.join(checkout, "web"), { CALLBACK_CODE_ROOT: engine }), path.join(engine, "engine/set-status.mjs"));
 });

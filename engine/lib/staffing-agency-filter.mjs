@@ -24,9 +24,6 @@
 //   - `hosts` matches the URL's hostname or any subdomain of it
 //   - a block that lists neither is a config error, so a typo cannot leave the
 //     filter switched on and doing nothing
-//
-// One parser serves scan.mjs and validate-portals.mjs, so a block one accepts
-// the other cannot reject (the employment_type_filter arrangement).
 
 export const AGENCY_MODES = Object.freeze(['flag', 'skip']);
 export const DEFAULT_AGENCY_MODE = 'flag';

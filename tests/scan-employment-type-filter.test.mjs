@@ -8,8 +8,7 @@
 // parser (one full-time, one contract, one part-time and one untyped posting),
 // and checks what reached pipeline.md, the summary counter, the
 // scan-history.tsv employment_type column, and that a typo in `allow` stops the
-// scan before it reads anything. validate-portals.mjs must refuse the same
-// shapes, since it calls the same parser.
+// scan before it reads anything.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, mkdirSync } from 'fs';
@@ -20,7 +19,6 @@ import { fileURLToPath, pathToFileURL } from 'url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { buildEmploymentTypeFilter } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
-const { validatePortalsConfig } = await import(pathToFileURL(join(ROOT, 'engine/validate-portals.mjs')).href);
 const { parseScanHistoryLine } = await import(pathToFileURL(join(ROOT, 'engine/lib/scan-history-columns.mjs')).href);
 
 // ── buildEmploymentTypeFilter ───────────────────────────────────────
@@ -56,17 +54,8 @@ test('a raw label from a local parser is normalized before the check', () => {
 test('a malformed block throws instead of filtering wrongly', () => {
   assert.throws(() => buildEmploymentTypeFilter({ allow: ['contractor'] }), /did you mean "contract"/);
   assert.throws(() => buildEmploymentTypeFilter({ allow: [] }), /non-empty list/);
-});
-
-test('validate-portals reports the same shapes scan.mjs refuses, and accepts a valid block', async () => {
-  const errorsFor = async (block) => (await validatePortalsConfig({ employment_type_filter: block }))
-    .errors.filter(e => e.path === 'employment_type_filter').map(e => e.message);
-  assert.deepEqual(await errorsFor({ allow: ['contract', 'part_time'], include_unknown: false }), []);
-  for (const bad of [{ allow: ['contractor'] }, { allow: [] }, { allow: ['contract'], include_unknown: 'no' }, ['contract']]) {
-    const errors = await errorsFor(bad);
-    assert.equal(errors.length, 1, JSON.stringify(bad));
-    assert.throws(() => buildEmploymentTypeFilter(bad), (err) => err.message === errors[0], JSON.stringify(bad));
-  }
+  assert.throws(() => buildEmploymentTypeFilter({ allow: ['contract'], include_unknown: 'no' }));
+  assert.throws(() => buildEmploymentTypeFilter(['contract']));
 });
 
 // ── End to end ──────────────────────────────────────────────────────

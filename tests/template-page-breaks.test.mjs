@@ -29,7 +29,7 @@
 import { readFileSync, existsSync } from 'fs';
 import { relative, join, dirname } from 'path';
 import { pass, fail, ROOT } from './helpers.mjs';
-import { listTemplates, DEFAULT_TEMPLATES_DIR } from '../engine/cv-templates.mjs';
+import { SHIPPED_DESIGNS } from './helpers/shipped-designs.mjs';
 
 console.log('\nCV template page-break control — no orphaned project tech line');
 
@@ -97,16 +97,14 @@ function emitsProjectTech(t) {
   return /project-tech/.test(readFileSync(partial, 'utf-8'));
 }
 
-const discovered = listTemplates({ dir: DEFAULT_TEMPLATES_DIR });
-
-if (discovered.length === 0) {
-  fail('no HTML CV templates discovered — listTemplates() returned nothing');
+if (SHIPPED_DESIGNS.length === 0) {
+  fail('no HTML CV templates discovered');
 } else {
-  pass(`discovered ${discovered.length} HTML CV templates to check`);
+  pass(`discovered ${SHIPPED_DESIGNS.length} HTML CV templates to check`);
 }
 
 const templates = [];
-for (const t of discovered) {
+for (const t of SHIPPED_DESIGNS) {
   if (emitsProjectTech(t)) {
     templates.push(t);
     continue;

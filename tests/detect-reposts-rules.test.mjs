@@ -1,15 +1,12 @@
 // The rules of detect-reposts.mjs: the same job put up again is a repost; the same job in
 // two cities, on two sites or twice on one day is not.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import { detectReposts, loadAggregatorCompanies, sourceHost, titleIdentityKey } from '../engine/detect-reposts.mjs';
+import { detectReposts, sourceHost, titleIdentityKey } from '../engine/detect-reposts.mjs';
 import { parseDate } from '../engine/lib/parse-date.mjs';
 
 const seen = (url, dateStr, title, company = 'Acme') => ({ url: `https://${url}`, date: parseDate(dateStr), dateStr, title, company, status: 'added', portal: 'x', location: '' });
-const count = (rows, ...rest) => detectReposts(rows, 90, ...rest).length;
+const count = (rows) => detectReposts(rows, 90).length;
 const again = [seen('jobs.example.com/1', '2026-01-08', 'Data Engineer', 'Acme Inc.'), seen('jobs.example.com/2', '2026-02-11', 'Data Engineer', 'ACME, INC')];
 
 test('the same job under a new link is a repost, with its real dates', () => {
@@ -42,18 +39,4 @@ test('a title is the same without its marks, its order and its accents, and not 
   for (const [a, b] of [['Senior Backend Engineer', 'Backend Engineer, Senior'], ['Ingénieur Données', 'Ingenieur Donnees']]) assert.equal(titleIdentityKey(a), titleIdentityKey(b));
   for (const [a, b] of [['Engineer - UK', 'Engineer - US'], ['Manager', 'Senior Manager'], ['シニアエンジニア', 'データアナリスト']]) assert.notEqual(titleIdentityKey(a), titleIdentityKey(b));
   assert.equal(titleIdentityKey('—'), '—');
-});
-
-test('a company marked as a job board is left out, and only a real mark counts', () => {
-  assert.equal(count(again, undefined, new Set(['acme'])), 0);
-  for (const other of [new Set(['someoneelse']), new Set(), null]) assert.equal(count(again, undefined, other), 1);
-  const dir = mkdtempSync(join(tmpdir(), 'reposts-'));
-  const read = (text) => { writeFileSync(join(dir, 'portals.yml'), text); return [...loadAggregatorCompanies(join(dir, 'portals.yml')).keys()]; };
-  try {
-    assert.equal(read('tracked_companies:\n  - name: Plain Co\n  - name: Board Two Inc.\n    aggregator: true\n  - name: Stringy\n    aggregator: "true"\n  - name: Not One\n    aggregator: false\njob_boards:\n  - name: Third Board\n    aggregator: true\n').length, 2);
-    assert.deepEqual(read('tracked_companies: [unclosed\n'), []);
-    assert.equal(loadAggregatorCompanies(join(dir, 'missing.yml')).size, 0);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });

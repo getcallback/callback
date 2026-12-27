@@ -7,7 +7,6 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as yaml from 'js-yaml';
 import { buildLocationFilter } from '../engine/scan.mjs';
-import { validatePortalsConfig } from '../engine/validate-portals.mjs';
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const POLICY = { onsite_locations: ['Barcelona'], remote_countries: ['Spain'], remote_regions: ['Europe', 'European Union', 'EU', 'EMEA', 'Worldwide', 'Anywhere'] };
 const CONFIG = { title_filter: { positive: ['Sales Engineer'] }, location_filter: { allow: ['Barcelona', 'Remote', 'Europe', 'Spain'], always_allow: ['Barcelona'], workplace_policy: POLICY }, tracked_companies: [{ name: 'Policy Fixture', careers_url: 'https://boards.example.com/workplace', parser: { command: 'node', script: 'tests/fixtures/workplace-policy-board.mjs' } }] };
@@ -22,16 +21,12 @@ test('the location filter rejects a remote Australia and narrower JD eligibility
   assert.equal(filter(job.location, job.url, job.title, job), false);
   assert.equal(filter('Barcelona', '', 'Sales Engineer'), true);
 });
-test('portals validator accepts a complete policy and reports malformed user config', async () => {
-  const valid = await validatePortalsConfig(CONFIG);
-  assert.deepEqual(valid.errors, []);
+test('the location filter refuses a malformed policy', () => {
   for (const workplace_policy of [[], { onsite_locations: ['Barcelona'] }, { onsite_locations: ['Barcelona'], remote_countries: ['Neverland'] }]) {
-    const result = await validatePortalsConfig({ location_filter: { workplace_policy } });
-    assert.ok(result.errors.some(error => error.path === 'location_filter.workplace_policy'));
+    assert.throws(() => buildLocationFilter({ workplace_policy }), /workplace_policy/);
   }
   for (const key of ['onsite_locations', 'onsite_countries', 'remote_countries', 'remote_regions']) {
-    const result = await validatePortalsConfig({ ...CONFIG, location_filter: { workplace_policy: { ...POLICY, [key]: 'Spain' } } });
-    assert.ok(result.errors.some(error => error.path === 'location_filter.workplace_policy' && error.message.includes(`${key} must be a list`)), key);
+    assert.throws(() => buildLocationFilter({ workplace_policy: { ...POLICY, [key]: 'Spain' } }), new RegExp(`${key} must be a list`));
   }
 });
 test('policy-only detail checks keep legacy location matching unchanged', () => {

@@ -5,9 +5,8 @@
 // Such a row must never be read as report <#>: report numbers and tracker
 // numbers are different counters, so in the fixture report 2 belongs to tracker
 // row #1 while tracker row #2 has no report and an attached CV. Readers:
-//   - find.mjs: parsePdfIndex(), findMatches() (lists the attached CV)
 //   - merge-tracker.mjs, sync-pdf-flags.mjs: livePdfIndex(parsePdfIndex());
-//     sync-pdf-flags.mjs also runs end to end below, sync and --prune
+//     sync-pdf-flags.mjs also runs end to end below
 //   - outcome.mjs: parsePdfIndex() by report number, then the pdf column by path
 //   - generate-pdf.mjs, merge-tracker.mjs re-key: applyManifestRow()
 // The web readers are covered in web/tests/lib/pdf-index-tracker-key.test.mjs.
@@ -21,7 +20,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { findMatches, livePdfIndex, parsePdfIndex, parseTrackerRows } from '../engine/find.mjs';
+import { livePdfIndex, parsePdfIndex } from '../engine/find.mjs';
 import { applyManifestRow } from '../engine/generate-pdf.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -77,9 +76,6 @@ for (const [order, index] of Object.entries(INDEXES)) {
     const map = parsePdfIndex(index);
     assert.equal(map.get('2'), GENERATED);
     assert.equal(map.get('tracker:2'), ATTACHED);
-    const rows = parseTrackerRows(TRACKER);
-    assert.equal(findMatches(rows, 'Northwind', map)[0].pdfPath, GENERATED);
-    assert.equal(findMatches(rows, 'Larkspur', map)[0].pdfPath, ATTACHED);
   });
 
   test(`livePdfIndex keeps a tracker:<#> row whose file exists, under its own key (${order})`, () => {
@@ -103,24 +99,6 @@ for (const [order, index] of Object.entries(INDEXES)) {
       assert.match(lines.find((line) => line.includes('Northwind')), /\|\s*✅\s*\|\s*\[2\]/);
       // Tracker row #2 has no report, so this report-keyed sync leaves its flag alone.
       assert.match(lines.find((line) => line.includes('Larkspur')), /\|\s*❌\s*\|\s*—/);
-    } finally {
-      cleanup();
-    }
-  });
-
-  test(`sync-pdf-flags.mjs --prune treats a tracker:<#> row like any other (${order})`, () => {
-    const { root, cleanup } = workspace(index);
-    try {
-      const kept = runSync(root, ['--prune', '--json']);
-      assert.equal(kept.status, 0, kept.stderr);
-      assert.equal(JSON.parse(kept.stdout).pruned, 0);
-      rmSync(join(root, ATTACHED));
-      const gone = runSync(root, ['--prune', '--write', '--json']);
-      assert.equal(gone.status, 0, gone.stderr);
-      assert.equal(JSON.parse(gone.stdout).pruned, 1);
-      const after = readFileSync(join(root, 'data', 'pdf-index.tsv'), 'utf-8');
-      assert.ok(after.includes(REPORT_ROW));
-      assert.ok(!after.includes('tracker:2'));
     } finally {
       cleanup();
     }

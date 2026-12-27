@@ -9,8 +9,7 @@
 // those titles on an HTTP error; jd mode now does the same and fails
 // with `bot_challenge`.
 //
-// The CLI runs against a fake `playwright` (a module hook, as in
-// tests/fixtures/playwright-stub.mjs) whose page answers with the status and
+// The CLI runs against a fake `playwright` (a module hook) whose page answers with the status and
 // DOM each case sets, so no case opens a browser or the network.
 import { pass, fail, rmSync, ROOT, NODE } from './helpers.mjs';
 import { mkdtempSync, writeFileSync } from 'node:fs';

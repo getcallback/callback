@@ -6,9 +6,6 @@
  * for active applications, extracts contacts, and flags overdue entries.
  *
  * Run: node engine/followup-cadence.mjs             (JSON to stdout)
- *      node engine/followup-cadence.mjs --summary   (human-readable dashboard)
- *      node engine/followup-cadence.mjs --overdue-only
- *      node engine/followup-cadence.mjs --applied-days 10
  */
 
 import { readFileSync, existsSync } from 'fs';
@@ -19,7 +16,7 @@ import { loadCanonicalStates, foldStatusInput, stripStatusDecoration } from './t
 import { resolveColumns, parseTrackerRow, firstLinkTarget } from './tracker-parse.mjs';
 import { getCallbackRoot, getProfilePath, resolveTrackerPath } from './path-resolver.mjs';
 import { localToday } from './lib/local-today.mjs';
-import { flagValue, validateFlags } from './lib/cli-flags.mjs';
+import { validateFlags } from './lib/cli-flags.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { parseStatusLog, foldObservations } from './funnel-velocity.mjs';
 
@@ -33,26 +30,6 @@ const FOLLOWUPS_FILE = process.env.CALLBACK_FOLLOWUPS || join(CALLBACK, 'data/fo
 const STATUS_LOG_FILE = join(dirname(APPS_FILE), 'status-log.tsv');
 const PROFILE_FILE = getProfilePath();
 
-
-// --- CLI args ---
-const args = process.argv.slice(2);
-const summaryMode = args.includes('--summary');
-const overdueOnly = args.includes('--overdue-only');
-// flagValue (not indexOf) so `--applied-days=10` is honored too — indexOf()
-// cannot see the `=` form and used to silently discard it, falling back to the
-// default cadence for a value the caller did supply (defect class).
-const appliedDaysRaw = flagValue(args, '--applied-days');
-
-// Whole-string match, not a bare parseInt: parseInt('1.5', 10) is 1 and
-// parseInt('10days', 10) is 10 — both truncate a bad value into a plausible
-// one instead of rejecting it, which is the exact silent-wrong-answer shape
-// this file is being fixed to close. Exported so a value's actual numeric
-// effect can be asserted directly, rather than only "the CLI did not error".
-const APPLIED_DAYS_RE = /^\d+$/;
-export function parseAppliedDaysOverride(raw) {
-  return raw !== undefined && APPLIED_DAYS_RE.test(raw) ? positiveInteger(raw) : null;
-}
-const appliedDaysOverride = parseAppliedDaysOverride(appliedDaysRaw);
 
 // --- Cadence config ---
 export const DEFAULT_CADENCE = {
@@ -115,11 +92,8 @@ export function loadFollowupsEnabled(profilePath = PROFILE_FILE) {
   }
 }
 
-export function resolveCadenceConfig({ profilePath = PROFILE_FILE, appliedDays = appliedDaysOverride } = {}) {
-  const cadence = { ...DEFAULT_CADENCE, ...loadProfileCadence(profilePath) };
-  const cliApplied = positiveInteger(appliedDays);
-  if (cliApplied !== null) cadence.applied_first = cliApplied;
-  return cadence;
+export function resolveCadenceConfig({ profilePath = PROFILE_FILE } = {}) {
+  return { ...DEFAULT_CADENCE, ...loadProfileCadence(profilePath) };
 }
 
 const CADENCE = resolveCadenceConfig();
@@ -686,7 +660,7 @@ export function addDays(date, days) {
 }
 
 // --- Parse applications.md ---
-// Content-based core so any consumer (stats.mjs, tests) can classify rows
+// Content-based core so any consumer can classify rows
 // from in-memory strings without touching disk. The disk-backed wrapper
 // below is what the CLI path uses.
 function parseTrackerContent(content) {
@@ -1034,14 +1008,6 @@ function detectChannel(span, hasEmail = false) {
   return null;
 }
 
-// Display label for a contact: the email when there is one, otherwise the name.
-// The summary table reads this instead of `.email` directly, so a name-only
-// contact shows the person rather than a literal "null".
-export function contactLabel(contact) {
-  if (!contact) return '-';
-  return contact.email || contact.name || '-';
-}
-
 // --- Resolve report path ---
 export function resolveReportPath(reportField, appsFile = APPS_FILE, repoRoot = CALLBACK) {
   const target = firstLinkTarget(reportField);
@@ -1128,7 +1094,7 @@ export function computeNextFollowupDate(status, appDate, lastFollowupDate, follo
 }
 
 // --- Main analysis ---
-// Content-based core so consumers outside this CLI (stats.mjs, tests) can
+// Content-based core so consumers outside this CLI (tests) can
 // reuse the exact same cadence/urgency math — including the 'cold'
 // classification — without duplicating it or touching disk. `followupsContent`
 // missing/empty (the common case when data/follow-ups.md does not exist yet)
@@ -1302,10 +1268,6 @@ export function analyzeFromContent(trackerContent, followupsContent = '', { enab
   const retiredCount = entries.filter(e => e.urgency === 'retired').length;
   const active = entries.filter(e => e.urgency !== 'retired');
 
-  const filtered = overdueOnly
-    ? active.filter(e => e.urgency === 'overdue' || e.urgency === 'urgent')
-    : active;
-
   return {
     metadata: {
       analysisDate: now.toISOString().split('T')[0],
@@ -1317,7 +1279,7 @@ export function analyzeFromContent(trackerContent, followupsContent = '', { enab
       waiting: active.filter(e => e.urgency === 'waiting').length,
       retired: retiredCount,
     },
-    entries: filtered,
+    entries: active,
     cadenceConfig: CADENCE,
     // The EFFECTIVE cadence above is defaults+profile overrides. Consumers that
     // need to show what a value would be WITHOUT the user's override (the web
@@ -1338,71 +1300,16 @@ function analyze() {
   return analyzeFromContent(trackerContent, followupsContent, { enabled: loadFollowupsEnabled(), statusLogContent });
 }
 
-// --- Summary mode ---
-function printSummary(result) {
-  if (result.followupsEnabled === false) {
-    console.log('\nFollow-ups are turned off (follow_ups.enabled: false in config/profile.yml).\n');
-    return;
-  }
-  if (result.error) {
-    console.log(`\n${result.error}\n`);
-    return;
-  }
-
-  const { metadata, entries } = result;
-
-  console.log(`\n${'='.repeat(70)}`);
-  console.log(`  Follow-up Cadence Dashboard — ${metadata.analysisDate}`);
-  console.log(`  ${metadata.totalTracked} total applications, ${metadata.actionable} actionable`);
-  console.log(`${'='.repeat(70)}\n`);
-
-  if (entries.length === 0) {
-    console.log('  No active applications to track. Apply to some roles first.\n');
-    return;
-  }
-
-  // Status summary
-  const urgencyIcon = { urgent: 'URGENT', overdue: 'OVERDUE', waiting: 'waiting', cold: 'COLD' };
-  console.log(`  ${metadata.urgent} urgent | ${metadata.overdue} overdue | ${metadata.waiting} waiting | ${metadata.cold} cold\n`);
-
-  // Table header
-  console.log('  ' + '#'.padEnd(5) + 'Company'.padEnd(16) + 'Status'.padEnd(12) + 'Days'.padEnd(6) + 'F/U'.padEnd(5) + 'Next'.padEnd(13) + 'Urgency'.padEnd(10) + 'Contact');
-  console.log('  ' + '-'.repeat(80));
-
-  for (const e of entries) {
-    const urgLabel = urgencyIcon[e.urgency] || e.urgency;
-    const nextStr = e.nextFollowupDate || '-';
-    const contactStr = e.contacts.length > 0 ? contactLabel(e.contacts[0]) : '-';
-    console.log(
-      '  ' +
-      String(e.num).padEnd(5) +
-      e.company.substring(0, 15).padEnd(16) +
-      e.status.padEnd(12) +
-      String(e.daysSinceApplication).padEnd(6) +
-      String(e.followupCount).padEnd(5) +
-      nextStr.padEnd(13) +
-      urgLabel.padEnd(10) +
-      contactStr
-    );
-  }
-
-  console.log('');
-}
-
 // ── CLI flags + help ────────────────────────────────────────────────
 
 // --json is the DEFAULT output form, not a mode switch: it names what the
 // script already does with no flag at all. It is listed here because callers
 // pass it explicitly, and validateFlags() rejects any flag not on this list.
-const KNOWN_FLAGS = ['--summary', '--json', '--overdue-only', '--applied-days', '--help', '-h'];
-const VALUE_FLAGS = ['--applied-days'];
+const KNOWN_FLAGS = ['--json', '--help', '-h'];
 
 const USAGE = `Usage:
   node engine/followup-cadence.mjs                    # full JSON analysis to stdout
   node engine/followup-cadence.mjs --json             # same as above, JSON is the default
-  node engine/followup-cadence.mjs --summary          # human-readable dashboard (wins over --json)
-  node engine/followup-cadence.mjs --overdue-only     # only show overdue/urgent entries
-  node engine/followup-cadence.mjs --applied-days 10  # override applied_first cadence (days)
   node engine/followup-cadence.mjs --help|-h          # print this usage block and exit`;
 
 // --- Run (CLI only; guarded so the module is safely importable for tests) ---
@@ -1411,27 +1318,10 @@ if (isMainModule(import.meta.url)) {
   // module-level singleton built at import time, and test-all.mjs section 12
   // dynamic-imports this module in-process to read it — validating the host
   // process's own argv there would false-positive on the test runner's flags.
-  validateFlags(args, KNOWN_FLAGS, USAGE, { valueFlags: VALUE_FLAGS, requireOperand: true });
-
-  // positiveInteger() (used to build CADENCE above) treats a NaN/negative value
-  // as "absent" and silently keeps the default — exactly the wrong-answer-at-
-  // exit-0 shape this fix exists to close. A value that was actually SUPPLIED
-  // must fail loudly instead of being swallowed the same way a bad flag NAME
-  // used to be.
-  if (appliedDaysRaw !== undefined && !(Number.isFinite(appliedDaysOverride) && appliedDaysOverride >= 0)) {
-    console.error(`Error: --applied-days requires a non-negative integer, got "${appliedDaysRaw}"`);
-    process.exit(1);
-  }
+  validateFlags(process.argv.slice(2), KNOWN_FLAGS, USAGE);
 
   const result = analyze();
-
-  // --summary wins when both are given: it is the flag that asks for something
-  // other than the default, so it is the one carrying an intention.
-  if (summaryMode) {
-    printSummary(result);
-  } else {
-    console.log(JSON.stringify(result, null, 2));
-  }
+  console.log(JSON.stringify(result, null, 2));
 
   // An empty tracker is a new user, not a failure. analyze-patterns.mjs and the
   // other tracker readers exit 0 here too; exiting 1 made the web dashboard read

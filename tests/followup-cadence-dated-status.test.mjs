@@ -1,10 +1,9 @@
 // tests/followup-cadence-dated-status.test.mjs — a status cell with a date in
-// it counts as its state in the follow-up cadence and the stats, however the
-// date is written.
+// it counts as its state in the follow-up cadence, however the date is written.
 //
 // followup-cadence's normalizeStatus() stripped a date only after a space, so
 // `Applied 2026-01-02` was read and `Applied (2026-01-02)` was not. That row
-// got no follow-ups, and stats.mjs counted it as "Unknown".
+// got no follow-ups.
 import { pass, fail, rmSync, ROOT } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -13,7 +12,6 @@ import { tmpdir } from 'node:os';
 import { loadCanonicalStates } from '../engine/tracker-utils.mjs';
 import { normalizeStatus, analyzeFromContent } from '../engine/followup-cadence.mjs';
 import { seedFollowup } from '../engine/followup-seed.mjs';
-import { computeTrackerStats } from '../engine/stats.mjs';
 
 const ok = async (name, fn) => { try { await fn(); pass(name); } catch (e) { fail(`${name} — ${e.message}`); } };
 const STATES = loadCanonicalStates(join(ROOT, 'templates', 'states.yml'));
@@ -62,14 +60,6 @@ await ok('a dated Applied row gets the same follow-up as a plain one', () => {
   const plain = schedule(entries.find(e => e.num === 1));
   assert.strictEqual(plain.status, 'applied');
   for (const entry of entries) assert.deepStrictEqual(schedule(entry), plain, `row #${entry.num}`);
-});
-
-await ok('stats count dated rows like plain ones', () => {
-  const plain = computeTrackerStats(tracker('Applied', 'Offer', 'Rejected', 'SKIP'));
-  const withDates = computeTrackerStats(tracker('Applied (2026-01-02)', 'Offer - 2026-01-20', 'Rejected: 2026-01-09', 'SKIP (2026-01-02)'));
-  assert.ok(!plain.byStatus.Unknown, 'the plain rows are all known');
-  assert.strictEqual(plain.activeApps, 2);
-  assert.deepStrictEqual(withDates, plain);
 });
 
 await ok('seedFollowup accepts a dated Applied row', async () => {

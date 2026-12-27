@@ -158,8 +158,6 @@ test('resolvePipelinePath honours CALLBACK_PIPELINE, trimmed, else data/pipeline
 // Readers that moved onto the module keep no checkbox regex and no path of
 // their own. Writers join this list as they move.
 const READERS = [
-  'engine/coverage-check.mjs',
-  'engine/doctor.mjs',
   'engine/learn.mjs',
   'engine/lib/linkedin-mail-drop.mjs',
   'engine/scan.mjs',

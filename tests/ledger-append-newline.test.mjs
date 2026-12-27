@@ -1,8 +1,8 @@
 // tests/ledger-append-newline.test.mjs — an append-only ledger whose last row has
 // no trailing newline must not swallow the next row.
 //
-// scan-history.tsv, scan-runs.tsv, portal-health.tsv, status-log.tsv and
-// coverage-misses.tsv are appended to with a bare appendFileSync. A file saved
+// scan-history.tsv, scan-runs.tsv, portal-health.tsv and status-log.tsv are
+// appended to with a bare appendFileSync. A file saved
 // by an editor that drops the final newline then took the new row on the same
 // line: the old row's last cell grew by the new row's first cell, and the new
 // row never existed. Every reader skips a malformed line quietly, so the loss
@@ -206,18 +206,6 @@ try {
     assert.equal(runRows.length, 2);
     assert.ok(runRows[1].startsWith('2026-07-02T00:00:00Z\tcompleted'));
     assert.deepEqual(lines(readFileSync(health, 'utf-8')).slice(1), ['2026-07-01\tAcme\treachable', '2026-07-02\tBeta\treachable']);
-  });
-
-  ok('coverage-misses: appendMiss starts the new row on its own line', () => {
-    const f = join(dataDir, 'coverage-misses.tsv');
-    writeFileSync(f, 'date\turl\tcompany\ttitle\tgap\tfix\tnote\n'
-      + '2026-07-01\thttps://a.example/jobs/1\tAcme\tEngineer\tfilter\t-\tn');
-    node(`import { appendMiss } from '${href('engine/coverage-check.mjs')}';
-      appendMiss(${JSON.stringify(f)}, { url: 'https://b.example/jobs/2', company: 'Beta', title: 'Dev' }, { gap: 'filter', fix: '-' }, 'n', '2026-10-10');`);
-    const rows = lines(readFileSync(f, 'utf-8')).slice(1).map(l => l.split('\t'));
-    assert.equal(rows.length, 2, 'two data rows, not one fused row');
-    assert.equal(rows[0][2], 'Acme');
-    assert.deepEqual(rows[1].slice(0, 3), ['2026-10-10', 'https://b.example/jobs/2', 'Beta']);
   });
 } finally {
   rmSync(root, { recursive: true, force: true });

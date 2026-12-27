@@ -1,7 +1,8 @@
 // tests/theme-style.test.mjs — unit coverage for the dynamic PDF theming helper: token parsing, style-block building/sanitizing, HTML injection, and a
 // guard that the shipped templates actually read the variables with defaults.
 import { pass, fail, ROOT } from './helpers.mjs';
-import { join, relative, isAbsolute } from 'path';
+import { SHIPPED_DESIGNS } from './helpers/shipped-designs.mjs';
+import { join, relative } from 'path';
 import { pathToFileURL } from 'url';
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
@@ -194,8 +195,6 @@ try {
   // declaration) must not drift between two tokens making the same promise about
   // different entries.
   {
-    const { listTemplates, DEFAULT_TEMPLATES_DIR } = await import(pathToFileURL(join(ROOT, 'engine/cv-templates.mjs')).href);
-
     // Innermost `selector { body }` rules of every <style> block, with
     // comments stripped (they hold braces and token names) and {{PLACEHOLDER}}s
     // neutralized as template-page-breaks.test.mjs does, since a placeholder's
@@ -239,7 +238,7 @@ try {
     const resolveTemplateContract = (tpl, targetTok) => {
       if (tpl in targetTok.expected) return targetTok.expected[tpl];
       try {
-        const filePath = isAbsolute(tpl) ? tpl : join(ROOT, tpl);
+        const filePath = join(ROOT, tpl);
         const rules = cssRules(readFileSync(filePath, 'utf-8'));
         const tokenDecls = rules.flatMap((r) => declValues(r.body, targetTok.cssVar).map((v) => `${r.selector} => ${v}`));
         const rootMatch = tokenDecls.find((d) => d.startsWith(':root => '));
@@ -270,7 +269,7 @@ try {
 
     const checkTemplateContract = (tpl, contract, targetTok) => {
       const [value, declaresRoot] = contract;
-      const filePath = isAbsolute(tpl) ? tpl : join(ROOT, tpl);
+      const filePath = join(ROOT, tpl);
       const rules = cssRules(readFileSync(filePath, 'utf-8'));
       const owned = rules.filter((r) => targets(r.selector, targetTok.cls));
       const want = `var(${targetTok.cssVar}, ${value})`;
@@ -302,9 +301,7 @@ try {
 
       // A new shipped template must declare its default here, or the opt-in would ship
       // dead in it (template-page-breaks.test.mjs discovers templates the same way).
-      // User-authored template variants (DATA_CONTRACT.md) are supported when they
-      // declare their token default on :root or in .job / .project rules.
-      const discovered = listTemplates({ dir: DEFAULT_TEMPLATES_DIR })
+      const discovered = SHIPPED_DESIGNS
         .map((t) => relative(ROOT, t.path).replace(/\\/g, '/'));
       const contracts = new Map(Object.entries(tok.expected));
       for (const t of discovered) contracts.set(t, resolveTemplateContract(t, tok));
@@ -315,34 +312,6 @@ try {
       for (const [tpl, contract] of contracts.entries()) {
         if (!contract) continue;
         checkTemplateContract(tpl, contract, tok);
-      }
-    }
-
-    // Regression: a user-authored named template variant documented in
-    // docs/DATA_CONTRACT.md must not fail the theme-style test suite when it declares
-    // token defaults.
-    {
-      const fixtureDir = mkdtempSync(join(tmpdir(), 'callback-variant-'));
-      const sampleVariantPath = join(fixtureDir, 'cv-template.test-user-variant.html');
-      try {
-        const baseContent = readFileSync(join(ROOT, 'templates/cv-template.html'), 'utf-8');
-        writeFileSync(sampleVariantPath, baseContent, 'utf-8');
-        const discovered = listTemplates({ dir: fixtureDir });
-        if (discovered.some((t) => t.path === sampleVariantPath)) {
-          for (const tok of TOKENS) {
-            const contract = resolveTemplateContract(sampleVariantPath, tok);
-            if (contract) {
-              checkTemplateContract(sampleVariantPath, contract, tok);
-            } else {
-              fail(`user-authored template variant: no declared ${tok.key} default resolved`);
-            }
-          }
-          pass('user-authored template variant recognized and tested without hardcoded entry');
-        } else {
-          fail('user-authored template variant was not discovered');
-        }
-      } finally {
-        rmSync(fixtureDir, { recursive: true, force: true });
       }
     }
   }

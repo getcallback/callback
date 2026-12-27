@@ -37,15 +37,14 @@ export function callbackRoot(): string {
 
 /**
  * Absolute path to a script of the engine or the agent, by its path from the top
- * folder without `.mjs` (`engine/doctor`, `agent/work`). The `.mjs` is added here
+ * folder without `.mjs` (`engine/set-status`, `agent/work`). The `.mjs` is added here
  * so the literal never appears as a direct `execFile`/`spawn` argument — Next's
  * bundler statically traces such literals as module imports and fails the
  * production build otherwise.
  *
  * Scripts live in the checkout — never in the data root. Under the split layout
  * (CALLBACK_ROOT pointing at a data-only directory) the data root has no `.mjs`
- * files, so resolving here made every script-driven endpoint (Explore discovery,
- * doctor, portals verify, followups, run) report the checkout as missing.
+ * files, so resolving here made every script-driven endpoint report the checkout as missing.
  * CALLBACK_CODE_ROOT selects the checkout explicitly.
  */
 export function rootScript(nameNoExt: string): string {

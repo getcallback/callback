@@ -7,17 +7,13 @@
 // so. These tests pin the contract from both ends:
 //
 //   1. READERS AGREE. For every fixture, the stories parseStories() accepts
-//      are exactly the blocks isValidStory() marks valid, which are exactly
-//      the `kind: 'story'` entries parseStoryBlocks() marks valid. Compared as
+//      are exactly the blocks isValidStory() marks valid. Compared as
 //      ordered lists of (title, line), not sets, so a duplicate title or a
 //      reordering cannot hide a mismatch.
 //   2. THE TEMPLATE IS THE CONTRACT. The format shown in
-//      templates/story-bank.template.md parses as exactly one valid story in
-//      both readers, and the template itself contributes none.
-//   3. NOTHING IS SILENTLY LOST OR MISATTRIBUTED. Table rows are reported,
-//      and their figures stay with their own row.
-//   4. THE ENGLISH MODES TEACH THE CONTRACT. The localized mode sets are
-//      tracked separately; see the follow-up issue linked.
+//      templates/story-bank.template.md parses as exactly one valid story,
+//      and the template itself contributes none.
+//   3. NOTHING IS MISATTRIBUTED. Table rows stay out of the story above them.
 //
 // Run:  node --test tests/story-bank-contract.test.mjs
 
@@ -28,7 +24,6 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { splitStoryBlocks, isValidStory, parseStories, getField, STORY_FIELDS } from '../engine/lib/story-bank.mjs';
-import { parseStoryBlocks, classifyStoryBank, malformedEntries } from '../engine/story-provenance-check.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TEMPLATE = readFileSync(join(ROOT, 'templates', 'story-bank.template.md'), 'utf-8');
@@ -150,13 +145,8 @@ for (const [name, content] of Object.entries(FIXTURES)) {
     // The shared rule's verdict…
     const expected = splitStoryBlocks(content).blocks.filter(isValidStory).map(key);
 
-    // …must be exactly what negotiation-roi accepts…
+    // …must be exactly what the readers get.
     assert.deepEqual(parseStories(content).map(key), expected, 'parseStories ≠ isValidStory');
-
-    // …and exactly what the provenance checker marks valid. Its invalid
-    // entries and table rows are extra coverage, not extra stories.
-    const provenanceValid = parseStoryBlocks(content).filter((e) => e.kind === 'story' && e.valid);
-    assert.deepEqual(provenanceValid.map(key), expected, 'parseStoryBlocks valid ≠ isValidStory');
 
     // Every story parseStories returns satisfies the shared rule, by
     // construction, and has the Action the rule saw.
@@ -166,10 +156,6 @@ for (const [name, content] of Object.entries(FIXTURES)) {
 
 test('a field label counts only at the start of a line', () => {
   assert.equal(parseStories(QUOTED_ACTION).length, 0, 'a quoted **A (Action):** made the story valid');
-  assert.equal(
-    parseStoryBlocks(QUOTED_ACTION).filter((e) => e.kind === 'story' && e.valid).length, 0,
-    'the provenance checker counted the quoted Action',
-  );
 
   const action = (line) => getField(line, STORY_FIELDS.action);
   // Accepted: indentation, and ONE list or quote marker before the label.
@@ -203,12 +189,8 @@ test('expected verdicts for the edge fixtures', () => {
 
 test('a ``` line inside a ```` fence does not close it (CommonMark §4.5)', () => {
   const titles = (name) => parseStories(FIXTURES[name]).map((s) => s.title);
-  // The story after the fence must survive in both readers…
+  // The story after the fence must survive…
   assert.deepEqual(titles('4-backtick fence with an unbalanced ``` inside'), ['Plain title, no theme']);
-  assert.deepEqual(
-    parseStoryBlocks(FIXTURES['4-backtick fence with an unbalanced ``` inside']).filter((e) => e.valid).map((e) => e.title),
-    ['Plain title, no theme'],
-  );
   // …and a ### inside the fence must stay hidden.
   assert.deepEqual(titles('### inside a 4-backtick fence'), ['Plain title, no theme']);
   // A fence line with text after it is content, so the real closing fence
@@ -222,22 +204,17 @@ test('a ``` line inside a ```` fence does not close it (CommonMark §4.5)', () =
 
 // ── 2. The template is the contract ───────────────────────────────────
 
-test('the template contributes no stories and no table rows', () => {
-  const { blocks, tableRows } = splitStoryBlocks(TEMPLATE);
-  assert.equal(blocks.length, 0);
-  assert.equal(tableRows.length, 0);
+test('the template contributes no stories', () => {
+  assert.equal(splitStoryBlocks(TEMPLATE).blocks.length, 0);
 });
 
-test('the template example is exactly one valid story in both readers', () => {
+test('the template example is exactly one valid story', () => {
   const example = templateExample();
   const [story, ...rest] = parseStories(example);
   assert.equal(rest.length, 0);
   assert.ok(story, 'template example does not parse as a story');
 
-  const entries = parseStoryBlocks(example);
-  assert.equal(entries.length, 1);
-  assert.equal(entries[0].valid, true);
-  assert.equal(entries[0].provenance, null, 'the template must not teach a Provenance line');
+  assert.ok(!example.includes('Provenance'), 'the template must not teach a Provenance line');
 
   // Every field the readers know is demonstrated, so the template and the
   // label table cannot drift apart.
@@ -247,89 +224,21 @@ test('the template example is exactly one valid story in both readers', () => {
   }
 });
 
-// ── 3. Nothing silently lost or misattributed ─────────────────────────
+// ── 3. Nothing misattributed ──────────────────────────────────────────
 
-test('table rows are reported, and never absorbed into the block above', () => {
-  const content = FIXTURES['block then table'];
-  const { blocks, tableRows } = splitStoryBlocks(content);
+test('table rows are never absorbed into the block above', () => {
+  const { blocks } = splitStoryBlocks(FIXTURES['block then table']);
   assert.equal(blocks.length, 1);
   assert.ok(!blocks[0].body.includes('Migration buy-in'), 'table rows leaked into the preceding block');
-  assert.deepEqual(tableRows.map((r) => r.label), ['Eval harness rebuild', 'Migration buy-in']);
 });
 
-test("a table row's figure is attributed to that row, not the story above", () => {
-  const b = classifyStoryBank(FIXTURES['block then table'], '');
-  const all = Object.values(b).flat();
-  const hit = all.find((c) => c.claim === '200 employees');
-  assert.ok(hit, 'the table-row figure was not checked at all');
-  assert.match(hit.story, /^\(table row, line \d+\) Migration buy-in$/);
-});
-
-// Text after a heading or table inside a story. The
-// story ends there so a table's figures are not credited to it, but the lines
-// below are still in the file and still get checked, as on main.
-const HEADING_IN_STORY = `### [Ops] Story
-**A (Action):** a
-## Notes
-**R (Result):** Cut costs by 15%.`;
-const TABLE_IN_STORY = `### [Ops] Story
-**S (Situation):** s
-| x | y |
-|---|---|
-| 1 | 2 |
-**A (Action):** a
-**R (Result):** Cut costs by 15%.`;
-
-/** Every classified claim as `bucket: claim @ story`. */
-function claimsOf(md, cv = '') {
-  return Object.entries(classifyStoryBank(md, cv)).flatMap(([bucket, list]) => list.map((c) => `${bucket}: ${c.claim} @ ${c.story}`));
-}
-
-test('a figure after a heading inside a story is still checked', () => {
-  assert.deepEqual(claimsOf(HEADING_IN_STORY), ['derivedUnverified: 15% @ (after heading, line 4) in "Story"']);
-  const malformed = malformedEntries(parseStoryBlocks(HEADING_IN_STORY));
-  assert.deepEqual(malformed.map((m) => m.kind), ['trailing']);
-  assert.match(malformed[0].reason, /after a heading/);
-});
-
-test('a figure after a table inside a story is still checked, and the story says why it is invalid', () => {
-  assert.deepEqual(claimsOf(TABLE_IN_STORY), ['derivedUnverified: 15% @ (after table, line 6) in "Story"']);
-  const malformed = malformedEntries(parseStoryBlocks(TABLE_IN_STORY));
-  const story = malformed.find((m) => m.kind === 'story');
-  assert.match(story.reason, /comes after a table/, 'the story was reported as having no Action at all');
-});
-
-test("a story's user-cannot-confirm still covers figures cut off below a table or heading", () => {
-  // The decay this guards against: the denial sits on the story, the figure
-  // below the cut. Classified on its own, the figure would come back as
-  // derived-unverified and ask the user to confirm what they said they cannot.
-  const marked = (md) => md.replace('**A (Action):** a', '**A (Action):** a\n**Provenance:** user-cannot-confirm');
-  for (const md of [HEADING_IN_STORY, TABLE_IN_STORY]) {
-    const claims = claimsOf(marked(md));
-    assert.equal(claims.length, 1);
-    assert.match(claims[0], /^userCannotConfirm: 15% @ \(after /, `the denial decayed: ${claims[0]}`);
+test('text below a table or a heading in a story is tied to that story', () => {
+  for (const cut of ['## Notes', '| x | y |']) {
+    assert.deepEqual(splitStoryBlocks(`### One\n### Two\n${cut}\nbelow\nthe cut`).trailing, [{ story: 1, text: 'below\nthe cut' }], cut);
   }
-  // A marker below the cut covers the story's own figures too.
-  const below = '### [Ops] Story\n**A (Action):** grew revenue 30%\n## Notes\n**Provenance:** user-cannot-confirm';
-  assert.deepEqual(claimsOf(below), ['userCannotConfirm: 30% @ Story']);
 });
 
-test('table rows after a story inherit only its denial, never a confirmation', () => {
-  const after = (marker) => `### [Ops] Story\n**A (Action):** a\n**Provenance:** ${marker}\n\n${BLOCK_F_TABLE}\n`;
-  const rowClaim = (md) => claimsOf(md).find((c) => c.includes('200 employees'));
-  assert.match(rowClaim(after('user-cannot-confirm')), /^userCannotConfirm: /);
-  // source: cv.md would launder separate Block F rows into `existing`.
-  assert.match(rowClaim(after('source: cv.md')), /^derivedUnverified: /);
-});
-
-test('text before the first story belongs to no story and is not scanned', () => {
+test('text before the first story belongs to no story and is not returned', () => {
   const { trailing } = splitStoryBlocks('# Story Bank\n\nAim for 5-10 stories, 100% honest.\n\n' + LONG_LABELS);
   assert.deepEqual(trailing, []);
-});
-
-// ── 4. The English modes teach the contract ───────────────────────────
-
-test('the pay argument reads stories through the shared parser', () => {
-  assert.equal(parseStories(FIXTURES['table rows only']).length, 0);
-  assert.equal(parseStories(LONG_LABELS).length, 1);
 });

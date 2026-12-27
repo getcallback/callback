@@ -5,13 +5,8 @@
 //   - the setting is read and reduced the way posting languages are;
 //   - a language ranks by its place in the list, -1 when absent or unknown;
 //   - one provider's jobs are ordered preferred-language first, stably, so the
-//     dedup that keeps the first version keeps the preferred one;
-//   - validate-portals.mjs reports a malformed list.
-import { pass, fail, ROOT, NODE } from './helpers.mjs';
-import { mkdtempSync, writeFileSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { execFileSync } from 'child_process';
+//     dedup that keeps the first version keeps the preferred one.
+import { pass, fail } from './helpers.mjs';
 import {
   resolvePreferredLanguages,
   preferredLanguageRanker,
@@ -66,30 +61,3 @@ const separateUrls = [
 ];
 check('versions on separate URLs are ordered the same way',
   orderByPreferredLanguage(separateUrls, rank).map(j => j.language), ['en', 'de']);
-
-// ── validate-portals.mjs ────────────────────────────────────────────
-// Run as the CLI, the way a user meets it: the paths it reports for the key.
-function validatorPaths(yamlValue) {
-  const dir = mkdtempSync(join(tmpdir(), 'scan-preferred-languages-'));
-  try {
-    const portals = join(dir, 'portals.yml');
-    writeFileSync(portals, `preferred_languages: ${yamlValue}\ntracked_companies: []\n`);
-    let out;
-    try {
-      out = execFileSync(NODE, ['engine/validate-portals.mjs', '--file', portals], {
-        cwd: ROOT, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000,
-      });
-    } catch (err) {
-      out = `${err.stdout || ''}${err.stderr || ''}`;
-    }
-    // A path also appears inside its own message, so each one is listed once.
-    return [...new Set([...out.matchAll(/preferred_languages(\[\d+\])?/g)].map(m => m[0]))];
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-check('validate-portals: a list of codes or a single code is valid',
-  [validatorPaths('[en, fr]'), validatorPaths('en')], [[], []]);
-check('validate-portals: a mapping instead of a list is reported', validatorPaths('{ en: true }'), ['preferred_languages']);
-check('validate-portals: each empty or non-string entry is reported by index',
-  validatorPaths('[en, "", 3]'), ['preferred_languages[1]', 'preferred_languages[2]']);

@@ -183,14 +183,8 @@ if (existsSync(join(ROOT, 'web', 'src'))) {
   } catch (err) {
     fail(`could not list tracked web/src files: ${err.message}`);
   }
-  // Exemptions, explicit: the helper itself (it is the one reader of the
-  // variable), and cv-template.mjs, which must read the variable itself to hand
-  // cv-templates.mjs an absolute path (see its header). Nothing else is exempt.
-  const EXEMPT = new Set([
-    'web/src/lib/core/profile-path.mjs',
-    'web/src/lib/core/cv-template.mjs',
-  ]);
-  const scanned = tracked.filter((f) => !EXEMPT.has(f));
+  // The helper itself is the one reader of the variable. Nothing else is exempt.
+  const scanned = tracked.filter((f) => f !== 'web/src/lib/core/profile-path.mjs');
   if (scanned.length > 50) pass(`scanned ${scanned.length} tracked web/src files`);
   else fail(`only ${scanned.length} tracked web/src files scanned; an empty scan cannot pass`);
   const offenders = [];

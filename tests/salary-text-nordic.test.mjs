@@ -2,9 +2,8 @@
 // spellings.
 //
 // Norwegian postings write "kr 1.100.000 – 1.400.000", "NOK 2 000 000" or
-// "650 000,-". parseAmount returned null for all three, so salary-gap.mjs
-// showed a Norwegian report's advertised pay as "—" and the scanner's salary
-// filter could not read it.
+// "650 000,-". parseAmount returned null for all three, so the scanner's salary
+// filter could not read them.
 import { pass, fail } from './helpers.mjs';
 import { parseAmount } from '../engine/providers/_salary-text.mjs';
 

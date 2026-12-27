@@ -23,7 +23,7 @@ Node.js (`tests/helpers.mjs`).
   `ats-ssrf-hardening.test.mjs`.
   Underscore-prefixed files (e.g. `_html-entities.test.mjs`) test shared
   helper modules.
-- Other `*.test.mjs` files at this level (e.g. `stats.test.mjs`) cover the
+- Other `*.test.mjs` files at this level (e.g. `calibrate.test.mjs`) cover the
   scripts in `engine/`. Note: standalone `*.test.mjs` files in the repo root are
   not discovered and will not run — `tests/no-root-suites.test.mjs` fails the
   build if one shows up.

@@ -30,7 +30,7 @@
  * it into `**` before the bold test would invent emphasis that is not there.
  *
  * Imports only engine/lib/cv-section-aliases.mjs, a table with no imports of its
- * own, so doctor.mjs can use it without pulling in a check.
+ * own.
  */
 import { aliasSectionKey } from './cv-section-aliases.mjs';
 

@@ -1,4 +1,4 @@
-// tests/merge-tracker-legacy-row-layout.test.mjs: set-status, close-stale and
+// tests/merge-tracker-legacy-row-layout.test.mjs: set-status and
 // followup-cadence read indented and tab-separated tracker rows as live
 // applications, but merge-tracker only saw rows that start
 // with `|` and split on `|`. A re-evaluation of such a row was added as a

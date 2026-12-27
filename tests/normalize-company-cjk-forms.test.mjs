@@ -7,14 +7,12 @@
 // keys, and detect-reposts split one company's reposts into per-variant clusters.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ROOT } from './helpers.mjs';
 
-const { normalizeCompanyName, extractCjkLegalForms, hasConflictingCjkLegalForm } = await import(pathToFileURL(join(ROOT, 'engine/invite-match.mjs')).href);
-const { detectReposts, companyKey, loadAggregatorCompanies } = await import(pathToFileURL(join(ROOT, 'engine/detect-reposts.mjs')).href);
+const { normalizeCompanyName, extractCjkLegalForms } = await import(pathToFileURL(join(ROOT, 'engine/invite-match.mjs')).href);
+const { detectReposts, companyKey } = await import(pathToFileURL(join(ROOT, 'engine/detect-reposts.mjs')).href);
 
 test('Japanese legal forms strip as prefix, suffix, or both', () => {
   assert.equal(normalizeCompanyName('株式会社ABC'), 'abc');
@@ -66,10 +64,6 @@ test('conflicting explicit Japanese legal forms stay separate, and so do their r
   assert.equal(extractCjkLegalForms('ABC合同会社'), '合同会社');
   assert.equal(extractCjkLegalForms('ABC'), null);
 
-  assert.equal(hasConflictingCjkLegalForm('ABC株式会社', 'ABC合同会社'), true);
-  assert.equal(hasConflictingCjkLegalForm('ABC株式会社', 'ABC'), false);
-  assert.equal(hasConflictingCjkLegalForm('株式会社ABC', 'ABC（株）'), false);
-
   const conflictReposts = detectReposts([
     { status: 'added', url: 'https://a.example/1', company: 'ABC株式会社', title: 'Backend Engineer', date: new Date('2026-01-01T00:00:00Z'), dateStr: '2026-01-01' },
     { status: 'added', url: 'https://a.example/2', company: 'ABC合同会社', title: 'Backend Engineer', date: new Date('2026-01-20T00:00:00Z'), dateStr: '2026-01-20' },
@@ -85,8 +79,8 @@ test('conflicting explicit Japanese legal forms stay separate, and so do their r
   assert.equal(companyKey({ company: 'ABC株式会社 Technologies' }), 'abc');
   assert.equal(companyKey({ company: 'ABC株式会社 Technologies', normCompany: 'abc株式会社' }), 'abc');
 
-  assert.equal(extractCjkLegalForms('Foo (同) Bar株式会社'), '株式会社');
-  assert.equal(hasConflictingCjkLegalForm('Foo (同) Bar株式会社', 'Foo (株) Bar株式会社'), false, 'interior parenthetical tokens inside a name must not block matching');
+  assert.equal(extractCjkLegalForms('Foo (同) Bar株式会社'), '株式会社', 'a mark inside a name is part of the name');
+  assert.equal(extractCjkLegalForms('Foo (株) Bar株式会社'), '株式会社');
 
   assert.equal(extractCjkLegalForms('ABC株式会社 Technologies'), '株式会社');
   assert.equal(extractCjkLegalForms('ABC合同会社 Technologies'), '合同会社');
@@ -96,20 +90,8 @@ test('conflicting explicit Japanese legal forms stay separate, and so do their r
   ]);
   assert.equal(descConflict.length, 0, 'KK and GK with generic descriptors must never merge into one cluster');
 
-  const dir = mkdtempSync(join(tmpdir(), 'co-cjk-agg-'));
-  try {
-    const portals = join(dir, 'portals.yml');
-    writeFileSync(portals, 'job_boards:\n  - name: "ABC株式会社 Technologies"\n    aggregator: true\n');
-    const aggregators = loadAggregatorCompanies(portals);
-    assert.equal(aggregators.has('abc'), true, 'aggregator keys must strip CJK forms after descriptor stripping');
-    const aggRows = [
-      { status: 'added', url: 'https://a.example/10', company: 'ABC株式会社 Technologies', normCompany: 'abc株式会社', title: 'SRE', date: new Date('2026-01-01T00:00:00Z'), dateStr: '2026-01-01' },
-      { status: 'added', url: 'https://a.example/11', company: 'ABC株式会社 Technologies', normCompany: 'abc株式会社', title: 'SRE', date: new Date('2026-01-20T00:00:00Z'), dateStr: '2026-01-20' },
-    ];
-    assert.equal(detectReposts(aggRows, 90, 1).length, 1, 'same rows cluster when no aggregator map suppresses them');
-    const skipped = detectReposts(aggRows, 90, 1, aggregators);
-    assert.equal(skipped.length, 0, 'configured CJK+descriptor aggregator rows must be skipped');
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  assert.equal(detectReposts([
+    { status: 'added', url: 'https://a.example/10', company: 'ABC株式会社 Technologies', normCompany: 'abc株式会社', title: 'SRE', date: new Date('2026-01-01T00:00:00Z'), dateStr: '2026-01-01' },
+    { status: 'added', url: 'https://a.example/11', company: 'ABC株式会社 Technologies', normCompany: 'abc株式会社', title: 'SRE', date: new Date('2026-01-20T00:00:00Z'), dateStr: '2026-01-20' },
+  ], 90, 1).length, 1, 'the same form with a generic descriptor clusters');
 });

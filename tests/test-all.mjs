@@ -696,7 +696,7 @@ if (WANTS_HELP) {
 
 // Below the project's Node floor (engine/lib/node-floor.mjs) undici cannot
 // load, so every suite that needs it fails, each with the cause buried in its own output, and only after a full
-// run. Say so once, up front, the way doctor.mjs does, and run nothing. Called
+// run. Say so once, up front, and run nothing. Called
 // where each kind of run starts, after its own flag checks, so a usage error
 // is still reported as one on any Node.
 function requireNodeFloor() {
@@ -994,14 +994,6 @@ const scripts = [
   // data. Harmless in this repo (no tracker shipped), risky for end users who run
   // tests inside their active Callback workspace.
   { name: 'engine/merge-tracker.mjs --dry-run', expectExit: 0 },
-  { name: 'engine/validate-portals.mjs --file templates/portals.example.yml', expectExit: 0 },
-  // Missing-file run: must exit 0 gracefully and hit no network. Do not use the
-  // default portals.yml because end-user workspaces often have a real user-layer
-  // portals file that would trigger a live remote sweep during tests.
-  { name: 'engine/verify-portals.mjs --file .tmp-test-missing-portals.yml', expectExit: 0 },
-  // --help must exit fast on its own, never fall through to the
-  // full network sweep (which is what "no output for minutes" looks like).
-  { name: 'engine/verify-portals.mjs --help', expectExit: 0 },
   { name: 'engine/archive-posting.mjs --help', expectExit: 0 },
 ];
 
@@ -2904,155 +2896,6 @@ try {
   fail(`scan-ats-full blacklist test crashed: ${e.message}`);
 }
 
-// ── 10. PORTALS CONFIG VALIDATOR ────────────────────────────────
-
-console.log('\n10. Portals config validator');
-
-try {
-  const tmp = mkdtempSync(join(tmpdir(), 'callback-portals-validator-'));
-  const validPath = join(tmp, 'valid.yml');
-  const invalidProviderPath = join(tmp, 'invalid-provider.yml');
-  const emptyKeywordPath = join(tmp, 'empty-keyword.yml');
-  const duplicateCompanyPath = join(tmp, 'duplicate-company.yml');
-  const badContentFilterPath = join(tmp, 'bad-content-filter.yml');
-  const deadByTitleKeywordPath = join(tmp, 'dead-by-title-keyword.yml');
-  const badVisaFilterPath = join(tmp, 'bad-visa-filter.yml');
-
-  writeFileSync(validPath, `
-title_filter:
-  positive: ["AI"]
-  negative: ["Intern"]
-tracked_companies:
-  - name: "Acme"
-    careers_url: "https://jobs.lever.co/acme"
-`, 'utf-8');
-
-  writeFileSync(invalidProviderPath, `
-title_filter:
-  positive: ["AI"]
-tracked_companies:
-  - name: "Acme"
-    provider: "missing-provider"
-    careers_url: "https://jobs.lever.co/acme"
-`, 'utf-8');
-
-  writeFileSync(emptyKeywordPath, `
-title_filter:
-  positive: ["AI", "   "]
-location_filter:
-  allow: ["Remote", "   "]
-tracked_companies:
-  - name: "Acme"
-    careers_url: "https://jobs.lever.co/acme"
-`, 'utf-8');
-
-  writeFileSync(duplicateCompanyPath, `
-title_filter:
-  positive: ["AI"]
-tracked_companies:
-  - name: "Acme"
-    careers_url: "https://jobs.lever.co/acme"
-  - name: " acme "
-    careers_url: "https://jobs.lever.co/acme2"
-`, 'utf-8');
-
-  // content_filter with an empty-string keyword must be rejected, same as
-  // title/location filters (an empty keyword would match every description).
-  writeFileSync(badContentFilterPath, `
-title_filter:
-  positive: ["AI"]
-content_filter:
-  positive: ["rust", "   "]
-tracked_companies:
-  - name: "Acme"
-    careers_url: "https://jobs.lever.co/acme"
-`, 'utf-8');
-
-  // by_title_keyword.<kw> that does not match any title_filter.positive entry
-  // (typo, or a keyword later removed from title_filter) is dead config — it
-  // will never fire. Should warn, not error (review follow-up).
-  writeFileSync(deadByTitleKeywordPath, `
-title_filter:
-  positive: ["AI Engineer"]
-content_filter:
-  by_title_keyword:
-    "AI Enginer":
-      positive: ["gpt"]
-tracked_companies:
-  - name: "Acme"
-    careers_url: "https://jobs.lever.co/acme"
-`, 'utf-8');
-
-  // visa_filter with an empty-string keyword or a non-boolean require_mention
-  // must be rejected (an empty keyword would match every description).
-  writeFileSync(badVisaFilterPath, `
-title_filter:
-  positive: ["AI"]
-visa_filter:
-  require_mention: "yes"
-  positive: ["h-1b", "   "]
-tracked_companies:
-  - name: "Acme"
-    careers_url: "https://jobs.lever.co/acme"
-`, 'utf-8');
-
-  const validResult = run(NODE, ['engine/validate-portals.mjs', '--file', validPath]);
-  if (validResult !== null && validResult.includes('0 errors')) {
-    pass('validate-portals accepts a minimal valid portals file');
-  } else {
-    fail('validate-portals should accept a minimal valid portals file');
-  }
-
-  const exampleResult = run(NODE, ['engine/validate-portals.mjs', '--file', 'templates/portals.example.yml']);
-  if (exampleResult !== null && exampleResult.includes('0 errors')) {
-    pass('validate-portals accepts templates/portals.example.yml');
-  } else {
-    fail('validate-portals should accept templates/portals.example.yml');
-  }
-
-  if (runRejects(NODE, ['engine/validate-portals.mjs', '--file', invalidProviderPath], { stdout: 'tracked_companies[0].provider: unknown provider "missing-provider"' })) {
-    pass('validate-portals rejects unknown explicit providers');
-  } else {
-    fail(`validate-portals should reject unknown explicit providers${formatRunFailure()}`);
-  }
-
-  if (runRejects(NODE, ['engine/validate-portals.mjs', '--file', emptyKeywordPath], { stdout: /title_filter\.positive\[1\]: keyword must not be empty\n.*location_filter\.allow\[1\]: keyword must not be empty/ })) {
-    pass('validate-portals rejects empty title/location keywords');
-  } else {
-    fail(`validate-portals should reject empty title/location keywords${formatRunFailure()}`);
-  }
-
-  const duplicateCompanyResult = run(NODE, ['engine/validate-portals.mjs', '--file', duplicateCompanyPath]);
-  if (duplicateCompanyResult !== null && duplicateCompanyResult.includes('1 warning')) {
-    pass('validate-portals warns on duplicate enabled company names');
-  } else {
-    fail('validate-portals should warn on duplicate enabled company names');
-  }
-
-  if (runRejects(NODE, ['engine/validate-portals.mjs', '--file', badContentFilterPath], { stdout: 'content_filter.positive[1]: keyword must not be empty' })) {
-    pass('validate-portals rejects empty content_filter keywords');
-  } else {
-    fail(`validate-portals should reject empty content_filter keywords${formatRunFailure()}`);
-  }
-
-  const deadByTitleKeywordResult = run(NODE, ['engine/validate-portals.mjs', '--file', deadByTitleKeywordPath]);
-  if (deadByTitleKeywordResult !== null && deadByTitleKeywordResult.includes('1 warning')) {
-    pass('validate-portals warns on a by_title_keyword entry with no matching title_filter.positive keyword');
-  } else {
-    fail('validate-portals should warn (not error) on a dead by_title_keyword entry');
-  }
-
-  if (runRejects(NODE, ['engine/validate-portals.mjs', '--file', badVisaFilterPath], { stdout: /visa_filter\.require_mention: must be a boolean when set\n.*visa_filter\.positive\[1\]: keyword must not be empty/ })) {
-    pass('validate-portals rejects invalid visa_filter (empty keyword / non-boolean require_mention)');
-  } else {
-    fail(`validate-portals should reject invalid visa_filter${formatRunFailure()}`);
-  }
-
-  rmSync(tmp, { recursive: true, force: true });
-} catch (e) {
-  fail(`portals validator tests crashed: ${e.message}`);
-}
-
 // ── 10b. PORTAL SLUG VALIDATOR (verify-portals.mjs) ─────────────
 
 console.log('\n10b. Portal slug validator');
@@ -3063,7 +2906,7 @@ try {
 
   const slugs = deriveSlugCandidates('Acme Corp!');
   const baseSlugs = ['acmecorp', 'acme-corp', 'acme_corp', 'acme'];
-  if (baseSlugs.every((s) => slugs.includes(s)) && slugs.includes('acmeai') && slugs.includes('acme.tech')) {
+  if (baseSlugs.every((s) => slugs.includes(s)) && slugs.includes('acmecorpai') && slugs.includes('acmecorp.tech')) {
     pass('verify-portals derives slug candidates from a company name');
   } else {
     fail(`verify-portals slug candidates wrong: ${JSON.stringify(slugs)}`);
@@ -3078,8 +2921,7 @@ try {
   // ── ASCII fold ──
   // The bug: `[a-z0-9\s]` turned an accented letter into a SEPARATOR, so
   // "Telefónica" became the two words "telef nica" and never produced
-  // "telefonica" — the slug the board actually uses. --add then reported a live
-  // board as missing. "Société Générale" shattered into four fragments, so even
+  // "telefonica" — the slug the board actually uses. "Société Générale" shattered into four fragments, so even
   // the first-word heuristic yielded "soci" instead of "societe".
   const accented = [
     ['Telefónica', 'telefonica'],
@@ -3089,7 +2931,7 @@ try {
     ['Æon', 'aeon'],        // æ expands to two letters
     // Letters NFD does not decompose: the stroke/bar is part of the glyph, so
     // stripping combining marks leaves them and [a-z0-9] deletes them. No substring luck here — "Işık" derived
-    // "isk" and never "isik", so --add probed a slug no board uses.
+    // "isk" and never "isik", so a slug no board uses was probed.
     ['Işık', 'isik'],       // Turkish dotless ı
     ['Ħamrun', 'hamrun'],   // Maltese ħ
     ['Ŧorne', 'torne'],     // ŧ
@@ -3111,35 +2953,28 @@ try {
   }
 
   // A name with no Latin content folds to '' — a real answer (ATS slugs are
-  // ASCII), which runAdd now reports as such instead of "needs a company name".
+  // ASCII).
   if (deriveSlugCandidates('楽天').length === 0 && deriveSlugCandidates('Сбербанк').length === 0) {
     pass('verify-portals derives no slug from a name with no Latin content');
   } else {
     fail('verify-portals derived an ASCII slug from a non-Latin name');
   }
 
-  // ── First-word suffixes are probe-only, never repair candidates ──
+  // ── No suffix on the first word alone ──
   // Crossing the bare first word with an invented suffix does not build a
   // variant of the company's name, it builds a DIFFERENT company's name:
-  // "Nimbus Data" yields `nimbusai`, `nimbustech`, `nimbuslabs`. That is fine
-  // for `--add`, where a human reads the slug next to the name and picks one.
-  // It is not fine for discoverAlternates, whose `suggested` fix-slugs --fix
-  // writes into portals.yml unreviewed. The bare first word stays on BOTH sets
-  // on purpose: it adds no token the company lacks, and boards really are often
-  // just the brand (the "Diabolocom" row below relies on it).
-  const probeSet = deriveSlugCandidates('Nimbus Data');
-  const repairSet = deriveSlugCandidates('Nimbus Data', { firstWordSuffixes: false });
+  // "Nimbus Data" yields `nimbusai`, `nimbustech`, `nimbuslabs`, and what
+  // discoverAlternates suggests is written into portals.yml unreviewed. The
+  // bare first word stays on purpose: it adds no token the company lacks, and
+  // boards really are often just the brand (the "Diabolocom" row below relies
+  // on it).
+  const repairSet = deriveSlugCandidates('Nimbus Data');
   const coined = ['nimbusai', 'nimbustech', 'nimbusio', 'nimbushq', 'nimbuslabs', 'nimbus.tech', 'nimbus.io'];
   const ownName = ['nimbusdata', 'nimbus-data', 'nimbus_data', 'nimbus', 'nimbusdataai', 'nimbusdata.io'];
-  if (
-    coined.every((s) => probeSet.includes(s)) &&
-    ownName.every((s) => probeSet.includes(s)) &&
-    coined.every((s) => !repairSet.includes(s)) &&
-    ownName.every((s) => repairSet.includes(s))
-  ) {
-    pass('verify-portals keeps first-word suffixes for --add and drops them from the repair set');
+  if (coined.every((s) => !repairSet.includes(s)) && ownName.every((s) => repairSet.includes(s))) {
+    pass('verify-portals derives no slug from the first word and a suffix');
   } else {
-    fail(`verify-portals first-word-suffix split wrong: probe=${JSON.stringify(probeSet)} repair=${JSON.stringify(repairSet)}`);
+    fail(`verify-portals slug set wrong: ${JSON.stringify(repairSet)}`);
   }
 
   // End to end: the tracked company is "Nimbus Data" and its board has 404'd.
@@ -3834,10 +3669,6 @@ noReportDays.some((day) => noReportOut?.includes(`jds/${day}_`))
 runRejects(NODE, ['engine/archive-posting.mjs', '--dry-run', '--report=abc', 'https://boards.greenhouse.io/openai/jobs/123'], { stderr: 'Invalid --report value: "abc"' })
   ? pass('--report with non-numeric value: exits non-zero')
   : fail(`--report with non-numeric value: should be rejected, not ignored${formatRunFailure()}`);
-
-runRejects(NODE, ['engine/archive-posting.mjs', '--pipeline', '--report=42'], { stderr: 'cannot be combined with --pipeline' })
-  ? pass('--report with --pipeline: rejected (report keys one posting)')
-  : fail(`--report with --pipeline: should exit 1 with the --pipeline conflict message${formatRunFailure()}`);
 
 // archive-posting.mjs ends a failed run with `❌  Failed: <message>` (per URL)
 // or `❌  Fatal: <message>`. Only that terminal line says why it failed; an
@@ -5351,7 +5182,7 @@ try {
   } finally {
     // Restore immediately. followup-cadence.mjs froze CADENCE at import above, so the
     // pin has already done its job, and other modules read the same variable
-    // (scan.mjs, cv-templates.mjs, providers/_profile-keywords.mjs)
+    // (scan.mjs, providers/_profile-keywords.mjs)
     // - later sections must not silently inherit the fixture.
     if (priorCadenceProfile === undefined) delete process.env.CALLBACK_PROFILE;
     else process.env.CALLBACK_PROFILE = priorCadenceProfile;
@@ -5528,15 +5359,6 @@ try {
       } else {
         fail(`extractContacts bare-email got ${JSON.stringify(bare)}`);
       }
-    }
-
-    // The summary printer reads contacts[0].email directly; a name-only contact
-    // must not surface as a literal "null" in that column.
-    const label = cadence.contactLabel(cadence.extractContacts('messaged recruiter Asha Beirne')[0]);
-    if (label === 'Asha Beirne') {
-      pass('contactLabel shows the name when the contact has no email');
-    } else {
-      fail(`contactLabel should fall back to the name, got ${JSON.stringify(label)}`);
     }
   }
 
@@ -5896,10 +5718,8 @@ try {
       // symlinked tmpdir in the first place.
       copyFileSync(join(ROOT, 'engine', 'lib', 'is-main-module.mjs'), join(e2eTmp, 'engine', 'lib', 'is-main-module.mjs'));
       // ...and it reads the apply date from status-log.tsv with funnel-velocity.mjs's
-      // ledger parser, so the fixture carries that module and its imports too.
-      for (const rel of ['engine/funnel-velocity.mjs', 'engine/stats.mjs', 'engine/funnel-stages.mjs', 'engine/lib/scan-history-columns.mjs', 'engine/lib/tsv-formula-escape.mjs']) {
-        copyFileSync(join(ROOT, rel), join(e2eTmp, rel));
-      }
+      // ledger parser, so the fixture carries that module too.
+      copyFileSync(join(ROOT, 'engine', 'funnel-velocity.mjs'), join(e2eTmp, 'engine', 'funnel-velocity.mjs'));
       mkdirSync(join(e2eTmp, 'templates'), { recursive: true });
       copyFileSync(join(ROOT, 'templates', 'states.yml'), join(e2eTmp, 'templates', 'states.yml'));
       // The sandbox resolves js-yaml (and the rest of followup-cadence's
@@ -5998,13 +5818,6 @@ try {
     pass('follow-up cadence reads profile.yml overrides');
   } else {
     fail(`profile cadence override failed: ${JSON.stringify(profileCadence)}`);
-  }
-
-  const cliCadence = cadence.resolveCadenceConfig({ profilePath, appliedDays: 9 });
-  if (cliCadence.applied_first === 9 && cliCadence.applied_subsequent === 5) {
-    pass('follow-up cadence CLI override wins over profile applied_first');
-  } else {
-    fail(`CLI cadence override failed: ${JSON.stringify(cliCadence)}`);
   }
 
   const malformedProfile = join(cadenceTmp, 'malformed.yml');
@@ -6287,31 +6100,6 @@ try {
     pass('pipeline processed links are relative to data/pipeline.md');
   } else {
     fail(`pipeline processed link normalization wrong: ${pipelineProcessed}`);
-  }
-
-  // End-to-end migration against a fictional fixture tracker (no personal data)
-  const tmpDir = mkdtempSync(join(tmpdir(), 'callback-migrate-'));
-  try {
-    mkdirSync(join(tmpDir, 'data'));
-    mkdirSync(join(tmpDir, 'reports'));
-    writeFileSync(join(tmpDir, 'reports', '012-acme-2026-01-04.md'), '# fixture\n');
-    const tracker = join(tmpDir, 'data', 'applications.md');
-    writeFileSync(tracker,
-      '# Applications Tracker\n\n' +
-      '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n' +
-      '|---|------|---------|------|-------|--------|-----|--------|-------|\n' +
-      '| 12 | 2026-01-04 | Acme | Engineer | 4.2/5 | Evaluated | ✅ | [12](reports/012-acme-2026-01-04.md) | ok |\n');
-
-    // Migrate by pointing the script at the fixture tracker via env override.
-    run(NODE, ['engine/merge-tracker.mjs', '--migrate'], { env: { ...process.env, CALLBACK_TRACKER: tracker } });
-    const after = readFileSync(tracker, 'utf-8');
-    if (after.includes('[12](../reports/012-acme-2026-01-04.md)')) {
-      pass('migration rewrites fixture tracker links to ../reports/...');
-    } else {
-      fail('migration did not rewrite fixture tracker link');
-    }
-  } finally {
-    rmSync(tmpDir, { recursive: true, force: true });
   }
 
   const { resolveReportPath } = await import(pathToFileURL(join(ROOT, 'engine/followup-cadence.mjs')).href);
@@ -6699,72 +6487,6 @@ try {
   }
 } catch (e) {
   fail(`tracker-parse unit test crashed: ${e.message}`);
-}
-
-// An earlier change "Apply to #13" is ambiguous: report numbers and tracker row numbers
-// diverge, and mapping company ↔ report# ↔ tracker# ↔ PDF used to require
-// opening three files. find.mjs resolves a report#, tracker#, or company/role
-// fragment to the full pipeline identity in one read-only lookup.
-console.log('\n🧪 Testing find.mjs pipeline identity lookup...');
-try {
-  const { parseTrackerRows, parsePdfIndex, findMatches } = await import(pathToFileURL(join(ROOT, 'engine/find.mjs')).href);
-
-  // Tracker# and report# intentionally diverge: row 3 carries report 12, and a
-  // different row is numbered 12 — the exact friction the tool exists to solve.
-  const rows = parseTrackerRows([
-    '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |',
-    '|---|------|---------|------|-------|--------|-----|--------|-------|',
-    '| 3 | 2026-06-01 | Acme Labs | Platform Engineer | 4.2/5 | **Applied** (2026-06-02) | ✅ | [12](reports/012-acme-labs-2026-06-01.md) | strong fit |',
-    '| 12 | 2026-06-10 | Globex | Data Engineer | 3.8/5 | Evaluated | ❌ | [15](reports/015-globex-2026-06-10.md) | — |',
-  ].join('\n'));
-  const pdfIndex = parsePdfIndex(
-    '# report\tpdf\thtml\tformat\tdate — written by generate-pdf.mjs, do not edit\n' +
-    '012\toutput/cv-acme-labs.pdf\toutput/cv-acme-labs.html\tats\t2026-06-01\n');
-
-  const byTracker = findMatches(rows, '3', pdfIndex);
-  if (byTracker.length === 1 && byTracker[0].company === 'Acme Labs' &&
-      byTracker[0].trackerNum === 3 && byTracker[0].reportNum === '12' &&
-      byTracker[0].reportPath === 'reports/012-acme-labs-2026-06-01.md' &&
-      byTracker[0].status === 'Applied' &&
-      byTracker[0].pdfPath === 'output/cv-acme-labs.pdf') {
-    pass('find.mjs resolves a tracker# to company, report#, canonical status, and PDF path');
-  } else {
-    fail(`find.mjs tracker# lookup wrong: ${JSON.stringify(byTracker)}`);
-  }
-
-  // "12" is both Acme's report# and Globex's tracker# — both rows must surface
-  // (with the zero-padded "012" report-link form treated as the same number).
-  const ambiguous = findMatches(rows, '012', pdfIndex);
-  const companies = ambiguous.map(m => m.company).sort();
-  if (ambiguous.length === 2 && companies[0] === 'Acme Labs' && companies[1] === 'Globex') {
-    pass('find.mjs surfaces report#/tracker# collisions as multiple matches (zero-pad normalized)');
-  } else {
-    fail(`find.mjs numeric collision lookup wrong: ${JSON.stringify(ambiguous)}`);
-  }
-
-  const byFragment = findMatches(rows, 'acme', pdfIndex);
-  if (byFragment.length === 1 && byFragment[0].company === 'Acme Labs') {
-    pass('find.mjs matches a case-insensitive company fragment');
-  } else {
-    fail(`find.mjs company fragment lookup wrong: ${JSON.stringify(byFragment)}`);
-  }
-
-  // Fuzzy multi-word lookup reuses role-matcher.mjs (stopwords like "remote"
-  // dropped) instead of reinventing matching.
-  const byFuzzy = findMatches(rows, 'remote data engineer', pdfIndex);
-  if (byFuzzy.length === 1 && byFuzzy[0].company === 'Globex' && byFuzzy[0].pdfPath === null) {
-    pass('find.mjs fuzzy-matches a role phrase via role-matcher and reports a missing PDF');
-  } else {
-    fail(`find.mjs fuzzy role lookup wrong: ${JSON.stringify(byFuzzy)}`);
-  }
-
-  if (findMatches(rows, 'no-such-company', pdfIndex).length === 0) {
-    pass('find.mjs returns zero matches cleanly for an unknown query');
-  } else {
-    fail('find.mjs matched a query that exists nowhere in the tracker');
-  }
-} catch (e) {
-  fail(`find.mjs unit test crashed: ${e.message}`);
 }
 
 // ── MERGE-TRACKER FUZZY DEDUP ──────────────
@@ -8191,44 +7913,6 @@ try {
   fail(`merge-tracker concurrent write test crashed: ${e.message}`);
 }
 
-// ── 12. COLD-START TRIGGER ──────────────────────────────────────
-
-console.log('\n12. Cold-start trigger (deterministic onboarding state)');
-
-try {
-  // Virgin env: none of the 4 user-layer prerequisites present → must onboard.
-  const virgin = mkdtempSync(join(tmpdir(), 'co-cold-'));
-  const v = JSON.parse(run(NODE, ['engine/doctor.mjs', '--json', '--target', virgin]) || '{}');
-  if (
-    v.onboardingNeeded === true &&
-    Array.isArray(v.missing) &&
-    v.missing.length === 4 &&
-    Array.isArray(v.warnings)
-  ) {
-    pass('Virgin env → onboarding triggered (4 prerequisites missing)');
-  } else {
-    fail(`Virgin env not flagged for onboarding: ${JSON.stringify(v)}`);
-  }
-  rmSync(virgin, { recursive: true, force: true });
-
-  // Fully provisioned env: all 4 present → must NOT onboard.
-  const ready = mkdtempSync(join(tmpdir(), 'co-ready-'));
-  mkdirSync(join(ready, 'config'), { recursive: true });
-  mkdirSync(join(ready, 'modes'), { recursive: true });
-  for (const f of ['cv.md', 'config/profile.yml', 'modes/_profile.md', 'portals.yml']) {
-    writeFileSync(join(ready, f), 'x');
-  }
-  const r = JSON.parse(run(NODE, ['engine/doctor.mjs', '--json', '--target', ready]) || '{}');
-  if (r.onboardingNeeded === false && Array.isArray(r.warnings)) {
-    pass('Provisioned env → no onboarding');
-  } else {
-    fail(`Provisioned env falsely flagged for onboarding: ${JSON.stringify(r)}`);
-  }
-  rmSync(ready, { recursive: true, force: true });
-} catch (e) {
-  fail(`Cold-start trigger test crashed: ${e.message}`);
-}
-
 // ── 19. FONT INLINING ────────────────────────────────────
 
 console.log('\n19. Font inlining (data: URLs)');
@@ -9039,9 +8723,8 @@ try {
     } else {
       fail(`an empty tracker withholds cadenceDefaults, so a first-run web cadence form renders blank: ${JSON.stringify(emptyEmitted)}`);
     }
-    // The error must SURVIVE alongside the defaults: stats.mjs short-circuits on
-    // result.error before it reads entries, so dropping it while adding the
-    // defaults would hand that caller a payload with no entries to iterate.
+    // The error must SURVIVE alongside the defaults: a caller reads result.error
+    // before it reads entries.
     if (emptyEmitted?.error === 'No applications found in tracker.') {
       pass('the empty-tracker payload still reports its error alongside the defaults');
     } else {
@@ -9145,33 +8828,6 @@ try {
     pinSandboxDataRoot();
   }
 
-  // 4. Test doctor.mjs respects target directory or target override when CALLBACK_ROOT is set
-  const tempTarget = mkdtempSync(join(ROOT, `${SCRATCH_PREFIX}co-temp-target-`));
-  // The override goes in the child's env, here and below, not in this
-  // process's: nothing then has to be put back.
-  try {
-    const r = JSON.parse(run(NODE, ['engine/doctor.mjs', '--json'], {
-      env: { ...process.env, CALLBACK_ROOT: tempTarget, CALLBACK_DATA_DIR: '' },
-    }) || '{}');
-    if (r.onboardingNeeded === true && r.missing.includes('cv.md')) {
-      pass('doctor.mjs respects CALLBACK_ROOT default root check');
-    } else {
-      fail(`doctor.mjs with CALLBACK_ROOT override failed: ${JSON.stringify(r)}`);
-    }
-
-    // 4b. Test doctor.mjs respects CALLBACK_DATA_DIR override
-    const rDataDir = JSON.parse(run(NODE, ['engine/doctor.mjs', '--json'], {
-      env: { ...process.env, CALLBACK_ROOT: '', CALLBACK_DATA_DIR: tempTarget },
-    }) || '{}');
-    if (rDataDir.onboardingNeeded === true && rDataDir.missing.includes('cv.md')) {
-      pass('doctor.mjs respects CALLBACK_DATA_DIR override check');
-    } else {
-      fail(`doctor.mjs with CALLBACK_DATA_DIR override failed: ${JSON.stringify(rDataDir)}`);
-    }
-  } finally {
-    rmSync(tempTarget, { recursive: true, force: true });
-  }
-
   // 5. Test .callback-data marker file resolution
   //
   // Against a copy of path-resolver.mjs, never the checkout's own marker. The
@@ -9228,8 +8884,14 @@ try {
 
 console.log('\n56. Fingerprint core — JD cross-listing detection');
 try {
-  const { fingerprintText, similarity, findCrossListings, normalizeJdText, FINGERPRINT_MIN_TEXT } =
+  const { fingerprintText, findCrossListings, normalizeJdText, FINGERPRINT_MIN_TEXT } =
     await import(pathToFileURL(join(ROOT, 'engine/fingerprint-core.mjs')).href);
+  // The score of one pair, read the way the scanner gets it.
+  const similarity = (a, b) => findCrossListings(
+    [{ url: 'https://one.example/1', company: 'One', fingerprint: a }],
+    [{ url: 'https://two.example/2', company: 'Two', fingerprint: b, dateStr: '2026-07-01' }],
+    { today: '2026-07-06', threshold: 0 },
+  )[0]?.score ?? 0;
 
   // A realistic-length JD body (well past FINGERPRINT_MIN_TEXT).
   const baseJd = Array.from({ length: 40 }, (_, i) =>
@@ -9339,23 +9001,6 @@ try {
   fail(`scan-history fingerprint tests crashed: ${e.message}`);
 }
 
-console.log('\n59. CV template resolver (cv-templates.mjs)');
-{
-  // The unit suite moved to tests/ and is auto-discovered; what stays
-  // here is the CLI surface, which discovery does not cover.
-  const listed = run(NODE, ['engine/cv-templates.mjs', 'list']);
-  if (listed && listed.includes('"name"')) pass('CLI: list cv returns JSON');
-  else fail('CLI: list cv did not return JSON');
-
-  // Hermetic: point at a nonexistent profile so this exercises the unset -> base
-  // fallback regardless of the developer's real config/profile.yml (cv.template).
-  const noProfile = { env: { ...process.env, CALLBACK_PROFILE: join(tmpdir(), 'callback-no-such-profile.yml') } };
-  const resolved = run(NODE, ['engine/cv-templates.mjs', 'resolve'], noProfile);
-  if (resolved && resolved.endsWith('cv-template.html')) pass('CLI: resolve cv (unset) -> base template');
-  else fail(`CLI: resolve cv (unset) unexpected: ${resolved}`);
-}
-
-
 console.log('\n59c. The exported script budget matches the one run() enforces');
 {
   const helpersSrc = readFileSync(join(ROOT, 'tests', 'helpers.mjs'), 'utf-8');
@@ -9424,95 +9069,6 @@ try {
       fail(`appendScanRunSummary with missing nested parent: wrong file contents: ${JSON.stringify(nestedRows)}`);
     }
     rmSync(nestedTmp, { recursive: true, force: true });
-  }
-
-  // computeRunStats: header-name parsing, torn rows skipped, failed runs
-  // excluded from averages.
-  const stats = await import(pathToFileURL(join(ROOT, 'engine/stats.mjs')).href);
-  const runsTsv = [
-    'timestamp\tstatus\tcompanies\tboards\tfound\tfiltered_title\tfiltered_tier\tfiltered_location\tfiltered_salary\tfiltered_content\tfiltered_cooldown\tdupes\tnew_added\terrors',
-    '2026-07-01T08:00:00Z\tcompleted\t45\t3\t100\t30\t5\t20\t2\t6\t1\t30\t6\t0',
-    '2026-07-03T08:00:00Z\tcompleted\t45\t3\t140\t50\t5\t20\t2\t6\t1\t46\t10\t1',
-    '2026-07-03T09:00:00Z\tfailed\t45\t3\t0\t0\t0\t0\t0\t0\t0\t0\t0\t1',
-    '2026-07-03T10:0', // torn row from a crashed append — must be skipped, not crash
-  ].join('\r\n');
-  const r = stats.computeRunStats(runsTsv);
-  // filtered row1 = 30+5+20+2+6+1 = 64; row2 = 50+5+20+2+6+1 = 84; sum 148
-  // found sum (completed only) = 240 → filterRemovalPct = 148/240 = 61.7
-  // avgFound = 240/2 = 120; avgNew = (6+10)/2 = 8; failed run excluded from averages
-  if (r.totalRuns === 3 && r.failedRuns === 1 && r.lastRunDate === '2026-07-03'
-      && r.avgFoundPerRun === 120 && r.avgNewPerRun === 8 && r.filterRemovalPct === 61.7) {
-    pass('computeRunStats aggregates scan-runs.tsv by header name, skips torn rows (CRLF input)');
-  } else {
-    fail(`computeRunStats wrong output: ${JSON.stringify(r)}`);
-  }
-  if (stats.computeRunStats('timestamp\tstatus\n') === null && stats.computeRunStats('') === null) {
-    pass('computeRunStats returns null for empty/unknown-schema files');
-  } else {
-    fail('computeRunStats should return null for empty/unknown-schema input');
-  }
-
-  const portalsYml = 'tracked_companies:\n  - name: Acme\n  - name: GlobalCorp\n  - name: DeadInc\n  - name: NetworkDead\njob_boards: []';
-  const portalHealthTsv = 'timestamp\tcompany\tstatus\n' +
-    '2026-07-01\tDeadInc\tslug_gone\n' +
-    '2026-07-02\tDeadInc\tslug_gone\n' +
-    '2026-07-03\tDeadInc\tslug_gone\n' +
-    '2026-07-01\tNetworkDead\tnetwork\n' +
-    '2026-07-02\tNetworkDead\tnetwork\n' +
-    '2026-07-03\tNetworkDead\tnetwork\n' +
-    '2026-07-01\tGlobalCorp\tnetwork\n' +
-    '2026-07-02\tGlobalCorp\treachable\n' +
-    '2026-07-01\tUnconfiguredDead\tnetwork\n' +
-    '2026-07-02\tUnconfiguredDead\tnetwork\n' +
-    '2026-07-03\tUnconfiguredDead\tnetwork\n';
-  const p = stats.computePortalStats(portalsYml, null, [], portalHealthTsv);
-  if (p && p.persistentlyDead === 2) {
-    pass('computePortalStats tracks persistentlyDead count from portal-health.tsv streaks');
-  } else {
-    fail('computePortalStats failed to compute persistentlyDead streaks');
-  }
-  const pNull = stats.computePortalStats(portalsYml, null, [], null);
-  if (pNull && pNull.persistentlyDead === 0) {
-    pass('computePortalStats gracefully handles null portalHealthTsv');
-  } else {
-    fail('computePortalStats failed on null portalHealthTsv');
-  }
-
-  // auth/server/unknown statuses count toward the persistent-dead streak too
-  // (previously they were recorded as 'reachable' and never escalated): a WAF
-  // 403ing the scanner every run is coverage decay exactly like a dead slug.
-  const portalsYml2 = 'tracked_companies:\n  - name: WafBlocked\n  - name: FlakyServer\njob_boards: []';
-  const authHealthTsv = 'timestamp\tcompany\tstatus\n' +
-    '2026-07-01\tWafBlocked\tauth\n' +
-    '2026-07-02\tWafBlocked\tauth\n' +
-    '2026-07-03\tWafBlocked\tauth\n' +
-    '2026-07-01\tFlakyServer\tserver\n' +
-    '2026-07-02\tFlakyServer\treachable\n' + // recovery resets the streak
-    '2026-07-03\tFlakyServer\tserver\n';
-  const p2 = stats.computePortalStats(portalsYml2, null, [], authHealthTsv);
-  if (p2 && p2.persistentlyDead === 1) {
-    pass('computePortalStats counts auth/server streaks as persistently dead; recovery resets');
-  } else {
-    fail(`computePortalStats auth/server streaks wrong: ${JSON.stringify(p2?.persistentlyDead)}`);
-  }
-
-  // A streak from an entry that is no longer probed (moved to
-  // scan_method: websearch, provider dropped, renamed) must not stand as a
-  // permanent 🚨 — nothing it can write will ever clear it. Staleness is
-  // relative to the newest row in the file, not the wall clock.
-  const portalsYml3 = 'tracked_companies:\n  - name: MovedToWebsearch\n  - name: StillFailing\njob_boards: []';
-  const staleHealthTsv = 'timestamp\tcompany\tstatus\n' +
-    '2026-07-01\tMovedToWebsearch\tslug_gone\n' +
-    '2026-07-02\tMovedToWebsearch\tslug_gone\n' +
-    '2026-07-03\tMovedToWebsearch\tslug_gone\n' +
-    '2026-08-10\tStillFailing\tslug_gone\n' +
-    '2026-08-11\tStillFailing\tslug_gone\n' +
-    '2026-08-12\tStillFailing\tslug_gone\n';
-  const p3 = stats.computePortalStats(portalsYml3, null, [], staleHealthTsv);
-  if (p3 && p3.persistentlyDead === 1) {
-    pass('computePortalStats ignores failure streaks from entries no longer probed');
-  } else {
-    fail(`computePortalStats stale-streak gate wrong: ${JSON.stringify(p3?.persistentlyDead)}`);
   }
 
   // scan.mjs computeConsecutiveFailures — same inverted rule at the source:

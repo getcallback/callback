@@ -73,8 +73,7 @@ const titleKeywords = await import(pathToFileURL(join(ROOT, 'engine/title-keywor
 
 // ── declaredFieldKey ───────────────────────────────────────────────
 // The absence counters are keyed per (target, field), and by the target's
-// INDEX rather than its name: a duplicate enabled name is only a
-// validate-portals warning, so two real targets can share one.
+// INDEX rather than its name: two real targets can share one.
 {
   const { declaredFieldKey } = scan;
   if (declaredFieldKey(0, 'noc') !== declaredFieldKey(0, 'company')) pass('two fields of one target get distinct keys');
@@ -83,8 +82,7 @@ const titleKeywords = await import(pathToFileURL(join(ROOT, 'engine/title-keywor
   if (declaredFieldKey(0, 'noc') !== declaredFieldKey(1, 'noc')) pass('two targets get distinct keys for one field');
   else fail('expected distinct keys per target');
 
-  // Two enabled targets may share a name — that is only a validate-portals
-  // warning — so the id, not the name, is what must separate them.
+  // Two enabled targets may share a name, so the id, not the name, is what must separate them.
   if (declaredFieldKey(10, 'noc') !== declaredFieldKey(1, '0noc')) pass('adjacent ids cannot run together into one key');
   else fail('key collision between two distinct (id, field) pairs');
 }

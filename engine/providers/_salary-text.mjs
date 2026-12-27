@@ -1,7 +1,7 @@
 // @ts-check
 // Shared free-text salary parsing: one reading of an amount or range string
 // ("80-90k", "$123,684—$254,644 USD", "45.000,00") for every caller that turns
-// written compensation into numbers — salary-gap.mjs's observation log and the
+// written compensation into numbers, such as the
 // providers whose payload carries salary only as free text. Files prefixed
 // with _ are never loaded as providers (see _registry.mjs).
 
@@ -71,16 +71,6 @@ export function unifyRangeDashes(raw) {
 }
 
 const ISO_4217_CODES = new Set(Intl.supportedValuesOf('currency'));
-
-/**
- * Whether a token is an ISO-4217 currency code, in any case ("USD", "eur").
- *
- * @param {unknown} token
- * @returns {boolean}
- */
-export function isCurrencyCode(token) {
-  return ISO_4217_CODES.has(String(token ?? '').toUpperCase());
-}
 
 /**
  * Canonical ISO-4217 currency code for a token (mapping RMB to CNY), or null.

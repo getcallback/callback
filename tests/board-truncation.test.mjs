@@ -11,7 +11,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describeSpawn } from './helpers/describe-spawn.mjs';
 import { boardTruncation, markTruncated, describeTruncation, partialBoardsNote, partialRepeatHints } from '../engine/lib/board-truncation.mjs';
 import { computeConsecutiveFailures, computePartialStreaks } from '../engine/scan.mjs';
-import { computePortalStats } from '../engine/stats.mjs';
 
 test('a whole board reads as not truncated', () => {
   assert.equal(boardTruncation([{ title: 'a' }]), null);
@@ -154,8 +153,7 @@ test('scan logs a partly-read board `partial` in health and the --json receipt, 
 
 // A board capped on purpose (apple.mjs's own example: max_pages 2 on a 2,000+
 // record query) is partial on every run. That must never reach the 🚨 dead-board
-// line or stats' persistently-dead count, whose remedies (verify-portals, a new
-// slug) cannot clear it. It gets its own repeat line instead.
+// line, whose remedies (verify-portals, a new slug) cannot clear it. It gets its own repeat line instead.
 test('a board capped on purpose for 3+ runs gets its own repeat line, not the 🚨', () => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'callback-capped-streak-'));
   try {
@@ -185,7 +183,6 @@ test('a board capped on purpose for 3+ runs gets its own repeat line, not the �
     assert.match(result.stdout, /Partly read for 3\+ runs in a row: Capped Board/);
     const health = readFileSync(join(dataRoot, 'data', 'portal-health.tsv'), 'utf8');
     assert.equal((health.match(/\tCapped Board\tpartial/g) || []).length, 3);
-    assert.equal(computePortalStats(portals, null, [], health).persistentlyDead, 0);
   } finally {
     rmSync(dataRoot, { recursive: true, force: true });
   }

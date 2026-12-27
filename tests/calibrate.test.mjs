@@ -1,8 +1,13 @@
 // The rules of calibrate.mjs: whether a higher score really led to more interviews, said only
 // when there are enough results.
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { computeCalibration, parseOutcomeJournal } from '../engine/calibrate.mjs';
+import { fileURLToPath } from 'node:url';
+import { computeCalibration, loadClosedNoResponse, parseOutcomeJournal } from '../engine/calibrate.mjs';
+import { loadCanonicalStates } from '../engine/tracker-utils.mjs';
 
 const row = (num, score, status = 'Applied') => ({ num, company: `C${num}`, score, status });
 const journal = (types) => new Map(Object.entries(types).map(([num, latestType]) => [Number(num), { latestType, feedback: [] }]));
@@ -33,4 +38,24 @@ test('the best proof of a result wins: the journal, then the dates, then the sta
   const closed = computeCalibration([row(1, 4.2, 'Discarded'), row(2, 4.6, 'Discarded'), row(3, 4.2, 'Responded')], new Map(),
     { minBandN: 1, reached: new Map([[2, { reachedInterview: true, reachedOffer: false }]]), closedNoResponse: new Map([[1, 'discarded'], [2, 'discarded']]) });
   assert.deepEqual([closed.resolved, closed.inFlight, band(closed, '4.0-4.4').interviews, band(closed, '>=4.5').interviews], [2, 1, 0, 1]);
+});
+
+test('a row an older version closed after a long silence is read from the log, after an undo, past a bad line, and never for a shared #', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'calibrate-closed-'));
+  try {
+    writeFileSync(join(dir, 'status-log.tsv'), [
+      '1\t2026-10-20\tApplied\tDiscarded\tclose-stale\t60d',
+      '1\t2026-10-20\tDiscarded\tApplied\tset-status\t',
+      '1\t2026-10-20\t-\t-\tset-status\tundo Discarded → Applied',
+      '2\t2026-10-20\tApplied\tDiscarded\tclose-stale\t60d',
+      '2\tnot-a-date',
+      '3\t2026-10-20\tApplied\tDiscarded\tclose-stale\t60d',
+      '',
+    ].join('\n'));
+    const states = loadCanonicalStates(fileURLToPath(new URL('../templates/states.yml', import.meta.url)));
+    const rows = [{ num: 1 }, { num: 2 }, { num: 3 }, { num: 3 }];
+    assert.deepEqual(loadClosedNoResponse(join(dir, 'applications.md'), rows, states), new Map([[1, 'discarded'], [2, 'discarded']]));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

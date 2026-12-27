@@ -215,7 +215,7 @@ try {
     subject: 'Suite a votre candidature',
     body_snippet: 'Seriez-vous disponible pour un interview la semaine prochaine ?',
   }];
-  const matched = matchCandidates(candidates, apps, []);
+  const matched = matchCandidates(candidates, apps);
   const onPlaceholder = matched.filter((m) => m.application_num === 1);
   if (onPlaceholder.length === 0) {
     pass('an unrelated reply no longer attaches to the "?" application');

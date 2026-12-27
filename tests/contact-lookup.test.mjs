@@ -6,7 +6,7 @@
 //     and corporate-form ("Acme" vs "Acme Inc.") matching, order
 //     (most-recently-listed first), no-match and empty/placeholder-query
 //     guards
-//   - contacts.mjs's VALID_TYPES now accepting `internal-referral`
+//   - a person somebody knows (`internal-referral`) stays apart from a peer
 //
 // Fictional names/companies throughout — data/contacts.tsv is user-layer,
 // gitignored third-party PII and no fixture here resembles anyone real.
@@ -94,24 +94,12 @@ test('findContactsByCompany: an extra token that is not a corporate form is a di
   assert.deepEqual(findContactsByCompany(contacts, 'Northwind Robotics Labs'), []);
 });
 
-// --- 2. internal-referral type (contacts.mjs VALID_TYPES) -------------------
+// --- 2. a person somebody knows and a peer ----------------------------------
 
-test('parseContacts: internal-referral is a recognized type, not flagged off-enum', () => {
-  const content = row(['Priya Shah', 'Northwind Robotics', 'internal-referral', 'Eng Director', '', '', '', '014', '']);
-  const { contacts, quality } = parseContacts(content);
-  assert.equal(contacts.length, 1);
-  assert.equal(contacts[0].type, 'internal-referral');
-  assert.deepEqual(quality.invalidTypes, []);
-});
-
-test('parseContacts: internal-referral is distinct from peer (both still valid, not merged)', () => {
-  const content = [
+test('parseContacts: internal-referral stays distinct from peer', () => {
+  const { contacts } = parseContacts([
     row(['A', 'Acme', 'peer', '', '', '', '', '-', '']),
     row(['B', 'Acme', 'internal-referral', '', '', '', '', '-', '']),
-  ].join('\n');
-  const { contacts, quality } = parseContacts(content);
-  assert.equal(contacts.length, 2);
-  assert.deepEqual(quality.invalidTypes, []);
-  assert.equal(contacts[0].type, 'peer');
-  assert.equal(contacts[1].type, 'internal-referral');
+  ].join('\n'));
+  assert.deepEqual(contacts.map((contact) => contact.type), ['peer', 'internal-referral']);
 });

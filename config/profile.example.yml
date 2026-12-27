@@ -77,15 +77,6 @@ compensation:
   currency: "USD"
   minimum: "$120K"               # Walk-away number
   location_flexibility: "Remote preferred, 1 week/month on-site possible"
-  # Your current package, for all-in-comp.mjs (base, bonus, 401k match, PTO).
-  # Optional; a figure left out is left out of the sum, never assumed.
-  # current:
-  #   base: 140000
-  #   bonus_pct: 10
-  #   match_pct: 4
-  #   pto_days: 20
-  #   commute_days: 2
-  # match_baseline_pct: 4          # flag a lower 401k match; defaults to current.match_pct
 
 location:
   country: "United States"
@@ -135,7 +126,6 @@ language:
 #   enabled: true
 
 # Optional follow-up cadence preferences for `node engine/followup-cadence.mjs`.
-# CLI flags still win for one-off runs (for example `--applied-days 10`).
 # followup_cadence:
 #   applied_first_days: 7
 #   applied_subsequent_days: 7
@@ -144,23 +134,6 @@ language:
 #   responded_subsequent_days: 3
 #   interview_thankyou_days: 1
 #   interview_followups: false  # Optional: omit interview rows; defaults to true
-
-# Optional. Private repos `node engine/github-evidence.mjs` may use as evidence
-# (it needs a logged-in `gh`).
-# Empty by default: a private repo appears only by name and PR and commit counts,
-# never with PR titles or commit dates, until you add it here yourself as
-# "owner/repo". Only PR and commit metadata and document file names are read by
-# default, never source code or commit messages. README content is read only when
-# you separately set read_readmes: true. Nothing reaches cv.md without your
-# confirmation.
-# github_evidence:
-#   private_allowlist: []            # e.g. ["acme-corp/billing-service"]
-#   read_readmes: false               # opt in to reading allowlisted READMEs
-# The same step lists document file names (docs/ and top-level documents) for
-# your public repos and allowlisted ones; your other private repos show document
-# counts only.
-# Add `skip_document_listing: true` under `github_evidence` to skip document
-# names and tree queries while keeping PR and commit evidence enabled.
 
 # Controls which model tier evaluates your offers. Valid values:
 #   economy  -- cheapest/fastest model, no extended thinking. Best for high-volume scanning.
@@ -195,12 +168,8 @@ spend_tier: standard
 #                                         # "auto" lets projects split. Unset: the template's own default
 
 cv:
-  # Which CV template to use by default. Value is the kebab-case name of a
-  # cv-template.<name>.html file. Built-in templates live in templates/; put your
-  # own in {DATA_ROOT}/data/templates/ (e.g. cv-template.modern.html, selected
-  # with template: modern). Leave unset/commented to use the built-in
-  # templates/cv-template.html.
-  # For a dense single page, use: template: one-page (with max_pages: 1 below)
+  # The app always uses the design in templates/one-page/. templates/README.md
+  # shows how to print a CV with a design of your own.
   #
   # (Optional) Section order for the generated CV. The sections you name
   # are placed into the slots they already occupy, in the order you list them;

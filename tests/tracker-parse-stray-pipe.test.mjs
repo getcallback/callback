@@ -2,7 +2,7 @@
  * tracker-parse-stray-pipe.test.mjs — the shared reader keeps a pipe in Notes.
  *
  * `parseTrackerRow` in tracker-parse.mjs is how the scripts read the tracker:
- * funnel-velocity, find, generate-pdf, liveness-core, close-stale
+ * set-status, followup-cadence, generate-pdf, liveness-core
  * and the rest. It split the row on every pipe, so a note reading
  * `asked about C|C++` gave notes `asked about C` and an EMPTY url - the URL cell
  * held `C++`, and `extractCellUrl` reads a non-link as "this row has no URL".

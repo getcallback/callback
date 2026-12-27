@@ -8,26 +8,17 @@
 // English, Spanish, Chinese, Polish, Portuguese and Italian only. A cv.md whose
 // Experience section is "## Berufserfahrung" rendered as Experience, while
 // cv-title-check reported "title check did not run", verify-cv-structure
-// reported UNVERIFIED and doctor warned that no Experience section was found.
+// reported UNVERIFIED.
 // jd-skill-gap never filled "already in Skills section" under "## Kenntnisse".
 //
 // The table now lives in engine/lib/cv-section-aliases.mjs and the checks read it, so
 // these tests walk the table itself: a title added there is covered here.
-import { test, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { ROOT, NODE } from './helpers.mjs';
-import { describeSpawn } from './helpers/describe-spawn.mjs';
 import { SECTION_ALIAS_ENTRIES, aliasSectionKey } from '../engine/lib/cv-section-aliases.mjs';
 import { sectionKey } from '../engine/generate-pdf.mjs';
 import { findExperienceSections, isExperienceHeading } from '../engine/lib/cv-markdown.mjs';
 import { parseCvExperience, checkTitles } from '../engine/cv-title-check.mjs';
-
-const dirs = [];
-after(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true, maxRetries: 10 }); });
 
 const titled = (alias) => alias.replace(/(^|\s)(\p{Ll})/gu, (_, space, letter) => space + letter.toUpperCase());
 const aliasesFor = (key) => SECTION_ALIAS_ENTRIES.filter(([, k]) => k === key).map(([alias]) => alias);
@@ -80,23 +71,6 @@ for (const lang of LANGUAGES) {
     assert.equal(result.mismatches[0].cvTitle, lang.title);
   });
 }
-
-test('doctor finds the Experience section of a German cv.md', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'cv-checks-aliases-'));
-  dirs.push(dir);
-  writeFileSync(join(dir, 'cv.md'), cv(LANGUAGES[0]));
-  const env = { ...process.env };
-  // Inherited overrides would point the run at the developer's own files, and
-  // environment names are case-insensitive on Windows.
-  for (const key of Object.keys(env)) if (key.toUpperCase().startsWith('CALLBACK_')) delete env[key];
-  env.CALLBACK_ROOT = dir;
-  const r = spawnSync(NODE, [join(ROOT, 'engine/doctor.mjs')], { cwd: dir, env, encoding: 'utf-8', timeout: 60000 });
-  assert.equal(r.error, undefined, describeSpawn(r));
-  assert.doesNotMatch(r.stdout + r.stderr, /no Experience section the CV checks recognize/, describeSpawn(r));
-  // The check ran and passed, not merely stayed silent: an early exit before
-  // the cv.md check would also leave the warning out.
-  assert.match(r.stdout, /cv\.md: Experience section recognized \(1 entry\)/, describeSpawn(r));
-});
 
 // generate-pdf.mjs's sectionKey() strips emphasis markers before its lookup,
 // so an italic title is the same section there and here.

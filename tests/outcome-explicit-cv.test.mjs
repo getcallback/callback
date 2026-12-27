@@ -102,13 +102,12 @@ for (const flags of [[], ['--dry-run']]) {
   });
 }
 
-check('relative PDF preview resolves cleanup in the data root without mutation', ({ root, tracker, run }) => {
+check('relative PDF preview resolves in the data root without mutation', ({ root, tracker, run }) => {
   mkdirSync(join(root, 'output'));
   const pdf = join(root, 'output', 'submitted.pdf');
   writeFileSync(pdf, '%PDF-data-root submission');
-  const r = run(['--cv', join('output', 'submitted.pdf'), '--clean-output', '--dry-run']);
+  const r = run(['--cv', join('output', 'submitted.pdf'), '--dry-run']);
   assert.equal(r.status, 0, describeSpawn(r));
-  assert.deepEqual(JSON.parse(r.stdout).cleanupCandidates, [pdf]);
   assert.equal(readFileSync(pdf, 'utf8'), '%PDF-data-root submission');
   unchanged(root, tracker);
 });

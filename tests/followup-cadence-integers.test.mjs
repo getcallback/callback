@@ -36,19 +36,14 @@ try {
   for (const value of [1.5, '1.5', '10days', -1, '-1', '', ' ', true, [3], {}, 9007199254740992, '9007199254740992']) {
     writeFileSync(profilePath, JSON.stringify({ followup_cadence: Object.fromEntries(Object.keys(keys).map(key => [key, value])) }));
     eq(`profile rejects ${JSON.stringify(value)} in every cadence field`, cadence.loadProfileCadence(profilePath), {});
-    eq(`invalid profile ${JSON.stringify(value)} preserves defaults`, cadence.resolveCadenceConfig({ profilePath, appliedDays: null }), cadence.DEFAULT_CADENCE);
-    eq(`direct appliedDays rejects ${JSON.stringify(value)}`, cadence.resolveCadenceConfig({ profilePath, appliedDays: value }).applied_first, cadence.DEFAULT_CADENCE.applied_first);
+    eq(`invalid profile ${JSON.stringify(value)} preserves defaults`, cadence.resolveCadenceConfig({ profilePath }), cadence.DEFAULT_CADENCE);
   }
   for (const [value, expected] of [[0, 0], [3, 3], ['0', 0], ['03', 3], [' +03 ', 3], [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER], [String(Number.MAX_SAFE_INTEGER), Number.MAX_SAFE_INTEGER]]) {
     writeFileSync(profilePath, JSON.stringify({ followup_cadence: Object.fromEntries(Object.keys(keys).map(key => [key, value])) }));
     eq(`profile keeps valid integer ${JSON.stringify(value)}`, cadence.loadProfileCadence(profilePath), Object.fromEntries(Object.values(keys).map(key => [key, expected])));
   }
   writeFileSync(profilePath, JSON.stringify({ followup_cadence: { applied_first_days: 1.5, applied_subsequent_days: '10days', applied_max_followups: 0, responded_initial_days: '2' } }));
-  eq('invalid fields preserve defaults alongside valid zero and integer strings', cadence.resolveCadenceConfig({ profilePath, appliedDays: null }), { ...cadence.DEFAULT_CADENCE, applied_max_followups: 0, responded_initial: 2 });
-  eq('valid CLI override still takes precedence over profile defaults', cadence.resolveCadenceConfig({ profilePath, appliedDays: cadence.parseAppliedDaysOverride('10') }).applied_first, 10);
-  eq('CLI rejects integers beyond safe precision', cadence.parseAppliedDaysOverride('9007199254740992'), null);
-  eq('CLI accepts the largest safe integer', cadence.parseAppliedDaysOverride(String(Number.MAX_SAFE_INTEGER)), Number.MAX_SAFE_INTEGER);
-  eq('CLI retains its digits-only syntax', cadence.parseAppliedDaysOverride('+3'), null);
+  eq('invalid fields preserve defaults alongside valid zero and integer strings', cadence.resolveCadenceConfig({ profilePath }), { ...cadence.DEFAULT_CADENCE, applied_max_followups: 0, responded_initial: 2 });
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

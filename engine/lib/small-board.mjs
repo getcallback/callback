@@ -7,18 +7,16 @@
  */
 
 /** Boards at or under this many postings are worth a second look, not an error. */
-export const DEFAULT_SMALL_THRESHOLD = 5;
+const SMALL_BOARD_JOBS = 5;
 
 /**
- * Whether a posting count counts as a small board. A threshold of 0 (or any
- * non-positive value) turns the check off.
+ * Whether a posting count counts as a small board.
  *
  * @param {number} count
- * @param {number} [threshold]
  * @returns {boolean}
  */
-export function isSmallBoard(count, threshold = DEFAULT_SMALL_THRESHOLD) {
-  return threshold > 0 && count <= threshold;
+export function isSmallBoard(count) {
+  return count <= SMALL_BOARD_JOBS;
 }
 
 /**

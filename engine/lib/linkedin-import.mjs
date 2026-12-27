@@ -1,8 +1,5 @@
 import { linkedInJobId } from './linkedin-url.mjs';
 
-export const LINKEDIN_DOCTOR_LABEL =
-  'LinkedIn jobs: paste an alert email on the dashboard. No Google account.';
-
 export const LINKEDIN_IMPORT_MAX_CHARS = 2_000_000;
 
 const EMPTY_MESSAGE = 'No LinkedIn jobs found. Open a job alert email, select all, copy, and paste it here.';

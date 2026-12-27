@@ -61,8 +61,7 @@ try {
     ? pass('loadBlacklist() reads the data root’s blacklist, not the cwd’s')
 : fail(`loadBlacklist() read the wrong file — saw [${seen}], expected [realco]`);
 
-  // 2. scan-runs.tsv is written where stats.mjs:36 reads it. A writer and a
-  //    reader naming different files is not a lost row, it is a wrong number.
+  // 2. scan-runs.tsv is written with the rest of the person's files.
   inChild(`
     const m = await import(${scanUrl});
     m.appendScanRunSummary({ companies: 1, boards: 1, found: 0 });
@@ -70,7 +69,7 @@ try {
   const runsAtRoot = join(dataRoot, 'data', 'scan-runs.tsv');
   const runsAtCwd = join(decoyCwd, 'data', 'scan-runs.tsv');
   existsSync(runsAtRoot) && !existsSync(runsAtCwd)
-    ? pass('appendScanRunSummary() writes under the data root, where stats.mjs reads')
+    ? pass('appendScanRunSummary() writes under the data root')
 : fail(`scan-runs.tsv landed wrong — root:${existsSync(runsAtRoot)} cwd:${existsSync(runsAtCwd)}`);
 
   // 3. The ATS sweep's resume checkpoint. Reading the cwd's copy means a

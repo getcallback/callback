@@ -61,24 +61,6 @@ test('scan-ats-full sweeps with a comment-only portals.yml', (t) => {
   assert.equal(result.status, 0, describeSpawn(result));
 });
 
-test('doctor flags a profile.yml and portals.yml that hold only comments', (t) => {
-  const dir = sandbox(t);
-  mkdirSync(join(dir, 'config'));
-  writeFileSync(join(dir, 'cv.md'), '# Dana Okafor\n\nPlatform engineer.\n');
-  writeFileSync(join(dir, 'config', 'profile.yml'), COMMENT_ONLY);
-  writeFileSync(join(dir, 'portals.yml'), COMMENT_ONLY);
-  const result = spawnSync(process.execPath, [join(ROOT, 'engine/doctor.mjs'), '--target', dir, '--json'], {
-    cwd: dir,
-    encoding: 'utf8',
-    timeout: 30_000,
-    env: { ...process.env, CALLBACK_ROOT: dir, CALLBACK_DATA_DIR: '' },
-  });
-  assert.ifError(result.error);
-  const state = JSON.parse(result.stdout);
-  const empty = state.unpersonalized.filter((u) => /no settings/.test(u.reason)).map((u) => u.path);
-  assert.deepEqual(empty, ['config/profile.yml', 'portals.yml']);
-});
-
 // Tests parse their own fixtures and may call js-yaml directly. Everything that
 // reads a user file goes through loadYaml.
 const DIRECT_LOAD = [

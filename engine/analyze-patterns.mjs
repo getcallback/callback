@@ -7,7 +7,6 @@
  * and outputs structured JSON with actionable patterns.
  *
  * Run: node engine/analyze-patterns.mjs          (JSON to stdout)
- *      node engine/analyze-patterns.mjs --summary (human-readable table)
  *      node engine/analyze-patterns.mjs --min-threshold 3
  *      node engine/analyze-patterns.mjs --min-vendor-n 8   (per-vendor sample floor)
  *      node engine/analyze-patterns.mjs --min-family-n 20  (role-family suggestion floor)
@@ -29,7 +28,7 @@ import { localToday } from './lib/local-today.mjs';
 
 const CALLBACK = getCallbackRoot();
 const APPS_FILE = resolveTrackerPath(CALLBACK);
-// Report links resolve from the same directories fix-report-links.mjs checks:
+// Report links resolve from the same directories merge-tracker.mjs checks:
 // the tracker's folder as realpathed and as spelled (a symlinked tracker FILE
 // writes links relative to its target; a symlinked data root, or macOS's
 // /var -> /private/var tmpdir, needs the spelled form, since withinReports()
@@ -72,8 +71,8 @@ const MACHINE_SUMMARY_FIELDS = new Set([
   // Issue 1380: predicted skip/discard reasons from the agent.
   'discard_reasons',
   'advertised_comp',
-  // JD-stated work location used by salary-gap's informational relocation
-  // comparison. Preserved for report consumers; pattern scoring ignores it.
+  // JD-stated work location. Preserved for report consumers; pattern scoring
+  // ignores it.
   'posting_location',
   'via',
   'company_confidential',
@@ -102,18 +101,14 @@ const MACHINE_SUMMARY_FIELDS = new Set([
 
 const args = process.argv.slice(2);
 
-const KNOWN_FLAGS = ['--min-threshold', '--min-vendor-n', '--min-family-n', '--summary', '--help', '-h'];
+const KNOWN_FLAGS = ['--min-threshold', '--min-vendor-n', '--min-family-n', '--help', '-h'];
 const VALUE_FLAGS = ['--min-threshold', '--min-vendor-n', '--min-family-n'];
 const USAGE = `Usage:
   node engine/analyze-patterns.mjs                       # analyze application patterns as JSON
-  node engine/analyze-patterns.mjs --summary             # print a human-readable summary
   node engine/analyze-patterns.mjs --min-threshold <n>   # minimum submitted applications required (default: 5)
   node engine/analyze-patterns.mjs --min-vendor-n <n>    # minimum sample per vendor/channel (default: 8)
   node engine/analyze-patterns.mjs --min-family-n <n>    # minimum applications per role family before a suggestion (default: 20)
   node engine/analyze-patterns.mjs --help                # show this message`;
-
-// --- CLI args ---
-const summaryMode = args.includes('--summary');
 
 // CLI values stay at their defaults when this module is imported by tests.
 // Parsing/validation is performed only in the main-module guard below.
@@ -143,8 +138,8 @@ export function classifyOutcome(status) {
   // Mirrors ADVANCED_STATUSES, which already excludes it.
   if (s === 'applied') return 'awaiting';
   if (s === 'rejected') return 'negative';
-  // Withdrawn by the candidate or the posting died: neither a submission the
-  // canonical funnel counts (stats.mjs) nor an employer decision.
+  // Withdrawn by the candidate or the posting died: neither a submission
+  // nor an employer decision.
   if (s === 'discarded') return 'discarded';
   if (s === 'skip') return 'self_filtered';
   return 'pending'; // evaluated
@@ -296,18 +291,14 @@ export function knownAtsVendorOf(rawUrl) {
 
 // Statuses that count as a submitted application for channel-yield analysis.
 // 'evaluated' was never sent, 'skip' is self-filtered, and 'discarded' (withdrawn
-// or the posting closed) proves neither a submission nor an answer — the same
-// set stats.mjs uses for its canonical funnel. Module-scoped: the channel-yield pass reads it too.
+// or the posting closed) proves neither a submission nor an answer.
+// Module-scoped: the channel-yield pass reads it too.
 const SUBMITTED_STATUSES = new Set(['applied', 'responded', 'assessment', 'interview', 'offer', 'hired', 'rejected']);
 
 // Statuses that count as "advanced past screening" — STRICTER than
 // outcome=='positive': a bare 'applied' (submitted, no reply yet) does NOT
 // count. 'hired' is the furthest advance of all.
 const ADVANCED_STATUSES = new Set(['responded', 'assessment', 'interview', 'offer', 'hired']);
-
-// Print order for the CONVERSION FUNNEL summary. A status absent here is
-// silently omitted from the printed funnel, so this must track states.yml.
-const FUNNEL_ORDER = ['evaluated', 'speculative', 'applied', 'responded', 'assessment', 'interview', 'offer', 'hired', 'rejected', 'discarded', 'skip'];
 
 function normalizeList(value) {
   if (Array.isArray(value)) return value.map(v => String(v).trim()).filter(Boolean);
@@ -558,7 +549,7 @@ export function extractTechMentions(description) {
   return hits.sort((a, b) => a.index - b.index).map(h => h.tech);
 }
 
-// The ledger sits next to the tracker (same rule as stats.mjs/funnel-velocity.mjs).
+// The ledger sits next to the tracker (same rule as set-status.mjs).
 function readStatusLog() {
   const file = join(dirname(APPS_FILE), 'status-log.tsv');
   return existsSync(file) ? readFileSync(file, 'utf-8') : '';
@@ -1146,7 +1137,7 @@ function wilson95(k, n) {
 
 /**
  * Interview rate per role family. "Reached interview" folds the status-log the
- * same way stats.mjs/funnel-velocity.mjs do (recoverFunnelStages), so a row
+ * same way funnel-velocity.mjs does (recoverFunnelStages), so a row
  * rejected after an interview still counts; with no ledger it falls back to
  * the current status. Only rows that were actually applied count.
  *
@@ -1512,173 +1503,6 @@ export function analyze(entries = parseTracker(), { statusLogContent } = {}) {
   };
 }
 
-// --- Summary mode (human-readable) ---
-function printSummary(result) {
-  if (result.error) {
-    console.log(`\n${result.error}\n`);
-    return;
-  }
-
-  const { metadata, funnel, scoreComparison, roleFamilyInterviewRate, blockerAnalysis, remotePolicy, scoreThreshold, techStackGaps, discardReasonStats, recommendations } = result;
-
-  console.log(`\n${'='.repeat(60)}`);
-  console.log(`  Pattern Analysis — ${metadata.analysisDate}`);
-  console.log(`  ${metadata.total} applications (${metadata.dateRange.from} to ${metadata.dateRange.to})`);
-  console.log(`${'='.repeat(60)}\n`);
-
-  // Funnel
-  console.log('CONVERSION FUNNEL');
-  console.log('-'.repeat(40));
-  for (const status of FUNNEL_ORDER) {
-    if (funnel[status]) {
-      const pct = Math.round((funnel[status] / metadata.total) * 100);
-      console.log(`  ${status.padEnd(15)} ${String(funnel[status]).padStart(3)} (${pct}%)`);
-    }
-  }
-
-  // Score comparison
-  console.log('\nSCORE BY OUTCOME');
-  console.log('-'.repeat(40));
-  for (const [group, stats] of Object.entries(scoreComparison)) {
-    if (stats.count > 0) {
-      console.log(`  ${group.padEnd(15)} avg ${stats.avg}/5  (${stats.count} entries, range ${stats.min}-${stats.max})`);
-    }
-  }
-
-  // Interview rate by role family
-  const rf = roleFamilyInterviewRate;
-  if (rf && rf.families.length > 0) {
-    console.log('\nINTERVIEW RATE BY ROLE FAMILY');
-    console.log('-'.repeat(40));
-    console.log(`  overall ${rf.overall.interviews}/${rf.overall.applied} reached interview (${rf.overall.ratePct}%)${rf.basis === 'ledger' ? '; status-log history folded' : ''}`);
-    for (const f of rf.families) {
-      const ci = f.ci95Pct ? ` 95% CI ${f.ci95Pct[0]}-${f.ci95Pct[1]}%` : '';
-      const tail = f.verdict === 'suggest' ? 'focus here' : f.verdict;
-      console.log(`  ${f.family.slice(0, 28).padEnd(28)} n=${String(f.applied).padStart(3)}  ${String(f.interviews).padStart(2)} interviews  ${String(f.ratePct).padStart(5)}%${ci}  ${tail}`);
-    }
-    for (const s of rf.suggestions) console.log(`  -> ${s}`);
-    console.log(`  A suggestion needs n >= ${rf.minFamilyN} and a rate >= ${rf.minLiftRatio}x overall.`);
-  }
-
-  // Blockers
-  if (blockerAnalysis.length > 0) {
-    console.log(`\nTOP BLOCKERS (of ${result.blockerBase} entries carrying gaps)`);
-    console.log('-'.repeat(40));
-    for (const b of blockerAnalysis) {
-      console.log(`  ${b.blocker.padEnd(20)} ${String(b.frequency).padStart(2)}x (${b.percentage}%)`);
-    }
-  }
-
-  // Remote policy
-  console.log('\nREMOTE POLICY');
-  console.log('-'.repeat(40));
-  for (const r of remotePolicy) {
-    // A segment nobody has answered yet prints n/a, not 0%: silence is not a result.
-    const decidedLabel = r.decidedRate === null ? 'n/a' : `${r.decidedRate}%`;
-    console.log(`  ${r.policy.padEnd(20)} ${String(r.submitted).padStart(2)} sent, ${r.awaiting} awaiting, ${r.positive} positive of ${r.decided} decided (${decidedLabel})`);
-  }
-
-  // Tech gaps
-  if (techStackGaps.length > 0) {
-    console.log('\nTOP TECH STACK GAPS (negative / discarded outcomes)');
-    console.log('-'.repeat(40));
-    for (const g of techStackGaps.slice(0, 10)) {
-      console.log(`  ${g.skill.padEnd(20)} ${g.frequency}x`);
-    }
-  }
-
-  // Discard reasons
-  if (discardReasonStats && discardReasonStats.length > 0) {
-    console.log(`\nTOP DISCARD / SKIP REASONS (of ${result.discardReasonBase} self-filtered / discarded / negative entries)`);
-    console.log('-'.repeat(40));
-    for (const d of discardReasonStats.slice(0, 10)) {
-      console.log(`  ${d.reason.padEnd(30)} ${String(d.frequency).padStart(2)}x (${d.percentage}%)`);
-    }
-  }
-
-  const coverage = result.discardReasonCoverage;
-  console.log(`\nPREDICTED DISCARD / SKIP REASONS (of ${result.predictedDiscardReasonBase} entries with prediction data)`);
-  console.log('-'.repeat(40));
-  console.log(`  Prediction data: ${coverage.entriesWithPredictionData}/${coverage.entriesWithReports} entries with linked reports; ${coverage.entriesWithPredictions} contain reasons.`);
-  console.log(`  Recorded reasons: ${coverage.entriesWithRecordedReasons}/${result.discardReasonBase} eligible entries; ${coverage.entriesWithBothSources} entries have both sources.`);
-  console.log('  Forecasts cover all statuses; recorded reasons cover skipped, discarded, and rejected entries.');
-  console.log('  Predictions are not outcomes. Missing data is unknown; canonical ids are matched by spelling, not meaning.');
-  const other = result.predictedDiscardReasonOther;
-  if (!other.vocabularyLoaded) {
-    console.log('  templates/discard-reasons.yml could not be read; every predicted reason is listed as other.');
-  }
-  if (result.predictedDiscardReasonBase === 0) {
-    console.log('  No prediction data recorded yet.');
-  } else if (result.predictedDiscardReasonStats.length === 0 && other.reasons.length === 0) {
-    console.log('  No reasons predicted in the recorded data.');
-  } else {
-    for (const d of result.predictedDiscardReasonStats.slice(0, 10)) {
-      console.log(`  ${d.reason.padEnd(30)} ${String(d.frequency).padStart(2)}x (${d.percentage}%)`);
-    }
-    if (other.entries > 0) {
-      console.log(`  other (outside the vocabulary, not counted above): ${other.entries} entries (${other.percentage}%)`);
-      for (const d of other.reasons.slice(0, 10)) {
-        console.log(`    ${d.reason.padEnd(28)} ${String(d.frequency).padStart(2)}x`);
-      }
-    }
-  }
-
-  // ATS vendor / channel analysis
-  const va = result.vendorAnalysis;
-  if (va && va.breakdown.length > 0) {
-    console.log('\nATS CHANNEL ANALYSIS (community ATS only)');
-    console.log('-'.repeat(40));
-    console.log(`  vendor identified for ${va.identified}/${va.submitted} submissions (${va.coveragePct}% coverage); overall advance rate ${va.overallAdvanceRate}%`);
-    for (const v of va.breakdown) {
-      const flag = v.sufficientSample ? '' : '  (n too small for a claim)';
-      console.log(`  ${v.vendor.padEnd(12)} ${String(v.total).padStart(3)} apps  ${String(v.sharePct).padStart(3)}% share  ${String(v.advanceRate).padStart(3)}% advance${flag}`);
-    }
-    console.log('  Channel yield, not discrimination — see Bommasani et al., FAccT 2026.');
-  }
-
-  // Via channel analysis: which recruiter relationships convert
-  const via = result.viaChannelAnalysis;
-  if (via && (via.breakdown.length > 0 || via.directSubmitted > 0)) {
-    console.log('\nVIA CHANNEL ANALYSIS (agency vs direct)');
-    console.log('-'.repeat(40));
-    // A channel with no submissions has no rate; "—" keeps the column aligned.
-    const pct = (r) => (r == null ? '   —' : `${String(r).padStart(3)}%`);
-    console.log(`  direct  ${String(via.directSubmitted).padStart(3)} apps  ${pct(via.directAdvanceRate)} advance`);
-    console.log(`  agency  ${String(via.agencySubmitted).padStart(3)} apps  ${pct(via.agencyAdvanceRate)} advance`);
-    if (via.unknownVia > 0) {
-      console.log(`  unknown ${String(via.unknownVia).padStart(3)} apps  (no Via recorded — not counted in either channel)`);
-    }
-    for (const a of via.breakdown) {
-      const flag = a.sufficientSample ? '' : '  (n too small for a claim)';
-      console.log(`    ${a.agency.padEnd(16)} ${String(a.total).padStart(3)} apps  ${String(a.advanceRate).padStart(3)}% advance${flag}`);
-    }
-  }
-
-  // Score threshold
-  // A threshold is printed only when one was actually earned (see
-  // scoreThresholdFrom); a sufficient sample with nothing rejected below the
-  // floor is still an observation.
-  if (scoreThreshold.recommended !== null) {
-    console.log(`\nSCORE THRESHOLD: ${scoreThreshold.recommended}/5`);
-  } else {
-    console.log(`\nSCORE OBSERVATION: lowest positive ${scoreThreshold.observedMinimum ?? 'n/a'}/5 (n=${scoreThreshold.sampleSize}; not a threshold yet)`);
-  }
-  console.log(`  ${scoreThreshold.reasoning}`);
-
-  // Recommendations
-  if (recommendations.length > 0) {
-    console.log(`\nRECOMMENDATIONS`);
-    console.log('='.repeat(60));
-    for (let i = 0; i < recommendations.length; i++) {
-      const r = recommendations[i];
-      console.log(`  ${i + 1}. [${r.impact.toUpperCase()}] ${r.action}`);
-      console.log(`     ${r.reasoning}`);
-    }
-  }
-
-  console.log('');
-}
-
 // --- Run (CLI only; guarded so the module is safely importable for tests) ---
 if (isMainModule(import.meta.url)) {
   validateFlags(args, KNOWN_FLAGS, USAGE, {
@@ -1720,16 +1544,10 @@ if (isMainModule(import.meta.url)) {
 
   const result = analyze();
 
-  if (summaryMode) {
-    printSummary(result);
-  } else {
-    console.log(JSON.stringify(result, null, 2));
-  }
+  console.log(JSON.stringify(result, null, 2));
 
-  // "No applications found" is the state of a NEW USER, not a failure. Every
-  // other analysis script over the same tracker — stats, upskill, salary-gap,
-  // process-quality, detect-reposts, company-history,
-  // calibrate, funnel-velocity — reports it and exits 0.
+  // "No applications found" is the state of a NEW USER, not a failure. calibrate,
+  // over the same tracker, reports it and exits 0.
   // This one exited 1, which breaks `&&` chaining.
   //
   // Still non-zero for a genuine failure: the check is on the KIND of error, so

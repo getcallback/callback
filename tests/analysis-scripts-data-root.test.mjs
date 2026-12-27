@@ -11,7 +11,6 @@
 //
 // The failures were quiet in the way that matters:
 //
-//   funnel-velocity   "No tracker found at <CHECKOUT>/applications.md"
 //   calibrate         "... nothing to calibrate yet"   <- reads as "you have no data"
 //   weekly-digest     "no session files fall inside this range"  <- blames the DATES
 //
@@ -69,15 +68,6 @@ const cleanup = (f) => {
   for (const d of [f.dataRoot, f.decoyCwd]) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 };
 
-test('funnel-velocity reads the configured data root', () => {
-  const f = fixture();
-  try {
-    const r = run('engine/funnel-velocity.mjs', ['--summary'], f);
-    assert.doesNotMatch(r.all, /No tracker found/i, `it looked in the checkout, not the data root:\n${r.all.slice(0, 400)}`);
-    assert.match(r.all, /Funnel Calibration/i, `no report was produced:\n${r.all.slice(0, 400)}`);
-  } finally { cleanup(f); }
-});
-
 test('calibrate reads the configured data root', () => {
   const f = fixture();
   try {
@@ -92,13 +82,13 @@ test('calibrate reads the configured data root', () => {
 });
 
 test('system files still resolve from the CODE root, not the data root', () => {
-  // The other half of the split. funnel-velocity reads templates/states.yml and
-  // templates/benchmarks.yml, which ship with the code and are NOT in the user's
-  // data root — pointing everything at DATA_ROOT would have broken those.
+  // The other half of the split. calibrate reads templates/states.yml,
+  // which ships with the code and is NOT in the user's data root — pointing
+  // everything at DATA_ROOT would have broken that.
   const f = fixture();
   try {
-    const r = run('engine/funnel-velocity.mjs', ['--summary'], f);
-    assert.doesNotMatch(r.all, /states\.yml|benchmarks\.yml/i, `a system template was reported missing:\n${r.all.slice(0, 400)}`);
+    const r = run('engine/calibrate.mjs', [], f);
+    assert.doesNotMatch(r.all, /states\.yml/i, `a system template was reported missing:\n${r.all.slice(0, 400)}`);
     assert.equal(r.status, 0, describeSpawn(r, `exited ${r.status}: ${r.all.slice(0, 400)}`));
   } finally { cleanup(f); }
 });
@@ -145,14 +135,13 @@ test('no analysis script derives a data path from its own directory', () => {
   // and joins user-layer paths onto it, which reads as correct and is not.
   const offenders = [];
   const bound = {};
-  for (const file of ['engine/funnel-velocity.mjs', 'engine/calibrate.mjs', 'engine/stats.mjs', 'engine/company-history.mjs']) {
+  for (const file of ['engine/calibrate.mjs']) {
     const src = readFileSync(join(ROOT, file), 'utf-8');
     bound[file] = [...codeRootNames(src)];
     for (const line of userLayerJoins(src)) offenders.push(`${file}: ${line.trim().slice(0, 80)}`);
   }
   // Premise: the files that do bind their directory are seen to, under the
   // names they actually use.
-  assert.ok(bound['engine/funnel-velocity.mjs'].includes('CODE_ROOT'), `funnel-velocity.mjs's code root not found: ${bound['engine/funnel-velocity.mjs']}`);
-  assert.ok(bound['engine/company-history.mjs'].includes('CALLBACK'), `company-history.mjs's code root not found: ${bound['engine/company-history.mjs']}`);
+  assert.ok(bound['engine/calibrate.mjs'].includes('CODE_ROOT'), `calibrate.mjs's code root not found: ${bound['engine/calibrate.mjs']}`);
   assert.deepEqual(offenders, [], `user-layer path(s) joined onto the code root:\n${offenders.join('\n')}`);
 });

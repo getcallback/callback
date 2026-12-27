@@ -3,8 +3,7 @@
 //
 // auditAts pushed { severity, message } and nothing else, so a caller could not
 // tell a check that is valid on an unrendered template (a nested table) from one
-// that is not (the contact email, which a template carries as {{EMAIL}}). The
-// same two scopes templates/ats-rules.yml gives atsLint's rules apply here.
+// that is not (the contact email, which a template carries as {{EMAIL}}).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { auditAts } from '../engine/verify-ats.mjs';

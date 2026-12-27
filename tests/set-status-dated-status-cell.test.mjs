@@ -24,7 +24,7 @@ function fixture(t, status) {
   const tracker = join(dir, 'data', 'applications.md');
   writeFileSync(tracker, [
     ...HEADER,
-    `| 42 | 2026-08-01 | Acme | Backend Engineer | 4.2/5 | ${status} | ❌ | [7](reports/007.md) | original |`, '',
+    `| 42 | 2026-08-01 | Acme | Backend Engineer | 4.2/5 | ${status} | ❌ | [7](reports/007-example-co-2026-02-01.md) | original |`, '',
   ].join('\n'));
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10 }));
   return { dir, tracker };
@@ -44,20 +44,12 @@ function statusCell(f) {
   return row.split('|')[6].trim();
 }
 
-test('--report-link accepts a dated Status cell, as --row does', t => {
+test('--report with --expect-status accepts a dated Status cell', t => {
   const f = fixture(t, 'Applied 2026-08-03');
-  const r = setStatus(f, ['--report-link', '7', 'Interview', '--json', '--expect-status', 'Applied 2026-08-03']);
+  const r = setStatus(f, ['--report', '7', 'Interview', '--json', '--expect-status', 'Applied 2026-08-03']);
   assert.equal(r.status, 0, describeSpawn(r));
   assert.equal(JSON.parse(r.stdout).newStatus, 'Interview');
   assert.equal(statusCell(f), 'Interview');
-});
-
-test('--report-link still refuses a Status cell that names no state', t => {
-  const f = fixture(t, 'Maybe 2026-08-03');
-  const r = setStatus(f, ['--report-link', '7', 'Interview', '--json']);
-  assert.ok(exitedNonZero(r), describeSpawn(r));
-  assert.match(r.stdout, /invalid-current-state/);
-  assert.equal(statusCell(f), 'Maybe 2026-08-03');
 });
 
 test('leaving a dated terminal state warns, as the undated one does', t => {

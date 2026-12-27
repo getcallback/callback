@@ -1,5 +1,5 @@
-// The dashboard delegates its writes, including strict Report-cell identity,
-// to the same locked writer that owns the transition ledger and follow-ups.
+// A row picked by its report number keeps every other cell as it was, whatever
+// way the row is written, and the change is logged with its follow-up.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -13,10 +13,10 @@ import { describeSpawn, exitedNonZero } from './helpers/describe-spawn.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const HEADER = '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n';
-const ROW = '| 42 | 2026-02-01 | Example Co | Engineer | 4.2/5 | Evaluated | ❌ | [7](reports/007.md) | original |\n';
+const ROW = '| 42 | 2026-02-01 | Example Co | Engineer | 4.2/5 | Evaluated | ❌ | [7](reports/007-example-co-2026-02-01.md) | original |\n';
 
 function fixture(t, content = HEADER + ROW) {
-  const dir = mkdtempSync(join(tmpdir(), 'callback-report-link-'));
+  const dir = mkdtempSync(join(tmpdir(), 'callback-row-formats-'));
   const data = join(dir, 'data');
   mkdirSync(data);
   const tracker = join(data, 'applications.md');
@@ -25,7 +25,7 @@ function fixture(t, content = HEADER + ROW) {
   return { dir, data, tracker };
 }
 
-function run(f, args = ['--report-link', '7', 'Applied']) {
+function run(f, args = ['--report', '7', 'Applied']) {
   const result = spawnSync(process.execPath, [join(ROOT, 'engine/set-status.mjs'), ...args, '--json'], {
     cwd: ROOT,
     env: { ...process.env, CALLBACK_ROOT: f.dir, CALLBACK_TRACKER: f.tracker, CALLBACK_TRACKER_LOCK: '' },
@@ -43,12 +43,12 @@ function unchanged(f, before) {
 }
 
 for (const format of ['pipe', 'tabs', 'tabs-status-last', 'pipe-no-closing-delimiter', 'indented-pipe', 'indented-tabs']) {
-  test(`${format}: strict report transition preserves cells and records the complete lifecycle`, t => {
+  test(`${format}: a change by report number preserves cells and records the complete lifecycle`, t => {
     let header = HEADER;
     let row = ROW.replace('Example Co', 'Applied Materials');
     if (format === 'tabs-status-last') {
       header = '| Company | # | Date | Via | Role | Score | PDF | Report | Notes | Status |\n';
-      row = '| Applied Materials | 42 | 2026-02-01 | Agency | Engineer | 4.2/5 | ❌ | [7](reports/007.md) | original | Evaluated |\n';
+      row = '| Applied Materials | 42 | 2026-02-01 | Agency | Engineer | 4.2/5 | ❌ | [7](reports/007-example-co-2026-02-01.md) | original | Evaluated |\n';
     }
     if (format.includes('tabs')) row = row.replaceAll(' | ', '\t');
     if (format.startsWith('indented')) {
@@ -57,7 +57,7 @@ for (const format of ['pipe', 'tabs', 'tabs-status-last', 'pipe-no-closing-delim
     }
     if (format === 'pipe-no-closing-delimiter') row = row.replace(/ \|\n$/, '\n');
     const f = fixture(t, header + row);
-    const args = ['--report-link', '7', 'Applied', '--note', 'follow-up'];
+    const args = ['--report', '7', 'Applied', '--note', 'follow-up'];
     const result = run(f, args);
     assert.equal(result.status, 0, describeSpawn(result));
     assert.equal(result.json.num, 42, 'report ID must not be treated as tracker row ID');
@@ -80,52 +80,24 @@ for (const format of ['pipe', 'tabs', 'tabs-status-last', 'pipe-no-closing-delim
   });
 }
 
-test('strict report identity ignores references in Notes', t => {
-  const decoy = ROW.replace('42', '99').replace('[7](reports/007.md)', '—').replace('original', 'see [7](reports/007-example.md)');
-  const f = fixture(t, HEADER + decoy + ROW);
-  const result = run(f);
-  assert.equal(result.status, 0, describeSpawn(result));
-  assert.equal(result.json.num, 42);
-  assert.ok(readFileSync(f.tracker, 'utf8').includes(decoy));
-});
-
-for (const report of [
-  '[7](reports/007.md) [8](reports/008.md)', '[8](reports/008.md) [7](reports/007.md)',
-  '[7](reports/007.md) trailing', 'prefix [7](reports/007.md)',
-  '[7](reports/007.md) [7](reports/007.md)',
+for (const [name, row, code] of [
+  ['duplicate identity', ROW + ROW.replace('42', '99'), 'ambiguous'],
+  ['missing Notes cell', ROW.replace(' original |', ''), 'empty-tracker'],
 ]) {
-  test(`strict selection refuses malformed Report cell: ${report}`, t => {
-    // A valid duplicate must never cause the malformed candidate to be skipped.
-    const before = HEADER + ROW.replace('[7](reports/007.md)', report) + ROW.replace('42', '99');
-    const f = fixture(t, before);
-    const result = run(f);
-    assert.equal(result.status, 3, describeSpawn(result));
-    assert.equal(result.json.code, 'malformed-report');
-    unchanged(f, before);
-  });
-}
-
-for (const [name, row] of [
-  ['duplicate identity', ROW + ROW.replace('42', '99')],
-  ['unknown current status', ROW.replace('Evaluated', '???')],
-  ['empty current status', ROW.replace('Evaluated', '')],
-  ['missing Notes cell', ROW.replace(' original |', '')],
-  ['missing Notes cell beside a valid candidate', ROW.replace(' original |', '') + ROW.replace('42', '99')],
-  ['Notes-only report', ROW.replace('[7](reports/007.md)', '—').replace('original', '[7](reports/007-example.md)')],
-]) {
-  test(`strict selector refuses ${name} without side effects`, t => {
+  test(`--report refuses ${name} without side effects`, t => {
     const before = HEADER + row;
     const f = fixture(t, before);
-    const result = run(f, ['--report-link', '7', 'Applied', '--note', 'follow-up']);
+    const result = run(f, ['--report', '7', 'Applied', '--note', 'follow-up']);
     assert.ok(exitedNonZero(result), describeSpawn(result, 'expected a non-zero exit'));
+    assert.equal(result.json.code, code, describeSpawn(result));
     unchanged(f, before);
   });
 }
 
-test('strict selector reads legacy bold status and fills a compact empty Notes cell', t => {
+test('--report reads legacy bold status and fills a compact empty Notes cell', t => {
   const before = HEADER + ROW.replace('Evaluated', '**Evaluated**').replace('| original |', '||');
   const f = fixture(t, before);
-  const result = run(f, ['--report-link', '7', 'Interview', '--note', 'scheduled']);
+  const result = run(f, ['--report', '7', 'Interview', '--note', 'scheduled']);
   assert.equal(result.status, 0, describeSpawn(result));
   assert.equal(readFileSync(f.tracker, 'utf8'), before.replace('**Evaluated**', 'Interview').replace('||', '| scheduled |'));
 });
@@ -133,7 +105,7 @@ test('strict selector reads legacy bold status and fills a compact empty Notes c
 test('tab whitespace inside a pipe cell does not become a column separator', t => {
   const before = HEADER + ROW.replace('original', 'original\tnote');
   const f = fixture(t, before);
-  const result = run(f, ['--report-link', '7', 'Interview']);
+  const result = run(f, ['--report', '7', 'Interview']);
   assert.equal(result.status, 0, describeSpawn(result));
   assert.equal(readFileSync(f.tracker, 'utf8'), before.replace('Evaluated', 'Interview'));
 });
@@ -141,7 +113,7 @@ test('tab whitespace inside a pipe cell does not become a column separator', t =
 for (const format of ['tabs', 'pipe']) {
   test(`${format}: note tabs cannot shift the final Status cell`, t => {
     const header = '| # | Date | Company | Role | Score | PDF | Report | Notes | Status |\n';
-    let row = '| 42 | 2026-02-01 | Example Co | Engineer | 4.2/5 | ❌ | [7](reports/007.md) | original | Evaluated |\n';
+    let row = '| 42 | 2026-02-01 | Example Co | Engineer | 4.2/5 | ❌ | [7](reports/007-example-co-2026-02-01.md) | original | Evaluated |\n';
     if (format === 'tabs') row = row.replaceAll(' | ', '\t');
     const f = fixture(t, header + row);
     const note = 'first\tsecond\t\tthird';
@@ -174,14 +146,14 @@ test('tab headers use the same column map as tab data rows', () => {
   const parsed = parseTrackerRow(row, resolveColumns([header, row], options), options);
   assert.equal(parsed.num, 42);
   assert.equal(parsed.status, 'Evaluated');
-  assert.equal(parsed.report, '[7](reports/007.md)');
+  assert.equal(parsed.report, '[7](reports/007-example-co-2026-02-01.md)');
   assert.equal(parsed.notes, 'original');
 });
 
 for (const note of ['--dry-run', '--help']) {
   test(`equals-form note treats ${note} as text, never a flag`, t => {
     const f = fixture(t);
-    const result = run(f, ['--report-link', '7', 'Applied', `--note=${note}`]);
+    const result = run(f, ['--report', '7', 'Applied', `--note=${note}`]);
     assert.equal(result.status, 0, describeSpawn(result));
     assert.equal(result.json.note, note);
     assert.equal(result.json.statusLogged, true);
@@ -192,17 +164,16 @@ for (const note of ['--dry-run', '--help']) {
 
 test('separate note flag still cannot consume --dry-run as its value', t => {
   const f = fixture(t);
-  const result = run(f, ['--report-link', '7', 'Applied', '--note', '--dry-run']);
+  const result = run(f, ['--report', '7', 'Applied', '--note', '--dry-run']);
   assert.equal(result.status, 1, describeSpawn(result));
   assert.equal(result.json.code, 'usage');
   unchanged(f, HEADER + ROW);
 });
 
 for (const args of [
-  ['--report-link', 'bad', 'Applied'], ['--report-link', '7', '--row', '42', 'Applied'],
-  ['--report-link', '7', '--report', '7', 'Applied'], ['--report-link'],
+  ['--report', 'bad', 'Applied'], ['--report', '7', '--row', '42', 'Applied'], ['--report'],
 ]) {
-  test(`strict selector validates arguments: ${args.join(' ')}`, t => {
+  test(`--report validates arguments: ${args.join(' ')}`, t => {
     const f = fixture(t);
     assert.equal(run(f, args).status, 1);
     unchanged(f, HEADER + ROW);

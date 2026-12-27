@@ -1111,7 +1111,7 @@ function cssDeclarations(style, { blocks = false } = {}) {
  * @returns {string[]}
  */
 // Tags that end an open <p> without an explicit </p> (the HTML parser closes
-// the paragraph at the next block boundary; cv-templates.mjs models the same).
+// the paragraph at the next block boundary).
 const P_CLOSERS = new Set([
   'p', 'div', 'section', 'article', 'aside', 'header', 'footer', 'main', 'nav', 'address', 'blockquote', 'pre',
   'ul', 'ol', 'li', 'dl', 'dd', 'dt', 'table', 'tr', 'td', 'th', 'thead', 'tbody', 'tfoot', 'form', 'fieldset',
@@ -1345,8 +1345,7 @@ function gradeFor(score) {
 
 // What each check needs in order to be judged. `structural` is valid on
 // an unrendered template: it reads markup and styling. `content` depends on what
-// the render payload fills in, so on a template it has no answer. The same two
-// scopes templates/ats-rules.yml gives atsLint's rules.
+// the render payload fills in, so on a template it has no answer.
 const CHECK_SCOPE = {
   'text-layer': 'content',
   'section-headings': 'content',

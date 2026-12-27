@@ -2,7 +2,7 @@
 //
 // Below engine/lib/node-floor.mjs's NODE_MIN undici cannot load, so a full run spent
 // its whole length failing every suite that needs it, each with the reason
-// buried in its own output. The suite now checks the floor the way doctor.mjs does and runs
+// buried in its own output. The suite now checks the floor first and runs
 // nothing below it. --help still answers on any Node.
 //
 // The child's Node version is faked with a preload that overrides

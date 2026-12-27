@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { listTemplates, DEFAULT_TEMPLATES_DIR } from '../engine/cv-templates.mjs';
+import { SHIPPED_DESIGNS } from './helpers/shipped-designs.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const dir = mkdtempSync(join(tmpdir(), 'cv-shipped-templates-'));
@@ -44,13 +44,11 @@ writeFileSync(input, JSON.stringify({
   skills: [{ category: 'Languages', items: ['Go', 'TypeScript'] }],
 }));
 
-const templates = listTemplates({ dir: DEFAULT_TEMPLATES_DIR });
-
 test('the shipped template list includes a pack', () => {
-  assert.ok(templates.some((template) => template.pack));
+  assert.ok(SHIPPED_DESIGNS.some((template) => template.pack));
 });
 
-for (const template of templates) {
+for (const template of SHIPPED_DESIGNS) {
   test(`${template.name}: renders the full contact row`, () => {
     const output = join(dir, `${template.name}.html`);
     execFileSync(process.execPath, ['engine/build-cv-html.mjs', input, output, template.path], {

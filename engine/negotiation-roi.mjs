@@ -15,8 +15,10 @@
  * "8 hours to 2") and "cut/reduced/dropped ... by X%". Other units are not read.
  */
 
-import { parseStories } from './lib/story-bank.mjs';
-import { parseStoryBlocks } from './story-provenance-check.mjs';
+import { parseStories, splitStoryBlocks } from './lib/story-bank.mjs';
+
+// The marker opens its own line, after an indent and one list or quote mark at most: one quoted inside another field is a word of the story.
+const PROVENANCE_RE = /^[ \t]*(?:[-*+>][ \t]+)?\*\*Provenance:\*\*[ \t]*(.+)$/im;
 
 // Second unit is OPTIONAL and inherits the first ("8 hours to 2" — the
 // example this issue was filed with). `[^.\n\d]{0,40}?` keeps the connector
@@ -101,12 +103,18 @@ function confirmed(result, cvText) {
   return cvSentences(cvText).some((sentence) => anyVariantInText(before, sentence) && anyVariantInText(after, sentence));
 }
 
+/** The lines of the stories whose figures the person cannot confirm. The first marker counts, also when a table or a heading cut the story off from it. */
+function deniedStories(storyBankText) {
+  const { blocks, trailing } = splitStoryBlocks(storyBankText);
+  return new Set(blocks.filter((block, i) => [block.body, ...trailing.filter(({ story }) => story === i).map(({ text }) => text)]
+    .map((text) => text.match(PROVENANCE_RE)?.[1].trim().toLowerCase()).find(Boolean) === 'user-cannot-confirm').map(({ line }) => line));
+}
+
 /** The sentences of the story bank with a result that cv.md confirms, in the order of the file. */
 export function confirmedResults(storyBankText, cvText) {
-  const provenanceAt = new Map(parseStoryBlocks(storyBankText)
-    .filter((e) => e.kind === 'story').map((e) => [e.line, e.provenance]));
+  const denied = deniedStories(storyBankText);
   return parseStories(storyBankText)
-    .filter((story) => provenanceAt.get(story.line) !== 'user-cannot-confirm')
+    .filter(({ line }) => !denied.has(line))
     .flatMap((story) => resultsIn([story.situation, story.task, story.action, story.result, story.reflection].filter(Boolean).join(' ')))
     .filter((result) => confirmed(result, cvText))
     .map((result) => result.sentence);

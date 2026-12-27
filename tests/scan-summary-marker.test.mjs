@@ -84,9 +84,8 @@ test('the title is the only thing that varies between scanners', () => {
 //
 // Deliberately narrow: this looks for the helper call and the banner title it
 // is given, not for the rule characters. A test that grepped for
-// `'━'.repeat(45)` would also match stats.mjs and weekly-digest.mjs, which
-// build the same rule for unrelated tables, and would fail the day either of
-// those is touched.
+// `'━'.repeat(45)` would also match other scripts that build the same rule for
+// unrelated tables.
 //
 // The scanner list is discovered, not hand-written: scan-dayforce.mjs landed
 // after the marker with a hand-rolled banner and no marker, and a fixed list

@@ -7,9 +7,7 @@
 // row per status, not one per scan." scan-interamt.mjs and scan-dayforce.mjs
 // were missed. Both refill every skip bucket on every run and appended it
 // straight, and both write skipped_dup for each posting already seen. A board
-// of 200 stable postings scanned weekly gained about 200 rows a week, and
-// stats.mjs counts rows, so "jobs recorded" and the per-portal counts grew
-// with the number of runs.
+// of 200 stable postings scanned weekly gained about 200 rows a week.
 //
 // The writer runs in a child process because discovered suites share one
 // process (and one module cache) with the rest of test-all, so scan.mjs may

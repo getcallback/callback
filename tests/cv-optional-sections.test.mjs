@@ -35,8 +35,7 @@
 //     survives ("keeps the closing document skeleton" checks);
 //   - without the sentinel: the strip is a NO-OP and the template comes out
 //     byte-identical ("fail-safe" checks). A third-party template pack is
-//     valid without the sentinel — cv-templates.mjs requires only
-//     NAME/EXPERIENCE/EDUCATION — so this case must degrade to the cosmetic
+//     valid without the sentinel, so this case must degrade to the cosmetic
 //     bare-header bug, never to a truncated CV.
 //
 // The professional summary is the one optional section held as text
@@ -83,7 +82,7 @@ const TEMPLATES = [
 // --- Coverage guard: no shipped CV template may sit outside the matrix ------
 // The matrix above is hand-written, and an uncovered template would run no
 // assertions at all, so membership is checked against disk. A CV template is
-// known by the `{{EXPERIENCE}}` placeholder cv-templates.mjs requires of it.
+// known by the `{{EXPERIENCE}}` placeholder.
 const shippedCvTemplates = readdirSync(join(ROOT, 'templates'))
   .filter((f) => f.endsWith('.html'))
   .filter((f) => readFileSync(join(ROOT, 'templates', f), 'utf-8').includes('{{EXPERIENCE}}'))
@@ -130,9 +129,7 @@ for (const { file, after, hasCertifications, hasCompetencies, hasInterests } of 
   check(`${name}: empty payload removes the work-experience block`, stripped.includes(experienceMarker), false);
   check(`${name}: the trailing sentinel survives`, stripped.includes(after), true);
   check(`${name}: the closing document skeleton survives`, stripped.trimEnd().endsWith(closingSkeleton), true);
-  // Removing the block takes its placeholder with it. Note this is about the
-  // *payload* key being empty, not about the template: cv-templates.mjs still
-  // requires `{{EXPERIENCE}}` to exist in any custom template.
+  // Removing the block takes its placeholder with it.
   check(`${name}: empty payload removes {{EXPERIENCE}} with its block`, stripped.includes('{{EXPERIENCE}}'), false);
   const summaryMarker = '<!-- PROFESSIONAL SUMMARY -->';
   check(`${name}: empty payload removes the summary block`, stripped.includes(summaryMarker), false);
@@ -334,7 +331,7 @@ for (const { file, after, hasCertifications, hasCompetencies, hasInterests } of 
     omittedSkills.trimEnd().endsWith(closingSkeleton), true);
 
   // FAIL-SAFE: a template pack whose Skills section carries no sentinel is
-  // valid (cv-templates.mjs requires only NAME/EXPERIENCE/EDUCATION). Strip
+  // valid. Strip
   // the sentinel from a real shipped template and the empty-skills strip must
   // become a NO-OP — bare header, intact document — never a truncated tail.
   // `after` IS the sentinel literal — reuse it rather than restating it here,

@@ -14,7 +14,6 @@ const html = {
 };
 const formats = [
   { name: 'HTML', script: 'engine/build-cv-html.mjs', payload: html, args: (input, output) => [input, output], rendered: /<!DOCTYPE html>/ },
-  { name: 'Markdown', script: 'engine/build-cv-html.mjs', payload: html, args: (input, output) => [input, '--markdown', output], rendered: /^# Test Candidate/m },
 ];
 
 function check(label, fn) {

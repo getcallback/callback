@@ -1,8 +1,8 @@
 // tests/empty-tracker-exit-code.test.mjs — an empty tracker is the state of a
 // NEW USER, not a failed command.
 //
-// Eleven analysis scripts read the same tracker. Ten reported "no data yet" and
-// exited 0; analyze-patterns.mjs exited 1 for the same condition, which breaks
+// Several analysis scripts read the same tracker. All but one reported "no data
+// yet" and exited 0; analyze-patterns.mjs exited 1 for the same condition, which breaks
 // `&&` chaining and makes the batch runners treat a fresh install as a broken
 // command.
 //
@@ -30,9 +30,7 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 // Scripts that read the tracker and report on it.
 const ANALYSIS_SCRIPTS = [
-  'engine/stats.mjs', 'engine/salary-gap.mjs', 'engine/process-quality.mjs',
-  'engine/detect-reposts.mjs', 'engine/company-history.mjs',
-  'engine/calibrate.mjs', 'engine/funnel-velocity.mjs',
+  'engine/calibrate.mjs',
   'engine/analyze-patterns.mjs',
 ];
 
@@ -51,14 +49,10 @@ function emptyButValid() {
   return dir;
 }
 
-// calibrate.mjs has no --summary mode and now refuses a flag it does not know
-// (it used to ignore it), so it is run bare: its default output is its report.
-const NO_SUMMARY_FLAG = new Set(['engine/calibrate.mjs']);
-
 function exitCodes(dir) {
   const out = {};
   for (const script of ANALYSIS_SCRIPTS) {
-    const r = spawnSync(process.execPath, [join(ROOT, script), ...(NO_SUMMARY_FLAG.has(script) ? [] : ['--summary'])], {
+    const r = spawnSync(process.execPath, [join(ROOT, script)], {
       cwd: dir, encoding: 'utf-8', timeout: 60_000,
       env: { ...process.env, CALLBACK_ROOT: dir, CALLBACK_DATA_DIR: '' },
     });
@@ -86,7 +80,7 @@ test('every analysis script agrees on what an empty tracker means', () => {
 });
 
 test('and that shared meaning is success', () => {
-  // The agreement above could in principle be reached by making all eleven exit
+  // The agreement above could in principle be reached by making all of them exit
   // 1. It should not be: "you have not evaluated anything yet" is the normal
   // first state of the tool, and AGENTS.md tells users to run these before they
   // have data.
@@ -109,7 +103,7 @@ test('a real failure still exits non-zero', () => {
     mkdirSync(join(dir, 'data'), { recursive: true });
     // A directory where the tracker file belongs: unreadable, not empty.
     mkdirSync(join(dir, 'data', 'applications.md'), { recursive: true });
-    const r = spawnSync(process.execPath, [join(ROOT, 'engine/analyze-patterns.mjs'), '--summary'], {
+    const r = spawnSync(process.execPath, [join(ROOT, 'engine/analyze-patterns.mjs')], {
       cwd: dir, encoding: 'utf-8', timeout: 60_000,
       env: { ...process.env, CALLBACK_ROOT: dir, CALLBACK_DATA_DIR: '' },
     });

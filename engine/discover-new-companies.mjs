@@ -15,31 +15,19 @@
  * a scannable Greenhouse/Ashby/Lever/Workday board, but it takes a hand-written
  * list as input and does not read scan-history.tsv.
  *
- * This script is that missing hop:
- *
- *   scan-history.tsv → [this script] → companies.yml → discover-ats.mjs → portals.yml
- *
- * It only ever WRITES a candidate list. portals.yml is user-layer and is
- * touched exclusively by `discover-ats.mjs --write`, after you review the
- * preview. Zero LLM tokens; the only I/O is reading two local files.
- *
- * company-history.mjs also reads scan-history.tsv, but it is read-only and
- * renders per-company evidence cards; it never emits a discover-ats input, so
- * the two are complementary rather than overlapping.
+ * This script is that missing hop: it prints the names, and agent/watching.mjs
+ * looks for their boards. It writes nothing, and reads only local files.
  */
 
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import * as yaml from 'js-yaml';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { getCallbackRoot } from './path-resolver.mjs';
 import { buildCompanyCanonicalizer, findBlacklistEntry, loadBlacklist } from './scan.mjs';
 import { parseScanHistoryLine, scanHistoryLineHasColumn } from './lib/scan-history-columns.mjs';
-import { atsFromUrl } from './coverage-check.mjs';
 import { atsVendorOf } from './ats-vendor.mjs';
-import { atsBoardUrlOf } from './lib/board-of-link.mjs';
+import { atsBoardUrlOf, atsFromUrl } from './lib/board-of-link.mjs';
 import { flagValue, hasFlag, validateFlags } from './lib/cli-flags.mjs';
-import { localToday } from './lib/local-today.mjs';
 
 const DATA_ROOT = getCallbackRoot();
 const HISTORY_PATH = process.env.CALLBACK_SCAN_HISTORY || join(DATA_ROOT, 'data', 'scan-history.tsv');
@@ -49,34 +37,23 @@ const BLACKLIST_PATH = process.env.CALLBACK_BLACKLIST || join(DATA_ROOT, 'data',
 const USAGE = `Usage: node engine/discover-new-companies.mjs [options]
 
 Reads data/scan-history.tsv, subtracts every company already tracked in
-portals.yml or on data/blacklist.md, and emits the remainder as a
-discover-ats.mjs input file.
+portals.yml or on data/blacklist.md, and prints the rest as JSON.
 
 Options:
   --since <n>       Only companies first seen in the last N days (default: 30)
   --min-rows <n>    Only companies with >= N history rows (default: 2)
-  --added-only      Only companies that produced at least one 'added' row
   --limit <n>       Cap the output list (default: 40)
-  --out <file>      Write YAML here (default: stdout)
-  --summary         Human-readable table instead of YAML
-  --json            JSON envelope instead of YAML
+  --json            Print JSON (the only output)
   --help            This message
-
-Typical loop:
-  node engine/discover-new-companies.mjs --out /tmp/new.yml
-  node engine/discover-ats.mjs --in /tmp/new.yml --summary     # preview, writes nothing
-  node engine/discover-ats.mjs --in /tmp/new.yml --write       # only after you review
 `;
 
 const args = process.argv.slice(2);
-const KNOWN_FLAGS = ['--since','--min-rows','--limit','--added-only','--out','--summary','--json','--help','-h'];
-const VALUE_FLAGS = ['--since','--min-rows','--limit','--out'];
+const KNOWN_FLAGS = ['--since','--min-rows','--limit','--json','--help','-h'];
+const VALUE_FLAGS = ['--since','--min-rows','--limit'];
 // `--since ""` (a shell variable that expanded to nothing) passes
 // requireOperand, and Number("") is 0: an empty --since dropped the 30-day
-// window, an empty --limit emitted no company under "(nothing new — every
-// scanned company is already tracked)", and an empty --out printed the YAML
-// instead of writing the file, all at exit 0. Refused as `--since=` already
-// is, and before validateFlags so `--limit "" --help` fails as
+// window and an empty --limit emitted no company, at exit 0. Refused as
+// `--since=` already is, and before validateFlags so `--limit "" --help` fails as
 // `--limit= --help` does.
 for (const flag of VALUE_FLAGS) {
   const value = flagValue(args, flag);
@@ -112,8 +89,6 @@ if (has('--help')) {
 const SINCE_DAYS = Number(val('--since', '30'));
 const MIN_ROWS   = Number(val('--min-rows', '2'));
 const LIMIT      = Number(val('--limit', '40'));
-const ADDED_ONLY = has('--added-only');
-const OUT_FILE   = val('--out');
 
 for (const [flag, v] of [['--since', SINCE_DAYS], ['--min-rows', MIN_ROWS], ['--limit', LIMIT]]) {
   if (!Number.isFinite(v) || v < 0) {
@@ -237,47 +212,18 @@ for (let i = hasHeader ? 1 : 0; i < rows.length; i++) {
 // ever got filtered out — those are the boards most worth resolving.
 let candidates = [...found.values()]
   .filter((c) => c.rows >= MIN_ROWS)
-  .filter((c) => (ADDED_ONLY ? c.added > 0 : true))
   .sort((a, b) => b.added - a.added || b.rows - a.rows || a.name.localeCompare(b.name));
 
 const totalBeforeLimit = candidates.length;
 candidates = candidates.slice(0, LIMIT);
 
 // ── Emit ────────────────────────────────────────────────────────────────────
-// One branch per format, and no process.exit(): stdout to a pipe is written
-// asynchronously, and exiting right after console.log cut off everything past
-// the pipe's 64 KiB buffer.
-if (has('--summary')) {
-  console.log('='.repeat(78));
-  console.log('  New companies seen by scanners but absent from portals.yml');
-  console.log(`  candidates: ${totalBeforeLimit} | shown: ${candidates.length} | window: ${SINCE_DAYS}d | blacklisted skipped: ${blacklisted.size}`);
-  console.log('='.repeat(78));
-  for (const c of candidates) {
-    console.log(`  ${c.name}`);
-    console.log(`    rows: ${c.rows} | added: ${c.added} | last: ${c.lastSeen} | ${[...c.hosts][0] || 'n/a'}`);
-    if (c.titles.size) console.log(`    e.g. ${[...c.titles][0]}`);
-  }
-  if (!candidates.length) console.log('  (nothing new — every scanned company is already tracked)');
-  console.log('\nNext: node engine/discover-new-companies.mjs --out /tmp/new.yml');
-  console.log('      node engine/discover-ats.mjs --in /tmp/new.yml --summary');
-} else if (has('--json')) {
-  console.log(JSON.stringify({
-    metadata: { candidates: totalBeforeLimit, emitted: candidates.length, blacklistedSkipped: blacklisted.size, sinceDays: SINCE_DAYS, minRows: MIN_ROWS, addedOnly: ADDED_ONLY },
-    companies: candidates.map((c) => ({
-      name: c.name, rows: c.rows, added: c.added, lastSeen: c.lastSeen,
-      hosts: [...c.hosts], sampleTitles: [...c.titles],
-    })),
-  }, null, 2));
-} else {
-  const doc = yaml.dump({ companies: candidates.map((c) => ({ name: c.name })) });
-  const banner = `# Generated by discover-new-companies.mjs — ${localToday()}\n`
-    + `# ${totalBeforeLimit} candidate(s) found, ${candidates.length} emitted (window ${SINCE_DAYS}d, min-rows ${MIN_ROWS}); ${blacklisted.size} blacklisted company/companies skipped.\n`
-    + `# Feed to: node engine/discover-ats.mjs --in <this file> --summary\n`;
-
-  if (OUT_FILE) {
-    writeFileSync(OUT_FILE, banner + doc);
-    console.error(`Wrote ${candidates.length} company/companies to ${OUT_FILE}`);
-  } else {
-    process.stdout.write(banner + doc);
-  }
-}
+// No process.exit(): stdout to a pipe is written asynchronously, and exiting
+// right after console.log cut off everything past the pipe's 64 KiB buffer.
+console.log(JSON.stringify({
+  metadata: { candidates: totalBeforeLimit, emitted: candidates.length, blacklistedSkipped: blacklisted.size, sinceDays: SINCE_DAYS, minRows: MIN_ROWS },
+  companies: candidates.map((c) => ({
+    name: c.name, rows: c.rows, added: c.added, lastSeen: c.lastSeen,
+    hosts: [...c.hosts], sampleTitles: [...c.titles],
+  })),
+}, null, 2));

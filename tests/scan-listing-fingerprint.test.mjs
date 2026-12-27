@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { pass, fail } from './helpers.mjs';
-import { computeListingFingerprint } from '../engine/listing-fingerprint.mjs';
+import { listingKeyOf } from '../engine/listing-fingerprint.mjs';
 import { parseScanHistoryLine } from '../engine/lib/scan-history-columns.mjs';
 import { isOfferSeen, loadDedupSnapshot, markOfferSeen, formatScanHistoryRow, collectSeenUrls, refreshListingKey, seenJobKey } from '../engine/scan.mjs';
 
@@ -28,7 +28,7 @@ const identityOnly = {
   ...first,
   url: 'https://jobs.example.test/same-identity',
 };
-const expectedKey = computeListingFingerprint({ strong: identity }).listing_key;
+const expectedKey = listingKeyOf(identity);
 
 try {
   const seen = new Set();
@@ -91,7 +91,7 @@ try {
     const storedIdentity = new Map([[acceptedUrl, new Set([expectedKey])]]);
     const reusedUrlSeen = new Set(accepted.seen);
     if (isOfferSeen(reusedUrlOffer, reusedUrlSeen, storedIdentity)
-        && !reusedUrlSeen.has(`listing:${computeListingFingerprint({ strong: reusedIdentity }).listing_key}`)) {
+        && !reusedUrlSeen.has(`listing:${listingKeyOf(reusedIdentity)}`)) {
       pass('a reused historical URL does not promote a different stored listing identity');
     } else fail('a reused URL promoted an identity that disagrees with its accepted history row');
 

@@ -16,7 +16,6 @@ import { pathToFileURL } from 'url';
 console.log('\nscan.mjs — visa_filter.location_pass');
 
 const { buildVisaFilter } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
-const { validatePortalsConfig } = await import(pathToFileURL(join(ROOT, 'engine/validate-portals.mjs')).href);
 
 const ontario = ['ontario', 'toronto', 'ottawa', 'waterloo'];
 const strict = buildVisaFilter({ enabled: true, require_mention: true, location_pass: ontario });
@@ -76,16 +75,6 @@ const sponsoringJd = 'Run our clusters; we offer visa sponsorship.';
   const bare = buildVisaFilter({ enabled: true, require_mention: true, location_pass: 'Toronto' });
   if (bare(plainJd, 'Toronto, Canada')) pass('a bare-string location_pass is read as a one-item list');
   else fail('a bare-string location_pass should work');
-}
-
-// ── validate-portals ────────────────────────────────────────────────
-{
-  const { errors } = await validatePortalsConfig({ visa_filter: { enabled: true, require_mention: true, location_pass: ['toronto', ''] } });
-  const { errors: ok } = await validatePortalsConfig({ visa_filter: { enabled: true, require_mention: true, location_pass: ontario } });
-  const hit = errors.some(e => JSON.stringify(e).includes('visa_filter.location_pass'));
-  const clean = !ok.some(e => JSON.stringify(e).includes('visa_filter'));
-  if (hit && clean) pass('validate-portals rejects an empty location_pass keyword and accepts a valid list');
-  else fail(`validate-portals location_pass: errors=${JSON.stringify(errors)} ok=${JSON.stringify(ok)}`);
 }
 
 // ── End to end ──────────────────────────────────────────────────────

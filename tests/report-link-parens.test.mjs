@@ -1,7 +1,6 @@
 // A Report-cell link whose target holds a parenthesis, e.g. a report named
 // `001-acme-(berlin)-2026-10-01.md`, must resolve whole in every reader.
-// Private `\]\(([)]+)\)` copies cut the target at the first `)`, so
-// `set-status --report-link` (the dashboard's status write) refused the row.
+// Private `\]\(([)]+)\)` copies cut the target at the first `)`.
 // Fictional data only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -80,9 +79,9 @@ test('a malformed Report link does not fall back to a Notes link', () => {
   assert.deepEqual(linkedReportNumbers('—', '[2](../reports/002-b.md)'), [2]);
 });
 
-test('set-status --report-link updates a row whose report name holds parentheses', (t) => {
+test('set-status --report updates a row whose report name holds parentheses', (t) => {
   const f = fixture(t);
-  const r = run(f, 'engine/set-status.mjs', ['--report-link', '1', 'Applied', '--json']);
+  const r = run(f, 'engine/set-status.mjs', ['--report', '1', 'Applied', '--json']);
   assert.equal(r.status, 0, describeSpawn(r));
   assert.equal(JSON.parse(r.stdout).newStatus, 'Applied');
   assert.ok(readFileSync(f.tracker, 'utf-8').includes(`| Applied | ❌ | ${LINK} |`), 'the Report cell must be written back unchanged');
@@ -95,25 +94,7 @@ test('findDeadReportLink sees the whole parenthesised target', (t) => {
   assert.equal(findDeadReportLink(LINK, join(dead.root, 'data'), dead.root), `../reports/${REPORT}`);
 });
 
-test('fix-report-links treats a parenthesised link as one link: live is kept, dead is fixed', (t) => {
-  const live = fixture(t);
-  const before = readFileSync(live.tracker, 'utf-8');
-  const kept = run(live, 'engine/fix-report-links.mjs');
-  assert.equal(kept.status, 0, describeSpawn(kept));
-  assert.doesNotMatch(kept.out, /skipped/, kept.out);
-  assert.equal(readFileSync(live.tracker, 'utf-8'), before);
-
-  const dead = fixture(t, { withFile: false });
-  const fixed = run(dead, 'engine/fix-report-links.mjs');
-  assert.equal(fixed.status, 0, describeSpawn(fixed));
-  assert.match(fixed.out, /1 dead report link\(s\) fixed/, fixed.out);
-  assert.match(readFileSync(dead.tracker, 'utf-8'), /\| ❌ \| — \| note \|/);
-});
-
-test('followup-cadence and find resolve the full report path', (t) => {
+test('followup-cadence resolves the full report path', (t) => {
   const f = fixture(t);
   assert.equal(resolveReportPath(LINK, f.tracker, f.root), `reports/${REPORT}`);
-  const r = run(f, 'engine/find.mjs', ['acme']);
-  assert.equal(r.status, 0, describeSpawn(r));
-  assert.match(r.out, /reports\/001-acme-\(berlin\)-2026-10-01\.md/, r.out);
 });

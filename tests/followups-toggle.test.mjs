@@ -85,10 +85,6 @@ for (const c of cases) {
 {
   const dir = makeRoot('follow_ups:\n  enabled: false\n');
   try {
-    const summary = run('engine/followup-cadence.mjs', ['--summary'], dir);
-    eq('off: --summary exit code', summary.code, 0);
-    eq('off: --summary says follow-ups are off', summary.stdout.trim(), 'Follow-ups are turned off (follow_ups.enabled: false in config/profile.yml).');
-
     const status = run('engine/set-status.mjs', ['1', 'Responded', '--json'], dir);
     const back = run('engine/set-status.mjs', ['1', 'Applied', '--json'], dir);
     eq('off: set-status still changes status', [status.code, back.code], [0, 0]);

@@ -31,7 +31,7 @@ const slashed = (file) => String(file || '').replace(/\\/g, '/').replace(/^\.\//
 const GENERATED_RE = /^templates\/(?:cv-(?!template(?:[.-]|$))|cover-(?!letter-template(?:[.-]|$)))[^/]+\.html$/;
 export const isGeneratedTemplateArtifact = (file) => GENERATED_RE.test(slashed(file));
 
-// A named variant, in templates/ or in a pack one folder down (cv-templates.mjs looks no deeper).
+// A named variant, in templates/ or in a pack one folder down.
 const VARIANT_RE = /^templates\/(?:[^/]+\/)?cv-template\.([a-z0-9-]+)\.html$/;
 
 /** Whether `file` is a named design that a profile picked. `configured` has the names. "standard" is the shipped one, so a file with that name is not in use. */

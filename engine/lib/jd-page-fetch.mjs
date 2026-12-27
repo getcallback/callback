@@ -286,9 +286,6 @@ export function inspectPage(html, now = Date.now(), requestedUrl = '') {
   return { found: embedded && wordCount(embedded.text) >= MIN_PAGE_JD_WORDS ? embedded : null, ambiguous: false };
 }
 
-/** Largest page the already-downloaded closure check will read (a 1-3 MB cap keeps hostile markup cheap). */
-const PAGE_HTML_CAP = 3_000_000;
-
 export const TRUNCATION_NOTICE = (cap) =>
   `[Job description truncated here: the posting is longer than ${cap} characters. This text is NOT the complete job description.]`;
 
@@ -753,11 +750,11 @@ function withoutExpiryViews(html) {
 /**
  * Does the page's visible text say the posting is closed? JSON-LD often carries
  * no expiry, and a closure banner lives in the visible markup that the JD
- * extraction never reads, so check it with the repo's own classifier.
+ * extraction never reads, so check it with the repo's own classifier. Exported for tests.
  *
  * @returns {string|null} evidence, or null when the page does not say so
  */
-function visibleClosureEvidence(html, url, finalUrl, now = new Date()) {
+export function visibleClosureEvidence(html, url, finalUrl = url, now = new Date()) {
   // Phenom career sites (observed on careers.roberthalf.com, every live posting) ship the
   // "the job you are trying to apply for has been filled" view inside the page markup and
   // show or hide it with script. Static HTML cannot say which, so the banner text proves
@@ -770,31 +767,6 @@ function visibleClosureEvidence(html, url, finalUrl, now = new Date()) {
   return verdict.result === 'expired' && VISIBLE_CLOSURE_CODES.has(verdict.code)
     ? `page text: ${verdict.reason}`.slice(0, 200)
     : null;
-}
-
-/**
- * Closure evidence for a page already downloaded: an
- * expired JobPosting validThrough, or closure text in the visible page. Null when the
- * page does not say it is closed.
- * @returns {string|null}
- */
-export function pageClosureEvidence(html, url, finalUrl = url) {
-  // Same gates as fetchJdFromPage: a redirect to another page is not this posting's closure,
-  // an ambiguous page proves nothing, and the HTML is capped so hostile input stays cheap.
-  if (finalUrl && !sameDocument(url, finalUrl)) {
-    // Off the requested page: its text is not this posting's. Only the URL itself can still
-    // say closed (a redirect to an error or "job not found" address).
-    const verdict = classifyLiveness({ status: 200, requestedUrl: url, finalUrl, bodyText: '', now: new Date() });
-    return verdict.result === 'expired' && verdict.code === 'expired_url' ? `redirect: ${verdict.reason}`.slice(0, 200) : null;
-  }
-  // A page past the cap cannot be checked whole: a second posting after the prefix could be hidden,
-  // so nothing page-derived counts as closure (the URL check above and the ATS API still do).
-  if (String(html).length > PAGE_HTML_CAP) return null;
-  const capped = String(html);
-  const { found, ambiguous } = inspectPage(capped, Date.now(), url);
-  if (ambiguous) return null;
-  if (found?.closed) return found.evidence;
-  return visibleClosureEvidence(capped, url, finalUrl);
 }
 
 /**

@@ -1,18 +1,12 @@
 /**
- * engine/lib/personalization.mjs — Read-only section inspection for modes/_profile.md
- *
- * Core module for identifying the 9 structured profile sections, scanning
- * markdown heading boundaries, normalizing bodies (stripping comments and
- * whitespace noise), and determining whether sections are still template content.
+ * engine/lib/personalization.mjs — the sections of modes/_profile.md, and where each one starts and ends.
  */
-import { fullWords } from '../../agent/full-words.mjs';
 
 /** The nine template sections, in template order. `id` is the API/JSON key. */
 export const SECTIONS = [
   { id: "targetRoles", heading: "## Your Target Roles" },
   { id: "adaptiveFraming", heading: "## Your Adaptive Framing" },
-  // `optional`: profiles seeded before this was fixed lack this heading and no update adds it.
-  { id: "naturalLevel", heading: "## Your Natural Level & Company-Stage Calibration", optional: true },
+  { id: "naturalLevel", heading: "## Your Natural Level & Company-Stage Calibration" },
   { id: "exitNarrative", heading: "## Your Exit Narrative" },
   { id: "crossCuttingAdvantage", heading: "## Your Cross-cutting Advantage" },
   { id: "portfolio", heading: "## Your Portfolio / Demo" },
@@ -60,51 +54,4 @@ export function scanHeadings(text) {
   if (inComment) unsure ??= "an HTML comment is never closed";
   heads.forEach((h, i) => { h.end = i + 1 < heads.length ? heads[i + 1].start : text.length; });
   return { heads, unsure };
-}
-
-/** Normalize a body for template comparison: drop HTML comments + whitespace noise. */
-export function normBody(body) {
-  let s = String(body ?? "");
-  // Scanned by index, until stable: one pass over `<!<!-- a -->-- b -->` leaves
-  // a fresh `<!--` behind. An opener that is never closed hides everything
-  // after it when rendered, so it is dropped with the rest of the body.
-  for (;;) {
-    let out = "";
-    let from = 0;
-    for (;;) {
-      const start = s.indexOf("<!--", from);
-      if (start === -1) { out += s.slice(from); break; }
-      out += s.slice(from, start);
-      const end = s.indexOf("-->", start + 4);
-      if (end === -1) break;
-      from = end + 3;
-    }
-    if (out === s) break;
-    s = out;
-  }
-  return s.replace(/\s+/g, " ").trim();
-}
-
-/** `## ` sections of a document as [heading, normalized body] pairs. */
-export function sectionBodies(md) {
-  const text = String(md ?? "");
-  return scanHeadings(text).heads.filter((h) => h.level === 2).map((h) => [h.heading, normBody(text.slice(h.bodyStart, h.end))]);
-}
-
-/**
- * Per-section state of a user's _profile.md against the shipped template:
- * "filled" (differs from the template), "template" (still the shipped text),
- * or "missing" (heading absent or body empty).
- */
-export function sectionState(userMd, templateMd) {
-  const user = new Map(sectionBodies(userMd));
-  const tpl = new Map(sectionBodies(templateMd));
-  return SECTIONS.map((s) => {
-    if (!user.has(s.heading)) return { id: s.id, heading: s.heading, state: 'missing' };
-    const userBody = user.get(s.heading);
-    if (!userBody) return { id: s.id, heading: s.heading, state: 'missing' };
-    // An earlier template had short forms ("I'm targeting"), and a copy of it is no more filled in.
-    const same = fullWords(userBody) === fullWords(tpl.get(s.heading) ?? '');
-    return { id: s.id, heading: s.heading, state: same ? 'template' : 'filled' };
-  });
 }

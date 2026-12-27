@@ -12,18 +12,17 @@
  * - default user-layer inputs resolve through CALLBACK_ROOT, independent of cwd
  * - --json subtracts already-tracked companies (canonical-name + alias match,
  *   disabled entries count as tracked, and a row on a board an entry reads)
- * - --min-rows, --added-only, --since window (undated rows pass)
+ * - --min-rows, --since window (undated rows pass)
  * - skipped_title rows are ignored
  * - ranking: 'added'-producing companies rank first
- * - default YAML output is the `companies: [{name}]` shape discover-ats consumes
- * - --json / --summary output larger than a pipe buffer arrives whole
+ * - output larger than a pipe buffer arrives whole
  *
  * Run: node tests/test-all.mjs --only discover-new-companies
  *      A discovered suite reports through the shared counters; running the file
  *      directly returns 0 even when assertions fail.
  */
 
-import { writeFileSync, readFileSync, mkdtempSync, mkdirSync, rmSync } from 'fs';
+import { writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { tmpdir } from 'os';
@@ -145,20 +144,6 @@ console.log('\n--- 1b. --flag=value form ---');
   try { run([row({ company: 'Acme' })], {}, ['--limit=100', '--json']); }
   catch (e) { exit = e.status; }
   ok('--limit=100 works', exit === 0);
-}
-
-{
-  // No --json: with it the script prints JSON and never writes the file.
-  const outDir = mkdtempSync(join(tmpdir(), 'discover-new-out-'));
-  try {
-    const outFile = join(outDir, 'out.yml');
-    run([row({ company: 'Acme' }), row({ company: 'Acme' })], {}, [`--out=${outFile}`], { parse: 'text' });
-    const doc = yaml.load(readFileSync(outFile, 'utf-8'));
-    ok('--out=<file> writes the companies YAML to that file',
-      Array.isArray(doc.companies) && doc.companies[0] && doc.companies[0].name === 'Acme');
-  } finally {
-    rmSync(outDir, { recursive: true, force: true });
-  }
 }
 
 {
@@ -323,19 +308,6 @@ console.log('\n--- 3. Filters ---');
 }
 
 {
-  const history = [
-    row({ company: 'FilteredOnly', status: 'skipped' }),
-    row({ company: 'FilteredOnly', status: 'skipped' }),
-    row({ company: 'RealHit', status: 'added' }),
-    row({ company: 'RealHit', status: 'skipped' }),
-  ];
-  const res = run(history, {}, ['--min-rows', '1', '--added-only', '--json']);
-  const names = res.companies.map((c) => c.name);
-  ok('--added-only keeps companies that produced an added row', names.includes('RealHit'));
-  ok('--added-only drops never-added companies', !names.includes('FilteredOnly'));
-}
-
-{
   // scan.mjs records every title rejection as skipped_title. An
   // aggregator board carries many employers, so those rows name untracked
   // companies whose only postings are off-target; they are not candidates.
@@ -389,22 +361,11 @@ console.log('\n--- 4. Ranking ---');
 console.log('\n--- 5. Output shape ---');
 
 {
-  const history = [row({ company: 'Acme' }), row({ company: 'Acme' })];
-  const text = run(history, {}, ['--min-rows', '1'], { parse: 'text' });
-  const doc = yaml.load(text);
-  ok('default YAML is the companies:[{name}] shape discover-ats consumes',
-    Array.isArray(doc.companies) && doc.companies[0] && doc.companies[0].name === 'Acme');
-}
-
-{
   // A pipe takes 64 KiB before the writer must wait for the reader; exiting
   // straight after console.log dropped the rest of a larger result.
   const history = Array.from({ length: 600 }, (_, i) => row({ company: `Company ${i}`, title: `Senior Software Engineer, Platform ${i}` }));
-  for (const flag of ['--json', '--summary']) {
-    const text = run(history, {}, ['--min-rows', '1', '--limit', '1000', flag], { parse: 'text' });
-    ok(`${flag} output over 64 KiB reaches a pipe whole (${text.length} bytes)`, text.length > 65536
-      && (flag === '--json' ? JSON.parse(text).companies.length === 600 : text.includes('Company 599') && text.includes('Next: ')));
-  }
+  const text = run(history, {}, ['--min-rows', '1', '--limit', '1000', '--json'], { parse: 'text' });
+  ok(`output over 64 KiB reaches a pipe whole (${text.length} bytes)`, text.length > 65536 && JSON.parse(text).companies.length === 600);
 }
 
 // ── 6. Headerless legacy history ──────────────────────────────────────────────

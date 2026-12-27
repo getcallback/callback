@@ -1,17 +1,11 @@
 // tests/verify-portals-security-guards.test.mjs — regression guards for
 // verify-portals.mjs: redirect SSRF/credential/downgrade blocking, ATS slug
-// traversal/credential validation, worker pool concurrency bounds, and CLI
-// positional / blank --file rejection.
+// traversal/credential validation, and worker pool concurrency bounds.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseAtsSlug, probeSlug, verifyCompanies } from '../engine/verify-portals.mjs';
 
-const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const SCRIPT = join(ROOT, 'engine/verify-portals.mjs');
 const OLD_URL = 'https://boards-api.greenhouse.io/v1/boards/old-slug/jobs';
 const NEW_URL = 'https://boards-api.greenhouse.io/v1/boards/new-slug/jobs';
 
@@ -119,17 +113,4 @@ test('verifyCompanies preserves already-decoded slugs containing percent signs w
   assert.equal(rows[0].status, 'live');
   assert.equal(rows[0].slug, 'acme%');
   assert.deepEqual(seenUrls, ['https://boards-api.greenhouse.io/v1/boards/acme%25/jobs']);
-});
-
-test('CLI rejects stray positional arguments and whitespace-only --file before scanning', () => {
-  for (const args of [['portals.yml'], ['--strict', 'extra'], ['--file', '   ']]) {
-    const res = spawnSync(process.execPath, [SCRIPT, ...args], {
-      cwd: ROOT,
-      encoding: 'utf8',
-      timeout: 30_000,
-    });
-    assert.equal(res.status, 1, `expected exit 1 for ${JSON.stringify(args)}, got ${res.status}`);
-    assert.match(res.stderr, /unexpected argument|--file requires a value/);
-    assert.doesNotMatch(`${res.stdout}${res.stderr}`, /nothing to verify/i);
-  }
 });

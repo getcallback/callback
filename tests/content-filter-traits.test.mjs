@@ -31,14 +31,12 @@ import {
 } from '../engine/scan.mjs';
 import { warnRescueTitleMissesIgnored, RESCUE_TITLE_MISSES_IGNORED_WARNING } from '../engine/scan-ats-full.mjs';
 import { buildTitleFilter, buildLocationFilter } from '../engine/scan.mjs';
-import { validatePortalsConfig } from '../engine/validate-portals.mjs';
 
 // The child scanners get none of the caller's CALLBACK_* settings: each one
 // points at the developer's own data.
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('CALLBACK_')));
 
 const ok = (name, fn) => { try { fn(); pass(name); } catch (e) { fail(`${name} — ${e.message}`); } };
-const okAsync = async (name, fn) => { try { await fn(); pass(name); } catch (e) { fail(`${name} — ${e.message}`); } };
 const traits = (positive, negative = [], minMatch = 1) => ({
   positive: compileContentTraits(positive), negative: compileContentTraits(negative), minMatch,
 });
@@ -437,25 +435,11 @@ for (const script of ['engine/scan-ats-full.mjs']) {
   });
 }
 
-// ── 6. validate-portals reports the same shapes scan.mjs refuses ────────
-await okAsync('validate-portals: min_match and rescue_title_misses errors match scan.mjs', async () => {
-  const errorsFor = async (contentFilter) => (await validatePortalsConfig({
-    title_filter: { positive: ['Engineer'] }, content_filter: contentFilter,
-  })).errors.map(e => `${e.path}: ${e.message}`);
-  assert.deepStrictEqual(await errorsFor({ positive: ['demo', 'pre-sales | presales'], min_match: 2, rescue_title_misses: true }), []);
-  assert.deepStrictEqual(await errorsFor({ positive: ['demo', 'DEMO'], min_match: 2 }),
-    ['content_filter.min_match: must be an integer from 1 to 1 (the number of distinct content_filter.positive entries)']);
-  assert.deepStrictEqual(await errorsFor({ min_match: 1 }), ['content_filter.min_match: needs a non-empty content_filter.positive list']);
-  assert.deepStrictEqual(await errorsFor({ positive: ['x'], rescue_title_misses: 'yes' }),
-    ['content_filter.rescue_title_misses: must be a boolean when set']);
-  assert.match((await errorsFor({ negative: ['php'], rescue_title_misses: true }))[0], /^content_filter\.rescue_title_misses: needs a non-empty/);
-  assert.deepStrictEqual(await errorsFor({ by_title_keyword: { Engineer: { positive: ['gpt'], min_match: 2 } } }),
-    ['content_filter.by_title_keyword.Engineer.min_match: must be an integer from 1 to 1 (the number of distinct content_filter.by_title_keyword.Engineer.positive entries)']);
-  // Every shape validate-portals rejects, buildContentFilter rejects too.
+// ── 6. Every malformed shape is refused ────────────────────────────────
+ok('buildContentFilter refuses each unusable min_match and rescue_title_misses', () => {
   for (const shape of [{ positive: ['demo', 'DEMO'], min_match: 2 }, { min_match: 1 },
     { positive: ['x'], rescue_title_misses: 'yes' }, { negative: ['php'], rescue_title_misses: true },
     { positive: ['demo', 'word:'], min_match: 2 }, { positive: ['word:'], rescue_title_misses: true }]) {
-    assert.notDeepStrictEqual(await errorsFor(shape), [], JSON.stringify(shape));
     assert.throws(() => buildContentFilter(shape), JSON.stringify(shape));
   }
 });

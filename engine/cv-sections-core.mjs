@@ -17,11 +17,7 @@
 //
 // Work experience is optional for the people this tool is aimed at —
 // new graduates, career changers, and anyone leading with projects or
-// education — not because the section is unimportant. Note that the payload
-// key being optional says nothing about the template placeholder:
-// cv-templates.mjs still requires `{{EXPERIENCE}}` to be present in any custom
-// template, exactly as before. What changed is that an empty `experience` no
-// longer leaves the wrapper behind.
+// education — not because the section is unimportant.
 //
 // The professional summary is optional too: some house styles leave it
 // out and open on the experience bullets. It is the one section held as text
@@ -61,10 +57,7 @@
 //      the original cosmetic bug, and it is the deliberate choice: a bare
 //      header beats a truncated CV by a wide margin, and the person it lands
 //      on (a third-party template pack with no sentinel and no skills listed)
-//      did nothing wrong. cv-templates.mjs validates custom templates against
-//      `required: ['NAME', 'EXPERIENCE', 'EDUCATION']` and does not — and
-//      need not — require the sentinel, precisely because its absence is
-//      survivable. Never "fix" this by giving the Skills patterns an `|$`
+//      did nothing wrong. Never "fix" this by giving the Skills patterns an `|$`
 //      fallback; that trades a cosmetic bug for a destructive one.
 //
 // The section body is delimited by markers rather than parsed, so the boundary
@@ -122,8 +115,7 @@ export const OPTIONAL_SECTIONS = ['summary', 'competencies', 'experience', 'proj
 // The boundaries above recognise one marker shape: an all-caps comment with
 // spaces (`<!-- WORK EXPERIENCE -->`). A template that writes the SAME section
 // marker a different way — `<!--Skills-->`, `<!--SKILLS-->`,
-// `<!-- Core Competencies -->` — passes cv-templates.mjs (which validates required
-// placeholders, not marker shapes) and is a legitimate custom template. Its
+// `<!-- Core Competencies -->` — is a legitimate custom template. Its
 // marker simply is not a boundary, so the lookahead falls through to the `$`
 // branch and the strip runs to end of input: every section after the empty one
 // is deleted, closing tags included, and the CV is truncated rather than

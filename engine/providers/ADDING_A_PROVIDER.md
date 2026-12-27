@@ -85,7 +85,7 @@ export default {
   serves its listing at more than one path, accept the shallowest;
   requiring a deeper canonical path the user would have to construct by
   hand defeats the point of a URL-pattern `detect()`, and the entry
-  silently lands in `verify-portals` `skipped`.
+  is silently skipped.
 - `fetch(entry, ctx)` — required. Use `ctx.fetchJson` / `ctx.fetchText`
   (never bare `fetch`); `ctx.fetchResponse` returns the raw `Response` when
   you need headers. Optional `ctx.maxPages`, `ctx.sleep(ms)` and
@@ -99,7 +99,7 @@ export default {
   `ctx.idCache` (`get` / `set` / `delete` on this provider's slice of
   `provider-id-cache.mjs`: a value resolved on one scan, such as a board id
   only a careers page shows, kept for the next ones; absent in
-  `verify-portals` and tests, so the provider must work without it; go
+  the weekly check and tests, so the provider must work without it; go
   through `cachedLookup` in `engine/providers/_cached-lookup.mjs`, as
   `engine/providers/join.mjs` does; a value read from a page the provider loads on
   every fetch anyway gains nothing from the cache). A provider never reads or writes
@@ -279,7 +279,7 @@ file's header comment must name the target list — reference
 
 A `fetch()` that throws loses the **entire target for that run**, not just
 the bad item — and the throw surfaces as a run error, and as `missing` in
-`verify-portals` / `doctor --strict` ("board 404s, will silently drop"): a
+the weekly check (`verify-portals.mjs`): a
 false alarm instead of an honest "empty". So a malformed item is a
 `continue` / `null` + `.filter`, never an exception out of `fetch()`.
 
@@ -607,13 +607,11 @@ access path. Treat it exactly like any other natural stop (an empty page
 ends the walk, stop reason `complete`) and do not let `max_pages` /
 `max_jobs` take the blame for a ceiling that was never local.
 
-### Health-check coverage (`verify-portals`)
+### Health-check coverage (`verify-portals.mjs`)
 
-`npm run verify:portals` and `node engine/validate-portals.mjs` (and `doctor.mjs
---strict`, which delegates to the former) sweep **both** `tracked_companies`
-and `job_boards` — the two lists share one entry schema and one enabled-name
-namespace (a board and a company with the same name is flagged).
-`verify-portals` probes reachability in two tiers:
+Once a week `agent/watching.mjs` asks **both** `tracked_companies` and
+`job_boards` whether they still answer. `verify-portals.mjs` probes them in two
+tiers:
 
 1. **tier 1** — a direct Greenhouse/Ashby/Lever slug probe, when a
    `tracked_companies` `careers_url` / `api` carries a recognizable ATS slug.
@@ -625,8 +623,8 @@ namespace (a board and a company with the same name is flagged).
    `ctx.maxPages: 1`, so the check really calls `fetch(entry, ctx)`.
 
 An entry that no provider claims (no `provider:`, no `detect()` match) lands
-in `skipped` — a coverage hole, not "ok"; `--strict` reddens only `missing`
-(a live probe that 404'd), never `skipped`.
+in `skipped` — a coverage hole, not "ok". To try one entry by hand, run
+`node engine/scan.mjs --company "<Company>" --dry-run --json`.
 
 ### Timeouts and User-Agent
 

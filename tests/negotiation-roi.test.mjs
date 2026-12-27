@@ -25,5 +25,9 @@ test('a number that only looks the same confirms nothing', () => {
 });
 
 test('a story that the person cannot confirm is left out, whatever the CV says', () => {
-  assert.deepEqual(confirmedResults(story(HOURS, '**Provenance:** user-cannot-confirm'), 'Cut it from 8 hours to 2 hours.'), []);
+  const DENIED = '**Provenance:** user-cannot-confirm';
+  const cv = 'Cut it from 8 hours to 2 hours.';
+  // Below a table or a heading the marker still belongs to its story.
+  for (const more of [DENIED, `- ${DENIED}`, DENIED.toUpperCase().replace('PROVENANCE', 'Provenance'), `## Notes\n${DENIED}`, `| a | b |\n${DENIED}`, `**Note:** I wrote **Provenance:** source: cv.md\n${DENIED}`]) assert.deepEqual(confirmedResults(story(HOURS, more), cv), [], more);
+  for (const more of [`**Note:** I wrote ${DENIED}`, '**Provenance:** user-stated 2026-02-01', `### [Theme] Another story\n${DENIED}`]) assert.deepEqual(confirmedResults(story(HOURS, more), cv), [HOURS], more);
 });

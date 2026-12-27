@@ -226,25 +226,3 @@ export function htmlToText(content) {
     .replace(/\s+/g, ' ')
     .trim();
 }
-
-/**
- * Collapse a markup fragment to its visible text.
- * Comments are stripped FIRST: the anchor bodies carry `<!-- d ico postulez -->`
- * between the title and a spacer image, and a naive tag strip would leave the
- * comment body sitting inside the title.
- * @param {string} fragment
- * @returns {string}
- */
-export function visibleText(fragment) {
-  // stripHtmlComments, not /<!--[\s\S]*?-->/: the lazy regex rescans the rest
-  // of the text from every `<!--` that has no `-->`. A tag that never closes
-  // is consumed once and kept as it was, which is what /<[^>]+>/ left behind,
-  // without rescanning the rest of the text from every later `<`.
-  return decodeEntities(
-    stripHtmlComments(String(fragment ?? ''))
-      .replace(/<([^>]*)(>?)/g, (tag, body, close) => (close && body ? ' ' : tag)),
-  )
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-

@@ -186,9 +186,7 @@ export function validateFlags(args, knownFlags, usage, { valueFlags = [], requir
 /**
  * A flag's value as a safe non-negative integer, or `fallback`.
  *
- * detect-reposts.mjs derived this and wrote down why; it is exported
- * here so the next caller does not re-derive it, and so the reasoning lives in
- * one place rather than in a comment on one file. The rules, all load-bearing:
+ * The rules, all load-bearing:
  *
  *   - The WHOLE string must match. parseInt reads "7abc" as 7 and "-5" as -5,
  *     and a negative threshold silently disables the guard it exists to set.
@@ -200,8 +198,7 @@ export function validateFlags(args, knownFlags, usage, { valueFlags = [], requir
  *     value that is not the one in effect. An UNSAFE integer is the quiet
  *     version: 9007199254740993 becomes ...992. isSafeInteger rejects both.
  *
- * Falling back rather than exiting is deliberate, and is the behaviour
- * detect-reposts.mjs documents: an unusable value is treated as if the flag
+ * Falling back rather than exiting is deliberate: an unusable value is treated as if the flag
  * were absent. Presence is `requireOperand`'s job above; this is shape.
  *
  * @param {string|undefined} raw - The flag's value (from flagValue()).

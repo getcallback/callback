@@ -10,7 +10,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { listTemplates } from '../engine/cv-templates.mjs';
+import { SHIPPED_DESIGNS } from './helpers/shipped-designs.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TEMPLATE_DIR = join(ROOT, 'templates');
@@ -18,9 +18,7 @@ const BASE_TEMPLATE = join(TEMPLATE_DIR, 'cv-template.html');
 
 // The same template set cv-title.test.mjs walks: every registered HTML CV
 // template, packs included.
-const ALL_TEMPLATES = [
-  ...listTemplates({ dir: TEMPLATE_DIR }).map((entry) => entry.path),
-];
+const ALL_TEMPLATES = SHIPPED_DESIGNS.map((design) => design.path);
 
 const SUMMARY_MARKER = '<!-- PROFESSIONAL SUMMARY -->';
 const SUMMARY_ELEMENT = /class="summary-text"/;

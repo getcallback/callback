@@ -208,12 +208,6 @@ export function extractCjkLegalForms(name) {
   return stripEdgeFormsAndCollect(name).cjkFormKey;
 }
 
-export function hasConflictingCjkLegalForm(nameA, nameB) {
-  const formA = extractCjkLegalForms(nameA);
-  const formB = extractCjkLegalForms(nameB);
-  return Boolean(formA && formB && formA !== formB);
-}
-
 // --- What an invite says about the interview ---
 
 // Each pattern needs a proper host boundary: an optional scheme and one

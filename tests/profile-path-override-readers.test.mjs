@@ -4,8 +4,7 @@
 // that tell an agent to read config/profile.yml are outside it.
 // batch/batch-runner.sh is covered by tests/batch-runner-profile-override.test.mjs.
 //
-// tests/profile-path-override.test.mjs pins the resolver and the doctor.mjs
-// reproduction. This file runs the REAL modules that used to build the data-root
+// tests/profile-path-override.test.mjs pins the resolver. This file runs the REAL modules that used to build the data-root
 // path themselves, because "the resolver is correct" says nothing about whether
 // each module calls it.
 //
@@ -146,15 +145,9 @@ const SUBJECTS = [
   ['builders', 'generate-pdf.mjs (injectPrintPageCss, no format)', inline(`const m = await import(${JSON.stringify(module('engine/generate-pdf.mjs'))}); m.injectPrintPageCss('<html><head></head><body></body></html>');`)],
   ['builders', 'engine/build-cv-html.mjs', cli('engine/build-cv-html.mjs', join(scratch, 'payload.json'), join(scratch, 'out.html'))],
   ['builders', 'theme-style.mjs (default arguments)', inline(`const m = await import(${JSON.stringify(module('engine/theme-style.mjs'))}); m.readStyleTokens(); m.readCvSectionOrder();`)],
-  // analyzers
-  ['analyzers', 'engine/salary-gap.mjs', cli('engine/salary-gap.mjs')],
   // the modules that already honored the override, now routed through the resolver
-  ['resolver users', 'engine/cv-templates.mjs', inline(`const m = await import(${JSON.stringify(module('engine/cv-templates.mjs'))}); m.loadProfileDefault();`)],
-  ['resolver users', 'engine/validate-profile.mjs', cli('engine/validate-profile.mjs')],
-  ['resolver users', 'engine/github-evidence.mjs', cli('engine/github-evidence.mjs')],
   ['resolver users', 'scan.mjs (country, re-apply windows)', inline(`const m = await import(${JSON.stringify(module('engine/scan.mjs'))}); m.loadCandidateCountry(); m.loadReApplyWindows();`)],
   ['resolver users', 'engine/followup-cadence.mjs', cli('engine/followup-cadence.mjs')],
-  ['resolver users', 'company-history.mjs (resolveRegion)', inline(`const m = await import(${JSON.stringify(module('engine/company-history.mjs'))}); m.resolveRegion();`)],
 ];
 
 try {

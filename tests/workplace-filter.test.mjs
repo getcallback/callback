@@ -6,7 +6,7 @@
 
 import { buildWorkplaceFilter } from '../engine/scan.mjs';
 import { normalizeWorkplaceType, workplaceField } from '../engine/providers/_workplace-type.mjs';
-import { validatePortalsConfig, portalTopLevelTypos } from '../engine/validate-portals.mjs';
+import { portalTopLevelTypos } from '../engine/validate-portals.mjs';
 import ashby from '../engine/providers/ashby.mjs';
 import { pass, fail } from './helpers.mjs';
 
@@ -167,90 +167,13 @@ section('buildWorkplaceFilter — explicit include_unknown: false');
   assert(filter('unknown') === false, 'include_unknown=false: unknown workplaceType rejected');
 }
 
-// ══════════════════════════════════════════════════════════════════════
-// PART 5: validatePortalsConfig — schema validation
-// ══════════════════════════════════════════════════════════════════════
-
-section('validatePortalsConfig — valid workplace_filter configurations');
-
-{
-  const valid = await validatePortalsConfig({
-    workplace_filter: {
-      allow: ['remote', 'hybrid', 'on-site'],
-      include_unknown: false,
-    },
-  });
-  assert(valid.errors.length === 0, 'valid workplace_filter passes validation with 0 errors');
-}
-
-{
-  const valid = await validatePortalsConfig({
-    workplace_filter: {
-      allow: ['remote'],
-    },
-  });
-  assert(valid.errors.length === 0, 'workplace_filter with allow only passes validation');
-}
-
-section('validatePortalsConfig — typo and invalid structure detection');
+section('portals.yml — a misspelled workplace_filter');
 
 {
   const typos = portalTopLevelTypos({ workpalce_filter: { allow: ['remote'] } });
   assert(
     typos.length === 1 && typos[0].key === 'workpalce_filter' && typos[0].suggestion === 'workplace_filter',
     'portalTopLevelTypos detects "workpalce_filter" and suggests "workplace_filter"',
-  );
-}
-
-{
-  const nonObject = await validatePortalsConfig({ workplace_filter: 'remote' });
-  assert(
-    nonObject.errors.some((e) => e.path === 'workplace_filter' && e.message.includes('must be an object')),
-    'non-object workplace_filter reports error',
-  );
-}
-
-{
-  const unknownField = await validatePortalsConfig({
-    workplace_filter: { allow: ['remote'], extra_param: 123 },
-  });
-  assert(
-    unknownField.errors.some((e) => e.path === 'workplace_filter.extra_param' && e.message.includes('unknown key')),
-    'unknown field in workplace_filter reports error',
-  );
-}
-
-{
-  const badIncludeUnknown = await validatePortalsConfig({
-    workplace_filter: { allow: ['remote'], include_unknown: 'yes' },
-  });
-  assert(
-    badIncludeUnknown.errors.some((e) => e.path === 'workplace_filter.include_unknown' && e.message.includes('must be a boolean')),
-    'non-boolean include_unknown reports error',
-  );
-}
-
-{
-  const badAllowType = await validatePortalsConfig({
-    workplace_filter: { allow: 'remote' },
-  });
-  assert(
-    badAllowType.errors.some((e) => e.path === 'workplace_filter.allow' && e.message.includes('must be an array')),
-    'non-array allow reports error',
-  );
-}
-
-{
-  const invalidAllowItem = await validatePortalsConfig({
-    workplace_filter: { allow: ['remote', 'flexible', 123] },
-  });
-  assert(
-    invalidAllowItem.errors.some((e) => e.path === 'workplace_filter.allow[1]' && e.message.includes('must be one of: remote, hybrid, onsite')),
-    'invalid string in allow reports error',
-  );
-  assert(
-    invalidAllowItem.errors.some((e) => e.path === 'workplace_filter.allow[2]' && e.message.includes('must be one of: remote, hybrid, onsite')),
-    'non-string item in allow reports error',
   );
 }
 

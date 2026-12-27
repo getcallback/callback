@@ -9,6 +9,10 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NODE, ROOT, rmSync } from './helpers.mjs';
+import { parseStatusLog } from '../engine/funnel-velocity.mjs';
+import { loadCanonicalStates } from '../engine/tracker-utils.mjs';
+
+const STATES = loadCanonicalStates(join(ROOT, 'templates', 'states.yml'));
 
 const OVERRIDES = ['CALLBACK_DATA_DIR', 'CALLBACK_TRACKER', 'CALLBACK_PIPELINE', 'CALLBACK_SCAN_HISTORY',
   'CALLBACK_PORTALS', 'CALLBACK_PROFILE', 'CALLBACK_FOLLOWUPS', 'CALLBACK_REPORTS', 'CALLBACK_CV',
@@ -29,10 +33,11 @@ function withRow(status, fn, notesCell = '') {
   for (const name of OVERRIDES) env[name] = '';
   const run = (script, ...args) => spawnSync(NODE, [join(ROOT, script), ...args], { encoding: 'utf8', env, cwd: root });
   const ledger = () => readFileSync(join(root, 'data', 'status-log.tsv'), 'utf8').trim().split('\n').map((line) => line.split('\t'));
+  const unread = () => parseStatusLog(readFileSync(join(root, 'data', 'status-log.tsv'), 'utf8'), STATES).unparseable;
   const cells = () => readFileSync(tracker, 'utf8').split('\n').find((line) => line.startsWith('| 1 |')).split('|');
   const cell = () => cells()[6].trim();
   const notes = () => cells()[9].trim();
-  try { fn({ run, ledger, cell, notes }); } finally { rmSync(root, { recursive: true, force: true }); }
+  try { fn({ run, ledger, unread, cell, notes }); } finally { rmSync(root, { recursive: true, force: true }); }
 }
 
 for (const [status, from] of [
@@ -44,12 +49,12 @@ for (const [status, from] of [
   ['Başvuruldu 2026-10-02', 'Applied'],
 ]) {
   test(`a "${status}" cell logs from ${from}, and the change can be undone`, () => {
-    withRow(status, ({ run, ledger, cell }) => {
+    withRow(status, ({ run, ledger, unread, cell }) => {
       const set = run('engine/set-status.mjs', '1', 'Interview');
       assert.equal(set.status, 0, set.stderr || set.stdout);
       assert.deepEqual(ledger()[0].slice(2, 4), [from, 'Interview']);
 
-      assert.deepEqual(JSON.parse(run('engine/funnel-velocity.mjs').stdout).dataQuality.unparseable, []);
+      assert.deepEqual(unread(), []);
 
       const undo = run('engine/set-status.mjs', '1', '--undo');
       assert.equal(undo.status, 0, undo.stderr || undo.stdout);
@@ -59,12 +64,12 @@ for (const [status, from] of [
 }
 
 test('a cell outside states.yml logs "-", so the row survives its readers', () => {
-  withRow('Waiting on Bob', ({ run, ledger, cell }) => {
+  withRow('Waiting on Bob', ({ run, ledger, unread, cell }) => {
     const set = run('engine/set-status.mjs', '1', 'Interview');
     assert.equal(set.status, 0, set.stderr || set.stdout);
     assert.deepEqual(ledger()[0].slice(2, 4), ['-', 'Interview']);
     assert.equal(cell(), 'Interview');
-    assert.deepEqual(JSON.parse(run('engine/funnel-velocity.mjs').stdout).dataQuality.unparseable, []);
+    assert.deepEqual(unread(), []);
   });
 });
 
@@ -97,20 +102,13 @@ test('moved text is its own Notes entry, so the note beside it can still be foun
     assert.equal(notes(), 'Applied 2026-10-02 via referral; call booked');
     assert.equal(run('engine/set-status.mjs', '1', 'Interview', '--note', 'call booked').status, 0);
     assert.equal(notes(), 'Applied 2026-10-02 via referral; call booked', 'a note already there is not added again');
-    const replaced = run('engine/set-status.mjs', '1', 'Interview', '--note', 'call done', '--replace-note', 'call booked');
-    assert.equal(replaced.status, 0, replaced.stderr || replaced.stdout);
-    assert.equal(notes(), 'Applied 2026-10-02 via referral; call done');
   }, 'call booked');
 });
 
-test('moved text inside a longer note is still moved, so replacing that note keeps it', () => {
+test('moved text inside a longer note is still moved', () => {
   withRow('Applied 2026-10-02 via referral', ({ run, notes }) => {
     assert.equal(run('engine/set-status.mjs', '1', 'Interview').status, 0);
     assert.equal(notes(), 'Applied 2026-10-02 via referral; Reviewed Applied 2026-10-02 via referral');
-    const replaced = run('engine/set-status.mjs', '1', 'Interview', '--note', 'Recruiter replied',
-      '--replace-note', 'Reviewed Applied 2026-10-02 via referral');
-    assert.equal(replaced.status, 0, replaced.stderr || replaced.stdout);
-    assert.equal(notes(), 'Applied 2026-10-02 via referral; Recruiter replied');
   }, 'Reviewed Applied 2026-10-02 via referral');
   withRow('Applied 2026-10-02 via referral', ({ run, notes }) => {
     assert.equal(run('engine/set-status.mjs', '1', 'Interview').status, 0);

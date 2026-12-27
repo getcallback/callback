@@ -147,17 +147,16 @@ ok('THE REGRESSION: a 9-col re-eval UPDATES a URL-bearing row, never duplicates 
 ok('a placeholder **URL:** never becomes a key (no cross-company collapse)', () => {
   const env = makeEnv();
   try {
-    writeTracker(env, [
-      '| 1 | 2026-06-01 | Acme | Strategy Manager | 4.0/5 | Applied | ✅ | [1](reports/1-acme.md) | n |  |',
-      '| 2 | 2026-06-02 | Globex | Finance Lead | 3.9/5 | Applied | ✅ | [2](reports/2-globex.md) | n |  |',
-    ]);
+    writeTracker(env, []);
+    addTsv(env, '1-acme.tsv', ['1', '2026-06-01', 'Acme', 'Strategy Manager', 'Evaluated', '4.0/5', '❌', '[1](reports/1-acme.md)', 'n']);
+    addTsv(env, '2-globex.tsv', ['2', '2026-06-02', 'Globex', 'Finance Lead', 'Evaluated', '3.9/5', '❌', '[2](reports/2-globex.md)', 'n']);
     // One report has an EMPTY header (the \s* bug captured the next line), the
     // other a legitimate recruiter-sourced placeholder.
     writeFileSync(join(env.reportsDir, '1-acme.md'), '**Score:** 4.0/5\n**URL:**\n**Legitimacy:** verified\n');
     writeFileSync(join(env.reportsDir, '2-globex.md'), '**Score:** 3.9/5\n**URL:** N/A\n**Legitimacy:** verified\n');
-    const out = runMerge(env, ['--backfill-urls']);
-    assert.match(out, /0 filled/, 'neither row is fillable — both reports lack a real URL');
+    runMerge(env);
     const rows = trackerRows(env);
+    assert.equal(rows.length, 2, 'both reports lack a real URL, so the two rows stay apart');
     for (const r of rows) {
       assert.ok(!r.includes('**Legitimacy:**'), 'never captures the following header line');
       assert.ok(!/\|\s*(N\/A|TBD)\s*\|\s*$/i.test(r), 'never writes a placeholder as a key');
@@ -256,24 +255,6 @@ ok('9-col TSV (no url) still parses + inserts (backward compat)', () => {
   } finally { cleanup(env); }
 });
 
-ok('--backfill-urls fills empty url from the linked report, idempotently', () => {
-  const env = makeEnv();
-  try {
-    writeFileSync(join(env.reportsDir, '11-snap-2026-06-25.md'),
-      '# Eval\n**URL:** https://snapchat.wd1.myworkdayjobs.com/snap/job/LA/Senior-Specialist_R1\n');
-    writeTracker(env, [
-      '| 11 | 2026-06-25 | Snap | Senior Specialist, Product S&O | 3.8/5 | Evaluated | ❌ | [11](../reports/11-snap-2026-06-25.md) | n |  |',
-    ]);
-    runMerge(env, ['--backfill-urls']);
-    let rows = trackerRows(env);
-    assert.ok(rows[0].includes('myworkdayjobs.com/snap/job/LA/Senior-Specialist_R1'), 'url backfilled from report');
-    // idempotent: a second run changes nothing
-    const before = readFileSync(env.tracker, 'utf-8');
-    runMerge(env, ['--backfill-urls']);
-    assert.equal(readFileSync(env.tracker, 'utf-8'), before, 'second backfill is a no-op');
-  } finally { cleanup(env); }
-});
-
 // NOTE: an earlier revision of this PR also guarded against an unscoreable
 // re-evaluation (N/A → parseScore 0) overwriting a real score on a URL match. That
 // guard is gone, deliberately: the hazard is neither URL-specific nor this
@@ -332,20 +313,6 @@ ok('legacy 9-col tracker (no URL column) still merges; URL is dropped, no crash'
     assert.equal(rows[0].split('|').length, H.split('|').length, 'row stays 9-col');
     assert.ok(!/https?:\/\//.test(rows[0]), 'URL dropped (no column to hold it)');
     assert.ok(rows[0].includes('4.0/5') && rows[0].includes('Acme'));
-  } finally { cleanup(env); }
-});
-
-ok('--backfill-urls resolves a ROOT-relative reports/ link (the P0 regression)', () => {
-  const env = makeEnv();
-  try {
-    writeFileSync(join(env.reportsDir, '13-figma-2026-06-25.md'),
-      '# Eval\n**URL:** https://job-boards.greenhouse.io/figma/jobs/13\n');
-    // root-relative link (the common real-tracker style), data/ layout
-    writeTracker(env, [
-      '| 13 | 2026-06-25 | Figma | Strategy & Ops | 3.5/5 | Evaluated | ❌ | [13](reports/13-figma-2026-06-25.md) | n |  |',
-    ]);
-    runMerge(env, ['--backfill-urls']);
-    assert.ok(trackerRows(env)[0].includes('greenhouse.io/figma/jobs/13'), 'root-relative link resolved + url backfilled');
   } finally { cleanup(env); }
 });
 

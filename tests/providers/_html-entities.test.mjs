@@ -4,6 +4,7 @@
 // out of sync between copies again. A review asked for this as a
 // dedicated, provider-independent test for a "safety-critical" shared module.
 import { pass, fail, ROOT } from '../helpers.mjs';
+import { readFileSync } from 'fs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 
@@ -85,7 +86,7 @@ try {
   eq('a rejected entity keeps its exact source text',
     decodeEntities('&#0;&#xD800;&#x110000;&#xFFFF;'), '&#0;&#xD800;&#x110000;&#xFFFF;');
 
-  // bareNumeric: an attribute-value caller (renderLint) sees what the browser
+  // bareNumeric: an attribute-value caller sees what the browser
   // sees. Named references and the default mode keep requiring the semicolon.
   eq('bareNumeric decodes a decimal reference without a semicolon', decodeEntities('https&#58//x', { bareNumeric: true }), 'https://x');
   eq('bareNumeric decodes a hex reference without a semicolon', decodeEntities('a&#x3a//x', { bareNumeric: true }), 'a://x');
@@ -130,6 +131,8 @@ try {
     wrong = 0;
     for (const name of LEGACY_NAMES) if (decodeEntities(`&${name} `, { bareNumeric: true }) !== `${ENTITIES[name]} `) wrong++;
     eq('every legacy name decodes with no semicolon before a space', wrong, 0);
+    const { generated } = JSON.parse(readFileSync(join(ROOT, 'tests/fixtures/html-entities.json'), 'utf-8'));
+    eq('attribute mode decodes every recorded value as Chromium does', generated.filter(({ value, decoded }) => decodeEntities(value, { bareNumeric: true }) !== decoded).length, 0);
   }
 
   // URL punctuation: a scheme or authority written as references must decode.

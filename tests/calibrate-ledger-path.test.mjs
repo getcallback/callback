@@ -1,8 +1,8 @@
 // tests/calibrate-ledger-path.test.mjs — calibrate reads the status-log.tsv
 // beside the tracker, the one every writer appends to.
 //
-// loadLedgerReached() opened <workspace>/data/status-log.tsv. set-status,
-// close-stale writes the ledger beside the tracker
+// loadLedgerReached() opened <workspace>/data/status-log.tsv. set-status
+// writes the ledger beside the tracker
 // (engine/lib/status-hooks.mjs statusLogPath()), and the other readers, including
 // loadClosedNoResponse() in calibrate itself, open it there. The two paths agree
 // only for the default data/applications.md. With CALLBACK_TRACKER elsewhere,

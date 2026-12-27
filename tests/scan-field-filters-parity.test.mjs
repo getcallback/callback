@@ -1,19 +1,15 @@
-// tests/scan-field-filters-parity.test.mjs. scan.mjs and
-// validate-portals.mjs must agree on field_filters / filter_on.
+// tests/scan-field-filters-parity.test.mjs. scan.mjs refuses a malformed
+// field_filters / filter_on at startup, before it reads a board.
 //
-// scan.mjs does not run validatePortalsConfig, so it enforces these rules at
-// startup on its own. Two copies of one rule set drift: a check that lives only
-// in the validator protects nobody who skips it, and one that lives only in the
-// scan is missing exactly when the user asks the validator. Each config below
-// goes through BOTH tools, and both must reject it for a field_filters /
-// filter_on reason — or, for the valid ones, both must accept it.
+// Each config below runs through the real scan: a wrong one must be refused for
+// a field_filters / filter_on reason, a valid one must be accepted.
 import { pass, fail, ROOT, NODE } from './helpers.mjs';
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { execFileSync } from 'child_process';
 
-console.log('\nfield_filters / filter_on — scan.mjs and validate-portals agree');
+console.log('\nfield_filters / filter_on — what scan.mjs refuses');
 
 function exec(args, opts) {
   try {
@@ -38,12 +34,10 @@ function judge(portalsBody) {
     writeFileSync(join(dir, 'data', 'pipeline.md'), '# Pipeline\n\n');
     const portals = join(dir, 'portals.yml');
     writeFileSync(portals, portalsBody);
-    const scan = exec([join(ROOT, 'engine/scan.mjs'), '--dry-run'], {
+    return exec([join(ROOT, 'engine/scan.mjs'), '--dry-run'], {
       cwd: dir,
       env: { ...process.env, CALLBACK_ROOT: dir, CALLBACK_PORTALS: portals },
     });
-    const validator = exec(['engine/validate-portals.mjs', '--file', portals], { cwd: ROOT });
-    return { scan, validator };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -90,23 +84,13 @@ const ACCEPTED = [
 const REASON = /field_filters|filter_on/;
 
 for (const [label, fieldFilters, filterOn] of REJECTED) {
-  const { scan, validator } = judge(config(fieldFilters, filterOn));
-  const scanOk = scan.code !== 0 && REASON.test(scan.out);
-  const validatorOk = validator.code !== 0 && REASON.test(validator.out);
-  if (scanOk && validatorOk) {
-    pass(`${label}: rejected by both`);
-  } else {
-    fail(`${label}: scan ${scanOk ? 'rejects' : `exit ${scan.code}`}, validator ${validatorOk ? 'rejects' : `exit ${validator.code}`}\n`
-      + `--- scan ---\n${scan.out}\n--- validator ---\n${validator.out}`);
-  }
+  const scan = judge(config(fieldFilters, filterOn));
+  if (scan.code !== 0 && REASON.test(scan.out)) pass(`${label}: refused`);
+  else fail(`${label}: scan exit ${scan.code}\n${scan.out}`);
 }
 
 for (const [label, fieldFilters, filterOn] of ACCEPTED) {
-  const { scan, validator } = judge(config(fieldFilters, filterOn));
-  if (scan.code === 0 && validator.code === 0) {
-    pass(`${label}: accepted by both`);
-  } else {
-    fail(`${label}: scan exit ${scan.code}, validator exit ${validator.code}\n`
-      + `--- scan ---\n${scan.out}\n--- validator ---\n${validator.out}`);
-  }
+  const scan = judge(config(fieldFilters, filterOn));
+  if (scan.code === 0) pass(`${label}: accepted`);
+  else fail(`${label}: scan exit ${scan.code}\n${scan.out}`);
 }

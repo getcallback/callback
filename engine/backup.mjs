@@ -7,7 +7,7 @@
  * jds/ ...) from the data root to a destination folder. Nothing is ever
  * deleted at the destination, so a file you removed locally stays in the
  * backup. data/Connections.csv, data/contacts.tsv, data/reply-candidates.json and
- * output/contacts.vcf (the default vCard export) hold other people's contact
+ * output/contacts.vcf (contacts exported for a phone) hold other people's contact
  * details and are left out unless you pass --include-contacts.
  *
  * Claude Code's auto-memory for this checkout lives outside the data root
@@ -45,7 +45,7 @@ import { fileURLToPath } from 'url';
 import { flagValue, hasFlag, validateFlags } from './lib/cli-flags.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { walkTree } from './lib/walk-tree.mjs';
-import { kebab, loadProfileDefault } from './cv-templates.mjs';
+import { loadYaml } from './lib/yaml-document.mjs';
 import { getCallbackRoot, getProfilePath, hasProfileOverride } from './path-resolver.mjs';
 import { USER_PATHS, isGeneratedTemplateArtifact, isUserConfiguredTemplateVariant } from './lib/user-paths.mjs';
 import { renameSyncWithRetry } from './lib/rename-retry.mjs';
@@ -126,6 +126,19 @@ export function backupPaths(dataRoot, warnings = [], failed = []) {
   return [...new Set([...USER_PATHS, ...templateUserFiles(dataRoot, warnings, failed)].map((p) => p.replace(/\/+$/, '')))];
 }
 
+/** The design `cv.template` names in a profile, as its file name has it. */
+function configuredTemplate(profilePath) {
+  let source;
+  try {
+    source = readFileSync(profilePath, 'utf-8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  const name = loadYaml(source)?.cv?.template;
+  return typeof name === 'string' ? name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') : null;
+}
+
 /**
  * Files under templates/ that are yours, not the shipped templates: generated
  * per-application CVs and cover letters, and the named variants config/profile.yml
@@ -142,11 +155,10 @@ function templateUserFiles(dataRoot, warnings, failed) {
     }
   }
   for (const profile of profiles) {
-    // The same reader the template resolver uses (inline mappings included). A
-    // missing profile is "none"; any other read or parse error is a failure.
+    // A missing profile is "none"; any other read or parse error is a failure.
     try {
-      const configured = loadProfileDefault({ profilePath: profile, strict: true });
-      if (configured) variants.push(kebab(configured));
+      const configured = configuredTemplate(profile);
+      if (configured) variants.push(configured);
     } catch (error) {
       failed.push({ path: profile, error: `could not discover configured template variants: ${error.message}` });
     }
@@ -216,7 +228,7 @@ export function isExcluded(relPath, { includeContacts = false } = {}) {
   // URLs can embed tokens) and dependency folders are not.
   if (lower.split('/').some((seg) => seg === '.git' || seg === 'node_modules')) return true;
   if (lower === 'data/cache' || lower.startsWith('data/cache/')) return true;
-  // Any .vcf is a vCard export from contacts.mjs, which takes a custom path.
+  // Any .vcf holds contacts exported for a phone.
   if (!includeContacts && isContactFile(dir, base)) return true;
   return /\.(lock|tmp|tick|part)$/.test(name);
 }

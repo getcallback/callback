@@ -46,15 +46,6 @@ function run(input, { template } = {}) {
   return { r, html: () => readFileSync(outPath, 'utf8') };
 }
 
-function markdown(input) {
-  const dir = mkdtempSync(join(tmpdir(), 'cv-entry-url-md-'));
-  const inPath = join(dir, 'in.json');
-  const outPath = join(dir, 'out.md');
-  writeFileSync(inPath, JSON.stringify(input));
-  const r = spawnSync(process.execPath, ['engine/build-cv-html.mjs', inPath, '--markdown', outPath], { cwd: ROOT, encoding: 'utf8' });
-  return { r, md: () => readFileSync(outPath, 'utf8') };
-}
-
 test('a certification url renders the title as a link', () => {
   const { r, html } = run(payload);
   assert.equal(r.status, 0, describeSpawn(r));
@@ -106,26 +97,6 @@ test('the title is still escaped inside the link', () => {
   });
   assert.equal(r.status, 0, describeSpawn(r));
   assert.match(html(), /<a href="https:\/\/awards\.example\/gold">Gold &lt;script&gt;x&lt;\/script&gt; Medal<\/a>/);
-});
-
-test('the markdown output renders the title as a Markdown link', () => {
-  const { r, md } = markdown({
-    ...payload,
-    awards: [{ ...payload.awards[0], url: 'https://awards.example/gold' }],
-  });
-  assert.equal(r.status, 0, describeSpawn(r));
-  assert.match(md(), /- \*\*\[Cert A\]\(https:\/\/verify\.example\/cert-a\)\*\* — Body · 2024/);
-  assert.match(md(), /- \*\*\[Gold Medal\]\(https:\/\/awards\.example\/gold\)\*\* — Olympiad · 2019/);
-});
-
-test('the markdown output leaves an entry without a url unchanged', () => {
-  const { r, md } = markdown({
-    ...payload,
-    certifications: [{ title: 'Cert A', org: 'Body', year: '2024' }],
-  });
-  assert.equal(r.status, 0, describeSpawn(r));
-  assert.match(md(), /- \*\*Cert A\*\* — Body · 2024/);
-  assert.match(md(), /- \*\*Gold Medal\*\* — Olympiad · 2019/);
 });
 
 test('a url carrying a line break is dropped, not written as a multi-line href', () => {

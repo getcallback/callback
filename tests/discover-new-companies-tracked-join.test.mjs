@@ -4,7 +4,7 @@
 // The reverse sweep (scan-ats-full.mjs) names a JOIN company by its board slug,
 // so its rows for "examplejoin" never match the entry "Example Join Co".
 // discover-new-companies.mjs falls back to the board a row was read from, but
-// its board check (coverage-check.mjs atsFromUrl) does not read JOIN addresses,
+// its board check (atsFromUrl) does not read JOIN addresses,
 // so the board came back as a new company on every run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

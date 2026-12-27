@@ -17,12 +17,6 @@
  * Validates status against states.yml (rejects non-canonical, logs warning)
  *
  * Run: node engine/merge-tracker.mjs [--dry-run]
- *
- * Migrations (one-off, idempotent, all support --dry-run):
- *   --migrate        report links → relative to the tracker file
- *   --migrate-via    insert a Via column after Company
- *   --migrate-urls   render the URL column as markdown links
- *   --backfill-urls  fill empty URL cells from each row's linked report
  */
 
 import { copyFileSync, constants as fsConstants, linkSync, lstatSync, readFileSync, readdirSync, mkdirSync, existsSync, unlinkSync } from 'fs';
@@ -37,7 +31,7 @@ import { LEGACY_COLMAP, TSV_REQUIRED_FIELDS, detectColumns, isHeaderRow, isUnset
 // The ATS vendor table shared with analyze-patterns.mjs and the scanners, so
 // the URL cell's label and the per-vendor analysis name a board identically.
 import { atsVendorOf } from './ats-vendor.mjs';
-import { resolveTrackerPath, resolveWorkspaceRoot, resolvePdfIndexPath, trackerLockDirFor, acquireTrackerLock, writeFileAtomic, backupFileAtomically, normalizeCompany, companiesMatchIgnoringCorporateForm, cell, loadCanonicalStates, findDeadReportLink, rebuildRow, trackerLinkDirsFor, reportLinkPath, containedReportFile, reportUrlToken, resolveCanonicalStateId, stripStatusDecoration } from './tracker-utils.mjs';
+import { resolveTrackerPath, resolveWorkspaceRoot, resolvePdfIndexPath, trackerLockDirFor, acquireTrackerLock, writeFileAtomic, backupFileAtomically, normalizeCompany, companiesMatchIgnoringCorporateForm, cell, loadCanonicalStates, findDeadReportLink, trackerLinkDirsFor, reportLinkPath, containedReportFile, reportUrlToken, resolveCanonicalStateId, stripStatusDecoration } from './tracker-utils.mjs';
 // Canonical posting-URL key and URL comparison, shared with the other tracker
 // scripts and scan.mjs so the definitions cannot drift apart.
 import { normalizeUrl, isLossyPostingKey, isAggregatorUrl, aggregatorDomain, aggregatorPostingId, postingUrlRelation } from './url-key.mjs';
@@ -75,14 +69,10 @@ const MERGE_TRACKER_USAGE = `Usage: node engine/merge-tracker.mjs [options]
 
 Options:
   --dry-run        Preview the merge without writing files
-  --migrate        Rewrite legacy report links relative to the tracker
-  --migrate-via    Add the Via column to a legacy tracker
-  --migrate-urls   Render the URL column as markdown links
-  --backfill-urls  Add the URL column and populate it from report metadata
   --allow-headerless  Accept legacy headerless positional TSV additions
                       (refused by default: score/status order is ambiguous)
   -h, --help       Show this help and exit`;
-const MERGE_TRACKER_KNOWN_FLAGS = ['--dry-run', '--migrate', '--migrate-via', '--migrate-urls', '--backfill-urls', '--allow-headerless', '--help', '-h'];
+const MERGE_TRACKER_KNOWN_FLAGS = ['--dry-run', '--allow-headerless', '--help', '-h'];
 
 // applications.md is gitignored. A rewrite that changes bytes keeps the
 // previous file beside it, so a bad merge can be put back. An unchanged
@@ -107,7 +97,7 @@ function matchTrackerEol(file, nextText) {
   return lines.map((l, i) => (i === lines.length - 1 || had.has(l) ? l : `${l.replace(/\r$/, '')}\r`)).join('\n');
 }
 
-// set-status, close-stale, followup-cadence and reserve-report-num read an
+// set-status, followup-cadence and reserve-report-num read an
 // indented row, or a row whose cells are tab-separated inside the outer pipes,
 // as a live application. Every pass in this file reads a row only when the line
 // starts with `|` and splits on `|`, so such a row was invisible here: a
@@ -237,7 +227,7 @@ function sleep(ms) {
 // ── URL cell rendering ─────────────────────────────────────────────
 //
 // Pure helpers: none reads the tracker layout, so they live at module level
-// and mergeTracker's buildRow / --migrate-urls call them.
+// and mergeTracker's buildRow calls them.
 
 /**
  * The display label for a posting URL: the ATS vendor when the host is a
@@ -367,7 +357,7 @@ function jdReferenceNote(notes) {
  * @param {*} raw - The row's URL value (an href, a bare URL, or a whole cell).
  * @param {string} [previousCell] - The cell being rebuilt, when there is one.
  *   A rebuild that does not change the posting keeps its cell verbatim, so a
- *   label a user hand-wrote survives PDF sync, re-evaluation and backfill.
+ *   label a user hand-wrote survives PDF sync and re-evaluation.
  * @returns {string} The cell text to write.
  */
 function formatUrlCell(raw, previousCell = '') {
@@ -428,9 +418,8 @@ function formatUrlCell(raw, previousCell = '') {
 }
 
 /**
- * Merge pending tracker additions into one tracker, or run one of the
- * migrations, against the paths given — never against ones read from the
- * environment.
+ * Merge pending tracker additions into one tracker, against the paths given —
+ * never against ones read from the environment.
  *
  * Every path used to be a module-scope constant read from `process.env`, which
  * is the right shape for one CLI invocation and the wrong one for anything that
@@ -458,7 +447,7 @@ function formatUrlCell(raw, previousCell = '') {
  * @param {string} [options.pdfIndexFile] - PDF manifest; defaults to `<workspace>/data/pdf-index.tsv`.
  * @param {string} [options.lockDir] - Tracker lock directory; defaults to trackerLockDirFor(appsFile).
  * @param {{timeoutMs?: number, retryMs?: number, staleMs?: number}} [options.lock] - Lock timing.
- * @param {{dryRun?: boolean, migrate?: boolean, migrateVia?: boolean, migrateUrls?: boolean, backfillUrls?: boolean}} [options.flags]
+ * @param {{dryRun?: boolean, allowHeaderless?: boolean}} [options.flags]
  * @param {number} [options.holdMs=0] - Test hook: hold the lock this long after reading the tracker.
  * @param {boolean} [options.readyIpc=false] - Test hook: tell the IPC parent once the tracker is read.
  * @param {{log: Function, warn: Function, error: Function}} [options.logger=console]
@@ -486,10 +475,6 @@ export async function mergeTracker(options = {}) {
   // the warning can say what the user is most likely looking at.
   const COMPLETED_REPORT_NUMBERS = reportNumbersWithStatus(BATCH_STATE_FILES, 'completed');
   const DRY_RUN = Boolean(flags.dryRun);
-  const MIGRATE = Boolean(flags.migrate);
-  const MIGRATE_VIA = Boolean(flags.migrateVia);
-  const MIGRATE_URLS = Boolean(flags.migrateUrls);
-  const BACKFILL_URLS = Boolean(flags.backfillUrls);
   const MERGE_HOLD_MS = options.holdMs || 0;
   const MERGE_READY_IPC = Boolean(options.readyIpc);
   const ALLOW_HEADERLESS = Boolean(flags.allowHeaderless);
@@ -628,20 +613,6 @@ export async function mergeTracker(options = {}) {
   }
 
   /**
-   * Derive a posting URL from a row's linked report (`**URL:**` header).
-   *
-   * ONE derivation shared by the merge loop and --backfill-urls. The key has to be
-   * written on the way IN, not only by a migration: the documented TSV is nine
-   * columns with the URL optional, so a row added through the normal batch flow
-   * carries no URL of its own and Pass 0 would have nothing to match until a human
-   * remembered to run the backfill. A dedup key that only exists after a manual
-   * step is a dedup key that is usually absent.
-   *
-   * @param {string} reportField - Report cell, e.g. `[42](reports/042-acme.md)`.
-   * @returns {{url: string, reason: 'ok'|'no-report'|'no-url'}} The URL plus why
-   *   it is empty, so the backfill can report the two cases separately.
-   */
-  /**
    * The absolute path a report cell's link names under REPORTS_ROOT, without
    * touching the filesystem: null when there is no link or the spelling escapes
    * REPORTS_ROOT.
@@ -673,16 +644,24 @@ export async function mergeTracker(options = {}) {
     return containedReportFile(reportField, REPORTS_ROOT);
   }
 
+  /**
+   * The posting URL a row's linked report names (`**URL:**` header), or ''. The
+   * documented TSV has nine columns with the URL optional, so a row added
+   * through the normal batch flow gets its dedup key from here.
+   *
+   * @param {string} reportField - Report cell, e.g. `[42](reports/042-acme.md)`.
+   * @returns {string}
+   */
   function resolveReportUrl(reportField) {
     const reportPath = resolveReportPath(reportField);
-    if (!reportPath) return { url: '', reason: 'no-report' };
+    if (!reportPath) return '';
     // See reportUrlToken() for the `**URL:**` reader. Then
     // require a real http(s) URL. `**URL:** N/A` is legitimate for
     // recruiter-sourced roles, and normalizeUrl deliberately yields no key for
     // it — writing the placeholder into the column would hand every such row
     // the same key.
     const raw = reportUrlToken(reportPath);
-    return normalizeUrl(raw) ? { url: raw, reason: 'ok' } : { url: '', reason: 'no-url' };
+    return normalizeUrl(raw) ? raw : '';
   }
 
   /**
@@ -717,7 +696,7 @@ export async function mergeTracker(options = {}) {
   function postingUrl(app) {
     if (!isUnsetUrlCell(app.url)) return app.url;
     const reportField = reportFieldForMetadata(app);
-    if (!reportUrls.has(reportField)) reportUrls.set(reportField, resolveReportUrl(reportField).url);
+    if (!reportUrls.has(reportField)) reportUrls.set(reportField, resolveReportUrl(reportField));
     return reportUrls.get(reportField);
   }
 
@@ -1124,76 +1103,6 @@ export async function mergeTracker(options = {}) {
   // width implied by COLMAP.
   let HEADER_WIDTH = null;
 
-  /**
-   * Append one cell to a Markdown table line without reparsing its existing
-   * cells. The URL schema migration is user-data work, so preserving every byte
-   * before the old closing delimiter keeps custom columns and hand-tuned values
-   * out of the migration's reach.
-   *
-   * @param {string} line - Header, separator, or data row with a closing pipe.
-   * @param {string} value - New cell value (empty for data rows).
-   * @param {boolean} separator - Whether this is the table separator row.
-   * @returns {string|null} The widened line, or null when it cannot be widened safely.
-   */
-  function appendTrailingTableCell(line, value = '', separator = false) {
-    const eol = line.endsWith('\r') ? '\r' : '';
-    const body = eol ? line.slice(0, -1) : line;
-    const match = body.match(/^(.*\|)([ \t]*)$/);
-    if (!match) return null;
-    const cellText = separator ? '-----' : value ? ` ${value} ` : ' ';
-    return `${match[1]}${cellText}|${match[2]}${eol}`;
-  }
-
-  /**
-   * Explicitly add a trailing URL column to a recognized tracker table. Only
-   * --backfill-urls calls this; ordinary merges retain the legacy no-URL layout.
-   * The caller writes the widened table together with the backfilled values in
-   * one atomic write.
-   *
-   * @param {string[]} lines - applications.md split into lines.
-   * @returns {{added: boolean, reason?: string}}
-   */
-  function addMissingUrlColumn(lines) {
-    const headerIdx = lines.findIndex(line => isHeaderRow(line));
-    if (headerIdx < 0) return { added: false, reason: 'no recognizable header row' };
-
-    const currentMap = detectColumns(lines);
-    if (currentMap?.url != null) return { added: false };
-
-    const separatorIdx = headerIdx + 1;
-    if (!SEPARATOR_ROW_RE.test(lines[separatorIdx] || '')) {
-      return { added: false, reason: 'no separator row directly after the tracker header' };
-    }
-
-    const expectedCellCount = lines[headerIdx].split('|').length;
-    if (lines[separatorIdx].split('|').length !== expectedCellCount) {
-      return { added: false, reason: `table separator row ${separatorIdx + 1} has the wrong number of cells` };
-    }
-
-    const widenedHeader = appendTrailingTableCell(lines[headerIdx], 'URL');
-    const widenedSeparator = appendTrailingTableCell(lines[separatorIdx], '', true);
-    if (widenedHeader == null || widenedSeparator == null) {
-      return { added: false, reason: 'the tracker table is missing a closing pipe' };
-    }
-
-    const widenedRows = [];
-    for (let i = separatorIdx + 1; i < lines.length && lines[i].startsWith('|'); i++) {
-      const widened = appendTrailingTableCell(lines[i]);
-      if (widened == null) return { added: false, reason: `table row ${i + 1} is missing a closing pipe` };
-      if (lines[i].split('|').length !== expectedCellCount) {
-        return { added: false, reason: `table row ${i + 1} has the wrong number of cells` };
-      }
-      widenedRows.push([i, widened]);
-    }
-
-    // Apply only after every line has been validated. A malformed row must not
-    // leave the in-memory document half-migrated, even during a dry run.
-    lines[headerIdx] = widenedHeader;
-    lines[separatorIdx] = widenedSeparator;
-    for (const [i, widened] of widenedRows) lines[i] = widened;
-    return { added: true };
-  }
-
   // Build a tracker row string matching the detected layout. Every field
   // Callback knows about is placed at ITS OWN detected index, and any column
   // the header declares but Callback has no value for becomes '—'.
@@ -1210,7 +1119,7 @@ export async function mergeTracker(options = {}) {
     // index 0 is the empty string left of the leading pipe; index `width - 1` is
     // the one right of the trailing pipe. Data cells live in between.
     const cells = new Array(Math.max(0, width - 2)).fill('—');
-    // Rebuilding an EXISTING row (PDF sync, re-evaluation update, URL backfill):
+    // Rebuilding an EXISTING row (PDF sync, re-evaluation update):
     // start from the row's current cells so values in columns Callback has no
     // field for — a hand-entered Apply Link, a Follow-up date — survive the
     // rebuild. parseAppLine only carries the mapped fields, so without this the
@@ -1770,130 +1679,6 @@ export async function mergeTracker(options = {}) {
       await sleep(MERGE_HOLD_MS);
     }
 
-    // One-time migration: rewrite existing report links so they resolve relative
-    // to the tracker file's directory. Run with: node engine/merge-tracker.mjs --migrate
-    if (MIGRATE) {
-      const migrated = appContent
-        .split('\n')
-        .map(line => (line.startsWith('|') ? normalizeReportLink(line) : line));
-      const before = appContent.split('\n');
-      const changed = migrated.filter((l, i) => l !== before[i]).length;
-
-      if (DRY_RUN) {
-        console.log(`🔎 Migration (dry-run): ${changed} row(s) would be rewritten in ${basename(APPS_FILE)}`);
-      } else {
-        writeTrackerReplacing(APPS_FILE, migrated.join('\n'));
-        console.log(`✅ Migration: rewrote ${changed} report link(s) in ${basename(APPS_FILE)} relative to ${TRACKER_DIR === DATA_ROOT ? 'repo root' : 'data/'}`);
-      }
-      return 0;
-    }
-
-    // Opt-in migration: insert a Via column (intermediary channel) after
-    // Company. Header-aware readers auto-detect both layouts, so this is optional —
-    // it exists for users who want the column added to an existing tracker.
-    // Idempotent: a tracker that already has a Via column is left untouched.
-    // Run with: node engine/merge-tracker.mjs --migrate-via [--dry-run]
-    if (MIGRATE_VIA) {
-      const lines = appContent.split('\n');
-      const colmap = detectColumns(lines) || LEGACY_COLMAP;
-      if (colmap.via != null) {
-        console.log('✅ Via column already present — nothing to migrate.');
-        return 0;
-      }
-      const companyIdx = colmap.company;
-      let changed = 0;
-      const migrated = lines.map(line => {
-        if (!line.startsWith('|')) return line;
-        const parts = line.split('|').map(s => s.trim());
-        if (parts.length <= companyIdx) return line;
-        // The header detector every other reader uses, not a literal `#`: a
-        // header whose first column is labelled `Num` (an alias detectColumns
-        // accepts) got `—` instead of `Via`, so the migrated tracker had no Via
-        // column to detect and a second run inserted another one.
-        const isHeader = isHeaderRow(line);
-        const isSeparator = /^[-: ]*$/.test(parts.join(''));
-        const insert = isHeader ? 'Via' : isSeparator ? '-----' : '—';
-        // Only a closing pipe adds a padding cell; otherwise the last part is
-        // real data (Notes, URL, or a custom column) and must survive migration.
-        const end = line.trimEnd().endsWith('|') ? parts.length - 1 : parts.length;
-        const cells = [...parts.slice(1, companyIdx + 1), insert, ...parts.slice(companyIdx + 1, end)];
-        changed++;
-        return isSeparator
-          ? `|${cells.map(c => c || '---').join('|')}|`
-          : `| ${cells.join(' | ')} |`;
-      });
-      if (DRY_RUN) {
-        console.log(`🔎 Migration (dry-run): Via column would be inserted after Company (${changed} table line(s) rewritten)`);
-      } else {
-        writeTrackerReplacing(APPS_FILE, migrated.join('\n'));
-        console.log(`✅ Migration: inserted Via column after Company (${changed} table line(s) rewritten). Direct applications are marked —.`);
-      }
-      return 0;
-    }
-
-    // Opt-in migration: render every existing URL cell as a markdown link.
-    //
-    // Not needed for correctness — readers accept both forms, and any row a merge
-    // rewrites is converted on the way through. This exists so a tracker that is
-    // mostly idle does not stay unreadable while waiting for each row's next
-    // update. Idempotent: an already-linked cell is returned verbatim by
-    // formatUrlCell, so re-running changes nothing and a hand-written label is
-    // never overwritten.
-    // Run with: node engine/merge-tracker.mjs --migrate-urls [--dry-run]
-    if (MIGRATE_URLS) {
-      const lines = appContent.split('\n');
-      const colmap = detectColumns(lines) || LEGACY_COLMAP;
-      if (colmap.url == null) {
-        console.error('❌ --migrate-urls: this tracker has no URL column. Add a `URL` header column first (additive), then re-run.');
-        return 1;
-      }
-      // Cells in a table line, not raw split parts: a hand-edited row without its
-      // trailing pipe is one part shorter but still complete, and must migrate.
-      const cellCount = (line) => {
-        const parts = line.split('|');
-        return parts.length - 1 - (line.trimEnd().endsWith('|') ? 1 : 0);
-      };
-      const headerLine = lines.find(line => isHeaderRow(line));
-      const headerCells = headerLine ? cellCount(headerLine) : null;
-      let changed = 0;
-      const skipped = [];
-      const migrated = lines.map((line, i) => {
-        if (!line.startsWith('|')) return line;
-        if (isHeaderRow(line) || SEPARATOR_ROW_RE.test(line)) return line;
-        // A row wider or narrower than the header is already mis-split — most often
-        // a URL containing a literal `|`, which every reader splits into two cells
-        // (cell() exists to stop merge-tracker writing one). Linking the fragment
-        // that happens to sit under URL would bake that damage into link syntax and
-        // bury the original URL. Leave the row byte for byte and name it instead.
-        if (headerCells != null && cellCount(line) !== headerCells) {
-          skipped.push(i + 1);
-          return line;
-        }
-        const parts = line.split('|').map(s => s.trim());
-        // Only the URL cell's VALUE changes; every other cell is carried across
-        // verbatim, including columns Callback has no field for. A row whose URL
-        // cell needs no change is returned byte for byte, so this migration cannot
-        // reflow a tracker it had nothing to do.
-        if (parts.length <= colmap.url) return line;
-        const before = parts[colmap.url];
-        const after = formatUrlCell(before);
-        if (after === before) return line;
-        parts[colmap.url] = after;
-        changed++;
-        return rebuildRow(parts);
-      });
-      const skippedNote = skipped.length
-        ? ` Left ${skipped.length} row(s) untouched because their cell count does not match the header — usually a \`|\` inside a URL: line(s) ${skipped.join(', ')}. Fix those by hand (a URL may not contain a literal \`|\`), then re-run.`
-        : '';
-      if (DRY_RUN) {
-        console.log(`🔎 Migration (dry-run): ${changed} URL cell(s) would be rendered as markdown links in ${basename(APPS_FILE)}.${skippedNote}`);
-      } else {
-        writeTrackerReplacing(APPS_FILE, migrated.join('\n'));
-        console.log(`✅ Migration: rendered ${changed} URL cell(s) as markdown links in ${basename(APPS_FILE)}. Every row's dedup key is unchanged (verified per cell).${skippedNote}`);
-      }
-      return 0;
-    }
-
     // Keep the tracker table ordered by `#` ascending on every write.
     //
     // Rows used to be spliced in immediately after the separator row and never
@@ -1957,16 +1742,6 @@ export async function mergeTracker(options = {}) {
     }
 
     const appLines = canonicalizeLegacyTrackerRows(appContent.split('\n'));
-    let urlColumnAdded = false;
-    if (BACKFILL_URLS) {
-      const migration = addMissingUrlColumn(appLines);
-      if (migration.reason) {
-        console.error(`❌ --backfill-urls: cannot add the URL column safely (${migration.reason}).`);
-        trackerLock.release();
-        return 1;
-      }
-      urlColumnAdded = migration.added;
-    }
     // Detect the tracker's column layout via header names so parsing and writing
     // both work whether the table uses the original 9-column layout or a customized
     // one (e.g. with a Location column after Role). Falls back to the legacy layout.
@@ -2020,78 +1795,6 @@ export async function mergeTracker(options = {}) {
       }
     }
 
-    // One-time backfill populating the URL column on existing
-    // rows from each row's linked report (`**URL:**` header). This is the EXPAND
-    // phase — the key must exist before the merge relies on it. Idempotent: only
-    // fills rows whose URL cell is empty, so re-running is safe.
-    // Run with: node engine/merge-tracker.mjs --backfill-urls [--dry-run]
-    if (BACKFILL_URLS) {
-      if (COLMAP.url == null) {
-        console.error('❌ --backfill-urls: could not detect a URL column after migration.');
-        trackerLock.release();
-        return 1;
-      }
-      let filled = 0, noReport = 0, noUrl = 0, already = 0;
-      const backfilled = appLines.map(line => {
-        // parseAppLine's NaN check below already rejects the header and separator
-        // rows (neither has a numeric `#` cell), so no `---` substring test here —
-        // that heuristic skipped data rows whose URL contains `---` (Workday slugs
-        // like `Product-Strategy---Operations`), which is the bug class.
-        if (!line.startsWith('|')) return line;
-        const app = parseAppLine(line);
-        if (!app) return line;
-        // Rebuilt, not returned verbatim — a row can carry a URL and STILL be short
-        // of the header on a layout with user-owned columns after `URL`. Returning
-        // `line` there leaves the same unreadable row this fix exists to prevent.
-        // A placeholder is not a URL. `—` (the tracker's empty-cell marker on a
-        // hand-added row) and `N/A` (a recruiter-sourced role) name no posting,
-        // and normalizeUrl() reads both as "no key"; counted as already set,
-        // such a row was never filled even when its report names the posting.
-        // Anything else the cell holds (a URL, a local:jds/ pointer) is the
-        // user's and stays.
-        const urlCell = (app.url || '').trim();
-        if (!isUnsetUrlCell(urlCell)) { already++; return buildRow({ ...app }); }
-        // Shared derivation with the merge loop — one place that knows how to turn a
-        // report link into the posting URL. Tracker links may be root-relative
-        // (`reports/...`) or data-relative (`../reports/...`); both resolve.
-        const resolved = resolveReportUrl(app.report);
-        // A row we cannot fill is still rebuilt, with an empty URL cell.
-        //
-        // Returning the original line leaves a pre-URL-column row one cell short of
-        // the header, and an earlier change established that a short row is exactly what
-        // parseTrackerRow must reject: "a row must span the full header width,
-        // otherwise a missing interior cell would silently shift every later column
-        // one position left". That guard is correct; this writer was producing rows
-        // it correctly refuses. Every reader built on tracker-parse.mjs then skips
-        // the row for good — set-status.mjs reports "No tracker row with #N".
-        //
-        // parseAppLine's guard is `parts.length <= maxIdx`, one cell looser than
-        // parseTrackerRow's `parts.length < width`, which is why the backfill can
-        // still see and repair precisely the rows the readers cannot.
-        //
-        // The DELIMITER is added, never a value: buildRow writes `put('url', '')`,
-        // and an empty URL falls back to the report-number and fuzzy company+role
-        // dedup tiers exactly as it does today. Nothing is fabricated.
-        // An unfilled placeholder stays as the user wrote it: `N/A` is a
-        // statement, and erasing it would say less than the row did.
-        if (resolved.reason === 'no-report') { noReport++; return buildRow({ ...app, url: urlCell }); }
-        if (resolved.reason === 'no-url') { noUrl++; return buildRow({ ...app, url: urlCell }); }
-        filled++;
-        return buildRow({ ...app, url: resolved.url });
-      });
-      const summary = `${filled} filled, ${already} already set, ${noReport} no/missing report, ${noUrl} report has no **URL:**`;
-      if (DRY_RUN) {
-        const action = urlColumnAdded
-          ? `would add the URL column and fill ${filled} row(s)`
-          : `would fill ${filled} row(s)`;
-        console.log(`🔎 Backfill URLs (dry-run): ${action}. (${summary})`);
-      } else {
-        writeTrackerReplacing(APPS_FILE, backfilled.join('\n'));
-        console.log(`✅ Backfill URLs: ${urlColumnAdded ? 'added the URL column; ' : ''}${summary}.`);
-      }
-      trackerLock.release();
-      return 0;
-    }
     // Full set of numbers already on the tracker. Deliberately broader than
     // the existingApps loop above: it reserves the number from any row with a
     // numeric # cell, including a row too malformed for parseAppLine to return.
@@ -2227,7 +1930,7 @@ export async function mergeTracker(options = {}) {
       // make the cross-channel duplicate guard see a channel mismatch and add a
       // second ? row instead of updating the same-agency re-blast.
       if (addition.via && COLMAP.via == null) {
-        console.warn(`⚠️  ${file}: carries via=${addition.via} but the tracker has no Via column — value dropped. Add it with: node engine/merge-tracker.mjs --migrate-via`);
+        console.warn(`⚠️  ${file}: carries via=${addition.via} but the tracker has no Via column — value dropped. Add a \`Via\` header column to keep it.`);
         addition.via = '';
       }
 
@@ -2272,14 +1975,13 @@ export async function mergeTracker(options = {}) {
       // when somebody follows it. Warn, but still merge: the application record is
       // the user's data and must not be lost or rewritten because a report is
       // missing. Cells with no link (—, N/A, empty) are the documented "no report"
-      // convention and are not flagged. Checked against the same two bases
-      // fix-report-links.mjs uses (the tracker's own directory, then the data
-      // root for legacy root-relative links), so a link warned about here is
-      // exactly one it would empty. resolveReportPath() is NOT
+      // convention and are not flagged. Checked against two bases (the
+      // tracker's own directory, then the data root for legacy root-relative
+      // links). resolveReportPath() is NOT
       // used: it strips leading `../` and so can accept a link that leads nowhere
       // (e.g. `../../stray.md`).
-      // The rule itself lives in tracker-utils.mjs (findDeadReportLink), shared with
-      // fix-report-links.mjs: a directory (e.g. a link
+      // The rule itself lives in tracker-utils.mjs (findDeadReportLink):
+      // a directory (e.g. a link
       // to `reports/`) is not a report, so a regular file is required.
       const deadLink = findDeadReportLink(addition.report, TRACKER_LINK_DIRS, DATA_ROOT);
       if (deadLink !== null) {
@@ -2369,10 +2071,7 @@ export async function mergeTracker(options = {}) {
       // it entered by and an Indeed or employer-ATS URL on the row a later sighting
       // brought in. Those two keys differ because the two BOARDS differ, which is
       // not information about the posting: it is the same UNKNOWN as an absent key,
-      // and must let the tier decide on company and title instead. The project
-      // already holds this for the mirror-image case — detect-reposts skips
-      // `aggregator: true` companies because "same company + same title" stops
-      // meaning "same opening" there.
+      // and must let the tier decide on company and title instead.
       //
       // WITH ONE EXCEPTION, AND IT IS THE POSTING ID. Reading the whole URL as
       // unknown also swallowed two DIFFERENT requisitions listed on the SAME board:
@@ -2603,11 +2302,11 @@ export async function mergeTracker(options = {}) {
         //
         // GATED ON THE COLUMN EXISTING, because without it every row parses with
         // via='' and the addition's own tag is cleared on purpose (see the
-        // --migrate-via warning above): empty-vs-empty is then the NORMAL state
+        // Via column warning above): empty-vs-empty is then the NORMAL state
         // for a genuine same-agency re-blast, not a missing signal, and requiring
         // a value would turn every legacy re-blast into a duplicate row. On that
         // layout there is nothing to compare, so the pre-existing behaviour
-        // stands and `--migrate-via` is the way to get the guard.
+        // stands and a Via column is the way to get the guard.
         if (COLMAP.via != null
             && (String(addition.company).trim() === '?' || String(app.company).trim() === '?')) {
           const additionVia = normalizeVia(addition.via || '');
@@ -2981,7 +2680,7 @@ export async function mergeTracker(options = {}) {
           // A corporate-form match pairs the row with a VARIANT spelling of
           // its employer, so the row keeps the name it was filed under, the same
           // rule the fuzzy tiers apply to the role below. Renaming it breaks every
-          // company-keyed join (company-history, blacklist, follow-ups,
+          // company-keyed join (blacklist, follow-ups,
           // linkedin-join) and, on a table already holding both spellings, leaves
           // two rows under one literal name. An exact, URL or report match carries
           // the incoming spelling, as before.
@@ -3291,10 +2990,6 @@ if (isMainModule(import.meta.url)) {
     },
     flags: {
       dryRun: argv.includes('--dry-run'),
-      migrate: argv.includes('--migrate'),
-      migrateVia: argv.includes('--migrate-via'),
-      migrateUrls: argv.includes('--migrate-urls'),
-      backfillUrls: argv.includes('--backfill-urls'),
       allowHeaderless: argv.includes('--allow-headerless'),
     },
     holdMs: Number(process.env.CALLBACK_MERGE_HOLD_MS) || 0,

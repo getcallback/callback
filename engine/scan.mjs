@@ -60,7 +60,7 @@ import { openProviderIdCache, PROVIDER_ID_CACHE_DIR } from './provider-id-cache.
 import { classifyFetchError } from './verify-portals.mjs';
 import { portalTopLevelTypos } from './validate-portals.mjs';
 import { fingerprintText, findCrossListings } from './fingerprint-core.mjs';
-import { computeListingFingerprint } from './listing-fingerprint.mjs';
+import { listingKeyOf } from './listing-fingerprint.mjs';
 import { resolveColumns, parseTrackerRow, normalizeTextKey, extractReqNumber, REQ_NUMBER_RE } from './tracker-parse.mjs';
 import { workdayDedupKey, stripWorkdayRepostSuffix, isWorkdayJobUrl } from './providers/workday.mjs';
 import { normalizeCompany, appendLedgerRows, companiesMatchIgnoringCorporateForm, LEGAL_SUFFIXES } from './tracker-utils.mjs';
@@ -296,8 +296,8 @@ export function normalizeFilterOn(value) {
 }
 
 // Key for the per-(target, field) presence counters. Keyed by the target's
-// index in `targets`, not its name: two enabled targets may share a name
-// (validate-portals only warns), and their counters must stay apart.
+// index in `targets`, not its name: two enabled targets may share a name,
+// and their counters must stay apart.
 export function declaredFieldKey(targetId, field) {
   return JSON.stringify([targetId, field]);
 }
@@ -1247,8 +1247,8 @@ export function buildContentFilter(contentFilter) {
   if (rescue !== undefined && typeof rescue !== 'boolean') {
     throw new Error('content_filter.rescue_title_misses must be true or false');
   }
-  // Counted as traits, as validate-portals.mjs counts them, so a list holding
-  // only a bare `word:` or `stem:` is refused here too, not silently kept.
+  // Counted as traits, so a list holding only a bare `word:` or `stem:` is
+  // refused, not silently kept.
   if (rescue === true && compileContentTraits(contentFilter.positive).length === 0) {
     throw new Error('content_filter.rescue_title_misses needs a non-empty content_filter.positive list');
   }
@@ -2999,8 +2999,7 @@ const ROLE_GENDER_TAG_RE = /^(?:[mwfdx](?:\s*\/\s*(?:[mwfdx]|div|divers)){1,3}|(
  * not split a key.
  *
  * This helper does not infer posting churn or detect repost clusters. Those
- * post-tracking facts remain the responsibility of detect-reposts.mjs and the
- * company-history `postingChurn` axis.
+ * post-tracking facts remain the responsibility of detect-reposts.mjs.
  *
  * @param {unknown} role - Raw role title from a tracker row or provider job.
  * @returns {string} Normalized role key.
@@ -3956,8 +3955,8 @@ export function formatScanHistoryRow(offer, date, status = 'added') {
 export function listingIdentityToken(offer) {
   if (!offer?.listingIdentity) return null;
   try {
-    const record = computeListingFingerprint({ strong: offer.listingIdentity });
-    return record.listing_key ? `listing:${record.listing_key}` : null;
+    const key = listingKeyOf(offer.listingIdentity);
+    return key ? `listing:${key}` : null;
   } catch {
     // Malformed or incomplete provider identity is not strong evidence; the
     // existing URL and company/role rules remain responsible for that offer.
@@ -4635,10 +4634,7 @@ export function checkAggregatorRepost(offer, domainsMap = loadAggregatorDomains(
 
 // ── Scan-run persistence ────────────────────────────────────
 
-// Anchored for the same reason, and with a reader to agree with:
-// stats.mjs:36 reads join(DATA_ROOT, 'data', 'scan-runs.tsv'). While this was
-// cwd-relative the writer and the reader could name different files, and the
-// trend stats simply under-reported whatever landed elsewhere.
+// Anchored for the same reason.
 const SCAN_RUNS_PATH = path.join(DATA_ROOT, 'data/scan-runs.tsv');
 
 // One row of run counters per non-dry scan — today these numbers are printed
@@ -4686,8 +4682,7 @@ export function appendScanRunSummary(c, filePath = SCAN_RUNS_PATH) {
   mkdirSync(path.dirname(filePath), { recursive: true });
   if (!existsSync(filePath)) writeFileSync(filePath, SCAN_RUNS_HEADER, 'utf-8');
   // The header is written only on first creation, so a release that appends or inserts a counter
-  // leaves existing files with a header that no longer describes the rows below it, and stats.mjs
-  // excludes every row wider than that header. Surface the mismatch here rather than
+  // leaves existing files with a header that no longer describes the rows below it. Surface the mismatch here rather than
   // papering over it — rewriting the header in place would misalign every historical row.
   if (!existsSync(filePath)) {
     atomicWriteFile(filePath, SCAN_RUNS_HEADER);
@@ -4696,8 +4691,8 @@ export function appendScanRunSummary(c, filePath = SCAN_RUNS_PATH) {
     if (onDisk !== SCAN_RUNS_HEADER) {
       console.error(
         `Warning: ${filePath} header has ${onDisk.trim().split('\t').length} columns but this build writes `
-        + `${SCAN_RUNS_HEADER.trim().split('\t').length}. Rows below the header are positionally offset and `
-        + `stats.mjs will exclude them. Move ${filePath} aside to start a fresh file — deleting only the header does NOT recover it, because the file still exists and the next run would read the first data row as the header.`,
+        + `${SCAN_RUNS_HEADER.trim().split('\t').length}. Rows below the header are positionally offset. `
+        + `Move ${filePath} aside to start a fresh file — deleting only the header does NOT recover it, because the file still exists and the next run would read the first data row as the header.`,
       );
     }
   }
@@ -4725,7 +4720,7 @@ export function appendScanRunSummary(c, filePath = SCAN_RUNS_PATH) {
 
 // ── Portal health persistence ───────────────────────────────
 
-// Anchored to the data root, read by stats.mjs:39 at the same anchor.
+// Anchored to the data root.
 //
 // This path has moved twice. It was dirname(dirname(fileURLToPath(import.meta.url))) —
 // the script's own directory — until 96c578b made it cwd-relative, because a
@@ -5176,8 +5171,7 @@ async function main() {
       if (entry.enabled === false) continue;
       // Only a real boolean false turns an entry off. The string "false" and
       // YAML's old `no` stay in the run, and the count alone does not say which
-      // company. validate-portals already rejects this shape; say it here too,
-      // with the name, because scan does not run that validator.
+      // company, so say it here with the name.
       if (entry.enabled !== undefined && typeof entry.enabled !== 'boolean') {
         enabledWarnings.push(
           `${entry.name}: enabled is ${JSON.stringify(entry.enabled)}, not a boolean. Only boolean false turns a company off, so this one stays in the run and is scanned if a provider matches it.`,
@@ -5217,10 +5211,7 @@ async function main() {
   }
 
   // Startup checks for field_filters / filter_on, before any network
-  // call. scan.mjs does not run validatePortalsConfig, so every rule that
-  // decides whether a declared whitelist actually filters is enforced here as
-  // well; tests/scan-field-filters-parity.test.mjs holds the two rule sets
-  // together. Each shape rejected below would otherwise leave the whitelist
+  // call. Each shape rejected below would otherwise leave the whitelist
   // narrower than written, or compile to "no positive constraint" and pass
   // every posting while the config looks in force.
   const exitOnConfigError = (message) => {
@@ -6257,11 +6248,11 @@ async function main() {
   if (persistentlyDead.length > 0) {
     console.log(`\n🚨 FIX NEEDED: ${persistentlyDead.length} target(s) have been unreachable for ${STREAK_THRESHOLD}+ runs:`);
     console.log(`   ${persistentlyDead.join(', ')}`);
-    console.log(`   Run: node engine/verify-portals.mjs to check if the ATS migrated, or update their board slugs.`);
+    console.log(`   Open their careers pages and put the new board address in portals.yml.`);
   }
   if (newlyDeadSlug.length > 0) {
     const names = newlyDeadSlug.map(x => x.company).join(', ');
-    console.log(`\n⚠️  ${newlyDeadSlug.length} target(s) unreachable (slug?): ${names} — run: node engine/verify-portals.mjs`);
+    console.log(`\n⚠️  ${newlyDeadSlug.length} target(s) unreachable (slug?): ${names} — check their addresses in portals.yml`);
   }
   if (emptyTargets.length > 0) {
     console.log(`🟡 ${emptyTargets.length} target(s) live but empty: ${emptyTargets.join(', ')}`);

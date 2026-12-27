@@ -1,13 +1,8 @@
 // engine/lib/template-manifest.mjs — the <!-- callback-template --> manifest block
 // a CV or cover-letter template carries, and the section vocabulary its
-// `sections:` key is checked against.
-//
-// Shared by cv-templates.mjs (resolve-time completeness check) and
-// build-cv-html.mjs (render-time parse check). Kept dependency-free on
-// purpose: the builder imports it, and the builder has never needed js-yaml.
+// `sections:` key is checked against. build-cv-html.mjs reads both.
 
-import { existsSync, readFileSync } from 'fs';
-import { dirname, resolve } from 'path';
+import { readFileSync } from 'fs';
 
 export function parseMeta(path) {
   let text;
@@ -25,8 +20,6 @@ export function parseMeta(path) {
     // declaration out of reach of every check downstream — a bare `sections:`
     // would parse as no key at all and fall silently back to the built-in
     // builders, which is the exact silence the sections key exists to remove.
-    // Harmless for the other keys: `name` is read through `meta.name || ...`,
-    // so an empty value still falls back to the prettified filename.
     const kv = line.match(/^\s*([a-zA-Z_]+)\s*:\s*(.*?)\s*$/);
     if (kv) meta[kv[1].toLowerCase()] = kv[2];
   }
@@ -56,8 +49,7 @@ export const PARTIAL_SECTIONS = Object.freeze([
 // with no partial — or a partial with a typo in it — rendered through the
 // built-in builder, which emits exactly the DOM the pack was written to avoid,
 // and nothing in the output said so. A declared section is a checkable claim
-// instead: its partial must exist (checked here, at resolve) and parse
-// (checked by the builder, which owns the partial format), or the render fails.
+// instead: its partial must exist and parse, or the render fails.
 //
 // Returns null when the manifest is silent, which keeps every pack written
 // before this key on its old contract: silent fallback to the built-in
@@ -85,17 +77,3 @@ export function declaredSections(meta) {
   }
   return new Set(names);
 }
-
-// For a template file on disk: what its manifest declares, and which declared
-// sections have no partial beside it. `declared` is null for a silent manifest.
-// Existence only — whether a partial parses is the renderer's call.
-export function checkDeclaredSections(templatePath) {
-  const declared = declaredSections(parseMeta(templatePath));
-  if (!declared) return { declared: null, missing: [] };
-  const sectionsDir = resolve(dirname(templatePath), 'sections');
-  const missing = PARTIAL_SECTIONS.filter(
-    (name) => declared.has(name) && !existsSync(resolve(sectionsDir, `${name}.html`))
-  );
-  return { declared, missing };
-}
-

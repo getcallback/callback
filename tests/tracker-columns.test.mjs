@@ -385,31 +385,6 @@ test('merge: legacy 9-col tracker — via= re-blast UPDATES the ? row (no duplic
   assert.match(res2.stdout, /1 updated/);
 });
 
-// ── Test 13: --migrate-via inserts the column, idempotently ─────────────────
-// The first run goes through the CLI (the flag is parsed there); the second
-// runs in-process, so this also pins the two entry points to one behaviour.
-describe('--migrate-via', () => {
-  let sb, first, content, second;
-  before(async () => {
-    sb = makeSandbox(HEADER_9);
-    first = await runScript('engine/merge-tracker.mjs', ['--migrate-via'], sb);
-    content = readFileSync(sb.tracker, 'utf-8');
-    second = await merge(sb, { migrateVia: true });
-  });
-  after(() => removeSandbox(sb));
-
-  test('--migrate-via: Via column inserted after Company, rows padded with —', () => {
-    const headCells = cellsOf(content.split('\n').find(l => l.includes('Company')));
-    const seedCells = cellsOf(content.split('\n').find(l => l.includes('Acme')));
-    assert.equal(first.code, 0, first.stdout);
-    assert.deepEqual([headCells[3], headCells[4], seedCells[4], seedCells[6]], ['Company', 'Via', '—', '4.0/5'], content);
-  });
-  test('--migrate-via: idempotent (second run changes nothing)', () => {
-    assert.equal(second.code, 0, second.stdout);
-    assert.equal(readFileSync(sb.tracker, 'utf-8'), content);
-  });
-});
-
 // ── Test 17: pipe rows preserve empty interior cells ──────────────────────
 describe('merge: empty interior cells', () => {
   const EMPTY_PDF = '| 42 | 2026-01-01 | Foo | Bar Engineer | 4.0/5 | Evaluated |  | [42](reports/042-foo-2026-01-01.md) | some note |';
@@ -731,7 +706,7 @@ describe('headed additions: what optional-cell leniency must not accept', () => 
 // never learned the link form does not fail — it silently drops the row out of
 // merge-tracker's exact-URL dedup tier and into fuzzy company+role matching,
 // where two distinct postings at one employer merge into one row. These pin the
-// key parity first, then the rendering, then the --migrate-urls migration.
+// key parity first, then the rendering.
 describe('tracker URL cell as a markdown link', () => {
   const HREF = 'https://jobs.ashbyhq.com/temporal/8a65908d';
   const HEADER_URL = `# Applications Tracker
@@ -917,102 +892,5 @@ describe('tracker URL cell as a markdown link', () => {
         removeSandbox(sb);
       }
     }
-  });
-
-  // ── the export round-trip the maintainer's decision listed ──
-
-  // ── --migrate-urls ──
-  const ASHBY = HREF;
-  const OWN = 'https://careers.snowflake.com/us/en/job/4735b223/Director-of-Engineering';
-  const MIGRATE_FIXTURE = trackerWith(
-    `| 1 | 2026-01-01 | Temporal | Engineer | 4.0/5 | Applied | ✅ | — | vendor board | ${ASHBY} |`,
-    `| 2 | 2026-01-02 | Snowflake | Director | 4.2/5 | Applied | ✅ | — | own careers page | ${OWN} |`,
-    '| 3 | 2026-01-03 | Initech | PM | 3.0/5 | Applied | ❌ | — | no url | — |',
-    `| 4 | 2026-01-04 | Globex | Lead | 3.5/5 | Applied | ❌ | — | hand-labelled | [my note](${ASHBY}2) |`,
-  );
-
-  // The one case run as a real CLI process, deliberately: KNOWN_FLAGS
-  // validation and the argv → flags.migrateUrls wiring exist only on the CLI
-  // path, and an allowlist that omitted the flag once made the script advertise
-  // --migrate-urls in --help and then refuse it.
-  test('--migrate-urls --dry-run reports without writing', async (t) => {
-    const sb = makeSandbox(MIGRATE_FIXTURE);
-    t.after(() => removeSandbox(sb));
-    const res = await runScript('engine/merge-tracker.mjs', ['--migrate-urls', '--dry-run'], sb);
-    assert.equal(res.code, 0, res.stdout);
-    assert.match(res.stdout, /would be rendered/);
-    assert.equal(readFileSync(sb.tracker, 'utf-8'), MIGRATE_FIXTURE);
-  });
-
-  test('--migrate-urls labels a vendor board by vendor, a careers page by host, keeps placeholders and hand-written labels', async (t) => {
-    const sb = makeSandbox(MIGRATE_FIXTURE);
-    t.after(() => removeSandbox(sb));
-    const res = await merge(sb, { migrateUrls: true });
-    const text = readFileSync(sb.tracker, 'utf-8');
-    assert.equal(res.code, 0, res.stdout);
-    assert.ok(text.includes(`[ashby](${ASHBY})`), text);
-    assert.ok(text.includes(`[careers.snowflake.com](${OWN})`), text);
-    assert.match(text, /\| no url \| — \|/);
-    assert.ok(text.includes(`[my note](${ASHBY}2)`), text);
-  });
-
-  test('--migrate-urls is idempotent', async (t) => {
-    const sb = makeSandbox(MIGRATE_FIXTURE);
-    t.after(() => removeSandbox(sb));
-    await merge(sb, { migrateUrls: true });
-    const once = readFileSync(sb.tracker, 'utf-8');
-    const again = await merge(sb, { migrateUrls: true });
-    assert.equal(again.code, 0, again.stdout);
-    assert.equal(readFileSync(sb.tracker, 'utf-8'), once);
-    assert.match(again.stdout, /rendered 0 URL cell/);
-  });
-
-  // A literal `|` in a hand-typed URL splits the row one cell wider than the
-  // header for every reader; linking the fragment under URL would bury the
-  // original. Left byte for byte and named — while a row missing only its
-  // trailing pipe is complete and migrates.
-  test('--migrate-urls leaves a pipe-split row byte for byte and names it; a row missing only its trailing pipe still migrates', async (t) => {
-    const PIPED = '| 1 | 2026-01-01 | Acme | Eng | 4.0/5 | Applied | ✅ | — | pipe in url | https://example.com/jobs?team=eng|ml |';
-    const sb = makeSandbox(HEADER_URL + [
-      PIPED,
-      '| 2 | 2026-01-02 | Globex | PM | 3.5/5 | Applied | ❌ | — | normal | https://jobs.ashbyhq.com/globex/2 |',
-      '| 3 | 2026-01-03 | Initech | Lead | 3.0/5 | Applied | ❌ | — | no trailing pipe | https://careers.initech.example/3',
-    ].join('\n') + '\n');
-    t.after(() => removeSandbox(sb));
-    const res = await merge(sb, { migrateUrls: true });
-    const text = readFileSync(sb.tracker, 'utf-8');
-    assert.equal(res.code, 0, res.stdout);
-    assert.ok(text.includes(PIPED), text);
-    assert.match(res.stdout, /Left 1 row\(s\) untouched[^]*line\(s\) 5\b/);
-    assert.match(res.stdout, /rendered 2 URL cell/);
-    assert.ok(text.includes('[ashby](https://jobs.ashbyhq.com/globex/2)'), text);
-    assert.ok(text.includes('[careers.initech.example](https://careers.initech.example/3)'), text);
-  });
-
-  // A tab is the one whitespace character whose encoding is NOT key-neutral:
-  // URL parsing strips it, so `a<TAB>b` keys as `ab` and `a%09b` as `a%09b`.
-  // The writer verifies each rendered cell's key and keeps such a URL bare.
-  test('--migrate-urls keeps a tab-bearing URL bare (its key would change); a spaced URL is linked with %20 and keeps its key', async (t) => {
-    const TABBED = 'https://example.com/jobs/a\tb';
-    const SPACED = 'https://example.com/jobs/a b';
-    const sb = makeSandbox(trackerWith(
-      `| 1 | 2026-01-01 | Acme | Eng | 4.0/5 | Applied | ✅ | — | tab in url | ${TABBED} |`,
-      `| 2 | 2026-01-02 | Globex | PM | 3.5/5 | Applied | ❌ | — | space in url | ${SPACED} |`,
-    ));
-    t.after(() => removeSandbox(sb));
-    const keysOf = () => {
-      const lines = readFileSync(sb.tracker, 'utf-8').split('\n');
-      const cols = resolveColumns(lines);
-      return ['1', '2'].map(n => normalizeUrl(parseTrackerRow(lines.find(l => l.startsWith(`| ${n} `)), cols).url));
-    };
-    const before = keysOf();
-    const res = await merge(sb, { migrateUrls: true });
-    const text = readFileSync(sb.tracker, 'utf-8');
-    assert.equal(res.code, 0, res.stdout);
-    assert.ok(before.every(k => k !== ''), JSON.stringify(before));
-    assert.deepEqual(keysOf(), before);
-    assert.ok(text.includes(`| tab in url | ${TABBED} |`), text);
-    assert.ok(text.includes('[example.com](https://example.com/jobs/a%20b)'), text);
-    assert.match(res.stdout, /rendered 1 URL cell/);
   });
 });
