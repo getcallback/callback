@@ -1008,7 +1008,7 @@ async function setLinkedIn(root, link) {
   await printAgain(root);
 }
 /** Every CV that has not gone out and shows an older detail of theirs. */
-async function printAgain(root) {
+export async function printAgain(root) {
   const { countOutdated } = await import('./contact.mjs');
   if (countOutdated(root)) addWork({ kind: 'contact', subject: 'cvs' }, root);
 }

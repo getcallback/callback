@@ -126,6 +126,7 @@ async function cv({ n, job, post, evaluation, cv: made }, step, asked, mine = fa
   const same = before && pageText(JSON.parse(before)) === pageText(readJson(path.join(getCallbackRoot(), written.json)));
   saveKit(n, (kit) => ({ cv: { ...written, told: toldAfter(kit.cv?.told ?? [], told, written.asks), ...(same && { review: kit.cv?.review }) } }));
   if (written.untrue.length) return cv({ n, job, post, evaluation, cv: written }, step);
+  await printAgain(getCallbackRoot()); // they may have told me something about themselves while I wrote it
   await script('engine/sync-pdf-flags.mjs');
   return true;
 }

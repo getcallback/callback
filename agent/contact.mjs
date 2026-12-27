@@ -53,21 +53,27 @@ export function withDetails(cv, approved, study, root) {
 
 const detailsOf = ({ candidate, experience }) => JSON.stringify([SHOWN.map((field) => candidate[field] || null), experience?.map(({ dates }) => dates)]);
 
-/** Every CV that still shows older details. One already sent stays as the employer has it. */
+/** Every CV that still shows older details, and every letter whose words about their permit are no longer true. One already sent stays as the employer has it. */
 function outdated(root) {
   const file = (name) => path.join(root, name);
   const [json, html, pdf] = ['data/cv-approved.json', 'output/approved-cv.html', 'output/approved-cv.pdf'].map(file);
   const approved = approvedCv(root);
   if (!approved) return [];
+  const { location } = readProfile(root);
   const first = existsSync(pdf) && statSync(json).mtimeMs > statSync(pdf).mtimeMs ? [{ files: { json, html, pdf }, cv: approved, name: 'Your main CV', most: pagesFor(null) }] : [];
   return [...first, ...loadApplications(root).filter((entry) => entry.stage === 'ready' || entry.stage === 'looked').flatMap((entry) => {
-    const { cv: made, evaluation } = loadKit(entry.n, root) ?? {};
+    const { cv: made, evaluation, letter_permit: said } = loadKit(entry.n, root) ?? {};
+    const { line } = permitWords(evaluation?.where, location);
+    const letter = Boolean(said) && said !== line && { n: entry.n, line };
     const cv = made?.json && readJson(file(made.json));
     const now = cv && withDetails(cv, approved, evaluation, root);
-    if (!cv || detailsOf(cv) === detailsOf(now)) return [];
-    return [{ files: { json: file(made.json), html: file(made.html), pdf: file(made.pdf) }, cv: now, n: entry.n, said: cv.candidate.permit, name: `Your CV for ${entry.company}`, most: pagesFor(made) }];
+    const old = cv && detailsOf(cv) !== detailsOf(now);
+    return !old && !letter ? [] : [{ letter, ...(old && { files: { json: file(made.json), html: file(made.html), pdf: file(made.pdf) }, cv: now, name: `Your CV for ${entry.company}`, most: pagesFor(made) }) }];
   })];
 }
+
+/** The letter, and the one from before a rewrite, which they can bring back. */
+const lettersWith = (line) => ({ letter, letter_permit: was, letter_before: before }) => ({ ...(letter && { letter: letterWithPermit(letter, line, was) }), letter_permit: line, ...(before?.letter && { letter_before: { ...before, letter: letterWithPermit(before.letter, line, was) } }) });
 
 export const countOutdated = (root = getCallbackRoot()) => outdated(root).length;
 
@@ -75,12 +81,12 @@ export const countOutdated = (root = getCallbackRoot()) => outdated(root).length
 export async function refreshCvs(step, root = getCallbackRoot()) {
   const failed = new Map();
   let done = 0;
-  for (let next; (next = outdated(root).filter(({ files }) => !failed.has(files.json))).length;) {
-    const [{ files, cv, name, most, n, said }] = next;
+  for (let next; (next = outdated(root).filter(({ files, letter }) => letter || !failed.has(files.json))).length;) {
+    const [{ files, cv, name, most, letter }] = next;
     step(`Putting your new details on your CVs, ${next.length} to go`);
-    const { permit } = cv.candidate;
     // First, and whether or not the page still fits: what the letter says of it is no longer true.
-    if (said && said !== permit) saveKit(n, ({ letter }) => (letter ? { letter: letterWithPermit(letter, permit, said) } : {}), root);
+    if (letter) saveKit(letter.n, lettersWith(letter.line), root);
+    if (!files || failed.has(files.json)) continue;
     const before = readFileSync(files.json, 'utf8');
     const draft = draftFiles(root);
     try {

@@ -32,7 +32,7 @@ import { putAside } from './no-answer.mjs';
 import { toLookFor } from './people.mjs';
 import { yearsOfExperience } from './person.mjs';
 import { prepareBest } from './prepare-best.mjs';
-import { openQuestions } from './questions.mjs';
+import { openQuestions, printAgain } from './questions.mjs';
 import { askNewest } from './newest.mjs';
 import { NO_LINE } from './online.mjs';
 import { KEEPS_FAILING, leftToRead } from './read-jobs.mjs';
@@ -306,6 +306,8 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   await part('Putting aside what nobody answered', async () => putAside(await applicationsNow(root), root));
   await part('Writing the messages that are due', async () => draftMessages(await applicationsNow(root), root));
   if (!rests) await part('Finding who to write to', async () => findMissingPeople(await applicationsNow(root), root));
+  // A permit that ended yesterday may stand on a CV, and one from before an update may lack a line.
+  if (!rests) await part('Looking over your CVs', () => printAgain(root));
   if (!rests && !problems.some((line) => line.startsWith(FINDING))) {
     await part(`${LEARNING} how you write`, () => lookForHabits(root, ask && { ask }));
     await part(`${LEARNING} what you pass on`, () => lookForLimits(root, ask && { ask }));

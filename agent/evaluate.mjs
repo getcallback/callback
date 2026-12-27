@@ -18,7 +18,7 @@ import { marketRules } from './market.mjs';
 import { paidIn } from './pay-range.mjs';
 import { aboveGoal, hidePrivatePay, houseRules, mostToAsk, profileSections, readProfile, theirPay, underMinimum } from './person.mjs';
 import { list, shape } from './schema.mjs';
-import { workRights } from './sponsor.mjs';
+import { sameCountry, workRights } from './sponsor.mjs';
 import { titleKey } from './same-job.mjs';
 import { fitScore, LOW_PAY, mostAgainst, WORTH_APPLYING } from './score.mjs';
 import { passedBecause } from './corrections.mjs';
@@ -73,8 +73,6 @@ const EVALUATION_SCHEMA = shape({
 });
 
 const WORK_AUTH = { sponsors: '✅ Sponsors', not_needed: '➖ Not needed', unstated: '⚠️ Unstated', no_sponsorship: '⛔ No sponsorship' };
-const SHORT = { us: 'united states', usa: 'united states', uk: 'united kingdom', uae: 'united arab emirates' };
-const country = (name) => { const key = String(name).toLowerCase().replace(/^the |[^a-z ]/g, '').trim(); return SHORT[key.replaceAll(' ', '')] ?? key; };
 
 /**
  * Whether they may already do this job where it is. A country where a new employer would have to
@@ -82,7 +80,7 @@ const country = (name) => { const key = String(name).toLowerCase().replace(/^the
  */
 export function workAuth({ countries: named = [], permission = null } = {}, { country: home, authorized_in: allowed, needs_visa_in: sponsored = [] } = {}) {
   if (!allowed?.length) return 'unstated';
-  const among = (list, name) => list.some((mine) => country(mine) === country(name));
+  const among = (list, name) => list.some((mine) => sameCountry(mine, name));
   const countries = named.length || !among(sponsored, home) ? named : [home];
   if (!countries.length || countries.some((name) => among(allowed, name) && !among(sponsored, name))) return 'not_needed';
   return { offered: 'sponsors', refused: 'no_sponsorship' }[permission] ?? 'unstated';

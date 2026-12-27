@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rightWords } from '../../web/src/lib/you/start.mjs';
-import { answerVisa, checkSponsor, letterWithPermit, permitWords, ukWords, usWords, visaAnswers, visaFor, visaNeeded, workRights, filesLate, permitDay, permitEnds } from '../../agent/sponsor.mjs';
+import { answerVisa, checkSponsor, letterWithPermit, permitTold, permitWords, ukWords, usWords, visaAnswers, visaFor, visaNeeded, workRights, filesLate, permitDay, permitEnds } from '../../agent/sponsor.mjs';
 import { buildRegisterIndex, lookupSponsor, parseRegister } from '../../engine/sponsor-check.mjs';
 
 const job = (city, { view = 'best', workplace = 'office', cities } = {}) => ({ city, place: `${city}, in the office`, view, cities, read: { workplace } });
@@ -57,6 +57,7 @@ test('the CV says that they may work where the job is, and a sponsor they need i
   assert.deepEqual([permitWords(germany, { country: 'India' }), permitWords(germany, {}), permitWords(undefined, told('free'))], Array(3).fill({ line: null, note: null }), 'not told, or no study: nothing');
 
   const line = (where, location, today) => permitWords(where, location, today).line;
+  assert.equal(line({ countries: ['United Arab Emirates'] }, told('free', 'UAE')), 'May work in the UAE without a sponsor', 'one country under two names');
   assert.equal(line(home, told('free')), null, 'where they live nobody has to be told');
   assert.equal(line({ ...home, permission: 'refused' }, told('free')), 'May work in India without a sponsor', 'unless the post speaks of it');
   assert.equal(line({ countries: [], permission: 'refused' }, told('free')), 'May work in India without a sponsor', 'a job that names no country is done from home');
@@ -73,6 +74,8 @@ test('the letter says it once, and what it says goes when it is no longer true',
   assert.deepEqual([letterWithPermit(letter, line), letterWithPermit('I need no sponsor in Germany.', line), letterWithPermit('Hello.', null)], [letter, 'I need no sponsor in Germany.', 'Hello.']);
   assert.equal(letterWithPermit(letter, null, line), 'I built a timetable tool.');
   assert.match(letterWithPermit(letter, 'May work in Germany for any employer', line), /\n\nI may work in Germany for any employer\.$/);
+  for (const said of ['I am authorized to work in Germany.', 'I can work in Germany without a visa.', 'I hold an EU Blue Card.', 'I am a German citizen.']) assert.equal(letterWithPermit(said, line), said, 'said already');
+  for (const other of ['Our sponsors use my dashboard.', 'I built the card payments that Visa checks.', 'I was allowed to work on the core team.']) assert.equal(permitTold(other), null, other);
 });
 
 test('one job says so only where they told me they need a visa, on any list and in any country', () => {
