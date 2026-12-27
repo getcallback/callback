@@ -19,7 +19,6 @@ test('a board with its own API entry keeps it when the link carries a gh_jid', (
     ['workday', 'https://acme.wd1.myworkdayjobs.com/en-US/Careers/job/Remote/Engineer_R1'],
     ['smartrecruiters', 'https://jobs.smartrecruiters.com/Acme/744000012345678-engineer'],
     ['hirehive', 'https://acme.hirehive.com/backend-engineer-berlin-Ab12Cd'],
-    ['linkedin', 'https://www.linkedin.com/jobs/view/4402976479'],
   ]) {
     const plain = resolveAtsApi(url);
     const tagged = resolveAtsApi(`${url}?gh_jid=42`);

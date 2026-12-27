@@ -327,9 +327,8 @@ function foldHostname(host) {
 // guessed regex that reads two spellings of one posting as two IDs splits that
 // posting into two rows, which is the failure direction this file exists to
 // avoid; a missing extractor merely leaves the pair UNKNOWN, i.e. exactly the
-// behaviour shipped earlier. LinkedIn and Indeed are the shapes this repo already
-// resolves in liveness-api.mjs (see its `linkedin` provider) and exercises in
-// tests/liveness-api-linkedin.test.mjs — not inferred from the URLs' looks.
+// behaviour shipped earlier. The LinkedIn shapes are exercised in
+// tests/linkedin-url.test.mjs — not inferred from the URLs' looks.
 // Himalayas and Jobicy are the boards the scanner itself emits
 // (engine/providers/himalayas.mjs, engine/providers/jobicy.mjs), checked against their own
 // feeds: every Himalayas `guid` is /companies/{companySlug}/jobs/{jobSlug} and

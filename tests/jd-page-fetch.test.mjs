@@ -9,11 +9,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as awaitedModule from '../engine/lib/jd-page-fetch.mjs';
-import { visibleClosureEvidence, inspectPage, fetchJdFromPage, capJdText, markCappedAtsText, isLinkedInHost, sameDocument, MIN_PAGE_JD_WORDS, TRUNCATION_NOTICE } from '../engine/lib/jd-page-fetch.mjs';
+import { visibleClosureEvidence, inspectPage, fetchJdFromPage, capJdText, markCappedAtsText, sameDocument, MIN_PAGE_JD_WORDS, TRUNCATION_NOTICE } from '../engine/lib/jd-page-fetch.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { inProviderFetch } from '../engine/providers/_ip-guard.mjs';
 import { setHostResolver } from '../engine/liveness-browser.mjs';
+import { isLinkedInHost } from '../engine/lib/linkedin-url.mjs';
 import { cpuMs } from './helpers/cpu-ms.mjs';
 
 const sentence = 'You will design, build and operate production services that process customer data safely. ';
@@ -211,7 +212,7 @@ test('capJdText prefers a paragraph boundary near the cap', () => {
 });
 
 test('LinkedIn hosts are recognised, and lookalikes are not', () => {
-  for (const host of ['linkedin.com', 'www.linkedin.com', 'uk.linkedin.com', 'LinkedIn.com.', 'WWW.LINKEDIN.COM']) assert.ok(isLinkedInHost(host), host);
+  for (const host of ['linkedin.com', 'www.linkedin.com', 'uk.linkedin.com', 'LinkedIn.com.', 'WWW.LINKEDIN.COM', 'lnkd.in']) assert.ok(isLinkedInHost(host), host);
   for (const host of ['notlinkedin.com', 'linkedin.com.evil.example', 'example.com', '']) assert.equal(isLinkedInHost(host), false, host);
 });
 

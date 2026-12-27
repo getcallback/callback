@@ -28,7 +28,7 @@ import { mkdirSync } from 'fs';
 import { join } from 'path';
 import { getCallbackRoot } from './path-resolver.mjs';
 import { captureSlug, reportPrefix } from './jd-capture.mjs';
-import { LIVENESS_CONTEXT_OPTIONS, rejectPrivateOrInvalid, turnedAway, validateUrlSecurity } from './liveness-browser.mjs';
+import { LIVENESS_CONTEXT_OPTIONS, rejectUnreadable, turnedAway, validateUrlSecurity } from './liveness-browser.mjs';
 import { cloudflareInterstitial } from './liveness-core.mjs';
 import { validateFlags } from './lib/cli-flags.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
@@ -338,7 +338,7 @@ export async function installEgressGuard(context) {
   await context.route('**/*', async (route) => {
     const requestUrl = route.request().url();
 
-    const verdict = rejectPrivateOrInvalid(requestUrl);
+    const verdict = rejectUnreadable(requestUrl);
     if (verdict) {
       console.warn(`   Blocked request to restricted destination: ${requestUrl} (${verdict.reason})`);
       return route.abort('blockedbyclient');
@@ -384,7 +384,7 @@ export async function archiveUrl(browser, url, { company: companyHint, role: rol
 
   // Refuse before launching any navigation, so an obviously-internal target
   // never reaches Playwright at all.
-  const preGuard = rejectPrivateOrInvalid(url);
+  const preGuard = rejectUnreadable(url);
   if (preGuard) {
     throw new Error(`refusing to archive restricted destination: ${preGuard.reason}`);
   }
@@ -409,7 +409,7 @@ export async function archiveUrl(browser, url, { company: companyHint, role: rol
       if (turnedAway(response)) throw new Error(`refusing to archive: HTTP ${httpStatus}, the site does not let software read it`);
 
       // Re-check where we actually landed (defence-in-depth after the route guard).
-      const postGuard = rejectPrivateOrInvalid(page.url());
+      const postGuard = rejectUnreadable(page.url());
       if (postGuard) {
         throw new Error(`refusing to archive restricted destination after redirect: ${postGuard.reason}`);
       }

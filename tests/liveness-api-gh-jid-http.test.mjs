@@ -7,7 +7,7 @@
 // (stability.ai) and answered `uncertain` for live postings. The embed provider's
 // API hosts are fixed, so the page's scheme carries no risk. Tencent opts in for
 // the same reason (the zh-cn suite pins it); every other provider still rejects
-// plain http (the LinkedIn suite pins that for its own rung).
+// plain http.
 //
 // Run:  node --test tests/liveness-api-gh-jid-http.test.mjs
 
@@ -31,7 +31,6 @@ test('plain http stays rejected for every provider that does not opt in', () => 
     'http://job-boards.greenhouse.io/acme/jobs/123',
     'http://jobs.ashbyhq.com/acme/2f4f6cd5-2ad8-4a0c-847b-5b3c12cc63e9',
     'http://jobs.lever.co/acme/2f4f6cd5-2ad8-4a0c-847b-5b3c12cc63e9',
-    'http://www.linkedin.com/jobs/view/4402976479',
   ]) {
     assert.equal(resolveAtsApi(url), null, url);
   }

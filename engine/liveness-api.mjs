@@ -23,12 +23,8 @@
  *     and confirms THIS posting is still listed before returning active/expired.
  *     (Ashby pages are JS-rendered, so the browser/static rung sees only nav/footer
  *     and false-reports live postings as expired — this API rung is authoritative.)
- *   - Per-job HTML (LinkedIn): the guest endpoint returns the rendered posting as
- *     HTML and answers 200 for closed postings too, so `interpret` reads two
- *     independent signals out of the body and only concludes when they agree.
- *     Zoho Recruit and UltiPro are the same shape: their posting pages embed
- *     the record and answer 200 for a removed posting too, so `interpret` reads
- *     the body.
+ *   - Per-job HTML (Zoho Recruit, UltiPro): the posting page embeds the record
+ *     and answers 200 for a removed posting too, so `interpret` reads the body.
  *
  * SSRF-safe by construction: the request URL is built from a FIXED, hard-coded API
  * host plus path segments extracted from the posting URL with a strict charset
@@ -46,7 +42,6 @@ import { resolveHibobTenant } from './providers/hibob.mjs';
 import { cxsTenantFromHost } from './providers/workday.mjs';
 import { atsVendorOf } from './ats-vendor.mjs';
 import { isRefusal } from './lib/refusal.mjs';
-import { linkedInJobId, linkedInGuestUrl } from './lib/linkedin-url.mjs';
 
 const TIMEOUT_MS = 8_000;
 // Strict path-segment charset. Anything with a slash, dot-dot, or other char is
@@ -533,39 +528,6 @@ const ATS_PROVIDERS = [
     },
   },
   {
-    id: 'linkedin',
-    // linkedin.com/jobs/view/{id} · .../jobs/view/{title-slug}-{id} · any page that
-    // carries the posting in ?currentJobId= (search and collection views).
-    //
-    // LinkedIn had no rung here, so every LinkedIn URL fell through to Playwright —
-    // where /jobs/view/{id} redirects to a generic search page and no verdict can be
-    // trusted. The guest endpoint below returns the rendered posting as HTML with no
-    // auth and no browser, and it answers 200 for closed postings as well as live
-    // ones, so liveness has to come from the body (`interpret`), never from the
-    // status code alone.
-    match(u) {
-      const id = linkedInJobId(u);
-      return id ? { id } : null;
-    },
-    api: ({ id }) => linkedInGuestUrl(id),
-    // The endpoint is unauthenticated and rate-limited. Space our calls; the
-    // interval sits on the provider so it holds for every caller.
-    throttleMs: 3_500,
-    // We parse HTML here, so ask for it. The endpoint also serves HTML under an
-    // application/json Accept, but a request that misdescribes what it wants is one
-    // content-negotiation change away from breaking silently.
-    accept: 'text/html',
-    async interpret(res) {
-      let html;
-      try {
-        html = await res.text();
-      } catch {
-        return null; // unreadable body → inconclusive, let the browser decide
-      }
-      return classifyLinkedInPosting(html);
-    },
-  },
-  {
     id: 'nofluffjobs',
     // nofluffjobs.com/pl/job/{slug}, the address of a posting, and
     // the same posting under /job/{slug} or another language prefix.
@@ -739,58 +701,6 @@ const ATS_PROVIDERS = [
     },
   },
 ];
-
-// LinkedIn renders a closed posting with an explicit banner
-// (`<figcaption class="closed-job__flavor--closed">No longer accepting
-// applications</figcaption>`) and drops the apply control. A live posting shows one
-// of two apply controls: the on-site button, or the off-site sign-in modal.
-const LINKEDIN_CLOSED_MARKER = /No longer accepting applications/i;
-const LINKEDIN_APPLY_CONTROL = /public_jobs_apply-link-onsite|job-details-topcard-apply-modal/;
-
-/**
- * Decide liveness for one LinkedIn posting from its guest-endpoint HTML.
- * Pure + deterministic (no I/O), mirroring classifyLiveness in liveness-core.mjs.
- *
- * The two signals are read independently and must agree before this concludes
- * anything. A body carrying the closed banner AND an apply control, or neither, is
- * a page we do not recognise — a layout change, a partial render, an interstitial —
- * and it returns `uncertain` rather than picking the likelier answer.
- *
- * The asymmetry is deliberate and is the whole reason for the two-signal rule, and
- * it is this module's CONSERVATIVE BY DESIGN rule applied to a body read rather than
- * a status code: a wrong `expired` costs the user a real job they never see again,
- * while a wrong `uncertain` costs one re-check on the next sweep.
- *
- * @param {any} html - the guest endpoint's response body
- * @returns {{ result: 'active' | 'expired' | 'uncertain', code: string, reason: string } | null}
- *   null = nothing to read (empty or non-string body) → caller falls back.
- */
-export function classifyLinkedInPosting(html) {
-  if (typeof html !== 'string' || html.length === 0) return null;
-  const closed = LINKEDIN_CLOSED_MARKER.test(html);
-  const apply = LINKEDIN_APPLY_CONTROL.test(html);
-  if (closed && !apply) {
-    return {
-      result: 'expired',
-      code: 'linkedin_closed_marker',
-      reason: 'LinkedIn shows "No longer accepting applications" and no apply control',
-    };
-  }
-  if (apply && !closed) {
-    return {
-      result: 'active',
-      code: 'linkedin_apply_control',
-      reason: 'LinkedIn shows an apply control and no closure banner (live)',
-    };
-  }
-  return {
-    result: 'uncertain',
-    code: 'linkedin_signals_disagree',
-    reason: closed
-      ? 'LinkedIn shows both a closure banner and an apply control — unrecognised page'
-      : 'LinkedIn shows neither a closure banner nor an apply control — unrecognised page',
-  };
-}
 
 // Reserved send times per provider, so back-to-back callers queue behind each
 // other instead of all reading the same "last request" timestamp and firing
@@ -1243,9 +1153,9 @@ export function isAtsPosting(url) {
 // on the per-posting v2 API, after the existing guarded account-resolution hop.
 // HireHive, BambooHR and Himalayas expose the description in per-posting APIs.
 // The last two also have JD-specific routes in resolveJdApi().
-// Microsoft and LinkedIn are on ATS_PROVIDERS
-// for liveness only — their public endpoints answer search/status, never body
-// text — so they are deliberately excluded here; see fetch-jd.mjs / the
+// Microsoft is on ATS_PROVIDERS
+// for liveness only — its public endpoint answers search/status, never body
+// text — so it is deliberately excluded here; see fetch-jd.mjs / the
 // fetch*Jd() family in browser-extract.mjs for the per-provider fetchers.
 //
 // One ATS per line, in alphabetical order: PRs that add different ATSes then

@@ -1,17 +1,14 @@
 // tests/linkedin-url.test.mjs — the shared LinkedIn job-URL parser.
 //
-// engine/lib/linkedin-url.mjs is the one body that reads a LinkedIn posting URL. The
-// `linkedin` rung of liveness-api.mjs and aggregatorPostingId in url-key.mjs
-// resolve through it, and any other
-// consumer is meant to import it (or test parity against it) instead of copying
-// the regexes. So the shapes are pinned here on the module itself, and the later
-// sections check that both consumers still give the same answer.
+// engine/lib/linkedin-url.mjs is the one body that reads a LinkedIn posting URL.
+// aggregatorPostingId in url-key.mjs resolves through it, so the shapes are pinned
+// here on the module itself, and a later section checks that both give the same
+// answer.
 
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { pass, fail, ROOT } from './helpers.mjs';
-import { linkedInJobId, linkedInPathJobId, linkedInGuestUrl, linkedInCanonicalKey } from '../engine/lib/linkedin-url.mjs';
-import { resolveAtsApi } from '../engine/liveness-api.mjs';
+import { linkedInJobId, linkedInPathJobId, linkedInCanonicalKey } from '../engine/lib/linkedin-url.mjs';
 import { aggregatorPostingId, canonicalJobKey } from '../engine/url-key.mjs';
 
 console.log('\nlib/linkedin-url.mjs — LinkedIn job-URL parser');
@@ -78,23 +75,7 @@ for (const [desc, url] of REJECTS) {
   check(`${desc} yields no id`, got === null, `${url} -> ${JSON.stringify(got)}`);
 }
 
-// -- 3. the guest endpoint ---------------------------------------------------
-check('the guest endpoint is the fixed host plus the id',
-  linkedInGuestUrl(ID) === `https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${ID}`, linkedInGuestUrl(ID));
-
-// -- 4. the liveness rung resolves through this module -----------------------
-// resolveAtsApi additionally refuses anything that is not https, so every URL
-// above (all https) must agree with it exactly.
-for (const [desc, url] of [...ACCEPTS, ...REJECTS]) {
-  const id = idOf(url);
-  const rung = resolveAtsApi(url);
-  const agrees = id === null
-    ? rung === null
-    : rung?.ats === 'linkedin' && rung.parts.id === id && rung.apiUrl === linkedInGuestUrl(id);
-  check(`liveness rung agrees: ${desc}`, agrees, `${url} -> ${JSON.stringify(rung)}`);
-}
-
-// -- 5. url-key.mjs reads the same id --------------------------------------
+// -- 3. url-key.mjs reads the same id --------------------------------------
 // aggregatorPostingId matches the host its own way (it folds trailing dots), then
 // reads the path through linkedInPathJobId: same answer on every URL above.
 for (const [desc, url] of [...ACCEPTS, ...REJECTS]) {
@@ -104,7 +85,7 @@ for (const [desc, url] of [...ACCEPTS, ...REJECTS]) {
   check(`url-key agrees: ${desc}`, got === id, `${url} -> ${JSON.stringify(agg)}`);
 }
 // The one place they differ on purpose: a trailing-dot host is still LinkedIn to
-// url-key (it folds the dot), while the liveness rung keeps its strict host test.
+// url-key (it folds the dot), while linkedInJobId keeps its strict host test.
 const dotted = `https://linkedin.com./jobs/view/${ID}`;
 check('url-key folds a trailing-dot host', aggregatorPostingId(dotted)?.id === ID, JSON.stringify(aggregatorPostingId(dotted)));
 check('linkedInJobId keeps the strict host test', idOf(dotted) === null);
@@ -123,8 +104,6 @@ check('a year at the end of a slug is not the short job id',
   && linkedInCanonicalKey('https://www.linkedin.com/jobs/view/2024') === 'linkedin.com:2024');
 const yearQuery = 'https://www.linkedin.com/jobs/view/data-scientist-2024?currentJobId=4402976479';
 check('a rejected year slug still yields currentJobId', idOf(yearQuery) === '4402976479');
-check('liveness agrees on a year slug with currentJobId',
-  resolveAtsApi(yearQuery)?.parts?.id === '4402976479');
 check('url-key agrees on a year slug with currentJobId',
   aggregatorPostingId(yearQuery)?.id === '4402976479');
 check('a year slug with currentJobId uses that id',
@@ -134,7 +113,7 @@ check('two title years are not one LinkedIn job',
   canonicalJobKey('https://www.linkedin.com/jobs/view/data-scientist-2024')
     !== canonicalJobKey('https://www.linkedin.com/jobs/view/engineer-2024'));
 
-// -- 6. loadable outside Node ------------------------------------------------
+// -- 4. loadable outside Node ------------------------------------------------
 // A browser bundle has to be able to load this file, so it must import nothing.
 const src = readFileSync(join(ROOT, 'engine', 'lib', 'linkedin-url.mjs'), 'utf-8');
 check('the module has no imports', !/^\s*import\b|\bimport\s*\(|\brequire\s*\(/m.test(src));

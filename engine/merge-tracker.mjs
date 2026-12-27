@@ -35,6 +35,7 @@ import { resolveTrackerPath, resolveWorkspaceRoot, resolvePdfIndexPath, trackerL
 // Canonical posting-URL key and URL comparison, shared with the other tracker
 // scripts and scan.mjs so the definitions cannot drift apart.
 import { normalizeUrl, isLossyPostingKey, isAggregatorUrl, aggregatorDomain, aggregatorPostingId, postingUrlRelation } from './url-key.mjs';
+import { linkedInCanonicalKey } from './lib/linkedin-url.mjs';
 import { validateFlags } from './lib/cli-flags.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { loadMachineSummary } from './lib/machine-summary.mjs';
@@ -756,6 +757,8 @@ export async function mergeTracker(options = {}) {
   }
 
   function atsPostingIdentity(url) {
+    const linkedIn = linkedInCanonicalKey(url);
+    if (linkedIn) return { scope: 'linkedin.com', id: linkedIn };
     const resolved = resolvePostingApi?.(url);
     if (!resolved) return null;
     const idField = resolved.ats === 'workday' ? 'jobPath'

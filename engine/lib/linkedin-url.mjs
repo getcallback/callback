@@ -1,10 +1,6 @@
 /**
- * linkedin-url.mjs — read a LinkedIn job-posting URL.
- *
- * The `linkedin` rung of liveness-api.mjs kept this parser inside its
- * ATS_PROVIDERS entry, where nothing else could import it, and url-key.mjs
- * carried a second copy for aggregatorPostingId. It lives here so there is one
- * body to import and to test parity against.
+ * linkedin-url.mjs — recognise a LinkedIn address and the job it names. Only the
+ * address is read: LinkedIn's terms keep software out, so its pages are never opened.
  *
  * No imports and no Node-only APIs (only the global `URL`), so a browser bundle
  * can load it as well as the CLI.
@@ -18,7 +14,7 @@
  * The host test is anchored at a label boundary, so regional subdomains
  * (uk.linkedin.com) match and "linkedin.com.evil.example" never does.
  * `u.hostname` is already lowercased by the URL parser. The protocol is not
- * checked here: callers decide that (resolveAtsApi refuses anything but https).
+ * checked here: callers decide that.
  *
  * @param {URL} u
  * @returns {string|null}
@@ -63,6 +59,11 @@ function foldLinkedInHost(host) {
   return h.length > 1 && h.endsWith('.') && !h.endsWith('..') ? h.slice(0, -1) : h;
 }
 
+/** LinkedIn's own hosts, its short links included. */
+export function isLinkedInHost(hostname) {
+  return /(^|\.)(linkedin\.com|lnkd\.in)$/.test(foldLinkedInHost(hostname || ''));
+}
+
 export function linkedInCanonicalKey(raw) {
   if (typeof raw !== 'string') return '';
   let u;
@@ -72,16 +73,4 @@ export function linkedInCanonicalKey(raw) {
   if (!/(^|\.)linkedin\.com$/.test(host)) return '';
   const id = linkedInPathJobId(u);
   return id ? `linkedin.com:${id}` : '';
-}
-
-/**
- * The public guest endpoint for a posting id: the rendered posting as HTML, with
- * no auth and no browser. Pass only an id returned by `linkedInJobId`, so the
- * host stays a fixed literal and nothing user-supplied reaches it.
- *
- * @param {string} id
- * @returns {string}
- */
-export function linkedInGuestUrl(id) {
-  return `https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${id}`;
 }
