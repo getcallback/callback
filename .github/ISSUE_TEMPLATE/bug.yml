@@ -19,6 +19,12 @@ body:
     validations:
       required: true
   - type: textarea
+    id: details
+    attributes:
+      label: Details from Callback
+      description: "In Callback, open Settings, press Copy details for a report and paste it here. It holds no private text: only versions, your computer, your browser and the kinds of recent errors."
+      render: text
+  - type: textarea
     id: log
     attributes:
       label: If it was during installing, the last lines of the log
