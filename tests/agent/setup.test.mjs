@@ -7,19 +7,11 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { nodeFloor } from '../../engine/lib/node-floor.mjs';
-import { browserLine, inTheWay, taken, whatToDo } from '../../setup.mjs';
+import { browserLine, taken, whatToDo } from '../../setup.mjs';
 import { addWork, listWork, pauseWork } from '../../agent/work.mjs';
 import { argsIn } from '../../web/src/lib/web-service.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-
-test('an update stops for a file of theirs, and for nothing else', () => {
-  const tracked = new Set(['agent/work.mjs']);
-  const there = (file) => file !== 'data/new.json';
-  const changed = ['agent/work.mjs', 'cv.md', 'data/jobs.json', 'data/new.json', 'setup.mjs'];
-  assert.deepEqual(inTheWay(changed, tracked, ['cv.md', 'data/'], there), ['cv.md', 'data/jobs.json']);
-  assert.deepEqual(inTheWay(['data/.gitkeep'], new Set(['data/.gitkeep']), ['data/'], () => true), [], 'git has this one already');
-});
 
 test('a failed step names the one thing to do', () => {
   assert.match(whatToDo('npm error code ENOSPC', 'again', 'log'), /disk is full/);
@@ -217,22 +209,44 @@ test('a full disk, which cannot take the log either, leaves the version that wor
   assert.match(setup('--update').stdout, /back on the version you had, and works as it did before\.\n$/);
   same();
 
-  // Git fills the disk halfway: one file is gone, one is new, and one is half written.
+  // Git fills the disk halfway: one file is gone, one is new, and one is half written. It can write nothing more until the new one is gone. These are its own words.
   const full = path.join(app, '..', 'full');
   const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8', env: { ...env, PATH: process.env.PATH } }).trim();
-  standIn('git', `case "$*" in 'reset --quiet --keep'*) [ -e '${full}' ] || { touch '${full}'; rm only-old.txt; echo two > only-new.txt; echo '{ "na' > package.json; echo 'error: unable to write file x: No space left on device' >&2; exit 128; } ;; esac\nexec '${real}' "$@"`);
+  standIn('git', `case "$*" in 'reset --quiet --keep'*) [ -e '${full}' ] || { touch '${full}'; rm only-old.txt; echo two > only-new.txt; echo '{ "na' > package.json; echo 'error: unable to write file x' >&2; exit 128; } ;; 'reset --quiet '*) [ ! -e only-new.txt ] || { echo "fatal: sha1 file 'index.lock' write error. Out of diskspace" >&2; exit 128; } ;; esac\nexec '${real}' "$@"`);
   assert.match(setup('--update').stderr, /The disk is full\. .*install\.sh --update$/m);
   assert.ok(existsSync(full));
   same();
   assert.match(readFileSync(path.join(app, 'package.json'), 'utf8'), /"quill":"1\.0\.0"/);
 });
 
-test('a file of theirs where the new version has one stops the update, and stays', UNIX, (t) => {
-  const { app, worked, release, git, setup } = published(t, OFFICIAL);
+test('what they changed or put where the new version has a file stops the update, and stays', UNIX, (t) => {
+  const { from, app, worked, release, git, setup } = published(t, OFFICIAL);
+  const at = (name) => path.join(app, name);
+  mkdirSync(path.join(from, 'own'));
+  writeFileSync(path.join(from, 'own', 'new.txt'), 'two');
   release('2.0.0');
-  writeFileSync(path.join(app, 'only-new.txt'), 'mine');
-  assert.match(setup('--update').stderr, /I changed nothing/);
-  assert.deepEqual([readFileSync(path.join(app, 'only-new.txt'), 'utf8'), git('rev-parse', 'HEAD')], ['mine', worked]);
+  const stops = (name, says = name) => {
+    const was = existsSync(at(name)) && readFileSync(at(name));
+    mkdirSync(path.dirname(at(name)), { recursive: true });
+    writeFileSync(at(name), 'mine');
+    const { stderr } = setup('--update');
+    assert.ok(stderr.includes(`write over what you changed or added here: ${says}. I changed nothing. Move it`), `${name}: ${stderr}`);
+    assert.deepEqual([readFileSync(at(name), 'utf8'), git('rev-parse', 'HEAD')], ['mine', worked], name);
+    rmSync(at(says), { recursive: true });
+    if (was) writeFileSync(at(name), was);
+  };
+  stops('only-new.txt');
+  stops('only-new.txt/note.txt', 'only-new.txt'); // a folder of theirs
+  stops('own'); // a file, where the new version has a folder
+  if (existsSync(at('PACKAGE.json'))) stops('Only-New.txt', 'only-new.txt'); // most disks of a Mac and of Windows do not tell capitals apart
+  git('init', '-q', 'own');
+  stops('own/new.txt'); // git does not look into a repository of theirs
+  rmSync(at('own'), { recursive: true });
+  writeFileSync(at('.git/info/exclude'), 'only-new.txt');
+  stops('only-new.txt'); // git would replace an ignored one without a word
+  stops('package.json');
+  rmSync(at('package.json')); // moved somewhere else, as it says
+  assert.match(setup('--update').stdout, /Got the newest version/);
 });
 
 test('what a power cut left of the old parts is never put back over the ones that work', UNIX, (t) => {
@@ -465,7 +479,7 @@ test('a replaced history is not taken over their own work, nor from another repo
     assert.doesNotMatch(stdout, /Got the newest version/);
   };
   writeFileSync(path.join(app, 'package.json'), 'mine');
-  refused(/files were changed in this folder.*stash/);
+  refused(/changed or added here: package\.json\./);
   assert.equal(readFileSync(path.join(app, 'package.json'), 'utf8'), 'mine');
 
   git('commit', '-qam', 'mine');

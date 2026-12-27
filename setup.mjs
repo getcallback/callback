@@ -14,7 +14,7 @@
  * This file has to start on an old Node, to say so: anything newer is imported after the check.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -74,7 +74,7 @@ function ask(question) {
 
 /** The one thing to do about a step that failed, from what the tools printed. */
 export function whatToDo(printed, again = has('--update') || has('--updated') ? `${AGAIN} --update` : AGAIN, log = short(LOG)) {
-  if (/ENOSPC|no space left/i.test(printed)) return `The disk is full. Free up about 2 GB, then run: ${again}`;
+  if (/ENOSPC|no space left|out of diskspace|unable to write/i.test(printed)) return `The disk is full. Free up about 2 GB, then run: ${again}`;
   if (WIN && /EACCES|EPERM|EBUSY|permission denied/i.test(printed)) return `Windows would not let me change a file, because another program has it open. Close Callback and any editor that has this folder open, then run: ${again}`;
   if (/EACCES|EPERM|permission denied/i.test(printed)) return `Something in this folder belongs to another user, often after using sudo. Make it yours with: sudo chown -R $(whoami) ${short(HERE)}   Then run: ${again}`;
   if (/ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ERR_SOCKET_TIMEOUT|could not resolve host/i.test(printed)) return `I lost the internet connection. When it is back, run: ${again}`;
@@ -218,11 +218,6 @@ async function getLibraries(problem) {
   await canDraw();
 }
 
-/** Files of the person's that a new version would write over. They are never in git, and git replaces an ignored file without asking. */
-export function inTheWay(changed, tracked, userPaths, onDisk) {
-  return changed.filter((file) => !tracked.has(file) && onDisk(file) && userPaths.some((mine) => (mine.endsWith('/') ? file.startsWith(mine) : file === mine)));
-}
-
 let gitSaid = '';
 function git(...argv) {
   const { status, stdout, stderr } = spawnSync('git', argv, { cwd: HERE, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -256,15 +251,33 @@ function setAside(parts) {
   for (const part of parts) if (existsSync(path.join(HERE, part))) moveFolder(path.join(HERE, part), keptAs(part));
 }
 
-/** Puts the files of another version here. False, with nothing changed, when one of those files was edited, or a file of the person's own is in its place. */
+/**
+ * What another version would write over: a file of ours that they changed, and whatever they put where it has a file or a folder.
+ * The disk is asked too, because git replaces an ignored file without a word, and most disks do not tell capitals apart.
+ */
+function inTheWay(version) {
+  const [edited, ours] = [new Set(differ('HEAD')), new Set(list(git('ls-files', '-z')).map((file) => file.toLowerCase()))];
+  const theirs = (name, file) => {
+    let there;
+    try { there = lstatSync(path.join(HERE, name)); } catch { return false; } // nothing is there
+    if (ours.has(name.toLowerCase())) return edited.has(name);
+    return !there.isDirectory() || (name === file && list(git('--literal-pathspecs', 'ls-files', '--others', '-z', '--', name)).length > 0);
+  };
+  const found = new Set();
+  for (const file of differ('HEAD', version)) for (let name = file; name !== '.'; name = path.posix.dirname(name)) if (theirs(name, file)) found.add(name);
+  return [...found];
+}
+const names = (files) => `${files.slice(0, 5).join(', ')}${files.length > 5 ? `, and ${files.length - 5} more` : ''}`;
+
+/** Puts the files of another version here. What is in the way comes back, and then nothing was changed. */
 function moveTo(version) {
-  const theirs = [...differ('HEAD'), ...list(git('ls-files', '--others', '--exclude-standard', '-z'))];
-  if (differ('HEAD', version).some((file) => theirs.some((one) => one === file || one.startsWith(`${file}/`) || file.startsWith(`${one}/`)))) return false;
+  const mine = inTheWay(version);
+  if (mine.length) return mine;
   remember({ moving: [git('rev-parse', 'HEAD').trim(), version] });
   // Git that stops halfway, because the disk is full or a file is locked, leaves files of both versions. `moving` stays, and putBack sorts them out.
   if (git('reset', '--quiet', '--keep', version) === null) throw new Stop(whatToDo(gitSaid));
   remember({ moving: null });
-  return true;
+  return [];
 }
 
 /** Git that was cut off leaves these behind, and refuses to go on while they are there. */
@@ -277,10 +290,12 @@ function unlock() {
 function finishMoving() {
   const files = differ(...state.moving);
   const stuck = () => new Stop(`I could not put back the version you had. ${whatToDo(gitSaid)}`);
-  if (git('reset', '--quiet', state.before) === null) throw stuck();
-  const has = new Set(list(git('ls-files', '-z')));
+  const had = git('ls-tree', '-r', '-z', '--name-only', state.before);
+  if (had === null) throw stuck();
+  const has = new Set(list(had));
   const [older, newer] = [files.filter((file) => has.has(file)), files.filter((file) => !has.has(file))];
-  for (const file of newer.map((name) => path.join(HERE, name))) if (existsSync(file)) rmSync(file); // first, because the others need the room
+  for (const file of newer.map((name) => path.join(HERE, name))) if (existsSync(file)) rmSync(file); // first, because the others need the room, and git too
+  if (git('reset', '--quiet', state.before) === null) throw stuck();
   if (older.length && git('--literal-pathspecs', 'checkout', '--', ...older) === null) throw stuck();
   remember({ moving: null });
 }
@@ -302,7 +317,8 @@ function putBack({ stop = WIN } = {}) {
     rmSync(path.join(HERE, part), FIRMLY);
     moveFolder(keptAs(part), path.join(HERE, part));
   }
-  if (state.before && !moveTo(state.before)) throw new Stop(`I could not put back the version you had. ${whatToDo('')}`);
+  const mine = state.before ? moveTo(state.before) : [];
+  if (mine.length) throw new Stop(`I could not put back the version you had, because it would write over what you changed or added here: ${names(mine)}. Move it somewhere else, then run: ${AGAIN}`);
   rmSync(KEPT, FIRMLY);
   if (state.before || state.by) remember({ before: null, by: null });
 }
@@ -373,12 +389,12 @@ async function getNewest() {
   // A release that the fetch did not bring is from before everything here: this copy was made from a change that came after it.
   if (git('cat-file', '-e', `${newest}^{commit}`) === null || goesOnFrom(newest, before)) return say('  ✓ This is the newest version');
   if (!goesOnFrom(before, newest)) mayStartOver(before, newest);
+  const stopFor = (mine) => { if (mine.length) throw new Stop(`The new version would write over what you changed or added here: ${names(mine)}. I changed nothing. Move it somewhere else, then run: ${AGAIN} --update`); };
+  stopFor(inTheWay(newest));
   const { USER_PATHS } = await import('./engine/lib/user-paths.mjs');
-  const mine = inTheWay(differ('HEAD', newest), new Set(list(git('ls-files', '-z'))), USER_PATHS, (file) => existsSync(path.join(HERE, file)));
-  if (mine.length) throw new Stop(`The new version would write over ${mine.join(', ')}, which is yours. I changed nothing. Move it somewhere else, then run: ${AGAIN} --update`);
   await keepCopy();
   remember({ before });
-  if (!moveTo(newest)) throw new Stop(`Callback's own files were changed in this folder, so I cannot put the new version on top. I changed nothing. Set your changes aside with: git -C ${short(HERE)} stash   Then run: ${AGAIN} --update`);
+  stopFor(moveTo(newest)); // copying took a while
   say('  ✓ Got the newest version');
 }
 
