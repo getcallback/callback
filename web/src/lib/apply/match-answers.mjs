@@ -87,13 +87,14 @@ function isPersonal(field) {
 const WHERE_THEY_WILL_BE = /\byou (?:will|would|plan to) (?:be (?:based|located|working)|work)\b/i;
 const WHERE_THEY_LIVE = /\b(?:current (?:location|country)|country of residence|where you (?:currently )?(?:live|reside|are based))\b/i;
 
-/** The country a form means when it names none: the one of the job, or the one where they live. Null when there is more than one, or when it names another place. */
-function countryMeant(label, { evaluation, company } = {}, home) {
+/** The country a form means when it names none: the one of the job, the one where they live, or the one another question of the form names. Null when there is more than one, or when it names another place. */
+function countryMeant(label, { evaluation, company, beside } = {}, home) {
   if (namesAnother(label, company)) return null;
   const all = evaluation?.where?.countries ?? [];
   // A remote job that names no country is done from where they live.
   if (WHERE_THEY_LIVE.test(label) || (evaluation?.where && !all.length && WHERE_THEY_WILL_BE.test(label))) return home ?? null;
-  return all.find((one) => one === home) ?? (all.length === 1 ? all[0] : null);
+  const [only, more] = all.length ? all : beside ?? [];
+  return all.find((one) => one === home) ?? (more ? null : only ?? null);
 }
 
 /** The words that ask whether they may work there or need a sponsor, and nothing else: not the past, not until when, not which paper, not "unable". */
@@ -173,6 +174,8 @@ export function matchFields({ fields: read, kit, profile, asks = null, today = n
   const fields = read.map((field) => ({ ...field, label: plainLabel(field.label) }));
   const answers = kit?.answers ?? [];
   const facts = profileFacts(profile);
+  const { authorized_in: can = [], needs_visa_in: needed = [] } = profile?.location ?? {};
+  const beside = [...can, ...needed].filter((place) => fields.some((field) => RIGHT_TO_WORK.test(classifyApplyQuestion(field) ?? "") && namesPlace(field.label, place)));
   return fields.filter((field) => !(field.type === "file" && isResumeLabel(field.label))).map((field) => {
     const { id, type, label, required, options = [], maxLength } = field;
     const question = { id, type, label: label || (type === "file" ? "A file with no name" : "A question I could not read"), required: Boolean(required), options, maxLength, value: "", from: null, yours: true };
@@ -190,7 +193,7 @@ export function matchFields({ fields: read, kit, profile, asks = null, today = n
     const category = classifyApplyQuestion(field);
     const visa = RIGHT_TO_WORK.test(category ?? "");
     const once = asksPay(label) ? payAnswer(field, profile, { answers: answers.filter((a) => asksPay(a.question)), asks })
-      : visa ? visaAnswer(category, field, profile, kit) : officeAnswer(field, profile, { place: placeOf(kit), company: kit?.company }) ?? noticeAnswer(field, profile, today);
+      : visa ? visaAnswer(category, field, profile, { ...kit, beside }) : officeAnswer(field, profile, { place: placeOf(kit), company: kit?.company }) ?? noticeAnswer(field, profile, today);
     const said = once ? once.value : category && category !== "salary" ? statedAnswer(category, field, profile) : null;
     const stated = fitted(field, said);
     const isLetter = /\b(cover|covering|motivation) letter\b/i.test(label ?? "");

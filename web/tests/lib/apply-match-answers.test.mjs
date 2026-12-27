@@ -68,6 +68,10 @@ test("whether they need a visa is said only for a country they told me about", (
     assert.equal(answer("Do you need sponsorship to work in Testland?", location).value, "No");
   }
   assert.equal(answer("Do you need sponsorship to work in Farland?", abroad).value, "Yes");
+  const besides = (...labels) => matchFields({ fields: labels.map((label) => field(label, { type: "radio", options: ["Yes", "No"] })), kit, profile: { ...profile, location: { ...profile.location, ...abroad } } })[0].value;
+  const visa = "Will you now or in the future require visa sponsorship?";
+  assert.deepEqual([besides(visa, "Are you authorized to work in Farland?"), besides(visa, "Are you authorized to work in Testland?")], ["Yes", "No"], "the question beside it names the country");
+  assert.equal(besides(visa, "Are you authorized to work in Farland?", "Are you authorized to work in Testland?"), "", "two countries, so it is theirs");
   // A permit that goes with the employer: the next one has to sponsor it, and whether they may work there today is theirs to say.
   const tied = { needs_sponsorship: true, authorized_in: ["Testland"], needs_visa_in: ["Testland"] };
   const asked = ["Are you authorized to work in Testland?", "Will you require visa sponsorship to work in Testland?", "Are you authorized to work in Testland for any employer?"];
