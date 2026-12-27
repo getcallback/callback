@@ -76,6 +76,6 @@ test("the data choice finds analysts of data, and no other analysts", () => {
   const { target_roles: roles, portals } = answersFor(readForm({ ...form, tracks: ["data"] }).want);
   assert.ok(roles.includes("Data Analyst"));
   const wanted = buildTitleFilter(portals);
-  for (const title of ["Senior Data Analyst", "Analyst, Product Analytics", "BI Analyst", "Power BI Developer", "Business Intelligence Engineer", "Data Analytics Lead", "Data Engineer"]) assert.ok(wanted(title), title);
-  for (const title of ["Business Analyst", "Financial Analyst", "Marketing Analytics Manager", "Mobile Engineer"]) assert.ok(!wanted(title), title);
+  for (const title of ["Senior Data Analyst", "Analyst, Product Analytics", "BI Analyst", "BI Developer", "Senior BI Engineer", "Power BI Consultant", "Business Intelligence Engineer", "Data Analytics Lead", "Data Engineer"]) assert.ok(wanted(title), title);
+  for (const title of ["Business Analyst", "Financial Analyst", "Marketing Analytics Manager", "Mobile Engineer", "Bi-lingual Customer Support Agent", "Bi-weekly Cleaner"]) assert.ok(!wanted(title), title);
 });

@@ -8,7 +8,7 @@ const ids = (rounds) => rounds.map((round) => round.id);
 test('a job title says the kind of work and the level', () => {
   const titles = {
     'Senior Backend Engineer': 'backend', 'Frontend Engineer, React': 'frontend', 'Full Stack Developer': 'fullstack', 'Android Engineer': 'mobile', 'Site Reliability Engineer': 'platform',
-    'Data Engineer II': 'data', 'Power BI Developer': 'data', 'Application Security Engineer': 'security', 'Machine Learning Engineer': 'ai', 'Research Engineer': 'research', 'Forward Deployed Engineer': 'forward', 'Software Engineer': null,
+    'Data Engineer II': 'data', 'Power BI Developer': 'data', 'Bi-lingual Backend Engineer': 'backend', 'Application Security Engineer': 'security', 'Machine Learning Engineer': 'ai', 'Research Engineer': 'research', 'Forward Deployed Engineer': 'forward', 'Software Engineer': null,
   };
   assert.deepEqual(Object.fromEntries(Object.keys(titles).map((title) => [title, trackOf(title)])), titles);
   assert.deepEqual([levelOf('Software Engineer', 0), levelOf('Software Engineer', 4), levelOf('SDE 1', 4), levelOf('Staff Engineer', 4), levelOf('Member of Technical Staff', 4)], ['early', 'mid', 'early', 'senior', 'mid']);
