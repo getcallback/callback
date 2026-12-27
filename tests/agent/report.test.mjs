@@ -33,7 +33,7 @@ test('nothing private gets into a report, wherever it stands in what the report 
 
   const text = await reportText(`${all} Chrome/143.0 ${all}`, root, { version: async () => `2.1.34 ${all}`, release: `6.8.0-${all}` });
   for (const word of [...PRIVATE, ...all.split(/[\s/@.,]+/).filter((part) => part.length > 3 && part !== 'callback')]) assert.ok(!text.toLowerCase().includes(word.toLowerCase()), `${word} is in:\n${text}`);
-  assert.deepEqual(errorsIn(text).map((line) => line.replace(/, (once|\d+ times).*/, '')).sort(), ['- First meeting: other', '- Look for new jobs: other', '- Other work: other', '- Write the CV: other', '- Write the cover letter: other', '- Write the cover letter: the Claude account is used up']);
+  assert.deepEqual(errorsIn(text).map((line) => line.split(/, (?:once|\d+ times)/)[0]).sort(), ['- First meeting: other', '- Look for new jobs: other', '- Other work: other', '- Write the CV: other', '- Write the cover letter: other', '- Write the cover letter: the Claude account is used up']);
   const bare = await reportText(all, root, { version: async () => all, release: all });
   assert.match(bare, /^Claude Code gave no version$/m);
   assert.match(bare, /^Browser: other$/m);
