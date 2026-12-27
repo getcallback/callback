@@ -20,10 +20,10 @@ export function inventedQuote(quotes, source) {
 /** The digits of every script as 0 to 9: "٢٠٢١" and "２０２１" are 2021. Each script has its ten in a row. */
 export const plainDigits = (text) => String(text).replace(/(?!\d)\p{Nd}/gu, (digit) => { let n = 0; while (/\p{Nd}/u.test(String.fromCodePoint(digit.codePointAt(0) - n - 1))) n += 1; return String(n % 10); });
 
-// "12 000" and "1,5" are how much of Europe writes 12,000 and 1.5.
+// "12 000", "1,5" and "1.234,5" are how much of Europe writes 12,000, 1.5 and 1,234.5.
 export const NUMBER = String.raw`(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?![\d.,]*\d)|\d[\d,.]*\d|\d`;
 export const numbers = (text) => String(text).match(new RegExp(NUMBER, 'g')) ?? [];
-export const plainNumber = (n) => n.replace(/^(\d+),(\d{1,2})$/, '$1.$2').replace(/[,\s]/g, '').replace(/^0+(?=\d)/, '');
+export const plainNumber = (n) => (/\d\.\d{3}[.,]\d/.test(n) ? n.replaceAll('.', '').replace(',', '.') : n).replace(/^(\d+),(\d{1,2})$/, '$1.$2').replace(/[,\s]/g, '').replace(/^0+(?=\d)/, '');
 /** "12k tickets" is 12,000 of them, whichever way it is written. */
 const thousands = (text) => String(text).replace(/(?<![\p{L}\d.,])(\d+(?:\.\d+)?)\s?k\b/giu, (_, n) => String(Math.round(Number(n) * 1000)));
 /** "Three days" in a source backs a 3, and "1.2 million users" backs 1,200,000 of them. */
@@ -103,7 +103,7 @@ export function borrowedNumber(text, own) {
 const PERSON = '(?:person|people|employees|engineers|developers|designers|reviewers|analysts|scientists|colleagues|staff)';
 const EACH = '(?:a|per|each|every)';
 const SHORT_FORM = { seconds: '(?:s|secs?)', minutes: '(?:m|mins?)', hours: '(?:h|hrs?)', requests: '(?:req/s|rps|r/s)', queries: '(?:qps|q/s)' };
-const OTHER_LANGUAGE = /[^\x00-\x7f\p{P}\p{S}\p{Z}]|(?<!\p{L})(?:und|mit|auf|von|der|das|eine|pour|avec|des|les|une|dans|para|los|las|del|dos|das|voor|het|een|della|och)(?!\p{L})/iu;
+const OTHER_LANGUAGE = /[^\x00-\x7f\p{P}\p{S}\p{Z}]|(?<!\p{L})(?:und|mit|auf|von|der|das|eine|pour|avec|des|les|une|dans|para|los|las|del|dos|das|voor|het|een|della|och|pro (?:jahr|monat|woche|tag|stunde|minute|sekunde))(?!\p{L})/iu;
 const ENGLISH = /\b(?:the|and|of|for|with|to|that|from)\b/i;
 /** Whether a line of their history is in another language than the page I write. */
 export const isForeign = (line) => OTHER_LANGUAGE.test(line) && !ENGLISH.test(line);
