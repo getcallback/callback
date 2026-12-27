@@ -38,6 +38,7 @@ test('the best source comes first, one read today waits, and one that refused re
   assert.deepEqual(due({}), ['Employer', 'Thread', 'Feed']);
   assert.deepEqual(due({ Employer: { day: '2026-12-22' }, Thread: { day: '2026-12-21' }, Feed: { day: '2026-12-23' } }), ['Thread', 'Feed']);
   assert.deepEqual(due({ Thread: { day: '2026-12-01', refused: '2026-12-22' } }), ['Employer', 'Feed']);
+  assert.deepEqual(due({ Employer: { day: '2027-12-24' } }), ['Employer', 'Thread', 'Feed'], 'a day that has not come yet, from a wrong clock');
 });
 
 test("the person's own list wins, also where they turned a feed off", () => {
@@ -134,10 +135,10 @@ test('a look goes back to the last one that finished, and over the full time onc
   mkdirSync(path.join(root, 'data'));
   const want = (text) => writeFileSync(path.join(root, 'portals.yml'), text);
   let scanned;
-  const look = async (today, boards = [{ company: 'Acme', jobs: 10 }]) => {
+  const look = async (today, boards = [{ company: 'Acme', jobs: 10 }], failed = []) => {
     await scanSources({ root, today, scan: async (args, _root, file) => {
       scanned = { args, names: loadYaml(readFileSync(file, 'utf8')).job_boards.map(({ name }) => name) };
-      return { scanned: 1, added: 0, board_counts: boards };
+      return { scanned: 8, added: 0, board_counts: boards, failed_boards: failed.map((kind, i) => ({ company: `Down ${i}`, kind })) };
     } }).catch((err) => assert.match(err.message, /No job board could be read/));
     return scanned.args;
   };
@@ -147,6 +148,9 @@ test('a look goes back to the last one that finished, and over the full time onc
   assert.deepEqual(await look('2026-11-23', []), ['--since', '22'], 'a break of three weeks');
   assert.deepEqual(await look('2026-11-24'), ['--since', '23'], 'the look before read nothing, so it does not count');
   assert.deepEqual(await look('2026-11-25', [{ company: 'NoDesk', jobs: 5 }]), ['--since', '14']);
+  assert.deepEqual(await look('2026-12-20', undefined, ['network', 'server', 'unknown']), ['--since', '26'], 'three of eight did not answer');
+  assert.deepEqual(await look('2026-12-21', undefined, ['network', 'network', 'auth', 'slug_gone']), ['--since', '27'], 'so the next look goes back as far');
+  assert.deepEqual(await look('2026-12-22'), ['--since', '14'], 'a quarter may be missing, and one that is gone or turned me away does not count');
   for (const [what, text] of [['a title', 'title_filter:\n  positive: [Designer]\ntracked_companies:\n  - name: Acme\n'], ['a place', 'title_filter:\n  positive: [Designer]\nlocation_filter:\n  allow: [Pune]\ntracked_companies:\n  - name: Acme\n'], ['a company', 'title_filter:\n  positive: [Designer]\nlocation_filter:\n  allow: [Pune]\ntracked_companies:\n  - name: Acme\n  - name: Globex\n']]) {
     want(text);
     assert.deepEqual(await look('2026-11-25'), [], `after ${what} changed`);

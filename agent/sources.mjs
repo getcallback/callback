@@ -34,7 +34,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const readsFile = (root) => path.join(root, 'data', 'source-reads.json');
 
 const REST_AFTER_REFUSAL = 3;
-const daysBetween = (from, to) => (from ? Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) : Infinity);
+/** A day in the future, from a clock that was once wrong, counts like one in the past: it must not keep a feed quiet until then. */
+const daysBetween = (from, to) => (from ? Math.abs(Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000)) : Infinity);
 
 /** One that turned us away is left alone for a few days. */
 const rests = (read, today) => daysBetween(read?.refused, today) < REST_AFTER_REFUSAL;
@@ -88,6 +89,8 @@ const WENT_QUIET_FROM = 20;
 const AS_PLANNED = /^(?:(?:(?:page|job|item)-)?cap|(?:page|time)-budget|structural|counted|descriptions-omitted)$/;
 const dayWords = (day) => new Date(`${day}T00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 
+const turnedAway = (kind) => kind === 'auth' || kind === 'rate_limited';
+
 /** What this scan learned about each place, and what the person should hear about. */
 export function readsAfter(receipt, before, today) {
   const reads = { ...before };
@@ -98,7 +101,7 @@ export function readsAfter(receipt, before, today) {
     reads[company] = { day: today, jobs };
   }
   for (const { company, kind } of receipt.failed_boards ?? []) {
-    const refused = kind === 'auth' || kind === 'rate_limited';
+    const refused = turnedAway(kind);
     warnings.push(refused ? `${company} turned software away, so I left it alone.` : kind === 'slug_gone' ? `${company} has no job board at the address I have.` : `${company} did not answer. I try again next time.`);
     reads[company] = { ...before[company], ...(refused && { refused: today }) };
   }
@@ -149,9 +152,12 @@ export async function scanSources({ root = getCallbackRoot(), today = new Date()
   const receipt = await scan(last ? ['--since', String(Math.max(SHORTEST_LOOK, daysBetween(last.day, today) + 1))] : [], root, listFile('scan-list.yml', list, root));
   const { reads, warnings } = readsAfter(receipt, before, today);
   const read = receipt.board_counts?.length;
-  const finished = Boolean(read && !receipt.no_connection);
+  const reached = Boolean(read && !receipt.no_connection);
+  // One that turned us away rests, and one that is gone stays gone. Only those that did not answer can have more next time.
+  const silent = (receipt.failed_boards ?? []).filter(({ kind }) => !turnedAway(kind) && kind !== 'slug_gone').length;
+  const finished = reached && silent <= receipt.scanned / 4;
   writeWhole(readsFile(root), `${JSON.stringify({ ...reads, ...(finished && { [LAST_LOOK]: { day: today, mark } }) }, null, 1)}\n`);
-  if (receipt.scanned && !finished) throw new Error(`${read ? 'Nearly no' : 'No'} job board could be read. Check the internet connection.`);
+  if (receipt.scanned && !reached) throw new Error(`${read ? 'Nearly no' : 'No'} job board could be read. Check the internet connection.`);
   return { added: receipt.added, warnings };
 }
 
