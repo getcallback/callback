@@ -100,8 +100,7 @@ export function normalizeChinese(s) {
 // replies ask questions, `?` matched almost every mail, scoring 2, corroborating
 // partial role matches, and reaching confidence `high` next to any
 // post-application keyword.
-// Definition in engine/lib/placeholder-cell.mjs — it lived here and in
-// process-quality.mjs, and a third reader of the same files had neither.
+// Definition in engine/lib/placeholder-cell.mjs.
 
 const SHORT_NAME_MAX = 3;
 

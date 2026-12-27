@@ -9,8 +9,8 @@
 //
 // It can only see a difference that survives to the end of the run. A suite
 // that overwrites a live file and puts it back is invisible here — and loses
-// the file when the run is interrupted between the two, which is what
-// tests/stats.test.mjs did to the tracker. The guard keeps a write from going
+// the file when the run is interrupted between the two, as one
+// test once did to the tracker. The guard keeps a write from going
 // unnoticed; it does not make writing to the real root safe.
 //
 // No dependency on tests/helpers.mjs: helpers imports this, and the snapshot

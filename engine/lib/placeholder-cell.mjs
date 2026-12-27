@@ -13,10 +13,7 @@
  *     row" to a caller that skips falsy keys — so the row is dropped silently
  *     rather than handled.
  *
- * One definition because there were two. reply-matcher.mjs and
- * process-quality.mjs each grew the same body with the same rationale,
- * independently. A helper that exists twice is a helper the next caller can
- * miss a third time.
+ * One definition for every reader of these files.
  *
  * Lives in engine/lib/ rather than tracker-parse.mjs deliberately: reply-matcher.mjs
  * has no imports at all today, and tracker-parse.mjs reads the filesystem.
