@@ -88,6 +88,9 @@ test('an application whose job closes this week comes first and says when', () =
   const { next, waiting } = today({ jobs: [], applications: [application({ closing: 'Closes tomorrow' }), application({ n: '2', company: 'Kite', closing: null })] });
   assert.equal(next.title, 'The job at Lumen Labs closes tomorrow.');
   assert.equal(waiting[0].title, 'Your application to Kite is ready.');
+  const first = today({ jobs: [], applications: [application({ write_first: { name: 'Noor Demo', written: true } })] }).next;
+  assert.match(first.why, /^The job is AI Engineer\. Write to Noor Demo there first, with the note I wrote\. Then check the CV/);
+  assert.equal(first.about, 'AI Engineer, after a note to Noor Demo');
   assert.equal(today({ jobs: [], applications: [application({ stage: 'looked', closing: 'Closes today' })] }).next.title, 'Lumen Labs is worth applying to, and the job closes today.');
   assert.deepEqual(today({ jobs: [job, { ...job, id: 'b', company: 'Sol', score: 4.1, closing: 'Closes today' }], applications: [] }).list.map((row) => row.job.id), ['b', 'a']);
 });

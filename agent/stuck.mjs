@@ -48,6 +48,13 @@ export function howFar(root, today = localToday()) {
     const kept = kit?.offer ? OFFER : stage > 2 ? ROUNDS : stage > 0 ? CALL : SENT;
     const reached = Math.max(kept, rank >= funnelStageRank('Offer') ? OFFER : rank > funnelStageRank('Applied') ? CALL : SENT);
     const quiet = /^applied$/i.test(row.status) && daysFrom(row.date, today) > QUIET_DAYS;
-    return [{ reached, over: no || quiet || kit?.outcome?.reason === 'They never answered', unsure: reached === CALL && !kit?.outcome?.stage }];
+    return [{ n: report ? String(Number(report)) : null, reached, over: no || quiet || kit?.outcome?.reason === 'They never answered', unsure: reached === CALL && !kit?.outcome?.stage }];
   });
+}
+
+/** Their newest applications that have run their course, when almost none of them led to a call: just as many as it takes to say so. Null when that is not so. `after`: only what was sent after that day. */
+export function silentStretch(applications, root, after = '') {
+  const far = new Map(howFar(root).map((entry) => [entry.n, entry]));
+  const sent = applications.map((a) => ({ ...a, ...far.get(a.n) })).filter((a) => a.applied > after && (a.reached > SENT || a.over)).sort((a, b) => b.applied.localeCompare(a.applied)).slice(0, STEPS[0].least);
+  return whereItStops(sent)?.at === 'sent' ? sent : null;
 }

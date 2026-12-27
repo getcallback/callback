@@ -7,13 +7,13 @@ import test from 'node:test';
 const root = mkdtempSync(path.join(tmpdir(), 'questions-'));
 process.env.CALLBACK_ROOT = root;
 const { makeDemo } = await import('../../agent/demo.mjs');
-const { applicationsNow } = await import('../../agent/applications.mjs');
+const { applicationsNow, loadApplications } = await import('../../agent/applications.mjs');
 const { loadJobs, viewOf } = await import('../../agent/jobs.mjs');
 const { schedule } = await import('../../agent/morning.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { localToday } = await import('../../engine/lib/local-today.mjs');
-const { keepAsk } = await import('../../agent/network.mjs');
-const { history, profileSections, readProfile } = await import('../../agent/person.mjs');
+const { idOf, keepAsk } = await import('../../agent/network.mjs');
+const { history, houseRules, profileSections, readProfile } = await import('../../agent/person.mjs');
 const { answerQuestion, bringBack, choose, dayNamed, openQuestions, questionsNow, setStatus, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
 const { permitDay } = await import('../../agent/sponsor.mjs');
 const { startFields } = await import('../../web/src/lib/you/notes.mjs');
@@ -613,6 +613,78 @@ test('after five quiet days I ask once whether to look wider, with what I counte
   assert.match(portals(), /positive:\n +- "Backend"\n +- "Software Engineer"\n/);
   await answerQuestion('wider', { value: 'no' }, folder);
   assert.doesNotMatch(portals(), /Software Engineer/);
+});
+
+test('after twenty applications without a call I propose one change, from their own files, once for each stretch of silence', async (t) => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'silence-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const put = (name, text) => { mkdirSync(path.dirname(path.join(folder, name)), { recursive: true }); writeFileSync(path.join(folder, name), typeof text === 'string' ? text : JSON.stringify(text)); };
+  const own = (name) => readFileSync(path.join(folder, name), 'utf8');
+  const day = (days) => localToday(new Date(Date.now() - days * 86_400_000));
+  /** Applications by status and by how many days ago they went out, newest last. */
+  const track = (rows) => put('data/applications.md', `# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|------|---------|------|-------|--------|-----|--------|-------|\n${rows.map(([status, days], i) => `| ${i + 1} | ${day(days)} | Demo ${i + 1} | Engineer | 4.5/5 | ${status} | ❌ | [${String(i + 1).padStart(3, '0')}](../reports/${i + 1}.md) | |`).join('\n')}\n`);
+  const some = (n, status, days) => Array.from({ length: n }, () => [status, days]);
+  const ask = (more = {}) => openQuestions({ applications: loadApplications(folder, { jobs: [] }).map((a) => ({ ...a, ...more[a.n] })), jobs: [] }, folder).find((q) => q.kind === 'silence');
+  const page = (days) => questionsNow({ applications: loadApplications(folder, { jobs: [] }), jobs: [] }, folder, day(days)).waiting.find((q) => q.id.startsWith('silence'));
+
+  track([...some(15, 'Applied', 40), ...some(4, 'Rejected', 20), ...some(9, 'Applied', 5)]);
+  assert.equal(ask(), undefined, 'nineteen is too few, and one sent this week has not been silent yet');
+  track([...some(14, 'Applied', 40), ...some(4, 'Rejected', 20), ...some(2, 'Interview', 20)]);
+  assert.equal(ask(), undefined, 'two of twenty talked to them');
+  track([...some(30, 'Interview', 90), ...some(16, 'Applied', 40), ...some(4, 'Rejected', 20)]);
+  assert.match(ask().why, /^None of your last 20 applications led to a call or a test so far\. I know of no note from you to a person for any of them\./, 'what went well before says nothing about now');
+  assert.equal(ask({ 1: { interview_on: day(-1) } }), undefined, 'not the day before an interview');
+  assert.equal(ask({ 1: { interview_on: day(0) } }), undefined, 'and not on its day');
+  assert.equal(ask({ 1: { status: 'Offer', stage: 'offer' } }), undefined, 'not beside an open offer');
+  put('data/applications.md', own('data/applications.md').replace('Interview', 'Hired'));
+  assert.equal(ask(), undefined, 'not once they have signed');
+
+  track([...some(20, 'Applied', 40), ['Evaluated', 1]]);
+  saveKit(21, { cv: { pdf: 'x.pdf' }, letter: { body: 'x' }, people: { at: null, found: [{ name: 'Noor Demo', title: 'Lead' }] } }, folder);
+  const first = () => loadApplications(folder, { jobs: [] }).find((a) => a.n === '21').write_first;
+  assert.equal(page(0).id, 'silence:1');
+  assert.equal(first(), null);
+  await answerQuestion('silence:1', { value: 'yes' }, folder);
+  assert.deepEqual(first(), { name: 'Noor Demo', written: false }, 'the one that is ready names who to write to first');
+  keepAsk(idOf('Imran Demo', 'Demo 21', folder), { name: 'Imran Demo', company: 'Demo 21', sent: day(9) }, folder);
+  assert.equal(first(), null, 'and nobody once someone there has had a note');
+  put('data/referrals.json', {});
+  assert.equal(ask(), undefined, 'one answer holds for the whole stretch');
+  await takeBack('silence:1', folder);
+  assert.deepEqual([first(), ask().id], [null, 'silence:1']);
+
+  // Another title comes first when their own search passes over it, unless they were asked about it already.
+  put('portals.yml', 'title_filter:\n  positive:\n    - Backend\nlocation_filter:\n  allow:\n    - Bengaluru\n');
+  put('data/scan-history.tsv', ['url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation', ...['A', 'B', 'C'].map((company) => ['https://x.example', day(2), 'x', 'Software Engineer', company, 'skipped_title', 'Bengaluru'].join('\t'))].join('\n'));
+  assert.equal(page(0).what, 'Shall I also look for “Software Engineer”?');
+  await answerQuestion('silence:1', { value: 'yes' }, folder);
+  assert.match(own('portals.yml'), /Software Engineer/);
+  await takeBack('silence:1', folder);
+  assert.doesNotMatch(own('portals.yml'), /Software Engineer/);
+  put('data/questions.json', { ...JSON.parse(own('data/questions.json')), wider: { shown: day(9), q: { id: 'wider', kind: 'wider', to: {} } } });
+  assert.equal(ask().to.change, 'person');
+
+  // The CVs that went out start with a line without a number, and have a better one below it.
+  const [plain, strong] = ['Built the search for claims.', 'Cut wrong answers from 14% to 3% on 1,800 questions.'];
+  put('output/cv.json', { experience: [{ role: 'Engineer', company: 'Old Demo', bullets: [plain, strong] }] });
+  for (let n = 1; n <= 9; n += 1) saveKit(n, { cv: { json: 'output/cv.json' } }, folder);
+  assert.equal(ask().to.change, 'person', 'nine of twenty is not most of them');
+  saveKit(10, { cv: { json: 'output/cv.json' } }, folder);
+  assert.deepEqual([page(0).quote, ask().why.includes('On ten of those CVs, the first line under your newest job has no number')], [strong, true]);
+  await answerQuestion('silence:1', { value: 'yes' }, folder);
+  assert.match(houseRules(folder), /the first line under the newest job is the one with the strongest result/);
+  await takeBack('silence:1', folder);
+  assert.doesNotMatch(houseRules(folder), /the first line under the newest job/);
+  await answerQuestion('silence:1', { value: 'no' }, folder);
+  assert.doesNotMatch(houseRules(folder), /the first line under the newest job/);
+
+  // A no holds until as many more have gone the same way, and then I propose something else.
+  const state = JSON.parse(own('data/questions.json'));
+  put('data/questions.json', { 'silence:1': { ...state['silence:1'], shown: day(60) } });
+  track([...some(20, 'Applied', 90), ...some(19, 'Applied', 40)]);
+  assert.equal(ask(), undefined);
+  track([...some(20, 'Applied', 90), ...some(20, 'Applied', 40)]);
+  assert.deepEqual([ask().id, ask().to.change], ['silence:2', 'title']);
 });
 
 test('the talk about their work is offered while it would change something, and one "not now" holds for a good while', async () => {

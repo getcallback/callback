@@ -166,6 +166,8 @@ export const keepAsk = (id, draft, root) => writeWhole(asksFile(root), JSON.stri
 export const idOf = (name, company, root) => `${personKey(name)}, ${loadNameBook(root)(company)}`;
 /** The company's key in the id of a draft. */
 export const placeOf = (id) => id.slice(id.indexOf(', ') + 2);
+/** The keys of the companies where someone they know has had a message from them. */
+export const placesAsked = (root) => new Set(Object.entries(loadAsks(root)).filter(([, draft]) => draft.sent || draft.last).map(([id]) => placeOf(id)));
 const longAgo = (since) => !since || plus(since, LONG_AGO) <= localToday();
 /** "Noor", or null when it does not read like a first name. */
 export const firstName = (name) => String(name ?? '').split(/[\s,]+/)[0].match(/^\p{Lu}[\p{L}'’-]+$/u)?.[0] ?? null;

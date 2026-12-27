@@ -211,6 +211,8 @@ function blocks(cv) {
 const WORTH_ASKING = 3;
 const SHARE = /\d[\d.,]*\s*(?:%|percent\b|x\b|times\b)|\b(?:halved?|doubled|tripled|twice)\b/gi;
 const COUNTED = /(?<![\p{L}\d.-])(?!(?:19|20)\d\d\b|1\b(?![.,]\d))\d/u; // not the 3 in S3, a year, or "one of"
+/** Does a line give a number for its work? */
+export const hasFigure = (line) => COUNTED.test(inDigits(line));
 
 /** What a line is about, by the pairs of longer words in it that stand together: "table component". */
 const pairs = (line) => { const words = flat(line).split(' '); return words.slice(1).map((word, i) => [words[i], word]).filter((two) => /\p{L}$/u.test(two[0]) && two.every((word) => word.length > 4 && !/\d/.test(word))).map((two) => two.join(' ')); };
@@ -223,7 +225,7 @@ export function thinLines(cv, told = '') {
   const page = firstCv(cv);
   const lines = [...(page?.experience ?? []).flatMap((job) => job.bullets), ...(page?.projects ?? []).filter(({ description }) => description).map(({ name, description }) => `${name}: ${description}`)];
   // An answer with a figure in it, about the same work in other words, has said what came of it. So has another line of the CV that names the same thing.
-  const withFigure = (says) => says.filter((line) => COUNTED.test(inDigits(line)));
+  const withFigure = (says) => says.filter(hasFigure);
   const [results, beside] = [withFigure(told.split('\n')), withFigure(lines)];
   const answered = (line) => flat(told).includes(flat(line).replace(/[.;:,]+$/, '')) || !newWording([line], results, 0).length
     || pairs(line).some((pair) => [...results, ...beside].some((says) => says !== line && standsIn(pair, says)));

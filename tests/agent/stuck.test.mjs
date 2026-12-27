@@ -28,7 +28,7 @@ test('counts the furthest step each one reached, and not what it says today', ()
     writeFileSync(path.join(root, 'data', 'applications.md'), `# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|------|---------|------|-------|--------|-----|--------|-------|\n${rows.map(([status, date], i) => `| ${i + 1} | ${date} | Demo ${i} | Engineer | 4.5/5 | ${status} | ❌ | [00${i + 1}](../reports/00${i + 1}-demo.md) | |`).join('\n')}\n`);
     writeFileSync(path.join(root, 'data', 'status-log.tsv'), '3\t2026-11-10\tApplied\tInterview\tset-status\n3\t2026-11-20\tInterview\tRejected\tset-status\n');
     saveKit(4, { outcome: { stage: 'The later rounds', reason: 'Pay', said: null, at: '2026-11-20T10:00:00Z' } }, root);
-    assert.deepEqual(howFar(root, '2026-12-01'), [
+    assert.deepEqual(howFar(root, '2026-12-01').map(({ n, ...entry }) => entry), [
       { reached: 0, over: true, unsure: false }, { reached: 1, over: true, unsure: true }, { reached: 2, over: true, unsure: false },
       { reached: 0, over: false, unsure: false }, { reached: 0, over: true, unsure: false }, { reached: 3, over: false, unsure: false },
     ], 'one never sent is not counted, and a month without a word is an answer');

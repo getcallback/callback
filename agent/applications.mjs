@@ -1,4 +1,5 @@
 /** Every job in the tracker, with where it stands and the next step. Reads only. */
+import path from 'node:path';
 import { loadTrackerRows } from '../engine/company-history.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -8,9 +9,9 @@ import { loadNameBook } from './companies.mjs';
 import { offerChanges, offerFigures } from './ctc.mjs';
 import { jobId } from './job-reads.mjs';
 import { loadJobs, plainName } from './jobs.mjs';
-import { loadKit, scamFrom, studyDoubt } from './kits.mjs';
+import { loadKit, readJson, scamFrom, studyDoubt } from './kits.mjs';
 import { ruleCountry } from './leaving-rules.mjs';
-import { firstName, GIVE_THEM, loadAsks, placeOf } from './network.mjs';
+import { firstName, GIVE_THEM, loadAsks, placeOf, placesAsked } from './network.mjs';
 import { readProfile } from './person.mjs';
 import { fitWords, WORTH_APPLYING } from './score.mjs';
 import { openTests } from './test-task.mjs';
@@ -113,6 +114,14 @@ function personToWrite(kit, applied, today) {
   return next && from <= today && today <= plus(from, GIVE_THEM) && today < plus(applied, SOON_AFTER) ? { name: next.name, title: next.title, written: Boolean(next.message), after: Boolean(last) } : null;
 }
 
+/** They said yes to writing to someone before each application goes, when I asked after a long silence (questions.mjs). */
+export const writesFirst = (root) => Object.values(readJson(path.join(root, 'data', 'questions.json')) ?? {}).some(({ q, answer }) => q?.kind === 'silence' && q.to.change === 'person' && answer?.value === 'yes');
+/** Who that is: someone they know there, or else the first one I found, as long as nobody there has a note from them. */
+function writeBefore({ people } = {}, known = []) {
+  const [person] = [...known.map((name) => ({ name })), ...(people?.found ?? [])];
+  return person && !people?.found.some(({ message }) => message?.sent) ? { name: person.name, written: Boolean(person.message) } : null;
+}
+
 /** The day they want an answer to the offer. A message may name it before I have read the offer, or give more time afterwards. */
 function answerBy(kit, offer) {
   const said = kit?.replies?.find((reply) => reply.answer_by);
@@ -169,7 +178,7 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
   const mine = letters?.notice_period_days ?? null;
   const reportOf = (row) => row.report?.match(/\[(\d+)\]/)?.[1] ?? null;
   const { rows } = loadTrackerRows(root);
-  const [wroteTo, keyOf] = [askedLast(root, today), loadNameBook(root)];
+  const [wroteTo, keyOf, asks] = [askedLast(root, today), loadNameBook(root), writesFirst(root) ? placesAsked(root) : null];
   const signed = rows.find((row) => /^hired$/i.test(row.status) && !(reportOf(row) && loadKit(reportOf(row), root)?.settle?.looking));
   const calls = [];
   const read = (kit) => (kit?.offer ? { figures: offerFigures(kit.offer, { today, mine, country: ruleCountry(location?.country) }), not_written: kit.offer.promised.filter((p) => p.state !== 'in the offer').length, changes: kit.offer_before ? offerChanges(kit.offer_before, kit.offer) : null } : null);
@@ -237,6 +246,7 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
       n, row: String(row.num), report_link: row.report, job_id: url ? jobId(url) : null, url, company: plainName(row.company), title: row.role, date: row.date, applied, status: row.status, score, words: score === null ? null : fitWords(score),
       stage, next: nextStep({ stage, status: row.status, score, skip, due: due && message.purpose, offered: Boolean(kit?.offer), reading, doubt, late, test, wrote, been, untrue, signed_with, owes: owes && (kit.interview_on !== today || been), scam, asked: hope }), doubt, skip, late, untrue, written: kit?.cv ? 'cv' : kit?.letter ? 'letter' : null, yours: isYours({ stage, status: row.status, due, test, wrote, been, owes, scam, asked: hope, signed_with }), check, signed_with, due, message, test, wrote, owes, scam, asked: hope, sent: sent.map(({ num, date }) => ({ num, date })), waits, meets, draft: draft?.at ?? null, drafted, unanswered, question: kit?.evaluation?.ask_first?.[0] ?? null, found: found?.what ?? null, here: 1, after: null, rescored: job?.rescored ?? null, closing: stage === 'closed' ? null : late ? 'Its closing date has passed' : job?.closing ?? null, off, interview_on: kit?.interview_on ?? null, ...(kit?.interview && kit.interview.on === kit.interview_on ? { interview_at: kit.interview.at, interview_round: kit.interview.round } : { interview_at: null, interview_round: null }), clash: null, first: Boolean(kit?.first), has_cv: Boolean(kit?.cv),
       person: /^applied$/i.test(row.status) && !kit?.replies?.length && !rests && !scam ? personToWrite(kit, applied, today) : null,
+      write_first: asks && stage === 'ready' && !doubt && !asks.has(keyOf(plainName(row.company))) ? writeBefore(kit, job?.known) : null,
       offer, answer_by, answer_at, in_hand: hand, against: wrote && Boolean(kit.replies[0].against?.length), times: wrote && !scam && kit.replies[0].interview?.times?.length ? kit.replies[0].interview.times.filter((time) => !(Date.parse(time.starts) <= Date.now())).map((time) => ({ ...time, minutes: kit.replies[0].interview.minutes })) : null,
     };
   }).filter((entry) => entry.n).sort((a, b) => STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) || turn(a) - turn(b) || runsOut(a, today).localeCompare(runsOut(b, today)) || String(a.interview_on ?? '9').localeCompare(String(b.interview_on ?? '9')) || a.late - b.late || Boolean(b.closing) - Boolean(a.closing) || a.doubt - b.doubt || (b.score ?? 0) - (a.score ?? 0))), calls);

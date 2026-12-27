@@ -112,6 +112,8 @@ export type Application = {
   clash: { n: string; company: string; asked: boolean; say: string } | null;
   /** Who there to write to now, once they applied. */
   person: { name: string; title: string; written: boolean; after: boolean } | null;
+  /** Who there to write to before this one goes, once they asked me to say so. */
+  write_first: { name: string; written: boolean } | null;
   /** The times they offer, while none is picked. `theirs`: in the company's own words. `taken`: who has the user then. */
   times: { on: string; at: string; theirs: string; taken: string | null }[] | null;
   /** That message is written and waits to be sent. */

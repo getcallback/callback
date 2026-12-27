@@ -16,25 +16,26 @@ import { inTheirWords, isDay, longDate, NO_REASON_YET, RIGHTS, tidyLink } from '
 import { newestFirst } from '../engine/cv-experience-order.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { knownSkillsText } from '../engine/upskill.mjs';
-import { FIRST, loadApplications, openOffers } from './applications.mjs';
+import { FIRST, loadApplications, openOffers, writesFirst } from './applications.mjs';
 import { avoidCompany, loadCompanies, loadNameBook, stopAvoiding } from './companies.mjs';
 import { lastDay } from '../web/src/lib/interviews/words.mjs';
 import { addEmployers, moreEmployers } from './employers.mjs';
 import { run } from './evaluate.mjs';
 import { datedJob, endedIn, goesOn, isDates, jobsOf } from './cv-text.mjs';
-import { countGaps, thinLines, TOPICS, withDates } from './grow.mjs';
+import { countGaps, hasFigure, thinLines, TOPICS, withDates } from './grow.mjs';
 import { reasonsToPass } from './corrections.mjs';
 import { flat } from './grounding.mjs';
 import { habitsFound, limitsFound, passPatterns, plain as plainRule, teach, waysOf } from './habits.mjs';
 import { asOneStep, allKits, isUnsaved, loadKit, readJson, readText, sameQuestion, saveKit, scamFrom, takes, writeWhole } from './kits.mjs';
 import { reasonsFor, stageReached } from './outcome.mjs';
 import { install, lastLook, schedule, uninstall } from './morning.mjs';
-import { backToSent, firstName, oneOf, waitingAsks } from './network.mjs';
-import { isBreak, noNotice, ownVoice, readProfile, voice, withMore } from './person.mjs';
+import { backToSent, firstName, oneOf, placesAsked, waitingAsks } from './network.mjs';
+import { houseRules, isBreak, noNotice, ownVoice, readProfile, voice, withMore } from './person.mjs';
 import { markScam, setInterview } from './reply.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { saveSettle, settling, signedFor } from './settle.mjs';
 import { answerVisa, permitToAsk, visaFor } from './sponsor.mjs';
+import { silentStretch } from './stuck.mjs';
 import { calledOff, daysFrom, dayWords, plus } from './timeline.mjs';
 import { says } from './untrue.mjs';
 import { lookingFor, missedTitle } from './wishes.mjs';
@@ -79,6 +80,8 @@ const QUIET = 5;
 const MORE = 40;
 /** Titles are counted over this many days. */
 const LATELY = 14;
+/** What my CVs keep to once they said yes to a new start for them. */
+const START = 'On a CV, the first line under the newest job is the one with the strongest result and its number.';
 /** A no after an interview hurts. Nobody has to explain it to me before this many days have gone by. */
 const LET_IT_BE = 2;
 /** A day this near makes a question urgent. */
@@ -806,6 +809,35 @@ const KINDS = {
       if (said) await changeTitles(root, (titles) => titles.filter((other) => other !== title));
     },
   },
+  /** Many applications and almost no call. One thing to change, from what is in their own files, and once for each stretch of silence. */
+  silence: {
+    weight: 45,
+    from({ applications, root }) {
+      const day = localToday();
+      if (openOffers(applications).length || applications.some((a) => a.interview_on === day || a.interview_on === plus(day, 1))) return [];
+      // The next stretch starts the day I last asked. One they still have to answer is about the stretch before it.
+      const before = Object.values(load(root)).filter((entry) => entry.q?.kind === 'silence' && (entry.answer || daysFrom(entry.shown, day) >= RESTS_AFTER)).sort((a, b) => a.shown.localeCompare(b.shown));
+      const last = before.at(-1);
+      const silent = silentStretch(applications, root, last?.shown);
+      const idea = silent && [newStart, otherTitle, someoneFirst].map((find) => find(silent, root)).find((found) => found && found.to.change !== last?.q.to.change);
+      if (!idea) return [];
+      const { say, ...rest } = idea;
+      return [{
+        id: `silence:${before.length + 1}`, by: null, company: '', href: '/you#working', ...rest, why: `${silent.some((a) => a.reached) ? 'One' : 'None'} of your last ${silent.length} applications led to a call or a test so far. ${rest.why}`,
+        choices: [yes(say, { best: true }), no('Keep it as it is')], otherwise: 'Nothing changes.', done: { yes: rest.done, no: `Nothing changes. I ask about this again only after ${silent.length} more go the same way.` },
+      }];
+    },
+    async keep({ change, title }, { value, say }, root) {
+      if (value !== 'yes') return {};
+      if (change === 'start' && !await teach(root, { op: 'add', text: START }, { quote: say, said: say })) throw new Error('I could not save that. Try again in a moment.');
+      if (change === 'title') await changeTitles(root, (titles) => [...titles, title]);
+      return { yes: true }; // for a person to write to, the answer itself is what counts (writesFirst)
+    },
+    async back({ change, title }, { yes: said }, root) {
+      if (said && change === 'start') await teach(root, { op: 'remove', oldLine: `- ${START}` }, { quote: START, said: 'Take that back' });
+      if (said && change === 'title') await changeTitles(root, (titles) => titles.filter((other) => other !== title));
+    },
+  },
   /** The same kind of job, passed on again and again. */
   rule: {
     weight: 40,
@@ -898,6 +930,33 @@ const KINDS = {
     back: () => {},
   },
 };
+
+/** Half of those CVs or more start their newest job without a number, while a line under it has one. */
+function newStart(silent, root) {
+  const jobs = silent.map(({ n }) => loadKit(n, root)?.cv?.json).filter(Boolean).map((json) => readJson(path.join(root, json))?.experience?.find((job) => job.bullets?.length)?.bullets ?? []);
+  const lower = jobs.filter(([first, ...rest]) => first && !hasFigure(first) && rest.some(hasFigure));
+  return lower.length * 2 < silent.length || houseRules(root).includes(START) ? null : {
+    what: 'Shall your CV start with a result from now on?', quote: lower[0].find(hasFigure), why: `On ${word(lower.length)} of those CVs, the first line under your newest job has no number, and this one stands further down.`,
+    say: 'Start with a result', done: 'Every CV I write from now on starts your newest job with its strongest result.', to: { change: 'start' },
+  };
+}
+/** Posts my search passes over. Once I have asked whether to look wider, they have had their say on it. */
+function otherTitle(_, root) {
+  const title = load(root).wider ? null : missedTitle(loadYaml(readText(path.join(root, 'portals.yml'))) ?? {}, root, plus(localToday(), -LATELY));
+  return title && {
+    what: `Shall I also look for “${title.name}”?`, why: `In the last two weeks I skipped ${title.posts} posts in your places with that title, because your search does not have it.`,
+    say: `Look for “${title.name}” too`, done: 'I look for it from the next search on. A job still has to score 4.0.', to: { change: 'title', title: title.word },
+  };
+}
+/** Few of them had a note to a person beside the form. */
+function someoneFirst(silent, root) {
+  const [keyOf, asked] = [loadNameBook(root), placesAsked(root)];
+  const wrote = silent.filter(({ n, company }) => asked.has(keyOf(company)) || loadKit(n, root)?.people?.found?.some((person) => person.message?.sent)).length;
+  return wrote * 4 > silent.length || writesFirst(root) ? null : {
+    what: 'Shall we write to someone there before you apply?', why: `I know of ${wrote ? `a note from you to a person for ${word(wrote)}` : 'no note from you to a person for any'} of them. A short one to the right person gets an application read.`,
+    say: 'Write to someone first', done: 'When an application is ready and I have found someone there, I name them before you apply.', to: { change: 'person' },
+  };
+}
 
 /** Change the titles my search looks for, as Settings does. */
 const changeTitles = async (root, edit) => (await import('./watching.mjs')).changeList(root, (text) => changeSearch(text, { titles: edit(readSearch(loadYaml(text)).titles) }));
