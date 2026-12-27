@@ -18,7 +18,7 @@ import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { definitionPath, parseRunArgs, SERVICE as NAMES } from '../web/src/lib/web-service.mjs';
 
-const CHROMIUM = /(?:^|[\\/.])(?:google-chrome|chrome|chromium|msedge|microsoft-edge|brave|vivaldi)[^\\/]*$/i;
+const CHROMIUM = /(?:^|[\\/.])(?:google-chrome|chrome|chromium|msedge|microsoft[-.]edge|brave|vivaldi)[^\\/]*$/i;
 
 const answers = (address) => fetch(address, { method: 'HEAD', redirect: 'manual' }).then(({ status }) => status < 500, () => false);
 const run = (command, ...args) => { const { status, stdout } = spawnSync(command, args, { encoding: 'utf8', windowsHide: true }); return status === 0 ? stdout : ''; };
