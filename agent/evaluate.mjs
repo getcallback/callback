@@ -140,13 +140,13 @@ function paysTooLittle(readings, post, home) {
   return readings.length > 0 && readings.every(clear) && !post.split(/\n+|(?<=[.!?;])\s/).some(enough);
 }
 
-/** @param {{ job: { company: string, title: string, url: string, place: string, read?: { pay?: string | null, pay_below_floor?: boolean } | null, posted?: string | null }, post: string, research: object, openOn?: string | null, sponsor?: { says: string, next: string } | null }} input `openOn`: the day its page last loaded without a closing notice. `sponsor`: what a public list says about an employer that would have to sponsor them. */
+/** @param {{ job: { company: string, title: string, url: string, place: string, read?: { pay?: string | null, pay_below_floor?: boolean } | null, posted?: string | null }, post: string, research: object | null, openOn?: string | null, sponsor?: { says: string, next: string } | null }} input `research`: null when the search failed. `openOn`: the day its page last loaded without a closing notice. `sponsor`: what a public list says about an employer that would have to sponsor them. */
 export async function evaluateJob({ job, post, research, openOn = null, sponsor = null, ask = askClaude }) {
   // Writers read what comes out of here, so it never sees where they would walk away.
   const ended = lessons(undefined, false);
   const about = hidePrivatePay(`${profileSections()}\n\n# Work visas\n\n${workRights(readProfile().location)}\n\n# Their house rules\n\n${houseRules()}\n\n# Their history\n\n${knownOf()}\n\n${passedBecause()}${ended.length ? `\n\n# Why other companies said no\n\n${ended.map((why) => `- ${why}`).join('\n')}` : ''}`);
   let pay_below_floor = Boolean(job.read?.pay_below_floor);
-  const found = researchText(research);
+  const found = research ? researchText(research) : 'Your search for this employer did not work, so you know only the post. Say that you could not look it up, and never that you found nothing. That is no sign against the employer, and none for it.';
   const theirs = theirWords(about);
   const low = (study) => paysTooLittle([job.read?.pay, study.pay.stated].filter(Boolean), post, paidIn(study)); // the first reading holds what they corrected
   const visa_record = sponsor && `${sponsor.says} ${sponsor.next}`;

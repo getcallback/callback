@@ -81,7 +81,7 @@ test('every kind of work waits for an account that is used up, goes on by itself
   await run(...kinds);
   assert.deepEqual(all('error'), same("Claude's own safety checks stopped this one, and asking again will not change that."));
   assert.deepEqual([all('status'), all('final')], [same('failed'), same(true)]);
-  assert.equal(claude.told().length, kinds.length + 2, 'each asked once, and an offer and the courses ask for two things at the same time');
+  assert.equal(claude.told().length, kinds.length + 3, 'each asked once, an offer and the courses ask for two things at the same time, and a job is studied without the search for its employer');
 });
 
 test('Claude signed out, busy or out of reach is waited for, and answers that cannot be used end it after a few tries', async (t) => {
@@ -113,6 +113,22 @@ test('what goes on when one model is used up does not begin with that model', as
     const [first] = claude.told();
     for (const [model, goesOn] of Object.entries(WITHOUT)) if (goesOn.test(kind)) assert.ok(!first.model.includes(model.toLowerCase()), `${kind} begins with ${first.model}`);
   }
+});
+
+test('a job is studied from its post when the search for its employer is refused', async (t) => {
+  quick(t);
+  const claude = standIn(t);
+  rmSync(path.join(root, 'data/research'), { recursive: true, force: true });
+  const { evaluation } = quill;
+  const nothingFrom = { quote: null, permission_quote: null, countries: [], permission: null };
+  claude.now(['refuses', 'answers'], [null, { ...evaluation, needs: [], dealbreakers: [], where: nothingFrom, fit_why: { work: 'w', skills: 's', level: 'l', place: 'p', company: 'I could not look them up.' }, pay: { stated: null, market: 'None.', ask: 'Ask for the budget.', found: null, more: null }, closes_on: null }]);
+  const { status, error } = await run('evaluate');
+  assert.deepEqual([status, error ?? null], ['done', null]);
+  const told = claude.told();
+  assert.deepEqual(told.map(({ web }) => web), [true, false]);
+  assert.match(told[1].prompt, /search for this employer did not work/);
+  assert.equal(loadKit(quill.n, root).evaluation.fit_why.company, 'I could not look them up.');
+  assert.deepEqual(loadKit(quill.n, root).research, quill.research, 'what I found before stays');
 });
 
 test('what was finished before Claude stopped is not asked for again', async (t) => {
