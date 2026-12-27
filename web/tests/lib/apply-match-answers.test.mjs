@@ -25,6 +25,9 @@ test("prepared answers come first, then the letter, then the profile", () => {
   assert.deepEqual([q["Why do you want to work here? *"].value, q["Why do you want to work here? *"].from], ["Your forms are honest.", "kit"]);
   assert.equal(q["Cover letter"].value, "Hi Acme team,\n\nI build test forms.\n\nAda Test Person");
   assert.deepEqual([q["First Name"].value, q["Last Name"].value, q.Email.value], ["Ada", "Test Person", "ada@example.test"]);
+  const doubted = { ...kit, letter_doubts: ["Rust"], answers: [{ ...kit.answers[0], doubts: ["Kafka"] }] };
+  const [why, letter, email] = matchFields({ fields: [field("Why do you want to work here?"), field("Cover letter", { type: "textarea" }), field("Email")], kit: doubted, profile });
+  assert.deepEqual([why.doubts, letter.doubts, email.doubts], [["Kafka"], ["Rust"], undefined], "what I could not find in their history is said beside the answer that holds it");
   assert.equal(q["LinkedIn URL"].value, "https://linkedin.com/in/ada-test");
   assert.equal(q["Notice period in days"].value, "45");
   assert.deepEqual([q["Company name"].value, q["Company name"].yours], ["", true]);
@@ -163,7 +166,7 @@ test("only what the page shows is typed, less what the gate refuses", () => {
 test("the list to copy holds the contact details, the letter and every answer", () => {
   assert.deepEqual(copyList({ kit, profile }).map((row) => row.label), ["First name", "Last name", "Full name", "Email", "Phone", "Location", "LinkedIn", "Notice period", "Letter", ...kit.answers.map((a) => a.question)]);
   const notice = copyList({ kit: { ...kit, answers: [{ question: "What is your notice period?", answer: "" }] }, profile }).filter((row) => /notice/i.test(row.label));
-  assert.deepEqual(notice, [{ label: "What is your notice period?", value: "45 days" }], "asked once, with what the profile says");
+  assert.deepEqual(notice.map(({ label, value }) => [label, value]), [["What is your notice period?", "45 days"]], "asked once, with what the profile says");
 });
 
 test("a form that asks for the city gets the one they live in, never every place they would work in", () => {

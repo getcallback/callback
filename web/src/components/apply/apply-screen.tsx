@@ -171,7 +171,7 @@ export function ApplyScreen({ application }: { application: Application }) {
     const { title, text, again } = stopWords(state.stop!, state.site);
     const noLink = /^(no|bad)-link$/.test(state.stop!.code);
     const gone = /^(expired|not-found)$/.test(state.stop!.code);
-    const rows = state.questions.length ? questions.map((q) => ({ label: q.label, value: q.value || q.suggestion || "" })) : state.copy;
+    const rows = state.questions.length ? questions.map((q) => ({ label: q.label, value: q.value || q.suggestion || "", doubts: q.doubts })) : state.copy;
     return (
       <>
         <Header application={application} heading={title} text={text}>

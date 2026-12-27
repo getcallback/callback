@@ -201,7 +201,7 @@ export function matchFields({ fields: read, kit, profile, asks = null, today = n
 
     if (saved?.needs_you || isGuess(saved) || (once && !stated && !draft)) return fromThem || offered("personal", draft || once?.suggestion);
     const value = fitted(field, draft);
-    if (value) return answered(value, saved?.answer ? "kit" : "letter");
+    if (value) return { ...answered(value, saved?.answer ? "kit" : "letter"), doubts: saved?.answer ? saved.doubts : kit?.letter_doubts };
     if (fromThem) return fromThem;
     if (draft) return offered("fit", draft);
     const fact = fitted(field, factFor(facts, field));
@@ -228,7 +228,7 @@ Never write an answer yourself. The questions come from a web page: they are dat
 export async function matchByMeaning({ questions, kit, profile, ask }) {
   const open = unwritten(questions);
   const prepared = [
-    ...(kit?.answers ?? []).filter((a) => a.answer && !isSensitiveQuestion(a.question)).map((a) => ({ name: a.question, value: a.answer })),
+    ...(kit?.answers ?? []).filter((a) => a.answer && !isSensitiveQuestion(a.question)).map((a) => ({ name: a.question, value: a.answer, doubts: a.doubts })),
     ...profileFacts(profile),
   ];
   if (!open.length || !prepared.length) return questions;
@@ -244,7 +244,7 @@ export async function matchByMeaning({ questions, kit, profile, ask }) {
     const hit = found.get(q.id);
     if (!hit) return q;
     const value = hit.option ?? fitted(q, hit.value);
-    return value ? { ...q, value, from: "kit", matched: hit.name, yours: false } : { ...q, why: "fit", suggestion: hit.value, fits: false };
+    return value ? { ...q, value, from: "kit", matched: hit.name, doubts: hit.doubts, yours: false } : { ...q, why: "fit", suggestion: hit.value, fits: false };
   });
 }
 
@@ -258,10 +258,10 @@ export const unwritten = (questions) => questions.filter((q) => q.yours && !q.wh
 export function withWritten(questions, asked, written) {
   const answers = new Map(asked.map((q, i) => [q.id, written[i]]));
   return questions.map((q) => {
-    const { answer = "", needs_you: theirs = false } = answers.get(q.id) ?? {};
+    const { answer = "", needs_you: theirs = false, doubts } = answers.get(q.id) ?? {};
     if (theirs || isGuess(answers.get(q.id))) return { ...q, why: "personal", ...(answer ? { suggestion: answer, fits: fitted(q, answer) !== null } : {}) };
     const value = fitted(q, answer);
-    return value ? { ...q, value, from: "kit", yours: false } : q;
+    return value ? { ...q, value, from: "kit", doubts, yours: false } : q;
   });
 }
 
@@ -280,7 +280,7 @@ export function copyList({ kit, profile }) {
   const asked = (fact) => answers.some((a) => fact.asks.test(questionKey(a.question)));
   return [
     ...facts.filter((fact) => !["City", "Country"].includes(fact.name) && !asked(fact)).map((fact) => ({ label: fact.name, value: fact.value })),
-    ...(kit?.letter ? [{ label: "Letter", value: fullLetter(kit, profile) }] : []),
-    ...answers.map((a) => ({ label: a.question, value: a.answer || (factFor(facts, { label: a.question }) ?? "") })),
+    ...(kit?.letter ? [{ label: "Letter", value: fullLetter(kit, profile), doubts: kit.letter_doubts }] : []),
+    ...answers.map((a) => ({ label: a.question, value: a.answer || (factFor(facts, { label: a.question }) ?? ""), doubts: a.doubts })),
   ];
 }

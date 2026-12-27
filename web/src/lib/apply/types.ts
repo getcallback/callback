@@ -1,3 +1,5 @@
+import type { Doubt } from "@/lib/agent/types";
+
 export type ApplyQuestion = {
   id: string; type: string; label: string; required: boolean; options: string[]; maxLength?: number;
   /** What goes in the form. Empty means the user leaves it, or does it there. */
@@ -8,6 +10,8 @@ export type ApplyQuestion = {
   yours: boolean; why?: "personal" | "ai" | "fit" | "unread"; suggestion?: string; fits?: boolean;
   /** Why it is empty, or what they told me that answers it. */
   note?: string;
+  /** What in it I cannot find in their history. */
+  doubts?: Doubt[];
   /** The form cannot be filled without it. */
   must?: boolean;
   by_hand?: "file" | "consent";
