@@ -425,6 +425,11 @@ test('the pay example is one of the figures beside it, and "what is normal?" get
   const known = 'Pay: my own rough estimate is ₹35 lakh fixed, ₹45 lakh fixed, ₹60 lakh fixed a year.';
   assert.equal(checkAnswer(back('My estimate is ₹35 lakh to ₹60 lakh fixed. Which should I ask for?'), 'what is normal?', 'India', { known }), null);
   assert.match(checkAnswer(back('Most get ₹80 lakh. Which should I ask for?'), 'what is normal?', 'India', { known }), /80/);
+  await saveAnswer({ id: 'pay', said: 'What is normal?' }, root);
+  await understood(root, 'pay', back('Which should I ask for?'));
+  await saveAnswer({ id: 'pay+', picked: ['₹35 lakh fixed'] }, root);
+  await understood(root, 'pay+', { note: 'About ₹35 lakh' });
+  assert.equal(viewMeeting(root).questions.find(({ id }) => id === 'pay').words, 'About ₹35 lakh', 'their question goes once it is answered');
 });
 
 test('when they can start is one tap, or a month from their CV or in their own words', async (t) => {

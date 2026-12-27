@@ -48,6 +48,9 @@ test('what is not in the sources is named, so the model can fix it', () => {
   assert.match(inventedQuote(['we love Rust'], 'We use Go'), /not in the post/);
   assert.equal(inventedQuote(['we’re  hiring'], "We're hiring"), null);
   assert.match(inventedLink('see https://a.example/x', 'https://b.example'), /a\.example/);
+  const cut = 'Tara Quill, linkedin.com/in/tara-\n quill-engineer, github.com/tara\nPune';
+  assert.equal(inventedLink('linkedin.com/in/tara-quill-engineer', cut), null, 'a PDF broke it over two lines');
+  assert.match(inventedLink('github.com/tarapune', cut), /tarapune/, 'the next word is no part of the address');
   assert.match(bannedPhrase('I am  Passionate', ['passionate']), /must never appear/);
 });
 

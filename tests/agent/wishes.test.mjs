@@ -83,6 +83,7 @@ test('the places they name are looked in, and the ones they no longer name are n
   assert.deepEqual(after('remote or pune, but not Mumbai'), ['India', 'Worldwide', 'Global', 'Pune']);
   assert.deepEqual(after('Open to Rio de Janeiro or New Jersey. Monday to Friday'), ['India', 'Rio de Janeiro', 'New Jersey']);
   assert.deepEqual(after('Remote from Germany'), ['Worldwide', 'Global', 'Germany'], 'their own country goes only for another');
+  assert.deepEqual(after('Remote from the United States'), after('Remote from United States'));
   assert.deepEqual(after('hybrid is fine'), ['India']);
 });
 

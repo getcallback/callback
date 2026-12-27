@@ -125,7 +125,7 @@ export function readForm(form) {
 
 /** @typedef {NonNullable<ReturnType<typeof readForm>["want"]>} Want */
 
-const placesOf = (/** @type {Want} */ want) => [want.remote ? `Remote from ${want.country}` : "", want.cities.length ? `an office in ${want.cities.join(" or ")}${want.office ? `, ${officeWords(want.office)}` : ""}` : ""].filter(Boolean).join(", or ").replace(/^an/, "An");
+const placesOf = (/** @type {Want} */ want) => [want.remote ? `Remote from ${placeName(want.country)}` : "", want.cities.length ? `an office in ${want.cities.join(" or ")}${want.office ? `, ${officeWords(want.office)}` : ""}` : ""].filter(Boolean).join(", or ").replace(/^an/, "An");
 
 /** Under this, a first job is still what they look for. Someone with a doctorate, or about to have one, is past that. @param {{ years: number | null, doctorate?: number | null }} them */
 export const isNew = ({ years, doctorate = null }) => years !== null && years < 1.5 && doctorate === null;

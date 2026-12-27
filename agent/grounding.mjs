@@ -78,7 +78,8 @@ const bareLink = (link) => link.toLowerCase().replace(/^https?:\/\//, '').replac
 const addresses = (text, page) => (String(text).match(ADDRESS) ?? []).filter((link) => bareLink(link).includes('/') === page || (page && /^https?:/i.test(link)));
 
 export function inventedLink(text, source) {
-  const known = String(source).toLowerCase();
+  // A PDF breaks a long address over two lines, after a hyphen, a slash or a dot.
+  const known = [source, String(source).replace(/(?<=\w[-/._?=&])\s*\n\s*(?=\w)/g, '')].join('\n').toLowerCase();
   const bad = addresses(text, true).find((link) => !known.includes(bareLink(link)));
   return bad ? `the link ${bad} is in none of the sources. Use only links they contain.` : null;
 }

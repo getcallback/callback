@@ -57,7 +57,7 @@ export async function writeMessage({ job, post = '', purpose, channel, person = 
   if (!PURPOSES[purpose]) throw new Error(`Unknown kind of message "${purpose}".`);
   if (purpose === 'reply' && !received.trim()) throw new Error('Paste what they wrote first.');
   const to = person ?? toWhom(job, purpose, job.gone);
-  const carries = purpose === 'thank_you' && job.review?.on === job.interview_on ? job.review.thank_you.map((point) => `- ${point}`).join('\n') : '';
+  const carries = purpose === 'thank_you' && job.review && job.review.on === job.interview_on ? job.review.thank_you.map((point) => `- ${point}`).join('\n') : '';
   const more = purpose === 'more_time' && until ? `The company wants an answer to its offer${job.answer_by ? ` by ${dayWords(job.answer_by)}` : ''}. They ask for until ${dayWords(until)}.` : purpose === 'chase' && !job.interview_on && invitations(job).length ? 'The company asked to talk, and no day is set yet. That day is what the engineer asks for.' : '';
   const hand = purpose === 'sooner' ? job.in_hand : null;
   const has = hand ? `The engineer has an offer from another company${hand.by ? ` and has to answer it by ${dayWords(hand.by)}.` : '. Nobody said by which day they have to answer it, so name no day for it.'}` : '';

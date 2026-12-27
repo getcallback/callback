@@ -47,7 +47,7 @@ export function SidePanel({ cv, dirty, jobId, company, asks, leftOut, picked, on
     <>
       <form onSubmit={ask} className="px-5 py-6">
         <label htmlFor="cv-wish" className="text-lg font-semibold">Ask for a change</label>
-        <Textarea id="cv-wish" value={wish} onChange={(event) => setWish(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void ask(event); }} placeholder="Start with the evaluation work, and take out the oldest project" className="mt-3 text-sm" />
+        <Textarea id="cv-wish" value={wish} onChange={(event) => setWish(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void ask(event); }} placeholder="Start with my newest project, and take out the oldest one" className="mt-3 text-sm" />
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
           <Button type="submit" variant="secondary" aria-disabled={busy || !wish.trim()}>Ask</Button>
           <p role="status" className="min-w-0 flex-1 text-sm text-quiet">{busy ? `${job?.step ?? "Starting"}. It takes about a minute. The new page then replaces this one, and Undo brings yours back.` : ""}</p>

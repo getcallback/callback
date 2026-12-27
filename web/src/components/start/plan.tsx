@@ -58,6 +58,10 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
     );
   };
   const pending = questions.some((q) => q.pending);
+  // The answer they just gave can lead to one more question. So until I have read it, this is not yet the last page.
+  const [fresh, setFresh] = useState(true);
+  if (fresh && !pending) setFresh(false);
+  const waits = fresh && pending;
   const failed = questions.find((q) => q.problem);
   const looking = progress(look);
   const who = (
@@ -76,7 +80,7 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
   );
   return (
     <>
-      <Title>Is all of this right?</Title>
+      <Title key={String(waits)}>{waits ? "One moment, I am reading your answer" : "Is all of this right?"}</Title>
       {incomplete && who}
       {/* The button stays at the bottom, so what has the focus stops above it. */}
       <ul ref={list} className={cn("divide-y divide-line [&_:is(button,input,textarea)]:scroll-mb-40", !incomplete && "mt-6")}>
