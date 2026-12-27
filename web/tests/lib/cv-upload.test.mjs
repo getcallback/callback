@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { fileText } from "../../src/lib/cv/file-text.mjs";
 import { CV_UPLOAD_ACCEPT, cvUploadError, MAX_CV_UPLOAD_BYTES } from "../../src/lib/cv/upload.mjs";
-import { jdUploadError } from "../../src/lib/jd-upload.mjs";
+import { jdUploadError, REFUSED } from "../../src/lib/jd-upload.mjs";
 
 // test-all runs this from the checkout, and the PDF reader is looked for next to the folder it runs in.
 process.env.CALLBACK_CODE_ROOT ||= fileURLToPath(new URL("../../..", import.meta.url));
@@ -77,5 +77,10 @@ test("upload validation accepts PDF and TeX and rejects empty, oversized and uns
   for (const name of ["resume.doc", "Resume.RTF", "resume.odt", "resume.pages"]) {
     assert.match(cvUploadError({ name, size: 100 }), /(?:Save it as \.docx or PDF|Export to PDF or Word), or paste the text\.$/, name);
     assert.equal(cvUploadError({ name, size: 100 }), jdUploadError({ name, size: 100 }), name);
+  }
+  // A picker that leaves them out shows them grey, and nobody reads that way out.
+  for (const [ending, words] of Object.entries(REFUSED)) {
+    assert.ok(CV_UPLOAD_ACCEPT.split(",").includes(ending), ending);
+    assert.equal(cvUploadError({ name: `resume${ending}`, size: 100 }), words);
   }
 });
