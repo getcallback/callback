@@ -102,7 +102,7 @@ test('isMainModule is false for a module that is not the entry', () => {
   // The whole point of the guard: importing a module must not fire its CLI.
   // Under `node --test` THIS file is the entry, so the negative case has to be
   // asked about a different file — any real entrypoint will do.
-  const other = pathToFileURL(join(ROOT, 'engine/doctor.mjs')).href;
+  const other = pathToFileURL(join(ROOT, 'engine/scan.mjs')).href;
   assert.equal(isMainModule(other), false);
   // A non-file scheme is a legitimate "not the entry", not a bad call.
   assert.equal(isMainModule('data:text/javascript,export default 1'), false);
@@ -112,7 +112,7 @@ test('isMainModule refuses a filesystem path instead of quietly returning false'
   // The footgun that would reintroduce an earlier change one call site at a time:
   // isMainModule(import.meta.filename) resolves, compares false, and suppresses
   // the CLI in silence. It must crash and name the mistake instead.
-  assert.throws(() => isMainModule(join(ROOT, 'engine/doctor.mjs')), /filesystem path/,
+  assert.throws(() => isMainModule(join(ROOT, 'engine/scan.mjs')), /filesystem path/,
     'a path must throw, not return false');
   assert.throws(() => isMainModule('C:\\repo\\pdf.mjs'), /filesystem path/, 'a Windows path must throw too');
   // Drive-RELATIVE, no separator: still a path, and it parses as a one-letter

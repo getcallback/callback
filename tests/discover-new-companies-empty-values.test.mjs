@@ -1,15 +1,14 @@
 // tests/discover-new-companies-empty-values.test.mjs — an empty --since,
-// --min-rows, --limit or --out is a usage error, as `--since=` already is.
+// --min-rows or --limit is a usage error, as `--since=` already is.
 //
 // requireOperand refuses the `=` form, but an empty string after the flag (a
 // shell variable that expanded to nothing) went through Number(""), which is
-// 0: an empty --limit emitted no company under "(nothing new — every scanned
-// company is already tracked)", an empty --since dropped the 30-day window,
-// and an empty --out printed the YAML instead of writing the file, at exit 0.
+// 0: an empty --limit emitted no company and an empty --since dropped the
+// 30-day window, at exit 0.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,7 +51,7 @@ function run(dir, args) {
   return result;
 }
 
-for (const [flag, value] of [['--limit', ''], ['--since', ''], ['--min-rows', '  '], ['--out', '']]) {
+for (const [flag, value] of [['--limit', ''], ['--since', ''], ['--min-rows', '  ']]) {
   test(`${flag} ${JSON.stringify(value)} exits 1 instead of reading as 0 or absent`, (t) => {
     const dir = fixture(t);
     for (const args of [['--json', flag, value], [flag, value, '--help']]) {
@@ -72,10 +71,4 @@ test('control: real values are used', (t) => {
   assert.deepEqual(json(['--since', '0']).companies.map((c) => c.name).sort(), ['Acme', 'OldCo'], '--since 0 still means no window');
   assert.equal(json(['--limit', '0']).metadata.emitted, 0);
   assert.equal(json(['--min-rows', '3']).metadata.candidates, 0);
-
-  const out = join(dir, 'new.yml');
-  const written = run(dir, ['--out', out]);
-  assert.equal(written.status, 0, written.stderr);
-  assert.ok(existsSync(out));
-  assert.match(readFileSync(out, 'utf8'), /- name: Acme/);
 });

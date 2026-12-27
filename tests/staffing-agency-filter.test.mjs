@@ -4,8 +4,7 @@
 // is the default, names match whole after folding (never by substring), hosts
 // match the hostname or a subdomain, and a block that could never match is a
 // config error. The end-to-end half runs scan.mjs against a fixture board and
-// checks what reached pipeline.md, the summary line and the per-source table,
-// and that validate-portals.mjs refuses the same shapes (one shared parser).
+// checks what reached pipeline.md, the summary line and the per-source table.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, mkdirSync } from 'fs';
@@ -17,7 +16,6 @@ import { fileURLToPath, pathToFileURL } from 'url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const lib = await import(pathToFileURL(join(ROOT, 'engine/lib/staffing-agency-filter.mjs')).href);
 const { buildStaffingAgencyFilter, parseStaffingAgencyFilterConfig, foldAgencyName, AGENCY_FLAG_NOTE } = lib;
-const { validatePortalsConfig } = await import(pathToFileURL(join(ROOT, 'engine/validate-portals.mjs')).href);
 
 // ── parser ──────────────────────────────────────────────────────────
 test('an absent block is off: nothing matches and there is no mode', () => {
@@ -100,22 +98,10 @@ test('a name or a host is enough, and the name is checked first', () => {
   assert.equal(filter({ company: 'Acme', url: 'https://www.michaelpage.com/x' }).by, 'host');
 });
 
-// ── validate-portals ────────────────────────────────────────────────
-test('validate-portals reports the same shapes scan.mjs refuses, and accepts a valid block', async () => {
-  const errorsFor = async (block) => (await validatePortalsConfig({ staffing_agency_filter: block }))
-    .errors.filter((e) => e.path === 'staffing_agency_filter').map((e) => e.message);
-  assert.deepEqual(await errorsFor({ agencies: ['Michael Page'], hosts: ['michaelpage.com'], mode: 'skip' }), []);
+test('a malformed block throws instead of filtering wrongly', () => {
   for (const bad of [{}, { agencies: [] }, { agencies: ['Michael Page'], mode: 'drop' }, { hosts: ['x'] }, ['Michael Page']]) {
-    const errors = await errorsFor(bad);
-    assert.equal(errors.length, 1, JSON.stringify(bad));
-    assert.throws(() => buildStaffingAgencyFilter(bad), (err) => err.message === errors[0], JSON.stringify(bad));
+    assert.throws(() => buildStaffingAgencyFilter(bad), JSON.stringify(bad));
   }
-});
-
-test('the key is a known top-level key, so it is not flagged as a typo', async () => {
-  const { warnings = [], errors = [] } = await validatePortalsConfig({ staffing_agency_filter: { agencies: ['Michael Page'] } });
-  const all = JSON.stringify([...warnings, ...errors]);
-  assert.doesNotMatch(all, /staffing_agency_filter.*(unknown|typo|did you mean)/i, all);
 });
 
 // ── End to end ──────────────────────────────────────────────────────

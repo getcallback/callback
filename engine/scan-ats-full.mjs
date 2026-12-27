@@ -895,8 +895,7 @@ async function main() {
   // gate. buildDomainFilter returns null for an absent or empty list, which is
   // why the summary can tell "off" from "on and nothing was skipped".
   // A bare `word:`/`stem:` would build a gate that matches nothing and drops
-  // every complete board, so refuse to start rather than sweep blind. Checked
-  // here as well as in validate-portals.mjs, which a direct run never calls.
+  // every complete board, so refuse to start rather than sweep blind.
   const bareDomain = barePrefixDomainKeywords(config?.domain_filter);
   if (bareDomain.length) {
     console.error(`Error: portals.yml domain_filter[${bareDomain.join(', ')}]: a word:/stem: prefix needs a term after it.`);

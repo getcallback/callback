@@ -14,12 +14,9 @@ import {
   BOARD_URL_BUILDERS,
   OPTIONAL_REGION_BOARD_URL_BUILDERS,
   REGIONAL_BOARD_URL_BUILDERS,
-  REGIONS,
   SLUG_RE,
   DNS_LABEL_ATS,
-  WORKDAY_HOSTS,
   buildBoardUrl,
-  regionsOf,
 } from '../engine/lib/ats-board-url.mjs';
 import {
   buildBoardUrl as discoverBuildBoardUrl,
@@ -133,13 +130,13 @@ test('the closed ATS list, each with the provider that reads its boards', () => 
 test('the forms cover every ATS, every region of each regional ATS, the default host, and both Workday hosts', () => {
   for (const ats of BOARD_ATS) assert.ok(FORMS.some(([f]) => f.ats === ats), `no form for ${ats}`);
   for (const ats of Object.keys(REGIONAL_BOARD_URL_BUILDERS)) {
-    for (const region of REGIONS) assert.ok(FORMS.some(([f]) => f.ats === ats && f.region === region), `${ats} ${region}`);
+    for (const region of Object.keys(REGIONAL_BOARD_URL_BUILDERS[ats])) assert.ok(FORMS.some(([f]) => f.ats === ats && f.region === region), `${ats} ${region}`);
   }
   for (const ats of Object.keys(OPTIONAL_REGION_BOARD_URL_BUILDERS)) {
     assert.ok(FORMS.some(([f]) => f.ats === ats && f.region === undefined), `${ats} on its default host`);
-    for (const region of regionsOf(ats)) assert.ok(FORMS.some(([f]) => f.ats === ats && f.region === region), `${ats} ${region}`);
+    for (const region of Object.keys(OPTIONAL_REGION_BOARD_URL_BUILDERS[ats])) assert.ok(FORMS.some(([f]) => f.ats === ats && f.region === region), `${ats} ${region}`);
   }
-  for (const host of WORKDAY_HOSTS) assert.ok(FORMS.some(([f]) => f.ats === 'workday' && f.workday_host === host), `workday ${host}`);
+  for (const host of ['jobs', 'site']) assert.ok(FORMS.some(([f]) => f.ats === 'workday' && f.workday_host === host), `workday ${host}`);
 });
 
 for (const [form, expected] of FORMS) {

@@ -20,7 +20,6 @@ import {
   browserLaunchOptions,
   windowPositionArg,
   withWindowPosition,
-  snapshotBrowserProcessEnv,
   SANDBOX_ENV,
   __resetBrowserLaunchCacheForTest,
 } from '../engine/lib/browser-launch.mjs';
@@ -38,21 +37,6 @@ if (/import\s*\{[^}]*\bbrowserLaunchOptions\b[^}]*\}\s*from\s*['"]\.\/lib\/brows
   pass('generate-pdf delegates launch options and defaults browser settings to the data root');
 } else {
   fail('generate-pdf launchChromium is not backed by the data-root-aware shared browser resolver');
-}
-
-const doctorSource = readFileSync(new URL('../engine/doctor.mjs', import.meta.url), 'utf8');
-if (/const\s+browserProcessEnv\s*=\s*snapshotBrowserProcessEnv\(\);/.test(doctorSource)
-    && /resolveBrowserExecutable\(\{\s*projectRoot,\s*processEnv:\s*browserProcessEnv\s*\}\)/.test(doctorSource)
-    && /browserLaunchOptions\([\s\S]*?\{\s*projectRoot,\s*processEnv:\s*browserProcessEnv\s*\}/.test(doctorSource)) {
-  pass('doctor opens every browser with the settings the shell gave it');
-} else {
-  fail('doctor does not pass the shell\'s browser settings to every launch');
-}
-
-if (snapshotBrowserProcessEnv({ [SANDBOX_ENV]: 'off', UNRELATED: 'x' })[SANDBOX_ENV] === 'off') {
-  pass(`the pre-dotenv snapshot keeps ${SANDBOX_ENV}`);
-} else {
-  fail(`the pre-dotenv snapshot drops ${SANDBOX_ENV}`);
 }
 
 // Several suites run a copied generate-pdf.mjs in an isolated directory. A
@@ -152,8 +136,8 @@ try {
     fail(`.env override should be read: ${JSON.stringify(fromFile)}`);
   }
 
-  // Commands such as doctor --target diagnose a checkout other than the
-  // process-wide data root. Their explicit root must control both the resolver
+  // generate-pdf can work on a folder other than the process-wide data root.
+  // That explicit root must control both the resolver
   // result and the launch options, without mutating CALLBACK_ROOT.
   setEnv({ root: emptyRoot });
   const fromTarget = resolveBrowserExecutable({ projectRoot: envRoot });

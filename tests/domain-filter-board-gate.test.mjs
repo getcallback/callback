@@ -170,8 +170,7 @@ globalThis.fetch = async () => { throw new Error('Unexpected network request'); 
 
 // ── Bare word:/stem: prefixes ───────────────────────────────────────
 // Nonblank, so normalization keeps them, but they compile to a gate that
-// matches nothing and drops every complete board. validate-portals.mjs is not
-// on a direct run's path, so the scanner refuses them itself.
+// matches nothing and drops every complete board, so the scanner refuses them.
 {
   const hits = barePrefixDomainKeywords(['defi', 'word:', 'stem:  ', 'solana + word:', 'word:rwa', 'stem:token', null]);
   check(JSON.stringify(hits) === '[1,2,3]', `bare prefixes are found alone and inside an AND-group, real terms are not (got ${JSON.stringify(hits)})`);

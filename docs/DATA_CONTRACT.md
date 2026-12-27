@@ -39,7 +39,7 @@ What you wrote, and what Callback found or made for you. The same list, as code,
 | `data/Connections.csv` | Your LinkedIn connections, if you add that file (LinkedIn, Settings, Data privacy, Get a copy of your data). Callback reads it on this computer to find who you know at an employer. Personal details of other people |
 | `data/reply-candidates.json` | Employers' replies that an older version kept |
 | `data/learning/*` | What Callback learned from your corrections: the rules you accepted and refused |
-| `data/templates/*` | Your own CV designs, named `cv-template.{name}.html`. `engine/cv-templates.mjs` looks here as well as in `templates/`, and yours wins when both have the name. `engine/doctor.mjs` says when one no longer works |
+| `data/templates/*` | Your own CV designs, named `cv-template.{name}.html`. `engine/cv-templates.mjs` looks here as well as in `templates/`, and yours wins when both have the name. |
 | `data/*` | Everything else Callback keeps about your search, one file per subject |
 | `reports/*` | The full reading of each job |
 | `batch/tracker-additions/*.tsv` | New tracker rows that wait for `engine/merge-tracker.mjs` |

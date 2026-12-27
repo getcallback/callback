@@ -56,8 +56,7 @@ const TITLE = `title_filter:
 `;
 
 // ── Two enabled targets sharing one name ───────────────────────────
-// A duplicate enabled name is only a validate-portals WARNING, so this config
-// is legal. If the counters merged by name, the second board's noc would
+// A duplicate enabled name is legal. If the counters merged by name, the second board's noc would
 // suppress the first board's all-absent warning.
 {
   const { stdout } = scanWith(`${TITLE}field_filters:

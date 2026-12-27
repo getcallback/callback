@@ -4,8 +4,7 @@
 // String#slice counts UTF-16 units, so a cut between the halves of a surrogate
 // pair left a lone high surrogate. Written to a file or printed it became
 // U+FFFD: a capture label with an emoji at the 80th character, the JD text sent
-// to the model, a closing-date excerpt, a malformed tracker row in the doctor
-// report.
+// to the model, a closing-date excerpt, a malformed tracker row.
 //
 // Run:  node --test tests/cut-text-boundary.test.mjs
 
@@ -48,4 +47,3 @@ test('a capture label that ends on an emoji is not stored with a broken characte
   assert.equal(wellFormed(result.company), true);
   assert.equal(readFileSync(result.capture, 'utf-8').includes('\ufffd'), false);
 });
-

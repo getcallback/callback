@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,77 +83,4 @@ test('the cli exits 2 for a bad spend tier', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-function doctorProfileWarning(t, profile) {
-  const dir = mkdtempSync(join(tmpdir(), 'co-profile-doctor-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  mkdirSync(join(dir, 'config'));
-  writeFileSync(join(dir, 'config', 'profile.yml'), profile);
-  // The scratch root has no CV or portals, so doctor exits 1. Only the
-  // profile line matters here, and --json does not carry it.
-  const r = spawnSync(process.execPath, [join(ROOT, 'engine/doctor.mjs'), '--target', dir], {
-    cwd: dir,
-    encoding: 'utf8',
-    timeout: 60_000,
-    env: { ...process.env, CALLBACK_ROOT: dir, CALLBACK_DATA_DIR: '', CALLBACK_PROFILE: '' },
-  });
-  const line = r.stdout.split('\n').find((l) => l.includes('config/profile.yml: '));
-  assert.ok(line, r.stdout + r.stderr);
-  return line;
-}
-
-test('doctor calls a bad value a bad value, not an unrecognized key', (t) => {
-  const bad = doctorProfileWarning(t, 'spend_tier: gold\n');
-  assert.match(bad, /1 issue — known settings hold values the readers ignore/);
-  const unknown = doctorProfileWarning(t, 'spend_teir: standard\n');
-  assert.match(unknown, /settings under an unrecognized key have no effect/);
-  const both = doctorProfileWarning(t, 'spend_tier: gold\nspend_teir: standard\n');
-  assert.match(both, /2 issues — unrecognized keys and invalid values have no effect/);
-});
-
-test('doctor --target names the target profile even with CALLBACK_PROFILE set', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'co-profile-target-'));
-  const other = mkdtempSync(join(tmpdir(), 'co-profile-other-'));
-  t.after(() => {
-    rmSync(dir, { recursive: true, force: true });
-    rmSync(other, { recursive: true, force: true });
-  });
-  mkdirSync(join(dir, 'config'));
-  writeFileSync(join(dir, 'config', 'profile.yml'), 'spend_tier: gold\n');
-  const elsewhere = join(other, 'elsewhere.yml');
-  writeFileSync(elsewhere, 'spend_tier: standard\n');
-  const r = spawnSync(process.execPath, [join(ROOT, 'engine/doctor.mjs'), '--target', dir], {
-    cwd: dir,
-    encoding: 'utf8',
-    timeout: 60_000,
-    env: { ...process.env, CALLBACK_ROOT: dir, CALLBACK_DATA_DIR: '', CALLBACK_PROFILE: elsewhere },
-  });
-  const out = r.stdout + r.stderr;
-  assert.match(out, /config\/profile\.yml: spend_tier/, out);
-  assert.doesNotMatch(out, /elsewhere\.yml: spend_tier/, out);
-});
-
-test('doctor names a CALLBACK_PROFILE outside the root in the warning summary', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'co-profile-root-'));
-  const other = mkdtempSync(join(tmpdir(), 'co-profile-other-'));
-  t.after(() => {
-    rmSync(dir, { recursive: true, force: true });
-    rmSync(other, { recursive: true, force: true });
-  });
-  mkdirSync(join(dir, 'config'));
-  writeFileSync(join(dir, 'config', 'profile.yml'), 'spend_tier: standard\n');
-  const elsewhere = join(other, 'elsewhere.yml');
-  writeFileSync(elsewhere, 'spend_tier: gold\n');
-  const r = spawnSync(process.execPath, [join(ROOT, 'engine/doctor.mjs')], {
-    cwd: dir,
-    encoding: 'utf8',
-    timeout: 60_000,
-    env: { ...process.env, CALLBACK_ROOT: dir, CALLBACK_DATA_DIR: '', CALLBACK_PROFILE: elsewhere },
-  });
-  const out = r.stdout + r.stderr;
-  const summary = out.split('\n').find((l) => l.includes('1 issue —'));
-  assert.ok(summary, out);
-  assert.ok(summary.includes(`${elsewhere}: 1 issue`), summary);
-  assert.doesNotMatch(summary, /config\/profile\.yml/);
 });

@@ -1,22 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   linkedInJobsFromText,
   planLinkedInImport,
   linkedInOffers,
   MAX_FIELD_LENGTH,
-  LINKEDIN_DOCTOR_LABEL,
 } from '../engine/lib/linkedin-import.mjs';
 import { buildWorkplacePolicy } from '../engine/providers/_country.mjs';
-
-const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const DOCTOR = join(ROOT, 'engine/doctor.mjs');
-const PLAYWRIGHT_STUB = join(ROOT, 'tests', 'fixtures', 'playwright-stub.mjs');
 
 const A = '1000000001';
 const B = '1000000002';
@@ -406,32 +396,4 @@ test('a second import of the same alert adds nothing', () => {
   assert.equal(second.added.length, 0);
   assert.equal(second.already.length, first.found);
   assert.match(second.message, /already in your list/);
-});
-
-test('doctor tells you to paste an alert and skip Google', () => {
-  assert.match(LINKEDIN_DOCTOR_LABEL, /paste an alert email/);
-  assert.match(LINKEDIN_DOCTOR_LABEL, /No Google account/);
-});
-
-
-test('doctor output includes the paste path', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'doctor-linkedin-'));
-  try {
-    writeFileSync(join(dir, 'package.json'), '{"name":"fixture","version":"0.0.0"}\n');
-    // cv.md and profile.yml are required for a passing doctor. This check is
-    // about the paste line, so the fixture supplies both and the exit stays 0.
-    mkdirSync(join(dir, 'config'));
-    writeFileSync(join(dir, 'cv.md'), '# Jane Doe\n\n## Experience\n\nAnalyst at Example Co.\n');
-    writeFileSync(join(dir, 'config', 'profile.yml'), 'candidate:\n  full_name: "Jane Doe"\n  email: "jane@example.com"\n');
-    const result = spawnSync(process.execPath, ['--import', pathToFileURL(PLAYWRIGHT_STUB).href, DOCTOR, '--target', dir], {
-      cwd: dir,
-      encoding: 'utf8',
-      timeout: 60_000,
-      env: { ...process.env, NO_COLOR: '1' },
-    });
-    assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
-    assert.match(`${result.stdout}${result.stderr}`, /LinkedIn jobs: paste an alert email/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });

@@ -1,15 +1,13 @@
-#!/usr/bin/env node
-
 /**
  * verify-portals.mjs — ATS slug validator for portals.yml.
  *
  * When an entry is added to portals.yml, its ATS slug (the path segment in
  * `careers_url`, e.g. `jobs.lever.co/<slug>`) is easy to guess wrong — and a
  * wrong slug 404s silently on every future scan, so the entry never appears in
- * results and the mistake is invisible. This script probes each entry and
- * reports which resolve, in two tiers (see verifyCompanies() below):
+ * results and the mistake is invisible. This module probes each entry and
+ * says which resolve, in two tiers (see verifyCompanies() below):
  *   1. Greenhouse / Ashby / Lever — the URL carries a parseable slug, hit
- *      directly; `--add` also cross-probes candidate slugs derived from a name.
+ *      directly; when it is gone, slugs derived from the name are probed too.
  *   2. Every other host (Workday, SmartRecruiters, the aggregator feeds …) —
  *      routed through the same provider plugins the scanner uses.
  *
@@ -17,30 +15,12 @@
  * legitimate state during between-hires periods — kept distinct from an
  * unresolved (404/wrong) slug so a quiet board is not mistaken for a typo.
  *
- * Usage:
- *   node engine/verify-portals.mjs                 # sweep tracked_companies + job_boards in portals.yml
- *   node engine/verify-portals.mjs --add cursor    # probe slug variants for one name
- *   node engine/verify-portals.mjs --strict        # exit non-zero if any slug is unresolved
- *   node engine/verify-portals.mjs --file <path>   # use a specific portals file
- *   node engine/verify-portals.mjs --help          # print this usage block and exit
- *
- * Network: only the sweep / --add paths hit the network. Importing the module
- * (for tests) runs nothing — main() is guarded — and all network access goes
- * through an injectable `fetchJson`, so the pure logic is testable offline.
- * `--help`/`-h` and an unrecognized flag are both handled BEFORE that network
- * work starts — this script had never adopted `engine/lib/cli-flags.mjs`'s
- * `validateFlags()`, unlike scan.mjs, so
- * `--help` fell through main()'s argument checks untouched and ran the exact
- * same full portals.yml sweep as no flags at all. On a config with ~170
- * tracked companies that is minutes of sequential network probing with zero
- * output until it finishes — indistinguishable from a genuine hang, which is
- * exactly how it was reported: "`--help` behaves the same [as no args]".
+ * Importing the module runs nothing, and all network access goes through an
+ * injectable `fetchJson`, so the pure logic is testable offline.
  */
 
 import { existsSync, readFileSync } from 'fs';
 import { isIP } from 'net';
-import { dirname, join, resolve } from 'path';
-import { fileURLToPath } from 'url';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { applyEntryResponseCap } from './lib/entry-response-cap.mjs';
 import { applyEntryTimeout } from './lib/entry-timeout.mjs';
@@ -106,24 +86,7 @@ const probeFetchJson = followRedirects(defaultFetchJson);
 const probeFetchText = followRedirects(defaultFetchText);
 import { decodeEntities } from './providers/_html-entities.mjs';
 import { asciiFold } from './lib/ascii-fold.mjs';
-import { loadProviders, resolveProvider } from './providers/_registry.mjs';
-import { isMainModule } from './lib/is-main-module.mjs';
-import { flagValue, hasFlag, validateFlags } from './lib/cli-flags.mjs';
-import { getCallbackRoot } from './path-resolver.mjs';
-
-// getCallbackRoot() (not a bare 'portals.yml'): scan.mjs and scan-ats-full.mjs
-// resolve their default portals.yml against the
-// Data Root (CALLBACK_ROOT / CALLBACK_DATA_DIR / .callback-data —
-// docs/DATA_CONTRACT.md's Resolution Precedence), so this script was the
-// one place still assuming the Data Root equals the current working
-// directory — the same split-checkout mismatch class as an earlier change, just for
-// this script's default path.
-const DATA_ROOT = getCallbackRoot();
-const DEFAULT_PORTALS_PATH = process.env.CALLBACK_PORTALS || join(DATA_ROOT, 'portals.yml');
-
-// The core engine/providers/ directory — the SAME plugins the scanner loads. Resolved
-// from this file's location so it is independent of the caller's cwd.
-const PROVIDERS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), 'providers');
+import { resolveProvider } from './providers/_registry.mjs';
 
 // How to turn a slug into a probe URL, and where the job list lives in the
 // response, for each supported ATS. Greenhouse/Ashby wrap jobs in `{ jobs }`;
@@ -263,39 +226,23 @@ export function parseAtsSlug(url) {
  * Slugs are conventionally the company name lowercased with separators dropped
  * or dashed, so we generate the common shapes plus the first word alone (many
  * boards use just the brand, e.g. 'Acme Corp' → 'acme'). Order is deterministic
- * and duplicates are removed so `--add` probes each distinct candidate once.
+ * and duplicates are removed so each distinct candidate is probed once.
  *
- * SUFFIXES ON THE FIRST WORD ARE PROBE-ONLY. Every other candidate here
- * either reformats the whole name ('nimbus-data'), abbreviates it without
- * adding anything ('nimbus'), or extends it ('nimbusdataai'). Building a suffix
- * on the FIRST WORD is the one rule that both drops part of the name AND
- * substitutes a token for what it dropped, so what comes out is not a form of
- * this company's name, it is a different company's: 'Nimbus Data' yields
- * 'nimbusai', 'nimbustech', 'nimbuslabs'. The rule has no legitimate yield to
- * lose either. When the name already ends in a suffix word ('Scale AI'), it
- * just reproduces words.join('') and is deduped away, so every candidate it
- * contributes uniquely belongs to somebody else.
+ * No suffix is ever built on the FIRST WORD alone: 'Nimbus Data' would yield
+ * 'nimbusai', which is a different company's name, not a form of this one. The
+ * winner is attached as `suggested`, and `fix-slugs.mjs` writes it into
+ * portals.yml with no further identity check.
  *
- * Offering those to `--add` is fine: an operator reads the slug beside the
- * company name and picks one, and a wrong guess costs a 404. Offering them to
- * discoverAlternates is not. That result is attached as `suggested`, and
- * `fix-slugs.mjs` writes it into portals.yml with no further identity check,
- * after which scan.mjs labels the other employer's postings with this
- * company's name. Pass `firstWordSuffixes: false` on any path that writes.
- *
- * The bare first word stays on both paths deliberately: many boards really are
+ * The bare first word stays deliberately: many boards really are
  * just the brand ('Acme Corp' → 'acme'), and it adds no token that the company
- * does not have. It is a narrower risk than this change addresses, not a
- * blessed one.
+ * does not have.
  *
  * @param {string} name - Company display name.
- * @param {{firstWordSuffixes?: boolean}} [opts] - `false` omits the suffix
- *   variants built on the first word alone.
  * @returns {string[]} Distinct candidate slugs, most-specific first.
  */
 const SLUG_SUFFIXES = ['ai', 'tech', 'io', 'hq', 'labs'];
 
-export function deriveSlugCandidates(name, { firstWordSuffixes = true } = {}) {
+export function deriveSlugCandidates(name) {
   if (!String(name ?? '').trim()) return [];
   // ASCII-fold BEFORE splitting. The previous `[a-z0-9\s]` pass turned an
   // accented letter into a SEPARATOR, so "Telefónica" became the two words
@@ -310,11 +257,9 @@ export function deriveSlugCandidates(name, { firstWordSuffixes = true } = {}) {
     words.join('_'), // acme_corp
     words[0], // acme
   ];
-  const bases = (firstWordSuffixes ? [words.join(''), words[0]] : [words.join('')]).filter(Boolean);
-  for (const base of bases) {
-    for (const suf of SLUG_SUFFIXES) candidates.push(`${base}${suf}`);
-    candidates.push(`${base}.tech`, `${base}.io`);
-  }
+  const base = words.join('');
+  for (const suf of SLUG_SUFFIXES) candidates.push(`${base}${suf}`);
+  candidates.push(`${base}.tech`, `${base}.io`);
   return [...new Set(candidates)].filter(Boolean);
 }
 
@@ -503,7 +448,7 @@ function canonicalNameTokens(name) {
  * Systems, Scale and Scale AI, Northrop and Northrop Grumman are all real and
  * distinct. A prefix-only match ('Nimbus Data' against a board named 'Nimbus')
  * may well be the same company, but this path writes portals.yml unreviewed, so
- * it goes to `--add` where a human can judge it rather than being adopted here.
+ * it is not adopted here.
  *
  * @param {string} companyName - The tracked company being repaired.
  * @param {string} boardName - The name the ATS reports for the probed board.
@@ -522,8 +467,8 @@ export function boardIdentityMatches(companyName, boardName) {
  * Fails CLOSED for any ATS that publishes an owner, and does not distinguish
  * "owned by someone else" from "could not ask": both mean unconfirmed, and an
  * unconfirmed board must not be written into portals.yml unreviewed. A missed
- * suggestion costs an operator one `--add`, where the slug is shown beside the
- * company name; a wrong one relabels another employer's postings in scan.mjs.
+ * suggestion costs a look at the company's page; a wrong one relabels another
+ * employer's postings in scan.mjs.
  * The reason is recorded so a transient outage is not read as a mismatch.
  *
  * Every ATS in the table above publishes an owner, so all three are confirmed
@@ -556,29 +501,13 @@ async function ownerConfirmed(ats, slug, companyName, { fetchJson, fetchText, eu
 }
 
 /**
- * Strip control characters from text before it reaches a terminal.
- *
- * Owner names come from a remote board page's ``<title>``, so a hostile or
- * merely broken board can put ANSI escapes in our CLI output. Escape sequences
- * can recolour or rewrite prior lines, which is a misleading report rather than
- * a cosmetic problem: this command's whole job is telling an operator what is
- * live. Tab and newline are dropped too, since the row is one line.
- */
-function sanitizeForTerminal(text) {
-  if (typeof text !== 'string') return '';
-  // eslint-disable-next-line no-control-regex
-  return text.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, 120).trim();
-}
-
-/**
  * Probe slug variants across all ATSes; prefer live boards over empty ones.
  *
  * No first-word suffix variants. Nothing downstream re-checks identity:
  * the winner is attached as `suggested` and `fix-slugs.mjs` writes it into
  * portals.yml, so 'Nimbus Data' adopting the live board 'nimbusai' silently
  * relabels Nimbus AI's postings. Those candidates are never this company's name
- * to begin with, so dropping them here costs nothing and they stay available to
- * `--add`, where an operator sees the slug beside the name before adopting it.
+ * to begin with, so leaving them out costs nothing.
  */
 async function discoverAlternates(name, { fetchJson, fetchText }) {
   let bestEmpty = null;
@@ -591,11 +520,11 @@ async function discoverAlternates(name, { fetchJson, fetchText }) {
   // One owner lookup per (ats, eu, slug) per company, so the added identity check
   // cannot multiply requests when candidates repeat across the probe order.
   const cache = new Map();
-  for (const slug of deriveSlugCandidates(name, { firstWordSuffixes: false })) {
+  for (const slug of deriveSlugCandidates(name)) {
     for (const ats of Object.keys(ATS)) {
       // Lever no longer has a separate 'lever-eu' registry key (unified into a
       // single 'lever' + eu flag), so both instances must be probed explicitly
-      // here or EU-only tenants become undiscoverable via --add.
+      // here or EU-only tenants become undiscoverable.
       const euVariants = ats === 'lever' ? [false, true] : [false];
       for (const eu of euVariants) {
         const r = await probeSlug(ats, slug, { fetchJson, eu });
@@ -777,7 +706,7 @@ function withEntryLimits(ctx, entry) {
 async function verifyOne(company, { fetchJson, fetchText, providers, httpCtx }) {
   const name = typeof company.name === 'string' ? company.name : '(unnamed)';
   // scan.mjs rejects an unknown provider before it looks at the URL. Probing
-  // a Greenhouse URL first used to return live, and --strict never saw the typo.
+  // a Greenhouse URL first used to return live, and nobody saw the typo.
   let resolved = null;
   if (providers && providers.size > 0) {
     resolved = resolveProvider(company, providers, { skipIds: ['local-parser'] });
@@ -863,220 +792,4 @@ export async function verifyPortalsFile(
   ];
   const results = await verifyCompanies(entries, { fetchJson, providers, httpCtx });
   return { found: true, results };
-}
-
-const ICON = { live: '✅', empty: '🟡', missing: '❌', skipped: '➖' };
-
-const ERROR_KIND_LABEL = {
-  slug_gone: 'slug not found',
-  auth: 'auth blocked',
-  network: 'network error',
-  server: 'server error',
-  rate_limit: 'rate limited',
-  unknown: 'unresolved',
-};
-
-export function printResults(results) {
-  for (const r of results) {
-    const icon = ICON[r.status] || '?';
-    // ATS rows carry ats/slug; provider-layer rows carry the provider id.
-    const source = r.ats ? `${r.ats}/${r.slug}` : (r.provider || '?');
-    let detail;
-    if (r.status === 'live') {
-      detail = r.partial ? `${source} (first page live)` : `${source} (${r.jobCount} live)`;
-    } else if (r.status === 'empty') {
-      detail = `${source} (live but empty)`;
-    } else if (r.status === 'missing') {
-      const kind = ERROR_KIND_LABEL[r.errorKind] || 'unresolved';
-      detail = `${source} (${kind}) — ${r.reason || 'unresolved'}`;
-      // Only an *adoptable* suggestion gets the "try" line. A rejected-only
-      // result carries `rejectedAlternate` and no top-level ats/slug, so gating
-      // on `r.suggested` alone rendered `try undefined/undefined`.
-      if (r.suggested && r.suggested.ats && r.suggested.slug) {
-        detail += ` → try ${r.suggested.ats}/${r.suggested.slug}`;
-      }
-      // A live alternate whose identity could not be confirmed is reported, never
-      // suggested: the operator learns the board exists and why it was refused,
-      // and `fix-slugs` still will not write it.
-      const rejected = r.suggested?.rejectedAlternate;
-      if (rejected) {
-        // The observed owner and the refusal reason are two different facts: the
-        // first is what the board calls itself, the second is why we would not
-        // adopt it. Printing one in place of the other told the operator
-        // "identity unconfirmed" even when the identity was confirmed and simply
-        // did not match.
-        const board = sanitizeForTerminal(rejected.ownerBoardName);
-        const reason = rejected.ownerReason || 'identity unconfirmed';
-        const who = board ? `owned by "${board}" — ${reason}` : reason;
-        detail += `; also found live ${rejected.ats}/${rejected.slug} ${who}`;
-      }
-    } else {
-      detail = r.reason || '';
-    }
-    console.log(`  ${icon} ${r.name} — ${detail}`);
-  }
-}
-
-async function runAdd(name, { fetchJson }) {
-  const candidates = deriveSlugCandidates(name);
-  if (candidates.length === 0) {
-    // Distinguish "you gave me nothing" from "nothing sluggable survived".
-    // A CJK/Cyrillic/Greek name folds to '' because ATS slugs are ASCII, and
-    // reporting that as a missing argument told the user they had omitted an
-    // argument they did supply.
-    if (!String(name ?? '').trim()) {
-      console.error('verify-portals: --add needs a company name');
-    } else {
-      console.error(
-        `verify-portals: no ASCII slug can be derived from '${name}' — ` +
-        'ATS slugs are ASCII, so pass the latinized brand name (or add the board URL to portals.yml directly).',
-      );
-    }
-    process.exit(1);
-  }
-  console.log(
-    `Probing ${candidates.length} slug candidate(s) for '${name}' across Greenhouse/Ashby/Lever...\n`,
-  );
-  const hits = [];
-  for (const slug of candidates) {
-    for (const ats of Object.keys(ATS)) {
-      const r = await probeSlug(ats, slug, { fetchJson });
-      if (r.status !== 'missing') {
-        hits.push(r);
-        console.log(
-          `  ${ICON[r.status]} ${ats}: ${slug}` +
-            (r.status === 'empty'
-              ? ' (live but empty)'
-              : ` (${r.jobCount} jobs)`),
-        );
-      }
-    }
-  }
-  if (hits.length === 0) {
-    console.log(
-      '  ❌ No slug variant resolved on any ATS. Check the careers_url manually.',
-    );
-  } else {
-    const best = hits.find((h) => h.status === 'live') || hits[0];
-    console.log(
-      `\nSuggested: careers_url for ${best.ats} → slug '${best.slug}'`,
-    );
-  }
-}
-
-const KNOWN_FLAGS = ['--add', '--strict', '--file', '--help', '-h'];
-const VALUE_FLAGS = ['--add', '--file'];
-
-const USAGE = `Usage:
-  node engine/verify-portals.mjs                 # sweep tracked_companies + job_boards in portals.yml
-  node engine/verify-portals.mjs --add cursor    # probe slug variants for one name
-  node engine/verify-portals.mjs --strict        # exit non-zero if any slug is unresolved
-  node engine/verify-portals.mjs --file <path>   # use a specific portals file
-  node engine/verify-portals.mjs --help          # print this usage block and exit`;
-
-async function main() {
-  const args = process.argv.slice(2);
-  // Before any network work: an unrecognized flag exits 1, --help/-h prints
-  // USAGE and exits 0. Neither used to be checked at all — --help
-  // fell through untouched and triggered the exact same full portals.yml
-  // sweep as no flags, which on a large config can run for minutes with zero
-  // output and reads exactly like a hang.
-  // requireOperand: without it, `--file --strict` reads --strict as the file
-  // path (flagValue() returns args[idx+1] unconditionally, with no check that
-  // it is not itself another flag), and a bare `--file`/`--file=` reaches
-  // resolve('') — the current directory — which readFileSync() then rejects
-  // with a raw EISDIR instead of a usage error.
-  // Same shape already fixed the same way in process-quality.mjs, doctor.mjs,
-  // detect-reposts.mjs and others.
-  validateFlags(args, KNOWN_FLAGS, USAGE, { valueFlags: VALUE_FLAGS, requireOperand: true });
-
-  const unexpectedArgs = [];
-  for (let i = 0; i < args.length; i += 1) {
-    if (VALUE_FLAGS.includes(args[i])) { i += 1; continue; }
-    if (typeof args[i] === 'string' && !args[i].startsWith('-')) unexpectedArgs.push(args[i]);
-  }
-  if (unexpectedArgs.length > 0) {
-    console.error(`Error: unexpected argument(s): ${unexpectedArgs.join(', ')}. Valid flags: ${KNOWN_FLAGS.join(', ')}`);
-    process.exit(1);
-  }
-
-  const strict = hasFlag(args, '--strict');
-  const fetchJson = probeFetchJson;
-
-  if (hasFlag(args, '--add')) {
-    await runAdd(flagValue(args, '--add') || '', { fetchJson });
-    return;
-  }
-
-  // requireOperand above catches a bare `--file` (nothing follows),
-  // `--file --anotherflag` (the next token looks like a flag), and
-  // `--file=` (empty value in equals form). Keep this check as
-  // defense-in-depth so an empty or whitespace-only path never reaches resolve('').
-  const fileArg = flagValue(args, '--file');
-  if (hasFlag(args, '--file') && !fileArg?.trim()) {
-    console.error('Error: --file requires a value');
-    process.exit(1);
-  }
-
-  const filePath = resolve(
-    hasFlag(args, '--file') ? fileArg : DEFAULT_PORTALS_PATH,
-  );
-
-  // Load the scanner's provider plugins so non-ATS boards (Workday,
-  // SuccessFactors, …) get a real reachability probe instead
-  // of an un-actionable "skipped".
-  const providers = await loadProviders(PROVIDERS_DIR);
-  const httpCtx = makeHttpCtx();
-  const { found, results } = await verifyPortalsFile(filePath, { fetchJson, providers, httpCtx });
-  if (!found) {
-    // Graceful no-op: fresh setups (and CI, which ships no portals.yml) have
-    // nothing to verify. Not an error.
-    console.log(
-      `verify-portals: no portals file at ${filePath} — nothing to verify (run onboarding first).`,
-    );
-    return;
-  }
-
-  console.log(`verify-portals: ${filePath}\n`);
-  printResults(results);
-
-  const live = results.filter((r) => r.status === 'live').length;
-  const empty = results.filter((r) => r.status === 'empty').length;
-  const missing = results.filter((r) => r.status === 'missing');
-  const skipped = results.filter((r) => r.status === 'skipped').length;
-  const kindCounts = Object.fromEntries(
-    Object.keys(ERROR_KIND_LABEL).map((k) => [k, 0]),
-  );
-  for (const r of missing) {
-    const k = r.errorKind && ERROR_KIND_LABEL[r.errorKind] ? r.errorKind : 'unknown';
-    kindCounts[k]++;
-  }
-  const breakdown = Object.entries(kindCounts)
-    .filter(([, n]) => n > 0)
-    .map(([k, n]) => `${n} ${ERROR_KIND_LABEL[k]}`)
-    .join(', ');
-  console.log(
-    `\n${live} live, ${empty} live-but-empty, ${missing.length} unresolved${breakdown ? ` (${breakdown})` : ''}, ${skipped} no-provider (skipped)`,
-  );
-
-  if (strict && missing.length > 0) {
-    console.log('🔴 Unresolved slugs found (--strict).');
-    // process.exitCode, not process.exit(1): main() returns, and the process
-    // exits 1 once the event loop drains. On Windows, Node 24 aborts when
-    // process.exit() runs right after a request (nodejs/node#56645): it prints a
-    // libuv assertion and exits with a crash code instead of 1. Measured
-    // 2026-11-12 on Node 24.14.1: --strict on a Workday board that does not
-    // exist aborted 4 times out of 4. The exits that run before any request (a bad flag or
-    // --help, an empty --file, a name runAdd() cannot slug) keep process.exit().
-    process.exitCode = 1;
-  }
-}
-
-// Only run main() when invoked directly (`node engine/verify-portals.mjs`), not when
-// imported by tests. `|| ''` guards `node -e` invocations with no script arg.
-if (isMainModule(import.meta.url)) {
-  main().catch((err) => {
-    console.error(`verify-portals failed: ${err.message}`);
-    process.exitCode = 1; // not process.exit(1), for the reason given at the end of main()
-  });
 }

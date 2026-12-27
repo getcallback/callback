@@ -648,13 +648,6 @@ try {
   const writeJson = JSON.parse(writeOut);
   ok('--write accepted (valid JSON, exit 0)', typeof writeJson === 'object' && 'metadata' in writeJson);
   eq('--write with nothing fresh → portals.yml still unchanged', readFileSync(scratchPortals, 'utf-8'), scratchContent);
-
-  // --dry-run is accepted as a harmless alias for the default (no write).
-  const aliasOut = execFileSync('node', [scriptPath, '--dry-run'], {
-    encoding: 'utf-8', timeout: 15000, cwd: dirname(scriptPath),
-    env: { ...process.env, CALLBACK_PORTALS: scratchPortals },
-  });
-  ok('--dry-run still accepted (no-op alias)', JSON.parse(aliasOut).metadata.written === false);
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });
 }

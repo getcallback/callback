@@ -40,7 +40,7 @@ export function runCoreCli(script: string, args: string[], opts?: { signal?: Abo
         signal: opts?.signal,
         ...(opts?.maxBuffer === undefined ? {} : { maxBuffer: opts.maxBuffer }),
         env: { ...coreProfileEnv(callbackRoot()), ...boundedLockWait() },
-        // windowsHide: see api/doctor/route.ts — a stale inherited console
+        // windowsHide: a stale inherited console
         // kills every child with 0xC0000142 on Windows; never inherit one.
         windowsHide: true,
       },

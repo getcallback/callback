@@ -225,10 +225,8 @@ export function isEmploymentType(value) {
  */
 
 /**
- * Parse portals.yml's `employment_type_filter` block. The one reading of it,
- * shared by scan.mjs (which exits on an error before any network call) and
- * validate-portals.mjs (which reports it), so the two cannot disagree about
- * what is valid.
+ * Parse portals.yml's `employment_type_filter` block. scan.mjs
+ * exits on an error before any network call.
  *
  *   employment_type_filter:
  *     allow: [contract, part_time]   # required, non-empty, values from EMPLOYMENT_TYPES

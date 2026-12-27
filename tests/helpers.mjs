@@ -38,7 +38,7 @@ process.env.CALLBACK_TRACKER = '';
 // The same discipline for browser auto-detection (engine/lib/browser-launch.mjs). A
 // developer's data-root .env may switch it on so Callback runs on an OS the
 // bundled Chromium has dropped — correct for their own use, wrong for the
-// suite, where doctor's bundled-Chromium checks would then probe that system
+// suite, where a bundled-Chromium check would then probe that system
 // browser instead and the result would vary by machine. Blanked rather than
 // deleted because the resolver treats a PRESENT-but-empty shell variable as
 // "off" and does not fall through to .env. PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
@@ -442,12 +442,6 @@ export async function importSuiteContained(file, rel) {
     }
   } finally {
     currentSuite = outerSuite;
-    // A suite that sealed git (sealProcessGitEnv) hands the environment back,
-    // so the suites after it in this process do not inherit the seal.
-    if (unsealGitEnv) {
-      unsealGitEnv();
-      unsealGitEnv = null;
-    }
   }
 }
 
@@ -1798,76 +1792,6 @@ export function hermeticGitRunner(dir, { stdio } = {}) {
   const options = { cwd: dir, encoding: 'utf-8', env, ...(stdio ? { stdio } : {}) };
   return (...args) => execFileSync('git', args, options).trim();
 }
-
-/**
- * Seal THIS process's git environment, for a suite whose fixtures run git
- * through something that inherits process.env rather than through
- * `hermeticGitRunner`: a bare `execFileSync('git', ...)`, or a CLI spawned
- * with the parent's environment. Those inherit the environment, so a fixture built with them is only as isolated as the
- * contributor's shell. With `tag.gpgSign = true` in ~/.gitconfig a lightweight
- * `git tag` becomes a signed annotated tag with no message and git dies with
- * "no tag message?"; with `commit.gpgSign = true` every fixture commit is
- * signed with the contributor's own key, or fails where gpg cannot sign.
- *
- * Sealing the process rather than one runner is what reaches the git calls
- * the code under test makes for itself. Call it before the suite's first git
- * command; a later `process.env` override (an identity negative control, say)
- * still applies on top and restores back to the seal.
- *
- * A suite run directly, under `node --test`, or by `test-all.mjs --jobs N` has
- * a process of its own. The serial loop (`--jobs 1`, or a single matched file)
- * imports the suite into test-all's process instead, so the seal records every
- * variable it changes and `importSuiteContained` puts them back once the import
- * settles, thrown or not. The suites after it see the environment they would
- * have seen without it.
- *
- * The environment is `hermeticGitEnv`'s, so the runtime-layer pins come with
- * it, and the variables that helper and `hermeticGitRunner` drop are deleted
- * from process.env, not merely left uncopied. The repository-location names
- * are matched without regard to case: Windows environment names are
- * case-insensitive, so a `Git_Dir` would otherwise survive and still point git
- * at another repository. The config path names a file that is never created:
- * a missing global file is simply an empty one.
- */
-export function sealProcessGitEnv() {
-  // One directory per process: the serial loop imports several sealing suites
-  // into one, and an exit listener each would add up.
-  if (!sealDir) {
-    const dir = mkdtempSync(join(tmpdir(), 'co-sealed-git-'));
-    process.on('exit', () => _rmSync(dir, { recursive: true, force: true }));
-    sealDir = dir;
-  }
-  const sealed = hermeticGitEnv(join(sealDir, 'gitconfig'));
-  const repoLocation = new Set(REPO_LOCATION_ENV);
-  for (const name of Object.keys(sealed)) {
-    if (repoLocation.has(name.toUpperCase())) delete sealed[name];
-  }
-  const changed = new Map();
-  for (const name of Object.keys(process.env)) {
-    if (!Object.hasOwn(sealed, name)) {
-      changed.set(name, process.env[name]);
-      delete process.env[name];
-    }
-  }
-  for (const [name, value] of Object.entries(sealed)) {
-    if (process.env[name] !== value && !changed.has(name)) changed.set(name, process.env[name]);
-    process.env[name] = value;
-  }
-  // A second seal in the same suite must not record the first one's values as
-  // the originals.
-  if (!unsealGitEnv) {
-    unsealGitEnv = () => {
-      for (const [name, value] of changed) {
-        if (value === undefined) delete process.env[name];
-        else process.env[name] = value;
-      }
-    };
-  }
-}
-
-/** Set while a seal is in force; `importSuiteContained` calls and clears it. */
-let unsealGitEnv = null;
-let sealDir = null;
 
 /**
  * Can a directory write-deny actually stop THIS process from creating a file?

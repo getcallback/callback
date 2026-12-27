@@ -129,9 +129,8 @@ function tableResolver(table) {
   // browser it imported from playwright itself is a launch site; one handed its
   // chromium inherits its caller's. Only
   // these launch a browser that loads no third-party page: the PDF renderers
-  // open local files, and doctor (with its remote-page browser check) and
-  // Callback's setup only check that the browser starts.
-  const localOnly = new Set(['engine/doctor.mjs', 'engine/generate-pdf.mjs', 'engine/lib/remote-page-browser-check.mjs', 'setup.mjs', 'tests/test-all.mjs']);
+  // open local files, and Callback's setup only checks that the browser starts.
+  const localOnly = new Set(['engine/generate-pdf.mjs', 'setup.mjs', 'tests/test-all.mjs']);
   const launchCall = /\b(?:chromium|firefox|webkit)\.(?:launch|launchPersistentContext)\(/;
   const unlisted = [];
   for (const dir of ['', 'engine/', 'engine/lib/']) {

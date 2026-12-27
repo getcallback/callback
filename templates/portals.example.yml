@@ -3,8 +3,7 @@
 # The first meeting writes this file for you, as portals.yml in your folder: your
 # titles, your places and the best employers for you. Settings changes most of it.
 # To change the rest, edit portals.yml by hand. A line that starts with # does
-# nothing: take the # away to switch an example on. `node engine/validate-portals.mjs`
-# then says whether everything in it can be read.
+# nothing: take the # away to switch an example on.
 
 # -- Scan history recheck policy (optional) --
 # By default, URLs recorded in data/scan-history.tsv are deduped forever.

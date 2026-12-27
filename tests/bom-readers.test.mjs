@@ -13,11 +13,6 @@ import { parseOutcomeJournal } from '../engine/calibrate.mjs';
 import { computeRunStats } from '../engine/stats.mjs';
 import { scanHistoryDataLines } from '../engine/lib/scan-history-columns.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 const BOM = '\uFEFF';
 
@@ -58,16 +53,4 @@ test('yaml: a BOM before a leading comment does not hide the document', () => {
   assert.equal(loadYaml(BOM + '# only a comment\n'), null);
   // The BOM only ever leads the file: one inside a value is left alone.
   assert.equal(loadYaml(`a: "x${BOM}y"\n`).a, `x${BOM}y`);
-});
-
-test('validate-portals: the portals.yml template saved with a BOM validates', (t) => {
-  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-  const dataRoot = mkdtempSync(join(tmpdir(), 'co-bom-portals-'));
-  t.after(() => rmSync(dataRoot, { recursive: true, force: true, maxRetries: 10 }));
-  writeFileSync(join(dataRoot, 'portals.yml'), BOM + readFileSync(join(root, 'templates', 'portals.example.yml'), 'utf8'));
-  const r = spawnSync(process.execPath, [join(root, 'engine/validate-portals.mjs')], {
-    cwd: dataRoot, encoding: 'utf8', timeout: 60_000, windowsHide: true,
-    env: { ...process.env, CALLBACK_ROOT: dataRoot, CALLBACK_DATA_DIR: '', CALLBACK_PORTALS: join(dataRoot, 'portals.yml') },
-  });
-  assert.equal(r.status, 0, `validate-portals exited ${r.status}: ${r.stdout}${r.stderr}`);
 });

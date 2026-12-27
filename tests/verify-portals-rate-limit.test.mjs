@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyFetchError, printResults, verifyCompanies } from '../engine/verify-portals.mjs';
+import { classifyFetchError, verifyCompanies } from '../engine/verify-portals.mjs';
 import { computePortalRecommendations } from '../engine/stats.mjs';
 
 const rateLimit = () => Object.assign(new Error('HTTP 429'), { status: 429 });
@@ -26,18 +26,6 @@ test('a rate-limited board is not reported as a healthy empty board', async () =
   assert.equal(row.status, 'missing');
   assert.equal(row.errorKind, 'rate_limit');
   assert.equal(row.suggested, undefined);
-
-  const lines = [];
-  const log = console.log;
-  console.log = (...args) => lines.push(args.join(' '));
-  try {
-    printResults([row]);
-  } finally {
-    console.log = log;
-  }
-  const printed = lines.join('\n');
-  assert.match(printed, /rate limited/);
-  assert.doesNotMatch(printed, /live but empty/);
 });
 
 test('a real empty board stays empty', async () => {

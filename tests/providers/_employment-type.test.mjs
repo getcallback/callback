@@ -1,6 +1,6 @@
 // tests/providers/_employment-type.test.mjs — the shared employment-type
 // normalizer (engine/providers/_employment-type.mjs) and the employment_type_filter
-// config parser that scan.mjs and validate-portals.mjs both call.
+// config parser that scan.mjs calls.
 //
 // The raw strings below are the values each source actually sends, read from
 // its public feed or API on 2026-11-10: Himalayas `employmentType`, We Work

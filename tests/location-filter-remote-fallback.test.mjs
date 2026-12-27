@@ -2,11 +2,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildLocationFilter } from '../engine/scan.mjs';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
 
 for (const city of ['Shenzhen', 'Berlin']) {
   for (const flag of [undefined, true, false]) {
@@ -48,18 +43,4 @@ test('disabled rescue preserves missing-location and empty-allow behavior', () =
     assert.equal(buildLocationFilter({ strict, allow: [], remote_title_fallback: false })('New York', '', 'Engineer'), true);
     assert.equal(buildLocationFilter({ strict, block: ['Berlin'], remote_title_fallback: false })('Berlin', '', 'Engineer - Remote'), false);
   }
-});
-
-test('validator accepts omitted/boolean policy and rejects all non-boolean shapes by path', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'co-remote-validation-'));
-  try {
-    const file = join(dir, 'portals.yml');
-    for (const value of [undefined, true, false, 'false', 'true', 0, 1, null, [], {}]) {
-      writeFileSync(file, `title_filter:\n  positive: [Engineer]\nlocation_filter:\n  allow: [Shenzhen]\n${value === undefined ? '' : `  remote_title_fallback: ${JSON.stringify(value)}\n`}tracked_companies:\n  - name: Fixture\n    careers_url: https://job-boards.greenhouse.io/fixture\n`);
-      const result = spawnSync(process.execPath, [fileURLToPath(new URL('../engine/validate-portals.mjs', import.meta.url)), '--file', file], { encoding: 'utf8', timeout: 10000 });
-      const valid = value === undefined || typeof value === 'boolean';
-      assert.equal(result.status, valid ? 0 : 1, result.stdout + result.stderr);
-      if (!valid) assert.match(result.stdout, /location_filter.remote_title_fallback.*must be a boolean/);
-    }
-  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

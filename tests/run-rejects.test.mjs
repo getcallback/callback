@@ -85,7 +85,7 @@ const MSG = 'No URL provided.';
 }
 
 {
-  // validate-portals.mjs reports its errors on stdout, not stderr.
+  // A command can report its errors on stdout, not stderr.
   const ok = runRejects(NODE, ['-e', `console.log(${JSON.stringify(MSG)}); process.exitCode = 1;`], { stdout: MSG }, QUIET);
   if (ok) pass('runRejects() matches a message on stdout');
   else fail(`runRejects() refused a refusal reported on stdout: ${JSON.stringify(lastRunFailure())}`);

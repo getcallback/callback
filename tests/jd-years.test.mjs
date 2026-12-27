@@ -542,28 +542,3 @@ await ok('a hostile label cannot add a column or a checkbox', () => {
   assert.strictEqual(row.split('|').length, 4);
   assert.ok(row.endsWith('| yrs: 5+ / x - \\[ \\] https://evil/1'), row);
 });
-
-console.log('\njd-years — portals.yml validation');
-
-await ok('validate-portals rejects a malformed experience_filter and accepts the documented one', async () => {
-  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const { spawnSync } = await import('node:child_process');
-  const { ROOT, NODE } = await import('./helpers.mjs');
-  const dir = mkdtempSync(join(tmpdir(), 'jd-years-portals-'));
-  try {
-    const bad = join(dir, 'bad.yml');
-    const good = join(dir, 'good.yml');
-    writeFileSync(bad, 'tracked_companies: []\nexperience_filter:\n  enabled: "yes"\n  stretch_years: -1\n  action: skip\n');
-    writeFileSync(good, 'tracked_companies: []\nexperience_filter:\n  enabled: true\n  stretch_years: 1\n  action: drop\n');
-    const run = f => spawnSync(NODE, [join(ROOT, 'engine/validate-portals.mjs'), '--file', f], { encoding: 'utf8' }).stdout;
-    const badOut = run(bad);
-    assert.match(badOut, /experience_filter\.enabled/);
-    assert.match(badOut, /experience_filter\.stretch_years/);
-    assert.match(badOut, /experience_filter\.action/);
-    assert.match(run(good), /0 errors/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});

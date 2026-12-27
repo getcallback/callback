@@ -25,7 +25,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseHnComment, replaceAnchorsWithHref } from '../../engine/providers/hackernews.mjs';
-import { visibleText, replaceScriptStyleBlocks } from '../../engine/providers/_html-to-text.mjs';
+import { replaceScriptStyleBlocks } from '../../engine/providers/_html-to-text.mjs';
 import { parseWorkableWidget } from '../../engine/providers/workable.mjs';
 import { parsePersonioHtml } from '../../engine/providers/personio.mjs';
 
@@ -83,10 +83,8 @@ function assertFast(label, fn) {
   assert.ok(best < 1500, `${label} took ${Math.round(best)} ms`);
 }
 
-test('a Hacker News comment or a fragment of unclosed "<" or "<!--" is stripped in linear time', () => {
+test('a Hacker News comment of unclosed "<" is stripped in linear time', () => {
   assertFast('parseHnComment on 100,000 unclosed "<"', () => parseHnComment('<'.repeat(100_000)));
-  assertFast('visibleText on 100,000 unclosed "<"', () => visibleText('<'.repeat(100_000)));
-  assertFast('visibleText on 100,000 unclosed "<!--"', () => visibleText('<!--'.repeat(100_000)));
 });
 
 const N = 50_000;
@@ -157,8 +155,5 @@ test('well-formed markup strips as before', () => {
     parseHnComment('<p>Acme | Platform Engineer | Remote | <a href="https://acme.example/jobs/1">apply</a></p><p>We build <b>reliable</b> software &amp; tools.</p>'),
     { title: 'Acme | Platform Engineer | Remote |', url: 'https://acme.example/jobs/1', company: 'Acme', location: 'Remote' },
   );
-  assert.equal(visibleText('<span class="t">Senior <b>Data</b> Engineer</span><!-- x -->'), 'Senior Data Engineer');
-  // A `<` in an attribute value is inside the tag, as it was for <[^>]+>.
-  assert.equal(visibleText('<a title="x<y">text</a>'), 'text');
   assert.deepEqual(parsePersonioHtml(personioPage('Data <b<i>x> Engineer'), 'Acme', 'acme.jobs.personio.de').map((j) => j.title), ['Data x> Engineer']);
 });

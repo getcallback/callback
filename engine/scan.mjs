@@ -296,8 +296,8 @@ export function normalizeFilterOn(value) {
 }
 
 // Key for the per-(target, field) presence counters. Keyed by the target's
-// index in `targets`, not its name: two enabled targets may share a name
-// (validate-portals only warns), and their counters must stay apart.
+// index in `targets`, not its name: two enabled targets may share a name,
+// and their counters must stay apart.
 export function declaredFieldKey(targetId, field) {
   return JSON.stringify([targetId, field]);
 }
@@ -1247,8 +1247,8 @@ export function buildContentFilter(contentFilter) {
   if (rescue !== undefined && typeof rescue !== 'boolean') {
     throw new Error('content_filter.rescue_title_misses must be true or false');
   }
-  // Counted as traits, as validate-portals.mjs counts them, so a list holding
-  // only a bare `word:` or `stem:` is refused here too, not silently kept.
+  // Counted as traits, so a list holding only a bare `word:` or `stem:` is
+  // refused, not silently kept.
   if (rescue === true && compileContentTraits(contentFilter.positive).length === 0) {
     throw new Error('content_filter.rescue_title_misses needs a non-empty content_filter.positive list');
   }
@@ -5176,8 +5176,7 @@ async function main() {
       if (entry.enabled === false) continue;
       // Only a real boolean false turns an entry off. The string "false" and
       // YAML's old `no` stay in the run, and the count alone does not say which
-      // company. validate-portals already rejects this shape; say it here too,
-      // with the name, because scan does not run that validator.
+      // company, so say it here with the name.
       if (entry.enabled !== undefined && typeof entry.enabled !== 'boolean') {
         enabledWarnings.push(
           `${entry.name}: enabled is ${JSON.stringify(entry.enabled)}, not a boolean. Only boolean false turns a company off, so this one stays in the run and is scanned if a provider matches it.`,
@@ -5217,10 +5216,7 @@ async function main() {
   }
 
   // Startup checks for field_filters / filter_on, before any network
-  // call. scan.mjs does not run validatePortalsConfig, so every rule that
-  // decides whether a declared whitelist actually filters is enforced here as
-  // well; tests/scan-field-filters-parity.test.mjs holds the two rule sets
-  // together. Each shape rejected below would otherwise leave the whitelist
+  // call. Each shape rejected below would otherwise leave the whitelist
   // narrower than written, or compile to "no positive constraint" and pass
   // every posting while the config looks in force.
   const exitOnConfigError = (message) => {
@@ -6257,11 +6253,11 @@ async function main() {
   if (persistentlyDead.length > 0) {
     console.log(`\n🚨 FIX NEEDED: ${persistentlyDead.length} target(s) have been unreachable for ${STREAK_THRESHOLD}+ runs:`);
     console.log(`   ${persistentlyDead.join(', ')}`);
-    console.log(`   Run: node engine/verify-portals.mjs to check if the ATS migrated, or update their board slugs.`);
+    console.log(`   Open their careers pages and put the new board address in portals.yml.`);
   }
   if (newlyDeadSlug.length > 0) {
     const names = newlyDeadSlug.map(x => x.company).join(', ');
-    console.log(`\n⚠️  ${newlyDeadSlug.length} target(s) unreachable (slug?): ${names} — run: node engine/verify-portals.mjs`);
+    console.log(`\n⚠️  ${newlyDeadSlug.length} target(s) unreachable (slug?): ${names} — check their addresses in portals.yml`);
   }
   if (emptyTargets.length > 0) {
     console.log(`🟡 ${emptyTargets.length} target(s) live but empty: ${emptyTargets.join(', ')}`);

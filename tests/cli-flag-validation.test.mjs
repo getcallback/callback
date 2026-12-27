@@ -5,7 +5,7 @@
 // ignored, the value flag it was meant to be falls back to its default, and
 // the script reports a result for inputs nobody asked for at exit 0. Already
 // fixed in scan-ats-full.mjs, reply-watch.mjs,
-// scan.mjs, doctor.mjs and application-artifacts.mjs.
+// scan.mjs and application-artifacts.mjs.
 //
 // HERMETIC: paths use tmpdir fixtures; nothing reads or writes the real data.
 import { test } from 'node:test';
@@ -40,10 +40,6 @@ function runScript(script, ...args) {
 
 // Each script paired with a realistic typo of one of ITS OWN flags
 const SCRIPTS = [
-  ['engine/validate-portals.mjs', '--fiel'],
-  ['engine/validate-portals.mjs', '--self-tst'],
-  ['engine/verify-portals.mjs', '--stict'],
-  ['engine/verify-portals.mjs', '--flie'],
   ['engine/salary-gap.mjs', '--sumary'],
   ['engine/salary-gap.mjs', '--relocaton'],
 ];
@@ -103,17 +99,10 @@ test('analyze-patterns rejects a trailing --min-vendor-n without an operand', ()
 // A different defect than an unrecognized flag: the flag is spelled right,
 // but nothing (or another flag) follows it, so flagValue()/indexOf() reads
 // the wrong thing as the value and the script proceeds on it silently at
-// exit 0 — doctor.mjs diagnosing a directory literally named "--json" is the
-// sharpest case. validateFlags's `requireOperand` option closes this for
+// exit 0. validateFlags's `requireOperand` option closes this for
 // callers that opt in; each case below fails inside validateFlags itself,
 // before any data/ access, so — like the --today/--summary case above — no
 // fixture is needed.
-
-test('doctor: --target --json does not diagnose a directory named "--json"', () => {
-  const r = runScript('engine/doctor.mjs', '--target', '--json');
-  assert.equal(r.status, 1, describeSpawn(r, `want exit 1, got ${r.status}`));
-  assert.match(r.all, /--target requires a value/);
-});
 
 test('detect-reposts: --window --summary does not silently fall back to the default window', () => {
   const r = runScript('engine/detect-reposts.mjs', '--window', '--summary');
@@ -207,71 +196,6 @@ test('merge-tracker.mjs --help exits 0 and prints usage', () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
-
-// validate-portals.mjs read --file with nothing else before
-// There was no --help, and a mistyped flag was dropped, so
-// `--fiel templates/portals.example.yml` validated the user's own portals.yml
-// instead and exited 0 with its counts. The path on the first output line was
-// the only hint that the named file was never read — the exact failure class
-// engine/lib/cli-flags.mjs exists to end.
-test('validate-portals.mjs --help exits 0 and prints usage without validating', () => {
-  const r = runScript('engine/validate-portals.mjs', '--help');
-  assert.equal(r.status, 0, describeSpawn(r, `validate-portals.mjs --help exited ${r.status}, want 0`));
-  assert.match(r.all, /Usage:/i, 'validate-portals.mjs --help printed no usage block');
-  assert.doesNotMatch(r.all, /errors, \d+ warnings/, '--help still ran the validation');
-});
-
-test('validate-portals.mjs -h exits 0 and prints usage', () => {
-  const r = runScript('engine/validate-portals.mjs', '-h');
-  assert.equal(r.status, 0, describeSpawn(r, `validate-portals.mjs -h exited ${r.status}, want 0`));
-  assert.match(r.all, /Usage:/i, 'validate-portals.mjs -h printed no usage block');
-});
-
-test('validate-portals.mjs --help --bogus still errors', () => {
-  const r = runScript('engine/validate-portals.mjs', '--help', '--bogus');
-  assert.equal(r.status, 1, describeSpawn(r, `validate-portals.mjs --help --bogus exited ${r.status}, want 1`));
-  assert.match(r.all, /unrecognized flag/i);
-});
-
-// requireOperand: without it, `--file --help` reads --help as the
-// file path (flagValue() returns args[idx+1] unconditionally), and a bare
-// trailing --file reaches resolve('') — the current directory — which the
-// reader then rejects with a raw filesystem error instead of a usage error.
-// Same shape, same fix as verify-portals.mjs.
-for (const [form, args] of [
-  ['a trailing --file', ['--file']],
-  ['--file --help', ['--file', '--help']],
-]) {
-  test(`validate-portals.mjs rejects ${form} instead of validating`, () => {
-    const r = runScript('engine/validate-portals.mjs', ...args);
-    assert.equal(r.status, 1, describeSpawn(r, `validate-portals.mjs ${args.join(' ')} exited ${r.status}, want 1`));
-    assert.match(r.all, /--file requires a value/);
-    assert.doesNotMatch(r.all, /errors, \d+ warnings/, 'a missing operand still ran the validation');
-  });
-}
-
-// An explicit but empty `--file=` is rejected as a missing operand by requireOperand.
-test('validate-portals.mjs rejects an empty --file= as a missing operand', () => {
-  const r = runScript('engine/validate-portals.mjs', '--file=');
-  assert.equal(r.status, 1, describeSpawn(r, `validate-portals.mjs --file= exited ${r.status}, want 1`));
-  assert.match(r.all, /--file requires a value/, 'the empty --file= must report a missing operand');
-  assert.doesNotMatch(r.all, /unrecognized flag/i, '--file= must not read as an unrecognized flag');
-});
-
-// The two working paths test-all.mjs already depends on, pinned here so the
-// flag validation cannot regress them: --file must still accept its value in
-// both spellings and exit 0 on the shipped example.
-for (const [form, args] of [
-  ['--file <path>', ['--file', 'templates/portals.example.yml']],
-  ['--file=<path>', ['--file=templates/portals.example.yml']],
-]) {
-  test(`validate-portals.mjs still validates the example file with ${form}`, () => {
-    const r = runScript('engine/validate-portals.mjs', ...args);
-    assert.equal(r.status, 0, describeSpawn(r, `validate-portals.mjs ${args.join(' ')} exited ${r.status}, want 0`));
-    assert.match(r.all, /portals\.example\.yml/, 'the named file was not the one read');
-    assert.doesNotMatch(r.all, /unrecognized flag|requires a value/i);
-  });
-}
 
 test('salary-gap.mjs --help --bogus still errors', () => {
   const r = runScript('engine/salary-gap.mjs', '--help', '--bogus');

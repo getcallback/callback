@@ -11,7 +11,6 @@ The app and the agent start these by name, and you can run them yourself. `node 
 |---|---|
 | `node setup.mjs --update` | Gets the newest version, installs what it needs and starts it again. `docs/DATA_CONTRACT.md` says what it leaves alone |
 | `node agent/demo.mjs <folder>` | Fills a new folder with a made-up person and their search |
-| `node engine/doctor.mjs` | Checks that everything Callback needs is there. See [below](#doctor) |
 | `node engine/validate-profile.mjs` | Checks `config/profile.yml` for values no script can read |
 | `node engine/backup.mjs --dest <folder>` | Copies your files to a folder, or to a cloud drive with `--provider`. Other people's contact details only with `--include-contacts` |
 | `node web/scripts/web-service.mjs status` | The service that starts the app when you log in: also `install`, `restart` and `uninstall` |
@@ -26,12 +25,9 @@ The app and the agent start these by name, and you can run them yourself. `node 
 | `node engine/linkedin-watch.mjs` | Adds the jobs in LinkedIn alert emails that you saved as `.eml`, `.txt` or `.mbox` in `data/linkedin-alerts/`. The morning search does it too. It never opens LinkedIn |
 | `node engine/discover-ats.mjs "<Company>"` | Finds the job board of a company. `--write` adds it to `portals.yml` |
 | `node engine/discover-new-companies.mjs` | Lists companies the scans have seen and `portals.yml` does not have |
-| `node engine/validate-portals.mjs` | Checks `portals.yml` without the internet |
-| `node engine/verify-portals.mjs` | Asks every board in it whether it answers |
-| `node engine/coverage-check.mjs <url> --company "<Company>" --title "<Title>"` | Says why the scans missed a job you found yourself |
 | `node engine/detect-reposts.mjs` | Lists jobs that were posted again and again |
 
-[KEEPING_PORTALS_LIVE.md](KEEPING_PORTALS_LIVE.md) shows how the `portals.yml` ones work together, and [SUPPORTED_JOB_BOARDS.md](SUPPORTED_JOB_BOARDS.md) lists the boards that can be read.
+[KEEPING_PORTALS_LIVE.md](KEEPING_PORTALS_LIVE.md) shows how to check `portals.yml` after you change it, and [SUPPORTED_JOB_BOARDS.md](SUPPORTED_JOB_BOARDS.md) lists the boards that can be read.
 
 ## Reading and keeping a post
 
@@ -95,10 +91,6 @@ The app and the agent start these by name, and you can run them yourself. `node 
 | `node engine/salary-gap.mjs --summary` | What you wanted, what was offered and what you got |
 | `node engine/all-in-comp.mjs` | An offer in the United States with its bonus, benefits and time off |
 | `node engine/learn.mjs check <candidates.json>` | Checks a rule before it is offered to you |
-
-## doctor
-
-It asks for Node.js, the packages, the browser that draws the PDFs, the fonts, and four files of yours: `cv.md`, `config/profile.yml`, `modes/_profile.md` and `portals.yml`. It makes `data/`, `output/` and `reports/` when they are missing. `1` when something has to be fixed; it says how.
 
 ## check-jd-archive
 

@@ -68,8 +68,6 @@ export const REGIONAL_BOARD_URL_BUILDERS = Object.freeze({
   }),
 });
 
-export const REGIONS = Object.freeze(['us', 'eu']);
-
 /**
  * Vendors whose boards live on one default host (the builder above) or on one
  * of a few other hosts. The region names the other host; it is part of the
@@ -94,18 +92,6 @@ export const OPTIONAL_REGION_BOARD_URL_BUILDERS = Object.freeze({
     sa: (s) => `https://${lower(s)}.zohorecruit.sa/jobs/Careers`,
   }),
 });
-
-/**
- * The regions a row of `ats` may name: required ones for greenhouse and lever,
- * optional ones for the vendors above, none elsewhere.
- * @param {string} ats
- * @returns {readonly string[]}
- */
-export function regionsOf(ats) {
-  if (Object.hasOwn(REGIONAL_BOARD_URL_BUILDERS, ats)) return REGIONS;
-  if (Object.hasOwn(OPTIONAL_REGION_BOARD_URL_BUILDERS, ats)) return Object.keys(OPTIONAL_REGION_BOARD_URL_BUILDERS[ats]);
-  return [];
-}
 
 /** Vendors whose board id is the company's subdomain on the vendor's host. */
 export const SUBDOMAIN_ATS = Object.freeze([
@@ -165,7 +151,6 @@ export function isSubdomainBoard(ats, board) {
 // The same board can be served from two host forms, so the form is recorded too:
 //   jobs: https://<tenant>.<wdN>.myworkdayjobs.com/<site>
 //   site: https://<wdN>.myworkdaysite.com/recruiting/<tenant>/<site>
-export const WORKDAY_HOSTS = Object.freeze(['jobs', 'site']);
 export const WORKDAY_SEGMENT_RE = /^[A-Za-z0-9_-]+$/;
 export const WORKDAY_INSTANCE_RE = /^wd[0-9]{1,3}$/;
 

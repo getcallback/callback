@@ -73,16 +73,6 @@ export function unifyRangeDashes(raw) {
 const ISO_4217_CODES = new Set(Intl.supportedValuesOf('currency'));
 
 /**
- * Whether a token is an ISO-4217 currency code, in any case ("USD", "eur").
- *
- * @param {unknown} token
- * @returns {boolean}
- */
-export function isCurrencyCode(token) {
-  return ISO_4217_CODES.has(String(token ?? '').toUpperCase());
-}
-
-/**
  * Canonical ISO-4217 currency code for a token (mapping RMB to CNY), or null.
  *
  * @param {unknown} token

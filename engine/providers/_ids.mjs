@@ -37,5 +37,3 @@ export function identityId(raw) {
   if (/[\u0000-\u001f\u007f-\u009f]/.test(raw)) return null;
   return raw;
 }
-
-export default coerceId;

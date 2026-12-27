@@ -169,8 +169,7 @@ export function compileContentKeyword(kw) {
 }
 
 // content_filter trait matching: see the "Trait matching" header in
-// scan.mjs for the semantics. Kept here so validate-portals.mjs can count
-// distinct traits without importing scan.mjs, which imports it.
+// scan.mjs for the semantics.
 //
 // JD text spells hyphenated words with typographic hyphens and soft hyphens,
 // which foldTitle leaves in place. The en dash (U+2013) is left alone: in JD
@@ -366,8 +365,8 @@ function compileDomainTerm(term) {
  *
  * Such a term is nonblank, so normalization keeps it, but it compiles to a
  * matcher that never fires: the gate stays ON and drops every complete board.
- * validate-portals.mjs reports these and scan-ats-full.mjs refuses to start on
- * them, so the definition lives here, beside the prefixes it is about.
+ * scan-ats-full.mjs refuses to start on
+ * them, and the definition lives here, beside the prefixes it is about.
  *
  * @param {unknown} domainKeywords - the raw `domain_filter` value from portals.yml.
  * @returns {number[]}

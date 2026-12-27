@@ -3,8 +3,7 @@
 // --company "Nope Labs" then printed a normal success summary and exited 0.
 // --company "Acme Labs, Inc." missed a row named "Acme Labs", because the
 // filter was a substring check and a legal suffix is not a substring.
-// enabled: "false" (a string) stayed in the run, which validate-portals
-// already warns about, but the scan itself never named the company.
+// enabled: "false" (a string) stayed in the run, and the scan never named the company.
 //
 // Offline. One local parser over an in-repo fixture, plus careers URLs on
 // boards.example.com that no provider claims. No network.

@@ -18,12 +18,6 @@ console.log('\nrequired tools — browser suites are selected by --needs browser
 
 const TESTS_DIR = join(ROOT, 'tests');
 
-// Suites that launch Chromium on purpose where none can start: the launch is
-// the thing under test, so there is nothing to require.
-const EXEMPT = new Map([
-  ['doctor-chromium-launch-error.test.mjs', 'launches against an empty PLAYWRIGHT_BROWSERS_PATH to read the error doctor reports'],
-]);
-
 const LAUNCHES_CHROMIUM = /\bchromium\.(?:launch|executablePath)\s*\(/;
 
 const rel = (f) => f.slice(TESTS_DIR.length + 1).replace(/\\/g, '/');
@@ -33,15 +27,11 @@ let selected = 0;
 for (const f of suites) {
   const name = rel(f);
   const src = stripJsComments(readFileSync(f, 'utf-8'));
-  if (!LAUNCHES_CHROMIUM.test(src) || EXEMPT.has(name)) continue;
+  if (!LAUNCHES_CHROMIUM.test(src)) continue;
   if (declaresTool(src, 'browser')) {
     selected++;
     pass(`${name} launches Chromium and declares the browser`);
   } else fail(`${name} launches Chromium but never calls toolRequired('browser') or toolUnavailable('browser', …), so the tool-suites job's --needs browser run skips it and its check runs on no CI job — see tests/required-tools.mjs`);
-}
-for (const [name] of EXEMPT) {
-  if (suites.some((f) => rel(f) === name)) continue;
-  fail(`EXEMPT lists ${name}, which no longer exists — drop the entry`);
 }
 if (selected >= 8) pass(`--needs browser selects ${selected} Chromium suites`);
 else fail(`--needs browser selects only ${selected} Chromium suites; the 8 from an earlier change should all declare the browser`);

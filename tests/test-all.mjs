@@ -696,7 +696,7 @@ if (WANTS_HELP) {
 
 // Below the project's Node floor (engine/lib/node-floor.mjs) undici cannot
 // load, so every suite that needs it fails, each with the cause buried in its own output, and only after a full
-// run. Say so once, up front, the way doctor.mjs does, and run nothing. Called
+// run. Say so once, up front, and run nothing. Called
 // where each kind of run starts, after its own flag checks, so a usage error
 // is still reported as one on any Node.
 function requireNodeFloor() {
@@ -994,14 +994,6 @@ const scripts = [
   // data. Harmless in this repo (no tracker shipped), risky for end users who run
   // tests inside their active Callback workspace.
   { name: 'engine/merge-tracker.mjs --dry-run', expectExit: 0 },
-  { name: 'engine/validate-portals.mjs --file templates/portals.example.yml', expectExit: 0 },
-  // Missing-file run: must exit 0 gracefully and hit no network. Do not use the
-  // default portals.yml because end-user workspaces often have a real user-layer
-  // portals file that would trigger a live remote sweep during tests.
-  { name: 'engine/verify-portals.mjs --file .tmp-test-missing-portals.yml', expectExit: 0 },
-  // --help must exit fast on its own, never fall through to the
-  // full network sweep (which is what "no output for minutes" looks like).
-  { name: 'engine/verify-portals.mjs --help', expectExit: 0 },
   { name: 'engine/archive-posting.mjs --help', expectExit: 0 },
 ];
 
@@ -2904,155 +2896,6 @@ try {
   fail(`scan-ats-full blacklist test crashed: ${e.message}`);
 }
 
-// ── 10. PORTALS CONFIG VALIDATOR ────────────────────────────────
-
-console.log('\n10. Portals config validator');
-
-try {
-  const tmp = mkdtempSync(join(tmpdir(), 'callback-portals-validator-'));
-  const validPath = join(tmp, 'valid.yml');
-  const invalidProviderPath = join(tmp, 'invalid-provider.yml');
-  const emptyKeywordPath = join(tmp, 'empty-keyword.yml');
-  const duplicateCompanyPath = join(tmp, 'duplicate-company.yml');
-  const badContentFilterPath = join(tmp, 'bad-content-filter.yml');
-  const deadByTitleKeywordPath = join(tmp, 'dead-by-title-keyword.yml');
-  const badVisaFilterPath = join(tmp, 'bad-visa-filter.yml');
-
-  writeFileSync(validPath, `
-title_filter:
-  positive: ["AI"]
-  negative: ["Intern"]
-tracked_companies:
-  - name: "Acme"
-    careers_url: "https://jobs.lever.co/acme"
-`, 'utf-8');
-
-  writeFileSync(invalidProviderPath, `
-title_filter:
-  positive: ["AI"]
-tracked_companies:
-  - name: "Acme"
-    provider: "missing-provider"
-    careers_url: "https://jobs.lever.co/acme"
-`, 'utf-8');
-
-  writeFileSync(emptyKeywordPath, `
-title_filter:
-  positive: ["AI", "   "]
-location_filter:
-  allow: ["Remote", "   "]
-tracked_companies:
-  - name: "Acme"
-    careers_url: "https://jobs.lever.co/acme"
-`, 'utf-8');
-
-  writeFileSync(duplicateCompanyPath, `
-title_filter:
-  positive: ["AI"]
-tracked_companies:
-  - name: "Acme"
-    careers_url: "https://jobs.lever.co/acme"
-  - name: " acme "
-    careers_url: "https://jobs.lever.co/acme2"
-`, 'utf-8');
-
-  // content_filter with an empty-string keyword must be rejected, same as
-  // title/location filters (an empty keyword would match every description).
-  writeFileSync(badContentFilterPath, `
-title_filter:
-  positive: ["AI"]
-content_filter:
-  positive: ["rust", "   "]
-tracked_companies:
-  - name: "Acme"
-    careers_url: "https://jobs.lever.co/acme"
-`, 'utf-8');
-
-  // by_title_keyword.<kw> that does not match any title_filter.positive entry
-  // (typo, or a keyword later removed from title_filter) is dead config — it
-  // will never fire. Should warn, not error (review follow-up).
-  writeFileSync(deadByTitleKeywordPath, `
-title_filter:
-  positive: ["AI Engineer"]
-content_filter:
-  by_title_keyword:
-    "AI Enginer":
-      positive: ["gpt"]
-tracked_companies:
-  - name: "Acme"
-    careers_url: "https://jobs.lever.co/acme"
-`, 'utf-8');
-
-  // visa_filter with an empty-string keyword or a non-boolean require_mention
-  // must be rejected (an empty keyword would match every description).
-  writeFileSync(badVisaFilterPath, `
-title_filter:
-  positive: ["AI"]
-visa_filter:
-  require_mention: "yes"
-  positive: ["h-1b", "   "]
-tracked_companies:
-  - name: "Acme"
-    careers_url: "https://jobs.lever.co/acme"
-`, 'utf-8');
-
-  const validResult = run(NODE, ['engine/validate-portals.mjs', '--file', validPath]);
-  if (validResult !== null && validResult.includes('0 errors')) {
-    pass('validate-portals accepts a minimal valid portals file');
-  } else {
-    fail('validate-portals should accept a minimal valid portals file');
-  }
-
-  const exampleResult = run(NODE, ['engine/validate-portals.mjs', '--file', 'templates/portals.example.yml']);
-  if (exampleResult !== null && exampleResult.includes('0 errors')) {
-    pass('validate-portals accepts templates/portals.example.yml');
-  } else {
-    fail('validate-portals should accept templates/portals.example.yml');
-  }
-
-  if (runRejects(NODE, ['engine/validate-portals.mjs', '--file', invalidProviderPath], { stdout: 'tracked_companies[0].provider: unknown provider "missing-provider"' })) {
-    pass('validate-portals rejects unknown explicit providers');
-  } else {
-    fail(`validate-portals should reject unknown explicit providers${formatRunFailure()}`);
-  }
-
-  if (runRejects(NODE, ['engine/validate-portals.mjs', '--file', emptyKeywordPath], { stdout: /title_filter\.positive\[1\]: keyword must not be empty\n.*location_filter\.allow\[1\]: keyword must not be empty/ })) {
-    pass('validate-portals rejects empty title/location keywords');
-  } else {
-    fail(`validate-portals should reject empty title/location keywords${formatRunFailure()}`);
-  }
-
-  const duplicateCompanyResult = run(NODE, ['engine/validate-portals.mjs', '--file', duplicateCompanyPath]);
-  if (duplicateCompanyResult !== null && duplicateCompanyResult.includes('1 warning')) {
-    pass('validate-portals warns on duplicate enabled company names');
-  } else {
-    fail('validate-portals should warn on duplicate enabled company names');
-  }
-
-  if (runRejects(NODE, ['engine/validate-portals.mjs', '--file', badContentFilterPath], { stdout: 'content_filter.positive[1]: keyword must not be empty' })) {
-    pass('validate-portals rejects empty content_filter keywords');
-  } else {
-    fail(`validate-portals should reject empty content_filter keywords${formatRunFailure()}`);
-  }
-
-  const deadByTitleKeywordResult = run(NODE, ['engine/validate-portals.mjs', '--file', deadByTitleKeywordPath]);
-  if (deadByTitleKeywordResult !== null && deadByTitleKeywordResult.includes('1 warning')) {
-    pass('validate-portals warns on a by_title_keyword entry with no matching title_filter.positive keyword');
-  } else {
-    fail('validate-portals should warn (not error) on a dead by_title_keyword entry');
-  }
-
-  if (runRejects(NODE, ['engine/validate-portals.mjs', '--file', badVisaFilterPath], { stdout: /visa_filter\.require_mention: must be a boolean when set\n.*visa_filter\.positive\[1\]: keyword must not be empty/ })) {
-    pass('validate-portals rejects invalid visa_filter (empty keyword / non-boolean require_mention)');
-  } else {
-    fail(`validate-portals should reject invalid visa_filter${formatRunFailure()}`);
-  }
-
-  rmSync(tmp, { recursive: true, force: true });
-} catch (e) {
-  fail(`portals validator tests crashed: ${e.message}`);
-}
-
 // ── 10b. PORTAL SLUG VALIDATOR (verify-portals.mjs) ─────────────
 
 console.log('\n10b. Portal slug validator');
@@ -3063,7 +2906,7 @@ try {
 
   const slugs = deriveSlugCandidates('Acme Corp!');
   const baseSlugs = ['acmecorp', 'acme-corp', 'acme_corp', 'acme'];
-  if (baseSlugs.every((s) => slugs.includes(s)) && slugs.includes('acmeai') && slugs.includes('acme.tech')) {
+  if (baseSlugs.every((s) => slugs.includes(s)) && slugs.includes('acmecorpai') && slugs.includes('acmecorp.tech')) {
     pass('verify-portals derives slug candidates from a company name');
   } else {
     fail(`verify-portals slug candidates wrong: ${JSON.stringify(slugs)}`);
@@ -3078,8 +2921,7 @@ try {
   // ── ASCII fold ──
   // The bug: `[a-z0-9\s]` turned an accented letter into a SEPARATOR, so
   // "Telefónica" became the two words "telef nica" and never produced
-  // "telefonica" — the slug the board actually uses. --add then reported a live
-  // board as missing. "Société Générale" shattered into four fragments, so even
+  // "telefonica" — the slug the board actually uses. "Société Générale" shattered into four fragments, so even
   // the first-word heuristic yielded "soci" instead of "societe".
   const accented = [
     ['Telefónica', 'telefonica'],
@@ -3089,7 +2931,7 @@ try {
     ['Æon', 'aeon'],        // æ expands to two letters
     // Letters NFD does not decompose: the stroke/bar is part of the glyph, so
     // stripping combining marks leaves them and [a-z0-9] deletes them. No substring luck here — "Işık" derived
-    // "isk" and never "isik", so --add probed a slug no board uses.
+    // "isk" and never "isik", so a slug no board uses was probed.
     ['Işık', 'isik'],       // Turkish dotless ı
     ['Ħamrun', 'hamrun'],   // Maltese ħ
     ['Ŧorne', 'torne'],     // ŧ
@@ -3111,35 +2953,28 @@ try {
   }
 
   // A name with no Latin content folds to '' — a real answer (ATS slugs are
-  // ASCII), which runAdd now reports as such instead of "needs a company name".
+  // ASCII).
   if (deriveSlugCandidates('楽天').length === 0 && deriveSlugCandidates('Сбербанк').length === 0) {
     pass('verify-portals derives no slug from a name with no Latin content');
   } else {
     fail('verify-portals derived an ASCII slug from a non-Latin name');
   }
 
-  // ── First-word suffixes are probe-only, never repair candidates ──
+  // ── No suffix on the first word alone ──
   // Crossing the bare first word with an invented suffix does not build a
   // variant of the company's name, it builds a DIFFERENT company's name:
-  // "Nimbus Data" yields `nimbusai`, `nimbustech`, `nimbuslabs`. That is fine
-  // for `--add`, where a human reads the slug next to the name and picks one.
-  // It is not fine for discoverAlternates, whose `suggested` fix-slugs --fix
-  // writes into portals.yml unreviewed. The bare first word stays on BOTH sets
-  // on purpose: it adds no token the company lacks, and boards really are often
-  // just the brand (the "Diabolocom" row below relies on it).
-  const probeSet = deriveSlugCandidates('Nimbus Data');
-  const repairSet = deriveSlugCandidates('Nimbus Data', { firstWordSuffixes: false });
+  // "Nimbus Data" yields `nimbusai`, `nimbustech`, `nimbuslabs`, and what
+  // discoverAlternates suggests is written into portals.yml unreviewed. The
+  // bare first word stays on purpose: it adds no token the company lacks, and
+  // boards really are often just the brand (the "Diabolocom" row below relies
+  // on it).
+  const repairSet = deriveSlugCandidates('Nimbus Data');
   const coined = ['nimbusai', 'nimbustech', 'nimbusio', 'nimbushq', 'nimbuslabs', 'nimbus.tech', 'nimbus.io'];
   const ownName = ['nimbusdata', 'nimbus-data', 'nimbus_data', 'nimbus', 'nimbusdataai', 'nimbusdata.io'];
-  if (
-    coined.every((s) => probeSet.includes(s)) &&
-    ownName.every((s) => probeSet.includes(s)) &&
-    coined.every((s) => !repairSet.includes(s)) &&
-    ownName.every((s) => repairSet.includes(s))
-  ) {
-    pass('verify-portals keeps first-word suffixes for --add and drops them from the repair set');
+  if (coined.every((s) => !repairSet.includes(s)) && ownName.every((s) => repairSet.includes(s))) {
+    pass('verify-portals derives no slug from the first word and a suffix');
   } else {
-    fail(`verify-portals first-word-suffix split wrong: probe=${JSON.stringify(probeSet)} repair=${JSON.stringify(repairSet)}`);
+    fail(`verify-portals slug set wrong: ${JSON.stringify(repairSet)}`);
   }
 
   // End to end: the tracked company is "Nimbus Data" and its board has 404'd.
@@ -8191,44 +8026,6 @@ try {
   fail(`merge-tracker concurrent write test crashed: ${e.message}`);
 }
 
-// ── 12. COLD-START TRIGGER ──────────────────────────────────────
-
-console.log('\n12. Cold-start trigger (deterministic onboarding state)');
-
-try {
-  // Virgin env: none of the 4 user-layer prerequisites present → must onboard.
-  const virgin = mkdtempSync(join(tmpdir(), 'co-cold-'));
-  const v = JSON.parse(run(NODE, ['engine/doctor.mjs', '--json', '--target', virgin]) || '{}');
-  if (
-    v.onboardingNeeded === true &&
-    Array.isArray(v.missing) &&
-    v.missing.length === 4 &&
-    Array.isArray(v.warnings)
-  ) {
-    pass('Virgin env → onboarding triggered (4 prerequisites missing)');
-  } else {
-    fail(`Virgin env not flagged for onboarding: ${JSON.stringify(v)}`);
-  }
-  rmSync(virgin, { recursive: true, force: true });
-
-  // Fully provisioned env: all 4 present → must NOT onboard.
-  const ready = mkdtempSync(join(tmpdir(), 'co-ready-'));
-  mkdirSync(join(ready, 'config'), { recursive: true });
-  mkdirSync(join(ready, 'modes'), { recursive: true });
-  for (const f of ['cv.md', 'config/profile.yml', 'modes/_profile.md', 'portals.yml']) {
-    writeFileSync(join(ready, f), 'x');
-  }
-  const r = JSON.parse(run(NODE, ['engine/doctor.mjs', '--json', '--target', ready]) || '{}');
-  if (r.onboardingNeeded === false && Array.isArray(r.warnings)) {
-    pass('Provisioned env → no onboarding');
-  } else {
-    fail(`Provisioned env falsely flagged for onboarding: ${JSON.stringify(r)}`);
-  }
-  rmSync(ready, { recursive: true, force: true });
-} catch (e) {
-  fail(`Cold-start trigger test crashed: ${e.message}`);
-}
-
 // ── 19. FONT INLINING ────────────────────────────────────
 
 console.log('\n19. Font inlining (data: URLs)');
@@ -9143,33 +8940,6 @@ try {
     // Back to the suite's own data root. Restoring by deleting, as the steps
     // below used to, left every later section resolving to the developer's.
     pinSandboxDataRoot();
-  }
-
-  // 4. Test doctor.mjs respects target directory or target override when CALLBACK_ROOT is set
-  const tempTarget = mkdtempSync(join(ROOT, `${SCRATCH_PREFIX}co-temp-target-`));
-  // The override goes in the child's env, here and below, not in this
-  // process's: nothing then has to be put back.
-  try {
-    const r = JSON.parse(run(NODE, ['engine/doctor.mjs', '--json'], {
-      env: { ...process.env, CALLBACK_ROOT: tempTarget, CALLBACK_DATA_DIR: '' },
-    }) || '{}');
-    if (r.onboardingNeeded === true && r.missing.includes('cv.md')) {
-      pass('doctor.mjs respects CALLBACK_ROOT default root check');
-    } else {
-      fail(`doctor.mjs with CALLBACK_ROOT override failed: ${JSON.stringify(r)}`);
-    }
-
-    // 4b. Test doctor.mjs respects CALLBACK_DATA_DIR override
-    const rDataDir = JSON.parse(run(NODE, ['engine/doctor.mjs', '--json'], {
-      env: { ...process.env, CALLBACK_ROOT: '', CALLBACK_DATA_DIR: tempTarget },
-    }) || '{}');
-    if (rDataDir.onboardingNeeded === true && rDataDir.missing.includes('cv.md')) {
-      pass('doctor.mjs respects CALLBACK_DATA_DIR override check');
-    } else {
-      fail(`doctor.mjs with CALLBACK_DATA_DIR override failed: ${JSON.stringify(rDataDir)}`);
-    }
-  } finally {
-    rmSync(tempTarget, { recursive: true, force: true });
   }
 
   // 5. Test .callback-data marker file resolution

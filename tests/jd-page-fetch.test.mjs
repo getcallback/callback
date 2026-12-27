@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as awaitedModule from '../engine/lib/jd-page-fetch.mjs';
-import { pageClosureEvidence, jdFromPageHtml, fetchJdFromPage, capJdText, markCappedAtsText, isLinkedInHost, sameDocument, MIN_PAGE_JD_WORDS, TRUNCATION_NOTICE } from '../engine/lib/jd-page-fetch.mjs';
+import { visibleClosureEvidence, jdFromPageHtml, fetchJdFromPage, capJdText, markCappedAtsText, isLinkedInHost, sameDocument, MIN_PAGE_JD_WORDS, TRUNCATION_NOTICE } from '../engine/lib/jd-page-fetch.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { inProviderFetch } from '../engine/providers/_ip-guard.mjs';
@@ -510,7 +510,7 @@ test('a shared tracking id does not make another job\'s JobPosting look like thi
 
 test('a closure banner on the page a prefix redirect lands on is this posting\'s closure', () => {
   const closed = page(`<p>${BODY}</p>`, { body: '<p>This job is no longer available.</p>' });
-  assert.ok(pageClosureEvidence(closed, 'https://careers.example.com/jobs/abc123', 'https://careers.example.com/careers-home/jobs/abc123'));
+  assert.ok(visibleClosureEvidence(closed, 'https://careers.example.com/jobs/abc123', 'https://careers.example.com/careers-home/jobs/abc123'));
 });
 
 test('conditional text before a closure banner does not hide the banner', async () => {
@@ -584,19 +584,12 @@ test('a closure banner on a page that names several postings is not attributed t
   const two = page(`<p>${BODY}</p>`, { extraLd: [{ '@type': 'JobPosting', title: 'Other role', description: `<p>${BODY} other</p>` }], body: '<p>This job is no longer available.</p>' });
   const net = stubNetwork(() => html(two));
   try { assert.equal(await fetchJdFromPage('https://careers.example.com/job/1'), null); } finally { net.restore(); }
-  assert.equal(pageClosureEvidence(two, 'https://careers.example.com/job/1'), null);
-});
-
-test('pageClosureEvidence applies the same-document gate to the final URL', () => {
-  const closed = page(`<p>${BODY}</p>`, { body: '<p>This job is no longer available.</p>' });
-  assert.ok(pageClosureEvidence(closed, 'https://careers.example.com/job/1'));
-  assert.equal(pageClosureEvidence(closed, 'https://careers.example.com/job/1', 'https://careers.example.com/jobs'), null);
 });
 
 test('repeated unterminated description fields stay linear', () => {
   const hostile = '"descriptionHtml":"'.repeat(150_000);
   const t0 = cpuMs();
-  pageClosureEvidence(hostile, 'https://careers.example.com/job/1');
+  visibleClosureEvidence(hostile, 'https://careers.example.com/job/1');
   jdFromPageHtml(hostile);
   assert.ok(cpuMs() - t0 < 15_000, `took ${cpuMs() - t0}ms`);
 });
@@ -609,7 +602,8 @@ test('the same posting twice with different description whitespace is not ambigu
 
 test('a malformed JSON-LD description does not stop the closure check', () => {
   const bad = `<script type="application/ld+json">{"@type":"JobPosting","title":{"toString":null,"valueOf":null},"description":{"toString":null}}</script><p>This job is no longer available.</p>`;
-  assert.ok(pageClosureEvidence(bad, 'https://careers.example.com/job/1'));
+  assert.equal(jdFromPageHtml(bad), null);
+  assert.ok(visibleClosureEvidence(bad, 'https://careers.example.com/job/1'));
 });
 
 test('a malformed description-sized field still counts toward ambiguity', () => {
@@ -628,24 +622,24 @@ test('a Phenom page that ships a hidden expiry view is not closed by that banner
     assert.ok(out && !out.closed);
     assert.ok(out.text.length > 100);
   } finally { net.restore(); }
-  assert.equal(pageClosureEvidence(page(`<p>${BODY}</p>`, { body: tpl }), 'https://careers.example.com/job/1'), null);
+  assert.equal(visibleClosureEvidence(page(`<p>${BODY}</p>`, { body: tpl }), 'https://careers.example.com/job/1'), null);
 });
 
 test('the job-expired-view spelling of the hidden expiry view is skipped too', () => {
   const tpl = '<div ph-page-state="expired" class="phw-d-none job-expired-view"><h2>the job you are trying to apply for has been filled.</h2></div>';
-  assert.equal(pageClosureEvidence(page(`<p>${BODY}</p>`, { body: tpl }), 'https://careers.example.com/job/1'), null);
+  assert.equal(visibleClosureEvidence(page(`<p>${BODY}</p>`, { body: tpl }), 'https://careers.example.com/job/1'), null);
 });
 
 test('either script-toggle marker is enough for the job-expired-view spelling', () => {
   for (const attrs of ['ph-page-state="expired" class="job-expired-view"', 'class="phw-d-none job-expired-view phw-pt-4"']) {
     const tpl = `<div ${attrs}><h2>the job you are trying to apply for has been filled.</h2></div>`;
-    assert.equal(pageClosureEvidence(page(`<p>${BODY}</p>`, { body: tpl }), 'https://careers.example.com/job/1'), null, attrs);
+    assert.equal(visibleClosureEvidence(page(`<p>${BODY}</p>`, { body: tpl }), 'https://careers.example.com/job/1'), null, attrs);
   }
 });
 
 test('a visible job-expired-view banner still closes the page', () => {
   const tpl = '<div class="job-expired-view"><h2>This job is no longer available.</h2></div>';
-  assert.ok(pageClosureEvidence(page(`<p>${BODY}</p>`, { body: tpl }), 'https://careers.example.com/job/1'));
+  assert.ok(visibleClosureEvidence(page(`<p>${BODY}</p>`, { body: tpl }), 'https://careers.example.com/job/1'));
 });
 
 test('a real banner beside a hidden job-expired-view panel, or one only a script names, still closes the page', () => {
@@ -654,32 +648,32 @@ test('a real banner beside a hidden job-expired-view panel, or one only a script
     `${panel}<h2>This job is no longer available.</h2>`,
     `<script>var t = '${panel}';</script><h2>This job is no longer available.</h2>`,
   ]) {
-    assert.ok(pageClosureEvidence(page(`<p>${BODY}</p>`, { body }), 'https://careers.example.com/job/1'), body);
+    assert.ok(visibleClosureEvidence(page(`<p>${BODY}</p>`, { body }), 'https://careers.example.com/job/1'), body);
   }
 });
 
 test('a real closure banner next to a hidden expiry view still closes the page', () => {
   const tpl = '<section view="x-job-expire-view"><div class="expire-job-view"><h2>the job you are trying to apply for has been filled.</h2></div></section>';
-  const out = pageClosureEvidence(page(`<p>${BODY}</p>`, { body: `${tpl}<h2>This job is no longer available.</h2>` }), 'https://careers.example.com/job/1');
+  const out = visibleClosureEvidence(page(`<p>${BODY}</p>`, { body: `${tpl}<h2>This job is no longer available.</h2>` }), 'https://careers.example.com/job/1');
   assert.ok(out);
 });
 
 test('a marked void element does not swallow a closure banner after it', () => {
-  const out = pageClosureEvidence(page(`<p>${BODY}</p>`, { body: '<img class="expire-job-view" src="x"><br class="job-expire-view"><param class="expire-job-view" name="x"><h2>This job is no longer available.</h2>' }), 'https://careers.example.com/job/1');
+  const out = visibleClosureEvidence(page(`<p>${BODY}</p>`, { body: '<img class="expire-job-view" src="x"><br class="job-expire-view"><param class="expire-job-view" name="x"><h2>This job is no longer available.</h2>' }), 'https://careers.example.com/job/1');
   assert.ok(out);
 });
 
 test('hostile markup around the expiry-view scan stays fast', () => {
   const t0 = cpuMs();
-  pageClosureEvidence(`<html>${'<a'.repeat(500_000)}>${'<div class="expire-job-view">'.repeat(20_000)}</html>`, 'https://careers.example.com/job/1');
-  pageClosureEvidence(`<html><div class="job-expire-view">${'<div>'.repeat(300_000)}</html>`, 'https://careers.example.com/job/1');
+  visibleClosureEvidence(`<html>${'<a'.repeat(500_000)}>${'<div class="expire-job-view">'.repeat(20_000)}</html>`, 'https://careers.example.com/job/1');
+  visibleClosureEvidence(`<html><div class="job-expire-view">${'<div>'.repeat(300_000)}</html>`, 'https://careers.example.com/job/1');
   assert.ok(cpuMs() - t0 < 5000, `took ${cpuMs() - t0}ms`);
 });
 
 test('an expiry-view class named only inside a script does not hide a real closure banner', () => {
   const banner = '<h2>This job is no longer available.</h2>';
   const script = '<script>var c="job-expire-view expire-job-view";</script>';
-  const out = pageClosureEvidence(page(`<p>${BODY}</p>`, { body: `${script}${banner}` }), 'https://careers.example.com/job/1');
+  const out = visibleClosureEvidence(page(`<p>${BODY}</p>`, { body: `${script}${banner}` }), 'https://careers.example.com/job/1');
   assert.ok(out, 'banner with only a script mention still closes');
 });
 
@@ -721,12 +715,6 @@ test('a job id carried in the URL fragment tells two jobs apart', () => {
   assert.ok(inspectPage(ld('https://careers.example.com/careers#/job/1'), Date.now(), 'https://careers.example.com/careers#/job/1').found);
   // a query inside the fragment counts too
   assert.equal(inspectPage(ld('https://careers.example.com/careers#/job?jobId=2'), Date.now(), 'https://careers.example.com/careers#/job?jobId=1').found, null);
-});
-
-test('an oversize page proves no closure from its prefix', () => {
-  const pad = ' '.repeat(3_100_000);
-  const expired = `<script type="application/ld+json">${JSON.stringify({ '@type': 'JobPosting', title: 'E', description: 'x', validThrough: '2020-01-01' })}</script>`;
-  assert.equal(pageClosureEvidence(`<html>${expired}${pad}</html>`, 'https://careers.example.com/job/1'), null);
 });
 
 test('a malformed copy that differs only in whitespace does not make the page ambiguous', () => {

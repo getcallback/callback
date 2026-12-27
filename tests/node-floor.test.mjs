@@ -7,7 +7,7 @@
 // floor sat at 22.13 while undici 8 required 22.19, and CI ran the suite only
 // on Node 24, so nothing caught it.
 //
-// These pin the verdict (whose failing branch cannot be reached through doctor on
+// These pin the verdict (whose failing branch cannot be reached on
 // a machine running a current Node) and make each restatement fail loudly if it
 // drifts from NODE_MIN.
 

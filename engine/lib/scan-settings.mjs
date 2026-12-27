@@ -52,8 +52,8 @@ const APPLIED = {
 };
 
 /**
- * Keys under a title_filter block that no path reads. validate-portals.mjs
- * accepts `seniority_boost`, so a user can set one and see nothing change anywhere.
+ * Keys under a title_filter block that no path reads: a user can set
+ * `seniority_boost` and see nothing change anywhere.
  *
  * @type {readonly [string, string][]}
  */

@@ -32,7 +32,7 @@ export function resolveCodeRoot(cwd, env = process.env) {
  * Next's bundler statically traces such literals and fails the build otherwise.
  *
  * @param {string} codeRoot absolute engine checkout directory
- * @param {string} nameNoExt its path from there, e.g. "engine/doctor", "agent/work"
+ * @param {string} nameNoExt its path from there, e.g. "engine/set-status", "agent/work"
  */
 export function resolveRootScript(codeRoot, nameNoExt) {
   // The checkout is chosen at runtime, so this is the dynamic path Turbopack

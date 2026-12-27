@@ -2,7 +2,7 @@
 // config file nothing checked the shape of.
 //
 // It steers scoring targets, output language, spend tier, CV format and
-// location policy. doctor.mjs checked that it EXISTS; every reader then does
+// location policy. Every reader does
 // `profile?.language?.output` and takes the fallback when the key is absent —
 // which is indistinguishable from the key being MISSPELLED:
 //
@@ -20,9 +20,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -128,7 +126,7 @@ test('the shipped example with every opt-in block uncommented still validates cl
 });
 
 test('empty, comment-only and absent profiles are not errors', () => {
-  // Legitimate starting states. doctor's existence check owns "not set up yet";
+  // Legitimate starting states. an empty one is "not set up yet";
   // this one must not double-report it as a shape problem.
   for (const text of ['', '\n', '# nothing here yet\n']) {
     assert.deepEqual(validateProfile(text, EXAMPLE).findings, [], `"${text}" was reported`);
@@ -138,41 +136,4 @@ test('empty, comment-only and absent profiles are not errors', () => {
 test('a malformed or non-mapping profile is reported as such', () => {
   assert.equal(validateProfile('\tbroken: tab\n', EXAMPLE).findings[0]?.code, 'unparseable');
   assert.equal(validateProfile('just a string\n', EXAMPLE).findings[0]?.code, 'not-a-mapping');
-});
-
-test('doctor surfaces it as a warning, and does not fail the run', () => {
-  // WARN not FAIL: an unknown key is a typo, not a broken install. Refusing to
-  // run would be a worse answer than naming it.
-  const dir = mkdtempSync(join(tmpdir(), 'callback-profile-shape-'));
-  try {
-    mkdirSync(join(dir, 'config'), { recursive: true });
-    writeFileSync(join(dir, 'config', 'profile.yml'), 'langauge:\n  output: ja\n');
-    const r = spawnSync(process.execPath, [join(ROOT, 'engine/doctor.mjs'), '--target', dir], {
-      cwd: dir, encoding: 'utf-8', timeout: 60_000,
-      env: { ...process.env, CALLBACK_ROOT: dir, CALLBACK_DATA_DIR: '' },
-    });
-    const all = `${r.stdout}${r.stderr}`;
-    assert.match(all, /config\/profile\.yml: 1 issue/, `doctor did not report the typo:\n${all.slice(0, 600)}`);
-    assert.match(all, /did you mean "language"/, 'doctor did not carry the suggestion through');
-  } finally {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
-  }
-});
-
-test('a clean profile adds no doctor noise', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'callback-profile-clean-'));
-  try {
-    mkdirSync(join(dir, 'config'), { recursive: true });
-    // page_format and style are documented as commented-out sections, so a
-    // profile that sets them is as clean as one that does not.
-    writeFileSync(join(dir, 'config', 'profile.yml'),
-      'language:\n  output: ja\npage_format: a4\nstyle:\n  accent_color: "#2563eb"\n');
-    const r = spawnSync(process.execPath, [join(ROOT, 'engine/doctor.mjs'), '--target', dir], {
-      cwd: dir, encoding: 'utf-8', timeout: 60_000,
-      env: { ...process.env, CALLBACK_ROOT: dir, CALLBACK_DATA_DIR: '' },
-    });
-    assert.doesNotMatch(`${r.stdout}${r.stderr}`, /profile\.yml: \d+ issue/, 'a correct profile was warned about');
-  } finally {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
-  }
 });

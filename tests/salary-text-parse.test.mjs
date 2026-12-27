@@ -9,7 +9,7 @@
  *      exits — so a direct run returns 0 even when assertions fail.
  */
 
-import { parseAmount, compensationPeriod, isCurrencyCode } from '../engine/providers/_salary-text.mjs';
+import { parseAmount, compensationPeriod } from '../engine/providers/_salary-text.mjs';
 import { reportToObservation } from '../engine/salary-gap.mjs';
 import { pass, fail } from './helpers.mjs';
 
@@ -43,7 +43,6 @@ assert(parseAmount('80k (in thousands)') === null, 'two magnitudes fail closed')
 // A trailing token is a currency only when it is a real ISO-4217 code.
 assert(parseAmount('100k tax') === null, 'non-ISO trailing token is not a currency');
 assert(mid('450k SEK') === 450000 && mid('80-90k eur') === 85000, 'real codes still stripped, any case');
-assert(isCurrencyCode('usd') && !isCurrencyCode('OTE') && !isCurrencyCode('tax'), 'isCurrencyCode');
 
 // A non-annual period fails closed wherever it sits, even in the text the
 // parser cuts away around the figure.

@@ -15,12 +15,6 @@ export const LIVENESS_CONTEXT_OPTIONS = {
   locale: 'en-US',
 };
 
-// Open a page that gives Callback's own name; browser.newPage() would give Chromium's.
-export async function newLivenessPage(browser) {
-  const context = await browser.newContext(LIVENESS_CONTEXT_OPTIONS);
-  return context.newPage();
-}
-
 /** Whether the site turned the hidden browser away: a refusal, or a bot check. The page is left at once, so no check gets the time to pass. */
 export const turnedAway = (response) => isRefusal({ status: response?.status(), cfMitigated: response?.headers?.()['cf-mitigated'] });
 

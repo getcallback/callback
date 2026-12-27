@@ -22,8 +22,7 @@ console.log('\n📝 rename contention: no shipped core module calls bare renameS
 
 const ok = (cond, msg) => (cond ? pass(msg) : fail(msg));
 
-// engine/lib/rename-retry.mjs defines renameSyncWithRetry and imports only node:fs,
-// so doctor.mjs can run without node_modules.
+// engine/lib/rename-retry.mjs defines renameSyncWithRetry and imports only node:fs.
 // tracker-utils.mjs re-exports it and defines writeFileAtomic on top of it.
 const DEFINITIONS = ['engine/lib/rename-retry.mjs', 'engine/tracker-utils.mjs'];
 

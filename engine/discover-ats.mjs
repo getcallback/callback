@@ -21,7 +21,6 @@
  * Run: node engine/discover-ats.mjs --in companies.yml            (preview — writes nothing)
  *      node engine/discover-ats.mjs --in companies.yml --write    (opt in: append to portals.yml)
  *      node engine/discover-ats.mjs Stripe Ramp Mollie            (bare names)
- *      node engine/discover-ats.mjs --in companies.yml --summary  (human table)
  *      node engine/discover-ats.mjs --in companies.yml --vendors gh,ashby
  *
  * Probing hits live third-party APIs, so honor CALLBACK_PORTALS to point at a
@@ -46,7 +45,7 @@ import breezy from './providers/breezy.mjs';
 import joinProvider from './providers/join.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { getCallbackRoot } from './path-resolver.mjs';
-import { DEFAULT_SMALL_THRESHOLD, isSmallBoard, smallBoardDetail } from './lib/small-board.mjs';
+import { isSmallBoard, smallBoardDetail } from './lib/small-board.mjs';
 import { findBlacklistEntry, loadBlacklist } from './scan.mjs';
 import { BOARD_URL_BUILDERS, SLUG_RE } from './lib/ats-board-url.mjs';
 
@@ -124,12 +123,9 @@ const WORKDAY_INSTANCES = ['wd1', 'wd2', 'wd3', 'wd5', 'wd10', 'wd12', 'wd101', 
 const USAGE = `Usage:
   node engine/discover-ats.mjs --in companies.yml            # PREVIEW — resolve + print entries, write nothing
   node engine/discover-ats.mjs --in companies.yml --write    # opt in: append resolved entries to portals.yml
-  node engine/discover-ats.mjs --in companies.yml --dry-run  # preview, even next to --write
   node engine/discover-ats.mjs Stripe Ramp Mollie            # company names as positional args
-  node engine/discover-ats.mjs --in companies.yml --summary  # human-readable table
   node engine/discover-ats.mjs --in companies.yml --vendors gh,ashby,lever  # restrict probes
   node engine/discover-ats.mjs --in companies.yml --vendors workday         # Workday only
-  node engine/discover-ats.mjs --in companies.yml --small-threshold 10  # what counts as a small board (default ${DEFAULT_SMALL_THRESHOLD}, 0 = off)
   node engine/discover-ats.mjs --help                        # print this usage block
 
 portals.yml is a user-layer file: this command NEVER writes it unless you pass
@@ -444,12 +440,11 @@ export function renderPortalEntry(match) {
  * `smallBoard: true` field and never changes what resolves.
  *
  * @param {any[]} resolved
- * @param {number} [threshold]
  * @returns {any[]} the same array, entries mutated in place
  */
-export function flagSmallBoards(resolved, threshold = DEFAULT_SMALL_THRESHOLD) {
+export function flagSmallBoards(resolved) {
   for (const r of resolved) {
-    if (isSmallBoard(r.jobCount, threshold)) r.smallBoard = true;
+    if (isSmallBoard(r.jobCount)) r.smallBoard = true;
   }
   return resolved;
 }
@@ -896,51 +891,12 @@ export async function runDiscovery(companies, { vendors = VENDOR_ORDER, ctx, con
   return { resolved, unresolved };
 }
 
-// ── Summary output ────────────────────────────────────────────────────
-
-function printSummary({ resolved, unresolved, duplicates, blacklisted = [] }) {
-  console.log(`\n${'='.repeat(78)}`);
-  console.log('  ATS Discovery — Callback');
-  console.log(`  resolved: ${resolved.length} | unresolved: ${unresolved.length} | duplicates skipped: ${duplicates.length} | blacklisted skipped: ${blacklisted.length}`);
-  console.log(`${'='.repeat(78)}\n`);
-
-  if (resolved.length) {
-    console.log('  ' + 'Company'.padEnd(24) + 'Vendor'.padEnd(12) + 'Jobs'.padEnd(7) + 'Board');
-    console.log('  ' + '-'.repeat(90));
-    for (const r of resolved) {
-      console.log('  ' + String(r.name).substring(0, 22).padEnd(24)
-        + String(r.vendor).padEnd(12) + String(r.jobCount).padEnd(7) + r.careers_url
-        + (r.smallBoard ? `  [small board — verify ownership]` : ''));
-    }
-    console.log('');
-  }
-
-  if (unresolved.length) {
-    console.log('  Unresolved (manual follow-up):');
-    for (const u of unresolved) {
-      const site = u.website ? ` [${u.website}]` : '';
-      console.log(`    - ${u.name}${site}: ${u.reason}`);
-    }
-    console.log('');
-  }
-
-  if (blacklisted.length) {
-    console.log('  Skipped — on data/blacklist.md (never added):');
-    for (const b of blacklisted) {
-      console.log(`    - ${b.name} (matched "${b.entry}")${b.reason ? `: ${b.reason}` : ''}`);
-    }
-    console.log('');
-  }
-}
-
 // ── CLI arg parsing ──────────────────────────────────────────────────
 
 // --write is the explicit opt-in to modify portals.yml (a user-layer file);
-// without it the run is preview-only. --dry-run means "do not write": alone it
-// restates the default, and next to --write it wins, so a run that asks for a
-// dry run never touches portals.yml.
-const KNOWN_FLAGS = ['--in', '--vendors', '--small-threshold', '--write', '--dry-run', '--summary', '--help', '-h'];
-const VALUE_FLAGS = ['--in', '--vendors', '--small-threshold'];
+// without it the run is preview-only.
+const KNOWN_FLAGS = ['--in', '--vendors', '--write', '--help', '-h'];
+const VALUE_FLAGS = ['--in', '--vendors'];
 
 function parseArgs(argv) {
   const args = argv.slice(2);
@@ -991,25 +947,12 @@ function parseArgs(argv) {
   // Positional args (not flags, not a consumed flag value) are company names.
   const names = args.filter((a, idx) => !a.startsWith('-') && !consumedValueIndices.has(idx));
 
-  // A non-negative number, 0 = off.
-  const rawThreshold = valueOf('--small-threshold');
-  const smallThreshold = rawThreshold === null ? DEFAULT_SMALL_THRESHOLD : Number(rawThreshold);
-  if (!Number.isFinite(smallThreshold) || smallThreshold < 0 || String(rawThreshold).trim() === '') {
-    console.error(`Error: --small-threshold expects a non-negative number, got "${rawThreshold}"`);
-    process.exit(1);
-  }
-
   return {
-    smallThreshold,
     inPath: valueOf('--in'),
     vendors,
     includeWorkday,
-    // Preview by default; only --write may touch portals.yml, and --dry-run
-    // overrides it. Only --write was read before, so `--write --dry-run` wrote
-    // portals.yml.
-    write: args.includes('--write') && !args.includes('--dry-run'),
-    dryRun: args.includes('--dry-run'),
-    summary: args.includes('--summary'),
+    // Preview by default; only --write may touch portals.yml.
+    write: args.includes('--write'),
     names,
   };
 }
@@ -1041,8 +984,7 @@ async function main() {
       },
       resolved: [], unresolved: [], blacklisted: [],
     };
-    if (opts.summary) printSummary({ resolved: [], unresolved: [], duplicates: [] });
-    else console.log(JSON.stringify(out, null, 2));
+    console.log(JSON.stringify(out, null, 2));
     process.exit(0);
   }
 
@@ -1056,7 +998,7 @@ async function main() {
   const resolved = post.allowed;
   const blacklisted = [...pre.blacklisted, ...post.blacklisted];
   // Advisory only: resolution and exit codes are unchanged.
-  flagSmallBoards(resolved, opts.smallThreshold);
+  flagSmallBoards(resolved);
 
   // Hold the portals lock across dedupe and replacement so concurrent
   // --write runs merge their discoveries instead of overwriting each other.
@@ -1102,8 +1044,7 @@ async function main() {
     } else if (opts.write && fresh.length && !existsSync(PORTALS_PATH)) {
       warnings.push(`--write given but portals.yml not found at ${PORTALS_PATH} — printing entries instead`);
     } else if (!opts.write && fresh.length) {
-      const rerun = opts.dryRun ? 'with --write and without --dry-run' : 'with --write';
-      warnings.push(`preview only — ${fresh.length} new entr${fresh.length === 1 ? 'y' : 'ies'} shown in pendingEntries; re-run ${rerun} to append them to portals.yml`);
+      warnings.push(`preview only — ${fresh.length} new entr${fresh.length === 1 ? 'y' : 'ies'} shown in pendingEntries; re-run with --write to append them to portals.yml`);
     }
     return { fresh, duplicates, snippets, written };
   };
@@ -1124,15 +1065,11 @@ async function main() {
     warnings,
   };
 
-  if (opts.summary) {
-    printSummary({ resolved, unresolved, duplicates, blacklisted });
-  } else {
-    const out = { metadata, resolved, unresolved, blacklisted };
-    // Show the would-be YAML whenever we did not write it (preview, or --write
-    // that could not find the file), so the user can paste it manually.
-    if (!written) out.pendingEntries = snippets.join('');
-    console.log(JSON.stringify(out, null, 2));
-  }
+  const out = { metadata, resolved, unresolved, blacklisted };
+  // Show the would-be YAML whenever we did not write it (preview, or --write
+  // that could not find the file), so the user can paste it manually.
+  if (!written) out.pendingEntries = snippets.join('');
+  console.log(JSON.stringify(out, null, 2));
   // No process.exit(0) here: main() returns, and the process exits 0 once the
   // event loop drains. On Windows, Node 24 aborts when process.exit() runs right
   // after a request (nodejs/node#56645): it prints a libuv assertion and exits

@@ -32,7 +32,7 @@
 // (see chromiumSandboxStatus), so a renderer bug does not become code execution
 // as the user. CALLBACK_BROWSER_SANDBOX=off, in the shell or the data-root
 // .env, is the visible way back to Playwright's default where the sandbox cannot
-// start; doctor warns while it is set.
+// start.
 //
 // Local content keeps the older rule, through `localContentOnly`: generate-pdf
 // renders only the user's own files, so nothing is gained from
@@ -69,22 +69,12 @@ const CANDIDATES = {
 const EXECUTABLE_ENV = 'PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH';
 const AUTODETECT_ENV = 'CALLBACK_BROWSER_AUTODETECT';
 export const SANDBOX_ENV = 'CALLBACK_BROWSER_SANDBOX';
-const BROWSER_ENV_NAMES = [EXECUTABLE_ENV, AUTODETECT_ENV, SANDBOX_ENV];
 const TRUTHY = new Set(['1', 'true', 'yes', 'on']);
 const FALSY = new Set(['0', 'false', 'no', 'off']);
 
-// Preserve only the browser settings before a caller loads dotenv.
-export function snapshotBrowserProcessEnv(processEnv = process.env) {
-  const snapshot = {};
-  for (const name of BROWSER_ENV_NAMES) {
-    if (Object.prototype.hasOwnProperty.call(processEnv, name)) snapshot[name] = processEnv[name];
-  }
-  return snapshot;
-}
-
 // The data-root .env, parsed once. Only scan.mjs loads a
 // .env, so a setting that lives only there would be invisible to every other launch site. Parsed rather
-// than applied to process.env (the way doctor.mjs reads it) so a value here can
+// than applied to process.env so a value here can
 // never shadow a real shell export of the same name.
 let __envFileCache = new Map(); // project root -> parsed object (possibly {})
 function envFile(projectRoot = getCallbackRoot()) {
@@ -250,8 +240,7 @@ function canCreateUserNamespace(spawn) {
  * seccomp profile can deny. For the bundled Chromium and any browser without
  * that helper, trying to create a namespace covers all of those, where reading
  * each setting would not. A failed launch would stop every browser-backed
- * feature, so when the answer is not a clear yes, the sandbox stays off and
- * doctor warns.
+ * feature, so when the answer is not a clear yes, the sandbox stays off.
  *
  * @param {{
  *   platform?: string,

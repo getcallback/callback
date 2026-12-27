@@ -4,8 +4,7 @@
 // that tell an agent to read config/profile.yml are outside it.
 // batch/batch-runner.sh is covered by tests/batch-runner-profile-override.test.mjs.
 //
-// tests/profile-path-override.test.mjs pins the resolver and the doctor.mjs
-// reproduction. This file runs the REAL modules that used to build the data-root
+// tests/profile-path-override.test.mjs pins the resolver. This file runs the REAL modules that used to build the data-root
 // path themselves, because "the resolver is correct" says nothing about whether
 // each module calls it.
 //
