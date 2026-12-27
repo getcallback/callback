@@ -34,6 +34,19 @@ For a person or a coding agent who wants to change this code. To use Callback, r
 - Give a new rule one small test. `tests/README.md` says where it goes.
 - Write for the person who reads the screen: plain words, short sentences, no jargon.
 
+## When you change what Claude is told
+
+A changed prompt, model or schema needs the matching check, once before the change and once after it. These ask the real Claude about made-up people and use a Claude plan, so run them by hand.
+
+| Check | What it looks at | Calls, at least |
+|---|---|---|
+| `node tests/agent/quality.mjs` | Reading a post | 15 |
+| `node tests/agent/quality-study.mjs` | Whether a job is worth it, each studied three times | 30 |
+| `node tests/agent/quality-write.mjs` | The CV and the letter | 12 |
+| `node tests/agent/quality-code.mjs` | Judging code in an interview | 24 |
+
+An answer that fails our own checks is asked for again, so a run can take two or three times as many calls. Each run is kept in a folder git ignores (`tests/agent/quality-results.mjs` says where) and says what is different from the run before it.
+
 ## Before you send a change
 
 ```bash
