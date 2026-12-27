@@ -5,6 +5,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { answerWords } from '../web/src/lib/applications.mjs';
 import { lastDay } from '../web/src/lib/interviews/words.mjs';
 import { FIRST, stillAhead } from './applications.mjs';
+import { lastCopy } from './backup.mjs';
 import { OUT } from './claude.mjs';
 import { fullWords } from './full-words.mjs';
 import { halfDone, listSessions } from './interview.mjs';
@@ -191,6 +192,9 @@ const VISIT = 'today.json';
 /** Away this long, and a list of what is overdue is no way to be met. */
 const AWAY_DAYS = 6;
 
+/** This page is where I say that I cannot save, so it has to open then too. */
+const saveVisit = (file, seen) => { try { writeWhole(file, JSON.stringify(seen)); } catch (err) { if (!isUnsaved(err)) throw err; } };
+
 export const daysSinceVisit = (root, day) => { const last = readJson(path.join(root, 'data', VISIT))?.last; return last ? daysFrom(last, day) : 0; };
 
 /** The day of their last visit, when it was a while ago. It stays the answer for the whole of the day they come back. */
@@ -198,8 +202,21 @@ function lastVisit(root, day) {
   const file = path.join(root, 'data', VISIT);
   const seen = readJson(file);
   if (seen?.last === day) return daysFrom(seen.before ?? day, day) > AWAY_DAYS ? seen.before : null;
-  try { writeWhole(file, JSON.stringify({ last: day, before: seen?.last ?? null })); } catch (err) { if (!isUnsaved(err)) throw err; } // this page is where I say that I cannot save, so it has to open
+  saveVisit(file, { ...seen, last: day, before: seen?.last ?? null });
   return seen && daysFrom(seen.last, day) > AWAY_DAYS ? seen.last : null;
+}
+
+/** A copy older than this many days is worth a line, and so is having none after as many days here. */
+const COPY_AGES = 30;
+/** Said on one day, and not again for as many days. */
+export function copyDue(root, day, { visit = false, last = lastCopy(root) } = {}) {
+  const from = last ?? readJson(path.join(root, 'data', 'first-meeting.json'))?.at;
+  const days = from ? daysFrom(localToday(new Date(from)), day) : 0;
+  const file = path.join(root, 'data', VISIT);
+  const seen = readJson(file);
+  if (days <= COPY_AGES || (seen?.copy && seen.copy !== day && daysFrom(seen.copy, day) < COPY_AGES)) return null;
+  if (visit && seen?.copy !== day) saveVisit(file, { ...seen, copy: day });
+  return { title: last ? `The copy of your files is ${days} days old.` : 'There is no whole copy of your files yet.', why: `${last ? 'What came after it' : 'Everything I keep for you'} is only on this computer. One button copies it.` };
 }
 
 /** Everything that changed since `since`, in a few calm sentences: what is new, what I got ready, what is gone. */
@@ -248,6 +265,6 @@ export function todayNow({ applications, jobs, schedule = null }, root = getCall
   return {
     ...screen, questions, signed: signed && { n: signed.n, company: signed.company }, permit: permitDay(readProfile(root).location, { today: day, company: signed?.company }), away: since && !signed ? whileAway({ since, day, applications, jobs, resting: resting.filter((q) => daysFrom(q.shown, since) < RESTS_AFTER) }) : null,
     stuck: signed ? null : stuck({ work: listWork(root), last: schedule?.last ?? null, looks, now }),
-    newer: newerVersion(root),
+    newer: newerVersion(root), copy: copyDue(root, day, { visit }),
   };
 }

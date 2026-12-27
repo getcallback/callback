@@ -25,7 +25,7 @@ export function SettingsScreen({ search: loaded, schedule, signed, broken, copy,
       <Section id="copy" title="Keep a copy">{copy}</Section>
       <Section title="Light or dark"><Look /></Section>
       <Section title="What I send out" intro="Your files stay here, and there is no tracking."><details><summary className="font-medium">Everything that goes out, and to whom</summary><Leaves remove={lines.remove} place={lines.place} /></details></Section>
-      <p id="update" className="border-t border-line pt-6 text-sm text-quiet">{newer ? `Version ${newer} is out. To get it` : "To get the newest version"}, run <code className="break-words">{lines.update}</code> in {lines.place}. It also puts back what I need and cannot find, such as the browser that draws your PDFs. Your files stay as they are.</p>
+      <p id="update" className="border-t border-line pt-6 text-sm text-quiet">{newer ? `Version ${newer} is out. To get it` : "To get the newest version"}, run <code className="break-words">{lines.update}</code> in {lines.place}. It also puts back what I need and cannot find, such as the browser that draws your PDFs. I copy your files first, and they stay as they are.</p>
     </div>
   );
 }

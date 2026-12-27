@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -318,6 +318,28 @@ test('an update takes the newest release, and never what reached main after it',
   assert.match(stdout, /Got the newest version\nthe newest release --updated\n$/);
   assert.equal(git('rev-parse', 'HEAD'), newest);
   assert.notEqual(git('rev-parse', '@{upstream}'), newest, 'main went on, and was fetched');
+});
+
+test('an update copies their files first, also when parts are missing and nobody is there', UNIX, (t) => {
+  const { app, release, env, setup } = published(t, OFFICIAL); // it has no js-yaml, as after an install that was cut off
+  delete env.CALLBACK_ROOT;
+  const copies = path.join(app, '.callback', 'copies');
+  mkdirSync(path.join(app, 'data'));
+  writeFileSync(path.join(app, 'data', '.gitkeep'), '');
+  release('2.0.0');
+  const first = setup('--update').stdout;
+  assert.match(first, /Got the newest version/);
+  assert.doesNotMatch(first, /copy|copies/, 'nothing of theirs is here yet');
+
+  writeFileSync(path.join(app, 'cv.md'), '# CV of Tara Quill');
+  assert.doesNotMatch(setup('--uninstall', '--dry-run').stdout, /updates made/);
+  rmSync(copies, { recursive: true });
+  writeFileSync(copies, 'no folder can be here');
+  assert.match(setup('--update').stdout, /that did not work: .+\n.*Got the newest version/);
+  rmSync(copies);
+  assert.match(setup('--update').stdout, /A copy of your files from today is in .*copies.*\n.*Got the newest version/);
+  assert.deepEqual(readdirSync(copies).map((name) => readFileSync(path.join(copies, name, 'cv.md'), 'utf8')), ['# CV of Tara Quill']);
+  assert.match(setup('--uninstall', '--dry-run').stdout, /The copies of your files that updates made go too/);
 });
 
 test('a new install is the newest release, and the same line takes the next one later', UNIX, (t) => {

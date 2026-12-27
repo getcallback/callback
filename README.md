@@ -130,6 +130,8 @@ On Windows, in PowerShell:
 | Update it, or repair it | `powershell -ExecutionPolicy Bypass -File $HOME\callback\install.ps1 --update` |
 | Remove it | `powershell -ExecutionPolicy Bypass -File $HOME\callback\install.ps1 --uninstall` |
 
+An update first copies your files to `.callback/copies`, in the Callback folder, and keeps those of the last two versions until you remove Callback. If it cannot copy them, it says why and asks you before it goes on. With nobody there to answer it goes on, because an update does not write over your files.
+
 An update that does not finish, because the power or the connection went, leaves you the version you had. When the computer went off in the middle, that version is put back at the next login, or when you run the update again.
 
 Everything Callback makes and downloads is in the folder `callback` in your user folder, except a few things that have a place of their own:

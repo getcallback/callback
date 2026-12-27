@@ -10,7 +10,7 @@
  *   --dry-run   say what would change outside this folder, without changing it
  *
  * install.sh and install.ps1 find git and Node.js first, and then run this. What each kind of computer does its own way is in engine/lib/computer.mjs.
- * What it remembers, its log, what npm downloads and a downloaded Node.js are in .callback/, which git ignores.
+ * What it remembers, its log, the copies it makes before an update, what npm downloads and a downloaded Node.js are in .callback/, which git ignores.
  * This file has to start on an old Node, to say so: anything newer is imported after the check.
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -31,6 +31,7 @@ import { carriedEnv, runArgs } from './web/src/lib/web-service.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LOG = path.join(OURS, 'setup.log');
 const STATE = path.join(OURS, 'setup.json');
+const COPIES = path.join(OURS, 'copies');
 const SELF = path.join(HERE, 'setup.mjs');
 const PLAYWRIGHT = path.join(HERE, 'node_modules', 'playwright', 'cli.js');
 const COMPUTER = MAC ? 'Mac' : 'computer';
@@ -318,6 +319,19 @@ function newestRelease() {
   return answer === null ? null : newestIn(answer)?.commit ?? '';
 }
 
+/** Their files as they are now. An update also repairs a broken install, so nothing but a person stops it here. */
+async function keepCopy() {
+  try {
+    const { copyBeforeUpdate } = await import('./engine/lib/copy-before-update.mjs');
+    const { folder, left } = copyBeforeUpdate(await personalFolder(), COPIES, git('describe', '--tags', '--always').trim());
+    if (folder) say(`  ✓ A copy of your files from today is in ${short(folder)}`);
+    if (left.length) say(`  These are not in a copy: ${left.join(', ')}`);
+  } catch (err) {
+    say(`Before an update I copy your files, and that did not work: ${err.message}`);
+    if (process.stdin.isTTY && !await ask('Update without a copy?')) throw new Stop('I changed nothing.');
+  }
+}
+
 /** A version is a release. What reached main after the newest one is fetched too, but nothing moves to it. */
 async function getNewest() {
   if (git('rev-parse', '@{upstream}') === null) throw new Stop(`This copy of Callback is not connected to a place that has newer versions. Get it again with git clone, and move cv.md, config, data, reports, output and interview-prep across.`);
@@ -332,6 +346,7 @@ async function getNewest() {
   const { USER_PATHS } = await import('./engine/lib/user-paths.mjs');
   const mine = inTheWay(differ('HEAD', newest), new Set(list(git('ls-files', '-z'))), USER_PATHS, (file) => existsSync(path.join(HERE, file)));
   if (mine.length) throw new Stop(`The new version would write over ${mine.join(', ')}, which is yours. I changed nothing. Move it somewhere else, then run: ${AGAIN} --update`);
+  await keepCopy();
   remember({ before });
   if (!moveTo(newest)) throw new Stop(`Callback's own files were changed in this folder, so I cannot put the new version on top. I changed nothing. Set your changes aside with: git -C ${short(HERE)} stash   Then run: ${AGAIN} --update`);
   say('  ✓ Got the newest version');
@@ -457,15 +472,17 @@ async function uninstall() {
   const browser = existsSync(PLAYWRIGHT);
   const mine = await personalFolder();
   const copy = copies();
+  const older = existsSync(COPIES) && readdirSync(COPIES).length ? `\nThe copies of your files that updates made go too. They are in ${short(COPIES)}.` : '';
   if (dry) {
     say('I would remove:');
     if (login) say('  Starting Callback when you log in');
     if (morning) say('  Looking for jobs every morning');
     for (const file of parts) say(`  ${short(file)}`);
     if (browser) say('  The Chromium browser that Playwright downloaded, unless another program uses it too');
-    say(`I would keep your CV, jobs and applications, in ${short(mine)}, unless you say otherwise.${copy && ` The copy in ${copy} stays either way.`}`);
+    say(`I would keep your CV, jobs and applications, in ${short(mine)}, unless you say otherwise.${copy && ` The copy in ${copy} stays either way.`}${older}`);
     return;
   }
+  if (older) say(older.trim());
   // Files kept outside this folder are never offered: that folder may hold other things of theirs.
   const keep = mine !== HERE || !process.stdin.isTTY || await ask(`Keep your CV, jobs and applications? They are in ${short(HERE)}. If you say no, I delete that whole folder, and it cannot be undone.`);
   if (login && service('uninstall').status !== 0) throw new Stop(`I could not stop Callback from starting when you log in, so I left everything as it is. The reason is at the end of ${short(LOG)}.`);

@@ -38,6 +38,13 @@ function remember(at, root) {
   writeFileSync(seenFile(root), at);
 }
 
+/** When they last made a whole copy, or null. The note comes first: the copy can be on a disk that is not here now, and one that is here can be of other files. */
+export function lastCopy(root) {
+  const here = copies({ root });
+  const noted = here.some((copy) => copy.mine && copy.missed) ? '' : readText(seenFile(root)).trim();
+  return noted || here.find((copy) => !copy.missed)?.at || null;
+}
+
 /** Every copy on this computer, newest first: the usual folder, and the dated ones beside it. */
 export function copies({ base = backupFolder(), root = getCallbackRoot() } = {}) {
   const [parent, name] = [path.dirname(base), path.basename(base)];
