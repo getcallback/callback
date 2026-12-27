@@ -219,6 +219,7 @@ test("what they told me once answers the same question on a form, in the way tha
   assert.equal(ask("Are you legally authorized to work in the country that this role is based?", YES_NO).value, "Yes");
   assert.equal(ask("Do you need sponsorship from Acme to begin employment with Acme?", YES_NO).value, "No");
   assert.equal(ask("Are you authorized to work in Farland?", YES_NO).note, "I cannot tell which country they mean.");
+  assert.match(ask("Will you need visa sponsorship in Farland?", YES_NO).note, /^A sponsor is a company that/, "the word is explained where it is asked");
   assert.equal(ask("Will you require sponsorship?", YES_NO, { kit: { evaluation: { where: { countries: ["Farland"] } } } }).note, "You have not told me about a work permit for Farland.");
   const abroad = { profile: { location: { ...told.location, authorized_in: [], needs_visa_in: ["India"] } } };
   for (const other of ["Are you unable to work in India without sponsorship?", "Have you ever been denied sponsorship in India?", "I will not require sponsorship in India", "Are you ineligible to work in India?", "What is your work authorization status in India?", "Work authorization status in India", "Do you have any restrictions on your right to work in India?", "Will your work authorization in India expire in the next 12 months?", "Is your right to work in India temporary?", "Have you previously required sponsorship in India?"]) assert.deepEqual([ask(other, YES_NO).value, ask(other, YES_NO, abroad).value], ["", ""], other);

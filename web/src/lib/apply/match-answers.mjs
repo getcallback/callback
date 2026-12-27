@@ -112,7 +112,7 @@ function visaAnswer(category, field, { location, ...profile } = {}, kit = null) 
   const names = (places) => (places ?? []).some((place) => namesPlace(label, place));
   const needs = names(location?.needs_visa_in);
   const can = names(location?.authorized_in);
-  if (!needs && !can) return { note: meant ? `You have not told me about a work permit for ${meant}.` : "I cannot tell which country they mean." };
+  if (!needs && !can) return { note: meant ? `You have not told me about a work permit for ${meant}.` : `${/sponsor/i.test(field.label) ? "A sponsor is a company that gets you the visa to work there. " : ""}I cannot tell which country they mean.` };
   // About the paper itself, and a citizen has none.
   if (/\b(?:hold|have|possess) (?:an? )?(?:\w+ ){0,3}(?:visa|permit)\b/i.test(field.label)) return { note: "This asks which permit you hold, and I do not know that." };
   // Many forms ask about "now or in the future", so where their own permit can end, only they can answer.

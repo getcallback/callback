@@ -132,7 +132,10 @@ export const isNew = ({ years, doctorate = null }) => years !== null && years < 
 /** Years of doctoral research are work, and not every employer counts them, so they are always named. @param {{ years: number | null, doctorate?: number | null }} them */
 export function yearsWords({ years, doctorate = null }) {
   if (years === null) return `years not given${doctorate === null ? "" : ", and a doctorate"}`;
-  const count = (/** @type {number} */ n, /** @type {string} */ what) => `${n} ${n === 1 ? "year" : "years"} of ${what}`;
+  const count = (/** @type {number} */ all, /** @type {string} */ what) => {
+    const [n, unit] = all > 0 && all < 1 ? [Math.max(1, Math.round(all * 12)), "month"] : [all, "year"];
+    return `${n} ${unit}${n === 1 ? "" : "s"} of ${what}`;
+  };
   if (!doctorate) return `${count(years, "experience")}${doctorate === null ? "" : " and a doctorate"}`;
   if (years === doctorate) return count(years, "doctoral research");
   return years > doctorate ? `${count(years, "experience")}, ${doctorate} of them in doctoral research` : `${count(years, "experience")} and ${count(doctorate, "doctoral research")}`;
