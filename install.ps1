@@ -74,7 +74,9 @@ function Install-Node($Folder, $Flags) {
 }
 
 function Start-Setup($Here, $Flags) {
-  $folder = if ($env:CALLBACK_DIR) { $env:CALLBACK_DIR } else { "$HOME\callback" }
+  # Pasted, this script has no folder of its own. In Callback's folder, that is then the one to update.
+  $folder = if ($env:CALLBACK_DIR) { $env:CALLBACK_DIR } elseif (-not $Here -and (Test-Callback $PWD.ProviderPath)) { $PWD.ProviderPath } else { "$HOME\callback" }
+  $folder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($folder) # a short path starts at the folder this window is in
   Install-Git $Flags
   if ($Here -and (Test-Callback $Here)) { $folder = $Here }
   elseif (Test-Callback $folder) { $Flags = @('--update') + $Flags }
