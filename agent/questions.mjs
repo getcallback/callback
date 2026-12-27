@@ -32,7 +32,7 @@ import { backToSent, firstName, oneOf, placesAsked, waitingAsks } from './networ
 import { houseRules, isBreak, noNotice, ownVoice, readProfile, voice, withMore } from './person.mjs';
 import { markScam, setInterview } from './reply.mjs';
 import { WORTH_APPLYING } from './score.mjs';
-import { saveSettle, settling, signedFor } from './settle.mjs';
+import { notOnCv, saveSettle, settling, signedFor } from './settle.mjs';
 import { answerVisa, permitToAsk, visaFor } from './sponsor.mjs';
 import { setStatus } from './status.mjs';
 import { silentStretch } from './stuck.mjs';
@@ -142,6 +142,16 @@ const setRules = (root, edit) => changeYou(root, (files) => changeNote(files, 'r
 const NOTICE = 'notice period'; // as sameQuestion() calls it
 /** Offers they signed while they still have a job to leave. */
 const leaving = (applications, root) => applications.filter((a) => /^hired$/i.test(a.status)).map(({ n, company }) => ({ n, ...settling(n, company, root) })).filter((s) => s.now);
+
+/** The search has started again, and the CV that every other one starts from does not have the job they signed for here. */
+const lookingAgain = (applications, root) => applications.filter((a) => /^hired$/i.test(a.status) && loadKit(a.n, root)?.settle?.looking).flatMap(({ n, company }) => {
+  const since = notOnCv({ n, company }, root);
+  return since ? [{
+    id: `settle:${n}-cv`, now: true, by: null, company, href: '/you/work', to: { n, key: 'cv' }, what: `You have worked at ${company} since ${since}, and your CV does not say so. Shall we add it before I write the next one?`,
+    why: 'Employers check the last job first. Tell me what you did there, and I write the lines.', choices: [yes('Add it', { href: '/you/work' }), no('Not now')],
+    otherwise: `Your next CV leaves out ${company}.`, done: { no: 'You can add it under Your work on any day.' },
+  }] : [];
+});
 
 /** 0 days is an answer too. */
 const noticeKnown = (root) => /\d/.test(String(readProfile(root).cover_letter?.notice_period_days ?? ''));
@@ -484,22 +494,30 @@ const KINDS = {
   /** The days of moving from one job to the next that no paper of theirs says. */
   settle: {
     weight: 75,
-    from: ({ applications, root }) => leaving(applications, root).flatMap(({ n, company, now, stage, start_on: start, notice_days: notice, resign_by: by, last_day: last, gap }) => {
+    from: ({ applications, root }) => [...lookingAgain(applications, root), ...leaving(applications, root).flatMap(({ n, company, now, stage, start_on: start, notice_days: notice, resign_by: by, last_day: last, resigned_on: resigned, wait }) => {
       const ask = (key, more) => [{ id: `settle:${n}-${key}`, now: true, by: null, company, href: `/applications/${n}`, to: { n, key, day: last }, ...more }];
       const date = (label) => ({ label, type: 'date' });
+      // Both jobs are on the CV by now, and the old one has no end there yet.
+      if (start <= localToday() && !notOnCv({ n, company }, root)) {
+        const notice = loadKit(n, root).offer?.package?.notice?.days ?? null;
+        return ask('ended', { what: `Your CV says that you still work at ${now.company}. When was your last day there?`, why: `You started at ${company} on ${dayWords(start)}.`, choices: [...(resigned && last ? [yes(dayWords(last))] : []), no('I still work there')], words: date(resigned && last ? 'Another day' : 'Your last day'),
+          otherwise: 'Your next CV says that you work at both.', done: { no: 'I leave both as they are.', other: `Your CV says it now. ${notice === null ? 'I ask for your new notice when a form wants it.' : `Your notice is now the ${notice} days in your offer from ${company}.`}` }, to: { n, key: 'ended', day: last, job: now, notice } });
+      }
       if (!start) return ask('start_on', { what: `When do you start at ${company}?`, why: 'The offer does not say, and it decides when to resign.', choices: [], words: date('Your first day'), otherwise: 'I cannot tell you the day to resign by.', done: 'I have worked out your dates from it.' });
-      // While the notice runs past the start, a later start is agreed first. The page says so, and asks for the new day.
-      if (stage === 'resign' && notice && gap >= 0 && (!by || by <= localToday())) return ask('resigned_on', { what: `Have you resigned from ${now.company}?`, why: `Your notice has to end before you start at ${company}.`, choices: [{ value: 'today', say: 'Yes, today' }, no('Not yet')], words: date('Yes, on another day'), otherwise: 'Your letter stays ready to send.', done: { no: 'Your letter is ready on the page of this job.', other: 'I count your notice from that day.' } });
+      // Also when their notice runs past the start: they may have resigned in time and not told me.
+      if (stage === 'resign' && notice && (!by || by <= localToday())) return ask('resigned_on', { what: `Have you resigned from ${now.company}?`, why: `Your notice has to end before you start at ${company}. ${wait}`, choices: [{ value: 'today', say: 'Yes, today' }, no('Not yet')], words: date('Yes, on another day'), otherwise: 'Your letter stays ready to send.', done: { no: 'Your letter is ready on the page of this job.', other: 'I count your notice from that day.' } });
       if (stage === 'notice' && last && !loadKit(n, root)?.settle?.last_day) return ask('last_day', { what: `Is ${dayWords(last)} your last day at ${now.company}?`, why: 'I counted it from your notice. They may have agreed another day.', choices: [yes('Yes, that day')], words: date('Another day'), otherwise: `I go by ${dayWords(last)}.`, done: 'Your dates follow it.' });
       return [];
-    }),
-    keep({ n, key, day }, { value }, root) {
+    })],
+    keep({ n, key, day, job, notice }, { value }, root) {
       const set = value === 'no' ? null : value === 'today' ? localToday() : value === 'yes' ? day : value;
+      if (key === 'ended') return set ? endJob(root, job, set, notice) : {};
       const was = loadKit(n, root)?.settle?.[key] ?? null;
       if (set) saveSettle(n, { [key]: set }, root);
       return { set, was };
     },
-    back({ n, key }, { set, was }, root) {
+    back({ n, key, job }, { set, was, dates, before }, root) {
+      if (key === 'ended') return void (dates && (redate(root, job, dates, job.dates), setProfile(root, 'cover_letter', before)));
       if (set) saveSettle(n, { [key]: was }, root);
     },
   },
@@ -542,7 +560,7 @@ const KINDS = {
       const open = signed ? applications.filter((a) => /^(responded|assessment|interview|offer)$/i.test(a.status) && !loadKit(a.n, root)?.out_since) : [];
       return open.length ? [{
         id: `others:${signed.n}`, now: true, by: null, company: signed.company, href: '/applications', what: `Shall I write to ${few(open.map((a) => a.company), 3)} that you took another job?`,
-        why: 'They still expect you, and after a kind note you can write to them again one day. If a background check is still open, wait for it first.', choices: [yes('Yes, write it for me to send', { best: true }), no('No, I will tell them')],
+        why: 'They still expect you, and after a kind note you can write to them again one day. If a signature, a background check or a visa is still open, wait for that first.', choices: [yes('Yes, write it for me to send', { best: true }), no('No, I will tell them')],
         otherwise: 'I write nothing, and they go on expecting you.', done: { yes: 'It is on Today once it is written. You send it.', no: 'I leave it to you.' }, to: { all: open.map(({ n, company }) => ({ n, company })) },
       }] : [];
     },
@@ -987,6 +1005,17 @@ function setDates(root, job, dates, was = '') {
 async function setEnd(root, job, dates, was) {
   setDates(root, job, dates, was);
   await printAgain(root);
+}
+const redate = (root, job, before, after) => { setDates(root, job, before, { off: true }); setDates(root, job, after); };
+/** The job they left ends on the CV, written like its start, and its notice is no longer theirs to give. */
+function endJob(root, job, day, notice) {
+  const from = job.dates.replace(/^\W*since\s+/i, '').split(/\s*[-–—]\s*/)[0];
+  const month = /\p{L}{4,}/u.test(from) ? 'long' : /\p{L}/u.test(from) ? 'short' : undefined;
+  const dates = `${from} - ${new Date(`${day}T00:00`).toLocaleDateString('en-US', { month, year: 'numeric' })}`;
+  const { notice_period_days = '', start_from = '' } = readProfile(root).cover_letter ?? {};
+  redate(root, job, job.dates, dates);
+  setProfile(root, 'cover_letter', { notice_period_days: notice ?? '', start_from: '' });
+  return { dates, before: { notice_period_days, start_from } };
 }
 function setClient(name, client, root) {
   const file = path.join(root, 'data', 'companies.json');

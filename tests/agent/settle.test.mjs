@@ -188,9 +188,9 @@ test('once they have signed, every other company has one next step, and Today sa
   assert.deepEqual(next, { 'Lumen Labs': 'Signed', Paperlantern: 'Tell them you are no longer applying', 'Oakline Health': 'Tell them you are no longer applying', Saltmarsh: 'Nothing to do here', Quillstack: 'Nothing to do here', Northpier: 'Nothing to do here' });
   assert.deepEqual(applications.filter((a) => a.signed_with).map((a) => [a.company, a.stage, a.yours]), [['Oakline Health', 'offer', true], ['Paperlantern', 'interview', true], ['Saltmarsh', 'applied', false], ['Quillstack', 'ready', false], ['Northpier', 'looked', false]]);
   assert.equal(applications.find((a) => a.company === 'Paperlantern').test, null);
-  // Before they say who writes the goodbye, the test and the other offer are no work for them either.
+  // Before they say who writes the goodbye, the test is no work for them either. A company that made them an offer still waits for a no.
   for (const n of ['8', '9']) saveKit(n, { out_since: undefined }, root);
-  assert.deepEqual(loadApplications(root, { today: TODAY, followUps: new Map() }).filter((a) => /Oak|Paper/.test(a.company)).map((a) => [a.next, a.yours, a.test]), [['Nothing to do here', false, null], ['Nothing to do here', false, null]]);
+  assert.deepEqual(loadApplications(root, { today: TODAY, followUps: new Map() }).filter((a) => /Oak|Paper/.test(a.company)).map((a) => [a.next, a.yours, a.test]), [['Tell them you are no longer applying', true, null], ['Nothing to do here', false, null]]);
   for (const n of ['8', '9']) saveKit(n, { out_since: TODAY }, root);
   const screen = screenNow({ applications, jobs: [], now: Date.parse(`${TODAY}T10:00`) }, root);
   assert.equal(screen.next.title, 'Agree on a later start with Lumen Labs first.');

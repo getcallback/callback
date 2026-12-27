@@ -62,6 +62,8 @@ const SAID_FOR_DAYS = 14;
 const BREAK_DAYS = 3;
 /** What can wait until they open the app, however long that is. */
 const CAN_WAIT = /^(first|asked|ready|looked|late|job|find|quiet|person|follow-ups?|chase|signed)$/;
+/** After signing one day cannot: their papers are easiest to get while they are still there. */
+const LAST_DAY = /^Your last day at .* is today\.$/;
 /**
  * One sentence worth being interrupted for, or null. Interviews and offers come before new jobs, and nothing is said twice.
  * `waiting`: the steps after `next`. `ask`: a question about leaving one job for the next, which has a day it is too late. `ready`: the companies I found and wrote for this morning. `newJobs`: good ones with nothing written yet.
@@ -69,7 +71,7 @@ const CAN_WAIT = /^(first|asked|ready|looked|late|job|find|quiet|person|follow-u
 export function alertText({ next, waiting = [], ready = [], newJobs = [], said = [], ask = null, away = false, signedOut = false }) {
   const [names, what] = ready.length ? [ready, 'ready for you to send'] : [newJobs, 'worth your time'];
   return [
-    !CAN_WAIT.test(next.kind) && next.title,
+    (!CAN_WAIT.test(next.kind) || LAST_DAY.test(next.title)) && next.title,
     ask,
     next.kind === 'ready' && next.closing && next.title,
     waiting.find((step) => step.kind === 'ready' && lastCall(step))?.title,

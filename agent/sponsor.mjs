@@ -25,7 +25,7 @@ const COUNTRIES = {
   US: { name: 'United States', where: 'the US', place: /\b(?:USA?|United States)\b|\bU\.S\.|^(?:San Francisco(?: Bay Area)?|New York(?: City)?|NYC|Seattle|Palo Alto|Mountain View|Menlo Park|Sunnyvale|Los Angeles|Chicago)(?:, [A-Z]{2})?$/ },
 };
 const WANTED = ['best', 'stretch', 'applied'];
-const countryOf = (place) => {
+export const countryOf = (place) => {
   const found = Object.values(COUNTRIES).filter((country) => country.place.test(place));
   return found.length === 1 ? found[0] : null;
 };

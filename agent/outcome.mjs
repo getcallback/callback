@@ -16,7 +16,11 @@ const REASONS = {
 };
 export const reasonsFor = (status) => Object.keys(REASONS[status] ?? {});
 /** Why it ended, as they said it. Once they told this company that they took another job, I know it, and nobody asks them. */
-export const whyEnded = (kit, status) => kit?.outcome ?? (kit?.out_since && status === 'Discarded' ? { stage: null, reason: 'I took another job', said: null, at: kit.out_since } : undefined);
+export function whyEnded(kit, status) {
+  const [last] = kit?.messages ?? [];
+  const at = kit?.out_since ?? (last?.purpose === 'withdraw' ? last.at : null);
+  return kit?.outcome ?? (at && status === 'Discarded' ? { stage: null, reason: 'I took another job', said: null, at } : undefined);
+}
 
 /** How far it got, as far as I can tell. */
 export function stageReached(kit, sessions = []) {

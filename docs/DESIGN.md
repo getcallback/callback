@@ -104,7 +104,7 @@ Every question lives in one queue, `agent/questions.mjs`, and is answered on Tod
 
 Everything they have done is in one place, `/you/work`. They tell me, in one box for words, links and files, and I work out what it is. Or I look myself: first only at names, then they tick what I may open. Or I ask. All three end in the same lines, each with where its facts came from. A line I found goes into their history and not onto the CV they start from, because there can be forty of them and that page is one page. Work that belongs to an employer is never ticked for them, and its name stays out of the lines.
 
-Once they sign, the search rests: no looking, no preparing, no alerts about jobs. I bring up only what other people wait for, the days of leaving one job for the next, and every three months what they finished there. One button starts the search again.
+Once they sign, the search rests: no looking, no preparing, no alerts about jobs. I bring up only what other people wait for, the days of leaving one job for the next, and every three months what they finished there. With each day to resign I say to wait while a signature, a background check or a visa is open. Their last day in the old job is worth one alert, because their papers are easiest to get while they are there. In the first 90 days one quiet line leads to their plan and their papers, and one comes before a probation ends. I never count what they have not done. One button starts the search again, and then I ask about the job that their CV does not have yet. Work on a post of long ago does not come back.
 
 What I learn from what they do, I propose as one rule in one sentence, after the third time. Yes changes a setting they can see. No ends it. Nothing is learned silently.
 

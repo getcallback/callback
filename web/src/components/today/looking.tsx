@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import { useRouter } from "@/lib/use-router";
-import { send } from "@/components/applications/band";
 import { refresh } from "@/components/job-list/use-work";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
+import { send } from "@/components/you/post";
 
 /** The search rests once they have signed. This starts it again, or lets it rest. */
 export function Looking({ n, company, looking = false }: { n: string; company: string; looking?: boolean }) {
@@ -14,11 +14,12 @@ export function Looking({ n, company, looking = false }: { n: string; company: s
   const [saving, setSaving] = useState(false);
   const change = async () => {
     setSaving(true);
-    const wrong = await send(`/api/applications/${n}/settle`, "PATCH", { looking: !looking });
+    const { data, error } = await send<{ asks: boolean }>(`/api/applications/${n}/settle`, { looking: !looking }, "PATCH");
     setSaving(false);
-    setProblem(wrong);
-    if (wrong) return;
+    setProblem(error ?? null);
+    if (!data) return;
     void refresh();
+    if (data.asks) router.push("/");
     router.refresh();
   };
   return (

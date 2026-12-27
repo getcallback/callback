@@ -109,6 +109,19 @@ export const callWords = (day, time) => `${dayWords(day)}${time ? ` at ${clock(t
 /** The last day for their answer to an offer, with the hour when the company named one. @param {{ answer_by: string | null, answer_at?: string | null }} entry */
 export const answerWords = ({ answer_by: by, answer_at: at }, today = new Date()) => `${lastDay(by ?? "", today)}${at ? `, at ${clock(at)} their time` : ""}`;
 
+/**
+ * What I say of an offer once they have written back, the same on Today and on its page. Null while they have not.
+ * A note that asks for more time stops no clock, so the last day is said all the same.
+ * @param {{ waits: Application["waits"], answer_by: string | null, answer_at?: string | null }} entry
+ */
+export function offerWait({ waits, answer_by: by, answer_at }, today = new Date()) {
+  if (waits?.on !== "them") return null;
+  const day = today.toLocaleDateString("en-CA");
+  if (!by) return `${waits.since}.`;
+  if (by < day) return `${waits.since}, and I have seen no answer.`;
+  return `${waits.since}. ${by === day ? "If they gave you no later day, make sure today that they have your yes or no." : `They want to hear by ${answerWords({ answer_by: by, answer_at }, today)}.`}`;
+}
+
 /** The CV, the letter and the answers I wrote, and what to do with them. @param {Kit | null} kit @param {number} unanswered */
 function written(kit, unanswered) {
   const answers = (kit?.answers?.length ?? 0) - unanswered;
@@ -122,7 +135,7 @@ function written(kit, unanswered) {
  * @returns {{ title: string, why: string, act: "form" | "first" | "post" | "back" | "prepare" | "again" | "cv" | "choose" | "skip" | "none", ask?: string }} `ask`: `why` is a question for the employer
  */
 export function beforeApplying({ application, kit, ready, step = null, weighing = false, asks = false, away = null, failed = null, final = false }) {
-  const { company, score, late, after, found, doubt, check, question, asked, unanswered } = application;
+  const { company, score, late, late_why: lateWhy, after, found, doubt, check, question, asked, unanswered } = application;
   const untrue = kit?.cv?.untrue ?? [];
   if (application.signed_with && step === null) return { title: `You signed with ${application.signed_with}.`, why: `So there is nothing to do here.${kit?.cv || kit?.letter ? " What I wrote stays, if you ever want it." : ""}`, act: "none" };
   if (!ready) {
@@ -132,7 +145,7 @@ export function beforeApplying({ application, kit, ready, step = null, weighing 
     if (untrue.length) return { title: `${company} needs a new CV.`, why: `You told me this is not true: ${untrue.map(({ line }) => `“${line.replace(/\.$/, "")}”`).join(", ")}. I can write the CV without it, or you can take it out yourself.`, act: "cv" };
   }
   if (weighing) return { title: `I am weighing ${company} again.`, why: "What you told me can change what I think of it. This takes about two minutes, and you can leave this page.", act: "none" };
-  if (late) return { title: `${company} may have closed.`, why: `Its closing date has passed, though the page was still up. Open the post before you ${ready ? "send anything" : "spend time on it"}.`, act: "post" };
+  if (late) return { title: `${company} may have closed.`, why: `${lateWhy} Open the post before you ${ready ? "send anything" : "spend time on it"}.`, act: "post" };
   if (!ready) {
     if (found) return { title: "Check this before you spend time on it.", why: found, act: "choose" };
     if (doubt || (score !== null && score < WORTH_APPLYING)) return { title: asks ? "As it stands, I would skip this one." : "I would skip this one.", why: `${score !== null && score < WORTH_APPLYING ? `It scores ${score.toFixed(1)}, and I would not apply to anything under ${WORTH_APPLYING.toFixed(1)}.` : "The study below says why."} You decide.`, act: "choose" };
@@ -207,7 +220,7 @@ export function rowOf(entry, today, work = null) {
   const say = (/** @type {string | null} */ fact, careful = closing) => ({ act, fact, careful });
   if (entry.signed_with && !yours) return say(null, null);
   if (after) return say(next);
-  if (stage === "offer") return say(by && !signed(entry) ? by >= today ? `Answer by ${answerWords(entry, new Date(`${today}T12:00`))}` : `They wanted to hear by ${midSentence(dayWords(by))}` : waits?.since ?? null);
+  if (stage === "offer") return say(waits?.on === "them" && !yours ? waits.since : by && !signed(entry) ? by >= today ? `Answer by ${answerWords(entry, new Date(`${today}T12:00`))}` : `They wanted to hear by ${midSentence(dayWords(by))}` : waits?.since ?? null);
   const since = waits?.since ?? null;
   if (wrote) return say(since);
   if (test) return say(test.hours_left < 0 ? "Past its deadline" : test.due ? `Due ${test.due}` : since);

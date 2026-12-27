@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
-import { askAgent } from "@/components/job-list/use-work";
+import { askAgent, useWorkItem } from "@/components/job-list/use-work";
 import { startPractice } from "@/components/interviews/start";
 import { SwitchAccount } from "@/components/settings/claude";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { Field, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import type { Application, Kit, MoreTime, Person, Reason, Work } from "@/lib/agent/types";
 import { cn } from "@/lib/cn";
-import { addressFor, answerWords } from "@/lib/applications.mjs";
+import { addressFor, answerWords, offerWait } from "@/lib/applications.mjs";
 import { isNear, lastDay } from "@/lib/interviews/words.mjs";
 import { holdsOffer, money, moneyName } from "@/lib/money.mjs";
 import { askAboutShares, leftOut, monthly } from "@/lib/offers.mjs";
@@ -27,6 +27,7 @@ import { Copy } from "./words";
 
 const SHORTEST_OFFER = 80;
 const and = new Intl.ListFormat("en", { type: "conjunction" });
+const A_NO = "Thank you for the offer, and for the time you all gave me. I have thought about it, and I will not accept it. I hope we speak again one day.";
 
 /** The offer: pasted or dropped, then what it comes to, what to settle and what to write back. The rest folds away. `named`: the pay they told this company. `backing`: work of theirs that supports asking for more. `short`: how far it is under their lowest and under the post. `time`: the day to ask for instead of theirs. `reason`: the other offer they could give as one. `beside`: I have read another offer too. `onStatus`: they signed it, or said no. */
 export function OfferPart({ application, kit, work, pay: mine, named, backing, short, time, reason, reasoning, beside, people, saving, onStatus }: { application: Application; kit: Kit | null; /** Reading it. */ work?: Work; pay: PayNotes | null; named: string | null; backing: string[]; short: string | null; time: MoreTime | null; reason: Reason | null; /** Writing the reply with it. */ reasoning?: Work; beside: boolean; people: Person[]; saving: boolean; onStatus: (next: string) => Promise<boolean> }) {
@@ -63,6 +64,14 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
     if (!(await send(`/api/applications/${n}/outcome`, "POST", { reason: "I turned the offer down" }))) void askAgent("outcome", n, `${company}: save how it ended`);
     router.refresh();
   };
+  /** I write the answer right after I have read their message. */
+  const writing = isRunning(useWorkItem("reply", n));
+  const [unlogged, setUnlogged] = useState<string | null>(null);
+  const sentIt = async () => {
+    const wrong = await send("/api/followups/log", "POST", { appNum: application.row, company, role: application.title, channel: "Email", notes: "Your answer to the offer" });
+    setUnlogged(wrong);
+    if (!wrong) router.refresh();
+  };
   const [starting, setStarting] = useState(false);
   const [unstarted, setUnstarted] = useState<string | null>(null);
   const rehearse = async () => {
@@ -75,7 +84,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   if (!offer || !application.offer || again) {
     return (
       <form onSubmit={read} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void take(e.dataTransfer.files[0]); }}>
-        <Band title={offer ? "Read the new version." : `${company} made you an offer.`} why={`${offer ? "" : "Congratulations. "}Before you answer them, paste the letter or drop the file. I will tell you what it pays each month, what is missing and by when they want to hear from you.`}>
+        <Band title={offer ? "Read the new version." : `${company} made you an offer.`} why={`${offer ? "" : "Congratulations. If they only told you on the phone, thank them, agree to nothing yet, and ask for it in writing with the day they want your answer. "}Before you answer them, paste the letter or drop the file. I will tell you what it pays each month, what is missing and by when they want to hear from you.`}>
           <Field label="The offer" hint="It is saved on this computer. I send it to Claude to read it, and to nobody else."><Textarea value={text} readOnly={opening} onChange={(e) => { setText(e.target.value); setProblem(null); }} className="field-sizing-content max-h-64 min-h-24" /></Field>
           <details><summary className="text-sm font-medium">Did they promise you anything else?</summary><Field label="What they promised" hint="On a call or by email: pay, bonus, office days, start date." className="mt-2"><Textarea value={promised} onChange={(e) => setPromised(e.target.value)} className="field-sizing-content min-h-24" /></Field></details>
           {(problem ?? (work?.status === "failed" ? work.error : null)) && <Note kind="problem" title={problem ?? work?.error ?? ""} />}
@@ -95,8 +104,13 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const { month, total, currency, whole, leaving, missing } = figures;
   const answer = application.answer_by;
   const later = kit.messages?.find((message) => message.purpose === "more_time");
+  const draft = unsent(kit, application);
+  /** My answer to what they wrote after the offer. The first one asks for what that message settled, so it does not come back. */
+  const newer = draft && draft !== later ? draft : null;
+  const { answered } = application.offer;
+  const wrote = offerWait(application);
   /** A day or two is all they have, so the note that asks for more time goes before everything else, until it is sent. */
-  const soon = Boolean(answer && isNear(answer) && time && (!later || later === unsent(kit, application)));
+  const soon = Boolean(answer && isNear(answer) && time && !answered && (!later || later === draft));
   const abroad = figures.stock_terms?.in_total && !figures.stock ? figures.stock_terms.value : null;
   const settle = [
     ...offer.promised.filter((item) => item.state !== "in the offer").map((item) => ({ what: item.promise, why: item.note, state: item.state === "missing" ? "Not written" : "Written differently" })),
@@ -110,8 +124,8 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
   const wait: Part | null = time || later ? { id: "more-time", name: "Ask for more time", about: later ? null : others, open: soon || Boolean(later), body: (
     <div className="max-w-reading">
       {time && !later && <p className="mb-4 max-w-sentence text-quiet">{company} wants your answer by {lastDay(time.by)}. I can write a short note that asks them to wait. It does not say that you are talking to anyone else.</p>}
-      {later && later === unsent(kit, application) ? <Send key={later.at} application={application} replies={kit?.replies} message={later} people={people} main={soon} />
-        : later ? <div className="space-y-3"><p className="text-quiet">You asked {company} for more time. When they answer, paste it below and I will change the day.</p><SentToday application={application} /></div>
+      {later && later === draft ? <Send key={later.at} application={application} replies={kit?.replies} message={later} people={people} main={soon} />
+        : later ? <div className="space-y-3"><p className="text-quiet">You asked {company} for more time. When they answer, paste it below and I will change the day.</p>{!answered && <SentToday application={application} />}</div>
         : <Write n={n} company={company} purpose="more_time" people={people} until={time!.until} main={soon} />}
     </div>
   ) } : null;
@@ -145,20 +159,28 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
       )}
       <Band
         title={month ? `About ${monthly(month)} a month in your bank.` : whole ? `${money(whole, currency)} in a full year.` : "The offer does not say what it pays."}
-        why={<>{[soon && `They want your answer by ${answerWords(application)}.`, short].filter(Boolean).map((line) => <span key={String(line)} className="mb-1 block font-medium text-careful">{line}</span>)}{[month ? total && `They call it ${money(total.amount, currency)} a year.` : leftOut(figures), answer && !soon && (answer < new Date().toLocaleDateString("en-CA") ? `They wanted your answer by ${lastDay(answer)}, so ask if it still stands.` : `They want your answer by ${answerWords(application)}.`), settle.length ? "Settle a few things in writing before you sign." : "I found nothing missing from what they promised."].filter(Boolean).join(" ")}{beside && <> <Link href="/applications#beside" className="link">See it beside your other offers</Link></>}</>}
+        why={<>{[soon && `They want your answer by ${answerWords(application)}.`, short].filter(Boolean).map((line) => <span key={String(line)} className="mb-1 block font-medium text-careful">{line}</span>)}{[month ? total && `They call it ${money(total.amount, currency)} a year.` : leftOut(figures), wrote ?? (answer && !soon && (answer < new Date().toLocaleDateString("en-CA") ? `They wanted your answer by ${lastDay(answer)}, so ask if it still stands.` : `They want your answer by ${answerWords(application)}.`)), settle.length ? "Settle a few things in writing before you sign." : "I found nothing missing from what they promised."].filter(Boolean).join(" ")}{beside && <> <Link href="/applications#beside" className="link">See it beside your other offers</Link></>}</>}
       />
       {soon && wait && <LookUp part={wait} />}
       <div className="max-w-reading space-y-10">
         {kit.signs && <SignsNote signs={kit.signs} company={company} />}
         <div>
-          <h3 className="text-lg font-semibold">What to write back</h3>
-          <p className="mt-3 whitespace-pre-line rounded-2xl px-5 py-4 shadow-ring">{offer.lever?.reply ?? offer.reply}</p>
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <a href={`mailto:${encodeURIComponent(addressFor({}, kit.replies, people) ?? "")}?subject=${encodeURIComponent(`Your offer for ${application.title}`)}&body=${encodeURIComponent(offer.lever?.reply ?? offer.reply)}`} className={buttonVariants({ variant: soon ? "secondary" : "primary" })}>Open in my email</a>
-            <Copy text={offer.lever?.reply ?? offer.reply} what="what to write back" />
-          </div>
-          {reason && <GiveReason n={n} company={company} reason={reason} given={Boolean(offer.lever)} work={reasoning} />}
-          {backing.length > 0 && <div className="mt-3 text-sm"><p className="font-medium">What backs you, if they ask why</p><ul className="mt-1 list-disc space-y-1 pl-5">{backing.map((proof) => <li key={proof}>{proof}</li>)}</ul></div>}
+          <h3 className="text-lg font-semibold">{answered && wrote && !newer && !writing ? `You are waiting for ${company}` : "What to write back"}</h3>
+          {newer ? <div className="mt-3"><Send key={newer.at} application={application} replies={kit.replies} message={newer} people={people} main={!soon} /></div>
+            : writing ? <p role="status" className="mt-1 text-quiet">I am writing it now. It takes about half a minute.</p>
+            : answered && wrote ? <div className="mt-1 space-y-3"><p className="max-w-sentence text-quiet">When {company} answers, <a href="#wrote" className="link">paste it here</a>. I tell you what it means and write your next answer.</p><SentToday application={application} /></div>
+            : answered ? <div className="mt-3"><Write n={n} company={company} purpose="reply" people={people} received={kit.replies?.find((reply) => reply.kept && reply.answer)?.text} main={!soon} /></div>
+            : <>
+              <p className="mt-3 whitespace-pre-line rounded-2xl px-5 py-4 shadow-ring">{offer.lever?.reply ?? offer.reply}</p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <a href={`mailto:${encodeURIComponent(addressFor({}, kit.replies, people) ?? "")}?subject=${encodeURIComponent(`Your offer for ${application.title}`)}&body=${encodeURIComponent(offer.lever?.reply ?? offer.reply)}`} className={buttonVariants({ variant: soon ? "secondary" : "primary" })}>Open in my email</a>
+                <Button variant="secondary" onClick={sentIt}>I sent it</Button>
+                <span className="px-3"><Copy text={offer.lever?.reply ?? offer.reply} what="what to write back" /></span>
+              </div>
+              {unlogged && <Note className="mt-3" kind="problem" title={unlogged} />}
+              {reason && <GiveReason n={n} company={company} reason={reason} given={Boolean(offer.lever)} work={reasoning} />}
+            </>}
+          {backing.length > 0 && (newer || !answered) && <div className="mt-3 text-sm"><p className="font-medium">What backs you, if they ask why</p><ul className="mt-1 list-disc space-y-1 pl-5">{backing.map((proof) => <li key={proof}>{proof}</li>)}</ul></div>}
         </div>
         {settle.length > 0 && (
           <div><h3 className="text-lg font-semibold">Settle this before you sign</h3><Points items={settle} /></div>
@@ -170,6 +192,8 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
             <Button variant="secondary" disabled={saving} onClick={() => onStatus("Hired")}>We have both signed</Button>
             <Button variant="secondary" disabled={saving} onClick={decline}>I said no to this offer</Button>
           </div>
+          <p className="mt-3 max-w-sentence text-sm text-quiet">If you said yes on the phone, wait until both of you have signed before you resign or turn anything else down.</p>
+          <details className="mt-3"><summary className="text-sm font-medium">How to say no</summary><p className="mt-3 rounded-2xl px-5 py-4 shadow-ring">{A_NO}</p><div className="mt-3"><Copy text={A_NO} what="how to say no" /></div></details>
         </div>
       </div>
       <div>{rest.map((part) => <LookUp key={part.id} part={part} />)}</div>

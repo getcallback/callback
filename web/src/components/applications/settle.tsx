@@ -8,6 +8,7 @@ import { Field, Input } from "@/components/ui/field";
 import { Fold } from "@/components/ui/fold";
 import { Note } from "@/components/ui/note";
 import type { FirstDays, Settling } from "@/lib/agent/types";
+import { dayWords, midSentence } from "@/lib/interviews/words.mjs";
 import { Band, send, today } from "./band";
 import { longDay } from "./offer-figures";
 import { Looking } from "@/components/today/looking";
@@ -38,6 +39,9 @@ const Part = ({ id, title, side, open, children }: { id: string; title: string; 
   <Fold id={id} open={open} title={title} side={side}><div className="max-w-reading">{children}</div></Fold>
 );
 
+/** Their first 90 days there are over, and a plan for them comes too late. */
+const over90 = ({ start_on: start }: Settling) => Boolean(start) && Date.parse(today()) - Date.parse(start!) > 90 * 86_400_000;
+
 /** From a signed offer to being settled in: one thing to do now, and the rest to look up. */
 export function Settle({ n, settling: s }: { n: string; settling: Settling }) {
   const router = useRouter();
@@ -63,7 +67,7 @@ export function Settle({ n, settling: s }: { n: string; settling: Settling }) {
       ) : askStart)}</Now>
       <div>
         {s.letters.map((letter) => <Part key={letter.id} id={letter.id} title={letter.name} open={letter.id === (s.gap !== null && s.gap < 0 ? "start" : "resign")}><Letter letter={letter} /></Part>)}
-        {s.stage === "start" && <Plan n={n} s={s} />}
+        {s.stage === "start" && (s.plan || !over90(s)) && <Plan n={n} s={s} />}
         <Papers s={s} save={save} />
         {s.careful.length > 0 && s.stage !== "start" && (
           <Part id="careful" title="What to be careful with" open={false}>
@@ -83,14 +87,15 @@ function Now({ s, save, onNoJob, children }: { s: Settling; save: Save; onNoJob:
   const late = gap !== null && gap < 0;
   const unpaid = gap !== null && gap > 6 ? `${gap} days lie between the two jobs, most likely without pay.` : "";
   const [telling, setTelling] = useState(false);
-  const resigned = <Ask name="resigned" max={today()} label="I resigned on" initial={today()} primary={!late} focus={!late} onSave={(resigned_on) => save({ resigned_on })} />;
+  const resigned = <Ask name="resigned" max={today()} label="I resigned on" initial={today()} primary={!late} focus onSave={(resigned_on) => save({ resigned_on })} />;
   const agreed = <Ask key={start} name="start" min={today()} label={`Your new first day at ${company}`} hint="Once they agree to it." onSave={(start_on) => save({ start_on })} />;
   if (s.stage === "resign") {
     return (
-      <Band title={late ? `Agree on a later start with ${company} first.` : by ? (by <= today() ? `Resign from ${now!.company} today.` : `Resign from ${now!.company} by ${longDay(by)}.`) : `Resign from ${now!.company} once both of you have signed.`} why={<>
-        {late ? `With your full notice, your last day is ${longDay(last!)}, and they want you on ${longDay(start!)}. Both letters are below.` : last && !by ? `If you resign today, your last day is ${longDay(last)}.` : start && by ? `That leaves time for your full notice before you start at ${company} on ${longDay(start)}.` : null}{unpaid && ` If you resign today, ${unpaid}`} If they still have a background check to finish, wait for that too.
+      <Band title={late ? `Agree on a later start with ${company} first.` : s.visa ? `Resign from ${now!.company} once your visa is settled.` : by ? (by <= today() ? `Resign from ${now!.company} today.` : `Resign from ${now!.company} by ${longDay(by)}.`) : `Resign from ${now!.company} once both of you have signed.`} why={<>
+        {late ? `With your full notice, your last day is ${longDay(last!)}, and they want you on ${longDay(start!)}. Both letters are below.` : s.visa ? null : last && !by ? `If you resign today, your last day is ${longDay(last)}.` : start && by ? `That leaves time for your full notice before you start at ${company} on ${longDay(start)}.` : null}{unpaid && !s.visa && ` If you resign today, ${unpaid}`} {s.wait}
       </>}>
-        {late ? <>{agreed}<details className="mt-4 text-sm"><summary className="text-quiet">I have already resigned</summary><div className="pt-3">{resigned}</div></details></> : telling ? resigned : <Button onClick={() => setTelling(true)}>I have resigned</Button>}
+        {late && agreed}
+        {telling ? resigned : <Button variant={late ? "secondary" : "primary"} onClick={() => setTelling(true)}>{late ? "I have already resigned" : "I have resigned"}</Button>}
         <div className="space-y-1">
           {children}
           <p className="text-sm"><button type="button" className="link min-h-11" onClick={onNoJob}>I have no job to leave</button></p>
@@ -100,14 +105,19 @@ function Now({ s, save, onNoJob, children }: { s: Settling; save: Save; onNoJob:
   }
   if (s.stage === "notice") {
     return (
-      <Band title={last ? `Your last day at ${now!.company} is ${longDay(last)}.` : `Agree on your last day with ${now!.company}.`} why={<>You resigned on {longDay(s.resigned_on!)}.{late ? ` That is after ${company} wants you, ${longDay(start!)}, so agree on one of the two dates now.` : start ? ` You start at ${company} on ${longDay(start)}. ${unpaid}` : ""} <button type="button" className="link" onClick={() => save({ resigned_on: null })}>I have not resigned</button></>}>
+      <Band title={last ? `Your last day at ${now!.company} is ${/^To/.test(dayWords(last)) ? midSentence(dayWords(last)) : longDay(last)}.` : `Agree on your last day with ${now!.company}.`} why={<>You resigned on {longDay(s.resigned_on!)}.{late && start! <= today() ? ` Your last day is after your first day at ${company}, ${longDay(start!)}. If one of the two has changed, tell me.` : late ? ` That is after ${company} wants you, ${longDay(start!)}, so agree on one of the two dates now.` : start ? ` You start at ${company} on ${longDay(start)}. ${unpaid}` : ""} <button type="button" className="link" onClick={() => save({ resigned_on: null })}>I have not resigned</button></>}>
         {children}
         {late && agreed}
         <Ask key={last} name="last" min={s.resigned_on!} label={last ? "If you agreed another day" : "Your last day"} initial={last ?? ""} onSave={(last_day) => save({ last_day })} />
       </Band>
     );
   }
-  return <Band title={!start ? `Welcome to ${company}.` : start > today() ? `You start at ${company} on ${longDay(start)}.` : `You started at ${company} on ${longDay(start)}.`} why="Below is a plan for your first 90 days, and the papers they will ask you for.">{children}</Band>;
+  return (
+    <Band title={!start ? `Welcome to ${company}.` : start === today() ? `Your first day at ${company} is today.` : start > today() ? `You start at ${company} on ${longDay(start)}.` : `You started at ${company} on ${longDay(start)}.`} why={`${s.plan ? "Your plan for the first 90 days and the papers from the change are below." : over90(s) ? "The papers from the change are below." : "I can plan your first 90 days, and the papers from the change are below."}${s.probation_ends && start! <= today() && today() <= s.probation_ends ? ` Your probation ends around ${longDay(s.probation_ends)}. Before then, ask your manager how they see your first months.` : ""}`}>
+      {children}
+      {now && !s.resigned_on && start && start <= today() && <details className="text-sm"><summary className="text-quiet">I start on another day</summary><div className="pt-3">{agreed}</div></details>}
+    </Band>
+  );
 }
 
 const Letter = ({ letter: { note, subject, body } }: { letter: Settling["letters"][number] }) => (
@@ -119,7 +129,7 @@ const Letter = ({ letter: { note, subject, body } }: { letter: Settling["letters
   </>
 );
 
-const WHEN = { old: (s: Settling) => `Get these from ${s.now?.company}`, before: () => "Do these before your last day", new: (s: Settling) => `${s.company} will ask you for these` };
+const WHEN = { old: (s: Settling) => `Get these from ${s.now?.company}`, before: () => "Do these before your last day", new: (s: Settling) => `For your start at ${s.company}` };
 
 function Papers({ s, save }: { s: Settling; save: Save }) {
   // Ticked at once, and put back when it did not save.

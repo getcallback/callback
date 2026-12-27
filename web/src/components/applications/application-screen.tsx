@@ -222,7 +222,8 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
             : sent ? <SentPart company={company} seen={justApplied === "seen"} person={application.person} until={application.message && "on" in application.message ? application.message.on : null} blank={unanswered} next={upNext} saving={saving} onUndo={undoStatus} />
             : stage === "offer" && !out ? settling ? <Settle n={n} settling={settling} /> : <OfferPart application={application} kit={kit} work={find("offer")} pay={pay} named={named} backing={backing} short={short} time={time} reason={reason} reasoning={find("reason")} beside={beside} people={people} saving={saving} onStatus={setStatus} />
             : stage === "closed" ? <Closed application={application} kit={kit} people={people} ending={ending} />
-            : <NextPart application={application} kit={kit} people={people} practice={practice} planned={planned} />}</div>
+            : <NextPart application={application} kit={kit} people={people} practice={practice} planned={planned} />}
+            {out && !theirs && stage === "offer" && <p className="mt-3 text-sm"><button type="button" className="link min-h-11" disabled={saving} onClick={() => setStatus("Discarded")}>I have told them already</button></p>}</div>
         </section>
         {before && !askFirst && questions && <div className="mt-10 empty:hidden">{questions}</div>}
         {before && !ready && <section id="job" aria-labelledby="the-job" className="mt-10"><h2 id="the-job" className="mb-3 text-lg font-semibold">{job.name}</h2>{job.body}</section>}

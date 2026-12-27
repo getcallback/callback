@@ -467,7 +467,7 @@ test('every kind of question can be answered and taken back, and changes the rea
     assert.match(start.what, /^When do you start at Brindle\?$/);
     const inDays = (days) => new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-CA');
     await answer(start, { value: 'typed', words: inDays(5) });
-    assert.deepEqual(asked().filter((q) => q.kind === 'settle'), [], 'the notice is longer than that, so a later start is agreed first');
+    assert.deepEqual(asked().filter((q) => q.kind === 'settle').map((q) => q.id.split('-').at(-1)), ['resigned_on'], 'the notice is longer than that, and they may have resigned already');
     saveKit(signed.n, { settle: { start_on: inDays(readProfile(root).cover_letter.notice_period_days + 1) } }, root);
     const resigned = asked().find((q) => q.id.endsWith('resigned_on'));
     assert.match(resigned.what, /^Have you resigned from Kitebird Labs\?$/, 'today is the last day that leaves time for the notice');

@@ -104,8 +104,8 @@ export type Application = {
   scam: string | null;
   /** Someone there they wrote to in the last days. `when` and `until` are in words. `back`: they answered, and what I wrote back has not gone out. `wait`: hold the application back until then. */
   asked: { name: string | null; back: boolean; when?: string; until?: string; wait: boolean } | null;
-  /** Its closing date has passed, though the page was still up. */
-  late: boolean;
+  /** Its closing date has passed, or I have not opened its page for two months. `late_why` says which. */
+  late: boolean; /** Why it may have closed, as a sentence. */ late_why: string | null;
   /** The next message to them and its day, or why there is none. `due` is that day, once it has come. */
   message: NextMessage | { stop: string; out?: true } | null; due: string | null; interview_on: string | null; /** "15:30" in their own time zone. */ interview_at: string | null; interview_round: string | null;
   /** The interview overlaps with this one. `asked`: I wrote to one of them for another time. */
@@ -141,7 +141,7 @@ export type Application = {
   /** "Closes tomorrow", when the last day to apply is within a week. */
   closing: string | null;
   /** An offer I have read: its pay, how many promises it does not repeat, and what changed since the version before. */
-  offer: { figures: OfferFigures; not_written: number; changes: { what: string; why: string; state: string }[] | null } | null;
+  offer: { figures: OfferFigures; not_written: number; /** Their first answer to it has gone out, whatever came back since. */ answered: boolean; changes: { what: string; why: string; state: string }[] | null } | null;
   /** The day they want an answer to the offer, from it or from the message that came with it. */
   answer_by: string | null; /** The hour of that day, when they named one. */ answer_at: string | null;
 };
@@ -255,6 +255,7 @@ type RuleLink = { name: string; url: string; unread?: boolean } | null;
 export type FirstDays = { proof: string; parts: { when: string; goal: string; steps: { do: string; from: { from: string; note: string; quote: string | null } | null }[] }[]; ask: string[]; from_interviews: boolean };
 /** From a signed offer to the first 90 days. `now`: the job they leave. `gap`: days between the last day and the start. */
 export type Settling = {
+  /** What has to be settled before they resign. */ wait: string; /** Where they need a visa for this job, in their own words. */ visa: string | null; probation_ends: string | null;
   company: string; looking: boolean; now: { company: string; role: string } | null; country: string; stage: "resign" | "notice" | "start"; start_on: string | null; notice_days: number | null; last_day: string | null; resign_by: string | null; gap: number | null; resigned_on: string | null;
   done: string[]; letters: { id: string; to: string; name: string; subject: string | null; note: string; body: string }[]; papers: { id: string; when: "old" | "before" | "new"; what: string; why: string; link: RuleLink }[]; careful: { what: string; link: RuleLink }[]; checked: string | null; interviews: number; plan: FirstDays | null;
 };

@@ -21,6 +21,8 @@ const GOODBYE = /^Withdrawing your application$/;
 /** What the log says about a note that asked them to decide sooner, and about a thank-you (`NAMES` in message.tsx). */
 const SOONER = /^Asking them to (?:answer faster|decide sooner)$/; // the second is what an earlier version wrote
 const THANKS = 'Your thank-you';
+/** What it says about a note that asks for more time. It answers nothing. */
+const MORE_TIME = 'Asking for more time';
 
 /** Every follow-up sent and due, by tracker row, from the engine's own calculator. It sets no days for an offer, but what went out about one counts too. */
 export async function cadence(root) {
@@ -80,6 +82,9 @@ export function standing(kit, entry) {
   const draft = newest && !late && !sentSince(sent, newest).length ? newest : null;
   return { sent, word, asked, owes: Boolean(asked) || (!(word && settled(word)) && draft?.purpose === 'reply'), draft };
 }
+
+/** Whether the first answer to their offer has gone out, whatever they wrote since. */
+export const offerAnswered = (kit, entry) => sentSince(standing(kit, entry).sent, kit.offer).some(({ notes }) => notes !== MORE_TIME);
 
 /**
  * Who waits for whom, and since when, in the same words on every screen. Null when nobody does, or when I cannot know.
