@@ -3,7 +3,7 @@ import test from "node:test";
 import { normalizeAnswers } from "../../../engine/onboard-write.mjs";
 import { buildTitleFilter } from "../../../engine/title-keywords.mjs";
 import { homeCurrency, readPay, sayMoney } from "../../src/lib/money.mjs";
-import { answersFor, contactFrom, notesFor, readForm, tidyLink } from "../../src/lib/you/start.mjs";
+import { answersFor, contactFrom, localTitles, notesFor, readForm, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
 import { changeNote, readNotes } from "../../src/lib/you/notes.mjs";
 
 const form = { name: "Asha Example", email: "asha@example.com", country: "India", cities: ["Pune", "Pune"], remote: true, tracks: ["ai", "backend"], years: "4", goal: "40 LPA", floor: "30 LPA", rules: ["No regular night shifts"], timezone: "Asia/Kolkata" };
@@ -78,4 +78,29 @@ test("the data choice finds analysts of data, and no other analysts", () => {
   const wanted = buildTitleFilter(portals);
   for (const title of ["Senior Data Analyst", "Analyst, Product Analytics", "BI Analyst", "BI Developer", "Senior BI Engineer", "Power BI Consultant", "Business Intelligence Engineer", "Data Analytics Lead", "Data Engineer"]) assert.ok(wanted(title), title);
   for (const title of ["Business Analyst", "Financial Analyst", "Marketing Analytics Manager", "Mobile Engineer", "Bi-lingual Customer Support Agent", "Bi-weekly Cleaner"]) assert.ok(!wanted(title), title);
+});
+
+test("where jobs are posted in another language, the usual titles there are looked for too, and other jobs are not", () => {
+  const search = (country, track, permits = {}) => answersFor(readForm({ ...form, country, permits, tracks: [track] }).want).portals;
+  for (const [country, track, yes, no] of [
+    ["Germany", "ai", ["KI-Entwickler (m/w/d)", "KI Engineer"], ["KI-Vertriebsmanager"]],
+    ["Austria", "backend", ["Softwareentwickler/in", "Software-Entwicklerin Java", "Anwendungsentwickler"], ["Personalentwickler"]],
+    ["Switzerland", "data", ["Datenanalystin", "Analyste de données"], ["Finanzanalyst", "Analyste financier"]],
+    ["France", "security", ["INGENIEUR CYBERSECURITE H/F", "Ingénieure sécurité informatique"], ["Ingénieur Sécurité Environnement"]],
+    ["Spain", "data", ["Analista de Datos", "Científico/a de Datos"], ["Analista Financiero"]],
+    ["Mexico", "backend", ["Ingeniero de Software Sr"], ["Ingeniero Civil"]],
+    ["Argentina", "mobile", ["Desarrollador/a de aplicaciones móviles"], ["Desarrollador de Negocios"]],
+    ["Brazil", "data", ["Analista de Dados Pleno", "Cientista de Dados"], ["Analista de Marketing"]],
+    ["Portugal", "backend", ["Engenheiro(a) de Software", "Programador de Software"], ["Programador CNC"]],
+    ["Italy", "backend", ["Sviluppatore Software", "Analista Programmatore"], ["Ingegnere Meccanico"]],
+    ["the Netherlands", "data", ["Data-analist"], ["Financieel analist"]],
+    ["Poland", "backend", ["Inżynier oprogramowania", "Programista Python"], ["Programista CNC"]],
+  ]) {
+    const wanted = buildTitleFilter({ positive: search(country, track).positive });
+    for (const title of yes) assert.ok(wanted(title), `${title} in ${country}`);
+    for (const title of no) assert.ok(!wanted(title), `${title} in ${country}`);
+  }
+  assert.ok(search("Nigeria", "data", { Germany: null, "United Kingdom": "need" }).positive.includes("Datenanalyst"), "also for a country they would move to");
+  assert.deepEqual(search("Nigeria", "data", { "United Kingdom": "need" }).positive, TRACKS.find(({ id }) => id === "data").titles);
+  for (const track of TRACKS) assert.deepEqual(localTitles([track]).filter(buildTitleFilter({ positive: track.titles })), [], "a word that finds nothing new");
 });

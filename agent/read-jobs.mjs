@@ -24,6 +24,7 @@ import { isRefusal } from '../engine/lib/refusal.mjs';
 import { flagValue, hasFlag, validateFlags } from '../engine/lib/cli-flags.mjs';
 import { classifyLiveness, isClosureEvidence } from '../engine/liveness-core.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
+import { namesPlaceOutsideHome } from '../engine/providers/_country.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 import { ownersOf } from './boards.mjs';
 import { askClaude, claudeIsAway, inParallel } from './claude.mjs';
@@ -36,13 +37,13 @@ import { secondLook } from './left-out.mjs';
 import { marketRules } from './market.mjs';
 import { findOwners } from './owners.mjs';
 import { isNew, yearsWords } from '../web/src/lib/you/start.mjs';
-import { experienceOf, hidePrivatePay, profileSections, readProfile, underMinimum, wherePerson } from './person.mjs';
+import { codesOf, experienceOf, hidePrivatePay, profileSections, readProfile, underMinimum, wherePerson } from './person.mjs';
 import { knownOf } from './told.mjs';
 import { KEEP_OUT, refusesSoftware } from './refused.mjs';
 import { fitScore } from './score.mjs';
 import { postSigns, saysPosted } from './signs.mjs';
 import { boardFacts } from './sources.mjs';
-import { workRights } from './sponsor.mjs';
+import { visaAnswers, workRights } from './sponsor.mjs';
 import { isJobBoard, judge, loadKnown, ownPage } from './trust.mjs';
 import { sayWhy } from './work.mjs';
 
@@ -298,7 +299,7 @@ export async function bestToRead({ tracked = [], waiting }, limit, options) {
 
 /** The titles that are not for them, by job. */
 export async function sortTitles(jobs, notes, { ask = askClaude } = {}) {
-  const system = `${forCountry('sort-titles.md', wherePerson().country)}\n${engineer(notes)}`;
+  const system = `${forCountry('sort-titles.md', wherePerson().country, placesAbroad())}\n${engineer(notes)}`;
   const batches = [];
   for (let i = 0; i < jobs.length; i += TITLES_AT_ONCE) batches.push(jobs.slice(i, i + TITLES_AT_ONCE));
   const dropped = new Map();
@@ -329,7 +330,7 @@ function repostCounts(root) {
 }
 
 /** Have Claude read one post. The place rule and the score are worked out here, not by Claude. */
-export async function readPost(job, text, { country = wherePerson().country, system = readerPrompt(country), notes, ask = askClaude }) {
+export async function readPost(job, text, { country = wherePerson().country, system = readerPrompt(country, placesAbroad()), notes, ask = askClaude }) {
   const clean = text.slice(0, POST_CAP);
   const read = await ask({
     task: 'read_job', system: `${system}\n${engineer(notes)}`, schema: READ_SCHEMA, check: (data) => checkRead(data, clean, notes),
@@ -342,8 +343,25 @@ export async function readPost(job, text, { country = wherePerson().country, sys
 }
 
 const engineer = (notes) => `<engineer>\n${notes}\n</engineer>`;
-const forCountry = (prompt, country) => readFileSync(path.join(HERE, 'prompts', prompt), 'utf8').replaceAll('{country}', country || 'their own country');
-export const readerPrompt = (country) => `${forCountry('read-job.md', country)}\n\n${marketRules('read')}`;
+/**
+ * The places they picked to work in, when one of them is in another country. Otherwise none, and the prompts speak of their own country only.
+ * shortcut: a profile from before `work_in` goes by the cities I can place, so there "Hamburg" alone is not seen, and "Hamburg, Germany" on the You page is.
+ */
+export function placesAbroad(root) {
+  const { country, cities } = wherePerson(root);
+  const { location } = readProfile(root);
+  const home = codesOf(country);
+  const isAbroad = (place) => namesPlaceOutsideHome(place, home);
+  // "Cambridge" is also in Massachusetts and in Ontario, so there a city is not enough by itself.
+  const sure = !(home.has('US') || home.has('CA')) || visaAnswers(location).some(({ name }) => isAbroad(name));
+  return [location?.work_in ?? []].flat().some(isAbroad) || (sure && cities.some(isAbroad)) ? cities : [];
+}
+/** A prompt for where they live. A line that starts with {abroad} is only for someone who also picked a place in another country. */
+function forCountry(prompt, country, places) {
+  const text = readFileSync(path.join(HERE, 'prompts', prompt), 'utf8').replaceAll('{country}', country || 'their own country');
+  return places.length ? text.replaceAll('{abroad}', '').replaceAll('{places}', places.join(', ')) : text.replace(/^\{abroad\}.*\n/gm, '');
+}
+export const readerPrompt = (country, places = []) => `${forCountry('read-job.md', country, places)}\n\n${marketRules('read')}`;
 
 const REFUSED = "This site does not let me read it. Paste the text of the post and I will read that";
 
@@ -358,7 +376,7 @@ export function jobReader(root, { ask, open = fetchPost, find, askSite } = {}) {
   const reposts = repostCounts(root);
   const known = loadKnown(root);
   const { country } = wherePerson(root);
-  const system = readerPrompt(country);
+  const system = readerPrompt(country, placesAbroad(root));
   const save = (entry) => { reads.set(entry.id, entry); saveRead(entry, root); return entry; };
   const failing = []; // the readings that failed since the last good one
   /** What they told me about a job, also while I was reading it: on its own link, or on the one it was found by. */

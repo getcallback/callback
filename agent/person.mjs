@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
+import { canonicalCountryName, homeCountryCodes } from '../engine/providers/_country.mjs';
 import { moneyIn, readPay } from '../web/src/lib/money.mjs';
 import { hidePay } from './grounding.mjs';
 import { readJson, readText } from './kits.mjs';
@@ -14,6 +15,8 @@ export function wherePerson(root) {
   const { country, city } = readProfile(root).location ?? {};
   return { country: String(country ?? '').trim(), cities: String(city ?? '').split(/\s*(?:[,;/]|\band\b|\bor\b)\s*/i).filter(Boolean) };
 }
+/** The codes the engine reads places with, for a country as they wrote it. Empty when it is none I know. */
+export const codesOf = (country) => homeCountryCodes([canonicalCountryName(country.replace(/^the /i, ''))]);
 /** Their years of work, null when they have not said, and how many of them were a doctorate: null without one. */
 export function experienceOf({ candidate } = readProfile()) {
   const years = Number.parseFloat(candidate?.years_of_experience);

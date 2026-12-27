@@ -400,7 +400,8 @@ export async function writeSetup(root, m, want) {
   const permits = Object.entries(want.permits).filter(([, right]) => right).reduce((place, [country, right]) => answerVisa(place, country, right), { authorized_in: [], needs_visa_in: [], needs_sponsorship: false });
   // Taken from where they live, and not from their CV or from them. You says so until they answer.
   const guessed = plainlyFree(m.intro, want.country) && !m.intro.permit && !m.answers?.[`permit:${want.country}`];
-  const fields = [...(market ? [['language', 'modes_dir', market]] : []), ...Object.entries(permits).map(([name, value]) => ['location', name, value]), ...(guessed ? [['location', 'permit_guessed', true]] : []), ...(want.permitEnds ? [['location', 'permit_ends', want.permitEnds]] : []), ...(want.doctorate !== null ? [['candidate', 'doctoral_years', want.doctorate]] : []), ...(want.start ? [['cover_letter', 'start_from', want.start]] : [])];
+  // `work_in`: every country they would work in. Their cities alone do not say it, and a permit is only there once they answered.
+  const fields = [['location', 'work_in', Object.keys(want.permits)], ...(market ? [['language', 'modes_dir', market]] : []), ...Object.entries(permits).map(([name, value]) => ['location', name, value]), ...(guessed ? [['location', 'permit_guessed', true]] : []), ...(want.permitEnds ? [['location', 'permit_ends', want.permitEnds]] : []), ...(want.doctorate !== null ? [['candidate', 'doctoral_years', want.doctorate]] : []), ...(want.start ? [['cover_letter', 'start_from', want.start]] : [])];
   writeWhole(file, fields.reduce((made, [section, name, value]) => setField(made, section, name, value), text));
 }
 

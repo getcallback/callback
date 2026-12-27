@@ -19,6 +19,24 @@ export const TRACKS = [
   { id: "security", name: "Security", about: "Keeping products, clouds and people safe", roles: ["Security Engineer", "Application Security Engineer"], titles: ["Security + Engineer", "Application Security", "Product Security", "Cloud Security", "Penetration Tester", "DevSecOps"] },
 ];
 
+/**
+ * The same work as it is posted where jobs are not in English, for the titles that the words above do not find. Only titles
+ * in common use: a wrong one fills the list with jobs of another kind.
+ * @type {{ countries: string[], titles: Record<string, string[]> }[]}
+ */
+const LOCAL = [
+  { countries: ["Germany", "Austria", "Switzerland"], titles: { ai: ["KI + Entwickler", "KI + Engineer", "KI + Ingenieur"], backend: ["Software + Entwickler", "Software + Ingenieur", "Anwendungsentwickler"], frontend: ["Webentwickler", "Web-Entwickler"], mobile: ["App + Entwickler", "Mobile + Entwickler"], platform: ["Cloud + Entwickler"], data: ["Datenanalyst", "Dateningenieur", "Datenwissenschaftler"], security: ["Penetrationstester", "IT-Sicherheitsspezialist", "IT-Sicherheitsexperte", "IT-Sicherheitsingenieur"] } },
+  { countries: ["France", "Switzerland"], titles: { ai: ["Ingénieur + IA", "Développeur + IA", "Ingénieur + Intelligence Artificielle"], backend: ["Ingénieur + Logiciel", "Développeur + Logiciel", "Études et Développement"], frontend: ["Développeur + Web", "Intégrateur Web"], mobile: ["Développeur + Mobile"], platform: ["Ingénieur + Cloud"], data: ["Analyste + Données", "Analyste + Data", "Ingénieur + Données", "Ingénieur + Data"], security: ["Ingénieur + Cybersécurité", "Analyste + Cybersécurité", "Ingénieur + Sécurité Informatique"] } },
+  { countries: ["Spain", "Mexico", "Argentina"], titles: { ai: ["Ingeniero + IA", "Desarrollador + IA", "Ingeniero + Inteligencia Artificial"], backend: ["Ingeniero + Software", "Desarrollador + Software", "Analista Programador"], frontend: ["Desarrollador + Web", "Programador + Web"], mobile: ["Desarrollador + Móvil", "Desarrollador + Mobile"], platform: ["Ingeniero + Cloud"], data: ["Analista + Datos", "Ingeniero + Datos", "Científico + Datos", "Inteligencia de Negocios"], security: ["Ingeniero + Ciberseguridad", "Analista + Ciberseguridad", "Especialista + Ciberseguridad", "Analista + Seguridad Informática"] } },
+  { countries: ["Portugal", "Brazil"], titles: { ai: ["Engenheiro + IA", "Desenvolvedor + IA", "Engenheiro + Inteligência Artificial"], backend: ["Engenheiro + Software", "Desenvolvedor + Software", "Desenvolvedor + Sistemas", "Programador + Software"], frontend: ["Desenvolvedor + Web", "Programador + Web"], mobile: ["Desenvolvedor + Mobile"], platform: ["Engenheiro + Cloud", "Analista + Cloud"], data: ["Analista + Dados", "Engenheiro + Dados", "Cientista de Dados"], security: ["Analista + Cibersegurança", "Engenheiro + Cibersegurança", "Analista + Segurança da Informação"] } },
+  { countries: ["Italy"], titles: { ai: ["Sviluppatore + AI", "Sviluppatore + Intelligenza Artificiale"], backend: ["Sviluppatore + Software", "Ingegnere + Software", "Analista Programmatore"], frontend: ["Sviluppatore + Web", "Programmatore + Web"], mobile: ["Sviluppatore + App", "Sviluppatore + Mobile"], platform: ["Sistemista + Cloud"], data: ["Analista + Dati"], security: ["Specialista + Sicurezza Informatica", "Analista + Sicurezza Informatica"] } },
+  { countries: ["the Netherlands"], titles: { ai: ["AI + Ontwikkelaar"], backend: ["Software + Ontwikkelaar", "Applicatieontwikkelaar"], frontend: ["Webdeveloper", "Webontwikkelaar"], mobile: ["App + Ontwikkelaar"], data: ["Data + Analist"] } },
+  { countries: ["Poland"], titles: { ai: ["Programista + AI", "Inżynier + AI"], backend: ["Inżynier + Oprogramowania", "Programista + Python"], frontend: ["Programista + Web"], mobile: ["Programista + Mobilnych"], data: ["Analityk + Danych", "Inżynier + Danych", "Analizy Danych"], security: ["Inżynier + Cyberbezpieczeństwa", "Specjalista + Cyberbezpieczeństwa", "Analityk + Cyberbezpieczeństwa"] } },
+];
+/** The titles of this work in the language of these countries, or in every language. @param {{ id: string }[]} tracks @param {string[]} [countries] */
+export const localTitles = (tracks, countries) => LOCAL.filter((local) => !countries || countries.some((country) => local.countries.includes(placeName(country))))
+  .flatMap(({ titles }) => tracks.flatMap(({ id }) => titles[id] ?? []));
+
 const INDIA_RULES = ["No IT services or outsourcing companies", "No bond or training agreement, where leaving early costs money", "No six-day weeks", "No regular night shifts", "No consulting companies"];
 const RULES = ["No consulting or outsourcing companies", "No jobs that need a move to another country", "No regular night or weekend shifts", "No gambling or crypto companies", "No jobs where a PhD is required"];
 /** Limits people often have, to pick from. @param {string} country */
@@ -136,7 +154,7 @@ export function answersFor(want) {
     // The strongest proof in the introduction they agreed with.
     narrative: { exit_story: want.leaving.map(({ words }) => words).join(" "), superpowers: want.proof ? [want.proof] : [] },
     archetypes: want.tracks.map((track, i) => ({ name: track.roles[0], level: "", fit: i === 0 ? "primary" : "secondary" })),
-    portals: { positive: [...new Set([...want.tracks.flatMap((track) => track.titles), ...(isNew(want) ? FIRST_JOBS : [])])], countries: [want.country], cities: want.cities, remote_regions: want.remote ? ["Worldwide", "Global"] : [] },
+    portals: { positive: [...new Set([...want.tracks.flatMap((track) => track.titles), ...localTitles(want.tracks, [want.country, ...Object.keys(want.permits)]), ...(isNew(want) ? FIRST_JOBS : [])])], countries: [want.country], cities: want.cities, remote_regions: want.remote ? ["Worldwide", "Global"] : [] },
   };
 }
 

@@ -1,15 +1,17 @@
 /**
  * What they want on the You page, as the words the search uses. A title or a place said there once is
  * looked for, and one taken away there is not, unless they added it to the search by hand.
+ * The places also go to their profile, for whoever reads the posts.
  */
 import path from 'node:path';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
+import { namesPlaceOutsideHome } from '../engine/providers/_country.mjs';
 import { buildTitleFilter } from '../engine/title-keywords.mjs';
 import { changeSearch, readSearch } from '../web/src/lib/you/search.mjs';
-import { TRACKS } from '../web/src/lib/you/start.mjs';
+import { localTitles, TRACKS } from '../web/src/lib/you/start.mjs';
 import { citiesIn } from './employers.mjs';
 import { readText } from './kits.mjs';
-import { wherePerson } from './person.mjs';
+import { codesOf, readProfile, wherePerson } from './person.mjs';
 
 /** What they look for now, as `bestEmployers` asks for it. @param {Record<string, any>} portals */
 export function lookingFor(portals, root) {
@@ -22,8 +24,9 @@ const OFTEN = 3;
 /** The word for their own kind of work that their search does not have, and that most posts in their places had since that day. Counted from what my search passed over, each job once. */
 export function missedTitle(portals, root, since) {
   const { titles, places } = readSearch(portals);
-  const mine = lookingFor(portals, root).tracks;
-  const words = TRACKS.filter(({ id }) => mine.includes(id)).flatMap((track) => track.titles).filter((word) => !has(titles, word));
+  const { country, tracks: mine } = lookingFor(portals, root);
+  const lands = [country, readProfile(root).location?.work_in ?? []].flat();
+  const words = TRACKS.filter(({ id }) => mine.includes(id)).flatMap((track) => [...track.titles, ...localTitles([track], lands)]).filter((word) => !has(titles, word));
   const [head, ...rows] = words.length ? readText(path.join(root, 'data', 'scan-history.tsv')).split('\n').map((line) => line.split('\t')) : [[]];
   const [day, title, company, status, location] = ['first_seen', 'title', 'company', 'status', 'location'].map((name) => head.indexOf(name));
   const passed = new Map(rows.filter((row) => row[status] === 'skipped_title' && row[day] >= since && places.some((place) => says(row[location] ?? '', place))).map((row) => [lower(`${row[company]} ${row[title]}`), row[title]]));
@@ -69,7 +72,7 @@ export function followRoles(source, before, after) {
   const doc = loadYaml(source);
   const mine = doc.added_by_hand?.titles ?? [];
   const kept = atLevel(after);
-  const over = TRACKS.filter((track) => track.roles.some((role) => has(before, role)) && !track.roles.some((role) => has(after, role)) && !kept.includes(track)).flatMap(({ titles }) => titles);
+  const over = TRACKS.filter((track) => track.roles.some((role) => has(before, role)) && !track.roles.some((role) => has(after, role)) && !kept.includes(track)).flatMap((track) => [...track.titles, ...localTitles([track])]);
   const gone = before.filter((role) => !has(after, role) && !kept.some(({ roles }) => has(roles, role)));
   const stay = readSearch(doc).titles.filter((word) => mine.includes(word) || after.some((role) => finds(word, role)) || !(over.includes(word) || gone.some((role) => finds(word, role) || finds(role, word))));
   // A title I know brings every word for its kind of work, as on the start page. The same title at another level is not a new one.
@@ -103,6 +106,13 @@ function placesIn(text) {
   return [...countries, ...citiesIn(text), ...written].filter((name, i, all) => name.length > 1 && !has(all.slice(0, i), name));
 }
 
+/** What a change to where they will work says: the places named now, and whether one was named before and is not any more. @param {string} before @param {string} after */
+function placeChange(before, after) {
+  const [was, is] = [before, after].map((text) => text.replace(NOT, ' '));
+  const named = placesIn(is);
+  return { was, is, named, dropped: (place) => says(was, place) && !says(is, place) && !named.includes(place) };
+}
+
 /**
  * portals.yml after they change where they will work. A list left empty would let every place through, so then it stays as it was.
  * @param {string} source @param {string} before @param {string} after what they said, in their own words @param {string} [home] the country they live in
@@ -112,13 +122,41 @@ export function followPlaces(source, before, after, home) {
   const mine = doc.added_by_hand?.places ?? [];
   const now = readSearch(doc).places;
   if (!now.length) return source; // the search takes any place
-  const [was, is] = [before, after].map((text) => text.replace(NOT, ' '));
-  const named = placesIn(is);
+  const { was, is, named, dropped } = placeChange(before, after);
   // A post in their own country often names only a city, so the country goes only when they name another one.
   const gone = (place) => (place === home ? !says(is, home) && named.some((name) => COUNTRIES.includes(name))
-    : ANYWHERE.includes(place) ? REMOTE.test(was) && !REMOTE.test(is) : says(was, place) && !says(is, place) && !named.includes(place));
+    : ANYWHERE.includes(place) ? REMOTE.test(was) && !REMOTE.test(is) : dropped(place));
   const stay = now.filter((place) => mine.includes(place) || !gone(place));
   const more = [...named.filter((name) => !says(was, name)), ...(REMOTE.test(is) && !REMOTE.test(was) ? ANYWHERE : [])].filter((name) => !stay.some((place) => says(place, name)));
   const places = [...stay, ...more];
   return places.length ? changeSearch(source, { places }, { byHand: false }) : source;
+}
+
+/** The country a place is in, or '' when I cannot tell. @param {string} place */
+function landOf(place) {
+  if (!namesPlaceOutsideHome(place, new Set(['none']))) return ''; // no place I know
+  const lands = COUNTRIES.filter((land) => { const codes = codesOf(land); return codes.size && !namesPlaceOutsideHome(place, codes); });
+  return lands.length === 1 ? lands[0] : '';
+}
+
+/**
+ * The same change for `location` in their profile, which the posts are read by: `city` is the places they picked, `work_in` the countries.
+ * A city whose country I cannot tell is kept, and a country stays while such a city could be in it.
+ * @param {string} before @param {string} after what they said, in their own words
+ */
+export function placesPicked(before, after, root) {
+  const { candidate, location } = readProfile(root);
+  const { country, cities } = wherePerson(root);
+  const { is, named, dropped } = placeChange(before, after);
+  const same = (land) => (other) => [...codesOf(land)].some((code) => codesOf(other).has(code));
+  const left = cities.filter((city) => !dropped(city));
+  const more = named.filter((name) => says(is, name) && !same(country)(name) && !ANYWHERE.includes(name) && ![name, ...citiesIn(name)].some((city) => has(left, city)));
+  const places = [...left, ...more];
+  const lands = new Map(places.map((place) => [place, landOf(place)]));
+  const unclear = places.some((place) => !lands.get(place) && !says(String(candidate?.location ?? ''), place));
+  const stay = [location?.work_in ?? []].flat().filter((land) => unclear || [country, ...lands.values()].some(same(land)));
+  // "Cambridge" is also in Massachusetts and in Ontario, so there only a country they name counts.
+  const shared = ['United States', 'Canada'].some(same(country));
+  const found = places.filter((place) => !shared || codesOf(place).size).map((place) => lands.get(place)).filter((land) => land && ![country, ...stay].some(same(land)));
+  return { city: places.join(' and '), work_in: [...stay, ...new Set(found)] };
 }

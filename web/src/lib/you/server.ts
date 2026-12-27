@@ -178,6 +178,14 @@ async function savePlace(changed: Location) {
   return readVisas();
 }
 
+/** Make the places in their profile, which the posts are read by, follow what they say now. Gives them as they were, and with those in `back` they come back. */
+export async function savePicked(before: string, after: string, back?: SearchWas): Promise<SearchWas> {
+  const { placesPicked } = await agent<WishesModule>("wishes");
+  const { city, work_in } = readLocation() ?? {};
+  await savePlace(back?.city ? { city: back.city[0] ?? "", work_in: back.work_in ?? [] } : placesPicked(before, after, callbackRoot()));
+  return { city: [city ?? ""].flat().map(String), work_in: [work_in ?? []].flat().map(String) };
+}
+
 export async function readGrowth() {
   const { readGaps, loadPlan, whatWorked } = await grow();
   const [outcomes, jobs] = await Promise.all([whatWorked(callbackRoot()), readJobs()]);
@@ -232,7 +240,7 @@ export async function savePortals(change: { titles?: string[]; places?: string[]
   });
 }
 
-type WishesModule = { followRoles(source: string, before: string[], after: string[]): string; followPlaces(source: string, before: string, after: string, home?: string): string };
+type WishesModule = { followRoles(source: string, before: string[], after: string[]): string; followPlaces(source: string, before: string, after: string, home?: string): string; placesPicked(before: string, after: string, root: string): { city: string; work_in: string[] } };
 
 /**
  * Make the search follow the titles or the places they want now, before that is saved. Gives what it looks for from then on, what it stopped looking for,

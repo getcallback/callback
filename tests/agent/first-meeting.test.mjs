@@ -183,6 +183,17 @@ test('a work permit is asked for in every country they want, and never assumed',
   assert.equal(row('permit:Germany').words, 'You need a work permit in Germany.');
 });
 
+test('the countries they would work in are kept, also when they do not say if they need a permit there', async (t) => {
+  const root = await meeting(t);
+  await saveAnswer({ id: 'where', picked: ['remote'], said: 'or Hamburg' }, root);
+  await understood(root, 'where', { cities: ['Hamburg'], countries: ['Germany'] });
+  for (const id of ['work', 'permit:Germany', 'own1', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
+  await settle({ start: () => {} }, root);
+  const { work_in, needs_visa_in } = loadYaml(readFileSync(path.join(root, 'config/profile.yml'), 'utf8')).location;
+  assert.deepEqual([work_in, needs_visa_in], [['India', 'Germany'], []]);
+  assert.match(readFileSync(path.join(root, 'portals.yml'), 'utf8'), /KI \+ Entwickler/, 'and the usual titles there are looked for');
+});
+
 test('a permit the CV names is offered as the answer, and forms get it only once they agree', async (t) => {
   const abroad = { ...intro, country: 'Germany', city: 'Berlin', cities: ['Berlin'], permit: { right: 'tied', quote: 'EU Blue Card' } };
   const settled = async (answer, source = `${CV}\nEU Blue Card`, says = 'Your CV says') => {
