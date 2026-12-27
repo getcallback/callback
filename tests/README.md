@@ -5,7 +5,7 @@ install and nothing to register: a new file runs as soon as it is in the right f
 
 | Folder | What it tests | What runs it |
 |---|---|---|
-| `tests/agent/` (not in a folder inside it) | The agent and the installer | `node --test tests/agent/*.test.mjs` |
+| `tests/agent/` (not in a folder inside it) | The agent and the installer | `node --import ./tests/temp-folder.mjs --test tests/agent/*.test.mjs` |
 | `web/tests/` | The app | `npm --prefix web test` |
 | `tests/providers/` | The readers of the job boards, see [ADDING_A_PROVIDER.md](../engine/providers/ADDING_A_PROVIDER.md) | `node tests/test-all.mjs` |
 | the rest of `tests/` | The engine, and the files that everyone gets | `node tests/test-all.mjs` |
@@ -18,6 +18,9 @@ node tests/test-all.mjs --only providers/jobicy    # only the files with this in
 node tests/test-all.mjs --quick --jobs 4           # at most 4 files at a time
 node tests/calibrate.test.mjs                      # one file
 ```
+
+All that a run writes into the temporary folder of the computer goes into one folder in it, `cb-test-…`, which is removed
+at the end, also when a test fails. `helpers.mjs` and the commands above load `temp-folder.mjs`, which does that.
 
 The run prints one line for each file, and at the end everything that a failed file said. A file that runs for more than
 5 minutes is stopped and counts as failed.

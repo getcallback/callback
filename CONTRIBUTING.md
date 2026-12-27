@@ -30,9 +30,9 @@ Then open <http://localhost:3199>. Everything there belongs to Tara Quill, an en
 ## Test it
 
 ```bash
-node --test tests/agent/*.test.mjs                           # the agent
-npm --prefix web run typecheck && npm --prefix web test      # the app
-node tests/test-all.mjs --quick                              # the engine: when you change something in engine/
+node --import ./tests/temp-folder.mjs --test tests/agent/*.test.mjs   # the agent
+npm --prefix web run typecheck && npm --prefix web test               # the app
+node tests/test-all.mjs --quick                                       # the engine: when you change something in engine/
 ```
 
 All three also run on GitHub for every change, so you can send a pull request before the engine's tests have finished on your computer. New logic comes with one small test beside the ones that are there. When you change a screen, look at it at 1280 and at 390 wide, in light and in dark, and use it with the keyboard.

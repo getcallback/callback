@@ -1,5 +1,6 @@
 // What the tests share: pass, fail and warn, running a script, and a data folder of their own.
 // No framework: the tests run on a fresh clone with only Node.
+import './temp-folder.mjs'; // first, so that all below is in that folder
 import { execFileSync } from 'child_process';
 import { accessSync, constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync as _rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';

@@ -36,7 +36,7 @@ jobs:
       - name: The app answers
         run: curl --fail --silent --show-error --location --output /dev/null http://localhost:3100
       - name: Test the agent and the installer
-        run: node --test "tests/agent/*.test.mjs"
+        run: node --import ./tests/temp-folder.mjs --test "tests/agent/*.test.mjs"
       - name: Check the app's types
         run: npm --prefix web run typecheck
       - name: Test the app

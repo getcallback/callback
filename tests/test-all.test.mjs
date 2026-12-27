@@ -2,7 +2,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -27,14 +27,19 @@ function runOn(files, args = [], runner = source) {
   }
   const theirs = join(dir, String(runs), 'theirs');
   mkdirSync(join(theirs, 'data'), { recursive: true });
-  const env = { ...process.env, CALLBACK_ROOT: theirs, CALLBACK_DATA_DIR: '', CALLBACK_TEST_DATA_ROOT: '' };
+  const temp = join(dir, String(runs), 'temp');
+  mkdirSync(temp);
+  const env = { ...process.env, CALLBACK_ROOT: theirs, CALLBACK_DATA_DIR: '', CALLBACK_TEST_DATA_ROOT: '', TMPDIR: temp, TEMP: temp, TMP: temp };
   delete env.NODE_TEST_CONTEXT;
   const r = spawnSync(process.execPath, [join(tests, 'test-all.mjs'), '--jobs', '2', ...args], { encoding: 'utf8', env, timeout: 60_000 });
+  assert.deepEqual(readdirSync(temp), [], 'the run left something in the temporary folder');
   return { status: r.status, out: r.stdout + r.stderr };
 }
 const check = (line) => `import { pass, fail, warn } from '${HELPERS}';\n${line}\n`;
 const nodeTest = (body) => `import { test } from 'node:test';
-test('one', () => { ${body} });
+import { mkdtempSync, rmdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+test('one', () => { mkdtempSync(tmpdir() + '/left-'); ${body} });
 `;
 const GOOD = { 'a.test.mjs': check("pass('fine'); warn('no browser here');"), 'sub/b.test.mjs': nodeTest('') };
 
@@ -85,6 +90,23 @@ test('a write to the files of the person makes the run red', () => {
   assert.equal(status, 1, out);
   assert.match(out, /changed the real data root/);
   assert.doesNotMatch(out, /All passed/);
+});
+
+test('tests that do not use the runner or the helpers leave nothing behind either', () => {
+  const temp = join(dir, 'temp');
+  mkdirSync(temp);
+  const env = { ...process.env, TMPDIR: temp, TEMP: temp, TMP: temp };
+  delete env.NODE_TEST_CONTEXT;
+  const run = (body) => {
+    writeFileSync(join(dir, 'left.test.mjs'), nodeTest(body));
+    const r = spawnSync(process.execPath, ['--import', new URL('temp-folder.mjs', RUNNER).href, '--test', join(dir, 'left.test.mjs')], { encoding: 'utf8', env });
+    assert.deepEqual(readdirSync(temp), []);
+    return r;
+  };
+  assert.match(run("throw new Error('in ' + tmpdir());").stdout, /in .*cb-test-/);
+  // agent/claude.mjs looks into the folder when the process ends.
+  const late = run("process.on('exit', () => rmdirSync(mkdtempSync(tmpdir() + '/late-')));");
+  assert.equal(late.status, 0, late.stdout);
 });
 
 test('a mistyped name or option is an error, not a green run', () => {

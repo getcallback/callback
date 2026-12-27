@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs every tests/**/*.test.mjs, several at a time, each in a process of its own. A file passes when it exits 0.
-// The tests of the agent are not among them: `node --test "tests/agent/*.test.mjs"` runs those.
+// The tests of the agent are not among them: see tests/README.md for those.
 import { execFile } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { relative, sep } from 'node:path';
