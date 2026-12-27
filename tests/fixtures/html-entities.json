@@ -1,4 +1,4 @@
-{"about":"The value Chromium decodes each string to as a double-quoted attribute value (JavaScript off). generated = generateEntityValues(count, seed) from tests/render-lint-doc-grammar.mjs. Re-record: node tests/render-lint-record-fixture.mjs values","seed":5,"count":1500,"generated":[
+{"about":"What Chromium decodes each string to as a double-quoted attribute value (JavaScript off).","generated":[
 {"value":"&prim;#&nvrArrX&qfr","decoded":"&prim;#&nvrArrX&qfr"},
 {"value":"&angzarr;a;&nwnearxX","decoded":"⍼a;&nwnearxX"},
 {"value":"&LessEqualGreaterX","decoded":"&LessEqualGreaterX"},
@@ -1498,5 +1498,4 @@
 {"value":"&nleqq;&amp;","decoded":"≦̸&"},
 {"value":"&rthree;=&expectation;&","decoded":"⋌=ℰ&"},
 {"value":"&GreaterLess;;&angzarr&","decoded":"≷;&angzarr&"},
-{"value":"&larrtl9;&timesba;&swarr;&amp;","decoded":"&larrtl9;&timesba;↙&"}],"explicit":[
-]}
+{"value":"&larrtl9;&timesba;&swarr;&amp;","decoded":"&larrtl9;&timesba;↙&"}]}

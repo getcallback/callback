@@ -39,14 +39,14 @@ What you wrote, and what Callback found or made for you. The same list, as code,
 | `data/Connections.csv` | Your LinkedIn connections, if you add that file (LinkedIn, Settings, Data privacy, Get a copy of your data). Callback reads it on this computer to find who you know at an employer. Personal details of other people |
 | `data/reply-candidates.json` | Employers' replies that an older version kept |
 | `data/learning/*` | What Callback learned from your corrections: the rules you accepted and refused |
-| `data/templates/*` | Your own CV designs, named `cv-template.{name}.html`. `engine/cv-templates.mjs` looks here as well as in `templates/`, and yours wins when both have the name. |
+| `data/templates/*` | Your own CV designs, named `cv-template.{name}.html`. The app uses its own design. `templates/README.md` shows how to print a CV with one of these |
 | `data/*` | Everything else Callback keeps about your search, one file per subject |
 | `reports/*` | The full reading of each job |
 | `batch/tracker-additions/*.tsv` | New tracker rows that wait for `engine/merge-tracker.mjs` |
 | `output/*` | The CVs and letters made for you, named `{NNN}-{company-slug}-{kind}-{candidate-slug}-{YYYY-MM-DD}[-{variant}].{ext}` (`engine/lib/output-names.mjs`). Working files go in `output/diagnostics/` |
 | `jds/*` | The job posts that were saved |
 | `templates/cv-{candidate}-{company-slug}.html`, `templates/cover-{candidate}-{company-slug}.html` | CVs and letters an old version saved here. They are known by name: anything in `templates/` that starts with `cv-` or `cover-` and is not a template (`isGeneratedTemplateArtifact()` in `engine/lib/user-paths.mjs`) |
-| `templates/cv-template.{name}.html` | Your own design, if you saved it here and `cv.template` in `config/profile.yml` names it (`isUserConfiguredTemplateVariant()` in `engine/lib/user-paths.mjs`). `data/templates/` is the better place |
+| `templates/cv-template.{name}.html` | Your own design, if you saved it here (`isUserConfiguredTemplateVariant()` in `engine/lib/user-paths.mjs`). A backup copies the one that `cv.template` in `config/profile.yml` names. `data/templates/` is the better place |
 | `documents/*` | Your own papers, if you keep them here. Callback does not read them; Git ignores them, and a backup copies them |
 | `writing-samples/*` | The same for things you wrote |
 

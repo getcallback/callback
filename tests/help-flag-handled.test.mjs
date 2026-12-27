@@ -6,7 +6,6 @@
 //
 //   calibrate.mjs --help              printed a full calibration report
 //   salary-gap.mjs --help             printed JSON
-//   story-provenance-check.mjs --help printed JSON
 //
 // Nothing errored, which is the problem: the user asked what the flags are and
 // got output that answers a different question, with no sign the flag was never
@@ -31,14 +30,12 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 const FIXED = [
   'engine/calibrate.mjs', 'engine/salary-gap.mjs',
-  'engine/story-provenance-check.mjs',
-  'engine/fetch-jd.mjs', 
-  'engine/cv-templates.mjs',
+  'engine/fetch-jd.mjs',
 ];
 
 // ── Isolation ───────────────────────────────────────────────────────────────
 //
-// These six CLIs read cv.md, the tracker and interview-prep/story-bank.md. The
+// These CLIs read cv.md and the tracker. The
 // whole premise of the suite is that they might NOT stop at --help, so a run
 // against the developer's own root is a run that reads their data — and the
 // assertions would then depend on whose machine it is. Every child gets its own
@@ -55,7 +52,6 @@ function makeRoot(populated) {
   // A root with enough in it that a script which FAILS to stop at --help
   // produces different output than it does against an empty one. That
   // difference is the assertion further down.
-  mkdirSync(join(dir, 'interview-prep'), { recursive: true });
   writeFileSync(join(dir, 'cv.md'), '# CV\n\nLed a team of 12 and cut costs by 30%.\n');
   writeFileSync(
     join(dir, 'data', 'applications.md'),
@@ -63,10 +59,6 @@ function makeRoot(populated) {
       '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n' +
       '|---|------|---------|------|-------|--------|-----|--------|-------|\n' +
       '| 1 | 2026-01-05 | Northwind Robotics | Backend Engineer | 4.2/5 | Applied | ✅ | [1](reports/001-x.md) | fixture |\n',
-  );
-  writeFileSync(
-    join(dir, 'interview-prep', 'story-bank.md'),
-    '## Cost work\n\n- Cut costs by 30% across a team of 12.\n',
   );
   return dir;
 }
@@ -118,7 +110,7 @@ for (const script of FIXED) {
     // The invariant that actually holds: help does not depend on the data. Run
     // the same argv against an empty root and a populated one; a script that
     // stops at --help cannot tell them apart, and a script that falls through
-    // to its analysis reads a tracker, a CV and a story bank in one and not the
+    // to its analysis reads a tracker and a CV in one and not the
     // other. Byte-identical stdout is therefore proof the work did not run, and
     // it needs no knowledge of what each script's output looks like.
     const empty = runIn(EMPTY_ROOT, script, ['--help']);

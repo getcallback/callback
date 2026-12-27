@@ -3,8 +3,6 @@
  * and the check scan.mjs makes for a misspelled one before it reads a board.
  */
 
-import { nearestKey } from './validate-profile.mjs';
-
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -42,6 +40,31 @@ export const PORTAL_TOP_LEVEL_KEYS = [
   'portal_health_stale_days',
   'host_pacing',
 ];
+
+/** Edit distance, capped: turns "unknown key" into "did you mean". */
+function nearestKey(key, candidates, maxDistance) {
+  let best = null;
+  let bestD = Infinity;
+  for (const c of candidates) {
+    const d = editDistance(key.toLowerCase(), c.toLowerCase());
+    if (d < bestD) { bestD = d; best = c; }
+  }
+  return bestD <= maxDistance ? best : null;
+}
+
+function editDistance(a, b) {
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let diag = prev[0];
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = prev[j];
+      prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1));
+      diag = tmp;
+    }
+  }
+  return prev[b.length];
+}
 
 export function portalTopLevelTypos(config) {
   if (!isObject(config)) return [];

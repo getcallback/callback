@@ -144,8 +144,7 @@ test('generate-pdf does not treat the data root as outside its workspace', () =>
 //
 // The marker has to live beside the script, so the script is run from a COPIED
 // code root rather than the checkout -- writing .callback-data into the repo
-// would leak into other tests and survive a crash. Same shape as
-// tests/story-provenance-data-root.test.mjs.
+// would leak into other tests and survive a crash.
 
 // Local import closure of each script, measured from its `from './...'`
 // specifiers. Small enough to copy; kept explicit so a new import that is not

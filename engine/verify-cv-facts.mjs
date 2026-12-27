@@ -4119,10 +4119,8 @@ function countShapedSpans(text) {
  * script exists to catch." When the extractor cannot read a document, the
  * verdict has to say so rather than report a clean scan.
  *
- * Reporting it rather than blocking is the same choice
- * story-provenance-check.mjs's diagnose() makes, and
- * for the reason story-provenance states outright: so "an empty/near-empty
- * result is not misread as 'scanned and clean'". Blocking instead would fail
+ * Reported rather than blocked, so that an empty result is not misread as
+ * "scanned and clean". Blocking instead would fail
  * every document in an uncovered language, trading a silent gap for a wall.
  *
  * DELIBERATELY CONSERVATIVE. It fires only when the document has two or more

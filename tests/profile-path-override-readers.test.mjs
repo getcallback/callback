@@ -148,9 +148,6 @@ const SUBJECTS = [
   // analyzers
   ['analyzers', 'engine/salary-gap.mjs', cli('engine/salary-gap.mjs')],
   // the modules that already honored the override, now routed through the resolver
-  ['resolver users', 'engine/cv-templates.mjs', inline(`const m = await import(${JSON.stringify(module('engine/cv-templates.mjs'))}); m.loadProfileDefault();`)],
-  ['resolver users', 'engine/validate-profile.mjs', cli('engine/validate-profile.mjs')],
-  ['resolver users', 'engine/github-evidence.mjs', cli('engine/github-evidence.mjs')],
   ['resolver users', 'scan.mjs (country, re-apply windows)', inline(`const m = await import(${JSON.stringify(module('engine/scan.mjs'))}); m.loadCandidateCountry(); m.loadReApplyWindows();`)],
   ['resolver users', 'engine/followup-cadence.mjs', cli('engine/followup-cadence.mjs')],
 ];

@@ -6,7 +6,6 @@ Callback's own files: an update replaces them. Put yours in `data/templates/` (l
 |------|---------|------------|
 | `one-page/` | `agent/cv.mjs`, through `engine/build-cv-html.mjs` | The CV design the app uses |
 | `cv-template.html` with `sections/` | `engine/build-cv-html.mjs` | The plain design used when no other is named |
-| `ats-rules.yml` | `engine/cv-templates.mjs` (`atsLint`) | What makes a CV hard to read for the systems employers use, as data |
 | `states.yml` | `engine/set-status.mjs`, `engine/merge-tracker.mjs`, `web/` | The states an application can be in, and their other names |
 | `portals.example.yml` | `engine/onboard-write.mjs` | The start of a person's `portals.yml` |
 | `discard-reasons.yml` | `engine/analyze-patterns.mjs` | Why a job was left |
@@ -26,13 +25,8 @@ A design is an HTML file with placeholders such as `{{NAME}}` and `{{EXPERIENCE}
 - **One column, always.** A CV with two columns is read in the wrong order by many systems.
 - **An empty section goes away with its heading.** It runs to the next section marker, so the last section needs a `<!-- END -->` comment after it. Without one the heading stays and nothing else is lost.
 - **`{{PHOTO}}` and `{{CONSENT}}` are off by default**, and then leave nothing on the page.
-- **The printer drops some things without a word:** scripts, embedded pages, `on*` handlers, anything loaded from the internet. `renderLint` names them, `atsLint` names what is hard for an employer's system to read.
-
-```bash
-node engine/cv-templates.mjs list                       # every design and its name
-node engine/cv-templates.mjs lint one-page              # what is hard for an employer's system to read
-node engine/cv-templates.mjs lint one-page --render     # what the printer drops
-```
+- **The printer drops some things without a word:** scripts, embedded pages, `on*` handlers, anything loaded from the internet.
+- **`node engine/verify-ats.mjs <cv.html>`** says what is hard for an employer's system to read.
 
 ### Packs
 
@@ -51,9 +45,9 @@ sections: all
 
 ## Your own designs
 
-The app always uses `one-page/`. To print a CV with a design of your own, save it in `data/templates/` in your data folder, with the same names (`cv-template.<name>.html`, or a pack). An update never touches it, and yours is used when both folders have the name.
+The app always uses `one-page/`. To print a CV with a design of your own, save it in `data/templates/` in your data folder, with the same names (`cv-template.<name>.html`, or a pack), and give its path. An update never touches it.
 
 ```bash
-node engine/build-cv-html.mjs <payload.json> <out.html> "$(node engine/cv-templates.mjs resolve <name>)"
+node engine/build-cv-html.mjs <payload.json> <out.html> <your folder>/data/templates/cv-template.<name>.html
 node engine/generate-pdf.mjs <out.html> <out.pdf>
 ```

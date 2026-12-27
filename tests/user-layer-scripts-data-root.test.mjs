@@ -1,4 +1,4 @@
-// The person's files in cv-templates.mjs, merge-tracker.mjs and
+// The person's files in merge-tracker.mjs and
 // reserve-report-num.mjs follow the data root (getCallbackRoot(): CALLBACK_ROOT /
 // CALLBACK_DATA_DIR > .callback-data marker > repo root), while the app's own
 // files (batch/, templates/) stay on the code checkout.
@@ -110,41 +110,6 @@ function run(f, script, args, env, input) {
   assert.equal(result.signal, null, `${script} was killed by ${result.signal}`);
   return { ...result, output: `${result.stdout ?? ''}${result.stderr ?? ''}` };
 }
-
-// ── cv-templates.mjs ─────────────────────────────────────────────────────────
-
-const CV_TEMPLATE = '<h1>{{NAME}}</h1>{{EXPERIENCE}}{{EDUCATION}}\n';
-
-function cvTemplatesFixture(t) {
-  const f = fixture(t, 'engine/cv-templates.mjs', { nodeModules: true });
-  // templates/ is System Layer and must still come from the code root.
-  for (const name of ['cv-template.html', 'cv-template.fancy.html', 'cv-template.plain.html', 'cv-template.bold.html']) {
-    write(join(f.code, 'templates', name), CV_TEMPLATE);
-  }
-  write(join(f.code, 'config', 'profile.yml'), 'cv:\n  template: plain\n'); // decoy
-  write(join(f.data, 'config', 'profile.yml'), 'cv:\n  template: fancy\n');
-  return f;
-}
-
-for (const mode of MODES) {
-  test(`cv-templates.mjs reads config/profile.yml from the data root (${mode})`, (t) => {
-    const f = cvTemplatesFixture(t);
-    const result = run(f, 'engine/cv-templates.mjs', ['resolve'], envFor(mode, f));
-    assert.equal(result.status, 0, describeSpawn(result));
-    assert.equal(result.stdout.trim(), join(f.code, 'templates', 'cv-template.fancy.html'),
-      'expected the data-root profile default, resolved against the code-root templates/');
-  });
-}
-
-test('cv-templates.mjs: CALLBACK_PROFILE still overrides the data-root profile', (t) => {
-  const f = cvTemplatesFixture(t);
-  const override = join(f.dir, 'override-profile.yml');
-  write(override, 'cv:\n  template: bold\n');
-  const result = run(f, 'engine/cv-templates.mjs', ['resolve'],
-    envFor('CALLBACK_ROOT', f, { CALLBACK_PROFILE: override }));
-  assert.equal(result.status, 0, describeSpawn(result));
-  assert.equal(result.stdout.trim(), join(f.code, 'templates', 'cv-template.bold.html'));
-});
 
 // ── merge-tracker.mjs / reserve-report-num.mjs ───────────────────────────────
 

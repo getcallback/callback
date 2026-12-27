@@ -1,9 +1,8 @@
 // tests/profile-path-override.test.mjs — CALLBACK_PROFILE is honored by every
 // reader of config/profile.yml, through one resolver.
 //
-// cv-templates.mjs documented the precedence: the override wins over the data
-// root. The expression that implements it was then copied by hand into eight more
-// core modules (two of them with a working-directory fallback), and most other readers built the data-root path on their own and
+// The override wins over the data root. The expression that implements it was
+// once copied by hand into nine core modules (two of them with a working-directory fallback), and most other readers built the data-root path on their own and
 // never looked at the variable. `scan.mjs` followed the named profile while
 // the evaluators that ran next read a different one.
 //

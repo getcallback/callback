@@ -28,16 +28,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { listTemplates, DEFAULT_TEMPLATES_DIR } from '../engine/cv-templates.mjs';
+import { SHIPPED_DESIGNS } from './helpers/shipped-designs.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Every HTML template that renders a contact row. */
 function contactRowTemplates() {
-  return listTemplates({ dir: DEFAULT_TEMPLATES_DIR })
-    
-    .map((t) => t.path)
-    .map((path) => ({ path, rel: relative(ROOT, path).replace(/\\/g, '/'), src: readFileSync(path, 'utf-8') }))
+  return SHIPPED_DESIGNS
+    .map(({ path }) => ({ path, rel: relative(ROOT, path).replace(/\\/g, '/'), src: readFileSync(path, 'utf-8') }))
     .filter((t) => t.src.includes('class="contact-row"'));
 }
 

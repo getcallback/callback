@@ -13,8 +13,8 @@
 import { existsSync, readFileSync } from 'fs';
 import { dirname, join, relative } from 'path';
 import { validateCvExperienceOrder } from '../engine/cv-experience-order.mjs';
-import { listTemplates, DEFAULT_TEMPLATES_DIR } from '../engine/cv-templates.mjs';
 import { pass, fail, ROOT } from './helpers.mjs';
+import { SHIPPED_DESIGNS } from './helpers/shipped-designs.mjs';
 
 console.log('\n📄 generate-pdf: experience ordering guard');
 
@@ -299,14 +299,9 @@ function fromPartial(path, periods) {
 
 // The sections/experience.html beside each CV template, where build-cv-html.mjs
 // looks for it.
-let partials = [];
-try {
-  partials = [...new Set(listTemplates({ dir: DEFAULT_TEMPLATES_DIR })
-    .map(t => join(dirname(t.path), 'sections', 'experience.html'))
-    .filter(existsSync))];
-} catch (err) {
-  fail(`could not list the CV templates: ${err.message}`);
-}
+const partials = [...new Set(SHIPPED_DESIGNS
+  .map(t => join(dirname(t.path), 'sections', 'experience.html'))
+  .filter(existsSync))];
 if (partials.length >= 2) pass(`found ${partials.length} shipped experience partials`);
 else fail(`expected at least the default and ATS experience partials, found ${partials.length}`);
 

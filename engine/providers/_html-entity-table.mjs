@@ -2,7 +2,6 @@
 // The WHATWG named character reference table (https://html.spec.whatwg.org/entities.json): every
 // name that ends in a semicolon, mapped to its characters, and the legacy names that also decode
 // with no semicolon. Data only; engine/providers/_html-entities.mjs reads it in attribute mode.
-// Recorded by: node tests/render-lint-record-fixture.mjs entities
 export const ENTITIES = Object.assign(Object.create(null), {
   AElig: '\u00c6',
   AMP: '&',

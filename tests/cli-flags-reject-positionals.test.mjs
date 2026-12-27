@@ -15,7 +15,6 @@ const ROOT = fileURLToPath(new URL('../', import.meta.url));
 
 const FLAG_ONLY_SCRIPTS = [
   'engine/analyze-patterns.mjs',
-  'engine/github-evidence.mjs',
   'engine/funnel-velocity.mjs',
   'engine/salary-gap.mjs',
 ];

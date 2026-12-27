@@ -5182,7 +5182,7 @@ try {
   } finally {
     // Restore immediately. followup-cadence.mjs froze CADENCE at import above, so the
     // pin has already done its job, and other modules read the same variable
-    // (scan.mjs, cv-templates.mjs, providers/_profile-keywords.mjs)
+    // (scan.mjs, providers/_profile-keywords.mjs)
     // - later sections must not silently inherit the fixture.
     if (priorCadenceProfile === undefined) delete process.env.CALLBACK_PROFILE;
     else process.env.CALLBACK_PROFILE = priorCadenceProfile;
@@ -9110,23 +9110,6 @@ try {
 } catch (e) {
   fail(`scan-history fingerprint tests crashed: ${e.message}`);
 }
-
-console.log('\n59. CV template resolver (cv-templates.mjs)');
-{
-  // The unit suite moved to tests/ and is auto-discovered; what stays
-  // here is the CLI surface, which discovery does not cover.
-  const listed = run(NODE, ['engine/cv-templates.mjs', 'list']);
-  if (listed && listed.includes('"name"')) pass('CLI: list cv returns JSON');
-  else fail('CLI: list cv did not return JSON');
-
-  // Hermetic: point at a nonexistent profile so this exercises the unset -> base
-  // fallback regardless of the developer's real config/profile.yml (cv.template).
-  const noProfile = { env: { ...process.env, CALLBACK_PROFILE: join(tmpdir(), 'callback-no-such-profile.yml') } };
-  const resolved = run(NODE, ['engine/cv-templates.mjs', 'resolve'], noProfile);
-  if (resolved && resolved.endsWith('cv-template.html')) pass('CLI: resolve cv (unset) -> base template');
-  else fail(`CLI: resolve cv (unset) unexpected: ${resolved}`);
-}
-
 
 console.log('\n59c. The exported script budget matches the one run() enforces');
 {

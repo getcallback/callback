@@ -4,9 +4,8 @@
 // Whether a section renders is a property of the template: build-cv-html fills
 // only the slots it finds. Of the shipped templates only cv-template.html has
 // an interests slot, so interests vanished with warnings: [] and valid: true.
-// The Markdown output drops them the same way.
 //
-// So for every shipped template, in both outputs: each populated section
+// So for every shipped template: each populated section
 // either appears in the output or is named in a warning, never neither, and
 // never a warning for one that rendered.
 import { test } from 'node:test';
@@ -44,15 +43,13 @@ const payload = {
 const templates = listTree(join(ROOT, 'templates'), { match: /cv-template[^/\\]*\.html$/ })
   .map((abs) => relative(ROOT, abs));
 
-function build(template, markdown) {
+function build(template) {
   const dir = mkdtempSync(join(tmpdir(), 'cv-slot-'));
   try {
     const input = join(dir, 'p.json');
-    const out = join(dir, markdown ? 'out.md' : 'out.html');
+    const out = join(dir, 'out.html');
     writeFileSync(input, JSON.stringify(payload));
-    const args = markdown
-      ? [join(ROOT, 'engine/build-cv-html.mjs'), input, '--markdown', out, join(ROOT, template)]
-      : [join(ROOT, 'engine/build-cv-html.mjs'), input, out, join(ROOT, template)];
+    const args = [join(ROOT, 'engine/build-cv-html.mjs'), input, out, join(ROOT, template)];
     const report = JSON.parse(execFileSync(process.execPath, args, {
       cwd: ROOT,
       encoding: 'utf-8',
@@ -71,19 +68,16 @@ test('premise: the shipped templates include one with an interests slot and one 
   assert.ok(withSlot.length > 0 && withSlot.length < templates.length, `interests slots: ${withSlot.join(', ')}`);
 });
 
-for (const markdown of [false, true]) {
-  const kind = markdown ? 'markdown' : 'html';
-  test(`${kind}: every populated section either renders or is named in a warning, for every shipped template`, () => {
-    const problems = [];
-    for (const template of templates) {
-      const { output, warnings } = build(template, markdown);
-      for (const [section, marker] of Object.entries(MARKERS)) {
-        const rendered = output.includes(marker);
-        const warned = warnings.some((w) => w.startsWith(`${section}: `));
-        if (!rendered && !warned) problems.push(`${template}: ${section} dropped with no warning`);
-        if (rendered && warned) problems.push(`${template}: ${section} rendered but was warned about`);
-      }
+test('every populated section either renders or is named in a warning, for every shipped template', () => {
+  const problems = [];
+  for (const template of templates) {
+    const { output, warnings } = build(template);
+    for (const [section, marker] of Object.entries(MARKERS)) {
+      const rendered = output.includes(marker);
+      const warned = warnings.some((w) => w.startsWith(`${section}: `));
+      if (!rendered && !warned) problems.push(`${template}: ${section} dropped with no warning`);
+      if (rendered && warned) problems.push(`${template}: ${section} rendered but was warned about`);
     }
-    assert.deepEqual(problems, []);
-  });
-}
+  }
+  assert.deepEqual(problems, []);
+});

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addEntry } from '../engine/add-entry.mjs';
-import { buildEvidence, cvMention, normalizeGithubUser } from '../engine/github-evidence.mjs';
+import { cvMention, mergedWork, normalizeGithubUser } from '../engine/github-evidence.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { contactFrom, inDigits, tidyLink } from '../web/src/lib/you/start.mjs';
@@ -456,18 +456,17 @@ export async function githubWork(link, cv, fetchFn = fetch) {
   const [readmes, tops] = await Promise.all([Promise.all(own.slice(0, READMES).map((repo) => readme(repo, 4000))), Promise.all(shown.map((repo) => readme(repo, FIRST_SCREEN)))]);
 
   const { items = [], total_count: total = 0 } = await search.json();
-  const merged = items.map((pr) => ({ author: pr.user, repository: { nameWithOwner: pr.repository_url.split('/').slice(-2).join('/') }, title: pr.title, url: pr.html_url, closedAt: pr.closed_at, createdAt: pr.created_at }));
+  const merged = items.map((pr) => ({ author: pr.user, repository: { nameWithOwner: pr.repository_url.split('/').slice(-2).join('/') }, title: pr.title, url: pr.html_url, closedAt: pr.closed_at }));
   const names = [...new Set(merged.map((pr) => pr.repository.nameWithOwner))].slice(0, OTHERS);
   const repoMeta = new Map(await Promise.all(names.map(async (name) => {
     const page = await get(`/repos/${name}`);
     return [name.toLowerCase(), page.ok ? await page.json().then((repo) => ({ private: repo.private, fork: repo.fork, stars: repo.stargazers_count })) : null];
   })));
-  const { contributions } = buildEvidence({ user, merged, open: [], closed: [], repoMeta });
   const atLeast = total > items.length ? 'at least ' : '';
 
   const given = [
     ...own.slice(0, 40).map((repo, i) => `# ${repo.name}, their own project\n${repo.html_url}\n${[repo.description, repo.language, repo.topics?.join(', '), `${repo.stargazers_count} stars`, `last changed ${repo.pushed_at?.slice(0, 10)}`].filter(Boolean).join('\n')}\n${readmes[i] ?? ''}`),
-    ...contributions.filter(({ repo }) => !named(repo)).map(({ repo, stars, counts: { merged: n }, recentMerged }) => `# ${repo}, someone else's project\nhttps://github.com/${repo}\n${stars} stars\n${atLeast}${n} merged pull ${n === 1 ? 'request' : 'requests'} by them:\n${recentMerged.map((pr) => `- ${pr.title}`).join('\n')}`),
+    ...mergedWork({ user, merged, repoMeta }).filter(({ repo }) => !named(repo)).map(({ repo, stars, merged: n, titles }) => `# ${repo}, someone else's project\nhttps://github.com/${repo}\n${stars} stars\n${atLeast}${n} merged pull ${n === 1 ? 'request' : 'requests'} by them:\n${titles.map((title) => `- ${title}`).join('\n')}`),
   ].join('\n\n');
   return { given, pages: shown.map((repo, i) => ({ name: repo.name, url: repo.html_url, top: tops[i] })) };
 }

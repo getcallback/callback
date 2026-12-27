@@ -9,8 +9,8 @@
 // ship degraded the same way, with nothing in the output saying so.
 //
 // `sections: all` (or a list) in the <!-- callback-template --> block turns
-// ownership into a checkable claim. A declared section must exist at resolve
-// (cv-templates.mjs) and parse at render (build-cv-html.mjs); a pack that
+// ownership into a checkable claim. A declared section must exist and parse at
+// render (build-cv-html.mjs); a pack that
 // declares nothing keeps the old behaviour, which is what keeps every pack
 // written before the key on its existing contract.
 //
@@ -19,10 +19,10 @@
 
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { pass, fail, run, NODE, ROOT, lastRunFailure } from './helpers.mjs';
-import {
-  PARTIAL_SECTIONS, parseMeta, declaredSections, checkDeclaredSections, listTemplates, resolveTemplate, DEFAULT_TEMPLATES_DIR } from '../engine/cv-templates.mjs';
+import { SHIPPED_DESIGNS } from './helpers/shipped-designs.mjs';
+import { PARTIAL_SECTIONS, parseMeta, declaredSections } from '../engine/lib/template-manifest.mjs';
 
 console.log('\nCV template packs — declared sections and completeness');
 
@@ -145,11 +145,6 @@ function build(dir, template, payload = PAYLOAD) {
   else fail(`parseMeta read sections as ${JSON.stringify(meta.sections)} — a typed key must not vanish`);
 
   throws('a bare `sections:` is an empty declaration, not a silent fallback', () => declaredSections(meta), /empty/);
-  throws(
-    'and it fails at resolve, naming the pack',
-    () => resolveTemplate('mine', { dir }),
-    /mine[/\\]cv-template\.mine\.html/, /empty/
-  );
 
   const r = build(dir, template);
   if (r.status !== 0 && /empty/.test(r.stderr)) {
@@ -159,85 +154,7 @@ function build(dir, template, payload = PAYLOAD) {
   }
 }
 
-{
-  // The regex is shared by every manifest key, so the widening must not change
-  // what a blank `name:` means: displayName reads it through `meta.name || …`,
-  // and an empty value still falls back to the prettified filename.
-  const { dir, template } = fixture({ manifest: 'name:\nsections: experience', sections: { experience: VALID_ENTRY } });
-  if (parseMeta(template).name === '') {
-    const entry = listTemplates({ dir }).find((t) => t.name === 'mine');
-    if (entry?.displayName === 'Mine') pass('a blank `name:` still falls back to the prettified filename');
-    else fail(`blank name: produced displayName ${JSON.stringify(entry?.displayName)}`);
-  } else {
-    fail('blank `name:` was dropped by parseMeta — the widening is not applied uniformly');
-  }
-}
-
-// ── Resolution: a declared section must exist ───────────────────────────────
-
-{
-  const { dir } = fixture({ manifest: 'sections: all', sections: { experience: VALID_ENTRY } });
-  const listed = listTemplates({ dir }).map((t) => t.name);
-  if (listed.includes('mine')) pass('an incomplete pack still lists — listing is not the gate');
-  else fail(`incomplete pack vanished from the listing: ${listed.join(', ')}`);
-
-  throws(
-    'resolving a pack that declares "all" but ships one partial names every missing file',
-    () => resolveTemplate('mine', { dir }),
-    /mine[/\\]cv-template\.mine\.html/,
-    /declares sections it does not ship/,
-    /sections\/education\.html/, /sections\/skills\.html/
-  );
-  const { missing } = checkDeclaredSections(join(dir, 'mine', 'cv-template.mine.html'));
-  if (missing.length === PARTIAL_SECTIONS.length - 1 && !missing.includes('experience')) {
-    pass('checkDeclaredSections reports exactly the declared sections with no partial');
-  } else {
-    fail(`checkDeclaredSections reported ${missing.join(', ')}`);
-  }
-}
-
-{
-  const { dir, template } = fixture({
-    manifest: 'sections: experience, education',
-    sections: { experience: VALID_ENTRY, education: '<!--ENTRY--><div class="pack-edu">{{TITLE}}</div><!--/ENTRY-->' },
-  });
-  let resolved;
-  try {
-    resolved = resolveTemplate('mine', { dir });
-  } catch (e) {
-    resolved = `threw: ${e.message}`;
-  }
-  if (resolved === template) pass('a pack that ships every section it declares resolves by name');
-  else fail(`complete pack did not resolve: ${resolved}`);
-}
-
-{
-  const { dir } = fixture({ manifest: 'sections: experience, references', sections: { experience: VALID_ENTRY } });
-  throws(
-    'a manifest naming an unknown section fails at resolve, naming the pack',
-    () => resolveTemplate('mine', { dir }),
-    /mine[/\\]cv-template\.mine\.html/, /unknown section/, /references/
-  );
-}
-
-{
-  // The earlier contract, unchanged: no key, no check.
-  const { dir, template } = fixture({ sections: { experience: MALFORMED_ENTRY } });
-  let resolved;
-  try {
-    resolved = resolveTemplate('mine', { dir });
-  } catch (e) {
-    resolved = `threw: ${e.message}`;
-  }
-  if (resolved === template) pass('a pack that declares nothing resolves with a malformed partial, as before');
-  else fail(`silent pack no longer resolves: ${resolved}`);
-}
-
 // ── Rendering: a declared section must parse, and never falls back ──────────
-//
-// build-cv-html.mjs accepts a template path directly, so the render is a
-// second gate rather than a redundant one: a caller can bypass resolveTemplate
-// entirely, and parse errors are only detectable here anyway.
 
 {
   const { dir, template } = fixture({ manifest: 'sections: experience', sections: { experience: MALFORMED_ENTRY } });
@@ -308,11 +225,11 @@ function build(dir, template, payload = PAYLOAD) {
 // ── The shipped design ──────────────────────────────────────────────────────
 
 {
-  const shipped = listTemplates({ dir: DEFAULT_TEMPLATES_DIR }).filter((t) => t.pack);
+  const shipped = SHIPPED_DESIGNS.filter((t) => t.pack);
   if (!shipped.length) fail('no design in a folder of its own is shipped');
   for (const t of shipped) {
-    const { declared, missing } = checkDeclaredSections(t.path);
-    if (declared === null || missing.length === 0) pass(`${t.pack}/ ships every section it declares`);
+    const missing = [...declaredSections(parseMeta(t.path)) ?? []].filter((n) => !existsSync(join(dirname(t.path), 'sections', `${n}.html`)));
+    if (missing.length === 0) pass(`${t.pack}/ ships every section it declares`);
     else fail(`${t.pack}/ declares sections it does not ship: ${missing.join(', ')}`);
   }
 }

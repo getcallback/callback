@@ -213,15 +213,6 @@ test('salary-gap.mjs rejects a value flag whose operand is another flag', () => 
   }
 });
 
-// cv-templates.mjs exits 2 for a usage error: exit 1 already means the
-// resolve/lint itself failed, and pdf/cover read that distinction.
-test('cv-templates.mjs rejects a mistyped flag', () => {
-  const r = runScript('engine/cv-templates.mjs', 'resolve', '--fallbck');
-  assert.equal(r.status, 2, describeSpawn(r, `exited ${r.status}, want 2`));
-  assert.match(r.all, /unrecognized flag/i);
-  assert.ok(r.all.includes('--fallbck'), 'did not echo the typo back');
-});
-
 for (const flag of ['--help', '-h']) {
   test(`generate-pdf.mjs ${flag} prints usage without requiring file paths`, () => {
     const r = runScript('engine/generate-pdf.mjs', flag);
@@ -234,18 +225,4 @@ test('generate-pdf.mjs with no arguments still reports missing paths', () => {
   const r = runScript('engine/generate-pdf.mjs');
   assert.equal(r.status, 1, describeSpawn(r, `exited ${r.status}, want 1`));
   assert.match(r.stderr, /^Usage: node engine\/generate-pdf\.mjs /m);
-});
-
-for (const flag of ['--help', '-h']) {
-  test(`cv-templates.mjs ${flag} exits 0 and prints usage`, () => {
-    const r = runScript('engine/cv-templates.mjs', flag);
-    assert.equal(r.status, 0, describeSpawn(r, `exited ${r.status}, want 0`));
-    assert.match(r.stdout, /^Usage:/m);
-  });
-}
-
-test('cv-templates.mjs --help --bogus still errors', () => {
-  const r = runScript('engine/cv-templates.mjs', '--help', '--bogus');
-  assert.equal(r.status, 2, describeSpawn(r, `exited ${r.status}, want 2`));
-  assert.match(r.all, /unrecognized flag/i);
 });

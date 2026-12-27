@@ -11,7 +11,6 @@ The app and the agent start these by name, and you can run them yourself. `node 
 |---|---|
 | `node setup.mjs --update` | Gets the newest version, installs what it needs and starts it again. `docs/DATA_CONTRACT.md` says what it leaves alone |
 | `node agent/demo.mjs <folder>` | Fills a new folder with a made-up person and their search |
-| `node engine/validate-profile.mjs` | Checks `config/profile.yml` for values no script can read |
 | `node engine/backup.mjs --dest <folder>` | Copies your files to a folder, or to a cloud drive with `--provider`. Other people's contact details only with `--include-contacts` |
 | `node web/scripts/web-service.mjs status` | The service that starts the app when you log in: also `install`, `restart` and `uninstall` |
 | `node agent/morning.mjs install` | Searches every morning at seven, on a Mac, on Windows or on Linux with systemd. `uninstall` stops it |
@@ -42,14 +41,11 @@ The app and the agent start these by name, and you can run them yourself. `node 
 
 | Command | What it does |
 |---|---|
-| `node engine/build-cv-html.mjs <payload.json> <out.html>` | Fills a CV design |
+| `node engine/build-cv-html.mjs <payload.json> <out.html>` | Fills a CV design. A third argument names the file of another design |
 | `node engine/generate-pdf.mjs <in.html> <out.pdf>` | Prints it as a PDF. It refuses a CV with a number `cv.md` does not have, or with jobs out of order |
-| `node engine/cv-templates.mjs list` | The CV designs. `lint <name>` checks one |
 | `node engine/verify-cv-facts.mjs <cv.html>` | Compares each number and claim in a CV with your own files |
 | `node engine/verify-cv-structure.mjs <payload.json>` | Compares the order and the places of your jobs with `cv.md` |
 | `node engine/verify-ats.mjs <cv.html>` | Scores how well an employer's system can read it |
-| `node engine/story-provenance-check.mjs` | Compares the numbers in your interview stories with `cv.md` |
-| `node engine/github-evidence.mjs` | Compares `cv.md` with your public work on GitHub. It needs `gh`, signed in |
 
 ## The tracker
 

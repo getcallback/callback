@@ -1,13 +1,10 @@
 // tests/build-cv-html-flag-as-path.test.mjs — build-cv-html never treats a
 // flag as a file path.
 //
-// main() took the Markdown branch only on the bare token `--markdown`, so
-// `--markdown=out.md` fell through to the HTML path. That path reads its
-// arguments by position with no flag check, so `--markdown=out.md`, a
-// `--preview` written after the payload, or a mistyped flag became the output
-// path: a full HTML CV was written to a file named after the flag in the
-// current directory, with "valid": true at exit 0, and the file asked for was
-// never made. The Markdown path already refused a flag as its output.
+// The arguments were read by position with no flag check, so a `--preview`
+// written after the payload, or a mistyped flag, became the output path: a full
+// HTML CV was written to a file named after the flag in the current directory,
+// with "valid": true at exit 0, and the file asked for was never made.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -49,22 +46,6 @@ function workspace() {
   const stray = () => readdirSync(dir).filter((name) => name.startsWith('-'));
   return { dir, run, stray };
 }
-
-test('--markdown=<path> renders Markdown to <path>, like --markdown <path>', () => {
-  const { dir, run, stray } = workspace();
-  const r = run('in.json', '--markdown=output/cv.md');
-  assert.equal(r.status, 0, describeSpawn(r));
-  assert.match(readFileSync(join(dir, 'output', 'cv.md'), 'utf8'), /^# Test Candidate/);
-  assert.deepEqual(stray(), []);
-});
-
-test('an empty --markdown= is a usage error', () => {
-  const { run, stray } = workspace();
-  const r = run('in.json', '--markdown=');
-  assert.equal(r.status, 1, describeSpawn(r));
-  assert.match(r.stderr, /Usage: node engine\/build-cv-html\.mjs <input\.json> --markdown <output\.md>/, describeSpawn(r));
-  assert.deepEqual(stray(), []);
-});
 
 test('a flag in a path slot is refused, not written to', () => {
   for (const args of [['in.json', '--preview'], ['in.json', 'output/cv.html', '--frobnicate']]) {

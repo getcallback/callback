@@ -3,8 +3,7 @@
 // candidate content.
 //
 // cv-sections-core.mjs recognises a boundary as `<!--\s+[A-Z][A-Z ]*-->` and
-// falls through to an end-of-input branch when the following marker is written any other way. cv-templates.mjs validates a
-// template's required placeholders and not its markers, so `<!--Skills-->`,
+// falls through to an end-of-input branch when the following marker is written any other way. `<!--Skills-->`,
 // `<!--SKILLS-->` and `<!-- Core Competencies -->` are all
 // templates a user can legitimately install. Stripping an empty section in one
 // of those used to delete every section after it, closing tags included: the
@@ -27,8 +26,7 @@ function check(label, actual, expected) {
 const CLOSING = '</body></html>';
 
 // --- HTML: a following marker the boundary does not recognise --------------
-// Each of these is a template cv-templates.mjs accepts (it has NAME,
-// EXPERIENCE and EDUCATION placeholders) with one empty section in front of a
+// Each of these is a template with one empty section in front of a
 // populated one whose marker is written differently.
 
 const lowercaseMarker = `<html><body>
