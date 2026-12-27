@@ -22,7 +22,7 @@ const errorsIn = (text) => text.split('\n').filter((line) => line.startsWith('- 
 
 test('nothing private gets into a report, wherever it stands in what the report is made from', async (t) => {
   const root = scratch(t);
-  const PRIVATE = ['Mira Okonkwo', 'mira.okonkwo@example.com', '/Users/mira/callback/cv.md', 'Lumen Labs', 'https://lumenlabs.example/roles/42', '₹48,00,000'];
+  const PRIVATE = ['Mira Okonkwo', 'mira.okonkwo@example.com', path.join('/', 'Users', 'mira', 'callback', 'cv.md'), 'Lumen Labs', 'https://lumenlabs.example/roles/42', '₹48,00,000'];
   const all = PRIVATE.join(' ');
   const now = new Date().toISOString();
   const log = [`${now} cv--lumen-labs Error: ${all}`, `    at ${all}`, `  [cause]: '${all}'`, `${now} ${all} TypeError: ${all}`, `${now} lumen--labs Error: ${all}`, `${now} ${all}`, all, ''].join('\n');
