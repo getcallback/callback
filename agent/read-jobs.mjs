@@ -33,6 +33,7 @@ import { passedBecause, whatHappened } from './corrections.mjs';
 import { inventedNumber, inventedQuote } from './grounding.mjs';
 import { jobId, loadReads, savePost, saveRead } from './job-reads.mjs';
 import { readText } from './kits.mjs';
+import { secondLook } from './left-out.mjs';
 import { marketRules } from './market.mjs';
 import { findOwners } from './owners.mjs';
 import { isNew, yearsWords } from '../web/src/lib/you/start.mjs';
@@ -437,9 +438,11 @@ async function main() {
   const listed = new Set(waiting.map((job) => job.id));
   const toRead = (job) => again || !reads.has(job.id) || worthAnotherTry(reads.get(job.id));
   const tracked = trackedJobs(loadTrackerRows(root).rows).filter((job) => !listed.has(job.id) && toRead(job));
-  const open = waiting.filter(toRead);
-  const orStop = (err) => { throw beyondThePost(err) ? err : new Error(KEEPS_FAILING, { cause: err }); };
   const best = flagValue(args, '--best');
+  // They take places among the best of this look, so a change in what they want costs no more than any other morning.
+  const second = best && !again ? secondLook(root) : null;
+  const open = [...waiting.filter(toRead), ...(second?.jobs ?? [])];
+  const orStop = (err) => { throw beyondThePost(err) ? err : new Error(KEEPS_FAILING, { cause: err }); };
   const jobs = best ? await bestToRead({ tracked, waiting: open }, Number(best)).catch(orStop) : [...tracked, ...open].slice(0, Number(flagValue(args, '--limit') ?? Infinity));
   console.log(`${jobs.length} of ${tracked.length + open.length} jobs to read`);
   const at = () => new Date().toISOString();
@@ -458,6 +461,7 @@ async function main() {
     done += 1;
     console.log(`${done}/${keep.length} ${result.state} ${result.score ?? ''} ${result.trust.verdict} | ${job.company} | ${job.title}`);
   });
+  second?.done();
 }
 
 if (isMainModule(import.meta.url)) {

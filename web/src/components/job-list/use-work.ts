@@ -68,8 +68,8 @@ export function useNewer(at: string, ...items: (Work | undefined)[]) {
   useEffect(() => { if (newer) router.refresh(); }, [newer, router]);
 }
 
-/** A job they gave me that I am still reading. */
-export const useAdding = () => useWork().some((item) => item.kind === "add" && isLive(item));
+/** A job they gave me, or one I had left out, that I am still reading. */
+export const useAdding = () => useWork().some((item) => /^(add|reread)$/.test(item.kind) && isLive(item));
 
 /** The jobs whose application I am writing now, by the id each was asked for under. */
 export const usePreparing = () => useWork().filter((item) => item.kind === "prepare" && isLive(item)).map((item) => item.subject);

@@ -45,7 +45,7 @@ const Drawn = memo(function Drawn<Row>({ row, draw }: { row: Row; state?: string
 /**
  * A list beside the thing it opens. On a phone it is the list until something is picked (`open`), then only the reading pane.
  */
-export function PickList<Row extends { id: string }>({ alone, label, asked = "", back, parts, whole = true, chosenId, open, hrefOf, onPick, head, empty, renderRow, stateOf, children }: {
+export function PickList<Row extends { id: string }>({ alone, label, asked = "", back, parts, whole = true, chosenId, open, hrefOf, onPick, head, empty, foot, renderRow, stateOf, children }: {
   /** There is nothing at all to pick from yet, so `head` and `empty` are one page, with no pane beside them. */
   alone?: boolean;
   /** The name of the list on show. A new name starts the list again from its chosen row. */
@@ -60,6 +60,8 @@ export function PickList<Row extends { id: string }>({ alone, label, asked = "",
   whole?: boolean;
   chosenId: string | undefined; open: boolean; hrefOf: (id: string | null) => string; onPick: (id: string | null) => void;
   head: React.ReactNode; empty: React.ReactNode; renderRow: (row: Row) => React.ReactNode; children: React.ReactNode;
+  /** What comes after the last row of all, whatever is listed. */
+  foot?: React.ReactNode;
   /** What `renderRow` looks at besides the row itself. */
   stateOf?: (row: Row) => string;
 }) {
@@ -107,7 +109,7 @@ export function PickList<Row extends { id: string }>({ alone, label, asked = "",
     was.current = opened;
   }, [opened]);
 
-  if (alone) return <div className="page-edge page-top pb-24"><div className="max-w-page">{head}{empty}</div></div>;
+  if (alone) return <div className="page-edge page-top pb-24"><div className="max-w-page">{head}{empty}{foot}</div></div>;
   return (
     <div className={TWO_PANES}>
       <div className={cn("flex min-h-0 flex-col lg:border-r lg:border-line", open && "max-lg:hidden")}>
@@ -146,6 +148,7 @@ export function PickList<Row extends { id: string }>({ alone, label, asked = "",
             ))}
             {last && <div ref={end} />}
           </div>
+          {!last && foot && <div className="px-3">{foot}</div>}
         </div>
       </div>
       <div ref={pane} className={cn("relative min-h-0", !open && "max-lg:hidden")}>

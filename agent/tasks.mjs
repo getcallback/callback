@@ -202,6 +202,12 @@ const WORK = {
     if (!added.known && job && viewOf(job) === 'best' && job.trust.verdict === 'verified') addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: { auto: true } });
     return { job: added.job, ...(job && { name: `${job.title} at ${job.company}` }) };
   },
+  /** A job I left out by its title, read because they asked. From then on it is on the list like any other, as one found now. */
+  async reread(id, step) {
+    const { state, why, at, ...job } = loadReads().get(id) ?? {};
+    if (!state) throw final('This job is no longer on the list.');
+    return { job: state === 'dropped' ? (await jobReader(getCallbackRoot())(job, { step })).id : id };
+  },
   /**
    * Everything needed to apply. Each part is saved as it finishes, and a retry carries on from there.
    * "Not for me", said while it waits or while I read about the company, ends it.

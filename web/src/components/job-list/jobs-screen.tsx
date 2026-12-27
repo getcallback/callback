@@ -18,6 +18,7 @@ import { Empty, Note } from "@/components/ui/note";
 import { Looking } from "@/components/today/looking";
 import { JobDetail } from "./job-detail";
 import { countOf, listIn, listOf, openOn, REST, restOf, type JobRow, type Jobs, type List } from "./job-row";
+import { LeftOut } from "./left-out";
 import { LOOK, LookLine } from "./look-line";
 import { markOpened, useOpened } from "./use-opened";
 import { askAgent, useAdding, useLooking, usePreparing } from "./use-work";
@@ -268,6 +269,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed }:
           ? <Button variant="secondary" size="sm" className="mt-4" onClick={() => change({ q: null, place: null })}>{query ? "Clear the search" : place === "new" ? "Show the older ones" : "Show them anywhere"}</Button>
           : <p className="mt-1 text-sm text-quiet">{about}{view === "best" && !looking && <> I can <Link href="/settings#where" className="link">look at more companies</Link>.</>}</p>}
       </>}
+      foot={<LeftOut query={search.trim()} searched={many} onPick={(id) => change({ view: null, job: id })} />}
       stateOf={(row) => `${opened.has(row.id) && row.id !== picked?.id} ${mixed} ${row.ids.some((id) => preparing.includes(id))}`}
       renderRow={(row) => {
         const named = row.view === "fake" || row.view === "closed" || row.view === "unread"; // its heading says what is to say

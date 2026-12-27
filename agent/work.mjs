@@ -39,6 +39,7 @@ export const KINDS = Object.freeze({
   read: 'Read the new jobs',
   wider: 'Look at more companies',
   add: 'Add a job',
+  reread: 'Read a job I left out',
   prepare: 'Get an application ready',
   evaluate: 'Study the job',
   cv: 'Write the CV',

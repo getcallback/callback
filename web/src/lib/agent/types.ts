@@ -56,6 +56,9 @@ export type BrokenBoard = { name: string; kind: "moved" | "gone" | "unreadable" 
 /** Searches on the sites only the person can open. */
 export type ReadySearches = { site: string; searches: { title: string; url: string }[] }[];
 
+/** Jobs I left out by their title alone: the newest of them, and how many there are. */
+export type LeftOut = { total: number; jobs: { id: string; title: string; company: string; place: string | null; why: string }[] };
+
 export type Person = { name: string; company: string; type: string; title: string; email: string; link: string; notes: string };
 
 /** Somebody to write to about one job. `quote`: the words of a page that prove it. `sent`: the day they wrote to them. */
