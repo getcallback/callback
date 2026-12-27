@@ -260,6 +260,6 @@ export type Settling = {
   done: string[]; letters: { id: string; to: string; name: string; subject: string | null; note: string; body: string }[]; papers: { id: string; when: "old" | "before" | "new"; what: string; why: string; link: RuleLink }[]; careful: { what: string; link: RuleLink }[]; checked: string | null; interviews: number; plan: FirstDays | null;
 };
 
-export type ProfileField = { key: string; name: string; text: string; note: string | null; count: number; doubts: string[]; most?: number; state: "new" | "copied" | "changed"; on: string | null };
+export type ProfileField = { key: string; name: string; text: string; note: string | null; count: number; doubts: Doubt[]; most?: number; state: "new" | "copied" | "changed"; on: string | null };
 /** Their profiles on other sites. `behind`: the CV has changed since I wrote them. `again`: how many texts they pasted that have changed. */
 export type Profiles = { at: string; checked: string; changes: string[]; behind: boolean; again: number; sites: { id: string; name: string; open: string; fields: ProfileField[]; seen: { says: string; source: string | null } | null }[] };

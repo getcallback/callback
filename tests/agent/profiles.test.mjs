@@ -98,7 +98,7 @@ test('a text that takes shared work alone has a doubt beside it, as a letter doe
   cv.experience[0].bullets.push('Ran the on-call rota with two other engineers');
   put('data/cv-approved.json', cv);
   await write({ jobs: [{ ...TEXTS.jobs[0], full: '• Ran the on-call rota\n• Cut wrong answers from 14% to 3%', short: 'Ran the on-call rota with two other engineers' }, TEXTS.jobs[1]], readme: '# Tara\n\n- Ran the on-call rota' });
-  assert.deepEqual(['linkedin.Senior AI Engineer, Kitebird Labs', 'wellfound.Senior AI Engineer, Kitebird Labs', 'github.readme'].map((key) => field(key).doubts), [['Ran the on-call rota'], [], ['Ran the on-call rota']]);
+  assert.deepEqual(['linkedin.Senior AI Engineer, Kitebird Labs', 'wellfound.Senior AI Engineer, Kitebird Labs', 'github.readme'].map((key) => field(key).doubts.map(({ claim }) => claim)), [['Ran the on-call rota'], [], ['Ran the on-call rota']]);
 });
 
 test('a new graduate without a job gets the texts from their projects, and an empty CV gets none', async () => {

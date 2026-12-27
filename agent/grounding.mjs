@@ -196,8 +196,8 @@ export function guessedPronoun(text, given) {
 /** "Co-led" and "co-author" share the credit. An "AI co-scientist" is a tool, and "co-located" says where. */
 export const CO_WORK = String.raw`\bco-(?!pilot|scientist|locat|ordinat|operat|op\b|occur|exist|process|routine)\w+`;
 const SHARED = new RegExp(String.raw`\bjoint(?:ly)?\b|${CO_WORK}|\btogether with\b|\bwith (?:[\w-]+ ){0,4}(?:colleagues?|engineers?|scientists?|researchers?|students?|university|lab|institute)\b|\bas (?:a )?part of (?:an?|the|our) (?:[\w-]+ ){0,3}team\b`, 'i');
-// What the history says, and what a line made from it has to say too.
-const CREDITS = [[SHARED, new RegExp(String.raw`${SHARED.source}|\bteam\b`, 'i')], [/\b(?:[Cc]ontest|[Hh]ackathon|[Cc]ompetition|Challenge)\b/, /contest|hackathon|competition|challenge/i]];
+// What the history says, and what a line made from it has to say too. "In a team of five" says it, and "ran a team" does not.
+const CREDITS = [[SHARED, new RegExp(String.raw`${SHARED.source}|\b(?:in|on|with|within) (?:an?|the|our|my) (?:[\w-]+ ){0,3}team\b`, 'i')], [/\b(?:[Cc]ontest|[Hh]ackathon|[Cc]ompetition|Challenge)\b/, /contest|hackathon|competition|challenge/i]];
 // "Involved in migration of the billing system" is a part in it. "Migrated the billing system" is all of it.
 const PART = /\b(?:involved|participated|took part|assisted|contributed) (?:in|to|with)\b|^(?:[-*]\s+)?(?:helped|assisted|supported)\b/i;
 /** A line may open with a verb their own line has for this work: "Involved in the move to Go, wrote the scripts" makes "Wrote the scripts" true, and "by building" makes "Built" true. */
