@@ -65,6 +65,7 @@ import { resolveColumns, parseTrackerRow, normalizeTextKey, extractReqNumber, RE
 import { workdayDedupKey, stripWorkdayRepostSuffix, isWorkdayJobUrl } from './providers/workday.mjs';
 import { normalizeCompany, appendLedgerRows, companiesMatchIgnoringCorporateForm, LEGAL_SUFFIXES } from './tracker-utils.mjs';
 import { renameSyncWithRetry } from './lib/rename-retry.mjs';
+import { normalizeStatus } from './followup-cadence.mjs';
 import { normalizeCompanyName } from './invite-match.mjs';
 import { withPipelineLock } from './pipeline-lock.mjs';
 import { compileKeyword, compilePositiveKeyword, compileContentKeyword, buildTitleFilter, foldTitle, foldContentText, compileContentTraits } from './title-keywords.mjs';
@@ -3447,7 +3448,8 @@ function recordLanguages(languagesByKey, key, requisitions, languages) {
  *   or pending pipeline row for the same role still seeds the key.
  * - Seeding ends after the days `policy` gives, by the same
  *   `shouldDedupScanHistoryRow` predicate as the URL. A waiting `- [ ]` pipeline
- *   row ends with the history rows of its URL. A `- [x]` row and a tracker row
+ *   row ends with the history rows of its URL, and a tracker row that is still
+ *   "Evaluated" ends by its own date. A `- [x]` row and any other tracker row
  *   never end: those are the jobs the person applied to or turned down.
  *
  * @param {{applicationsText?: string, scanHistoryText?: string, pipelineText?: string}} sources
@@ -3535,6 +3537,8 @@ export function collectSeenCompanyRoles(sources = {}, policy = {}, canonicalize 
   // wildcard and no city variant of it can resurface.
   const tracked = new Set();
   for (const row of trackerRoleRows(applicationsText)) {
+    // Looked at and never sent: the person decided nothing, so it ages like a job that waits.
+    if (normalizeStatus(row.status) === 'evaluated' && !shouldDedupScanHistoryRow({ firstSeen: row.date }, policy)) continue;
     tracked.add(postingAttributeKey(row.url));
     const attributes = attributesFor(row.url);
     add(row.company, row.role, row.location,

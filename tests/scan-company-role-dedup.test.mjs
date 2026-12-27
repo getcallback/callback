@@ -318,15 +318,18 @@ tracked_companies:
 {
   const OLD = 'https://boards.example.com/fixture/900';
   const daysAgo = (n) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
-  const applied = (role, url = '') => `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |
+  const tracked = (role, { url = '', age = 400, status = 'Applied' } = {}) => `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |
 |---|------|---------|------|-------|--------|-----|--------|-------|-----|
-| 1 | ${daysAgo(400)} | Fixture Defense | ${role} | 4.0/5 | Applied | ✅ | — | | ${url} |\n`;
+| 1 | ${daysAgo(age)} | Fixture Defense | ${role} | 4.0/5 | ${status} | ✅ | — | | ${url} |\n`;
   const CASES = [
     ['still waiting after 400 days, so the new post is shown', { age: 400, box: ' ' }, true],
     ['first seen 60 days ago, so it is the same job', { age: 60, box: ' ' }, false],
     ['turned down 400 days ago, so it stays known', { age: 400, box: 'x' }, false],
-    ['applied to 400 days ago, so it stays known', { age: 400, tracker: applied('Strategic Finance Manager') }, false],
-    ['applied to under another title, so its link keeps it known', { age: 400, box: ' ', tracker: applied('Finance Manager', OLD) }, false],
+    ['applied to 400 days ago, so it stays known', { age: 400, tracker: tracked('Strategic Finance Manager') }, false],
+    ['prepared 400 days ago and never sent, so the new post is shown', { age: 400, box: ' ', tracker: tracked('Strategic Finance Manager', { url: OLD, status: 'Evaluated' }) }, true],
+    ['prepared 60 days ago, so it is the same job', { age: 400, box: ' ', tracker: tracked('Strategic Finance Manager', { age: 60, status: 'Evaluated' }) }, false],
+    ['answered 400 days ago, so it stays known', { age: 400, box: ' ', tracker: tracked('Strategic Finance Manager', { status: 'Rejected' }) }, false],
+    ['applied to under another title, so its link keeps it known', { age: 400, box: ' ', tracker: tracked('Finance Manager', { url: OLD }) }, false],
   ];
   for (const [label, { age, box, tracker = EMPTY_TRACKER }, wanted] of CASES) {
     const dir = mkdtempSync(join(tmpdir(), 'scan-again-'));
