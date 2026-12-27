@@ -186,6 +186,18 @@ WantedBy=default.target
 `;
 }
 
+/** What a definition runs after Node, read back from its text: the script, and what it is given. */
+export function argsIn(definition) {
+  const [, list] = definition.match(/<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/) ?? [];
+  if (list !== undefined) {
+    const words = [...list.matchAll(/<string>([^<]*)<\/string>/g)].slice(1);
+    return words.map(([, word]) => word.replace(/&quot;/g, '"').replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&"));
+  }
+  const [, line = ""] = definition.match(/^ExecStart=(.*)$/m) ?? [];
+  const words = [...line.matchAll(/"((?:[^"\\]|\\.)*)"/g)].slice(1);
+  return words.map(([, word]) => word.replace(/%%/g, "%").replace(/\$\$/g, "$$").replace(/\\(.)/g, "$1"));
+}
+
 /** Where each platform keeps the definition the installer writes. */
 export function definitionPath({ platform, home, xdgConfigHome }) {
   if (platform === "darwin") return path.join(home, "Library", "LaunchAgents", `${SERVICE.launchdLabel}.plist`);

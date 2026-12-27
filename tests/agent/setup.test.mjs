@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { nodeFloor } from '../../engine/lib/node-floor.mjs';
 import { inTheWay, taken, whatToDo } from '../../setup.mjs';
 import { addWork, listWork, pauseWork } from '../../agent/work.mjs';
+import { argsIn } from '../../web/src/lib/web-service.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -538,7 +539,8 @@ function whole(t) {
   nothing('');
   nothing('web/', { scripts: { build: 'node build.mjs' } });
   put('web/build.mjs', "import { mkdirSync, writeFileSync } from 'node:fs'; mkdirSync('.next', { recursive: true }); writeFileSync('.next/BUILD_ID', 'new');");
-  put('web/server.mjs', "import { createServer } from 'node:http';\nimport { FOLDER_HEADER, markOf } from './src/lib/whose.mjs';\ncreateServer((_, answer) => { answer.setHeader(FOLDER_HEADER, markOf('..')); answer.end('mine'); }).listen(process.env.PORT, '127.0.0.1');");
+  put('web/server.mjs', "import { createServer } from 'node:http';\nimport { FOLDER_HEADER, markOf } from './src/lib/whose.mjs';\ncreateServer((_, answer) => { answer.setHeader(FOLDER_HEADER, markOf('..')); answer.end(`mine, for ${process.env.CALLBACK_ROOT}`); }).listen(process.env.PORT, '127.0.0.1');");
+  put('agent/morning.mjs', "export const renew = async () => console.log('The morning search was checked');"); // the real one needs parts that are not here
   const opened = path.join(it.app, '..', 'opened');
   for (const name of ['open', 'xdg-open']) it.standIn(name, `echo "$*" >> '${opened}'`);
   const pid = path.join(it.app, '.callback', 'web.pid');
@@ -569,7 +571,7 @@ async function somebodyElse(t) {
 const page = async (port) => (await fetch(`http://127.0.0.1:${port}`)).text();
 
 test('another program on the port is never taken for Callback, by setup or by the window', NOTHING_OPENS, async (t) => {
-  const { app, put, pid, run, install, opened, state } = whole(t);
+  const { app, env, put, pid, run, install, opened, state } = whole(t);
   const taken = await somebodyElse(t);
   // As after a restart: the other program was first, and ours tries again and again to get its port.
   const ours = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)', path.join(app, 'web', 'scripts', 'web-service.mjs')], { detached: true, stdio: 'ignore' });
@@ -585,7 +587,7 @@ test('another program on the port is never taken for Callback, by setup or by th
   assert.equal(first.status, 0, first.stderr);
   assert.notEqual(first.port, taken);
   assert.match(first.stdout, /Another program uses the address Callback had/);
-  assert.deepEqual([await page(first.port), await page(taken), state().port], ['mine', 'not yours', first.port]);
+  assert.deepEqual([await page(first.port), await page(taken), state().port], [`mine, for ${env.CALLBACK_ROOT}`, 'not yours', first.port]);
   assert.equal(await opened(), `http://127.0.0.1:${first.port}`);
   assert.equal(await window(first.port), `http://127.0.0.1:${first.port}/`);
 
@@ -605,20 +607,58 @@ test('another program on the port is never taken for Callback, by setup or by th
 });
 
 const ON_A_MAC = { ...NOTHING_OPENS, skip: NOTHING_OPENS.skip || (process.platform !== 'darwin' && 'only a Mac has launchd') };
-/** launchd, as far as Callback asks it: `loaded` is there while the service runs, and says which one. */
-function launchd({ app, standIn, run }) {
-  const loaded = path.join(app, '..', 'loaded');
-  standIn('launchctl', `case $1 in\nprint) cat '${loaded}' 2> /dev/null || exit 113 ;;\nbootout) rm '${loaded}' ;;\nbootstrap) cp "$3" '${loaded}' ;;\nkickstart) [ -e '${loaded}' ] || exit 113 ;;\nesac`);
-  assert.equal(run(process.execPath, 'web/scripts/web-service.mjs', 'install').status, 0);
+/** launchd, as far as Callback asks it. `loaded` is the definition of what runs, which knows nothing of the terminal that setup ran in. */
+function launchd({ app, env, put, standIn, atEnd }) {
+  const [loaded, pid] = ['loaded', 'loaded.pid'].map((name) => path.join(app, '..', name));
+  put('../launchd.mjs', `import { spawn } from 'node:child_process'; import { readFileSync, writeFileSync } from 'node:fs'; import { argsIn } from './app/web/src/lib/web-service.mjs';
+const child = spawn(process.execPath, argsIn(readFileSync('${loaded}', 'utf8')), { detached: true, stdio: 'ignore', env: { HOME: process.env.HOME, PATH: process.env.PATH } }); child.on('error', () => {}).unref(); writeFileSync('${pid}', String(child.pid));`);
+  const end = `[ -e '${pid}' ] && kill -9 -$(cat '${pid}') 2> /dev/null; rm -f '${pid}' '${loaded}'`;
+  standIn('launchctl', `case $1 in\nprint) cat '${loaded}' 2> /dev/null || exit 113 ;;\nbootout) ${end} ;;\nbootstrap) cp "$3" '${loaded}'; '${process.execPath}' '${path.join(app, '..', 'launchd.mjs')}' ;;\nkickstart) [ -e '${loaded}' ] || exit 113 ;;\nesac`);
+  atEnd(() => spawnSync(path.join(app, '..', 'bin', 'launchctl'), ['bootout'], { env }));
   return loaded;
 }
+const free = () => new Promise((go) => { const server = createServer().listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => go(port)); }); });
 
 test('a service that was stopped to look at its port runs again when setup cannot go on', ON_A_MAC, async (t) => {
   const it = whole(t);
   const loaded = launchd(it);
+  assert.equal(it.run(process.execPath, 'web/scripts/web-service.mjs', 'install').status, 0);
   it.env.PORT = String(await somebodyElse(t));
   const { status, stderr } = it.install();
   assert.equal(status, 1);
   assert.match(stderr, /Something else is using port \d+\. Choose another/);
   assert.ok(existsSync(loaded));
+});
+
+test('an update keeps the folder that the service had, and takes the place of one whose folder is gone', ON_A_MAC, async (t) => {
+  const it = whole(t);
+  const { app, env, run, setup, install, put } = it;
+  const [mine, loaded] = [env.CALLBACK_ROOT, launchd(it)];
+  const script = path.join(realpathSync(app), 'web', 'scripts', 'web-service.mjs');
+  const starts = () => argsIn(readFileSync(loaded, 'utf8'));
+  /** The service as it was installed once, from a terminal that knew the folder. */
+  const from = (folder) => {
+    env.CALLBACK_ROOT = mine;
+    assert.equal(run(process.execPath, 'web/scripts/web-service.mjs', 'install').status, 0);
+    delete env.CALLBACK_ROOT;
+    writeFileSync(loaded, readFileSync(loaded, 'utf8').replaceAll(realpathSync(app), folder));
+    copyFileSync(loaded, path.join(env.HOME, 'Library', 'LaunchAgents', 'app.callback.web.plist'));
+  };
+  const removes = () => /Starting Callback when you log in/.test(setup('--uninstall', '--dry-run').stdout);
+  put('.callback/setup.json', JSON.stringify({ port: await free() }));
+
+  from(path.join(realpathSync(app), '..', 'from'));
+  assert.equal(removes(), false, 'another copy, which is still there');
+  from('/nowhere/callback');
+  assert.equal(removes(), true, 'one that moved');
+  for (const time of ['moved', 'updated']) {
+    const { status, stdout, stderr, port } = install();
+    assert.equal(status, 0, stderr);
+    assert.deepEqual([starts()[0], await page(port)], [script, `mine, for ${mine}`], time);
+    assert.match(stdout, /The morning search was checked/);
+  }
+
+  rmSync(mine, { recursive: true });
+  assert.match(install().stderr, /Your files belong in .*mine, and that folder is not there/);
+  assert.equal(starts()[0], script, 'and it still starts at login');
 });

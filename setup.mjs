@@ -21,12 +21,12 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { validateFlags } from './engine/lib/cli-flags.mjs';
-import { appFile, commandLine, forgetWindows, installLine, MAC, makeApp, MORNING, moveFolder, npmCommand, OPENER, OURS, PORT, SERVICE, serverPid, setupState, short, startServer, stopServer, WIN, withFolders } from './engine/lib/computer.mjs';
+import { appFile, commandLine, forgetWindows, installLine, LOGIN_SHORTCUT, MAC, makeApp, MORNING, moveFolder, npmCommand, OPENER, OURS, PORT, readShortcut, SERVICE, serverPid, setupState, short, startServer, stopServer, WIN, withFolders, words } from './engine/lib/computer.mjs';
 import { isMainModule } from './engine/lib/is-main-module.mjs';
 import { nodeFloor } from './engine/lib/node-floor.mjs';
 import { newestIn, RELEASES } from './engine/lib/releases.mjs';
 import { renameSyncWithRetry } from './engine/lib/rename-retry.mjs';
-import { carriedEnv, runArgs } from './web/src/lib/web-service.mjs';
+import { argsIn, CARRIED_ENV, carriedEnv, definitionPath, runArgs } from './web/src/lib/web-service.mjs';
 import { whoAnswers } from './web/src/lib/whose.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -113,16 +113,34 @@ function service(...argv) {
   return { status, printed: `${stdout}${stderr}` };
 }
 
-/** Who starts Callback at login: 'ours', 'other' (another folder), 'none', or 'never' when this system cannot. */
+/** What starts at login, after Node: the script, one word, and then what it is given. */
+function loginEntry() {
+  if (WIN) return words(readShortcut(LOGIN_SHORTCUT) ?? '').slice(1);
+  try { return argsIn(readFileSync(definitionPath({ platform: process.platform, home: homedir(), xdgConfigHome: process.env.XDG_CONFIG_HOME }), 'utf8')); } catch { return []; } // it is not there
+}
+
+/** Who starts Callback at login: 'ours', 'gone' (a folder that was moved or deleted), 'other' (another folder), 'none', or 'never' when this system cannot. */
 function atLogin() {
   const { status, printed } = service('status');
   if (status === 3) return 'none';
   if (status !== 0) return 'never';
-  return printed.includes(WIN ? OPENER : SERVICE) ? 'ours' : 'other';
+  if (printed.includes(WIN ? OPENER : SERVICE)) return 'ours';
+  const [script] = loginEntry();
+  return script && !existsSync(script) ? 'gone' : 'other';
 }
 
 /** Where their CV, jobs and applications are: this folder, unless they chose another. */
 const personalFolder = async () => (await import('./engine/path-resolver.mjs')).getCallbackRoot();
+
+/** The folder they chose, and what else they set, is in what starts at login. A terminal that does not know it must not make an update forget it. */
+function carryOver() {
+  const who = atLogin();
+  if (!['ours', 'gone'].includes(who) || process.env.CALLBACK_ROOT || process.env.CALLBACK_DATA_DIR) return;
+  const given = Object.fromEntries(loginEntry().filter((_, at, all) => all[at - 1] === '--env').map((pair) => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)]));
+  const folder = given.CALLBACK_ROOT ?? given.CALLBACK_DATA_DIR;
+  if (who === 'gone' && folder && !existsSync(path.resolve(HERE, folder))) return; // it moved along with the rest
+  for (const name of CARRIED_ENV) if (name !== 'PORT' && given[name] && !process.env[name]) env[name] = process.env[name] = given[name];
+}
 
 /** Whether this process is still what it was when its number was written down: numbers are used again. */
 const runs = (pid, what) => Boolean(pid) && pid !== process.pid && commandLine(pid).includes(what);
@@ -361,6 +379,8 @@ function open(address, app) {
 }
 
 async function install() {
+  const mine = await personalFolder();
+  if (!existsSync(mine)) throw new Stop(`Your files belong in ${short(mine)}, and that folder is not there. If it is on another disk, connect that. Otherwise make the folder, or set CALLBACK_ROOT to the right one. Then run: ${AGAIN}`);
   const updating = has('--update');
   if (updating) {
     const wasRunning = running();
@@ -379,7 +399,7 @@ async function install() {
   }
   const notes = [];
   // Other accounts on this computer could read a new folder. The server and the agent keep new files private themselves.
-  for (const folder of [HERE, await personalFolder()]) chmodSync(folder, 0o700);
+  for (const folder of [HERE, mine]) chmodSync(folder, 0o700);
 
   // Everything that needs the person comes first, so they can walk away after it.
   const claudeNote = await getClaude();
@@ -387,6 +407,7 @@ async function install() {
 
   let login = atLogin();
   const leave = dry && login === 'ours'; // a dry run leaves the service as it is, and its port with it
+  if (login === 'gone') login = 'ours'; // this copy takes its place
   if (login === 'other') notes.push(`Another copy of Callback already starts when you log in, so I left that as it is.`);
   const app = appFile;
   let wantsApp = Boolean(app && state.app);
@@ -436,7 +457,7 @@ async function install() {
 
   const address = `http://127.0.0.1:${port}`; // not localhost, where another program could answer on the other kind of address
   for (let tries = 0; !leave && await whoAnswers(address, HERE) !== 'ours'; tries++) {
-    if (cut || tries === 60) throw new Stop(cut ? 'Stopped.' : `Callback is built but it did not start. ${whatToDo('', undefined, short(path.join(login === 'ours' && !dry ? path.join(HERE, 'data', 'web-service.log') : path.join(OURS, 'server.log'))))}`);
+    if (cut || tries === 60) throw new Stop(cut ? 'Stopped.' : `Callback is built but it did not start. ${whatToDo('', undefined, short(login === 'ours' && !dry ? path.join(mine, 'data', 'web-service.log') : path.join(OURS, 'server.log')))}`);
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   const { before } = state;
@@ -456,10 +477,15 @@ async function install() {
       notes.push(`I could not make the app. Callback works the same in your browser. The reason is at the end of ${short(LOG)}.`);
     });
   }
+  // The morning search names the Node and the folder of the day it was switched on, and either can be gone by now.
+  if (!dry) await import('./agent/morning.mjs').then(({ renew }) => renew()).catch((err) => {
+    appendFileSync(LOG, `\n${err.stack}\n${err.cause ?? ''}\n`);
+    notes.push('I could not check the morning search. If you use it, switch it off and on again in Settings.');
+  });
   if (!dry) open(address, wantsApp);
 
   say(`\nCallback is open: ${address}`);
-  if (!existsSync(path.join(await personalFolder(), 'cv.md'))) say('It starts with your CV, so have that ready. No CV is fine too.');
+  if (!existsSync(path.join(mine, 'cv.md'))) say('It starts with your CV, so have that ready. No CV is fine too.');
   if (wantsApp) say(`From now on, open it like any other app. It is in ${MAC ? 'the Applications folder of your user folder' : WIN ? 'the Start menu' : 'your list of apps'}.`);
   else if (login !== 'ours') say(`After a restart, open it again with: ${AGAIN}`);
   for (const note of notes) say(`\n${note}`);
@@ -473,9 +499,10 @@ function copies() {
 }
 
 async function uninstall() {
-  const login = atLogin() === 'ours';
+  const who = atLogin();
+  const login = who === 'ours' || who === 'gone';
   // The app this copy made, by this script or by hand. One made by another copy is left alone.
-  const app = state.app ?? (MAC && login ? appFile : null);
+  const app = state.app ?? (MAC && who === 'ours' ? appFile : null);
   const window = MAC && app ? ['WebKit/app.callback.desktop', 'Caches/app.callback.desktop', 'HTTPStorages/app.callback.desktop', 'Preferences/app.callback.desktop.plist'].map((name) => path.join(homedir(), 'Library', name)) : [];
   const parts = [app, ...window, ...['node_modules', 'web/node_modules', 'web/.next', '.callback'].map((name) => path.join(HERE, name))].filter((file) => file && existsSync(file));
   const units = path.join(process.env.XDG_CONFIG_HOME || path.join(homedir(), '.config'), 'systemd', 'user', 'callback-morning');
@@ -535,6 +562,7 @@ async function main() {
   // --updated is this script calling itself after --update.
   validateFlags(args, ['--update', '--updated', '--put-back', '--uninstall', '--yes', '--dry-run', '--help', '-h'], 'Usage: node setup.mjs [--update | --uninstall] [--yes] [--dry-run]', { rejectPositionals: true });
   mkdirSync(OURS, { recursive: true });
+  if (!has('--put-back')) carryOver(); // the service asks for that one, and has it all
   if (has('--uninstall')) return uninstall();
   if (!nodeFloor(process.versions.node).pass) {
     const [command, ...first] = WIN ? ['powershell', '-ExecutionPolicy', 'Bypass', '-File', path.join(HERE, 'install.ps1')] : ['sh', path.join(HERE, 'install.sh')];

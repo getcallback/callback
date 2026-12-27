@@ -44,7 +44,7 @@ import { partOf } from './sources.mjs';
 import { daysSinceVisit, lastCall, lookedAt, screenNow } from './today.mjs';
 import { checkBoards } from './watching.mjs';
 import { addWork, listWork, reasonFor, startWorker } from './work.mjs';
-import { stableNodePath, systemdQuote } from '../web/src/lib/web-service.mjs';
+import { argsIn, stableNodePath, systemdQuote } from '../web/src/lib/web-service.mjs';
 
 const run = promisify(execFile);
 const HERE = fileURLToPath(import.meta.url);
@@ -122,26 +122,45 @@ const owner = () => (WIN ? readJson(MORNING)?.root ?? null : rootIn(readText(MAC
 /** Whether this computer can start it by itself. Linux needs systemd for it. */
 const canRun = () => MAC || WIN || (process.platform === 'linux' && existsSync('/run/systemd/system'));
 
+/** What this computer is told, as [file, text]. */
+function entries(root) {
+  const how = { node: stableNodePath(process.execPath, { exists: existsSync, realpath: realpathSync }), script: HERE, workDir: CODE_ROOT, root: path.resolve(root), log: path.join(path.resolve(root), 'data', 'work', 'morning.log') };
+  if (WIN) return [[MORNING, JSON.stringify(morningPlan({ ...how, hour: HOUR }))]];
+  return MAC ? [[plistFile(), launchdPlist(how)]] : Object.entries(systemdUnits(how)).map(([kind, text]) => [unit(kind), text]);
+}
+
 export async function install(root = getCallbackRoot()) {
   if (!canRun()) throw new Error('This computer cannot start the morning run by itself. On Linux it needs systemd.');
   const other = owner();
   if (other && other !== path.resolve(root) && existsSync(other)) throw new Error(`The morning run on this computer belongs to ${other}. Turn it off there first.`);
   mkdirSync(path.join(root, 'data', 'work'), { recursive: true });
-  const how = { node: stableNodePath(process.execPath, { exists: existsSync, realpath: realpathSync }), script: HERE, workDir: CODE_ROOT, root: path.resolve(root), log: path.join(path.resolve(root), 'data', 'work', 'morning.log') };
-  if (WIN) return writeWhole(MORNING, JSON.stringify(morningPlan({ ...how, hour: HOUR })));
+  for (const [file, text] of entries(root)) writeWhole(file, text);
+  if (WIN) return;
   if (!MAC) {
-    const units = systemdUnits(how);
-    for (const kind of ['service', 'timer']) writeWhole(unit(kind), units[kind]);
     return void await systemctl('daemon-reload').then(() => systemctl('enable', '--now', `${TIMER}.timer`)).catch((err) => {
       for (const kind of ['service', 'timer']) rmSync(unit(kind), { force: true });
       throw new Error('Your computer did not accept this, so it is still off. Log out and in again, then try once more.', { cause: err });
     });
   }
-  writeWhole(plistFile(), launchdPlist(how));
   await run('launchctl', ['bootout', `${domain()}/${LABEL}`]).catch(() => {});
   await run('launchctl', ['bootstrap', domain(), plistFile()]).catch((err) => {
     rmSync(plistFile(), { force: true }); // the file alone would read as switched on
     throw new Error('Your Mac did not accept this, so it is still off. Restart your Mac, then try again.', { cause: err });
+  });
+}
+
+/** After an update: a morning run that is on here names the Node and the folder of today. One that a moved folder left behind is ours too. */
+export async function renew(root = getCallbackRoot()) {
+  const now = entries(root);
+  const was = now.map(([file]) => [file, readText(file)]);
+  const script = WIN ? readJson(MORNING)?.script : argsIn(was[0][1])[0];
+  const moved = Boolean(script) && !existsSync(script) && !existsSync(owner() ?? root);
+  if (!schedule(root).installed && !moved) return;
+  if (WIN) return writeWhole(MORNING, JSON.stringify({ ...readJson(MORNING), script: HERE, root: path.resolve(root) })); // whether it ran today stays
+  if (now.every(([, text], at) => text === was[at][1])) return;
+  await install(root).catch((err) => {
+    for (const [file, text] of was) writeWhole(file, text); // it was on, and is again after the next login
+    throw err;
   });
 }
 

@@ -9,7 +9,7 @@ import { awayIn, ClaudeLimitError } from '../../agent/claude.mjs';
 import { loadEmployers } from '../../agent/employers.mjs';
 import { keepEdit } from '../../agent/habits.mjs';
 import { saveKit } from '../../agent/kits.mjs';
-import { alertArgs, alertText, draftMessages, findMissingPeople, install, lastLook, launchdPlist, morning, online, rootIn, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
+import { alertArgs, alertText, draftMessages, findMissingPeople, install, lastLook, launchdPlist, morning, online, renew, rootIn, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
 import { jobId, savePost } from '../../agent/job-reads.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
 import { isStarted, onePerCompanyFirst } from '../../agent/prepare-best.mjs';
@@ -147,6 +147,45 @@ test('a new Mac account has no LaunchAgents folder yet, and the morning run make
   writeFileSync(path.join(home, 'launchctl'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   await assert.rejects(install(path.join(home, 'callback')), /still off\. Restart your Mac/, 'said in words, and not as the command that failed');
   assert.equal(schedule(path.join(home, 'callback')).installed, false, 'what the Mac refused is not shown as on');
+});
+
+test('an update writes the morning run again with the Node and the folder of today, and only when one of them changed', { skip: process.platform !== 'darwin' }, async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'morning-home-'));
+  const { HOME, PATH } = process.env;
+  t.after(() => { Object.assign(process.env, { HOME, PATH }); rmSync(home, { recursive: true, force: true }); });
+  const [root, log, file] = [path.join(home, 'mine'), path.join(home, 'log'), path.join(home, 'Library', 'LaunchAgents', 'app.callback.morning.plist')];
+  const launchctl = (code) => { writeFileSync(path.join(home, 'launchctl'), `#!/bin/sh\necho "$1" >> '${log}'\nexit ${code}\n`, { mode: 0o755 }); writeFileSync(log, ''); };
+  const asked = () => readFileSync(log, 'utf8').trim();
+  const now = () => readFileSync(file, 'utf8');
+  launchctl(0);
+  Object.assign(process.env, { HOME: home, PATH: home });
+  mkdirSync(root);
+  await renew(root);
+  assert.equal(existsSync(file), false, 'it was off');
+
+  await install(root);
+  const right = now();
+  launchctl(0);
+  await renew(root);
+  assert.equal(asked(), '', 'nothing changed, so one that runs now goes on');
+
+  const old = right.replaceAll(path.dirname(right.match(/<array><string>([^<]*)/)[1]), '/old/node/bin');
+  writeFileSync(file, old);
+  launchctl(1);
+  await assert.rejects(renew(root), /did not accept/);
+  assert.equal(now(), old, 'it was on, and stays on');
+  launchctl(0);
+  await renew(root);
+  assert.deepEqual([now(), asked()], [right, 'bootout\nbootstrap']);
+
+  // The whole folder moved, and the run with it.
+  const moved = launchdPlist({ node: process.execPath, script: '/nowhere/agent/morning.mjs', workDir: '/nowhere', log: '/nowhere/log' });
+  writeFileSync(file, moved);
+  await renew(root);
+  assert.equal(now(), right);
+  writeFileSync(file, moved.replace('/nowhere/agent/morning.mjs', path.join(home, 'launchctl')));
+  await renew(root);
+  assert.notEqual(now(), right, 'a demo that was deleted is not a folder that moved');
 });
 
 test('the last run is read back', (t) => {
