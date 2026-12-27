@@ -29,7 +29,7 @@ import { STORY, storyProblems } from './story.mjs';
 import { askInTalk, KINDS as ASKS } from './talk.mjs';
 import { bare, inside, MADE, NOT_THEIRS, pageWords, placeOf, PROJECT, SECRET } from './test-check.mjs';
 import { everythingTold, theirWords } from './told.mjs';
-import { addWork, listWork, reasonFor, startWorker, workId } from './work.mjs';
+import { addWork, isWork, listWork, reasonFor, startWorker } from './work.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'find-work.md');
 const SUBJECT = 'your work';
@@ -351,7 +351,7 @@ export function startFinding(picks, root = getCallbackRoot(), start = startWorke
 }
 
 const LIVE = /^(?:queued|running)$/;
-const looking = (root) => listWork(root).find(({ id }) => id === workId('work', SUBJECT));
+const looking = (root) => listWork(root).find(isWork('work', SUBJECT));
 /** The same look once more, after it stopped. What was read by then stays read. */
 export const findAgain = (root = getCallbackRoot(), start = startWorker) => startFinding(looking(root)?.input.picks ?? [], root, start);
 /** Where the finding is. */

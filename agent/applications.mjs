@@ -16,7 +16,7 @@ import { fitWords, WORTH_APPLYING } from './score.mjs';
 import { openTests } from './test-task.mjs';
 import { cadence, calledOff, clock, dueWords, nextMessage, plus, standing, whoWaits } from './timeline.mjs';
 import { hasClosed } from './trust.mjs';
-import { listWork, workId } from './work.mjs';
+import { isWork, listWork } from './work.mjs';
 
 export const STAGES = Object.freeze(['offer', 'interview', 'applied', 'ready', 'looked', 'closed']);
 
@@ -220,13 +220,13 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
     const answer_at = (answer_by && kit?.replies?.find((reply) => reply.answer_by === answer_by)?.answer_at) || null;
     const applied = entry?.appliedDate ?? row.date;
     const waits = scam || rests ? null : whoWaits({ status: row.status, entry, kit, applied, owes, wrote, been, test, answer_by, today });
-    const reading = stage === 'offer' && !offer && listWork(root).some((item) => item.id === workId('offer', n) && UNDER_WAY.test(item.status));
+    const reading = stage === 'offer' && !offer && listWork(root).filter(isWork('offer', n)).some((item) => UNDER_WAY.test(item.status));
     const call = wrote && kit.replies[0].interview?.starts ? kit.replies[0].interview : /^(interview|offer)$/i.test(row.status) && kit?.interview?.on === kit?.interview_on ? kit?.interview : null;
     if (call?.starts && call.on >= today && !scam && !kit.out_since) calls.push({ ...call, n, company: plainName(row.company), asks: !newest?.moves || newest.at < (kit.replies?.[0]?.at ?? '') ? null : draft ? 'draft' : 'sent' });
     // The study said to wait, or to skip it. The next step must not say apply, unless they read it and want the job anyway.
     const said = kit?.decided ? 'Apply' : kit?.evaluation?.decision;
     const found = !/^(ready|looked)$/.test(stage) ? null : scam ? { what: scam } : kit?.decided ? null : againstJob(job) ?? settledBy(job?.said, studyDoubt(kit));
-    const untrue = wrong && stage === 'looked' ? (listWork(root).some((item) => item.id === workId('cv', jobId(url)) && UNDER_WAY.test(item.status)) ? 'writing' : 'stopped') : null;
+    const untrue = wrong && stage === 'looked' ? (listWork(root).filter(isWork('cv', jobId(url))).some((item) => UNDER_WAY.test(item.status)) ? 'writing' : 'stopped') : null;
     const skip = said === 'Skip' && !found;
     const doubt = late || Boolean(found) || (stage === 'ready' ? Boolean(said) && said !== 'Apply' : stage === 'looked' && said === 'Skip');
     // A good match with one open question: they hear the question before they spend an evening on it.

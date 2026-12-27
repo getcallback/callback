@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from 'node:os';
 import path from 'node:path';
 import { awayIn, BUSY, ClaudeLimitError, MISSING, OLD, OUT } from '../../agent/claude.mjs';
+import { asOneStep } from '../../agent/kits.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
 import { addWork, listWork, pauseWork, reasonFor, removeWork, restWork, runQueue, seePages, seeWork, stopWork, waitFor, wakeWork, watchWork, WorkBusyError } from '../../agent/work.mjs';
 
@@ -266,6 +267,57 @@ test('asking again changes what is queued, and says so when it is already runnin
   assert.deepEqual(listWork(root).map((i) => i.input), [{ wish: 'shorter' }]);
   await runQueue(async () => { assert.throws(() => addWork({ kind: 'letter', subject: 'a', input: { wish: 'longer' } }, root), WorkBusyError); }, root);
   assert.equal(listWork(root)[0].status, 'done');
+});
+
+test('a second email from one company waits beside the first, and both are read', async (t) => {
+  const root = scratch(t);
+  const paste = (text) => { addWork({ kind: 'reply', subject: '7', label: 'Kitebird: read what they wrote', input: { text } }, root); return new Promise((resolve) => setTimeout(resolve, 2)); };
+  await paste('Are you free on Monday?');
+  await runQueue(async () => { throw new ClaudeLimitError('resets 5pm'); }, root);
+  await paste('Please send your papers too.');
+  await paste('Are you free on Monday?');
+  assert.deepEqual(listWork(root).map(({ status, input }) => [status, input.text]).sort(), [['queued', 'Are you free on Monday?'], ['queued', 'Please send your papers too.']], 'the same text is still one piece of work');
+  addWork({ kind: 'reply', subject: '7', input: { auto: true } }, root);
+  assert.equal(listWork(root).length, 2, 'what I choose myself takes nothing of theirs away');
+  const read = [];
+  await runQueue(async ({ input }) => { read.push(input.text); if (/papers/.test(input.text)) throw new Error('I could not read it.'); }, root, { idleMs: 5 });
+  assert.deepEqual(read.sort(), ['Are you free on Monday?', 'Please send your papers too.']);
+  const failed = listWork(root).find((item) => item.status === 'failed');
+  assert.equal(addWork(failed, root).id, failed.id, 'tried again, it takes its own place');
+});
+
+test('what they ask for in the moment the same work starts is what gets done', async (t) => {
+  const root = scratch(t);
+  const item = addWork({ kind: 'letter', subject: 'a', input: { wish: 'shorter' } }, root);
+  const [ready, did] = ['ready.txt', 'did.txt'].map((name) => path.join(root, name));
+  const code = `import { writeFileSync } from 'node:fs'; import { runQueue } from ${JSON.stringify(new URL('../../agent/work.mjs', import.meta.url).href)};
+    writeFileSync(${JSON.stringify(ready)}, '');
+    await runQueue(async ({ input }) => writeFileSync(${JSON.stringify(did)}, input.wish), ${JSON.stringify(root)}, { idleMs: 5 }); // work.mjs`;
+  const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  const worker = asOneStep(path.join(root, 'data', 'work', 'queue'), () => {
+    const started = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: 'inherit' });
+    while (!existsSync(ready)) pause(20);
+    pause(700); // the worker looks at the queue while the request is being written
+    writeFileSync(path.join(root, 'data', 'work', `${item.id}.json`), JSON.stringify({ ...item, input: { wish: 'longer' } }));
+    return started;
+  });
+  await new Promise((done) => worker.on('exit', done));
+  assert.equal(readFileSync(did, 'utf8'), 'longer');
+});
+
+test('names in every alphabet stay apart, and work that waits under an older name is still found', async (t) => {
+  const root = scratch(t);
+  const old = { id: 'research---', kind: 'research', subject: 'Ромашка', label: 'Ромашка: research the company', input: null, status: 'waiting', step: null, addedAt: '2026-01-05T09:00:00.000Z' };
+  mkdirSync(path.join(root, 'data', 'work'), { recursive: true });
+  writeFileSync(path.join(root, 'data', 'work', `${old.id}.json`), JSON.stringify(old));
+  const names = ['Василёк', 'कमल', 'कमला', '蓮', 'C Labs', 'C++ Labs'];
+  for (const subject of names) addWork({ kind: 'research', subject }, root);
+  assert.equal(addWork({ kind: 'research', subject: 'Ромашка' }, root).id, old.id);
+  const done = [];
+  await runQueue(async ({ subject }) => { done.push(subject); }, root, { idleMs: 5 });
+  assert.deepEqual(done.sort(), ['Ромашка', ...names].sort());
+  addWork({ kind: 'research', subject: 'कमल' }, root);
+  assert.deepEqual(listWork(root).map(({ subject, status }) => [subject, status]).sort(), ['Ромашка', ...names].map((subject) => [subject, subject === 'कमल' ? 'queued' : 'done']).sort());
 });
 
 test('two kinds of work on one job take turns, and work asked for late still starts', async (t) => {
