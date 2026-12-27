@@ -103,13 +103,13 @@ async function film() {
   const menu = (href) => page.locator(`a[href="${href}"]`).first();
 
   await page.goto(`http://localhost:${PORT}/jobs`, { waitUntil: 'networkidle' });
-  await save('demo-poster', await page.screenshot()); // what the website shows before the film is played, with no pointer on it
   await page.mouse.move(at.x, at.y);
   await hold(2.5); // the best matches, and why the first one fits
   await press(link(/AI Engineer, Search/), 2.5);
   await page.locator('main select').first().selectOption('rest');
   await hold(1);
   await press(link(/Remote AI Specialist/), 3.5); // a post it says to skip
+  await save('demo-poster', await page.screenshot({ style: '#film-pointer { display: none }' })); // what the website shows before the film is played
   await press(menu('/applications'), 1.5);
   await press(link(/Quillstack/), 3.5); // one that is ready
   await down(450);

@@ -16,6 +16,6 @@ export const LEAVES = [
 
 /** What the list alone would leave them wondering about. */
 export const LEAVES_NOTES = [
-  "Sites whose rules keep software out, such as LinkedIn, Naukri and Glassdoor, are never opened. Claude’s web search can still quote them, so every fact about a company shows where it came from.",
+  "Callback never reads sites whose rules keep software out, such as LinkedIn, Naukri and Glassdoor. Claude’s web search can still quote them, so every fact about a company shows where it came from.",
   "Callback has no password, so someone else who can log in to the same computer could open it while it runs.",
 ];

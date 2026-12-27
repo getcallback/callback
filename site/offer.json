@@ -1,15 +1,6 @@
 {
- "text": "Brindle Technologies Private Limited\n24 December 2026\n\nDear Tara,\nWe are pleased to offer you the position of AI Product Engineer, based at our Bengaluru office, with a start date of 1 March 2027.\nCompensation: Your total annual compensation is INR 62,00,000, made up of fixed pay of INR 50,00,000 and variable pay of up to INR 12,00,000. Variable pay is paid at the sole discretion of the Company.\nJoining bonus: INR 3,00,000, paid with your first salary. If you leave for any reason within 24 months, the full amount must be repaid.\nProbation: Six months, during which either side may end employment with 15 days' notice. After probation the notice period is 90 days.\nIntellectual property: All work you create during your employment, whether or not during working hours, belongs to the Company.\nPlease sign and return this letter by 28 December 2026.\n\nRegards,\nPeople Team, Brindle",
- "summary": "Brindle Technologies Private Limited is offering you the role of AI Product Engineer in Bengaluru, starting 1 March 2027. The yearly total is ₹62 lakh: ₹50 lakh fixed, and up to ₹12 lakh variable that the company decides whether to pay. A ₹3 lakh joining bonus comes on top, and you repay it in full if you leave within 24 months.\n\nThe letter differs from what you were promised. Fixed pay is ₹50 lakh, not ₹52 lakh. ESOPs and the two office days a week are not mentioned.\n\nIf you resign today, your last day is 23 January 2027, so the start date does not need to move. The letter asks you to sign by 28 December 2026, four days from now.\n\nThe reply asks for their fixed pay range first, as your script says. It does not mention ₹55 lakh, which your script keeps for when they press you for a number.",
- "pay": {
-  "currency": "INR",
-  "fixed": 5000000,
-  "variable": 1200000,
-  "joining": 300000,
-  "benefits": null,
-  "equity": null,
-  "notes": "The headline total is ₹62 lakh a year. Only ₹50 lakh of it is fixed. The other ₹12 lakh is a maximum, paid at the company's sole discretion, so it could be anything from nothing to ₹12 lakh. The ₹3 lakh joining bonus is separate from the ₹62 lakh, is paid once, and must be repaid if you leave within 24 months. The letter does not say whether employer PF, gratuity or insurance sit inside the ₹50 lakh. If they do, less of it is paid to you as salary. Tax and your own PF contribution, if any, also come off before money reaches your account. To work out the tax, use the Income Tax Department's calculator on incometax.gov.in and check which tax regime it is using."
- },
+ "text": "Brindle Technologies Private Limited\n24 December 2026\n\nDear Tara,\nWe are pleased to offer you the position of AI Product Engineer, based at our Bengaluru office, with a start date of 1 March 2027.\nCompensation: Your total annual compensation is INR 62,00,000, made up of fixed pay of INR 50,00,000 and variable pay of up to INR 12,00,000. Variable pay is paid at the sole discretion of the Company.\nJoining bonus: INR 3,00,000, paid with your first salary. If you leave for any reason within 24 months, the full amount must be repaid.\nProbation: Six months, during which either side may end employment with 15 days' notice. After probation the notice period is 90 days.\nIntellectual property: All work you create during your employment, whether or not during working hours, belongs to the Company.\nPlease sign and return this letter by 8 January 2027.\n\nRegards,\nPeople Team, Brindle",
+ "summary": "Brindle Technologies Private Limited is offering you the role of AI Product Engineer in Bengaluru, starting 1 March 2027. The yearly total is ₹62 lakh: ₹50 lakh fixed, and up to ₹12 lakh variable that the company decides whether to pay. A ₹3 lakh joining bonus comes on top, and you repay it in full if you leave within 24 months.\n\nThe letter says ₹50 lakh fixed, and you were told ₹52 lakh. It does not mention the ESOPs. It does not mention the two office days a week.",
  "clauses": [
   {
    "about": "Total and fixed pay",
@@ -53,15 +44,15 @@
   },
   {
    "about": "Deadline to sign",
-   "says": "The company asks for the signed letter by 28 December 2026, four days after the letter's date.",
-   "quote": "Please sign and return this letter by 28 December 2026."
+   "says": "The company asks for the signed letter by 8 January 2027.",
+   "quote": "Please sign and return this letter by 8 January 2027."
   }
  ],
  "promised": [
   {
    "promise": "Fixed pay of ₹52 lakh",
    "state": "different",
-   "note": "The letter says ₹50 lakh fixed, which is ₹2 lakh a year less."
+   "note": "The letter says ₹50 lakh fixed."
   },
   {
    "promise": "ESOPs",
@@ -100,7 +91,13 @@
   "If I sign this letter, can I still rely on what I was told about ₹52 lakh fixed, ESOPs and two office days?",
   "Once I sign, what am I committed to if I change my mind before 1 March 2027?"
  ],
- "reply": "Subject: AI Product Engineer offer: a few points before I sign\n\nHello,\n\nThank you for the offer. I am glad to have it. Before I sign, I would like to sort out three things.\n\n1. Fixed pay. The letter says ₹50 lakh, but I was told ₹52 lakh. Could you explain the difference, and tell me the fixed pay range for this role?\n\n2. ESOPs and office days. I was told the role comes with ESOPs and two office days a week. The letter mentions neither. Could you add both, including the number of ESOPs and the vesting schedule?\n\n3. Signing date. The letter asks for my signature by 28 December. Could I have a few days to read the updated letter once you send it?\n\nThe start date of 1 March 2027 works for me. I am happy to talk on a call if that is easier.\n\nRegards,\nTara Quill",
+ "reply": "Hello,\n\nThank you for the offer. I am glad to have it. Before I sign, I would like to settle three things.\n\nFixed pay: I would like ₹55 lakh fixed. The letter has less than you told me. If fixed pay cannot move that far, which part can?\n\nESOPs: you told me that the role comes with them, and the letter does not mention them. Could you add how many, and the vesting schedule?\n\nOffice days: you told me two days a week, and the letter names only the Bengaluru office. Could you put the two days in writing?\n\nRegards,\nTara Quill",
+ "settle": [
+  {
+   "what": "Fixed pay of ₹55 lakh",
+   "why": "The letter has ₹50 lakh fixed, so ask for ₹55 lakh."
+  }
+ ],
  "package": {
   "currency": "INR",
   "total": {
@@ -138,7 +135,7 @@
   ],
   "stock": null,
   "start_on": "2027-03-01",
-  "answer_by": "2026-12-28",
+  "answer_by": "2027-01-08",
   "notice": {
    "days": 90,
    "quote": "After probation the notice period is 90 days."

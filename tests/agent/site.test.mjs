@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 
@@ -45,7 +47,7 @@ test('on a phone, which has no Terminal, the button passes the page on', async (
   };
   const sent = [];
   assert.equal((await press({ clipboard: { writeText: async (words) => sent.push(words) } })).textContent, 'Copied');
-  assert.equal((await press({ share: async ({ url }) => sent.push(url) })).textContent, 'Share this page');
+  assert.equal((await press({ share: async ({ url }) => sent.push(url) })).textContent, 'Send this page to your computer');
   assert.deepEqual(sent, ['https://callback.example/', 'https://callback.example/']);
   assert.equal((await press({})).hidden, true);
   assert.equal(page.match(/class="command on-computer"/g).length, page.match(/data-link/g).length);
@@ -55,4 +57,17 @@ test('every file the website, the README and CONTRIBUTING.md show is there', () 
   for (const [, file] of page.matchAll(/(?:src|srcset|href)="((?!https?:|\/|#)[^"]+)"/g)) assert.ok(existsSync(new URL(`../../site/${file}`, import.meta.url)), file);
   for (const [, a, b] of `${read('README.md')}${read('CONTRIBUTING.md')}`.matchAll(/(?:src|srcset)="([^"]+)"|\]\((?!https?:|#)([^)#]+)[^)]*\)/g)) assert.ok(existsSync(new URL(`../../${a ?? b}`, import.meta.url)), a ?? b);
   assert.equal(read('site/icon.svg'), read('web/src/app/icon.svg'));
+});
+
+test('the made-up offer in the pictures keeps the rules an offer is read by', async (t) => {
+  const root = process.env.CALLBACK_ROOT = mkdtempSync(path.join(tmpdir(), 'callback-site-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { readOffer } = await import('../../agent/offer.mjs');
+  const { checkPackage } = await import('../../agent/ctc.mjs');
+  const { text: offer, package: parts, ...answer } = JSON.parse(read('site/offer.json'));
+  let wrong;
+  const made = await readOffer({ company: 'Brindle', title: 'AI Product Engineer', offer, promised: '₹52 lakh fixed, ESOPs, some days at home', asks: { words: '₹55 lakh fixed', low: 5_500_000, currency: 'INR' }, ask: async ({ check }) => { wrong = check(answer); return answer; } });
+  assert.equal(wrong, null);
+  assert.equal(made.reply, answer.reply, 'it has no subject line');
+  assert.equal(checkPackage(parts, offer), null);
 });

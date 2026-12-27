@@ -525,7 +525,7 @@ async function main() {
     process.exitCode = spawnSync(process.execPath, [SELF, ...args], { stdio: 'inherit' }).status ?? 1;
     return;
   }
-  say(state.port ? `\nChecking Callback in ${short(HERE)}\n` : `\nSetting up Callback in ${short(HERE)}. It takes 2 to 5 minutes, mostly downloads. One of them is the Chromium browser, which goes into the folder Playwright shares between programs.\n`);
+  say(state.port ? `\nChecking Callback in ${short(HERE)}\n` : `\nSetting up Callback in ${short(HERE)}. It takes a few minutes, mostly downloads. One of them is the Chromium browser, which goes into the folder Playwright shares between programs.\n`);
   remember({ by: process.pid });
   await install().catch((err) => {
     putBack();
