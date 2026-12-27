@@ -18,10 +18,11 @@ import { describeSpawn } from './helpers/describe-spawn.mjs';
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const root = mkdtempSync(join(tmpdir(), 'sponsor-check-empty-company-'));
 after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10 }));
-mkdirSync(join(root, 'data'), { recursive: true });
-// A local register, so nothing is downloaded.
-const register = join(root, 'register.csv');
-writeFileSync(register, 'Organisation Name,Town/City,County,Type & Rating,Route\nCorvane Technologies Ltd,London,,Worker (A rating),Skilled Worker\n');
+// A register fetched a moment ago, so nothing is downloaded.
+const cache = join(root, 'data/cache/sponsor-register');
+mkdirSync(cache, { recursive: true });
+writeFileSync(join(cache, 'register.csv'), 'Organisation Name,Town/City,County,Type & Rating,Route\nCorvane Technologies Ltd,London,,Worker (A rating),Skilled Worker\n');
+writeFileSync(join(cache, 'register.meta.json'), JSON.stringify({ fetchedAt: new Date().toISOString() }));
 
 function run(...args) {
   const env = { ...process.env };
@@ -34,7 +35,7 @@ function run(...args) {
 
 test('--company "" exits 1 instead of answering not-found for no company', () => {
   for (const args of [['--company', ''], ['--company='], ['--company', '', '--help'], ['--company', '   ']]) {
-    const r = run('--register', register, ...args);
+    const r = run(...args);
     assert.equal(r.status, 1, `${args.join(' ')}\n${describeSpawn(r)}`);
     assert.match(r.stderr, /--company requires a value/);
     assert.doesNotMatch(r.stdout, /"verdict"/);
@@ -43,7 +44,7 @@ test('--company "" exits 1 instead of answering not-found for no company', () =>
 
 test('control: a named company is still checked, padded or not', () => {
   for (const company of ['Corvane Technologies', '  Corvane Technologies  ']) {
-    const r = run('--register', register, '--company', company);
+    const r = run('--company', company);
     assert.equal(r.status, 0, describeSpawn(r));
     assert.match(r.stdout, /"verdict"/);
   }

@@ -1,12 +1,9 @@
 // tests/h1b-sponsor.test.mjs: contracts for the H-1B sponsor lookup
 // (classifyTier branches, cache round-trip/expiry, the local
-// index backend, and the check.mjs CLI JSON envelope).
+// index, and the check.mjs CLI JSON envelope).
 //
-// Almost everything here runs on every suite run. check.mjs answers from a
-// local index by default, so the CLI contract can be driven against a fixture
-// index this file builds: no network, no gate, no dependence on what the
-// machine happens to have installed. Only the live-API block stays behind
-// H1B_API_TEST=1.
+// The CLI contract is driven against a fixture index this file builds: no
+// network, no dependence on what the machine happens to have installed.
 //
 // Every spawn of check.mjs sets H1B_INDEX_PATH explicitly, at the fixture or
 // at a path with nothing in it. A developer with a real index installed must
@@ -28,7 +25,6 @@ console.log('\nThe H-1B sponsor check');
 
 const H1B_DIR = join(ROOT, 'engine', 'lib', 'h1b');
 const TIER_PATH = join(H1B_DIR, 'tier.mjs');
-const CLEAN_PATH = join(H1B_DIR, 'clean.mjs');
 const CACHE_PATH = join(H1B_DIR, 'cache.mjs');
 const API_PATH = join(H1B_DIR, 'api.mjs');
 const INDEX_PATH = join(H1B_DIR, 'index.mjs');
@@ -50,18 +46,6 @@ const FIXTURE_RECORDS = [
   { k: '900000002', n: 'Fixture Staffing LLC', fy: 2019, ly: YEAR, filed: 900, cert: 880, pwd: 10, perm: 5, gc: true, sv: true, sh: 0.87, ns: 800 },
   { k: '900000003', n: 'Fixture Quiet Inc', fy: 2019, ly: 2019, filed: 0, cert: 0, pwd: 0, perm: 0, gc: false, sv: false, sh: 0, ns: 0 },
 ];
-// Control characters are built from char codes rather than written literally:
-// an editor or a patch tool that rewrites this file must not be able to turn
-// the escape sequence back into a raw byte in the source.
-const ESC = String.fromCharCode(27);
-const BEL = String.fromCharCode(7);
-const C1_OSC = String.fromCharCode(0x9d);
-const C1_ST = String.fromCharCode(0x9c);
-const ST = ESC + '\\';
-const CRLF = String.fromCharCode(13) + String.fromCharCode(10);
-const EVIL_NAME = `Evil${ESC}[31mRED${ESC}[0m${BEL}Co${CRLF}FORGED  ROW`;
-const EVIL_ID = `12${ESC}[7m34`;
-
 /**
  * Write a gzipped NDJSON index. `extraLines` go in verbatim, which is how the
  * malformed-line case gets a line that is not JSON at all.
@@ -114,9 +98,8 @@ if (!existsSync(TIER_PATH)) {
         accept: ['moderate'],
       },
       {
-        // Regression for the normalizeProfile fix: an LCA-active employer with
-        // zero GC filings must classify as moderate, not fall through to
-        // "none" because n_pwd + n_perm === 0.
+        // An LCA-active employer with zero GC filings must classify as
+        // moderate, not fall through to "none" because n_pwd + n_perm === 0.
         label: 'LCA-only (n_lca=500, no GC) + recent + low share → "moderate"',
         profile: { does_gc: false, n_lca: 500, n_pwd: 0, n_perm: 0, last_year: currentYear, red_flags: { staffing_shop: { value: false, share: 0.1 } } },
         accept: ['moderate'],
@@ -164,80 +147,6 @@ if (!existsSync(TIER_PATH)) {
     }
   } catch (e) {
     fail(`classifyTier import crashed: ${e.message}`);
-  }
-}
-
-// ---------- lib/clean.mjs: cleanForDisplay ----------
-if (!existsSync(CLEAN_PATH)) {
-  fail('clean.mjs missing: the repository ships it');
-} else {
-  try {
-    const { cleanForDisplay } = await import(pathToFileURL(CLEAN_PATH).href);
-
-    // null / undefined / empty string handling
-    if (cleanForDisplay(null) === '' && cleanForDisplay(undefined) === '' && cleanForDisplay('') === '') {
-      pass('cleanForDisplay: handles null, undefined, and empty string');
-    } else {
-      fail(`cleanForDisplay null/empty handling failed: null="${cleanForDisplay(null)}" undef="${cleanForDisplay(undefined)}"`);
-    }
-
-    // Other falsy values are content, not missing input.
-    if (cleanForDisplay(0) === '0' && cleanForDisplay(false) === 'false') {
-      pass('cleanForDisplay: preserves numeric zero and false');
-    } else {
-      fail(`cleanForDisplay falsy-value handling failed: zero="${cleanForDisplay(0)}" false="${cleanForDisplay(false)}"`);
-    }
-
-    // whitespace collapse and trim
-    if (cleanForDisplay('  hello   world  \t\n  again  ') === 'hello world again') {
-      pass('cleanForDisplay: collapses internal whitespace and trims ends');
-    } else {
-      fail(`cleanForDisplay whitespace collapse failed: "${cleanForDisplay('  hello   world  \t\n  again  ')}"`);
-    }
-
-    // A complete CSI sequence is removed without swallowing its visible text.
-    const withCsiColor = `${ESC}[31mbar${ESC}[0m`;
-    if (cleanForDisplay(withCsiColor) === 'bar') {
-      pass('cleanForDisplay: strips CSI sequences and preserves visible text');
-    } else {
-      fail(`cleanForDisplay CSI strip failed: got "${cleanForDisplay(withCsiColor)}"`);
-    }
-
-    // Remaining control characters (C0, DEL, C1) are stripped independently.
-    const withControls = `foo${BEL}${CRLF}baz\x7fqux\x80\x9f`;
-    const cleaned = cleanForDisplay(withControls);
-    if (!/[\u0000-\u001f\u007f-\u009f]/.test(cleaned) && cleaned === 'foo bazqux') {
-      pass('cleanForDisplay: strips C0, DEL, and C1 control characters');
-    } else {
-      fail(`cleanForDisplay control character strip failed: got "${cleaned}"`);
-    }
-
-    // Remove the whole OSC command rather than leaving its printable payload.
-    const withOscTitle = `${ESC}]0;forged-title${BEL}hello`;
-    if (cleanForDisplay(withOscTitle) === 'hello') {
-      pass('cleanForDisplay: strips complete OSC terminal commands');
-    } else {
-      fail(`cleanForDisplay OSC strip failed: got "${cleanForDisplay(withOscTitle)}"`);
-    }
-
-    const spacedOscCases = [
-      ['ESC ] through BEL', `${ESC}]0;forged title here${BEL}hello`],
-      ['ESC ] through ST', `${ESC}]0;forged title here${ST}hello`],
-      ['ESC ] through C1 ST', `${ESC}]0;forged title here${C1_ST}hello`],
-      ['C1 OSC through BEL', `${C1_OSC}0;forged title here${BEL}hello`],
-      ['C1 OSC through ST', `${C1_OSC}0;forged title here${ST}hello`],
-      ['C1 OSC through C1 ST', `${C1_OSC}0;forged title here${C1_ST}hello`],
-    ];
-    for (const [label, value] of spacedOscCases) {
-      const result = cleanForDisplay(value);
-      if (result === 'hello') {
-        pass(`cleanForDisplay: strips spaced OSC payload (${label})`);
-      } else {
-        fail(`cleanForDisplay spaced OSC strip failed (${label}): got "${result}"`);
-      }
-    }
-  } catch (e) {
-    fail(`lib/clean.mjs crashed: ${e.message}`);
   }
 }
 
@@ -364,37 +273,12 @@ if (!existsSync(CACHE_PATH)) {
 }
 
 // ---------- lib/api.mjs: name matching ----------
-// pickBestMatch and plausibleMatch are exported (lib/index.mjs resolves names
-// with the same rules), so the matcher is driven directly with a candidate
-// list. That used to require stubbing globalThis.fetch and pushing candidates
-// through resolveEmployer's HTTP path, which tested the transport to assert
-// something about string comparison.
+// Driven directly with a candidate list.
 if (!existsSync(API_PATH)) {
   fail('api.mjs missing: the repository ships it');
 } else {
-  const originalFetch = globalThis.fetch;
   try {
     const api = await import(pathToFileURL(API_PATH).href);
-
-    // Response-like with a real streaming body, matching what fetch actually
-    // hands back: lib/api.mjs reads bodies through readBoundedText, so a mock
-    // that only implements json() would not exercise the code under test.
-    const jsonStream = (payload) => {
-      const bytes = new TextEncoder().encode(JSON.stringify(payload));
-      let sent = false;
-      return {
-        status: 200,
-        ok: true,
-        headers: { get: () => null },
-        body: {
-          getReader: () => ({
-            read: async () => (sent ? { done: true } : ((sent = true), { done: false, value: bytes })),
-            cancel: async () => {},
-            releaseLock: () => {},
-          }),
-        },
-      };
-    };
 
     const matchCases = [
       // Legal-suffix canonicalization, both directions: neither pair is an
@@ -406,7 +290,7 @@ if (!existsSync(API_PATH)) {
       // Regression: a token prefix is not a name prefix. Stripping "Inc" must
       // not turn this into a match.
       { query: 'Meta', candidate: 'Metabolic Diagnostics Inc', expect: false },
-      // Nearest-neighbour garbage from the search endpoint.
+      // A name with nothing in common.
       { query: 'Acme', candidate: 'Zebra Logistics Inc', expect: false },
       // Canonicalize, do not delete: folding the suffix to a token keeps a
       // one-word query from swallowing a longer, unrelated same-root name.
@@ -445,11 +329,7 @@ if (!existsSync(API_PATH)) {
       }
     }
 
-    // Rank independence. The fallback rule used to look at results[0] alone,
-    // which was only safe because the search endpoint ranked the page first.
-    // The local index has no ranking of its own: candidates arrive in file
-    // order, so a plausible name has to win from anywhere in the list, or the
-    // same query would resolve over HTTP and come back unknown locally.
+    // A plausible name wins from anywhere in the list.
     const ranked = api.pickBestMatch('Acme Corp', [
       { id: 'noise-1', name: 'Zebra Logistics Inc' },
       { id: 'noise-2', name: 'Metabolic Diagnostics Inc' },
@@ -487,38 +367,13 @@ if (!existsSync(API_PATH)) {
       fail(`pickBestMatch implausible list: ${JSON.stringify(noneMatch)}`);
     }
 
-    // searchEmployers surfaces every version, not just the best pick, and
-    // reports the API's full total when it exceeds the returned page.
-    globalThis.fetch = async () => jsonStream({
-      total: 96,
-      results: [
-        { id: '820544687', name: 'Amazon.com Services LLC' },
-        { id: '204938068', name: 'Amazon Web Services, Inc.' },
-        { id: '', name: 'dropped: no id' },
-      ],
-    });
-    const search = await api.searchEmployers('Amazon', { timeoutMs: 1_000 });
-    if (search.total === 96 && search.results.length === 2 && search.results[0].id === '820544687') {
-      pass('searchEmployers: returns every id-bearing result and the API total');
-    } else {
-      fail(`searchEmployers: ${JSON.stringify(search)}`);
-    }
-    const emptySearch = await api.searchEmployers('a', { timeoutMs: 1_000 });
-    if (emptySearch.total === 0 && emptySearch.results.length === 0) {
-      pass('searchEmployers: a sub-2-char query returns nothing without a call');
-    } else {
-      fail(`searchEmployers short query: ${JSON.stringify(emptySearch)}`);
-    }
   } catch (e) {
     fail(`matcher tests crashed: ${e.message}`);
-  } finally {
-    globalThis.fetch = originalFetch;
   }
 }
 
-// ---------- lib/index.mjs: the local index backend ----------
-// The default path, exercised against a fixture index written here. Offline by
-// construction: this backend has no transport.
+// ---------- lib/index.mjs: the local index ----------
+// Exercised against a fixture index written here.
 if (!existsSync(INDEX_PATH)) {
   fail('index.mjs missing: the repository ships it');
 } else {
@@ -554,11 +409,9 @@ if (!existsSync(INDEX_PATH)) {
       fail(`resolveEmployer past malformed line: ${JSON.stringify(staffing)}`);
     }
 
-    // The suffix rules are the shared ones, so the local path accepts the same
-    // spellings the HTTP path does.
     const canon = await idx.resolveEmployer('Fixture Strong Corporation', opts);
     if (canon && canon.id === '900000001') {
-      pass('resolveEmployer: a canonicalized legal suffix matches on the index too');
+      pass('resolveEmployer: a canonicalized legal suffix matches');
     } else {
       fail(`resolveEmployer suffix canon: ${JSON.stringify(canon)}`);
     }
@@ -567,7 +420,7 @@ if (!existsSync(INDEX_PATH)) {
     const keys = profile ? Object.keys(profile).sort().join(',') : '';
     const expectedKeys = ['does_gc', 'employer_id', 'employer_name', 'first_year', 'last_year', 'n_certified', 'n_lca', 'n_perm', 'n_pwd', 'red_flags'].join(',');
     if (keys === expectedKeys) {
-      pass('getEmployerProfile: returns exactly the flat profile shape the API path produces');
+      pass('getEmployerProfile: returns exactly the flat profile shape');
     } else {
       fail(`getEmployerProfile shape: ${keys}`);
     }
@@ -602,8 +455,7 @@ if (!existsSync(INDEX_PATH)) {
       fail(`old-shape record: resolved=${JSON.stringify(oldResolved)} profile=${JSON.stringify(oldProfile)}`);
     }
 
-    // classifyTier is the same pure function on both backends; these pin that
-    // an index record reaches it in a form it can read.
+    // An index record reaches classifyTier in a form it can read.
     const tierCases = [
       ['900000001', 'strong'],
       ['900000002', 'staffing-shop'],
@@ -615,16 +467,14 @@ if (!existsSync(INDEX_PATH)) {
       else fail(`classifyTier over index record ${id}: got "${got}", expected "${expected}"`);
     }
 
-    // does_gc mirrors the HTTP path's normalizeProfile: the gc flag, or any GC
-    // filing at all. An index row whose flag lags its own counts must not
-    // classify differently across backends.
+    // does_gc is the gc flag, or any GC filing at all: a flag can lag its counts.
     const gcFixture = join(tmpDir, 'gc-or.ndjson.gz');
     await writeFixtureIndex(gcFixture, [
       { k: '900000009', n: 'Fixture GC Lag Inc', fy: 2019, ly: YEAR, filed: 500, cert: 500, pwd: 3, perm: 0, gc: false, sv: false, sh: 0, ns: 0 },
     ]);
     const gcLag = await idx.getEmployerProfile('900000009', { indexPath: gcFixture });
     if (gcLag && gcLag.does_gc === true) {
-      pass('getEmployerProfile: GC filings imply does_gc even when the gc flag is false, matching the HTTP path');
+      pass('getEmployerProfile: GC filings imply does_gc even when the gc flag is false');
     } else {
       fail(`getEmployerProfile gc OR: ${JSON.stringify(gcLag)}`);
     }
@@ -636,19 +486,6 @@ if (!existsSync(INDEX_PATH)) {
     const missId = await idx.getEmployerProfile('nope-nope-nope', opts);
     if (missId === null) pass('getEmployerProfile: an unknown id returns null rather than an empty profile');
     else fail(`getEmployerProfile unknown id: ${JSON.stringify(missId)}`);
-
-    const search = await idx.searchEmployers('Fixture', opts);
-    if (search.total === 3 && search.results.length === 3 && search.results.every(r => r.id && r.name)) {
-      pass('searchEmployers: lists every entity whose name contains the query, with its id');
-    } else {
-      fail(`searchEmployers index: ${JSON.stringify(search)}`);
-    }
-    const searchShort = await idx.searchEmployers('a', opts);
-    if (searchShort.total === 0 && searchShort.results.length === 0) {
-      pass('searchEmployers: a sub-2-char query returns nothing without reading the index');
-    } else {
-      fail(`searchEmployers short query on index: ${JSON.stringify(searchShort)}`);
-    }
 
     // The source stamp is the digest, so a rebuilt index is a different source
     // even at the same path. That is what scopes cached answers to one build.
@@ -683,8 +520,7 @@ if (!existsSync(INDEX_PATH)) {
       fail(`corrupt index: code=${corruptCode}`);
     }
 
-    // H1B_INDEX_PATH gets the same treatment H1B_API_BASE does: blank means a
-    // mistyped expansion or an empty .env line, and reading the default index
+    // A blank H1B_INDEX_PATH is a mistyped expansion, and reading the default index
     // while the user believes they replaced it is the failure worth refusing.
     const savedEnv = process.env.H1B_INDEX_PATH;
     try {
@@ -708,18 +544,15 @@ if (!existsSync(INDEX_PATH)) {
       else process.env.H1B_INDEX_PATH = savedEnv;
     }
   } catch (e) {
-    fail(`index backend tests crashed: ${e.message}`);
+    fail(`index tests crashed: ${e.message}`);
   } finally {
     await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
   }
 }
 
 // ---------- lib/index.mjs: candidates are ranked by sponsorship evidence ----------
-// The API's search buckets are published in descending EVIDENCE order, the
-// sum of LCA filings plus PWD plus PERM that etl/publish.py's search_volume()
-// computes, so the HTTP backend hands pickBestMatch a ranked list and it lands
-// on the employer that actually files. The index is stored in NAME order, and taking
-// candidates off it in that order let the alphabet answer instead: against the
+// The index is stored in NAME order, and taking candidates off it in that order
+// let the alphabet answer: against the
 // real 335,626-record build, "Meta" resolved to a zero-filing "META 4 LLC" over
 // "Meta Platforms, Inc" (38,117 LCAs), and "Google" to "Google Client Services
 // LLC" (2) over "Google LLC" (70,985). A tier of `none` for an employer with
@@ -737,8 +570,7 @@ if (!existsSync(INDEX_PATH)) {
     const idx = await import(pathToFileURL(INDEX_PATH).href);
     const rec = (k, n, filed, extra = {}) => ({ k, n, fy: 2019, ly: YEAR, filed, cert: filed, pwd: 0, perm: 0, gc: false, sv: false, sh: 0, ns: 0, ...extra });
     await writeFixtureIndex(fixture, [
-      // Name order, which is the order the publisher writes and this backend
-      // reads. Every zero- and low-volume lookalike sits ahead of the real one.
+      // Name order, which is the order the publisher writes. Every zero- and low-volume lookalike sits ahead of the real one.
       rec('r-meta-4', 'META 4 LLC', 0),
       rec('r-meta-care', 'Meta Care, Inc.', 2),
       rec('r-meta-platforms', 'Meta Platforms, Inc', 38117),
@@ -799,15 +631,6 @@ if (!existsSync(INDEX_PATH)) {
       fail(`resolveEmployer GC-only rank: ${JSON.stringify(gcOnly)} ${JSON.stringify(gcProfile)}`);
     }
 
-    // The page a broad --search shows is the top of the ranking too, not the
-    // top of the alphabet, so the entities that file are the ones on it.
-    const searched = await idx.searchEmployers('Amazon', opts);
-    if (searched.total === 2 && searched.results.length === 2 && searched.results[0].id === 'r-amzn-big') {
-      pass('searchEmployers: the page leads with the highest-volume match');
-    } else {
-      fail(`searchEmployers volume rank: ${JSON.stringify(searched)}`);
-    }
-
     // The candidate cap is rank-trimmed, not first-N-in-file-order. A one-token
     // query can be plausible for well over the cap (1,401 employers lead with
     // "New" in the shipped index), and keeping the first 500 by name would drop
@@ -829,160 +652,9 @@ if (!existsSync(INDEX_PATH)) {
   }
 }
 
-// ---------- lib/api.mjs BASE is configurable ----------
-// The check must not hard-depend on one contributor's host: these
-// queries reveal that someone needs a visa and which employers they are
-// considering, so the destination has to be the user's choice. BASE resolves
-// once at module load, so each case runs in its own process.
-{
-  // A key set to undefined is REMOVED rather than passed as an empty string:
-  // the two mean different things now, and empty is itself an error case.
-  const childEnv = (over) => {
-    const e = { ...process.env, ...over };
-    for (const [k, v] of Object.entries(over)) if (v === undefined) delete e[k];
-    return e;
-  };
-  const readBase = (env) => new Promise((resolve) => {
-    execFile(
-      process.execPath,
-      ['-e', "import(process.argv[1]).then(m => process.stdout.write(m.apiBase())).catch(e => { process.stderr.write(String(e && e.message)); process.exitCode = 1; })", pathToFileURL(API_PATH).href],
-      { env: childEnv(env), timeout: 20_000 },
-      (err, stdout, stderr) => resolve({ code: err && typeof err.code === 'number' ? err.code : 0,
-                                         out: String(stdout || '').trim(),
-                                         err: String(stderr || '') }),
-    );
-  });
-
-  const dflt = await readBase({ H1B_API_BASE: undefined });
-  if (dflt.out === 'https://api.surakshith.com/immigration/v1') {
-    pass('BASE defaults to the maintained endpoint when H1B_API_BASE is unset');
-  } else {
-    fail(`BASE default: ${JSON.stringify(dflt)}`);
-  }
-
-  const custom = await readBase({ H1B_API_BASE: 'https://h1b.example.org/v1' });
-  if (custom.out === 'https://h1b.example.org/v1') pass('H1B_API_BASE overrides the endpoint');
-  else fail(`BASE override: ${JSON.stringify(custom)}`);
-
-  const slashed = await readBase({ H1B_API_BASE: 'https://h1b.example.org/v1//' });
-  if (slashed.out === 'https://h1b.example.org/v1') pass('a trailing slash is trimmed so paths do not double up');
-  else fail(`BASE trailing slash: ${JSON.stringify(slashed)}`);
-
-  const local = await readBase({ H1B_API_BASE: 'http://localhost:8787/immigration/v1' });
-  if (local.out === 'http://localhost:8787/immigration/v1') pass('loopback http is allowed for local development');
-  else fail(`BASE loopback: ${JSON.stringify(local)}`);
-
-  // Failing loudly matters more than being lenient: quietly falling back would
-  // send these queries to a host the user did not choose.
-  const insecure = await readBase({ H1B_API_BASE: 'http://h1b.example.org/v1' });
-  if (insecure.code !== 0 && /must use https/.test(insecure.err)) {
-    pass('a non-loopback http base is refused rather than silently defaulted');
-  } else {
-    fail(`BASE http: ${JSON.stringify(insecure)}`);
-  }
-
-  // The loopback exemption is for http specifically. Exempting every scheme on
-  // a loopback host waved ftp://localhost and ws://localhost past validation,
-  // and those surface later as a bare "fetch failed" instead of the named
-  // configuration error this validator exists to give.
-  for (const [label, value] of [['ftp', 'ftp://localhost/v1'], ['ws', 'ws://localhost:8787/v1']]) {
-    const scheme = await readBase({ H1B_API_BASE: value });
-    if (scheme.code !== 0 && /must use https/.test(scheme.err)) {
-      pass(`a loopback ${label}:// base is refused at config time, not later inside fetch`);
-    } else {
-      fail(`BASE loopback ${label}: ${JSON.stringify(scheme)}`);
-    }
-  }
-
-  const junk = await readBase({ H1B_API_BASE: 'not a url' });
-  if (junk.code !== 0 && /not a valid URL/.test(junk.err)) pass('an unparseable base is refused');
-  else fail(`BASE junk: ${JSON.stringify(junk)}`);
-
-  // A blank value is what a mistyped shell expansion or an empty .env line
-  // produces. Treating it as "unset" would route someone's shortlist and their
-  // token to the default host while they believed they had replaced it.
-  for (const [label, value] of [['empty', ''], ['whitespace', '   ']]) {
-    const blank = await readBase({ H1B_API_BASE: value });
-    if (blank.code !== 0 && /set but empty/.test(blank.err)) {
-      pass(`a ${label} base is refused instead of silently using the default`);
-    } else {
-      fail(`BASE ${label}: ${JSON.stringify(blank)}`);
-    }
-  }
-
-  // Undici refuses a credentialed Request, and the value reaches stdout via
-  // the source field, so accepting one would print the user's password.
-  const creds = await readBase({ H1B_API_BASE: 'https://alice:hunter2@h1b.example.org/v1' });
-  if (creds.code !== 0 && /credentials/.test(creds.err) && !/hunter2/.test(creds.err)) {
-    pass('a base embedding credentials is refused, and the password is not echoed');
-  } else {
-    fail(`BASE credentials: ${JSON.stringify(creds)}`);
-  }
-
-  // Paths are appended, so a query or fragment swallows them and the request
-  // would answer about a company that was never asked for.
-  for (const [label, value] of [['query', 'https://h1b.example.org/v1?k=1'],
-                                ['fragment', 'https://h1b.example.org/v1#f']]) {
-    const bad = await readBase({ H1B_API_BASE: value });
-    if (bad.code !== 0 && /query string or a fragment/.test(bad.err)) {
-      pass(`a base carrying a ${label} is refused`);
-    } else {
-      fail(`BASE ${label}: ${JSON.stringify(bad)}`);
-    }
-  }
-
-  // Resolution is lazy: importing the module with a broken value must not
-  // throw, or one bad variable takes down the repo's whole test run.
-  const importOnly = await new Promise((resolve) => {
-    execFile(
-      process.execPath,
-      ['-e', "import(process.argv[1]).then(() => process.stdout.write('IMPORT_OK'))", pathToFileURL(API_PATH).href],
-      { env: { ...process.env, H1B_API_BASE: 'not a url' }, timeout: 20_000 },
-      (err, stdout) => resolve({ code: err && typeof err.code === 'number' ? err.code : 0, out: String(stdout || '').trim() }),
-    );
-  });
-  if (importOnly.code === 0 && importOnly.out === 'IMPORT_OK') {
-    pass('importing the client with a broken base does not throw at load');
-  } else {
-    fail(`lazy import: ${JSON.stringify(importOnly)}`);
-  }
-}
-
-// ---------- the egress guard follows the CONFIGURED base ----------
-// Pointing at a private instance must not widen where requests may go, so a
-// redirect toward the DEFAULT host is off-host once a custom base is set.
-{
-  const script = [
-    "const api = await import(process.argv[1]);",
-    "globalThis.fetch = async () => ({",
-    "  status: 302,",
-    "  headers: { get: (h) => (h.toLowerCase() === 'location'",
-    "    ? 'https://api.surakshith.com/immigration/v1/employers/search?q=acme' : null) },",
-    "});",
-    "try { await api.resolveEmployer('Acme', { timeoutMs: 1000 }); process.stdout.write('NO_THROW'); }",
-    "catch (e) { process.stdout.write(String(e && e.code)); }",
-  ].join('\n');
-
-  const out = await new Promise((resolve) => {
-    execFile(
-      process.execPath,
-      ['--input-type=module', '-e', script, pathToFileURL(API_PATH).href],
-      { env: { ...process.env, H1B_API_BASE: 'https://h1b.example.org/immigration/v1' }, timeout: 20_000 },
-      (_err, stdout) => resolve(String(stdout || '').trim()),
-    );
-  });
-  if (out === 'REDIRECT_OFF_HOST') {
-    pass('a redirect to the default host is refused when a custom base is configured');
-  } else {
-    fail(`configured-base egress guard: got ${out}`);
-  }
-}
-
 // ---------- lib/api.mjs readBoundedText: streaming byte ceiling ----------
-// Ungated and offline. res.text()/res.json() buffer a whole body before any
-// size check can run, so the reader streams and cancels mid-body instead. These
-// drive the REAL reader (the mintToken envelope tests use a fake envelope and
-// never reach it).
+// res.text()/res.json() buffer a whole body before any size check can run, so
+// the reader streams and cancels mid-body instead.
 if (!existsSync(API_PATH)) {
   fail('api.mjs missing: the repository ships it');
 } else {
@@ -1084,206 +756,18 @@ if (!existsSync(API_PATH)) {
     fail(`readBoundedText body-less multibyte: oversized=${wideOut.oversized} len=${(wideOut.text || '').length}`);
   }
 
-  // A stream that dies mid-read (undici reports a reset or truncated response
-  // as TypeError: terminated) must land on the same unparseable-body outcome
-  // the buffered read used to give, not escape as a raw transport error.
-  {
-    const originalFetch = globalThis.fetch;
-    try {
-      const api = await import(pathToFileURL(API_PATH).href);
-      globalThis.fetch = async () => ({
-        status: 200,
-        ok: true,
-        headers: { get: () => null },
-        body: {
-          getReader: () => ({
-            read: async () => { throw new TypeError('terminated'); },
-            cancel: async () => {},
-            releaseLock: () => {},
-          }),
-        },
-      });
-      let code = null;
-      let raw = null;
-      try {
-        await api.searchEmployers('Acme', { timeoutMs: 1_000 });
-      } catch (err) {
-        code = err && err.code;
-        raw = err && err.constructor && err.constructor.name;
-      }
-      if (code === 'BAD_JSON') pass('read path: a mid-stream transport failure becomes BAD_JSON');
-      else fail(`read path stream error: code=${code} type=${raw}`);
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
-  }
-
-  // The other half of that distinction: an AbortError is the shared fetch timer
-  // firing, not an unusable body, so it has to stay a TIMEOUT. Both body reads
-  // re-throw it for that reason (the 2xx read and the error-status read that
-  // only collects an excerpt), and a catch that swallowed it would report a
-  // timed-out request as BAD_JSON or as the bare HTTP status, hiding the cause
-  // and pointing the user at the wrong fix.
-  {
-    const originalFetch = globalThis.fetch;
-    const abortingBody = (status) => ({
-      status,
-      ok: status < 400,
-      statusText: 'Server Error',
-      headers: { get: () => null },
-      body: {
-        cancel: async () => {},
-        getReader: () => ({
-          read: async () => { const e = new Error('aborted'); e.name = 'AbortError'; throw e; },
-          cancel: async () => {},
-          releaseLock: () => {},
-        }),
-      },
-    });
-    try {
-      const api = await import(pathToFileURL(API_PATH).href);
-      for (const [status, label] of [[200, '2xx'], [500, 'error-status']]) {
-        globalThis.fetch = async () => abortingBody(status);
-        let code = null;
-        try {
-          await api.searchEmployers('Acme', { timeoutMs: 1_000 });
-        } catch (err) {
-          code = err && err.code;
-        }
-        if (code === 'TIMEOUT') pass(`read path: a stalled ${label} body surfaces as TIMEOUT`);
-        else fail(`read path stalled ${label} body: code=${code} (expected TIMEOUT)`);
-      }
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
-  }
-
-  // End to end on the read path: an oversized streamed body surfaces as
-  // BODY_TOO_LARGE rather than being parsed or silently truncated.
-  const originalFetch = globalThis.fetch;
-  try {
-    const api = await import(pathToFileURL(API_PATH).href);
-    globalThis.fetch = async () => {
-      const { res } = streamRes([enc.encode('{"results":['), enc.encode('0'.repeat(2 * 1024 * 1024))]);
-      res.status = 200;
-      res.ok = true;
-      return res;
-    };
-    let code = null;
-    try {
-      await api.searchEmployers('Acme', { timeoutMs: 1_000 });
-    } catch (e) {
-      code = e && e.code;
-    }
-    if (code === 'BODY_TOO_LARGE') pass('read path: an oversized response throws BODY_TOO_LARGE');
-    else fail(`read path oversized: code=${code}`);
-  } catch (e) {
-    fail(`read path oversized crashed: ${e.message}`);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
 }
 
-// ---------- check.mjs --search display sanitizer ----------
-// Driven end to end against a fixture index holding one hostile employer name,
-// so the assertion covers the real read path rather than a stubbed transport.
-// This pins the control-char strip on the text output (a crafted name must not
-// smuggle terminal escapes or a forged row) and the raw pass-through on JSON.
-{
-  const tmpDir = join(tmpdir(), `h1b-sanitize-${randomUUID()}`);
-  const fixture = join(tmpDir, 'index.ndjson.gz');
-  try {
-    await writeFixtureIndex(fixture, [
-      { k: EVIL_ID, n: EVIL_NAME, fy: 2020, ly: YEAR, filed: 5, cert: 5, pwd: 0, perm: 0, gc: false, sv: false, sh: 0, ns: 0 },
-    ]);
-
-    const runSearch = (extra) => new Promise((resolve) => {
-      execFile(
-        process.execPath,
-        [CHECK_PATH, 'Evil', '--search', ...extra],
-        { env: { ...process.env, H1B_INDEX_PATH: fixture }, timeout: 20_000 },
-        (err, stdout) => resolve(String(stdout || '')),
-      );
-    });
-
-    const textOut = await runSearch([]);
-    const hasControl = [...textOut].some(ch => { const c = ch.charCodeAt(0); return (c < 32 && c !== 10 && c !== 13) || c === 127 || (c >= 128 && c <= 159); });
-    const oneRow = textOut.trim().split('\n').length === 2; // header + single row
-    if (!hasControl && oneRow && /FORGED ROW/.test(textOut)) {
-      pass('search text output strips control chars and keeps the forged row on one line');
-    } else {
-      fail(`search text sanitizer: control=${hasControl} rows=${textOut.trim().split('\n').length}`);
-    }
-
-    const jsonOut = await runSearch(['--json']);
-    let rawKept = false;
-    try {
-      const parsed = JSON.parse(jsonOut);
-      rawKept = parsed.results[0].name.includes(ESC + '[31m') && parsed.results[0].id.includes(ESC + '[7m');
-    } catch { rawKept = false; }
-    if (rawKept) pass('search JSON output keeps the raw unsanitized fields');
-    else fail(`search JSON raw fields: ${jsonOut.slice(0, 120)}`);
-  } catch (e) {
-    fail(`sanitizer tests crashed: ${e.message}`);
-  } finally {
-    await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
-  }
-}
-
-// ---------- check.mjs: a broken base still emits the documented envelope ----------
-// The base resolves lazily and is reported back through `source`, so the error
-// handler that exists to report a bad value has to survive it throwing. Letting
-// it escape replaces the documented JSON envelope with a raw stack trace on
-// stderr. Ungated and offline: a set H1B_API_BASE selects the HTTP backend, and
-// apiBase() then throws before any URL is built. H1B_INDEX_PATH points where no
-// index is so the failure cannot be read as a fallback that worked.
-// --cache-dir keeps the repo cache untouched.
-{
-  const tmpDir = join(tmpdir(), `h1b-badbase-${randomUUID()}`);
-  await new Promise((resolve) => {
-    execFile(
-      process.execPath,
-      [CHECK_PATH, 'Acme', '--json', '--cache-dir', tmpDir],
-      { env: { ...process.env, H1B_API_BASE: 'not a url', H1B_INDEX_PATH: NO_INDEX }, timeout: 20_000 },
-      (err, stdout, stderr) => {
-        const code = (err && typeof err.code === 'number') ? err.code : 0;
-        let parsed = null;
-        try { parsed = JSON.parse(String(stdout || '')); } catch { /* not JSON, asserted below */ }
-        const shaped = Boolean(parsed)
-          && parsed.found === false
-          && parsed.source === null
-          && parsed.friendlinessTier === 'unknown'
-          && Boolean(parsed.totals)
-          && Boolean(parsed.redFlags)
-          && /H1B_API_BASE/.test(String(parsed.error || ''));
-        // An unhandled throw prints the failing line and a stack; the handled
-        // path writes nothing to stderr at all.
-        const crashed = /at resolveBase/.test(String(stderr || ''));
-        if (code === 1 && shaped && !crashed) {
-          pass('check.mjs: a broken base emits the documented envelope (source null, error set), not a stack trace');
-        } else {
-          fail(`check.mjs broken base: exit ${code}, stdout=${String(stdout || '').slice(0, 160)}, stderr=${String(stderr || '').slice(0, 160)}`);
-        }
-        resolve();
-      },
-    );
-  });
-  await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
-}
-
-// ---------- check.mjs: no index and no endpoint sends nothing ----------
-// The behaviour the local-first default exists for. With no index installed and
-// no H1B_API_BASE, the CLI must report `unknown`, say how to install the index,
-// and make no request at all, rather than quietly falling back to a default
-// host, which would send exactly the query the local path exists to keep at
-// home.
+// ---------- check.mjs: no index sends nothing ----------
+// With no index installed, the CLI must report `unknown`, say how to install
+// the index, and make no request at all.
 //
 // The proof is a poisoned globalThis.fetch that records the attempt to a file
 // before throwing. A marker file rather than an in-process counter because the
 // CLI's error path ends the process itself, discarding whatever a wrapper had
 // buffered but not yet written.
 {
-  const tmpDir = join(tmpdir(), `h1b-nobackend-${randomUUID()}`);
+  const tmpDir = join(tmpdir(), `h1b-noindex-${randomUUID()}`);
   const marker = join(tmpDir, 'egress.txt');
   const wrapperFile = join(tmpDir, 'run.mjs');
   try {
@@ -1291,14 +775,12 @@ if (!existsSync(API_PATH)) {
     await writeFile(wrapperFile, [
       "import { writeFileSync } from 'node:fs';",
       `globalThis.fetch = async (...args) => { writeFileSync(${JSON.stringify(marker)}, String(args[0]), 'utf8'); throw new Error('EGRESS'); };`,
-      `process.argv = [process.argv[0], ${JSON.stringify(CHECK_PATH)}, 'Acme Corp', '--json', '--cache-dir', ${JSON.stringify(join(tmpDir, 'cache'))}];`,
+      `process.argv = [process.argv[0], ${JSON.stringify(CHECK_PATH)}, 'Acme Corp', '--cache-dir', ${JSON.stringify(join(tmpDir, 'cache'))}];`,
       `await import(${JSON.stringify(pathToFileURL(CHECK_PATH).href)});`,
     ].join('\n'), 'utf8');
 
     await new Promise((resolve) => {
       const env = { ...process.env, H1B_INDEX_PATH: NO_INDEX };
-      delete env.H1B_API_BASE;
-      delete env.H1B_API_TOKEN;
       execFile(process.execPath, [wrapperFile], { env, timeout: 20_000 }, (err, stdout) => {
         const code = (err && typeof err.code === 'number') ? err.code : 0;
         let parsed = null;
@@ -1311,257 +793,32 @@ if (!existsSync(API_PATH)) {
           && Boolean(parsed.redFlags)
           && /lib\/h1b\/install\.mjs/.test(String(parsed.error || ''));
         if (code === 1 && shaped) {
-          pass('check.mjs: with no index and no endpoint, the envelope says unknown and names install.mjs');
+          pass('check.mjs: with no index, the envelope says unknown and names install.mjs');
         } else {
-          fail(`check.mjs no backend: exit ${code}, stdout=${String(stdout || '').slice(0, 200)}`);
+          fail(`check.mjs no index: exit ${code}, stdout=${String(stdout || '').slice(0, 200)}`);
         }
         if (!existsSync(marker)) {
-          pass('check.mjs: with no index and no endpoint, fetch is never called (zero egress)');
+          pass('check.mjs: with no index, fetch is never called (zero egress)');
         } else {
-          fail('check.mjs no backend: fetch was called, the marker file was written');
+          fail('check.mjs no index: fetch was called, the marker file was written');
         }
         resolve();
       });
     });
   } catch (e) {
-    fail(`no-backend tests crashed: ${e.message}`);
+    fail(`no-index tests crashed: ${e.message}`);
   } finally {
     await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
   }
-}
-
-// ---------- check.mjs: an explicit H1B_API_BASE wins over an installed index ----------
-// Backend order is explicit choice, then the local default, then an error. An
-// installed index used to win unconditionally, so someone who deliberately set
-// H1B_API_BASE had it read and then ignored without a word. Silently
-// disregarding a configured value is the same class of surprise as silently
-// picking a host, which the local-first default exists to rule out.
-//
-// Both halves are asserted in one place because they are one rule: with the
-// variable set the endpoint answers even though an index is right there, and
-// with it unset the same index answers and nothing is sent. The child stubs
-// globalThis.fetch, so the endpoint half is offline too, and its employer id is
-// one the fixture index does not contain, which is what tells the two apart.
-if (!existsSync(CHECK_PATH) || !existsSync(INDEX_PATH)) {
-  fail('check.mjs or index.mjs missing: the repository ships them');
-} else {
-  const tmpDir = join(tmpdir(), `h1b-precedence-${randomUUID()}`);
-  const fixture = join(tmpDir, 'index.ndjson.gz');
-  const BASE = 'https://precedence-probe.example/v1';
-  const NAME = 'Fixture Strong Corp';
-  try {
-    await writeFixtureIndex(fixture);
-    const wrapperFile = join(tmpDir, 'run.mjs');
-    await mkdir(tmpDir, { recursive: true });
-    await writeFile(wrapperFile, [
-      'let calls = 0;',
-      'globalThis.fetch = async (url) => {',
-      '  calls++;',
-      "  const body = String(url).includes('/employers/search')",
-      `    ? { results: [{ id: 'from-endpoint', name: ${JSON.stringify(NAME)} }] }`,
-      `    : { employer: { name: ${JSON.stringify(NAME)}, id: 'from-endpoint' }, filings: { certified: 42 }, green_card: { pwd: 0, perm: 0 } };`,
-      '  return new Response(JSON.stringify(body), { status: 200 });',
-      '};',
-      `process.argv = [process.argv[0], ${JSON.stringify(CHECK_PATH)}, ${JSON.stringify(NAME)}, '--json', '--cache-dir', ${JSON.stringify(join(tmpDir, 'cache'))}, '--refresh'];`,
-      'const chunks = [];',
-      'const write = process.stdout.write.bind(process.stdout);',
-      'process.stdout.write = (s) => { chunks.push(String(s)); return true; };',
-      `await import(${JSON.stringify(pathToFileURL(CHECK_PATH).href)});`,
-      'for (let i = 0; i < 200 && chunks.length === 0; i++) await new Promise(r => setTimeout(r, 25));',
-      'process.stdout.write = write;',
-      "write(JSON.stringify({ calls, out: chunks.join('') }));",
-    ].join('\n'), 'utf8');
-
-    const runWith = (base) => new Promise((resolve) => {
-      const env = { ...process.env, H1B_INDEX_PATH: fixture };
-      delete env.H1B_API_TOKEN;
-      if (base === undefined) delete env.H1B_API_BASE;
-      else env.H1B_API_BASE = base;
-      execFile(process.execPath, [wrapperFile], { env, timeout: 30_000 }, (_err, stdout) => {
-        let outer = null;
-        try { outer = JSON.parse(String(stdout || '')); } catch { /* reported by the caller */ }
-        let result = null;
-        try { result = JSON.parse(String((outer && outer.out) || '')); } catch { /* ditto */ }
-        resolve({ calls: outer && outer.calls, result, raw: String(stdout || '').slice(0, 200) });
-      });
-    });
-
-    const withBase = await runWith(BASE);
-    if (withBase.result && withBase.result.employerId === 'from-endpoint'
-        && withBase.result.source === `${BASE}/employers/from-endpoint` && withBase.calls === 2) {
-      pass('check.mjs: an explicit H1B_API_BASE is used even with an index installed');
-    } else {
-      fail(`check.mjs base precedence: calls=${withBase.calls} result=${JSON.stringify(withBase.result)} raw=${withBase.raw}`);
-    }
-
-    const withoutBase = await runWith(undefined);
-    if (withoutBase.result && withoutBase.result.employerId === '900000001'
-        && String(withoutBase.result.source).startsWith('local:h1b-index@') && withoutBase.calls === 0) {
-      pass('check.mjs: with H1B_API_BASE unset the index still answers, and nothing is sent');
-    } else {
-      fail(`check.mjs default backend: calls=${withoutBase.calls} result=${JSON.stringify(withoutBase.result)} raw=${withoutBase.raw}`);
-    }
-  } catch (e) {
-    fail(`backend precedence tests crashed: ${e.message}`);
-  } finally {
-    await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
-  }
-}
-
-// ---------- check.mjs: the cache is backend-aware ----------
-// A cached answer belongs to whatever produced it, and the `source` field is
-// rebuilt from the CURRENT backend, so serving an entry another one wrote would
-// label its data as this one's. Entries written before this field existed carry
-// a `base` instead, so the first run after an upgrade has to re-fetch rather
-// than serve them blind, for negative entries too, where a stale "unknown" is
-// the answer that quietly ends a search.
-//
-// Ungated and offline: the child stubs globalThis.fetch (and counts calls)
-// before importing check.mjs, every run uses a scratch cache dir, and
-// H1B_INDEX_PATH points where no index is so the HTTP backend is the one under
-// test. The base values are fictional so the assertion never depends on which
-// endpoint the machine running the suite is configured for.
-if (!existsSync(CHECK_PATH) || !existsSync(CACHE_PATH)) {
-  fail('check.mjs or cache.mjs missing: the repository ships them');
-} else {
-  const { cacheKey } = await import(pathToFileURL(CACHE_PATH).href);
-  const tmpDir = join(tmpdir(), `h1b-endpoint-cache-${randomUUID()}`);
-  // The marker check.mjs stamps entries with. It exists because what the
-  // numbers in an entry MEAN can change without the endpoint changing: the
-  // bump to 2 is when n_lca stopped being a certified count and became the
-  // filing count the tier sums.
-  const SCHEMA = 2;
-  const CURRENT = 'https://cache-probe.example/v1';
-  const OTHER = 'https://other-probe.example/v1';
-  const NAME = 'CachedProbeCo';
-  const PROFILE = {
-    n_lca: 500, n_pwd: 10, n_perm: 5, does_gc: true,
-    first_year: 2019, last_year: new Date().getUTCFullYear(),
-    red_flags: { staffing_shop: null },
-  };
-
-  // Seed one cache entry, run check.mjs against it with a stubbed fetch, and
-  // report { calls, result }. calls === 0 means the entry was served.
-  const runAgainst = async (entry) => {
-    await mkdir(tmpDir, { recursive: true });
-    await writeFile(
-      join(tmpDir, `${cacheKey(NAME)}.json`),
-      JSON.stringify({ ...entry, fetchedAt: new Date().toISOString() }, null, 2),
-      'utf8',
-    );
-    const wrapperFile = join(tmpDir, `run-${randomUUID()}.mjs`);
-    await writeFile(wrapperFile, [
-      'let calls = 0;',
-      'globalThis.fetch = async (url) => {',
-      '  calls++;',
-      "  const body = String(url).includes('/employers/search')",
-      `    ? { results: [{ id: 'refetched', name: ${JSON.stringify(NAME)} }] }`,
-      `    : { employer: { name: ${JSON.stringify(NAME)}, id: 'refetched' }, filings: { certified: 777 }, green_card: { pwd: 1, perm: 1 } };`,
-      '  return new Response(JSON.stringify(body), { status: 200 });',
-      '};',
-      `process.argv = [process.argv[0], ${JSON.stringify(CHECK_PATH)}, ${JSON.stringify(NAME)}, '--json', '--cache-dir', ${JSON.stringify(tmpDir)}];`,
-      'const chunks = [];',
-      'const write = process.stdout.write.bind(process.stdout);',
-      'process.stdout.write = (s) => { chunks.push(String(s)); return true; };',
-      // check.mjs calls main() without awaiting it, so the import resolves
-      // before the answer is written. Poll rather than sleep a fixed span.
-      `await import(${JSON.stringify(pathToFileURL(CHECK_PATH).href)});`,
-      'for (let i = 0; i < 200 && chunks.length === 0; i++) await new Promise(r => setTimeout(r, 25));',
-      'process.stdout.write = write;',
-      "write(JSON.stringify({ calls, out: chunks.join('') }));",
-    ].join('\n'), 'utf8');
-
-    return new Promise((resolve) => {
-      execFile(
-        process.execPath,
-        [wrapperFile],
-        { env: { ...process.env, H1B_API_BASE: CURRENT, H1B_INDEX_PATH: NO_INDEX }, timeout: 30_000 },
-        (_err, stdout) => {
-          let outer = null;
-          try { outer = JSON.parse(String(stdout || '')); } catch { /* reported by the caller */ }
-          let result = null;
-          try { result = JSON.parse(String((outer && outer.out) || '')); } catch { /* ditto */ }
-          resolve({ calls: outer && outer.calls, result, raw: String(stdout || '').slice(0, 200) });
-        },
-      );
-    });
-  };
-
-  const cases = [
-    {
-      label: 'an entry from the CURRENT endpoint is served without a request',
-      entry: { data: { displayName: 'Cached Same', employerId: 'same-1', profile: PROFILE, source: CURRENT, schema: SCHEMA } },
-      ok: (r) => r.calls === 0 && r.result && r.result.employerId === 'same-1',
-    },
-    {
-      // The endpoint's URL does not change when the meaning of its numbers
-      // does, so provenance alone cannot catch this one: an entry written
-      // before the bump has a certified count sitting in `n_lca`, which the
-      // tier now reads as filings. The marker is what makes it a miss.
-      label: 'an entry written before the schema bump is a miss even from the current endpoint',
-      entry: { data: { displayName: 'Cached Pre-Bump', employerId: 'prebump-1', profile: PROFILE, source: CURRENT } },
-      ok: (r) => r.calls === 2 && r.result && r.result.employerId === 'refetched'
-        && r.result.totals && r.result.totals.n_certified === 777,
-    },
-    {
-      label: 'an entry from ANOTHER endpoint is a miss, not the answer from another instance',
-      entry: { data: { displayName: 'Cached Other', employerId: 'other-1', profile: PROFILE, source: OTHER } },
-      ok: (r) => r.calls === 2 && r.result && r.result.employerId === 'refetched',
-    },
-    {
-      label: 'an entry stamped with an index build is a miss on an endpoint',
-      entry: { data: { displayName: 'Cached Local', employerId: 'local-1', profile: PROFILE, source: 'local:h1b-index@sha256-000000000000' } },
-      ok: (r) => r.calls === 2 && r.result && r.result.employerId === 'refetched',
-    },
-    {
-      label: 'a pre-upgrade entry keyed on `base` re-fetches instead of serving blind',
-      entry: { data: { displayName: 'Cached Legacy', employerId: 'legacy-1', profile: PROFILE, base: CURRENT } },
-      ok: (r) => r.calls === 2 && r.result && r.result.employerId === 'refetched',
-    },
-    {
-      label: 'an entry with no provenance at all re-fetches instead of serving blind',
-      entry: { data: { displayName: 'Cached Ancient', employerId: 'ancient-1', profile: PROFILE } },
-      ok: (r) => r.calls === 2 && r.result && r.result.employerId === 'refetched',
-    },
-    {
-      label: 'a NEGATIVE entry from the current endpoint still short-circuits',
-      entry: { negative: true, data: { name: NAME, source: CURRENT, schema: SCHEMA } },
-      ok: (r) => r.calls === 0 && r.result && r.result.found === false,
-    },
-    {
-      label: 'a pre-upgrade NEGATIVE entry re-fetches rather than repeating a stale unknown',
-      entry: { negative: true, data: { name: NAME, base: CURRENT } },
-      ok: (r) => r.calls === 2 && r.result && r.result.found === true,
-    },
-    {
-      label: 'a malformed entry payload is a miss, not a crash',
-      entry: { negative: true, data: null },
-      ok: (r) => r.calls === 2 && r.result && r.result.found === true,
-    },
-  ];
-
-  for (const c of cases) {
-    let got;
-    try {
-      got = await runAgainst(c.entry);
-    } catch (e) {
-      fail(`endpoint cache: "${c.label}" crashed: ${e.message}`);
-      continue;
-    }
-    if (c.ok(got)) pass(`endpoint cache: ${c.label}`);
-    else fail(`endpoint cache: ${c.label}: calls=${got.calls} result=${JSON.stringify(got.result)} raw=${got.raw}`);
-  }
-  await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
 }
 
 // ---------- check.mjs: cached answers are scoped to the index build ----------
-// The local equivalent of the endpoint scoping above. DOL republishes quarterly
+// DOL republishes quarterly
 // and the refresh changes every number an employer has, so an answer from the
 // previous build must not survive into the next one. The stamp is the index
 // digest, which changes on any rebuild.
 //
-// There is no request to count here, so the seeded entry carries a distinctive
-// employer id: getting it back means it was served, and getting the fixture's
+// The seeded entry carries a distinctive employer id: getting it back means it was served, and getting the fixture's
 // own id means the index was read again.
 if (!existsSync(CHECK_PATH) || !existsSync(INDEX_PATH)) {
   fail('check.mjs or index.mjs missing: the repository ships them');
@@ -1583,15 +840,11 @@ if (!existsSync(CHECK_PATH) || !existsSync(INDEX_PATH)) {
         JSON.stringify({ ...entry, fetchedAt: new Date().toISOString() }, null, 2),
         'utf8',
       );
-      // H1B_API_BASE is unset explicitly, not just left alone: it now outranks
-      // an installed index, so a developer who has one configured would
-      // otherwise run this against their endpoint instead of the fixture.
       const env = { ...process.env, H1B_INDEX_PATH: fixture };
-      delete env.H1B_API_BASE;
       return new Promise((resolve) => {
         execFile(
           process.execPath,
-          [CHECK_PATH, NAME, '--json', '--cache-dir', cacheDir],
+          [CHECK_PATH, NAME, '--cache-dir', cacheDir],
           { env, timeout: 30_000 },
           (_err, stdout) => {
             let parsed = null;
@@ -1603,7 +856,7 @@ if (!existsSync(CHECK_PATH) || !existsSync(INDEX_PATH)) {
     };
 
     const hit = await runWithEntry({
-      data: { displayName: 'Cached Build', employerId: 'cached-local-1', profile: { n_lca: 1, n_certified: 1, n_pwd: 0, n_perm: 0, does_gc: false, first_year: 2019, last_year: YEAR, red_flags: { staffing_shop: null } }, source: current, schema: 2 },
+      data: { displayName: 'Cached Build', employerId: 'cached-local-1', profile: { n_lca: 1, n_certified: 1, n_pwd: 0, n_perm: 0, does_gc: false, first_year: 2019, last_year: YEAR, red_flags: { staffing_shop: null } }, source: current },
     });
     if (hit.parsed && hit.parsed.employerId === 'cached-local-1' && hit.parsed.source === current) {
       pass('index cache: an entry stamped with the installed build is served as-is');
@@ -1611,16 +864,18 @@ if (!existsSync(CHECK_PATH) || !existsSync(INDEX_PATH)) {
       fail(`index cache same-build: ${hit.raw}`);
     }
 
-    // The local backend self-heals on the digest alone, since a rebuilt index
-    // is a different source. The schema marker is still required, so an entry
-    // from before the bump cannot be served even at an unchanged digest.
-    const preBump = await runWithEntry({
-      data: { displayName: 'Cached Pre-Bump', employerId: 'cached-prebump-1', profile: { n_lca: 1, n_pwd: 0, n_perm: 0, does_gc: false, first_year: 2019, last_year: YEAR, red_flags: { staffing_shop: null } }, source: current },
-    });
-    if (preBump.parsed && preBump.parsed.employerId === '900000001' && preBump.parsed.totals.n_lca === 5000) {
-      pass('index cache: an entry without the schema marker is re-read from the installed index');
+    const negative = await runWithEntry({ negative: true, data: { name: NAME, source: current } });
+    if (negative.parsed && negative.parsed.found === false && negative.parsed.source === current) {
+      pass('index cache: a "not there" from the installed build is served as-is');
     } else {
-      fail(`index cache pre-bump entry: ${preBump.raw}`);
+      fail(`index cache negative entry: ${negative.raw}`);
+    }
+
+    const malformed = await runWithEntry({ negative: true, data: null });
+    if (malformed.parsed && malformed.parsed.employerId === '900000001') {
+      pass('index cache: a malformed entry is a miss, not a crash');
+    } else {
+      fail(`index cache malformed entry: ${malformed.raw}`);
     }
 
     const stale = await runWithEntry({
@@ -1632,13 +887,13 @@ if (!existsSync(CHECK_PATH) || !existsSync(INDEX_PATH)) {
       fail(`index cache other-build: ${stale.raw}`);
     }
 
-    const fromEndpoint = await runWithEntry({
-      data: { displayName: 'Cached Endpoint', employerId: 'endpoint-1', profile: { n_lca: 1, n_pwd: 0, n_perm: 0, does_gc: false, first_year: 2019, last_year: YEAR, red_flags: { staffing_shop: null } }, source: 'https://cache-probe.example/v1' },
+    const unnamed = await runWithEntry({
+      data: { displayName: 'Cached Unnamed', employerId: 'unnamed-1', profile: { n_lca: 1, n_pwd: 0, n_perm: 0, does_gc: false, first_year: 2019, last_year: YEAR, red_flags: { staffing_shop: null } } },
     });
-    if (fromEndpoint.parsed && fromEndpoint.parsed.employerId === '900000001') {
-      pass('index cache: an entry written by an endpoint is not served by the local backend');
+    if (unnamed.parsed && unnamed.parsed.employerId === '900000001') {
+      pass('index cache: an entry that does not say which build it came from is not served');
     } else {
-      fail(`index cache endpoint entry: ${fromEndpoint.raw}`);
+      fail(`index cache unnamed entry: ${unnamed.raw}`);
     }
   } catch (e) {
     fail(`index cache tests crashed: ${e.message}`);
@@ -1648,11 +903,8 @@ if (!existsSync(CHECK_PATH) || !existsSync(INDEX_PATH)) {
 }
 
 // ---------- check.mjs: CLI JSON contract ----------
-// UNGATED, and that is the point of the local backend: the CLI can be driven
-// against a fixture index on every run, so the output contract is checked in CI
-// instead of only when someone remembered to set H1B_API_TEST=1 and was willing
-// to spend live rate limit on it. No network, and --cache-dir keeps the repo's
-// own cache tree untouched.
+// Driven against a fixture index. --cache-dir keeps the repo's own cache tree
+// untouched.
 if (!existsSync(CHECK_PATH)) {
   fail('check.mjs missing: the repository ships it');
 } else {
@@ -1671,10 +923,6 @@ if (!existsSync(CHECK_PATH)) {
 
     const runCli = (args) => new Promise((resolve) => {
       const env = { ...process.env, H1B_INDEX_PATH: fixture };
-      delete env.H1B_API_TOKEN;
-      // Outranks the index now, so it has to be cleared for the fixture to be
-      // what answers on a machine that has an endpoint configured.
-      delete env.H1B_API_BASE;
       execFile(
         process.execPath,
         [CHECK_PATH, ...args, '--cache-dir', join(tmpDir, `cache-${randomUUID()}`)],
@@ -1684,24 +932,24 @@ if (!existsSync(CHECK_PATH)) {
     });
 
     // A name that resolves: every documented field, and a source naming the
-    // index build rather than a host.
-    const found = await runCli(['Fixture Strong Corp', '--json']);
+    // index build.
+    const found = await runCli(['Fixture Strong Corp']);
     let parsed = null;
     try { parsed = JSON.parse(found.out); } catch { /* asserted below */ }
     if (parsed && VALID_TIERS.includes(parsed.friendlinessTier)) {
-      pass(`check.mjs --json: friendlinessTier "${parsed.friendlinessTier}" is one of the six valid strings`);
+      pass(`check.mjs: friendlinessTier "${parsed.friendlinessTier}" is one of the six valid strings`);
     } else {
-      fail(`check.mjs --json: friendlinessTier = ${JSON.stringify(parsed && parsed.friendlinessTier)}`);
+      fail(`check.mjs: friendlinessTier = ${JSON.stringify(parsed && parsed.friendlinessTier)}`);
     }
     if (parsed && typeof parsed.found === 'boolean' && parsed.found === true) {
-      pass('check.mjs --json: typeof found === "boolean" (true for a resolved name)');
+      pass('check.mjs: typeof found === "boolean" (true for a resolved name)');
     } else {
-      fail(`check.mjs --json: found = ${JSON.stringify(parsed && parsed.found)}`);
+      fail(`check.mjs: found = ${JSON.stringify(parsed && parsed.found)}`);
     }
     if (parsed && typeof parsed.source === 'string' && parsed.source.startsWith('local:h1b-index@')) {
-      pass(`check.mjs --json: source names the index build (${parsed.source})`);
+      pass(`check.mjs: source names the index build (${parsed.source})`);
     } else {
-      fail(`check.mjs --json: source = ${JSON.stringify(parsed && parsed.source)}`);
+      fail(`check.mjs: source = ${JSON.stringify(parsed && parsed.source)}`);
     }
     const shaped = Boolean(parsed) && Boolean(parsed.totals) && Boolean(parsed.redFlags)
       && parsed.employerId === '900000001'
@@ -1710,16 +958,16 @@ if (!existsSync(CHECK_PATH)) {
       && parsed.totals.does_gc === true
       && typeof parsed.fetchedAt === 'string';
     if (shaped) {
-      pass('check.mjs --json: the full envelope (totals, redFlags, employerId, fetchedAt) is populated from the index');
+      pass('check.mjs: the full envelope (totals, redFlags, employerId, fetchedAt) is populated from the index');
     } else {
-      fail(`check.mjs --json envelope: ${found.out.slice(0, 240)}`);
+      fail(`check.mjs envelope: ${found.out.slice(0, 240)}`);
     }
 
     // The tier comes off what was filed, and the certified count rides along
     // for the report to print. An employer that filed 66 times and had none of
     // them certified is not an employer the data shows nothing about, which is
     // exactly what `none` says and what this used to report.
-    const denied = await runCli(['Fixture All Denied Inc', '--json']);
+    const denied = await runCli(['Fixture All Denied Inc']);
     let deniedParsed = null;
     try { deniedParsed = JSON.parse(denied.out); } catch { /* asserted below */ }
     const deniedOk = Boolean(deniedParsed)
@@ -1728,14 +976,14 @@ if (!existsSync(CHECK_PATH)) {
       && deniedParsed.hasSponsorshipHistory === true
       && deniedParsed.friendlinessTier === 'moderate';
     if (deniedOk) {
-      pass('check.mjs --json: an all-denied filer reports its filings (tier "moderate", n_lca 66, n_certified 0), not "none"');
+      pass('check.mjs: an all-denied filer reports its filings (tier "moderate", n_lca 66, n_certified 0), not "none"');
     } else {
-      fail(`check.mjs --json all-denied: ${denied.out.slice(0, 240)}`);
+      fail(`check.mjs all-denied: ${denied.out.slice(0, 240)}`);
     }
 
     // A name that does not resolve: still the full envelope, still exit 0, and
     // `unknown` rather than `none`, which mean different things.
-    const missing = await runCli(['__definitely_not_a_real_employer_xyz__', '--json']);
+    const missing = await runCli(['__definitely_not_a_real_employer_xyz__']);
     let missParsed = null;
     try { missParsed = JSON.parse(missing.out); } catch { /* asserted below */ }
     const missShaped = Boolean(missParsed)
@@ -1745,18 +993,9 @@ if (!existsSync(CHECK_PATH)) {
       && Boolean(missParsed.totals) && Boolean(missParsed.redFlags)
       && missParsed.error === undefined;
     if (missShaped && !missing.err) {
-      pass('check.mjs --json: an unresolved name is a clean "unknown" envelope, exit 0');
+      pass('check.mjs: an unresolved name is a clean "unknown" envelope, exit 0');
     } else {
-      fail(`check.mjs --json unresolved: err=${missing.err && missing.err.message} out=${missing.out.slice(0, 200)}`);
-    }
-
-    // Summary form: one line, tier prefix first.
-    const summary = await runCli(['Fixture Staffing LLC', '--summary']);
-    const firstLine = summary.out.split(/\r?\n/).map(l => l.trim()).find(l => l.length > 0) || '';
-    if (/^staffing-shop: /.test(firstLine) && summary.out.trim().split('\n').length === 1) {
-      pass(`check.mjs summary: one line, tier prefix first ("${firstLine.slice(0, 60)}")`);
-    } else {
-      fail(`check.mjs summary: ${JSON.stringify(firstLine)}`);
+      fail(`check.mjs unresolved: err=${missing.err && missing.err.message} out=${missing.out.slice(0, 200)}`);
     }
 
     // No name at all is a usage error, and must not be read as a lookup.
@@ -1889,7 +1128,7 @@ if (!existsSync(INSTALL_PATH)) {
     }
 
     // Happy path: verified bytes land at the target with a sidecar, and the
-    // result is readable by the backend that will use it.
+    // result is a readable index.
     const goodTarget = join(tmpDir, 'good', 'index.ndjson.gz');
     urls.length = 0;
     const good = await installIndex({ fetchImpl: fakeRelease(goodPointer()), targetPath: goodTarget });
@@ -1978,39 +1217,3 @@ if (!existsSync(INSTALL_PATH)) {
     await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
   }
 }
-
-// ---------- Live-API integration (guarded) ----------
-if (process.env.H1B_API_TEST !== '1') {
-  warn('live-api tests skipped (set H1B_API_TEST=1 to enable)');
-} else if (!existsSync(API_PATH) || !existsSync(TIER_PATH)) {
-  fail('api.mjs or tier.mjs missing: the repository ships them');
-} else {
-  try {
-    const api = await import(pathToFileURL(API_PATH).href);
-    const { classifyTier } = await import(pathToFileURL(TIER_PATH).href);
-    const opts = { timeoutMs: 15_000, token: process.env.H1B_API_TOKEN };
-
-    const resolved = await api.resolveEmployer('Microsoft', opts);
-    if (resolved && resolved.id) pass(`resolveEmployer("Microsoft") → id=${resolved.id}`);
-    else { fail(`resolveEmployer("Microsoft") returned ${JSON.stringify(resolved)}`); }
-
-    if (resolved && resolved.id) {
-      const profile = await api.getEmployerProfile(resolved.id, opts);
-      if (profile && (Number(profile.n_lca) > 0 || Number(profile.n_pwd) > 0 || Number(profile.n_perm) > 0)) {
-        pass(`getEmployerProfile(${resolved.id}) returned a profile with filing volume`);
-      } else {
-        fail(`getEmployerProfile(${resolved.id}) = ${JSON.stringify(profile).slice(0, 200)}`);
-      }
-
-      const tier = classifyTier(profile);
-      if (tier === 'strong' || tier === 'moderate') {
-        pass(`classifyTier(Microsoft profile) === "${tier}"`);
-      } else {
-        fail(`classifyTier(Microsoft profile) === "${tier}" (expected strong|moderate)`);
-      }
-    }
-  } catch (e) {
-    fail(`live-api tests crashed: ${e.message}`);
-  }
-}
-

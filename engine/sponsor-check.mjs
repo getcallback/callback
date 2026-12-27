@@ -26,7 +26,7 @@
  *     slugs — none of which the register knows.
  *   - The register is a daily snapshot and lags new licences.
  *
- * So a `not-found` verdict is phrased, in every output mode, as "not found on
+ * So a `not-found` verdict is phrased as "not found on
  * this snapshot — UNCONFIRMED", and the next step it suggests is checking the
  * employer's legal entity, never dropping the role. Equally, this script never
  * invents a match: where several register organisations could plausibly be the
@@ -35,10 +35,9 @@
  *
  * ADVISORY ONLY. Nothing here is wired into scan.mjs, and a verdict is not a
  * filter: turning any of this into a gate is a separate decision, and the
- * asymmetry above is why it is not taken here. Read-only with respect to every
- * user-layer file — the tracker, pipeline.md and portals.yml are read and
- * never written; the only thing this script writes is its own register cache
- * under `data/cache/sponsor-register/`.
+ * asymmetry above is why it is not taken here. It reads none of the person's
+ * files, and the only thing it writes is its own register cache under
+ * `data/cache/sponsor-register/`.
  *
  * WHAT A `licensed` VERDICT DOES AND DOES NOT SAY. It says: an organisation of
  * this name holds a licence for the listed route(s) on the cached snapshot. It
@@ -64,12 +63,7 @@
  * tracker itself uses for same-company identity.
  *
  * Usage:
- *   node engine/sponsor-check.mjs --company "Wayve" [--summary]
- *   node engine/sponsor-check.mjs --tracker [--summary]      # annotate data/applications.md
- *   node engine/sponsor-check.mjs --pipeline [--summary]     # annotate data/pipeline.md
- *   node engine/sponsor-check.mjs --file <path> [--summary]  # annotate either format
- *   node engine/sponsor-check.mjs --cache-status
- *   node engine/sponsor-check.mjs --help
+ *   node engine/sponsor-check.mjs --company "Wayve"
  *
  * Exit code reports whether the CHECK ran, never the verdict: a `not-found` is
  * a legitimate answer and exits 0. Exit 1 means no register was available, or
@@ -83,17 +77,12 @@ import { DEFAULT_MAX_BODY_BYTES } from './providers/_http.mjs';
 import { providerFetchContext } from './providers/_ip-guard.mjs';
 import { normalizeCompany, writeFileAtomic } from './tracker-utils.mjs';
 import { companyTokens, fillerTokens, matchCompany, parseCsv } from './linkedin-join.mjs';
-import { resolveColumns, parseTrackerRow } from './tracker-parse.mjs';
-import { entryPosting, pipelineEntries } from './lib/pipeline-md.mjs';
-import { flagValue, hasFlag, safeIntFlag, validateFlags } from './lib/cli-flags.mjs';
+import { flagValue, validateFlags } from './lib/cli-flags.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
-import { getCallbackRoot, resolvePipelinePath, resolveTrackerPath } from './path-resolver.mjs';
+import { getCallbackRoot } from './path-resolver.mjs';
 import { DEFAULT_USER_AGENT } from './user-agent.mjs';
 
-const DATA_ROOT = getCallbackRoot();
-const TRACKER_PATH = resolveTrackerPath(DATA_ROOT);
-const PIPELINE_PATH = resolvePipelinePath(DATA_ROOT);
-const CACHE_DIR = join(DATA_ROOT, 'data/cache/sponsor-register');
+const CACHE_DIR = join(getCallbackRoot(), 'data/cache/sponsor-register');
 const CACHE_CSV = join(CACHE_DIR, 'register.csv');
 const CACHE_META = join(CACHE_DIR, 'register.meta.json');
 
@@ -108,10 +97,9 @@ const REGISTER_PAGE =
 /**
  * Days before the cache is re-downloaded. The register is republished most
  * working days, but a week-old snapshot is still a usable advisory signal and
- * an 11MB download on every invocation is not: the point of the cache is that
- * a tracker sweep over 100+ employers costs one fetch, not one per lookup.
+ * an 11MB download on every invocation is not.
  */
-const DEFAULT_MAX_AGE_DAYS = 7;
+const MAX_AGE_DAYS = 7;
 
 /** The route this candidate's visa question is about. */
 const SKILLED_WORKER_ROUTE = 'Skilled Worker';
@@ -126,29 +114,12 @@ const SKILLED_WORKER_ROUTE = 'Skilled Worker';
  */
 const MAX_CANDIDATES = 25;
 
-const VALUE_FLAGS = ['--company', '--file', '--register', '--max-age-days'];
-const KNOWN_FLAGS = [
-  '--company', '--tracker', '--pipeline', '--file', '--register',
-  '--max-age-days', '--refresh', '--offline', '--cache-status',
-  '--summary', '--help', '-h',
-];
+const KNOWN_FLAGS = ['--company', '--help', '-h'];
 
-const USAGE = `Usage: node engine/sponsor-check.mjs [options]
+const USAGE = `Usage: node engine/sponsor-check.mjs --company <name>
 
 Cross-checks an employer against the Home Office "Register of licensed
 sponsors: workers". Advisory only — never wired into scan.mjs as a filter.
-
-  --company <name>      Check ONE employer
-  --tracker             Annotate every employer in the applications tracker
-  --pipeline            Annotate every employer in data/pipeline.md
-  --file <path>         Annotate a tracker-table or pipeline-list file
-  --summary             Human-readable output (default: JSON)
-  --register <path>     Use a local register CSV instead of the cache
-  --max-age-days <n>    Re-download when the cache is older (default: ${DEFAULT_MAX_AGE_DAYS})
-  --refresh             Re-download now, whatever the cache's age
-  --offline             Never fetch; fail if there is no cache at all
-  --cache-status        Report the cache's age and source, check nothing
-  --help, -h            Show this message
 
 A 'not-found' verdict means UNCONFIRMED, never "does not sponsor": the
 register lists licence holders' legal names, so a subsidiary hiring under a
@@ -786,100 +757,6 @@ function decide(base, orgs, tier) {
   };
 }
 
-// ── Input extraction (read-only) ──────────────────────────────────────────
-
-/**
- * Employers named by a tracker table, one per distinct normalized company.
- *
- * Rows are read through resolveColumns()/parseTrackerRow() so a tracker with a
- * reordered or extra column (Location, URL) is read by header name rather than
- * by position, and so this sees exactly the company string the rest of the
- * pipeline sees.
- *
- * @param {string} content - applications.md text.
- * @returns {{company: string, rows: object[]}[]}
- */
-export function extractTrackerCompanies(content) {
-  const lines = String(content || '').split('\n');
-  const colmap = resolveColumns(lines);
-  const seen = new Map();
-  for (const line of lines) {
-    const row = parseTrackerRow(line, colmap);
-    if (!row || !row.company) continue;
-    const key = normalizeCompany(row.company) || row.company.toLowerCase();
-    if (!seen.has(key)) seen.set(key, { company: row.company, rows: [] });
-    seen.get(key).rows.push({ num: row.num, role: row.role, status: row.status, score: row.score });
-  }
-  return [...seen.values()];
-}
-
-/**
- * Employers named by a pipeline inbox list.
- *
- * The company is the cell entryPosting() reads after the URL cell
- * (engine/lib/pipeline-md.mjs has the row shapes, and which rows name no posting). A
- * row with no company cell (a bare pasted URL, the documented minimum form)
- * contributes nothing rather than being parsed out of the URL's host: guessing
- * an employer from a multi-tenant ATS hostname is how the wrong entity gets
- * checked.
- *
- * @param {string} content - pipeline.md text.
- * @returns {{company: string, rows: object[]}[]}
- */
-export function extractPipelineCompanies(content) {
-  const seen = new Map();
-  for (const entry of pipelineEntries(content)) {
-    const posting = entryPosting(entry);
-    if (!posting?.company) continue;
-    const key = normalizeCompany(posting.company) || posting.company.toLowerCase();
-    if (!seen.has(key)) seen.set(key, { company: posting.company, rows: [] });
-    seen.get(key).rows.push({ url: posting.url, role: posting.role || null });
-  }
-  return [...seen.values()];
-}
-
-/** Pick the extractor by content shape, so --file accepts either format. */
-export function extractCompanies(content) {
-  const tracker = extractTrackerCompanies(content);
-  if (tracker.length) return { source: 'tracker', companies: tracker };
-  return { source: 'pipeline', companies: extractPipelineCompanies(content) };
-}
-
-/**
- * Look every employer up and roll the verdicts into a resolution rate.
- *
- * The rate is the number the candidate actually needs: it says how much the
- * fuzzy matching is buying over an exact-name-only check, and how much of the
- * pipeline is still a manual register lookup.
- *
- * @param {object} index - From buildRegisterIndex().
- * @param {{company: string, rows: object[]}[]} companies
- * @returns {{employers: object[], totals: object}}
- */
-export function annotateCompanies(index, companies) {
-  const employers = (companies || []).map((entry) => ({
-    ...lookupSponsor(index, entry.company),
-    rows: entry.rows,
-  }));
-
-  const totals = {
-    employers: employers.length,
-    licensed: employers.filter((e) => e.verdict === 'licensed').length,
-    licensedSkilledWorker: employers.filter((e) => e.verdict === 'licensed' && e.skilledWorker).length,
-    licensedOtherRouteOnly: employers.filter((e) => e.verdict === 'licensed' && e.skilledWorker === false).length,
-    ambiguous: employers.filter((e) => e.verdict === 'ambiguous').length,
-    notFound: employers.filter((e) => e.verdict === 'not-found').length,
-    byTier: {},
-  };
-  for (const e of employers) {
-    const tier = e.matchTier || 'none';
-    totals.byTier[tier] = (totals.byTier[tier] || 0) + 1;
-  }
-  totals.resolvedRate = totals.employers ? Number((totals.licensed / totals.employers).toFixed(4)) : 0;
-
-  return { employers, totals };
-}
-
 // ── Cache ──────────────────────────────────────────────────────────────────
 
 /**
@@ -1162,44 +1039,22 @@ export async function refreshCache({
 /**
  * Get a usable register, fetching only when the cache cannot serve the run.
  *
- * Precedence: an explicit `--register` path (hermetic, never fetches) > a fresh
- * cache > a download > a STALE cache with a loud warning. The last one matters:
- * offline, a week-old register is a far better answer than none, because the
- * alternative is reporting every employer as unconfirmed for a reason that has
- * nothing to do with the register.
+ * Precedence: a fresh cache > a download > a STALE cache with a loud warning.
+ * The last one matters: offline, a week-old register is a far better answer
+ * than none, because the alternative is reporting every employer as unconfirmed
+ * for a reason that has nothing to do with the register.
  *
  * @returns {Promise<{csvText: string, meta: object, stale: boolean, fetched: boolean, warnings: string[]}>}
  */
-async function loadRegister({ registerPath = null, maxAgeDays = DEFAULT_MAX_AGE_DAYS, refresh = false, offline = false } = {}) {
+async function loadRegister() {
   const warnings = [];
-
-  if (registerPath) {
-    if (!existsSync(registerPath)) throw new Error(`register file not found: ${registerPath}`);
-    return {
-      csvText: readFileSync(registerPath, 'utf-8'),
-      meta: { source: 'local', path: registerPath, fetchedAt: null },
-      stale: false,
-      fetched: false,
-      warnings,
-    };
-  }
 
   const meta = readCacheMeta();
   if (meta?.corrupt) {
     warnings.push('cached register CSV does not match its staleness marker (interrupted download?) — re-downloading');
   }
-  const fresh = !refresh && isCacheFresh(meta, maxAgeDays);
-
-  if (fresh) {
+  if (isCacheFresh(meta, MAX_AGE_DAYS)) {
     return { csvText: readFileSync(CACHE_CSV, 'utf-8'), meta, stale: false, fetched: false, warnings };
-  }
-
-  if (offline) {
-    if (meta && !meta.corrupt) {
-      warnings.push(`--offline: using a cached register ${cacheAgeDays(meta)} day(s) old (max age ${maxAgeDays})`);
-      return { csvText: readFileSync(CACHE_CSV, 'utf-8'), meta, stale: true, fetched: false, warnings };
-    }
-    throw new Error(`--offline and no usable cached register at ${CACHE_CSV}. Run once without --offline, or pass --register <path>.`);
   }
 
   try {
@@ -1216,187 +1071,35 @@ async function loadRegister({ registerPath = null, maxAgeDays = DEFAULT_MAX_AGE_
   }
 }
 
-// ── Output ─────────────────────────────────────────────────────────────────
-
-const ICON = { licensed: '✅', ambiguous: '❓', 'not-found': '⚠️' };
-
-const UNCONFIRMED_FOOTER = [
-  '',
-  'READ "not-found" AS UNCONFIRMED, NEVER AS "DOES NOT SPONSOR".',
-  'The register lists licence holders\' LEGAL names. A UK subsidiary hiring under',
-  'a parent\'s licence, a trading or brand name, and a licence granted since this',
-  'snapshot all read as absent here. Confirm the hiring entity before dropping a',
-  'role — skipping a viable employer is the expensive mistake, not one extra check.',
-  `Verify by hand: ${REGISTER_PAGE}`,
-  '',
-].join('\n');
-
-function registerProvenance(meta, stale) {
-  if (!meta) return 'register: unknown source';
-  if (meta.source === 'local') return `register: local file ${meta.path}`;
-  const age = cacheAgeDays(meta);
-  const published = meta.publishedAt ? `, published ${String(meta.publishedAt).slice(0, 10)}` : '';
-  return `register: cached snapshot ${age === null ? 'of unknown age' : `${age} day(s) old`}${published}${stale ? ' — STALE' : ''}`;
-}
-
-function renderOrgLine(org, indent = '    ') {
-  const where = [org.town, org.county].filter(Boolean).join(', ');
-  // On a candidate list of a dozen rows sharing one common word, "shares 4
-  // words" is the fastest way for a reader to find the row worth checking.
-  const shared = typeof org.sharedWords === 'number' && org.sharedWords > 0
-    ? ` · shares ${org.sharedWords} word(s) with the query`
-    : '';
-  const routes = org.routes?.length ? org.routes.join('; ') : 'no route published';
-  const ratings = org.ratings?.length ? org.ratings.join('; ') : 'rating not published';
-  return [
-    `${indent}${org.name}${where ? ` — ${where}` : ''}${shared}`,
-    `${indent}  routes: ${routes}`,
-    `${indent}  type/rating: ${ratings}`,
-  ].join('\n');
-}
-
-function renderCompanySummary(result, meta, stale, warnings = []) {
-  const lines = ['', `SPONSOR LICENCE CHECK — ${result.query || '(no name)'}`, ''];
-  for (const w of warnings) lines.push(`  ⚠️  ${w}`);
-  if (warnings.length) lines.push('');
-  lines.push(`  ${ICON[result.verdict]} ${result.verdict.toUpperCase()}${result.matchTier ? ` (match: ${result.matchTier})` : ''}`);
-  if (result.verdict === 'licensed') {
-    lines.push(`  ${SKILLED_WORKER_ROUTE} route: ${result.skilledWorker ? 'YES' : 'NO — other routes only'}`);
-  }
-  lines.push('');
-  lines.push(`  ${result.note}`);
-  if (result.organisations.length) {
-    lines.push('', '  Register evidence:');
-    for (const org of result.organisations) lines.push(renderOrgLine(org));
-  }
-  if (result.candidates.length && !result.organisations.length) {
-    lines.push('', `  Candidate register organisations (${result.candidateCount}${result.truncated ? `, showing ${result.candidates.length}` : ''}) — none confirmed:`);
-    for (const org of result.candidates) lines.push(renderOrgLine(org));
-  }
-  lines.push('', `  ${registerProvenance(meta, stale)}`);
-  lines.push(UNCONFIRMED_FOOTER);
-  return lines.join('\n');
-}
-
-function renderAnnotationSummary({ employers, totals }, meta, stale, label, warnings = []) {
-  const lines = ['', `SPONSOR LICENCE CROSS-CHECK — ${label}`, ''];
-  for (const w of warnings) lines.push(`  ⚠️  ${w}`);
-  if (warnings.length) lines.push('');
-
-  const order = { licensed: 0, ambiguous: 1, 'not-found': 2 };
-  const sorted = [...employers].sort(
-    (a, b) => order[a.verdict] - order[b.verdict] || a.query.localeCompare(b.query),
-  );
-
-  for (const e of sorted) {
-    const routes = e.organisations[0]?.routes?.join('; ');
-    const detail = e.verdict === 'licensed'
-      ? `${e.organisations[0].name}${e.organisations[0].rating ? ` (${e.organisations[0].rating} rating)` : ''}${e.skilledWorker ? '' : ' — NOT Skilled Worker'}`
-      : e.verdict === 'ambiguous'
-        ? `${e.candidateCount} candidate(s), none confirmed`
-        : 'not on this snapshot — UNCONFIRMED';
-    lines.push(`  ${ICON[e.verdict]} ${e.query}`);
-    lines.push(`       ${detail}`);
-    if (e.verdict === 'licensed' && !e.skilledWorker) lines.push(`       routes: ${routes || 'none published'}`);
-  }
-
-  const pct = totals.employers ? Math.round((totals.licensed / totals.employers) * 100) : 0;
-  lines.push(
-    '',
-    `  ${totals.employers} employer(s): ${totals.licensed} licensed (${pct}%), ${totals.ambiguous} ambiguous, ${totals.notFound} unconfirmed`,
-    `  of the licensed: ${totals.licensedSkilledWorker} cover ${SKILLED_WORKER_ROUTE}, ${totals.licensedOtherRouteOnly} do NOT`,
-    `  match tiers: ${Object.entries(totals.byTier).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}`,
-    '',
-    `  ${registerProvenance(meta, stale)}`,
-  );
-  lines.push(UNCONFIRMED_FOOTER);
-  return lines.join('\n');
-}
-
 // ── CLI ────────────────────────────────────────────────────────────────────
 
 async function main() {
   const args = process.argv.slice(2);
-  // An empty value (`--register ""`, a shell variable that expanded to
-  // nothing) passes requireOperand, which refuses only `--register=` and a
-  // swallowed flag. Read as absent, `--register ""` checked the default
-  // register instead of the file asked for, and `--company ""` answered
-  // "not-found" for a query that named no company, both at exit 0. Checked
-  // before validateFlags, which exits 0 on --help: requireOperand reports an
-  // operand error ahead of help, so `--company "" --help` fails as
-  // `--company= --help` does. A company of only spaces is the same mistake:
-  // lookupSponsor trims it to nothing. A register path is not trimmed.
-  const emptyFlag = flagValue(args, '--register') === '' ? '--register'
-    : flagValue(args, '--company')?.trim() === '' ? '--company' : null;
-  if (emptyFlag) {
-    console.error(`Error: ${emptyFlag} requires a value`);
+  // An empty value (`--company ""`, a shell variable that expanded to
+  // nothing) passes requireOperand, which refuses only `--company=` and a
+  // swallowed flag, and answered "not-found" for a query that named no company,
+  // at exit 0. Checked before validateFlags, which exits 0 on --help:
+  // requireOperand reports an operand error ahead of help, so
+  // `--company "" --help` fails as `--company= --help` does. A company of only
+  // spaces is the same mistake: lookupSponsor trims it to nothing.
+  const company = flagValue(args, '--company');
+  if (company?.trim() === '') {
+    console.error('Error: --company requires a value');
     process.exitCode = 1;
     return;
   }
-  validateFlags(args, KNOWN_FLAGS, USAGE, { valueFlags: VALUE_FLAGS, requireOperand: true });
+  validateFlags(args, KNOWN_FLAGS, USAGE, { valueFlags: ['--company'], requireOperand: true });
 
-  const summaryMode = hasFlag(args, '--summary');
-  const registerPath = flagValue(args, '--register') || null;
-  const maxAgeDaysRaw = flagValue(args, '--max-age-days');
-  const maxAgeDays = safeIntFlag(maxAgeDaysRaw, DEFAULT_MAX_AGE_DAYS);
-  if (maxAgeDaysRaw !== undefined && String(maxAgeDaysRaw) !== String(maxAgeDays)) {
-    console.error(`Error: --max-age-days must be a non-negative integer (got "${maxAgeDaysRaw}")`);
-    process.exitCode = 1;
-    return;
-  }
-  const refresh = hasFlag(args, '--refresh');
-  const offline = hasFlag(args, '--offline');
-
-  if (hasFlag(args, '--cache-status')) {
-    const meta = readCacheMeta();
-    const status = {
-      cached: Boolean(meta),
-      path: CACHE_CSV,
-      ageDays: cacheAgeDays(meta),
-      fresh: isCacheFresh(meta, maxAgeDays),
-      maxAgeDays,
-      meta,
-    };
-    if (summaryMode) {
-      console.log('');
-      console.log(`SPONSOR REGISTER CACHE — ${CACHE_CSV}`);
-      console.log('');
-      if (!meta) console.log('  not cached yet — the next check downloads it once');
-      else {
-        console.log(`  fetched: ${meta.fetchedAt} (${status.ageDays} day(s) ago)${status.fresh ? '' : ' — STALE'}`);
-        console.log(`  published: ${meta.publishedAt || 'unknown'}`);
-        console.log(`  rows: ${meta.rowCount} across ${meta.organisationCount} organisation(s)`);
-        console.log(`  source: ${meta.sourceUrl}`);
-        if (meta.corrupt) console.log('  ⚠️  the CSV does not match this marker — it will be re-downloaded');
-      }
-      console.log('');
-    } else {
-      console.log(JSON.stringify(status, null, 2));
-    }
-    return;
-  }
-
-  const company = flagValue(args, '--company') ?? null;
-  const filePath = flagValue(args, '--file') ?? null;
-  const trackerMode = hasFlag(args, '--tracker');
-  const pipelineMode = hasFlag(args, '--pipeline');
-
-  const modes = [company !== null, filePath !== null, trackerMode, pipelineMode].filter(Boolean).length;
-  if (modes === 0) {
-    console.error('Error: nothing to check — pass --company <name>, --tracker, --pipeline or --file <path>.\n');
+  if (company === undefined) {
+    console.error('Error: nothing to check — pass --company <name>.\n');
     console.error(USAGE);
-    process.exitCode = 1;
-    return;
-  }
-  if (modes > 1) {
-    console.error('Error: pass exactly ONE of --company, --tracker, --pipeline, --file — their outputs are different shapes.');
     process.exitCode = 1;
     return;
   }
 
   let register;
   try {
-    register = await loadRegister({ registerPath, maxAgeDays, refresh, offline });
+    register = await loadRegister();
   } catch (err) {
     console.error(`Error: ${err.message}`);
     process.exitCode = 1;
@@ -1405,58 +1108,18 @@ async function main() {
 
   const parsed = parseRegister(register.csvText);
   const index = buildRegisterIndex(parsed.organisations);
-  const registerMeta = {
-    ...register.meta,
-    stale: register.stale,
-    fetchedThisRun: register.fetched,
-    rowCount: parsed.rowCount,
-    organisationCount: parsed.organisations.length,
-  };
-
-  if (company !== null) {
-    const result = lookupSponsor(index, company);
-    if (summaryMode) console.log(renderCompanySummary(result, register.meta, register.stale, register.warnings));
-    else {
-      console.log(JSON.stringify({
-        ...result,
-        unconfirmedMeans: 'not-found means UNCONFIRMED, never "does not sponsor" — the register lists licence holders\' legal names and lags new licences',
-        register: registerMeta,
-        warnings: register.warnings,
-      }, null, 2));
-    }
-    return;
-  }
-
-  const target = filePath ?? (trackerMode ? TRACKER_PATH : PIPELINE_PATH);
-  if (!existsSync(target)) {
-    console.error(`Error: no file to annotate at ${target}`);
-    process.exitCode = 1;
-    return;
-  }
-  const content = readFileSync(target, 'utf-8');
-  const { source, companies } = filePath
-    ? extractCompanies(content)
-    : { source: trackerMode ? 'tracker' : 'pipeline', companies: trackerMode ? extractTrackerCompanies(content) : extractPipelineCompanies(content) };
-
-  if (!companies.length) {
-    console.error(`Error: no employer names found in ${target} (read as ${source} format)`);
-    process.exitCode = 1;
-    return;
-  }
-
-  const annotated = annotateCompanies(index, companies);
-  if (summaryMode) {
-    console.log(renderAnnotationSummary(annotated, register.meta, register.stale, `${source}: ${target}`, register.warnings));
-  } else {
-    console.log(JSON.stringify({
-      source,
-      path: target,
-      ...annotated,
-      unconfirmedMeans: 'not-found means UNCONFIRMED, never "does not sponsor" — the register lists licence holders\' legal names and lags new licences',
-      register: registerMeta,
-      warnings: register.warnings,
-    }, null, 2));
-  }
+  console.log(JSON.stringify({
+    ...lookupSponsor(index, company),
+    unconfirmedMeans: 'not-found means UNCONFIRMED, never "does not sponsor" — the register lists licence holders\' legal names and lags new licences',
+    register: {
+      ...register.meta,
+      stale: register.stale,
+      fetchedThisRun: register.fetched,
+      rowCount: parsed.rowCount,
+      organisationCount: parsed.organisations.length,
+    },
+    warnings: register.warnings,
+  }, null, 2));
 }
 
 // Only run main() when invoked directly, not when imported — the arg parsing

@@ -1,4 +1,4 @@
-// Unknown flags used to be ignored, and --json could become a cache directory.
+// Unknown flags used to be ignored, and a flag could become a cache directory.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -11,7 +11,6 @@ const CLI = join(ROOT, 'engine/lib/h1b/check.mjs');
 function run(...args) {
   const env = { ...process.env };
   delete env.FORCE_COLOR;
-  delete env.H1B_API_BASE;
   delete env.H1B_INDEX_PATH;
   return spawnSync(process.execPath, [CLI, ...args], {
     cwd: ROOT, encoding: 'utf8', timeout: 15000, env,
@@ -35,15 +34,15 @@ test('an unknown flag exits 1 before a lookup', () => {
 });
 
 test('a value on a flag that takes none exits 1 before a lookup', () => {
-  const r = run('Acme', '--json=x');
+  const r = run('Acme', '--help=x');
   assert.equal(r.status, 1, `${r.stdout}\n${r.stderr}`);
-  assert.match(r.stderr, /--json does not take a value/);
+  assert.match(r.stderr, /--help does not take a value/);
   assert.equal(r.stdout, '');
   assert.doesNotMatch(`${r.stdout}\n${r.stderr}`, /unknown:|install-h1b-index/);
 });
 
 test('--cache-dir does not take a flag as its path', () => {
-  const r = run('Acme', '--cache-dir', '--json');
+  const r = run('Acme', '--cache-dir', '--help');
   assert.equal(r.status, 1, `${r.stdout}\n${r.stderr}`);
   assert.match(r.stderr, /--cache-dir needs a path/);
   assert.equal(r.stdout, '');
