@@ -108,6 +108,8 @@ test('what goes on when one model is used up does not begin with that model', as
     const claude = standIn(t); // a new one each time: the second of two calls at once can still come after its work has failed
     addWork({ kind, subject: ASKS[kind][0], input: kind === 'people' ? null : ASKS[kind][1] ?? null }, root); // people: a look for them, and not only a message to one
     await runQueue(doWork, root, { idleMs: 1 });
+    // An offer and the courses ask for two things at the same time: the second one belongs to this round, also when it comes late.
+    while (claude.told().length < (/^(offer|skills)$/.test(kind) ? 2 : 1)) await new Promise((go) => setTimeout(go, 20));
     const [first] = claude.told();
     for (const [model, goesOn] of Object.entries(WITHOUT)) if (goesOn.test(kind)) assert.ok(!first.model.includes(model.toLowerCase()), `${kind} begins with ${first.model}`);
   }
