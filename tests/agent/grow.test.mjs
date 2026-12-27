@@ -457,6 +457,19 @@ Cricket, chess
   assert.equal(check({ markdown: cv }, 1), null, 'a CV that never says what the job was called still gets in');
 });
 
+test('what they say of their own permit is no line of a job, and is not offered back', async () => {
+  const cv = (...lines) => `# CV -- Tara Quill\n\n## Work Experience\n\n### Kitebird Labs -- Pune\n\n**Engineer**\n2022 - Now\n\n${lines.map((line) => `- ${line}`).join('\n')}\n`;
+  const [portal, plea] = ['Built the visa sponsorship portal for 300 employers', 'Need an employer who can file for me before that'];
+  let check;
+  await importCv(cv(portal), async (input) => { check = input.check; }, plea);
+  assert.match(check({ markdown: cv(portal, plea) }, 1), /"- Need an employer .*" is about their own permit/);
+  assert.equal(check({ markdown: cv(portal) }, 1), null);
+  const theirs = 'Visa sponsorship workflow: 30% faster for 300 employers';
+  await importCv(cv(theirs), async (input) => { check = input.check; });
+  assert.equal(check({ markdown: cv(theirs) }, 1), null, 'a line of their own CV is never refused for it');
+  assert.deepEqual(leftOff(`${cv(portal)}\n${plea}`, cv(portal)), []);
+});
+
 test('a year the CV gives with two digits may stand in full in my copy, and no other year may', async () => {
   const copy = (dates) => `# CV -- Asha Example\n\n## Work Experience\n\n### Paper Kite Web\n\n**Tester**\n${dates}\n\n- Tested the billing pages`;
   let check;

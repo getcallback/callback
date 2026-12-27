@@ -17,7 +17,7 @@ import { readProfile } from './person.mjs';
 import { questionsNow, RESTS_AFTER } from './questions.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { settling, signedFor } from './settle.mjs';
-import { permitDay } from './sponsor.mjs';
+import { permitDay, permitPace } from './sponsor.mjs';
 import { clock, daysFrom, dayWords, plus } from './timeline.mjs';
 import { listWork } from './work.mjs';
 
@@ -341,10 +341,12 @@ export function todayNow({ applications, jobs, schedule = null }, root = getCall
   const screen = screenNow({ applications, jobs, looks, daily: schedule?.can ?? true, now }, root);
   const since = visit ? lastVisit(root, day) : null;
   const aside = visit ? putAsideSince(root, day, applications) : null;
+  const permit = permitDay(readProfile(root).location, { today: day, company: signed?.company });
+  const pace = permitPace(permit?.offer, { today: day, good: onePerCompany(jobs.filter((job) => job.view === 'best' && job.visa)).length, sent: applications.filter((a) => /^(applied|interview|offer)$/.test(a.stage) && a.applied > plus(day, -7)).length });
   const { waiting: questions, resting } = questionsNow({ applications, jobs, quiet: screen.next.kind === 'quiet' }, root, day);
   if (screen.next.kind === 'quiet' && questions.length) Object.assign(screen.next, { title: `${count(questions.length, 'question')} for you, and nothing else today.`, why: 'I continue without the answer if you would rather not say.', button: null });
   return {
-    ...screen, questions, signed: signed && { n: signed.n, company: signed.company }, permit: permitDay(readProfile(root).location, { today: day, company: signed?.company }), away: since && !signed ? whileAway({ since, day, applications, jobs, looked: lookedAt(schedule?.last), resting: resting.filter((q) => daysFrom(q.shown, since) < RESTS_AFTER) }) : null,
+    ...screen, questions, signed: signed && { n: signed.n, company: signed.company }, permit: permit && { ...permit, pace }, away: since && !signed ? whileAway({ since, day, applications, jobs, looked: lookedAt(schedule?.last), resting: resting.filter((q) => daysFrom(q.shown, since) < RESTS_AFTER) }) : null,
     stuck: signed ? null : stuck({ work: listWork(root), last: schedule?.last ?? null, looks, now }),
     // One line at a time: what can be said on any other day waits for the next one.
     aside, newer: aside ? null : newerVersion(root), copy: aside ? null : copyDue(root, day, { visit }),

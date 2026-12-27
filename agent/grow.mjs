@@ -24,6 +24,7 @@ import { get } from './logos.mjs';
 import { experienceOf, history, isBreak, isIntern, profileSections, readProfile, yearsOfExperience, yearsWorked } from './person.mjs';
 import { trackOf } from './rounds.mjs';
 import { list, shape } from './schema.mjs';
+import { ownPermit } from './sponsor.mjs';
 import { STORY, storyProblems, storyWords } from './story.mjs';
 import { howFar, whereItStops } from './stuck.mjs';
 import { everythingTold, knownOf, theirWords } from './told.mjs';
@@ -438,7 +439,7 @@ export async function proposeFromAnswers(answers, root = getCallbackRoot(), ask 
           || (role && !roles.includes(role) && `"${role}" is not one of the jobs on the CV. Copy one from the list exactly, or use null.`)
           || (entry.trim().includes('\n') && `"${entry}" is more than one line. Give one line for each entry.`)
           || (long > TWO_LINES && `"${entry}" has ${long} characters, and two printed lines hold ${TWO_LINES}. Say it shorter.`)
-          || promoted(entry, own) || hardened(entry, said) || (instead && dropped(entry, instead))
+          || notWork([entry]) || promoted(entry, own) || hardened(entry, said) || (instead && dropped(entry, instead))
           || (instead && droppedCredit([entry], [instead])) || tookCredit([entry], told, instead ?? answers[about - 1]?.line ?? '')
           || inventedQuote(facts.map(({ quote }) => quote), theirs)?.replace('the post', 'what they said')
           || inventedNumber({ 'the line': entry }, theirs) || wordsNeverGiven([entry], theirs) || inventedLink(entry, theirs) || unknownName([entry], theirs)
@@ -520,6 +521,9 @@ const commonYears = (text, thai) => plainDigits(text)
 /** A text with the years it gives in two digits written out: "Jan'22" is "Jan 2022", "03/19" is "03/2019" and "2014-18" is "2014-2018". My copy writes them so, because the programs that read its dates know no other form. `thai`: whether the text it stands in is Thai. */
 export const fullYears = (text, thai = /\p{Script=Thai}/u.test(text)) => commonYears(text, thai).replace(/(\b(\d\d)\d\d\s?[-\u2013/]\s?|['\u2019]|\b\d{1,2}[/.])(\d\d)\b/g, (_, before, century, year) => `${/^['\u2019]/.test(before) ? ' ' : before}${century ?? (Number(year) > (new Date().getFullYear() % 100) + 1 ? 19 : 20)}${year}`);
 
+/** What they say of their own permit is a line of no job. I ask about the permit by itself, and it goes in no CV as a plea. @param {string[]} lines */
+const notWork = (lines) => { const line = lines.find(ownPermit); return line ? `"${line}" is about their own permit, and that is no line of a job or a project. Leave it out. If it is work they did, open the line with the verb of that work.` : null; };
+
 /** A CV in any form as cv.md. The user reads it before it is saved. `theirs`: what they told me is wrong in it. */
 export function importCv(source, ask = askClaude, theirs = '') {
   const given = `${source}\n${theirs}`;
@@ -532,6 +536,7 @@ export function importCv(source, ask = askClaude, theirs = '') {
       ?? (jobsOf(markdown).some((job) => isBreak(job) && /(?:now|present|current|today|[-\u2013\u2014])\s*$/i.test(job.dates)) ? 'a career break that goes on has "Since" and the month it began as its dates.' : null)
       ?? inventedNumber({ 'the CV': markdown }, `${given}\n${fullYears(given)}`) ?? inventedLink(markdown, given)
       ?? tookCredit(Object.entries(partsOf(markdown)).flatMap(([section, lines]) => (LISTS.test(section) ? [] : lines.filter((line) => LISTED.test(line)))), `${theirs}\n${source}`)
+      ?? notWork(Object.entries(partsOf(markdown)).flatMap(([section, lines]) => (/experience|project/i.test(section) ? lines.filter((line) => LISTED.test(line) && !flat(source).includes(flat(line.replace(LISTED, '')))) : []))) // a line of their CV is theirs, also when it is about visas
       ?? (flat(markdown).length < flat(source).length * 0.6 ? 'a large part of the CV is missing. Keep every job, line and figure.' : null),
   });
 }
@@ -549,7 +554,7 @@ const SECTION = /^(?:(?:about|academics?|accomplishments?|achievements?|addition
  * What of theirs my copy of their CV lost, in words for them. `said`: what they are told about it already.
  */
 export function leftOff(source, markdown, said = []) {
-  const missing = (from, into) => newWording(from.split('\n').map((line) => line.replace(/^[\s•*-]+/, '')).filter((line) => /\p{Ll}/u.test(line) && !line.startsWith('#') && !SECTION.test(line.trim()) && /\s/.test(line.trim())), [into, ...said], 1).filter((line) => !DOUBTS_SELF.test(line));
+  const missing = (from, into) => newWording(from.split('\n').map((line) => line.replace(/^[\s•*-]+/, '')).filter((line) => /\p{Ll}/u.test(line) && !line.startsWith('#') && !SECTION.test(line.trim()) && /\s/.test(line.trim())), [into, ...said], 1).filter((line) => !DOUBTS_SELF.test(line) && !ownPermit(line));
   const quoted = (lines) => lines.map((line) => `“${line.length > 120 ? `${line.slice(0, 117)}...` : line}”`).join(', ');
   // A line whose years my copy wrote out is still there.
   const lost = missing(source, markdown).filter((line) => missing(fullYears(line), markdown).length);

@@ -5,7 +5,7 @@ import path from "node:path";
 import { callbackRoot } from "@/lib/callback";
 import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
 import { agent, engine, habits, kits, questions, readApplications } from "@/lib/agent/server";
-import { inRoot, readOwn } from "@/lib/you/server";
+import { inRoot, readOwn, sponsor } from "@/lib/you/server";
 import { historyOf, namedIn } from "./left-out.mjs";
 import { getAt, linesOf as pageLines, tidy, withEdits } from "./edits.mjs";
 import { inWords } from "./problems.mjs";
@@ -80,10 +80,11 @@ export async function openCv(n: string | null): Promise<CvFile | null> {
 /** Each "left out" note with the thing it names, so the page can put it back in one click. */
 export async function withSources(notes: { what: string; why: string }[], cv: Cv): Promise<LeftOut[]> {
   const history = historyOf(readOwn(inRoot("cv.md")) ?? "", (await approved()) ?? cv);
+  const { ownPermit } = await sponsor();
   return notes.flatMap((note) => {
     const extras = namedIn(note.what, history);
     return extras.length > 1 ? extras.map((extra) => ({ what: extra.text, why: note.why, extra })) : [{ ...note, extra: extras[0] ?? null }];
-  });
+  }).filter(({ what }) => !ownPermit(what)); // what they said of their own permit is in no "Put it on the page"
 }
 
 /** The lines a person rewrites on a CV: its summary, its bullets and what each project was. */

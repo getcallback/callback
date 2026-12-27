@@ -1,13 +1,13 @@
 import "server-only";
 import type { First, Look, Meeting, View } from "@/components/start/types";
-import { openOn, payWords } from "@/components/job-list/job-row";
+import { openOn, payWords, permitSaid } from "@/components/job-list/job-row";
 import { agent, kits, readJobs, work } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { typeset } from "@/lib/typeset.mjs";
 import { TOLD } from "@/lib/you/start.mjs";
 
 type Saved = Record<string, unknown> & { answers: Record<string, unknown>; details: Record<string, unknown> & { contact?: Record<string, string> }; fixes: { words: string; asked?: string[] }[]; cv: { markdown: string; check: string[] } | null };
-type Answer = { id: string; picked: string[]; said: string; skipped: boolean; from?: string | null };
+type Answer = { id: string; picked: string[]; said: string; skipped: boolean; ends?: string; from?: string | null };
 type MeetingModule = {
   doubtsOf(meeting: Saved): string[];
   viewMeeting(root: string): Omit<Meeting, "look" | "first" | "nothing" | "told"> & { first: { id: string | null; ready: boolean; unfinished?: boolean } | null } | Exclude<View, Meeting>;
@@ -61,7 +61,7 @@ async function firstJob(id: string, { ready: made, unfinished: cutOff = false }:
     letter: Boolean(kit?.letter), answers: kit?.answers?.length ?? 0, yours: kit?.answers?.filter((a) => a.needs_you && !a.answer).length ?? 0, stopped,
     doing: item?.status === "running" || item?.status === "queued" ? item.step ?? "Starting" : null,
     others: { view, count: others.filter((entry) => entry.view === view).length },
-    id: job.id, ready, unfinished: unfinished && !ready, n, url: job.url, study: study ? { checked: study.checked, legitimacy: study.legitimacy } : null, company: job.company, title: job.title, place: job.place, pay: payWords(job), why: job.read?.top_reason ?? null, worry: against ?? job.read?.top_worry ?? null,
+    id: job.id, ready, unfinished: unfinished && !ready, n, url: job.url, study: study ? { checked: study.checked, legitimacy: study.legitimacy } : null, company: job.company, title: job.title, place: job.place, pay: payWords(job), permit: job.visa && permitSaid(job.read?.permit), why: job.read?.top_reason ?? null, worry: against ?? job.read?.top_worry ?? null,
     cv: kit?.cv ? `/api/applications/${n}/file?picture&at=${encodeURIComponent(kit.at)}` : null,
   };
 }

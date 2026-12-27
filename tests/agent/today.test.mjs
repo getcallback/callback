@@ -334,6 +334,20 @@ test('Today speaks of an old copy, or of none, on one day and then not for thirt
   assert.equal(said('2026-05-21', '2026-04-20T12:00:00'), 'The copy of your files is 31 days old.');
 });
 
+test('someone whose permit ends hears how many applications a week keep them on time, and only jobs that need a sponsor count', (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'today-permit-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'config'));
+  const jobs = Array.from({ length: 14 }, (_, i) => ({ ...job, id: `j${i}`, ids: [`j${i}`], company: `Company ${i}`, quality: {}, trust: { verdict: 'verified' }, known: [], visa: i < 9 ? { where: 'the US', country: 'US', can: true } : null }));
+  const sent = [application({ stage: 'applied', status: 'Applied', applied: '2026-12-22' }), application({ n: '2', stage: 'applied', status: 'Applied', applied: '2026-11-02' })];
+  const permit = (needs) => {
+    writeFileSync(path.join(root, 'config/profile.yml'), JSON.stringify({ location: { country: 'United States', authorized_in: ['United States'], needs_visa_in: needs, permit_ends: '2027-02-11' } }));
+    return todayNow({ applications: sent, jobs }, root, { now: Date.parse('2026-12-25T12:00:00Z') }).permit;
+  };
+  assert.match(permit(['United States']).pace, /^Aim for 5 .* You sent 1 in the last seven days\. That covers the 9 good jobs/);
+  assert.equal(permit([]).pace, null, 'nobody has to file for them');
+});
+
 test('when nothing can be saved Today still opens, because it is where I say so', { skip: process.platform === 'win32' || process.getuid() === 0 }, (t) => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'today-closed-'));
   const data = path.join(root, 'data');

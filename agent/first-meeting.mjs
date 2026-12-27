@@ -17,7 +17,7 @@ import { getCallbackRoot, getProfilePath, resolveTrackerPath, resolveTrackerPath
 import { NEW_TRACKER_CONTENT } from '../engine/tracker-parse.mjs';
 import { homeCurrency, moneyIn, moneyOf, readPay, sayMoney } from '../web/src/lib/money.mjs';
 import { hasLeft, setField, startWhen } from '../web/src/lib/you/notes.mjs';
-import { answersFor, contactFrom, isNew, longDate, notesFor, officeWords, placeName, readForm, RIGHTS, rightWords, rulesFor, TRACKS } from '../web/src/lib/you/start.mjs';
+import { answersFor, contactFrom, isDay, isNew, longDate, notesFor, officeWords, placeName, readForm, RIGHTS, rightWords, rulesFor, TRACKS } from '../web/src/lib/you/start.mjs';
 import { avoidCompany } from './companies.mjs';
 import { inHistory } from './contact.mjs';
 import { addEmployers } from './employers.mjs';
@@ -158,6 +158,8 @@ export function factsOf(m) {
   if (/\d/.test(contact.location) && intro?.city && country) contact.location = `${intro.city}, ${country}`;
   const countries = [...new Set([...(atHome && country ? [country] : []), ...all('countries')])];
   const permits = Object.fromEntries(countries.map((name) => { const a = answers[`permit:${name}`]; return [name, a ? a.picked[0] ?? null : plainlyFree(intro, name) ? 'free' : null]; }));
+  // The last day of their permit: what they gave beside that question, and until then what they or their CV said of it.
+  const dayTold = first(`permit:${country}`, (a) => a.permit_ends)?.permit_ends ?? (country === intro?.country ? intro.permit?.ends : null) ?? null;
   const inWords = (id) => { const words = answers[id]?.said ? withoutPay(answers[id]) : ''; return words ? [{ words, on: answers[id].on }] : []; };
   const pay = (own, key) => { const a = first(own, (x) => x[key]); return a ? payIn(a[key], country)?.words ?? a[key] : ''; };
   const told = (kind) => (intro?.questions ?? []).flatMap((q, i) => {
@@ -177,7 +179,7 @@ export function factsOf(m) {
   return {
     contact, country, years: details.years ?? intro?.years ?? null, doctorate: intro?.doctorate ?? null,
     tracks: work?.work ?? [], own: work?.own ?? null, remote: where?.remote === true, cities: where?.cities ?? [], permits, office: first('where', (a) => a.office_days)?.office_days ?? null,
-    permitEnds: /^(?:open|tied)$/.test(permits[country]) ? first(`permit:${country}`, (a) => a.permit_ends)?.permit_ends.on ?? null : null,
+    dayTold, permitEnds: /^(?:open|tied|need)$/.test(permits[country]) ? answers[`permit:${country}`]?.ends ?? dayTold?.on ?? null : null,
     goal, payWords, floor, current: details.current ? payIn(details.current, country)?.words ?? details.current : pay('', 'current'),
     rules: all('rules'), avoid: all('avoid'), left, notice: (when.start ? null : when.notice) ?? (left ? 0 : null), start: when.start || '',
     // Their own words about places hold more than a list of cities does ("Berlin only if it is great").
@@ -233,8 +235,10 @@ export function questionsOf(m) {
       suggested: ['remote', ...(intro.city ? [`city:${intro.city}`] : [])], needed: !home },
     ...Object.keys(facts.permits).map((country) => {
       const right = country === home ? homeRight(intro, home) : null;
+      const said = (quote) => `${flat(m.source).includes(flat(quote)) ? 'Your CV says' : 'You told me'} “${quote}”`;
       return { id: `permit:${country}`, name: 'Work permit', ask: `Do you need a work permit in ${placeName(country)}?`, box: '', options: RIGHTS.map(({ id, name }) => pick(id, name)), suggested: right ? [right] : [], needed: false,
-        why: `${right && intro.permit ? `${flat(m.source).includes(flat(intro.permit.quote)) ? 'Your CV says' : 'You told me'} “${intro.permit.quote}”, so I ticked what usually goes with that. ` : ''}Forms ask this, and only you know. A citizen or a permanent resident needs none.` };
+        why: `${right && intro.permit ? `${said(intro.permit.quote)}, so I ticked what usually goes with that. ` : ''}Forms ask this, and only you know. A citizen or a permanent resident needs none.`,
+        ...(country === home && { day: { value: answers[`permit:${home}`]?.ends ?? facts.dayTold?.on ?? '', hint: facts.dayTold ? `${said(facts.dayTold.quote)}. Change the day if I have it wrong.` : 'Leave it empty when it has none. I use it to tell you in time what has to happen before that day.' } }) };
     }),
     ...intro.questions.flatMap((q, i) => (CAN_WAIT.includes(q.kind) ? [] : [{ id: `own${i + 1}`, name: q.name || KINDS[q.kind], ask: q.ask, why: q.why, box: 'In your own words', options: q.options.map((o) => pick(o)), suggested: [], needed: false }])),
     { id: 'pay', name: 'Pay', ask: 'What pay should I ask for?', why: `For a year, before tax.${home === 'India' ? ' Fixed pay is the part without bonus or stock.' : ''} I write this when an application asks what you expect.`, box: example,
@@ -271,7 +275,7 @@ export const placeWords = ({ remote, cities, country, office }) => [[remote && (
 function rowWords(m, id, facts = factsOf(m)) {
   const answer = m.answers?.[id];
   const [, country] = id.split('permit:');
-  if (country) return `${rightWords({ where: placeName(country), ...RIGHTS.find((right) => right.id === facts.permits[country]) })}${facts.permitEnds && country === facts.country ? ` Its last day is ${longDate(facts.permitEnds)}.` : ''}`;
+  if (country) return `${rightWords({ where: placeName(country), ...RIGHTS.find((right) => right.id === facts.permits[country]) })}${facts.permitEnds && country === facts.country ? ` ${facts.permits[country] === 'need' ? 'The last day you gave me' : 'Its last day'} is ${longDate(facts.permitEnds)}.` : ''}`;
   if (answer?.skipped) return { work: workWords(facts) || 'From your CV', pay: 'Not decided yet', lowest: 'Not given', never: 'Nothing', start: 'Not decided yet' }[id] ?? 'Skipped';
   // Not understood yet, so their own words stand beside what they ticked.
   if (answer?.said && !answer.read) return [...questionsOf(m).find((q) => q.id === id).options.filter(({ value }) => answer.picked.includes(value)).map(({ name }) => name), answer.said].join(', ');
@@ -301,8 +305,10 @@ export async function saveAnswer({ id, skipped = false, from, ...given }, root =
     const question = questionsOf(m).find((q) => q.id === id);
     if (!question) throw new Error('That question is no longer open.');
     let { picked = [], said = '' } = given;
+    // An empty box is an answer only where a day stood in it.
+    const ends = question.day && !skipped ? (isDay(given.ends) ? given.ends : given.ends === '' && question.day.value ? '' : undefined) : undefined;
     const before = m.answers[id];
-    if (from !== undefined && (before?.at ?? null) !== from && JSON.stringify([before?.picked, before?.said]) !== JSON.stringify([picked, said])) {
+    if (from !== undefined && (before?.at ?? null) !== from && JSON.stringify([before?.picked, before?.said, before?.ends]) !== JSON.stringify([picked, said, ends])) {
       const now = rowWords(m, id);
       throw Object.assign(new Error(`You answered this somewhere else too: “${now}”. I kept that one. To have the answer you gave here instead, press the button again.`), { now });
     }
@@ -316,7 +322,7 @@ export async function saveAnswer({ id, skipped = false, from, ...given }, root =
     // Nothing ticked under work or place, and nothing said, is the same as going by the CV.
     const empty = !said && !picked.length;
     const byCv = ((skipped || empty) && (id === 'work' || id === 'where')) || (skipped && id === 'never') ? question.suggested : null;
-    const answer = { picked: byCv ?? picked, said, skipped: (skipped || empty) && !byCv, at: new Date().toISOString(), on: localToday(), read: said && !steps.length ? own : null };
+    const answer = { picked: byCv ?? picked, said, skipped: (skipped || empty) && !byCv, at: new Date().toISOString(), on: localToday(), read: said && !steps.length ? own : null, ...(ends !== undefined && { ends }) };
     const rest = { ...m.answers };
     delete rest[`${id}+`]; // it followed from the old answer
     return { answers: { ...rest, [id]: answer }, problems: { ...m.problems, [`answer:${id}`]: null } };

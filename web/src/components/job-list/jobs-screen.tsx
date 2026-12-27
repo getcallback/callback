@@ -297,7 +297,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed }:
       renderRow={(row) => {
         const named = row.view === "fake" || row.view === "closed" || row.view === "unread"; // its heading says what is to say
         return (
-          <PickRow opened={opened.has(row.id) && row.id !== picked?.id} tile={row.company} title={row.title} under={`${row.company}, ${row.place}`} score={named ? null : row.score} more={row.known.length ? youKnow(row.known) : null}
+          <PickRow opened={opened.has(row.id) && row.id !== picked?.id} tile={row.company} title={row.title} under={`${row.company}, ${row.place}`} score={named ? null : row.score} more={[row.sponsor, row.known.length && youKnow(row.known)].filter(Boolean).join(" ") || null}
             side={!named && flagOf(row, row.ids.some((id) => preparing.includes(id)) ? "Getting ready" : mixed && row.ready ? "Ready" : null)} />
         );
       }}

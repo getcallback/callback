@@ -63,7 +63,7 @@ export async function POST(req: Request) {
         break;
       case "answer": {
         const picked = Array.isArray(body.picked) ? body.picked.map((value) => text(value, 200)).filter(Boolean).slice(0, 20) : [];
-        const steps = await m.saveAnswer({ id: text(body.id, 80), picked, said: text(body.said), skipped: body.skipped === true, ...((typeof body.from === "string" || body.from === null) && { from: body.from }) }, root);
+        const steps = await m.saveAnswer({ id: text(body.id, 80), picked, said: text(body.said), skipped: body.skipped === true, ...(typeof body.ends === "string" && { ends: text(body.ends, 10) }), ...((typeof body.from === "string" || body.from === null) && { from: body.from }) }, root);
         // Words have to be understood before I know where to look. That step starts the search itself.
         if (steps.length) await m.startSteps(steps, root);
         else m.startLooking(m.loadMeeting(root), root);

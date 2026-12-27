@@ -81,7 +81,7 @@ function Working({ look }: { look: Look }) {
 function Job({ first, look }: { first: First; look: Look }) {
   const { read, good: looked } = look;
   const looking = useLooking();
-  const { id, ready, unfinished, n, company, title, place, pay, why, worry, url, study, cv, letter, doing, stopped, others } = first;
+  const { id, ready, unfinished, n, company, title, place, pay, permit, why, worry, url, study, cv, letter, doing, stopped, others } = first;
   const good = ready || unfinished;
   const done = Boolean(cv && letter);
   const halted = doing ? null : stopped;
@@ -110,7 +110,7 @@ function Job({ first, look }: { first: First; look: Look }) {
           <p className="text-quiet">{company}</p>
         </div>
       </div>
-      <Facts className="mt-6 sm:grid-cols-names" facts={[["Place", place || "Not stated"], ["Pay", pay]]} />
+      <Facts className="mt-6 sm:grid-cols-names" facts={[["Place", place || "Not stated"], ["Pay", pay], ...(permit ? [["Work permit", permit] as [string, string]] : [])]} />
       {halted && <Stopped stopped={halted} again={["prepare", id, `${company}: application`]}>{halted.limit ? "What I have so far is saved. You can close this page and leave the computer on." : kept("What I have so far", halted)}</Stopped>}
       <div className="mt-6 flex flex-wrap gap-2 max-md:gap-x-4">
         {good && <Link href={here} className={buttonVariants({ variant: doing || halted ? "secondary" : "primary" })}>{done ? "Check it and apply" : n ? "Open the application" : "Open the job"}</Link>}

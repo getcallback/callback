@@ -529,6 +529,8 @@ test('every kind of question can be answered and taken back, and changes the rea
     assert.deepEqual(await mine(), ['morning'], 'at once, so that the second day has new jobs; why they would move can wait');
     met(4);
     assert.ok((await mine()).includes('morning'));
+    const urgent = (stage) => openQuestions({ applications: stage ? [{ ...ready, stage }] : [], jobs: [] }, root).find((q) => q.id === 'morning').now;
+    assert.deepEqual([urgent(null), urgent('ready'), urgent('applied')], [false, false, true], 'the first one they send brings it at once, beside the question of that day');
 
     await show('morning');
     await answerQuestion('morning', { value: 'yes' }, root);
