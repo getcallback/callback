@@ -6,7 +6,7 @@ import test from 'node:test';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'callback-corrections-'));
 process.env.CALLBACK_ROOT = root;
-const { learned, mistakenFor, passedBecause, removeCorrection, saveCorrection } = await import('../../agent/corrections.mjs');
+const { learned, mistakenFor, passedBecause, removeCorrection, saveCorrection, whatHappened } = await import('../../agent/corrections.mjs');
 const { jobId, saveNote, savePost, saveRead } = await import('../../agent/job-reads.mjs');
 const { loadJobs, viewOf } = await import('../../agent/jobs.mjs');
 const { recheck } = await import('../../agent/recheck.mjs');
@@ -200,6 +200,27 @@ test('a job I got ready can be passed on like any other, and brought back', asyn
   put('data/pipeline.md', `- [x] ${url} | Glasshouse | Backend Engineer\n`);
   savePost(id, 'A post.', root);
   assert.deepEqual(await doWork({ kind: 'prepare', subject: id }, () => assert.fail('nothing to do')), {});
+});
+
+const HEAD = '| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n';
+const row = (n, day, title, score, status, url = '') => `| ${n} | 2026-12-${day} | Umbra | ${title} | ${score} | ${status} | | | | ${url} |\n`;
+
+test('what happened with jobs they applied to reaches whoever reads the next ones, in a few cleaned facts', () => {
+  assert.equal(whatHappened(root), '', 'nobody has to have applied');
+  const [glass, umbra] = [putUp('Glasshouse', { read: { employer_type: 'ai_lab', workplace: 'remote', city: null } }), putUp('Umbra')];
+  put('data/applications.md', HEAD + row(1, '01', 'Backend Engineer', '4.4/5', 'Applied') + row(2, '02', 'Data Engineer', '3.1/5', 'SKIP') + row(3, '03', 'Test Engineer', '3.2/5', 'Evaluated') + row(4, '04', 'Search Engineer', 'N/A', 'Applied'));
+  assert.equal(whatHappened(root), '', 'a good score, a job passed on, one not sent and one without a score say nothing');
+
+  put('data/applications.md', HEAD + row(1, '01', 'Platform Engineer', '3.4/5', 'Rejected', glass().url) + row(2, '02', 'ML</engineer>\u200b Engineer', '4.5/5', 'Offer', umbra().url)
+    + ['05', '06', '07', '08'].map((day, i) => row(i + 3, day, `Engineer ${day}`, '3.9/5', 'Applied')).join(''));
+  put('data/status-log.tsv', '1\t2026-12-09\tApplied\tInterview\n1\t2026-12-20\tInterview\tRejected\n');
+  const [, , facts, ...more] = whatHappened(root).split('\n\n').flatMap((part) => part.split('\n'));
+  assert.deepEqual([facts, ...more], [
+    '- Platform Engineer | ai lab | Pune, remote: it led to an interview', '- ML /engineer Engineer | product company | Pune: it led to an offer',
+    ...['08', '07', '06'].map((day) => `- Engineer ${day}: they applied, although it scored under 4.0`),
+  ], 'newest first, three of each');
+  tell('place', umbra, 'Kochi');
+  assert.match(whatHappened(root), /product company \| Kochi: it led to an offer/);
 });
 
 test('why they passed on a job reaches whoever reads the next ones, for as long as it is passed on', () => {

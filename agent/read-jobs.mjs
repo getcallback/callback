@@ -29,7 +29,7 @@ import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 import { ownersOf } from './boards.mjs';
 import { askClaude, claudeIsAway, inParallel } from './claude.mjs';
 import { boardReader, employerFinder } from './confirm.mjs';
-import { passedBecause } from './corrections.mjs';
+import { passedBecause, whatHappened } from './corrections.mjs';
 import { inventedNumber, inventedQuote } from './grounding.mjs';
 import { jobId, loadReads, savePost, saveRead } from './job-reads.mjs';
 import { readText } from './kits.mjs';
@@ -114,7 +114,7 @@ export function profileNotes(root = getCallbackRoot()) {
   const profile = readFileSync(path.join(root, 'modes', '_profile.md'), 'utf8');
   const sections = profile.split(/^(?=## )/m).filter((s) => PROFILE_SECTIONS.includes(s.match(/^## (.+)/)?.[1].trim()));
   // They never need it: whether a job pays too little is worked out here, from the post.
-  return hidePrivatePay([brief, sections.join('\n'), passedBecause(root), `## Work visas\n\n${workRights(readProfile().location)}`, `## Their CV\n\n${knownOf(root)}`].filter(Boolean).join('\n\n'), root);
+  return hidePrivatePay([brief, sections.join('\n'), passedBecause(root), whatHappened(root), `## Work visas\n\n${workRights(readProfile().location)}`, `## Their CV\n\n${knownOf(root)}`].filter(Boolean).join('\n\n'), root);
 }
 
 export function waitingJobs(pipeline) {
@@ -270,13 +270,13 @@ export function oneEach(jobs) {
 /** One title that Claude will not look at is no reason to read none of them. */
 const ifRefused = (instead) => (err) => { if (err.refused) return instead; throw err; };
 
-/** The openings worth reading, best first, chosen by title, employer, place and age. `avoid`: what they ruled out, so that none of it takes a place. When Claude refuses the list for one odd title, the first ones on it, because it would refuse it each time. */
-export async function choose(jobs, { work, place, avoid = '', ...them }, { ask = askClaude, limit = A_LOOK } = {}) {
+/** The openings worth reading, best first, chosen by title, employer, place and age. `avoid`: what they ruled out, so that none of it takes a place. `before`: what happened with jobs they applied to. When Claude refuses the list for one odd title, the first ones on it, because it would refuse it each time. */
+export async function choose(jobs, { work, place, avoid = '', before = '', ...them }, { ask = askClaude, limit = A_LOOK } = {}) {
   const { best } = await ask({
     task: 'first_pick', system: readFileSync(path.join(HERE, 'prompts', 'first-pick.md'), 'utf8'),
     schema: { type: 'object', additionalProperties: false, required: ['best'], properties: { best: { type: 'array', maxItems: limit, items: { type: 'integer' } } } },
     // The list can have thousands of lines, so it comes first and the question last.
-    prompt: `<openings>\n${jobs.map((job, i) => `${i + 1}. ${job.title} | ${job.company} | ${job.place || 'place not given'} | ${job.posted ? `${Math.max(0, Math.floor((Date.now() - Date.parse(job.posted)) / 864e5))} days ago` : 'no date'}`).join('\n')}\n</openings>\n\nThey want: ${work}\nWhere: ${place}\nExperience: ${isNew(them) ? 'a new graduate' : yearsWords(them)}${avoid ? `\n\n<they_said_no_to>\n${avoid}\n</they_said_no_to>` : ''}\n\nReturn up to ${limit} numbers, best first.`,
+    prompt: `<openings>\n${jobs.map((job, i) => `${i + 1}. ${job.title} | ${job.company} | ${job.place || 'place not given'} | ${job.posted ? `${Math.max(0, Math.floor((Date.now() - Date.parse(job.posted)) / 864e5))} days ago` : 'no date'}`).join('\n')}\n</openings>\n\nThey want: ${work}\nWhere: ${place}\nExperience: ${isNew(them) ? 'a new graduate' : yearsWords(them)}${avoid ? `\n\n<they_said_no_to>\n${avoid}\n</they_said_no_to>` : ''}${before ? `\n\n<what_happened_before>\n${before}\n</what_happened_before>` : ''}\n\nReturn up to ${limit} numbers, best first.`,
     check: ({ best: made }) => (made.some((n) => n < 1 || n > jobs.length) ? `use only the numbers 1 to ${jobs.length}.` : new Set(made).size < made.length ? 'a number is there twice.' : null),
   }).catch(ifRefused({ best: jobs.slice(0, limit).map((_, i) => i + 1) }));
   return best.map((n) => jobs[n - 1]);
@@ -290,7 +290,7 @@ export async function bestToRead({ tracked = [], waiting }, limit, options) {
   const { target_roles: roles, compensation } = readProfile();
   const newest = oneEach(waiting).sort((a, b) => String(b.posted ?? '').localeCompare(String(a.posted ?? ''))).slice(0, TITLES_IN_ALL);
   const avoid = [profileSections(['Dealbreakers (hard no)']).trim(), passedBecause()].filter(Boolean).join('\n\n');
-  return [...own, ...await choose(newest, { work: (roles?.primary ?? []).join(', '), place: compensation?.location_flexibility ?? wherePerson().country, avoid, ...experienceOf() }, { ...options, limit: limit - own.length })];
+  return [...own, ...await choose(newest, { work: (roles?.primary ?? []).join(', '), place: compensation?.location_flexibility ?? wherePerson().country, avoid, before: whatHappened(), ...experienceOf() }, { ...options, limit: limit - own.length })];
 }
 
 /** The titles that are not for them, by job. */

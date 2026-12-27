@@ -112,6 +112,11 @@ test('the first pick hears their hard rules, so no place goes to a job the next 
   await bestToRead({ waiting }, 1, { ask: async ({ prompt }) => { asked = prompt; return { best: [2] }; } });
   assert.match(asked, /<they_said_no_to>\n## Dealbreakers \(hard no\)\n\n- No gambling companies\n<\/they_said_no_to>/);
   assert.ok(!asked.includes('50 lakh'), 'and nothing else from their notes');
+  assert.ok(!asked.includes('what_happened_before'), 'someone who has not applied gets the question as it was');
+  mkdirSync(path.join(root, 'data'));
+  writeFileSync(path.join(root, 'data', 'applications.md'), '| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-12-01 | Mock Metals | Data Engineer | 3.2/5 | Interview | | | | |\n');
+  await bestToRead({ waiting }, 1, { ask: async ({ prompt }) => { asked = prompt; return { best: [2] }; } });
+  assert.match(asked, /<what_happened_before>\n## What happened with jobs before\n[\s\S]*\n- Data Engineer: it led to an interview\n<\/what_happened_before>\n\nReturn/);
 });
 
 test('sites that refuse software are never opened by it', async () => {
