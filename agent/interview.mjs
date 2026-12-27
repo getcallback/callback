@@ -269,9 +269,11 @@ export function viewSession(session, root) {
     working[name] = running(work);
     if (work && !working[name]) problems[name] = { limit: false, message: 'I stopped before I finished.' };
   }
+  // In a practice without stops I read each answer while they go on, and show nothing of it before the end.
+  const later = session.straight && !session.ended;
   // The tests and the interviewer's own solution stay here. `runs` is the language I can run their answer in.
-  const turns = session.turns?.map(({ checks: _, ...turn }, i) => ({ ...turn, runs: checksFor(session.turns, i).language }));
-  return { ...session, ...(turns && { turns, next: session.next && { question: session.next.question } }), working, problems, score: sessionScore(session), kept: keptAs(session, root) };
+  const turns = session.turns?.map(({ checks: _, ...turn }, i) => ({ ...turn, ...(later && { feedback: null, ran: null, cannot: null }), runs: checksFor(session.turns, i).language }));
+  return { ...session, ...(turns && { turns, next: session.next && { question: session.next.question } }), working, problems, score: sessionScore({ ...session, turns }), kept: keptAs(session, root) };
 }
 
 /**
@@ -318,9 +320,12 @@ export function startPractice({ round: picked, after = null, n = null, story = n
   return save({ id: newId(), kind: 'practice', at: new Date().toISOString(), round, ...who, language, story, ...(held && { after }), job: jobOf(target), turns: [], next: null, wants_next: true, ended: null, debrief: null, working: {}, problems: {} }, root);
 }
 
+/** `straight`: no stop after an answer, and all feedback at the end. A practice they have begun to answer stays as it is. */
+export const choosePace = (id, straight, root) => change(id, (s) => (s.turns.some((t) => t.answer !== null) ? {} : { straight }), root);
+
 /** `seconds` they spoke for, and `spent` on the question in all. `code` is { language, text }. */
 export function saveAnswer(id, { text: said, seconds = null, spent = null, code = null }, root) {
-  return change(id, (s) => ({ turns: s.turns.map((t, i) => (i === s.turns.length - 1 ? { ...t, answer: said, seconds, spent, code } : t)), next: null, ...(code && { language: code.language }) }), root);
+  return change(id, (s) => ({ turns: s.turns.map((t, i) => (i === s.turns.length - 1 ? { ...t, answer: said, seconds, spent, code } : t)), next: null, ...(s.straight && { wants_next: true }), ...(code && { language: code.language }) }), root);
 }
 
 /** Run what they have so far on the examples on the screen. Nothing is saved. Null when I cannot run that language here. */
@@ -335,7 +340,7 @@ export async function runExamples(id, { language, text }, root) {
 /** Show the next question, or note that they are waiting for it. */
 export const nextQuestion = (id, root) => change(id, (s) => (s.next ? { turns: [...s.turns, freshTurn(s.next)], next: null } : { wants_next: true }), root);
 export const answerAgain = (id, root) => change(id, (s) => ({ turns: [...s.turns, freshTurn(s.turns.at(-1), true)] }), root);
-export const finish = (id, root) => change(id, (s) => ({ ended: new Date().toISOString(), turns: s.turns.filter((t) => t.feedback), next: null, wants_next: false }), root);
+export const finish = (id, root) => change(id, (s) => ({ ended: new Date().toISOString(), turns: s.turns.filter((t) => (s.straight ? t.answer !== null : t.feedback)), next: null, wants_next: false }), root);
 
 export function startReal({ n = null, company = '', round = null, date, told }, root) {
   const target = n ? loadTarget(n, root) : null;

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
 import { awayIn, BUSY, ClaudeLimitError } from '../../agent/claude.mjs';
 import {
-  addStory, change, answerAgain, answerScore, editStory, finish, loadSession, loadStories, loadTarget, nextQuestion, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
+  addStory, change, answerAgain, answerScore, choosePace, editStory, finish, loadSession, loadStories, loadTarget, nextQuestion, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
 } from '../../agent/interview.mjs';
 import { cannotRun, checkCodeFeedback, checksFor, checkTested, proveTests, UNTESTED } from '../../agent/interview-code.mjs';
 import { loadKit, saveKit } from '../../agent/kits.mjs';
@@ -107,6 +109,89 @@ test('a round goes question, answer, feedback, next, and every step is on disk',
   session = await finish(id, root);
   assert.deepEqual(session.turns.map((turn) => turn.question), ['What did you build?', 'How did you know it worked?']);
   assert.equal(viewSession(session, root).score, 3.5);
+});
+
+const plain = { ...feedback, stronger: null };
+const summary = { move_on: 'no', headline: 'h', ready: [], not_ready: [], improved: [], work_on: [], stories: [], new_story: null };
+
+test('a practice without stops goes on while I read, shows nothing before the end, and reads what is left then', async (t) => {
+  const root = rootWith(t);
+  const { id } = startPractice({ round: 'projects' }, root);
+  await choosePace(id, true, root);
+  await thinkOfQuestion(id, root, asks('What did you build?'));
+  await saveAnswer(id, { text: 'it was fine, one' }, root);
+  assert.equal(loadSession(id, root).wants_next, true, 'the next question needs no press');
+  let read = 0;
+  await judgeAnswer(id, root, async () => {
+    read += 1;
+    // The next question comes, and they answer it, before I have read the first answer.
+    if (read === 1) {
+      await thinkOfQuestion(id, root, async ({ prompt }) => { assert.match(prompt, /it was fine, one/); return { question: 'How was that measured?', follow_up: true, tests: 't' }; });
+      await saveAnswer(id, { text: 'it was fine, two' }, root);
+    }
+    return { ...plain, verdict: `v${read}` };
+  });
+  assert.deepEqual(loadSession(id, root).turns.map((turn) => [turn.question, turn.answer, turn.feedback.verdict]), [['What did you build?', 'it was fine, one', 'v1'], ['How was that measured?', 'it was fine, two', 'v2']]);
+  const shown = viewSession(loadSession(id, root), root);
+  assert.deepEqual([shown.turns.map((turn) => turn.feedback), shown.score], [[null, null], null]);
+  assert.equal((await choosePace(id, false, root)).straight, true, 'too late to change it');
+
+  await thinkOfQuestion(id, root, asks('What broke first?'));
+  await saveAnswer(id, { text: 'it was fine, three' }, root);
+  await thinkOfQuestion(id, root, asks('Why this company?'));
+  await finish(id, root); // in the middle: the open question goes, and what they answered stays
+  const steps = [];
+  await writeDebrief(id, root, async ({ schema, prompt }) => {
+    const last = Boolean(schema.properties.headline);
+    steps.push(last ? 'summary' : prompt.match(/The question: (.+)/)[1]);
+    if (last) assert.match(prompt, /QUESTION 1\.[\s\S]+FEEDBACK[\s\S]+QUESTION 2\.[\s\S]+FEEDBACK[\s\S]+QUESTION 3\. What broke first\?[\s\S]+FEEDBACK/);
+    return last ? summary : { ...plain, verdict: 'v3' };
+  });
+  assert.deepEqual(steps, ['What broke first?', 'summary']);
+  const over = viewSession(loadSession(id, root), root);
+  assert.deepEqual([over.turns.map((turn) => turn.feedback.verdict), over.debrief.headline], [['v1', 'v2', 'v3'], 'h']);
+});
+
+test('at the end of a practice without stops, one answer I cannot read does not hold up the rest, and Claude being away does', async (t) => {
+  const root = rootWith(t);
+  const { id } = startPractice({ round: 'projects' }, root);
+  await choosePace(id, true, root);
+  for (const question of ['What did you build?', 'What broke first?']) {
+    await thinkOfQuestion(id, root, asks(question));
+    await saveAnswer(id, { text: 'it was fine' }, root);
+  }
+  await finish(id, root);
+  const reads = (first) => async ({ schema, prompt }) => {
+    if (schema.properties.headline) return summary;
+    if (/The question: What did you build/.test(prompt)) throw first;
+    return plain;
+  };
+  await writeDebrief(id, root, reads(awayIn(BUSY)));
+  const held = loadSession(id, root);
+  assert.deepEqual([held.debrief, held.problems.debrief.limit, held.turns.map((turn) => turn.feedback)], [null, true, [null, null]]);
+  await writeDebrief(id, root, reads(new Error('No.')));
+  const over = loadSession(id, root);
+  assert.deepEqual([over.debrief.headline, over.problems.debrief, over.turns.map((turn) => Boolean(turn.feedback))], ['h', null, [false, true]]);
+  assert.equal(over.turns[0].answer, 'it was fine');
+});
+
+test('the summary waits for a process that is still reading an answer, and does not read it twice', async (t) => {
+  const root = rootWith(t);
+  const { id } = startPractice({ round: 'projects' }, root);
+  await choosePace(id, true, root);
+  await thinkOfQuestion(id, root, asks('What did you build?'));
+  await saveAnswer(id, { text: 'it was fine' }, root);
+  await finish(id, root);
+  const reader = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)', 'interview-ai'], { stdio: 'ignore' });
+  t.after(() => reader.kill());
+  await change(id, () => ({ working: { feedback: { pid: reader.pid } } }), root);
+  let asked = 0;
+  const done = writeDebrief(id, root, async () => { asked += 1; return summary; });
+  await wait(700);
+  assert.equal(asked, 0);
+  await change(id, ({ turns, working }) => ({ turns: [{ ...turns[0], feedback: { ...plain, score: 3 } }], working: { ...working, feedback: null } }), root);
+  await done;
+  assert.deepEqual([asked, loadSession(id, root).debrief.headline], [1, 'h']);
 });
 
 test('a suggested answer says only what they gave, and the rest is left for them', async (t) => {

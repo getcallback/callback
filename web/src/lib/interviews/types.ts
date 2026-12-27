@@ -65,8 +65,8 @@ type Saved<Kind extends string> = {
   kept: string | null;
   working: Partial<Record<Step, boolean>>; problems: Partial<Record<Step, Problem | null>>;
 };
-/** `last_time`: what the debrief said the time before. An earlier version saved a score there. */
-export type Practice = Saved<"practice"> & { round: RoundId; turns: Turn[]; next: { question: string } | null; wants_next: boolean; ended: string | null; debrief: PracticeDebrief | null; language?: string | null; last_time?: Verdict | number | null };
+/** `last_time`: what the debrief said the time before. An earlier version saved a score there. `straight`: no stop after an answer, and all feedback at the end. */
+export type Practice = Saved<"practice"> & { round: RoundId; turns: Turn[]; next: { question: string } | null; wants_next: boolean; ended: string | null; debrief: PracticeDebrief | null; language?: string | null; last_time?: Verdict | number | null; straight?: boolean };
 export type Real = Saved<"real"> & { round: RoundId | null; date: string; told: string; debrief: RealDebrief | null };
 export type Planned = Saved<"plan"> & { round: RoundId; date: string; hours: number; notes: string; plan: Plan | null };
 export type Session = Practice | Real | Planned;

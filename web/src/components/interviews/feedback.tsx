@@ -55,8 +55,8 @@ export function WhereFrom({ real: { question, company, source, url, built } }: {
 }
 
 const TRIES = ["First try", "Second try", "Third try"];
-/** One question of a round, under its number: what was asked, once, then each try at it. How it went is how the last try went. */
-export function Question({ number, tries }: { number: number; tries: Turn[] }) {
+/** One question of a round, under its number: what was asked, once, then each try at it. How it went is how the last try went. `over`: no feedback is still to come. */
+export function Question({ number, tries, over = false }: { number: number; tries: Turn[]; over?: boolean }) {
   const [{ question, shown, real }] = tries;
   const { feedback } = tries.at(-1)!;
   return (
@@ -68,7 +68,7 @@ export function Question({ number, tries }: { number: number; tries: Turn[] }) {
           <div key={i} className={i ? "space-y-6 border-t border-line pt-6" : "space-y-6"}>
             {tries.length > 1 && <h3 className="text-lg font-semibold">{TRIES[i] ?? `Try ${i + 1}`}</h3>}
             <Said turn={turn} />
-            {turn.feedback && <><Verdict turn={turn} feedback={turn.feedback} /><FeedbackBody turn={turn} /></>}
+            {turn.feedback ? <><Verdict turn={turn} feedback={turn.feedback} /><FeedbackBody turn={turn} /></> : over && <p className="text-sm text-quiet">I could not finish reading this answer, so it has no feedback.</p>}
           </div>
         ))}
       </FoldRow>

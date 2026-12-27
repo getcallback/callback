@@ -39,7 +39,7 @@ export function RoundPane({ round, past, problem, onStart, onPick }: {
         <h3 className="text-lg font-semibold">How it goes</h3>
         {round.code
           ? <p className="mt-3">I write {round.id === "test" ? `${round.questions} problems for you, one at a time` : "a problem for you"}. You write code and say what you are thinking. {round.tested && write && RUNS_AS[write] ? "I run it on tests and explain what fails." : "I read it line by line and follow it on an example. I do not run it."} {STOP}</p>
-          : <p className="mt-3">I write about {round.questions} questions for you, one at a time. After each answer I tell you how to make it better. Answer out loud if you can. {STOP}</p>}
+          : <p className="mt-3">I write about {round.questions} questions for you, one at a time. I tell you how to make each answer better, after it or at the end: you choose when it starts. Answer out loud if you can. {STOP}</p>}
       </section>
       <Points title="What they listen for" items={round.listens} />
       {mine.length > 0 && (

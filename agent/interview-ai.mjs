@@ -4,14 +4,15 @@
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { loadApplications } from './applications.mjs';
-import { askClaude } from './claude.mjs';
+import { askClaude, claudeIsAway } from './claude.mjs';
 import { asksLess, bannedPhrase, flat, guessedPronoun, inventedNumber, inventedPay, inventedQuote, leakedPay, nameIn, problems, saysNothing, sentences, withoutGaps } from './grounding.mjs';
-import { answerScore, change, freshTurn, listSessions, loadSession, loadStories, loadTarget, mark, practicePlan, ROUNDS, TO_CONFIRM, withoutUnconfirmed } from './interview.mjs';
+import { answerScore, change, freshTurn, listSessions, loadSession, loadStories, loadTarget, mark, practicePlan, ROUNDS, TO_CONFIRM, viewSession, withoutUnconfirmed } from './interview.mjs';
 import { cannotRun, checkCodeFeedback, checkProblem, checksFor, checkTested, CODE_FEEDBACK, CODE_QUESTION, graded, problemRules, proveTests, runTests, TESTED_FEEDBACK, TESTED_QUESTION, testResults, UNTESTED, withCode } from './interview-code.mjs';
 import { loadLibrary, reported, turnedDown } from './library.mjs';
 import { inHand } from './offer.mjs';
@@ -391,43 +392,73 @@ export function thinkOfQuestion(id, root, ask = askClaude, run = runCases, libra
   }, root);
 }
 
-/** Judge the last answer. */
+/** Judge the last answer. In a practice without stops the next question is already open, so judge each one that waits. */
 export function judgeAnswer(id, root, ask = askClaude, run = runCases) {
   return step(id, 'feedback', async (session) => {
-    const index = session.turns.length - 1;
-    const turn = session.turns[index];
-    const before = session.turns.slice(0, index);
-    const offered = offerWords(session, root);
-    const others = session.round === 'pay' ? othersOf(session, root) : [];
-    const sources = [proven(root), offered, otherWords(others), turn.question, turn.answer, ...before.map((t) => t.answer), TALKS_PAY.test(session.round) ? profileSections(['Your Negotiation Scripts'], root) : ''].join(' ');
-    const { sent, job } = paperOf(session, root);
-    const known = { given: given([turn.answer, ...before.map((t) => t.answer), offered, otherWords(others), ...sent], root), question: `${turn.question} ${TALKS_PAY.test(session.round) ? ANYONE_MAY_SAY : ''}`, job };
-    const round = roundFor(session.round, session);
-    const at = (made) => change(id, (s) => ({ turns: s.turns.map((t, i) => (i === index ? { ...t, ...made } : t)) }), root);
-    const checks = checksFor(session.turns, index);
-    // Code they left as it was is not run against a new rule: they answered that one in words.
-    const changed = Boolean(turn.code) && turn.code.text !== before.at(-1)?.code?.text;
-    const runnable = changed && turn.code.language === checks.language;
-    let ran = runnable ? await runTests(turn.code.text, checks, run).catch((err) => { console.error(err); return null; }) : turn.code && !changed && (turn.again || !turn.checks) ? before.at(-1).ran ?? null : null;
-    const cannot = ran && cannotRun(ran, checks.language);
-    if (cannot) ran = null;
-    if (changed) await at({ ran, cannot }); // what came out is on their screen while the reading goes on
-    const found = [];
-    const data = round.code ? await makeCode(ask, {
-      task: 'interview', schema: ran ? TESTED_FEEDBACK : CODE_FEEDBACK, system: prompt('code-feedback').replace('{{is_it_right}}', () => prompt(ran ? 'code-ran' : 'code-traced')),
-      prompt: `The round: ${round.name}. ${round.who}${turn.spent ? ` They spent ${Math.ceil(turn.spent / 60)} minutes on this, in a round of ${round.minutes}.` : ''}\n\n${before.length ? `<earlier_in_this_round>\n${transcript(before)}\n</earlier_in_this_round>\n\n` : ''}<question>\n${posed(turn)}\n</question>\n\nTheir answer${turn.again ? ', a second try after your feedback' : ''}:\n\n<answer>\n${withCode(turn, before.at(-1))}\n</answer>${ran ? `\n\n<test_results>\n${testResults(ran)}\n</test_results>` : cannot ? `\n\nI tried to run it and could not: ${cannot}. That alone does not make it wrong.` : ''}`,
-      check: (made) => (ran ? checkTested(made, { code: turn.code.text, changed, ran, checks, found }, run) : checkCodeFeedback(made, { code: turn.code?.text ?? '' })),
-    }) : await ask({
-      task: 'interview', schema: FEEDBACK, system: coach('feedback', session, root),
-      prompt: `The round: ${round.name}. It listens for: ${round.listens.join('; ')}.\n\n${before.length ? `<earlier_in_this_round>\n${transcript(before)}\n</earlier_in_this_round>\n\n` : ''}The question: ${turn.question}\n\nTheir answer (${howSaid(turn)}${turn.again ? ', their second try at this question' : ''})\n<answer>\n${turn.answer}\n</answer>`,
-      exact: COPIED, check: (made, attempt) => problems(checkFeedback(made, { answer: turn.answer, forbidden: forbiddenPhrases(root) }), givesAway(says(made.stronger), offered, root), asksUnder(says(made.stronger), offered, session, root), attempt === 0 && made.stronger && notBacked(made.stronger, known), attempt === 0 && session.offer && guessedPronoun(`${made.verdict} ${made.fix}`, `${offered} ${turn.answer}`), attempt === 0 && wrongAboutOthers([made.verdict, made.fix, made.wrong, made.unbacked, made.quote_why].join(' '), says(made.stronger), others)),
-    });
-    return (s) => ({ turns: s.turns.map((t, i) => (i === index ? { ...t, ...(found.length && { ran: [...found, ...ran] }), feedback: round.code ? graded(data) : { ...data, stronger: data.stronger && onlyKnownNumbers(spoken(data.stronger, known), sources), score: answerScore(data.scores, data.wrong) } } : t)) });
+    if (!session.straight) return judge(session, session.turns.length - 1, root, ask, run);
+    const unread = await judgeWaiting(id, root, ask, run);
+    if (unread) throw unread;
+    return () => ({});
   }, root);
 }
 
-export function writeDebrief(id, root, ask = askClaude) {
+/** Every answer without feedback, oldest first, also one that comes while I read. One I cannot read does not hold up the rest: resolves to why the first of those stopped, or null. */
+async function judgeWaiting(id, root, ask, run) {
+  const unread = new Map();
+  for (;;) {
+    const session = loadSession(id, root);
+    const index = session.turns.findIndex((turn, i) => turn.answer !== null && !turn.feedback && !unread.has(i));
+    if (index < 0) return unread.values().next().value ?? null;
+    try {
+      await change(id, await judge(session, index, root, ask, run), root);
+    } catch (err) {
+      if (claudeIsAway(err)) throw err;
+      unread.set(index, err);
+    }
+  }
+}
+
+/** Judge one answer. Resolves to what that changes in the session. */
+async function judge(session, index, root, ask, run) {
+  const turn = session.turns[index];
+  const before = session.turns.slice(0, index);
+  const offered = offerWords(session, root);
+  const others = session.round === 'pay' ? othersOf(session, root) : [];
+  const sources = [proven(root), offered, otherWords(others), turn.question, turn.answer, ...before.map((t) => t.answer), TALKS_PAY.test(session.round) ? profileSections(['Your Negotiation Scripts'], root) : ''].join(' ');
+  const { sent, job } = paperOf(session, root);
+  const known = { given: given([turn.answer, ...before.map((t) => t.answer), offered, otherWords(others), ...sent], root), question: `${turn.question} ${TALKS_PAY.test(session.round) ? ANYONE_MAY_SAY : ''}`, job };
+  const round = roundFor(session.round, session);
+  const at = (made) => change(session.id, (s) => ({ turns: s.turns.map((t, i) => (i === index ? { ...t, ...made } : t)) }), root);
+  const checks = checksFor(session.turns, index);
+  // Code they left as it was is not run against a new rule: they answered that one in words.
+  const changed = Boolean(turn.code) && turn.code.text !== before.at(-1)?.code?.text;
+  const runnable = changed && turn.code.language === checks.language;
+  let ran = runnable ? await runTests(turn.code.text, checks, run).catch((err) => { console.error(err); return null; }) : turn.code && !changed && (turn.again || !turn.checks) ? before.at(-1).ran ?? null : null;
+  const cannot = ran && cannotRun(ran, checks.language);
+  if (cannot) ran = null;
+  if (changed) await at({ ran, cannot }); // what came out is on their screen while the reading goes on
+  const found = [];
+  const data = round.code ? await makeCode(ask, {
+    task: 'interview', schema: ran ? TESTED_FEEDBACK : CODE_FEEDBACK, system: prompt('code-feedback').replace('{{is_it_right}}', () => prompt(ran ? 'code-ran' : 'code-traced')),
+    prompt: `The round: ${round.name}. ${round.who}${turn.spent ? ` They spent ${Math.ceil(turn.spent / 60)} minutes on this, in a round of ${round.minutes}.` : ''}\n\n${before.length ? `<earlier_in_this_round>\n${transcript(before)}\n</earlier_in_this_round>\n\n` : ''}<question>\n${posed(turn)}\n</question>\n\nTheir answer${turn.again ? ', a second try after your feedback' : ''}:\n\n<answer>\n${withCode(turn, before.at(-1))}\n</answer>${ran ? `\n\n<test_results>\n${testResults(ran)}\n</test_results>` : cannot ? `\n\nI tried to run it and could not: ${cannot}. That alone does not make it wrong.` : ''}`,
+    check: (made) => (ran ? checkTested(made, { code: turn.code.text, changed, ran, checks, found }, run) : checkCodeFeedback(made, { code: turn.code?.text ?? '' })),
+  }) : await ask({
+    task: 'interview', schema: FEEDBACK, system: coach('feedback', session, root),
+    prompt: `The round: ${round.name}. It listens for: ${round.listens.join('; ')}.\n\n${before.length ? `<earlier_in_this_round>\n${transcript(before)}\n</earlier_in_this_round>\n\n` : ''}The question: ${turn.question}\n\nTheir answer (${howSaid(turn)}${turn.again ? ', their second try at this question' : ''})\n<answer>\n${turn.answer}\n</answer>`,
+    exact: COPIED, check: (made, attempt) => problems(checkFeedback(made, { answer: turn.answer, forbidden: forbiddenPhrases(root) }), givesAway(says(made.stronger), offered, root), asksUnder(says(made.stronger), offered, session, root), attempt === 0 && made.stronger && notBacked(made.stronger, known), attempt === 0 && session.offer && guessedPronoun(`${made.verdict} ${made.fix}`, `${offered} ${turn.answer}`), attempt === 0 && wrongAboutOthers([made.verdict, made.fix, made.wrong, made.unbacked, made.quote_why].join(' '), says(made.stronger), others)),
+  });
+  return (s) => ({ turns: s.turns.map((t, i) => (i === index ? { ...t, ...(found.length && { ran: [...found, ...ran] }), feedback: round.code ? graded(data) : { ...data, stronger: data.stronger && onlyKnownNumbers(spoken(data.stronger, known), sources), score: answerScore(data.scores, data.wrong) } } : t)) });
+}
+
+export function writeDebrief(id, root, ask = askClaude, run = runCases) {
   return step(id, 'debrief', async (session) => {
+    if (session.straight) {
+      // Another process can still be reading the last answers. Two that read the same one would cost twice.
+      while (viewSession(loadSession(id, root), root).working.feedback) await wait(500);
+      const unread = await judgeWaiting(id, root, ask, run);
+      session = loadSession(id, root);
+      if (unread && !session.turns.some((t) => t.feedback)) throw unread;
+    }
     const turns = session.turns.filter((t) => t.feedback);
     const { weak, last_time } = earlier(session, root);
     const answers = numbered(turns, (t, asked, before) => `QUESTION ${asked}\nTHEM: ${withCode(t, before)}\nFEEDBACK: ${t.feedback.score} out of 5.${t.feedback.breaks ? ` The code breaks: ${t.feedback.breaks}` : ''} ${t.feedback.verdict} Fix: ${t.feedback.fix}${t.feedback.wrong ? ` Wrong: ${t.feedback.wrong}` : ''}${t.feedback.unbacked ? ` Not in their history: ${t.feedback.unbacked}` : ''}`);

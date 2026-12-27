@@ -138,6 +138,19 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("when feedback comes is chosen with the keyboard before the first answer, and kept", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL(`/interviews/${practice}`, url).href);
+    const choice = page.getByRole("group", { name: "When do you want feedback?" });
+    await choice.getByRole("radio", { name: "Feedback after each answer", checked: true }).focus();
+    await page.keyboard.press("ArrowDown");
+    const straight = choice.getByRole("radio", { name: "Straight through, feedback at the end", checked: true });
+    await straight.waitFor();
+    await page.reload();
+    await straight.waitFor();
+    await page.close();
+  });
+
   await t.test("a second press sends nothing, also while the page the first one brought is on its way", async () => {
     const file = path.join(root, "data", "applications", "005.json");
     const message = { at: new Date().toISOString(), channel: "LinkedIn", purpose: "follow_up", to: null, subject: null, body: "Hello, how is it going?", logged: 0 };
