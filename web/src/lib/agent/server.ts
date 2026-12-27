@@ -109,7 +109,7 @@ export async function readMessages() {
   const [applications, { newsDue }, { loadKit }] = await Promise.all([readApplications(), agent<TodayModule>("today"), kits()]);
   const today = new Date().toLocaleDateString("en-CA");
   const due = new Set(newsDue(applications));
-  return applications.filter((a) => due.has(a) || (a.stage !== "closed" && a.sent.some(({ date }) => date === today))).map((application) => ({ application, kit: loadKit(application.n, callbackRoot()) })).map(({ application, kit }) => ({ application, replies: kit?.replies, message: due.has(application) && application.drafted ? kit?.messages?.find((message) => message.at === application.draft) ?? null : null }));
+  return applications.filter((a) => due.has(a) || (a.stage !== "closed" && a.sent.some(({ date }) => date === today))).map((application) => ({ application, kit: loadKit(application.n, callbackRoot()) })).map(({ application, kit }) => ({ application, kit, message: due.has(application) && application.drafted ? kit?.messages?.find((message) => message.at === application.draft) ?? null : null }));
 }
 
 export async function readToday() {

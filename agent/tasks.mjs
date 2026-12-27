@@ -105,7 +105,7 @@ async function study(id, step, { again = false } = {}) {
 async function tracked(n) {
   const row = (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
   if (!row) throw final('This application is no longer in your list.');
-  return { job_id: row.job_id, url: row.url, company: row.company, title: row.title, ...loadKit(n), applied: ['ready', 'looked'].includes(row.stage) ? null : row.applied, offered: row.stage === 'offer', clash: row.clash, answer_by: row.answer_by, in_hand: row.in_hand, asks: payToAsk(loadKit(n), row.row) };
+  return { job_id: row.job_id, url: row.url, company: row.company, title: row.title, ...loadKit(n), applied: ['ready', 'looked'].includes(row.stage) ? null : row.applied, gone: row.sent.length, offered: row.stage === 'offer', clash: row.clash, answer_by: row.answer_by, in_hand: row.in_hand, asks: payToAsk(loadKit(n), row.row) };
 }
 
 /** `mine`: the change is my own idea, not theirs. */

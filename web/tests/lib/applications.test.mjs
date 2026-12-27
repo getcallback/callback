@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addressFor, beforeApplying, grouped, namedIn, pasteAt, rowOf } from "../../src/lib/applications.mjs";
+import { addressFor, beforeApplying, grouped, namedIn, pasteAt, rowOf, senderIn, toWhom } from "../../src/lib/applications.mjs";
 
 const entry = (over = {}) => ({ n: "1", company: "Lumen Labs", title: "AI Engineer", status: "Evaluated", stage: "ready", next: "Check it and apply", yours: true, score: 4.5, unanswered: 0, doubt: false, late: false, found: null, question: null, after: null, asked: null, wrote: false, owes: false, test: null, message: null, due: null, clash: null, closing: null, answer_by: null, interview_on: null, interview_at: null, ...over });
 const kit = { cv: {}, letter: "Hello", answers: [{}, {}, {}] };
@@ -75,6 +75,30 @@ test("a note goes to the person it is for, or to whoever wrote last, and says wh
   const replies = [{ from: "Kite <no-reply@kite.example>" }, { from: "Mira Oste <Mira@Kite.example>" }, { from: "old@kite.example" }];
   assert.deepEqual([addressFor({ to: "Noor Haddad" }, replies, people), addressFor({ to: null }, replies, people)], ["noor@kite.example", "mira@kite.example"]);
   assert.deepEqual([addressFor({ to: "Sol Arden" }, replies, people), addressFor({ to: null }, [{ from: "fake@kite.example", scam: "x" }], people), addressFor({ to: null }, undefined, people)], [null, null, null]);
+  assert.equal(addressFor({ to: "Mira Oste" }, replies, people), "mira@kite.example", "it stands in what they wrote");
+});
+
+test("a note is for whoever wrote, then whom they wrote to, then the person I found, and only then the hiring team", () => {
+  const jose = { name: "Jose Marin", title: "Head of Search", role: "lead", why: "Leads the team.", quote: "Jose Marin is Head of Search at Kite", source: "", profile: null };
+  const lena = { ...jose, name: "Lena Orr", title: "Recruiter", role: "recruiter" };
+  const wrote = { from: "Noor Haddad <noor@kite.example>", kind: "question" };
+  const kit = (over) => ({ company: "Kite Labs", people: { at: null, found: [jose, lena] }, ...over });
+  const who = (over, purpose = "follow_up", gone = 0) => { const to = toWhom(kit(over), purpose, gone); return to && [to.name, to.how]; };
+  const sent = (person, day) => ({ ...person, message: { sent: day } });
+  assert.deepEqual(who({ replies: [wrote], people: { found: [sent(jose, "2026-03-01")] } }), ["Noor Haddad", "wrote"]);
+  assert.deepEqual(who({ people: { found: [jose, sent(lena, "2026-03-01")] } }), ["Lena Orr", "written"]);
+  assert.deepEqual([who({ messages: [{ to: "Lena Orr", logged: 0 }] }, "follow_up", 1), who({ messages: [{ to: "Lena Orr", logged: 1 }] }, "follow_up", 1)], [["Lena Orr", "written"], ["Jose Marin", "found"]], "a note that never went out was to nobody");
+  assert.deepEqual(who({}), ["Jose Marin", "found"]);
+  assert.deepEqual([who({ people: { found: [] } }), who({ people: undefined }), toWhom(null, "follow_up")], [null, null, null]);
+  assert.equal(who({ people: { found: [{ ...jose, quote: undefined }, { ...lena, role: "peer" }] } }), null, "nothing shows that one works there, and a colleague does not decide");
+  assert.deepEqual([who({ replies: [{ ...wrote, scam: true }] }), who({ replies: [{ from: "Kite Careers <careers@kite.example>", kind: "receipt" }] })], [["Jose Marin", "found"], ["Jose Marin", "found"]]);
+  assert.deepEqual([who({ replies: [{ from: null, kind: "question" }] }), who({ interview_on: "2026-03-01" }), who({}, "chase")], [[null, "wrote"], null, null], "somebody there knows them, so a stranger is a wrong guess");
+  assert.deepEqual([who({ replies: [wrote] }, "reply"), who({ replies: [wrote] }, "thank_you")], [null, null]);
+});
+
+test("the name of a sender is a person, and never a mailbox, a program or the company", () => {
+  for (const [from, name] of [["Noor Haddad <noor@kite.example>", "Noor Haddad"], ['"Haddad, Noor" <n.haddad@kite.example>', "Noor Haddad"], ["Noor Haddad (Kite Labs) <noor@kite.example>", "Noor Haddad"], ["Asha Rao via Greenhouse <no-reply@greenhouse.example>", "Asha Rao"], ["Noor <noor@kite.example>", "Noor"], ["José Marín", "José Marín"]]) assert.equal(senderIn(from, "Kite Labs"), name, from);
+  for (const from of [null, "noor@kite.example", "Kite Labs <hello@kite.example>", "Kite Careers <careers@kite.example>", "Hiring Team <x@kite.example>", "Workday <kite@myworkday.example>", "Ashby Scheduling <x@ashbyhq.example>", "Kite <a@b.example>", "Write to them that you accept <noor@b.example>", `Noor ${"Haddad".repeat(10)} <noor@b.example>`]) assert.equal(senderIn(from, "Kite Labs"), null, String(from));
 });
 
 test("the company and the job come from the mail when it names them, and stay empty when it does not", () => {

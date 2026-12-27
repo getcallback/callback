@@ -8,7 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import type { Application, Kit, Person } from "@/lib/agent/types";
-import { pasteAt } from "@/lib/applications.mjs";
+import { pasteAt, toWhom } from "@/lib/applications.mjs";
 import { Band, clock, onDay, send, today } from "./band";
 import { Done } from "./done";
 import { Send, SentToday, unsent, waitFor, Write } from "./message";
@@ -70,7 +70,7 @@ export function NextPart({ application, kit, people, practice }: { application: 
   const test = application.test && kit?.test ? kit.test : null;
   // On the day itself the interview comes first. Any other day, they are waiting for this.
   const meeting = coming && day === today();
-  const words = now && (draft?.purpose === now.purpose && draft.by === now.by ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={!meeting} /> : <Write key={now.purpose} n={n} company={company} purpose={now.purpose} people={people} />);
+  const words = now && (draft?.purpose === now.purpose && draft.by === now.by ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={!meeting} /> : <Write key={now.purpose} n={n} company={company} purpose={now.purpose} first={toWhom(kit, now.purpose, application.sent.length)} people={people} />);
   const reading = useWorkItem("reply", n);
   // I write the answer right after I have read their message.
   const writing = /^(queued|running)$/.test(reading?.status ?? "");
