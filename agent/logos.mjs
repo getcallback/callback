@@ -14,6 +14,7 @@ import { loadEmployers } from './employers.mjs';
 import { loadPost, loadReads } from './job-reads.mjs';
 import { loadJobs } from './jobs.mjs';
 import { readJson, writeWhole } from './kits.mjs';
+import { isOnline } from './online.mjs';
 import { loadResearch } from './research.mjs';
 import { closedToRobots, refusesSoftware } from './refused.mjs';
 import { HIRING_SYSTEMS } from './trust.mjs';
@@ -153,7 +154,7 @@ const readIndex = (root) => readJson(indexFile(root)) ?? {};
 export const loadLogos = (root = getCallbackRoot()) => Object.fromEntries(Object.entries(readIndex(root)).flatMap(([key, { file }]) => (file ? [[key, file]] : [])));
 
 /** Look for the logos still missing, for the jobs and companies on show. */
-export async function findLogos(root = getCallbackRoot(), { find = findLogo, now = Date.now() } = {}) {
+export async function findLogos(root = getCallbackRoot(), { find = findLogo, reach = isOnline, now = Date.now() } = {}) {
   const jobs = loadJobs(root);
   const companies = new Map();
   const add = (name, about) => {
@@ -178,9 +179,9 @@ export async function findLogos(root = getCallbackRoot(), { find = findLogo, now
       const logo = await find({ ...company, own: sites.get(key), text: `${company.id ? loadPost(company.id, root) ?? '' : ''} ${JSON.stringify(loadResearch(company.name, root) ?? '')}` }).catch(() => null);
       const file = logo ? `${key}.${logo.kind}` : null;
       if (logo) writeWhole(path.join(root, 'data', 'logos', file), logo.picture);
-      index[key] = { file, at: new Date(now).toISOString() };
+      if (logo || await reach()) index[key] = { file, at: new Date(now).toISOString() }; // without internet no site has one
     }
   }));
   writeWhole(indexFile(root), `${JSON.stringify(index, null, 1)}\n`);
-  return { looked: wanted.length, found: wanted.filter(([key]) => index[key].file).length, have: Object.values(index).filter((entry) => entry.file).length };
+  return { looked: wanted.length, found: wanted.filter(([key]) => index[key]?.file).length, have: Object.values(index).filter((entry) => entry.file).length };
 }

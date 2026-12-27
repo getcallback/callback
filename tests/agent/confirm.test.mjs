@@ -4,11 +4,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { addJob } from '../../agent/add.mjs';
+import { loadOwners } from '../../agent/boards.mjs';
 import { employerFinder } from '../../agent/confirm.mjs';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
 import { jobId, loadReads, saveNote, savePost, saveRead, tidyReads } from '../../agent/job-reads.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
+import { findOwners } from '../../agent/owners.mjs';
 import { jobReader } from '../../agent/read-jobs.mjs';
+import { recheck } from '../../agent/recheck.mjs';
 import { correctJob } from '../../agent/trust.mjs';
 
 const BOARD = 'https://jobs.ashbyhq.com/acme';
@@ -25,6 +28,7 @@ function folder(t) {
   for (const file of ['modes/_brief.md', 'modes/_profile.md', 'cv.md']) writeFileSync(path.join(root, file), '');
   return root;
 }
+const reach = async () => true; // this computer is online
 const board = (jobs) => async (address) => (address === BOARD ? jobs : null);
 const finder = (root, jobs, open) => employerFinder(root, { open, listBoard: board(jobs), candidates: () => [BOARD] });
 const job = { id: jobId(LISTING), url: LISTING, company: 'Acme', title: 'AI Engineer', place: 'Pune', posted: '2026-12-01' };
@@ -34,7 +38,7 @@ test("a job board's listing becomes the employer's own post, and either link sti
   const opened = [];
   const open = async (url) => { opened.push(url); return { text: POST, posted: new Date().toLocaleDateString('en-CA') }; };
   let asked = 0;
-  const readJob = jobReader(root, { open, ask: async () => { asked += 1; return structuredClone(reading); }, find: finder(root, [{ title: 'AI Engineer', url: `${BOARD}/other`, location: 'Berlin' }, { title: 'AI Engineer', url: OWN, location: 'Pune' }], open) });
+  const readJob = jobReader(root, { open, ask: async () => { asked += 1; return structuredClone(reading); }, find: finder(root, [{ title: 'AI Engineer', url: `${BOARD}/other`, location: 'Berlin' }, { title: 'AI Engineer', url: OWN, location: 'Pune' }], open), reach });
   const read = await readJob(job);
   assert.equal(read.url, OWN, 'the opening in the same city');
   assert.equal(read.trust.verdict, 'verified');
@@ -57,10 +61,10 @@ test("a post that is the employer's own already is never swapped for itself", as
   const known = { ...job, state: 'read', said: 'They told me it pays well', read: reading, score: 4.4, trust: { verdict: 'check', reasons: [] } };
   saveRead(known, root);
   const same = async () => ({ url: LISTING, text: POST });
-  const stops = jobReader(root, { open: async () => ({ text: POST }), ask: async () => { throw new ClaudeLimitError('resets 5pm'); }, find: same, askSite: async () => null });
+  const stops = jobReader(root, { open: async () => ({ text: POST }), ask: async () => { throw new ClaudeLimitError('resets 5pm'); }, find: same, askSite: async () => null, reach });
   await assert.rejects(stops(job), ClaudeLimitError);
   assert.equal(loadReads(root).get(job.id).state, 'read', 'a run that stops here must not lose the job');
-  const read = await jobReader(root, { open: async () => ({ text: POST }), ask: async () => structuredClone(reading), find: same, askSite: async () => null })(job);
+  const read = await jobReader(root, { open: async () => ({ text: POST }), ask: async () => structuredClone(reading), find: same, askSite: async () => null, reach })(job);
   assert.deepEqual([read.id, read.state, read.said], [job.id, 'read', known.said]);
 });
 
@@ -68,7 +72,7 @@ test('what they say while a post is being read stays, also when the employer\'s 
   const root = folder(t);
   const entry = { ...job, at: '2026-12-02T09:00:00.000Z', state: 'read', read: reading, score: 4.4, trust: { verdict: 'check', reasons: [] } };
   saveRead(entry, root);
-  const reader = (find, say) => jobReader(root, { open: async () => ({ text: POST }), ask: async () => { correctJob([job.id], say, root); return structuredClone(reading); }, find, askSite: async () => null });
+  const reader = (find, say) => jobReader(root, { open: async () => ({ text: POST }), ask: async () => { correctJob([job.id], say, root); return structuredClone(reading); }, find, askSite: async () => null, reach });
   const there = async () => ({ url: OWN, text: POST });
   const same = await reader(async () => ({ why: 'Not there' }), 'closed')(job);
   assert.deepEqual([same.said, same.trust.verdict, loadReads(root).get(job.id).said], ['closed', 'closed', 'closed']);
@@ -112,7 +116,7 @@ test('a title that comes again and again counts as posted again, but not under t
   const root = folder(t);
   const urls = [1, 2, 3].map((n) => `https://jobs.lever.co/acme/${n}`);
   writeFileSync(path.join(root, 'data', 'scan-history.tsv'), urls.map((url, i) => [url, `2026-12-0${i + 1}`, 'lever', 'AI Engineer', 'Acme', 'added', 'Pune'].join('\t')).join('\n'));
-  const times = async () => (await jobReader(root, { open: async () => ({ closed: 'It is gone' }), find: async () => ({ why: 'Not there' }) })({ ...job, id: jobId(urls[0]), url: urls[0] })).reposts;
+  const times = async () => (await jobReader(root, { open: async () => ({ closed: 'It is gone' }), find: async () => ({ why: 'Not there' }), reach })({ ...job, id: jobId(urls[0]), url: urls[0] })).reposts;
   assert.equal(await times(), 3);
   writeFileSync(path.join(root, 'portals.yml'), 'tracked_companies:\n  - name: Acme\n    aggregator: true\n');
   assert.equal(await times(), 1);
@@ -130,10 +134,27 @@ test('what I cannot find or cannot be sure of stays Check first, with the reason
   const asked = [];
   await employerFinder(root, { open: async () => assert.fail('nothing was found'), listBoard: async (address) => { asked.push(new URL(address).hostname); return null; } })(job);
   assert.ok(asked.includes('job-boards.greenhouse.io') && asked.length > 5 && !asked.some((host) => /smartrecruiters|bamboohr|pinpointhq/.test(host)), 'a hiring system that keeps software out is not tried');
-  const read = await jobReader(root, { open: async () => ({ refused: true }), ask: async () => assert.fail('nothing to read'), find: async () => ({ why: 'Not there' }) })({ ...job, url: 'https://www.linkedin.com/jobs/view/1' });
+  const read = await jobReader(root, { open: async () => ({ refused: true }), ask: async () => assert.fail('nothing to read'), find: async () => ({ why: 'Not there' }), reach })({ ...job, url: 'https://www.linkedin.com/jobs/view/1' });
   assert.equal(read.state, 'unread');
   assert.match(read.trust.reasons[0], /^LinkedIn does not let me read it, so I cannot check it is still open\. Open it yourself/);
   assert.equal(read.trust.reasons[1], 'Not there');
+});
+
+test('without internet, "I could not find it" and "I have looked" are not kept, so the next look asks again', async (t) => {
+  const root = folder(t);
+  const read = async (line) => {
+    const { not_found: why, looked } = await jobReader(root, { open: async () => ({ text: POST }), ask: async () => structuredClone(reading), find: async () => ({ why: 'Not there' }), askSite: async () => ({ linked: false }), reach: async () => line })(job);
+    return [why, Boolean(looked), Object.keys(loadOwners(root)).length];
+  };
+  assert.deepEqual([await read(false), await read(true)], [[undefined, false, 0], ['Not there', true, 0]]);
+
+  const doubt = [{ url: 'https://boards.greenhouse.io/kbl/jobs/1', company: 'Kitebird Labs' }];
+  const kept = async (linked, line) => { await findOwners(doubt, { root, askSite: async () => ({ linked }), reach: async () => line }); return Object.values(loadOwners(root)).map((owner) => owner.linked); };
+  assert.deepEqual([await kept(false, false), await kept(false, true)], [[], [false]]);
+
+  saveRead({ ...job, at: '2026-12-02T09:00:00.000Z', state: 'read', read: reading, score: 4.4, trust: { verdict: 'check', reasons: [] } }, root);
+  const tried = async (line) => { await recheck({ root, hours: -1, open: async () => ({}), reach: async () => line }); return Boolean(loadReads(root).get(job.id).tried); };
+  assert.deepEqual([await tried(false), await tried(true)], [false, true]);
 });
 
 test('a job the person brings is read once, found at the employer, and refused with a plain reason', async (t) => {

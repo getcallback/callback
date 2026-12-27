@@ -409,7 +409,6 @@ export async function makeDemo(root, { pdfs = true } = {}) {
   const passed = jobs.find((job) => job.company === 'Stillwater Energy');
   put('data/pipeline.md', `# Pipeline — Pending URLs\n\n## Pending\n\n${jobs.map((job) => `- [${job === passed ? 'x' : ' '}] ${job.url} | ${job.company} | ${job.title} | ${job.place} | posted: ${job.posted}`).join('\n')}\n\n## Processed\n`);
 
-  const runs = jobs.map((job) => ({ at: job.at, task: 'read_job', model: 'claude-sonnet-5-6', ok: true }));
   const rows = [];
   for (const [i, [company, status, ago]] of APPLICATIONS.entries()) {
     const job = jobs.find((entry) => entry.company === company);
@@ -418,7 +417,6 @@ export async function makeDemo(root, { pdfs = true } = {}) {
     const report = `${number}-${slugOf(company)}-${date}.md`;
     const kit = { job_id: job.id, url: job.url, company, title: job.title, evaluation, research, ...(status === 'Interview' ? { interview_on: daysAgo(-4) } : {}), ...SINCE[company]?.(), ...(TO_WRITE[company] && { people: TO_WRITE[company]() }) };
     put(`data/research/${companyFile(company)}`, { company, at: job.at, ...research });
-    for (const task of ['research', 'evaluate', ...(PREPARED.has(company) ? ['write', 'write', 'review'] : [])]) runs.push({ at: `${date}T09:30:00`, task, model: task === 'research' ? 'claude-sonnet-5-6' : 'claude-opus-5-6', ok: true });
     if (PREPARED.has(company)) {
       Object.assign(kit, { letter: letterFor(job), answers: whereFound(answersOf(job), { own: status === 'Evaluated' && job.theirs, url: job.url }).map((a) => (!a.needs_you ? a : /notice/.test(a.question) ? { ...a, answer: '30 days', ...(status === 'Evaluated' ? { from_last: true } : { from_you: true }) } : status === 'Evaluated' ? a : { ...a, answer: 'A friend sent me the post', from_you: true })), real_questions: false });
       if (pdfs) {
@@ -432,7 +430,6 @@ export async function makeDemo(root, { pdfs = true } = {}) {
     if (status === 'Interview') put(`data/interviews/plan-${number}.json`, planFor(job, number));
     rows.push(`| ${i + 1} | ${date} | ${company} | ${job.title} | ${job.score.toFixed(1)}/5 | ${status} | ${kit.cv ? '✅' : '❌'} | [${number}](../reports/${report}) | ${status === 'Interview' ? `Interview booked for ${daysAgo(-4)}` : job.read.top_reason} | [post](${job.url}) |`);
   }
-  put('data/agent-runs.jsonl', `${runs.map((run) => JSON.stringify(run)).join('\n')}\n`);
   put('data/applications.md', `# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|------|---------|------|-------|--------|-----|--------|-------|-----|\n${rows.join('\n')}\n`);
   const { addTest } = await import('./test-task.mjs');
   const test = String(APPLICATIONS.findIndex(([company]) => company === 'Paperlantern') + 1);

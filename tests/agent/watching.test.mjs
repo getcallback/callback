@@ -59,7 +59,10 @@ test('a dead page is found once a week and put right only when asked', async (t)
   };
   const ownerOf = async (url) => (url.endsWith('heronfoods') ? 'Heron Foods' : 'Plover');
   const now = new Date('2026-12-24T07:00Z');
-  const { broken } = await checkBoards({ root, now, verify, ownerOf });
+  const reach = async () => true;
+  await checkBoards({ root, now, verify: async () => ({ results: [] }), ownerOf: async () => null, reach: async () => false });
+  assert.equal(loadBoardCheck(root), null, 'without internet it does not count as the look of this week');
+  const { broken } = await checkBoards({ root, now, verify, ownerOf, reach });
   assert.deepEqual(broken.map(({ name, kind, owner }) => [name, kind, owner]), [['Moved', 'moved', undefined], ['Gone', 'gone', undefined], ['Quiet Board', 'unreadable', undefined], ['Otter Labs', 'other', 'Heron Foods']]);
   assert.equal(portals(), PORTALS);
 
@@ -72,9 +75,9 @@ test('a dead page is found once a week and put right only when asked', async (t)
   assert.match(text, /heronfoods\n {4}enabled: true/);
   assert.deepEqual(loadBoardCheck(root).broken, []);
 
-  await checkBoards({ root, now: new Date('2026-12-26T07:00Z'), verify, ownerOf });
+  await checkBoards({ root, now: new Date('2026-12-26T07:00Z'), verify, ownerOf, reach });
   assert.equal(checks, 1);
-  const later = await checkBoards({ root, now: new Date('2027-01-01T07:00Z'), verify, ownerOf });
+  const later = await checkBoards({ root, now: new Date('2027-01-01T07:00Z'), verify, ownerOf, reach });
   assert.ok(!later.broken.some(({ name }) => name === 'Otter Labs'), 'left as it was, so not brought up again');
 });
 

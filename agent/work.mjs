@@ -201,7 +201,7 @@ const ends = (pid, signal) => {
   try { process.kill(-pid, signal); } catch { try { process.kill(pid, signal); } catch { /* it ended meanwhile */ } }
 };
 
-/** `name`: worker or morning. One worker does everything, so to stop one thing it ends, and what else it was on begins again from what is saved, as after a crash. */
+/** `name`: worker, waiting or morning. One worker does everything, so to stop one thing it ends, and what else it was on begins again from what is saved, as after a crash. */
 async function endProgram(name, root) {
   const pid = Number(readText(path.join(workDir(root), `${name}.pid`)));
   for (let tries = 0; pid && alive(pid); tries += 1) {
@@ -215,8 +215,10 @@ const goOn = (root, start) => { if (listWork(root).some((item) => LIVE.test(item
 /** What else the worker was on when it had to end for this. That is no fault of the work, so it does not count as cut off. */
 const putBack = (root) => { for (const item of listWork(root)) if (item.status === 'running') save({ ...item, status: 'queued', step: null }, root); };
 
+/** End the worker, and first the one that waits for Claude: it can become the worker at any moment. */
+const endWorker = async (root) => await endProgram('waiting', root) && endProgram('worker', root);
 /** End the worker for a moment, as an update must. What it was on is queued again. */
-export const pauseWork = async (root) => { if (await endProgram('worker', root)) putBack(root); };
+export const pauseWork = async (root) => { if (await endWorker(root)) putBack(root); };
 
 /** Stop what is running. */
 export async function stopWork(id, root, { start = startWorker } = {}) {
@@ -236,7 +238,7 @@ export async function restWork(root, { start = startWorker } = {}) {
   if (!await endProgram('morning', root)) return false; // the one the computer starts. It opens posts by itself, outside the queue
   const looking = () => listWork(root).filter((item) => LIVE.test(item.status) && !AFTER_SIGNING.test(item.kind));
   if (!looking().length) return true;
-  if (!await endProgram('worker', root)) return false;
+  if (!await endWorker(root)) return false;
   mkdirSync(restingDir(root), { recursive: true });
   // The time keeps it apart from work with this name that I put away before.
   for (const { id } of looking()) renameSyncWithRetry(fileOf(id, root), path.join(restingDir(root), `${id}-${Date.now()}.json`));

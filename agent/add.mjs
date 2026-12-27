@@ -54,6 +54,6 @@ export async function addJob({ url = '', text = '' }, { root = getCallbackRoot()
     link = saved.reference;
   }
   const job = { id: jobId(link), url: link, company: read.employer_named ? read.company : '', title: read.title, place: read.city ?? '', posted, opened, added: true };
-  const kept = await jobReader(root, { open, ask, find })(job, { pasted: post, reading, step });
+  const kept = await jobReader(root, { open, ask, find, reach })(job, { pasted: post, reading, step });
   return { job: kept.id };
 }

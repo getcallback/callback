@@ -129,7 +129,7 @@ test('a sign-in that Claude refuses is known as refused until a call goes throug
 test('when every call fails, a look stops after a few in a row, says so, and blames none of the posts', windows, async (t) => {
   const { root, asked } = folder(t, 0, 'Segmentation fault');
   const ask = (request) => askClaude({ ...request, log: false, sleep: async () => {}, spawnFn: (_claude, args, options) => spawn(path.join(root, 'bin', 'claude'), args, options) });
-  const readJob = jobReader(root, { ask, open: async () => ({ text: 'Kitebird Labs wants an AI engineer.' }), find: async () => ({ why: 'I could not find it' }), askSite: async () => ({ linked: false }) });
+  const readJob = jobReader(root, { ask, open: async () => ({ text: 'Kitebird Labs wants an AI engineer.' }), find: async () => ({ why: 'I could not find it' }), askSite: async () => ({ linked: false }), reach: async () => true });
   const jobs = Array.from({ length: 60 }, (_, i) => ({ id: jobId(`https://jobs.example.com/${i}`), url: `https://jobs.example.com/${i}`, company: 'Kitebird Labs', title: 'AI Engineer', place: '' }));
   await assert.rejects(inParallel(jobs, 6, readJob), { message: KEEPS_FAILING });
   assert.ok(asked() <= 3 * 11, `three tries each for the few it began, not ${asked()}`);

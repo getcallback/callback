@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { MANIFEST_NAME, backupPaths, isExcluded } from '../engine/backup.mjs';
+import { MANIFEST_NAME, assertContactsNotSynced, backupPaths, isExcluded } from '../engine/backup.mjs';
 import { MAC, WIN } from '../engine/lib/computer.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
 import { walkTree } from '../engine/lib/walk-tree.mjs';
@@ -108,6 +108,9 @@ It has other people's contact details in it, so do not put it in a shared folder
 /** Copy everything, only adding and updating. With `fresh`, files that are no longer here are then taken out of the copy as well. */
 export async function saveCopy({ fresh = false } = {}, { base = backupFolder(), root = getCallbackRoot() } = {}) {
   const folder = nextFolder({ base, root });
+  try { assertContactsNotSynced(folder, true); } catch (cause) {
+    throw new Error(`I saved nothing, because ${shortPath(folder)} is copied to the internet, and a copy has other people's contact details in it. Set CALLBACK_BACKUP_DIR to a folder that stays on this computer, such as ${backupFolder({})}, start Callback again, then save the copy.`, { cause });
+  }
   const ran = await promisify(execFile)(process.execPath, [SCRIPT, '--dest', folder, '--include-contacts', '--json'], { env: { ...process.env, CALLBACK_ROOT: root }, maxBuffer: 32e6 }).catch((err) => err);
   // Kept even when a file failed, so trying again carries on in the same folder.
   const last = lastBackup(folder);

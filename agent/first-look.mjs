@@ -189,7 +189,6 @@ function carry(root) {
   if (!existsSync(from)) return;
   const empty = !waitingJobs(readText(path.join(root, 'data', 'pipeline.md'))).length;
   for (const name of readdirSync(from)) {
-    if (name === 'agent-runs.jsonl') continue; // how long each call took, already counted there
     cpSync(path.join(from, name), path.join(root, 'data', name), { recursive: true, force: name === 'pipeline.md' && empty });
   }
 }

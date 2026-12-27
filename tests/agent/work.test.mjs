@@ -451,6 +451,18 @@ test('an update ends the worker, and what it was on begins again after it', { sk
   assert.deepEqual(again, ['cv']);
 });
 
+test('an update also ends a worker that waits for Claude, which could begin again in the middle of it', { skip: process.platform === 'win32' }, async (t) => {
+  const root = scratch(t);
+  addWork({ kind: 'cv', subject: 'a' }, root);
+  await runQueue(async () => { throw new ClaudeLimitError('resets 5pm'); }, root, { idleMs: 1 });
+  const waits = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000); // agent/work.mjs'], { detached: true, stdio: 'ignore' });
+  const ended = new Promise((done) => waits.once('exit', (_code, signal) => done(signal)));
+  writeFileSync(path.join(root, 'data', 'work', 'waiting.pid'), String(waits.pid));
+  await pauseWork(root);
+  assert.equal(await ended, 'SIGTERM');
+  assert.equal(listWork(root)[0].status, 'waiting', 'and the work goes on when the app is back');
+});
+
 test('the reason for a failure is a sentence, never a raw error', () => {
   assert.equal(reasonFor(new Error('There is no CV to read yet.')), 'There is no CV to read yet.');
   assert.match(reasonFor(Object.assign(new Error('Command failed: node engine/scan.mjs'), { code: 1, cmd: 'node engine/scan.mjs' })), /^It stopped before the end/);

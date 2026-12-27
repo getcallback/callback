@@ -9,7 +9,6 @@
  *   node agent/morning.mjs uninstall
  */
 import { execFile } from 'node:child_process';
-import { lookup } from 'node:dns/promises';
 import { existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -35,7 +34,7 @@ import { yearsOfExperience } from './person.mjs';
 import { prepareBest } from './prepare-best.mjs';
 import { openQuestions, printAgain } from './questions.mjs';
 import { askNewest } from './newest.mjs';
-import { NO_LINE } from './online.mjs';
+import { isOnline, NO_LINE } from './online.mjs';
 import { KEEPS_FAILING, leftToRead } from './read-jobs.mjs';
 import { askEmployers, findEmployers, recheck } from './recheck.mjs';
 import { WORTH_APPLYING } from './score.mjs';
@@ -209,9 +208,9 @@ export async function throughQueue(work, root, { start = startWorker, everyMs = 
 }
 
 /** A computer that has just woken up is often not online yet. */
-export async function online({ find = lookup, everyMs = 20_000, forMs = 10 * 60_000 } = {}) {
+export async function online({ reach = isOnline, everyMs = 20_000, forMs = 10 * 60_000 } = {}) {
   for (let waited = 0; ; waited += everyMs) {
-    if (await find('claude.ai').then(() => true, () => false)) return;
+    if (await reach()) return;
     if (waited >= forMs) throw awayIn(NO_LINE);
     await new Promise((resolve) => setTimeout(resolve, everyMs));
   }
@@ -236,12 +235,14 @@ export function wentQuiet(warnings, portals) {
 const FINDING = 'Finding and reading jobs';
 const LEARNING = 'Learning'; // it comes last and the next morning does it too, so a search never waits for it
 /** Everything in the morning that needs the outside world. One part failing must not stop the others. `asked`: how to find jobs when this runs in the queue itself, which must not wait for the queue. */
-async function lookOutside(root, part, { asked, step } = {}) {
-  const script = (file, ...args) => run(process.execPath, [path.join(CODE_ROOT, file), ...args], { cwd: CODE_ROOT, maxBuffer: 32e6, timeout: 60 * 60_000 });
+export async function lookOutside(root, part, { asked, step, reach } = {}) {
+  let line = false;
   const found = await part(FINDING, async () => {
-    await online(asked && { forMs: 0 }); // someone is waiting for the answer
+    await online({ reach, ...(asked && { forMs: 0 }) }); // someone is waiting for the answer
+    line = true;
     return asked ? asked() : throughQueue({ kind: 'find', subject: 'all', label: 'Finding new jobs' }, root);
   });
+  if (!line) return { looked: false, closed: 0, quiet: [] }; // the other parts would keep "I found nothing" for weeks
   await part('Asking for the newest version', () => askNewest(root));
   await part('Finding logos', () => findLogos(root));
   const again = await part('Checking they are still open', () => recheck({ root, step }));

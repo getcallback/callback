@@ -3,7 +3,7 @@
  * The last line for a job wins. A line marked `note` only adds to the one before it. The posts themselves are kept in data/job-posts/.
  */
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { guardPosting, unmarked } from '../engine/posting-guard.mjs';
@@ -79,12 +79,14 @@ const postFile = (id, root) => path.join(dataDir(root), 'job-posts', `${id}.txt`
 /** A post without the parts no person would see on it, and without a tag that would end it early in a question to Claude. */
 export const cleanPost = (text) => unmarked('post', guardPosting(text, 'text').clean);
 
-/** Kept clean, so that is what every later reader gets. */
+/** Kept clean, so that is what every later reader gets. The same text again leaves the file alone, so its time says when the post changed. */
 export function savePost(id, text, root) {
   const clean = cleanPost(text);
-  writeWhole(postFile(id, root), clean);
+  if (loadPost(id, root) !== clean) writeWhole(postFile(id, root), clean);
   return clean;
 }
+/** When the text of a post last changed, or 0 when I have none. */
+export const postChangedAt = (id, root) => statSync(postFile(id, root), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 
 export function loadPost(id, root) {
   try {
