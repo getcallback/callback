@@ -116,11 +116,11 @@
 import { readFileSync, existsSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { extractTrackerReportNumbers, looksLikeScoreCell, resolveColumns, parseTrackerRow, normalizeTextKey, trackerRowCells, trackerRowSeparator, trackerRowIdentity } from './tracker-parse.mjs';
+import { extractTrackerReportNumbers, resolveColumns, parseTrackerRow, normalizeTextKey, trackerRowCells, trackerRowSeparator, trackerRowIdentity } from './tracker-parse.mjs';
 import { roleFuzzyMatch } from './role-matcher.mjs';
 import { localToday } from './lib/local-today.mjs';
 import {
-  resolveTrackerPath, writeFileAtomic, loadCanonicalStates, readStatus, resolveCanonicalState, stripStatusDecoration, statusTextAfterDate, statusDateInCell,
+  resolveTrackerPath, writeFileAtomic, loadCanonicalStates, readStatus, unclearRow, resolveCanonicalState, stripStatusDecoration, statusTextAfterDate, statusDateInCell,
   prependNote, hasNoteEntry, normalizeCompany, cell, CLI_EXIT, makeCliFailWith, makeCliFailUsage, acquireTrackerLockForCli,
   appendLedgerRows, companiesMatchIgnoringCorporateForm,
 } from './tracker-utils.mjs';
@@ -657,13 +657,8 @@ if (flags.role && !flags.force && !roleMatchesTarget) {
   );
 }
 const oldStatus = target.status;
-// A pipe in the company or the role moves every cell after it one place: the
-// score stands under Status, and a new status would be written over it.
-if (looksLikeScoreCell(oldStatus) && !/^[-—]$/.test(oldStatus)) {
-  failWith(EXIT_USAGE, 'score-in-status',
-    `Nothing was changed. In row #${target.num} the score ${oldStatus} stands under Status, so a cell is out of its place. `
-      + `Look for a "|" in the company or the role in ${APPS_FILE}, and write "/" there`);
-}
+const unclear = unclearRow(target, states, APPS_FILE);
+if (unclear) failWith(EXIT_USAGE, 'row-unclear', `Nothing was changed. ${unclear}`);
 // A status outside states.yml (a hand-typed legacy value) is compared as
 // written rather than refused, so the caller still gets "status changed" and
 // not a usage error for a row it was right to show.

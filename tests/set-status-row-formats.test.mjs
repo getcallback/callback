@@ -126,14 +126,33 @@ test('a pipe with a backslash before it stays in the company, and the score keep
   assert.equal(readFileSync(f.tracker, 'utf8'), before.replace('Evaluated', 'Applied'));
 });
 
-test('a pipe in the company moves the score under Status, and then nothing is written', t => {
-  const before = HEADER + ROW.replace('Example Co', 'Example | Labs');
-  const f = fixture(t, before);
-  const result = run(f, ['--row', '42', 'Applied']);
-  assert.equal(result.status, 1, describeSpawn(result));
-  assert.equal(result.json.code, 'score-in-status');
-  unchanged(f, before);
-});
+for (const [name, from, to] of [
+  ['one in the company', 'Example Co', 'Example | Labs'],
+  ['one in the title of a job without a score', 'Engineer | 4.2/5', 'Engineer | Remote | —'],
+  ['two in the title', 'Engineer', 'Engineer | Python | Remote'],
+]) {
+  test(`a pipe that moves the status to another cell stops the change: ${name}`, t => {
+    const before = HEADER + ROW.replace(from, to);
+    const f = fixture(t, before);
+    const result = run(f, ['--row', '42', 'Applied']);
+    assert.equal(result.status, 1, describeSpawn(result));
+    assert.equal(result.json.code, 'row-unclear');
+    assert.match(result.json.error, /^Nothing was changed\. Row #42 has "[^"]+" under Status, where a status should be\. .*a "\|" in the company or the title/);
+    unchanged(f, before);
+  });
+}
+
+for (const typed of ['N/A', 'DUP', 'waiting', '']) {
+  test(`a status that is not known is changed in a row that is whole: "${typed}"`, t => {
+    for (const score of ['4.2/5', '4.2', 'good', '—']) {
+      const before = HEADER + ROW.replace('Evaluated', typed).replace('4.2/5', score);
+      const f = fixture(t, before);
+      const result = run(f, ['--row', '42', 'Applied']);
+      assert.equal(result.status, 0, describeSpawn(result));
+      assert.equal(readFileSync(f.tracker, 'utf8'), HEADER + ROW.replace('Evaluated', 'Applied').replace('4.2/5', score));
+    }
+  });
+}
 
 test('a pipe in notes that stand before the status changes no other cell', t => {
   const header = '| # | Notes | Company | Role | Score | Status |\n';

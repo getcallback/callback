@@ -18,7 +18,7 @@ import { acquireDirLock } from './lib/dir-lock.mjs';
 // The rename retry lives in a dependency-free module.
 import { renameSyncWithRetry } from './lib/rename-retry.mjs';
 export { renameSyncWithRetry } from './lib/rename-retry.mjs';
-import { normalizeTextKey, firstLinkTarget, unwrapReportUrlToken, stripStatusDecoration } from './tracker-parse.mjs';
+import { looksLikeScoreCell, normalizeTextKey, firstLinkTarget, unwrapReportUrlToken, stripStatusDecoration } from './tracker-parse.mjs';
 
 
 /**
@@ -1107,6 +1107,26 @@ export { stripStatusDecoration, statusTextAfterDate, statusDateInCell } from './
 
 /** The state that a Status cell names, in the one word everybody compares, or the cell as it is when it names none. */
 export const readStatus = (cell, states) => resolveCanonicalState(stripStatusDecoration(cell), states) ?? String(cell ?? '').trim();
+
+/**
+ * What to tell the person about a row that is not safe to write to, or null. A "|" in the company or the title moves every
+ * cell after it, and a new status or score would then be written over something else. A status that nobody knows
+ * is no reason: the row is safe when nothing shows that its cells moved.
+ *
+ * @param {object} row - From parseTrackerRow().
+ * @param {{id:string,label:string,aliases:string[]}[]} states - From loadCanonicalStates().
+ * @param {string} file - The tracker, for the message.
+ * @returns {string|null}
+ */
+export function unclearRow(row, states, file) {
+  const isState = (cell) => resolveCanonicalState(stripStatusDecoration(cell), states) !== null;
+  const isScore = (cell) => /\d/.test(cell) && looksLikeScoreCell(cell);
+  const scoreStands = looksLikeScoreCell(row.score) || /^[\d.,/%\s*]*$/.test(row.score);
+  const moved = isScore(row.status) || (!scoreStands && [row.score, row.pdf, row.report].some((cell) => isState(cell) || isScore(cell)));
+  if (isState(row.status) || !moved) return null;
+  return `Row #${row.num} has ${row.status ? `"${row.status}"` : 'nothing'} under Status, where a status should be. Look at that row in ${file}: `
+    + 'a "|" in the company or the title moves every cell after it, so write "/" there. If there is none, give the row all its cells, with a status under Status.';
+}
 
 /**
  * A Notes cell with `entry` put first, as its own entry. set-status.mjs reads

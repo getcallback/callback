@@ -31,7 +31,7 @@ import { LEGACY_COLMAP, TSV_REQUIRED_FIELDS, detectColumns, isHeaderRow, isUnset
 // The ATS vendor table shared with analyze-patterns.mjs and the scanners, so
 // the URL cell's label and the per-vendor analysis name a board identically.
 import { atsVendorOf } from './ats-vendor.mjs';
-import { resolveTrackerPath, resolveWorkspaceRoot, resolvePdfIndexPath, trackerLockDirFor, acquireTrackerLock, writeFileAtomic, backupFileAtomically, normalizeCompany, companiesMatchIgnoringCorporateForm, cell, loadCanonicalStates, findDeadReportLink, trackerLinkDirsFor, reportLinkPath, containedReportFile, reportUrlToken, resolveCanonicalStateId, stripStatusDecoration } from './tracker-utils.mjs';
+import { resolveTrackerPath, resolveWorkspaceRoot, resolvePdfIndexPath, trackerLockDirFor, acquireTrackerLock, writeFileAtomic, backupFileAtomically, normalizeCompany, companiesMatchIgnoringCorporateForm, cell, loadCanonicalStates, findDeadReportLink, trackerLinkDirsFor, reportLinkPath, containedReportFile, reportUrlToken, resolveCanonicalStateId, stripStatusDecoration, unclearRow } from './tracker-utils.mjs';
 // Canonical posting-URL key and URL comparison, shared with the other tracker
 // scripts and scan.mjs so the definitions cannot drift apart.
 import { normalizeUrl, isLossyPostingKey, isAggregatorUrl, aggregatorDomain, aggregatorPostingId, postingUrlRelation } from './url-key.mjs';
@@ -1132,14 +1132,15 @@ export async function mergeTracker(options = {}) {
     // overwrite only the fields Callback owns. New rows pass no `raw` and keep
     // the plain '—' fill.
     if (o.raw) {
-      const prev = trackerRowCells(o.raw, COLMAP).map(s => s.trim());
+      const prev = (trackerRowCells(o.raw, COLMAP) ?? splitTrackerCells(o.raw)).map(s => s.trim());
       for (let i = 0; i < cells.length; i++) {
         if (prev[i + 1] !== undefined) cells[i] = prev[i + 1];
       }
       // A row can run wider than its header. Those cells are the user's too, and
       // no field of ours claims them, so the rebuild has no reason to drop them.
-      const closed = String(o.raw).trimEnd().endsWith('|');
-      cells.push(...prev.slice(cells.length + 1, closed ? -1 : undefined));
+      const wider = prev.slice(cells.length + 1);
+      if (wider.at(-1) === '') wider.pop();
+      cells.push(...wider);
     }
     const put = (key, value) => {
       const idx = COLMAP[key];
@@ -1171,11 +1172,20 @@ export async function mergeTracker(options = {}) {
     // how extractReportNum already READS it back. Without this the link would be
     // dropped outright on such trackers.
     let notes = cell(o.notes);
+    const prevReportCell = COLMAP.report != null ? (cells[COLMAP.report - 1] ?? '') : '';
     if (!put('report', o.report) && o.report && String(o.report).trim() !== '—') {
       const link = String(o.report).trim();
       if (markedNotesReportField(notes) !== link) {
         notes = notes ? `${notes.trimEnd()} Report: ${link}.` : `Report: ${link}.`;
       }
+    }
+    // A link now stands where a person wrote other words, so the words go to the note.
+    for (const [key, words, isLink] of [
+      ['report', prevReportCell, extractReportNum(prevReportCell) != null || extractTrackerReportLinks(prevReportCell).length > 0],
+      ['url', prevUrlCell, /^\S*[.:]\S*$/.test(prevUrlCell) || extractCellUrl(prevUrlCell) !== prevUrlCell],
+    ]) {
+      if (isLink || !/[\p{L}\p{N}]/u.test(words) || PLACEHOLDER_CELL.test(words) || cells[COLMAP[key] - 1] === words) continue;
+      notes = notes ? `${notes} / ${words}` : words;
     }
     // Same for a layout with no Location column: the value goes into Notes as a
     // `Location:` segment, the label the dashboard already reads there. It goes
@@ -1217,8 +1227,10 @@ export async function mergeTracker(options = {}) {
    * @returns {object|null} Parsed tracker row, or null for non-data rows.
    */
   function parseAppLine(line) {
-    const row = parseTrackerRow(line, COLMAP);
-    return row && row.num !== 0 ? { via: '', location: '', ...row } : null;
+    // A row without its last cell is read too: not seen, its job would get a second row.
+    const row = parseTrackerRow(line, COLMAP) ?? parseTrackerRow(`${line} |`, COLMAP);
+    if (!row || row.num === 0) return null;
+    return { via: '', location: '', ...row, raw: line };
   }
 
   // A trailing field a generator emits for a value it does not have. By shape
@@ -2388,6 +2400,14 @@ export async function mergeTracker(options = {}) {
           `⚠️  ${file}: #${duplicate.num} is ${duplicate.status} and this posting is not the same URL. Left that row unchanged and added a new one.`,
         );
         duplicate = null;
+      }
+
+      const unclear = duplicate && unclearRow(duplicate, _canonicalStates, APPS_FILE);
+      if (unclear) {
+        console.warn(`⚠️  Skipping ${file}: ${unclear}`);
+        skipped++;
+        refusedAdditions.push(file);
+        continue;
       }
 
       if (duplicate) {
