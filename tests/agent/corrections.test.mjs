@@ -86,6 +86,20 @@ test('a job they say is real leaves Likely fake, until the post shows a new sign
   assert.equal(viewOf(kestrel()), 'fake');
 });
 
+test('a job called fake for a cost its employer pays comes back, and one with a real fee does not', async () => {
+  const kept = (company, text, signs) => { const job = putUp(company); saveNote(job().id, { signs }, root); if (text) savePost(job().id, text, root); return job; };
+  const paid = { kind: 'money', quote: 'Visa costs are paid by the company.' };
+  const fair = kept('Kestrel', `Backend Engineer. We build in Go.\n${paid.quote}`, [{ kind: 'bond', quote: 'a service bond' }, paid]);
+  const mail = kept('Marrow', 'Backend Engineer. Send your CV to marrow.jobs@gmail.com.', [{ kind: 'contact', quote: 'Send your CV to marrow.jobs@gmail.com.' }]);
+  const lost = kept('Teal', null, [paid]);
+  const hidden = kept('Umber', 'Backend Engineer. We build in Go.', [{ kind: 'money', quote: 'A registration fee of ₹2,000 applies.' }]);
+  const other = kept('Violet', `${paid.quote}\nA registration fee of ₹2,000 applies.`, [paid]);
+  assert.deepEqual([fair, mail, lost, hidden, other].map((job) => viewOf(job())), Array(5).fill('fake'));
+  await recheck({ root, limit: 0 });
+  assert.deepEqual([fair, mail, lost, hidden, other].map((job) => job().trust.verdict), ['check', 'check', 'verified', 'fake', 'fake']);
+  assert.match(fair().trust.reasons.join(), /bond/, 'what else I found stays');
+});
+
 test('stated pay below their lowest takes a job out of the best matches, by the figure they have today', () => {
   const marrow = putUp('Marrow', { read: { pay: '16 to 19 LPA', fit: { work: 5, skills: 5, level: 5, place: 5, company: 5 } }, score: 5 });
   assert.deepEqual([viewOf(marrow()), marrow().score, marrow().quality.note], ['weak', 4.5, 'Below your lowest pay']);

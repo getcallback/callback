@@ -13,6 +13,7 @@ import { yearsOfExperience } from './person.mjs';
 import { describes, factsIn, fetchPost, jobReader } from './read-jobs.mjs';
 import { refusesSoftware } from './refused.mjs';
 import { WORTH_APPLYING } from './score.mjs';
+import { postSigns } from './signs.mjs';
 import { isJobBoard, saidOf } from './trust.mjs';
 
 const AT_ONCE = 6;
@@ -29,13 +30,21 @@ export function dueForRecheck(jobs, reads, { hours = 20, now = Date.now() } = {}
   return [...due.filter(best), ...due.filter((job) => !best(job)).sort((a, b) => last(a) - last(b))];
 }
 
-/** Posts read before I looked for a sign get looked through once, from the text I kept. */
+const overMoneyOrContact = ({ kind }) => /^(?:money|contact|mailbox)$/.test(kind);
+/**
+ * Posts read before I looked for a sign get looked through once, from the text I kept. A job I called fake over money or
+ * an address is never opened again, so those words get another look here: by now I may know better.
+ */
 function lookThrough(root) {
   for (const [id, entry] of loadReads(root)) {
-    if (entry.state !== 'read' || entry.signs) continue;
+    const doubts = entry.signs?.filter(overMoneyOrContact);
+    if (entry.state !== 'read' || doubts?.length === 0) continue;
     const text = loadPost(id, root);
-    if (!text) continue;
-    saveNote(id, { ...factsIn(text, entry), ...(!describes(text, entry.title) && { state: 'unread', empty: true, why: "The page does not describe the job" }) }, root);
+    if (doubts) {
+      // The text I kept lacks what was hidden on the page, so the words that made the sign are read too.
+      const now = postSigns([text, ...doubts.map(({ quote }) => quote)].join('\n'), entry).filter(overMoneyOrContact);
+      if (JSON.stringify(now) !== JSON.stringify(doubts)) saveNote(id, { signs: [...entry.signs.filter((sign) => !overMoneyOrContact(sign)), ...now] }, root);
+    } else if (text) saveNote(id, { ...factsIn(text, entry), ...(!describes(text, entry.title) && { state: 'unread', empty: true, why: "The page does not describe the job" }) }, root);
   }
 }
 
