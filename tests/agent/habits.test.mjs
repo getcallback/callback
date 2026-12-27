@@ -81,6 +81,12 @@ test('what is kept of a text is how it is written, and nothing of what it is abo
   ]);
   const post = waysOf('We closed the Lisbon office of Quillstack on 4 May. Nobody at Quillstack saw it coming.\n***\n***\n***\n***\nThe 62 people who worked there were very good at what they did, and they are looking for work today. Write to me when you hire engineers who know search.');
   assert.deepEqual(post, ['Sentences have about 12 words, and the longest has 20.', 'Paragraphs have about 2 sentences.', 'No exclamation marks.']);
+  const own = EMAIL.split('\nOn Mon')[0];
+  assert.deepEqual(waysOf(`From: Mira Solberg <mira@example.com>\nTo: Priya Raman\nSubject: The queue\n\n${own}`), waysOf(EMAIL), 'the lines an email program puts on top are not theirs');
+  const theirs = '\n\nIt is really, really very late. I am very sorry. It is really very bad.';
+  for (const top of ['Von: Priya Raman', '*De :* Priya Raman', 'Da: Priya Raman', 'Am Mo., 7. Dez. 2026 um 10:12 Uhr schrieb Priya Raman <priya@oakline.example>:', 'Le lun. 7 déc. 2026 à 10:12, Priya Raman a écrit :', '-----Ursprüngliche Nachricht-----']) assert.deepEqual(waysOf(`${own}\n\n${top}${theirs}`), waysOf(EMAIL), top);
+  const chinese = waysOf('我们上周关闭了里斯本的办公室。大家都很努力，也很难过！\n如果你正在招聘工程师，请给我写信。我可以介绍几位很好的同事，他们下个月就可以开始工作。我们一起工作了五年，我很了解他们。');
+  assert.match(chinese.join(' '), /^Sentences have about \d+ words, .*Paragraphs have about 3 sentences\..*An exclamation mark is fine/, 'also without a space between words');
   for (const little of ['', 'Hi Priya,\n\nThanks!', EMAIL.split('\n').slice(-1)[0], 'word '.repeat(60)]) assert.throws(() => waysOf(little), /too little to learn from/);
 });
 
@@ -109,7 +115,8 @@ test('once an application is ready I ask for a text of theirs, and keep only how
   assert.match(voice(folder), /^# How I write\n\nCounted .*Sentences have about 9 words.* It ends with "Cheers"\./);
   assert.match(told(folder).answers[0].answer.words, /^Sentences have about 9 words/, 'under You they see what I kept');
   assert.equal(waiting(), false);
-  for (const kept of ['voice-dna.md', 'data/questions.json']) assert.doesNotMatch(readFileSync(path.join(folder, kept), 'utf8'), /Priya|Oakline|Tom|Mira|invoice|queue|Friday|40/, `${kept} has nothing of the text`);
+  // Whole phrases: both files also hold a date or a time of day.
+  for (const kept of ['voice-dna.md', 'data/questions.json']) assert.doesNotMatch(readFileSync(path.join(folder, kept), 'utf8'), /Priya|Oakline|Solberg|\b(?:Tom|Mira)\b|invoice reader|new queue|until Friday|40 minutes/, `${kept} has nothing of the text`);
 
   writeFileSync(file, `${readFileSync(file, 'utf8')}\nNever a joke.\n`);
   await takeBack('voice', folder);

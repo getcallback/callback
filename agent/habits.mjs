@@ -149,7 +149,12 @@ const ENOUGH = 40;
 const quoted = (words) => new Intl.ListFormat('en', { type: 'conjunction' }).format(words.map((word) => `"${word}"`));
 const capital = (word) => word[0].toUpperCase() + word.slice(1);
 const count = (text, word) => text.match(new RegExp(`\\b${word}\\b`, 'gi'))?.length ?? 0;
-const wordsIn = (text) => text.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)?.length ?? 0;
+/** Not every language puts a space between its words. */
+const wordsIn = (text) => [...new Intl.Segmenter('en', { granularity: 'word' }).segment(text)].filter(({ isWordLike }) => isWordLike).length;
+// What an email program writes over a text, in English, German, French, Spanish, Portuguese, Italian and Dutch.
+const FROM = '[*_]*(?:From|Von|De|Da|Van)[*_]*\\s?:.*';
+const ON_TOP = new RegExp(`^\\s*(?:(?:${FROM}|[*_]*(?:To|An|À|A|Para|Aan|B?Cc|Date|Sent|Datum|Gesendet|Envoyé|Fecha|Enviad[oa]|Data|Inviato|Verzonden|Subject|Betreff|Objet|Asunto|Assunto|Oggetto|Onderwerp)[*_]*\\s?:.*)\\n\\s*)+`, 'i');
+const ANSWERED = new RegExp(`^(?:>.*|(?:On|Am|Le|El|Em|Il|Op) .+(?:\\n.*)?(?:\\bwrote| schrieb .+| a écrit| escribió| escreveu| ha scritto| schreef .+)\\s?:|-{2,} ?(?:Original|Forwarded) message.*|-{5,} ?\\p{L}.*|${FROM})$`, 'imu');
 /**
  * How somebody writes, counted in a text of theirs, one sentence for each thing.
  * shortcut: it counts, with English words only. Let Claude read the text when that is too little to tell two people apart, and check what comes back for names and figures.
@@ -157,14 +162,15 @@ const wordsIn = (text) => text.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)?.length
 export function waysOf(text) {
   const startsWith = (line, list) => list.find((words) => new RegExp(`^${words}(?![\\p{L}\\p{N}])`, 'iu').test(line));
   // Under an email they answered stands what somebody else wrote.
-  const lines = text.split(/^(?:>.*|On .+(?:\n.*)?\bwrote:|-{2,} ?(?:Original|Forwarded) message.*|From: .*)$/im)[0].split('\n').map((line) => line.trim()).filter(wordsIn);
+  const lines = text.replace(ON_TOP, '').split(ANSWERED)[0].split('\n').map((line) => line.trim()).filter(wordsIn);
   const greeting = startsWith(lines[0] ?? '', GREETINGS);
   const end = lines.findIndex((line, i) => i > 0 && i >= lines.length - 4 && wordsIn(line) <= 4 && startsWith(line, GOODBYES));
   const body = lines.slice(greeting && wordsIn(lines[0]) <= 5 ? 1 : 0, end < 0 ? undefined : end);
   const all = body.join('\n');
-  const long = sentences(all).map(wordsIn).filter(Boolean);
+  const said = sentences(all.replace(/[。！？]/g, '$&\n'));
+  const long = said.map(wordsIn).filter(Boolean);
   if (long.length < 3 || wordsIn(all) < ENOUGH) throw new Error(`That is too little to learn from. Paste at least ${ENOUGH} words that you wrote yourself, in a few sentences.`);
-  const openers = OPENERS.map((word) => [word, sentences(all).filter((sentence) => startsWith(sentence, [word])).length]).filter(([, times]) => times);
+  const openers = OPENERS.map((word) => [word, said.filter((sentence) => startsWith(sentence, [word])).length]).filter(([, times]) => times);
   const liked = LIKED.map((word) => [word, count(all, word)]).filter(([, times]) => times > 1).sort((a, b) => b[1] - a[1]).slice(0, 5);
   const each = Math.round(long.length / body.length);
   return [
@@ -174,7 +180,7 @@ export function waysOf(text) {
     end > 0 && `It ends with "${capital(startsWith(lines[end], GOODBYES))}".`,
     openers.length > 0 && openers.reduce((sum, [, times]) => sum + times, 0) > 1 && `Some sentences start with ${quoted(openers.map(([word]) => capital(word)))}.`,
     liked.length > 0 && `Words used often: ${quoted(liked.map(([word]) => word))}.`,
-    all.includes('!') ? 'An exclamation mark is fine now and then.' : 'No exclamation marks.',
+    /[!！]/.test(all) ? 'An exclamation mark is fine now and then.' : 'No exclamation marks.',
   ].filter(Boolean);
 }
 
