@@ -38,7 +38,7 @@ const JOBS = { ...list(30, shape({
   from: { type: ['string', 'null'], description: 'Its first month as YYYY-MM, or YYYY when the CV names no month. Null when the CV gives only a length, such as "2 months"' },
   to: { type: ['string', 'null'], description: 'Its last month, the same way. Null for the job they still have, and for a doctorate they still work on' },
   share: { type: ['number', 'null'], exclusiveMinimum: 0, maximum: 1, description: 'Only when the CV says that it was part-time: its share of a full week, such as 0.5 for 20 hours, or 0.5 when it gives no hours. Otherwise null' },
-})), description: 'Their paid work in software or in research, and a doctorate. Without internships, bachelor and master studies and time away. Code counts the years of experience from them' };
+})), description: 'Their paid work in software, in data or in research, and a doctorate. Without internships, bachelor and master studies and time away. Code counts the years of experience from them' };
 
 const INTRO_SCHEMA = shape({
   text, proof: text, unsure: list(2, shape({ what: text, quote: maybe })),

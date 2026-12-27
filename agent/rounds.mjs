@@ -146,7 +146,7 @@ export function roundFor(id, { track = 'ai', level = 'mid', offer = null } = {})
 
 const TITLES = [
   ['security', /security|appsec|penetration|threat/], ['mobile', /android|\bios\b|mobile|flutter|react native/], ['forward', /forward.?deployed|deployment engineer|deployed engineer|solutions? (?:engineer|architect)|customer engineer|field engineer/],
-  ['research', /research|applied scientist/], ['data', /data (?:engineer|scientist|platform|warehouse|analyst|science)|analytics|\betl\b|big data/], ['ai', /\bai\b|\bml\b|\bllms?\b|machine learning|gen.?ai|deep learning|\bnlp\b|computer vision|agentic|ai\/ml|mlops/],
+  ['research', /research|applied scientist/], ['data', /data (?:engineer|scientist|platform|warehouse|analyst|science)|analytics|\bbi\b|business intelligence|\betl\b|big data/], ['ai', /\bai\b|\bml\b|\bllms?\b|machine learning|gen.?ai|deep learning|\bnlp\b|computer vision|agentic|ai\/ml|mlops/],
   ['fullstack', /full.?stack|product engineer|founding/], ['frontend', /front.?end|\bui\b|\bweb\b|react|angular|\bvue/], ['platform', /\bsre\b|reliability|devops|platform|infrastructure|\bcloud\b|kubernetes|developer experience/],
   ['backend', /back.?end|\bapis?\b|\bjava\b|golang|\bgo\b|\.net|node|python|ruby|distributed|payments/],
 ];

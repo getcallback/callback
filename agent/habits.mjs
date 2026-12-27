@@ -17,7 +17,7 @@ import { houseRules, voice } from './person.mjs';
 
 const TIMES = 3;
 const EMPLOYERS = { services_or_consulting: 'services and consulting companies', staffing_firm: 'staffing firms', startup: 'startups', ai_lab: 'AI labs', health_or_biotech: 'health and biotech companies', product_company: 'product companies' };
-const TITLES = ['Founding', 'Staff', 'Principal', 'Lead', 'Manager', 'Architect', 'Consultant', 'Data Scientist', 'Data Engineer', 'Frontend', 'Full Stack', 'Junior', 'Intern'];
+const TITLES = ['Founding', 'Staff', 'Principal', 'Lead', 'Manager', 'Architect', 'Consultant', 'Data Scientist', 'Data Engineer', 'Data Analyst', 'Frontend', 'Full Stack', 'Junior', 'Intern'];
 
 /** What a job has that a person may be passing on it for, the narrowest first. `rule` is the line it becomes among their limits. */
 function traitsOf({ company, title, city, read }) {
