@@ -164,6 +164,11 @@ test('a number from a history in another language counts, and one that is not th
   assert.deepEqual([same('900000 contracts'), same('45 minutes'), same('8 minutes')], [true, true, true]);
   assert.deepEqual([same('90000 contracts'), same('900 contracts'), same('5 minutes'), same('60 people')], [false, false, false, false], 'an English line still has to name what it counts');
   assert.equal(borrowedNumber('I built it for 900,000 contracts.', own), null);
+  // The first line shows no sign of German. The two after it do, so it is read like them.
+  const plain = 'Betreute 12.000 Kunden\nAbrechnung für Städte\nModell mit AUC 0,912 gebaut\nCut p99 to 1.250 s';
+  assert.equal(borrowedNumber('I supported 12,000 customers with an AUC of 0.912.', plain), null);
+  assert.match(borrowedNumber('I supported 12 customers.', plain), /12/);
+  assert.match(borrowedNumber('I cut p99 to 1250 s.', plain), /1250/, 'an English line keeps its point');
   assert.match(borrowedNumber('I built it for 90,000 contracts.', own), /90,000/);
   assert.match(borrowedNumber('I built it for 975 people.', 'A recall of 0.975 with the new index'), /975/);
 });

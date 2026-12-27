@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { verifyFacts } from '../../engine/verify-cv-facts.mjs';
 import { cvPayload, joined, notProven, unproven } from '../../agent/cv.mjs';
-import { wordsNeverGiven, wrongFigures } from '../../agent/figures.mjs';
+import { stillInvented, wordsNeverGiven, wrongFigures } from '../../agent/figures.mjs';
 import { historyLines } from '../../agent/grounding.mjs';
 import { TRUE, UNTRUE } from './figures.mjs';
 
@@ -64,4 +64,11 @@ test('a number written the European way is read as what it says, not ten or a th
   for (const line of ['Cut errors to 1.5%', 'Served 12,000 users']) assert.equal(wrong(line, 'Cut errors to 1,5%. It had 12 000 users.'), null, line);
   for (const line of ['Cut errors to 15%', 'Served 12 users']) assert.ok(wrong(line, 'Cut errors to 1,5%. It had 12 000 users.'), line);
   assert.equal(wrong('Saved ₹12,00,000 in 2024', 'Saved ₹12,00,000 in 2024'), null);
+});
+
+test('"12.000 Kunden" in a German history is twelve thousand, also in a line that shows no sign of German', () => {
+  const own = ['- Betreute 12.000 Kunden', '- Abrechnung für Städte gebaut', '- Modell mit 3 Kollegen gebaut'];
+  assert.deepEqual(stillInvented(['12 kunden'], ['Betreute 12 Kunden im Jahr'], own), ['12 kunden']);
+  assert.equal(wrongFigures(['Supported 12,000 customers'], own).wrong, null);
+  assert.match(wrongFigures(['Supported 12 customers'], own).wrong, /12/);
 });

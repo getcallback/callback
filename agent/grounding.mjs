@@ -28,7 +28,7 @@ export const plainNumber = (n) => (/\d\.\d{3}[.,]\d/.test(n) ? n.replaceAll('.',
 /** "12k tickets" is 12,000 of them, whichever way it is written. */
 const thousands = (text) => String(text).replace(/(?<![\p{L}\d.,])(\d+(?:\.\d+)?)\s?k\b/giu, (_, n) => String(Math.round(Number(n) * 1000)));
 /** "Three days" in a source backs a 3, and "1.2 million users" backs 1,200,000 of them. */
-export const knownNumbers = (given) => { const source = plainDigits(given); return new Set([...numbers(source), ...numbers(inDigits(source)), ...moneyIn(source).filter(({ bare }) => !bare).flatMap(({ low, high }) => [String(low), String(high)]), ...numbers(thousands(source)), ...numbers(digitsOnly(source.split('\n').filter(isForeign).join('\n')))].map(plainNumber)); };
+export const knownNumbers = (given) => { const source = plainDigits(given); return new Set([...numbers(source), ...numbers(inDigits(source)), ...moneyIn(source).filter(({ bare }) => !bare).flatMap(({ low, high }) => [String(low), String(high)]), ...numbers(thousands(source)), ...numbers(digitsOnly(foreignLines(source.split('\n')).join('\n')))].map(plainNumber)); };
 // An hour can be right in another time zone, and no rule here can tell.
 const CLOCK = /\b\d{1,2}:\d{2}(?:\s?[ap]m)?\b|\b\d{1,2}\s?[ap]m\b/gi;
 /** A form can ask for years and months, and "5 years 0 months" says no more than 5 years. */
@@ -116,18 +116,18 @@ const SHORT_FORM = { seconds: '(?:s|secs?)', minutes: '(?:m|mins?)', hours: '(?:
 const OTHER_LANGUAGE = /[^\x00-\x7f\p{P}\p{S}\p{Z}]|(?<!\p{L})(?:und|mit|auf|von|der|das|eine|pour|avec|des|les|une|dans|para|los|las|del|dos|das|voor|het|een|della|och|pro (?:jahr|monat|woche|tag|stunde|minute|sekunde))(?!\p{L})/iu;
 const ENGLISH = /\b(?:the|and|of|for|with|to|that|from)\b/i;
 /** Whether a line of their history is in another language than the page I write. */
-export const isForeign = (line) => OTHER_LANGUAGE.test(line) && !ENGLISH.test(line);
+const isForeign = (line) => OTHER_LANGUAGE.test(line) && !ENGLISH.test(line);
 /** Those lines. "Betreute 12.000 Kunden" shows no sign of its own, so among others that do, it is one of them. @param {string[]} lines */
 export const foreignLines = (lines) => { const many = lines.filter(isForeign).length > 1; return lines.filter((line) => (many ? !ENGLISH.test(line) : isForeign(line))); };
-/** "900.000" and "1,4" there are 900,000 and 1.4 here. */
-export const digitsOnly = (text) => text.replace(/(?<=\d)[.,\u00a0\u202f ](?=\d{3}(?!\d))/g, '').replace(/(?<=\d),(?=\d)/g, '.');
+/** "900.000" and "1,4" there are 900,000 and 1.4 here, and "0,912" is no thousand. */
+export const digitsOnly = (text) => text.replace(/(?<=(?<![\d.,])[1-9]\d{0,2}(?:[.,\u00a0\u202f ]\d{3})*)[.,\u00a0\u202f ](?=\d{3}(?!\d))/g, '').replace(/(?<=\d),(?=\d)/g, '.');
 /**
  * A history in another language has a word beside its number that the fact check cannot read: "900.000 Verträge" for "900,000 contracts".
  * The number decides here. Whether the English word is the right one is theirs to say, and every line of such a page goes to them for that.
  */
 const abroad = (claim, own) => {
   const [, n] = digitsOnly(claim).match(/^(\d+(?:\.\d+)?) \p{L}+$/u) ?? [];
-  return Boolean(n) && own.split('\n').some((line) => isForeign(line) && new RegExp(`(?<![\\d.])${n.replace('.', '\\.')}(?!\\.?\\d)`).test(digitsOnly(line)));
+  return Boolean(n) && foreignLines(own.split('\n')).some((line) => new RegExp(`(?<![\\d.])${n.replace('.', '\\.')}(?!\\.?\\d)`).test(digitsOnly(line)));
 };
 
 /**
