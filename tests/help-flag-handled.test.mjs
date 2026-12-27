@@ -176,7 +176,6 @@ test('-h is accepted wherever --help is, and suppresses the same work', () => {
 // Each of these has the same defect the six fixed here had: an unrecognised
 // flag is discarded, so `--help` falls through and the script runs.
 const KNOWN_WITHOUT_HELP = new Set([
-  'engine/generate-pdf.mjs',
   'engine/lib/h1b/install.mjs',
 ]);
 
