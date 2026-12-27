@@ -391,7 +391,6 @@ async function getNewest() {
   if (!goesOnFrom(before, newest)) mayStartOver(before, newest);
   const stopFor = (mine) => { if (mine.length) throw new Stop(`The new version would write over what you changed or added here: ${names(mine)}. I changed nothing. Move it somewhere else, then run: ${AGAIN} --update`); };
   stopFor(inTheWay(newest));
-  const { USER_PATHS } = await import('./engine/lib/user-paths.mjs');
   await keepCopy();
   remember({ before });
   stopFor(moveTo(newest)); // copying took a while
