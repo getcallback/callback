@@ -34,12 +34,13 @@ export default async function YouPage() {
   const [{ gaps, plan, outcomes }, network, visas] = await Promise.all([readGrowth(), readNetwork(), readVisas()]);
   const approved = fs.existsSync(inRoot("data/cv-approved.json"));
   const told = typeset((await questions()).told(callbackRoot()));
-  const [{ profileSites }, { learned }, { markAvoided }] = await Promise.all([agent<{ profileSites(root: string): Profiles | null }>("profiles"), agent<{ learned(root: string): Correction[] }>("corrections"), agent<{ markAvoided(companies: [], root: string): Promise<{ name: string }[]> }>("companies")]);
+  const [{ profileSites }, { learned, alsoCounts }, { markAvoided }] = await Promise.all([agent<{ profileSites(root: string): Profiles | null }>("profiles"), agent<{ learned(root: string): Correction[]; alsoCounts(root: string): string | null }>("corrections"), agent<{ markAvoided(companies: [], root: string): Promise<{ name: string }[]> }>("companies")]);
   const ourTalk = await readTalk();
   const states = ourTalk.questions.map(({ state }) => state).join();
   const [search, avoided] = await Promise.all([readPortals(), markAvoided([], callbackRoot()).then((companies) => companies.map(({ name }) => name))]);
-  const [profiles, corrections] = [approved ? profileSites(callbackRoot()) : null, learned(callbackRoot())];
+  const [profiles, corrections, counts] = [approved ? profileSites(callbackRoot()) : null, learned(callbackRoot()), alsoCounts(callbackRoot())];
   const toldMe = told.learned.length + told.answers.length + told.unanswered.length;
+  const things = toldMe + corrections.length;
   const { entries, stories } = await readFound();
   const found = entries.length + stories.length > 0;
   const people = network?.companies.reduce((sum, { people }) => sum + people.length, 0) ?? 0;
@@ -71,8 +72,8 @@ export default async function YouPage() {
         <Fold id="people" title={<h2>People who can help</h2>} side={network ? many(people, "person", "people") : "Nobody added yet"}><PeopleWhoCanHelp network={network} /></Fold>
         {outcomes && <Fold id="working" title={<h2>What is working</h2>} side={`${outcomes.stops.sent} sent`}><Working outcomes={outcomes} /></Fold>}
         {gaps.gaps.length > 0 && <Fold id="learn" title={<h2>What to learn next</h2>} side={many(gaps.gaps.length, "skill")}><Learn at={at} gaps={gaps} plan={plan} /></Fold>}
-        {toldMe + corrections.length > 0 && (
-          <Fold id="told" title={<h2>What you have told me</h2>} side={many(toldMe + corrections.length, "thing")}>
+        {(things > 0 || counts) && (
+          <Fold id="told" title={<h2>What you have told me</h2>} side={things > 0 && many(things, "thing")}>
             {toldMe > 0 && <ToldMe {...told} />}
             {corrections.length > 0 && (
               <div className={toldMe ? "mt-6 max-w-reading" : "max-w-reading"}>
@@ -81,6 +82,7 @@ export default async function YouPage() {
                 <Learned corrections={corrections} />
               </div>
             )}
+            {counts && <p className={things ? "mt-6 max-w-reading text-sm" : "max-w-reading text-sm"}>{counts}</p>}
           </Fold>
         )}
         <Fold id="search" title={<h2>The exact words I search with</h2>}><div className="max-w-reading"><Want key={JSON.stringify(search)} search={search} /></div></Fold>

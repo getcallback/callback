@@ -59,7 +59,7 @@ function trackerByJob(rows, openingKey, listed, changed) {
 }
 
 /** The day each row last changed its status. */
-const lastChanges = (root) => new Map(readText(path.join(root, 'data', 'status-log.tsv')).split('\n').map((line) => line.split('\t')).filter(([row, day]) => /^\d+$/.test(row) && day).map(([row, day]) => [row, day.trim()]));
+export const lastChanges = (root) => new Map(readText(path.join(root, 'data', 'status-log.tsv')).split('\n').map((line) => line.split('\t')).filter(([row, day]) => /^\d+$/.test(row) && day).map(([row, day]) => [row, day.trim()]));
 
 /** A post put up after the last one ended is a new opening, though the company and title are the same. */
 const ENDED = /^(rejected|discarded|skip|hired)$/i;
