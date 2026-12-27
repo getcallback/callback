@@ -324,7 +324,7 @@ test('after a power cut, starting at login brings back the version that worked, 
 test('removing it ends the work that runs, and keeps what it was on', UNIX, async (t) => {
   const { app, env, setup } = published(t, OFFICIAL);
   const mine = env.CALLBACK_ROOT;
-  for (const name of ['js-yaml', 'dotenv']) cpSync(path.join(ROOT, 'node_modules', name), path.join(app, 'node_modules', name), { recursive: true }); // what agent/work.mjs needs
+  cpSync(path.join(ROOT, 'node_modules', 'js-yaml'), path.join(app, 'node_modules', 'js-yaml'), { recursive: true }); // what agent/work.mjs needs
   addWork({ kind: 'cv', subject: 'a' }, mine);
   const code = `import { runQueue } from './agent/work.mjs'; await runQueue(() => new Promise((go) => setTimeout(go, 60_000)), ${JSON.stringify(mine)}); // work.mjs`;
   const worker = spawn(process.execPath, ['--input-type=module', '-e', code], { cwd: app, env, detached: true, stdio: 'ignore' });

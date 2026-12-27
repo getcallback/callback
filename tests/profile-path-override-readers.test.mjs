@@ -115,7 +115,7 @@ function touched(argv, { override, cwd = decoyCwd, dotEnvDir }) {
     CALLBACK_TRACKER: '',
     CALLBACK_PROFILE: override ? profileB : '',
   };
-  // dotenv never overrides a key that is already set, even to an empty string.
+  // .env never overrides a key that is already set, even to an empty string.
   if (dotEnvDir) delete env.CALLBACK_PROFILE;
   const dotEnvFile = dotEnvDir ? join(dotEnvDir, '.env') : null;
   if (dotEnvFile) writeFileSync(dotEnvFile, `CALLBACK_PROFILE=${profileB}\n`, 'utf-8');
