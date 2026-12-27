@@ -64,8 +64,8 @@ function runCli(args, input, { env, timeoutMs, signal, spawnFn = spawn }) {
       reject(Object.assign(new Error('Claude took too long to answer. Try again.'), { slow: true }));
     }, timeoutMs);
     signal?.addEventListener('abort', () => { clearTimeout(timer); child.kill('SIGTERM'); reject(signal.reason); }, { once: true });
-    child.stdout.on('data', (chunk) => { out += chunk; });
-    child.stderr.on('data', (chunk) => { err += chunk; });
+    child.stdout.setEncoding('utf8').on('data', (text) => { out += text; }); // a letter such as ₹ can arrive in two pieces
+    child.stderr.setEncoding('utf8').on('data', (text) => { err += text; });
     child.on('error', (e) => { clearTimeout(timer); reject(e.code === 'ENOENT' ? away('missing', e) : e); });
     child.on('close', (code) => { clearTimeout(timer); resolve({ code, out, err }); });
     child.stdin.on('error', () => {}); // a child that exits early closes stdin; `close` reports why
