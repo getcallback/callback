@@ -67,6 +67,10 @@ test('a job they say is still open comes back, until its page closes in another 
   await open({ closed: 'The page says it is closed' });
   assert.equal(viewOf(kestrel()), 'closed');
   tell('open', kestrel);
+  await recheck({ root, hours: -1, open: async () => { tell('not_real', kestrel); return { text: 'We are hiring a Backend Engineer.' }; } });
+  assert.equal(viewOf(kestrel()), 'fake', 'what they said while its page was opened stays');
+  close('The page says it is closed');
+  tell('open', kestrel);
   removeCorrection(word, root);
   assert.equal(viewOf(kestrel()), 'closed');
 });
