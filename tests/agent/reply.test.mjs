@@ -215,6 +215,10 @@ test('saving a reading sets the interview, the test and the day to ask again, an
   assert.equal(loadKit(n, root).interview_on, '2027-01-06');
   assert.match(readFileSync(path.join(root, 'data', 'follow-ups.md'), 'utf8'), new RegExp(`- next #${row} 2027-01-11`));
   assert.match(interviewCalendar(loadKit(n, root)), /DTSTART:\d{8}T\d{6}Z[\s\S]*SUMMARY:Interview: Saltmarsh/);
+
+  saveKit(n, { replies: [{ ...base, at: '2027-01-03T00:00:00Z', kind: 'other' }] }, root);
+  await keepReply(n, '2027-01-03T00:00:00Z', { date: '2027-01-07', time: '09:00' }, root);
+  assert.equal(loadKit(n, root).interview_on, '2027-01-06', 'a day sent along with a message that has none changes nothing');
 });
 
 test('a call that moves keeps its people, notes and round, and a call of another kind starts afresh', async () => {

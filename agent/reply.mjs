@@ -272,7 +272,7 @@ export async function keepReply(n, at, { date = null, time = null, none = false,
   // The day as they left it on the screen, which may not be the one I read.
   const part = read.interview ? 'interview' : 'test';
   const picked = date && read.interview?.times?.find((one) => one.on === date && one.at === time);
-  const set = none ? { none } : picked ? { on: picked.on, at: picked.at, starts: picked.starts, there: picked.there ?? null, picked: picked.theirs } : date && !(date === read[part].on && time === read[part].at) ? momentOf({ date, time, zone: null }, resolveDisplayZone().zone, part === 'test') : null;
+  const set = none ? { none } : picked ? { on: picked.on, at: picked.at, starts: picked.starts, there: picked.there ?? null, picked: picked.theirs } : date && !(date === read[part]?.on && time === read[part]?.at) ? momentOf({ date, time, zone: null }, resolveDisplayZone().zone, part === 'test') : null;
   const reply = read[part] && set ? { ...read, [part]: { ...read[part], ...set } } : read;
   const row = rowOf(n, root);
   const pins = row ? pinLines(readText(followUps(root)), Number(row.num)) : [];
