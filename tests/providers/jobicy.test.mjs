@@ -186,6 +186,9 @@ try {
     fail(`row 0 url = ${JSON.stringify(jobs[0]?.url)}`);
   }
 
+  if (jobs.every((job) => job.isRemote === true)) pass('parseJobicyResponse marks every job as remote');
+  else fail(`isRemote = ${JSON.stringify(jobs.map((job) => job.isRemote))}`);
+
   if (jobs[0]?.location === 'Worldwide') {
     pass('parseJobicyResponse maps jobGeo to location');
   } else {

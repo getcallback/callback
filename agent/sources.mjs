@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { atsVendorOf, KNOWN_ATS_VENDORS } from '../engine/ats-vendor.mjs';
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
+import { fromTheirFiles } from '../engine/lib/scan-settings.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { resolveAtsApi } from '../engine/liveness-api.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -90,6 +91,8 @@ const AS_PLANNED = /^(?:(?:(?:page|job|item)-)?cap|(?:page|time)-budget|structur
 const dayWords = (day) => new Date(`${day}T00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 
 export const partOf = (company) => `I could read only part of ${company} this time.`;
+/** How the line about settings of an older version begins. */
+export const OLD_SETTINGS = 'I do not use some of your settings any more.';
 const turnedAway = (kind) => kind === 'auth' || kind === 'rate_limited';
 
 /** What this scan learned about each place, and what the person should hear about. */
@@ -113,7 +116,7 @@ export function readsAfter(receipt, before, today) {
     if (!AS_PLANNED.test(reason)) warnings.push(partOf(company));
     if (reason === 'rate-limited') reads[company] = { ...reads[company], refused: today };
   }
-  if (receipt.retired_settings) warnings.push(`Your search file has settings that I do not use any more: ${receipt.retired_settings.join(', ')}.`);
+  if (receipt.retired_settings) warnings.push(`${OLD_SETTINGS} You can delete ${fromTheirFiles(receipt.retired_settings)}.`);
   return { reads, warnings };
 }
 

@@ -140,7 +140,7 @@ job_boards: []
 });
 
 test('settings of an older version are named once, on their own and on one company or board', (t) => {
-  assert.deepEqual(retiredSettings(null), []);
+  assert.deepEqual(retiredSettings(null, null), {});
   const root = workspace(`title_filter:
   positive: ["Help Desk"]
 visa_filter:
@@ -162,11 +162,12 @@ job_boards:
     enabled: false
     filter_on: noc
 `);
+  writeFileSync(join(root, 'config', 'profile.yml'), 're_apply_windows:\n  default_days: 90\n');
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const result = runJson(root);
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stderr.match(/settings that are not used any more/g)?.length, 1);
-  assert.deepEqual(JSON.parse(result.stdout).retired_settings, ['salary_filter', 'skip_tiers', 'visa_filter', 'filter_on', 'workplace_policy']);
+  assert.deepEqual(result.stderr.match(/.*settings are not used any more.*/g), ['⚠️  Some settings are not used any more. You can delete salary_filter, skip_tiers, visa_filter, filter_on, workplace_policy from portals.yml and re_apply_windows from config/profile.yml.']);
+  assert.deepEqual(JSON.parse(result.stdout).retired_settings, { 'portals.yml': ['salary_filter', 'skip_tiers', 'visa_filter', 'filter_on', 'workplace_policy'], 'config/profile.yml': ['re_apply_windows'] });
 });
 
 test('the unread seniority_boost warning does not claim another path applies it', () => {
@@ -188,5 +189,5 @@ test('a clean install sets nothing a scan ignores: the shipped portals template 
   const { load } = await import('js-yaml');
   const template = load(readFileSync(join(ROOT, 'templates', 'portals.example.yml'), 'utf-8'));
   assert.deepEqual(ignoredSettings(template, 'scan.mjs'), [], 'every new user would see this warning on every scan');
-  assert.deepEqual(retiredSettings(template), []);
+  assert.deepEqual(retiredSettings(template), {});
 });

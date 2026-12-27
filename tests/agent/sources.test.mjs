@@ -107,8 +107,10 @@ test('a board that went quiet, refused or broke off is a warning, and a small on
   assert.deepEqual(reads, { Acme: { day: TODAY, jobs: 0, whole: TODAY }, Tiny: { day: TODAY, jobs: 0, whole: TODAY }, New: { day: TODAY, jobs: 7, refused: TODAY }, Shut: { day: '2026-12-23', jobs: 9, refused: TODAY }, Down: {}, Gone: {} });
 });
 
-test('settings of an older version in the search file are one warning', () => {
-  assert.deepEqual(readsAfter({ retired_settings: ['visa_filter', 'skip_tiers'] }, {}, TODAY).warnings, ['Your search file has settings that I do not use any more: visa_filter, skip_tiers.']);
+test('settings of an older version are one warning, with the file each one is in', () => {
+  const said = (retired_settings) => readsAfter({ retired_settings }, {}, TODAY).warnings;
+  assert.deepEqual(said({ 'portals.yml': ['visa_filter', 'skip_tiers'] }), ['I do not use some of your settings any more. You can delete visa_filter, skip_tiers from portals.yml.']);
+  assert.deepEqual(said({ 'portals.yml': ['visa_filter'], 'config/profile.yml': ['re_apply_windows'] }), ['I do not use some of your settings any more. You can delete visa_filter from portals.yml and re_apply_windows from config/profile.yml.']);
 });
 
 test('a scan reads the merged list, leaves portals.yml alone and says when nothing answered', async () => {

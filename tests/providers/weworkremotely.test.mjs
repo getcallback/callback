@@ -82,6 +82,9 @@ try {
     fail(`row 0 url = ${JSON.stringify(jobs[0]?.url)}`);
   }
 
+  if (jobs.every((job) => job.isRemote === true)) pass('parseWwrFeed marks every job as remote');
+  else fail(`isRemote = ${JSON.stringify(jobs.map((job) => job.isRemote))}`);
+
   if (jobs[0]?.location === 'Anywhere in the World') {
     pass('parseWwrFeed maps <region> to location');
   } else {

@@ -69,14 +69,14 @@ import { flagValue, hasFlag, validateFlags } from './lib/cli-flags.mjs';
 import { localToday } from './lib/local-today.mjs';
 import { printScanSummaryHeader } from './lib/scan-summary-marker.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
-import { ignoredSettings, retiredSettings, warnIgnoredSettings } from './lib/scan-settings.mjs';
+import { fromTheirFiles, ignoredSettings, retiredSettings, warnIgnoredSettings } from './lib/scan-settings.mjs';
 import { OBSERVATIONAL_SCAN_HISTORY_STATUSES, SCAN_HISTORY_COLUMNS, forEachScanHistoryLine, parseScanHistoryLine, parsedScanHistory, scanHistoryCell, scanHistoryRawCell } from './lib/scan-history-columns.mjs';
 import { closesAtIso } from './lib/posting-close.mjs';
 import { normalizeLocation, USPS_STATES } from './lib/location-normalize.mjs';
 import { escapeFormulaCell } from './lib/tsv-formula-escape.mjs';
 import { sectionKind } from './lib/pipeline-sections.mjs';
 import { canonicalJobKey, stripTrackingParams, LANGUAGE_PARAMS, promoteKnownFragmentIdentity, canonicalizeKnownPostingUrl, googleCareersJobId } from './url-key.mjs';
-import { getCallbackRoot, resolvePipelinePath } from './path-resolver.mjs';
+import { getCallbackRoot, getProfilePath, hasProfileOverride, resolvePipelinePath } from './path-resolver.mjs';
 import { normalizeEmploymentType } from './providers/_employment-type.mjs';
 import { buildStaffingAgencyFilter, AGENCY_FLAG_NOTE } from './lib/staffing-agency-filter.mjs';
 
@@ -2624,8 +2624,13 @@ async function main() {
   // vanish without a word: the run reports success having ignored it.
   const ignoredScanSettings = ignoredSettings(config, 'scan.mjs');
   warnIgnoredSettings(ignoredScanSettings, 'scan.mjs');
-  const retired = retiredSettings(config);
-  if (retired.length > 0) console.error(`⚠️  portals.yml still has settings that are not used any more: ${retired.join(', ')}.`);
+  let profile;
+  try {
+    profile = parseYaml(readFileSync(hasProfileOverride() ? getProfilePath() : getProfilePath(DATA_ROOT), 'utf-8'));
+  } catch { /* the scan needs nothing from it, so one that is missing or broken does not stop it */ }
+  const retired = retiredSettings(config, profile);
+  const hasRetired = Object.keys(retired).length > 0;
+  if (hasRetired) console.error(`⚠️  Some settings are not used any more. You can delete ${fromTheirFiles(retired)}.`);
 
   const companies = Array.isArray(config.tracked_companies) ? config.tracked_companies : [];
   const boards = Array.isArray(config.job_boards) ? config.job_boards : [];
@@ -3125,6 +3130,7 @@ async function main() {
   // 7. Print summary
   printScanSummaryHeader('Portal Scan', date);
   console.log(`New offers added: ${addedOffers.length}${dryRun ? ' (dry run, nothing was saved)' : ''}`);
+  if (dryRun) for (const { company, title, location } of addedOffers) console.log(`  + ${[company, title, location || 'N/A'].map(normalizeScanScalar).join(' | ')}`);
   if (unsafe > 0) console.log(`Dropped, no safe http(s) URL: ${unsafe}`);
   // Every board this run could not read: its postings were never seen, which is
   // not the same as a board with no postings. agent/first-look.mjs reads these lines.
@@ -3159,7 +3165,7 @@ async function main() {
       // them while another scan path does, so automation can tell two
       // runs of the same portals.yml apart instead of guessing.
       ...(ignoredScanSettings.length ? { ignored_settings: ignoredScanSettings } : {}),
-      ...(retired.length ? { retired_settings: retired } : {}),
+      ...(hasRetired ? { retired_settings: retired } : {}),
       ...(noConnection ? { no_connection: true } : {}),
       dry_run: dryRun,
     }, errors.length > 0 ? 2 : 0);

@@ -39,7 +39,7 @@ import { KEEPS_FAILING, leftToRead } from './read-jobs.mjs';
 import { askEmployers, findEmployers, recheck } from './recheck.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { signedFor } from './settle.mjs';
-import { partOf } from './sources.mjs';
+import { OLD_SETTINGS, partOf } from './sources.mjs';
 import { plus } from './timeline.mjs';
 import { daysSinceVisit, lastCall, lookedAt, screenNow } from './today.mjs';
 import { checkBoards } from './watching.mjs';
@@ -222,15 +222,15 @@ export const alertArgs = (text) => ['-e', 'on run argv', '-e', 'display notifica
 const showAlert = async (text) => (WIN ? showToast(text) : MAC ? run('osascript', alertArgs(text)) : run('notify-send', ['--app-name=Callback', '--', 'Callback', text]));
 
 /**
- * What the scan noticed that they would want to know: a company they follow whose jobs are all gone at once, and a page
- * they added themselves that I could read only in part. A board that was busy, a feed of mine, or a part of one of the
- * hundreds of employers on my own list is mine to sort out.
+ * What the scan noticed that they would want to know: a company they follow whose jobs are all gone at once, a page
+ * they added themselves that I could read only in part, and settings in their files that do nothing any more. A board
+ * that was busy, a feed of mine, or a part of one of the hundreds of employers on my own list is mine to sort out.
  */
 export function wentQuiet(warnings, portals) {
   const [followed, boards] = [portals?.tracked_companies ?? [], portals?.job_boards ?? []];
   const mine = new Set(loadEmployers().map(({ name }) => name));
   const added = new Set([...followed.filter(({ name }) => !mine.has(name)), ...boards].map(({ name }) => partOf(name)));
-  return warnings.filter((line) => added.has(line) || (/ shows none now\b/.test(line) && followed.some(({ name }) => line.startsWith(`${name} had `))));
+  return warnings.filter((line) => added.has(line) || line.startsWith(OLD_SETTINGS) || (/ shows none now\b/.test(line) && followed.some(({ name }) => line.startsWith(`${name} had `))));
 }
 
 const FINDING = 'Finding and reading jobs';
@@ -319,7 +319,10 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
     const today = [next, ...waiting].filter(({ kind, title }) => !CAN_WAIT.test(kind) && /\btoday\b/.test(title)).map(({ title }) => title);
     if (await tell(today.join(' ')) && last) keep({ ...last, said });
   }
-  const { looked = false, closed = 0, quiet = [] } = searches ? await look(root, unlessSigned, { asked, step }) : {};
+  const { looked = false, closed = 0, quiet: noticed = [] } = searches ? await look(root, unlessSigned, { asked, step }) : {};
+  // The line about old settings names them all, so it is said once, and again only when they change.
+  const quiet = noticed.filter((line) => line !== last?.old_settings);
+  const old_settings = noticed.find((line) => line.startsWith(OLD_SETTINGS)) ?? last?.old_settings;
   const rests = await signed();
   const jobsNow = () => loadJobs(root, { years: yearsOfExperience() }).map((job) => ({ ...job, view: viewOf(job) }));
   // By every link I know it under: a job I have read does not become new when I meet a second page for it.
@@ -344,7 +347,7 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   }
   if (listWork(root).some((item) => item.status === 'queued' || item.status === 'waiting')) start(root);
   const at = new Date().toISOString();
-  const result = { at, looked_at: looked ? at : lookedAt(last), found: known().filter(([id]) => !before.has(id)).length, good, closed, quiet, problems, said };
+  const result = { at, looked_at: looked ? at : lookedAt(last), found: known().filter(([id]) => !before.has(id)).length, good, closed, quiet, old_settings, problems, said };
   keep(result);
   if (!mayTell()) return result;
   await settled(root, everyMs);

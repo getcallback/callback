@@ -219,6 +219,13 @@ test('a posting another scan added in the meantime is not reported as new', (t) 
   assert.match(stderr, /New offers added: +1$/m);
 });
 
+test('a dry run prints the company, title and place of each job, one line each, and a real one does not', (t) => {
+  const jobs = [['Data Engineer', jobUrl(1)], ['Platform\nEngineer', jobUrl(2)]];
+  const listed = (flags) => scanBoard(t, jobs, flags).stderr.match(/^  \+ .*$/gm);
+  assert.deepEqual(listed(['--dry-run', '--json']), ['  + Acme | Data Engineer | Remote', '  + Acme | Platform Engineer | Remote']);
+  assert.equal(listed(['--json']), null);
+});
+
 test('an offer with no safe URL is counted as dropped, not reported as new', (t) => {
   const jobs = [['Data Engineer', jobUrl(1)], ['Platform Engineer', 'javascript:alert(1)']];
   for (const flags of [['--json'], ['--dry-run', '--json']]) {

@@ -126,17 +126,29 @@ const RETIRED_SETTINGS = Object.freeze([
 ]);
 
 /**
- * The retired settings a portals.yml still holds, by name, those of a single
- * company or job board included.
+ * The retired settings a person's files still hold, by name under the file they
+ * stand in, those of a single company or job board included.
  *
  * @param {any} config - the parsed portals.yml
- * @returns {string[]}
+ * @param {any} [profile] - the parsed config/profile.yml
+ * @returns {Record<string, string[]>}
  */
-export function retiredSettings(config) {
+export function retiredSettings(config, profile) {
   const entries = [config?.tracked_companies, config?.job_boards].flatMap((list) => (Array.isArray(list) ? list : []));
-  return [
+  const portals = [
     ...RETIRED_SETTINGS.filter((key) => config?.[key] != null || (key === 'skip_tiers' && entries.some((entry) => entry?.skip_tiers != null))),
     ...(entries.some((entry) => entry?.filter_on != null) ? ['filter_on'] : []),
     ...(config?.location_filter?.workplace_policy != null ? ['workplace_policy'] : []),
   ];
+  return {
+    ...(portals.length ? { 'portals.yml': portals } : {}),
+    ...(profile?.re_apply_windows != null ? { 'config/profile.yml': ['re_apply_windows'] } : {}),
+  };
 }
+
+/**
+ * "visa_filter, skip_tiers from portals.yml and re_apply_windows from config/profile.yml"
+ *
+ * @param {Record<string, string[]>} retired - from retiredSettings()
+ */
+export const fromTheirFiles = (retired) => Object.entries(retired).map(([file, names]) => `${names.join(', ')} from ${file}`).join(' and ');
