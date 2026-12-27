@@ -54,7 +54,7 @@ export function CheckTest({ n, company, test, brief: known, main, plan }: { n: s
   if (test.check && !busy && !(form ?? Boolean(wrong))) return <Found n={n} check={test.check} main={main} back={form === false} plan={plan} onAgain={() => setForm(true)} />;
   return (
     <section id="check">
-      <h3 ref={form ? focusHere : undefined} tabIndex={-1} className="text-lg font-semibold focus-visible:outline-none!">Check it before you send it</h3>
+      <h3 ref={form ? focusHere : undefined} tabIndex={-1} className="text-lg font-semibold">Check it before you send it</h3>
       <p className="mt-3 max-w-sentence text-quiet">I compare your finished work with their task and tell you what is missing. I read your files and never run them.</p>
       <form onSubmit={sends(check)} className="mt-6 max-w-reading space-y-6">
         <fieldset disabled={busy}>
@@ -130,7 +130,7 @@ function Found({ n, check, main, back, plan, onAgain }: { n: string; check: Test
   ];
   return (
     <section id="check">
-      <h3 ref={back ? focusHere : undefined} tabIndex={-1} className="text-lg font-semibold focus-visible:outline-none!">{missing.length ? `${counted(missing.length, "thing they asked for is", "things they asked for are")} missing.` : "I found nothing missing."}</h3>
+      <h3 ref={back ? focusHere : undefined} tabIndex={-1} className="text-lg font-semibold">{missing.length ? `${counted(missing.length, "thing they asked for is", "things they asked for are")} missing.` : "I found nothing missing."}</h3>
       <p className="mt-3 max-w-sentence text-quiet">I read {check.read === 1 ? "one file" : `${check.read} files`} and ran nothing. Claude can be wrong about your work, so look before you change it.</p>
       {missing.length > 0 && <div className="max-w-reading"><Requirements list={missing} /></div>}
       <div className="mt-4"><Button variant={main ? "primary" : "secondary"} onClick={onAgain}>Check it again</Button></div>

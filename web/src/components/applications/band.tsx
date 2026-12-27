@@ -23,7 +23,7 @@ export const onDay = (day: string) => {
   return /^(Today|Tomorrow|Yesterday)$/.test(words) ? words.toLowerCase() : `on ${words}`;
 };
 
-export { callWords, clock } from "@/lib/applications.mjs";
+export { atWords, callWords } from "@/lib/applications.mjs";
 
 export const today = () => new Date().toLocaleDateString("en-CA");
 

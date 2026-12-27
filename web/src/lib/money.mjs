@@ -357,7 +357,9 @@ export function readPay(text, { home = null, own = false, prefer = "fixed" } = {
   const { low, high, most, currency, per, said, one, open } = /** @type {any} */ (best);
   const part = quiet.match(/(?<![a-zà-öø-ɏ])(?:fixed|base)(?![a-zà-öø-ɏ])/i)?.[0].toLowerCase();
   // India counts by the year. Elsewhere a month's pay stays one, because a year can hold 12, 13 or 14 of them.
-  const words = [per === "year" || currency === "INR" ? sayMoney(low, currency, high) : sayPay(said, currency, per), covers === "fixed" ? part : ""].filter(Boolean).join(" ");
+  // Thousands they marked in their own way stay so: to somebody in Portugal, "38,000" is 38.
+  const typed = own && currency !== "INR" && !one.unit && /\d[.’'\s]\d{3}(?!\d)/.test(one.said) ? `${one.sign ? "" : CURRENCY[currency].sign ?? `${currency} `}${one.said}` : null;
+  const words = [typed ? `${typed}${per === "year" ? "" : ` ${PER_WORDS[per]}`}` : per === "year" || currency === "INR" ? sayMoney(low, currency, high) : sayPay(said, currency, per), covers === "fixed" ? part : ""].filter(Boolean).join(" ");
   return { low, high, most, currency, per, said, covers: /** @type {Pay["covers"]} */ (covers), open: Boolean(open), words, rest: `${all.slice(0, one.at)} ${all.slice(one.at + one.said.length)}` };
 }
 

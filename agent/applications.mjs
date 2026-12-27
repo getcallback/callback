@@ -5,6 +5,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { extractCellUrl, parseScore } from '../engine/tracker-parse.mjs';
 import { normalizeCompany } from '../engine/tracker-utils.mjs';
+import { atWords, chosen } from '../web/src/lib/applications.mjs';
 import { loadNameBook } from './companies.mjs';
 import { offerChanges, offerFigures } from './ctc.mjs';
 import { jobId } from './job-reads.mjs';
@@ -15,10 +16,9 @@ import { firstName, GIVE_THEM, loadAsks, oneOf, placeOf, placesAsked, presentJob
 import { earnsNow, readProfile } from './person.mjs';
 import { fitWords, WORTH_APPLYING } from './score.mjs';
 import { openTests } from './test-task.mjs';
-import { cadence, calledOff, clock, daysFrom, dueWords, invitations, nextMessage, offerAnswered, plus, standing, standsAt, whoWaits } from './timeline.mjs';
+import { cadence, calledOff, daysFrom, dueWords, invitations, nextMessage, offerAnswered, plus, standing, standsAt, whoWaits } from './timeline.mjs';
 import { hasClosed, OLD_AFTER_DAYS } from './trust.mjs';
 import { isWork, listWork } from './work.mjs';
-import { chosen } from '../web/src/lib/applications.mjs';
 
 export const STAGES = Object.freeze(['offer', 'interview', 'applied', 'ready', 'looked', 'closed']);
 
@@ -187,7 +187,7 @@ function pointOutClashes(list, calls) {
     const { n, company } = other;
     const asked = mine.asks ? { draft: ', so your reply asks for another time.', sent: '. You asked for another time.' }[mine.asks]
       : { draft: `. Your reply to ${company} asks for another time.`, sent: `. You asked ${company} for another time.` }[other.asks] ?? ', so the two overlap. Ask one of them for another time.';
-    list.find((entry) => entry.n === mine.n).clash = { n, company, asked: Boolean(mine.asks ?? other.asks), say: `${company} is at ${clock(other.at)} the same day${asked}` };
+    list.find((entry) => entry.n === mine.n).clash = { n, company, asked: Boolean(mine.asks ?? other.asks), say: `${company} is at ${atWords(other.at, other.there)} the same day${asked}` };
   }
   return list;
 }
@@ -287,7 +287,7 @@ export function loadApplications(root = getCallbackRoot(), { followUps = new Map
     const hope = who ? askedAt(who, job?.read?.closes_on, today) : null;
     return {
       n, row: String(row.num), report_link: row.report, job_id: url ? jobId(url) : null, url, company: plainName(row.company), title: row.role, date: row.date, applied, dated: Boolean(entry?.appliedDate), status: row.status, score, words: score === null ? null : fitWords(score),
-      stage, next: nextStep({ stage, status: at, score, skip, due: due && message.purpose, offered: Boolean(kit?.offer), reading, doubt, late, test, wrote, been, untrue, signed_with, owes: owes && (kit.interview_on !== today || been), scam, asked: hope, no_answer, keeps: Boolean(kit?.keeps) }), doubt, skip, late, untrue, written: kit?.cv ? 'cv' : kit?.letter ? 'letter' : null, yours: isYours({ stage, status: at, due: lapsed({ due, message }, today) ? null : due, test, wrote, been, owes, scam, asked: hope, signed_with, theirs }), check, signed_with, staying: Boolean(signed_with) && staying, keeps: Boolean(kit?.keeps), due, message, test, wrote, owes, scam, asked: hope, sent: sent.map(({ num, date }) => ({ num, date })), waits, meets, draft: draft?.at ?? null, drafted, unanswered, question: kit?.evaluation?.ask_first?.[0] ?? null, found: found?.what ?? null, here: 1, after: null, rescored: job?.rescored ?? null, late_why: !late ? null : past ? 'Its closing date has passed, though the page was still up.' : 'I have not opened its page for more than two months.', closing: stage === 'closed' ? null : late ? past ? 'Its closing date has passed' : 'It may have closed' : job?.closing ?? null, off, ahead, met: kit?.met ? { on: kit.met.on, round: kit.met.round } : null, interview_on: kit?.interview_on ?? null, ...(kit?.interview && kit.interview.on === kit.interview_on ? { interview_at: kit.interview.at, interview_round: kit.interview.round } : { interview_at: null, interview_round: null }), clash: null, first: Boolean(kit?.first), has_cv: Boolean(kit?.cv),
+      stage, next: nextStep({ stage, status: at, score, skip, due: due && message.purpose, offered: Boolean(kit?.offer), reading, doubt, late, test, wrote, been, untrue, signed_with, owes: owes && (kit.interview_on !== today || been), scam, asked: hope, no_answer, keeps: Boolean(kit?.keeps) }), doubt, skip, late, untrue, written: kit?.cv ? 'cv' : kit?.letter ? 'letter' : null, yours: isYours({ stage, status: at, due: lapsed({ due, message }, today) ? null : due, test, wrote, been, owes, scam, asked: hope, signed_with, theirs }), check, signed_with, staying: Boolean(signed_with) && staying, keeps: Boolean(kit?.keeps), due, message, test, wrote, owes, scam, asked: hope, sent: sent.map(({ num, date }) => ({ num, date })), waits, meets, draft: draft?.at ?? null, drafted, unanswered, question: kit?.evaluation?.ask_first?.[0] ?? null, found: found?.what ?? null, here: 1, after: null, rescored: job?.rescored ?? null, late_why: !late ? null : past ? 'Its closing date has passed, though the page was still up.' : 'I have not opened its page for more than two months.', closing: stage === 'closed' ? null : late ? past ? 'Its closing date has passed' : 'It may have closed' : job?.closing ?? null, off, ahead, met: kit?.met ? { on: kit.met.on, round: kit.met.round } : null, interview_on: kit?.interview_on ?? null, ...(kit?.interview && kit.interview.on === kit.interview_on ? { interview_at: kit.interview.at, interview_there: kit.interview.there ?? null, interview_round: kit.interview.round } : { interview_at: null, interview_there: null, interview_round: null }), clash: null, first: Boolean(kit?.first), has_cv: Boolean(kit?.cv),
       person: /^applied$/i.test(row.status) && !kit?.replies?.length && !rests && !scam ? personToWrite(kit, applied, today) : null,
       no_answer, put_aside: no_answer && kit.outcome.by_itself ? kit.outcome.at : null,
       write_first: asks && stage === 'ready' && !doubt && !asks.has(keyOf(plainName(row.company))) ? writeBefore(kit, job?.known) : null,

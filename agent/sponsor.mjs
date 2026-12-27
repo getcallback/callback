@@ -5,10 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { canonicalCountryName, hasWholeWord, homeCountryCodes } from '../engine/providers/_country.mjs';
+import { canonicalCountryName, hasWholeWord, homeCountryCodes, isPlaceIn } from '../engine/providers/_country.mjs';
 import { locationNameVariants } from '../engine/providers/_location-names.mjs';
 import { namesIn } from '../engine/lib/h1b/api.mjs';
 import { isDay, RIGHTS, rightWords } from '../web/src/lib/you/start.mjs';
+import { codesOf } from './person.mjs';
 import { marketOf } from './market.mjs';
 import { loadResearch } from './research.mjs';
 import { dayWords, daysFrom, plus } from './timeline.mjs';
@@ -191,16 +192,33 @@ export function permitPace(offer, { today, good, sent }) {
 export const filesLate = (by, ends) => (by && ends && by > ends ? `They plan to file for your permit by ${dayWords(by)}, and its last day is ${dayWords(ends)}. That is ${daysFrom(ends, by)} ${daysFrom(ends, by) === 1 ? 'day' : 'days'} too late, so ask if they can file before it.` : null);
 
 const placesOf = ({ cities, city, place }) => (cities?.length ? cities : [city ?? place]);
+/** What a text says about a country, kept because thousands of jobs are in the same few places. */
+const told = new Map();
+function saysIn(text, name) {
+  const key = `${name}|${text}`;
+  if (!told.has(key)) {
+    const [here, codes] = [countryOf(text), codesOf(name)];
+    told.set(key, here ? sameCountry(here.name, name) : codes.size ? isPlaceIn(text, codes) : locationNameVariants(name).some((word) => hasWholeWord(text, word)) || null);
+  }
+  return told.get(key);
+}
+/** Is this place of a job in the country? Its listing (`listed_in`) and my study of it (`countries`) can say what a city alone does not. `false` when any of them names another country, `null` when none names one. */
+function inCountry({ listed_in: listing = '', countries = [] }, place, name) {
+  const city = saysIn(place, name);
+  const listed = listing.split(/[;|/·]|\sor\s/i).find((part) => hasWholeWord(part, place));
+  // A listing that leaves this place out only counts when the place itself does not say.
+  const said = [city, listed ? saysIn(listed, name) : city ?? saysIn(listing, name), countries.length ? countries.every((country) => sameCountry(country, name)) : null];
+  return said.includes(false) ? false : said.includes(true) || null;
+}
 /** Someone who lives in the country a job is in, or does it remotely, works under the rules of the country they live in. */
 const fromHome = ({ read, ...job }, home) => home && (read?.workplace === 'remote' ? read.open_to_them !== 'no'
-  : read?.open_to_them === 'yes' && placesOf(job).some((place) => !countryOf(place) || sameCountry(countryOf(place).name, home)));
+  : read?.open_to_them === 'yes' && (job.countries?.some((name) => sameCountry(name, home)) || placesOf(job).some((place) => inCountry(job, place, home) !== false)));
 /** Is the work in this country? A job with two cities may never take them to the second. */
 const isIn = (job, name, home, there) => (fromHome(job, home) ? sameCountry(name, home) : job.read?.workplace !== 'remote' && placesOf(job).every((place) => !/remote/i.test(place) && there(place)));
 
 /** The country this job is in when its employer would have to sponsor them there, or null. `country` is null where there is no public list to look in. */
 export function visaNeeded(job, location) {
-  const there = (name) => (place) => (countryOf(name) ? countryOf(place) === countryOf(name) : locationNameVariants(name).some((word) => hasWholeWord(place, word)));
-  const row = visaAnswers(location).find(({ name, needs }) => needs && isIn(job, name, location.country, there(name)));
+  const row = visaAnswers(location).find(({ name, needs }) => needs && isIn(job, name, location.country, (place) => inCountry(job, place, name)));
   return row ? { country: Object.keys(COUNTRIES).find((code) => COUNTRIES[code] === countryOf(row.name)) ?? null, name: row.name, where: row.where, can: row.can } : null;
 }
 

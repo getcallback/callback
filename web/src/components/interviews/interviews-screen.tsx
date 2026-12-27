@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Filter } from "@/components/ui/field";
 import { BACK } from "@/components/ui/back";
 import { Tile } from "@/components/ui/tile";
-import { backTo, readOn, TWO_PANES, walkRows } from "@/components/ui/pick-list";
+import { backTo, escapes, readOn, TWO_PANES, walkRows } from "@/components/ui/pick-list";
 import { Tabs } from "@/components/ui/tabs";
 
 type Row = { key: string; tile?: string; title: string; sub: string; side?: string };
@@ -56,7 +56,7 @@ type InterviewsData = { rounds: RoundSet; tracks: Tracks; jobs: JobRow[]; past: 
 function groupsOf(view: View, { rounds, jobs: all, past, stories, plan }: Omit<InterviewsData, "tracks" | "applications">): Group[] {
   const jobs = all.filter((job) => !job.closed);
   const stopped = (n: string | null) => past.filter((entry) => entry.kind === "practice" && !entry.ended && entry.n === n);
-  const jobRow = (job: JobRow): Row => ({ key: `job-${job.n}`, tile: job.company, title: job.title, sub: job.company, side: job.date ? callWords(job.date, job.time) : job.booked ? statusName(job.status) : stopped(job.n).length ? "Continue" : undefined });
+  const jobRow = (job: JobRow): Row => ({ key: `job-${job.n}`, tile: job.company, title: job.title, sub: job.company, side: job.date ? callWords(job.date, job.time, job.there) : job.booked ? statusName(job.status) : stopped(job.n).length ? "Continue" : undefined });
   if (view === "past") {
     const row = (entry: PastRow): Row => ({
       key: `past-${entry.id}`, title: entry.title, sub: [entry.company, dayWords(entry.at)].filter(Boolean).join(", "),
@@ -161,9 +161,9 @@ export function InterviewsScreen(data: InterviewsData) {
                         {row.tile && <Tile name={row.tile} />}
                         <span className="min-w-0 flex-1">
                           <span className="line-clamp-2 text-sm font-medium">{row.title}</span>
-                          <span className="flex justify-between gap-x-4 text-xs text-quiet">
+                          <span className="flex flex-wrap justify-between gap-x-4 text-xs text-quiet">
                             <span className="min-w-0 truncate">{row.sub}</span>
-                            <span className="shrink-0">{row.side}</span>
+                            <span>{row.side}</span>
                           </span>
                         </span>
                       </a>
@@ -176,7 +176,7 @@ export function InterviewsScreen(data: InterviewsData) {
           ))}
         </div>
       </div>
-      <div ref={pane} className={cn("relative min-h-0", !picked && "max-lg:hidden")}>
+      <div ref={pane} onKeyDown={(event) => escapes(event, list.current!, chosen, () => pick(null))} className={cn("relative min-h-0", !picked && "max-lg:hidden")}>
         {picked && (
           <div className="page-edge page-top lg:hidden"><h1 className="sr-only">Interviews</h1><button type="button" onClick={() => { pick(null); backTo(list.current!, picked); }} className={BACK}><ArrowLeft aria-hidden className="size-4" /> Interviews</button></div>
         )}

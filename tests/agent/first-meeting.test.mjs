@@ -197,6 +197,21 @@ test('a work permit is asked for in every country they want, and never assumed',
   assert.equal(row('permit:Germany').words, 'You need a work permit in Germany.');
 });
 
+test('the country the CV names as the goal comes first and brings its permit, and home stays there to pick', async (t) => {
+  const quote = 'I want to move to Portugal';
+  const abroad = { country: 'Portugal', cities: ['Lisbon', 'Porto'], quote };
+  const root = await meeting(t, { source: `${CV}\n${quote}`, intro: { ...intro, abroad } });
+  const where = () => viewMeeting(root).questions.find((q) => q.id === 'where');
+  assert.deepEqual(where().options.map(({ name }) => name), ['Lisbon', 'Porto', 'Anywhere in Portugal', 'Remote, from India', 'Pune', 'Bengaluru', 'Anywhere in India']);
+  assert.deepEqual([where().suggested, where().why.startsWith(`Your CV says “${quote}”`)], [['city:Portugal'], true]);
+  await saveAnswer({ id: 'where', picked: ['city:Lisbon', 'city:Pune'] }, root);
+  assert.deepEqual(factsOf(loadMeeting(root)).permits, { India: 'free', Portugal: null }, 'a tick has a country, too');
+  assert.equal(where().options.filter(({ name }) => name === 'Lisbon').length, 1);
+  await saveAnswer({ id: 'where', skipped: true }, root);
+  assert.deepEqual(factsOf(loadMeeting(root)).cities, ['Portugal'], 'a skipped place goes by the CV');
+  assert.match(checkIntro({ ...intro, abroad }, CV), /"I want to move to Portugal" is not in the CV/, 'and nothing is assumed');
+});
+
 test('the countries they would work in are kept, also when they do not say if they need a permit there', async (t) => {
   const root = await meeting(t);
   await saveAnswer({ id: 'where', picked: ['remote'], said: 'or Hamburg' }, root);

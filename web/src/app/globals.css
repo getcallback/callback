@@ -254,8 +254,9 @@ h1, h2, h3 { text-wrap: balance; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
   /* Next says the title of every address, also for each row they walk past in a list. `keep-focus.ts` says each page once. */
   next-route-announcer { display: none; }
-  /* A heading is no control. It has the focus only so that a screen reader goes on from there. */
-  :is(h1, h2, h3)[tabindex="-1"]:focus-visible { outline: none; }
+  /* A heading is no control. The keyboard only goes on from there, so a short line beside it says where that is. */
+  :is(h1, h2, h3)[tabindex="-1"]:focus-visible { outline: none; position: relative; }
+  :is(h1, h2, h3)[tabindex="-1"]:focus-visible::before { content: ""; position: absolute; inset: 0.25rem auto 0.25rem -0.625rem; border-left: 2px solid var(--accent); }
   strong { font-weight: 600; }
   /* A command or a name in a sentence is in the font of the sentence. Only `.code`, the editor, has the one for code. */
   code { font-family: inherit; font-weight: 500; }

@@ -235,6 +235,7 @@ test('an interview says its time, and one that overlaps with another says that f
   const now = Date.parse('2026-01-05T04:00Z');
   const meets = (over) => today({ jobs: [], now, applications: [application({ company: 'Kite', stage: 'interview', status: 'Interview', interview_on: '2026-01-09', interview_at: '15:30', ...over })] }).next;
   assert.match(meets({}).title, /on Friday,? 9 January at 3:30 pm\.$/);
+  assert.match(meets({ interview_there: '10:00 in London' }).title, / at 3:30 pm your time \(10:00 in London\)\.$/, 'and so does the alert, which is this title');
   const both = meets({ clash: { n: '2', company: 'Sol', say: 'Sol is at 3 pm the same day.' } });
   assert.deepEqual([both.why, both.about], ['Sol is at 3 pm the same day.', 'Overlaps with Sol']);
 });

@@ -784,6 +784,24 @@ export function namesHome(location, home, namesUsState) {
   });
 }
 
+const sharedCities = new Set(AMBIGUOUS_CITIES.map(({ codes }) => codes));
+/**
+ * Whether a place is in a country: `false` when the text names another one, and `null` when it does not say, as in
+ * "Porto", which is on no list here, and in "Dublin" or "Georgia", which can be in two. "Dublin, Ireland" does say.
+ * @param {string} location
+ * @param {Set<string>} country its ISO codes from homeCountryCodes
+ * @returns {boolean | null}
+ */
+export function isPlaceIn(location, country) {
+  const namesUsState = (segment) => segment.split(',').some(part => usStateName(part.trim()));
+  const told = location.split(/[;|/·]|\sor\s/i).filter(withoutWorkModeWords).map(place => {
+    const named = [...placeCountryCodes(place).map(code => [code]), ...placesNamed(place, country, namesUsState), ...(/\bontario\b|,\s*on\s*(?:,|$)/i.test(place) ? [['CA']] : [])];
+    const sure = named.filter(codes => codes.length === 1 && !sharedCities.has(codes));
+    return sure.length ? sure.every(([code]) => country.has(code)) : null;
+  });
+  return told.includes(false) ? false : told.length > 0 && !told.includes(null) ? true : null;
+}
+
 const EU = 'AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE';
 const EUROPE = `${EU} AD AL BA BY CH GB GE IS LI MC MD ME MK NO RS RU SM TR UA VA XK`;
 const AFRICA = 'AO BF BI BJ BW CD CF CG CI CM CV DJ DZ EG EH ER ET GA GH GM GN GQ GW KE KM LR LS LY MA MG ML MR MU MW MZ NA NE NG RW SC SD SL SN SO SS ST SZ TD TG TN TZ UG ZA ZM ZW';

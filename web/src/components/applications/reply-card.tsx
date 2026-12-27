@@ -12,11 +12,11 @@ import { unnamed } from "@/lib/applications.mjs";
 import { longDay } from "@/lib/offers.mjs";
 import { statusName } from "@/lib/statuses.mjs";
 import { useDraft } from "@/lib/use-draft";
-import { Band, callWords, clock, onDay, send } from "./band";
+import { atWords, Band, callWords, onDay, send } from "./band";
 
 function headline({ kind, scam, interview, test, start_on: start }: Reply, company: string, keeps: boolean) {
   if (scam) return `A message from ${company} reads like a job scam.`;
-  const meet = interview?.off ? "took your interview off" : (interview || kind === "interview") && `wants to meet you${interview?.on ? ` ${onDay(interview.on)}${interview.at ? ` at ${clock(interview.at)}` : ""}` : ""}`;
+  const meet = interview?.off ? "took your interview off" : (interview || kind === "interview") && `wants to meet you${interview?.on ? ` ${onDay(interview.on)}${interview.at ? ` at ${atWords(interview.at, interview.there)}` : ""}` : ""}`;
   const task = (test || kind === "test") && `sent you a test${test?.on ? `, due ${onDay(test.on)}` : ""}`;
   if (meet || task) return `${company} ${[meet, task].filter(Boolean).join(", and ")}.`;
   if (start) return `${company} writes that you start on ${longDay(start.on)}.`;

@@ -45,7 +45,7 @@ const JOBS = { ...list(30, shape({
 
 const INTRO_SCHEMA = shape({
   text, proof: text, unsure: list(2, shape({ what: text, quote: maybe })),
-  tracks: list(3, track), own: OWN, country: maybe, city: maybe, cities: list(4), permit: PERMIT, jobs: JOBS, employer: maybe, start: maybe,
+  tracks: list(3, track), own: OWN, country: maybe, city: maybe, cities: list(4), abroad: orNull(shape({ country: text, cities: list(3), quote: text })), permit: PERMIT, jobs: JOBS, employer: maybe, start: maybe,
   pay: list(3, { type: 'integer', minimum: 1 }),
   questions: list(2, shape({ kind: { enum: Object.keys(KINDS) }, name: text, ask: text, why: text, about: maybe, options: list(4) }), 2),
 });
@@ -77,7 +77,7 @@ export function checkIntro(intro, cv, theirs = '', today = localToday()) {
   const gendered = [intro.text, intro.proof, ...intro.questions.map((q) => q.ask), ...intro.unsure.map((u) => u.what)].join(' ').match(GENDERED)?.[0];
   return problems(
     inventedNumber({ text: intro.text, proof: intro.proof, ...Object.fromEntries(intro.questions.map((q) => [q.name, `${q.ask} ${q.options.join(' ')}`])) }, `${source}\n${fullYears(source)}`),
-    inventedQuote([...intro.jobs.map((job) => job.dates), ...intro.unsure.map((u) => u.quote), ...intro.questions.map((q) => q.about), intro.permit?.quote ?? null], source)?.replace('the post', 'the CV'),
+    inventedQuote([...intro.jobs.map((job) => job.dates), ...intro.unsure.map((u) => u.quote), ...intro.questions.map((q) => q.about), intro.permit?.quote ?? null, intro.abroad?.quote ?? null], source)?.replace('the post', 'the CV'),
     intro.permit?.ends && !namedDay(intro.permit.ends, source, today) && noDay('permit.ends'),
     gendered && `you wrote "${gendered}". Say "they", or repeat the name.`,
     off && `${off[0]} is not in "${off[1]}". Give the month as YYYY-MM, or the year alone.`,

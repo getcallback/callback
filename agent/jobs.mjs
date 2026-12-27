@@ -122,6 +122,7 @@ function asOneJob(copies, cityNames, outOf) {
   const seats = new Set(copies.filter((copy) => copy.trust.verdict !== 'closed' && hostOf(copy.url) === hostOf(kept.url)).map((copy) => numberInUrl(copy.url) || copy.id));
   return {
     ...kept, tracked, score, words: score === null ? null : fitWords(score), ids: [...new Set([kept.id, ...copies.flatMap((copy) => copy.ids)])], copies: copies.length, seats: Math.max(1, seats.size),
+    cities, listed_in: [...new Set(copies.map((copy) => copy.listed_in).filter(Boolean))].join('; '),
     place: cities.length > 1 && !/^remote$/i.test(kept.place) ? `${/^remote/i.test(kept.place) ? 'Remote, ' : ''}${anyOf.format(cities.slice(0, 3))}` : kept.place,
     posted: own.ageDays === null ? null : own.posted, ageDays: own.ageDays, trust: verdictWith(kept, copies),
     passed: tracked ? /^skip$/i.test(tracked.status) : copies.some((copy) => copy.passed), ruled: copies.map((copy) => copy.ruled).find(Boolean) ?? null, let_go: copies.some((copy) => copy.let_go),
@@ -180,7 +181,7 @@ export function loadJobs(root = getCallbackRoot(), { years = null, now = new Dat
     const ruled = tracked ? null : rules({ company, title, city: cityName(read?.city), read });
     return {
       id: entry.id, ids, url: entry.url, listing: entry.listed ?? entry.url, own: page.own, company, title, listed, called: read?.title_in_post ?? called,
-      place: placeOf(read, entry.place, country), city: cityName(read?.city), posted: entry.posted, ageDays: ageOf(entry, page, now), opened: openedOn(entry),
+      place: placeOf(read, entry.place, country), listed_in: entry.place ?? '', city: cityName(read?.city), posted: entry.posted, ageDays: ageOf(entry, page, now), opened: openedOn(entry),
       foundAt: entry.at, state: word === 'open' && entry.state === 'closed' ? (read ? 'read' : 'unread') : entry.state, score, by_post, words: score === null ? null : fitWords(score), signs, said: word, judged, trust: judged(), read, closing: closingWords(read?.closes_on, today),
       stretch: years !== null && (read?.min_years ?? 0) > years + STRETCH_YEARS_OVER,
       passed: (letGo || avoided || Boolean(ruled)) && !tracked, let_go: letGo, avoided, ruled, tracked, copies: 1, seats: 1,
@@ -193,7 +194,7 @@ export function loadJobs(root = getCallbackRoot(), { years = null, now = new Dat
     .map(corrector(root));
   const people = knownByJob(jobs, root);
   const above = isAboveSenior(profileSections(['Your Target Roles'], root));
-  return jobs.map((job) => ({ ...job, known: people.get(job.id) ?? [], visa: visaNeeded(job, location), elsewhere: job.elsewhere && outOf(job) }))
+  return jobs.map((job) => ({ ...job, known: people.get(job.id) ?? [], visa: job.read && visaNeeded(job, location), elsewhere: job.elsewhere && outOf(job) }))
     .map((job) => ({ ...job, quality: quality(job, wanted.get(keyOf(job.company)) ?? null, above) }))
     .sort(bestFirst);
 }
@@ -221,6 +222,7 @@ function afterStudy({ read, place, trust, tracked, said }, by_post, root) {
     trust: doubt ? { verdict: 'check', reasons: [doubt.what.replace(/\.$/, ''), ...(trust.verdict === 'check' ? trust.reasons : [])] } : trust,
     estimate: study?.pay?.found ?? study?.pay?.more ?? null,
     place: place === NO_PLACE && study?.where?.countries.length ? anyOf.format(study.where.countries.slice(0, 3)) : place,
+    countries: study?.where?.countries ?? [],
     rescored: study?.before ? scoreChange(study.before, study, { studied: true }) : scoreChange({ ...read, score: by_post }, study),
     read: read && study?.needs ? asStudied(read, study) : read,
     tracked: kit && neverAnswered(tracked.status, kit) ? { ...tracked, no_answer: true } : tracked,

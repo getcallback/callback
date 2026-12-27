@@ -246,12 +246,12 @@ function Reading({ detail: { job, how, ask, post, known, people }, n, country, u
   return (
     <>
       <div className="space-y-4">
+        {visa && undecided && <VisaLine id={job.id} company={job.company} visa={visa} permit={read.permit} />}
         <Verdict good={["Why it fits", read.top_reason]} catch={["Why it may not fit", read.top_worry]} />
         {read.dealbreakers.length > 0
           ? <Note kind="problem" title="This breaks one of your rules.">{read.dealbreakers.map((d) => d.what).join(" ")}</Note>
           : skip && !ask && <p className="font-medium">{skip}</p>}
         {job.rescored && <p className="text-pretty text-sm text-quiet">{job.rescored.why && !read.top_worry.includes(job.rescored.why) && `${ended(job.rescored.why)} `}{job.rescored.words}</p>}
-        {visa && undecided && <VisaLine id={job.id} company={job.company} visa={visa} permit={read.permit} />}
         {known.length > 0 && job.view !== "passed" && <p>{youKnow(known.map(({ name }) => name))}. <a href="#known" className="link">{undecided ? "Talk to them before you apply" : "Talk to them"}</a></p>}
       </div>
 

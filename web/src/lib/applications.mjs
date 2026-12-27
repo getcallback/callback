@@ -109,11 +109,14 @@ export const clock = (time) => {
   return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
 };
 
+/** A time in their own time zone. When the company wrote another one, both: "11:30 am your time (14:30 in Lisbon)". @param {string} time @param {string | null} [there] */
+export const atWords = (time, there) => `${clock(time)}${there ? ` your time (${there})` : ""}`;
+
 /** The time of day of a moment, the same way. @param {string | Date} at */
 export const clockAt = (at) => clock(new Date(at).toTimeString().slice(0, 5));
 
-/** "Tomorrow at 3:30 pm", or only the day while no time is known. @param {string} day @param {string | null} time */
-export const callWords = (day, time) => `${dayWords(day)}${time ? ` at ${clock(time)}` : ""}`;
+/** "Tomorrow at 3:30 pm", or only the day while no time is known. @param {string} day @param {string | null} time @param {string | null} [there] */
+export const callWords = (day, time, there) => `${dayWords(day)}${time ? ` at ${atWords(time, there)}` : ""}`;
 
 /** The last day for their answer to an offer, with the hour when the company named one. @param {{ answer_by: string | null, answer_at?: string | null }} entry */
 export const answerWords = ({ answer_by: by, answer_at: at }, today = new Date()) => `${lastDay(by ?? "", today)}${at ? `, at ${clock(at)} their time` : ""}`;
@@ -230,7 +233,7 @@ export const grouped = (applications) => GROUPS.map((group) => ({ ...group, item
  * @param {Application} entry @param {string} today @param {string | null} [work] where getting it ready stands, when I am at it or stopped halfway @returns {{ act: string | null, fact: string | null, careful: string | null }}
  */
 export function rowOf(entry, today, work = null) {
-  const { stage, next, interview_on: day, interview_at: time, clash, due, message, test, wrote, owes, doubt, late, question, found, after, unanswered, answer_by: by, yours, closing, waits } = entry;
+  const { stage, next, interview_on: day, interview_at: time, interview_there: there, clash, due, message, test, wrote, owes, doubt, late, question, found, after, unanswered, answer_by: by, yours, closing, waits } = entry;
   const act = yours ? next : null;
   const say = (/** @type {string | null} */ fact, careful = closing) => ({ act, fact, careful });
   if (entry.signed_with && !yours) return say(null, null);
@@ -239,7 +242,7 @@ export function rowOf(entry, today, work = null) {
   if (test && !wrote && !test.later && next !== "Thank them") return say(test.hours_left < 0 ? "Past its deadline" : test.due ? `Due ${test.due}` : since);
   if (stage === "offer") return say(waits?.on === "them" && !yours ? waits.since : by && !signed(entry) ? by >= today ? `Answer by ${answerWords(entry, new Date(`${today}T12:00`))}` : `They wanted to hear by ${midSentence(dayWords(by))}` : waits?.since ?? null);
   if (wrote) return say(since);
-  if (day && stage === "interview" && (!message || ((owes || test) && day >= today))) return say(callWords(day, time), clash ? unnamed(`Overlaps with ${clash.company}`) : closing);
+  if (day && stage === "interview" && (!message || ((owes || test) && day >= today))) return say(callWords(day, time, there), clash ? unnamed(`Overlaps with ${clash.company}`) : closing);
   if (inPlay(entry) && !yours) return say(waits ? since : next);
   if (inPlay(entry)) return say(!owes && due && due < today && message && "purpose" in message && message.purpose !== "reply" ? `Due since ${midSentence(dayWords(due))}` : since);
   if (stage === "closed") return say(entry.no_answer ? null : next); // the group says it already
