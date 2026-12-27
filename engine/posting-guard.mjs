@@ -2073,6 +2073,9 @@ export function guard(raw, mode = null) {
   return { clean, findings: f };
 }
 
+/** A text in which the mark `mark` stands nowhere, however it is written. A dash takes its place, so that what stood around it does not become a new one. */
+export const unmarked = (mark, text) => text.replace(new RegExp(`<[\\s/]*${mark}\\b(?:[^<>]*>)?`, 'gi'), '-');
+
 /**
  * The one call every code path makes before a model reads posting text: the
  * cleaned text the model must read instead of the raw posting, and the findings.

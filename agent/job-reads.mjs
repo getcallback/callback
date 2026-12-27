@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { guardPosting } from '../engine/posting-guard.mjs';
+import { guardPosting, unmarked } from '../engine/posting-guard.mjs';
 import { appendLedgerRows } from '../engine/tracker-utils.mjs';
 import { normalizeUrl } from '../engine/url-key.mjs';
 import { asOneStep, readText, writeWhole } from './kits.mjs';
@@ -77,7 +77,7 @@ export const saveNote = (id, facts, root) => saveRead({ id, note: true, ...facts
 const postFile = (id, root) => path.join(dataDir(root), 'job-posts', `${id}.txt`);
 
 /** A post without the parts no person would see on it, and without a tag that would end it early in a question to Claude. */
-export const cleanPost = (text) => guardPosting(text, 'text').clean.replace(/<\/?post>/gi, '');
+export const cleanPost = (text) => unmarked('post', guardPosting(text, 'text').clean);
 
 /** Kept clean, so that is what every later reader gets. */
 export function savePost(id, text, root) {

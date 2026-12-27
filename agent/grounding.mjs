@@ -3,6 +3,7 @@
  * model can act on, or null.
  */
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { unmarked } from '../engine/posting-guard.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { inDigits } from '../web/src/lib/you/start.mjs';
 import { fullWords, isPast, writeOut } from './full-words.mjs';
@@ -509,7 +510,7 @@ export function emptied(answer, schema, exact = []) {
 }
 
 /** What somebody else wrote, between marks that nothing inside it can close. */
-export const within = (mark, text) => `<${mark}>\n${text.replace(new RegExp(`<\\s*/?\\s*${mark}[^>]*>`, 'gi'), '')}\n</${mark}>`;
+export const within = (mark, text) => `<${mark}>\n${unmarked(mark, text)}\n</${mark}>`;
 
 /** Every problem at once, so one retry can fix them all. */
 export const problems = (...found) => found.filter(Boolean).join(' Also: ') || null;
