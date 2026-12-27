@@ -147,13 +147,13 @@ export const toImprove = ({ review: made }) => !made || Boolean(made.improving);
 /** The doubts another wording can answer. What only a new fact settles is asked beside the page, and no rewriting helps it. */
 export const canAnswer = ({ doubts }) => doubts.filter((d) => !d.needs_fact);
 
-/** Read the CV as the hiring manager, answer the doubts that true facts can answer, and read it once more. The page that reads better stays, with what was said about it. */
-async function improve(kit, step) {
+/** Read the CV as the hiring manager, answer the doubts that true facts can answer, and read it once more. The page that reads better stays, with what was said about it. A page that would get them called stays as it is, unless they `asked`. */
+async function improve(kit, step, asked = false) {
   const { n } = kit;
   const found = loadKit(n).cv.review ?? await review(kit, step, true);
   const over = (kept) => saveKit(n, (now) => ({ cv: { ...now.cv, review: now.cv.review && { ...now.cv.review, improving: undefined, kept } } }));
   const doubts = canAnswer(found);
-  if (!doubts.length) return void over();
+  if (!doubts.length || (found.advance === 'yes' && !asked)) return void over();
   const { cv: before } = loadKit(n);
   const at = ({ json, html, pdf }) => Object.fromEntries(Object.entries({ json, html, pdf }).map(([kind, file]) => [kind, path.join(getCallbackRoot(), file)]));
   const kept = draftFiles();
@@ -243,7 +243,7 @@ const WORK = {
   async cv(id, step, input) {
     const kit = await study(id, step);
     const write = async (from, wish) => { if (!await cv(from, step, wish)) throw new Error('You edited this CV while I was working on it, so I kept yours. Ask again and I start from it.'); };
-    if (input?.improve) await improve(kit, step);
+    if (input?.improve) await improve(kit, step, true);
     else if (!input?.untrue && !input?.told) await write(kit, input?.wish);
     // What they said is not true, and what they told me beside the page, come last, so what they say while I am at work counts too.
     const more = ({ cv: made }) => made?.told?.some((said) => !said.done);
