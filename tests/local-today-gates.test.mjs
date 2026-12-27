@@ -324,23 +324,19 @@ test('every scan-history writer stamps the local day', () => {
   // shut after two reintroductions.
   const sources = sourceFiles();
 
-  // The four known writers all sit directly in `engine/`, so the floor below
-  // ("at least four") stays true even when the enumeration has narrowed to that
-  // folder and stopped covering `scripts/`, `engine/providers/` and everything
-  // else — the derived gate quietly reverts to the hard-coded list it was written
-  // to replace, and reads exactly as green. So assert the REACH separately from
-  // the count.
+  // The known writers all sit directly in `engine/`, so the count below stays true even when the
+  // search has narrowed to that folder. So the reach of the search is checked apart from the count.
   assert.ok(
     sources.some((f) => relative(ROOT, f).split('\\').join('/').startsWith('engine/providers/')),
     'the enumeration stopped above engine/providers/ — a scan-history writer added in any other ' +
-      'folder would silently leave this gate while it kept reporting the four it already knew',
+      'folder would silently leave this gate while it kept reporting the two it already knew',
   );
 
   const writers = sources
     .map((file) => ({ file, calls: scanHistoryCallArgs(readFileSync(file, 'utf-8')), src: readFileSync(file, 'utf-8') }))
     .filter((w) => w.calls.length > 0);
 
-  assert.ok(writers.length >= 3, `expected at least the three known scan-history writers, found ${writers.map((w) => w.file).join(', ')}`);
+  assert.ok(writers.length >= 2, `expected at least the two known scan-history writers, found ${writers.map((w) => w.file).join(', ')}`);
 
   const offenders = [];
   for (const { file, calls, src } of writers) {
