@@ -17,7 +17,7 @@ import { whoHires } from './companies.mjs';
 import { run } from './evaluate.mjs';
 import { jobsOf, LISTED, partsOf, plain } from './cv-text.mjs';
 import { wordsNeverGiven } from './figures.mjs';
-import { droppedCredit, flat, historyLines, inventedLink, inventedNumber, inventedQuote, newNames, newWording, plainDigits, plainPauses, problems, standsIn, unknownName, unlinked } from './grounding.mjs';
+import { droppedCredit, flat, historyLines, inventedLink, inventedNumber, inventedQuote, newNames, newWording, plainDigits, plainPauses, problems, standsIn, tookCredit, unknownName, unlinked } from './grounding.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { get } from './logos.mjs';
@@ -319,6 +319,8 @@ const ENTRIES = {
 const ENTRY_SCHEMA = shape({ ...ENTRIES, stories: list(2, STORY) });
 const MISSING_SCHEMA = shape({ ...ENTRIES, page: { anyOf: [{ type: 'null' }, shape({ name: text, lacks: text, first: text })] } });
 
+/** Sections that list names and claim no work. */
+const LISTS = /skill|language|education|certif|interest/i;
 /** What is wrong with lines I would add, or null. `theirs`: what a line may take its facts, numbers and links from. */
 export function wrongEntries(entries, { cv, theirs, roles = rolesOf(cv) }) {
   const wrong = entries.find((e) => e.role && !roles.includes(e.role));
@@ -329,9 +331,13 @@ export function wrongEntries(entries, { cv, theirs, roles = rolesOf(cv) }) {
   const open = entries.flatMap((e) => e.entry.match(BLANKS) ?? []);
   if (open.length) return `${open.join(' and ')} is a blank they did not fill in. Write the line without it, and ask for it in \`questions\`.`;
   const own = `${theirs}\n${entries.map((e) => e.instead ?? '').join('\n')}`;
+  // Who did it stands beside the words the line is made from. "Led" said of other work is no proof.
+  const beside = (e) => [e.instead, ...e.facts.flatMap(({ quote }) => [quote, ...historyLines(theirs).filter((line) => flat(line).includes(flat(quote)))])].filter(Boolean).join('\n');
+  const bigger = (e) => promoted(e.entry, beside(e)) ?? hardened(e.entry, beside(e)) ?? (LISTS.test(e.section) ? null : tookCredit(e.entry.split('\n').filter((line) => LISTED.test(line) || !e.entry.includes('\n')), theirs));
   return inventedQuote(entries.flatMap((e) => e.facts.map((f) => f.quote)), theirs)?.replace('the post', 'what they gave')
     ?? inventedNumber(Object.fromEntries(entries.map((e) => [e.title, e.entry])), own) ?? wordsNeverGiven(entries.map((e) => e.entry), own)
-    ?? inventedLink(entries.map((e) => e.entry).join('\n'), own);
+    ?? inventedLink(entries.map((e) => e.entry).join('\n'), own)
+    ?? entries.map(bigger).find(Boolean) ?? unknownName(entries.map((e) => e.entry.replace(/\s--\s/g, ': ')), `${own}\n${cv}\n${own.replaceAll('.', ' ')}`); // a link to github.com names GitHub
 }
 
 /**
@@ -424,7 +430,8 @@ export async function proposeFromAnswers(answers, root = getCallbackRoot(), ask 
     prompt: `Sections on the CV: ${sections.join('; ')}\nJobs on the CV:\n${roles.map((role) => `- ${role}`).join('\n') || '- none'}\n\n<cv>\n${cv}\n</cv>\n\n<answers>\n${answers.map(({ question, answer, work, line }, i) => `${i + 1}. ${[work && `About: ${work}`, line && `The line on the CV: ${line}`, `I asked: ${question}`, `They answered: ${answer}`].filter(Boolean).join('\n')}`).join('\n\n')}\n</answers>`,
     check: ({ entries: made, stories: tales = [] }, attempt) => {
       const wrongLine = ({ entry, instead, role, facts, about }, i) => {
-        const own = `${instead ?? ''}\n${answers.filter((one) => one.line && one.line === answers[about - 1]?.line || one.work === answers[about - 1]?.work).map((one) => one.answer).join('\n')}`;
+        const told = answers.filter((one) => one.line && one.line === answers[about - 1]?.line || one.work === answers[about - 1]?.work).map((one) => one.answer).join('\n');
+        const own = `${instead ?? ''}\n${told}`;
         const long = unlinked(entry).replaceAll('**', '').replace(/^[-*]\s+/, '').length;
         return (entry.match(BLANKS) && `"${entry}" has a blank in square brackets. Write the line without that part.`)
           || (instead && !lines.includes(instead) && `"${instead}" is not a line of the CV. Copy the line exactly, with its "- " and its bold marks, or use null.`)
@@ -432,7 +439,7 @@ export async function proposeFromAnswers(answers, root = getCallbackRoot(), ask 
           || (entry.trim().includes('\n') && `"${entry}" is more than one line. Give one line for each entry.`)
           || (long > TWO_LINES && `"${entry}" has ${long} characters, and two printed lines hold ${TWO_LINES}. Say it shorter.`)
           || promoted(entry, own) || hardened(entry, said) || (instead && dropped(entry, instead))
-          || droppedCredit([entry], historyLines(own))
+          || (instead && droppedCredit([entry], [instead])) || tookCredit([entry], told, instead ?? answers[about - 1]?.line ?? '')
           || inventedQuote(facts.map(({ quote }) => quote), theirs)?.replace('the post', 'what they said')
           || inventedNumber({ 'the line': entry }, theirs) || wordsNeverGiven([entry], theirs) || inventedLink(entry, theirs) || unknownName([entry], theirs)
           || (instead && made.findIndex((other) => other.instead === instead) !== i && `two entries take the place of "${instead}". Make them one.`);
@@ -524,6 +531,7 @@ export function importCv(source, ask = askClaude, theirs = '') {
       // An open end would read as the job they have now.
       ?? (jobsOf(markdown).some((job) => isBreak(job) && /(?:now|present|current|today|[-\u2013\u2014])\s*$/i.test(job.dates)) ? 'a career break that goes on has "Since" and the month it began as its dates.' : null)
       ?? inventedNumber({ 'the CV': markdown }, `${given}\n${fullYears(given)}`) ?? inventedLink(markdown, given)
+      ?? tookCredit(Object.entries(partsOf(markdown)).flatMap(([section, lines]) => (LISTS.test(section) ? [] : lines.filter((line) => LISTED.test(line)))), `${theirs}\n${source}`)
       ?? (flat(markdown).length < flat(source).length * 0.6 ? 'a large part of the CV is missing. Keep every job, line and figure.' : null),
   });
 }

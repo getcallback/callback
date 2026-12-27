@@ -9,7 +9,8 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { askClaude } from './claude.mjs';
-import { bannedPhrase, flat, inventedLink, inventedNumber, leakedPay, plainPauses, problems, standsIn, toCheck } from './grounding.mjs';
+import { pageText } from './cv-text.mjs';
+import { bannedPhrase, flat, inventedLink, inventedNumber, leakedPay, overclaims, plainPauses, problems, standsIn, toCheck } from './grounding.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { readJson, writeWhole } from './kits.mjs';
 import { approvedCv, forbiddenPhrases, hidePrivatePay, isBreak, neverSay, privatePay, profileSections, voice, wherePerson, yearsOfExperience } from './person.mjs';
@@ -39,7 +40,7 @@ const jobName = (job) => `${job.role}, ${job.company}`;
 const text = (description) => ({ type: 'string', description });
 const profilesSchema = (cv) => shape({
   headline: text(`LinkedIn. At most ${LIMITS.headline.most} characters`), about: text(`LinkedIn. At most ${LIMITS.about.most} characters; 900 to 1500 is what gets read`),
-  jobs: { type: 'array', minItems: cv.experience.length, maxItems: cv.experience.length, items: shape({ job: { enum: [...new Set(cv.experience.map(jobName))] }, full: text(`LinkedIn and Naukri. At most ${LIMITS.job.most} characters`), short: text(`Wellfound. At most ${LIMITS.short.most} characters`) }) },
+  jobs: { type: 'array', minItems: cv.experience.length, maxItems: cv.experience.length, items: shape({ job: cv.experience.length ? { enum: [...new Set(cv.experience.map(jobName))] } : { type: 'string' }, full: text(`LinkedIn and Naukri. At most ${LIMITS.job.most} characters`), short: text(`Wellfound. At most ${LIMITS.short.most} characters`) }) },
   skills: { type: 'array', minItems: 1, maxItems: SKILLS.linkedin, items: text('One skill as the CV writes it') },
   naukri_headline: text(`${NAUKRI_LEAST} to ${LIMITS.naukri_headline.most} characters`), naukri_summary: text(`At most ${LIMITS.naukri_summary.most} characters`),
   bio: text(`GitHub, one line. At most ${LIMITS.bio.most} characters`), readme: text('The page GitHub shows on top of their profile, in markdown: who they are in two sentences, then what they built. Under 1500 characters'),
@@ -75,8 +76,9 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /** The part of the CV that belongs on a public page. Their phone and email stay out of it. */
 function publicCv(root) {
   const cv = approvedCv(root);
-  const experience = cv?.experience?.filter((job) => !isBreak(job));
-  if (!experience?.length) return null;
+  const experience = (cv?.experience ?? []).filter((job) => !isBreak(job));
+  // A new graduate has projects and a degree, and no job yet.
+  if (![experience, cv?.projects, cv?.education].some((list) => list?.length)) return null;
   const { phone, email, ...candidate } = cv.candidate;
   const { projects, skills, education, awards, certifications } = cv;
   return { candidate, experience, projects, skills, education, awards, certifications };
@@ -91,7 +93,7 @@ export function byDemand(skills, jobs) {
 
 export async function writeProfiles({ root = getCallbackRoot(), ask = askClaude } = {}) {
   const cv = publicCv(root);
-  if (!cv) throw new Error(approvedCv(root) ? 'Your CV has no job on it yet, and I write these texts from your jobs. Add your first one on the You page.' : 'Approve your CV first. I write your profiles from it.');
+  if (!cv) throw new Error(approvedCv(root) ? 'Your CV has no job, project or degree on it yet, and I write these texts from them. Add your first one on the You page.' : 'Approve your CV first. I write your profiles from it.');
   const before = loadProfiles(root);
   if (before && JSON.stringify(before.cv) === JSON.stringify(cv)) return before;
   const out = profileSections(['Claims To Keep Out'], root);
@@ -152,9 +154,11 @@ export function profileSites(root = getCallbackRoot()) {
   const profiles = loadProfiles(root);
   if (!profiles) return null;
   const { texts, copied, cv } = profiles;
+  const history = pageText(cv);
+  const doubts = (words) => [...toCheck(words, JSON.stringify(cv)), ...overclaims(words.replace(/^[•*#-]+[ \t]+/gm, ''), history)];
   const field = (key, name, words, limits = {}, note = null) => {
     const was = copied[key];
-    return { key, name, text: words, note, count: words.length, doubts: toCheck(words, JSON.stringify(cv)), ...limits, state: !was ? 'new' : was.text === words ? 'copied' : 'changed', on: was?.on ?? null };
+    return { key, name, text: words, note, count: words.length, doubts: doubts(words), ...limits, state: !was ? 'new' : was.text === words ? 'copied' : 'changed', on: was?.on ?? null };
   };
   const skills = (site, note) => field(`${site}.skills`, 'Skills', texts.skills.slice(0, SKILLS[site]).join(', '), {}, note);
   const jobs = (site, part, most) => texts.jobs.map((entry) => field(`${site}.${entry.job}`, entry.job, entry[part], most));

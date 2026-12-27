@@ -229,6 +229,41 @@ test('faults in some lines are all named at once, and in the end cost only those
   await proposeFromAnswers([{ question: 'x', answer: 'x' }], root, async ({ check }) => { assert.match(check({ entries: [line('- Led the claims screen')] }, 2), /led it/, 'nothing is left to keep'); return { entries: [] }; });
 });
 
+test('work they shared stays shared on every way into the CV, and nobody leads what they did not say they led', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-shared-'));
+  writeFileSync(path.join(root, 'cv.md'), CV);
+  const made = (entry, quote) => ({ entries: [{ about: 1, section: 'Work Experience', role: null, title: 'x', entry, instead: null, facts: [{ fact: 'x', quote }] }], questions: [] });
+  const ways = {
+    'something they gave': (given, line, quote) => proposeEntries({ given, from: 'what they typed' }, root, async ({ check }) => check(made(line, quote))),
+    'the talk': async (answer, line, quote) => {
+      let wrong;
+      await proposeFromAnswers([{ question: 'What did you do there?', work: 'Northwind', line: null, answer }], root, async ({ check }) => { wrong = check(made(line, quote)); return { entries: [] }; });
+      return wrong;
+    },
+    'their old CV': async (source, line) => {
+      let wrong;
+      await importCv(`Asha\nNorthwind, Engineer\n${source}\nWrote the tests`, async ({ check }) => { wrong = check({ markdown: `# CV -- Asha\n\n## Work Experience\n\n### Northwind\n\n**Engineer**\n\n${line}\n- Wrote the tests`, check: [] }, 1); });
+      return wrong;
+    },
+  };
+  for (const [way, wrong] of Object.entries(ways)) {
+    for (const [said, alone, shared] of [
+      ['I helped the platform team move billing to Go.', '- Moved billing to Go', '- Helped move billing to Go'],
+      ['I built the parcel search. I did it with a colleague.', '- Built the parcel search', '- Built the parcel search with a colleague'],
+      ['As part of a team of five, I rebuilt the order screens.', '- Rebuilt the order screens', '- Rebuilt the order screens in a team of five'],
+    ]) {
+      assert.match(await wrong(said, alone, said) ?? '', /leaves out "(?:helped|with a colleague|as part of a team)"/i, `${way}: ${alone}`);
+      assert.equal(await wrong(said, shared, said), null, `${way}: ${shared}`);
+    }
+    assert.equal(await wrong('I moved billing to Go. I built the search with a colleague.', '- Moved billing to Go', 'I moved billing to Go'), null, `${way}: the other work was shared`);
+  }
+  const give = ways['something they gave'];
+  const told = 'I helped the platform team move billing to Go. We finished it in about 3 months.';
+  assert.match(await give(told, '- Led the move of billing to Go', 'move billing to Go'), /says they led it/);
+  assert.match(await give(told, '- Helped move billing to Go in 3 months', 'move billing to Go'), /3 as a rough figure/);
+  assert.match(await give(told, '- Helped move billing to Go and Kafka', 'move billing to Go'), /never names "Kafka"/);
+});
+
 test('a line in place of one with bold words stands where that one stood, in bold too', () => {
   const [old, now] = ['- Built **the order screens**, used by **the shop**', '- Built **the order screens**, used by **about 40 people** in the shop'];
   const [site, told] = ['- **Kite** (Open Source) -- A site for **3 teams**, in React', '- **Kite** (Open Source) -- A site for **3 teams**, in React, with **80 stars**'];

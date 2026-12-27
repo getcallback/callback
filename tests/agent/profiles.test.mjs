@@ -92,3 +92,19 @@ test('a new phone number is not a change, and someone with no job now has nobody
   await write();
   assert.equal(profileSites(root).sites[0].seen, null);
 });
+
+test('a text that takes shared work alone has a doubt beside it, as a letter does', async () => {
+  const cv = cvWith();
+  cv.experience[0].bullets.push('Ran the on-call rota with two other engineers');
+  put('data/cv-approved.json', cv);
+  await write({ jobs: [{ ...TEXTS.jobs[0], full: '• Ran the on-call rota\n• Cut wrong answers from 14% to 3%', short: 'Ran the on-call rota with two other engineers' }, TEXTS.jobs[1]], readme: '# Tara\n\n- Ran the on-call rota' });
+  assert.deepEqual(['linkedin.Senior AI Engineer, Kitebird Labs', 'wellfound.Senior AI Engineer, Kitebird Labs', 'github.readme'].map((key) => field(key).doubts), [['Ran the on-call rota'], [], ['Ran the on-call rota']]);
+});
+
+test('a new graduate without a job gets the texts from their projects, and an empty CV gets none', async () => {
+  put('data/cv-approved.json', cvWith({ experience: [] }));
+  await write({ jobs: [], about: 'I build things that check quotes.' });
+  assert.deepEqual([field('linkedin.about').text, profileSites(root).sites.find(({ id }) => id === 'wellfound').fields.map(({ key }) => key)], ['I build things that check quotes.', ['wellfound.skills']]);
+  put('data/cv-approved.json', cvWith({ experience: [], projects: [] }));
+  await assert.rejects(writeProfiles({ root, ask: () => assert.fail('nothing to write from') }), /no job, project or degree/);
+});
