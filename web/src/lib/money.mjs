@@ -274,6 +274,7 @@ function mentionsIn(all, quiet, home) {
 const FOLLOWS = /^\s*(?:$|[^a-zà-öø-ɏ\s]|(?:to|or|and|plus|per|a|an|in|for|with|before|as|all|total|gross|net|brut[a-zà-öø-ɏ]*|fixed|base|ctc|annual[a-zà-öø-ɏ]*|year[a-zà-öø-ɏ]*|month[a-zà-öø-ɏ]*|p\.?\s?a|depending|based|subject|negotiable|doe|min(?:imum)?|max(?:imum)?|(?:in|ex)cl(?:uding|usive)?|offered|only|onwards|budget|pay|salary|package)(?![a-zà-öø-ɏ]))/i;
 const PAY_WORDS = /(?<![a-zà-öø-ɏ])(?:pay|paid|salary|salaries|ctc|compensation|remuneration|package|fixed|base|offer(?:ing)?|gehalt|salaire|salario|salário|wage|rate)(?![a-zà-öø-ɏ])/i;
 const FROM = /(?<![a-zà-öø-ɏ])(?:from|starting(?: at| from)?|starts at|minimum|min\.?|at least|ab|à partir de|desde|a partir de)\W*$/i;
+const OR_MORE = /^\W*(?:(?:fixed|base|(?:a|per) (?:year|annum|month)|p\.?a\.?)\W*)*(?:or (?:more|above)|and (?:up|above|more)|upwards?|onwards|min(?:imum)?)(?![a-zà-öø-ɏ])/i;
 
 /**
  * The pay a text states. `low` and `high` are for a year; `said` holds the same two as they were said, for the time in `per`.
@@ -338,7 +339,7 @@ export function readPay(text, { home = null, own = false, prefer = "fixed" } = {
     if (own && per !== "year" && per !== "month") return [unsure];
     const times = per === "month" ? payments ?? 12 : IN_A_YEAR[per];
     if (!fits(times, least / 3)) return [{ ...unsure, far: low * times > most }];
-    return [{ label, low: Math.round(low * times), high: Math.round(high * times), most: Math.round(high * (per === "month" && !payments && currency !== "INR" ? 14 : times)), said: /** @type {[number, number]} */ ([low, high]), per, currency, one, open: one.open || (one.low === one.high && FROM.test(before)), far: false }];
+    return [{ label, low: Math.round(low * times), high: Math.round(high * times), most: Math.round(high * (per === "month" && !payments && currency !== "INR" ? 14 : times)), said: /** @type {[number, number]} */ ([low, high]), per, currency, one, open: one.open || (one.low === one.high && (FROM.test(before) || OR_MORE.test(right))), far: false }];
   });
 
   const sure = read.filter((one) => one.low !== null && one.per);

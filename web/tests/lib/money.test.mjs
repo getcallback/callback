@@ -143,6 +143,12 @@ test("each currency is written the way its own country writes it, and is read ba
   assert.deepEqual([money(null, "EUR"), money(145_000, null), money(0, "EUR")], ["Not stated", "145,000", "€0"], "no sign is guessed");
 });
 
+test("a pay with no top is open, whichever side the words stand on", () => {
+  const open = (/** @type {string} */ words) => readPay(words, { home: "INR" })?.open;
+  assert.deepEqual(["From ₹20 lakh", "₹20 lakh+", "₹20 lakh and up", "₹20 lakh a year or more", "₹20 lakh minimum"].map(open), Array(5).fill(true));
+  assert.deepEqual(["Up to ₹20 lakh", "₹20 lakh and 30 days of leave", "₹20 to 25 lakh"].map(open), Array(3).fill(false));
+});
+
 test("a text names one currency or I do not say which, and a place has its own", () => {
   assert.deepEqual(["₹45 lakh", "€80,000 or $95,000", "a good salary", "40 LPA CTC"].map((words) => currencyIn(words)), ["INR", null, null, "INR"]);
   assert.equal(currencyIn("$90,000", "SGD"), "SGD");

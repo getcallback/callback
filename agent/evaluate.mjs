@@ -20,7 +20,7 @@ import { aboveGoal, hidePrivatePay, houseRules, mostToAsk, profileSections, read
 import { list, shape } from './schema.mjs';
 import { workRights } from './sponsor.mjs';
 import { titleKey } from './same-job.mjs';
-import { fitScore, mostAgainst, WORTH_APPLYING } from './score.mjs';
+import { fitScore, LOW_PAY, mostAgainst, WORTH_APPLYING } from './score.mjs';
 import { passedBecause } from './corrections.mjs';
 import { lessons } from './outcome.mjs';
 import { knownOf, theirWords } from './told.mjs';
@@ -96,15 +96,17 @@ export function talksOfInput({ fit_why, verdict, gaps, strengths, level_plan, pa
   return words ? `"${words}" is about your own request, which they never see. Say what you found or did not find, as "I".` : null;
 }
 
+const unproven = ({ match, proof }) => match === 'strong' && !proof;
+
 const researchText = (research) => Object.entries(research).filter(([, value]) => Array.isArray(value) && value.length)
   .map(([name, entries]) => `${name.replaceAll('_', ' ')}:\n${entries.map((e) => `- ${e.fact} (${e.source})`).join('\n')}`).join('\n\n');
 
-export function checkEvaluation(data, { post, about, found = '' }) {
+export function checkEvaluation(data, { post, about, found = '', last = false }) {
   fitScore(data); // throws on a mark that is not from 1 to 5, so the study is asked for again
   return problems(
     data.closes_on && !/^\d{4}-\d{2}-\d{2}$/.test(data.closes_on) && '`closes_on` must be YYYY-MM-DD, or null.',
     inventedQuote([...data.needs.map((n) => n.quote), ...data.dealbreakers.map((d) => d.quote), data.where.quote, data.where.permission_quote], post),
-    ...data.needs.filter((n) => n.match === 'strong' && !n.proof).map((n) => `"${n.need}" has the match "strong" and no \`proof\`. Give the proof, or change the match to "partial" or "none".`),
+    ...(last ? [] : data.needs.filter(unproven)).map((n) => `"${n.need}" has the match "strong" and no \`proof\`. Give the proof, or change the match to "partial" or "none".`),
     inventedNumber(Object.fromEntries(data.needs.filter((n) => n.proof).map((n) => [`the proof for "${n.need}"`, n.proof])), about),
     data.fit_why && inventedNumber(Object.fromEntries(Object.entries(data.fit_why).map(([part, why]) => [`\`fit_why\` for ${part}`, why])), `${post} ${found} ${about}`),
     data.pay && inventedNumber({ '`found`': data.pay.found ?? '', '`more`': data.pay.more ?? '' }, `${post} ${found}`),
@@ -126,7 +128,16 @@ function tooMuch({ stated, ask }, home) {
   return over ? `\`ask\` says ${over.said}, more than one and a half times ${post?.low && !post.open ? 'the most the post pays. Say to ask for the budget first, and name no figure.' : 'what they want. Give the figure in their negotiation script.'}` : null;
 }
 
-/** @param {{ job: { company: string, title: string, url: string, place: string, posted?: string | null }, post: string, research: object, openOn?: string | null, sponsor?: { says: string, next: string } | null }} input `openOn`: the day its page last loaded without a closing notice. `sponsor`: what a public list says about an employer that would have to sponsor them. */
+/** Whether the pay alone rules a job out: whoever read it (`readings`) names one amount with a top, under the least they would take, and no line of the post names a total or a bonus that can lift it. Then only they can weigh it. */
+function paysTooLittle(readings, post, home) {
+  const { minimum, currency } = readProfile().compensation ?? {};
+  const least = theirPay(minimum, currency);
+  const clear = (says) => { const pay = readPay(says, { home }); return pay?.low && !pay.open && moneyIn(says, home).length === 1 && underMinimum(says, undefined, home); };
+  const enough = (line) => [readPay(line, { home, prefer: 'total' }), ...moneyIn(line, home)].some((pay) => pay?.currency === least.currency && pay.high >= least.low && pay.high <= least.low * 5); // more than that is what they raised
+  return readings.length > 0 && readings.every(clear) && !post.split(/\n+|(?<=[.!?;])\s/).some(enough);
+}
+
+/** @param {{ job: { company: string, title: string, url: string, place: string, read?: { pay?: string | null, pay_below_floor?: boolean } | null, posted?: string | null }, post: string, research: object, openOn?: string | null, sponsor?: { says: string, next: string } | null }} input `openOn`: the day its page last loaded without a closing notice. `sponsor`: what a public list says about an employer that would have to sponsor them. */
 export async function evaluateJob({ job, post, research, openOn = null, sponsor = null, ask = askClaude }) {
   // Writers read what comes out of here, so it never sees where they would walk away.
   const ended = lessons(undefined, false);
@@ -134,27 +145,32 @@ export async function evaluateJob({ job, post, research, openOn = null, sponsor 
   let pay_below_floor = Boolean(job.read?.pay_below_floor);
   const found = researchText(research);
   const theirs = theirWords(about);
+  const low = (study) => paysTooLittle([job.read?.pay, study.pay.stated].filter(Boolean), post, paidIn(study)); // the first reading holds what they corrected
   const visa_record = sponsor && `${sponsor.says} ${sponsor.next}`;
   const judged = await ask({
     task: 'evaluate', schema: EVALUATION_SCHEMA,
     system: `${readFileSync(path.join(HERE, 'prompts', 'evaluate.md'), 'utf8')}\n\n<engineer>\n${about}\n</engineer>\n\n${marketRules('study')}`,
     prompt: `${job.title} at ${whoHires(job.company)}, ${job.place}. Posted: ${job.posted ?? 'not given'}. Today: ${today()}.${openOn ? ` You opened its page on ${openOn} and saw no notice that the job is closed.` : ''}${pay_below_floor ? ' The pay it states is below what they would take.' : ''}\n\n<research>\n${found}\n</research>${visa_record ? `\n\n<visa_record>\n${visa_record}\n</visa_record>` : ''}\n\n<post>\n${post}\n</post>`,
-    check: (data, attempt) => checkEvaluation(data, { post, about: theirs, found }) ?? (attempt < 2 ? talksOfInput(data) : null) ?? (attempt > 0 ? null : problems(
+    check: (data, attempt) => checkEvaluation(data, { post, about: theirs, found, last: attempt === 2 }) ?? (attempt < 2 ? talksOfInput(data) : null) ?? (attempt > 0 ? null : problems(
       // The letter is written from a proof. Whether one takes too much credit is not certain, so I ask once and then keep it.
       ...data.needs.map(({ need, proof }) => { const why = proof && tooMuchCredit(asThem(proof), theirs); return why && `in the proof for "${need}", ${why}`; }),
       // Research can find pay the post left out. The writer cannot know it is too low, so I say so once.
-      !pay_below_floor && underMinimum(data.pay.stated) && 'the pay you found is below what they would take. Weigh that in `decision`, and say in `verdict` that the pay is too low, without naming a limit of theirs.',
+      !pay_below_floor && !low(data) && underMinimum(data.pay.stated) && 'the pay you found is below what they would take. Weigh that in `decision`, and say in `verdict` that the pay is too low, without naming a limit of theirs.',
     )),
   });
-  pay_below_floor ||= underMinimum(judged.pay.stated);
+  // One missing proof is no reason to lose the whole study.
+  judged.needs = judged.needs.map((need) => (unproven(need) ? { ...need, match: 'partial' } : need));
+  pay_below_floor ||= low(judged) || underMinimum(judged.pay.stated);
   // A figure of theirs that is not below it, or in another currency, stays the one to give. A range that starts under it and goes well above counts.
   const { stated, more } = judged.pay;
   judged.pay.more = [more, stated].find((pay) => pay && aboveGoal(pay, undefined, paidIn(judged))) ?? null;
   const score = fitScore({ ...judged, pay_below_floor });
-  // The marks stay. Whoever is asked to look at them again raises one to keep "Apply". The verdict argued for "Apply", so it goes too.
-  const lowered = judged.decision === 'Apply' && score < WORTH_APPLYING
-    && { decision: 'Consider', verdict: `I would apply to better matches first. ${mostAgainst({ ...judged, pay_below_floor }) ?? ''}`.trim() };
-  return { ...judged, ...lowered, visa_record, pay_below_floor, score, work_auth: workAuth(judged.where, readProfile().location) };
+  const work_auth = workAuth(judged.where, readProfile().location);
+  const no = judged.dealbreakers[0]?.what ?? (work_auth === 'no_sponsorship' ? 'You would need a work visa through them, and the post rules that out.' : low(judged) ? LOW_PAY : null);
+  // The marks stay. Whoever is asked to look at them again raises one to keep "Apply". The verdict argued for something else, so it goes too.
+  const lowered = no && judged.decision !== 'Skip' ? { decision: 'Skip', verdict: `Skip it. ${no.replace(/\.?$/, '.')}` }
+    : judged.decision === 'Apply' && score < WORTH_APPLYING && { decision: 'Consider', verdict: `I would apply to better matches first. ${mostAgainst({ ...judged, pay_below_floor }, WORTH_APPLYING) ?? ''}`.trim() };
+  return { ...judged, ...lowered, visa_record, pay_below_floor, score, work_auth };
 }
 
 const cell = (value) => String(value ?? '').replace(/\|/g, '/').replace(/\s*\n\s*/g, ' ').trim();
