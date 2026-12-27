@@ -8,7 +8,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { pass, fail, ROOT } from './helpers.mjs';
-import { linkedInJobId, linkedInPathJobId, linkedInCanonicalKey } from '../engine/lib/linkedin-url.mjs';
+import { linkedInPathJobId, linkedInCanonicalKey } from '../engine/lib/linkedin-url.mjs';
 import { aggregatorPostingId, canonicalJobKey } from '../engine/url-key.mjs';
 
 console.log('\nlib/linkedin-url.mjs — LinkedIn job-URL parser');
@@ -19,7 +19,7 @@ function check(desc, condition, details = '') {
 }
 
 const ID = '4402976479';
-const idOf = (url) => linkedInJobId(new URL(url));
+const idOf = (url) => linkedInCanonicalKey(url).replace('linkedin.com:', '') || null;
 
 // -- 1. every shape that carries a posting id --------------------------------
 const ACCEPTS = [
@@ -84,11 +84,8 @@ for (const [desc, url] of [...ACCEPTS, ...REJECTS]) {
   const got = agg?.domain === 'linkedin.com' ? agg.id : null;
   check(`url-key agrees: ${desc}`, got === id, `${url} -> ${JSON.stringify(agg)}`);
 }
-// The one place they differ on purpose: a trailing-dot host is still LinkedIn to
-// url-key (it folds the dot), while linkedInJobId keeps its strict host test.
 const dotted = `https://linkedin.com./jobs/view/${ID}`;
 check('url-key folds a trailing-dot host', aggregatorPostingId(dotted)?.id === ID, JSON.stringify(aggregatorPostingId(dotted)));
-check('linkedInJobId keeps the strict host test', idOf(dotted) === null);
 check('linkedInPathJobId reads the path without the host',
   linkedInPathJobId(new URL(`https://example.com/comm/jobs/view/${ID}`)) === ID);
 check('linkedInCanonicalKey folds the spellings onto one id',

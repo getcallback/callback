@@ -7,24 +7,6 @@
  */
 
 /**
- * The numeric LinkedIn job id carried by this URL, or null when it is not one
- * posting. Matched as digits only, so nothing user-supplied is ever spliced
- * into a hostname.
- *
- * The host test is anchored at a label boundary, so regional subdomains
- * (uk.linkedin.com) match and "linkedin.com.evil.example" never does.
- * `u.hostname` is already lowercased by the URL parser. The protocol is not
- * checked here: callers decide that.
- *
- * @param {URL} u
- * @returns {string|null}
- */
-export function linkedInJobId(u) {
-  if (!/(^|\.)linkedin\.com$/.test(u.hostname)) return null;
-  return linkedInPathJobId(u);
-}
-
-/**
  * The job id in the path or query of a URL already known to be on LinkedIn,
  * without checking the host. For callers that matched the host their own way:
  * url-key.mjs folds trailing dots before it decides a URL is on linkedin.com.

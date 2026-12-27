@@ -10,7 +10,7 @@
 // This test used to pin five hand-picked files, and ten more write-tmp-then-rename
 // sites kept calling bare renameSync because nothing listed them. The set is now DERIVED from the files git ships, the way tests/lock-rm-contention.test.mjs
 // derives its lock-body scan: every shipped core module is forbidden a direct
-// renameSync call, except the files in EXEMPT below, each with its reason.
+// renameSync call.
 // A new site fails here instead of waiting for the next census.
 
 import { readFileSync } from 'fs';
@@ -25,17 +25,6 @@ const ok = (cond, msg) => (cond ? pass(msg) : fail(msg));
 // engine/lib/rename-retry.mjs defines renameSyncWithRetry and imports only node:fs.
 // tracker-utils.mjs re-exports it and defines writeFileAtomic on top of it.
 const DEFINITIONS = ['engine/lib/rename-retry.mjs', 'engine/tracker-utils.mjs'];
-
-// Files allowed a direct renameSync call, and why. Keep this list short: each
-// entry is a place the Windows retry does not run.
-// (engine/lib/rename-retry.mjs needs no entry: it only names renameSync as
-// renameSyncWithRetry's default `rename`, and never calls it bare.)
-const EXEMPT = {
-  // Moves an inbox file into imported/ under a name the loop just proved free.
-  'engine/lib/linkedin-mail-drop.mjs': 'moves to a fresh destination',
-  // Renames inside a freshly created temp/scaffold directory, and the first
-  // call already has a tolerant catch with an in-place fallback.
-};
 
 // Every core module git ships. The suites are out (fixtures rename by hand on
 // purpose) and so is web/: its one rename, in web/src/lib/core/safe-write.ts, is
@@ -94,18 +83,10 @@ ok(!DIRECT_CALL.test(withoutComments('// renameSync(tmp, file)\n/* renameSync(a,
 const directCallers = shipped.filter((rel) =>
   DIRECT_CALL.test(withoutComments(readFileSync(join(ROOT, rel), 'utf-8'))));
 
-for (const rel of directCallers.filter((f) => !(f in EXEMPT))) {
+for (const rel of directCallers) {
   fail(`${rel} calls renameSync directly — use renameSyncWithRetry or writeFileAtomic from ${DEFINITIONS.join(' or ')}`);
 }
-if (directCallers.every((f) => f in EXEMPT)) {
-  pass(`no shipped core module outside the ${Object.keys(EXEMPT).length} exempt files calls renameSync directly`);
-}
-
-// An exemption whose file no longer renames is a hole waiting for the next
-// edit: drop it from EXEMPT.
-for (const [rel, why] of Object.entries(EXEMPT)) {
-  ok(directCallers.includes(rel), `${rel} still needs its exemption (${why})`);
-}
+if (!directCallers.length) pass('no shipped core module calls renameSync directly');
 
 // Every caller of the seam takes renameSyncWithRetry from the one canonical
 // definition (directly, or through tracker-utils.mjs's re-export), not a local

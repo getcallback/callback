@@ -155,7 +155,6 @@ test('resolvePipelinePath honours CALLBACK_PIPELINE, trimmed, else data/pipeline
 // their own. Writers join this list as they move.
 const READERS = [
   'engine/learn.mjs',
-  'engine/lib/linkedin-mail-drop.mjs',
   'engine/scan.mjs',
   'engine/sponsor-check.mjs',
 ];

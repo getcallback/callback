@@ -238,8 +238,6 @@ const LEARNING = 'Learning'; // it comes last and the next morning does it too, 
 /** Everything in the morning that needs the outside world. One part failing must not stop the others. `asked`: how to find jobs when this runs in the queue itself, which must not wait for the queue. */
 async function lookOutside(root, part, { asked, step } = {}) {
   const script = (file, ...args) => run(process.execPath, [path.join(CODE_ROOT, file), ...args], { cwd: CODE_ROOT, maxBuffer: 32e6, timeout: 60 * 60_000 });
-  // LinkedIn alerts the user saved as files. Nothing here opens LinkedIn or a mailbox.
-  await part('Adding LinkedIn alerts', () => script('engine/linkedin-watch.mjs'));
   const found = await part(FINDING, async () => {
     await online(asked && { forMs: 0 }); // someone is waiting for the answer
     return asked ? asked() : throughQueue({ kind: 'find', subject: 'all', label: 'Finding new jobs' }, root);
