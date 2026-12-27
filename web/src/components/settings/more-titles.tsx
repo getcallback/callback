@@ -17,7 +17,7 @@ export function MoreTitles({ has, onAdd }: { has: string[]; onAdd: (title: strin
     setBusy("look");
     const { data, error } = await send<{ titles: Title[] }>("/api/you/titles", {});
     setBusy(null);
-    setProblem(error ?? null);
+    setProblem(error);
     if (data) setTitles(data.titles);
   };
   const add = async (title: string) => {

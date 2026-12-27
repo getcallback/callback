@@ -1,7 +1,5 @@
-import { existsSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { resolveCodeRoot, resolveRootScript } from "../core/code-root.mjs";
+import { pathToFileURL } from "node:url";
+import { rootFile } from "../core/code-root.mjs";
 import { matchHandoffHost, readHandoffHosts } from "./handoff-hosts.mjs";
 
 // Server-only. The host table stays in ats-vendor.mjs, and the sites that keep
@@ -17,22 +15,6 @@ const LABELS = {
   ultipro: "UKG",
 };
 
-/** An engine script (`engine/apply-scope`) by its name from the top folder, without `.mjs`. @param {string} name */
-export function rootFile(name) {
-  const explicit = (process.env.CALLBACK_CODE_ROOT || "").trim();
-  if (explicit) return resolveRootScript(resolveCodeRoot(process.cwd(), process.env), name);
-  // resolveCodeRoot assumes cwd is <checkout>/web. The node test runner's cwd
-  // is the checkout, so that walk lands on the parent directory and the import
-  // misses ats-vendor.mjs. Prefer a candidate that exists.
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const candidates = [
-    resolveRootScript(resolveCodeRoot(process.cwd(), process.env), name),
-    resolveRootScript(path.resolve(process.cwd()), name),
-    resolveRootScript(path.resolve(here, "../../../.."), name),
-  ];
-  return candidates.find((file) => existsSync(file)) || candidates[0];
-}
-
 function loadRules() {
   if (!rules) {
     const load = (/** @type {string} */ name) => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(rootFile(name)).href);
@@ -46,24 +28,6 @@ function loadRules() {
     rules = pending;
   }
   return rules;
-}
-
-/**
- * @param {string | { vendor?: string, label: string }} hit The refused hit, or just its label.
- * @param {boolean} [opened] True when a window was opened and then closed.
- */
-export function unsupportedAtsMessage(hit, opened = false) {
-  const label = typeof hit === "string" ? hit : hit.label;
-  if (typeof hit === "object" && hit.vendor === "handoff") {
-    const lead = `This posting is on ${label}, which you listed in apply.handoff_hosts (config/profile.yml) as a site you sign in to yourself. Callback does not drive it in the app`;
-    return opened ? `${lead}. The window was closed.` : `${lead}, so no browser was opened.`;
-  }
-  if (typeof hit === "object" && hit.vendor === "refused") {
-    const lead = `This posting is on ${label}, which does not let software read its pages or fill in its forms`;
-    return opened ? `${lead}. The window was closed.` : `${lead}, so no browser was opened.`;
-  }
-  const lead = `This posting is on ${label}. Callback cannot fill Workday, iCIMS, or UKG forms in the app`;
-  return opened ? `${lead}. The window was closed.` : `${lead}, so no browser was opened.`;
 }
 
 /**

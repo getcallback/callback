@@ -15,7 +15,7 @@ const nameOf = (folder: string) => folder.split(/[\\/]/).filter(Boolean).at(-1) 
 
 /** The three ways I can find work they have not told me about: their GitHub, a folder, and asking them. `place`: a folder they put in the box above. */
 export function Finder({ place, hasGithub, folders, open, reading, act, onRead }: {
-  place: string | null; hasGithub: boolean; folders: string[]; open: number; reading: boolean; act: <T>(body: { do: string; picks?: string[] }) => Promise<(Found & T) | undefined>; onRead: () => void;
+  place: string | null; hasGithub: boolean; folders: string[]; open: number; reading: boolean; act: <T>(body: { do: string; picks?: string[] }) => Promise<(Found & T) | null>; onRead: () => void;
 }) {
   const [at, setAt] = useState<"github" | "folder" | null>(place ? "folder" : null);
   const [busy, setBusy] = useState(Boolean(place));
@@ -35,7 +35,7 @@ export function Finder({ place, hasGithub, folders, open, reading, act, onRead }
     if (where) setFolder(where);
     const { data, error } = await send<{ list: Listing | null }>("/api/you/work", { do: from, folder: where });
     setBusy(false);
-    setProblem(error ?? null);
+    setProblem(error);
     if (data) setList(data.list ?? "none");
     requestAnimationFrame(() => here.current?.focus({ preventScroll: true }));
   };

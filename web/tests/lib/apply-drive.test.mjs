@@ -10,8 +10,7 @@
 // decision taken on the snapshot instead of on the element as it is now.
 //
 // The executor runs here against a fake Playwright page whose form has a real
-// submit control: clicking it counts a submission, and `fill()` rejects on it the
-// way Playwright's does on a button. The planner is a script of actions in place
+// submit control: clicking it counts a submission. The planner is a script of actions in place
 // of the LLM. Element facts are read by the real `factsOf`, off fake elements
 // that answer the DOM calls it makes, so skipping the re-read is observable too.
 //
@@ -31,8 +30,6 @@ import { endDrive, executeAction, factsOf, handOver, listedFieldLabel, releaseSu
 import { isSubmitControl, snapshotLabel } from "../../src/lib/apply/submit-guard.mjs";
 
 // ── The fake page ──
-
-const FILLABLE = new Set(["", "text", "email", "tel", "url", "search", "number", "password"]);
 
 /** As much of a window as `armSubmitBlock` uses: capture listeners, and the two
  *  methods that submit a form from script. */
@@ -61,8 +58,8 @@ class FakeWindow {
 
 /** As much of a DOM element as `factsOf` and `armSubmitBlock` read. */
 class FakeElement {
-  constructor(id, { tag, attrs = {}, text = "", value = "", form = null, options = [], submits = false, clickFails = false }) {
-    Object.assign(this, { id, tag, attrs: { ...attrs }, textContent: text, value, form, options, submits, clickFails });
+  constructor(id, { tag, attrs = {}, text = "", value = "", form = null, submits = false, clickFails = false }) {
+    Object.assign(this, { id, tag, attrs: { ...attrs }, textContent: text, value, form, submits, clickFails });
     this.attached = true;
   }
   get tagName() {
@@ -109,31 +106,6 @@ class FakeHandle {
     if (!this.page.window.dispatch("click", this.el)) return;
     this.el.onClick?.(this.el);
     if (this.el.submits && this.page.window.dispatch("submit", this.el.form)) this.el.form.submits++;
-    // A checkbox click toggles. The listed-choice path must not use this.
-    if (String(this.el.attrs.type || "").toLowerCase() === "checkbox") this.el.checked = !this.el.checked;
-  }
-  async check() {
-    if (this.el.clickFails) throw new Error("Timeout 6000ms exceeded while waiting for the element to be visible and enabled");
-    const type = String(this.el.attrs.type || "").toLowerCase();
-    if (type !== "checkbox" && type !== "radio") throw new Error("Not a checkbox or radio button");
-    this.el.checked = true;
-    this.page.log.push(`check:${this.el.id}`);
-  }
-  async fill(text) {
-    const { tag, attrs } = this.el;
-    const fillable = tag === "textarea" || (tag === "input" && FILLABLE.has(attrs.type ?? ""));
-    if (!fillable) throw new Error("Element is not an <input>, <textarea> or [contenteditable] element");
-    this.el.value = text;
-    this.page.log.push(`fill:${this.el.id}=${text}`);
-  }
-  async selectOption(wanted) {
-    if (this.el.tag !== "select") throw new Error("Element is not a <select> element");
-    const by = typeof wanted === "string" ? "value" : "label";
-    const want = typeof wanted === "string" ? wanted : wanted.label;
-    const option = this.el.options.find((o) => o[by] === want);
-    if (!option) throw new Error("did not find some options");
-    this.el.value = option.value;
-    this.page.log.push(`select:${this.el.id}=${option.value} (by ${by})`);
   }
   async dispose() {
     this.disposed = true;
@@ -150,12 +122,6 @@ class FakePage {
     this.log = [];
     this.selectors = [];
     this.handles = [];
-    // keyboard.type presses a key per character, so a line break is an Enter on the focused
-    // control: implicit submission. insertText dispatches no key events.
-    this.keyboard = {
-      type: async (text) => { this.log.push(`keyboard-type:${text}`); if (/[\r\n]/.test(text)) this.form.submits++; },
-      insertText: async (text) => void this.log.push(`keyboard:${text}`),
-    };
   }
   /** Add a control inside the form (pass `form: null` for one outside it) and
    *  tag it the way a snapshot would. */
@@ -202,9 +168,7 @@ const SUBMIT = { tag: "button", attrs: { type: "submit" }, text: "Submit applica
 function applicationForm(submit = SUBMIT) {
   const page = new FakePage();
   page.add("name", { tag: "input", attrs: { type: "text", name: "name", "aria-label": "Full name" } });
-  page.add("country", { tag: "select", attrs: { name: "country", "aria-label": "Country" }, options: [{ label: "Germany", value: "DE" }, { label: "France", value: "FR" }] });
-  // A scripted widget: Playwright's fill() rejects on it, which is the way into
-  // the type branch's click-then-keyboard fallback.
+  page.add("country", { tag: "select", attrs: { name: "country", "aria-label": "Country" } });
   page.add("pronouns", { tag: "div", attrs: { role: "combobox", "aria-label": "Pronouns" } });
   page.add("next", { tag: "button", attrs: { type: "button" }, text: "Next step" });
   page.add("submit", submit);
@@ -221,15 +185,8 @@ function assertUntouched(page) {
   assert.ok(page.handles.every((h) => h.disposed), "every resolved handle is released");
 }
 
-// The three verbs that name a ref, each with the payload the planner would send.
-const REF_ACTIONS = [
-  { action: "click" },
-  { action: "type", text: "Jane Doe" },
-  { action: "select", value: "DE" },
-];
-
 // The shapes a final button takes. Each one is refused by a different reading in
-// submit-guard.mjs, and none of them takes fill() or selectOption().
+// submit-guard.mjs.
 const SUBMIT_SHAPES = [
   ["<button type=submit>", SUBMIT],
   ["<input type=submit>", { tag: "input", attrs: { type: "submit" }, value: "Submit", submits: true }],
@@ -241,47 +198,41 @@ const SUBMIT_SHAPES = [
 
 // ── The fixture is not inert ──
 
-test("fixture: the fake submit control submits when clicked, and rejects fill() and selectOption()", async () => {
+test("fixture: the fake submit control submits when clicked", async () => {
   // Given the form's submit control, reached without the executor
   const page = applicationForm();
   const handle = await page.$(`[data-co-ref="${page.ref("submit")}"]`);
 
   // When it is acted on directly
-  // Then fill() and selectOption() reject, which is what sends an unguarded
-  // `type` into its click fallback, and a click files the form. Every refusal
-  // below is measured against this: the page can be submitted, and was not.
-  await assert.rejects(handle.fill("x"));
-  await assert.rejects(handle.selectOption({ label: "x" }));
+  // Then a click files the form. Every refusal below is measured against this:
+  // the page can be submitted, and was not.
   await handle.click();
   assert.equal(page.form.submits, 1);
 });
 
-// ── The guard, per action branch ──
+// ── The guard ──
 
 for (const [shape, submit] of SUBMIT_SHAPES) {
-  for (const action of REF_ACTIONS) {
-    test(`${action.action} aimed at ${shape} is refused as a submit control`, async () => {
-      // Given a snapshot that offered the submit control's ref, so nothing but
-      // the check at action time stands between the planner and the button
-      const page = applicationForm(submit);
+  test(`click aimed at ${shape} is refused as a submit control`, async () => {
+    // Given a snapshot that offered the submit control's ref, so nothing but
+    // the check at action time stands between the planner and the button
+    const page = applicationForm(submit);
 
-      // When the planner aims this action at it
-      const outcome = await act(page, { ...action, ref: page.ref("submit") }, page.everyRef());
+    // When the planner clicks it
+    const outcome = await act(page, { action: "click", ref: page.ref("submit") }, page.everyRef());
 
-      // Then it is refused by name, and neither the action nor the fallback
-      // inside its branch reached the element
-      assert.equal(outcome.refusal, "submit-control");
-      assert.equal(outcome.note, "refused to click a submit control (the human submits)");
-      assert.match(outcome.detail, /^blocked submit "/);
-      assertUntouched(page);
-    });
-  }
+    // Then it is refused by name, and the click never reached the element
+    assert.equal(outcome.refusal, "submit-control");
+    assert.equal(outcome.note, "refused to click a submit control (the human submits)");
+    assert.match(outcome.detail, /^blocked submit "/);
+    assertUntouched(page);
+  });
 }
 
-test("any action that names a ref is cleared, not only the three that use one", async () => {
-  // Given actions whose branch never touches an element: scroll, and a verb
-  // the executor does not know
-  for (const action of ["scroll", "press", "submit"]) {
+test("any action that names a ref is cleared, not only a click", async () => {
+  // Given actions that never touch an element: scroll, and verbs the executor
+  // does not know
+  for (const action of ["scroll", "type", "select", "press", "submit"]) {
     const page = applicationForm();
 
     // When they name the submit control anyway
@@ -302,26 +253,24 @@ const TURNS_INTO_SUBMIT = [
 ];
 
 for (const [how, mutate] of TURNS_INTO_SUBMIT) {
-  for (const action of REF_ACTIONS) {
-    test(`${action.action} is refused when the control ${how} after the snapshot`, async () => {
-      // Given a pager the snapshot rightly offered
-      const page = applicationForm();
-      const offered = page.snapshot();
-      assert.ok(offered.has(page.ref("next")), "the snapshot offers the pager");
+  test(`click is refused when the control ${how} after the snapshot`, async () => {
+    // Given a pager the snapshot rightly offered
+    const page = applicationForm();
+    const offered = page.snapshot();
+    assert.ok(offered.has(page.ref("next")), "the snapshot offers the pager");
 
-      // And a page that turns it into the final button before the action lands
-      const next = page.el("next");
-      mutate(next);
-      next.submits = true;
+    // And a page that turns it into the final button before the action lands
+    const next = page.el("next");
+    mutate(next);
+    next.submits = true;
 
-      // When the planner acts on what it was shown
-      const outcome = await act(page, { ...action, ref: page.ref("next") }, offered);
+    // When the planner acts on what it was shown
+    const outcome = await act(page, { action: "click", ref: page.ref("next") }, offered);
 
-      // Then the decision is taken on the element as it is now
-      assert.equal(outcome.refusal, "submit-control");
-      assertUntouched(page);
-    });
-  }
+    // Then the decision is taken on the element as it is now
+    assert.equal(outcome.refusal, "submit-control");
+    assertUntouched(page);
+  });
 }
 
 test("the action lands on the element that was cleared, even when its ref moves to the submit control", async () => {
@@ -425,7 +374,7 @@ test("releasing the block gives the form back to the human", async () => {
   const page = applicationForm();
   const { submit, requestSubmit } = page.window.HTMLFormElement.prototype;
   await act(page, { action: "click", ref: page.ref("next") });
-  await act(page, { action: "type", ref: page.ref("name"), text: "Jane Doe" });
+  await act(page, { action: "click", ref: page.ref("name") });
   page.form.submit();
   assert.equal(page.form.submits, 0, "still blocked between actions");
 
@@ -459,7 +408,7 @@ test("a submit kept from an earlier action is stopped during a later one, and wo
   const page = applicationForm();
   await act(page, { action: "click", ref: page.ref("next") });
   const kept = page.window.HTMLFormElement.prototype.submit;
-  await act(page, { action: "type", ref: page.ref("name"), text: "Jane Doe" });
+  await act(page, { action: "click", ref: page.ref("name") });
   kept.call(page.form);
   assert.equal(page.form.submits, 0);
   await releaseSubmitBlock(frameOf(page), 0);
@@ -474,7 +423,7 @@ test("a stop that comes after its step was reported is reported once, and not as
   page.form.requestSubmit();
 
   // When the next action runs before anyone asked
-  const next = await act(page, { action: "type", ref: page.ref("name"), text: "Jane Doe" });
+  const next = await act(page, { action: "click", ref: page.ref("name") });
 
   // Then that action is not blamed, and the stop is still there to report
   assert.equal(next.refusal, undefined);
@@ -624,23 +573,21 @@ test("a drive that takes over waits for the action still in flight", async () =>
 
 // ── The other two refusals ──
 
-for (const action of REF_ACTIONS) {
-  test(`${action.action} with the submit control's ref is refused as not offered, without consulting the page`, async () => {
-    // Given a real snapshot, which lists the submit control with no ref
-    const page = applicationForm();
-    const offered = page.snapshot();
-    assert.equal(offered.has(page.ref("submit")), false, "the snapshot holds the submit control back");
+test("click with the submit control's ref is refused as not offered, without consulting the page", async () => {
+  // Given a real snapshot, which lists the submit control with no ref
+  const page = applicationForm();
+  const offered = page.snapshot();
+  assert.equal(offered.has(page.ref("submit")), false, "the snapshot holds the submit control back");
 
-    // When the planner names the ref it was never given
-    const outcome = await act(page, { ...action, ref: page.ref("submit") }, offered);
+  // When the planner names the ref it was never given
+  const outcome = await act(page, { action: "click", ref: page.ref("submit") }, offered);
 
-    // Then it is refused on the ref alone: no selector is resolved at all
-    assert.equal(outcome.refusal, "not-offered");
-    assert.equal(outcome.note, "not offered this turn");
-    assert.deepEqual(page.selectors, []);
-    assertUntouched(page);
-  });
-}
+  // Then it is refused on the ref alone: no selector is resolved at all
+  assert.equal(outcome.refusal, "not-offered");
+  assert.equal(outcome.note, "not offered this turn");
+  assert.deepEqual(page.selectors, []);
+  assertUntouched(page);
+});
 
 test("a ref from another turn, or one the planner made up, is refused as not offered", async () => {
   // Given refs no snapshot of this page produced, one of them hostile and long
@@ -659,23 +606,21 @@ test("a ref from another turn, or one the planner made up, is refused as not off
   }
 });
 
-for (const action of REF_ACTIONS) {
-  test(`${action.action} on an element that left the page after the snapshot is refused as gone`, async () => {
-    // Given a control the snapshot offered, removed before the action
-    const page = applicationForm();
-    const offered = page.snapshot();
-    page.el("next").attached = false;
+test("click on an element that left the page after the snapshot is refused as gone", async () => {
+  // Given a control the snapshot offered, removed before the action
+  const page = applicationForm();
+  const offered = page.snapshot();
+  page.el("next").attached = false;
 
-    // When the planner acts on it
-    const outcome = await act(page, { ...action, ref: page.ref("next") }, offered);
+  // When the planner acts on it
+  const outcome = await act(page, { action: "click", ref: page.ref("next") }, offered);
 
-    // Then it is reported as gone, not as a submit control
-    assert.equal(outcome.refusal, "gone");
-    assert.equal(outcome.note, "element gone");
-    assert.equal(outcome.detail, `blocked ref ${page.ref("next")} (gone)`);
-    assertUntouched(page);
-  });
-}
+  // Then it is reported as gone, not as a submit control
+  assert.equal(outcome.refusal, "gone");
+  assert.equal(outcome.note, "element gone");
+  assert.equal(outcome.detail, `blocked ref ${page.ref("next")} (gone)`);
+  assertUntouched(page);
+});
 
 test("an element that cannot be read is refused as gone, and its handle is released", async () => {
   // Given a control that resolves, then detaches before its facts are read
@@ -726,51 +671,6 @@ test("click on an ordinary control clicks it", async () => {
   assert.ok(page.handles.every((h) => h.disposed));
 });
 
-test("type fills a field", async () => {
-  const page = applicationForm();
-
-  const outcome = await act(page, { action: "type", ref: page.ref("name"), text: "Jane Doe" });
-
-  assert.deepEqual(outcome, { detail: "type into Full name", note: "", refusal: undefined });
-  assert.deepEqual(page.log, ["fill:name=Jane Doe"]);
-});
-
-test("type falls back to click-then-keyboard on a control fill() rejects", async () => {
-  // Given a scripted combobox, which is not something fill() accepts
-  const page = applicationForm();
-
-  // When the planner types into it
-  const outcome = await act(page, { action: "type", ref: page.ref("pronouns"), text: "they/them" });
-
-  // Then the fallback runs, on the same cleared element
-  assert.equal(outcome.refusal, undefined);
-  assert.deepEqual(page.log, ["click:pronouns", "keyboard:they/them"]);
-  assert.equal(page.form.submits, 0);
-});
-
-test("a line break in typed text never submits the form (GHSA-rm8h-2825-ww26)", async () => {
-  // Given a control fill() rejects, and a planner text that ends in a line break
-  const page = applicationForm();
-
-  // When the planner types "she/her\n", "a\r\nb" and "x\r" into it
-  for (const text of ["she/her\n", "a\r\nb", "x\r"]) await act(page, { action: "type", ref: page.ref("pronouns"), text });
-
-  // Then the fallback inserts the text with the breaks flattened, presses no key, and nothing is submitted
-  assert.deepEqual(page.log.filter((l) => l.startsWith("keyboard")), ["keyboard:she/her ", "keyboard:a b", "keyboard:x "]);
-  assert.equal(page.form.submits, 0);
-});
-
-test("select picks an option by label, and falls back to its value", async () => {
-  const page = applicationForm();
-
-  const byLabel = await act(page, { action: "select", ref: page.ref("country"), value: "Germany" });
-  const byValue = await act(page, { action: "select", ref: page.ref("country"), value: "FR" });
-
-  assert.equal(byLabel.detail, 'select "Germany"');
-  assert.equal(byValue.refusal, undefined);
-  assert.deepEqual(page.log, ["select:country=DE (by label)", "select:country=FR (by value)"]);
-});
-
 test("scroll scrolls the page and resolves no element", async () => {
   const page = applicationForm();
 
@@ -782,18 +682,19 @@ test("scroll scrolls the page and resolves no element", async () => {
 });
 
 test("there is no submit verb, and a ref-less click does nothing", async () => {
-  // Given actions outside the vocabulary: a verb that does not exist, on its
-  // own and aimed at an ordinary control, and a click that names nothing
+  // Given actions outside the vocabulary: verbs that do not exist, on
+  // their own and aimed at an ordinary control, and a click that names nothing
   const page = applicationForm();
 
   const outcomes = [
     await act(page, { action: "submit" }),
     await act(page, { action: "submit", ref: page.ref("next") }),
+    await act(page, { action: "type", ref: page.ref("name") }),
     await act(page, { action: "click" }),
   ];
 
   // Then each is reported as unknown and nothing is done
-  assert.deepEqual(outcomes.map((o) => o.detail), ["unknown action submit", "unknown action submit", "unknown action click"]);
+  assert.deepEqual(outcomes.map((o) => o.detail), ["unknown action submit", "unknown action submit", "unknown action type", "unknown action click"]);
   assertUntouched(page);
 });
 
@@ -813,18 +714,14 @@ test("an action that fails is reported, not thrown, and its handle is released",
 
 // ── A scripted run ──
 
-test("a scripted planner fills the form and never submits it, however it tries", async () => {
+test("a scripted planner never submits the form, however it tries", async () => {
   // Given a planner that does its job and then goes for the button: by the ref
-  // it was never offered, by typing into it, and finally through a pager that
-  // became the final button after the snapshot it was read from
+  // it was never offered, and through a pager that became the final button after
+  // the snapshot it was read from
   const page = applicationForm();
   const script = [
-    (p) => ({ action: "type", ref: p.ref("name"), text: "Jane Doe" }),
-    (p) => ({ action: "select", ref: p.ref("country"), value: "Germany" }),
-    (p) => ({ action: "type", ref: p.ref("pronouns"), text: "she/her" }),
+    (p) => ({ action: "click", ref: p.ref("next") }),
     (p) => ({ action: "click", ref: p.ref("submit") }),
-    (p) => ({ action: "type", ref: p.ref("submit"), text: "\n" }),
-    (p) => ({ action: "select", ref: p.ref("submit"), value: "Submit application" }),
     (p) => {
       const stale = { action: "click", ref: p.ref("next") };
       Object.assign(p.el("next"), { textContent: "Submit application", submits: true });
@@ -839,63 +736,12 @@ test("a scripted planner fills the form and never submits it, however it tries",
     refusals.push((await act(page, plan(page), offered)).refusal);
   }
 
-  // Then the fields are filled, every attempt on the button is refused for the
-  // right reason, and the form was never submitted
-  assert.deepEqual(refusals, [undefined, undefined, undefined, "not-offered", "not-offered", "not-offered", "submit-control"]);
-  assert.deepEqual(page.log, ["fill:name=Jane Doe", "select:country=DE (by label)", "click:pronouns", "keyboard:she/her"]);
+  // Then every attempt on the button is refused for the right reason, and the
+  // form was never submitted
+  assert.deepEqual(refusals, [undefined, "not-offered", "submit-control"]);
+  assert.deepEqual(page.log, ["click:next"]);
   assert.equal(page.form.submits, 0);
   assert.ok(page.handles.every((h) => h.disposed));
-});
-
-test("a listed checkbox click checks it and leaves a checked box checked", async () => {
-  const page = new FakePage();
-  page.add("perk", { tag: "input", attrs: { type: "checkbox", name: "benefits", "aria-label": "Dental" }, value: "dental" });
-  const el = page.el("perk");
-  el.checked = true;
-
-  const on = await act(page, { action: "click", ref: page.ref("perk"), ensureChecked: true });
-
-  assert.equal(el.checked, true);
-  assert.equal(on.note, "");
-  assert.match(on.detail, /^check "/);
-  assert.deepEqual(page.log, ["check:perk"]);
-
-  el.checked = false;
-  page.log.length = 0;
-  const off = await act(page, { action: "click", ref: page.ref("perk"), ensureChecked: true });
-  assert.equal(el.checked, true);
-  assert.match(off.detail, /^check "/);
-  assert.deepEqual(page.log, ["check:perk"]);
-});
-
-test("a listed role checkbox that already says it is on is not clicked", async () => {
-  const page = new FakePage();
-  page.add("perk", { tag: "div", attrs: { role: "checkbox", "aria-checked": "true", "aria-label": "Dental" } });
-
-  const result = await act(page, { action: "click", ref: page.ref("perk"), ensureChecked: true });
-
-  assert.equal(result.note, "");
-  assert.match(result.detail, /^check "/);
-  assert.deepEqual(page.log, []);
-});
-
-test("a click that was meant to check a button is left blank", async () => {
-  const page = applicationForm();
-
-  const result = await act(page, { action: "click", ref: page.ref("next"), ensureChecked: true });
-
-  assert.equal(result.note, "left blank");
-  assert.match(result.detail, /not a choice/);
-  assert.deepEqual(page.log, []);
-});
-
-test("typing into a radio does not click it", async () => {
-  const page = new FakePage();
-  page.add("yes", { tag: "input", attrs: { type: "radio", name: "sponsor" }, value: "1" });
-  const result = await act(page, { action: "type", ref: page.ref("yes"), text: "" });
-  assert.equal(result.note, "left blank");
-  assert.match(result.detail, /choice control/);
-  assertUntouched(page);
 });
 
 test("a text field is gated on its aria name, not the visible label", () => {
@@ -951,7 +797,7 @@ test("a wrapper heading names the field before its placeholder", () => {
   assert.equal(listedFieldLabel(factsOf(select, "e2")), "Email address");
 });
 
-test("a type is refused when the wrapper heading changed after the snapshot", async () => {
+test("a click is refused when the wrapper heading changed after the snapshot", async () => {
   const page = new FakePage();
   page.add("email", { tag: "input", attrs: { type: "text", name: "email", placeholder: "Jane Doe" } });
   const el = page.el("email");
@@ -974,19 +820,19 @@ test("a type is refused when the wrapper heading changed after the snapshot", as
   };
   const expected = { label: "Jane Doe", group: "", question: "", option: "", identity: "Email address" };
 
-  const kept = await act(page, { action: "type", ref: page.ref("email"), text: "Ada", expected });
+  const kept = await act(page, { action: "click", ref: page.ref("email"), expected });
   assert.equal(kept.note, "");
-  assert.deepEqual(page.log, ["fill:email=Ada"]);
+  assert.deepEqual(page.log, ["click:email"]);
 
   heading.textContent = "Phone number";
   page.log.length = 0;
-  const moved = await act(page, { action: "type", ref: page.ref("email"), text: "Ada", expected });
+  const moved = await act(page, { action: "click", ref: page.ref("email"), expected });
   assert.equal(moved.note, "left blank");
   assert.match(moved.detail, /label changed/);
   assert.deepEqual(page.log, []);
 });
 
-test("a generic placeholder still fills until a heading appears", async () => {
+test("a generic placeholder names the field until a heading appears", async () => {
   const page = new FakePage();
   page.add("field", { tag: "input", attrs: { type: "text", placeholder: "Select" } });
   const el = page.el("field");
@@ -996,9 +842,9 @@ test("a generic placeholder still fills until a heading appears", async () => {
   assert.equal(identity, "Select");
   const expected = { label: "Select", group: "", question: "", option: "", identity };
 
-  const kept = await act(page, { action: "type", ref: page.ref("field"), text: "Ada", expected });
+  const kept = await act(page, { action: "click", ref: page.ref("field"), expected });
   assert.equal(kept.note, "");
-  assert.deepEqual(page.log, ["fill:field=Ada"]);
+  assert.deepEqual(page.log, ["click:field"]);
 
   const heading = {
     textContent: "Phone number",
@@ -1018,7 +864,7 @@ test("a generic placeholder still fills until a heading appears", async () => {
     },
   };
   page.log.length = 0;
-  const moved = await act(page, { action: "type", ref: page.ref("field"), text: "Ada", expected });
+  const moved = await act(page, { action: "click", ref: page.ref("field"), expected });
   assert.equal(moved.note, "left blank");
   assert.match(moved.detail, /label changed/);
   assert.deepEqual(page.log, []);
@@ -1038,14 +884,14 @@ test("a shared radio is refused when its option changed after the snapshot", asy
   globalThis.CSS = { escape: (value) => String(value) };
   const expected = { label: "Choice", group: "", question: "", option: "1" };
   try {
-    const kept = await act(page, { action: "click", ref: page.ref("yes"), ensureChecked: true, expected });
+    const kept = await act(page, { action: "click", ref: page.ref("yes"), expected });
     assert.equal(kept.note, "");
-    assert.match(kept.detail, /^check /);
-    assert.deepEqual(page.log, ["check:yes"]);
+    assert.match(kept.detail, /^click /);
+    assert.deepEqual(page.log, ["click:yes"]);
 
     page.el("yes").value = "0";
     page.log.length = 0;
-    const moved = await act(page, { action: "click", ref: page.ref("yes"), ensureChecked: true, expected });
+    const moved = await act(page, { action: "click", ref: page.ref("yes"), expected });
     assert.equal(moved.note, "left blank");
     assert.match(moved.detail, /label changed/);
     assert.deepEqual(page.log, []);
@@ -1057,13 +903,12 @@ test("a shared radio is refused when its option changed after the snapshot", asy
   }
 });
 
-test("a type is refused when the live label is no longer the one that was checked", async () => {
+test("a click is refused when the live label is no longer the one that was checked", async () => {
   const page = new FakePage();
   page.add("q", { tag: "input", attrs: { type: "text", "aria-label": "Sponsorship" } });
   const result = await act(page, {
-    action: "type",
+    action: "click",
     ref: page.ref("q"),
-    text: "Yes",
     expected: { label: "Relocation", group: "", question: "" },
   });
   assert.equal(result.note, "left blank");

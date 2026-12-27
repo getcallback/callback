@@ -1,4 +1,6 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 /**
  * Resolve the top folder of the code, which holds `engine/`, `agent/` and `templates/`.
@@ -39,4 +41,20 @@ export function resolveRootScript(codeRoot, nameNoExt) {
   // must not trace: without the ignore, `next build` warns that it traces the
   // whole project into every server bundle that reaches rootScript().
   return path.join(/* turbopackIgnore: true */ codeRoot, `${nameNoExt}.mjs`);
+}
+
+/** An engine script (`engine/apply-scope`) by its name from the top folder, without `.mjs`. @param {string} name */
+export function rootFile(name) {
+  const explicit = (process.env.CALLBACK_CODE_ROOT || "").trim();
+  if (explicit) return resolveRootScript(resolveCodeRoot(process.cwd(), process.env), name);
+  // resolveCodeRoot assumes cwd is <checkout>/web. The node test runner's cwd
+  // is the checkout, so that walk lands on the parent directory and the import
+  // misses the script. Prefer a candidate that exists.
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    resolveRootScript(resolveCodeRoot(process.cwd(), process.env), name),
+    resolveRootScript(path.resolve(/* turbopackIgnore: true */ process.cwd()), name),
+    resolveRootScript(path.resolve(here, "../../../.."), name),
+  ];
+  return candidates.find((file) => existsSync(file)) || candidates[0];
 }

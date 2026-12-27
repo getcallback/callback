@@ -30,7 +30,7 @@ export function useTalk(initial: TalkView | null) {
     const { data, error: wrong } = await send<TalkView>("/api/you/talk", body);
     moves.current += 1;
     setBusy(false);
-    setError(wrong ?? null);
+    setError(wrong);
     if (data) setView(data);
     return Boolean(data);
   }, []);

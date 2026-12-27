@@ -139,12 +139,10 @@ test("the drive never submits, and the human still can", { skip: liveServerSkip(
     await page.close();
   }));
 
-  cases.push(t.test("filling and moving to the next step still work", async () => {
+  cases.push(t.test("choosing an option and moving to the next step still work", async () => {
     const { page, seen, act } = await open(`pager.onclick = () => { document.title = "Step 2"; };`);
-    assert.equal((await act("name", { action: "type", text: "Jane Doe" })).refusal, undefined);
-    assert.equal((await act("remote", { action: "click", ensureChecked: true })).refusal, undefined);
+    assert.equal((await act("remote", { action: "click" })).refusal, undefined);
     assert.equal((await act("pager", { action: "click" })).refusal, undefined);
-    assert.equal(await page.inputValue("#name"), "Jane Doe");
     assert.equal(await page.isChecked("#remote"), true);
     assert.equal(await page.title(), "Step 2");
     assert.equal(seen.posts, 0);

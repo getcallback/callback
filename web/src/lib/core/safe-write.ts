@@ -1,26 +1,23 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import { rootFile } from "./code-root.mjs";
 
 // THE one place every user-layer write goes through. The core's #1 historical
 // pain was data-loss; these guards make a web write
 // crash-safe + non-clobbering by construction:
 //   - atomic: write a UNIQUE temp file (pid + uuid → no concurrent-write race on
 //     a single long-lived Next pid) in the SAME dir, then rename (atomic on POSIX),
-//     so a kill mid-write can never truncate the real file.
+//     so a kill mid-write can never truncate the real file. The words are on the
+//     disk before the rename, so a computer that goes off cannot lose them either.
+//   - the file stays what it was: a link stays a link, and its rights stay.
 //   - backup: optionally snapshot the prior contents to {file}.bak-{ts} before
 //     overwriting, so a bad write is recoverable even though user files are gitignored.
 //
 // Both intermediate files carry the SAME content as the user-layer file they
 // stand in for, so both have to stay unstageable: see .gitignore's `*.bak*` and
 // `*.tmp*` rules and the probes in tests/user-layer-gitignored.test.mjs.
-//
-// NOT YET SHARED WITH THE CORE: tracker-utils.mjs renames through
-// renameSyncWithRetry, which survives the Windows destination-handle contention
-// An earlier change catalogued. Its backoff is a BLOCKING Atomics.wait — correct for a
-// CLI holding a lock, wrong inside a Next request handler, where it would stall
-// the event loop for every other request. Adopting it here wants an async
-// atomicWrite rather than a copy of the sync one.
 
 function realWriteDirectory(directory: string): string {
   try {
@@ -60,16 +57,27 @@ export function resolveUserFileWriteTarget(file: string): string {
   throw new Error(`${file}: too many levels of symbolic links`);
 }
 
+/** The engine's rename. On Windows it waits up to a fifth of a second for a program that has the file open.
+ *  The engine is outside what Next bundles, so it is loaded when it is needed. */
+function rename(from: string, to: string): void {
+  const engine = rootFile("engine/lib/rename-retry");
+  createRequire(engine)(engine).renameSyncWithRetry(from, to);
+}
+
+/** The one way the app replaces a file of the user's. */
 export function atomicWrite(file: string, content: string): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const target = resolveUserFileWriteTarget(file);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
   // Same shape as the core's writeFileAtomic (tracker-utils.mjs): dot-prefixed,
   // in the destination's own directory, `.tmp` suffixed. It used to be
   // `${file}.tmp-${pid}-${uuid}`, a SECOND shape that .gitignore's atomic-write
   // rule then had to cover separately — and did not.
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${Date.now()}.${randomUUID()}.tmp`);
+  const tmp = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.${Date.now()}.${randomUUID()}.tmp`);
   try {
-    fs.writeFileSync(tmp, content, "utf8");
-    fs.renameSync(tmp, file);
+    const mode = fs.statSync(/* turbopackIgnore: true */ target, { throwIfNoEntry: false })?.mode;
+    fs.writeFileSync(tmp, content, { mode, flag: "wx", flush: true });
+    if (mode !== undefined) fs.chmodSync(tmp, mode & 0o7777); // the system takes rights away from a new file
+    rename(tmp, target);
   } catch (err) {
     // MANDATORY, and the core does the same. The temp file holds a byte-for-byte
     // copy of what was about to become cv.md / profile.yml / portals.yml, so a
@@ -90,6 +98,16 @@ export function atomicWrite(file: string, content: string): void {
       // to hear why. The leftover is unstageable (.gitignore `*.tmp*`).
     }
     throw err;
+  }
+  try {
+    const folder = fs.openSync(path.dirname(target), "r");
+    try {
+      fs.fsyncSync(folder);
+    } finally {
+      fs.closeSync(folder);
+    }
+  } catch {
+    // The file is saved. Not every system can write a folder to the disk, and Windows never does.
   }
 }
 

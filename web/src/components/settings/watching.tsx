@@ -44,7 +44,7 @@ function SwitchList({ title, list, entries, onChange }: { title: string; list: "
     setSaving(entry.name);
     const { data, error } = await send<Search>("/api/you/search", { list, name: entry.name, on: !entry.enabled });
     setSaving(null);
-    setProblem(error ?? null);
+    setProblem(error);
     if (data) onChange(data);
   };
   if (!entries.length) return null;

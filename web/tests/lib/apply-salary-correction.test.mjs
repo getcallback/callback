@@ -32,7 +32,7 @@ function salaryFrame(start) {
         },
       };
     },
-    evaluate: async () => ({ mismatches: [], requiredEmpty: [], valErrors: [] }),
+    evaluate: async () => ({ mismatches: [], requiredEmpty: [], flagged: false }),
   };
   const page = {
     screenshot: async () => Buffer.from("fixture"),

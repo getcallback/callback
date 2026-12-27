@@ -110,8 +110,6 @@ describe("apply.handoff_hosts through the real Apply entry points", { concurrenc
     assert.equal(result.unsupported.vendor, "handoff");
     assert.equal(result.unsupported.label, "gupy.io");
     assert.equal(result.unsupported.postingUrl, LISTED);
-    assert.match(result.message, /apply\.handoff_hosts/);
-    assert.match(result.message, /no browser was opened/);
   });
 
   test("a host configured with a trailing dot is refused too", async () => {
@@ -126,7 +124,6 @@ describe("apply.handoff_hosts through the real Apply entry points", { concurrenc
     const result = await openSession("https://www.linkedin.com/jobs/view/4001");
     assert.equal(globalThis.__applyLaunchAttempts, 0);
     assert.deepEqual([result.unsupported?.vendor, result.unsupported?.label], ["refused", "LinkedIn"]);
-    assert.match(result.message, /does not let software.*no browser was opened/);
   });
 
   test("an unlisted host still goes to the browser", async () => {
@@ -150,7 +147,6 @@ describe("apply.handoff_hosts through the real Apply entry points", { concurrenc
     const issue = await classifyEmpty(quietPage(LISTED), "https://careers.acme.test/role");
     assert.equal(issue.level, "block");
     assert.equal(issue.code, "handoff");
-    assert.match(issue.message, /The window was closed\./);
   });
 
   test("tryApplyTrigger does not click an Apply link that leads to a listed host", async () => {

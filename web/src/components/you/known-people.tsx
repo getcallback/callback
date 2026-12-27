@@ -83,7 +83,7 @@ function Row({ person, company, n, onSent }: { person: Known; company: string; n
   };
   const sent = async () => {
     const { error } = await send("/api/you/people", { company, name }, "PUT");
-    setProblem(error ?? null);
+    setProblem(error);
     if (error) return;
     onSent();
     router.refresh(); // the page around this says who was asked

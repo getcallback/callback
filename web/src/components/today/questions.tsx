@@ -67,7 +67,7 @@ function Row({ question, answer, onChange }: { question: Asked; answer: Question
   const once = useOnce();
   const undo = () => once(async () => {
     const { error } = await send("/api/questions", { id: question.id }, "DELETE");
-    setProblem(error ?? null);
+    setProblem(error);
     if (!error) onChange(null);
   });
   return (

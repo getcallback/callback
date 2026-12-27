@@ -38,8 +38,8 @@ const EXEMPT = {
 };
 
 // Every core module git ships. The suites are out (fixtures rename by hand on
-// purpose) and so is web/: the Next bundle cannot import the core
-// (web/next.config.mjs pins its root to web/) and wants an async retry.
+// purpose) and so is web/: its one rename, in web/src/lib/core/safe-write.ts, is
+// this one, and web/tests/lib/safe-write-temp-cleanup.test.mjs watches it.
 const shipped = trackedFiles(ROOT, (rel) => rel.endsWith('.mjs')
   && !rel.startsWith('tests/') && !rel.startsWith('web/'))
   .map((abs) => abs.slice(ROOT.length + 1).replace(/\\/g, '/'));

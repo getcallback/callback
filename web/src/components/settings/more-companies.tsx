@@ -25,7 +25,7 @@ function TickList({ title, intro, entries, action, busy: during, url, onDone }: 
     setBusy(true);
     const { data, error } = await send<Search>(url, { names: chosen });
     setBusy(false);
-    setProblem(error ?? null);
+    setProblem(error);
     if (data) onDone(data, chosen.length);
   };
   return (

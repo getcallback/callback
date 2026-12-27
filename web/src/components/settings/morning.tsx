@@ -20,7 +20,7 @@ export function Morning({ schedule: loaded, signed }: { schedule: Schedule; sign
     setBusy(true);
     const { data, error } = await send<Schedule>("/api/schedule", { on: !installed });
     setBusy(false);
-    setProblem(error ?? null);
+    setProblem(error);
     if (data) setSchedule(data);
   };
   if (signed) return <p>You signed with {signed}, so I do not look for new jobs. To start again, press Look for jobs again on <Link href="/jobs" className="link">Jobs</Link>.</p>;

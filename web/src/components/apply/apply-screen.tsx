@@ -70,7 +70,7 @@ export function Header({ application: { n, company }, heading, text, children }:
   return <Head back={{ href: `/applications/${n}`, label: `${company} application` }} tile={company} title={heading} titleRef={top} under={<span className="block max-w-sentence">{text}</span>}>{children}</Head>;
 }
 
-export const Body = ({ children, className }: { children: React.ReactNode; className?: string }) => <div className={cn("page-edge pb-24 pt-10", className)}><div className="max-w-reading">{children}</div></div>;
+const Body = ({ children, className }: { children: React.ReactNode; className?: string }) => <div className={cn("page-edge pb-24 pt-10", className)}><div className="max-w-reading">{children}</div></div>;
 
 function Cv({ n, state: { cv, phase, questions } }: { n: string; state: ApplyState }) {
   const unnamed = questions.some((q) => q.by_hand === "file" && q.why === "unread");

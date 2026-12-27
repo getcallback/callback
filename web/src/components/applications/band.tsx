@@ -1,5 +1,5 @@
+import { send as post } from "@/components/you/post";
 import { dayWords } from "@/lib/interviews/words.mjs";
-import { whyNotSaved } from "@/lib/stopped";
 
 /** The one thing to do now, or that there is nothing to do. */
 export function Band({ title, why, children }: { title: string; why?: React.ReactNode; children?: React.ReactNode }) {
@@ -26,8 +26,4 @@ export { callWords, clock } from "@/lib/applications.mjs";
 export const today = () => new Date().toLocaleDateString("en-CA");
 
 /** Send a change, and say in words what went wrong. */
-export async function send(path: string, method: string, body?: object): Promise<string | null> {
-  const res = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }).catch(() => null);
-  if (res?.ok) return null;
-  return whyNotSaved(res);
-}
+export const send = async (path: string, method: string, body?: object) => (await post(path, body, method)).error;

@@ -156,7 +156,7 @@ function Rewritten({ n, kit }: { n: string; kit: Kit }) {
 const grow = "field-sizing-content";
 
 /** Why nothing can be typed here, and for how long. `behind`: another piece of work for this job is done first. */
-export type Lock = "now" | "behind" | null;
+type Lock = "now" | "behind" | null;
 const Locked = ({ lock }: { lock: Lock }) => <p role="status" className="mb-4 text-sm font-medium">{lock === "behind" ? "I write the letter and the answers again as soon as your CV is done, as you asked. You can change them in about two minutes." : "I am writing the letter and the answers again, as you asked. You can change them in about half a minute."}</p>;
 
 export function LetterPart({ n, kit, letter, jobId, company, locked, sources }: { n: string; kit: Kit; letter: string; jobId: string | null; company: string; locked: Lock; sources: Fact[] }) {

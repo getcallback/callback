@@ -3,7 +3,7 @@ import type { ApplyField } from "./extract";
 import type { ApplyIssue } from "./issue";
 import { pickComboboxOption } from "./option-match.mjs";
 import { checkboxSelections } from "./checkbox-options.mjs";
-import { unsupportedAtsMessage, unsupportedInAppAts } from "./unsupported-ats.mjs";
+import { unsupportedInAppAts } from "./unsupported-ats.mjs";
 import { pickApplicationHref } from "./apply-link.mjs";
 import { armSubmitBlock, factsOf, SUBMIT_WORDING } from "./drive-action.mjs";
 import { isSubmitControl } from "./submit-guard.mjs";
@@ -23,12 +23,12 @@ export type { ApplyIssue };
 export function statusBlock(status: number | null | undefined, headers: Record<string, string>): ApplyIssue | null {
   if (!status) return null;
   const cf = headers["cf-ray"] || headers["cf-mitigated"] || headers["cf-request-id"];
-  if (status === 401 || status === 407) return { level: "block", code: "auth-required", message: "This page needs you to sign in first. Open it directly, log in, then paste the application-form URL here." };
-  if (status === 451) return { level: "block", code: "geo-block", message: "This page is blocked for legal/region reasons. We cannot open the form here." };
-  if (status === 403) return { level: "block", code: cf ? "bot-block" : "forbidden", message: cf ? "This page is behind a bot check. Open it directly in your browser, then paste the URL back here." : "This page returned “403 access denied”. Open it directly in your browser to check." };
-  if (status === 429) return { level: "block", code: "rate-limited", message: "The site is rate-limiting requests right now. Wait a minute, then try again or open it directly." };
-  if (status >= 500) return { level: "block", code: "server-error", message: `The site returned an error (status ${status}). Try again shortly, or open it directly.` };
-  if (status === 404 || status === 410) return { level: "block", code: "not-found", message: "This posting is gone (404). It is likely closed, or the link is wrong." };
+  if (status === 401 || status === 407) return { level: "block", code: "auth-required" };
+  if (status === 451) return { level: "block", code: "geo-block" };
+  if (status === 403) return { level: "block", code: cf ? "bot-block" : "forbidden" };
+  if (status === 429) return { level: "block", code: "rate-limited" };
+  if (status >= 500) return { level: "block", code: "server-error" };
+  if (status === 404 || status === 410) return { level: "block", code: "not-found" };
   return null;
 }
 
@@ -60,20 +60,18 @@ async function clickToOpen(control: Locator, timeout: number): Promise<boolean> 
 /** Auto-dismiss a cookie/consent overlay that covers the form (it only HIDES the
  *  form, it is never a hard block). Looks inside the banner only, and refuses the
  *  cookies when the banner allows it. */
-export async function dismissConsent(page: Page): Promise<ApplyIssue[]> {
+export async function dismissConsent(page: Page): Promise<void> {
   try {
     const root = page.locator(CONSENT_ROOTS).first();
-    if (!(await root.count().catch(() => 0))) return [];
-    if (!(await root.isVisible().catch(() => false))) return [];
+    if (!(await root.count().catch(() => 0))) return;
+    if (!(await root.isVisible().catch(() => false))) return;
     for (const button of [...CONSENT_BUTTONS.map((sel) => root.locator(sel)), ...CONSENT_NAMES.map((name) => root.getByRole("button", { name }))]) {
       const b = button.first();
-      if ((await b.count().catch(() => 0)) && (await b.isVisible().catch(() => false)) && (await clickToOpen(b, 2000)))
-        return [{ level: "info", code: "consent-dismissed", message: "Dismissed a cookie banner to reach the form." }];
+      if ((await b.count().catch(() => 0)) && (await b.isVisible().catch(() => false)) && (await clickToOpen(b, 2000))) return;
     }
   } catch {
     /* never let consent handling break the open */
   }
-  return [];
 }
 
 /** Force same-tab navigation: many "Apply" links are <a target="_blank"> (e.g.
@@ -252,11 +250,8 @@ export async function tryApplyTrigger(page: Page, handoffHosts?: string[]): Prom
   return false;
 }
 
-export const LOGIN_WALL_MESSAGE =
-  "This page wants you to sign in or create an account first. Open it directly, log in, then paste the actual application-form URL here.";
-
-/** When extraction yields 0 fields, classify WHY so we abort with the RIGHT
- *  message (bot-challenge vs login wall vs closed posting vs unsupported). */
+/** When extraction yields 0 fields, classify WHY so the page can say the RIGHT
+ *  thing (bot-challenge vs login wall vs closed posting vs unsupported). */
 export async function classifyEmpty(page: Page, url: string, handoffHosts?: string[]): Promise<ApplyIssue> {
   const sig = await page
     .evaluate(() => {
@@ -275,15 +270,15 @@ export async function classifyEmpty(page: Page, url: string, handoffHosts?: stri
   const challUrl = /__cf_chl|challenges\.cloudflare\.com|\/cdn-cgi\/|datadome|px-captcha/.test(u);
   const challText = /(verify (you|that you)|are you human|not a robot|human verification|checking your browser|enable javascript and cookies)/.test(sig.body);
   if ([challTitle, challUrl, sig.challengeDom, challText].filter(Boolean).length >= 2) {
-    return { level: "block", code: "bot-challenge", message: "This page is asking you to verify you are human before showing the form. Open it directly in your browser, complete the check, then paste the URL back here." };
+    return { level: "block", code: "bot-challenge" };
   }
   if (sig.hasPassword || /\/(login|sign-?in|register|sign-?up|auth|account|mfa|2fa)(\/|$|\?)/.test(u)) {
-    return { level: "block", code: "login-wall", message: LOGIN_WALL_MESSAGE };
+    return { level: "block", code: "login-wall" };
   }
   // "job not found" is how Ashby renders a closed posting: the page title stays the
   // company name, so only the body says the job is gone.
   if (/no longer accepting|position has been filled|posting is closed|no longer available|job (listing )?not found|this (job|position|posting) (is |has )?(closed|expired|been filled)/.test(sig.body) || /not found|no longer|removed|closed/.test(sig.t)) {
-    return { level: "block", code: "expired", message: "This job posting is closed or expired — it is no longer accepting applications." };
+    return { level: "block", code: "expired" };
   }
   let landedUrl = "";
   try {
@@ -293,12 +288,12 @@ export async function classifyEmpty(page: Page, url: string, handoffHosts?: stri
   }
   const blockedAts = (await unsupportedInAppAts(landedUrl, { handoffHosts })) || (await unsupportedInAppAts(url, { handoffHosts }));
   if (blockedAts) {
-    return { level: "block", code: blockedAts.vendor, message: unsupportedAtsMessage(blockedAts, true) };
+    return { level: "block", code: blockedAts.vendor };
   }
   if (/^(jobs|careers|empleos|empregos|all jobs|open (positions|roles)|search jobs|current openings)/i.test(sig.t) || /\/(jobs|careers|search|positions)\/?(\?|$)/.test(u)) {
-    return { level: "block", code: "listing-page", message: "This looks like the careers listing, not a single application — the posting may have moved or closed. Open the specific job and paste its “Apply” URL." };
+    return { level: "block", code: "listing-page" };
   }
-  return { level: "block", code: "no-form", message: "Could not find a fillable form on this page. If it is a job description, open its “Apply” form and paste that URL." };
+  return { level: "block", code: "no-form" };
 }
 
 /** An INTERACTIVE captcha (a checkbox/widget the user must click) present on the
@@ -324,7 +319,7 @@ export async function captchaWarning(page: Page): Promise<ApplyIssue | null> {
       );
     })
     .catch(() => false);
-  return interactive ? { level: "warn", code: "captcha-present", message: "This form has a captcha you will need to tick — do it yourself on the real form at the end." } : null;
+  return interactive ? { level: "warn", code: "captcha-present" } : null;
 }
 
 /** Conservatively detect a multi-STEP form (we only read/fill page 1) so we can
@@ -343,7 +338,7 @@ export async function multiStepInfo(page: Page): Promise<ApplyIssue | null> {
       return (stepText || hasNext) && !hasSubmit;
     })
     .catch(() => false);
-  return ms ? { level: "info", code: "multi-step", message: "This form has more than one step — after this page, you will continue on the real form." } : null;
+  return ms ? { level: "info", code: "multi-step" } : null;
 }
 
 /** True when the displayed combobox text is the option fill would click. */
@@ -363,7 +358,7 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
       .map((f) => [f.id, checkboxSelections(answers[f.id] || "", f.options).map(normOption)]),
   );
   type Combo = { label: string; intended: string; actual: string; required: boolean };
-  type R = { mismatches: string[]; requiredEmpty: string[]; unverified: string[]; valErrors: string[]; comboboxes: Combo[] };
+  type R = { mismatches: string[]; requiredEmpty: string[]; unverified: string[]; flagged: boolean; comboboxes: Combo[] };
   let readFailed = false;
   const res = await frame
     .evaluate(
@@ -467,18 +462,17 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
           note(f.label, intended, (el as HTMLInputElement).value || "", f.required);
         }
         const errSel = '[aria-invalid="true"], [role="alert"], [class*="error" i]:not([class*="clear" i]):not([class*="error-free" i])';
-        const valErrors: string[] = [];
-        for (const e of Array.from(document.querySelectorAll(errSel)) as HTMLElement[]) {
+        const flagged = (Array.from(document.querySelectorAll(errSel)) as HTMLElement[]).some((e) => {
           const txt = (e.textContent || "").replace(/\s+/g, " ").trim();
-          if (txt && txt.length > 2 && txt.length < 160 && e.offsetParent !== null) valErrors.push(txt);
-        }
-        return { mismatches, requiredEmpty, unverified, valErrors: Array.from(new Set(valErrors)).slice(0, 5), comboboxes };
+          return txt.length > 2 && txt.length < 160 && e.offsetParent !== null;
+        });
+        return { mismatches, requiredEmpty, unverified, flagged, comboboxes };
       },
       { meta, answers, checkboxWanted },
     )
     .catch(() => {
       readFailed = true;
-      return { mismatches: [], requiredEmpty: [], unverified: meta.map((f) => f.label), valErrors: [], comboboxes: [] } as R;
+      return { mismatches: [], requiredEmpty: [], unverified: meta.map((f) => f.label), flagged: false, comboboxes: [] } as R;
     });
 
   for (const box of res.comboboxes ?? []) {
@@ -491,10 +485,10 @@ export async function verifyFill(frame: Frame, fields: ApplyField[], answers: Re
   }
 
   const out: ApplyIssue[] = [];
-  if (res.mismatches.length) out.push({ level: "warn", code: "fill-mismatch", labels: res.mismatches, message: `These answers did not seem to land on the real form — check them: ${res.mismatches.slice(0, 4).join(", ")}${res.mismatches.length > 4 ? "…" : ""}.` });
-  if (res.requiredEmpty.length) out.push({ level: "warn", code: "required-empty", labels: res.requiredEmpty, message: `Required and still empty — you will need to fill ${res.requiredEmpty.length > 1 ? "these" : "this"}: ${res.requiredEmpty.slice(0, 4).join(", ")}${res.requiredEmpty.length > 4 ? "…" : ""}.` });
-  if (res.unverified.length) out.push({ level: "warn", code: "fill-unverified", labels: res.unverified, message: `Could not read these back, so they are not counted as pre-filled: ${res.unverified.slice(0, 4).join(", ")}${res.unverified.length > 4 ? "…" : ""}.` });
-  else if (readFailed) out.push({ level: "warn", code: "fill-unverified", message: "Could not read the form back, so it is not counted as pre-filled." });
-  for (const v of res.valErrors) out.push({ level: "warn", code: "validation", message: `The form flagged: “${v}”.` });
+  if (res.mismatches.length) out.push({ level: "warn", code: "fill-mismatch", labels: res.mismatches });
+  if (res.requiredEmpty.length) out.push({ level: "warn", code: "required-empty", labels: res.requiredEmpty });
+  if (res.unverified.length) out.push({ level: "warn", code: "fill-unverified", labels: res.unverified });
+  else if (readFailed) out.push({ level: "warn", code: "fill-unverified" });
+  if (res.flagged) out.push({ level: "warn", code: "validation" });
   return out;
 }

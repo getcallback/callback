@@ -13,7 +13,7 @@ export function MakeCv() {
   const make = async () => {
     setBusy(true);
     const { error } = await send("/api/you/cv", {});
-    setProblem(error ?? null);
+    setProblem(error);
     if (error) setBusy(false);
     else router.push("/you/cv");
   };

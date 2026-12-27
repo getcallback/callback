@@ -203,7 +203,7 @@ export async function readPortals(): Promise<Search | null | { error: string }> 
   if (!fs.existsSync(portals())) return null;
   try {
     const { placesIRead } = await sources();
-    return readSearch(await placesIRead(loadPortalsDocument(portals(), portals()).doc)) as Search;
+    return readSearch(await placesIRead(loadPortalsDocument(portals()).doc)) as Search;
   } catch (err) {
     if (err instanceof PortalsConfigError) return { error: "Your search settings were changed outside Callback and I cannot read them any more. I have left them as they are. Undo that change, and they come back." };
     throw err;
@@ -216,7 +216,7 @@ type Lock = { withPipelineLock<T>(file: string, work: () => T, options: { timeou
 async function changePortals(edit: (source: string, doc: Portals) => string | null): Promise<boolean> {
   const { withPipelineLock } = await engine<Lock>("pipeline-lock");
   return withPipelineLock(portals(), () => {
-    const { source, doc } = loadPortalsDocument(portals(), portals()) as { source: string; doc: Portals };
+    const { source, doc } = loadPortalsDocument(portals()) as { source: string; doc: Portals };
     const text = edit(source, doc);
     if (text === null) return false;
     if (text !== source) saveOwn(portals(), text);

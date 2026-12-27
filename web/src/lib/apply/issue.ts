@@ -2,8 +2,8 @@
 // interpreter hit, so the apply UI NEVER fails mute.
 //   block = cannot proceed (captcha / login wall / expired posting)
 //   warn  = proceeded, but the user should look (unread field, validation error)
-//   info  = FYI (we auto-dismissed a cookie banner)
-export type ApplyIssue = { level: "block" | "warn" | "info"; code: string; message: string; field?: string; labels?: string[] };
+//   info  = FYI (the form has more than one step)
+export type ApplyIssue = { level: "block" | "warn" | "info"; code: string; labels?: string[] };
 
 // One step of the agentic drive loop (the AI reaching/filling the form live).
 // `refusal` is set only when the step was refused, and says which of the three

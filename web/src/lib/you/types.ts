@@ -23,7 +23,7 @@ export type Outcomes = { stops: Stops; scores: "separating" | "flat" | "inverted
 
 export type Entry = { section: string; role: string | null; title: string; entry: string; /** The line of the CV it takes the place of. */ instead?: string | null; facts: { fact: string; quote: string }[] };
 /** One I found by looking myself. `from`: what I read it in. */
-export type FoundEntry = Entry & { from: string };
+type FoundEntry = Entry & { from: string };
 /** What I found in their repositories and folders, and what I found out when they told me something. `left`: what I could not read. `cvs`: written, not sent, and for a job that asks for what they added. */
 export type Found = {
   reading: boolean; step: string | null; problem: { limit: boolean; message: string } | null; /** How many questions the last look left me with. */ asked: number; entries: FoundEntry[]; stories: NewStory[]; left: { id: string; name: string; why: string }[]; seen: number;

@@ -67,7 +67,7 @@ beforeEach(async () => {
 });
 
 test("a site the app may not fill in stops with its name and everything to copy", async () => {
-  globalThis.__openForm = async () => ({ unsupported: { vendor: "workday", label: "Workday" }, message: "" });
+  globalThis.__openForm = async () => ({ unsupported: { vendor: "workday", label: "Workday" } });
   await post({ do: "open" });
   const { stop, copy, cv } = await until("stopped");
   assert.deepEqual(stop, { code: "own-account", name: "Workday" });
@@ -76,7 +76,7 @@ test("a site the app may not fill in stops with its name and everything to copy"
 });
 
 test("a site that keeps software out says so, not that they need an account there", async () => {
-  globalThis.__openForm = async () => ({ unsupported: { vendor: "refused", label: "LinkedIn" }, message: "" });
+  globalThis.__openForm = async () => ({ unsupported: { vendor: "refused", label: "LinkedIn" } });
   await post({ do: "open" });
   assert.deepEqual((await until("stopped")).stop, { code: "refused", name: "LinkedIn" });
 });

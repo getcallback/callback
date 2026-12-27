@@ -35,7 +35,7 @@ export function YourWork({ initial, hasGithub, folders, open }: { initial: Found
   const look = useCallback(async () => { const next = await fetch("/api/you/work", { cache: "no-store" }).then((res) => (res.ok ? (res.json() as Promise<Found>) : null)).catch(() => null); if (next) show(next); }, [show]);
   const act = async <T,>(body: { do: string; [more: string]: unknown }) => {
     const { data, error: wrong } = await send<Found & T>("/api/you/work", body);
-    setError(wrong ?? null);
+    setError(wrong);
     setSaid(null);
     setAdded(null);
     if (data) show(data);
@@ -116,7 +116,7 @@ export function YourWork({ initial, hasGithub, folders, open }: { initial: Found
 }
 
 /** CVs that are written and not sent, for jobs that ask for what they have just added. */
-function Update({ cvs, act, onSaid }: { cvs: Found["cvs"]; act: <T>(body: { do: string; numbers: string[] }) => Promise<(Found & T) | undefined>; onSaid: (said: React.ReactNode) => void }) {
+function Update({ cvs, act, onSaid }: { cvs: Found["cvs"]; act: <T>(body: { do: string; numbers: string[] }) => Promise<(Found & T) | null>; onSaid: (said: React.ReactNode) => void }) {
   const [busy, setBusy] = useState(false);
   const one = cvs.length === 1;
   const update = async (numbers: string[]) => {

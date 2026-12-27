@@ -38,7 +38,7 @@ function recordingSession() {
         nth: (index) => ({ click: async () => { calls.push({ selector, method: "optionClick", index }); } }),
       };
     },
-    evaluate: async () => ({ mismatches: [], requiredEmpty: [], valErrors: [] }),
+    evaluate: async () => ({ mismatches: [], requiredEmpty: [], flagged: false }),
   };
   const page = {
     screenshot: async () => Buffer.from("fixture"),

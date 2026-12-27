@@ -33,23 +33,6 @@ export function screeningKind(label) {
   return null;
 }
 
-const SCREENING_LEAD = {
-  sponsorship: "Required sponsorship question is still empty",
-  authorization: "Required work authorization question is still empty",
-  compensation: "Required compensation question is still empty",
-};
-
-function screeningMessage(kind, label) {
-  return `${SCREENING_LEAD[kind]} (${label}). Fill it on this page before the employer form opens.`;
-}
-
-function resumeMessage(label, cvAttached) {
-  if (!cvAttached) {
-    return `No tailored CV was resolved for ${label}, so nothing will be attached. Open the report in another tab and choose Generate tailored CV, then retry filling here. The employer form stays on this page until a file is attached.`;
-  }
-  return `The tailored CV did not attach to ${label}. The employer form stays on this page until that file is on the form.`;
-}
-
 function blank(value) {
   return value == null || String(value).trim() === "";
 }
@@ -61,55 +44,22 @@ function blank(value) {
  *   cvAttached?: boolean,
  *   steps?: { fieldId?: string, ok?: boolean }[],
  *   unmetLabels?: string[],
- *   blankAnswersBlock?: boolean,
  * }} [input]
- * @returns {{ handoff: boolean, gaps: { level: "warn", code: string, message: string, field?: string }[] }}
+ * @returns {boolean}
  */
-export function handoffDecision({
-  fields = [],
-  answers = {},
-  cvAttached = false,
-  steps = [],
-  unmetLabels = [],
-  blankAnswersBlock = true,
-} = {}) {
+export function handoffAllowed({ fields = [], answers = {}, cvAttached = false, steps = [], unmetLabels = [] } = {}) {
   // verifyFill names empty fields by label. It does not send field ids, so one
   // unmet label holds every field that shares that label.
   const unmet = new Set(unmetLabels.filter((label) => typeof label === "string" && label));
-  /** @type {{ level: "warn", code: string, message: string, field?: string }[]} */
-  const gaps = [];
 
-  for (const field of fields) {
-    const label = field.label || "this field";
-    const kind = screeningKind(field.label);
-    if (field.required && kind) {
-      const missingAnswer = blankAnswersBlock && blank(answers[field.id]);
-      const missedOnForm = unmet.has(field.label || "");
-      if (missingAnswer || missedOnForm) {
-        gaps.push({
-          level: "warn",
-          code: "screening-empty",
-          field: label,
-          message: screeningMessage(kind, label),
-        });
-      }
-    }
+  return fields.every((field) => {
+    const missedOnForm = unmet.has(field.label || "");
+    if (field.required && screeningKind(field.label) && (blank(answers[field.id]) || missedOnForm)) return false;
 
-    if (field.type === "file" && isResumeLabel(field.label)) {
+    if (field.type === "file" && isResumeLabel(field.label) && (cvAttached || field.required)) {
       const step = steps.find((item) => item.fieldId === field.id);
-      const attached = !!cvAttached && step?.ok === true && !unmet.has(field.label || "");
-      const claimed = !!cvAttached;
-      const mustHaveFile = claimed || field.required === true;
-      if (mustHaveFile && !attached) {
-        gaps.push({
-          level: "warn",
-          code: "resume-missing",
-          field: label,
-          message: resumeMessage(label, !!cvAttached),
-        });
-      }
+      return cvAttached && step?.ok === true && !missedOnForm;
     }
-  }
-
-  return { handoff: gaps.length === 0, gaps };
+    return true;
+  });
 }

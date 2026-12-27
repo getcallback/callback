@@ -34,7 +34,7 @@ export function Length({ turn }: { turn: Turn }) {
   return <>{turn.code ? turn.code.language : `${words} words`}{turn.seconds ? <>, said in {clock(turn.seconds)}</> : ""}</>;
 }
 
-export const Said = ({ turn }: { turn: Turn }) => <div><Words turn={turn} /><p className="mt-1 pl-4 text-xs text-quiet"><Length turn={turn} /></p></div>;
+const Said = ({ turn }: { turn: Turn }) => <div><Words turn={turn} /><p className="mt-1 pl-4 text-xs text-quiet"><Length turn={turn} /></p></div>;
 
 /** Text the agent wrote, with the gaps only they can fill standing out. */
 export function WithGaps({ text }: { text: string }) {
