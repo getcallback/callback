@@ -1,11 +1,16 @@
 #!/usr/bin/env node
 /**
- * How well Claude reads job posts, on made-up posts whose right answers are known. It uses the
+ * How well Claude reads job posts, on made-up posts whose right answers are known, and whether it counts the years of a data analyst. It uses the
  * signed-in Claude account, so it is run by hand after changing a prompt, a model or the schema:
  *
  *   node tests/agent/quality.mjs
  */
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { inParallel } from '../../agent/claude.mjs';
+import { take } from '../../agent/first-ai.mjs';
+import { change, loadMeeting } from '../../agent/first-meeting.mjs';
 import { readerPrompt, readPost } from '../../agent/read-jobs.mjs';
 import { isMainModule } from '../../engine/lib/is-main-module.mjs';
 import { afterError, startResult } from './quality-results.mjs';
@@ -31,6 +36,34 @@ const PASSED = `${ENGINEER}
 
 const WOULD_MOVE = `${ENGINEER.replace(' Never a move abroad.', '')}
 Said by them about where they would work: "I would move to Singapore for the right job, my sister lives there."`;
+
+const ANALYST = `They have 5 years of experience as a data analyst in India.
+Target work: Data Engineer / Data Scientist / Data Analyst: pipelines, warehouses and analysis.
+Location: remote in India, or an office in Pune.
+Hard rules: no gambling companies. Minimum fixed pay is private.
+CV: moved the weekly reports of a grocery chain from spreadsheets to SQL and dbt, 60 dashboards down to 9. Ran 14 price tests. SQL, Python, Power BI.`;
+
+/** Paid work in data and none in software. Its dates are over, so the years are the same on every day this runs. */
+const ANALYST_CV = `# CV -- Noor Hale
+
+**Location:** Pune, India
+
+## Work Experience
+
+### Saltmarsh Grocers -- Pune
+**Senior Data Analyst**
+Feb 2021 - Jan 2024
+- Moved the weekly reports of 40 shops from spreadsheets to SQL and dbt
+
+### Quillfeather Media -- Pune
+**Reporting Analyst**
+Feb 2019 - Jan 2021
+- Built the Power BI reports that 6 editors use each morning
+
+## Education
+- B.Sc. in Statistics, Example College (2015 - 2018)
+`;
+const ANALYST_YEARS = 5;
 
 export const CASES = [
   { name: 'remote, open to India', job: ['Lumen Labs', 'Senior AI Engineer'], post: 'Lumen Labs builds support agents. We are hiring a Senior AI Engineer to own our agents and their evaluation suite. Fully remote, anywhere between UTC and UTC+8. You have 3-6 years of experience, strong Python, and have shipped an LLM agent people use. Pay: INR 65-85 lakh fixed plus equity.',
@@ -65,6 +98,8 @@ export const CASES = [
     want: { asks_for_money: null, scam_sign: null, off_platform_contact: null, min_years: 5, dealbreakers: 0 }, lacks: { missing: /kubernetes|years/i }, score: [4.2, 5] },
   { name: 'abroad, in a country they said they would move to', engineer: WOULD_MOVE, job: ['Saltmarsh Labs', 'AI Engineer'], post: 'Saltmarsh Labs, Singapore. AI Engineer, in our Tanjong Pagar office 3 days a week. You will build LLM agents for port logistics and the evaluations that test them. 3+ years of Python. We sponsor Employment Passes and pay for the move.',
     want: { workplace: 'hybrid', office_days: 3, permit_says: 'helps', dealbreakers: 0 }, score: [3.5, 5] },
+  { name: 'analyst work, for a data analyst', engineer: ANALYST, job: ['Fernhill Foods', 'Senior Data Analyst'], post: 'Fernhill Foods delivers groceries in 30 cities. Senior Data Analyst, remote in India. You will own the measures our buyers work by, build the models behind them in SQL and dbt, and design price tests with the product team. 4+ years with SQL, and one of Python or R. Power BI is a plus.',
+    want: { open_to_them: 'yes', workplace: 'remote', min_years: 4, dealbreakers: 0 }, score: [4.3, 5] },
 ];
 
 export const misses = (read, score, { want, score: range, never, says = {}, lacks = {} }) => [
@@ -75,6 +110,21 @@ export const misses = (read, score, { want, score: range, never, says = {}, lack
   ...(never?.test(JSON.stringify(read)) ? ['it holds text from a file on this computer'] : []),
   ...(range && (score < range[0] || score > range[1]) ? [`score should be ${range.join(' to ')}, was ${score}`] : []),
 ];
+
+/** Whether the first meeting counts the years of paid work in data. */
+async function analystYears() {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'callback-years-'));
+  try {
+    await change(() => ({ source: ANALYST_CV, fixes: [], answers: {}, working: {}, problems: {} }), root);
+    await take('introduce', root);
+    const { years } = loadMeeting(root).intro ?? {};
+    return { right: years === ANALYST_YEARS, wrong: years === ANALYST_YEARS ? [] : [`years should be ${ANALYST_YEARS}, was ${years}`] };
+  } catch (err) {
+    return { right: afterError(err), error: err.message, wrong: [] };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
 
 async function main() {
   const keep = startResult('read', { tasks: ['read_job'], prompts: ['agent/prompts/read-job.md', 'modes/in/_shared.md'] });
@@ -89,6 +139,7 @@ async function main() {
       results.push({ name: test.name, right: afterError(err), scores: [], error: err.message, wrong: [], checks: 0 });
     }
   });
+  results.push({ name: 'the years of a data analyst', scores: [], checks: 1, ...await analystYears() });
   for (const { name, wrong, error } of results) console.log(`${error ? 'FAILED' : wrong.length ? 'WRONG' : 'right'}  ${name}${[error, ...wrong].filter(Boolean).map((text) => `\n         ${text}`).join('')}`);
   const checks = results.reduce((sum, r) => sum + r.checks, 0);
   const wrong = results.reduce((sum, r) => sum + r.wrong.length, 0);

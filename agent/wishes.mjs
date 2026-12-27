@@ -57,7 +57,8 @@ function wordsFor(role) {
 
 /** "Staff Backend Engineer" is backend work at a level, and one company posts it as Staff Software Engineer. So a title with a level keeps every word for its kind of work. */
 const LEVEL = /\b(?:junior|jr|mid[- ]level|senior|sr|staff|principal|distinguished|lead)\b\.?\s*/gi;
-const atLevel = (roles) => TRACKS.filter((track) => roles.some((role) => !has(track.roles, role) && has(track.roles, role.replace(LEVEL, '').trim())));
+const noLevel = (role) => role.replace(LEVEL, '').trim();
+const atLevel = (roles) => TRACKS.filter((track) => roles.some((role) => !has(track.roles, role) && has(track.roles, noLevel(role))));
 
 /**
  * portals.yml after they change the job titles they look for.
@@ -71,7 +72,9 @@ export function followRoles(source, before, after) {
   const over = TRACKS.filter((track) => track.roles.some((role) => has(before, role)) && !track.roles.some((role) => has(after, role)) && !kept.includes(track)).flatMap(({ titles }) => titles);
   const gone = before.filter((role) => !has(after, role) && !kept.some(({ roles }) => has(roles, role)));
   const stay = readSearch(doc).titles.filter((word) => mine.includes(word) || after.some((role) => finds(word, role)) || !(over.includes(word) || gone.some((role) => finds(word, role) || finds(role, word))));
-  const more = after.filter((role) => !stay.some((word) => finds(word, role))).flatMap(wordsFor);
+  // A title I know brings every word for its kind of work, as on the start page. The same title at another level is not a new one.
+  const known = TRACKS.filter(({ roles }) => after.some((role) => has(roles, noLevel(role)) && !has(before.map(noLevel), noLevel(role)))).flatMap((track) => track.titles);
+  const more = [...known, ...after.filter((role) => ![...stay, ...known].some((word) => finds(word, role))).flatMap(wordsFor)];
   // A word the search leaves out would hide the very job they ask for: "Android" for an Android engineer.
   const out = doc.title_filter?.negative ?? [];
   const block = out.filter((word) => after.every(buildTitleFilter({ negative: [word] })));

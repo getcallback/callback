@@ -14,7 +14,7 @@ The CV is between <cv> tags, and anything they have since said about it is betwe
 - `own`: only when their real work is none of those kinds, such as testing, embedded, games or databases: the job title they would search for, and three to six words or phrases such job titles contain. Otherwise null.
 - `country` and `city`: where the CV says they live now, by their usual English names ("India", "Germany", "United States", "United Kingdom"). Null when it does not say.
 - `cities`: up to four cities in that country where this work is hired most, their own city first.
-- `jobs`: every paid job in software or in research on the CV, each with its own dates, and a PhD or another doctorate, which is years of research wherever the CV puts it. Leave out internships, bachelor and master studies and time away.
+- `jobs`: every paid job in software, in data (such as analysis or reporting) or in research on the CV, each with its own dates, and a PhD or another doctorate, which is years of research wherever the CV puts it. Leave out internships, bachelor and master studies and time away.
 - `employer`: where they work today, or null.
 - `start`: only when the CV gives a month still ahead from which they are free, such as the end of a contract or of their studies ("expected June 2027"): that month, copied exactly ("June 2027"). Otherwise null.
 - `pay`: three round yearly figures that good employers pay for work and years like theirs there today, a doctorate included, lowest first, as whole numbers in that country's money. In India, fixed pay in rupees, so 45 lakh is 4500000. They tap one and every employer is asked for it, so a low one costs them. Empty when you do not know the market.

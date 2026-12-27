@@ -6,7 +6,7 @@ import { loadYaml } from '../../engine/lib/yaml-document.mjs';
 import { buildTitleFilter } from '../../engine/title-keywords.mjs';
 import { changeNote, readNotes } from '../../web/src/lib/you/notes.mjs';
 import { changeSearch, readSearch } from '../../web/src/lib/you/search.mjs';
-import { answersFor, readForm } from '../../web/src/lib/you/start.mjs';
+import { answersFor, readForm, TRACKS } from '../../web/src/lib/you/start.mjs';
 
 // What the first meeting writes for somebody who picked AI and research, remote or in Bengaluru.
 const { target_roles: roles, portals: { positive, countries, cities, remote_regions }, compensation: { location_flexibility: places } } = answersFor(readForm({ name: 'Tara Quill', email: 'tara@example.com', country: 'India', cities: ['Bengaluru'], remote: true, tracks: ['ai', 'research'], years: 5 }).want);
@@ -39,6 +39,15 @@ test('a level in front of a title keeps every word for that kind of work', () =>
   const words = (after) => readSearch(loadYaml(followRoles(portals, ['Backend Engineer', 'Software Engineer', 'Platform Engineer', 'Data Engineer'], after))).titles;
   assert.deepEqual(words(['Staff Backend Engineer', 'Principal Platform Engineer']), ['Backend', 'Software Engineer', 'Platform Engineer', 'Infrastructure', 'SRE'], 'one company posts it as Staff Software Engineer');
   assert.deepEqual(words(['Backend Engineer']), ['Backend'], 'a title they took away without naming a level is still taken away');
+});
+
+test('a title of a kind of work brings every word for it, also after it was gone for a while', () => {
+  const words = (kind) => TRACKS.find(({ id }) => id === kind).titles;
+  const [backend, data] = [['Backend Engineer', 'Software Engineer'], ['Data Engineer', 'Data Scientist', 'Data Analyst']];
+  const follow = (titles, ...steps) => readSearch(loadYaml(steps.slice(1).reduce((source, after, i) => followRoles(source, steps[i], after), `title_filter:\n  positive: ${JSON.stringify(titles)}\n  negative: []\n`))).titles;
+  assert.deepEqual(follow(words('data'), data, backend, data), words('data'));
+  assert.deepEqual(follow(words('backend'), backend, [...backend, 'Senior Data Analyst']), [...words('backend'), ...words('data')]);
+  assert.deepEqual(follow(['Backend'], backend, [...backend, 'Staff Backend Engineer']), ['Backend', 'Software Engineer'], 'another level is no new kind of work');
 });
 
 test('the same titles saved again change nothing, and every one of them is looked for', () => {
