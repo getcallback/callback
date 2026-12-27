@@ -41,6 +41,8 @@ test('a second role at one company takes a line of its own when no link tells th
   assert.deepEqual(lines(), [[first, 'Machine Learning Engineer', 'Applied'], [second, 'Senior Machine Learning Engineer', 'Evaluated']].sort());
   await recordJob({ job: pasted('Sr. Machine Learning Engineer', 'fern-again'), post: 'A post.' }, root);
   assert.equal(lines().length, 2, 'the same title in another spelling is the same job');
+  await recordTalk({ company: 'Fern & Co', title: 'Senior Machine Learning Engineer' }, root);
+  assert.deepEqual(lines().map(([, , status]) => status), ['Applied', 'Applied'], 'a company writes to people who applied, also when I only studied the job');
 });
 
 test('a post that names no employer is in the list with a question mark, and a second one does not take its line', async () => {

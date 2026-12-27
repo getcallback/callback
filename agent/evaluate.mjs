@@ -19,6 +19,7 @@ import { paidIn } from './pay-range.mjs';
 import { aboveGoal, hidePrivatePay, houseRules, mostToAsk, profileSections, readProfile, theirPay, underMinimum } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { workRights } from './sponsor.mjs';
+import { titleKey } from './same-job.mjs';
 import { fitScore, mostAgainst, WORTH_APPLYING } from './score.mjs';
 import { passedBecause } from './corrections.mjs';
 import { lessons } from './outcome.mjs';
@@ -286,9 +287,9 @@ ${post || 'The post could not be read.'}
  * in touch with a company is, and what they paste next says how far it really got. Returns the number of its report.
  */
 export async function recordTalk({ company, title }, root = getCallbackRoot()) {
-  const known = loadApplications(root).find((entry) => companyKey(entry.company) === companyKey(company) && entry.title.toLowerCase() === title.toLowerCase());
-  if (known) return known.n;
-  const n = String(Number(await recordJob({ job: { id: null, url: '', company, title, score: null, trust: { verdict: null } }, post: 'You told me about this one yourself, so I have no post.' }, root)));
+  const known = loadApplications(root).find((entry) => companyKey(entry.company) === companyKey(company) && titleKey(entry.title) === titleKey(title));
+  if (known && !/^evaluated$/i.test(known.status)) return known.n;
+  const n = known?.n ?? String(Number(await recordJob({ job: { id: null, url: '', company, title, score: null, trust: { verdict: null } }, post: 'You told me about this one yourself, so I have no post.' }, root)));
   await run(process.execPath, [path.join(CODE_ROOT, 'engine/set-status.mjs'), '--report', n, 'Applied', '--json'], { env: { ...process.env, CALLBACK_ROOT: root }, timeout: 60_000 });
   return n;
 }
