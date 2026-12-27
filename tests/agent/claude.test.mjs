@@ -18,7 +18,10 @@ function fakeCli(replies, seen = []) {
     child.stdin.on('end', () => {
       seen.push({ args, input, env });
       const reply = replies.shift();
-      child.stdout.end(typeof reply === 'string' ? reply : JSON.stringify(reply));
+      const bytes = Buffer.from(typeof reply === 'string' ? reply : JSON.stringify(reply));
+      const cut = bytes.indexOf('₹') + 1; // inside the sign, or before everything when there is none
+      child.stdout.write(bytes.subarray(0, cut));
+      child.stdout.end(bytes.subarray(cut));
       child.stderr.end();
       child.stdout.on('end', () => child.emit('close', 0));
       child.stdout.resume();
@@ -53,6 +56,10 @@ test('an empty shape counts as nothing, whatever the field is, and code and real
   const schema = { properties: { wrong: maybe, proof: maybe, note: maybe, answer: text, code: maybe, rate: maybe, items: { items: text }, story: { anyOf: [{ type: 'null' }, { properties: { title: text, part: text } }] }, rows: { items: { properties: { name: text, why: maybe } } } } };
   const reply = { wrong: '[]', proof: '{"_": null}', note: 'None.', answer: 'None', code: '[]', rate: '₹', items: ['{}', 'one', '', '{"$null": true}'], story: { title: 'null', part: '' }, rows: [{ name: 'a', why: '[null]' }] };
   assert.deepEqual(await ask([good(reply)], { schema, exact: ['code'] }), { wrong: null, proof: null, note: null, answer: 'None', code: '[]', rate: '₹', items: ['one', ''], story: null, rows: [{ name: 'a', why: null }] });
+});
+
+test('a letter that arrives in two pieces stays whole', async () => {
+  assert.deepEqual(await ask([good({ pay: '₹45 lakh', name: 'Zoë' })]), { pay: '₹45 lakh', name: 'Zoë' });
 });
 
 test('something only they can fix stops the tries at once', async () => {
