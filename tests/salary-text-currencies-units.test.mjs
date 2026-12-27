@@ -3,7 +3,7 @@
 // Swiss apostrophe grouping, M / Mio / million, the lakh and crore, dollar-family
 // prefixes (R$, S$, A$, C$, NT$ ...), local symbols (₩ ₺ ฿ ₪ ₫ ₱ ₽ ₴ ₦) and the
 // words zł, Kč, Ft and lei. Before, each of these returned null, so the posting's
-// advertised pay never reached prescore or salary-gap.
+// advertised pay was lost.
 import { pass, fail } from './helpers.mjs';
 import { parseAmount, compensationCurrency } from '../engine/providers/_salary-text.mjs';
 

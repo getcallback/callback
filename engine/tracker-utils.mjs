@@ -945,7 +945,7 @@ export function statusLogPath(trackerPath) {
 
 /**
  * Append whole rows to a line-oriented user file (status-log.tsv, scan-history.tsv,
- * scan-runs.tsv, portal-health.tsv), first closing an unterminated last row.
+ * portal-health.tsv), first closing an unterminated last row.
  *
  * These ledgers are plain text a user may open and save by hand. An editor that
  * drops the final newline leaves the last row unterminated, and a bare

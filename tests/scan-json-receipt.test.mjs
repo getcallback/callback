@@ -293,13 +293,11 @@ test('--json keeps a failed board when another entry with the same name recovers
 
 // Each case fails one file operation that comes after the jobs are saved: on the
 // file itself, or on its lock.
-for (const { file, calls, warning, runRow, lock = false, partial = false } of [
-  { file: 'portal-health.tsv', calls: ['writeFileSync', 'appendFileSync', 'openSync'], warning: 'save', runRow: true },
-  { file: 'scan-runs.tsv', calls: ['writeFileSync', 'appendFileSync', 'openSync'], warning: 'save', runRow: false },
-  { file: 'scan-runs.tsv', calls: ['appendFileSync'], warning: 'save', runRow: false, partial: true },
-  { file: 'portal-health.tsv', calls: ['mkdirSync'], warning: 'save', runRow: true, lock: true },
-  { file: 'scan-runs.tsv', calls: ['mkdirSync'], warning: 'save', runRow: false, lock: true },
-  { file: 'portal-health.tsv', calls: ['readFileSync'], warning: 'read', runRow: true },
+for (const { file, calls, warning, lock = false, partial = false } of [
+  { file: 'portal-health.tsv', calls: ['writeFileSync', 'appendFileSync', 'openSync'], warning: 'save' },
+  { file: 'portal-health.tsv', calls: ['appendFileSync'], warning: 'save', partial: true },
+  { file: 'portal-health.tsv', calls: ['mkdirSync'], warning: 'save', lock: true },
+  { file: 'portal-health.tsv', calls: ['readFileSync'], warning: 'read' },
 ]) {
   test(`a scan that cannot ${warning} ${file}${lock ? ' (its lock)' : ''}${partial ? ' (after its bytes are written)' : ''} still reports the jobs it saved`, (t) => {
     const root = workspace('tracked_companies:\n  - name: Acme\n    careers_url: https://job-boards.greenhouse.io/acme\njob_boards: []\n');
@@ -333,7 +331,5 @@ globalThis.fetch = async (input) => {
     assert.equal(result.status, 0, describeSpawn(result));
     assert.deepEqual(JSON.parse(result.stdout).added_urls, [url]);
     assert.ok(result.stderr.includes(`could not ${warning} ${file}: ENOSPC`), describeSpawn(result));
-    assert.equal(/\tcompleted\t/.test(data('scan-runs.tsv')), runRow, data('scan-runs.tsv'));
-    assert.doesNotMatch(data('scan-runs.tsv'), /\tfailed\t/);
   });
 }

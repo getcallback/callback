@@ -137,7 +137,7 @@ const PROVIDERS_DIR = path.resolve(CODE_ROOT, 'engine', 'providers');
 
 // No directory creation at import time. Every writer below creates its
 // own parent before its first write — scan-history (appendToScanHistory),
-// scan-runs (appendScanRunSummary), portal-health (appendPortalHealth) — and
+// portal-health (appendPortalHealth) — and
 // pipeline.md goes through pipeline-lock.mjs, which creates data/ for the same
 // reason. applications.md and blacklist.md are read-only here. Importing this
 // module must stay side-effect free: a sibling that only reads a constant used
@@ -4505,92 +4505,6 @@ export function checkAggregatorRepost(offer, domainsMap = loadAggregatorDomains(
   return null;
 }
 
-// ── Scan-run persistence ────────────────────────────────────
-
-// Anchored for the same reason.
-const SCAN_RUNS_PATH = path.join(DATA_ROOT, 'data/scan-runs.tsv');
-
-// One row of run counters per non-dry scan — today these numbers are printed
-// once in the summary and lost when the terminal scrolls. Full ISO timestamp
-// (two scans in one day must not collapse). `status` is 'completed' for a
-// finished run; a run that dies after the sweep starts records 'failed' via
-// writeRunFailureRow so trend stats can exclude survivorship bias.
-// Consumers MUST parse by header name, never by position — columns may be
-// appended in later versions.
-export const SCAN_RUNS_HEADER = 'timestamp\tstatus\tcompanies\tboards\tfound\tfiltered_title\tfiltered_tier\tfiltered_location\tfiltered_posting_age\tfiltered_salary\tfiltered_content\tfiltered_cooldown\tdupes\tnew_added\terrors\tfiltered_blacklist\tfiltered_visa\tfiltered_posted_date\tfiltered_country_eligibility\tboards_failed\tboards_recovered\n';
-
-// Failure-path writes. main() registers a snapshot closure once the
-// sweep's counters exist (never on --dry-run, never before the sweep starts —
-// a config error is not a run). The fatal catch and the SIGINT handler both
-// call writeRunFailureRow; the snapshot is consumed on first use so the two
-// signals can never double-write. Best-effort by design: a failure to record
-// the failure must not mask the original error, so everything is swallowed.
-let runFailureSnapshot = null;
-
-export function registerRunFailureSnapshot(fn) {
-  runFailureSnapshot = typeof fn === 'function' ? fn : null;
-}
-
-// NOT locked, deliberately. This runs from the SIGINT handler and the fatal
-// path, which call process.exit() with nothing able to await first, and every
-// lock entry point in pipeline-lock.mjs is async. It is already best-effort and
-// swallows its own errors. So a failure row written while a migration is
-// swapping the file can still be lost; the completed-run path above is the one
-// that is covered. Stated rather than implied, because the alternative is a
-// comment claiming a guarantee this function does not provide.
-export function writeRunFailureRow(status = 'failed', filePath = SCAN_RUNS_PATH) {
-  const snapshot = runFailureSnapshot;
-  runFailureSnapshot = null;
-  if (!snapshot) return false;
-  try {
-    appendScanRunSummary({ ...snapshot(), status }, filePath);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function appendScanRunSummary(c, filePath = SCAN_RUNS_PATH) {
-
-  mkdirSync(path.dirname(filePath), { recursive: true });
-  if (!existsSync(filePath)) writeFileSync(filePath, SCAN_RUNS_HEADER, 'utf-8');
-  // The header is written only on first creation, so a release that appends or inserts a counter
-  // leaves existing files with a header that no longer describes the rows below it. Surface the mismatch here rather than
-  // papering over it — rewriting the header in place would misalign every historical row.
-  if (!existsSync(filePath)) {
-    atomicWriteFile(filePath, SCAN_RUNS_HEADER);
-  } else {
-    const onDisk = (readFileSync(filePath, 'utf-8').split('\n', 1)[0] || '') + '\n';
-    if (onDisk !== SCAN_RUNS_HEADER) {
-      console.error(
-        `Warning: ${filePath} header has ${onDisk.trim().split('\t').length} columns but this build writes `
-        + `${SCAN_RUNS_HEADER.trim().split('\t').length}. Rows below the header are positionally offset. `
-        + `Move ${filePath} aside to start a fresh file — deleting only the header does NOT recover it, because the file still exists and the next run would read the first data row as the header.`,
-      );
-    }
-  }
-  const row = [
-    c.timestamp, c.status ?? 'completed', c.companies, c.boards, c.found,
-    c.filteredTitle, c.filteredTier, c.filteredLocation, c.filteredPostingAge,
-    c.filteredSalary, c.filteredContent, c.filteredCooldown, c.dupes, c.newAdded, c.errors,
-    // filtered_blacklist appended at the END, per the header-name
-    // contract above: files created with an older header keep parsing (the
-    // extra trailing cell is simply not named there).
-    c.filteredBlacklist ?? 0,
-    // filtered_visa appended at the END for the same reason.
-    c.filteredVisa ?? 0,
-    // filtered_posted_date appended at the END for the same reason.
-    c.filteredPostedDate ?? 0,
-    // filtered_country_eligibility appended at the END for the same reason.
-    c.filteredCountryEligibility ?? 0,
-    // boards_failed / boards_recovered appended at the END for the same
-    // reason: boards never read this run, and boards read only on a retry.
-    c.boardsFailed ?? 0,
-    c.boardsRecovered ?? 0,
-  ].join('\t') + '\n';
-  appendLedgerRows(filePath, row);
-}
-
 // ── Portal health persistence ───────────────────────────────
 
 // Anchored to the data root.
@@ -5250,16 +5164,14 @@ async function main() {
   let totalFilteredPostingAge = 0;
   let totalFilteredPostedDate = 0;
   let totalFilteredSalary = 0;
-  // Summary line and receipt total only, like totalFilteredDeclaredField:
-  // scan-runs.tsv keeps its columns.
   let totalFilteredEmploymentType = 0;
-  // Summary line and receipt total only. `skip` removes, `flag` keeps and notes.
+  // `skip` removes, `flag` keeps and notes.
   let totalFilteredAgency = 0;
   let totalFlaggedAgency = 0;
   let totalFilteredWorkplace = 0;
   let totalFilteredContent = 0;
   // Title misses that content_filter.rescue_title_misses kept on their
-  // description. Summary line only: the receipt and scan-runs.tsv are unchanged.
+  // description. Summary line only: the receipt is unchanged.
   let totalRescuedByContent = 0;
   let totalFilteredCountryEligibility = 0;
   let totalFilteredBlacklist = 0;
@@ -5273,8 +5185,7 @@ async function main() {
   // Boards that could not be read, keyed by company name -> { reason, kind }.
   // An entry is removed when a retry reads the board, so what is left at the
   // end is exactly the set of boards whose postings this run never saw: they
-  // are listed in their own summary block and counted in scan-runs.tsv, and
-  // are never mistaken for a board with zero postings.
+  // are listed in their own summary block, and never mistaken for a board with zero postings.
   // Keyed by target id (two entries may share a name); `name` is the label.
   /** @type {Map<number, { name: string, reason: string, kind: string }>} */
   const failedBoards = new Map();
@@ -5288,34 +5199,6 @@ async function main() {
   /** @type {Map<string, import('./lib/board-truncation.mjs').BoardTruncation>} */
   const partialTargets = new Map();
   const queryScopedTargets = new Map();
-
-  // Arm the failure-path row now that the sweep is about to start and
-  // every counter it reads is in scope. new_added is hardcoded 0 on a failed
-  // run even if the sweep added postings before dying (the count is not settled
-  // mid-sweep). Excluded from trend averages so it cannot skew them, but a
-  // raw-TSV reader should treat that 0 as a sentinel, not a true count.
-  if (!dryRun) {
-    registerRunFailureSnapshot(() => ({
-      timestamp: new Date().toISOString(),
-      companies: targets.filter(t => !t._isBoard).length,
-      boards: targets.filter(t => t._isBoard).length,
-      found: totalFound, filteredTitle: totalFilteredTitle, filteredTier: totalFilteredTier,
-      filteredLocation: totalFilteredLocation, filteredPostingAge: totalFilteredPostingAge,
-      filteredSalary: totalFilteredSalary, filteredWorkplace: totalFilteredWorkplace,
-      filteredContent: totalFilteredContent,
-      filteredCooldown: totalFilteredCooldown, dupes: totalDupes, newAdded: 0,
-      errors: errors.length, filteredBlacklist: totalFilteredBlacklist,
-      boardsFailed: failedBoards.size, boardsRecovered: recoveredBoards.size,
-      filteredVisa: totalFilteredVisa, filteredPostedDate: totalFilteredPostedDate,
-      filteredCountryEligibility: totalFilteredCountryEligibility,
-    }));
-    // Ctrl-C mid-sweep is the common abort. Best effort: record, then die
-    // with the conventional SIGINT code.
-    process.once('SIGINT', () => {
-      writeRunFailureRow('failed');
-      process.exit(130);
-    });
-  }
 
   // Per-source funnel for the run summary: where each source's jobs went.
   // Every job board gets its own row; tracked companies share one.
@@ -6215,30 +6098,10 @@ async function main() {
     }
   }
 
-  // Persist this run's counters — guarded exactly like the other
-  // writes; a --dry-run must leave no trace.
+  // Guarded like the other writes: a --dry-run must leave no trace.
   if (!dryRun) {
     await saveOrWarn(PORTAL_HEALTH_PATH, () => appendPortalHealth(healthRecords));
-    // Locked for the reason the sibling append at appendToScanHistory already
-    // gives: two writers interleaving a read-modify-write on an append-only TSV
-    // silently drop each other's rows.
-    await saveOrWarn(SCAN_RUNS_PATH, () => withPipelineLock(SCAN_RUNS_PATH, () => appendScanRunSummary({
-      timestamp: new Date().toISOString(), status: 'completed',
-      companies: summaryCompanies, boards: summaryBoards, found: totalFound,
-      filteredTitle: totalFilteredTitle, filteredTier: totalFilteredTier,
-      filteredLocation: totalFilteredLocation, filteredPostingAge: totalFilteredPostingAge,
-      filteredSalary: totalFilteredSalary, filteredWorkplace: totalFilteredWorkplace,
-      filteredContent: totalFilteredContent, filteredCooldown: totalFilteredCooldown,
-      dupes: totalDupes, newAdded: pipelined, errors: errors.length,
-      boardsFailed: failedBoards.size, boardsRecovered: recoveredBoards.size,
-      filteredBlacklist: totalFilteredBlacklist,
-      filteredVisa: totalFilteredVisa,
-      filteredPostedDate: totalFilteredPostedDate,
-      filteredCountryEligibility: totalFilteredCountryEligibility,
-    })));
   }
-  // The run completed (or was a dry run) — disarm the failure row.
-  registerRunFailureSnapshot(null);
 
   console.log(`\n${pipelineRunHint()}`);
 
@@ -6283,8 +6146,7 @@ async function main() {
   // the receipt's failure code, so the outage is visible. Only when all failed:
   // a few dead boards are routine, and every run would turn red. An empty
   // config tried nothing and still exits 0. This runs after the bookkeeping
-  // above, so the scan-runs and portal-health rows are written by now; the
-  // message goes to stderr last, where a scheduler reads the cause.
+  // above, so the portal-health rows are written by now; the message goes to stderr last, where a scheduler reads the cause.
   const attempted = targets.length + resolveErrors.length;
   const everyTargetFailed = attempted > 0 && failedTargets + resolveErrors.length === attempted;
   if (everyTargetFailed && !jsonMode) {
@@ -6298,7 +6160,6 @@ async function main() {
 if (isMainModule(import.meta.url)) {
   main().catch(err => {
     console.error('Fatal:', err.message);
-    writeRunFailureRow('failed');
     process.exitCode = 1;
   });
 }
