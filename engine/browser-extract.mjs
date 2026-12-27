@@ -52,7 +52,8 @@ import { fetchJson } from './providers/_http.mjs';
 import { isRefusal } from './lib/refusal.mjs';
 import { classifyLiveness, cloudflareInterstitial, JOB_ID_PATTERN } from './liveness-core.mjs';
 import { decodeEntities } from './providers/_html-entities.mjs';
-import { HTML_TAG_RE, stripHtmlComments } from './providers/_html-to-text.mjs';
+import { HTML_TAG_RE } from './providers/_html-to-text.mjs';
+import { visibleMarkup } from './posting-guard.mjs';
 import { isWorkModelOnly } from './providers/greenhouse.mjs';
 import { buildLocation } from './providers/hirehive.mjs';
 import { isZohoRecordClosed, parseZohoDetailPage } from './providers/zoho-recruit.mjs';
@@ -214,13 +215,14 @@ const BLOCK_END_RE = /<\/(p|div|ul|ol|h[1-6]|tr|section|article|blockquote)\s*>/
  * entity-escaped markup (`&lt;p&gt;`), and text-level entities only become
  * decodable once the real tags are stripped.
  *
+ * What the page would hide from people goes first, as the post wrote it and again once escaped markup is markup.
+ *
  * @param {unknown} html
  * @returns {string}
  */
 export function jdHtmlToText(html) {
   if (typeof html !== 'string' || !html) return '';
-  const stripped = stripHtmlComments(decodeEntities(html))
-    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+  const stripped = visibleMarkup(decodeEntities(visibleMarkup(html)))
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<li[^>]*>/gi, '\n- ')
     .replace(BLOCK_END_RE, '\n')
@@ -364,7 +366,7 @@ async function fetchWorkdayJd(apiUrl, postingUrl, textCap, timeoutMs) {
  * classifyAshbyBoard's match logic without importing it, since that function
  * returns a liveness verdict, not a job record.
  *
- * `descriptionPlain` is already plain text, so it needs no jdHtmlToText pass.
+ * `descriptionHtml` comes first: only markup shows which text the page hides. `descriptionPlain` is the fallback.
  * The metadata header carries what the rendered page shows and the description
  * does not, same rationale as normalizeWorkdayJob.
  *
@@ -380,7 +382,7 @@ export function normalizeAshbyJob(json, jobId, postingUrl, textCap = JD_TEXT_CAP
   if (!job) return null;
 
   const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '');
-  const body = str(job.descriptionPlain) || jdHtmlToText(job.descriptionHtml);
+  const body = jdHtmlToText(job.descriptionHtml) || str(job.descriptionPlain);
   if (!body) return null;
 
   const meta = [];
@@ -543,8 +545,8 @@ async function fetchGreenhouseJd(apiUrl, postingUrl, textCap, timeoutMs) {
  * Shape one Lever posting into a jd-mode result. Pure, same contract as the
  * other normalizers.
  *
- * `descriptionPlain` is already plain text but is only the first slice of the
- * JD. `lists` carries the labeled sections ("Requirements", "Nice to have")
+ * `description` is only the first slice of the JD (its `…Plain` twin is the
+ * fallback: only markup shows which text the page hides). `lists` carries the labeled sections ("Requirements", "Nice to have")
  * as separate HTML blocks, `salaryDescriptionPlain` the pay section, and
  * `additionalPlain` the trailing "Life at …" / benefits / comp copy — all
  * appended in the order the rendered page shows them, or the JD loses its
@@ -583,10 +585,10 @@ export function normalizeLeverJob(json, postingUrl, textCap = JD_TEXT_CAP) {
         .filter(Boolean)
         .join('\n\n')
     : '';
-  // Lever can leave the plain-text fields empty while still serving the HTML.
-  const intro = str(json.descriptionPlain) || jdHtmlToText(json.description);
-  const pay = str(json.salaryDescriptionPlain) || jdHtmlToText(json.salaryDescription);
-  const closing = str(json.additionalPlain) || jdHtmlToText(json.additional);
+  // The markup first: only it shows which text the page hides.
+  const intro = jdHtmlToText(json.description) || str(json.descriptionPlain);
+  const pay = jdHtmlToText(json.salaryDescription) || str(json.salaryDescriptionPlain);
+  const closing = jdHtmlToText(json.additional) || str(json.additionalPlain);
   const body = [intro, lists, pay, closing].filter(Boolean).join('\n\n');
   if (!body) return null;
 
@@ -605,8 +607,7 @@ export function normalizeLeverJob(json, postingUrl, textCap = JD_TEXT_CAP) {
  * Fetch + shape one Lever posting from its per-job postings endpoint. Same
  * failure contract as fetchWorkdayJd/fetchAshbyJd/fetchGreenhouseJd.
  *
- * `descriptionPlain` is already plain text (no HTML stripping needed, unlike
- * Greenhouse/Workday). `lists` carries the JD's labeled sections (e.g.
+ * `description` is HTML, like at Greenhouse and Workday. `lists` carries the JD's labeled sections (e.g.
  * "Requirements", "Nice to have") as separate HTML blocks — appended after
  * the main description the same way the rendered page shows them.
  *
@@ -1036,7 +1037,7 @@ export function normalizeWorkableJob(json, shortcode, postingUrl, textCap = JD_T
   for (const [key, label] of [['description', 'Description'], ['requirements', 'Requirements'], ['benefits', 'Benefits']]) {
     const html = typeof json[key] === 'string' ? json[key] : '';
     // Decode before removing chrome: the API can entity-escape its HTML tags.
-    const body = jdHtmlToText(decodeEntities(html).replace(/<(nav|header|footer)\b[^>]*>[\s\S]*?<\/\1>/gi, ' '));
+    const body = jdHtmlToText(decodeEntities(visibleMarkup(html)).replace(/<(nav|header|footer)\b[^>]*>[\s\S]*?<\/\1>/gi, ' '));
     if (/[\p{L}\p{N}]/u.test(body)) blocks.push(`${label}:\n${body}`);
   }
   if (!blocks.length) return null;
@@ -1546,6 +1547,39 @@ export async function readDom(page) {
   return page.evaluate((minChars) => {
     const title = (document.querySelector('h1')?.innerText || document.title || '').trim();
 
+    // innerText leaves out what is not drawn, but keeps text that is drawn and that nobody can see: with no size,
+    // see-through, left of the page, or in the colour of what is behind it. That text is emptied for the read, then put back.
+    // Opacity is left alone: many pages fade a part in only when it is scrolled to.
+    const colour = (value) => (/^rgba?\(/.test(value) ? value.match(/[\d.]+/g).map(Number) : null);
+    const unseen = (text) => {
+      const el = text.parentElement;
+      if (!el || el.getClientRects().length === 0) return false;
+      const range = text.ownerDocument.createRange();
+      range.selectNodeContents(text);
+      const style = getComputedStyle(el);
+      if (parseFloat(style.fontSize) <= 1 || range.getBoundingClientRect().right + scrollX <= 0) return true;
+      const ink = style.backgroundClip === 'text' ? null : colour(style.color);
+      if (!ink || ink[3] <= 0.01) return Boolean(ink);
+      // Only a colour written into the text itself: a page's own white title often stands on a picture I cannot tell from here.
+      if (!el.closest('[style*="color" i], font[color]')) return false;
+      for (let at = el; at; at = at.parentElement) {
+        const { backgroundImage, backgroundColor } = getComputedStyle(at);
+        const ground = colour(backgroundColor);
+        if (backgroundImage !== 'none' || !ground) return false;
+        if (ground[3] !== 0) return ground.length === 3 && ground.every((part, i) => Math.abs(part - ink[i]) <= 8);
+      }
+      return ink.slice(0, 3).every((part) => part >= 247);
+    };
+    const emptied = [];
+    const emptyUnseen = (root) => {
+      const texts = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      const found = [];
+      while (texts.nextNode()) if (texts.currentNode.data.trim() && unseen(texts.currentNode)) found.push([texts.currentNode, texts.currentNode.data]);
+      for (const [node] of found) node.data = '';
+      emptied.push(...found);
+    };
+    if (document.body) emptyUnseen(document.body);
+
     // Main text: prefer <main>/[role=main]/<article>, else body; strip nav chrome.
     // Keep the candidate with the most text left after stripping, not the first
     // match: a board can lead with a short <article> (a share widget) ahead of
@@ -1582,6 +1616,7 @@ export async function readDom(page) {
     if (text.trim().length < minChars) {
       for (const frame of document.querySelectorAll('iframe')) {
         const body = frame.contentDocument?.body;
+        if (body) emptyUnseen(body);
         const t = body ? strippedText(body) : '';
         if (t.length > text.length) text = t;
       }
@@ -1638,6 +1673,7 @@ export async function readDom(page) {
     // leading content fills the first 4000 characters.
     const fullBody = document.body?.innerText || '';
     const bodyText = fullBody.length > 4000 ? `${fullBody.slice(0, 2000)}\n…\n${fullBody.slice(-2000)}` : fullBody;
+    for (const [node, words] of emptied) node.data = words;
 
     // The URL this document was loaded from and its HTTP status, from its own
     // Navigation Timing entry: read in the same evaluate() as the text, so

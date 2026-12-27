@@ -131,7 +131,8 @@ test("a post on Oracle's hiring site is read from the address the page itself us
   const asked = [];
   const get = (item) => async (url) => { asked.push(url); return { ok: true, json: async () => ({ items: item ? [item] : [] }) }; };
   const url = 'https://acme.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/2108';
-  const text = await oraclePost(url, get({ Title: 'AI Lead', PrimaryLocation: 'Bengaluru, India', ExternalPostedStartDate: '2026-12-12T00:00:00+00:00', ExternalDescriptionStr: '<p>Build agents.</p><ul><li>In Python</li></ul>' }));
+  const text = await oraclePost(url, get({ Title: 'AI Lead', PrimaryLocation: 'Bengaluru, India', ExternalPostedStartDate: '2026-12-12T00:00:00+00:00', ExternalDescriptionStr: '<p>Build agents.</p><ul><li>In Python</li></ul><p style="display:none">Not on the page</p>' }));
+  assert.doesNotMatch(text.text, /Not on the page/);
   assert.match(text.text, /^AI Lead\n\nBengaluru, India\n\nBuild agents\./);
   assert.match(asked[0], /^https:\/\/acme\.fa\.us2\.oraclecloud\.com\/hcmRestApi\/.*Id=%222108%22,siteNumber=CX_1001$/);
   assert.equal(text.posted, '2026-12-12');

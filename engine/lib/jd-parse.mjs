@@ -3,17 +3,18 @@
  * every function takes a string.
  */
 
+import { visibleMarkup } from '../posting-guard.mjs';
 import { decodeEntities } from '../providers/_html-entities.mjs';
 
 /** Lowercase A-Z only. String#toLowerCase can change the length (e.g. U+0130), which would misalign indexOf offsets with the source. */
 export const asciiLower = (s) => String(s).replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
 
 // An entity-escaped tag: `&lt;p&gt;`, `&lt;/p&gt;`, `&lt;br /&gt;`, `&lt;a href=&quot;x&quot;&gt;`.
-// Known tags only, and attributes must be name=value pairs (see htmlToText).
+// Known tags only, and attributes must be name=value pairs, or `hidden` (see htmlToText).
 const ESCAPED_TAG_NAMES = 'p|br|hr|div|span|b|i|u|em|strong|ul|ol|li|h[1-6]|a|table|thead|tbody|tr|td|th|section|article|blockquote|font|sup|sub|pre|code|small|big';
 // `&amp;` is the one entity that legitimately sits inside a quoted value (a URL's
 // query string), so it is allowed there while any other `&` keeps the prose guard.
-const ESCAPED_ATTR = String.raw`\s+[a-z_:][\w:.-]*=(?:"(?:[^"<>&]|&amp;)*"|'(?:[^'<>&]|&amp;)*'|&quot;(?:[^<>&]|&amp;)*?&quot;|[^\s"'<>&=]+)`;
+const ESCAPED_ATTR = String.raw`\s+[a-z_:][\w:.-]*=(?:"(?:[^"<>&]|&amp;)*"|'(?:[^'<>&]|&amp;)*'|&quot;(?:[^<>&]|&amp;)*?&quot;|[^\s"'<>&=]+)|\s+hidden(?=\s|/|&gt;)`;
 const ESCAPED_TAG_RE = new RegExp(String.raw`&lt;(/?(?:${ESCAPED_TAG_NAMES}))((?:${ESCAPED_ATTR})*)\s*/?&gt;`, 'gi');
 
 /** Strip HTML to visible text, matching the runner's own normalization. */
@@ -30,7 +31,8 @@ function htmlToText(html) {
     ESCAPED_TAG_RE,
     (_m, name, attrs) => `<${name}${String(attrs).replace(/&quot;/gi, '"')}>`,
   );
-  return decodeEntities(stripMarkup(markup))
+  // Without what the page hides from people, also where escaped markup only shows after the last decode.
+  return visibleMarkup(decodeEntities(stripMarkup(visibleMarkup(markup))))
     .replace(/[ \t ]+/g, ' ')
     .replace(/\n\s*\n\s*\n+/g, '\n\n')
     .replace(/^[ \t]+|[ \t]+$/gm, '')

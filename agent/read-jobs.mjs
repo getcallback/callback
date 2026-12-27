@@ -13,14 +13,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { atsVendorOf } from '../engine/ats-vendor.mjs';
-import { leftPosting } from '../engine/browser-extract.mjs';
+import { jdHtmlToText, leftPosting } from '../engine/browser-extract.mjs';
 import { loadTrackerRows } from '../engine/company-history.mjs';
 import { boardOfPosting, titleTokens } from '../engine/confirm-at-employer.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { extractCellUrl } from '../engine/tracker-parse.mjs';
 import { normalizeCompany } from '../engine/tracker-utils.mjs';
 import { detectReposts, parseScanHistory } from '../engine/detect-reposts.mjs';
-import { htmlToText } from '../engine/providers/_html-to-text.mjs';
 import { isRefusal } from '../engine/lib/refusal.mjs';
 import { flagValue, hasFlag, validateFlags } from '../engine/lib/cli-flags.mjs';
 import { classifyLiveness, isClosureEvidence } from '../engine/liveness-core.mjs';
@@ -166,7 +165,7 @@ export async function oraclePost(url, get = fetch) {
     const { items } = res.ok ? await res.json() : {};
     if (items?.length === 0) return { closed: "The employer's own hiring system no longer has it" };
     const [post] = items ?? [];
-    const body = ['ExternalDescriptionStr', 'ExternalResponsibilitiesStr', 'ExternalQualificationsStr', 'CorporateDescriptionStr'].map((part) => htmlToText(post?.[part] ?? '').trim()).filter(Boolean);
+    const body = ['ExternalDescriptionStr', 'ExternalResponsibilitiesStr', 'ExternalQualificationsStr', 'CorporateDescriptionStr'].map((part) => jdHtmlToText(post?.[part])).filter(Boolean);
     return body.length ? { text: [post.Title, post.PrimaryLocation, ...body].filter(Boolean).join('\n\n').slice(0, POST_CAP), posted: post.ExternalPostedStartDate?.slice(0, 10) } : null;
   } catch {
     return null; // the browser gets its turn

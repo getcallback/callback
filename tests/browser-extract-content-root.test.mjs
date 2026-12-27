@@ -76,6 +76,17 @@ try {
       pass('readDom compares rendered text, so a hidden panel does not inflate a candidate');
     } else fail(`readDom counted hidden panel text: ${JSON.stringify(hiddenPanel.text.slice(0, 80))}`);
 
+    // Text that is drawn so that nobody can see it is left out, and text on a colour of its own stays.
+    const ways = ['font-size:0', 'color:transparent', 'color:#fff', 'color:#003;background:#003', 'position:absolute;left:-9999px', 'text-indent:-9999px'];
+    const drawn = await read(`<body style="background:#fefefe"><main><h1>Platform Engineer</h1><p>${JD}</p>
+      ${ways.map((style, i) => `<p style="${style}">Unseen words ${i}.</p>`).join('')}
+      <p style="color:#fff;background:#003">On dark blue.</p><div style="font-size:0"><span style="font-size:14px">In a box with no size.</span></div><p style="opacity:0">Fades in later.</p>
+    </main></body>`);
+    const kept = await page.evaluate(() => document.querySelectorAll('p')[1].textContent);
+    if (!/Unseen/.test(drawn.text + drawn.bodyText) && ['internal developer platform', 'On dark blue', 'no size', 'Fades in later'].every((words) => drawn.text.includes(words)) && kept === 'Unseen words 0.') {
+      pass('readDom leaves out text that nobody can see, and puts it back in the page');
+    } else fail(`readDom unseen text wrong: ${JSON.stringify([drawn.text.slice(-200), kept])}`);
+
     // Hiding the chrome for the read leaves the live page as it was.
     await read(`<body><main><nav style="color: red">Home</nav><header>Top</header><p>${JD}</p></main></body>`);
     const restored = await page.evaluate(() => [

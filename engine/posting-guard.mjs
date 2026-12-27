@@ -13,7 +13,8 @@
  *
  *   * hidden HTML (display:none, visibility:hidden, opacity:0, font-size:0,
  *     color:transparent, clip, off-canvas positioning, zero box + overflow
- *     hidden, `hidden` attr, aria-hidden) — removed from the text its content
+ *     hidden, `hidden` attr, aria-hidden, text in the colour of what is behind
+ *     it) — removed from the text its content
  *     is scanned for, and reported as excerpts under `hidden_blocks`;
  *   * comments and script/style/noscript/svg/template blocks — removed, scanned
  *     for hidden-only URLs, never listed (every page has them);
@@ -36,6 +37,8 @@
  * 1px), which is still scored for instruction-shaped lines. It advises; it
  * never blocks.
  */
+
+import { decodeEntities as decodeShared } from './providers/_html-entities.mjs';
 
 // ---------------------------------------------------------------------------
 // Unicode inventories
@@ -1391,7 +1394,8 @@ function styleHiddenReasons(style) {
   return reasons;
 }
 
-const ATTR_RE = /([a-zA-Z_:][-\w:.]*)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/g;
+// A name is read only from its start, so that a very long one is read once.
+const ATTR_RE = /(?<![-\w:.])([a-zA-Z_:][-\w:.]*)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/g;
 
 function attrsHiddenReasons(attrs) {
   let hiddenAttr = false;
@@ -1401,7 +1405,8 @@ function attrsHiddenReasons(attrs) {
     const name = m[1].toLowerCase();
     const value = m[3] ?? m[4] ?? m[5] ?? '';
     if (name === 'hidden') hiddenAttr = true;
-    else if (name === 'style') style = value;
+    // As a browser does: the first of two counts, and a character reference in it is read.
+    else if (name === 'style') style ??= decodeShared(value, { bareNumeric: true });
     else if (name === 'aria-hidden' && value.trim().toLowerCase() === 'true') ariaHidden = true;
   }
   // A bare `hidden` has no value, so the loop above never sees it: the
@@ -1422,6 +1427,29 @@ function attrsHiddenReasons(attrs) {
 function attrsHidden(attrs) {
   return attrsHiddenReasons(attrs)[0] ?? null;
 }
+
+const PAGE = { ink: null, ground: [255, 255, 255] };
+/** A colour written as #hex, rgb(), white or black. Null for any other. shortcut: other names and hsl() are not compared, add them when a post uses one to hide text. */
+function rgbOf(value, { solid = false } = {}) {
+  const [found] = value.match(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|\b(?:white|black)\b/) ?? [];
+  if (!found || /url\(|gradient/.test(value) || (solid && (colorAlpha(found) ?? 1) < 1)) return null;
+  if (found[0] !== '#') return found === 'white' ? [255, 255, 255] : found === 'black' ? [0, 0, 0] : (found.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+  const hex = found.length < 6 ? found.slice(1).replace(/./g, '$&$&') : found.slice(1);
+  return [0, 2, 4].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+}
+
+/** The colour this element gives its text and what is behind it. One that it does not say is left out, and null is one I cannot tell. */
+function paintOf(attrs) {
+  if (!/style|color/i.test(attrs)) return {};
+  const said = {};
+  for (const m of attrs.matchAll(ATTR_RE)) said[m[1].toLowerCase()] ??= decodeShared(m[3] ?? m[4] ?? m[5] ?? '', { bareNumeric: true });
+  const style = parseStyleDeclarations(said.style ?? '');
+  const own = (prop, attr) => (style.get(prop)?.val || said[attr] || '').toLowerCase();
+  const none = /^(?:|none|transparent|inherit|initial|unset|revert)$/;
+  const [ink, ground, picture] = [own('color', 'color'), style.get('background-color')?.val || own('background', 'bgcolor'), own('background-image')];
+  return { ...(!none.test(ink) && { ink: rgbOf(ink) }), ...(!none.test(ground) && { ground: rgbOf(ground, { solid: true }) }), ...(!none.test(picture) && { ground: null }) };
+}
+const blendsIn = ({ ink, ground }) => Boolean(ink && ground && ink.every((part, i) => Math.abs(part - ground[i]) <= 8));
 
 // ---------------------------------------------------------------------------
 // Instruction-shaped lines (quoted, NEVER removed)
@@ -1799,6 +1827,7 @@ function excerptAt(text, idx) {
 function splitHtmlTags(markup) {
   const tokens = [];
   let textStart = 0;
+  let endless = 0;
   // A `<` with no `>` left after it can never close a tag: bailing out here keeps
   // a malformed suffix (`<a` repeated) linear instead of rescanning to the end
   // from every opener.
@@ -1819,7 +1848,11 @@ function splitHtmlTags(markup) {
       if (c === '"' || c === "'") { quote = c; continue; }
       if (c === '>') { end = j; break; }
     }
-    if (end === -1) continue; // unterminated tag: leave the `<` as text
+    if (end === -1) { // unterminated tag: leave the `<` as text
+      if (++endless < 100) continue;
+      tokens.push(markup.slice(textStart, i)); // a browser shows nothing after the first of them
+      return tokens;
+    }
     if (i > textStart) tokens.push(markup.slice(textStart, i));
     tokens.push(markup.slice(i, end + 1));
     textStart = end + 1;
@@ -1829,7 +1862,8 @@ function splitHtmlTags(markup) {
   return tokens;
 }
 
-function cleanHtml(markup, findings) {
+/** `keepTags` gives back the markup of what is visible, and not its text. */
+function cleanHtml(markup, findings, keepTags = false) {
   findings.hidden_blocks = [];
   findings.hiddenUrls = [];
   findings.tinyText = [];
@@ -1853,23 +1887,35 @@ function cleanHtml(markup, findings) {
   // "Ignore<!-- -->all previous instructions" is still read as two words. In a
   // tag it becomes a space: a browser reads "<scr<!-- -->ipt>" as an unknown
   // element whose text shows, and joining it into "<script>" would hide that text.
-  markup = markup.replaceAll(COMMENT_GAP, '\uFFFD').replace(/<!--[\s\S]*?-->/g, COMMENT_GAP);
+  // Each search stops at the last end there is: past it, every opener would be read to the end of the post for nothing.
+  const upTo = (end, change) => { markup = change(markup.slice(0, end)) + markup.slice(end); };
+  markup = markup.replaceAll(COMMENT_GAP, '\uFFFD');
+  upTo(markup.lastIndexOf('-->') + 3, (part) => part.replace(/<!--[\s\S]*?-->/g, COMMENT_GAP));
+  if (keepTags) markup = markup.split('<!--')[0]; // a comment that never ends hides the rest
   // A comment before a closing tag's ">" ("</script<!---->>") is a space there,
   // as it was before comments became COMMENT_GAP.
   for (const tag of SKIP_TAGS) {
     const re = new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}[\\s${COMMENT_GAP}]*>`, 'gi');
-    markup = markup.replace(re, (m) => {
+    const last = [...markup.matchAll(new RegExp(`<\\/${tag}[\\s${COMMENT_GAP}]*>`, 'gi'))].at(-1);
+    if (!last) continue;
+    upTo(last.index + last[0].length, (part) => part.replace(re, (m) => {
       const inner = m.replace(new RegExp(`<${tag}\\b[^>]*>|<\\/${tag}[\\s${COMMENT_GAP}]*>`, 'gi'), ' ');
       pushHidden(inner.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').slice(0, 2000));
       return ' ';
-    });
+    }));
   }
 
   // Tags are split on a `>` outside quotes: a value like title="up to >100k"
   // would otherwise end the opening tag early and leak a hidden block's text.
   const tokens = splitHtmlTags(markup);
   let visible = '';
-  const stack = []; // { tag, hidden }
+  const stack = []; // { tag, hidden, paint }
+  // Both counted as elements open and close, so that no text or closing tag has to look through the whole stack.
+  let hiddenCount = 0;
+  const openTags = new Map();
+  // A post repeats the same few styles in all its lines, so each is worked out once.
+  const known = new Map();
+  const lookOf = (attrs) => known.get(attrs) ?? known.set(attrs, { reasons: attrsHiddenReasons(attrs), paint: paintOf(attrs) }).get(attrs);
   // Tiny-font text is gathered per hidden block, so a phrase split by inline tags
   // ("ignore <b>previous</b> instructions") is scored whole; block ends and <br>
   // start a new line, the way they do in the visible text.
@@ -1881,22 +1927,15 @@ function cleanHtml(markup, findings) {
   let tinyCount = 0;
   // Score text as tiny-font only when a tiny font is the sole reason it is
   // hidden; content under display:none and the like stays context only.
-  const tinyOnly = () => {
-    let saw = false;
-    for (const e of stack) {
-      if (!e.hidden) continue;
-      if (!e.tinySole) return false;
-      saw = true;
-    }
-    return saw;
-  };
+  const tinyOnly = () => tinyCount > 0 && tinyCount === hiddenCount;
   const tagRe = /^<\s*(\/?)\s*([a-zA-Z][a-zA-Z0-9-]*)([\s\S]*)>$/;
 
   for (let token of tokens) {
     if (!token) continue;
     if (token[0] === '<') token = token.replaceAll(COMMENT_GAP, ' ');
     if (token[0] !== '<') {
-      if (stack.some((e) => e.hidden)) {
+      if (hiddenCount > 0 || blendsIn(stack.at(-1)?.paint ?? PAGE)) {
+        if (keepTags) continue;
         pushHidden(token.replace(/\s+/g, ' '));
         attachContent(token);
         // Tiny-font text is still readable by a model that is fed the page, so
@@ -1907,7 +1946,7 @@ function cleanHtml(markup, findings) {
       continue;
     }
     const m = token.match(tagRe);
-    if (!m) { continue; } // stray '<' or malformed — drop
+    if (!m) { if (keepTags && !hiddenCount) visible += token; continue; } // stray '<' or malformed — drop
     const [, closing, rawName, rawAttrs] = m;
     const tag = rawName.toLowerCase();
     if (VOID_TAGS.has(tag)) {
@@ -1915,16 +1954,20 @@ function cleanHtml(markup, findings) {
       if (hide) {
         findings.hidden_blocks.push({ tag, reason: hide, excerpt: `<${tag} ${rawAttrs.trim().slice(0, 118)}` });
       }
-      if (tag === 'br') { visible += '\n'; if (tinyOnly()) tiny.buf += '\n'; }
+      if (keepTags) { if (!hide && !hiddenCount) visible += token; }
+      else if (tag === 'br') { visible += '\n'; if (tinyOnly()) tiny.buf += '\n'; }
       continue;
     }
     if (!closing) {
-      const reasons = attrsHiddenReasons(rawAttrs);
+      const { reasons, paint } = lookOf(rawAttrs);
       const hide = reasons[0] ?? null;
       // Tiny-font text is scored only when a tiny font is the SOLE reason the
       // element is hidden; font-size:1px under color:transparent stays context.
-      const entry = { tag, hidden: hide ?? null, tinySole: reasons.length === 1 && reasons[0] === 'font-size:0' };
+      const entry = { tag, hidden: hide ?? null, tinySole: reasons.length === 1 && reasons[0] === 'font-size:0', paint: { ...(stack.at(-1)?.paint ?? PAGE), ...paint } };
       stack.push(entry);
+      openTags.set(tag, (openTags.get(tag) ?? 0) + 1);
+      if (hide) hiddenCount++;
+      else if (keepTags && !hiddenCount) visible += token;
       if (entry.tinySole) tinyCount++;
       if (hide) {
         findings.hidden_blocks.push({ tag, reason: hide, excerpt: `<${tag} ${rawAttrs.trim().slice(0, 118)}` });
@@ -1932,19 +1975,21 @@ function cleanHtml(markup, findings) {
     } else {
       const block = BLOCK_TAGS.has(tag);
       if (block && tinyOnly()) tiny.buf += '\n';
-      for (let i = stack.length - 1; i >= 0; i--) {
-        if (stack[i].tag === tag) {
-          for (let k = i; k < stack.length; k++) if (stack[k].tinySole) tinyCount--;
-          stack.length = i;
-          break;
-        }
+      if (keepTags && !hiddenCount) visible += token;
+      for (let closed = !openTags.get(tag); !closed;) {
+        const e = stack.pop();
+        openTags.set(e.tag, openTags.get(e.tag) - 1);
+        if (e.hidden) hiddenCount--;
+        if (e.tinySole) tinyCount--;
+        closed = e.tag === tag;
       }
       // Flush when the tiny block itself closes, not when an unrelated
       // hidden inline child does: its exclusion must not split the phrase.
       if (tinyCount === 0) flushTiny();
-      if (block) visible += '\n';
+      if (block && !keepTags) visible += '\n';
     }
   }
+  if (keepTags) return visible.replaceAll(COMMENT_GAP, '');
   flushTiny();
 
   // hidden-only URLs
@@ -1992,3 +2037,9 @@ export function guardPosting(raw, mode = null) {
   if (typeof raw !== 'string') throw new TypeError('guardPosting needs the posting text as a string');
   return guard(raw, mode);
 }
+
+/**
+ * The same markup without what its page would hide from people, for a reader that makes its own text of it.
+ * Markup that is itself written in character references needs this again once they are read.
+ */
+export const visibleMarkup = (markup) => cleanHtml(markup, {}, true);
