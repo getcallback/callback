@@ -30,7 +30,6 @@ function withRoot(files, fn) {
 function run(dir, script, args) {
   const env = { ...process.env, CALLBACK_ROOT: dir, CALLBACK_DATA_DIR: '' };
   delete env.CALLBACK_HEADLESS;
-  delete env.CALLBACK_BATCH_STATE;
   delete env.CALLBACK_INBOX;
   const r = spawnSync(process.execPath, [join(ROOT, script), ...args], { cwd: dir, env, encoding: 'utf-8', timeout: 60_000 });
   assert.equal(r.status, 0, describeSpawn(r, `${script} ${args.join(' ')} exited ${r.status}\n\n`));

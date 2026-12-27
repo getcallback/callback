@@ -51,8 +51,6 @@ batch/*
 # tracker-additions never had a blanket child rule, only the **/*.tsv one below,
 # so a non-.tsv file dropped straight into it was stageable.
 batch/tracker-additions/*
-batch/batch-state.tsv
-batch/batch-state-recovery.d/
 batch/batch-input.tsv
 batch/tracker-additions/**/*.tsv
 !batch/tracker-additions/.gitkeep

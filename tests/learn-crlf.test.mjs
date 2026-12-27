@@ -55,7 +55,7 @@ function scratchRoot(eol) {
 
 function run(root, args) {
   const env = { ...process.env, CALLBACK_ROOT: root, CALLBACK_DATA_DIR: '' };
-  for (const key of ['CALLBACK_HEADLESS', 'CALLBACK_BATCH_STATE']) delete env[key];
+  delete env.CALLBACK_HEADLESS;
   return spawnSync(NODE, [join(ROOT, 'engine/learn.mjs'), ...args], { cwd: root, env, encoding: 'utf8', timeout: 60_000 });
 }
 

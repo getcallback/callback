@@ -78,9 +78,7 @@ function scratchRoot() {
 
 function run(root, args, extraEnv = {}, cwd = root) {
   const env = { ...process.env, CALLBACK_ROOT: root, CALLBACK_DATA_DIR: '', ...extraEnv };
-  for (const key of ['CALLBACK_HEADLESS', 'CALLBACK_BATCH_STATE']) {
-    if (!(key in extraEnv)) delete env[key];
-  }
+  if (!('CALLBACK_HEADLESS' in extraEnv)) delete env.CALLBACK_HEADLESS;
   return spawnSync(NODE, [join(ROOT, 'engine/learn.mjs'), ...args], { cwd, env, encoding: 'utf8', timeout: 60_000 });
 }
 
@@ -326,19 +324,17 @@ test('an unclosed code fence in the target blocks instead of guessing a section'
   }
 });
 
-test('check and apply refuse to run headless or inside a batch worker', () => {
+test('check and apply refuse to run headless', () => {
   const root = scratchRoot();
   try {
     const result = check(root, [FIRST_PERSON]);
     const before = snapshot(root);
     const pendingCount = readdirSync(join(root, 'data/learning/pending')).length;
-    for (const env of [{ CALLBACK_HEADLESS: '1' }, { CALLBACK_BATCH_STATE: join(root, 'batch-state.tsv') }]) {
-      const label = Object.keys(env)[0];
-      const checked = run(root, ['check', writeCandidates(root, [FIRST_PERSON])], env);
-      assert(refused(checked, { stderr: `does not run headless` }), describeSpawn(checked, `check ran with ${label}`));
-      const applied = run(root, ['apply', result.pending, '--accept', '1', '--reply', 'accept 1'], env);
-      assert(refused(applied, { stderr: `does not run headless` }), describeSpawn(applied, `apply ran with ${label}`));
-    }
+    const env = { CALLBACK_HEADLESS: '1' };
+    const checked = run(root, ['check', writeCandidates(root, [FIRST_PERSON])], env);
+    assert(refused(checked, { stderr: 'does not run headless' }), describeSpawn(checked, 'check ran headless'));
+    const applied = run(root, ['apply', result.pending, '--accept', '1', '--reply', 'accept 1'], env);
+    assert(refused(applied, { stderr: 'does not run headless' }), describeSpawn(applied, 'apply ran headless'));
     assert(JSON.stringify(snapshot(root)) === JSON.stringify(before), 'a headless run changed a file');
     assert(readdirSync(join(root, 'data/learning/pending')).length === pendingCount, 'a headless check wrote a pending file');
   } finally {

@@ -68,12 +68,6 @@ const FACTUAL = [
 
 class InputError extends Error {}
 
-function headlessReason(env) {
-  if (env.CALLBACK_HEADLESS && env.CALLBACK_HEADLESS !== '0') return 'CALLBACK_HEADLESS is set';
-  if (env.CALLBACK_BATCH_STATE) return 'this is a batch worker (CALLBACK_BATCH_STATE is set)';
-  return null;
-}
-
 function words(text) {
   return String(text).normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
@@ -267,8 +261,7 @@ function context(root) {
 }
 
 function refuseHeadless() {
-  const reason = headlessReason(process.env);
-  if (reason) throw new InputError(`learn.mjs needs the user and does not run headless: ${reason}`);
+  if ((process.env.CALLBACK_HEADLESS || '0') !== '0') throw new InputError('learn.mjs needs the user and does not run headless: CALLBACK_HEADLESS is set');
 }
 
 function check(root, inputPath) {

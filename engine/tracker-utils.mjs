@@ -1247,18 +1247,15 @@ export function makeCliFailUsage({ argv, usage, defaultMessage }) {
  * writer surfaces lock errors identically (LOCK_TIMEOUT → CLI_EXIT.LOCK_TIMEOUT,
  * anything else → CLI_EXIT.USAGE as a non-retryable config/filesystem error).
  *
- * Dry-run never writes, so it must not hold the exclusive lock: a read-only
- * preview should not block (or be blocked by) another writer — returns null
- * in that case. Registers the `process.exit` release safety net these CLIs
+ * Registers the `process.exit` release safety net these CLIs
  * rely on (failWith/failUsage/row-resolution all exit directly and skip an
  * explicit release — release() is idempotent, so both firing is fine).
  *
  * @param {string} appsFile - Canonical tracker path (resolveTrackerPath()).
- * @param {{dryRun: boolean, failWith: (exitCode: number, code: string, message: string, extra?: object) => never}} options
- * @returns {Promise<{release: Function}|null>}
+ * @param {{failWith: (exitCode: number, code: string, message: string, extra?: object) => never}} options
+ * @returns {Promise<{release: Function}>}
  */
-export async function acquireTrackerLockForCli(appsFile, { dryRun, failWith }) {
-  if (dryRun) return null;
+export async function acquireTrackerLockForCli(appsFile, { failWith }) {
   let lock;
   try {
     lock = await acquireTrackerLock(trackerLockDirFor(appsFile), {

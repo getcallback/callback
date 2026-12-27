@@ -453,8 +453,8 @@ export async function clearNextPin(appNum, options = {}) {
  *
  * Under the followups lock it re-reads the row and keeps the pin when the row
  * is Applied again: a concurrent move back into Applied may already have
- * counted on it. A dry run and `beforeWrite` skip that check, since the tracker
- * still shows the status the undo has not written.
+ * counted on it. `beforeWrite` skips that check, since the tracker still shows
+ * the status the undo has not written.
  *
  * @param {number} appNum
  * @param {object} options
@@ -464,7 +464,6 @@ export async function clearNextPin(appNum, options = {}) {
  * @param {string} [options.followupsPath]
  * @param {string} [options.profilePath] - profile.yml with cadence overrides.
  * @param {boolean} [options.beforeWrite] - The undo has not written the row yet, and holds the tracker lock.
- * @param {boolean} [options.dryRun] - Report what would be removed, write nothing.
  * @param {number} [options.lockTimeoutMs]
  * @param {string} [options.lockDir]
  * @returns {Promise<{retracted: boolean, pins: string[], before?: string[], reason?: string}>} `before`: all pins of the row before a removal, for restorePins.
@@ -493,11 +492,6 @@ export async function retractSeededPin(appNum, options = {}) {
     });
     return { pins, next: kept.join('\n') };
   };
-  if (options.dryRun) {
-    if (!existsSync(followupsPath)) return { retracted: false, pins: [] };
-    const { pins } = plan(readFileSync(followupsPath, 'utf8'));
-    return { retracted: pins.length > 0, pins };
-  }
   return withFollowupsLock(followupsPath, () => {
     if (!existsSync(followupsPath)) return { retracted: false, pins: [] };
     const row = readTrackerRows(trackerPath).find((r) => r.num === appNum);
@@ -541,8 +535,6 @@ export async function restorePins(appNum, { pins, before }, options = {}) {
  * @param {string} [options.date] - Explicit apply date (YYYY-MM-DD), already validated.
  * @param {string} [options.authoredNotes] - Notes to read for an apply date instead of the row. Set-status passes the text the user wrote, plus --note, because the row also holds status text it moved in.
  * @param {string} [options.statusChangeDate] - The day the row moved to Applied, see resolveAppliedDate.
- * @param {boolean} [options.assumeApplied] - Relax the Applied-status guard, for a caller that is
- *   about to make the row Applied and wants a truthful preview of what will happen.
  * @param {boolean} [options.dryRun] - Compute and report, but write nothing (no lock taken).
  * @param {string} [options.trackerPath]
  * @param {string} [options.followupsPath]
@@ -578,7 +570,7 @@ export async function seedFollowup(appNum, options = {}) {
   }
 
   const normalized = normalizeStatus(row.status);
-  if (normalized !== 'applied' && !options.assumeApplied) {
+  if (normalized !== 'applied') {
     throw new SeedError('NOT_APPLIED', `Application #${appNum} is not Applied (status: "${row.status.trim()}")`);
   }
 

@@ -83,7 +83,6 @@ function splitEnv(extra = {}) {
     CALLBACK_TRACKER: '',
     CALLBACK_REPORTS_DIR: '',
     CALLBACK_ADDITIONS: '',
-    CALLBACK_BATCH_STATE: '',
     CALLBACK_PROFILE: '',
     ...extra,
   };
