@@ -42,7 +42,14 @@ Then run the same line again."
     echo "Press Install in the window that just opened. I will go on by myself when it is done."
     until apple_git; do sleep 5; done
   fi
-  command -v git > /dev/null || stop "Callback needs git. Install it (on Ubuntu or Debian: sudo apt install git), then run the same line again."
+  if command -v git > /dev/null; then return; fi
+  # The first of these that is here is how this computer installs a program.
+  for how in "apt install" "dnf install" "pacman -S" "zypper install" ""; do
+    if command -v "${how%% *}" > /dev/null 2>&1; then break; fi
+  done
+  [ -n "$how" ] || stop "Callback needs git, and I do not know how this computer installs programs. Install git, then run the same line again."
+  stop "Callback needs git. Install it with: sudo $how git
+Then run the same line again."
 }
 
 # The public history can be replaced. setup.mjs knows what to do then, but the ones from before 25 December 2026 stop

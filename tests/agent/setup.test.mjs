@@ -86,6 +86,31 @@ test('install.sh leaves a folder with something else in it alone', { skip: proce
   }
 });
 
+test('install.sh says how to get git with the package manager that is there', { skip: process.platform === 'win32' }, () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'callback-install-'));
+  try {
+    // A Linux computer with no git: these stand-ins are all of its PATH.
+    const bin = path.join(home, 'bin');
+    mkdirSync(bin);
+    const standIn = (name, does) => writeFileSync(path.join(bin, name), `#!/bin/sh\n${does}\n`, { mode: 0o755 });
+    for (const [name, does] of [['uname', 'echo Linux'], ['id', 'echo 1000'], ['dirname', 'echo "${1%/*}"']]) standIn(name, does);
+    copyFileSync(path.join(ROOT, 'install.sh'), path.join(home, 'install.sh'));
+    const says = () => {
+      const { status, stderr } = spawnSync('/bin/sh', [path.join(home, 'install.sh')], { env: { HOME: home, PATH: bin }, encoding: 'utf8' });
+      assert.equal(status, 1);
+      return stderr;
+    };
+    assert.match(says(), /I do not know how this computer installs programs\. Install git, then run the same line again\./);
+    // Each one added comes before the last, so every command is seen once.
+    for (const [tool, line] of [['zypper', 'sudo zypper install git'], ['pacman', 'sudo pacman -S git'], ['dnf', 'sudo dnf install git'], ['apt', 'sudo apt install git']]) {
+      standIn(tool, 'exit 0');
+      assert.ok(says().includes(`Callback needs git. Install it with: ${line}\nThen run the same line again.`), tool);
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 const UNIX = { timeout: 110_000, skip: process.platform === 'win32' };
 
 /** The public repository (`from`), somebody's copy that worked (`app`), and one newer version. The copy is as the installer made one before it took releases: cut off at a change that reached main after the newest release. npm has no internet, and nothing here can reach a real installer. */
