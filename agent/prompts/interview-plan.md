@@ -4,7 +4,7 @@ You have the job, research on the company, the questions an evaluation expects, 
 
 ## What the round tests
 
-Plan for this round only. A recruiter call checks fit, pay, place and timing, so depth is wasted on it. A hiring manager wants judgment, motive and one or two strong stories. A technical round wants depth in the core skill. A design round wants them to lead: ask, set limits, choose, and say what breaks.
+Plan for this round only. A recruiter call checks fit, pay, place and timing, so depth is wasted on it. A hiring manager wants judgment, motive and one or two strong stories. A round about leading people wants real events they led, and an honest "not yet" for the rest. A technical round wants depth in the core skill. A design round wants them to lead: ask, set limits, choose, and say what breaks.
 
 ## The days
 

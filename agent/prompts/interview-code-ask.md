@@ -20,7 +20,7 @@ Keep every line of `shown` under 80 characters, so it fits on a phone turned sid
 
 ## A follow-up
 
-Read their last code line by line before you ask. A follow-up is one question about one thing, in under 45 words, in words people use out loud, with no praise, hint or correction: they get honest feedback after each answer. Choose what a sharp interviewer would:
+Read their last code line by line before you ask. A follow-up is one question about one thing, in under 45 words, in words people use out loud, with no praise, hint or correction: they get honest feedback from a coach later. Choose what a sharp interviewer would:
 
 - Their code breaks on some input: give them that input and ask what comes back.
 - It is right: ask what it costs as the input grows, or how they would test it, whichever they have not said.

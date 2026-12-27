@@ -12,13 +12,50 @@ const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /** The address in "Noor Haddad <noor@kite.example>", or null. One that nobody reads is no address to write to. @param {string | null | undefined} from */
 export const addressIn = (from) => from?.match(/[^\s<>,;:"'()]+@[^\s<>,;:"'()]+\.[a-z]{2,}/i)?.[0].toLowerCase().replace(/^.*(?:no-?reply|do-?not-?reply|mailer-daemon|notifications?)[^@]*@.*$/, "") || null;
 
+const MAILBOX = /\b(?:careers?|jobs?|teams?|hiring|recruit(?:ing|ment|ers?)|talent|hr|people|human resources|no-?reply|notifications?|support|admin|info|hello)\b/i;
+/** The person in "Haddad, Noor (Kite) <noor@kite.example>". Null when a mailbox, a program or the company itself wrote, and when I cannot tell. @param {string | null | undefined} from @param {string} [company] */
+export function senderIn(from, company = "") {
+  const [, shown = "", address = ""] = from?.match(/^\s*"?([^"<>@]+?)"?\s*(?:<([^<>]*)>\s*)?$/)?.map((part) => part ?? "") ?? [];
+  const name = shown.replace(/^([\p{L}'’-]+), ([\p{L}'’-]+)$/u, "$2 $1").replace(/\s+(?:from|at|via)\s.*$|\s*[(,|].*$/i, "");
+  const words = name.toLowerCase().split(/\s+/);
+  const places = `${company} ${address.split("@")[1] ?? ""}`.toLowerCase().split(/[\s.]+/);
+  // A stranger writes the name, and it goes into the prompt, so a sentence is no name.
+  const person = name.length <= 60 && words.length <= 5 && words.every((word) => /^\p{L}[\p{L}\p{M}'’.-]*$/u.test(word)) && (words.length > 1 || address.toLowerCase().startsWith(words[0]))
+    && !MAILBOX.test(name) && !words.some((word) => places.some((place) => place === word || (word.length > 3 && place.startsWith(word))));
+  return person ? name : null;
+}
+
 /**
- * Where a message goes: to the person it is written to, or else to whoever wrote last. Null when I do not have the address.
+ * Who a note about this application is for when they name nobody: whoever `wrote` to them about it, or else whom they have `written` to, or else the best person I `found` for it.
+ * Null is the hiring team. A `name` of null: somebody there has written, and I do not know who, so a stranger is no better guess.
+ * @param {Partial<Kit> | null} kit @param {string} purpose An answer and a thank-you are for whoever the talk was with, which is not decided here. @param {number} [gone] how many messages have gone out
+ * @returns {{ name: string | null, title: string, how: "wrote" | "written" | "found", why?: string } | null}
+ */
+export function toWhom(kit, purpose, gone = 0) {
+  if (!kit || !/^(?:follow_up|chase|withdraw|sooner)$/.test(purpose)) return null;
+  const { messages = [], company } = kit;
+  const replies = kit.replies?.filter(({ scam }) => !scam) ?? [];
+  const found = kit.people?.found ?? [];
+  const titleOf = (/** @type {string} */ name) => found.find((person) => person.name === name)?.title ?? "";
+  const wrote = replies.map(({ from }) => senderIn(from, company)).find(Boolean);
+  if (wrote) return { name: wrote, title: titleOf(wrote), how: "wrote" };
+  if (replies.some(({ kind, answer }) => answer || !/^(?:receipt|other)$/.test(kind))) return { name: null, title: "", how: "wrote" };
+  // One went out when the count had grown by the time I wrote the next.
+  const written = messages.find(({ to, logged = 0 }, i) => to && logged < (messages[i - 1]?.logged ?? gone))?.to
+    ?? found.filter(({ message }) => message?.sent).sort((a, b) => String(b.message?.sent).localeCompare(String(a.message?.sent)))[0]?.name;
+  if (written) return { name: written, title: titleOf(written), how: "written" };
+  // Once they have met somebody there, a stranger is the wrong one to ask. Without a quote nothing shows that the person works there, and a colleague has no say in it.
+  const best = purpose !== "chase" && !kit.interview_on && !kit.test && found.find(({ quote, role }) => quote && role !== "peer");
+  return best ? { name: best.name, title: best.title, how: "found", why: best.why } : null;
+}
+
+/**
+ * Where a message goes: to the person it is written to, or else to whoever wrote last. Null when nobody gave me the address.
  * @param {{ to?: string | null }} message @param {Kit["replies"]} replies newest first @param {{ name: string, email?: string | null }[]} people
  */
 export function addressFor({ to }, replies, people) {
-  if (to) return people.find((person) => person.name === to)?.email || null;
-  return replies?.filter((reply) => !reply.scam).map((reply) => addressIn(reply.from)).find(Boolean) ?? null;
+  const wrote = replies?.filter((reply) => !reply.scam && (!to || senderIn(reply.from) === to)).map((reply) => addressIn(reply.from)).find(Boolean);
+  return wrote || people.find((person) => person.name === to)?.email || null;
 }
 
 const MAIL_ONLY = /^(?:gmail|googlemail|outlook|hotmail|live|yahoo|icloud|proton|protonmail|greenhouse|greenhouse-mail|ashbyhq|lever|hire|workablemail|smartrecruiters|calendly|linkedin|myworkday|bamboohr|zoho|zohorecruit|freshteam|keka|darwinbox|icims|jobvite|teamtailor|teamtailor-mail|recruitee|breezy|personio|successfactors|taleo|oraclecloud|eightfold|rippling|hackerrank|hackerearth|codesignal|codility|goodtime|indeed|naukri|instahyre|wellfound)$/;

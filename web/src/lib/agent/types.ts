@@ -158,7 +158,7 @@ export type Signs = { level: "none" | "caution" | "warning"; rounds: number; sig
 /** `by`: only for `sooner`, the day they have to answer the offer they have, when somebody named one. */
 type NextMessage = { purpose: "reply" | "follow_up" | "thank_you" | "chase" | "withdraw" | "sooner"; on: string; why: string; by?: string };
 
-export type Message = { subject: string | null; body: string; doubts?: string[]; purpose: string; channel: string; to: string | null; by?: string; at: string; /** How many messages had gone out when I wrote it. Missing on older ones. */ logged?: number };
+export type Message = { subject: string | null; body: string; doubts?: string[]; purpose: string; channel: string; to: string | null; /** `to` is a name from the web, and they have never been in touch. */ found?: boolean; by?: string; at: string; /** How many messages had gone out when I wrote it. Missing on older ones. */ logged?: number };
 
 /** What a company wrote, as I read it. `kept` once the user saved what it sets. */
 export type Reply = {

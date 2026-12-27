@@ -11,11 +11,44 @@ test('a job title says the kind of work and the level', () => {
     'Data Engineer II': 'data', 'Power BI Developer': 'data', 'Bi-lingual Backend Engineer': 'backend', 'Application Security Engineer': 'security', 'Machine Learning Engineer': 'ai', 'Research Engineer': 'research', 'Forward Deployed Engineer': 'forward', 'Software Engineer': null,
   };
   assert.deepEqual(Object.fromEntries(Object.keys(titles).map((title) => [title, trackOf(title)])), titles);
-  assert.deepEqual([levelOf('Software Engineer', 0), levelOf('Software Engineer', 4), levelOf('SDE 1', 4), levelOf('Staff Engineer', 4), levelOf('Member of Technical Staff', 4)], ['early', 'mid', 'early', 'senior', 'mid']);
+  assert.deepEqual([levelOf('Software Engineer', 0), levelOf('Software Engineer', 4), levelOf('SDE 1', 4), levelOf('Senior Engineer', 4), levelOf('Member of Technical Staff', 4)], ['early', 'mid', 'early', 'senior', 'mid']);
+});
+
+test('a job that leads people is told from one with "manager" or "lead" in its name', () => {
+  const leads = ['Engineering Manager', 'Senior Engineering Manager, Product Growth', 'Software Development Manager', 'Manager, Software Engineering', 'Sr. Manager - Data Platform', 'Tech Lead Manager', 'Head of AI', 'Director, Machine Learning', 'VP of Engineering'];
+  const does_not = ['Product Manager', 'Senior Product Manager, Machine Learning', 'Senior Manager, Product, AI Platform', 'Technical Program Manager, Engineering', 'Project Manager, Software', 'Technical Account Manager', 'Business Development Manager', 'Technical Lead, Payments', 'Lead Software Engineer', 'Software Engineer, Secrets Manager', 'Software Engineer, Vice President'];
+  assert.deepEqual(leads.filter((title) => levelOf(title, 4) !== 'manager'), []);
+  assert.deepEqual(does_not.filter((title) => levelOf(title, 4) === 'manager'), []);
+});
+
+test('a job that leads people gets a round about that, one about systems, and no round of code', () => {
+  const known = { track: 'backend', level: 'manager', india: true };
+  assert.deepEqual(ids(likelyRounds(known)), ['manager', 'design', 'people', 'behaviour', 'pay']);
+  assert.ok(!ids(likelyRounds({ ...known, level: 'senior' })).includes('people'));
+  // My own guess can forget it. What the company says stands.
+  assert.deepEqual(ids(likelyRounds({ ...known, study: ['Hiring manager', 'System design', 'Meeting the team'] })), ['manager', 'design', 'people', 'behaviour', 'pay']);
+  assert.deepEqual(ids(likelyRounds({ ...known, told: 'System design, then the hiring manager' })), ['design', 'manager', 'pay']);
+  assert.deepEqual(['People management with a director', 'Leadership and team management', 'Managing people'].map((line) => ids(roundsIn(line, 'backend'))), [['people'], ['people'], ['people']]);
+  const { ask, who } = roundFor('people', known);
+  for (const part of [/hired/, /struggled/, /conflict/, /plan that changed/, /team does well/, /only where their history or their answers show it/, /have not, that is a fair answer/]) assert.match(ask, part);
+  assert.match(who, /leads engineers/);
+  assert.match(roundFor('full', known).ask, /two questions about leading people/);
+});
+
+test('staff, principal and architect are a level above senior, asked about several teams and several systems', () => {
+  assert.deepEqual(['Staff Engineer', 'Senior Staff Backend Engineer', 'Principal Engineer', 'Software Architect', 'Principal Member of Technical Staff'].filter((title) => levelOf(title, 4) !== 'staff'), []);
+  assert.deepEqual(['Senior Member of Technical Staff', 'Technical Lead', 'Lead Engineer'].filter((title) => levelOf(title, 4) !== 'senior'), []);
+  const known = { track: 'ai', level: 'staff' };
+  assert.deepEqual(ids(likelyRounds(known)), ['coding', 'depth', 'design', 'projects', 'manager', 'behaviour', 'pay']);
+  assert.deepEqual(ids(likelyRounds({ ...known, track: 'backend' })), ['dsa', 'coding', 'design', 'manager', 'behaviour', 'pay'], 'behaviour once');
+  const { ask } = roundFor('behaviour', known);
+  for (const part of [/across teams/, /chose not to build/, /do not report to them/]) assert.match(ask, part);
+  assert.match(roundFor('design', known).who, /several systems/);
+  assert.match(roundFor('design', known).ask, /evaluation before launch/, 'and it is still a design for this kind of work');
 });
 
 test('every kind of work has rounds that exist, and pay comes last', () => {
-  for (const track of Object.keys(TRACKS)) for (const level of ['early', 'mid', 'senior']) for (const india of [true, false]) {
+  for (const track of Object.keys(TRACKS)) for (const level of ['early', 'mid', 'senior', 'staff', 'manager']) for (const india of [true, false]) {
     const likely = likelyRounds({ track, level, india });
     assert.equal(likely.at(-1).id, 'pay');
     assert.ok(likely.every((round) => ROUNDS[round.id] && round.from === 'typical'), `${track} ${level}`);

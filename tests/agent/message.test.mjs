@@ -25,6 +25,18 @@ test('a note asking for news knows what happened, and never has a gap in it', as
   assert.equal((await asked('thank_you', 'Hello Mina,\n\nThank you. I can talk on [Tuesday 29 or Thursday 31, and the times].'))[1], null, 'a gap claims nothing');
 });
 
+test('a follow-up is for the person who is known, and one from the web is no sure thing', async () => {
+  const jose = { name: 'Jose Marin', title: 'Head of Search', role: 'lead', why: 'Leads the team.', quote: 'Jose Marin is Head of Search at Sol' };
+  const write = async (more, person) => { let asked; const { to, found } = await writeMessage({ job: { company: 'Sol', title: 'AI Engineer', ...more }, person, purpose: 'follow_up', channel: 'Email', ask: async ({ prompt }) => { asked = prompt.match(/^To: .*$/m)[0]; return { subject: 'x', body: 'Hello,' }; } }); return [asked, to, found]; };
+  const people = { found: [jose] };
+  assert.deepEqual(await write({ people, replies: [{ from: 'Noor Haddad <noor@sol.example>', kind: 'question', text: 'x' }] }), ['To: Noor Haddad. They wrote to the engineer about this job.', 'Noor Haddad', undefined]);
+  assert.deepEqual(await write({ people: { found: [{ ...jose, message: { body: 'Hello', sent: '2026-12-01' } }] } }), ['To: Jose Marin, Head of Search. The engineer has written to them about this job before.', 'Jose Marin', undefined]);
+  const [asked, to, found] = await write({ people });
+  assert.match(asked, /^To: Jose Marin, Head of Search\. Leads the team\. .*may not know the application or decide on it/);
+  assert.deepEqual([to, found], ['Jose Marin', true]);
+  assert.deepEqual([await write({}), await write({ people }, false)], Array(2).fill(['To: the hiring team.', null, undefined]), 'nobody is known, or they would rather not');
+});
+
 test('an answer to several times leaves one gap for the one they pick, then says it, and asks for others when none works', async () => {
   const times = [{ on: '2027-01-06', at: '15:30', theirs: 'Wednesday 6 January at 16:30 London time' }];
   const about = async (choice, body) => { let said; const made = await writeMessage({ job: { company: 'Sol', title: 'AI Engineer', choice: { times, ...choice } }, purpose: 'reply', channel: 'Email', received: 'Could you do Wednesday 6 January at 4:30 pm?', ask: async ({ prompt, check }) => { said = [prompt, check({ subject: null, note: null, body })]; return { subject: null, body }; } }); return [...said, made]; };

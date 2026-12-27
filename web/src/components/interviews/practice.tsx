@@ -57,6 +57,9 @@ function Asking({ session, round, languages, error, act }: { session: Practice; 
   const last = asked >= round.questions;
   const waiting = session.wants_next; // they asked for a question that is still being thought of
   const [spent, clearSpent] = useSpent(`spent-${session.id}-${turns.length}`, !waiting && current?.answer === null);
+  const straight = Boolean(session.straight);
+  const answered = turns.some((turn) => turn.answer !== null);
+  const finish = (straight ? answered : turns.some((turn) => turn.feedback)) && <Button variant="ghost" onClick={() => act({ do: "debrief" })}>Finish and see how I did</Button>;
   const gone = turns.reduce((sum, turn) => sum + (turn.spent ?? 0), 0) + (current?.answer === null ? spent : 0);
 
   // Bring a new question to the top, with the box ready to type in.
@@ -66,8 +69,10 @@ function Asking({ session, round, languages, error, act }: { session: Practice; 
     if (turns.length === seen.current) return;
     seen.current = turns.length;
     here.current?.scrollIntoView({ block: "start" });
-    here.current?.querySelector("textarea")?.focus({ preventScroll: true });
-  }, [turns.length]);
+    // Somebody who is choosing with the keyboard stays there, and hears the question.
+    if (here.current?.querySelector("input:focus-visible")) say(turns.at(-1)!.question.replaceAll("`", ""));
+    else here.current?.querySelector("textarea")?.focus({ preventScroll: true });
+  }, [turns]);
 
   return (
     <article>
@@ -77,6 +82,7 @@ function Asking({ session, round, languages, error, act }: { session: Practice; 
           {session.job && <span>{session.job.company}, {session.job.title}</span>}
           {asked > 0 && <span>Question {asked}{last ? ", the last one" : ` of about ${round.questions}`}</span>}
           {asked > 0 && <span className="tabular-nums">{timeWords(gone, round.minutes)}</span>}
+          {straight && answered && <span>Feedback at the end</span>}
         </>}
       />
       <div className="page-edge pb-24"><div className="max-w-reading">
@@ -88,14 +94,29 @@ function Asking({ session, round, languages, error, act }: { session: Practice; 
         </>}
         <div ref={here} className="pt-6 md:pt-10">
           {error && <Note kind="problem" title={error} className="mb-6" />}
-          {waiting || !current ? (
-            problems.question
+          {!answered && <Pace straight={straight} onPick={(next) => act({ do: "pace", straight: next })} />}
+          {waiting || !current ? <>
+            {problems.question
               ? <Stopped problem={problems.question} what="I could not think of a question." safe="Everything so far is saved." onRetry={() => act({ do: "next" })} />
-              : <Thinking>{turns.length ? "Thinking of the next question. This takes about 10 seconds." : round.code ? "Writing a problem for you. This takes about a minute." : session.job ? `Reading the ${session.job.company} post and your CV. This takes about 10 seconds.` : "Reading your CV. This takes about 10 seconds."}</Thinking>
-          ) : <Current key={turns.length} turn={current} past={past} round={round} languages={languages} spent={spent} onSent={clearSpent} session={session} act={act} last={last} />}
+              : <Thinking>{turns.length ? "Thinking of the next question. This takes about 10 seconds." : round.code ? "Writing a problem for you. This takes about a minute." : session.job ? `Reading the ${session.job.company} post and your CV. This takes about 10 seconds.` : "Reading your CV. This takes about 10 seconds."}{!answered && <span className="sr-only"> Until your first answer you can choose when you get feedback, just before this.</span>}</Thinking>}
+            {finish && <div className="-mx-4 mt-6">{finish}</div>}
+          </> : <Current key={turns.length} turn={current} past={past} round={round} languages={languages} spent={spent} onSent={clearSpent} session={session} act={act} last={last} finish={finish} />}
         </div>
       </div></div>
     </article>
+  );
+}
+
+const PACES = [[false, "Feedback after each answer"], [true, "Straight through, feedback at the end"]] as const;
+/** When they get feedback. It goes away with their first answer. */
+function Pace({ straight, onPick }: { straight: boolean; onPick: (straight: boolean) => void }) {
+  return (
+    <fieldset className="mb-6">
+      <legend className="text-sm font-medium">When do you want feedback?</legend>
+      <div className="mt-1 flex flex-wrap gap-x-6 text-sm">
+        {PACES.map(([value, name]) => <label key={name} className="flex min-h-11 cursor-pointer items-center gap-3"><input type="radio" name="pace" checked={straight === value} onChange={() => onPick(value)} />{name}</label>)}
+      </div>
+    </fieldset>
   );
 }
 
@@ -108,8 +129,8 @@ function Thinking({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Current({ turn, past, round, languages, spent, onSent, session, act, last }: {
-  turn: Turn; past: Turn[]; round: Round; languages: Record<string, string>; spent: number; onSent: () => void; session: Practice; act: Act; last: boolean;
+function Current({ turn, past, round, languages, spent, onSent, session, act, last, finish }: {
+  turn: Turn; past: Turn[]; round: Round; languages: Record<string, string>; spent: number; onSent: () => void; session: Practice; act: Act; last: boolean; finish: React.ReactNode;
 }) {
   const { id, working, problems } = session;
   const [text, write] = useDraft(`answer-${id}`);
@@ -127,7 +148,6 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
   const dictation = useDictation(write);
   // One green button: say something, then send it.
   const speakFirst = dictation.supported && !round.code && !text.trim();
-  const finish = <Button variant="ghost" onClick={() => act({ do: "debrief" })}>Finish and see how I did</Button>;
 
   const answer = async () => {
     if (!ready) return;
@@ -185,10 +205,10 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
             label={round.code ? "What you say as you work" : "Your answer"} describedBy={`${question} ${again}`} placeholder={round.code && !turn.follow_up ? "Say your approach and what it costs, as you would out loud." : "Answer as you would in the interview."} value={text} onChange={write} dictation={dictation} onSend={answer}
             note={past.length === 0} speakFirst={speakFirst} className={round.code ? "min-h-24" : undefined} below={round.code && <div className="mt-4"><CodeBox describedBy={question} value={code} onChange={writeCode} language={language} languages={languages} onLanguage={writeLanguage} onSend={answer} />{turn.runs && <RunCode id={id} code={{ language, text: code }} runs={turn.runs} />}</div>}
           >
-            <Button variant={speakFirst ? "secondary" : "primary"} onClick={answer} disabled={!ready}>{sending ? "Sending" : "Send answer"}</Button>
+            <Button variant={speakFirst ? "secondary" : "primary"} onClick={answer} disabled={!ready}>{sending ? "Sending" : session.straight && last ? "Send answer and finish" : "Send answer"}</Button>
           </AnswerBox>
           <FoldRow title="Why they ask this"><p className="text-sm">{noStop(turn.tests)}.</p></FoldRow>
-          {past.some((earlier) => earlier.feedback) && <div className="-mx-4">{finish}</div>}
+          {finish && <div className="-mx-4">{finish}</div>}
         </> : <FoldRow title="Your answer" side={<span className="text-quiet"><Length turn={turn} /></span>}><Words turn={turn} /></FoldRow>}
         {turn.answer !== null && !feedback && (problems.feedback && !working.feedback
           ? <Stopped problem={problems.feedback} what="I could not finish reading your answer." safe="Your answer is saved." onRetry={() => act({ do: "feedback" })} onSkip={() => act({ do: last && past.some((entry) => entry.feedback) ? "debrief" : "next" })} />

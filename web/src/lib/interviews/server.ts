@@ -24,6 +24,7 @@ type InterviewModule = {
   startPractice(input: { round: string | null; after: string | null; n: string | null; story: string | null; track: string | null; write: string | null }, root: string): Session;
   startReal(input: { n: string | null; company: string; round: string | null; date: string; told: string }, root: string): Session;
   startPlan(input: { n: string; date: string; round: string; hours: number; notes: string }, root: string): Session;
+  choosePace(id: string, straight: boolean, root: string): Promise<Session>;
   saveAnswer(id: string, input: { text: string; seconds: number | null; spent: number | null; code: Code | null }, root: string): Promise<Session>;
   runExamples(id: string, code: Code, root: string): Promise<Ran[] | null>;
   nextQuestion(id: string, root: string): Promise<Session>;

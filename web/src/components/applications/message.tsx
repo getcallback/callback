@@ -7,7 +7,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import type { Application, Kit, Message, Person } from "@/lib/agent/types";
-import { addressFor } from "@/lib/applications.mjs";
+import { addressFor, toWhom } from "@/lib/applications.mjs";
 import { useDraft } from "@/lib/use-draft";
 import { onDay, send, today } from "./band";
 import { Done } from "./done";
@@ -16,6 +16,9 @@ import { Copy, Doubts, NotSaved, patch, useSaved } from "./words";
 
 const NAMES: Record<string, string> = { reply: "Your answer", follow_up: "Your follow-up", thank_you: "Your thank-you", chase: "Asking for news", withdraw: "Withdrawing your application", more_time: "Asking for more time", sooner: "Asking them to answer faster" };
 const CHANNELS = ["Email", "LinkedIn"] as const;
+const KNOWN = { wrote: "who wrote to you", written: "whom you wrote to", found: "from the web" };
+/** The hiring team, when they would rather not write to the person I chose. */
+const TEAM = "team";
 
 export function Written({ message, children }: { message: Message; children?: React.ReactNode }) {
   return (
@@ -39,6 +42,7 @@ export function Send({ application, replies, message, people, main = true }: { a
   const gaps = [...new Set(text.match(/\[[^\]]+\]/g))];
   const [problem, setProblem] = useState<string | null>(null);
   const email = addressFor(message, replies, people);
+  const other = !email && message.to ? addressFor({}, replies, people) : null;
   const where = useId();
   const mail = message.channel === "Email" && `mailto:${encodeURIComponent(email ?? "")}?subject=${encodeURIComponent(message.subject ?? "")}&body=${encodeURIComponent(text)}`;
   const log = async () => {
@@ -55,7 +59,8 @@ export function Send({ application, replies, message, people, main = true }: { a
       <Doubts claims={message.doubts?.filter((claim) => text.includes(claim))} />
       <NotSaved of={saved} />
       {problem && <Note className="mt-4" kind="problem" title={problem} />}
-      {mail && <p id={where} className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{email ? <>It goes to {email}{!message.to && ", who wrote to you last"}.</> : `I do not have ${message.to ? `the address of ${message.to}` : "their address"}, so you put it in yourself.`}</p>}
+      {mail && <p id={where} className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{email ? <>It goes to {email}{!message.to && ", who wrote to you last"}.</> : `I do not have ${message.to ? `the address of ${message.to}` : "their address"}, so you put it in yourself.${other ? ` ${company} wrote to you from ${other}.` : ""}`}</p>}
+      {message.found && <p className="mt-4 max-w-sentence text-sm text-quiet">I found {message.to} on the web, and the two of you have never been in touch. If you know somebody better, change the name before you send it.</p>}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {mail && <a href={mail} aria-describedby={where} className={buttonVariants({ variant: main ? "primary" : "secondary" })}>Open in my email</a>}
         <Button variant={mail || !main ? "secondary" : "primary"} onClick={log}>I sent it</Button>
@@ -71,8 +76,8 @@ export function SentToday({ application }: { application: Application }) {
   return last ? <Done title="You wrote to them today." path="/api/followups/log" body={{ num: last.num }} /> : null;
 }
 
-/** Ask for a message. `purpose`: why, which I have chosen. `until`: the day to ask for, which they can change. `main`: nothing else on the page is more pressing. */
-export function Write({ n, company, purpose, people, received = "", until, main = true }: { n: string; company: string; purpose: string; people: Person[]; received?: string; until?: string; main?: boolean }) {
+/** Ask for a message. `purpose`: why, which I have chosen. `first`: who it goes to when they choose nobody. `until`: the day to ask for, which they can change. `main`: nothing else on the page is more pressing. */
+export function Write({ n, company, purpose, first = null, people, received = "", until, main = true }: { n: string; company: string; purpose: string; first?: ReturnType<typeof toWhom>; people: Person[]; received?: string; until?: string; main?: boolean }) {
   const [channel, setChannel] = useState<string>("Email");
   const [to, setTo] = useState("");
   const [day, setDay] = useState(until);
@@ -83,10 +88,10 @@ export function Write({ n, company, purpose, people, received = "", until, main 
   const person = people.find((entry) => entry.name === to);
   const draft = async (event: React.FormEvent) => {
     event.preventDefault();
-    setProblem(await askAgent("message", n, `${company}: draft a message`, { purpose, channel, note, received, until: day, person: person ? { name: person.name, title: person.title, notes: person.notes } : null }));
+    setProblem(await askAgent("message", n, `${company}: draft a message`, { purpose, channel, note, received, until: day, person: person ? { name: person.name, title: person.title, notes: person.notes } : to === TEAM ? false : null }));
   };
   const Where = <Field label="Where"><Select value={channel} onChange={(e) => setChannel(e.target.value)}>{CHANNELS.map((name) => <option key={name}>{name}</option>)}</Select></Field>;
-  const To = <Field label="To"><Select value={to} onChange={(e) => setTo(e.target.value)}><option value="">{purpose === "reply" || purpose === "more_time" ? "Whoever wrote to you last" : "The hiring team"}</option>{people.map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}</Select></Field>;
+  const To = <Field label="To"><Select value={to} onChange={(e) => setTo(e.target.value)}><option value="">{first?.name ? `${first.name}, ${KNOWN[first.how]}` : first || purpose === "reply" || purpose === "more_time" ? "Whoever wrote to you last" : "The hiring team"}</option>{first?.name && <option value={TEAM}>The hiring team</option>}{people.filter((entry) => entry.name !== first?.name).map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}</Select></Field>;
   const Mention = <Field label={purpose === "thank_you" ? "One thing you talked about" : "Anything to mention"} className="sm:col-span-2"><Input value={note} maxLength={400} onChange={(e) => setNote(e.target.value)} placeholder={purpose === "thank_you" ? "How they test each release" : undefined} /></Field>;
   return (
     <form onSubmit={draft} className="max-w-reading space-y-4">

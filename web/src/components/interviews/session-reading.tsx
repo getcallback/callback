@@ -36,6 +36,8 @@ export function SessionReading({ session, roundName, act, error, inList = false,
   const [problem, setProblem] = useState<string | null>(null);
   const { working, problems, job } = session;
   const practice = session.kind === "practice";
+  // After a practice without stops, the last answers are read now.
+  const [all, unread] = practice ? [session.turns.length, session.turns.filter((turn) => !turn.feedback).length] : [0, 0];
 
   // A round that went well is behind them. The place it came from names the next one.
   const over = practice && session.debrief?.move_on === "yes";
@@ -61,7 +63,7 @@ export function SessionReading({ session, roundName, act, error, inList = false,
           {(error ?? problem) && <Note kind="problem" title={(error ?? problem)!} />}
           {working.debrief && (
             <div role="status" data-wait>
-              <p className="text-quiet">{practice ? "Writing down how you did. This takes about half a minute." : "Going through what happened. This takes about a minute."} It continues if you leave.</p>
+              <p className="text-quiet">{unread ? `Reading your answers, ${all - unread} of ${all} done. This takes about half a minute for each.` : practice ? "Writing down how you did. This takes about half a minute." : "Going through what happened. This takes about a minute."} It continues if you leave.</p>
               <div className="mt-4 space-y-3"><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-4/5" /><Skeleton className="h-40 w-full" /></div>
             </div>
           )}
@@ -74,7 +76,7 @@ export function SessionReading({ session, roundName, act, error, inList = false,
             <section>
               <Title>Every question</Title>
               <ol className="divide-y divide-line">
-                {byQuestion(session.turns.filter((turn) => turn.feedback)).map((tries, i) => <Question key={i} number={i + 1} tries={tries} />)}
+                {byQuestion(session.turns).map((tries, i) => <Question key={i} number={i + 1} tries={tries} over={Boolean(session.debrief)} />)}
               </ol>
             </section>
           ) : (
@@ -123,7 +125,7 @@ function PracticeDebriefBody({ debrief: d, before }: { debrief: PracticeDebrief;
           {d.work_on.map(({ what, how, kind, better }, i) => (
             <li key={what} className="flex items-baseline gap-3">
               <span className="text-sm tabular-nums">{i + 1}</span>
-              <div className="min-w-0 flex-1"><p className="font-semibold"><Coded text={what} /></p>{kind === "never_done" && <p className="text-sm text-quiet">If you have not done this yet, build or measure it first.</p>}<p><Coded text={how} /></p>{better && <Better title="Say it like this">{better}</Better>}</div>
+              <div className="min-w-0 flex-1"><p className="font-semibold"><Coded text={what} /></p>{kind === "never_done" && <p className="text-sm text-quiet">If you have not done this yet, do it once first.</p>}<p><Coded text={how} /></p>{better && <Better title="Say it like this">{better}</Better>}</div>
             </li>
           ))}
         </ol>

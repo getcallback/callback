@@ -23,23 +23,27 @@ export async function POST(req: Request, { params }: Context) {
   const { id } = await params;
   const root = callbackRoot();
   const agent = await interviews();
-  const body = await readJsonObject<{ do?: string; text?: unknown; seconds?: unknown; spent?: unknown; code?: Partial<Code> | null }>(req);
+  const body = await readJsonObject<{ do?: string; text?: unknown; seconds?: unknown; spent?: unknown; code?: Partial<Code> | null; straight?: unknown }>(req);
   const found = agent.loadSession(id, root);
   if (!found) return refuse(GONE, 404);
   const session = agent.viewSession(found, root);
   const last = session.kind === "practice" ? session.turns.at(-1) : undefined;
-  const busy = Boolean(session.working.feedback || session.working.debrief);
+  // In a practice without stops I read their answers while they go on.
+  const straight = session.kind === "practice" && session.straight;
+  const busy = Boolean((session.working.feedback && !straight) || session.working.debrief);
   const show = async (saved: Promise<typeof found>) => NextResponse.json({ session: agent.viewSession(await saved, root) });
 
   if (body?.do === "debrief" && session.kind !== "plan" && !busy) {
     if (session.kind === "practice") {
-      if (!session.turns.some((turn) => turn.feedback)) return refuse("Answer at least one question first.");
+      if (!session.turns.some((turn) => (straight ? turn.answer !== null : turn.feedback))) return refuse("Answer at least one question first.");
       if (!session.ended) await agent.finish(id, root);
     }
     return show(agent.startSteps(id, ["debrief"], root));
   }
   if (session.kind !== "practice" || session.ended) return refuse("This one is finished.", 409);
   if (busy) return refuse("I am still reading your last answer.", 409);
+
+  if (body?.do === "pace" && typeof body.straight === "boolean") return show(agent.choosePace(id, body.straight, root));
 
   const { language, text: written } = body?.code ?? {};
   const code = typeof written === "string" && written.trim() && language && Object.hasOwn(agent.LANGUAGES, language) ? { language, text: written.trimEnd() } : null;
@@ -61,11 +65,17 @@ export async function POST(req: Request, { params }: Context) {
     await agent.saveAnswer(id, { text, seconds: seconds(body.seconds), spent: seconds(body.spent), code }, root);
     // The last question of the round has nothing after it to think of, unless they ask for one more.
     const asked = new Set(session.turns.map((turn) => turn.question)).size;
-    return show(agent.startSteps(id, asked < agent.roundFor(session.round, session).questions ? ["feedback", "question"] : ["feedback"], root));
+    const more = asked < agent.roundFor(session.round, session).questions;
+    if (straight && !more) {
+      await agent.finish(id, root);
+      return show(agent.startSteps(id, ["debrief"], root));
+    }
+    // One that is still reading takes this answer too when it is done.
+    return show(agent.startSteps(id, [...(straight && session.working.feedback ? [] : ["feedback" as const]), ...(more ? ["question" as const] : [])], root));
   }
-  if (body?.do === "feedback" && last && last.answer !== null && !last.feedback) return show(agent.startSteps(id, ["feedback"], root));
+  if (body?.do === "feedback" && last && last.answer !== null && !last.feedback && !straight) return show(agent.startSteps(id, ["feedback"], root));
   if (body?.do === "next") {
-    if (last && !last.feedback && !session.problems.feedback) return refuse("Answer this question first.", 409); // one I could not read must not hold them there
+    if (last && (straight ? last.answer === null : !last.feedback && !session.problems.feedback)) return refuse("Answer this question first.", 409); // one I could not read must not hold them there
     const saved = agent.nextQuestion(id, root);
     return (await saved).kind === "practice" && !session.next && !session.working.question ? show(agent.startSteps(id, ["question"], root)) : show(saved);
   }
