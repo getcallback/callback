@@ -1,7 +1,6 @@
 // Failure-path writes for scan-runs.tsv: a run that dies after the
 // sweep has started must leave a `failed` row carrying the counters
-// accumulated so far, so stats.mjs trends can exclude it instead of never
-// seeing it (survivorship bias). Dry runs and pre-sweep exits register no
+// accumulated so far. Dry runs and pre-sweep exits register no
 // snapshot, so they keep leaving no trace.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +11,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const scan = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
-const stats = await import(pathToFileURL(join(ROOT, 'engine/stats.mjs')).href);
 
 const COUNTERS = {
   timestamp: '2026-08-09T10:00:00Z',
@@ -64,18 +62,4 @@ test('a throwing snapshot never masks the original failure', () => {
   scan.registerRunFailureSnapshot(() => { throw new Error('counters gone'); });
   assert.equal(scan.writeRunFailureRow('failed', file), false, 'best-effort: swallowed');
   assert.equal(existsSync(file), false);
-});
-
-test('computeRunStats excludes any non-completed status from averages, counts it in failedRuns', () => {
-  const tsv = [
-    'timestamp\tstatus\tcompanies\tboards\tfound\tfiltered_title\tdupes\tnew_added\terrors',
-    '2026-08-01T09:00:00Z\tcompleted\t40\t2\t100\t10\t5\t8\t0',
-    '2026-08-02T09:00:00Z\tfailed\t40\t2\t3\t0\t0\t0\t1',
-    '2026-08-03T09:00:00Z\taborted\t40\t2\t7\t0\t0\t0\t0',
-  ].join('\n') + '\n';
-  const r = stats.computeRunStats(tsv);
-  assert.equal(r.totalRuns, 3);
-  assert.equal(r.failedRuns, 2, 'failed AND aborted both count as non-completed');
-  assert.equal(r.avgFoundPerRun, 100, 'averages over completed rows only');
-  assert.equal(r.avgNewPerRun, 8);
 });

@@ -64,7 +64,6 @@ const {
   normalizeStatus,
   resolveCadenceConfig,
   loadProfileCadence,
-  parseAppliedDaysOverride,
 } = cadence;
 
 
@@ -179,9 +178,8 @@ eq(
   [],
 );
 
-// analyzeFromContent: the content-based core exported so stats.mjs
-// can reuse the exact same cadence math for its own cold-classification
-// wiring, instead of re-deriving applied_max_followups/cadence rules there.
+// analyzeFromContent: the content-based core, on rows and follow-ups
+// given as text.
 const trackerMd = [
   '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |',
   '|---|------|---------|------|-------|--------|-----|--------|-------|',
@@ -237,7 +235,7 @@ eq(
 );
 eq(
   'a customized profile is still read through profilePath',
-  resolveCadenceConfig({ profilePath: CUSTOM_CADENCE_PROFILE, appliedDays: null }),
+  resolveCadenceConfig({ profilePath: CUSTOM_CADENCE_PROFILE }),
   {
     applied_first: 3,
     applied_subsequent: 30,
@@ -250,39 +248,9 @@ eq(
 );
 eq(
   'the pinned default profile resolves to DEFAULT_CADENCE',
-  resolveCadenceConfig({ profilePath: DEFAULT_CADENCE_PROFILE, appliedDays: null }),
+  resolveCadenceConfig({ profilePath: DEFAULT_CADENCE_PROFILE }),
   DEFAULT_CADENCE,
 );
-
-// --- parseAppliedDaysOverride (--applied-days value validation) ---
-//
-// A whole-string match, not a bare parseInt: parseInt truncates '1.5' to 1
-// and '10days' to 10 instead of rejecting them, which would silently apply a
-// value the caller never actually supplied — the same wrong-answer-at-exit-0
-// shape an earlier change fixed for the flag NAME.
-eq("parseAppliedDaysOverride('10') is 10", parseAppliedDaysOverride('10'), 10);
-eq("parseAppliedDaysOverride('0') is 0", parseAppliedDaysOverride('0'), 0);
-eq("parseAppliedDaysOverride('1.5') is rejected, not truncated to 1", parseAppliedDaysOverride('1.5'), null);
-eq("parseAppliedDaysOverride('10days') is rejected, not truncated to 10", parseAppliedDaysOverride('10days'), null);
-eq("parseAppliedDaysOverride('-5') is rejected (no negative window)", parseAppliedDaysOverride('-5'), null);
-eq("parseAppliedDaysOverride('abc') is rejected", parseAppliedDaysOverride('abc'), null);
-eq('parseAppliedDaysOverride(undefined) is null (flag absent)', parseAppliedDaysOverride(undefined), null);
-
-// End-to-end: the parsed override actually reaches the effective cadence,
-// not just "the CLI didn't error" — review on an earlier change flagged that
-// a passing flag-validation test alone does not prove the value took effect.
-eq(
-  "resolveCadenceConfig honors parseAppliedDaysOverride('10') as applied_first",
-  resolveCadenceConfig({ profilePath: DEFAULT_CADENCE_PROFILE, appliedDays: parseAppliedDaysOverride('10') }).applied_first,
-  10,
-);
-eq(
-  'resolveCadenceConfig falls back to the default when the override is rejected',
-  resolveCadenceConfig({ profilePath: DEFAULT_CADENCE_PROFILE, appliedDays: parseAppliedDaysOverride('10days') }).applied_first,
-  DEFAULT_CADENCE.applied_first,
-);
-
-
 
 // ── parseAppliedDate: a requisition hash is not a row reference ──────────────
 // `isCrossReferencedMention` skips an apply-date that is cited ABOUT ANOTHER

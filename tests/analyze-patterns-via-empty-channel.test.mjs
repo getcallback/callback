@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process';
 
 const ok = (name, fn) => { try { fn(); pass(name); } catch (e) { fail(`${name} — ${e.message}`); } };
 
-/** Five submissions, two advanced, all through `via`; returns the JSON and the summary. */
+/** Five submissions, two advanced, all through `via`; returns the channel part of the JSON. */
 function analyze(via) {
   const root = mkdtempSync(join(tmpdir(), 'ap-via-empty-'));
   try {
@@ -26,8 +26,7 @@ function analyze(via) {
       '| # | Date | Company | Role | Score | Status | PDF | Report | Notes | Via |',
       '|---|---|---|---|---|---|---|---|---|---|', ...rows, ''].join('\n'));
     const env = { ...process.env, CALLBACK_ROOT: root, CALLBACK_TRACKER: '', CALLBACK_DATA_DIR: '' };
-    const run = (extra) => execFileSync(NODE, [join(ROOT, 'engine/analyze-patterns.mjs'), '--min-threshold', '1', ...extra], { encoding: 'utf-8', env, timeout: 60000 });
-    return { json: JSON.parse(run([])).viaChannelAnalysis, summary: run(['--summary']) };
+    return JSON.parse(execFileSync(NODE, [join(ROOT, 'engine/analyze-patterns.mjs'), '--min-threshold', '1'], { encoding: 'utf-8', env, timeout: 60000 })).viaChannelAnalysis;
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -36,19 +35,15 @@ function analyze(via) {
 console.log('\nanalyze-patterns — an empty via channel has no advance rate');
 
 ok('agency-only: the direct channel has no rate, the agency channel has its own', () => {
-  const { json, summary } = analyze('Hays');
+  const json = analyze('Hays');
   assert.strictEqual(json.directSubmitted, 0, 'premise: nothing went direct');
   assert.strictEqual(json.directAdvanceRate, null);
   assert.strictEqual(json.agencyAdvanceRate, 40);
-  assert.match(summary, /direct\s+0 apps\s+— advance/);
-  assert.doesNotMatch(summary, /direct\s+0 apps\s+0% advance/);
-  assert.match(summary, /agency\s+5 apps\s+40% advance/);
 });
 
 ok('direct-only: the agency channel has no rate', () => {
-  const { json, summary } = analyze('—');
+  const json = analyze('—');
   assert.strictEqual(json.agencySubmitted, 0, 'premise: nothing went through an agency');
   assert.strictEqual(json.agencyAdvanceRate, null);
   assert.strictEqual(json.directAdvanceRate, 40);
-  assert.match(summary, /agency\s+0 apps\s+— advance/);
 });

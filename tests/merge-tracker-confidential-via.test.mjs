@@ -35,7 +35,6 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-// The Via column sits after Company, which is where `--migrate-via` puts it.
 const HEADER = [
   '# Applications Tracker',
   '',
@@ -131,9 +130,7 @@ test('a LEGACY tracker with no Via column keeps its existing behaviour', () => {
   // tracker-columns.test.mjs (Test 12b) asserts exactly that case, and caught this
   // when the first version of the fix was not gated.
   //
-  // So an earlier change is closed for a migrated tracker and unchanged for a legacy one,
-  // where `--migrate-via` is the way to get the guard. Pinned so that is a
-  // decision on record rather than an omission.
+  // Pinned so that is a decision on record rather than an omission.
   const dir = mkdtempSync(join(tmpdir(), 'callback-merge-legacy-'));
   try {
     const tracker = join(dir, 'applications.md');

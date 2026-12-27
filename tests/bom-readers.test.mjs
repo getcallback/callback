@@ -3,14 +3,13 @@
 //
 // The BOM sits in front of the first character of the file, so it breaks any
 // reader that treats the first line specially: the first outcome journal entry
-// header, the scan-runs header, a `## Pending` heading on line 1 and a scan
+// header, a `## Pending` heading on line 1 and a scan
 // history header row.
 //
 // Run:  node --test tests/bom-readers.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseOutcomeJournal } from '../engine/calibrate.mjs';
-import { computeRunStats } from '../engine/stats.mjs';
 import { scanHistoryDataLines } from '../engine/lib/scan-history-columns.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 
@@ -31,15 +30,6 @@ test('scan history: a BOM header row is a header, not a posting', () => {
   // a headerless file keeps its first row
   const headerless = 'https://boards.greenhouse.io/x/jobs/1\t2026-01-01\tgh\tEng\tX\tadded\n';
   assert.equal(scanHistoryDataLines(BOM + headerless)[0].startsWith('https://'), true);
-});
-
-test('stats: a BOM scan-runs header still names its columns', () => {
-  const runs = 'timestamp\tstatus\tfound\tnew_added\tfiltered_title\n2026-12-01T10:00:00Z\tcompleted\t10\t4\t2\n';
-  const want = computeRunStats(runs);
-  assert.equal(want.totalRuns, 1);
-  assert.deepEqual(computeRunStats(BOM + runs), want);
-  assert.equal(computeRunStats(BOM), null);
-  assert.equal(computeRunStats(''), null);
 });
 
 test('yaml: a BOM before a leading comment does not hide the document', () => {

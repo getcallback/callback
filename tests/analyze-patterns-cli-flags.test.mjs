@@ -15,7 +15,6 @@ const VALID_FLAGS = [
   '--min-threshold',
   '--min-vendor-n',
   '--min-family-n',
-  '--summary',
   '--help',
   '-h',
 ];

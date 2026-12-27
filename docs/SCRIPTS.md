@@ -3,7 +3,7 @@
 The app and the agent start these by name, and you can run them yourself. `node <script> --help` says what each one takes, and the comment at the top of the file says how it works. This page says which one to reach for.
 
 - Run them in the Callback folder. They find your files through `engine/path-resolver.mjs`, so `CALLBACK_ROOT=<folder>` runs any of them on another folder, such as the made-up one from `node agent/demo.mjs <folder>`.
-- Most scripts that change a file of yours take `--dry-run`. Some only show what they would do until you say `--write`, `--fix` or `--confirm`; the tables say which.
+- Most scripts that change a file of yours take `--dry-run`. Some only show what they would do until you say `--write` or `--fix`; the tables say which.
 
 ## Setting up and keeping it healthy
 
@@ -53,11 +53,8 @@ The app and the agent start these by name, and you can run them yourself. `node 
 |---|---|
 | `node engine/set-status.mjs <row or company> <State>` | Changes a status. `--undo` takes the last change back. `2` when there is no such row, `3` when more than one fits, `4` when something else is writing |
 | `node engine/merge-tracker.mjs` | Adds the rows that wait in `batch/tracker-additions/` |
-| `node engine/find.mjs <number or words>` | Finds an application by row, by report number, by company or by title |
 | `node engine/outcome.mjs <row or company> <outcome>` | Notes how an application ended, with the CV that was sent |
-| `node engine/close-stale.mjs` | Lists applications nobody answered for 60 days. `--confirm` closes them |
-| `node engine/fix-report-links.mjs` | Empties a link to a report that is gone |
-| `node engine/sync-pdf-flags.mjs` | Marks the rows that have a CV. `--prune` lists entries whose PDF is gone, and `--prune --write` removes them |
+| `node engine/sync-pdf-flags.mjs` | Marks the rows that have a CV |
 
 **A row number is not a report number.** They are two counts, and they drift apart as soon as one row has no report. `engine/set-status.mjs 5` stops when it could mean two applications; `--row 5` or `--report 5` says which. `data/salary-observations.tsv` uses the row number.
 
@@ -72,15 +69,9 @@ The app and the agent start these by name, and you can run them yourself. `node 
 
 | Command | What it does |
 |---|---|
-| `node engine/stats.mjs --summary` | The whole search in numbers |
-| `node engine/funnel-velocity.mjs --summary` | How far applications come and how long each step takes, beside usual numbers |
-| `node engine/analyze-patterns.mjs --summary` | What the applications that worked have in common |
+| `node engine/analyze-patterns.mjs` | What the applications that worked have in common |
 | `node engine/calibrate.mjs` | Whether jobs with a high score really answer more often |
-| `node engine/process-quality.mjs --summary` | Your notes on interviews that went badly, by company |
-| `node engine/salary-gap.mjs --summary` | What you wanted, what was offered and what you got |
-| `node engine/all-in-comp.mjs` | An offer in the United States with its bonus, benefits and time off |
 | `node engine/learn.mjs check <candidates.json>` | Checks a rule before it is offered to you |
-
 
 ## Settings of a scan
 

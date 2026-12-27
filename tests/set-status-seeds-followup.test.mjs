@@ -371,25 +371,6 @@ test('a repair of an older copied line still prefers the later notes date', () =
   }
 });
 
-test('--replace-note is the pin date, and the note it removed is not', () => {
-  const replaced = northwind('Evaluated', 'Applied 2026-08-01');
-  const direct = northwind('Evaluated', 'Applied 2026-09-20');
-  try {
-    const result = jsonOf(setStatus(replaced, [
-      '--row', '7', 'Applied', '--replace-note', 'Applied 2026-08-01', '--note', 'Applied 2026-09-20', '--json',
-    ]));
-    const noted = jsonOf(setStatus(direct, ['--row', '7', 'Applied', '--json']));
-    assert.equal(result.followupSeeded?.seeded, true, JSON.stringify(result.followupSeeded));
-    assert.equal(result.followupSeeded.nextDate, noted.followupSeeded.nextDate);
-    assert.equal(logDate(replaced), localToday());
-    assert.match(rowLine(replaced), /Applied 2026-09-20/);
-    assert.doesNotMatch(rowLine(replaced), /2026-08-01/);
-  } finally {
-    rmSync(replaced, { recursive: true, force: true, maxRetries: 10 });
-    rmSync(direct, { recursive: true, force: true, maxRetries: 10 });
-  }
-});
-
 test('--on wins over the day already on an Applied cell', () => {
   const dated = northwind('Applied 2026-01-02');
   const explicit = northwind('Evaluated');

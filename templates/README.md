@@ -9,8 +9,6 @@ Callback's own files: an update replaces them. Put yours in `data/templates/` (l
 | `states.yml` | `engine/set-status.mjs`, `engine/merge-tracker.mjs`, `web/` | The states an application can be in, and their other names |
 | `portals.example.yml` | `engine/onboard-write.mjs` | The start of a person's `portals.yml` |
 | `discard-reasons.yml` | `engine/analyze-patterns.mjs` | Why a job was left |
-| `benchmarks.yml` | `engine/funnel-velocity.mjs` | How long each stage usually takes. Your own go in `config/benchmarks.yml` |
-| `jurisdiction-relocation-tax.yml` | `engine/salary-gap.mjs` | Income tax brackets by place, to compare pay after a move. Simplified, and not tax advice. Every entry needs an official source, a `tax_year` and an `as_of` date |
 | `blacklist.example.md` | A person | The shape of `data/blacklist.md` |
 | `story-bank.template.md` | `agent/interview.mjs` | The start of `interview-prep/story-bank.md` |
 | `voice-dna.template.md` | `agent/first-meeting.mjs` | The start of a person's `voice-dna.md`: how they write |

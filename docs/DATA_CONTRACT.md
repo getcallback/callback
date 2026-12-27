@@ -13,7 +13,6 @@ What you wrote, and what Callback found or made for you. The same list, as code,
 | `voice-dna.md` | How you write: words to avoid, tone (optional) |
 | `config/profile.yml` | Who you are, what you want and what you want to be paid |
 | `config/cv-facts.json` | Facts the CV check accepts, and phrases it refuses |
-| `config/benchmarks.yml` | Your own market benchmarks (optional; copy `templates/benchmarks.yml`; read by `engine/funnel-velocity.mjs`) |
 | `modes/_profile.md` | What makes a job right for you |
 | `modes/_brief.md` | The same in short, for the first look at a post |
 | `modes/_custom.md` | Your house rules |
@@ -24,7 +23,7 @@ What you wrote, and what Callback found or made for you. The same list, as code,
 | `data/follow-ups.md` | When you followed up, and with whom |
 | `data/active-interviews.md` | The interview processes that are running |
 | `data/scan-history.tsv` | Every post a scan has seen, one row each. Columns are only ever added at the end, so an older row may have fewer; `engine/lib/scan-history-columns.mjs` has the order. A cell that would run as a spreadsheet formula is stored with one extra leading `'`, which `parseScanHistoryLine` removes |
-| `data/scan-runs.tsv` | The counts of each scan (written by `engine/scan.mjs`, read by `engine/stats.mjs`) |
+| `data/scan-runs.tsv` | The counts of each scan (written by `engine/scan.mjs`) |
 | `data/portal-health.tsv` | How each watched board answered. `rate_limit` (HTTP 429), and `unverified_zero` (no jobs, and no successful answer seen) count as failures; `partial` (the board was read only in part, see `engine/lib/board-truncation.mjs`) does not |
 | `data/dead-boards.tsv` | Boards that gave three 404 answers in a row. They are tried again after 30 days; safe to delete |
 | `data/cache/*` | Answers kept to save a second request. Safe to delete |
@@ -32,7 +31,7 @@ What you wrote, and what Callback found or made for you. The same list, as code,
 | `data/offers/*` | Offers and contracts you received, and the notes on them |
 | `data/outcomes/*` | What happened to each application, with the CV that was sent and the saved post |
 | `data/salary-observations.tsv` | Pay you were told, asked for or got: `{tracker#}\t{date}\t{desired\|advertised\|actual}\t{amount}\t{currency}\t{source}\t{note}`. Lines are only added. Column 1 is the `#` of the row in the tracker, not a report number (read by `engine/salary-gap.mjs`) |
-| `status-log.tsv` (beside the tracker, so `data/status-log.tsv`) | When each status changed: `{tracker#}\t{date}\t{from}\t{to}\t{source}\t{note}`. Written by `engine/set-status.mjs`; lines are only added, and a correction is a new line with the source `correction`. An unknown state is `-`, never an empty cell. The sources allowed are `VALID_SOURCES` in `engine/funnel-velocity.mjs`; a line with another one is left out of the funnel |
+| `status-log.tsv` (beside the tracker, so `data/status-log.tsv`) | When each status changed: `{tracker#}\t{date}\t{from}\t{to}\t{source}\t{note}`. Written by `engine/set-status.mjs`; lines are only added, and a correction is a new line with the source `correction`. An unknown state is `-`, never an empty cell. The sources allowed are `VALID_SOURCES` in `engine/funnel-velocity.mjs`; a line with another one is left out of the numbers |
 | `data/assessments.tsv` | Your test tasks: `{date}\t{company}\t{report#\|-}\t{platform}\t{subject}\t{threshold%\|-}\t{score%\|-}\t{stale_note}`, then optionally `{kind}\t{deadline}\t{deliverable}\t{requirements_url}\t{submitted_at}\t{proof}` (written by `engine/assessment-log.mjs`) |
 | `data/blacklist.md` | Companies you will not work for. Only you add to it. `Scope` is `company` (the name) or `domain` (the end of the post's host name). `engine/scan.mjs`, `engine/discover-ats.mjs` and `engine/discover-new-companies.mjs` skip them; it never changes a score |
 | `data/contacts.tsv` | People you know at employers: `{name}\t{company}\t{type}\t{title}\t{phone}\t{email}\t{linkedin}\t{tracker#\|-}\t{notes}`. `type` is recruiter, hiring-manager, peer, interviewer, internal-referral or other. Personal details of other people |

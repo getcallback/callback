@@ -44,7 +44,7 @@ for (const [input, expected] of cases) {
 }
 
 {
-  const work = mkdtempSync(join(tmpdir(), 'co-url-unwrap-bf-'));
+  const work = mkdtempSync(join(tmpdir(), 'co-url-unwrap-merge-'));
   try {
     mkdirSync(join(work, 'reports'), { recursive: true });
     mkdirSync(join(work, 'adds'), { recursive: true });
@@ -58,28 +58,6 @@ for (const [input, expected] of cases) {
       join(work, 'reports/001-acme-2026-10-01.md'),
       '# Acme — Platform Engineer\n\n**Score:** 4.1/5 | **URL:** <https://boards.greenhouse.io/acme/jobs/123>, | **PDF:** -\n',
     );
-    execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs'), '--backfill-urls'], {
-      cwd: ROOT,
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        CALLBACK_TRACKER: join(work, 'applications.md'),
-        CALLBACK_ADDITIONS: join(work, 'adds'),
-        CALLBACK_DATA_DIR: work,
-        CALLBACK_ROOT: work,
-      },
-      timeout: 30000,
-    });
-    const row = readFileSync(join(work, 'applications.md'), 'utf8').split('\n').find((l) => /^\| 1 /.test(l));
-    const urlCell = row.split('|')[10].trim();
-    if (urlCell.includes('>') || urlCell.endsWith('%3E')) {
-      fail(`backfill left a trailing angle bracket in the URL cell: ${JSON.stringify(urlCell)}`);
-    } else if (urlCell.includes('boards.greenhouse.io/acme/jobs/123')) {
-      pass('merge --backfill-urls writes a clean URL from an angle+comma report header');
-    } else {
-      fail(`backfill did not fill the expected URL: ${JSON.stringify(urlCell)}`);
-    }
-
     writeFileSync(
       join(work, 'adds/002.tsv'),
       'num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport\tnotes\turl\n'
@@ -103,9 +81,9 @@ for (const [input, expected] of cases) {
     });
     const rows = readFileSync(join(work, 'applications.md'), 'utf8').split('\n').filter((l) => /^\| \d+/.test(l));
     if (rows.length === 1 && rows[0].includes('Data Analyst') && /🔄1 updated/.test(mergeOut)) {
-      pass('after a clean backfill, a same-URL addition updates instead of adding a duplicate row');
+      pass('an addition with the URL that an angle+comma report header names updates instead of adding a duplicate row');
     } else {
-      fail(`same-URL addition produced ${rows.length} rows after backfill:\n${rows.join('\n')}\n${mergeOut}`);
+      fail(`same-URL addition produced ${rows.length} rows:\n${rows.join('\n')}\n${mergeOut}`);
     }
   } finally {
     rmSync(work, { recursive: true, force: true });

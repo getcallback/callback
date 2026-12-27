@@ -7,7 +7,6 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolveColumns, parseTrackerRow } from '../engine/tracker-parse.mjs';
-import { computeTrackerStats } from '../engine/stats.mjs';
 import { loadTrackerRows } from '../engine/calibrate.mjs';
 import { analyze } from '../engine/analyze-patterns.mjs';
 
@@ -29,18 +28,6 @@ function scratch(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
-
-test('stats reads a decimal-comma and a fullwidth score as the score', () => {
-  const stats = computeTrackerStats(tracker(['４.５/5', '4,5/5', '2.0/5'], 'Applied'));
-  assert.equal(stats.avgScore, 3.7);
-  assert.equal(stats.avgScoreApplied, 3.7);
-  assert.equal(stats.topScore, 4.5);
-});
-
-test('stats still leaves a cell with no number unscored', () => {
-  const stats = computeTrackerStats(tracker(['N/A', '—', '4.0/5'], 'Applied'));
-  assert.equal(stats.avgScore, 4);
-});
 
 test('calibrate reads a decimal-comma, fullwidth or bold score as the score', (t) => {
   const file = join(scratch(t), 'applications.md');

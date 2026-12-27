@@ -157,10 +157,8 @@ const CLOSURE = {
     // session-activity.mjs, the advisory in-progress claim it takes
     // before the write.
     'engine/lib/status-hooks.mjs', 'engine/session-activity.mjs',
-    // --undo replays status-log.tsv through funnel-velocity.mjs, which brings
-    // its own imports.
-    'engine/funnel-velocity.mjs', 'engine/stats.mjs', 'engine/followup-cadence.mjs', 'engine/funnel-stages.mjs',
-    'engine/lib/scan-history-columns.mjs', 'engine/lib/tsv-formula-escape.mjs',
+    // --undo replays status-log.tsv through funnel-velocity.mjs.
+    'engine/funnel-velocity.mjs', 'engine/followup-cadence.mjs',
     // check-jd-archive.mjs / jd-capture.mjs: the transition into Interview
     // triggers a JD-archive check via these two, which in turn need
     // their own engine/lib/ helpers.

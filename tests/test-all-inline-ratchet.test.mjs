@@ -23,7 +23,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const INLINE_CHECK_CEILING = 1259;
+const INLINE_CHECK_CEILING = 1202;
 
 const ROOT = join(import.meta.dirname, '..');
 const BEGIN = /^\/\/ ── INLINE SECTIONS: BEGIN ─+$/gm;

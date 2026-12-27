@@ -111,9 +111,9 @@ test('no-report sentinels do not warn', withRoot((root) => {
   }
 }));
 
-test('a ../../ link that only resolves after leading ../ are stripped still warns (matches fix-report-links)', withRoot((root) => {
-  // A file sitting at the data root, reached by a link that escapes it. fix-report-links
-  // resolves from the tracker dir and the data root and flags this link, so merge-tracker must too.
+test('a ../../ link that only resolves after leading ../ are stripped still warns', withRoot((root) => {
+  // A file sitting at the data root, reached by a link that escapes it. Links
+  // resolve from the tracker dir and the data root only.
   writeFileSync(join(root, 'stray.md'), '# not a report\n');
   addTsv(root, '[1](../../stray.md)');
   const r = run(root);

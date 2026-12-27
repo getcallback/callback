@@ -5,7 +5,6 @@
 // discarded — so `--help` fell through to the analysis and the script RAN:
 //
 //   calibrate.mjs --help              printed a full calibration report
-//   salary-gap.mjs --help             printed JSON
 //
 // Nothing errored, which is the problem: the user asked what the flags are and
 // got output that answers a different question, with no sign the flag was never
@@ -29,7 +28,7 @@ import { describeSpawn } from './helpers/describe-spawn.mjs';
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 const FIXED = [
-  'engine/calibrate.mjs', 'engine/salary-gap.mjs',
+  'engine/calibrate.mjs',
   'engine/fetch-jd.mjs',
 ];
 

@@ -5360,15 +5360,6 @@ try {
         fail(`extractContacts bare-email got ${JSON.stringify(bare)}`);
       }
     }
-
-    // The summary printer reads contacts[0].email directly; a name-only contact
-    // must not surface as a literal "null" in that column.
-    const label = cadence.contactLabel(cadence.extractContacts('messaged recruiter Asha Beirne')[0]);
-    if (label === 'Asha Beirne') {
-      pass('contactLabel shows the name when the contact has no email');
-    } else {
-      fail(`contactLabel should fall back to the name, got ${JSON.stringify(label)}`);
-    }
   }
 
   // parseAppliedDate — extracts the real submission date from notes (the
@@ -5727,10 +5718,8 @@ try {
       // symlinked tmpdir in the first place.
       copyFileSync(join(ROOT, 'engine', 'lib', 'is-main-module.mjs'), join(e2eTmp, 'engine', 'lib', 'is-main-module.mjs'));
       // ...and it reads the apply date from status-log.tsv with funnel-velocity.mjs's
-      // ledger parser, so the fixture carries that module and its imports too.
-      for (const rel of ['engine/funnel-velocity.mjs', 'engine/stats.mjs', 'engine/funnel-stages.mjs', 'engine/lib/scan-history-columns.mjs', 'engine/lib/tsv-formula-escape.mjs']) {
-        copyFileSync(join(ROOT, rel), join(e2eTmp, rel));
-      }
+      // ledger parser, so the fixture carries that module too.
+      copyFileSync(join(ROOT, 'engine', 'funnel-velocity.mjs'), join(e2eTmp, 'engine', 'funnel-velocity.mjs'));
       mkdirSync(join(e2eTmp, 'templates'), { recursive: true });
       copyFileSync(join(ROOT, 'templates', 'states.yml'), join(e2eTmp, 'templates', 'states.yml'));
       // The sandbox resolves js-yaml (and the rest of followup-cadence's
@@ -5829,13 +5818,6 @@ try {
     pass('follow-up cadence reads profile.yml overrides');
   } else {
     fail(`profile cadence override failed: ${JSON.stringify(profileCadence)}`);
-  }
-
-  const cliCadence = cadence.resolveCadenceConfig({ profilePath, appliedDays: 9 });
-  if (cliCadence.applied_first === 9 && cliCadence.applied_subsequent === 5) {
-    pass('follow-up cadence CLI override wins over profile applied_first');
-  } else {
-    fail(`CLI cadence override failed: ${JSON.stringify(cliCadence)}`);
   }
 
   const malformedProfile = join(cadenceTmp, 'malformed.yml');
@@ -6118,31 +6100,6 @@ try {
     pass('pipeline processed links are relative to data/pipeline.md');
   } else {
     fail(`pipeline processed link normalization wrong: ${pipelineProcessed}`);
-  }
-
-  // End-to-end migration against a fictional fixture tracker (no personal data)
-  const tmpDir = mkdtempSync(join(tmpdir(), 'callback-migrate-'));
-  try {
-    mkdirSync(join(tmpDir, 'data'));
-    mkdirSync(join(tmpDir, 'reports'));
-    writeFileSync(join(tmpDir, 'reports', '012-acme-2026-01-04.md'), '# fixture\n');
-    const tracker = join(tmpDir, 'data', 'applications.md');
-    writeFileSync(tracker,
-      '# Applications Tracker\n\n' +
-      '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n' +
-      '|---|------|---------|------|-------|--------|-----|--------|-------|\n' +
-      '| 12 | 2026-01-04 | Acme | Engineer | 4.2/5 | Evaluated | ✅ | [12](reports/012-acme-2026-01-04.md) | ok |\n');
-
-    // Migrate by pointing the script at the fixture tracker via env override.
-    run(NODE, ['engine/merge-tracker.mjs', '--migrate'], { env: { ...process.env, CALLBACK_TRACKER: tracker } });
-    const after = readFileSync(tracker, 'utf-8');
-    if (after.includes('[12](../reports/012-acme-2026-01-04.md)')) {
-      pass('migration rewrites fixture tracker links to ../reports/...');
-    } else {
-      fail('migration did not rewrite fixture tracker link');
-    }
-  } finally {
-    rmSync(tmpDir, { recursive: true, force: true });
   }
 
   const { resolveReportPath } = await import(pathToFileURL(join(ROOT, 'engine/followup-cadence.mjs')).href);
@@ -6530,72 +6487,6 @@ try {
   }
 } catch (e) {
   fail(`tracker-parse unit test crashed: ${e.message}`);
-}
-
-// An earlier change "Apply to #13" is ambiguous: report numbers and tracker row numbers
-// diverge, and mapping company ↔ report# ↔ tracker# ↔ PDF used to require
-// opening three files. find.mjs resolves a report#, tracker#, or company/role
-// fragment to the full pipeline identity in one read-only lookup.
-console.log('\n🧪 Testing find.mjs pipeline identity lookup...');
-try {
-  const { parseTrackerRows, parsePdfIndex, findMatches } = await import(pathToFileURL(join(ROOT, 'engine/find.mjs')).href);
-
-  // Tracker# and report# intentionally diverge: row 3 carries report 12, and a
-  // different row is numbered 12 — the exact friction the tool exists to solve.
-  const rows = parseTrackerRows([
-    '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |',
-    '|---|------|---------|------|-------|--------|-----|--------|-------|',
-    '| 3 | 2026-06-01 | Acme Labs | Platform Engineer | 4.2/5 | **Applied** (2026-06-02) | ✅ | [12](reports/012-acme-labs-2026-06-01.md) | strong fit |',
-    '| 12 | 2026-06-10 | Globex | Data Engineer | 3.8/5 | Evaluated | ❌ | [15](reports/015-globex-2026-06-10.md) | — |',
-  ].join('\n'));
-  const pdfIndex = parsePdfIndex(
-    '# report\tpdf\thtml\tformat\tdate — written by generate-pdf.mjs, do not edit\n' +
-    '012\toutput/cv-acme-labs.pdf\toutput/cv-acme-labs.html\tats\t2026-06-01\n');
-
-  const byTracker = findMatches(rows, '3', pdfIndex);
-  if (byTracker.length === 1 && byTracker[0].company === 'Acme Labs' &&
-      byTracker[0].trackerNum === 3 && byTracker[0].reportNum === '12' &&
-      byTracker[0].reportPath === 'reports/012-acme-labs-2026-06-01.md' &&
-      byTracker[0].status === 'Applied' &&
-      byTracker[0].pdfPath === 'output/cv-acme-labs.pdf') {
-    pass('find.mjs resolves a tracker# to company, report#, canonical status, and PDF path');
-  } else {
-    fail(`find.mjs tracker# lookup wrong: ${JSON.stringify(byTracker)}`);
-  }
-
-  // "12" is both Acme's report# and Globex's tracker# — both rows must surface
-  // (with the zero-padded "012" report-link form treated as the same number).
-  const ambiguous = findMatches(rows, '012', pdfIndex);
-  const companies = ambiguous.map(m => m.company).sort();
-  if (ambiguous.length === 2 && companies[0] === 'Acme Labs' && companies[1] === 'Globex') {
-    pass('find.mjs surfaces report#/tracker# collisions as multiple matches (zero-pad normalized)');
-  } else {
-    fail(`find.mjs numeric collision lookup wrong: ${JSON.stringify(ambiguous)}`);
-  }
-
-  const byFragment = findMatches(rows, 'acme', pdfIndex);
-  if (byFragment.length === 1 && byFragment[0].company === 'Acme Labs') {
-    pass('find.mjs matches a case-insensitive company fragment');
-  } else {
-    fail(`find.mjs company fragment lookup wrong: ${JSON.stringify(byFragment)}`);
-  }
-
-  // Fuzzy multi-word lookup reuses role-matcher.mjs (stopwords like "remote"
-  // dropped) instead of reinventing matching.
-  const byFuzzy = findMatches(rows, 'remote data engineer', pdfIndex);
-  if (byFuzzy.length === 1 && byFuzzy[0].company === 'Globex' && byFuzzy[0].pdfPath === null) {
-    pass('find.mjs fuzzy-matches a role phrase via role-matcher and reports a missing PDF');
-  } else {
-    fail(`find.mjs fuzzy role lookup wrong: ${JSON.stringify(byFuzzy)}`);
-  }
-
-  if (findMatches(rows, 'no-such-company', pdfIndex).length === 0) {
-    pass('find.mjs returns zero matches cleanly for an unknown query');
-  } else {
-    fail('find.mjs matched a query that exists nowhere in the tracker');
-  }
-} catch (e) {
-  fail(`find.mjs unit test crashed: ${e.message}`);
 }
 
 // ── MERGE-TRACKER FUZZY DEDUP ──────────────
@@ -8832,9 +8723,8 @@ try {
     } else {
       fail(`an empty tracker withholds cadenceDefaults, so a first-run web cadence form renders blank: ${JSON.stringify(emptyEmitted)}`);
     }
-    // The error must SURVIVE alongside the defaults: stats.mjs short-circuits on
-    // result.error before it reads entries, so dropping it while adding the
-    // defaults would hand that caller a payload with no entries to iterate.
+    // The error must SURVIVE alongside the defaults: a caller reads result.error
+    // before it reads entries.
     if (emptyEmitted?.error === 'No applications found in tracker.') {
       pass('the empty-tracker payload still reports its error alongside the defaults');
     } else {
@@ -9179,95 +9069,6 @@ try {
       fail(`appendScanRunSummary with missing nested parent: wrong file contents: ${JSON.stringify(nestedRows)}`);
     }
     rmSync(nestedTmp, { recursive: true, force: true });
-  }
-
-  // computeRunStats: header-name parsing, torn rows skipped, failed runs
-  // excluded from averages.
-  const stats = await import(pathToFileURL(join(ROOT, 'engine/stats.mjs')).href);
-  const runsTsv = [
-    'timestamp\tstatus\tcompanies\tboards\tfound\tfiltered_title\tfiltered_tier\tfiltered_location\tfiltered_salary\tfiltered_content\tfiltered_cooldown\tdupes\tnew_added\terrors',
-    '2026-07-01T08:00:00Z\tcompleted\t45\t3\t100\t30\t5\t20\t2\t6\t1\t30\t6\t0',
-    '2026-07-03T08:00:00Z\tcompleted\t45\t3\t140\t50\t5\t20\t2\t6\t1\t46\t10\t1',
-    '2026-07-03T09:00:00Z\tfailed\t45\t3\t0\t0\t0\t0\t0\t0\t0\t0\t0\t1',
-    '2026-07-03T10:0', // torn row from a crashed append — must be skipped, not crash
-  ].join('\r\n');
-  const r = stats.computeRunStats(runsTsv);
-  // filtered row1 = 30+5+20+2+6+1 = 64; row2 = 50+5+20+2+6+1 = 84; sum 148
-  // found sum (completed only) = 240 → filterRemovalPct = 148/240 = 61.7
-  // avgFound = 240/2 = 120; avgNew = (6+10)/2 = 8; failed run excluded from averages
-  if (r.totalRuns === 3 && r.failedRuns === 1 && r.lastRunDate === '2026-07-03'
-      && r.avgFoundPerRun === 120 && r.avgNewPerRun === 8 && r.filterRemovalPct === 61.7) {
-    pass('computeRunStats aggregates scan-runs.tsv by header name, skips torn rows (CRLF input)');
-  } else {
-    fail(`computeRunStats wrong output: ${JSON.stringify(r)}`);
-  }
-  if (stats.computeRunStats('timestamp\tstatus\n') === null && stats.computeRunStats('') === null) {
-    pass('computeRunStats returns null for empty/unknown-schema files');
-  } else {
-    fail('computeRunStats should return null for empty/unknown-schema input');
-  }
-
-  const portalsYml = 'tracked_companies:\n  - name: Acme\n  - name: GlobalCorp\n  - name: DeadInc\n  - name: NetworkDead\njob_boards: []';
-  const portalHealthTsv = 'timestamp\tcompany\tstatus\n' +
-    '2026-07-01\tDeadInc\tslug_gone\n' +
-    '2026-07-02\tDeadInc\tslug_gone\n' +
-    '2026-07-03\tDeadInc\tslug_gone\n' +
-    '2026-07-01\tNetworkDead\tnetwork\n' +
-    '2026-07-02\tNetworkDead\tnetwork\n' +
-    '2026-07-03\tNetworkDead\tnetwork\n' +
-    '2026-07-01\tGlobalCorp\tnetwork\n' +
-    '2026-07-02\tGlobalCorp\treachable\n' +
-    '2026-07-01\tUnconfiguredDead\tnetwork\n' +
-    '2026-07-02\tUnconfiguredDead\tnetwork\n' +
-    '2026-07-03\tUnconfiguredDead\tnetwork\n';
-  const p = stats.computePortalStats(portalsYml, null, [], portalHealthTsv);
-  if (p && p.persistentlyDead === 2) {
-    pass('computePortalStats tracks persistentlyDead count from portal-health.tsv streaks');
-  } else {
-    fail('computePortalStats failed to compute persistentlyDead streaks');
-  }
-  const pNull = stats.computePortalStats(portalsYml, null, [], null);
-  if (pNull && pNull.persistentlyDead === 0) {
-    pass('computePortalStats gracefully handles null portalHealthTsv');
-  } else {
-    fail('computePortalStats failed on null portalHealthTsv');
-  }
-
-  // auth/server/unknown statuses count toward the persistent-dead streak too
-  // (previously they were recorded as 'reachable' and never escalated): a WAF
-  // 403ing the scanner every run is coverage decay exactly like a dead slug.
-  const portalsYml2 = 'tracked_companies:\n  - name: WafBlocked\n  - name: FlakyServer\njob_boards: []';
-  const authHealthTsv = 'timestamp\tcompany\tstatus\n' +
-    '2026-07-01\tWafBlocked\tauth\n' +
-    '2026-07-02\tWafBlocked\tauth\n' +
-    '2026-07-03\tWafBlocked\tauth\n' +
-    '2026-07-01\tFlakyServer\tserver\n' +
-    '2026-07-02\tFlakyServer\treachable\n' + // recovery resets the streak
-    '2026-07-03\tFlakyServer\tserver\n';
-  const p2 = stats.computePortalStats(portalsYml2, null, [], authHealthTsv);
-  if (p2 && p2.persistentlyDead === 1) {
-    pass('computePortalStats counts auth/server streaks as persistently dead; recovery resets');
-  } else {
-    fail(`computePortalStats auth/server streaks wrong: ${JSON.stringify(p2?.persistentlyDead)}`);
-  }
-
-  // A streak from an entry that is no longer probed (moved to
-  // scan_method: websearch, provider dropped, renamed) must not stand as a
-  // permanent 🚨 — nothing it can write will ever clear it. Staleness is
-  // relative to the newest row in the file, not the wall clock.
-  const portalsYml3 = 'tracked_companies:\n  - name: MovedToWebsearch\n  - name: StillFailing\njob_boards: []';
-  const staleHealthTsv = 'timestamp\tcompany\tstatus\n' +
-    '2026-07-01\tMovedToWebsearch\tslug_gone\n' +
-    '2026-07-02\tMovedToWebsearch\tslug_gone\n' +
-    '2026-07-03\tMovedToWebsearch\tslug_gone\n' +
-    '2026-08-10\tStillFailing\tslug_gone\n' +
-    '2026-08-11\tStillFailing\tslug_gone\n' +
-    '2026-08-12\tStillFailing\tslug_gone\n';
-  const p3 = stats.computePortalStats(portalsYml3, null, [], staleHealthTsv);
-  if (p3 && p3.persistentlyDead === 1) {
-    pass('computePortalStats ignores failure streaks from entries no longer probed');
-  } else {
-    fail(`computePortalStats stale-streak gate wrong: ${JSON.stringify(p3?.persistentlyDead)}`);
   }
 
   // scan.mjs computeConsecutiveFailures — same inverted rule at the source:

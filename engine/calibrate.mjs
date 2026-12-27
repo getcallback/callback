@@ -12,7 +12,6 @@
  * how it performs on your search.
  *
  * Usage:
- *   node engine/calibrate.mjs                  (human-readable report)
  *   node engine/calibrate.mjs --json           (full JSON to stdout)
  *   node engine/calibrate.mjs --min-band-n 5   (per-band sample floor, default 5)
  *
@@ -42,7 +41,6 @@ import { canonicalOutcome } from './lib/outcome-types.mjs';
 import { outcomeDirsFor } from './lib/outcome-dir.mjs';
 import { statusLogPath } from './lib/status-hooks.mjs';
 import { parseStatusLog, replayObservations } from './funnel-velocity.mjs';
-import { LEDGER_SOURCE as CLOSE_STALE_SOURCE } from './close-stale.mjs';
 
 const CODE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const STATES_FILE = join(CODE_ROOT, 'templates/states.yml');
@@ -316,9 +314,10 @@ export function loadLedgerReached(appsFile, states = loadCanonicalStates(STATES_
 }
 
 /**
- * Maps each tracker number to the status set by close-stale, when close-stale
- * made the latest transition for that number. Duplicate tracker numbers are
- * skipped, missing file will return an empty Map.
+ * Maps each tracker number to the status that `close-stale`, a script of older
+ * versions, gave it after a long silence, when that is the latest transition for
+ * that number. Duplicate tracker numbers are skipped, missing file will return
+ * an empty Map.
  *
  * @param {string} appsFile
  * @param {Array<{num:number}>} rows
@@ -334,34 +333,9 @@ export function loadClosedNoResponse(appsFile, rows, states) {
   for (const row of rows) rowCount.set(row.num, (rowCount.get(row.num) ?? 0) + 1);
   for (const [num, timeline] of timelines) {
     const last = timeline[timeline.length - 1];
-    if (last?.source === CLOSE_STALE_SOURCE && rowCount.get(num) === 1) closed.set(num, last.to.toLowerCase());
+    if (last?.source === 'close-stale' && rowCount.get(num) === 1) closed.set(num, last.to.toLowerCase());
   }
   return closed;
-}
-
-function renderHuman(result) {
-  const out = [];
-  out.push('📐 Calibration — your scores vs your real outcomes');
-  out.push('');
-  out.push(`Resolved outcomes: ${result.resolved} · in flight (not counted): ${result.inFlight} · unscored: ${result.unscored}`);
-  out.push('');
-  out.push('| Score band | n | Interviews | Offers | Interview rate | Offer rate |');
-  out.push('|---|---|---|---|---|---|');
-  for (const b of result.bands) {
-    const ir = b.interviewRate === null ? '(n too small)' : `${b.interviewRate}%`;
-    const or_ = b.offerRate === null ? '' : `${b.offerRate}%`;
-    out.push(`| ${b.band} | ${b.n} | ${b.interviews} | ${b.offers} | ${ir} | ${or_} |`);
-  }
-  out.push('');
-  out.push(`Verdict: ${result.verdict.text}`);
-  if (result.feedback.length) {
-    out.push('');
-    out.push('Signals from recorded feedback (latest 10):');
-    for (const f of result.feedback) out.push(`- #${f.num} ${f.company}: "${f.feedback}"`);
-  }
-  out.push('');
-  out.push('This report is advisory. It never changes scoring rules — that conversation belongs to you.');
-  return out.join('\n');
 }
 
 // --- CLI ------------------------------------------------------------------
@@ -378,7 +352,7 @@ const KNOWN_FLAGS = ['--json', '--min-band-n', '--help', '-h'];
 const USAGE = `Usage:
   node engine/calibrate.mjs [--json] [--min-band-n <n>]
 
-  --json           full JSON to stdout
+  --json           full JSON to stdout (the only format)
   --min-band-n <n> per-band sample floor (default 5)
   --help, -h   print this and exit`;
 
@@ -416,6 +390,5 @@ if (isMainModule(import.meta.url)) {
   const reached = loadLedgerReached(appsFile, states);
   const closedNoResponse = loadClosedNoResponse(appsFile, rows, states);
   const result = computeCalibration(rows, journals, { minBandN, reached, closedNoResponse });
-  if (argv.includes('--json')) console.log(JSON.stringify(result, null, 2));
-  else console.log(renderHuman(result));
+  console.log(JSON.stringify(result, null, 2));
 }

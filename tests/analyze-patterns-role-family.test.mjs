@@ -121,7 +121,7 @@ test('an empty tracker yields empty families without throwing', () => {
   assert.deepEqual(r.suggestions, []);
 });
 
-// --- CLI: JSON contract and --summary ---------------------------------------
+// --- CLI: JSON contract -----------------------------------------------------
 
 const BASELINE_KEYS = [
   'metadata', 'funnel', 'scoreComparison', 'archetypeBreakdown', 'blockerAnalysis',
@@ -169,14 +169,6 @@ test('JSON output keeps every existing key and adds roleFamilyInterviewRate', ()
   assert.equal(rf.overall.applied, 5);
   assert.equal(rf.overall.interviews, 2);
   assert.deepEqual(rf.suggestions, []);
-});
-
-test('--summary prints n for every family and says not enough data', () => {
-  const out = runCli(['--summary'], fixtureRows);
-  assert.match(out, /INTERVIEW RATE BY ROLE FAMILY/);
-  assert.match(out, /Learning and development\s+n=\s*1/);
-  assert.match(out, /not enough data/);
-  assert.doesNotMatch(out, /focus here/);
 });
 
 test('an empty tracker is still handled by the existing no-data path', () => {

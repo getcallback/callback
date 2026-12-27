@@ -7,7 +7,6 @@
 //   scan.mjs                 `today < cooldownUntil` — a posting the user
 //                            silenced until a date resurfaces a day early
 //   followup-cadence.mjs     the follow-up due decision
-//   funnel-velocity.mjs      the "waiting" figure
 //   assessment-log.mjs       the date written into a user's assessments.tsv row
 //
 // PINNED INSTANT, not the wall clock. The window where the UTC day and the
@@ -20,8 +19,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { trackedFiles } from '../engine/lib/mjs-files.mjs';
@@ -161,7 +159,6 @@ test('each scanner that writes scan-history imports localToday', () => {
     );
   }
 });
-
 
 // ── Reporting windows: which day it is decides which WEEK, and which
 //    threshold has elapsed ──────────────────────────────────────────────
@@ -416,31 +413,8 @@ test('two dates for one posting is all detect-reposts needs to call it a repost'
   const sameDay = tsv.replaceAll('2026-08-23', '2026-08-22');
   assert.deepEqual(detectReposts(parseScanHistory(sameDay), 90, 1, null), [], 'one evening, one date, no repost');
 });
-test('stats.mjs and analyze-patterns.mjs stamp the local day in report headers, not UTC', () => {
+test('analyze-patterns.mjs stamps the local day in its report header, not UTC', () => {
   // At INSTANT (01:30 UTC), UTC_DAY is 2026-08-18 but NY_DAY is 2026-08-17.
-  // Both report headers must reflect the local day (NY_DAY).
-  //
-  // stats.mjs resolves its data files from the data root when it is imported,
-  // and followup-cadence.mjs, which it imports, reads config/profile.yml there.
-  // So the child gets an empty data root, with the two overrides that outrank
-  // it cleared, and the sources check shows it never read the user's files.
-  const dataRoot = mkdtempSync(join(tmpdir(), 'callback-localtoday-stats-'));
-  try {
-    const statsOut = inFrozenTz('America/New_York',
-      `process.env.CALLBACK_ROOT = ${JSON.stringify(dataRoot)};` +
-      `delete process.env.CALLBACK_TRACKER;` +
-      `delete process.env.CALLBACK_PROFILE;` +
-      `const { computeAllStats } = await import('${spec('engine/stats.mjs')}');` +
-      `const s = computeAllStats();` +
-      `process.stdout.write(JSON.stringify(s.metadata));`
-    );
-    const { generatedAt, sources } = JSON.parse(statsOut);
-    assert.deepEqual(Object.keys(sources).filter((k) => sources[k]), [], 'stats.mjs read data files outside its empty data root');
-    assert.equal(generatedAt, NY_DAY, `stats.mjs stamped ${generatedAt}, expected local day ${NY_DAY}`);
-  } finally {
-    rmSync(dataRoot, { recursive: true, force: true, maxRetries: 10 });
-  }
-
   const mockEntries = JSON.stringify(
     Array(5).fill({ date: '2026-08-01', status: 'Applied', report: '', score: '85', notes: '' })
   );

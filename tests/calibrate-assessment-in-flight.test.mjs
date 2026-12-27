@@ -5,8 +5,7 @@
 // Assessment state came later and sits between Responded and
 // Interview, but it reached `else continue` beside Evaluated and SKIP, so the
 // row left calibration without a word: "in flight (not counted)" was short by
-// every application waiting on an online assessment, while stats.mjs listed
-// the same rows as active.
+// every application waiting on an online assessment.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -54,5 +53,5 @@ test('the report counts the Assessment row in flight', () => {
   env.CALLBACK_ROOT = dir;
   const r = spawnSync(NODE, [join(ROOT, 'engine/calibrate.mjs')], { cwd: dir, env, encoding: 'utf-8', timeout: 30000 });
   assert.equal(r.status, 0, describeSpawn(r));
-  assert.match(r.stdout, /in flight \(not counted\): 3 /, describeSpawn(r));
+  assert.equal(JSON.parse(r.stdout).inFlight, 3, describeSpawn(r));
 });

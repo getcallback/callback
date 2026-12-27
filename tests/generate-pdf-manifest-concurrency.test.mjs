@@ -7,7 +7,7 @@
 // process — batch-runner.sh --parallel N starts N workers and each one runs
 // generate-pdf.mjs. Two renders that read the same manifest each wrote back
 // "the old rows plus my own", so whichever wrote last erased the other's row,
-// silently: the PDF existed, its manifest row did not, and find.mjs, the
+// silently: the PDF existed, its manifest row did not, and the
 // dashboard and outcome.mjs could no longer locate it.
 //
 // The children are released together at a shared start time and the manifest is

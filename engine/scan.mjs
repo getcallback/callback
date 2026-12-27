@@ -4634,10 +4634,7 @@ export function checkAggregatorRepost(offer, domainsMap = loadAggregatorDomains(
 
 // ── Scan-run persistence ────────────────────────────────────
 
-// Anchored for the same reason, and with a reader to agree with:
-// stats.mjs:36 reads join(DATA_ROOT, 'data', 'scan-runs.tsv'). While this was
-// cwd-relative the writer and the reader could name different files, and the
-// trend stats simply under-reported whatever landed elsewhere.
+// Anchored for the same reason.
 const SCAN_RUNS_PATH = path.join(DATA_ROOT, 'data/scan-runs.tsv');
 
 // One row of run counters per non-dry scan — today these numbers are printed
@@ -4685,8 +4682,7 @@ export function appendScanRunSummary(c, filePath = SCAN_RUNS_PATH) {
   mkdirSync(path.dirname(filePath), { recursive: true });
   if (!existsSync(filePath)) writeFileSync(filePath, SCAN_RUNS_HEADER, 'utf-8');
   // The header is written only on first creation, so a release that appends or inserts a counter
-  // leaves existing files with a header that no longer describes the rows below it, and stats.mjs
-  // excludes every row wider than that header. Surface the mismatch here rather than
+  // leaves existing files with a header that no longer describes the rows below it. Surface the mismatch here rather than
   // papering over it — rewriting the header in place would misalign every historical row.
   if (!existsSync(filePath)) {
     atomicWriteFile(filePath, SCAN_RUNS_HEADER);
@@ -4695,8 +4691,8 @@ export function appendScanRunSummary(c, filePath = SCAN_RUNS_PATH) {
     if (onDisk !== SCAN_RUNS_HEADER) {
       console.error(
         `Warning: ${filePath} header has ${onDisk.trim().split('\t').length} columns but this build writes `
-        + `${SCAN_RUNS_HEADER.trim().split('\t').length}. Rows below the header are positionally offset and `
-        + `stats.mjs will exclude them. Move ${filePath} aside to start a fresh file — deleting only the header does NOT recover it, because the file still exists and the next run would read the first data row as the header.`,
+        + `${SCAN_RUNS_HEADER.trim().split('\t').length}. Rows below the header are positionally offset. `
+        + `Move ${filePath} aside to start a fresh file — deleting only the header does NOT recover it, because the file still exists and the next run would read the first data row as the header.`,
       );
     }
   }
@@ -4724,7 +4720,7 @@ export function appendScanRunSummary(c, filePath = SCAN_RUNS_PATH) {
 
 // ── Portal health persistence ───────────────────────────────
 
-// Anchored to the data root, read by stats.mjs:39 at the same anchor.
+// Anchored to the data root.
 //
 // This path has moved twice. It was dirname(dirname(fileURLToPath(import.meta.url))) —
 // the script's own directory — until 96c578b made it cwd-relative, because a

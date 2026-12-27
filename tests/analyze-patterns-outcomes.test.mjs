@@ -195,7 +195,6 @@ for (const [num, status, score, archetype, remote] of ROWS) {
 writeFileSync(join(work, 'data', 'applications.md'), trackerLines.join('\n') + '\n');
 
 let result = null;
-let summary = '';
 let gated = null;
 try {
   const run = (...flags) => execFileSync(NODE, [join(ROOT, 'engine/analyze-patterns.mjs'), ...flags], {
@@ -204,7 +203,6 @@ try {
     env: { ...process.env, CALLBACK_ROOT: work },
   });
   result = JSON.parse(run('--min-threshold', '1'));
-  summary = run('--min-threshold', '1', '--summary');
   // Below the floor the script prints its JSON and exits 1.
   try { run('--min-threshold', '12'); } catch (e) { gated = JSON.parse(e.stdout || 'null'); }
 } catch (e) {
@@ -289,15 +287,5 @@ if (result) {
     pass('one scored positive outcome yields an observedMinimum, a null recommended threshold and no threshold recommendation');
   } else {
     fail(`scoreThreshold = ${JSON.stringify(st)}; actions = ${JSON.stringify(actions)}`);
-  }
-  if (/SCORE OBSERVATION: lowest positive 4.2\/5 \(n=1; not a threshold yet\)/.test(summary) && !/SCORE THRESHOLD/.test(summary)) {
-    pass('--summary withholds the SCORE THRESHOLD headline on a 1-outcome sample and prints it as an observation');
-  } else {
-    fail(`--summary threshold lines = ${JSON.stringify((summary.match(/SCORE [A-Z]+.*/g) || []))}`);
-  }
-  if (/hybrid\/onsite\s+5 sent, 4 awaiting, 0 positive of 1 decided \(0%\)/.test(summary)) {
-    pass('--summary remote row prints sent / awaiting / positive-of-decided per bucket');
-  } else {
-    fail(`--summary remote rows = ${JSON.stringify((summary.match(/^\s+(global remote|geo-restricted|hybrid\/onsite).*/gm) || []))}`);
   }
 }

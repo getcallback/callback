@@ -9,8 +9,7 @@ import { tmpdir } from 'os';
 console.log('\nsync-pdf-flags.mjs — a row is PDF-ready only when its own report has a PDF');
 
 // Report cell labels and link targets disagree on rows 1 and 2. The row's report
-// is the link target, the file the row is joined against (the reasoning
-// tracker-parse.mjs records for salary-gap.mjs), so report 9 having no CV
+// is the link target, the file the row is joined against, so report 9 having no CV
 // must keep row 1 at ❌ even though its label names report 8, which has one.
 const TRACKER = [
   '# Applications Tracker',

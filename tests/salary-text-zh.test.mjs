@@ -2,11 +2,9 @@
 //
 // Chinese postings write "25-40K·15薪" (monthly pay and the months of pay per
 // year) or "年薪 60-80 万人民币". parseAmount returned null for every one of
-// them, so salary-gap.mjs listed a Chinese report's advertised pay, and a
-// Chinese profile target, under "unparseable (excluded from all math)".
+// them.
 import { pass, fail } from './helpers.mjs';
-import { parseAmount, compensationPeriod, parseAnnualCompensation } from '../engine/providers/_salary-text.mjs';
-import { reportToObservation, fold } from '../engine/salary-gap.mjs';
+import { parseAmount, compensationCurrency, compensationPeriod, parseAnnualCompensation } from '../engine/providers/_salary-text.mjs';
 
 console.log('\n_salary-text — Chinese salary spellings');
 
@@ -103,31 +101,15 @@ assert(compensationPeriod('SGD 14,000–18,000 per month') === 'monthly', 'Engli
 assert(parseAnnualCompensation('月薪 35k') === null, 'parseAnnualCompensation rejects 月薪 with no month count');
 assert(parseAnnualCompensation('25-40K·15薪 CNY')?.max === 600000, 'parseAnnualCompensation annualizes a month count');
 
-// salary-gap: report extraction and the profile target.
-const report = (comp) => `# Report\n\n## Machine Summary\n\n\`\`\`yaml\ncompany: Acme\nrole: Engineer\nadvertised_comp: "${comp}"\n\`\`\`\n`;
-const obs = (comp) => reportToObservation(report(comp), '001', '2026-07-01').observation;
-
-assert(obs('25-40K·15薪').parsed?.mid === 487500 && obs('25-40K·15薪').period === 'annual',
-  'report: 25-40K·15薪 is parsed as an annual figure');
-assert(obs('25-40K·15薪').currency === 'UNKNOWN', 'report: no currency named -> UNKNOWN, CNY is not assumed');
-assert(obs('年薪 60-80 万元').currency === 'UNKNOWN', 'report: a bare 元 -> UNKNOWN');
-assert(obs('年薪 60-80 万人民币').currency === 'CNY', 'report: 人民币 -> CNY');
-assert(obs('年薪 60-80 万 RMB').currency === 'CNY', 'report: RMB -> CNY');
-assert(obs('年薪 60-80 万 CNY').currency === 'CNY', 'report: CNY -> CNY');
-assert(obs('USD 60-80 万人民币').currency === 'UNKNOWN', 'report: a code that contradicts 人民币 -> UNKNOWN');
-assert(obs('CNY 60-80 万人民币').currency === 'CNY', 'report: CNY beside 人民币 -> CNY');
-assert(obs('80-90k USD').currency === 'USD' && obs('80-90k').currency === 'UNKNOWN', 'report: other currencies unchanged');
-
-const folded = fold([obs('25-40K·15薪 CNY')], { 1: { company: 'Acme', role: 'Engineer' } },
-  { amount: '年薪 60-80 万人民币', currency: 'CNY' });
-const app = folded.applications.find((a) => a.num === '1');
-assert(app?.advertised?.value === 487500 && app.advertised.currency === 'CNY', 'fold: advertised 25-40K·15薪 CNY -> 487,500 CNY');
-assert(app?.desired?.value === 700000, 'fold: profile target 年薪 60-80 万人民币 -> 700,000');
-assert(folded.quality.unparseable.length === 0, 'fold: nothing reported as unparseable');
-
-const unread = fold([obs('base 月薪 35k 起')], { 1: { company: 'Acme', role: 'Engineer' } }, null);
-assert(unread.quality.unparseable.length === 1 && unread.quality.unparseable[0].raw === 'base 月薪 35k 起',
-  'fold: a monthly amount with no month count is still reported as unparseable');
+// The currency is named, or it is unknown.
+assert(!compensationCurrency('25-40K·15薪'), 'no currency named -> none, CNY is not assumed');
+assert(!compensationCurrency('年薪 60-80 万元'), 'a bare 元 -> none');
+assert(compensationCurrency('年薪 60-80 万人民币') === 'CNY', '人民币 -> CNY');
+assert(compensationCurrency('年薪 60-80 万 RMB') === 'CNY', 'RMB -> CNY');
+assert(compensationCurrency('年薪 60-80 万 CNY') === 'CNY', 'CNY -> CNY');
+assert(!compensationCurrency('USD 60-80 万人民币'), 'a code that contradicts 人民币 -> none');
+assert(compensationCurrency('CNY 60-80 万人民币') === 'CNY', 'CNY beside 人民币 -> CNY');
+assert(compensationCurrency('80-90k USD') === 'USD' && !compensationCurrency('80-90k'), 'other currencies unchanged');
 
 // Dollar-family currency prefixes (NT$, HK$, S$, US$, ...) and CJK wave dash
 // 〜 (U+301C) in Chinese salary spellings.
@@ -150,18 +132,6 @@ expect('NT$ 6〜8萬·14薪', { min: 840000, max: 1120000 });
 expect('月薪 NT$ 6-8萬', null);
 expect('BONUS$ 100万', null);
 
-// End-to-end reportToObservation + fold for zh-TW / HK reports.
-const twObs = obs('年薪 NT$ 120-150萬');
-assert(twObs.currency === 'TWD' && twObs.period === 'annual' && twObs.parsed?.mid === 1350000,
-  'report: 年薪 NT$ 120-150萬 -> 1,350,000 TWD annual');
-const hkObs = obs('HK$ 50-60k·13薪');
-assert(hkObs.currency === 'HKD' && hkObs.period === 'annual' && hkObs.parsed?.mid === 715000,
-  'report: HK$ 50-60k·13薪 -> 715,000 HKD annual');
-
-const twFolded = fold([twObs], { 1: { company: 'Acme TW', role: 'Staff Engineer' } },
-  { amount: '年薪 NT$ 140-160萬', currency: 'TWD' });
-const twApp = twFolded.applications.find((a) => a.num === '1');
-assert(twApp?.advertised?.value === 1350000 && twApp.advertised.currency === 'TWD',
-  'fold: advertised 年薪 NT$ 120-150萬 -> 1,350,000 TWD');
-assert(twApp?.desired?.value === 1500000, 'fold: profile target 年薪 NT$ 140-160萬 -> 1,500,000');
-assert(twFolded.quality.unparseable.length === 0, 'fold: NT$ Chinese report has 0 unparseable');
+for (const [text, currency] of [['年薪 NT$ 120-150萬', 'TWD'], ['HK$ 50-60k·13薪', 'HKD']]) {
+  assert(compensationCurrency(text) === currency && compensationPeriod(text) === 'annual', `${text} is ${currency} a year`);
+}

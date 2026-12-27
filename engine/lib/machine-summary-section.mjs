@@ -99,15 +99,3 @@ export function machineSummaryFence(markdown) {
   }
   return null;
 }
-
-/**
- * A Machine Summary value as text: a trimmed non-empty string, or a finite
- * number in decimal. Anything else (null, a list, a map, a boolean) is null.
- * @param {unknown} value
- * @returns {string | null}
- */
-export function summaryText(value) {
-  if (typeof value === 'string') return value.trim() || null;
-  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-  return null;
-}

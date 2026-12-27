@@ -64,8 +64,7 @@ function fakeArchiveCodeRoot() {
     'engine/session-activity.mjs', 'engine/lib/is-main-module.mjs', 'engine/check-jd-archive.mjs',
     'engine/jd-capture.mjs', 'engine/lib/cli-flags.mjs', 'engine/lib/jd-archive-section.mjs', 'templates/states.yml',
     'engine/tracker-aliases.json', 'engine/lib/dir-lock.mjs', 'engine/lib/rename-retry.mjs', 'engine/lib/lock-path.mjs', 'engine/lib/run-bounded.mjs', 'engine/lib/status-hooks.mjs',
-    'engine/lib/yaml-document.mjs', 'engine/funnel-velocity.mjs', 'engine/stats.mjs', 'engine/followup-cadence.mjs', 'engine/funnel-stages.mjs',
-    'engine/lib/scan-history-columns.mjs', 'engine/lib/tsv-formula-escape.mjs',
+    'engine/lib/yaml-document.mjs', 'engine/funnel-velocity.mjs', 'engine/followup-cadence.mjs',
   ]) copyFileSync(join(ROOT, file), join(codeRoot, file));
   writeFileSync(join(codeRoot, 'engine/archive-posting.mjs'), [
     "import { writeFileSync } from 'node:fs';",

@@ -38,21 +38,6 @@ function runScript(script, ...args) {
   return runScriptWithEnv({}, script, ...args);
 }
 
-// Each script paired with a realistic typo of one of ITS OWN flags
-const SCRIPTS = [
-  ['engine/salary-gap.mjs', '--sumary'],
-  ['engine/salary-gap.mjs', '--relocaton'],
-];
-
-for (const [script, typo] of SCRIPTS) {
-  test(`${script} rejects ${typo} instead of falling back to its default`, () => {
-    const r = runScript(script, typo, 'some-value');
-    assert.equal(r.status, 1, describeSpawn(r, `${script} ${typo} exited ${r.status}, want 1`));
-    assert.match(r.all, /unrecognized flag/i, `${script} did not name the unrecognized flag`);
-    assert.ok(r.all.includes(typo), `${script} did not echo ${typo} back`);
-  });
-}
-
 // --- analyze-patterns specific: numeric value flags must be strict ----------
 for (const [form, args] of [
   ['space-separated', ['--min-threshold', 'abc']],
@@ -103,18 +88,6 @@ test('analyze-patterns rejects a trailing --min-vendor-n without an operand', ()
 // callers that opt in; each case below fails inside validateFlags itself,
 // before any data/ access, so — like the --today/--summary case above — no
 // fixture is needed.
-
-test('process-quality: --file --min-threshold does not read --min-threshold as a path', () => {
-  const r = runScript('engine/process-quality.mjs', '--file', '--min-threshold');
-  assert.equal(r.status, 1, describeSpawn(r, `want exit 1, got ${r.status}`));
-  assert.match(r.all, /--file requires a value/);
-});
-
-test('process-quality: --min-threshold --summary does not silently fall back to threshold 1', () => {
-  const r = runScript('engine/process-quality.mjs', '--min-threshold', '--summary');
-  assert.equal(r.status, 1, describeSpawn(r, `want exit 1, got ${r.status}`));
-  assert.match(r.all, /--min-threshold requires a value/);
-});
 
 // archive-posting.mjs hand-rolls its own argv loop rather than going through
 // validateFlags, so its --company/--role handling needed its own adjacency
@@ -186,28 +159,6 @@ test('merge-tracker.mjs --help exits 0 and prints usage', () => {
     const r = runMergeTracker(root, '--help');
     assert.equal(r.status, 0, describeSpawn(r, `merge-tracker.mjs --help exited ${r.status}, want 0`));
     assert.match(r.all, /Usage: node engine\/merge-tracker\.mjs \[options\]/, 'merge-tracker.mjs --help printed no usage block');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('salary-gap.mjs --help --bogus still errors', () => {
-  const r = runScript('engine/salary-gap.mjs', '--help', '--bogus');
-  assert.equal(r.status, 1, describeSpawn(r, `salary-gap.mjs --help --bogus exited ${r.status}, want 1`));
-  assert.match(r.all, /unrecognized flag/i);
-});
-
-// A value flag with no operand used to take the NEXT flag as its value:
-// `--posting-location --home-location X` compared against a city named
-// "--home-location" and exited 0.
-test('salary-gap.mjs rejects a value flag whose operand is another flag', () => {
-  const root = mkdtempSync(join(tmpdir(), 'co-salary-gap-flags-'));
-  try {
-    const r = runScriptWithEnv({ CALLBACK_ROOT: root }, 'engine/salary-gap.mjs',
-      '--relocation', '--gross', '100000', '--posting-location', '--home-location', 'Toronto, ON');
-    assert.equal(r.status, 1, describeSpawn(r, `exited ${r.status}, want 1`));
-    assert.match(r.all, /--posting-location requires a value/);
-    assert.equal(r.stdout, '', 'it printed a comparison anyway');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

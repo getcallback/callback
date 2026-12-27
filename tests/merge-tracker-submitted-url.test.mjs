@@ -216,25 +216,6 @@ ok('a sort with no pending additions leaves a backup of the previous tracker', (
   } finally { cleanup(env); }
 });
 
-ok('a report-link migration backs up the tracker, and a second run leaves that backup', () => {
-  const env = makeEnv();
-  try {
-    writeTracker(env, [
-      '| 1 | 2026-01-01 | Alfa | Eng | 3.1/5 | Evaluated | ❌ | [1](reports/1-alfa.md) | n | — |',
-    ]);
-    const before = readFileSync(env.tracker, 'utf-8');
-    runMerge(env, ['--migrate']);
-    const migrated = readFileSync(env.tracker, 'utf-8');
-    assert.ok(migrated.includes('../reports/1-alfa.md'), 'the report link is relative to data/');
-    assert.equal(readFileSync(`${env.tracker}.bak`, 'utf-8'), before,
-      'the backup is the tracker from before the migration');
-    runMerge(env, ['--migrate']);
-    assert.equal(readFileSync(`${env.tracker}.bak`, 'utf-8'), before,
-      'an unchanged second migration does not replace the backup');
-    assert.equal(readFileSync(env.tracker, 'utf-8'), migrated, 'the second migration leaves the tracker');
-  } finally { cleanup(env); }
-});
-
 function writeLivePdf(env, reportNum) {
   const pdfDir = join(env.base, 'output');
   mkdirSync(pdfDir, { recursive: true });
@@ -284,13 +265,13 @@ ok('a PDF sync after a real merge leaves the pre-merge backup in place', () => {
   } finally { cleanup(env); }
 });
 
-ok('an unchanged migration does not create a backup', () => {
+ok('a merge with nothing to add does not create a backup', () => {
   const env = makeEnv();
   try {
     writeTracker(env, [
       '| 1 | 2026-01-01 | Alfa | Eng | 3.1/5 | Evaluated | ❌ | [1](../reports/1-alfa.md) | n | — |',
     ]);
-    runMerge(env, ['--migrate']);
+    runMerge(env);
     assert.equal(existsSync(`${env.tracker}.bak`), false, 'identical bytes are not copied to .bak');
   } finally { cleanup(env); }
 });

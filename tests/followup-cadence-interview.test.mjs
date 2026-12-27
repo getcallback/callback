@@ -52,14 +52,12 @@ for (const [label, value, enabled] of [
         ? [{ urgency: 'overdue', date: '2020-01-02' }, { urgency: 'overdue', date: '2020-01-05' }]
         : [{ urgency: 'waiting', date: null }, { urgency: 'waiting', date: null }]);
       // /api/followups invokes this same CLI; home consumes its due entries.
-      for (const flags of [['--json'], ['--json', '--overdue-only']]) {
-        const result = run([fileURLToPath(script), ...flags]);
-        assert.equal(result.cadenceConfig.interview_followups, enabled);
-        assert.deepEqual(result.entries.map(e => e.num).sort(), enabled ? [1, 2, 3, 4, 5] : [3, 4, 5]);
-        assert.equal(result.metadata.totalTracked, 5);
-        assert.equal(result.metadata.actionable, enabled ? 5 : 3);
-        assert.equal(result.metadata.overdue, enabled ? 5 : 3);
-      }
+      const result = run([fileURLToPath(script), '--json']);
+      assert.equal(result.cadenceConfig.interview_followups, enabled);
+      assert.deepEqual(result.entries.map(e => e.num).sort(), enabled ? [1, 2, 3, 4, 5] : [3, 4, 5]);
+      assert.equal(result.metadata.totalTracked, 5);
+      assert.equal(result.metadata.actionable, enabled ? 5 : 3);
+      assert.equal(result.metadata.overdue, enabled ? 5 : 3);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

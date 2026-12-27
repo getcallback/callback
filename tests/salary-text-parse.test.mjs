@@ -1,16 +1,15 @@
 // @ts-check
 /**
  * tests/salary-text-parse.test.mjs — verbose advertised_comp strings through
- * the shared parser in engine/providers/_salary-text.mjs, and the currency guess
- * salary-gap.mjs makes from the same text.
+ * the shared parser in engine/providers/_salary-text.mjs, and the currency of
+ * the same text.
  * Run: node tests/test-all.mjs --only salary-text-parse
  *      Running the file directly prints the same ✅/❌ lines, but a
  *      discovered suite reports through the shared counters and never
  *      exits — so a direct run returns 0 even when assertions fail.
  */
 
-import { parseAmount, compensationPeriod } from '../engine/providers/_salary-text.mjs';
-import { reportToObservation } from '../engine/salary-gap.mjs';
+import { parseAmount, compensationCurrency, compensationPeriod } from '../engine/providers/_salary-text.mjs';
 import { pass, fail } from './helpers.mjs';
 
 console.log('\nsalary text parsing (labels, suffixes, notes, periods)');
@@ -60,19 +59,16 @@ assert(compensationPeriod('200 EUR per day') === 'daily', 'daily period recognis
 assert(compensationPeriod('1,000 USD/week') === 'weekly', 'weekly period recognised');
 assert(compensationPeriod('Annual salary: 100k') === 'annual', 'annual label still annual');
 
-// salary-gap.mjs takes the first real code, not the first upper-case word.
-const report = (comp) => `## Machine Summary\n\n\`\`\`yaml\ncompany: "Acme"\nrole: "Engineer"\nadvertised_comp: "${comp}"\n\`\`\`\n`;
-assert(reportToObservation(report('OTE: 100k USD'), '001', '2026-10-28')?.observation?.currency === 'USD', 'label before the amount is not the currency');
-assert(reportToObservation(report('100k per year'), '001', '2026-10-28')?.observation?.currency === 'UNKNOWN', 'no code -> UNKNOWN');
-const labelledOther = reportToObservation(report('USD equivalent: 100k CAD'), '001', '2026-10-28')?.observation;
-assert(labelledOther?.parsed?.mid === 100000 && labelledOther?.currency === 'UNKNOWN', 'two different codes -> UNKNOWN, never the label\'s code');
-assert(reportToObservation(report('100k CAD - 120k CAD'), '001', '2026-10-28')?.observation?.currency === 'CAD', 'one code repeated is still that code');
-assert(reportToObservation(report('RMB 600k'), '001', '2026-10-28')?.observation?.currency === 'CNY', 'RMB reads as CNY');
-const rmbSuffix = reportToObservation(report('600k RMB per year'), '001', '2026-10-28')?.observation;
-assert(rmbSuffix?.parsed?.mid === 600000 && rmbSuffix?.currency === 'CNY', 'RMB after the amount parses and reads as CNY');
+// The first real code is the currency, not the first upper-case word.
+assert(compensationCurrency('OTE: 100k USD') === 'USD', 'label before the amount is not the currency');
+assert(!compensationCurrency('100k per year'), 'no code -> no currency');
+assert(mid('USD equivalent: 100k CAD') === 100000 && !compensationCurrency('USD equivalent: 100k CAD'), 'two different codes -> no currency, never the label\'s code');
+assert(compensationCurrency('100k CAD - 120k CAD') === 'CAD', 'one code repeated is still that code');
+assert(compensationCurrency('RMB 600k') === 'CNY', 'RMB reads as CNY');
+assert(mid('600k RMB per year') === 600000 && compensationCurrency('600k RMB per year') === 'CNY', 'RMB after the amount parses and reads as CNY');
 assert(mid('600k RMB') === 600000 && parseAmount('600k rmb')?.mid === 600000, 'RMB suffix stripped, any case');
-assert(reportToObservation(report('年薪 60-80 万人民币'), '001', '2026-10-28')?.observation?.currency === 'CNY', '人民币 reads as CNY');
-assert(reportToObservation(report('CNY 60-80 万人民币'), '001', '2026-10-28')?.observation?.currency === 'CNY', 'CNY and 人民币 agree');
+assert(compensationCurrency('年薪 60-80 万人民币') === 'CNY', '人民币 reads as CNY');
+assert(compensationCurrency('CNY 60-80 万人民币') === 'CNY', 'CNY and 人民币 agree');
 
 // "an hour", "a month", "a week" and "a day" name the pay period the way "a
 // year" does, and "per yr" and "/y" close an annual figure like "per year".

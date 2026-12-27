@@ -145,8 +145,6 @@ const SUBJECTS = [
   ['builders', 'generate-pdf.mjs (injectPrintPageCss, no format)', inline(`const m = await import(${JSON.stringify(module('engine/generate-pdf.mjs'))}); m.injectPrintPageCss('<html><head></head><body></body></html>');`)],
   ['builders', 'engine/build-cv-html.mjs', cli('engine/build-cv-html.mjs', join(scratch, 'payload.json'), join(scratch, 'out.html'))],
   ['builders', 'theme-style.mjs (default arguments)', inline(`const m = await import(${JSON.stringify(module('engine/theme-style.mjs'))}); m.readStyleTokens(); m.readCvSectionOrder();`)],
-  // analyzers
-  ['analyzers', 'engine/salary-gap.mjs', cli('engine/salary-gap.mjs')],
   // the modules that already honored the override, now routed through the resolver
   ['resolver users', 'scan.mjs (country, re-apply windows)', inline(`const m = await import(${JSON.stringify(module('engine/scan.mjs'))}); m.loadCandidateCountry(); m.loadReApplyWindows();`)],
   ['resolver users', 'engine/followup-cadence.mjs', cli('engine/followup-cadence.mjs')],

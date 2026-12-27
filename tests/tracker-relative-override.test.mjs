@@ -53,10 +53,9 @@ try {
   cpSync(join(ROOT, 'engine', 'lib'), join(code, 'engine', 'lib'), { recursive: true });
   for (const file of [
     'engine/path-resolver.mjs', 'engine/tracker-utils.mjs', 'engine/tracker-parse.mjs', 'engine/tracker-aliases.json',
-    'engine/set-status.mjs', 'engine/funnel-velocity.mjs', 'engine/stats.mjs',
-    'engine/followup-cadence.mjs', 'engine/funnel-stages.mjs', 'engine/role-matcher.mjs',
+    'engine/set-status.mjs', 'engine/funnel-velocity.mjs',
+    'engine/followup-cadence.mjs', 'engine/role-matcher.mjs',
     'engine/session-activity.mjs', 'engine/check-jd-archive.mjs', 'engine/jd-capture.mjs', 'templates/states.yml',
-    'engine/providers/_salary-text.mjs',
     'web/src/lib/core/tracker-files.mjs', 'web/src/lib/core/code-root.mjs',
   ]) {
     mkdirSync(dirname(join(code, file)), { recursive: true });

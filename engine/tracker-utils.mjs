@@ -2,7 +2,7 @@
  * tracker-utils.mjs — shared helpers for rewriting `data/applications.md` rows.
  *
  * The tracker is a markdown table that several scripts mutate in place
- * (`merge-tracker.mjs`, `set-status.mjs`, `close-stale.mjs`). Keeping the row-rewrite, path-resolution, locking, and
+ * (`merge-tracker.mjs`, `set-status.mjs`, `sync-pdf-flags.mjs`). Keeping the row-rewrite, path-resolution, locking, and
  * atomic-write logic here means a fix lands once instead of drifting between
  * copies — and every writer excludes every other writer through the same lock.
  */
@@ -159,10 +159,7 @@ export function reportUrlToken(reportPath) {
 }
 
 /**
- * The ONE rule for "this Report cell links to a report that is not on disk",
- * shared by merge-tracker.mjs (merge-time
- * warning) and fix-report-links.mjs so the two can never
- * disagree about which rows are broken.
+ * The rule for "this Report cell links to a report that is not on disk", for the warning of merge-tracker.mjs.
  *
  * The link is the first markdown `](target)` in the cell. It resolves when it
  * names a REGULAR FILE from the tracker's own directory (markdown links are
@@ -569,7 +566,7 @@ export function trackerLinkDirsFor(rootDir) {
  * One definition for every reader, because the manifest path was previously
  * rebuilt from a literal in each script — and each picked its own base
  * directory, so `merge-tracker.mjs` derived it from the tracker while
- * `sync-pdf-flags.mjs` and `find.mjs` used their own install directory. Scripts
+ * `sync-pdf-flags.mjs` used its own install directory. Scripts
  * that resolve the tracker from `CALLBACK_TRACKER` then read one workspace's
  * manifest against another's tracker.
  *
@@ -600,7 +597,6 @@ export { canonicalizeTrackerPath };
  *
  * This protects recursive lock cleanup from accepting paths that escape the
  * system temp directory through `..` segments or unrelated absolute roots.
- * Also the shared boundary check for outcome.mjs's --clean-output, where an output/ path must be validated before ever being deleted.
  *
  * @param {string} childPath - Candidate path to validate.
  * @param {string} parentDir - Required parent directory boundary.
@@ -647,9 +643,9 @@ function nearestExistingPath(pathValue) {
  * `pathIsInside` compares strings, which is right for a boundary that is only
  * ever about spelling (the lock-name guard) and for the injected-`pathMod`
  * tests that exercise win32/posix rules on paths that do not exist. It is NOT
- * enough before deleting: `resolve()` never follows symlinks, so an `output/`
+ * enough for a real file: `resolve()` never follows symlinks, so an `output/`
  * containing a link to somewhere else lets a path spell itself as contained
- * while pointing outside — and the deletion is unrecoverable.
+ * while pointing outside.
  *
  * Mirrors `isWorkspaceOutputPath` in generate-pdf.mjs, which guards the far
  * lower-stakes *write* path. Lives here so a third copy is not needed; that
@@ -1112,7 +1108,7 @@ export { stripStatusDecoration, statusTextAfterDate, statusDateInCell } from './
 
 /**
  * A Notes cell with `entry` put first, as its own entry. set-status.mjs reads
- * Notes as "; "-separated entries (--note, --replace-note), so text a writer
+ * Notes as "; "-separated entries (--note), so text a writer
  * moves out of another cell is joined the same way, or the note beside it can
  * no longer be found. A "—" or "-" placeholder is no note, and gives way.
  *
@@ -1127,8 +1123,7 @@ export function prependNote(notes, entry) {
 
 /**
  * Whether `entry` is already a whole "; "-separated entry of a Notes cell, or
- * the whole cell. Text inside a longer entry ("sent" in "sent CV") is not:
- * --replace-note can replace that entry, and the text would go with it.
+ * the whole cell. Text inside a longer entry ("sent" in "sent CV") is not.
  *
  * @param {*} notes - The Notes cell as it stands.
  * @param {string} entry - Text to look for.

@@ -157,12 +157,11 @@ for (const [num, status, reasons, notes] of rows) {
 writeFixture(join(work, 'data', 'applications.md'), tracker.join('\n') + '\n');
 
 try {
-  const run = (...flags) => execFileSync(NODE, [join(ROOT, 'engine/analyze-patterns.mjs'), '--min-threshold', '1', ...flags], {
+  const run = () => execFileSync(NODE, [join(ROOT, 'engine/analyze-patterns.mjs'), '--min-threshold', '1'], {
     encoding: 'utf8', timeout: 30000,
     env: { ...process.env, CALLBACK_ROOT: work, CALLBACK_DATA_DIR: work },
   });
   const result = JSON.parse(run());
-  const summary = run('--summary');
 
   check('CLI JSON publishes prediction shares over explicit data, counting entries that share a report', () => {
     assert.equal(result.predictedDiscardReasonBase, 6);
@@ -187,17 +186,7 @@ try {
       { reason: 'salary_too_low', frequency: 1, percentage: 20 },
     ]);
   });
-  check('summary distinguishes forecasts, recorded reasons and their populations without a disagreement claim', () => {
-    assert.match(summary, /PREDICTED DISCARD \/ SKIP REASONS \(of 6 entries with prediction data\)/);
-    assert.match(summary, /Prediction data: 6\/10 entries with linked reports; 5 contain reasons/);
-    assert.match(summary, /Recorded reasons: 4\/5 eligible entries; 2 entries have both sources/);
-    assert.match(summary, /Forecasts cover all statuses; recorded reasons cover skipped, discarded, and rejected entries/);
-    assert.match(summary, /Predictions are not outcomes\. Missing data is unknown/);
-    assert.match(summary, /canonical ids are matched by spelling, not meaning/);
-    assert.match(summary, /other \(outside the vocabulary, not counted above\): 5 entries \(83%\)/);
-    assert.doesNotMatch(summary, /disagreement|accuracy|false positive/i);
-  });
-  check('analysis and summary leave every tracker and report byte unchanged', () => {
+  check('the analysis leaves every tracker and report byte unchanged', () => {
     for (const [file, content] of files) assert.equal(readFileSync(file, 'utf8'), content);
   });
 
@@ -214,9 +203,6 @@ try {
     assert.deepEqual(after, before);
     assert.equal(base, 0);
   });
-  check('summary explains the no-prediction-data case instead of reporting zero predicted risk', () => {
-    assert.match(run('--summary'), /No prediction data recorded yet/);
-  });
   writeFileSync(join(work, 'reports', '001-fixture-2026-01-01.md'), [
     '# Evaluation: Fixture', '', '## Machine Summary', '', '```yaml',
     '{"discard_reasons":[]}', '```', '',
@@ -225,7 +211,6 @@ try {
     const knownNone = JSON.parse(run());
     assert.equal(knownNone.predictedDiscardReasonBase, 2); // shared report
     assert.deepEqual(knownNone.predictedDiscardReasonStats, []);
-    assert.match(run('--summary'), /No reasons predicted in the recorded data/);
   });
 } catch (error) {
   fail(`prediction fixture CLI run failed: ${String(error.stderr || error.message).slice(0, 400)}`);

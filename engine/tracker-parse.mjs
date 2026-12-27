@@ -23,8 +23,8 @@ export const LEGACY_COLMAP = {
 /**
  * The content of a tracker created from nothing, the one skeleton every
  * creator writes (the first meeting and merge-tracker.mjs). It carries the URL
- * column so posting-URL dedup works from the first merge; a tracker created without it fell back to fuzzy company+role matching until someone
- * ran `merge-tracker.mjs --backfill-urls`.
+ * column so posting-URL dedup works from the first merge; without it a tracker
+ * falls back to fuzzy company+role matching.
  */
 export const NEW_TRACKER_CONTENT = [
   '# Applications Tracker',
@@ -541,7 +541,7 @@ function markdownLinkDestination(raw) {
  * them. Every script that reads a link out of either cell goes through here
  * (or through firstLinkTarget / soleMarkdownLink below): a private
  * `\]\(([)]+)\)` copy cut a report named `001-acme-(berlin)-….md` short at
- * the first `)`, so set-status --report-link refused the row.
+ * the first `)`.
  *
  * @param {string} value - A raw tracker cell.
  * @returns {{label: string, target: string}[]}
@@ -696,12 +696,12 @@ function reportNumberFromTarget(rawTarget) {
  * `extractTrackerReportNumbers` below flattens both into one list on purpose —
  * for a membership test ("does this row reference report N?") a mismatched link
  * genuinely references both numbers, and collapsing them would hide the
- * collision that `find.mjs` and `set-status.mjs` exist to surface.
+ * collision that `set-status.mjs` exists to surface.
  *
  * A caller that needs report *identity* rather than membership needs the
  * opposite: `[5](../reports/006-globex-...md)` names one report, and it is the
  * target, because the target is the file whose contents the row will be joined
- * against. Treating both numbers as linked reports let salary-gap.mjs attach
+ * against. Treating both numbers as linked reports attached
  * two different companies' advertised figures to one row.
  *
  * The label is returned alongside so the disagreement can be reported instead

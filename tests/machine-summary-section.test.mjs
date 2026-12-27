@@ -3,9 +3,8 @@
 // it, so a first-match reader would read whatever block the posting carries.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { machineSummaryFence, machineSummaryStart, summaryText } from '../engine/lib/machine-summary-section.mjs';
+import { machineSummaryFence, machineSummaryStart } from '../engine/lib/machine-summary-section.mjs';
 import { loadMachineSummary } from '../engine/lib/machine-summary.mjs';
-import { reportToObservation } from '../engine/salary-gap.mjs';
 import { parseMachineSummary } from '../engine/analyze-patterns.mjs';
 const block = (company, score) => `## Machine Summary\n\n\`\`\`yaml\ncompany: "${company}"\nrole: "Engineer"\nscore: ${score}\nfinal_decision: "Skip"\nadvertised_comp: "${company} pay"\n\`\`\`\n`;
 const REAL = block('Northwind', 3.1);
@@ -49,7 +48,6 @@ test('CRLF line endings keep the same answer', () => {
 
 for (const [name, report] of Object.entries(LAYOUTS)) {
   test(`${name}: readers take the report's values, not the JD's`, () => {
-    assert.equal(reportToObservation(report, '007', '2026-10-30').company, 'Northwind');
     assert.equal(parseMachineSummary(report).company, 'Northwind');
   });
 
@@ -81,7 +79,6 @@ const UNREAD = {
 
 const READERS = {
   loadMachineSummary: (r) => loadMachineSummary(r)?.company ?? null,
-  'salary-gap reportToObservation': (r) => reportToObservation(r, '007', '2026-10-30')?.company ?? null,
   'analyze-patterns parseMachineSummary': (r) => parseMachineSummary(r)?.company ?? null,
 };
 for (const [name, block] of Object.entries(READ)) {
@@ -100,7 +97,6 @@ for (const [name, block] of Object.entries(UNREAD)) {
 test('a value is what the YAML says, not the rest of its line', () => {
   // The line-scraping readers used to keep a trailing comment in the value.
   const report = TITLELESS + summaryWith({ company: '"Northwind" # confirmed on the careers page' });
-  assert.equal(reportToObservation(report, '007', '2026-10-30').company, 'Northwind');
   assert.equal(parseMachineSummary(report).company, 'Northwind');
 });
 
@@ -126,13 +122,4 @@ test('an opening line of backticks, a long run of spaces and a stray word is ref
 test('loadMachineSummary is null for YAML that is not a mapping or does not parse', () => {
   assert.equal(loadMachineSummary('## Machine Summary\n\n```yaml\n- a\n- b\n```\n'), null);
   assert.equal(loadMachineSummary('## Machine Summary\n\n```yaml\ncompany: [unclosed\n```\n'), null);
-});
-
-test('summaryText keeps strings and numbers only', () => {
-  assert.equal(summaryText('  Acme '), 'Acme');
-  assert.equal(summaryText(''), null);
-  assert.equal(summaryText(4.2), '4.2');
-  assert.equal(summaryText(null), null);
-  assert.equal(summaryText(true), null);
-  assert.equal(summaryText(['a']), null);
 });

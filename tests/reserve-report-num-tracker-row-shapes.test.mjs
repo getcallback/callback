@@ -1,6 +1,6 @@
 // Regression: the allocator must count every tracker row set-status.mjs reads.
 //
-// set-status.mjs, followup-cadence.mjs and close-stale.mjs parse the tracker
+// set-status.mjs and followup-cadence.mjs parse the tracker
 // with { allowTabs: true, allowIndentation: true }, so an indented row or one
 // whose cells are tab-separated is a live application they read and update.
 // reserve-report-num.mjs parsed the tracker without those options and skipped

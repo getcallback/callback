@@ -43,9 +43,7 @@
  * State validation is strict against templates/states.yml (labels, ids, and
  * aliases resolve to the canonical label; anything else is rejected before the
  * tracker is touched). --note appends to the Notes cell with "; " and is
- * idempotent — re-running the same command is always safe. With --replace-note
- * OLD, --note NEW instead replaces whole notes at "; " boundaries (including
- * idempotent retries); a missing match fails without writing anything.
+ * idempotent — re-running the same command is always safe.
  *
  * The read-modify-write runs under the shared tracker lock (tracker-utils.mjs,
  * same lock as merge-tracker.mjs) and the file is replaced atomically. Only the
@@ -118,8 +116,7 @@
 import { readFileSync, existsSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { createHash } from 'node:crypto';
-import { extractTrackerReportNumbers, parseMarkdownLinks, soleMarkdownLink, resolveColumns, parseTrackerRow, normalizeTextKey, splitTrackerCells, trackerRowSeparator, trackerRowIdentity } from './tracker-parse.mjs';
+import { extractTrackerReportNumbers, resolveColumns, parseTrackerRow, normalizeTextKey, splitTrackerCells, trackerRowSeparator, trackerRowIdentity } from './tracker-parse.mjs';
 import { roleFuzzyMatch } from './role-matcher.mjs';
 import { localToday } from './lib/local-today.mjs';
 import {
@@ -154,7 +151,6 @@ const { OK: EXIT_OK, USAGE: EXIT_USAGE, NOT_FOUND: EXIT_NOT_FOUND, AMBIGUOUS: EX
 const USAGE = `Usage: node engine/set-status.mjs <tracker#|company> <state> [--note "..."] [--role "..."] [--on YYYY-MM-DD] [--force] [--dry-run] [--json]
        node engine/set-status.mjs --row N <state> [...]        (explicit tracker row ID)
        node engine/set-status.mjs --report N <state> [...]     (explicit report ID)
-       node engine/set-status.mjs --report-link N <state> [...] (strict Report-cell identity)
        node engine/set-status.mjs <tracker#|company> --undo [--dry-run] [--json]
 
   <tracker#|company> Row selector: tracker # (exact) or company name (normalized match)
@@ -162,22 +158,16 @@ const USAGE = `Usage: node engine/set-status.mjs <tracker#|company> <state> [--n
   <state>            Canonical state from templates/states.yml (aliases accepted)
   --row N            Select by tracker # explicitly (unambiguous; skips the mismatch guard)
   --report N         Select the row whose Report cell links report #N
-  --report-link N    Select an exact numeric Report link; reject malformed cells
-                     and unknown current states (used by the dashboard)
   --note "..."       Append to the Notes cell ("; "-separated, idempotent)
   --note=VALUE       Pass a literal note, including text beginning with --
-  --replace-note "OLD" Replace whole OLD notes with --note text; fail if neither is present
   --role "..."       Disambiguate when several rows share the company (fuzzy match)
   --on YYYY-MM-DD    Real event date for the status-log entry (defaults to today —
                      pass it when the transition happened earlier than it is recorded)
   --source NAME      Attribution for the transition ledger: set-status (default)
                      or web (a caller delegating to this script)
-  --expect-tracker HASH  Require the tracker's exact UTF-8 content to match this
-                     lowercase SHA-256 hash; checked under the writer lock
   --expect-row HASH  Require the selected row, every cell but Status, to match this
                      hash (trackerRowIdentity in tracker-parse.mjs); checked under
                      the writer lock
-  --keep-status     Append a --note and preserve the status cell. Omit the state.
   --expect-status STATE  Require the row's current status to be STATE, unless it
                      is already <state>; checked under the writer lock
   --undo             Take back the row's last logged status change: restore the
@@ -243,8 +233,8 @@ function renderStatesSection() {
 
 const rawArgs = process.argv.slice(2);
 const positional = [];
-const flags = { note: null, replaceNote: null, role: null, on: null, row: null, report: null, reportLink: null, source: null, force: false, dryRun: false, undo: false, keepStatus: false, repairStatusLog: false, repairFollowup: false, detachJdArchive: false, json: false, expectTracker: null, expectRow: null, expectStatus: null };
-const VALUE_FLAGS = { '--note': 'note', '--replace-note': 'replaceNote', '--role': 'role', '--on': 'on', '--row': 'row', '--report': 'report', '--report-link': 'reportLink', '--source': 'source', '--expect-tracker': 'expectTracker', '--expect-row': 'expectRow', '--expect-status': 'expectStatus' };
+const flags = { note: null, role: null, on: null, row: null, report: null, source: null, force: false, dryRun: false, undo: false, repairStatusLog: false, repairFollowup: false, detachJdArchive: false, json: false, expectRow: null, expectStatus: null };
+const VALUE_FLAGS = { '--note': 'note', '--role': 'role', '--on': 'on', '--row': 'row', '--report': 'report', '--source': 'source', '--expect-row': 'expectRow', '--expect-status': 'expectStatus' };
 
 /**
  * Is the caller asking for help, rather than passing "--help" as a VALUE?
@@ -303,13 +293,13 @@ for (let i = 0; i < rawArgs.length; i++) {
     }
     // --row/--report name a row by number; a non-numeric value is a typo, and
     // silently treating it as "no match" would hide the mistake.
-    if ((a === '--row' || a === '--report' || a === '--report-link') && !/^\d+$/.test(value)) {
+    if ((a === '--row' || a === '--report') && !/^\d+$/.test(value)) {
       failUsage(`${a} expects a positive integer, got "${value}"`);
     }
     if (a === '--source' && !WRITER_SOURCES.has(value)) {
       failUsage(`--source expects one of ${[...WRITER_SOURCES].join(', ')}, got "${value}"`);
     }
-    if ((a === '--expect-tracker' || a === '--expect-row') && (value.length !== 64 || !/^[a-f0-9]{64}$/.test(value))) {
+    if (a === '--expect-row' && (value.length !== 64 || !/^[a-f0-9]{64}$/.test(value))) {
       failUsage(`${a} expects a lowercase SHA-256 hash (64 hex characters)`);
     }
     flags[VALUE_FLAGS[a]] = value;
@@ -318,7 +308,6 @@ for (let i = 0; i < rawArgs.length; i++) {
   else if (a === '--force') { flags.force = true; }
   else if (a === '--dry-run') { flags.dryRun = true; }
   else if (a === '--undo') { flags.undo = true; }
-  else if (a === '--keep-status') { flags.keepStatus = true; }
   else if (a === '--repair-status-log') { flags.repairStatusLog = true; }
   else if (a === '--repair-followup') { flags.repairFollowup = true; }
   else if (a === '--detach-jd-archive') { flags.detachJdArchive = true; }
@@ -327,43 +316,30 @@ for (let i = 0; i < rawArgs.length; i++) {
   else { positional.push(a); }
 }
 
-if (flags.replaceNote !== null && (!cell(flags.replaceNote) || flags.note === null || !cell(flags.note))) {
-  failUsage('--replace-note requires non-empty OLD and --note NEW values');
-}
-
 // --row and --report ARE the selector, so they replace the positional one.
 // Accepting both would leave two competing answers to "which row?"; refuse
 // rather than pick, since picking wrong writes to the wrong application.
-if ([flags.row, flags.report, flags.reportLink].filter(value => value !== null).length > 1) {
-  failUsage('--row, --report and --report-link are mutually exclusive selectors');
+if (flags.row !== null && flags.report !== null) {
+  failUsage('--row and --report are mutually exclusive selectors');
 }
-const explicitSelector = flags.row !== null || flags.report !== null || flags.reportLink !== null;
-
-if (flags.keepStatus) {
-  if (!cell(flags.note) || flags.undo || flags.on !== null || flags.repairStatusLog || flags.repairFollowup) {
-    failUsage('--keep-status requires --note and cannot be combined with status changes or repairs');
-  }
-  if (positional.length !== (explicitSelector ? 0 : 1)) {
-    failUsage('--keep-status takes the row selector only, without a state');
-  }
-}
+const explicitSelector = flags.row !== null || flags.report !== null;
 
 if (flags.undo) {
   const conflicting = [
-    [flags.note !== null, '--note'], [flags.replaceNote !== null, '--replace-note'], [flags.on !== null, '--on'],
+    [flags.note !== null, '--note'], [flags.on !== null, '--on'],
     [flags.repairStatusLog, '--repair-status-log'], [flags.repairFollowup, '--repair-followup'],
   ].filter(([set]) => set).map(([, name]) => name);
   if (conflicting.length) failUsage(`--undo cannot be combined with ${conflicting.join(', ')}`);
   if (positional.length !== (explicitSelector ? 0 : 1)) {
     failUsage('--undo takes the row selector only, not a state');
   }
-} else if (!flags.keepStatus && explicitSelector) {
+} else if (explicitSelector) {
   if (positional.length !== 1) {
     failUsage(positional.length === 0
-      ? `Expected the state after ${flags.row !== null ? '--row' : flags.report !== null ? '--report' : '--report-link'}`
-      : `With ${flags.row !== null ? '--row' : flags.report !== null ? '--report' : '--report-link'} the only positional argument is the state, got ${positional.length}`);
+      ? `Expected the state after ${flags.row !== null ? '--row' : '--report'}`
+      : `With ${flags.row !== null ? '--row' : '--report'} the only positional argument is the state, got ${positional.length}`);
   }
-} else if (!flags.keepStatus && positional.length !== 2) {
+} else if (positional.length !== 2) {
   failUsage(positional.length === 0 ? null : `Expected 2 arguments (selector, state), got ${positional.length}`);
 }
 
@@ -403,9 +379,8 @@ try {
 } catch (err) {
   failWith(EXIT_USAGE, 'states-error', `Cannot load canonical states from ${STATES_FILE}: ${err.message}`);
 }
-const takesState = !flags.undo && !flags.keepStatus;
-const requestedStatus = takesState ? resolveCanonicalState(stateInput, states) : null;
-if (takesState && !requestedStatus) {
+const requestedStatus = flags.undo ? null : resolveCanonicalState(stateInput, states);
+if (!flags.undo && !requestedStatus) {
   const valid = states.map(s => s.label).join(' · ');
   failWith(EXIT_USAGE, 'invalid-state', `"${stateInput}" is not a canonical state. Valid states: ${valid}`);
 }
@@ -428,15 +403,14 @@ if (selector !== null) {
   if (idList) {
     const nums = idList.filter((part) => /^\d+$/.test(part));
     const shown = nums.slice(0, 8);
-    const action = flags.undo ? '--undo' : flags.keepStatus ? '--keep-status --note "<your note>"' : requestedStatus;
+    const action = flags.undo ? '--undo' : requestedStatus;
     // These numbers are tracker rows. A bare `14 Applied` is rejected when that
     // row's report id differs, so the command that means "tracker row" is --row.
     const lines = shown.map((id) => `node engine/set-status.mjs --row ${id} ${action}`);
     const extra = nums.length - shown.length;
     const more = extra > 0 ? `\n... and ${extra} more` : '';
     const empty = idList.some((part) => part === '') ? ' The list has an empty slot.' : '';
-    const noteHint = flags.keepStatus ? ' (replace <your note> with the note for that row)' : '';
-    failUsage(`set-status updates one row.${empty} Run one command per tracker number${noteHint}:\n${lines.join('\n')}${more}`);
+    failUsage(`set-status updates one row.${empty} Run one command per tracker number:\n${lines.join('\n')}${more}`);
   }
 }
 
@@ -501,25 +475,6 @@ function resolveCandidates(matches, { notFound, ambiguous }) {
  * @returns {object} The single matched row. Exits the process on 0 or 2+ matches.
  */
 function resolveRow(rows) {
-  // --report-link is the dashboard's strict identity selector: only the
-  // dedicated Report cell may identify the row, and every candidate must have
-  // exactly one well-formed link. References in Notes or malformed cells are
-  // rejected instead of being skipped in favour of another row.
-  if (flags.reportLink !== null) {
-    const matches = [];
-    for (const row of rows) {
-      if (!parseMarkdownLinks(String(row.report ?? '')).some(link => link.label === flags.reportLink)) continue;
-      if (!soleMarkdownLink(row.report)) {
-        failWith(EXIT_AMBIGUOUS, 'malformed-report', `Malformed Report cell for report #${flags.reportLink}: expected exactly one report link`);
-      }
-      matches.push(row);
-    }
-    return resolveCandidates(matches, {
-      notFound: `No tracker row has Report link #${flags.reportLink}`,
-      ambiguous: () => `Report #${flags.reportLink} occurs in multiple tracker rows`,
-    });
-  }
-
   // --report N: resolve through the Report cell, which is the number space a
   // caller reading a report filename actually has in hand.
   if (flags.report !== null) {
@@ -585,13 +540,6 @@ try {
 } catch (err) {
   failWith(EXIT_NOT_FOUND, 'read-failure', `Cannot read tracker at ${APPS_FILE}: ${err.message}`);
 }
-// Guard the whole file, not just the selected row: a caller can also check
-// receipt notes on other rows before confirming a proposal. A write anywhere
-// between that check and acquiring this lock invalidates the reviewed snapshot.
-if (flags.expectTracker !== null
-    && createHash('sha256').update(content, 'utf8').digest('hex') !== flags.expectTracker) {
-  failWith(EXIT_AMBIGUOUS, 'tracker-changed', 'Tracker changed since review; review the current tracker before retrying');
-}
 const lines = content.split('\n');
 const parseOptions = { allowTabs: true, allowIndentation: true };
 const colmap = resolveColumns(lines, parseOptions);
@@ -600,12 +548,6 @@ const rows = [];
 for (let i = 0; i < lines.length; i++) {
   const row = parseTrackerRow(lines[i], colmap, parseOptions);
   if (row) rows.push({ ...row, lineIdx: i });
-  else if (flags.reportLink !== null && colmap.report != null) {
-    const report = splitTrackerCells(lines[i])[colmap.report] ?? '';
-    if (parseMarkdownLinks(String(report)).some(link => link.label === flags.reportLink)) {
-      failWith(EXIT_AMBIGUOUS, 'malformed-row', `Tracker row linking report #${flags.reportLink} has missing cells`);
-    }
-  }
 }
 if (rows.length === 0) {
   failWith(EXIT_NOT_FOUND, 'empty-tracker', `Tracker at ${APPS_FILE} has no data rows`);
@@ -819,18 +761,12 @@ if (flags.undo) {
       `#${target.num}'s last logged change (to ${undone.to}) has no recorded prior status. Set the status you want instead.`);
   }
 }
-const newStatus = flags.keepStatus ? oldStatus : undone ? undone.from : requestedStatus;
-if (flags.keepStatus && !resolveCanonicalState(stripStatusDecoration(oldStatus), states)) {
-  failWith(EXIT_USAGE, 'invalid-current-state', `Tracker #${target.num} has an unrecognized current status: "${oldStatus}"`);
-}
-if (flags.reportLink !== null && !resolveCanonicalState(stripStatusDecoration(oldStatus), states)) {
-  failWith(EXIT_USAGE, 'invalid-current-state', `Tracker #${target.num} has an unrecognized current status: "${oldStatus}"`);
-}
+const newStatus = undone ? undone.from : requestedStatus;
 // A caller that asked a human first holds a snapshot of the row
 // it showed. The row can be replaced or edited while the prompt is open, and
 // the yes belongs to the application on screen, not to a reusable row number.
-// Unlike --expect-tracker, these look at the selected row only, so a write to
-// an unrelated row in the meantime does not void the answer.
+// These look at the selected row only, so a write to an unrelated row in the
+// meantime does not void the answer.
 // Identity first: an edited row is refused even when it already carries the
 // new status, because the consent was never about that row.
 if (flags.expectRow !== null && trackerRowIdentity(target) !== flags.expectRow) {
@@ -840,7 +776,7 @@ if (flags.expectRow !== null && trackerRowIdentity(target) !== flags.expectRow) 
 // checked too. The status on screen may still be the one the first run undid.
 const reviewedStatuses = [statusKey(oldStatus), ...(undone && statusKey(oldStatus) === undone.from ? [undone.to] : [])];
 if (flags.expectStatus !== null
-    && (flags.keepStatus || undone || statusKey(oldStatus) !== newStatus)
+    && (undone || statusKey(oldStatus) !== newStatus)
     && !reviewedStatuses.includes(statusKey(flags.expectStatus))) {
   failWith(EXIT_AMBIGUOUS, 'status-changed',
     `Tracker #${target.num} is now ${oldStatus}, not ${flags.expectStatus}; review it again before retrying`,
@@ -875,7 +811,7 @@ let statusChanged = false;
 let noteChanged = false;
 let cellAppliedDate = '';
 // Status text this run moved into Notes, and the Notes the pin may read.
-// The pin skips that moved entry. --replace-note is already applied.
+// The pin skips that moved entry.
 let movedStatus = '';
 let authoredNotes = '';
 let statusLogged = false;
@@ -885,7 +821,6 @@ let followupRetracted = null;
 let retriedApplied = false;
 let statusLogMissing = false;
 let loggedAppliedDate = null;
-const replacedNote = flags.replaceNote !== null ? cell(flags.replaceNote) : null;
 try {
   // Rebuild only the matched line: change the Status cell, append the note, keep
   // every other cell exactly as parsed.
@@ -907,7 +842,7 @@ try {
   };
 
   // A cell already back at the prior status keeps what else it holds, like a date.
-  statusChanged = !flags.keepStatus && !undoneAlready && parts[colmap.status].trim() !== newStatus;
+  statusChanged = !undoneAlready && parts[colmap.status].trim() !== newStatus;
   if (statusChanged) replaceCellValue(colmap.status, newStatus);
 
   // Text after a date in the old cell is no part of any state, and replacing the
@@ -927,34 +862,15 @@ try {
       failWith(EXIT_USAGE, 'no-notes-column', 'Tracker has no Notes column — cannot apply --note');
     }
     const existing = (parts[colmap.notes] ?? '').trim();
-    if (replacedNote !== null) {
-      // Use the same whole-note boundaries as append idempotency. Prefer the
-      // longer complete span so NEW containing OLD (including "; ") is not
-      // expanded again on retry, and OLD containing NEW is still replaced.
-      const alternatives = [note, replacedNote].sort((a, b) => b.length - a.length)
-        .map(text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-      const wholeNotes = new RegExp(`(^|; )(${alternatives.join('|')})(?=; |$)`, 'g');
-      let found = false;
-      const updated = existing.replace(wholeNotes, (_match, prefix, entry) => {
-        found = true;
-        return prefix + (entry === replacedNote ? note : entry);
-      });
-      if (!found) {
-        failWith(EXIT_USAGE, 'replace-note-not-found', 'Neither --replace-note nor --note matches a whole note in the Notes cell');
-      }
-      replaceCellValue(colmap.notes, updated);
-      noteChanged = updated !== existing;
-    } else {
-      // Delimiter-aware idempotency: the note counts as already present only when
-      // it appears as a whole "; "-delimited entry (or as the entire field) — a
-      // bare substring of a longer entry ("sent" inside "sent CV") must not
-      // suppress a genuinely new note. Matching the full note text at entry
-      // boundaries (instead of splitting the field into segments) keeps retries
-      // idempotent even when the note itself contains "; ".
-      if (!hasNoteEntry(existing, note)) {
-        replaceCellValue(colmap.notes, existing && existing !== '—' && existing !== '-' ? `${existing}; ${note}` : note);
-        noteChanged = true;
-      }
+    // Delimiter-aware idempotency: the note counts as already present only when
+    // it appears as a whole "; "-delimited entry (or as the entire field) — a
+    // bare substring of a longer entry ("sent" inside "sent CV") must not
+    // suppress a genuinely new note. Matching the full note text at entry
+    // boundaries (instead of splitting the field into segments) keeps retries
+    // idempotent even when the note itself contains "; ".
+    if (!hasNoteEntry(existing, note)) {
+      replaceCellValue(colmap.notes, existing && existing !== '—' && existing !== '-' ? `${existing}; ${note}` : note);
+      noteChanged = true;
     }
   }
 
@@ -1150,7 +1066,7 @@ try {
   // also what a retry looks like after a run was killed between the tracker
   // write and the ledger append, so say when the ledger has no such move. A
   // row that gets a new note here is an ordinary edit, not a retry.
-  retriedApplied = !undone && !flags.keepStatus && !flags.dryRun
+  retriedApplied = !undone && !flags.dryRun
     && newStatus === 'Applied' && !statusChanged && !noteChanged;
   if (retriedApplied && !numberShared) {
     try {
@@ -1236,7 +1152,6 @@ const result = {
   oldStatus,
   newStatus,
   ...(note != null ? { note } : {}),
-  ...(replacedNote !== null ? { replacedNote } : {}),
   ...(flags.dryRun ? { dryRun: true } : {}),
   // Fire the hook on an actual transition INTO Applied or an explicit
   // lifecycle repair retry. The seeder itself is idempotent, so a repair retry
