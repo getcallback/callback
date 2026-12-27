@@ -22,6 +22,7 @@ import { normalizeCompany } from '../engine/tracker-utils.mjs';
 import { companyKey, detectReposts, parseScanHistory } from '../engine/detect-reposts.mjs';
 import { isRefusal } from '../engine/lib/refusal.mjs';
 import { flagValue, hasFlag, validateFlags } from '../engine/lib/cli-flags.mjs';
+import { checkLivenessViaApi, JD_TEXT_API_ATS, resolveAtsApi } from '../engine/liveness-api.mjs';
 import { classifyLiveness, isClosureEvidence } from '../engine/liveness-core.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
@@ -249,6 +250,13 @@ export async function openPost(url, start = run, closed = closedToRobots) {
   if (await closed(url)) return { refused: true };
   let given = await oraclePost(url);
   if (given && !(given.text?.length < SHORT_POST)) return given;
+  const list = resolveAtsApi(url);
+  // These sites keep the page of a closed job up, text and button too: only their own list of jobs tells.
+  if (list && !JD_TEXT_API_ATS.has(list.ats) && !(await closed(list.apiUrl))) {
+    const open = await checkLivenessViaApi(url);
+    if (open?.result === 'expired') return { closed: 'The site it is on no longer lists it' };
+    if (open?.code === 'access_blocked') return { refused: true };
+  }
   const api = await start('engine/fetch-jd.mjs', [url]);
   if (api.code === 0 && api.stdout.trim()) {
     given = { text: api.stdout };

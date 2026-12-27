@@ -40,7 +40,7 @@ import { asciiLower, fromLdJson, fromEmbeddedDescription, embeddedDescriptionStr
 import { decodeEntities } from '../providers/_html-entities.mjs';
 import { isRefusal } from './refusal.mjs';
 import { isLinkedInHost } from './linkedin-url.mjs';
-import { classifyLiveness } from '../liveness-core.mjs';
+import { classifyLiveness, isClosureEvidence } from '../liveness-core.mjs';
 // Imported for its side effect: it installs the connect-time dns.lookup guard
 // that providerFetchContext switches on. _http.mjs gets it the same way.
 import { dnsLookupPatched } from '../providers/_dns-cache.mjs';
@@ -290,11 +290,6 @@ export function capJdText(text, cap) {
   if (para > cap * 0.6) cut = cut.slice(0, para);
   return `${cut.trimEnd()}\n\n${TRUNCATION_NOTICE(cap)}`;
 }
-
-// Closure codes classifyLiveness can reach from page text alone. The softer
-// codes (listing page, missing apply control) lean on a rendered DOM's apply
-// buttons, which a plain download does not have, so they are not trusted here.
-const VISIBLE_CLOSURE_CODES = new Set(['expired_url', 'expired_body', 'deadline_passed']);
 
 const SKIP_ELEMENTS = new Set(['script', 'style', 'noscript', 'template']);
 const VISIBLE_SCAN_CAP = 1_000_000;
@@ -750,7 +745,7 @@ export function visibleClosureEvidence(html, url, finalUrl = url, now = new Date
   // The expiry view itself is dropped; any other closure banner on the page still counts.
   const markup = withoutExpiryViews(withoutScripts(html));
   const verdict = classifyLiveness({ status: 200, requestedUrl: url, finalUrl, bodyText: visibleText(markup), now });
-  return verdict.result === 'expired' && VISIBLE_CLOSURE_CODES.has(verdict.code)
+  return isClosureEvidence(verdict)
     ? `page text: ${verdict.reason}`.slice(0, 200)
     : null;
 }

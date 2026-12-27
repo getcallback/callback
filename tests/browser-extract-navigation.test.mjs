@@ -249,16 +249,16 @@ try {
   }
 
   {
-    // A weak expiry signal ("Job expired", liveness-core's expired_body_soft)
-    // is reachable when the landed URL keeps a utm_* digit run the classifier
-    // reads as the id. Too weak for a terminal verdict: emitted, as on main.
-    const soft = `Job expired.\n\n${'Stay connected by joining our talent network to hear about roles that match your interests. '.repeat(4)}`;
-    const r = extract({
+    // The landed URL keeps a utm_* digit run that the classifier reads as the id, so only the words of the page can close it.
+    const landed = (text) => extract({
       url: 'https://jobs.example.com/job/12345?utm_campaign=20261128', navigations: 1,
-      landedUrl: 'https://jobs.example.com/closed?utm_campaign=20261128', raw: dom('Careers', soft),
+      landedUrl: 'https://jobs.example.com/closed?utm_campaign=20261128', raw: dom('Careers', `${text}\n\n${'Stay connected by joining our talent network to hear about roles that match your interests. '.repeat(4)}`),
     });
-    check('a weak expiry signal on a page the posting left for is not made terminal',
-      r.emitted?.url === 'https://jobs.example.com/closed?utm_campaign=20261128', r);
+    const over = landed('Job expired.');
+    check('a page the posting left for that says the job expired is unavailable', over.status === 1 && over.error?.code === 'unavailable', over);
+    const list = landed('24 jobs found');
+    check('a page the posting left for that only looks like a list of jobs is not made terminal',
+      list.emitted?.url === 'https://jobs.example.com/closed?utm_campaign=20261128', list);
   }
 
   // ── a navigation that stays on the posting ──

@@ -50,7 +50,7 @@ import { resolveHimalayasPosting, retrieveHimalayasPosting } from './himalayas-p
 import { fetchJdFromPage } from './lib/jd-page-fetch.mjs';
 import { fetchJson } from './providers/_http.mjs';
 import { isRefusal } from './lib/refusal.mjs';
-import { classifyLiveness, cloudflareInterstitial, JOB_ID_PATTERN } from './liveness-core.mjs';
+import { classifyLiveness, cloudflareInterstitial, isClosureEvidence, JOB_ID_PATTERN } from './liveness-core.mjs';
 import { decodeEntities } from './providers/_html-entities.mjs';
 import { HTML_TAG_RE } from './providers/_html-to-text.mjs';
 import { visibleMarkup } from './posting-guard.mjs';
@@ -1217,7 +1217,7 @@ export async function fetchJdViaKnownApi(url, textCap = JD_TEXT_CAP, timeoutMs =
  * with no flag set. Every reader of a JD normalizer's result passes it through
  * here (fetchJdViaKnownApi, and jd-years.mjs's direct JSON path), so that text
  * reads as a closure exactly as a flag does: `closed: true` with no text,
- * never a JD to score. Only isClosedPostingVerdict() counts: a live description
+ * never a JD to score. Only isClosureEvidence() counts: a live description
  * can match a page-layout heuristic ("the search UI displays 3 jobs found").
  * Pure — exported for jd-years.mjs and tests.
  * @template {{text?: string, title?: string, closed?: true}} R
@@ -1229,7 +1229,7 @@ export async function fetchJdViaKnownApi(url, textCap = JD_TEXT_CAP, timeoutMs =
 export function withApiTextClosure(result, url, ats) {
   if (!result || result.closed || !result.text) return result;
   const verdict = classifyLiveness({ status: 200, requestedUrl: url, finalUrl: url, bodyText: result.text });
-  if (!isClosedPostingVerdict(verdict)) return result;
+  if (!isClosureEvidence(verdict)) return result;
   return { ...result, ...closedPosting(url, result.title ?? '', `closure text in the ${ats} API description: ${verdict.code}`, result.text) };
 }
 
@@ -1291,7 +1291,7 @@ export function jdFailure(result, maxChars, status = 0) {
     finalUrl: result.url,
     bodyText: `${result.text}\n${result.bodyText || ''}`,
   });
-  if (verdict.result === 'expired' && (verdict.code === 'http_gone' || verdict.code === 'expired_body' || verdict.code === 'expired_body_soft')) {
+  if (isClosureEvidence(verdict)) {
     return { error: `posting is no longer available (${verdict.reason})`, code: 'unavailable', url: result.url };
   }
   return {
@@ -1314,17 +1314,6 @@ function emitJd(result, maxChars, status = 0) {
   const { bodyText: _bodyText, closed: _closed, evidence: _evidence, ...emitted } = result;
   process.stdout.write(JSON.stringify(emitted));
 }
-
-// liveness-core verdicts that say the posting itself is gone: a landed 404 or
-// 410, a closure URL, a closure statement. Its weaker
-// verdicts (expired_body_soft, deadline_passed, listing_page) are left out:
-// a page that left the posting usually meets its redirected-off-posting check
-// first, and where it does not, they are too weak to make a terminal verdict.
-const CLOSED_POSTING_CODES = new Set(['http_gone', 'expired_url', 'expired_body']);
-
-// Shared by the API-text and landed-page checks, so neither ends a posting on
-// a bare `expired` with a weaker code.
-const isClosedPostingVerdict = (verdict) => verdict.result === 'expired' && CLOSED_POSTING_CODES.has(verdict.code);
 
 /**
  * Two URLs name the same document when they differ at most in the fragment.
@@ -1402,7 +1391,7 @@ function landedPageFailure(postingUrl, result, status = 0, documentUrl = result.
     finalUrl: documentUrl,
     bodyText: `${result.text}\n${result.bodyText || ''}`,
   });
-  if (isClosedPostingVerdict(verdict)) {
+  if (isClosureEvidence(verdict)) {
     return { error: `posting is no longer available (${verdict.reason})`, code: 'unavailable', url: result.url };
   }
   return null;
