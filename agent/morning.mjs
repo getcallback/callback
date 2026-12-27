@@ -202,6 +202,7 @@ const showAlert = async (text) => (WIN ? showToast(text) : MAC ? run('osascript'
 export const wentQuiet = (warnings, followed) => warnings.filter((line) => / shows none now\b/.test(line) && (followed ?? []).some(({ name }) => line.startsWith(`${name} had `)));
 
 const FINDING = 'Finding and reading jobs';
+const LEARNING = 'Learning'; // it comes last and the next morning does it too, so a search never waits for it
 /** Everything in the morning that needs the outside world. One part failing must not stop the others. `asked`: how to find jobs when this runs in the queue itself, which must not wait for the queue. */
 async function lookOutside(root, part, { asked, step } = {}) {
   const script = (file, ...args) => run(process.execPath, [path.join(CODE_ROOT, file), ...args], { cwd: CODE_ROOT, maxBuffer: 32e6, timeout: 60 * 60_000 });
@@ -254,11 +255,11 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
     try {
       return await work();
     } catch (err) {
-      if (asked && (name === FINDING || claudeIsAway(err))) throw err; // the queue says why, and goes on when Claude is back
+      if (asked && (name === FINDING || (claudeIsAway(err) && !name.startsWith(LEARNING)))) throw err; // the queue says why, and goes on when Claude is back
       console.error(new Date().toISOString(), name, err);
       // The search goes on in the queue: it waits there for Claude already, and without a connection it has not begun.
       const waits = name === FINDING && claudeIsAway(err);
-      if (waits && !listWork(root).some((item) => item.status === 'waiting')) addWork({ kind: 'morning', subject: 'all', input: { auto: true } }, root);
+      if (waits && !listWork(root).some((item) => item.status === 'waiting' && /^(find|morning)$/.test(item.kind))) addWork({ kind: 'morning', subject: 'all', input: { auto: true } }, root);
       problems.push(`${name}: ${waits ? `${whyAway(err)} I go on by myself when it is back.` : reasonFor(err)}`);
       return null;
     }
@@ -303,8 +304,8 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   await part('Writing the messages that are due', async () => draftMessages(await applicationsNow(root), root));
   if (!rests) await part('Finding who to write to', async () => findMissingPeople(await applicationsNow(root), root));
   if (!rests && !problems.some((line) => line.startsWith(FINDING))) {
-    await part('Learning how you write', () => lookForHabits(root, ask && { ask }));
-    await part('Learning what you pass on', () => lookForLimits(root, ask && { ask }));
+    await part(`${LEARNING} how you write`, () => lookForHabits(root, ask && { ask }));
+    await part(`${LEARNING} what you pass on`, () => lookForLimits(root, ask && { ask }));
   }
   if (listWork(root).some((item) => item.status === 'queued' || item.status === 'waiting')) start(root);
   const at = new Date().toISOString();

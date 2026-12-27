@@ -145,6 +145,10 @@ test('when I am stuck I say what still works and when I go on', () => {
   const now = Date.parse('2026-01-09T10:00Z');
   assert.equal(stuck({ work: [{ status: 'done' }], last: null, now }), null);
   assert.match(stuck({ work: [{ status: 'waiting', error: 'Your Claude account is used up until 3pm.' }], last: null, now }).title, /until 3pm/);
+  const [opus, sonnet] = ['for Opus until Dec 31', 'for Sonnet until 5pm'].map((what) => ({ status: 'waiting', error: `Your Claude account is used up ${what}.` }));
+  const { title, why } = stuck({ work: [opus, sonnet, opus], last: null, now });
+  assert.equal(title, opus.error);
+  assert.match(why, /^Two things wait for it, and .* is back\. Your Claude account is used up for Sonnet until 5pm\. One thing waits for that\. Everything/);
   const last = { at: '2026-01-09T01:30Z', problems: ['Finding logos: x', 'Finding and reading jobs: No network.'] };
   assert.match(stuck({ work: [], last, looks: '07:00', now }).why, /^No network\. I try again at 07:00 tomorrow\./);
   assert.match(stuck({ work: [], last: { ...last, problems: [`Finding and reading jobs: ${SIGNED_OUT}`] }, looks: '07:00', now }).why, /^Claude was signed out then\. I try again at 07:00/);

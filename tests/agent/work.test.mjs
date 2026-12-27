@@ -39,6 +39,69 @@ test('a used-up account keeps the work waiting, and the next run finishes it', a
   assert.ok(listWork(root).every((i) => i.status === 'done'));
 });
 
+test('when one model is used up, the work of the others goes on, and each says what it waits for', async (t) => {
+  const root = scratch(t);
+  const says = { cv: "You've hit your Opus limit · resets 3:45pm", read: "You've hit your Sonnet limit · resets 5pm", pay: "You've hit your session limit · resets 6pm" };
+  /** What of these got done, and how many began. Oldest first and five at once, so a limit is known before the last ones. */
+  const run = async (kinds, used) => {
+    for (const item of listWork(root)) removeWork(item.id, root);
+    kinds.forEach((kind, i) => { const { id } = addWork({ kind, subject: `${i}` }, root); const file = path.join(root, 'data', 'work', `${id}.json`); writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), addedAt: new Date(i).toISOString() })); });
+    let begun = 0;
+    await runQueue(async ({ kind }) => { begun += 1; if (used.includes(kind)) throw new ClaudeLimitError(says[kind]); }, root, { idleMs: 1 });
+    return [begun, listWork(root).reverse().map(({ status, error }) => (status === 'waiting' ? error : status))];
+  };
+  const [opus, sonnet, all] = ['for Opus until 3:45pm', 'for Sonnet until 5pm', 'until 6pm'].map((what) => `Your Claude account is used up ${what}.`);
+  const five = (kind, why) => [Array(5).fill(kind), Array(5).fill(why)];
+  const [cvs, waits] = five('cv', opus);
+  assert.deepEqual(await run([...cvs, 'cv', 'find', 'people', 'first', 'backup'], ['cv']), [8, [...waits, opus, 'done', 'done', opus, 'done']]);
+  const [reads, idle] = five('read', sonnet);
+  assert.deepEqual(await run([...reads, 'letter', 'find'], ['read']), [6, [...idle, 'done', sonnet]]);
+  const [pays, none] = five('pay', all);
+  assert.deepEqual(await run([...pays, 'letter', 'find', 'backup'], ['pay']), [6, [...none, all, all, 'done']]);
+});
+
+test('while a search runs, what waits for Opus says so, is tried when they ask, and goes on once its time has passed or with another account', async (t) => {
+  const root = scratch(t);
+  t.mock.timers.enable({ apis: ['Date'] });
+  const clock = (hour, minute = 0) => t.mock.timers.setTime(new Date(2026, 11, 28, hour, minute).getTime());
+  const until = async (is) => { for (let i = 0; i < 2_000; i += 1) { if (is()) return; await new Promise((done) => { setTimeout(done, 5); }); } assert.fail(JSON.stringify(listWork(root))); };
+  const all = (status, ...ids) => () => ids.every((id) => listWork(root).find((item) => item.id === id)?.status === status);
+  const asked = [];
+  let [says, endSearch] = ["You've hit your Opus limit · resets 3:45pm", null];
+  t.after(() => endSearch?.()); // or a failure would leave the queue going for ever
+  clock(15);
+  const run = runQueue(async ({ id, kind }) => {
+    if (kind === 'find') return new Promise((done) => { endSearch = done; });
+    asked.push(id);
+    if (says) throw new ClaudeLimitError(says);
+  }, root, { idleMs: 1 });
+  addWork({ kind: 'find', subject: 'all' }, root);
+  await until(() => endSearch);
+  addWork({ kind: 'cv', subject: 'all' }, root); // its turn comes after the search
+  addWork({ kind: 'cv', subject: 'a' }, root);
+  await until(all('waiting', 'cv--a', 'cv--all'));
+  clock(15, 10);
+  addWork({ kind: 'letter', subject: 'b' }, root);
+  await until(all('waiting', 'letter--b'));
+  clock(15, 20);
+  addWork({ kind: 'cv', subject: 'a' }, root);
+  await until(() => asked.length === 3 && all('waiting', 'cv--a')());
+  assert.deepEqual(asked, ['cv--a', 'letter--b', 'cv--a'], 'each new request is tried once');
+  says = null;
+  clock(15, 50);
+  await until(all('done', 'cv--a', 'letter--b'));
+  says = "You've hit your weekly limit · resets Dec 31 at 3:30am";
+  addWork({ kind: 'cv', subject: 'c' }, root);
+  await until(all('waiting', 'cv--c'));
+  says = null;
+  writeFileSync(path.join(root, 'data', 'claude-accounts.json'), JSON.stringify({ active: '/other', accounts: [{ dir: '/other', email: 'mira@example.com' }] }));
+  await until(all('done', 'cv--c'));
+  assert.ok(all('running', 'find--all')() && all('queued', 'cv--all')());
+  endSearch();
+  await run;
+  assert.ok(all('done', 'find--all', 'cv--all')());
+});
+
 test('no connection, a busy Claude, no Claude Code and an old one are waited for like a used-up account, and what was read is not read again', async (t) => {
   const root = scratch(t);
   for (const said of [NO_LINE, BUSY, MISSING, OLD, OUT]) {

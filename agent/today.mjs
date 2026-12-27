@@ -222,10 +222,10 @@ export function whileAway({ since, day = localToday(), applications, jobs, resti
 
 /** What is holding me up, what still works, and when I go on. Null when nothing is. */
 export function stuck({ work, last, looks, now = Date.now() }) {
-  const waiting = work.filter((item) => item.status === 'waiting');
-  if (waiting.length) return {
-    title: waiting[0].error,
-    why: `${count(waiting.length, 'thing waits', 'things wait')} for it, and I continue by myself when it is back. Everything I have written so far is here to read and send.`,
+  const [first, ...others] = [...Map.groupBy(work.filter((item) => item.status === 'waiting'), (item) => item.error)].map(([why, items]) => ({ why, wait: count(items.length, 'thing waits', 'things wait') }));
+  if (first) return {
+    title: first.why,
+    why: `${first.wait} for it, and I continue by myself when it is back. ${others.map(({ why, wait }) => `${why} ${wait} for that. `).join('')}Everything I have written so far is here to read and send.`,
   };
   const since = last && work.some((item) => /^(morning|find)$/.test(item.kind) && item.status === 'done' && item.endedAt > last.at); // I went on by myself
   const problem = last && !since && now - Date.parse(last.at) < 86_400_000 && last.problems.find((line) => line.startsWith('Finding and reading jobs: '));

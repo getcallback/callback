@@ -61,7 +61,7 @@ test('work goes on soon after they sign in, a refused sign-in is tried again aft
   const waited = async (inFrom, item = { error: OUT }, takenOver = Infinity) => {
     let [looks, at] = [0, start];
     const there = async () => { looks += 1; return looks >= inFrom; };
-    const goesOn = await claudeBack({ endedAt: new Date(start).toISOString(), ...item }, { isIn: there, reach: there, old: async () => !await there(), refused: () => inFrom === 1, wait: async (ms) => { at += ms; }, now: () => at, mine: () => at - start < takenOver });
+    const goesOn = await claudeBack([item].flat().map((one) => ({ endedAt: new Date(start).toISOString(), ...one })), { isIn: there, reach: there, old: async () => !await there(), refused: () => inFrom === 1, wait: async (ms) => { at += ms; }, now: () => at, mine: () => at - start < takenOver });
     return [(at - start) / 1000, goesOn];
   };
   assert.deepEqual([await waited(3), await waited(1), await waited(3, { error: MISSING })], [[60, true], [300, true], [60, true]]);
@@ -70,6 +70,8 @@ test('work goes on soon after they sign in, a refused sign-in is tried again aft
   assert.deepEqual([await waited(1, { error: BUSY }), await waited(1, { error: BUSY, held: 3 }), await waited(1, { error: BUSY, held: 9 })], [[300, true], [1200, true], [3600, true]]);
   const used = { error: 'Your Claude account is used up until 5:36pm.' };
   assert.deepEqual([await waited(9, { ...used, resets: '5:36pm' }), await waited(9, used)], [[140, true], [3600, true]]);
+  const opus = { error: 'Your Claude account is used up for Opus until Dec 28 at 3:30am.', resets: 'Dec 28 at 3:30am' };
+  assert.deepEqual(await waited(9, [opus, { ...used, resets: '5:36pm' }, opus]), [140, true], 'what waits for Opus for days does not hold up the rest');
   assert.deepEqual([await waited(9, used, 60_000), await waited(9, undefined, 60_000)], [[60, false], [60, false]], 'it leaves the waiting to the newer worker');
 });
 

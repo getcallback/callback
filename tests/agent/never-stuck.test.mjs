@@ -15,7 +15,7 @@ const root = mkdtempSync(path.join(os.tmpdir(), 'callback-stuck-'));
 process.env.CALLBACK_ROOT = root;
 const { makeDemo } = await import('../../agent/demo.mjs');
 await makeDemo(root, { pdfs: false });
-const { addWork, listWork, runQueue, watchWork } = await import('../../agent/work.mjs');
+const { addWork, listWork, runQueue, watchWork, WITHOUT } = await import('../../agent/work.mjs');
 const { can, doWork } = await import('../../agent/tasks.mjs');
 const { loadJobs } = await import('../../agent/jobs.mjs');
 const { allKits, loadKit, saveKit } = await import('../../agent/kits.mjs');
@@ -97,6 +97,17 @@ test('Claude signed out, busy or out of reach is waited for, and answers that ca
   assert.deepEqual(loadKit(quill.n, root), before, 'the letter they have stays');
 });
 
+test('what goes on when one model is used up does not begin with that model', async (t) => {
+  quick(t);
+  for (const kind of Object.keys(ASKS)) {
+    const claude = standIn(t); // a new one each time: the second of two calls at once can still come after its work has failed
+    addWork({ kind, subject: ASKS[kind][0], input: kind === 'people' ? null : ASKS[kind][1] ?? null }, root); // people: a look for them, and not only a message to one
+    await runQueue(doWork, root, { idleMs: 1 });
+    const [first] = claude.told();
+    for (const [model, goesOn] of Object.entries(WITHOUT)) if (goesOn.test(kind)) assert.ok(!first.model.includes(model.toLowerCase()), `${kind} begins with ${first.model}`);
+  }
+});
+
 test('what was finished before Claude stopped is not asked for again', async (t) => {
   quick(t);
   const claude = standIn(t);
@@ -107,6 +118,13 @@ test('what was finished before Claude stopped is not asked for again', async (t)
   claude.now('refuses');
   await run('prepare');
   assert.deepEqual(claude.told().map(({ web }) => web), [false], 'only the job');
+  claude.now(['answers', 'limit'], [{ people: [] }]);
+  addWork({ kind: 'people', subject: '2' }, root); // nobody new is found, so the message is for the one I know there
+  for (const [does, calls] of [[null, [true, false]], ['refuses', [false]]]) {
+    if (does) claude.now(does);
+    await runQueue(doWork, root, { idleMs: 1 });
+    assert.deepEqual(claude.told().map(({ web }) => web), calls, 'the search for people, then only the message');
+  }
 });
 
 test('a CV that would get them called is not written again by itself, its doubts stay beside it, and the button still improves it', async (t) => {

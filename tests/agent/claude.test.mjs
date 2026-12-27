@@ -103,7 +103,8 @@ test('a used-up account stops at once and says when it comes back', async () => 
   const seen = [];
   await assert.rejects(ask([{ is_error: true, result: '5-hour limit reached ∙ resets 2pm' }, good({})], {}, []), (err) => err instanceof ClaudeLimitError && err.resets === '2pm');
   await assert.rejects(ask([{ is_error: true, result: "You've hit your weekly limit · resets Dec 28 at 3:30am (Europe/Paris)" }, good({})], {}, seen),
-    (err) => err instanceof ClaudeLimitError && err.resets === 'Dec 28 at 3:30am');
+    (err) => err instanceof ClaudeLimitError && err.model === null && err.resets === 'Dec 28 at 3:30am');
+  await assert.rejects(ask([{ is_error: true, result: "You've hit your Opus limit · resets 3:45pm" }]), (err) => err instanceof ClaudeLimitError && err.model === 'Opus' && err.resets === '3:45pm');
   assert.equal(seen.length, 1);
 });
 

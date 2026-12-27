@@ -271,12 +271,12 @@ const WORK = {
     saveKit(n, ({ messages = [] }) => ({ messages: [{ ...message, logged: sent.length }, ...messages] }));
   },
   /** Find who to write to about this job, and write to the first of them. With a `name`, only the message to that person. */
-  async people(n, step, input) {
+  async people(n, step, input, { kept } = {}) {
     const kit = await tracked(n);
-    const found = input?.name ? [input] : (input?.auto && kit.people?.at && kit.people.found) || (step(`Looking for who to write to at ${kit.company}`), await lookForPeople(n, kit));
+    const found = input?.name ? [input] : (input?.auto && kit.people?.at && kit.people.found) || kept?.people || (step(`Looking for who to write to at ${kit.company}`), await lookForPeople(n, kit));
     const first = found[0] ?? savedAt(kit.company);
     if (!first || (!input?.name && found.some((person) => person.message))) return;
-    step(`Writing the message to ${first.name}`);
+    step(`Writing the message to ${first.name}`, { people: found });
     await writeTo(n, { ...kit, ...loadKit(n), applied: kit.applied }, first);
   },
   async ask(_, step, input) {

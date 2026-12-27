@@ -18,7 +18,7 @@ import { commandLine, startApart } from '../engine/lib/computer.mjs';
 import { acquireDirLock, releaseOrWarn } from '../engine/lib/dir-lock.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
-import { isOld, signedIn, wasRefused } from './account.mjs';
+import { isOld, readAccounts, signedIn, wasRefused } from './account.mjs';
 import { awayIn, BUSY, claudeIsAway, ClaudeLimitError, MISSING, OLD, OUT, whyAway } from './claude.mjs';
 import { isUnsaved, readJson, readText, writeWhole } from './kits.mjs';
 import { isOnline, NO_LINE } from './online.mjs';
@@ -75,6 +75,11 @@ export const countIn = (line, say, step) => (text) => {
 };
 
 const WITHOUT_CLAUDE = /^(outcome|contact|backup|restore)$/;
+/** What goes on when only this model is used up. A kind in neither needs both. The message that `people` ends with still waits for Opus, and what `morning` learns last is left for the next one. */
+export const WITHOUT = {
+  Opus: /^(look|morning|find|read|wider|add|people|research|pay)$/,
+  Sonnet: /^(cv|review|letter|message|ask|reply|test|check|offer|reason|weigh|settle|profiles|talk|lines|work)$/,
+};
 /** What goes on once they have signed: what others wait for, the new start, and their own files. The rest looks for jobs or gets one ready. */
 const AFTER_SIGNING = /^(message|ask|reply|offer|outcome|settle|contact|backup|restore)$/;
 const LIVE = /^(queued|running|waiting)$/;
@@ -267,7 +272,15 @@ export async function runQueue(doWork, root, { idleMs = 1_000 } = {}) {
       if (item.status === 'running' && cut >= CUT_OFF) save({ ...item, status: 'failed', step: null, error: `I was cut off in the middle of this ${cut} times, so I left it. What I finished is saved, so try again.`, endedAt: new Date().toISOString() }, root);
       else if (item.status === 'running' || item.status === 'waiting') save({ ...item, status: 'queued', step: null, ...(cut && { cut }) }, root);
     }
-    let limit = null;
+    let limits = []; // why Claude cannot be asked, for one model or at all: since when (`at`), and with which `account`
+    // What they ask for after that is tried once, or "Try now" would do nothing.
+    const stops = ({ model, at }, { kind, addedAt }) => !WITHOUT_CLAUDE.test(kind) && !WITHOUT[model]?.test(kind) && Date.parse(addedAt) <= at;
+    const limitOf = (item) => limits.find((why) => stops(why, item));
+    // Its time has passed, or they chose another account.
+    const isOver = ({ model, at, account, resets }) => account !== readAccounts(root).active || ((model || resets) && Date.now() - at >= waitFor(resets, new Date(at)));
+    const hold = (item, why) => save({ ...item, status: 'waiting', step: null, error: whyAway(why), resets: why.resets ?? null, endedAt: new Date(why.at).toISOString() }, root);
+    // What has not begun waits for the same reason, so no screen says that it is starting.
+    const holdAll = () => { for (const item of listWork(root)) if (item.status === 'queued' && limitOf(item)) hold(item, limitOf(item)); };
     let stuck = null; // I cannot write down where the work is, so none of it begins until I can
     const busy = new Set();
     // A pay look-up writes one field of its own, so nothing they asked for waits behind it.
@@ -275,15 +288,20 @@ export async function runQueue(doWork, root, { idleMs = 1_000 } = {}) {
     // Oldest first, but what the user asked for goes ahead of what the agent chose itself. Two pieces
     // of work on one job would write over each other, so the second waits.
     const next = () => {
-      const queued = listWork(root).filter((item) => item.status === 'queued' && !busy.has(lane(item)) && (!limit || WITHOUT_CLAUDE.test(item.kind)));
+      const over = limits.filter(isOver);
+      if (over.length) {
+        limits = limits.filter((why) => !over.includes(why));
+        for (const item of listWork(root)) if (item.status === 'waiting' && over.some((why) => stops(why, item))) save({ ...item, status: 'queued' }, root);
+        holdAll();
+      }
+      const queued = listWork(root).filter((item) => item.status === 'queued' && !busy.has(lane(item)) && !limitOf(item));
       return queued.filter((item) => !item.input?.auto).at(-1) ?? queued.at(-1);
     };
-    const hold = (item) => save({ ...item, status: 'waiting', step: null, error: whyAway(limit), resets: limit.resets ?? null, endedAt: new Date().toISOString() }, root);
     const one = async () => {
       while (!stuck) {
         const item = next();
         if (!item) {
-          if (!busy.size || limit) return;
+          if (!busy.size) return;
           await new Promise((resolve) => setTimeout(resolve, idleMs)); // more may be asked for while others work
           continue;
         }
@@ -291,6 +309,7 @@ export async function runQueue(doWork, root, { idleMs = 1_000 } = {}) {
         let current = { ...item, status: 'running', startedAt: new Date().toISOString(), error: null };
         save(current, root);
         const step = (text, kept) => { current = { ...current, step: text, ...(kept && { kept: { ...current.kept, ...kept } }) }; save(current, root); };
+        const account = readAccounts(root).active;
         try {
           const result = await doWork(item, step);
           save({ ...current, status: 'done', step: null, kept: undefined, cut: undefined, held: undefined, result: result ?? null, endedAt: new Date().toISOString() }, root);
@@ -298,8 +317,9 @@ export async function runQueue(doWork, root, { idleMs = 1_000 } = {}) {
           const held = err.busy || err.offline ? (item.held ?? 0) + 1 : undefined;
           if (isUnsaved(err) && (item.cut ?? 0) + 1 < CUT_OFF) throw err; // as if cut off: it goes on by itself when I can save again (`watchWork`)
           if (claudeIsAway(err) && !(held > TOO_OFTEN)) {
-            limit = err;
-            hold({ ...current, cut: undefined, held });
+            limits.push(Object.assign(err, { at: Date.now(), account }));
+            hold({ ...current, cut: undefined, held }, err);
+            holdAll();
           } else {
             console.error(new Date().toISOString(), item.id, err);
             save({ ...current, status: 'failed', step: null, error: reasonFor(err), ...(err.final && { final: true }), endedAt: new Date().toISOString() }, root);
@@ -311,8 +331,6 @@ export async function runQueue(doWork, root, { idleMs = 1_000 } = {}) {
     // The others end what they are on before I let go of the queue, or another worker would do the same again beside them.
     await Promise.all(Array.from({ length: AT_ONCE }, () => one().catch((err) => { stuck ??= err; })));
     if (stuck) throw stuck;
-    // What had not begun waits for the same reason, so no screen says that it is starting.
-    if (limit) listWork(root).filter((item) => item.status === 'queued').forEach(hold);
     return true;
   } finally {
     release();
@@ -402,9 +420,12 @@ export async function isBack({ error, resets = null, held = 1, endedAt }, { isIn
 }
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
-/** Until Claude can be asked again. `mine`: whether this worker is still the one that waits. False comes back when it is not, and then it has nothing left to do. */
-export async function claudeBack(item, { everyMs = 20_000, wait = sleep, mine = () => true, ...look } = {}) {
-  do await wait(everyMs); while (mine() && !(await isBack(item, look)));
+/** Until Claude can be asked again for one of these: what waits for Opus can wait days longer than the rest. `mine`: whether this worker is still the one that waits. False comes back when it is not, and then it has nothing left to do. */
+export async function claudeBack(items, { everyMs = 20_000, wait = sleep, mine = () => true, ...look } = {}) {
+  // One for each reason, and of those the one that had to stop most often.
+  const reasons = [...new Map(items.toSorted((a, b) => (a.held ?? 0) - (b.held ?? 0)).map((item) => [item.error, item])).values()];
+  const back = async () => (await Promise.all(reasons.map((item) => isBack(item, look)))).some(Boolean);
+  do await wait(everyMs); while (mine() && !(await back()));
   return mine();
 }
 
@@ -430,10 +451,9 @@ async function main([command, ...args]) {
     // Work that Claude was away for is begun again when it is back.
     while (await runQueue(doWork)) {
       const left = listWork();
-      const [waiting] = left.filter((item) => item.status === 'waiting').sort((a, b) => (b.held ?? 0) - (a.held ?? 0));
-      if (waiting) {
-        if (!await claudeBack(waiting, { mine: waitAlone() })) break;
-      } else if (!left.some((item) => item.status === 'queued')) break; // asked for in the moment this one was stopping
+      if (left.some((item) => item.status === 'queued')) continue; // asked for in the moment this one was stopping
+      const waiting = left.filter((item) => item.status === 'waiting');
+      if (!waiting.length || !await claudeBack(waiting, { mine: waitAlone() })) break;
     }
   } else if (command === 'list') {
     for (const item of listWork()) console.log(`${item.status.padEnd(8)} ${item.label}${item.step ? `: ${item.step}` : ''}${item.error ? `: ${item.error}` : ''}`);

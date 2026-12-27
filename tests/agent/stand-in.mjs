@@ -16,7 +16,7 @@ const after = (name) => args[args.indexOf(name) + 1];
 let nth = readdirSync(path.join(__dirname, 'calls')).length;
 const whole = path.join(__dirname, process.pid + '.call'); // written first and put in place after, so nobody reads half of it
 const keep = (call) => { writeFileSync(whole, call); for (;; nth += 1) try { return linkSync(whole, path.join(__dirname, 'calls', String(nth).padStart(3, '0') + '.json')); } catch (err) { if (err.code !== 'EEXIST') throw err; } }; // two can ask at once
-keep(JSON.stringify({ system: readFileSync(after('--system-prompt-file'), 'utf8'), prompt: input, web: after('--tools') !== '', schema: after('--json-schema') }));
+keep(JSON.stringify({ model: after('--model'), system: readFileSync(after('--system-prompt-file'), 'utf8'), prompt: input, web: after('--tools') !== '', schema: after('--json-schema') }));
 const does = plan[Math.min(nth, plan.length - 1)];
 /** The right shape, and nothing in it is true. */
 const made = (s) => s.anyOf ? made(s.anyOf.at(0)) : s.enum ? s.enum[0] : ({ object: () => Object.fromEntries(Object.entries(s.properties ?? {}).map(([key, one]) => [key, made(one)])), array: () => Array.from({ length: s.minItems || 1 }, () => made(s.items ?? {})), number: () => s.minimum ?? 1, integer: () => s.minimum ?? 1, boolean: () => true })[[s.type].flat()[0]]?.() ?? 'Raised 987654 things by 4321%';
@@ -36,7 +36,7 @@ else { say({ is_error: true, result: FAILS[does] }); process.exit(1); }
 `;
 
 /** `does`: what each call does, or a list of it, call by call, and then the last of it again and again.
- * @returns {{ now: (does: string | string[], answers?: object[]) => void, told: () => { system: string, prompt: string, web: boolean, schema: string }[] }} */
+ * @returns {{ now: (does: string | string[], answers?: object[]) => void, told: () => { model: string, system: string, prompt: string, web: boolean, schema: string }[] }} */
 export function standIn(t, does = 'refuses') {
   const dir = mkdtempSync(path.join(tmpdir(), 'stand-in-'));
   const before = { PATH: process.env.PATH, ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL };
