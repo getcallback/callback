@@ -6,7 +6,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { askClaude } from './claude.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { companyFile } from './companies.mjs';
-import { asThem, bannedPhrase, borrowedNumber, inventedLink, inventedMotive, inventedNumber, leakedPay, overclaims, plainPauses, problems, sentences, tooMuchCredit, toCheck } from './grounding.mjs';
+import { asThem, bannedPhrase, borrowedNumber, inventedLink, inventedMotive, inventedNumber, leakedPay, overclaims, plainPauses, problems, toCheck } from './grounding.mjs';
 import { readJson, writeWhole } from './kits.mjs';
 import { forbiddenPhrases, hidePrivatePay, neverSay, privatePay, profileSections, readProfile, TEMPLATE, voice, whyLooking } from './person.mjs';
 import { knownOf, theirWords } from './told.mjs';
@@ -72,7 +72,7 @@ export async function writePitch({ company, research, root = getCallbackRoot(), 
     ),
   });
   const entry = { company: company.name, at: new Date().toISOString(), ...pitch, message: plainPauses(pitch.message),
-    doubts: [...toCheck(`${pitch.message}\n${asThem(pitch.proof)}`, proven, prompt), ...overclaims(plainPauses(pitch.message), proven), ...sentences(pitch.proof).filter((one) => tooMuchCredit(asThem(one), proven))] };
+    doubts: [...toCheck(`${pitch.message}\n${asThem(pitch.proof)}`, proven, prompt), ...overclaims(plainPauses(pitch.message), proven), ...overclaims(pitch.proof, proven, asThem)] };
   writeWhole(fileOf(company.name, root), JSON.stringify(entry, null, 1));
   return entry;
 }

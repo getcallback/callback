@@ -38,7 +38,7 @@ import { OnHold, ReplyCard } from "./reply-card";
 import { SentPart } from "./sent-part";
 import { isRunning, usePageWork } from "./use-page-work";
 
-const toCheck = (list: string[] | undefined, one: string) => (list?.length ? `${list.length} ${one}${list.length === 1 ? "" : "s"} to check` : undefined);
+const toCheck = (list: unknown[] | undefined, one: string) => (list?.length ? `${list.length} ${one}${list.length === 1 ? "" : "s"} to check` : undefined);
 
 /** What the user asks for, takes and refuses, for the offer. Only this page shows it. */
 export type PayNotes = { goal: string; happy: string; floor: string };

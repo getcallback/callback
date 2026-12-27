@@ -56,7 +56,7 @@ export function Send({ application, replies, message, people, main = true }: { a
   return (
     <div className="rounded-2xl bg-page px-5 py-4 shadow-ring">
       <Written message={message}><Textarea aria-label="Your message" value={text} onChange={(e) => change(e.target.value)} onBlur={flush} className="field-sizing-content mt-3 min-h-24 border-line" /></Written>
-      <Doubts claims={message.doubts?.filter((claim) => text.includes(claim))} />
+      <Doubts claims={message.doubts?.filter((doubt) => text.includes(typeof doubt === "string" ? doubt : doubt.claim))} />
       <NotSaved of={saved} />
       {problem && <Note className="mt-4" kind="problem" title={problem} />}
       {mail && <p id={where} className="mt-4 text-sm text-quiet [overflow-wrap:anywhere]">{email ? <>It goes to {email}{!message.to && ", who wrote to you last"}.</> : `I do not have ${message.to ? `the address of ${message.to}` : "their address"}, so you put it in yourself.${other ? ` ${company} wrote to you from ${other}.` : ""}`}</p>}

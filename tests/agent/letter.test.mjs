@@ -129,7 +129,7 @@ test('work they shared and take alone is shown beside every text that goes out, 
   };
   for (const [kind, doubts] of Object.entries(kinds)) {
     assert.ok((await doubts('I have 5 years of experience with Go.')).includes('I have 5 years of experience with Go'), kind);
-    assert.deepEqual(await doubts('I moved the billing system to Go.'), ['I moved the billing system to Go'], kind);
+    assert.deepEqual(await doubts('I moved the billing system to Go.'), [{ claim: 'I moved the billing system to Go', line: 'Helped the payments team move the billing system to Go' }], kind);
     for (const said of ['I helped the payments team move the billing system to Go.', 'I worked with the payments team on the move of its billing system to Go.']) assert.deepEqual(await doubts(said), [], `${kind}: ${said}`);
   }
 
@@ -139,5 +139,6 @@ test('work they shared and take alone is shown beside every text that goes out, 
   const [first, second] = await tries('You moved the billing system to Go.');
   assert.match(first, /in the proof for "Go", .*leaves out "Helped"/);
   assert.equal(second, null);
+  assert.match((await tries('You moved the billing system to Go in 9 days.'))[0], /the number 9.*leaves out "Helped"/s, 'another fault on the first try does not hide it');
   assert.deepEqual(await tries('You helped the payments team move its billing system to Go.'), [null, null]);
 });

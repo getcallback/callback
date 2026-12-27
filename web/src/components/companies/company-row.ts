@@ -1,4 +1,4 @@
-import type { AgentJob, Company, Person } from "@/lib/agent/types";
+import type { AgentJob, Company, Doubt, Person } from "@/lib/agent/types";
 import type { Known, Visa } from "@/lib/you/types";
 
 export type Signal = { signal: string; date: string | null; url: string; why: string; who: string | null; whoUrl: string };
@@ -10,7 +10,7 @@ export type Fact = { fact: string; source: string; /** Whose each number in it i
 export type Research = { at: string } & Partial<Record<"what_they_do" | "stage" | "india" | "ai_work" | "pay" | "interviews" | "good_signs" | "warnings" | "role_seen_elsewhere", Fact[]>>;
 
 /** A job the company has not posted, proposed from what the web shows. */
-export type Pitch = { at: string; need: string; evidence: Fact[]; role: string; first_90_days: string[]; proof: string; who: string; risk: string; conviction: number; message: string; doubts?: string[]; /** Something small to try on what they published. Not on one written before I looked for it. */ try_first?: { what: string; where: string } | null };
+export type Pitch = { at: string; need: string; evidence: Fact[]; role: string; first_90_days: string[]; proof: string; who: string; risk: string; conviction: number; message: string; doubts?: Doubt[]; /** Something small to try on what they published. Not on one written before I looked for it. */ try_first?: { what: string; where: string } | null };
 
 export type CompanyJob = Pick<AgentJob, "id" | "title" | "place" | "score" | "words" | "view">;
 /** `passed`: a job there is on their Not for me list. `known`: who they know there, and `people` the others. `visa`: the country a job there would take them to. */

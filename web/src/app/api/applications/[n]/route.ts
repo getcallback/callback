@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
 import { agent, habits, kits, questions, readApplications, readPost } from "@/lib/agent/server";
-import type { Kit } from "@/lib/agent/types";
+import type { Doubt, Kit } from "@/lib/agent/types";
 import { isRealISODate } from "@/lib/followups";
 import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
@@ -10,9 +10,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** Claims in the user's own words that their history does not hold. Without the check, the words are still saved. `question`: the one on the form that this answers. */
-async function doubts(text: string, kit: Kit, question = ""): Promise<string[]> {
+async function doubts(text: string, kit: Kit, question = ""): Promise<Doubt[]> {
   const post = kit.job_id ? await readPost(kit.job_id) : null;
-  const { asksTerms, claimsWithoutProof } = await agent<{ asksTerms(question: string): boolean; claimsWithoutProof(text: string, about: { kit: Kit; post: string; said: string }, root: string): Promise<string[]> }>("letter");
+  const { asksTerms, claimsWithoutProof } = await agent<{ asksTerms(question: string): boolean; claimsWithoutProof(text: string, about: { kit: Kit; post: string; said: string }, root: string): Promise<Doubt[]> }>("letter");
   return claimsWithoutProof(text, { kit, post: post ?? "", said: asksTerms(question) ? text : "" }, callbackRoot()).catch(() => []);
 }
 

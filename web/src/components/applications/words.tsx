@@ -8,7 +8,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Changed } from "@/components/ui/changed";
 import { Note } from "@/components/ui/note";
 import { Source } from "@/components/ui/source";
-import type { Fact, Kit } from "@/lib/agent/types";
+import type { Doubt, Fact, Kit } from "@/lib/agent/types";
 import { copyText } from "@/lib/copy";
 import { leftBy } from "@/lib/kept-words.mjs";
 import { spoken } from "@/lib/typeset.mjs";
@@ -129,8 +129,17 @@ export function Copy({ text, label = "Copy", what }: { text: string; label?: str
   );
 }
 
-/** What I cannot find in their history. They may know better, so it only asks. */
-export const Doubts = ({ claims }: { claims?: string[] }) => (claims?.length ? <p role="status" className="mt-2 text-sm text-careful">I cannot find {claims.map((claim) => `“${claim}”`).join(", ")} in your history. Check it before you use it.</p> : null);
+/** What I cannot find in their history, and what says more than their own line does. They may know better, so it only asks. */
+export function Doubts({ claims = [] }: { claims?: Doubt[] }) {
+  if (!claims.length) return null;
+  const missing = claims.filter((doubt) => typeof doubt === "string");
+  return (
+    <div role="status" className="mt-2 space-y-1 text-sm text-careful">
+      {missing.length > 0 && <p>I cannot find {missing.map((claim) => `“${claim}”`).join(", ")} in your history. Check it before you use it.</p>}
+      {claims.map((doubt) => typeof doubt !== "string" && <p key={doubt.claim}>“{doubt.claim}” may claim more than your history says: “{doubt.line}”. Check it before you use it.</p>)}
+    </div>
+  );
+}
 
 const and = new Intl.ListFormat("en", { type: "conjunction" });
 

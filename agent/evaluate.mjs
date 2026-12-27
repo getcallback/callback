@@ -151,12 +151,12 @@ export async function evaluateJob({ job, post, research, openOn = null, sponsor 
     task: 'evaluate', schema: EVALUATION_SCHEMA,
     system: `${readFileSync(path.join(HERE, 'prompts', 'evaluate.md'), 'utf8')}\n\n<engineer>\n${about}\n</engineer>\n\n${marketRules('study')}`,
     prompt: `${job.title} at ${whoHires(job.company)}, ${job.place}. Posted: ${job.posted ?? 'not given'}. Today: ${today()}.${openOn ? ` You opened its page on ${openOn} and saw no notice that the job is closed.` : ''}${pay_below_floor ? ' The pay it states is below what they would take.' : ''}\n\n<research>\n${found}\n</research>${visa_record ? `\n\n<visa_record>\n${visa_record}\n</visa_record>` : ''}\n\n<post>\n${post}\n</post>`,
-    check: (data, attempt) => checkEvaluation(data, { post, about: theirs, found, last: attempt === 2 }) ?? (attempt < 2 ? talksOfInput(data) : null) ?? (attempt > 0 ? null : problems(
+    check: (data, attempt) => problems(checkEvaluation(data, { post, about: theirs, found, last: attempt === 2 }), attempt < 2 && talksOfInput(data), ...(attempt > 0 ? [] : [
       // The letter is written from a proof. Whether one takes too much credit is not certain, so I ask once and then keep it.
       ...data.needs.map(({ need, proof }) => { const why = proof && tooMuchCredit(asThem(proof), theirs); return why && `in the proof for "${need}", ${why}`; }),
       // Research can find pay the post left out. The writer cannot know it is too low, so I say so once.
       !pay_below_floor && !low(data) && underMinimum(data.pay.stated) && 'the pay you found is below what they would take. Weigh that in `decision`, and say in `verdict` that the pay is too low, without naming a limit of theirs.',
-    )),
+    ])),
   });
   // One missing proof is no reason to lose the whole study.
   judged.needs = judged.needs.map((need) => (unproven(need) ? { ...need, match: 'partial' } : need));

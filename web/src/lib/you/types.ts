@@ -1,3 +1,4 @@
+import type { Doubt } from "@/lib/agent/types";
 import type { NewStory } from "@/lib/interviews/types";
 import type { Paper, Repo } from "./found.mjs";
 
@@ -42,7 +43,7 @@ export type TalkView = { questions: TalkQuestion[]; planning: boolean; writing: 
 /** A message to someone they know. `how` is how they know each other, "" when they do not really. `sent`: the day they sent it. */
 /** `step`: which message it is. `last`: the one that went out before it. `follows`: what can come after the last one that went out, and whether it is time for a reminder. */
 export type Ask = {
-  step: "view" | "hello" | "talk" | "ask" | "thanks"; reminder?: boolean; message: string; forward: string | null; doubts?: string[]; how: string; said?: string; n?: string | null; at: string; sent: string | null;
+  step: "view" | "hello" | "talk" | "ask" | "thanks"; reminder?: boolean; message: string; forward: string | null; doubts?: Doubt[]; how: string; said?: string; n?: string | null; at: string; sent: string | null;
   last: { sent: string } | null; follows: { then: string; remind: boolean } | null;
 };
 /** `can`: "refer" does the same kind of work, "hire" works in hiring. `old`: they may not have been in touch for years. */
