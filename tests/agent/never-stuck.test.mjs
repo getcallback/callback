@@ -109,6 +109,23 @@ test('what was finished before Claude stopped is not asked for again', async (t)
   assert.deepEqual(claude.told().map(({ web }) => web), [false], 'only the job');
 });
 
+test('a CV that would get them called is not written again by itself, its doubts stay beside it, and the button still improves it', async (t) => {
+  quick(t);
+  const claude = standIn(t);
+  const file = 'data/cv-approved.json';
+  const review = { first_look: 'Search, in production.', advance: 'yes', because: 'The scale fits.', convinced: [], doubts: [{ quote: null, doubt: 'The best line is buried.', fix: 'Put it first.', needs_fact: false }], first_question: 'How did you measure it?' };
+  saveKit(quill.n, { cv: { json: file, html: file, pdf: file, told: [] }, letter: 'Hello' }, root);
+  const subject = idOf('Quillstack');
+  claude.now(['answers', 'limit'], [review]);
+  await doWork({ kind: 'prepare', subject }, () => {});
+  assert.equal(claude.told().length, 1, 'it was read, and no more');
+  const { at, ...kept } = loadKit(quill.n, root).cv.review;
+  assert.deepEqual(kept, review, 'nothing says that a new page is coming, or that there was one');
+  claude.now('limit');
+  await assert.rejects(doWork({ kind: 'cv', subject, input: { improve: true } }, () => {}));
+  assert.match(claude.told()[0].prompt, /The best line is buried\. Put it first\./);
+});
+
 test('a worker that is killed in the middle is noticed, and the work goes on without anybody asking', { skip: process.platform === 'win32' }, async (t) => {
   const claude = standIn(t);
   const until = async (is) => { for (let i = 0; i < 400; i += 1) { if (is()) return; await new Promise((done) => { setTimeout(done, 25); }); } assert.fail(`it stays ${JSON.stringify(itemOf('research'))}`); };
