@@ -35,7 +35,7 @@ export const ENTRY_FIELD_SPECS = {
 // validates clean while the section silently vanishes from the output — the
 // same failure as a mistyped field name, one level up.
 const KNOWN_ROOT_KEYS = [
-  'lang', 'page_format', 'country', 'candidate', 'sections', 'order', 'summary', 'competencies',
+  'lang', 'page_format', 'candidate', 'sections', 'order', 'summary', 'competencies',
   'experience', 'projects', 'education', 'certifications', 'awards',
   'interests', 'skills', 'consent',
 ];

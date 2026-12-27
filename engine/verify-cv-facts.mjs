@@ -5107,7 +5107,7 @@ function withheldNames(title, employment = false) {
 function withheldClaimAdvice({ kind, id }) {
   return kind === 'hidden'
     ? 'cv.md marks this entry hidden: it never goes in a generated document'
-    : `cv.md marks this entry ask-first: use it only after the candidate agrees for this application, then rerun with --allow-ask=${id}`;
+    : `cv.md marks this entry ask-first: use it only after the candidate agrees for this application, then check it with verify-cv-facts.mjs --allow-ask=${id}`;
 }
 
 /** Blank raw HTML comments without touching literal examples in Markdown code. */

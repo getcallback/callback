@@ -228,12 +228,9 @@ function jobPeriodContents(html) {
  * each role instead — never via ordering.
  *
  * @param {string} html - Rendered CV HTML.
- * @param {{ allowNonChronological?: boolean }} [options] - When set, downgrades
- *   a detected inversion from a thrown error to a console warning, for the rare
- *   deliberately non-chronological CV.
  * @returns {void}
  */
-export function validateCvExperienceOrder(html, { allowNonChronological = false } = {}) {
+export function validateCvExperienceOrder(html) {
   if (typeof html !== 'string') return;
 
   const entries = [];
@@ -255,11 +252,5 @@ export function validateCvExperienceOrder(html, { allowNonChronological = false 
     `CV work experience is not in reverse-chronological order: "${entries[i].shown}" ` +
     `appears after "${entries[i - 1].shown}" but starts later. Rendered order: ${order}. ` +
     `Tailor via the summary, competencies, and bullet selection — not by reordering roles.`;
-  if (allowNonChronological) {
-    console.warn(`⚠️  ${message} (proceeding — --allow-nonchronological set)`);
-    return;
-  }
-  throw new Error(
-    `${message} List the roles newest-first and regenerate, or pass ` +
-    `--allow-nonchronological if the candidate asked for this order.`);
+  throw new Error(`${message} List the roles newest-first and regenerate.`);
 }

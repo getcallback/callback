@@ -803,7 +803,7 @@ function renderReport(payload, partials) {
   const candidate = payload.candidate || {};
   // The sheet this body has to fit is chosen by generate-pdf.mjs, so both read
   // the same resolver rather than each keeping a fallback of their own.
-  const pageWidth = PAGE_WIDTHS[resolvePageFormat(payload.page_format, { profilePath: PROFILE_PATH, country: payload.country })];
+  const pageWidth = PAGE_WIDTHS[resolvePageFormat(payload.page_format, { profilePath: PROFILE_PATH })];
 
   const substitutions = {
     LANG: escapeHtml(payload.lang || 'en'),
@@ -895,8 +895,7 @@ function countBullets(payload) {
   return ex.length;
 }
 
-async function writeAndReport(html, absOutput, payload, extra = {}) {
-  const { warnings = [], ...rest } = extra;
+async function writeAndReport(html, absOutput, payload, warnings) {
   const outDir = dirname(absOutput);
   if (!existsSync(outDir)) await mkdir(outDir, { recursive: true });
 
@@ -909,7 +908,6 @@ async function writeAndReport(html, absOutput, payload, extra = {}) {
 
   const fileInfo = await stat(absOutput);
   const report = {
-    ...rest,
     file: basename(absOutput),
     path: absOutput,
     sizeKB: parseFloat((fileInfo.size / 1024).toFixed(1)),
@@ -942,7 +940,6 @@ async function main() {
   if (args.length === 0 || args.includes('--help')) {
     console.error('Usage:');
     console.error('  node engine/build-cv-html.mjs <input.json> <output.html> [template.html]');
-    console.error('  node engine/build-cv-html.mjs --preview <input.json> [template.html]');
     console.error('');
     console.error('  [template.html] defaults to templates/cv-template.html.');
     console.error('');
@@ -959,19 +956,16 @@ async function main() {
     process.exit(args.includes('--help') ? 0 : 1);
   }
 
-  const preview = args[0] === '--preview';
-  // A flag is never a path. Read by position, a trailing `--preview` or a
-  // mistyped flag became the output path, and the HTML CV was written to a
-  // file named after it at exit 0 while the file asked for was never made.
-  const stray = (preview ? args.slice(1) : args).find((arg) => arg.startsWith('-'));
+  // A flag is never a path. Read by position, a mistyped flag became the
+  // output path, and the HTML CV was written to a file named after it at exit 0
+  // while the file asked for was never made.
+  const stray = args.find((arg) => arg.startsWith('-'));
   if (stray) {
-    console.error(`Unknown or misplaced flag: ${stray} (--preview goes first)`);
+    console.error(`Unknown flag: ${stray}`);
     console.error('Usage: node engine/build-cv-html.mjs <input.json> <output.html> [template.html]');
     process.exit(1);
   }
-  const [inputPath, outputPath, templateArg] = preview
-    ? [args[1], resolve(DATA_ROOT, 'output', 'cv-preview.html'), args[2]]
-    : args;
+  const [inputPath, outputPath, templateArg] = args;
   if (!inputPath || !outputPath) {
     console.error('Usage: node engine/build-cv-html.mjs <input.json> <output.html> [template.html]');
     process.exit(1);
@@ -1026,7 +1020,7 @@ async function main() {
     process.exit(1);
   }
 
-  await writeAndReport(html, absOutput, payload, preview ? { status: 'preview-ready', warnings } : { warnings });
+  await writeAndReport(html, absOutput, payload, warnings);
   process.exit(0);
 }
 

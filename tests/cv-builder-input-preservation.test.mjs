@@ -1,7 +1,7 @@
 // A render output must never replace the JSON payload it was built from.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ROOT, pass, fail, warn } from './helpers.mjs';
@@ -93,14 +93,3 @@ for (const format of formats) {
     assert.match(readFileSync(output, 'utf8'), format.rendered);
   });
 }
-
-check('HTML preview preserves an input at its default output path', root => {
-  mkdirSync(join(root, 'output'));
-  const input = join(root, 'output', 'cv-preview.html');
-  const original = JSON.stringify(html);
-  writeFileSync(input, original);
-  const result = run(root, formats[0], ['--preview', input]);
-  assert.equal(readFileSync(input, 'utf8'), original, 'preview replaced its source JSON');
-  assert.equal(result.status, 1, result.stderr || result.error?.message);
-  assert.match(result.stderr, /Output path is the input file/);
-});

@@ -142,7 +142,7 @@ export function validateFlags(args, knownFlags, usage, { valueFlags = [], requir
   }
 
   // OPT-IN (`requireOperand`): a value-taking flag whose operand is MISSING is a
-  // usage error, caught BEFORE --help — otherwise `--min-score --help` prints
+  // usage error, caught BEFORE --help — otherwise `--since --help` prints
   // usage and exits 0, the malformed flag is never reported, and the caller's
   // own value validation never runs. Same ordering argument as the
   // unrecognized-flag check above.

@@ -61,18 +61,16 @@ ${section('Work Experience', `Staff Engineer, Acme Corp
 (2020-present). Built and operated the core payments platform across multiple engineering teams.`)}
 ${section('Education', 'B.S. Computer Science, 2018.')}
 ${section('Skills', 'Python, Kubernetes, Docker, PostgreSQL.')}
-</body></html>`), '--json');
+</body></html>`));
   assert.equal(plain.status, 0, describeSpawn(plain));
-  assert.equal(JSON.parse(plain.stdout).pass, true);
-  assert.ok(JSON.parse(plain.stdout).score >= 80);
+  assert.match(plain.stdout, /ATS check passed: plain\.html/);
+  assert.ok(Number(plain.stdout.match(/Score: (\d+)\/100/)[1]) >= 80, plain.stdout);
 
   const hostile = cli('verify-ats.mjs', page('hostile.html', `<html><head><style>body{font-family:'Comic Sans MS',cursive;}</style></head><body>
 <table><tr><td><img src="skills.png"></td><td><h1>John</h1></td></tr>
-<tr><td>Experience</td><td>2020</td></tr></table></body></html>`), '--json');
+<tr><td>Experience</td><td>2020</td></tr></table></body></html>`));
   assert.equal(hostile.status, 1, describeSpawn(hostile));
-  const { pass, issues } = JSON.parse(hostile.stdout);
-  assert.equal(pass, false);
-  const messages = issues.map((issue) => issue.message.toLowerCase()).join('\n');
-  assert.match(messages, /<table>/);
-  assert.match(messages, /education|skills/);
+  assert.match(hostile.stdout, /ATS check failed: hostile\.html/);
+  assert.match(hostile.stdout, /<table>/);
+  assert.match(hostile.stdout, /education|skills/i);
 });

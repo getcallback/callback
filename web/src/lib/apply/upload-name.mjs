@@ -3,15 +3,8 @@
  *
  * The PDF on disk is named for Callback, and the manifest and matchers
  * depend on that pattern, so it never changes. What changes is the name the
- * employer sees, `First-Last-Role-CV.pdf`:
- *   - the web apply flow: fillSession hands Playwright a file payload (name +
- *     bytes) instead of the path;
- *   - a manual upload (LinkedIn Easy Apply, email): `generate-pdf.mjs
- *     --upload-copy` writes a copy under that name in `upload/`.
- *
- * engine/lib/upload-name.mjs is the source of truth. web/src/lib/apply/upload-name.mjs
- * is a declared byte-identical copy, because the web app cannot import core
- * modules; tests/upload-name.test.mjs compares the two.
+ * employer sees, `First-Last-Role-CV.pdf`: fillSession hands Playwright a file
+ * payload (name + bytes) instead of the path.
  */
 
 import fs from 'node:fs';

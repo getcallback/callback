@@ -10,10 +10,9 @@
  *
  * Usage:
  *   node engine/verify-ats.mjs <generated-cv.html>
- *   node engine/verify-ats.mjs <generated-cv.html> --min-score 80 --json
  *
- * Exit code: 0 when the structural score >= --min-score (default 70) and no
- * critical issue is present; 1 otherwise.
+ * Exit code: 0 when the structural score is 70 or more and no critical issue is
+ * present; 1 otherwise.
  */
 
 import { readFileSync, statSync } from 'fs';
@@ -22,7 +21,7 @@ import { isMainModule } from './lib/is-main-module.mjs';
 import { asciiFold } from './lib/ascii-fold.mjs';
 import { HEADING_LANGUAGES, headingPatterns, htmlLangAttribute, languageFromHtml } from './cv-lexicons.mjs';
 
-const DEFAULT_MIN_SCORE = 70;
+const MIN_SCORE = 70;
 
 // Weights sum to 100. Kept explicit so the score is auditable and a test
 // can pin each check independently.
@@ -1529,11 +1528,10 @@ function auditAts(html) {
  * Whether a result passes the gate: score at or above the threshold and no
  * critical issue.
  * @param {{score:number, issues:{severity:string}[]}} result
- * @param {number} minScore
  * @returns {boolean}
  */
-function isPass(result, minScore) {
-  return result.score >= minScore && !result.issues.some(i => i.severity === 'critical');
+function isPass(result) {
+  return result.score >= MIN_SCORE && !result.issues.some(i => i.severity === 'critical');
 }
 
 export {
@@ -1541,7 +1539,7 @@ export {
   extractHeadings,
   auditAts,
   isPass,
-  DEFAULT_MIN_SCORE,
+  MIN_SCORE,
 };
 
 // ── CLI ──────────────────────────────────────────────────────────────
@@ -1550,20 +1548,19 @@ export {
  * Print a human-readable ATS report (score, grade, issues, pass/fail) to stdout.
  * @param {{score:number, grade:string, issues:{severity:string,message:string}[]}} result
  * @param {string} file - Display name for the checked file.
- * @param {number} minScore
  * @returns {void}
  */
-function printHuman(result, file, minScore) {
-  const pass = isPass(result, minScore);
+function printHuman(result, file) {
+  const pass = isPass(result);
   console.log(`ATS check: ${file}`);
-  console.log(`Score: ${result.score}/100 (${result.grade})   Threshold: ${minScore}`);
+  console.log(`Score: ${result.score}/100 (${result.grade})   Threshold: ${MIN_SCORE}`);
   if (result.issues.length) {
     console.log('\nIssues:');
     for (const i of result.issues) console.log(`  [${i.severity}] ${i.message}`);
   }
   console.log(`\nATS check ${pass ? 'passed' : 'failed'}: ${file}`);
   if (!pass) {
-    console.log('Fix the critical/warning items above, or lower the bar with --min-score if you accept the risk.');
+    console.log('Fix the critical/warning items above.');
   }
 }
 
@@ -1571,21 +1568,9 @@ if (isMainModule(import.meta.url)) {
   const args = process.argv.slice(2);
 
   let targetArg = '';
-  let minScore = DEFAULT_MIN_SCORE;
-  let asJson = false;
 
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === '--min-score') {
-      if (!args[i + 1]) { console.error('ERROR: --min-score requires a number'); process.exit(1); }
-      minScore = Number(args[++i]);
-      if (!Number.isFinite(minScore) || minScore < 0 || minScore > 100) {
-        console.error('ERROR: --min-score must be a number between 0 and 100');
-        process.exit(1);
-      }
-    } else if (arg === '--json') {
-      asJson = true;
-    } else if (arg === '--help' || arg === '-h') {
+  for (const arg of args) {
+    if (arg === '--help' || arg === '-h') {
       // handled below
     } else if (arg.startsWith('--')) {
       console.error(`ERROR: unknown option: ${arg}`);
@@ -1600,11 +1585,11 @@ if (isMainModule(import.meta.url)) {
 
   const helpRequested = args.includes('--help') || args.includes('-h');
   if (!targetArg || helpRequested) {
-    console.log(`Usage: node engine/verify-ats.mjs <generated-cv.html> [--min-score N] [--json]
+    console.log(`Usage: node engine/verify-ats.mjs <generated-cv.html>
 
 Scores a generated CV's HTML for ATS parseability (0-100 + letter grade) and lists
-concrete, fixable issues. Deterministic, read-only. Exits 0 when score >= --min-score
-(default ${DEFAULT_MIN_SCORE}) and no critical issue is present, else 1.`);
+concrete, fixable issues. Deterministic, read-only. Exits 0 when the score is
+${MIN_SCORE} or more and no critical issue is present, else 1.`);
     // An explicit --help is a success; a missing target is a usage error.
     process.exit(helpRequested ? 0 : 1);
   }
@@ -1619,14 +1604,7 @@ concrete, fixable issues. Deterministic, read-only. Exits 0 when score >= --min-
     process.exit(1);
   }
   const result = auditAts(html);
-  const pass = isPass(result, minScore);
-  const file = basename(targetPath);
-
-  if (asJson) {
-    console.log(JSON.stringify({ file, pass, minScore, ...result }, null, 2));
-  } else {
-    printHuman(result, file, minScore);
-  }
+  printHuman(result, basename(targetPath));
   // Set exitCode (do not process.exit) so buffered stdout drains before exit.
-  process.exitCode = pass ? 0 : 1;
+  process.exitCode = isPass(result) ? 0 : 1;
 }

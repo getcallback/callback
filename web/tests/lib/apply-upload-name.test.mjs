@@ -11,6 +11,14 @@ test("the role is cut at its first qualifier", () => {
   assert.equal(shortRole("Senior BI Developer (Remote)"), "Senior BI Developer");
   assert.equal(shortRole("Data Engineer - Talent Acquisition Operations"), "Data Engineer");
   assert.equal(shortRole("Data Engineer – Platform"), "Data Engineer");
+  assert.equal(shortRole("Analytics Engineer · Data Quality & Observability"), "Analytics Engineer");
+  assert.equal(shortRole("Data Analyst • Remote"), "Data Analyst");
+});
+
+test("a parenthetical inside the role is dropped without cutting the words after it", () => {
+  assert.equal(shortRole("Lead (Data) Engineer"), "Lead Engineer");
+  assert.equal(shortRole("Software Engineer (Backend) II, Payments"), "Software Engineer II");
+  assert.equal(shortRole("Analyst (Remote"), "Analyst");
 });
 
 test("a form title loses its company", () => {

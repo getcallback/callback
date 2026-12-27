@@ -1,10 +1,10 @@
 // tests/build-cv-html-flag-as-path.test.mjs — build-cv-html never treats a
 // flag as a file path.
 //
-// The arguments were read by position with no flag check, so a `--preview`
-// written after the payload, or a mistyped flag, became the output path: a full
-// HTML CV was written to a file named after the flag in the current directory,
-// with "valid": true at exit 0, and the file asked for was never made.
+// The arguments were read by position with no flag check, so a mistyped flag
+// became the output path: a full HTML CV was written to a file named after the
+// flag in the current directory, with "valid": true at exit 0, and the file
+// asked for was never made.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -52,18 +52,15 @@ test('a flag in a path slot is refused, not written to', () => {
     const { dir, run, stray } = workspace();
     const r = run(...args);
     assert.equal(r.status, 1, describeSpawn(r));
-    assert.match(r.stderr, /Unknown or misplaced flag: --/, describeSpawn(r));
+    assert.match(r.stderr, /Unknown flag: --/, describeSpawn(r));
     assert.deepEqual(stray(), []);
     assert.equal(existsSync(join(dir, 'output', 'cv.html')), false);
   }
 });
 
-test('the documented forms still build', () => {
+test('the documented form still builds', () => {
   const { dir, run } = workspace();
   const html = run('in.json', 'output/cv.html');
   assert.equal(html.status, 0, describeSpawn(html));
   assert.match(readFileSync(join(dir, 'output', 'cv.html'), 'utf8'), /^<!DOCTYPE html>/i);
-  const preview = run('--preview', 'in.json');
-  assert.equal(preview.status, 0, describeSpawn(preview));
-  assert.equal(existsSync(join(dir, 'output', 'cv-preview.html')), true);
 });
