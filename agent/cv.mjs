@@ -30,8 +30,7 @@ import { deniedClaim, plainLines, untrueOn } from './untrue.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CODE_ROOT = path.dirname(HERE);
 const TEMPLATE = path.join(CODE_ROOT, 'templates', 'one-page', 'cv-template.one-page.html');
-// The rest of that file is for whoever runs the scripts by hand.
-const designRules = () => readFileSync(path.join(CODE_ROOT, 'modes', 'pdf', 'one-page.md'), 'utf8').split('## Fitting the page')[0].trim();
+const designRules = () => readFileSync(path.join(CODE_ROOT, 'modes', 'pdf', 'one-page.md'), 'utf8').trim();
 /** A page with less than this on it, in percent, is printed at the size a page usually has: small type on a half-empty page looks like a mistake. Null when they chose a size themselves. */
 export const largerType = () => (readStyleTokens()['--font-size'] ? null : { under: 70, size: '10pt' });
 /** After this many tries a page that is only a little loose is accepted. A wrong fact never is. */
