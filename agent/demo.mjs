@@ -320,6 +320,13 @@ const PEOPLE = [
   ['Jonah Pike', 'Oakline Health', 'hiring-manager', 'Engineering Manager, Documents'], ['Leela Marsh', 'Corvid Search', 'peer', 'Principal Engineer'],
 ];
 
+// What the first look left out by the title alone.
+const LEFT_OUT = [
+  ['Solutions Consultant, AI', 'Fernbank Systems', 'Mumbai', 2, 'It is a sales job that shows the product to customers, and you want to build.'],
+  ['Data Labelling Associate', 'Tessellate', 'Remote', 3, 'The work is labelling data for models, and not engineering.'],
+  ['Machine Learning Intern', 'Pinwheel Robotics', 'Bengaluru', 5, 'It is an internship, and you have worked for five years.'],
+];
+
 // The connections the demo engineer exported from LinkedIn.
 const KNOWN = [
   ['Noor', 'Ashby', 'Quillstack', 'Staff Engineer, Search', '12 Mar 2022'], ['Omar', 'Finch', 'Quillstack', 'Talent Partner', '03 Aug 2025'], ['Sana', 'Birch', 'Saltmarsh Pvt. Ltd.', 'Senior Data Engineer', '19 Jul 2021'],
@@ -372,6 +379,10 @@ export async function makeDemo(root, { pdfs = true } = {}) {
   for (const { post, theirs, ...read } of jobs) {
     saveRead(read, root);
     savePost(read.id, post, root);
+  }
+  for (const [title, company, place, days, why] of LEFT_OUT) {
+    const url = `https://jobs.example.com/${slugOf(company)}/${slugOf(title)}`;
+    saveRead({ id: jobId(url), url, company, title, place, posted: daysAgo(days + 1), at: `${daysAgo(days)}T06:40:00.000Z`, state: 'dropped', why }, root);
   }
   saveOwners(Object.fromEntries(jobs.filter(({ theirs }) => theirs).map(({ url, company, at }) => [ownerKey(url, company), { linked: true, site: `${slugOf(company)}.example.com`, at }])), root);
   const passed = jobs.find((job) => job.company === 'Stillwater Energy');

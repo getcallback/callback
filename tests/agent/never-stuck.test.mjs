@@ -37,7 +37,7 @@ const ASKS = {
   work: ['your work', { picks: [`paper:${path.join(root, 'cv.md')}`] }],
 };
 /** These ask Claude nothing, or only through one of the others, or read the web first. */
-const OTHERS = ['backup', 'contact', 'find', 'first', 'look', 'morning', 'outcome', 'read', 'reason', 'restore', 'weigh', 'wider'];
+const OTHERS = ['backup', 'contact', 'find', 'first', 'look', 'morning', 'outcome', 'read', 'reason', 'reread', 'restore', 'weigh', 'wider'];
 
 const PLAIN = /^[A-Z][^{}<>]+\.$/;
 const TECHNICAL = /\b(?:undefined|null|NaN|JSON|exit code|stderr|E[A-Z]{4,}|TypeError|Error:|\w+\.m?js)\b/;
