@@ -179,12 +179,12 @@ describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, con
 
     assert.equal((await post({ do: "fill" })).state.phase, "filling");
     now = await until("filled");
-    assert.deepEqual([now.shown, now.cv.state, now.questions.filter((q) => q.missed)], [true, "attached", []]);
+    assert.deepEqual([now.shown, now.cv.state, now.questions.find((q) => q.letter).letter, now.questions.filter((q) => q.missed)], [true, "attached", "attached", []]);
     const inForm = await page.evaluate(() => {
       const form = document.forms[0];
       return { ...Object.fromEntries([...new FormData(form)].map(([name, value]) => [name, value.name ?? value])), presses: window.presses, pressed: form.querySelector('[aria-pressed="true"]').textContent };
     });
-    assert.deepEqual(inForm, { first: "Ada", last: "Person", email: "ada@example.test", cv: "Ada-Person-Test-Engineer-CV.pdf", portfolio: "", why: "Your forms\nare honest.", letter: "Hi Acme team,\n\nI build test forms.\n\nAda Person", office: "Testville", visa: "no", pay: "What the role pays", news: "1", Caching: "on", presses: 0, pressed: "No" });
+    assert.deepEqual(inForm, { first: "Ada", last: "Person", email: "ada@example.test", cv: "Ada-Person-Test-Engineer-CV.pdf", portfolio: "", letterfile: "Ada-Person-Letter-Acme.pdf", why: "Your forms\nare honest.", letter: "Hi Acme team,\n\nI build test forms.\n\nAda Person", office: "Testville", visa: "no", pay: "What the role pays", news: "1", Caching: "on", presses: 0, pressed: "No" });
     assert.equal(submitted, 0);
   });
 

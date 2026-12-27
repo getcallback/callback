@@ -3,7 +3,7 @@ import path from "node:path";
 import { callbackRoot } from "@/lib/callback";
 import { agent, kits } from "@/lib/agent/server";
 import { readApplyProfile } from "@/lib/apply/blank-unknown.mjs";
-import { cvUploadName, fileWords } from "@/lib/apply/upload-name.mjs";
+import { cvUploadName, letterUploadName } from "@/lib/apply/upload-name.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,7 +18,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ n: strin
   const made = letter ? kit && await (await agent<{ letterPdf(n: string, root: string): Promise<string | null> }>("letter")).letterPdf(n, root) : kit?.cv?.pdf;
   if (!made || !kit) return new Response(`There is no ${letter ? "letter" : "CV"} for this job yet.`, { status: 404 });
   const fullName = (readApplyProfile(root) as { candidate?: { full_name?: string } }).candidate?.full_name;
-  const name = letter ? `${fileWords(`${fullName ?? ""} Letter ${kit.company}`)}.pdf` : cvUploadName({ fullName, role: kit.title });
+  const name = letter ? letterUploadName({ fullName, company: kit.company }) : cvUploadName({ fullName, role: kit.title });
   const full = path.resolve(/* turbopackIgnore: true */ root, made);
   if (!full.startsWith(path.join(/* turbopackIgnore: true */ root, "output") + path.sep)) return new Response("Not a CV.", { status: 403 });
   try {

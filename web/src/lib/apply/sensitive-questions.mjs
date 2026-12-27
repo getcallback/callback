@@ -99,6 +99,15 @@ const PAY_NOW = [
   // What they are paid in Germany, where the word for it is part of a longer one.
   /(?:aktuell|derzeit|jetzig|bisherig|letzt|momentan|gegenwärtig|heutig|zuletzt|vorherig|früher)[^]*(?:gehalt|vergütung|einkommen|lohn|bezüge|verdienst)(?![\p{L}])|(?:gehalt|vergütung|einkommen|lohn|bezüge|verdienst)(?![\p{L}])[^]*(?:aktuell|derzeit|bisherig|letzt|momentan|gegenwärtig|zuletzt)|\b(?:was|wie ?viel)\b(?![^.?!]*(?:möcht|woll|würd))[^.?!]{0,20}\bverdien/u,
 ];
+/** The pay they want, asked without the word salary: "What package are you looking for?", "How much do you hope to earn?" */
+const PAY_WANTED = [
+  /\b(?:expected|desired|target|minimum|preferred|proposed|asking) (?:(?:annual|yearly|monthly|total|fixed|gross|net|base|hourly|daily|new) )*(?:pay|package|income|earnings|in[- ]?hand|take[- ]?home)\b/,
+  /\b(?:pay|financial|income|wage|package|monetary|money) (?:expectations?|requirements?|demands?)\b/,
+  /\b(?:pay|income|earnings|rate|money)\b (?:(?:do|would|are|did|will) )?you (?:(?:be|have) )?(?:expect|want|like|accept|look|hop|need|seek|ask|charg|in mind|prefer)/,
+  /\b(?:what|which) (?:(?:annual|yearly|monthly|total|salary) )*package (?:do|would|are) you (?:expect|want|look|hop|seek|ask)/,
+  /\b(?:expect|hop(?:e|ing)|like|want|need|looking) to (?:be paid|earn|get paid)\b/,
+  /gehalt|salarial|sal[áa]rio/,
+];
 /** Asked with none of the words for what they want, these too mean the pay they have. */
 const PAY_THEY_HAVE = [
   new RegExp(String.raw`\bwhat(?:'s| is| was) your (?:[\w-]+ ){0,2}(?:${PAY}|package|pay|income|earnings)\b`),
@@ -130,7 +139,7 @@ export function sensitiveCategory(text) {
   for (const { category, pattern } of SENSITIVE_PATTERNS) {
     if (pattern.test(s)) return category;
   }
-  return asksPresentPay(s) ? "salary" : null;
+  return PAY_WANTED.some((way) => way.test(s.toLowerCase())) || asksPresentPay(s) ? "salary" : null;
 }
 
 /**

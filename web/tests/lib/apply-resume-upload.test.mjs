@@ -62,6 +62,21 @@ for (const exactFails of [false, true]) {
   });
 }
 
+test("the letter goes to the field for the letter, and the CV to its own", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "apply-letter-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const [cv, letter] = ["cv.pdf", "007-letter.pdf"].map((name) => { const file = join(root, name); writeFileSync(file, name); return file; });
+  const uploads = {};
+  const frame = {
+    url: () => "about:blank",
+    locator: (selector) => ({ count: async () => 0, first: () => ({ setInputFiles: async ({ name, buffer }) => { uploads[selector.match(/"(.+)"/)[1]] = [name, String(buffer)]; } }) }),
+    evaluate: async () => ({ mismatches: [], requiredEmpty: [], flagged: false }),
+  };
+  const fields = [cover, resume, { id: "other", type: "file", label: "Letter of recommendation" }];
+  await withSession(frame, { screenshot: async () => Buffer.from("fixture"), frames: () => [frame] }, (id) => fillSession(id, {}, fields, cv, "Jane-CV.pdf", { path: letter, name: "Jane-Letter-Acme.pdf" }));
+  assert.deepEqual(uploads, { cover: ["Jane-Letter-Acme.pdf", "007-letter.pdf"], resume: ["Jane-CV.pdf", "cv.pdf"] });
+});
+
 // The employer sees the uploaded file's name, so the CV goes up as
 // First-Last-Role-CV.pdf while the file on disk keeps the name the manifest
 // and matchers depend on.

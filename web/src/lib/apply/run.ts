@@ -11,11 +11,11 @@ import { armSubmitBlock, releaseSubmitBlock, SUBMIT_WORDING } from "./drive-acti
 import { handoffAllowed } from "./handoff-gate.mjs";
 import type { ApplyIssue } from "./issue";
 import { answerIndex, copyList, fillValues, fitted, matchByMeaning, matchFields, stillAsked, unwritten, withWritten } from "./match-answers.mjs";
-import { isResumeLabel } from "./resume-label.mjs";
+import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { saysSent } from "./sent-words.mjs";
 import { closeSession, extractCurrent, fillSession, finalizeDrivenSession, getSession, handoffSession, isApplicationFormFn, openSession, refusedDestination } from "./session";
 import type { ApplyQuestion, ApplyState, Ask } from "./types";
-import { cvUploadName } from "./upload-name.mjs";
+import { cvUploadName, letterUploadName } from "./upload-name.mjs";
 import { isUnsafeApplyUrlError } from "./url-guard.mjs";
 
 type Run = { state: ApplyState; sessionId?: string; cvPath?: string; leaving?: ReturnType<typeof setTimeout>; ended?: boolean };
@@ -145,7 +145,9 @@ async function read(run: Run, n: string) {
 async function leaveOutUnasked({ state }: Run, n: string) {
   const { loadKit, saveKit } = await kits();
   const kit = loadKit(n, callbackRoot());
-  if (kit?.answers && !kit.real_questions && !state.notes.includes("multi-step")) saveKit(n, ({ answers = [] }) => ({ form_read: true, answers: stillAsked(answers, state.questions) }), callbackRoot());
+  if (state.notes.includes("multi-step")) return;
+  if (kit?.letter) saveKit(n, { letter_unasked: !state.questions.some((q) => isLetterLabel(q.label) || q.from === "letter") }, callbackRoot());
+  if (kit?.answers && !kit.real_questions) saveKit(n, ({ answers = [] }) => ({ form_read: true, answers: stillAsked(answers, state.questions) }), callbackRoot());
 }
 
 /** Write what the form asks beyond what was prepared, and keep it with the application. Without it, those questions are the user's. */
@@ -222,16 +224,32 @@ export function fillApply(n: string) {
   });
 }
 
+/** The letter as a file, when the form takes it as one. Without it the person attaches it, as they do when the form refuses it. */
+async function letterFile({ state }: Run, n: string) {
+  if (!state.questions.some((q) => q.letter)) return null;
+  try {
+    const root = callbackRoot();
+    const { letterPdf } = await agent<{ letterPdf(n: string, root: string): Promise<string | null> }>("letter");
+    const file = await letterPdf(n, root);
+    const { candidate } = readApplyProfile(root) as { candidate?: { full_name?: string } };
+    return file ? { path: path.resolve(/* turbopackIgnore: true */ root, file), name: letterUploadName({ fullName: candidate?.full_name, company: (await kits()).loadKit(n, root)?.company }) } : null;
+  } catch (err) {
+    console.error(`apply ${n}: the letter did not print:`, err);
+    return null;
+  }
+}
+
 async function fill(run: Run & { sessionId: string }, n: string) {
   const { state, sessionId, cvPath } = run;
   const fields = getSession(sessionId)?.fields ?? [];
   const values = fillValues({ questions: state.questions, profile: readApplyProfile(callbackRoot()) });
+  const letter = await letterFile(run, n);
   // The page itself refuses to submit until the window is handed over, whatever its own scripts do with a click or a change.
   await getSession(sessionId)!.frame.locator("body").evaluate(armSubmitBlock, SUBMIT_WORDING);
   // Checked last, so nothing waited for in between can move the page past it.
   const refused = await refusedDestination(sessionId);
   if (refused) return stop(run, n, refusal(refused));
-  const { steps, issues, navigated } = await fillSession(sessionId, values, fields, cvPath, cvPath && state.cv.name);
+  const { steps, issues, navigated } = await fillSession(sessionId, values, fields, cvPath, cvPath && state.cv.name, letter);
   if (issues.some((issue) => issue.level === "block")) return stop(run, n, { code: "login-wall" });
 
   const labels = (...codes: string[]) => new Set(issues.filter((issue) => codes.includes(issue.code)).flatMap((issue) => issue.labels ?? []));
@@ -241,6 +259,7 @@ async function fill(run: Run & { sessionId: string }, n: string) {
   for (const q of state.questions as ApplyQuestion[]) q.missed = Boolean(q.value) && !q.by_hand && (failed.has(q.id) || !values[q.id] || wrong.has(name.get(q.id)!) || empty.has(name.get(q.id)!));
   const cvFields = fields.filter((field) => field.type === "file" && isResumeLabel(field.label));
   if (cvPath && cvFields.length) state.cv.state = cvFields.some((field) => failed.has(field.id) || empty.has(field.label) || wrong.has(field.label)) ? "refused" : "attached";
+  for (const q of state.questions) if (q.letter) q.letter = letter && !failed.has(q.id) && !empty.has(name.get(q.id)!) && !wrong.has(name.get(q.id)!) ? "attached" : "refused";
   if (navigated) state.notes.push("moved");
   if (issues.some((issue) => issue.code === "validation")) state.notes.push("validation");
 

@@ -140,6 +140,13 @@ test("plural pay wording is refused the same as the singular", () => {
   }
 });
 
+test("the pay they want is known without the word salary, and other questions with those words are not pay", () => {
+  for (const question of ["What pay do you expect?", "What pay are you looking for?", "How much do you expect to be paid?", "What is your expected package?", "How much would you like to earn?", "What are your pay requirements?", "Expected package (LPA)", "What are your financial expectations?", "Minimum pay you would accept", "Expected in-hand", "What rate do you charge?", "Was sind Ihre Gehaltsvorstellungen?", "Pretensão salarial"]) {
+    assert.deepEqual([sensitiveCategory(question), asksPresentPay(question)], ["salary", false], question);
+  }
+  for (const question of ["How much do you expect to travel?", "Which package manager do you use?", "How would you design a rate limiter?", "Would you like to work on payments?", "How do you pay attention to detail?", "What are you looking for in your next role?"]) assert.equal(sensitiveCategory(question), null, question);
+});
+
 test("what they earn now is known in every way a form asks for it, and what they want is not that", () => {
   for (const question of `
 Current CTC

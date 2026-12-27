@@ -9,7 +9,7 @@ import type { Ask } from "./types";
 import { handOver } from "./drive-action.mjs";
 import { pickComboboxOption } from "./option-match.mjs";
 import { checkboxOptionWanted, checkboxSelections, confirmCheckbox } from "./checkbox-options.mjs";
-import { isResumeLabel } from "./resume-label.mjs";
+import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { cvUploadFile } from "./upload-name.mjs";
 import { assertSafeApplyUrl, installApplyEgressGuard, isUnsafeApplyUrlError, isBlockedNavigation, UnsafeApplyUrlError } from "./url-guard.mjs";
 import { rootFile } from "../core/code-root.mjs";
@@ -475,14 +475,8 @@ export async function closeSession(id: string): Promise<void> {
 
 type FillStep = { fieldId: string; ok: boolean };
 
-/** True for a file field that wants the candidate's résumé/CV (vs. cover letter,
- *  portfolio, or a generic attachment we leave for the user). */
-function isResumeField(f: ApplyField): boolean {
-  return f.type === "file" && isResumeLabel(f.label);
-}
-
 /** Fill the real form with verified answers.
- *  Attaches the tailored CV PDF to résumé/CV file fields (cvPath). NEVER clicks a
+ *  Attaches the tailored CV PDF to résumé/CV file fields (cvPath), and the letter to its own. NEVER clicks a
  *  submit/apply control — only fills/selects/checks/attaches. */
 export async function fillSession(
   id: string,
@@ -490,6 +484,7 @@ export async function fillSession(
   fieldsMeta: ApplyField[],
   cvPath?: string,
   cvUploadName?: string,
+  letter?: { path: string; name: string } | null,
 ): Promise<{ steps: FillStep[]; navigated: boolean; issues: ApplyIssue[] }> {
   const s = SESSIONS.get(id);
   if (!s) throw new Error("apply session not found (it may have expired)");
@@ -510,35 +505,32 @@ export async function fillSession(
   })();
 
   // 1) Attach the tailored CV to every résumé/CV file field (even with no text
-  //    answer). The real <input type=file> was tagged data-co-field at extract
+  //    answer), and the letter to a field for the letter. The real <input type=file> was tagged data-co-field at extract
   //    time; setInputFiles works even when the ATS visually hides it behind a
-  //    dropzone. Other file fields (cover letter, portfolio) are left to the user.
-  if (cvPath) {
-    // The employer sees the uploaded file's name, so send cvUploadName when
-    // given; the file on disk keeps its own name.
-    const cvFile = cvUploadFile(cvPath, cvUploadName);
-    for (const meta of fieldsMeta) {
-      if (!isResumeField(meta)) continue;
-      let ok = false;
-      try {
-        await s.frame.locator(`[data-co-field="${cssAttr(meta.id)}"]`).first().setInputFiles(cvFile);
-        ok = true;
-      } catch {
-        // A replaced/missing resume control does not identify another upload.
-        // The first file input may be a cover letter or portfolio: leave it for
-        // the user rather than attach the CV to an unrelated field.
-        ok = false;
-      }
-      steps.push({ fieldId: meta.id, ok });
+  //    dropzone. Other file fields (portfolio) are left to the user.
+  const attached: Record<string, string> = {};
+  for (const meta of fieldsMeta) {
+    const mine = meta.type !== "file" ? null : isResumeLabel(meta.label) ? cvPath && { path: cvPath, name: cvUploadName } : isLetterLabel(meta.label) ? letter : null;
+    if (!mine) continue;
+    let ok = false;
+    try {
+      // The employer sees the uploaded file's name, so it goes under the name
+      // given; the file on disk keeps its own.
+      await s.frame.locator(`[data-co-field="${cssAttr(meta.id)}"]`).first().setInputFiles(cvUploadFile(mine.path, mine.name));
+      ok = true;
+      attached[meta.id] = mine.name || path.basename(mine.path);
+    } catch {
+      // A replaced/missing control does not identify another upload: leave it
+      // for the user rather than attach a file to an unrelated field.
     }
+    steps.push({ fieldId: meta.id, ok });
   }
-  const attached = cvPath ? Object.fromEntries(steps.filter((step) => step.ok).map((step) => [step.fieldId, cvUploadName || path.basename(cvPath)])) : {};
 
   for (const [fid, raw] of Object.entries(answers)) {
     const meta = byId.get(fid);
     const value = (raw ?? "").toString();
     if (!meta || value === "") continue;
-    if (meta.type === "file") continue; // handled above (CV) — never auto-fill other uploads
+    if (meta.type === "file") continue; // handled above — never auto-fill other uploads
     // Defense-in-depth: NEVER auto-tick a legal consent/agreement checkbox — the
     // human must affirmatively accept. (The planner already flags these
     // needs_confirmation; this guarantees it even if it slips.)

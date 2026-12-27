@@ -57,6 +57,20 @@ test("years with one thing wait for them, with what I prepared beside it", () =>
   assert.deepEqual([written.value, written.suggestion], [undefined, "Yes"]);
 });
 
+test("a file field for the letter takes the one I wrote, and one for both takes the CV", () => {
+  const of = (label, over) => match([field(label, { type: "file" })], over)[label];
+  for (const label of ["Cover letter", "Covering Letter *", "Anschreiben", "Lettre de motivation", "Carta de apresentação"]) assert.equal(of(label).letter, "waiting", label);
+  assert.deepEqual([of("Letter of recommendation").letter, of("Portfolio").letter, of("Cover letter", { kit: { ...kit, letter: "" } }).letter], [undefined, undefined, undefined]);
+  assert.equal(of("CV and cover letter"), undefined);
+});
+
+test("the pay they want is asked in many words, and where the job may pay more they choose", () => {
+  for (const label of ["What pay do you expect?", "What package are you looking for?", "Expected salary", "How much do you hope to earn?"]) {
+    const q = matchFields({ fields: [field(label)], kit: { ...kit, answers: [] }, profile: { ...profile, compensation: { target_range: "₹6 lakh", currency: "INR" } }, asks: "₹9 lakh a year" })[0];
+    assert.deepEqual([q.value, q.suggestion], ["", "₹9 lakh a year"], label);
+  }
+});
+
 test("whether they need a visa is said only for a country they told me about", () => {
   const answer = (label, location) => matchFields({ fields: [field(label, { type: "radio", options: ["Yes", "No"], required: true })], kit, profile: { ...profile, location: { ...profile.location, ...location } } })[0];
   const abroad = { needs_sponsorship: true, needs_visa_in: ["Farland"] };

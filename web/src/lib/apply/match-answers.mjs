@@ -10,7 +10,7 @@ import { classifyApplyQuestion, prepareFillAnswers, statedAnswer } from "./blank
 import { checkboxOptionWanted, checkboxSelections } from "./checkbox-options.mjs";
 import { screeningKind } from "./handoff-gate.mjs";
 import { pickComboboxOption } from "./option-match.mjs";
-import { isResumeLabel } from "./resume-label.mjs";
+import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { asksPresentPay, isSensitiveQuestion, sensitiveCategory } from "./sensitive-questions.mjs";
 import { namesAnother, namesPlace, noticeAnswer, officeAnswer, othersIn, payAnswer } from "./told-once.mjs";
 
@@ -180,7 +180,7 @@ export function matchFields({ fields: read, kit, profile, asks = null, today = n
     const { id, type, label, required, options = [], maxLength } = field;
     const question = { id, type, label: label || (type === "file" ? "A file with no name" : "A question I could not read"), required: Boolean(required), options, maxLength, value: "", from: null, yours: true };
     const answered = (value, from) => ({ ...question, value, from, yours: false });
-    if (type === "file") return { ...question, by_hand: "file", ...(label ? {} : { why: "unread" }) };
+    if (type === "file") return { ...question, by_hand: "file", ...(label ? {} : { why: "unread" }), ...(kit?.letter && isLetterLabel(label) && { letter: "waiting", doubts: kit.letter_doubts }) };
     if (isConsentBox(field)) return { ...question, by_hand: "consent" };
     if (!label) return { ...question, why: "unread" }; // an answer to an unknown question can only be a guess
     question.must = question.required && screeningKind(label) !== null;
@@ -196,7 +196,7 @@ export function matchFields({ fields: read, kit, profile, asks = null, today = n
       : visa ? visaAnswer(category, field, profile, { ...kit, beside }) : officeAnswer(field, profile, { place: placeOf(kit), company: kit?.company }) ?? noticeAnswer(field, profile, today);
     const said = once ? once.value : category && category !== "salary" ? statedAnswer(category, field, profile) : null;
     const stated = fitted(field, said);
-    const isLetter = /\b(cover|covering|motivation) letter\b/i.test(label ?? "");
+    const isLetter = isLetterLabel(label);
     const draft = saved?.answer || (isLetter ? fullLetter(kit, profile) : "");
     const offered = (why, suggestion) => ({ ...question, why, note: once?.note ?? (suggestion ? undefined : whyTheirs(label, category)), ...(suggestion ? { suggestion, fits: fitted(field, suggestion) !== null } : {}) });
     const fromThem = stated && { ...answered(stated, once?.from ?? "profile"), ...(once?.matched && { matched: once.matched }), ...(!visa && once?.note && { note: once.note }) };
