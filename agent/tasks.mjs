@@ -40,6 +40,7 @@ import { refreshCvs } from './contact.mjs';
 import { findPay } from './pay-range.mjs';
 import { setStatus } from './status.mjs';
 import { writeProfiles } from './profiles.mjs';
+import { printAgain } from './questions.mjs';
 import { planFirstDays } from './settle.mjs';
 import { lookBack } from './redflags.mjs';
 import { readsWorse, reviewCv } from './review.mjs';
