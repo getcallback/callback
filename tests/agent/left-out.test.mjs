@@ -11,7 +11,7 @@ import { standIn } from './stand-in.mjs';
 const root = mkdtempSync(path.join(tmpdir(), 'callback-left-out-'));
 process.env.CALLBACK_ROOT = root;
 const { jobId, loadReads, saveRead } = await import('../../agent/job-reads.mjs');
-const { leftOut } = await import('../../agent/left-out.mjs');
+const { leftOut, secondLook } = await import('../../agent/left-out.mjs');
 const { doWork } = await import('../../agent/tasks.mjs');
 const { changeList } = await import('../../agent/watching.mjs');
 const { changeSearch } = await import('../../web/src/lib/you/search.mjs');
@@ -74,7 +74,8 @@ test('when they change what they want, the jobs left out before get one more fir
     return { failed, asked: claude.told().map(({ prompt }) => prompt) };
   };
   const dropped = [{ best: [1] }, { drop: [{ n: 1, why: 'It is still a sales job' }] }];
-  assert.deepEqual(await look(), { failed: false, asked: [] }, 'the first look knows of no change');
+  secondLook(root).done();
+  assert.deepEqual(await look(), { failed: false, asked: [] }, 'nothing has changed');
   await changeList(root, (text) => changeSearch(text, { titles: ['Backend', 'Growth'] }));
   assert.equal((await look()).failed, true);
   const { asked } = await look(...dropped);
@@ -85,4 +86,21 @@ test('when they change what they want, the jobs left out before get one more fir
   put('config/profile.yml', 'location:\n  country: India\n  city: Kochi\n');
   assert.equal((await look(...dropped)).asked.length, 2, 'another place is a change too, wherever it was saved');
   assert.equal(readFileSync(path.join(root, 'data', 'pipeline.md'), 'utf8'), `- [x] ${said} | Umbra | Passed Engineer\n`);
+});
+
+test('their limits and years count as what they want, and the first look after an update weighs the jobs left out before', () => {
+  const again = () => { const { jobs, done } = secondLook(root); done(); return jobs.length; };
+  const profile = (years) => put('config/profile.yml', `candidate:\n  years_of_experience: ${years}\n`);
+  profile(5);
+  put('modes/_profile.md', '## Dealbreakers (hard no)\n\n- No sales jobs\n');
+  drop('Solutions Engineer', 3);
+  assert.deepEqual([again(), again()], [1, 0], 'nothing was kept about the look before');
+  put('modes/_profile.md', '## Dealbreakers (hard no)\n');
+  assert.deepEqual([again(), again()], [1, 0], 'a limit they took away');
+  profile(6);
+  assert.deepEqual([again(), again()], [1, 0], 'other years');
+  const fresh = path.join(root, 'fresh');
+  const { jobs, done } = secondLook(fresh);
+  done();
+  assert.deepEqual([jobs, secondLook(fresh).jobs], [[], []], 'a new person has none');
 });

@@ -6,13 +6,14 @@ import path from 'node:path';
 import { loadTrackerRows } from '../engine/company-history.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
-import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { extractCellUrl } from '../engine/tracker-parse.mjs';
+import { readNotes } from '../web/src/lib/you/notes.mjs';
 import { readSearch } from '../web/src/lib/you/search.mjs';
 import { jobId, loadReads } from './job-reads.mjs';
 import { avoider, passedIds } from './jobs.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
-import { readProfile, wherePerson } from './person.mjs';
+import { wherePerson } from './person.mjs';
 import { plus } from './timeline.mjs';
 
 const AT_ONCE = 50;
@@ -33,21 +34,21 @@ export function leftOut(root = getCallbackRoot(), query = '') {
   return { total: found.length, jobs: found.slice(0, AT_ONCE).map(({ id, title, company, place, why }) => ({ id, title, company, place, why })) };
 }
 
-/** The kinds of work and the places they want, and the words the search uses. They are saved from more than one screen, so they are compared here and not watched there. */
+/** The kinds of work and the places they want, their limits and years, and the words the search uses. They are saved from more than one screen, so they are compared here and not watched there. */
 function wants(root) {
-  const { target_roles: roles, compensation } = readProfile(root);
+  const { roles, places: flexible, rules, years } = readNotes(readText(getProfilePath(root)), readText(path.join(root, 'modes', '_profile.md')));
   const { titles, places } = readSearch(loadYaml(readText(path.join(root, 'portals.yml'))) ?? {});
-  return { roles: roles?.primary, flexible: compensation?.location_flexibility, ...wherePerson(root), titles, places };
+  return { roles, flexible, rules, years, ...wherePerson(root), titles, places };
 }
 
-/** The jobs to weigh once more in this look, because what they want has changed since the last one. `done` is for when the look is over, so one that was cut off does it again. */
+/** The jobs to weigh once more in this look, because what they want has changed since the last one. With nothing kept about that one, as after the update that brought this, it counts as changed: older rules left them out. `done` is for when the look is over, so one that was cut off does it again. */
 export function secondLook(root = getCallbackRoot()) {
   const file = path.join(root, 'data', 'looked-for.json');
-  const [now, before] = [JSON.stringify(wants(root)), readJson(file)];
-  const changed = JSON.stringify(before) !== now;
+  const now = JSON.stringify(wants(root));
+  const changed = JSON.stringify(readJson(file)) !== now;
   const from = plus(localToday(), -AGAIN_DAYS);
   return {
-    jobs: before && changed ? everyOne(root).filter(({ posted, at }) => (posted || at) >= from).map(({ id, url, company, title, place, posted }) => ({ id, url, company, title, place, posted })) : [],
+    jobs: changed ? everyOne(root).filter(({ posted, at }) => (posted || at) >= from).map(({ id, url, company, title, place, posted }) => ({ id, url, company, title, place, posted })) : [],
     done: () => { if (changed) writeWhole(file, now); },
   };
 }
