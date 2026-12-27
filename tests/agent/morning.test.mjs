@@ -4,10 +4,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { ClaudeLimitError } from '../../agent/claude.mjs';
+import { localToday } from '../../engine/lib/local-today.mjs';
+import { awayIn, ClaudeLimitError } from '../../agent/claude.mjs';
+import { keepEdit } from '../../agent/habits.mjs';
 import { saveKit } from '../../agent/kits.mjs';
 import { alertArgs, alertText, draftMessages, findMissingPeople, install, lastLook, launchdPlist, morning, online, rootIn, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
 import { jobId, savePost } from '../../agent/job-reads.mjs';
+import { NO_LINE } from '../../agent/online.mjs';
 import { isStarted, onePerCompanyFirst } from '../../agent/prepare-best.mjs';
 import { dueForRecheck } from '../../agent/recheck.mjs';
 import { addWork, listWork, runQueue } from '../../agent/work.mjs';
@@ -168,6 +171,32 @@ test('a look they ask for is the whole morning, said step by step and without an
   await assert.rejects(morning(root, { ...with_, look, asked: async () => { throw new Error('No network'); } }), /No network/, 'the rest is not what they asked for');
   await morning(root, { ...with_, alert: () => {}, look: (_root, part) => part('Finding and reading jobs', () => { throw new Error('No network'); }).then(() => ({})) });
   assert.deepEqual(lastLook(root), { at: result.at, left: 1 }, 'it could not look, so the time before stands');
+});
+
+test('what I learn last never holds up a search they asked for', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.mock.method(console, 'error', () => {});
+  for (const n of [1, 2, 3]) keepEdit({ key: `${n}:letter`, what: 'a cover letter', company: `Company ${n}`, before: 'I am extremely excited to apply for this role.', after: 'I would like to apply for this role.' }, root);
+  const { at, problems } = await morning(root, { asked: async () => ({}), look: async () => ({ looked: true }), start: () => {}, ask: async () => { throw new ClaudeLimitError("You've hit your Opus limit · resets 3:45pm"); } });
+  assert.deepEqual([problems, lastLook(root)?.at], [['Learning how you write: Your Claude account is used up for Opus until 3:45pm.'], at]);
+});
+
+test('a morning without internet is made up for, also while something else waits for Claude', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.mock.method(console, 'error', () => {});
+  mkdirSync(path.join(root, 'data'));
+  writeFileSync(path.join(root, 'data', 'morning.json'), JSON.stringify({ said: [{ on: localToday(), text: 'One job is new.' }] })); // nothing more is said today
+  /** What the queue holds after a morning without internet, when this waited already. */
+  const after = async (kind) => {
+    rmSync(path.join(root, 'data', 'work'), { recursive: true, force: true });
+    addWork({ kind, subject: 'all' }, root);
+    await runQueue(async () => { throw new ClaudeLimitError("You've hit your session limit · resets 3:45pm"); }, root, { idleMs: 1 });
+    await morning(root, { look: (_root, part) => part('Finding and reading jobs', () => { throw awayIn(NO_LINE); }).then(() => ({})), start: () => {}, alert: () => {} });
+    return listWork(root).map((item) => item.kind).sort();
+  };
+  assert.deepEqual([await after('cv'), await after('find')], [['cv', 'morning'], ['find']]);
 });
 
 test('what has its day today is said before the search starts, and it is the only alert of that day', async (t) => {

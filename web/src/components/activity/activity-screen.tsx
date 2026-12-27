@@ -124,14 +124,21 @@ export function ActivityScreen({ loaded, runs, morning, loadedAt }: { loaded: Wo
 
       {waiting.length > 0 && (
         <Section title="Waiting for Claude">
-          <Note title={waiting[0].error!}>
-            {waiting.length === 1 ? "This waits" : `These ${waiting.length} wait`} for it. I continue by myself when it is back.
-            <span className="my-2 flex flex-wrap gap-3">
-              <Button size="sm" variant="secondary" onClick={() => again(waiting[0])}>Try now</Button>
-              <SwitchAccount />
-            </span>
-          </Note>
-          <Rows items={waiting} render={(item) => <Row key={keyOf(item)} title={nameOf(item)} actions={<Remove item={item} onRemove={remove} />} />} />
+          {[...new Set(waiting.map((item) => item.error!))].map((why) => {
+            const items = waiting.filter((item) => item.error === why);
+            return (
+              <div key={why} className="[&+&]:mt-6">
+                <Note title={why}>
+                  {items.length === 1 ? "This waits" : `These ${items.length} wait`} for it. I continue by myself when it is back.
+                  <span className="my-2 flex flex-wrap gap-3">
+                    <Button size="sm" variant="secondary" onClick={() => again(items[0])}>Try now</Button>
+                    <SwitchAccount />
+                  </span>
+                </Note>
+                <Rows items={items} render={(item) => <Row key={keyOf(item)} title={nameOf(item)} actions={<Remove item={item} onRemove={remove} />} />} />
+              </div>
+            );
+          })}
         </Section>
       )}
 
