@@ -21,12 +21,13 @@ export function inventedQuote(quotes, source) {
 export const plainDigits = (text) => String(text).replace(/(?!\d)\p{Nd}/gu, (digit) => { let n = 0; while (/\p{Nd}/u.test(String.fromCodePoint(digit.codePointAt(0) - n - 1))) n += 1; return String(n % 10); });
 
 // "12 000" and "1,5" are how much of Europe writes 12,000 and 1.5.
-const numbers = (text) => String(text).match(/(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?![\d.,]*\d)|\d[\d,.]*\d|\d/g) ?? [];
-const plainNumber = (n) => n.replace(/^(\d+),(\d{1,2})$/, '$1.$2').replace(/[,\s]/g, '').replace(/^0+(?=\d)/, '');
+export const NUMBER = String.raw`(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?![\d.,]*\d)|\d[\d,.]*\d|\d`;
+export const numbers = (text) => String(text).match(new RegExp(NUMBER, 'g')) ?? [];
+export const plainNumber = (n) => n.replace(/^(\d+),(\d{1,2})$/, '$1.$2').replace(/[,\s]/g, '').replace(/^0+(?=\d)/, '');
 /** "12k tickets" is 12,000 of them, whichever way it is written. */
 const thousands = (text) => String(text).replace(/(?<![\p{L}\d.,])(\d+(?:\.\d+)?)\s?k\b/giu, (_, n) => String(Math.round(Number(n) * 1000)));
-/** "Three days" in a source backs a 3. */
-const knownNumbers = (given) => { const source = plainDigits(given); return new Set([...numbers(source), ...numbers(inDigits(source)), ...numbers(thousands(source)), ...numbers(digitsOnly(source.split('\n').filter(isForeign).join('\n')))].map(plainNumber)); };
+/** "Three days" in a source backs a 3, and "1.2 million users" backs 1,200,000 of them. */
+export const knownNumbers = (given) => { const source = plainDigits(given); return new Set([...numbers(source), ...numbers(inDigits(source)), ...moneyIn(source).filter(({ bare }) => !bare).flatMap(({ low, high }) => [String(low), String(high)]), ...numbers(thousands(source)), ...numbers(digitsOnly(source.split('\n').filter(isForeign).join('\n')))].map(plainNumber)); };
 // An hour can be right in another time zone, and no rule here can tell.
 const CLOCK = /\b\d{1,2}:\d{2}(?:\s?[ap]m)?\b|\b\d{1,2}\s?[ap]m\b/gi;
 /** A form can ask for years and months, and "5 years 0 months" says no more than 5 years. */
@@ -58,13 +59,6 @@ export function inventedNumber(fields, source, days = []) {
   const [known, amounts] = [knownNumbers(source), amountsIn(source)];
   const bad = Object.entries(fields).flatMap(([field, text]) => unbacked(withoutDays(text, days), known, amounts).map((n) => `${field} uses the number ${n}`));
   return bad.length ? `${[...new Set(bad)].join(', and ')}, which is in none of the sources you were given. Use a number from them, or none.` : null;
-}
-
-/** The same for a CV, line by line: a figure their history never gives is nobody's, whatever stands beside it. @param {string[]} lines */
-export function unknownNumber(lines, source) {
-  const [known, amounts] = [knownNumbers(source), amountsIn(source)];
-  const bad = lines.flatMap((line) => unbacked(line, known, amounts).map((n) => `"${n}" in "${line}"`));
-  return bad.length ? `${[...new Set(bad)].join(', and ')} is a number their history never gives. Use its figures as they stand there, or say it without one.` : null;
 }
 
 /** The same for money alone, in words where another number may be a count of its own. @param {Record<string, string | null>} fields */
@@ -114,7 +108,7 @@ const ENGLISH = /\b(?:the|and|of|for|with|to|that|from)\b/i;
 /** Whether a line of their history is in another language than the page I write. */
 export const isForeign = (line) => OTHER_LANGUAGE.test(line) && !ENGLISH.test(line);
 /** "900.000" and "1,4" there are 900,000 and 1.4 here. */
-const digitsOnly = (text) => text.replace(/(?<=\d)[.,\u00a0\u202f ](?=\d{3}(?!\d))/g, '').replace(/(?<=\d),(?=\d)/g, '.');
+export const digitsOnly = (text) => text.replace(/(?<=\d)[.,\u00a0\u202f ](?=\d{3}(?!\d))/g, '').replace(/(?<=\d),(?=\d)/g, '.');
 /**
  * A history in another language has a word beside its number that the fact check cannot read: "900.000 Verträge" for "900,000 contracts".
  * The number decides here. Whether the English word is the right one is theirs to say, and every line of such a page goes to them for that.
@@ -320,7 +314,7 @@ export function foreignName(names, own) {
 }
 
 const TOKEN = /[\p{L}\p{N}]+(?:[.'%][\p{L}\p{N}]+)*/gu;
-const MONTH = /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/;
+export const MONTH = /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/;
 /** "February" is the "Feb" of their CV. */
 const isKnown = (known, word) => [word, word.replace(/'?s$/, ''), `${word}s`].some((form) => known.has(form)) || (MONTH.test(word) && [...known].some((other) => MONTH.test(other) && other.slice(0, 3) === word.slice(0, 3)));
 
@@ -415,8 +409,8 @@ export function newWording(lines, history, least = 3) {
 }
 
 // Words that carry a sentence and claim nothing by themselves.
-const CARRIES = new Set(`about after again also always anything back because been before being both came change changed changes chose come could decided does doing done each else even ever every everything find first found from give goes going good have here into just kept know last later learned less like looking made make many means more most much need never next nothing once only other over part really reason result results right same should since some something start started still such take tell than that their them then there these they thing things think this those thought through today together told took under until used using very want wanted well went were what when where which while will with without work worked working would your`.split(' '));
-const start = (word) => stem(word).slice(0, 5); // "compared", "comparing" and "comparison"
+export const CARRIES = new Set(`about after again also always anything back because been before being both came change changed changes chose come could decided does doing done each else even ever every everything find first found from give goes going good have here into just kept know last later learned less like looking made make many means more most much need never next nothing once only other over part really reason result results right same should since some something start started still such take tell than that their them then there these they thing things think this those thought through today together told took under until used using very want wanted well went were what when where which while will with without work worked working would your`.split(' '));
+export const start = (word) => stem(word).slice(0, 5); // "compared", "comparing" and "comparison"
 /** Whether a sentence claims more than the words behind it: `least` or more of its telling words, and at least half of them, are not there. */
 export function saysMore(sentence, behind, least = 2) {
   const known = new Set(words(behind).map(start));

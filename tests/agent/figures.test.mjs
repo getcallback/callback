@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { verifyFacts } from '../../engine/verify-cv-facts.mjs';
+import { cvPayload, joined, notProven, unproven } from '../../agent/cv.mjs';
+import { wordsNeverGiven, wrongFigures } from '../../agent/figures.mjs';
+import { historyLines } from '../../agent/grounding.mjs';
+import { TRUE, UNTRUE } from './figures.mjs';
+
+/** What both checks of a CV have against this line, for somebody with this history. */
+function refused(history, line) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'callback-figures-'));
+  try {
+    const source = path.join(dir, 'cv.md');
+    const known = `# CV\n\n## Work\n\n${history}\n`;
+    writeFileSync(source, known);
+    const job = { company: 'Kitebird', role: 'Engineer', dates: '2020 - 2024', bullets: history.split('\n').map((own) => own.slice(2)) };
+    const approved = { candidate: { name: 'Tara Quill', title: 'Engineer' }, education: [], experience: [job], projects: [], awards: [], certifications: [] };
+    const payload = cvPayload(approved, { headline: 'Engineer', experience: [{ job: 'Engineer, Kitebird', bullets: [line] }], projects: [], skills: [], awards: [], certifications: [] });
+    const { invented, unsupportedFacts } = notProven(verifyFacts(`<html><body><ul><li>${line}</li></ul></body></html>`, { sourcePaths: [source] }), payload, [...historyLines(known), ...job.bullets]);
+    return [unproven(payload, approved, known).wrong, ...invented, ...unsupportedFacts.filter((fact) => !joined(fact, known)).map(({ value }) => value)].filter(Boolean).join(' ') || null;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('a true figure stays on a CV, however it is written', () => {
+  assert.deepEqual(TRUE.map(([history, line]) => [line, refused(history, line)]).filter(([, why]) => why), []);
+});
+
+test('a figure that is bigger than theirs, or belongs to something else, never reaches a CV', () => {
+  assert.deepEqual(UNTRUE.filter(([history, line]) => !refused(history, line)).map(([, line]) => line), []);
+  assert.deepEqual(UNTRUE.filter(([history, line]) => !wrongFigures([line], history).wrong).map(([, line]) => line), [], 'the figure is the reason');
+});
+
+test('what is wrong with a figure is said with the line it belongs to', () => {
+  const own = '- Failover time in the yearly exercise 47 minutes -> 6 minutes\n- The month-end close runs every night\n- Merged 3,100 duplicate records';
+  assert.match(wrongFigures(['Cut the month-end close from 47 minutes to 6 minutes'], own).wrong, /puts 47 minutes on something else than their history does: “Failover time/);
+  assert.match(wrongFigures(['Merged around 8,100 duplicate records'], own).wrong, /^"Merged around 8,100 duplicate records" gives 8,100, a figure their history never gives/);
+  assert.equal(wrongFigures(['Cut failover time from 47 minutes to 6 minutes'], own).wrong, null);
+});
+
+test('a figure in an answer that does not say of what is for them to check', () => {
+  assert.deepEqual(wrongFigures(['Cut the wait at the clinic by about 30%'], '## Answers\n- "About 30%"'), { wrong: null, unsure: ['Cut the wait at the clinic by about 30%'] });
+  const close = 'Cut the month-end close from 40 minutes to 12';
+  assert.deepEqual(wrongFigures([close], '- Cut the invoice run from 9 minutes to 2\n- "From 40 minutes to 12, the finance people were happy"'), { wrong: null, unsure: [close] });
+  assert.deepEqual(wrongFigures(['Trained 40 nurses'], '- Built 40 screens for nurses'), { wrong: null, unsure: ['Trained 40 nurses'] });
+  assert.deepEqual(wrongFigures(['Nurse with 6 years in intensive care'], '- 6 years of experience\n- Worked in intensive care'), { wrong: null, unsure: [] });
+  assert.ok(wrongFigures(['Nurse with 6 years in intensive care'], '- 6 years of experience\n- Intensive care, 2 years').wrong);
+});
+
+test('a new line cannot say in words what they never gave in figures', () => {
+  assert.match(wordsNeverGiven(['- Cut the wait at the clinic by half'], 'It went down by 20%'), /gives 50%, a figure their history never gives/);
+  for (const line of ['- Halved the wait at the clinic', '- Cut the wait at the clinic by 40%']) assert.equal(wordsNeverGiven([line], 'It went from 10 days to 5'), null, line);
+});
+
+test('a number written the European way is read as what it says, not ten or a thousand times something else', () => {
+  const wrong = (line, own) => wrongFigures([line], own).wrong;
+  for (const line of ['Cut errors to 1.5%', 'Served 12,000 users']) assert.equal(wrong(line, 'Cut errors to 1,5%. It had 12 000 users.'), null, line);
+  for (const line of ['Cut errors to 15%', 'Served 12 users']) assert.ok(wrong(line, 'Cut errors to 1,5%. It had 12 000 users.'), line);
+  assert.equal(wrong('Saved ₹12,00,000 in 2024', 'Saved ₹12,00,000 in 2024'), null);
+});

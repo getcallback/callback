@@ -15,6 +15,7 @@ import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { run } from './evaluate.mjs';
 import { jobsOf, LISTED, partsOf, plain } from './cv-text.mjs';
+import { wordsNeverGiven } from './figures.mjs';
 import { droppedCredit, flat, historyLines, inventedLink, inventedNumber, inventedQuote, newNames, newWording, plainDigits, plainPauses, problems, standsIn, unknownName, unlinked } from './grounding.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
@@ -310,7 +311,7 @@ export function wrongEntries(entries, { cv, theirs, roles = rolesOf(cv) }) {
   if (open.length) return `${open.join(' and ')} is a blank they did not fill in. Write the line without it, and ask for it in \`questions\`.`;
   const own = `${theirs}\n${entries.map((e) => e.instead ?? '').join('\n')}`;
   return inventedQuote(entries.flatMap((e) => e.facts.map((f) => f.quote)), theirs)?.replace('the post', 'what they gave')
-    ?? inventedNumber(Object.fromEntries(entries.map((e) => [e.title, e.entry])), own)
+    ?? inventedNumber(Object.fromEntries(entries.map((e) => [e.title, e.entry])), own) ?? wordsNeverGiven(entries.map((e) => e.entry), own)
     ?? inventedLink(entries.map((e) => e.entry).join('\n'), own);
 }
 
@@ -414,7 +415,7 @@ export async function proposeFromAnswers(answers, root = getCallbackRoot(), ask 
           || promoted(entry, own) || hardened(entry, said) || (instead && dropped(entry, instead))
           || droppedCredit([entry], historyLines(own))
           || inventedQuote(facts.map(({ quote }) => quote), theirs)?.replace('the post', 'what they said')
-          || inventedNumber({ 'the line': entry }, theirs) || inventedLink(entry, theirs) || unknownName([entry], theirs)
+          || inventedNumber({ 'the line': entry }, theirs) || wordsNeverGiven([entry], theirs) || inventedLink(entry, theirs) || unknownName([entry], theirs)
           || (instead && made.findIndex((other) => other.instead === instead) !== i && `two entries take the place of "${instead}". Make them one.`);
       };
       const wrongStory = (story) => storyProblems([story], theirs) ?? inventedNumber({ [`the story "${story.title}"`]: storyWords(story) }, theirs);

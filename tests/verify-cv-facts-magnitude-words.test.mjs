@@ -57,6 +57,14 @@ test('the two spellings of one quantity compare equal, both directions', () => {
   assert.deepEqual(auditClaims('Served 50k users.', 'Served 50 thousand users.').invented, []);
 });
 
+test('one amount is the same in full, with a magnitude, and in the Indian way', () => {
+  for (const [target, source] of [['Served 50K users.', 'Served 50,000 users.'], ['Served 1,200,000 users.', 'Served 12 lakh users.'], ['Saved ₹12 lakh.', 'Saved ₹12,00,000'], ['Saved $1,200,000.', 'Saved $1.2M a year'], ['Served 1.2 crore users.', 'Served 12 million users.'], ['Closed two thirds of the tickets.', 'Closed 67% of the tickets.']]) {
+    assert.deepEqual(auditClaims(target, source).invented, [], target);
+  }
+  assert.deepEqual(auditClaims('Served 500K users.', 'Served 50,000 users.').invented, ['500k users']);
+  assert.deepEqual(auditClaims('Saved ₹12 crore.', 'Saved ₹12 lakh.').invented, ['₹12cr']);
+});
+
 test('decimal magnitudes fold the same way', () => {
   // A decimal magnitude is where a naive "count the words" reading would also
   // mistake the fraction for the magnitude.

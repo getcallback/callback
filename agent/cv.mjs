@@ -14,10 +14,11 @@ import { byFacts, lineSaying } from '../web/src/lib/cv-page/edits.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { run, slug, today } from './evaluate.mjs';
+import { MOVES, scaleOf, secondsIn, stillInvented, wrongFigures } from './figures.mjs';
 import { fullWords } from './full-words.mjs';
 import { sectionOrder, withDates } from './grow.mjs';
 import { candidateOwnWords, voiceIssues, voiceTellMessage } from '../engine/cv-voice.mjs';
-import { CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, isForeign, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unknownNumber, unlinked } from './grounding.mjs';
+import { CO_WORK, droppedCredit, flat, foreignName, historyLines, historyParts, inHistory, inOnePart, inventedLink, leakedPay, ledNobody, namesOnly, newNames, newWording, problems, sameCount, saysMore, sentences, sharedWords, standsIn, unknownName, unlinked } from './grounding.mjs';
 import { pagePicture } from './page-picture.mjs';
 import { approvedCv, hidePrivatePay, houseRules, isBreak, isIntern, mayHaveLeft, neverSay, pagesOf, privatePay, profileSections, readProfile } from './person.mjs';
 import { knownOf, theirWords, toldElsewhere } from './told.mjs';
@@ -129,13 +130,14 @@ export function unproven(payload, approved, facts, post = '') {
   const lines = plainLines(payload);
   const all = `${facts} ${JSON.stringify(approved)}`;
   const { title } = payload.candidate;
+  const figures = wrongFigures(lines, all, own);
   return {
     wrong: problems(
       headlineProblem(payload.candidate.title, approved),
       foreignName([...payload.projects.map((p) => p.name), ...payload.awards.map((a) => a.title), ...payload.certifications.map((c) => c.title)], own),
-      unknownName([namesOnly(title, post), ...lines], all), droppedCredit(lines, own), unknownNumber(lines, all), ledNobody(lines, own), movedFigures(lines, own),
+      unknownName([namesOnly(title, post), ...lines], all), droppedCredit(lines, own), figures.wrong, ledNobody(lines, own),
     ),
-    fresh: [...newWording(lines, own).filter((sentence) => !inOnePart(sentence, historyParts(facts))), ...(newNames(title, all).length ? [title] : [])],
+    fresh: [...newWording(lines, own).filter((sentence) => !inOnePart(sentence, historyParts(facts))), ...figures.unsure, ...(newNames(title, all).length ? [title] : [])],
   };
 }
 
@@ -259,26 +261,6 @@ export const countedThere = (claim, lines) => {
   return Boolean(n) && lines.some((line) => (total.test(line) || new RegExp(`(?<![\\d.,])${n.replaceAll('.', '\\.')}\\s+(?:in total|in all|altogether|overall)\\b`, 'i').test(line)) && new RegExp(`(?<![\\d.,])${n.replaceAll('.', '\\.')}${after}\\s*(?:[,;:)]|\\.(?!\\d)|$)`, 'i').test(line) && new RegExp(`(?<!\\p{L})${noun}(?!\\p{L})`, 'iu').test(line));
 };
 
-/** "60,000 articles" is their "60k articles", when the word after the number is the same in both. */
-export const inThousands = (claim, said, own) => {
-  const n = Number(claim.match(/^(\d{4,}) /)?.[1]);
-  const next = n ? [...said.matchAll(new RegExp(`(?<![\\d.,])${n}\\s+(\\p{L}+)`, 'gu'))].map(([, word]) => word) : [];
-  return next.length > 0 && next.every((word) => new RegExp(`(?<![\\d.,])${String(n / 1000).replace('.', '\\.')}k\\s+${word}\\b`, 'i').test(own));
-};
-
-/** "Mentored 2 juniors and interviewed candidates" counts juniors. The engine reads "2 candidates" there, which nobody wrote: the page gives the number another noun, and so does their history. */
-export const otherNoun = (claim, said, own) => {
-  const [, n, noun] = claim.match(/^(\d[\d.,]*) (\p{L}+)$/u) ?? [];
-  const next = n ? [...said.matchAll(new RegExp(`(?<![\\d.,])${n.replaceAll('.', '\\.')}\\s+(\\p{L}+)`, 'gu'))].map(([, word]) => word.toLowerCase()) : [];
-  return next.length > 0 && next.every((word) => word !== noun.toLowerCase() && new RegExp(`(?<![\\d.,])${n.replaceAll('.', '\\.')}\\s+${word}\\b`, 'i').test(own));
-};
-
-/** Whether a verb says that a figure went down, up, or only that it moved. */
-const MOVES = { cut: -1, reduced: -1, lowered: -1, shortened: -1, decreased: -1, raised: 1, increased: 1, grew: 1, lifted: 1, took: 0, brought: 0, moved: 0 };
-const SECONDS = { ms: 0.001, millisecond: 0.001, s: 1, sec: 1, second: 1, min: 60, minute: 60, h: 3600, hr: 3600, hour: 3600, day: 86_400, week: 604_800, month: 2_629_800, quarter: 7_889_400, year: 31_557_600 };
-const secondsIn = (unit = '') => SECONDS[unit] ?? SECONDS[unit.replace(/s$/, '')];
-const SCALE = { k: 1e3, thousand: 1e3, lakh: 1e5, m: 1e6, mn: 1e6, million: 1e6, cr: 1e7, crore: 1e7, b: 1e9, bn: 1e9, billion: 1e9 };
-const scaleOf = (unit = '') => SCALE[unit] ?? SCALE[unit.replace(/s$/, '')];
 /** "S$", "US$" and "Rs" are money as "$" is. */
 const MONEY = String.raw`(?:(?:[a-z]{1,3})?[$€£₹]|rs\.? ?)?`;
 const FROM_TO = new RegExp(String.raw`\bfrom (?:\p{L}+ ){0,2}?${MONEY}(\d[\d.]*)\s?(%|\p{L}+)?[^.;]{0,60}? to (?:\p{L}+ ){0,2}?${MONEY}(\d[\d.]*)\s?(%|\p{L}+)?`, 'iu');
@@ -288,7 +270,7 @@ const OFTEN = String.raw`(?:about |around )?(\d[\d.]*|${Object.keys(TIMES).join(
 function oftener(line, from) {
   const [said, theirs] = [line, from].map((words) => words.match(new RegExp(`\\bfrom ${OFTEN} to ${OFTEN}`, 'iu'))?.slice(1));
   if (!said || said.join() !== theirs?.join()) return null;
-  const [was, is] = [said.slice(0, 2), said.slice(2)].map(([n, period]) => (TIMES[n] ?? Number(n)) / SECONDS[period]);
+  const [was, is] = [said.slice(0, 2), said.slice(2)].map(([n, period]) => (TIMES[n] ?? Number(n)) / secondsIn(period));
   return Math.sign(is - was) || null;
 }
 /** These say the same of a piece of software, so one may stand for another. "Designed", "architected" and "led" each say more. */
@@ -326,31 +308,13 @@ function direction(line, from) {
 }
 
 /**
- * "From 47 minutes to 6" belongs to what their history measured so. A line that puts both figures on a thing no line with them names, such as
- * a word from the post, says something nobody told me. @param {string[]} own the lines of their history
- */
-export function movedFigures(lines, own) {
-  const plain = (words) => flat(words).replace(/(?<=\d),(?=\d)|~(?=\d)/g, '');
-  const has = (said, n) => new RegExp(`(?<![\\d.])${n.replaceAll('.', '\\.')}(?![.\\d]*\\d)`).test(said);
-  for (const line of lines.flatMap(sentences)) {
-    const found = plain(line).match(FROM_TO);
-    if (!found) continue;
-    const [, before, , after] = found;
-    const there = own.filter((said) => has(plain(said), before) && has(plain(said), after));
-    const thing = plain(line).slice(0, found.index).split(/\s+/).filter((word) => !(word in MOVES)).join(' ');
-    if (there.length && !there.some(isForeign) && sharedWords(thing, thing) && !there.some((said) => sharedWords(thing, said))) return `"${line}" puts ${before} and ${after} on something else than their history does: "${there[0].replace(/^[-*]\s+/, '')}". Keep these figures with what they measured there.`;
-  }
-  return null;
-}
-
-/**
  * "Earlier p95 was 2.4 seconds, now it is 300 ms" says that they cut p95 from 2.4 seconds to 300 ms, and "responsible for development of" says that they
  * developed it. The engine knows only the words of the line, so it refuses both, and the page would have to open with "Responsible for". The figures have
  * to stand in one line of theirs, as a before and an after, in the direction the new verb says, and that line shares the credit with nobody, or the new line names the same people.
  * @returns {string[]} the verbs their line does not prove
  */
 export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
-  const plain = (words) => flat(words).replace(/(?<=\d),(?=\d)|~(?=\d)/g, '');
+  const plain = (words) => inDigits(flat(words)).replace(/(?<=\d),(?=\d)|~(?=\d)/g, '');
   const from = own.map(plain).find((said) => sourceLine && said.includes(plain(sourceLine)));
   // "Helped raise coverage" shares the credit itself, so what is left to prove is that coverage was raised.
   const [, next] = plain(line).match(/^helped (?:to )?(\p{L}+)/u) ?? [];
@@ -369,7 +333,8 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   const moved = plain(line).match(/\bfrom [^,;:]{3,80}? to [^\s,;:(]+(?: [^\s,;:(]+)?/)?.[0];
   // "The exercise done with the SRE team" is their "exercise with the SRE team".
   const withWhom = plain(line).match(/\bdone (with (?:\p{L}+ ){1,2}\p{L}+)/u)?.[1];
-  const proven = (verb) => (verb === 'done' && withWhom && from.includes(withWhom)) || (MOVES[verb] === 0 && (way || (moved && from.includes(moved)))) || (way && MOVES[verb] === way) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said)));
+  // "Doubled" and "halved" are figures, and stand when their history gives them for the same thing.
+  const proven = (verb) => (/^(?:doubl|tripl|quadrupl|halv)/.test(verb) && !wrongFigures([line], own.join('\n'), own).wrong) || (verb === 'done' && withWhom && from.includes(withWhom)) || (MOVES[verb] === 0 && (way || (moved && from.includes(moved)))) || (way && MOVES[verb] === way) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said)));
   return added.filter((verb) => !(tookPart && /^t(?:ook|ake)$/.test(verb)) && !(verb === 'helped' && next ? inHistory([next], from) || [next, `${next}d`, `${next}ed`].some(proven) : proven(verb)));
 }
 
@@ -383,6 +348,16 @@ export const joined = ({ kind, value, line, added }, own) => {
   const lines = historyLines(own);
   return added.every((word) => lines.some((other) => sharedWords(line, other, added) >= 2 && (inHistory([word], other) || !unprovenVerbs({ line, sourceLine: other, added: [word] }, lines).length)));
 };
+
+/** What the engine has against a page, without what a line of their history proves in other words. */
+export function notProven(found, payload, own) {
+  const said = inDigits(plainLines(payload).join('\n'));
+  const drifted = ({ kind, added }) => kind === 'drift' && added?.length;
+  return {
+    invented: stillInvented(found.invented, plainLines(payload), own).filter((claim) => !countedThere(claim, own) && !sameCount(claim, said, inDigits(own.join('\n')))),
+    unsupportedFacts: found.unsupportedFacts.map((fact) => (drifted(fact) ? { ...fact, added: unprovenVerbs(fact, own) } : fact)).filter((fact, i) => !drifted(found.unsupportedFacts[i]) || fact.added.length),
+  };
+}
 
 /** Without the browser that draws the pages no draft can pass, so I say that before anybody writes one. */
 async function canDraw() {
@@ -420,13 +395,11 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf()) {
     const found = await factProblems(html, [...theirFiles(), since]).finally(() => rmSync(since, { force: true }));
     const approved = approvedCv();
     const own = [...historyLines(known), ...(approved ? plainLines(approved) : [])];
-    const said = inDigits(plainLines(payload).join('\n'));
-    const invented = found.invented.filter((claim) => !countedThere(claim, own) && !sameCount(claim, said, inDigits(own.join('\n'))) && !otherNoun(claim, said, inDigits(own.join('\n'))) && !inThousands(claim, said.replace(/(?<=\d),(?=\d{3})/g, ''), own.join('\n')));
+    const { invented, unsupportedFacts: unproved } = notProven(found, payload, own);
     // Whoever wrote the page: I, or they, by hand. The title of their own CV is theirs already.
     const fault = approved && payload.candidate.title !== approved.candidate.title && headlineFault(payload.candidate.title, approved);
     const claimed = [...(fault ? [{ kind: 'headline', value: payload.candidate.title, ...fault }] : []), ...unheldTitles(payload, `${known} ${JSON.stringify(approved)}`)];
-    const drifted = ({ kind, added }) => kind === 'drift' && added?.length;
-    const unsupportedFacts = [...found.unsupportedFacts.map((fact) => (drifted(fact) ? { ...fact, added: unprovenVerbs(fact, own) } : fact)).filter((fact, i) => !drifted(found.unsupportedFacts[i]) || fact.added.length), ...claimed];
+    const unsupportedFacts = [...unproved, ...claimed];
     const facts = { ...found, invented, unsupportedFacts, verdict: claimed.length ? 'block' : invented.length || unsupportedFacts.length || found.forbidden.length ? found.verdict : 'pass' };
     const open = facts.unsupportedFacts.filter((fact) => joined(fact, known));
     if (facts.verdict === 'block' && !(open.length && open.length === facts.unsupportedFacts.length && !facts.invented.length && !facts.forbidden.length)) {
