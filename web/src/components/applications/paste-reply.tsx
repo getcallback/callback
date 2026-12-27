@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
+import type { Application } from "@/lib/agent/types";
 import { namedIn, unnamed } from "@/lib/applications.mjs";
 import { cn } from "@/lib/cn";
 import { draftKey, useDraft } from "@/lib/use-draft";
@@ -23,7 +24,9 @@ export async function openGiven(given: { file?: File; text?: string }): Promise<
   return res?.ok && data?.text ? { text: data.text, whose: data.whose ?? [] } : { error: data?.error ?? "Only part of it arrived. Try again." };
 }
 
-type Known = { n: string; company: string; title: string };
+type Known = Pick<Application, "n" | "company" | "title" | "stage">;
+/** They may have sent one without telling me, so every application can be picked. The ones in play come first. */
+const inPlay = ({ stage }: Known) => /^(applied|interview|offer)$/.test(stage);
 /** The choice for a company that is not on the list. */
 const NEW = "new";
 
@@ -89,7 +92,7 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
     router.push(`/applications/${to}#next`);
   };
   // The ones it may be about come first, and the rest stay in reach.
-  const choices = asked && [...applications].sort((a, b) => Number(asked.includes(b.n)) - Number(asked.includes(a.n)));
+  const choices = asked && [...applications].sort((a, b) => Number(asked.includes(b.n)) - Number(asked.includes(a.n)) || Number(inPlay(b)) - Number(inPlay(a)));
   return (
     <form ref={form} onSubmit={sends(read)} className="space-y-4" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files[0]); }}>
       <Field label={unnamed(known ? `What ${company ?? "they"} wrote` : `Did ${company ?? "a company"} write to you?`)} hint="Paste the email or message, or drop its file here. I will say what it means, keep the dates and write your reply.">

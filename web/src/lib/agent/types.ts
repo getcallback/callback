@@ -179,7 +179,7 @@ export type Reply = {
   interview: Interview | null; test: { what: string; hand_in: string | null; on: string | null; at: string | null } | null;
   hear_by: string | null; answer_by?: string | null; answer_at?: string | null; asks: string[]; /** What in it goes against their limits, in sentences. */ against?: string[]; answer: boolean; clash: string | null; kept: string | null; /** A clear no, saved as it came. */ by_itself?: true;
 };
-export type Interview = { on: string | null; at: string | null; starts: string | null; minutes: number | null; link: string | null; round: string | null; round_name: string | null; with: string[]; notes: string[]; /** They took it off and named no new day. */ off?: boolean; /** None of the times they offered works. */ none?: boolean };
+export type Interview = { on: string | null; at: string | null; starts: string | null; minutes: number | null; link: string | null; round: string | null; round_name: string | null; with: string[]; /** Their sentences about what happens in it. Not on one read before I kept them. */ says?: string[]; notes: string[]; /** They took it off and named no new day. */ off?: boolean; /** None of the times they offered works. */ none?: boolean };
 type TestPlan = { win: string; steps: { do: string; minutes: number }[]; leave_out: string[]; ask_first: string[]; explain: string[] };
 
 /** Their finished test against the task. `where`: the folder or address I read, `left`: what I did not read, `skipped`: lines of the task nothing here stands on. */

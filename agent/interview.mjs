@@ -25,7 +25,7 @@ import { checksFor, runTests } from './interview-code.mjs';
 import { payToAsk } from './offer.mjs';
 import { languageFor, languagesFor, levelOf, likelyRounds, ROUNDS, roundFor, startWith, trackOf, TRACKS } from './rounds.mjs';
 import { OLD } from './claude.mjs';
-import { plus } from './timeline.mjs';
+import { aboutTalk, plus } from './timeline.mjs';
 import { addWork, alive, isBack, listWork, TRY_AGAIN_MS, workId } from './work.mjs';
 import { byQuestion } from '../web/src/lib/interviews/words.mjs';
 
@@ -206,6 +206,8 @@ export function loadTarget(n, root) {
     // The day they meet, until the talk has begun.
     day: entry.interview_on >= localToday() && !entry.signed_with && entry.stage !== 'closed' && !(next?.on === entry.interview_on && Date.parse(next.starts) < Date.now()) ? entry.interview_on : null,
     unnamed: next?.on >= localToday() && !next.round,
+    // Their own sentences about what happens in it: none when their message does not say, null when I have read no message about it.
+    they_wrote: aboutTalk(kit)?.interview.says ?? null,
     // What they corrected, then what the title says. A plain "Software Engineer" is the work they look for.
     track: kit?.track ?? trackOf(entry.title) ?? track, level: levelOf(entry.title, years), told_rounds: kit?.told_rounds ?? '',
     n: entry.n, job_id: entry.job_id, company: entry.company, title: entry.title, status: entry.status,
@@ -238,7 +240,7 @@ export function roundsFor({ target = null, track = null }, root) {
     const round = { ...about, turned_down: turnedDown({ round: id, company: target?.company }, library) };
     return round.code ? { ...round, language: languageFor(round, theirs), languages: languagesFor(round) } : round;
   };
-  const start = target?.offer ? { id: 'pay', why: 'They made you an offer, so this is the talk that is left.' } : carry && !booked ? { id: carry.round, why: 'You stopped partway through it.' } : startWith(likely, { booked, unnamed: target?.unnamed, held: held.map((round) => round.id), practised });
+  const start = target?.offer ? { id: 'pay', why: 'They made you an offer, so this is the talk that is left.' } : carry && !booked ? { id: carry.round, why: 'You stopped partway through it.' } : startWith(likely, { booked, unnamed: target?.unnamed, wrote: target?.they_wrote, held: held.map((round) => round.id), practised });
   return {
     track: who.track, level: who.level, likely: likely.map((round) => ({ ...round, ...show(round.id) })), others: Object.keys(ROUNDS).filter((id) => !likely.some((round) => round.id === id)).map(show),
     start, carry_on: carry?.round === start.id ? carry.id : null,
@@ -390,8 +392,9 @@ export function planAhead(n, root) {
   if (!target?.day) return before?.date === localToday() ? before : null;
   const { day } = target;
   const named = target.booked_on === day ? target.booked : null;
-  // A round I guessed gives way to the one the company has named since.
-  if (before?.date === day && !(before.auto && named && before.round !== named)) return before;
+  // A round I guessed gives way to the one the company has named since, and a plan from before they said what happens is written again.
+  const { kept, interview } = aboutTalk(loadKit(target.n, root)) ?? {};
+  if (before?.date === day && !(before.auto && named && before.round !== named) && !(interview?.says.length && kept > before.at)) return before;
   const theirs = before && !before.auto && before.date >= localToday() ? before : null;
   const hours = theirs?.hours ?? (day <= plus(localToday(), 1) ? 1 : 2);
   return startPlan({ n: target.n, date: day, round: named ?? theirs?.round ?? roundsFor({ target }, root).start.id, hours, notes: theirs?.notes, auto: !theirs }, root);

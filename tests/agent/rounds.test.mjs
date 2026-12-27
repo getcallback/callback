@@ -111,7 +111,8 @@ test('start with the round that is booked, then the next one, then the weakest',
   assert.deepEqual(ids(likely), ['dsa', 'lld', 'design', 'manager', 'pay']);
   assert.equal(startWith(likely, { booked: 'manager' }).id, 'manager');
   assert.equal(startWith(likely).id, 'dsa');
-  assert.deepEqual([startWith(likely).why, startWith(likely, { unnamed: true }).why], ['It usually comes first.', 'They did not say which round it is, so this is my guess.']);
+  assert.equal(startWith(likely).why, 'It usually comes first.');
+  assert.deepEqual([[], ['We fix a bug together.'], null].map((wrote) => startWith(likely, { unnamed: true, wrote }).why), ['They did not say which round it is, so this is my guess.', 'What they wrote names no round that I know, so this is my guess.', 'I do not know which round it is, so this is my guess.']);
   // Their message set a day for a round nobody expected.
   assert.deepEqual(likelyRounds({ track: 'backend', level: 'mid', india: true, booked: 'debug' }).find((round) => round.id === 'debug'), { id: 'debug', from: 'you', said: null, link: null, held: null });
   assert.equal(startWith(likely, { held: ['dsa'] }).id, 'lld');

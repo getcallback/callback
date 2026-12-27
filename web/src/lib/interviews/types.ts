@@ -77,7 +77,7 @@ export type Story = { title: string; theme: string; source: string; situation: s
 type Fact = { fact: string; source: string };
 export type Target = {
   /** `day`: when they meet, until the talk has begun. */
-  n: string; job_id: string | null; company: string; title: string; status: string; day: string | null; track: string; told_rounds: string; rounds: string[]; questions: { question: string; why: string; use: string }[]; gaps: { gap: string; answer: string }[];
+  n: string; job_id: string | null; company: string; title: string; status: string; day: string | null; track: string; told_rounds: string; /** What they wrote about the interview that is ahead, in their words. */ they_wrote: string[] | null; rounds: string[]; questions: { question: string; why: string; use: string }[]; gaps: { gap: string; answer: string }[];
   research: { interviews?: Fact[]; ai_work?: Fact[] } | null; notes: string;
 };
 

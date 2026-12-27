@@ -68,6 +68,7 @@ const REPLY_SCHEMA = shape({
     was: maybe('YYYY-MM-DD. The day of the call they take off, when the message names it'),
     times: { ...list(8, shape({ date: text('YYYY-MM-DD'), time: text('HH:MM, 24 hours') })), description: 'Every start time they offer when the engineer can choose from several, in their time zone. Empty when one time is set, when they name only a part of a day, and when they send a page to choose on' },
     minutes: { type: ['integer', 'null'] }, round: { enum: [...Object.keys(ROUNDS).filter((round) => round !== 'full'), null], description: `The closest kind of round, or null when the message gives no clue. ${Object.entries(ROUNDS).filter(([id]) => id !== 'full').map(([id, { name }]) => `${id}: ${name}`).join('. ')}` }, with: { type: 'array', maxItems: 5, items: text('The name of someone who will be there, as written') },
+    says: { ...list(6, text('One sentence, copied exactly')), description: 'Each sentence that says what will happen in it or what to get ready for it, in their order. None about pay, and none that only gives the day or the place. Empty when the message does not say' },
   }),
   test: orNull('A task or online test to do alone, also beside a call in the same message. Null when the message only speaks of one they sent before', { what: text('What they have to do, in one sentence'), ...WHEN, hand_in: { enum: ['link', 'file', 'video', null], description: 'What they send back, when it is said' } }),
   hear_by: maybe('YYYY-MM-DD. The last day by which the company says it will write again'),
@@ -88,7 +89,7 @@ export function checkReply(data, said) {
   const zones = [data.interview?.zone, data.test?.zone].filter(Boolean);
   const people = data.interview?.with.find((name) => inventedQuote([name], said));
   return problems(
-    inventedQuote([data.quote, data.permit_by?.quote ?? null, ...(data.against ?? []).map(({ quote }) => quote)], said)?.replace('not in the post', 'not in the message').replace(', or use null', ''),
+    inventedQuote([data.quote, data.permit_by?.quote ?? null, ...(data.against ?? []).map(({ quote }) => quote), ...(data.interview?.says ?? [])], said)?.replace('not in the post', 'not in the message').replace(', or use null', ''),
     people && `"${people}" is not named in the message.`,
     guessedPronoun([data.meaning, ...(data.asks ?? []), ...(data.against ?? []).map(({ says }) => says)].join('\n'), said),
     days.some((day) => !isDay(day)) && 'every date must be a real day, written YYYY-MM-DD, or null.',
@@ -180,7 +181,7 @@ export async function readReply({ company, title, status, received, wrong = '', 
   const task = data.test && momentOf(data.test, home, true);
   const [both, known] = [data.kind === 'interview' && task && !(task.on < today), kit?.test];
   const meets = data.kind === 'interview' || (data.kind === 'test' && Boolean(data.interview && (data.interview.date || data.interview.off || data.interview.times?.length)));
-  const interview = meets && !scam ? { ...momentOf(data.interview ?? {}, home), off: data.interview?.off === true, times: offeredTimes(data.interview ?? {}, home, today), was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, home), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
+  const interview = meets && !scam ? { ...momentOf(data.interview ?? {}, home), off: data.interview?.off === true, times: offeredTimes(data.interview ?? {}, home, today), was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, home), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], says: (data.interview?.says ?? []).filter((line) => hidePrivatePay(line) === line), notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
   const test = (data.kind === 'test' || (both && (!known || (task.on ? task.on !== known.on : known.sent)))) && !scam ? { what: data.test.what, hand_in: data.test.hand_in, ...task } : null;
   const clear = data.kind === 'rejection' && FITS_A_NO.test(type) && !scam && !data.answer && !data.asks.length && !data.hear_by && !data.interview && !data.test && !invites(said);
   return {

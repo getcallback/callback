@@ -2,6 +2,7 @@ import "server-only";
 import { cache as oncePerPage } from "react";
 import { callbackRoot } from "@/lib/callback";
 import { agent, readApplications } from "@/lib/agent/server";
+import type { Application } from "@/lib/agent/types";
 import { byQuestion } from "./words.mjs";
 import type { Code, JobRow, NewStory, PastRow, Ran, Round, RoundId, RoundSet, Session, Story, Target, Tracks } from "./types";
 
@@ -58,7 +59,7 @@ export async function roundOf(session: Session): Promise<{ round: Round; languag
 }
 
 /** Everything the Interviews screen lists. `track`: the kind of work to list rounds for, when they picked one. */
-export const readInterviews = oncePerPage(async (track: string | null = null): Promise<{ rounds: RoundSet; tracks: Tracks; jobs: JobRow[]; past: PastRow[]; stories: Story[]; plan: string }> => {
+export const readInterviews = oncePerPage(async (track: string | null = null): Promise<{ rounds: RoundSet; tracks: Tracks; jobs: JobRow[]; past: PastRow[]; stories: Story[]; plan: string; applications: Pick<Application, "n" | "company" | "title" | "stage">[] }> => {
   const root = callbackRoot();
   const module = await interviews();
   const applications = await readApplications();
@@ -67,7 +68,7 @@ export const readInterviews = oncePerPage(async (track: string | null = null): P
   const ahead = (day: string | null) => (day && day >= today ? day : null);
   const nameOf = (session: Session) => session.round && module.roundFor(session.round, session).name;
   return {
-    rounds: module.roundsFor({ track }, root), tracks: module.TRACKS, stories: module.loadStories(root), plan: module.practicePlan(root),
+    rounds: module.roundsFor({ track }, root), tracks: module.TRACKS, stories: module.loadStories(root), plan: module.practicePlan(root), applications: applications.map(({ n, company, title, stage }) => ({ n, company, title, stage })),
     jobs: applications.filter((entry) => entry.stage !== "closed" || entry.status === "Rejected").map(({ n, company, title, status, stage, off, signed_with, interview_on: day, interview_at: time, interview_round: next, met }) => ({ n, company, title, status, booked: !signed_with && (Boolean(ahead(day)) || (stage === "interview" && !day && !off)), date: ahead(day), time, ...(day && day <= today ? { met: day, round: next as RoundId | null } : { met: met?.on ?? null, round: (met ? met.round : next) as RoundId | null }), closed: stage === "closed" }))
       .sort((a, b) => Number(b.booked) - Number(a.booked) || (a.date ?? "9").localeCompare(b.date ?? "9") || (a.time ?? "").localeCompare(b.time ?? "")),
     past: sessions.flatMap((s): PastRow[] => {

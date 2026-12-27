@@ -42,7 +42,7 @@ export function SessionReading({ session, day = null, roundName, act, error, inL
 
   // A round that went well is behind them. The place it came from names the next one.
   const over = practice && session.debrief?.move_on === "yes";
-  // The evening before, one more round does harm, so nothing green asks for it.
+  // The evening before, one more round does harm, so nothing green asks for it, and no next round is named.
   const rest = practice && session.ended && new Date(session.ended).toLocaleDateString("en-CA") === today() ? restWords(day, true) : null;
   const again = async () => setProblem(await startPractice(router, { ...(practice ? { round: session.round } : { after: session.id }), n: job?.n ?? null, track: session.track }));
 
@@ -57,7 +57,7 @@ export function SessionReading({ session, day = null, roundName, act, error, inL
           <span>{dayWords(practice ? new Date(session.at).toLocaleDateString("en-CA") : session.date)}</span>
         </>}
       >
-        {over && <Link href={job?.n ? placeOf(session) : "/interviews"} className={buttonVariants({ variant: rest ? "secondary" : "primary" })}>Go to the next round</Link>}
+        {over && !rest && <Link href={job?.n ? placeOf(session) : "/interviews"} className={buttonVariants({ variant: "primary" })}>Go to the next round</Link>}
         {(session.round || job?.n) && <Button variant={over || rest ? "secondary" : "primary"} onClick={again}>{practice ? "Practise again" : "Practise for the next round"}</Button>}
         <DeleteButton url={`/api/interviews/${session.id}`} onDeleted={onDeleted ?? (() => router.push("/interviews"))} onProblem={setProblem} />
       </Head>
