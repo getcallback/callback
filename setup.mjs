@@ -14,7 +14,7 @@
  * This file has to start on an old Node, to say so: anything newer is imported after the check.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -50,6 +50,8 @@ const env = { ...withFolders(process.env, [path.dirname(process.execPath)]), npm
 class Stop extends Error {}
 
 const say = (line = '') => console.log(line);
+/** For the log. A full disk must not end a run that still has the old version to put back. */
+const toLog = (text) => { try { appendFileSync(LOG, text); } catch { /* what the person has to do is on the screen */ } };
 
 let state = setupState();
 function remember(facts) {
@@ -71,10 +73,10 @@ function ask(question) {
 }
 
 /** The one thing to do about a step that failed, from what the tools printed. */
-export function whatToDo(printed, again = has('--updated') ? `${AGAIN} --update` : AGAIN, log = short(LOG)) {
+export function whatToDo(printed, again = has('--update') || has('--updated') ? `${AGAIN} --update` : AGAIN, log = short(LOG)) {
   if (/ENOSPC|no space left/i.test(printed)) return `The disk is full. Free up about 2 GB, then run: ${again}`;
-  if (WIN && /EACCES|EPERM|EBUSY/.test(printed)) return `Windows would not let me change a file, because another program has it open. Close Callback and any editor that has this folder open, then run: ${again}`;
-  if (/EACCES|EPERM/.test(printed)) return `Something in this folder belongs to another user, often after using sudo. Make it yours with: sudo chown -R $(whoami) ${short(HERE)}   Then run: ${again}`;
+  if (WIN && /EACCES|EPERM|EBUSY|permission denied/i.test(printed)) return `Windows would not let me change a file, because another program has it open. Close Callback and any editor that has this folder open, then run: ${again}`;
+  if (/EACCES|EPERM|permission denied/i.test(printed)) return `Something in this folder belongs to another user, often after using sudo. Make it yours with: sudo chown -R $(whoami) ${short(HERE)}   Then run: ${again}`;
   if (/ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ERR_SOCKET_TIMEOUT|could not resolve host/i.test(printed)) return `I lost the internet connection. When it is back, run: ${again}`;
   return `Run it once more: ${again}\nIf it stops here again, the reason is at the end of ${log}. Open an issue with those lines and we will fix it.`;
 }
@@ -88,16 +90,14 @@ function step([doing, done], about, command, argv) {
   const ticking = process.stdout.isTTY ? setInterval(draw, 1000) : null;
   if (ticking) draw(); else say(`    ${doing}, ${about}`);
   let printed = '';
-  const log = createWriteStream(LOG, { flags: 'a' });
-  log.write(`\n[${new Date().toISOString()}] ${command} ${argv.join(' ')}\n`);
+  toLog(`\n[${new Date().toISOString()}] ${command} ${argv.join(' ')}\n`);
   return new Promise((resolve, reject) => {
     const child = stepping = spawn(command, argv, { cwd: HERE, env, stdio: ['ignore', 'pipe', 'pipe'] });
     for (const stream of [child.stdout, child.stderr]) {
-      stream.on('data', (chunk) => { log.write(chunk); printed = (printed + chunk).slice(-20_000); });
+      stream.on('data', (chunk) => { toLog(chunk); printed = (printed + chunk).slice(-20_000); });
     }
     const finish = (failed) => {
       clearInterval(ticking);
-      log.end();
       if (ticking) process.stdout.write('\r\x1b[K');
       say(failed ? `  ✗ ${doing}` : `  ✓ ${done}  ${took()}`);
       if (failed) reject(new Stop(whatToDo(`${printed}${failed}`))); else resolve(printed);
@@ -109,7 +109,7 @@ function step([doing, done], about, command, argv) {
 
 function service(...argv) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [SERVICE, ...argv], { cwd: HERE, env, encoding: 'utf8' });
-  appendFileSync(LOG, `\n[${new Date().toISOString()}] web-service ${argv.join(' ')}\n${stdout}${stderr}`);
+  toLog(`\n[${new Date().toISOString()}] web-service ${argv.join(' ')}\n${stdout}${stderr}`);
   return { status, printed: `${stdout}${stderr}` };
 }
 
@@ -205,6 +205,9 @@ async function getClaude() {
   return signedIn() ? null : `One thing is left: sign in to Claude. Callback has a button for that${existsSync(path.join(await personalFolder(), 'cv.md')) ? ' in Settings' : ' on its first page'}.`;
 }
 
+/** The line that gets that browser. The download can be what failed. PowerShell takes a path in quotes for a program only after `&`, and Playwright gets system libraries only with apt. */
+export const browserLine = (node = process.execPath, windows = WIN, apt = existsSync('/usr/bin/apt-get')) => `${windows && /\s/.test(node) ? '& ' : ''}${short(node)} ${short(PLAYWRIGHT)} install ${apt ? '--with-deps ' : ''}chromium`;
+
 const canDraw = () => step(['Checking that it can make a PDF', 'It can make a PDF'], 'a few seconds', process.execPath, ['--input-type=module', '-e', "import { chromium } from 'playwright'; await (await chromium.launch()).close();"]);
 
 /** A fresh Ubuntu, which is what WSL gives, lacks libraries the browser that draws the PDFs needs. */
@@ -220,9 +223,11 @@ export function inTheWay(changed, tracked, userPaths, onDisk) {
   return changed.filter((file) => !tracked.has(file) && onDisk(file) && userPaths.some((mine) => (mine.endsWith('/') ? file.startsWith(mine) : file === mine)));
 }
 
+let gitSaid = '';
 function git(...argv) {
   const { status, stdout, stderr } = spawnSync('git', argv, { cwd: HERE, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  appendFileSync(LOG, `\n[${new Date().toISOString()}] git ${argv.join(' ')}\n${stderr ?? ''}`);
+  gitSaid = stderr ?? '';
+  toLog(`\n[${new Date().toISOString()}] git ${argv.join(' ')}\n${gitSaid}`);
   return status === 0 ? stdout : null;
 }
 
@@ -232,6 +237,8 @@ const differ = (...versions) => list(git('diff', '--name-only', '--no-renames', 
 // Replacing these takes minutes and the internet, so what worked waits in KEPT until the new version answers.
 const PARTS = ['node_modules', 'web/node_modules', 'web/.next'];
 const KEPT = path.join(OURS, 'before');
+/** Windows does not remove what a virus scanner, or an npm that is still stopping, has open. That is over in a moment. */
+const FIRMLY = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 };
 const keptAs = (part) => path.join(KEPT, part.replace('/', '-'));
 let cut = false;
 /** Ctrl+C or a closed window ends the step that is running, and what worked is put back before this ends too. */
@@ -249,14 +256,15 @@ function setAside(parts) {
   for (const part of parts) if (existsSync(path.join(HERE, part))) moveFolder(path.join(HERE, part), keptAs(part));
 }
 
-/** Puts the files of another version here. False, with nothing changed, when one of those files was edited. */
+/** Puts the files of another version here. False, with nothing changed, when one of those files was edited, or a file of the person's own is in its place. */
 function moveTo(version) {
-  const edited = new Set(differ('HEAD'));
-  if (differ('HEAD', version).some((file) => edited.has(file))) return false;
+  const theirs = [...differ('HEAD'), ...list(git('ls-files', '--others', '--exclude-standard', '-z'))];
+  if (differ('HEAD', version).some((file) => theirs.some((one) => one === file || one.startsWith(`${file}/`) || file.startsWith(`${one}/`)))) return false;
   remember({ moving: [git('rev-parse', 'HEAD').trim(), version] });
-  const moved = git('reset', '--quiet', '--keep', version) !== null;
+  // Git that stops halfway, because the disk is full or a file is locked, leaves files of both versions. `moving` stays, and putBack sorts them out.
+  if (git('reset', '--quiet', '--keep', version) === null) throw new Stop(whatToDo(gitSaid));
   remember({ moving: null });
-  return moved;
+  return true;
 }
 
 /** Git that was cut off leaves these behind, and refuses to go on while they are there. */
@@ -268,17 +276,18 @@ function unlock() {
 /** Git itself was cut off, so some files are of one version, some of the other, and one may be half written. None of them was edited, or moveTo would not have started. */
 function finishMoving() {
   const files = differ(...state.moving);
-  git('reset', '--quiet', state.before);
+  const stuck = () => new Stop(`I could not put back the version you had. ${whatToDo(gitSaid)}`);
+  if (git('reset', '--quiet', state.before) === null) throw stuck();
   const has = new Set(list(git('ls-files', '-z')));
   const [older, newer] = [files.filter((file) => has.has(file)), files.filter((file) => !has.has(file))];
-  if (older.length && git('--literal-pathspecs', 'checkout', '--', ...older) === null) throw new Stop(`I could not put back the version you had. ${whatToDo('')}`);
-  for (const file of newer) rmSync(path.join(HERE, file), { force: true });
+  for (const file of newer.map((name) => path.join(HERE, name))) if (existsSync(file)) rmSync(file); // first, because the others need the room
+  if (older.length && git('--literal-pathspecs', 'checkout', '--', ...older) === null) throw stuck();
   remember({ moving: null });
 }
 
 /** The parts of the version before go once the new one answers. Cut off here, what is left of them must never be put back. */
 function dropKept() {
-  rmSync(KEPT, { recursive: true, force: true });
+  rmSync(KEPT, FIRMLY);
   remember({ spent: null });
 }
 
@@ -287,14 +296,14 @@ function putBack({ stop = WIN } = {}) {
   if (stop && existsSync(KEPT)) stopServer();
   if (state.spent) dropKept();
   if (state.by && state.by !== process.pid) unlock(); // that run is gone, or this one would not have started
-  if (state.before || existsSync(KEPT)) remember({ by: process.pid });
+  if (state.before || existsSync(KEPT)) try { remember({ by: process.pid }); } catch { /* the disk is full, and has room again once the new parts are gone */ }
   if (state.moving) finishMoving();
   for (const part of PARTS.filter((name) => existsSync(keptAs(name)))) {
-    rmSync(path.join(HERE, part), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // npm may still be stopping
+    rmSync(path.join(HERE, part), FIRMLY);
     moveFolder(keptAs(part), path.join(HERE, part));
   }
   if (state.before && !moveTo(state.before)) throw new Stop(`I could not put back the version you had. ${whatToDo('')}`);
-  rmSync(KEPT, { recursive: true, force: true });
+  rmSync(KEPT, FIRMLY);
   if (state.before || state.by) remember({ before: null, by: null });
 }
 
@@ -431,7 +440,7 @@ async function install() {
   await step(['Getting the parts Callback is built from', 'Got the parts'], 'about a minute', ...npmCommand('ci', '--no-audit', '--no-fund'));
   await step(['Building the app', 'Built the app'], 'about a minute', process.execPath, [SERVICE, 'prepare']);
   if (dry) say('  Would download the Chromium browser that draws PDFs, unless it is there already');
-  else await canDraw().catch(getLibraries).catch(() => notes.push(`Callback cannot make PDFs yet, because the browser that draws them does not start. Run: ${short(process.execPath)} ${short(PLAYWRIGHT)} ${MAC ? 'install' : 'install-deps'} chromium`));
+  else await canDraw().catch(getLibraries).catch(() => notes.push(`Callback cannot make PDFs yet, because the browser that draws them does not start. Run: ${browserLine()}`));
 
   const { port: hadPort = PORT, app: hadApp } = state;
   const isService = login === 'ours' && !dry;
@@ -463,7 +472,7 @@ async function install() {
   }
   const { before } = state;
   remember({ before: null, spent: true });
-  dropKept();
+  try { dropKept(); } catch (err) { toLog(`\n${err.stack}\n`); } // the new version works, so a file that is still locked waits for the next run
   if (before) bringAlong(before);
 
   // Only now: the window accepts this version, and not the one before it, which would be back if this one had not started.
@@ -474,13 +483,13 @@ async function install() {
     await make.catch((err) => {
       wantsApp = false;
       remember({ app: hadApp });
-      if (!(err instanceof Stop)) appendFileSync(LOG, `\n${err.stack}\n`);
+      if (!(err instanceof Stop)) toLog(`\n${err.stack}\n`);
       notes.push(`I could not make the app. Callback works the same in your browser. The reason is at the end of ${short(LOG)}.`);
     });
   }
   // The morning search names the Node and the folder of the day it was switched on, and either can be gone by now.
   if (!dry) await import('./agent/morning.mjs').then(({ renew }) => renew()).catch((err) => {
-    appendFileSync(LOG, `\n${err.stack}\n${err.cause ?? ''}\n`);
+    toLog(`\n${err.stack}\n${err.cause ?? ''}\n`);
     notes.push('I could not check the morning search. If you use it, switch it off and on again in Settings.');
   });
   if (!dry) open(address, wantsApp);
@@ -547,7 +556,7 @@ async function uninstall() {
   for (const folder of [path.join(browsers, '.links'), browsers, path.join(next, 'Config'), next]) try { rmdirSync(folder); } catch { /* not empty, or not there */ }
   process.chdir(homedir()); // Windows does not delete the folder a program stands in
   for (const file of keep ? parts : [...parts, HERE]) {
-    try { rmSync(file, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (err) {
+    try { rmSync(file, FIRMLY); } catch (err) {
       if (!WIN) throw err;
       process.exitCode = keep ? 3 : 4; // the Node.js I downloaded runs this, and cannot delete itself. install.ps1 does the rest
     }
@@ -596,7 +605,7 @@ async function main() {
 if (isMainModule(import.meta.url)) {
   main().catch((err) => {
     if (err instanceof Stop) console.error(`\n${err.message}`);
-    else console.error(err);
+    else console.error(err, /^(?:ENOSPC|EACCES|EPERM|EBUSY)$/.test(err.code) ? `\n\n${whatToDo(err.code)}` : '');
     process.exitCode = 1;
   });
 }

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { nodeFloor } from '../../engine/lib/node-floor.mjs';
-import { inTheWay, taken, whatToDo } from '../../setup.mjs';
+import { browserLine, inTheWay, taken, whatToDo } from '../../setup.mjs';
 import { addWork, listWork, pauseWork } from '../../agent/work.mjs';
 import { argsIn } from '../../web/src/lib/web-service.mjs';
 
@@ -28,6 +28,14 @@ test('a failed step names the one thing to do', () => {
   const unknown = whatToDo('Type error: nope', 'again', 'the log');
   assert.match(unknown, /again/);
   assert.match(unknown, /the log/);
+});
+
+test('the line that repairs the browser downloads it too, and is one that the terminal takes', () => {
+  const line = (...how) => browserLine(...how).replace(/ \S*playwright\S* /, ' cli ');
+  assert.equal(line('/n/node', false, false), '/n/node cli install chromium');
+  assert.equal(line('/n/node', false, true), '/n/node cli install --with-deps chromium');
+  assert.equal(line('C:\\n\\node.exe', true, false), 'C:\\n\\node.exe cli install chromium');
+  assert.equal(line('C:\\Program Files\\node.exe', true, false), '& "C:\\Program Files\\node.exe" cli install chromium');
 });
 
 test('signing in is left to the app, because Claude Code crashes on the terminal of a piped installer', () => {
@@ -200,6 +208,31 @@ test('an update that loses the connection, or is cut off, leaves the version tha
   cutOff({});
   assert.notEqual(setup().status, 0, 'still no internet');
   same();
+});
+
+test('a full disk, which cannot take the log either, leaves the version that worked', UNIX, (t) => {
+  const { app, release, setup, standIn, env, same } = published(t, OFFICIAL);
+  release('2.0.0');
+  mkdirSync(path.join(app, '.callback', 'setup.log'), { recursive: true }); // nothing can be written to it
+  assert.match(setup('--update').stdout, /back on the version you had, and works as it did before\.\n$/);
+  same();
+
+  // Git fills the disk halfway: one file is gone, one is new, and one is half written.
+  const full = path.join(app, '..', 'full');
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8', env: { ...env, PATH: process.env.PATH } }).trim();
+  standIn('git', `case "$*" in 'reset --quiet --keep'*) [ -e '${full}' ] || { touch '${full}'; rm only-old.txt; echo two > only-new.txt; echo '{ "na' > package.json; echo 'error: unable to write file x: No space left on device' >&2; exit 128; } ;; esac\nexec '${real}' "$@"`);
+  assert.match(setup('--update').stderr, /The disk is full\. .*install\.sh --update$/m);
+  assert.ok(existsSync(full));
+  same();
+  assert.match(readFileSync(path.join(app, 'package.json'), 'utf8'), /"quill":"1\.0\.0"/);
+});
+
+test('a file of theirs where the new version has one stops the update, and stays', UNIX, (t) => {
+  const { app, worked, release, git, setup } = published(t, OFFICIAL);
+  release('2.0.0');
+  writeFileSync(path.join(app, 'only-new.txt'), 'mine');
+  assert.match(setup('--update').stderr, /I changed nothing/);
+  assert.deepEqual([readFileSync(path.join(app, 'only-new.txt'), 'utf8'), git('rev-parse', 'HEAD')], ['mine', worked]);
 });
 
 test('what a power cut left of the old parts is never put back over the ones that work', UNIX, (t) => {
@@ -604,6 +637,22 @@ test('another program on the port is never taken for Callback, by setup or by th
   put('web/server.mjs', newer);
   assert.equal(await window(first.port), `http://127.0.0.1:${first.port}/`);
   assert.equal(await page(first.port), `mine, for ${env.CALLBACK_ROOT}`);
+});
+
+test('a file of the old version that cannot be removed yet does not undo a good update', NOTHING_OPENS, (t) => {
+  const { app, put, install, state, atEnd } = whole(t);
+  put('.callback/setup.json', JSON.stringify({ before: null, port: 3000 }));
+  put('node_modules/open/file', 'in use');
+  const [locked, kept] = [path.join(app, 'node_modules', 'open'), path.join(app, '.callback', 'before')];
+  chmodSync(locked, 0o555);
+  atEnd(() => { for (const dir of [locked, path.join(kept, 'node_modules', 'open')]) if (existsSync(dir)) chmodSync(dir, 0o755); });
+  const { status, stderr } = install();
+  assert.equal(status, 0, stderr);
+  if (process.getuid() === 0) return; // nothing is locked for root
+  assert.deepEqual([existsSync(kept), state().spent], [true, true]);
+  chmodSync(path.join(kept, 'node_modules', 'open'), 0o755);
+  assert.equal(install().status, 0);
+  assert.deepEqual([existsSync(kept), state().spent], [false, null]);
 });
 
 const ON_A_MAC = { ...NOTHING_OPENS, skip: NOTHING_OPENS.skip || (process.platform !== 'darwin' && 'only a Mac has launchd') };

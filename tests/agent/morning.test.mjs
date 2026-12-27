@@ -36,11 +36,16 @@ test('the alert is one sentence, about the most urgent thing', () => {
   assert.equal(alertText({ next: quiet, signedOut: true, said: [out] }), null, 'and that is said once too');
 });
 
-test('a Mac that has just woken up gets time to come online, and one that stays offline says so', async () => {
+test('a Mac that has just woken up gets time to come online, and one that stays offline says so', async (t) => {
   let tries = 0;
   await online({ find: async () => { tries += 1; if (tries < 3) throw new Error('ENOTFOUND'); }, everyMs: 1 });
   assert.equal(tries, 3);
   await assert.rejects(online({ find: async () => { throw new Error('ENOTFOUND'); }, everyMs: 1, forMs: 5 }), /cannot reach Claude/);
+  // Asleep between two tries: the clock is hours on, and it waited for a moment.
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => (clock += 5 * 3_600_000));
+  tries = 0;
+  await online({ find: async () => { tries += 1; if (tries < 3) throw new Error('ENOTFOUND'); }, everyMs: 1 });
 });
 
 test('a company they follow whose jobs all went is worth a line, a busy board is not', () => {
@@ -347,6 +352,11 @@ test('the morning waits for its turn in the queue, and passes on why it failed',
   await ask();
   online = false;
   await assert.rejects(ask(), /No network/);
+
+  // A laptop that slept while the work ran: the clock is hours on, and the wait was a moment.
+  const now = Date.now;
+  const sleep = () => { t.mock.method(Date, 'now', () => now() + 5 * 3_600_000); return runQueue(async () => {}, root, { idleMs: 1 }); };
+  await throughQueue({ kind: 'find', subject: 'all' }, root, { start: () => void setTimeout(sleep, 20), everyMs: 5 });
 });
 
 test('the name of a company in an alert is only ever words', { skip: process.platform !== 'darwin' }, () => {

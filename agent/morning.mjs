@@ -194,11 +194,11 @@ export function lastLook(root = getCallbackRoot()) {
   return at && { at, left: leftToRead(root), ...(at === last.at && { found: last.found, good: last.good }) };
 }
 
-/** Hand work to the queue and wait for it, so the morning and a button in the app never do the same thing twice. */
+/** Hand work to the queue and wait for it, so the morning and a button in the app never do the same thing twice. Here and below the waits count, not the clock, which goes on while a laptop sleeps. */
 export async function throughQueue(work, root, { start = startWorker, everyMs = 5_000, forMs = 3 * 60 * 60_000 } = {}) {
   const { id } = addWork(work, root);
   start(root);
-  for (const until = Date.now() + forMs; Date.now() < until;) {
+  for (let waited = 0; waited < forMs; waited += everyMs) {
     const item = listWork(root).find((entry) => entry.id === id);
     if (item?.status === 'waiting') throw awayIn(item.error);
     if (item?.status === 'failed') throw new Error(item.error ?? 'It stopped without saying why.');
@@ -210,9 +210,9 @@ export async function throughQueue(work, root, { start = startWorker, everyMs = 
 
 /** A computer that has just woken up is often not online yet. */
 export async function online({ find = lookup, everyMs = 20_000, forMs = 10 * 60_000 } = {}) {
-  for (const until = Date.now() + forMs; ;) {
+  for (let waited = 0; ; waited += everyMs) {
     if (await find('claude.ai').then(() => true, () => false)) return;
-    if (Date.now() >= until) throw awayIn(NO_LINE);
+    if (waited >= forMs) throw awayIn(NO_LINE);
     await new Promise((resolve) => setTimeout(resolve, everyMs));
   }
 }
@@ -272,7 +272,7 @@ export function findMissingPeople(applications, root, limit = PEOPLE_EACH_MORNIN
 
 /** Wait for the queue to empty: what I say about a job this morning has to hold after I have studied it. */
 async function settled(root, everyMs, forMs = 2 * 60 * 60_000) {
-  for (const until = Date.now() + forMs; Date.now() < until && listWork(root).some((item) => /^(queued|running)$/.test(item.status));) await new Promise((resolve) => setTimeout(resolve, everyMs));
+  for (let waited = 0; waited < forMs && listWork(root).some((item) => /^(queued|running)$/.test(item.status)); waited += everyMs) await new Promise((resolve) => setTimeout(resolve, everyMs));
 }
 
 /**
