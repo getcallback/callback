@@ -33,9 +33,12 @@
         <code id="line" data-windows="irm https://raw.githubusercontent.com/getcallback/callback/main/install.ps1 | iex">curl -fsSL https://raw.githubusercontent.com/<wbr>getcallback/callback/main/<span>install.sh | sh</span></code>
         <button type="button" data-copy="line" hidden>Copy</button>
       </div>
-      <p class="small on-computer">Paste it into <span data-windows="PowerShell">Terminal on a Mac or Linux</span>. Callback is free. It thinks with your own paid Claude plan.</p>
+      <p class="small on-computer" data-windows="Open PowerShell from the Start menu, paste this line and press Enter.">Open Terminal, paste this line and press Return. On a Mac, press Command and Space and type Terminal to find it.</p>
+      <noscript><p class="small on-computer">On Windows it is <a href="https://github.com/getcallback/callback#install-it">another line, for PowerShell</a>.</p></noscript>
       <button type="button" class="on-phone" data-link hidden>Copy this page’s link</button>
-      <p class="small on-phone">You install Callback on a Mac, Windows or Linux computer, so open this page there. It is free, and thinks with your own paid Claude plan.</p>
+      <p class="small on-phone">You install Callback on a Mac, Windows or Linux computer, so open this page there.</p>
+      <!-- The price is also in README.md and web/src/components/settings/claude.tsx. Change all three together. -->
+      <p class="small">Callback is a free app for your own computer, in any country. It needs a paid Claude plan. The cheapest, Claude Pro, costs <a href="https://claude.com/pricing">20 dollars a month</a> before tax. <a href="#cv">What happens to your CV</a></p>
     </div>
 
     <div class="desk">
@@ -46,7 +49,7 @@
             <h2>AI Engineer, Search</h2>
             <p>Quillstack, Bengaluru, 2 days in the office</p>
           </div>
-          <p class="score"><span class="sr">Match: </span>4.8<span class="sr"> out of 5</span></p>
+          <p class="score">4.8<span class="sr"> out of 5. </span><small>Excellent match</small></p>
         </header>
         <dl>
           <dt>Why it fits</dt>
@@ -84,7 +87,7 @@
   <section class="wrap step">
     <div class="words">
       <h2>Then it reads the posts, so you do not have to</h2>
-      <p>It looks on companies’ own hiring pages and studies each post against your CV. You get a score, a reason and a catch. It also looks for signs that a job has closed or is fake, and when it cannot tell, it says “Check first”.</p>
+      <p>It looks on companies’ own hiring pages and in public job lists, picks the posts that suit you best, and studies them against your CV. You get a score, a reason and a catch. It also looks for signs that a job has closed or is fake, and when it cannot tell, it says “Check first”.</p>
     </div>
     <picture>
       <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="img/jobs-phone-dark.webp" width="780" height="1240">
@@ -118,7 +121,7 @@
   <section class="wrap step">
     <div class="words">
       <h2>It stays after you sign</h2>
-      <p>It says when to follow up, practises the interview with you, and reads the offer: fixed pay and variable, notice period, bonds, and what they left out. Once you sign, it stops looking and helps you leave well and start well.</p>
+      <p>It says when to follow up, practises the interview with you, and reads the offer: fixed pay and variable, notice period, what leaving early would cost you, and what they left out. Once you sign, it stops looking and helps you leave well and start well.</p>
     </div>
     <picture>
       <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="img/offer-phone-dark.webp" width="780" height="1240">
@@ -139,56 +142,61 @@
     </div>
   </section>
 
-  <section class="wrap trust">
+  <section class="wrap trust" id="cv">
     <h2>Before you hand it your CV</h2>
     <div class="columns">
+      <div>
+        <h3>What leaves your computer</h3>
+        <p>Your CV goes to two places: to Anthropic, through your own Claude plan, and into the employer’s form when you apply. Whether Anthropic may train on it is your choice, in <a href="https://claude.ai/settings/data-privacy-controls">Claude’s privacy settings</a>. There is no Callback server and no account.</p>
+        <details>
+          <summary>Everything that goes out, and to whom</summary>
+          <dl>
+            <dt>Anthropic, through your own Claude Code</dt>
+            <dd>Your CV, your notes, what you want to be paid, job posts, the emails and offers you paste in, what you say when you practise an interview, your public work on GitHub, the text of the documents and links you give it, the notes, file names, package names and change messages of the repositories you tick or link to (never the code files), and the person you want to write to. Claude Code sends requests to Anthropic only. Whether Anthropic may train on it is your choice, at claude.ai/settings/data-privacy-controls.</dd>
+            <dt>Claude’s web search</dt>
+            <dd>The company and its website, the job title, level and place, what the job is about, the link to the post, the country you live in, and skills that jobs ask for and your CV does not show. Never your CV or your notes, also when it looks for who to write to.</dd>
+            <dt>The employer’s own page, while its form is filled in with you</dt>
+            <dd>Your answers and your CV. The page, and anything it loads, can see them before you press Submit.</dd>
+            <dt>Job boards such as Greenhouse, Lever and Ashby, companies’ own sites, links you give it, and pages Claude’s web search finds</dt>
+            <dd>Requests for their pages, in Callback’s own name.</dd>
+            <dt>storage.stapply.ai, GitHub and gov.uk</dt>
+            <dd>Requests for public lists: open jobs, about 90 of the 110 MB of each search, companies that hire, and employers that can sponsor a visa.</dd>
+            <dt>GitHub</dt>
+            <dd>Your username, if you give it, to read your public work. If GitHub’s own program is signed in on your computer, your account, only to read what you ask Callback to look at.</dd>
+            <dt>GitHub, once a day</dt>
+            <dd>The question which version of Callback is the newest, with nothing about you in it.</dd>
+            <dt>Google, Apple or Microsoft, whichever makes your browser</dt>
+            <dd>Your voice, only after you press Speak.</dd>
+            <dt>GitHub, npm, Playwright and nodejs.org</dt>
+            <dd>Requests for the parts, only while installing or updating.</dd>
+          </dl>
+          <p class="small">Everything else stays on your computer. Callback never reads sites whose rules keep software out, such as LinkedIn, Naukri and Glassdoor. Claude’s web search can still quote them, so every fact about a company shows where it came from.</p>
+        </details>
+      </div>
       <div>
         <h3>What it never does</h3>
         <ul>
           <li>Press Submit, send a message or make an account for you.</li>
           <li>Put a number, a quote or a link in your CV that is not in your own history. Code checks every draft for that.</li>
-          <li>Track you. There are no analytics, and no server that sees your files.</li>
+          <li>Track you. There are no analytics.</li>
           <li>Ask for your Claude password. You sign in to Claude Code yourself, with Anthropic.</li>
         </ul>
       </div>
-      <div>
-        <h3>What leaves your computer</h3>
-        <dl>
-          <dt>Anthropic, through your own Claude Code</dt>
-          <dd>Your CV, your notes, what you want to be paid, job posts, the emails and offers you paste in, what you say when you practise an interview, your public work on GitHub, the text of the documents and links you give it, the notes, file names, package names and change messages of the repositories you tick or link to (never the code files), and the person you want to write to. Claude Code sends requests to Anthropic only. Whether Anthropic may train on it is your choice, at claude.ai/settings/data-privacy-controls.</dd>
-          <dt>Claude’s web search</dt>
-          <dd>The company and its website, the job title, level and place, what the job is about, the link to the post, the country you live in, and skills that jobs ask for and your CV does not show. Never your CV or your notes, also when it looks for who to write to.</dd>
-          <dt>The employer’s own page, while its form is filled in with you</dt>
-          <dd>Your answers and your CV. The page, and anything it loads, can see them before you press Submit.</dd>
-          <dt>Job boards such as Greenhouse, Lever and Ashby, companies’ own sites, links you give it, and pages Claude’s web search finds</dt>
-          <dd>Requests for their pages, in Callback’s own name.</dd>
-          <dt>storage.stapply.ai, GitHub and gov.uk</dt>
-          <dd>Requests for public lists: open jobs, about 90 of the 110 MB of each search, companies that hire, and employers that can sponsor a visa.</dd>
-          <dt>GitHub</dt>
-          <dd>Your username, if you give it, to read your public work. If GitHub’s own program is signed in on your computer, your account, only to read what you ask Callback to look at.</dd>
-          <dt>GitHub, once a day</dt>
-          <dd>The question which version of Callback is the newest, with nothing about you in it.</dd>
-          <dt>Google, Apple or Microsoft, whichever makes your browser</dt>
-          <dd>Your voice, only after you press Speak.</dd>
-          <dt>GitHub, npm, Playwright and nodejs.org</dt>
-          <dd>Requests for the parts, only while installing or updating.</dd>
-        </dl>
-      </div>
     </div>
-    <p class="small">Everything else stays on your computer. Sites whose rules keep software out, such as LinkedIn, Naukri and Glassdoor, are never opened. Claude’s web search can still quote them, so every fact about a company shows where it came from.</p>
     <p class="small">Callback has no password, so someone else who can log in to the same computer could open it while it runs.</p>
   </section>
 
   <section class="wrap last">
     <h2>One line on your computer, a few minutes</h2>
-    <p>Everything goes into one folder, except a copy of the Chromium browser, and it asks before it changes anything else. Then it is an app like any other. The same line updates it later. One command takes it out again, and your files stay. A Mac without Apple’s command line tools installs those first, which can take longer than all the rest.</p>
+    <p>Everything goes into one folder, except a copy of the Chromium browser, and it asks before it changes anything else. Then it is an app like any other. <a href="https://github.com/getcallback/callback#keep-it-or-remove-it">One command</a> takes it out again, and your files stay. A new Mac installs Apple’s command line tools first, which takes longer.</p>
     <div class="command on-computer">
       <code id="line-again" data-windows="irm https://raw.githubusercontent.com/getcallback/callback/main/install.ps1 | iex">curl -fsSL https://raw.githubusercontent.com/<wbr>getcallback/callback/main/<span>install.sh | sh</span></code>
       <button type="button" data-copy="line-again" hidden>Copy</button>
     </div>
+    <p class="small on-computer" data-windows="Open PowerShell from the Start menu, paste this line and press Enter.">Open Terminal, paste this line and press Return. On a Mac, press Command and Space and type Terminal to find it.</p>
     <button type="button" class="on-phone" data-link hidden>Copy this page’s link</button>
     <p class="small">You can use it in any country: it looks for jobs, scores them and writes in the same way. It knows the most about India, with more employers there, and what an offer leaves in your bank each month. It also knows the rules for leaving a job in the UK, Germany and the United States, and which employers in the UK and the United States can sponsor a visa.</p>
-    <p class="small">You need a paid Claude plan, because the free one does not include Claude Code. You can read the script first: <a href="https://github.com/getcallback/callback/blob/main/install.sh">for a Mac and Linux</a>, or <a href="https://github.com/getcallback/callback/blob/main/install.ps1">for Windows</a>.</p>
+    <p class="small">The free Claude plan is not enough, because it does not include Claude Code. You can read the script first: <a href="https://github.com/getcallback/callback/blob/main/install.sh">for a Mac and Linux</a>, or <a href="https://github.com/getcallback/callback/blob/main/install.ps1">for Windows</a>.</p>
   </section>
 </main>
 

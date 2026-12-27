@@ -21,7 +21,7 @@ for (const button of document.querySelectorAll('[data-copy]')) {
 
 for (const button of document.querySelectorAll('[data-link]')) {
   button.hidden = !navigator.share && !navigator.clipboard;
-  if (navigator.share) button.textContent = 'Share this page';
+  if (navigator.share) button.textContent = 'Send this page to your computer';
   button.addEventListener('click', () => (navigator.share
     ? navigator.share({ title: document.title, url: location.href }).catch(() => {}) // they closed it without sharing
     : copy(button, location.href, 'Open it on your computer.')));

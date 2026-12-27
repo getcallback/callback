@@ -20,21 +20,22 @@ If you are looking for work too, it is for you as well. I hope it makes the sear
 
 ## In short
 
-Callback is an app for your own Mac, Windows or Linux computer. It finds jobs on companies' own hiring pages, reads the posts, and tells you how well each one fits you and what the catch is. It looks for signs that a job has closed or is fake, and says so when it cannot tell. For the good ones it writes a one-page CV, a letter and the form answers. It also finds who to write to there, and has the message ready. Then it stays with you through follow-ups, interview practice and the offer. You press Submit and Send yourself, always.
+Callback is an app for your own Mac, Windows or Linux computer. It finds jobs on companies' own hiring pages and in public job lists, reads the ones that suit you best, and tells you how well each one fits you and what the catch is. It looks for signs that a job has closed or is fake, and says so when it cannot tell. For the good ones it writes a one-page CV, a letter and the form answers. It also finds who to write to there, and has the message ready. Then it stays with you through follow-ups, interview practice and the offer. You press Submit and Send yourself, always.
 
-You need a paid Claude plan. The cheapest, Claude Pro, cost [20 dollars a month](https://claude.com/pricing) before tax on 25 December 2026. The free plan does not work.
+You need a paid Claude plan. The cheapest, Claude Pro, cost [20 dollars a month](https://claude.com/pricing) before tax on 28 December 2026. The free plan does not work.
+<!-- The price is also in site/index.html and web/src/components/settings/claude.tsx. Change all three together. -->
 
 ## Install it
 
-One line installs it. It takes a few minutes, longer on a slow computer or on a Mac that first has to install Apple's command line tools. It may ask you a question or two, and Enter means yes.
+One line installs it. It takes a few minutes, longer on a slow computer or on a Mac that first has to install Apple's command line tools. On a new computer it asks up to four questions, and Enter means yes.
 
-**Mac and Linux.** Open Terminal and paste this:
+**Mac and Linux.** Open Terminal, paste this line and press Return. On a Mac, press Command and Space and type Terminal to find it.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/getcallback/callback/main/install.sh | sh
 ```
 
-**Windows 10 and 11.** Open PowerShell from the Start menu and paste this. You do not have to be an administrator.
+**Windows 10 and 11.** Open PowerShell from the Start menu, paste this line and press Enter. You do not have to be an administrator.
 
 ```powershell
 irm https://raw.githubusercontent.com/getcallback/callback/main/install.ps1 | iex
@@ -109,7 +110,7 @@ Your CV, jobs, contacts and pay are kept in the Callback folder, which only your
 | Google, Apple or Microsoft, whichever makes your browser | Your voice, only after you press Speak. |
 | GitHub, npm, Playwright and nodejs.org | Requests for the parts, only while installing or updating. |
 
-Sites whose rules keep software out, such as LinkedIn, Naukri and Glassdoor, are never opened. Claude's web search can still quote them, so every fact about a company shows where it came from. When any other site refuses software or asks for a bot check, Callback stops there and gives you the link.
+Callback never reads sites whose rules keep software out, such as LinkedIn, Naukri and Glassdoor. Claude's web search can still quote them, so every fact about a company shows where it came from. When any other site refuses software or asks for a bot check, Callback stops there and gives you the link.
 
 Callback has no password, so someone else who can log in to the same computer could open it while it runs.
 
@@ -179,7 +180,7 @@ Removing Callback asks whether to keep your CV, jobs and applications, which are
 
 When something does not work, [open an issue](https://github.com/getcallback/callback/issues) and say what you did and what you saw. Leave out your CV, names and pay.
 
-## Look around first
+## Look around with a made-up person
 
 On a Mac and Linux:
 
