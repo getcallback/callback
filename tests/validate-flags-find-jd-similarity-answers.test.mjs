@@ -1,7 +1,6 @@
-// find.mjs and jd-similarity.mjs read their flags through the shared
-// validateFlags() from engine/lib/cli-flags.mjs, like the rest of the CLIs. Both used to
-// answer --help before looking at the other flags, so `--help --bogus` printed
-// usage at exit 0.
+// find.mjs reads its flags through the shared validateFlags() from
+// engine/lib/cli-flags.mjs, like the rest of the CLIs. It used to answer --help
+// before looking at the other flags, so `--help --bogus` printed usage at exit 0.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -21,7 +20,7 @@ function run(script, args, cwd = ROOT) {
 }
 
 
-for (const script of ['engine/find.mjs', 'engine/jd-similarity.mjs']) {
+for (const script of ['engine/find.mjs']) {
   test(`${script}: --help next to an unknown flag names the flag instead of printing help`, () => {
     const r = run(script, ['--help', '--bogus']);
     assert.ok(exitedNonZero(r), describeSpawn(r));

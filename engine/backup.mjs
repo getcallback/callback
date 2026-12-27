@@ -7,7 +7,7 @@
  * jds/ ...) from the data root to a destination folder. Nothing is ever
  * deleted at the destination, so a file you removed locally stays in the
  * backup. data/Connections.csv, data/contacts.tsv, data/reply-candidates.json and
- * output/contacts.vcf (the default vCard export) hold other people's contact
+ * output/contacts.vcf (contacts exported for a phone) hold other people's contact
  * details and are left out unless you pass --include-contacts.
  *
  * Claude Code's auto-memory for this checkout lives outside the data root
@@ -216,7 +216,7 @@ export function isExcluded(relPath, { includeContacts = false } = {}) {
   // URLs can embed tokens) and dependency folders are not.
   if (lower.split('/').some((seg) => seg === '.git' || seg === 'node_modules')) return true;
   if (lower === 'data/cache' || lower.startsWith('data/cache/')) return true;
-  // Any .vcf is a vCard export from contacts.mjs, which takes a custom path.
+  // Any .vcf holds contacts exported for a phone.
   if (!includeContacts && isContactFile(dir, base)) return true;
   return /\.(lock|tmp|tick|part)$/.test(name);
 }

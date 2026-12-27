@@ -1,5 +1,5 @@
-// tests/fingerprint-core.test.mjs — the popcount rewrite of similarity() and
-// findCrossListings() must be a pure speedup, never a re-scoring.
+// tests/fingerprint-core.test.mjs — the popcount rewrite of findCrossListings()
+// must be a pure speedup, never a re-scoring.
 //
 // The old implementation re-parsed both 16-hex fingerprints into BigInts on
 // every pair and counted bits one at a time, inside a loop over
@@ -113,8 +113,14 @@ const atDistance = (fp, d) => (d === 0 ? fp : flipBits(fp, d));
 
 console.log('\nfingerprint-core.mjs — popcount rewrite is score-for-score identical');
 try {
-  const { similarity, findCrossListings, CROSSLIST_THRESHOLD } =
+  const { findCrossListings, CROSSLIST_THRESHOLD } =
     await import(pathToFileURL(join(ROOT, 'engine/fingerprint-core.mjs')).href);
+  // The score of one pair, read the way the scanner gets it.
+  const similarity = (a, b) => findCrossListings(
+    [{ url: 'https://one.example/1', company: 'One', fingerprint: a }],
+    [{ url: 'https://two.example/2', company: 'Two', fingerprint: b, dateStr: '2026-07-01' }],
+    { today: '2026-07-06', threshold: 0 },
+  )[0]?.score ?? 0;
 
   // ── 1. similarity(): identical scores over random + near-duplicate pairs ──
   // Strict === , not an epsilon: both paths compute 1 - d/64 from an integer d,

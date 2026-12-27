@@ -56,17 +56,15 @@ function splitAngleAddress(header) {
  * name with no email (still useful — a contact can be saved without one, just
  * not looked up for a follow-up draft later).
  *
- * With decodeQuotedPairs disabled, the result is the identity older imports saved.
- *
  * The sender writes this header, so every pattern here runs in linear time:
  * a long run of spaces or dots cannot make a match retry each split of it.
  */
-export function parseFromHeader(from, { decodeQuotedPairs = true } = {}) {
+export function parseFromHeader(from) {
   if (!from || !from.trim()) return { name: '', email: null };
   const trimmed = from.trim();
-  const mailbox = decodeQuotedPairs ? withoutTrailingMailboxComments(trimmed) : trimmed;
+  const mailbox = withoutTrailingMailboxComments(trimmed);
   // RFC 5322 quoted-pairs are part of the display name, including an escaped quote.
-  const quoted = decodeQuotedPairs ? mailbox.match(/^"((?:[^"\\\r\n]|\\[\t\x20-\x7e])*)"\s*<([^<>]+)>$/) : null;
+  const quoted = mailbox.match(/^"((?:[^"\\\r\n]|\\[\t\x20-\x7e])*)"\s*<([^<>]+)>$/);
   const angleMatch = quoted ?? splitAngleAddress(mailbox);
   if (angleMatch) {
     const name = quoted ? quoted[1].replace(/\\(.)/g, '$1') : angleMatch[1];
@@ -450,7 +448,7 @@ function addDomain(domains, value) {
   if (isUsableDomain(domain)) domains.add(domain);
 }
 
-export function getAppDomains(app, followups) {
+export function getAppDomains(app) {
   const domains = new Set();
   
   // Extract from notes
@@ -468,20 +466,6 @@ export function getAppDomains(app, followups) {
         // like "output/cv-2026-06-23.pdf" into one plausible-looking hostname.
         addDomain(domains, w.replace(/^[^A-Za-z0-9]+/, '').replace(/[^A-Za-z0-9]+$/, ''));
       }
-    }
-  }
-
-  // Followups
-  const appFollowups = followups.filter(f => f.appNum === app.num);
-  for (const fu of appFollowups) {
-    if (fu.contact) {
-      addDomain(domains, extractDomain(fu.contact));
-    }
-    if (fu.notes) {
-       const emails = fu.notes.match(/[\w.-]+@[\w.-]+\.\w+/g) || [];
-       for (const email of emails) {
-         addDomain(domains, extractDomain(email));
-       }
     }
   }
 
@@ -592,7 +576,7 @@ function companyWideEligible(app, emailRange) {
   return appliedRange.latest <= emailRange.earliest;
 }
 
-export function matchCandidates(candidates, apps, followups = [], { includeContactConfirmation = false } = {}) {
+export function matchCandidates(candidates, apps) {
   const results = [];
   
   for (const cand of candidates) {
@@ -617,7 +601,7 @@ export function matchCandidates(candidates, apps, followups = [], { includeConta
     for (const app of apps) {
       const isCompanyMatch = textFields.some(text => checkCompanyMatch(text, app.company));
       const hasDomainMatch = hasValidSenderDomain
-        && getAppDomains(app, followups).some(d => fromDomain === d || fromDomain.endsWith(`.${d}`));
+        && getAppDomains(app).some(d => fromDomain === d || fromDomain.endsWith(`.${d}`));
       const usesAttachedSuffix = isCompanyMatch
         && !textFields.some(text => checkCompanyMatch(text, app.company, { allowAttachedSuffix: false }));
       const usesInferredName = isCompanyMatch && (usesAttachedSuffix || !textFields.some(text =>
@@ -709,9 +693,6 @@ export function matchCandidates(candidates, apps, followups = [], { includeConta
           signals: Array.from(new Set(signals)),
           score
         };
-        if (includeContactConfirmation) {
-          matchInfo.contact_needs_confirmation = usesInferredName && !hasDomainMatch && !hasBoundedRole;
-        }
         
         if (score > highestScore) {
           highestScore = score;

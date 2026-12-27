@@ -3,11 +3,10 @@
 //
 // captureSlug() kept only ASCII word characters, so 株式会社アクメ, Яндекс and
 // شركة all slugged to ''. archive-posting.mjs then named every such capture
-// `{date}__.pdf` (two postings archived on one day overwrote each other, and
-// `--pipeline` reported both as saved), and findCaptureForReport() treats an
-// empty company slug as "attribute nothing", so set-status.mjs could never
-// recognise the capture it had just written and re-archived the posting at
-// the Interview transition.
+// `{date}__.pdf` (two postings archived on one day overwrote each other), and
+// findCaptureForReport() treats an empty company slug as "attribute nothing",
+// so set-status.mjs could never recognise the capture it had just written and
+// re-archived the posting at the Interview transition.
 import { pass, fail, ROOT, rmSync } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, writeFileSync } from 'node:fs';

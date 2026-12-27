@@ -60,7 +60,7 @@ import { openProviderIdCache, PROVIDER_ID_CACHE_DIR } from './provider-id-cache.
 import { classifyFetchError } from './verify-portals.mjs';
 import { portalTopLevelTypos } from './validate-portals.mjs';
 import { fingerprintText, findCrossListings } from './fingerprint-core.mjs';
-import { computeListingFingerprint } from './listing-fingerprint.mjs';
+import { listingKeyOf } from './listing-fingerprint.mjs';
 import { resolveColumns, parseTrackerRow, normalizeTextKey, extractReqNumber, REQ_NUMBER_RE } from './tracker-parse.mjs';
 import { workdayDedupKey, stripWorkdayRepostSuffix, isWorkdayJobUrl } from './providers/workday.mjs';
 import { normalizeCompany, appendLedgerRows, companiesMatchIgnoringCorporateForm, LEGAL_SUFFIXES } from './tracker-utils.mjs';
@@ -2999,8 +2999,7 @@ const ROLE_GENDER_TAG_RE = /^(?:[mwfdx](?:\s*\/\s*(?:[mwfdx]|div|divers)){1,3}|(
  * not split a key.
  *
  * This helper does not infer posting churn or detect repost clusters. Those
- * post-tracking facts remain the responsibility of detect-reposts.mjs and the
- * company-history `postingChurn` axis.
+ * post-tracking facts remain the responsibility of detect-reposts.mjs.
  *
  * @param {unknown} role - Raw role title from a tracker row or provider job.
  * @returns {string} Normalized role key.
@@ -3956,8 +3955,8 @@ export function formatScanHistoryRow(offer, date, status = 'added') {
 export function listingIdentityToken(offer) {
   if (!offer?.listingIdentity) return null;
   try {
-    const record = computeListingFingerprint({ strong: offer.listingIdentity });
-    return record.listing_key ? `listing:${record.listing_key}` : null;
+    const key = listingKeyOf(offer.listingIdentity);
+    return key ? `listing:${key}` : null;
   } catch {
     // Malformed or incomplete provider identity is not strong evidence; the
     // existing URL and company/role rules remain responsible for that offer.

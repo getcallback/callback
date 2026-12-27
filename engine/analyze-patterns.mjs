@@ -1728,8 +1728,7 @@ if (isMainModule(import.meta.url)) {
 
   // "No applications found" is the state of a NEW USER, not a failure. Every
   // other analysis script over the same tracker — stats, upskill, salary-gap,
-  // process-quality, detect-reposts, company-history,
-  // calibrate, funnel-velocity — reports it and exits 0.
+  // process-quality, calibrate, funnel-velocity — reports it and exits 0.
   // This one exited 1, which breaks `&&` chaining.
   //
   // Still non-zero for a genuine failure: the check is on the KIND of error, so

@@ -18,11 +18,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { computeListingFingerprint } from '../engine/listing-fingerprint.mjs';
+import { listingKeyOf } from '../engine/listing-fingerprint.mjs';
 import { SCAN_HISTORY_COLUMNS, parseScanHistoryLine } from '../engine/lib/scan-history-columns.mjs';
 
 const identity = { ats_provider: 'greenhouse', board_slug: 'acme', posting_id: '123' };
-const listingKey = computeListingFingerprint({ strong: identity }).listing_key;
+const listingKey = listingKeyOf(identity);
 const original = { title: 'Staff Engineer', url: 'https://careers.acme.example/roles/staff-engineer' };
 const edited = { title: 'Senior Staff Engineer', url: 'https://careers.acme.example/roles/senior-staff-engineer' };
 
@@ -164,7 +164,7 @@ for (const [first, second] of [['engine/scan-ats-full.mjs', 'engine/scan.mjs'], 
   const seen = new Set([`listing:${listingKey}`]);
   const other = { title: 'Platform Engineer', url: 'https://careers.acme.example/roles/platform-engineer', listingIdentity: { ...identity, posting_id: '456' } };
   if (!claimSweepOffer({ ...edited, listingIdentity: identity }, seen) && claimSweepOffer(other, seen)
-    && other.listingKey === computeListingFingerprint({ strong: other.listingIdentity }).listing_key) {
+    && other.listingKey === listingKeyOf(other.listingIdentity)) {
     pass('a checkpoint offer whose listing identity is already seen is not resumed');
   } else fail(`checkpoint identity ignored: ${JSON.stringify([...seen])}`);
 }

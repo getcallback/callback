@@ -153,7 +153,6 @@ const SUBJECTS = [
   ['resolver users', 'engine/github-evidence.mjs', cli('engine/github-evidence.mjs')],
   ['resolver users', 'scan.mjs (country, re-apply windows)', inline(`const m = await import(${JSON.stringify(module('engine/scan.mjs'))}); m.loadCandidateCountry(); m.loadReApplyWindows();`)],
   ['resolver users', 'engine/followup-cadence.mjs', cli('engine/followup-cadence.mjs')],
-  ['resolver users', 'company-history.mjs (resolveRegion)', inline(`const m = await import(${JSON.stringify(module('engine/company-history.mjs'))}); m.resolveRegion();`)],
 ];
 
 try {

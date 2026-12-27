@@ -10,7 +10,6 @@
  *   node engine/archive-posting.mjs <url>
  *   node engine/archive-posting.mjs <url> --company=Anthropic --role=senior-ai-engineer
  *   node engine/archive-posting.mjs <url> --report=042    Key the capture to report #42
- *   node engine/archive-posting.mjs --pipeline          Archive pending URLs in data/pipeline.md
  *   node engine/archive-posting.mjs --dry-run <url>     Preview filename without saving
  *
  * Output:    jds/YYYY-MM-DD_company-slug_role-slug_{sha256(url)[0:16]}.pdf
@@ -23,9 +22,9 @@
  * resolving the next day. outcome.mjs looks captures up by report number.
  */
 
-import { open, unlink, readFile } from 'fs/promises';
+import { open, unlink } from 'fs/promises';
 import { createHash } from 'crypto';
-import { existsSync, mkdirSync } from 'fs';
+import { mkdirSync } from 'fs';
 import { join } from 'path';
 import { getCallbackRoot } from './path-resolver.mjs';
 import { captureSlug, reportPrefix } from './jd-capture.mjs';
@@ -39,9 +38,8 @@ import { browserLaunchOptions } from './lib/browser-launch.mjs';
 
 const DATA_ROOT = getCallbackRoot();
 const JDS_DIR = join(DATA_ROOT, 'jds');
-const PIPELINE_PATH = join(DATA_ROOT, 'data', 'pipeline.md');
 
-const KNOWN_FLAGS = ['--company', '--role', '--report', '--pipeline', '--dry-run', '--help', '-h'];
+const KNOWN_FLAGS = ['--company', '--role', '--report', '--dry-run', '--help', '-h'];
 const VALUE_FLAGS = ['--company', '--role', '--report'];
 
 // A real posting page's rendered text — title, description, requirements,
@@ -119,14 +117,12 @@ const HELP_TEXT = `
   USAGE
     node engine/archive-posting.mjs <url>
     node engine/archive-posting.mjs <url> --company=Anthropic --role=senior-ai-engineer
-    node engine/archive-posting.mjs --pipeline     Archive all pending URLs in data/pipeline.md
     node engine/archive-posting.mjs --dry-run <url>
 
   OPTIONS
     --company <name>   Override auto-detected company name
     --role <title>     Override auto-detected role title
     --report <num>     Key the capture to a report/tracker number (recommended)
-    --pipeline         Archive all pending (- [ ]) entries in data/pipeline.md
     --dry-run          Preview filename without saving
     --help             Show this help
 
@@ -147,14 +143,12 @@ const HELP_TEXT = `
     node engine/archive-posting.mjs "https://jobs.ashbyhq.com/anthropic/abc123"
     node engine/archive-posting.mjs "https://boards.greenhouse.io/openai/jobs/456" --company=OpenAI
     node engine/archive-posting.mjs "https://jobs.lever.co/acme/xyz" --report=42
-    node engine/archive-posting.mjs --pipeline
     npm run archive -- "https://jobs.lever.co/elevenlabs/abc"
 `;
 
 let targetUrl = null;
 let overrideCompany = null;
 let overrideRole = null;
-let pipelineMode = false;
 let dryRun = false;
 let reportNum = null;
 
@@ -179,18 +173,16 @@ function parseCliArgs(args) {
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === '--pipeline') {
-      pipelineMode = true;
-    } else if (arg === '--dry-run') {
+    if (arg === '--dry-run') {
       dryRun = true;
     } else if (arg.startsWith('--company=')) {
       overrideCompany = arg.slice('--company='.length).trim();
     } else if (arg === '--company') {
       // The old `args[i + 1]` truthiness check consumed the NEXT flag as the
       // company name whenever --company was given with no value (e.g.
-      // `--company --pipeline` set overrideCompany to "--pipeline" and left
-      // pipeline mode off, silently, at exit 0). A value that starts
-      // with `--` is another flag, not a company name.
+      // `--company --dry-run` set overrideCompany to "--dry-run" and saved
+      // the posting, silently, at exit 0). A value that starts with `--` is
+      // another flag, not a company name.
       if (args[i + 1] === undefined || args[i + 1].startsWith('--')) {
         console.error('--company requires a value.');
         process.exit(1);
@@ -224,13 +216,9 @@ function parseCliArgs(args) {
       console.error(`Invalid --report value: "${reportNum}". Expected a positive report number.`);
       process.exit(1);
     }
-    if (pipelineMode) {
-      console.error('--report applies to a single posting; it cannot be combined with --pipeline.');
-      process.exit(1);
-    }
   }
 
-  if (!pipelineMode && !targetUrl) {
+  if (!targetUrl) {
     console.error('No URL provided. Run with --help for usage.');
     process.exit(1);
   }
@@ -331,40 +319,6 @@ function extractCompanyFromUrl(url) {
   } catch {
     return null;
   }
-}
-
-// ── Pipeline URL extraction ──────────────────────────────────────────────────
-
-/**
- * Parse data/pipeline.md and return pending entries.
- * Handles both plain and annotated forms:
- *   - [ ] https://example.com/job/123
- *   - [ ] https://example.com/job/456 | Acme Corp | Senior PM
- */
-async function extractPipelineEntries() {
-  if (!existsSync(PIPELINE_PATH)) {
-    console.error('data/pipeline.md not found. Add URLs there first.');
-    process.exit(1);
-  }
-
-  const content = await readFile(PIPELINE_PATH, 'utf-8');
-  const entries = [];
-
-  for (const line of content.split('\n')) {
-    if (!line.startsWith('- [ ]')) continue;
-
-    const urlMatch = line.match(/https?:\/\/[^\s|)]+/);
-    if (!urlMatch) continue;
-
-    const url = urlMatch[0];
-    const parts = line.split('|').map(s => s.trim());
-    const company = parts[1] || null;
-    const role = parts[2] || null;
-
-    entries.push({ url, company, role });
-  }
-
-  return entries;
 }
 
 // ── Core archive function ────────────────────────────────────────────────────
@@ -561,85 +515,35 @@ export async function archiveUrl(browser, url, { company: companyHint, role: rol
 // ── Main ─────────────────────────────────────────────────────────────────────
 
 async function main() {
-  // Build the list of targets upfront
-  let targets;
-  if (pipelineMode) {
-    const entries = await extractPipelineEntries();
-    if (entries.length === 0) {
-      console.log('No pending (- [ ]) URLs found in data/pipeline.md.');
-      return;
-    }
-    targets = entries;
-  } else {
-    targets = [{ url: targetUrl, company: null, role: null }];
-  }
-
-  if (dryRun) console.log('🔍  Dry-run mode — no files will be saved.\n');
-
-  console.log(`Archiving ${targets.length} posting(s) to jds/`);
-
-  const results = [];
-  let failed = 0;
-
   if (dryRun) {
-    // Dry-run: no browser needed — use URL-based detection only
-    for (const { url, company, role } of targets) {
-      const urlCompany = extractCompanyFromUrl(url);
-      const resolvedCompany = overrideCompany || company || urlCompany || 'unknown';
-      const resolvedRole = overrideRole || role || 'job';
-      const filename = captureFilename(resolvedCompany, resolvedRole, url);
-      const reference = `local:jds/${filename}`;
-      console.log(`\n🔗  ${url}`);
-      console.log(`   Company: ${resolvedCompany}`);
-      console.log(`   Role:    ${resolvedRole}`);
-      console.log(`   Output:  jds/${filename}`);
-      console.log('   (dry-run — not saved)');
-      results.push({ url, filename, reference, skipped: true });
-    }
-  } else {
-    // Sequential — project convention: never Playwright in parallel.
-    // Loaded here, after --help / --dry-run / a missing pipeline have already
-    // returned. A static import made those paths wait on the browser package
-    // and crash when it was not installed.
-    const { chromium } = await import('./lib/hardened-chromium.mjs');
-    const browser = await chromium.launch(browserLaunchOptions({ headless: true }));
-    try {
-      for (const { url, company, role } of targets) {
-        try {
-          const result = await archiveUrl(browser, url, { company, role });
-          results.push(result);
-        } catch (err) {
-          console.error(`   ❌  Failed: ${err.message.split('\n')[0]}`);
-          results.push({ url, error: err.message });
-          failed++;
-        }
-      }
-    } finally {
-      await browser.close();
-    }
+    // No browser needed: the URL alone names the company.
+    const company = overrideCompany || extractCompanyFromUrl(targetUrl) || 'unknown';
+    const role = overrideRole || 'job';
+    const filename = captureFilename(company, role, targetUrl);
+    console.log(`🔗  ${targetUrl}`);
+    console.log(`   Company: ${company}`);
+    console.log(`   Role:    ${role}`);
+    console.log(`   Output:  jds/${filename}`);
+    console.log('   (dry-run — not saved)');
+    console.log(`Reference: local:jds/${filename}`);
+    return;
   }
 
-  // Summary
-  const saved = results.filter(r => !r.error && !r.skipped).length;
-  const skipped = results.filter(r => r.skipped).length;
-
-  console.log('\n' + '─'.repeat(62));
-  if (dryRun) {
-    console.log(`  Dry-run: ${skipped} file(s) would be saved to jds/`);
-  } else {
-    console.log(`  Archived: ${saved} saved  ${failed} failed`);
+  // Loaded here, after --help and --dry-run have already returned. A static
+  // import made those paths wait on the browser package and crash when it was
+  // not installed.
+  const { chromium } = await import('./lib/hardened-chromium.mjs');
+  const browser = await chromium.launch(browserLaunchOptions({ headless: true }));
+  let failed = false;
+  try {
+    await archiveUrl(browser, targetUrl);
+  } catch (err) {
+    console.error(`   ❌  Failed: ${err.message.split('\n')[0]}`);
+    failed = true;
+  } finally {
+    await browser.close();
   }
-
-  const references = results.filter(r => r.reference);
-  if (references.length > 0) {
-    console.log('\n  References (paste into pipeline.md or a report header):');
-    for (const r of references) {
-      console.log(`    ${r.reference}`);
-    }
-  }
-  console.log('─'.repeat(62) + '\n');
-
-  if (failed > 0) process.exit(1);
+  if (failed) process.exit(1);
 }
 
 if (isMainModule(import.meta.url)) {

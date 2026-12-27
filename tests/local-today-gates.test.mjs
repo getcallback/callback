@@ -8,7 +8,6 @@
 //                            silenced until a date resurfaces a day early
 //   followup-cadence.mjs     the follow-up due decision
 //   funnel-velocity.mjs      the "waiting" figure
-//   company-history.mjs      the `now` all age math runs against
 //   assessment-log.mjs       the date written into a user's assessments.tsv row
 //
 // PINNED INSTANT, not the wall clock. The window where the UTC day and the
@@ -133,16 +132,6 @@ test("scan's DEFAULT today is the local day, so a cooldown holds", () => {
     `const held = shouldDedupScanHistoryRow({firstSeen:'2026-01-01',status:'cooldown:${UTC_DAY}'});` +
     `process.stdout.write(String(held));`);
   assert.equal(out, 'true', 'the default today opened the cooldown a day early');
-});
-
-test('company-history today() is the local calendar day at UTC midnight', () => {
-  // The UTC-midnight ANCHOR is deliberate and must survive; only WHICH day
-  // moves. An earlier change drew the same line, so both halves are asserted.
-  const out = inFrozenTz('America/New_York',
-    `const {today} = await import('${spec('engine/company-history.mjs')}');` +
-    `process.stdout.write(today().toISOString());`);
-  assert.equal(out.slice(0, 10), NY_DAY, `today() returned the UTC day (${out.slice(0, 10)}), not the local one`);
-  assert.equal(out.slice(10), 'T00:00:00.000Z', 'the UTC-midnight anchor was lost');
 });
 
 // ── The other side of the comparison: who WRITES first_seen ────────────────

@@ -31,7 +31,6 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 // Scripts that read the tracker and report on it.
 const ANALYSIS_SCRIPTS = [
   'engine/stats.mjs', 'engine/salary-gap.mjs', 'engine/process-quality.mjs',
-  'engine/detect-reposts.mjs', 'engine/company-history.mjs',
   'engine/calibrate.mjs', 'engine/funnel-velocity.mjs',
   'engine/analyze-patterns.mjs',
 ];

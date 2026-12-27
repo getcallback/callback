@@ -11,7 +11,6 @@
  * - Window logic (boundary days, transitive chains, sliding window)
  * - URL deduplication (same URL, multiple sightings, dedup + repost)
  * - Cluster output shape (all fields present, correct types)
- * - CLI behavior (args, flags, missing file)
  * - Integration (full TSV round-trip, multi-company, mixed statuses)
  *
  * Run: node tests/test-all.mjs --only detect-reposts
@@ -21,11 +20,6 @@
  */
 
 import { detectReposts, parseScanHistory, companyKey, titleIdentityKey } from '../engine/detect-reposts.mjs';
-import { writeFileSync, mkdtempSync, rmSync } from 'fs';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
-import { tmpdir } from 'os';
-import { execFileSync } from 'child_process';
 import { pass, fail } from './helpers.mjs';
 import { parseDate } from '../engine/lib/parse-date.mjs';
 
@@ -607,8 +601,7 @@ eq('multiple companies: Alpha cluster second', sortResult[1].company, 'Alpha');
 // ============================================================================
 console.log('\n--- 9. TSV parsing ---');
 
-// The parseScanHistory function is internal, but we can test it through loadScanHistory
-// by creating temp files. We test the full pipeline: TSV -> parseScanHistory -> detectReposts.
+// The full pipeline: TSV -> parseScanHistory -> detectReposts.
 
 function makeTsv(rows) {
   const header = 'url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation';
@@ -618,10 +611,6 @@ function makeTsv(rows) {
   return [header, ...lines].join('\n');
 }
 
-// We cannot call parseScanHistory directly (not exported), but we can test the CLI
-// output by running the script against a temp TSV. For now, test via detectReposts
-// with row objects that match what parseScanHistory would produce.
-
 // Simulate TSV parsing: minimal valid TSV
 const tsvContent = makeTsv([
   { url: 'https://a.com/1', dateStr: '2026-01-01', title: 'Backend Engineer Platform', company: 'Acme', status: 'added' },
@@ -629,12 +618,7 @@ const tsvContent = makeTsv([
   { url: 'https://a.com/3', dateStr: '2026-03-01', title: 'Product Manager Senior', company: 'Acme', status: 'added' },
 ]);
 
-// Write to temp file and test via the script
-const tmpDir = mkdtempSync(join(tmpdir(), 'detect-reposts-test-'));
-const tmpTsv = join(tmpDir, 'scan-history.tsv');
-writeFileSync(tmpTsv, tsvContent);
-
-try {
+{
   // Parse using the production parser
   const parsedRows = parseScanHistory(tsvContent);
 
@@ -720,9 +704,6 @@ try {
   eq('Headerless 5-column TSV: both rows parsed successfully', headerlessParsed.length, 2);
   eq('Headerless 5-column TSV: default status applied is added', headerlessParsed[0]?.status, 'added');
   eq('Headerless 5-column TSV: 1 cluster found', detectReposts(headerlessParsed, 90).length, 1);
-
-} finally {
-  rmSync(tmpDir, { recursive: true, force: true });
 }
 
 // ============================================================================
@@ -1155,187 +1136,3 @@ const perfRows2 = Array.from({ length: 500 }, (_, i) => row({
 }));
 detectReposts(perfRows2, 90);
 ok('500 rows across 50 companies completes without throwing', true);
-
-// ============================================================================
-// 12. CLI behavior
-// ============================================================================
-console.log('\n--- 12. CLI behavior ---');
-
-const scriptPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'engine/detect-reposts.mjs');
-
-// Test --window flag
-const windowOut = execFileSync('node', [scriptPath, '--window', '30'], {
-  encoding: 'utf-8', timeout: 10000,
-  cwd: dirname(scriptPath),
-});
-const windowJson = JSON.parse(windowOut);
-ok('--window produces valid JSON output', typeof windowJson === 'object' && 'metadata' in windowJson);
-eq('--window sets windowDays in metadata', windowJson.metadata.windowDays, 30);
-
-// Test --min-span flag.
-//
-// This asserts on the VALUE reaching metadata, not merely on a zero exit,
-// because the failure this guards against exits non-zero for a reason that has
-// nothing to do with the flag's logic: validateFlags reads KNOWN_FLAGS, which
-// lives in a different block from every line that consumes --min-span. Adding
-// the flag everywhere else and forgetting that list produces "unrecognized
-// flag(s): --min-span" from code that is otherwise complete and correct — and
-// two branches can each append to that list and merge without git ever
-// reporting a conflict, so nothing outside a running CLI catches it.
-const minSpanOut = execFileSync('node', [scriptPath, '--min-span', '3'], {
-  encoding: 'utf-8', timeout: 10000,
-  cwd: dirname(scriptPath),
-});
-const minSpanJson = JSON.parse(minSpanOut);
-eq('--min-span sets minSpanDays in metadata', minSpanJson.metadata.minSpanDays, 3);
-
-// Test --summary flag
-const summaryOut = execFileSync('node', [scriptPath, '--summary'], {
-  encoding: 'utf-8', timeout: 10000,
-  cwd: dirname(scriptPath),
-});
-ok('--summary produces human-readable output', summaryOut.includes('Repost Detector'));
-
-// Test no args (default JSON output)
-const defaultOut = execFileSync('node', [scriptPath], {
-  encoding: 'utf-8', timeout: 10000,
-  cwd: dirname(scriptPath),
-});
-const defaultJson = JSON.parse(defaultOut);
-ok('default produces valid JSON', typeof defaultJson === 'object');
-ok('default has metadata', 'metadata' in defaultJson);
-ok('default has clusters array', 'clusters' in defaultJson && Array.isArray(defaultJson.clusters));
-eq('default windowDays = 90', defaultJson.metadata.windowDays, 90);
-
-// Test --window with non-numeric value (falls back to default)
-const badWindowOut = execFileSync('node', [scriptPath, '--window', 'abc'], {
-  encoding: 'utf-8', timeout: 10000,
-  cwd: dirname(scriptPath),
-});
-const badWindowJson = JSON.parse(badWindowOut);
-eq('--window abc falls back to 90', badWindowJson.metadata.windowDays, 90);
-
-// Test --window with no value: a usage error, not a silent fallback.
-// This used to fall back to the 90-day default silently at exit 0 — the same
-// shape as `--window abc` above, except there `abc` is a value the caller
-// actually typed (just an invalid one), while a bare trailing `--window` has
-// no value at all. requireOperand distinguishes the two: a missing operand is
-// now a validateFlags usage error, before the script ever computes a window.
-try {
-  execFileSync('node', [scriptPath, '--window'], {
-    encoding: 'utf-8', timeout: 10000,
-    cwd: dirname(scriptPath),
-  });
-  ok('--window without value exits non-zero', false);
-} catch (e) {
-  ok('--window without value exits non-zero', e.status === 1);
-  ok('--window without value reports the missing operand', /--window requires a value/.test(e.stderr || ''));
-}
-
-// Test --help flag
-const helpOut = execFileSync('node', [scriptPath, '--help'], {
-  encoding: 'utf-8', timeout: 10000,
-  cwd: dirname(scriptPath),
-});
-ok('--help prints usage', helpOut.includes('Usage:'));
-ok('--help documents --summary', helpOut.includes('--summary'));
-ok('--help documents --window', helpOut.includes('--window'));
-ok('--help documents --min-span', helpOut.includes('--min-span'));
-ok('--help documents --help', helpOut.includes('--help'));
-
-// --min-span in both accepted forms, since it reads through flagValue. The
-// `=` form is the one a hand-rolled indexOf() lookup drops silently.
-const spanEqOut = execFileSync('node', [scriptPath, '--min-span=30'], {
-  encoding: 'utf-8', timeout: 10000,
-  cwd: dirname(scriptPath),
-});
-eq('--min-span=30 is honoured (not silently dropped)', JSON.parse(spanEqOut).metadata.minSpanDays, 30);
-
-const spanSpaceOut = execFileSync('node', [scriptPath, '--min-span', '30'], {
-  encoding: 'utf-8', timeout: 10000,
-  cwd: dirname(scriptPath),
-});
-eq('--min-span 30 is honoured', JSON.parse(spanSpaceOut).metadata.minSpanDays, 30);
-
-const badSpanOut = execFileSync('node', [scriptPath, '--min-span', 'abc'], {
-  encoding: 'utf-8', timeout: 10000,
-  cwd: dirname(scriptPath),
-});
-eq('--min-span abc falls back to 1', JSON.parse(badSpanOut).metadata.minSpanDays, 1);
-
-// Anything that is not a plain non-negative integer falls back rather than
-// being half-read. The negative case is the dangerous one: it silently DISABLES
-// the guard --min-span exists to set, so concurrent openings would be reported
-// as reposts again with nothing to indicate the value was rejected. "7abc" is
-// the same class — parseInt() reads it as 7 and runs with a number nobody typed.
-const flagFallbackCases = [
-  ['--min-span', '-5', 'minSpanDays', 1, 'negative --min-span falls back (never disables the floor)'],
-  ['--min-span', '7abc', 'minSpanDays', 1, 'partially numeric --min-span falls back (not read as 7)'],
-  ['--min-span', '1.5', 'minSpanDays', 1, 'non-integer --min-span falls back'],
-  ['--window', '-1', 'windowDays', 90, 'negative --window falls back (never rejects every cluster)'],
-  ['--window', '60abc', 'windowDays', 90, 'partially numeric --window falls back'],
-];
-for (const [flag, value, field, expected, label] of flagFallbackCases) {
-  const out = execFileSync('node', [scriptPath, flag, value], {
-    encoding: 'utf-8', timeout: 10000,
-    cwd: dirname(scriptPath),
-  });
-  eq(label, JSON.parse(out).metadata[field], expected);
-}
-
-// `--min-span=` supplies an EMPTY value, which is rejected as a missing operand.
-try {
-  execFileSync('node', [scriptPath, '--min-span='], {
-    encoding: 'utf-8', timeout: 10000,
-    cwd: dirname(scriptPath),
-  });
-  ok('--min-span= (empty value) exits non-zero', false);
-} catch (e) {
-  ok('--min-span= (empty value) exits non-zero', e.status === 1);
-  ok('--min-span= (empty value) reports the missing operand', /--min-span requires a value/.test(e.stderr || ''));
-}
-
-// 0 remains a legitimate explicit value on both flags — the fallback rules must
-// not swallow it, or the floor could never be switched off on purpose.
-const zeroSpanOut = execFileSync('node', [scriptPath, '--min-span', '0'], {
-  encoding: 'utf-8', timeout: 10000,
-  cwd: dirname(scriptPath),
-});
-eq('--min-span 0 is honoured as an explicit zero', JSON.parse(zeroSpanOut).metadata.minSpanDays, 0);
-
-// All-digits is not enough on its own. A long digit run converts to Infinity,
-// which is this file's original defect in a new place: an infinite floor
-// rejects every cluster, an infinite window is unbounded, and JSON.stringify
-// writes Infinity as `null` — so metadata would report a value that is not the
-// one in effect. An UNSAFE integer is the quiet version: 9007199254740993
-// silently becomes ...992, a number nobody typed.
-const overflowCases = [
-  ['--min-span', '9'.repeat(400), 'minSpanDays', 1, 'overflow --min-span falls back (never becomes an infinite floor)'],
-  ['--window', '9'.repeat(400), 'windowDays', 90, 'overflow --window falls back (never becomes an unbounded window)'],
-  ['--min-span', '9007199254740993', 'minSpanDays', 1, 'unsafe-integer --min-span falls back rather than losing precision'],
-];
-for (const [flag, value, field, expected, label] of overflowCases) {
-  const out = execFileSync('node', [scriptPath, flag, value], {
-    encoding: 'utf-8', timeout: 10000,
-    cwd: dirname(scriptPath),
-  });
-  const meta = JSON.parse(out).metadata;
-  eq(label, meta[field], expected);
-}
-
-// The metadata block must always round-trip a real number, since it is what a
-// consumer reads to learn which rules produced the clusters. `null` there means
-// an Infinity got through.
-const metaSanity = JSON.parse(execFileSync('node', [scriptPath, '--min-span', '9'.repeat(400)], {
-  encoding: 'utf-8', timeout: 10000,
-  cwd: dirname(scriptPath),
-})).metadata;
-ok('metadata.minSpanDays is always a finite number, never null', Number.isFinite(metaSanity.minSpanDays));
-ok('metadata.windowDays is always a finite number, never null', Number.isFinite(metaSanity.windowDays));
-
-// Test -h flag
-const hOut = execFileSync('node', [scriptPath, '-h'], {
-  encoding: 'utf-8', timeout: 10000,
-  cwd: dirname(scriptPath),
-});
-ok('-h prints usage', hOut.includes('Usage:'));

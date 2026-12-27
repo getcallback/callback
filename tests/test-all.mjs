@@ -3670,10 +3670,6 @@ runRejects(NODE, ['engine/archive-posting.mjs', '--dry-run', '--report=abc', 'ht
   ? pass('--report with non-numeric value: exits non-zero')
   : fail(`--report with non-numeric value: should be rejected, not ignored${formatRunFailure()}`);
 
-runRejects(NODE, ['engine/archive-posting.mjs', '--pipeline', '--report=42'], { stderr: 'cannot be combined with --pipeline' })
-  ? pass('--report with --pipeline: rejected (report keys one posting)')
-  : fail(`--report with --pipeline: should exit 1 with the --pipeline conflict message${formatRunFailure()}`);
-
 // archive-posting.mjs ends a failed run with `❌  Failed: <message>` (per URL)
 // or `❌  Fatal: <message>`. Only that terminal line says why it failed; an
 // earlier warning that happens to name ENOTFOUND must not turn a 404 into a
@@ -8998,8 +8994,14 @@ try {
 
 console.log('\n56. Fingerprint core — JD cross-listing detection');
 try {
-  const { fingerprintText, similarity, findCrossListings, normalizeJdText, FINGERPRINT_MIN_TEXT } =
+  const { fingerprintText, findCrossListings, normalizeJdText, FINGERPRINT_MIN_TEXT } =
     await import(pathToFileURL(join(ROOT, 'engine/fingerprint-core.mjs')).href);
+  // The score of one pair, read the way the scanner gets it.
+  const similarity = (a, b) => findCrossListings(
+    [{ url: 'https://one.example/1', company: 'One', fingerprint: a }],
+    [{ url: 'https://two.example/2', company: 'Two', fingerprint: b, dateStr: '2026-07-01' }],
+    { today: '2026-07-06', threshold: 0 },
+  )[0]?.score ?? 0;
 
   // A realistic-length JD body (well past FINGERPRINT_MIN_TEXT).
   const baseJd = Array.from({ length: 40 }, (_, i) =>

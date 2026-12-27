@@ -320,7 +320,7 @@ test('getAppDomains - drops prose tokens and filenames, keeps real hostnames', (
     notes: 'Near-bullseye remote VP-DG at enterprise SaaS; no hard blockers (MBA/vertical-pod soft gaps).; Applied via careers.northwind.com, Remote-US. Comp expectation submitted before the screen. CV: output/cv-vp-demand-generation-2026-06-23.pdf'
   };
 
-  const domains = getAppDomains(app, []);
+  const domains = getAppDomains(app);
 
   assert.ok(hasDomain(domains, 'northwind.com'), 'company-domain guess must survive');
   assert.ok(hasDomain(domains, 'careers.northwind.com'), 'employer subdomain in notes must survive');
@@ -337,7 +337,7 @@ test('getAppDomains - keeps an employer contact domain but skips the confidentia
     notes: 'Recruiter search on behalf of an undisclosed franchisor client. Emailed resume to founder@franchise-search.example and asked whether the search is remote or location-tied. Their other posting (clientco.applytojob.com/apply/F2cqqwBuit) reads like a different client, so not applied to directly.'
   };
 
-  const domains = getAppDomains(app, []);
+  const domains = getAppDomains(app);
 
   assert.ok(hasDomain(domains, 'franchise-search.example'), 'employer contact domain must survive');
   for (const junk of ['client.', 'location-tied.', 'directly.', '?.com', '?.co', '?.io']) {
@@ -357,7 +357,7 @@ test('getAppDomains - drops a score delta and keeps the recruiter domain', () =>
     notes: 'Re-eval 2026-07-12, score 3.3/4.5. Build-from-scratch VP Mktg sourced via TalentPartners. Emailed resume to recruiter@talent-partners.example and asked about similar searches.'
   };
 
-  const domains = getAppDomains(app, []);
+  const domains = getAppDomains(app);
 
   assert.ok(hasDomain(domains, 'talent-partners.example'), 'recruiter contact domain must survive');
   for (const junk of ['3.34.5.', 'talentpartners.', 'searches.', '?.com', '?.co', '?.io']) {
@@ -373,7 +373,7 @@ test('getAppDomains - rejects bare filenames whose extension parses as a TLD', (
     notes: 'Tailored from cv.md. Proof points pulled from article-digest.md, cover draft saved as cover-letter.pdf. Recruiter is talent@initech-group.example.'
   };
 
-  const domains = getAppDomains(app, []);
+  const domains = getAppDomains(app);
 
   assert.ok(hasDomain(domains, 'initech.com'), 'company-domain guess must survive');
   assert.ok(hasDomain(domains, 'initech-group.example'), 'employer contact domain must survive');
@@ -387,17 +387,9 @@ test('getAppDomains - drops shared ATS, job-board and webmail domains', () => {
     num: 12,
     company: 'Globex',
     role: 'Director of Marketing',
-    notes: 'Applied via LinkedIn.com; req tracked at greenhouse.io for this team. Screener wrote from screening@gmail.com, hiring manager is manager@globex-hq.example.'
+    notes: 'Applied via LinkedIn.com; req tracked at greenhouse.io for this team. Screener wrote from screening@gmail.com, hiring manager is manager@globex-hq.example. Also recruiter@outlook.com and talent@myworkday.com about scheduling.'
   };
-  const followups = [
-    {
-      appNum: 12,
-      contact: 'recruiter@outlook.com',
-      notes: 'Left a voicemail and also emailed talent@myworkday.com about scheduling.'
-    }
-  ];
-
-  const domains = getAppDomains(app, followups);
+  const domains = getAppDomains(app);
 
   assert.ok(hasDomain(domains, 'globex.com'), 'company-domain guess must survive');
   assert.ok(hasDomain(domains, 'globex-hq.example'), 'employer contact domain in notes must survive');
@@ -429,7 +421,7 @@ test('matchCandidates - high confidence with company + role', () => {
     }
   ];
   
-  const results = matchCandidates(candidates, apps, []);
+  const results = matchCandidates(candidates, apps);
   
   assert.equal(results.length, 2);
   
@@ -458,7 +450,7 @@ test('matchCandidates - medium confidence domain match', () => {
     }
   ];
   
-  const results = matchCandidates(candidates, apps, []);
+  const results = matchCandidates(candidates, apps);
   assert.equal(results[0].application_num, 3);
   assert.equal(results[0].confidence, 'medium');
   assert.ok(results[0].signals.includes('sender-domain'));
@@ -480,7 +472,7 @@ test('matchCandidates - ambiguous matches', () => {
     }
   ];
   
-  const results = matchCandidates(candidates, apps, []);
+  const results = matchCandidates(candidates, apps);
   assert.equal(results[0].application_num, null);
   assert.equal(results[0].confidence, 'low');
   assert.ok(results[0].signals.includes('ambiguous-match'));
@@ -626,7 +618,7 @@ test('matchCandidates - no match', () => {
     }
   ];
   
-  const results = matchCandidates(candidates, apps, []);
+  const results = matchCandidates(candidates, apps);
   assert.equal(results[0].application_num, null);
   assert.equal(results[0].confidence, 'low');
   assert.ok(results[0].signals.includes('no-match'));
@@ -648,7 +640,7 @@ test('matchCandidates - a shared ATS domain in one application does not capture 
     }
   ];
 
-  const results = matchCandidates(candidates, apps, []);
+  const results = matchCandidates(candidates, apps);
 
   assert.equal(results.length, 1);
   assert.equal(results[0].application_num, 21);
@@ -677,7 +669,7 @@ test('matchCandidates - a generic role-title word from an unrelated sender does 
     }
   ];
 
-  const results = matchCandidates(candidates, apps, []);
+  const results = matchCandidates(candidates, apps);
 
   assert.equal(results.length, 1);
   assert.equal(results[0].application_num, null, 'a bare generic-word overlap must not be attributed to the tracker row');
@@ -699,7 +691,7 @@ test('matchCandidates - a partial role-word match corroborated by company name s
     }
   ];
 
-  const results = matchCandidates(candidates, apps, []);
+  const results = matchCandidates(candidates, apps);
 
   assert.equal(results[0].application_num, 31);
   assert.ok(results[0].signals.includes('company-name'));
@@ -731,7 +723,7 @@ test('matchCandidates - a partial role-word match corroborated by sender domain 
     }
   ];
 
-  const results = matchCandidates(candidates, apps, []);
+  const results = matchCandidates(candidates, apps);
 
   assert.equal(results[0].application_num, 32);
   assert.ok(results[0].signals.includes('sender-domain'));
@@ -757,7 +749,7 @@ test('matchCandidates - a genuinely specific role match still works standalone',
     }
   ];
 
-  const results = matchCandidates(candidates, apps, []);
+  const results = matchCandidates(candidates, apps);
   assert.equal(results[0].application_num, 1);
   assert.ok(results[0].signals.includes('role-title'));
 });

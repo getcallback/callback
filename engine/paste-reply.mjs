@@ -12,8 +12,6 @@
  * reply-matcher.mjs.
  */
 
-import readline from 'node:readline';
-
 /**
  * Parse a pasted email: optional "Subject:"/"From:" header lines,
  * an optional blank separator line, then the body (everything else).
@@ -63,44 +61,4 @@ export function normalizeCandidate({ subject, from, body }) {
     // What the reply means is for reply-matcher.mjs to say (see the header).
     signal: null,
   };
-}
-
-// Collect subject/from/body from stdin via a single readline.Interface and a
-// tiny manual state machine driven off its 'line' event.
-//
-// Earlier drafts chained `rl.question()` calls (one interface per prompt, or
-// repeated `.question()` on one interface). Both are unreliable on piped
-// (non-TTY) stdin: Node's readline resolves the FIRST `.question()` call
-// correctly, but a SECOND `.question()` on the same interface never fires its
-// callback when the input is not a real TTY — confirmed directly against this
-// Node build, not assumed. A single 'line' listener with manual state
-// tracking works identically on both TTY and piped/non-interactive stdin.
-export function collectInteractive() {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  let stage = 'subject';
-  let subject = '';
-  let from = '';
-  const bodyLines = [];
-
-  rl.setPrompt('Subject: ');
-  rl.prompt();
-
-  return new Promise((resolve) => {
-    rl.on('line', (line) => {
-      if (stage === 'subject') {
-        subject = line.trim();
-        stage = 'from';
-        rl.setPrompt('From (optional, press Enter to skip): ');
-        rl.prompt();
-      } else if (stage === 'from') {
-        from = line.trim();
-        stage = 'body';
-        console.log('Paste the email body. Finish with EOF (Ctrl+D):');
-        rl.setPrompt('');
-      } else {
-        bodyLines.push(line);
-      }
-    });
-    rl.on('close', () => resolve({ subject, from, body: bodyLines.join('\n').trim() }));
-  });
 }

@@ -10,19 +10,17 @@ const reply = {
 };
 
 function match(candidate) {
-  return matchCandidates([candidate], [app], [], { includeContactConfirmation: true })[0];
+  return matchCandidates([candidate], [app])[0];
 }
 
 test('a line-wrapped company spelling remains available for review', () => {
   const result = match(reply);
   assert.equal(result.application_num, app.num);
-  assert.equal(result.contact_needs_confirmation, true);
 });
 
 test('a bounded title corroborates a line-wrapped company spelling', () => {
   const result = match({ ...reply, subject: 'Interview for Research Analyst' });
   assert.ok(result.signals.includes('role-title'));
-  assert.equal(result.contact_needs_confirmation, false);
   assert.equal(checkRoleMatchExact('Meet the Research Analysts.', app.role, { bounded: true }), false);
 });
 
@@ -31,13 +29,24 @@ test('the parsed contact mailbox supplies the sender-domain match', () => {
   const result = match({ ...reply, from });
   assert.equal(parseFromHeader(from).email, 'taylor@blueorchard.example');
   assert.ok(result.signals.includes('sender-domain'));
-  assert.equal(result.contact_needs_confirmation, false);
 });
 
 test('a valid sender subdomain supplies the sender-domain match', () => {
   const result = match({ ...reply, from: 'Taylor <taylor@recruiting-west.blueorchard.example>' });
   assert.ok(result.signals.includes('sender-domain'));
-  assert.equal(result.contact_needs_confirmation, false);
+});
+
+test('a sender is a name and an address, with the marks in a quoted name undone', () => {
+  for (const [from, name, email] of [
+    [String.raw`"Hiring\\Ops\, West" <Team@Example.org>`, String.raw`Hiring\Ops, West`, 'team@example.org'],
+    [String.raw`Hiring\Ops <team@example.org>`, String.raw`Hiring\Ops`, 'team@example.org'],
+    ['"Jane Doe" <jane@acme.example>', 'Jane Doe', 'jane@acme.example'],
+    ['Jane Doe <Jane@ACME.example>', 'Jane Doe', 'jane@acme.example'],
+    ['jane@acme.example', '', 'jane@acme.example'],
+    ['Jane from Acme Recruiting', 'Jane from Acme Recruiting', null],
+    ['', '', null],
+    [undefined, '', null],
+  ]) assert.deepEqual(parseFromHeader(from), { name, email }, String(from));
 });
 
 test('trailing mailbox comments preserve the sender address', () => {
@@ -91,7 +100,7 @@ test('a split title can preserve ambiguity when one company spelling is inferred
     { num: 2, company: 'Cedar Grove', role: 'Product Designer' },
   ];
   const candidate = { ...reply, subject: 'Application for Research', body_snippet: 'Analyst. 푸른정원의 채용팀입니다. Cedar Grove is also mentioned.' };
-  const [unresolved] = matchCandidates([candidate], companies, [], { includeContactConfirmation: true });
+  const [unresolved] = matchCandidates([candidate], companies);
   assert.equal(unresolved.application_num, null);
   assert.deepEqual(unresolved.signals, ['ambiguous-match']);
 
@@ -110,13 +119,12 @@ test('a split title preserves ambiguity between two applications at the same com
     subject: 'An update for Cloud',
     body_snippet: 'Architect. Thank you from Orchard Lab.',
   };
-  const [unresolved] = matchCandidates([candidate], apps, [], { includeContactConfirmation: true });
+  const [unresolved] = matchCandidates([candidate], apps);
   assert.equal(unresolved.application_num, null);
   assert.deepEqual(unresolved.signals, ['ambiguous-match']);
 
-  const [single] = matchCandidates([candidate], [apps[0]], [], { includeContactConfirmation: true });
+  const [single] = matchCandidates([candidate], [apps[0]]);
   assert.equal(single.application_num, 1);
-  assert.equal(single.contact_needs_confirmation, true);
   assert.ok(!single.signals.includes('role-title'));
 });
 

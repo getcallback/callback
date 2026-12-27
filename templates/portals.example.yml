@@ -900,9 +900,7 @@ title_filter:
 # resolve to the canonical label (case-insensitive). Companies with no entry are
 # unaffected. Combined with title normalization, this suppresses URL-new
 # duplicates caused by requisition URL changes and per-location title splits
-# ("Engineer (Berlin)" vs "Engineer"). It does not classify repost patterns or
-# produce `postingChurn` evidence; detect-reposts.mjs and company-history.mjs own
-# that post-tracking layer.
+# ("Engineer (Berlin)" vs "Engineer").
 #
 # company_aliases:
 #   Fin: [Intercom]
@@ -916,16 +914,10 @@ title_filter:
 # to the entry name. A board whose provider reads each posting's real employer
 # from the feed does not need the flag.
 #
-# Everything in the post-tracking layer assumes "same company + same title = the
-# same opening". On such a board that assumption is false: two identical titles
-# are two different employers' jobs. detect-reposts.mjs therefore skips flagged
-# companies entirely, and company-history.mjs reports
-# `postingChurn: aggregator-not-evaluated` for them — deliberately NOT
-# `none-detected`, which would claim a clean result from a check that never ran.
-#
-# It has to be config rather than something inferred: measured on a real
-# scan-history, an aggregator's clusters are indistinguishable by shape from
-# legitimate ones (both around 2 sightings over 2 dates)..
+# A scan assumes "same company + same title = the same opening". On such a board
+# that assumption is false: two identical titles are two different employers'
+# jobs. It has to be config: seen from the outside, such a board looks like an
+# employer that posts the same job again.
 #
 # Scanning keeps every posting: on a flagged entry the intra-scan company+role
 # dedup is skipped (two identical titles under the board's name are two jobs)

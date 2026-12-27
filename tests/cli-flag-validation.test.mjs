@@ -104,12 +104,6 @@ test('analyze-patterns rejects a trailing --min-vendor-n without an operand', ()
 // before any data/ access, so — like the --today/--summary case above — no
 // fixture is needed.
 
-test('detect-reposts: --window --summary does not silently fall back to the default window', () => {
-  const r = runScript('engine/detect-reposts.mjs', '--window', '--summary');
-  assert.equal(r.status, 1, describeSpawn(r, `want exit 1, got ${r.status}`));
-  assert.match(r.all, /--window requires a value/);
-});
-
 test('process-quality: --file --min-threshold does not read --min-threshold as a path', () => {
   const r = runScript('engine/process-quality.mjs', '--file', '--min-threshold');
   assert.equal(r.status, 1, describeSpawn(r, `want exit 1, got ${r.status}`));
@@ -125,8 +119,8 @@ test('process-quality: --min-threshold --summary does not silently fall back to 
 // archive-posting.mjs hand-rolls its own argv loop rather than going through
 // validateFlags, so its --company/--role handling needed its own adjacency
 // check (the same class of bug through a different door — see archive-posting.mjs).
-test('archive-posting: --company --pipeline does not set the company slug to "--pipeline"', () => {
-  const r = runScript('engine/archive-posting.mjs', 'https://example.com/job', '--company', '--pipeline');
+test('archive-posting: --company --dry-run does not set the company slug to "--dry-run"', () => {
+  const r = runScript('engine/archive-posting.mjs', 'https://example.com/job', '--company', '--dry-run');
   assert.equal(r.status, 1, describeSpawn(r, `want exit 1, got ${r.status}`));
   assert.match(r.all, /--company requires a value/);
 });

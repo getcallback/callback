@@ -133,7 +133,7 @@ export function isValidCalendarDate(str) {
  * A wrong date you can see beats a wrong date you cannot, so the proxy is now
  * preferred over the guess and `appDateSource` says which one you got. That
  * matches followup-cadence.mjs's `resolveAppliedDate` (same fallback, same
- * labelling) and company-history.mjs's `dateBasis`, so all three agree.
+ * labelling), so the two agree.
  *
  * `today` remains the last resort for a row whose `date` column is missing or
  * unusable — but it is now labelled too, rather than being indistinguishable
@@ -591,8 +591,8 @@ export async function seedFollowup(appNum, options = {}) {
   }
 
   // appDateSource travels with the result so a caller can tell a measured apply
-  // date from a proxy or a guess — the same contract followup-cadence.mjs and
-  // company-history.mjs already expose.
+  // date from a proxy or a guess — the same contract followup-cadence.mjs
+  // already exposes.
   const datedRow = options.authoredNotes != null ? { ...row, notes: options.authoredNotes } : row;
   const { appliedDate, appDateSource } = resolveAppliedDate(datedRow, options.date, options.statusChangeDate);
   const cadence = resolveCadenceConfig({ profilePath: options.profilePath });

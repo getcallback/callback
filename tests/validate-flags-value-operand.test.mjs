@@ -10,8 +10,8 @@
 //   1. the caller runs its OWN, richer validation (scan.mjs's requireValue()
 //      separates no-value / zero / negative / non-finite / out-of-range; the
 //      generic message would collapse five diagnostics into one line),
-//   2. requireOperand would be WRONG for that flag (contacts.mjs's --vcf takes
-//      an optional operand — `--vcf` alone means the default path), or
+//   2. requireOperand would be WRONG for that flag (one whose operand is
+//      optional, so the flag alone means the default), or
 //   3. nothing validates it at all, and the script answers from a default.
 //
 // No text scan can tell those apart: the evidence for (1) is fifty lines away,
@@ -41,7 +41,7 @@
 //
 // WHAT THIS DELIBERATELY DOES NOT CHECK: where the call sits. Both shapes in the
 // tree are correct and the difference is not stylistic. A script nothing imports
-// validates at module top level (contacts.mjs, rejection-latency.mjs,
+// validates at module top level (rejection-latency.mjs,
 // batch-tailor.mjs; test-all.mjs spawns those as subprocesses). A module that IS
 // imported in-process validates inside its main-module guard
 // (`isMainModule(import.meta.url)`, engine/lib/is-main-module.mjs) — followup-cadence.mjs reads the argv of whatever process imported it otherwise, so a
@@ -152,8 +152,6 @@ const OWN_GUARD = new Map([
     'a negative, a non-finite, an out-of-range cutoff and a repeated flag — five diagnostics one generic line would replace.'],
   ['engine/scan-ats-full.mjs',
     'valueOf() only accepts a next token that is not `--`-prefixed, and parseSinceDays()/the seed-source check reject the malformed rest.'],
-  ['engine/contacts.mjs',
-    '--vcf takes an OPTIONAL operand — `node engine/contacts.mjs --vcf` means the default output/contacts.vcf. requireOperand would break that call.'],
 ]);
 
 // The ratchet. Raising this is a review conversation, not a formality: it means

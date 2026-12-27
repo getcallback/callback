@@ -2369,10 +2369,7 @@ export async function mergeTracker(options = {}) {
       // it entered by and an Indeed or employer-ATS URL on the row a later sighting
       // brought in. Those two keys differ because the two BOARDS differ, which is
       // not information about the posting: it is the same UNKNOWN as an absent key,
-      // and must let the tier decide on company and title instead. The project
-      // already holds this for the mirror-image case — detect-reposts skips
-      // `aggregator: true` companies because "same company + same title" stops
-      // meaning "same opening" there.
+      // and must let the tier decide on company and title instead.
       //
       // WITH ONE EXCEPTION, AND IT IS THE POSTING ID. Reading the whole URL as
       // unknown also swallowed two DIFFERENT requisitions listed on the SAME board:
@@ -2981,7 +2978,7 @@ export async function mergeTracker(options = {}) {
           // A corporate-form match pairs the row with a VARIANT spelling of
           // its employer, so the row keeps the name it was filed under, the same
           // rule the fuzzy tiers apply to the role below. Renaming it breaks every
-          // company-keyed join (company-history, blacklist, follow-ups,
+          // company-keyed join (blacklist, follow-ups,
           // linkedin-join) and, on a table already holding both spellings, leaves
           // two rows under one literal name. An exact, URL or report match carries
           // the incoming spelling, as before.

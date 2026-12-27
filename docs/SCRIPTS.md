@@ -25,7 +25,6 @@ The app and the agent start these by name, and you can run them yourself. `node 
 | `node engine/linkedin-watch.mjs` | Adds the jobs in LinkedIn alert emails that you saved as `.eml`, `.txt` or `.mbox` in `data/linkedin-alerts/`. The morning search does it too. It never opens LinkedIn |
 | `node engine/discover-ats.mjs "<Company>"` | Finds the job board of a company. `--write` adds it to `portals.yml` |
 | `node engine/discover-new-companies.mjs` | Lists companies the scans have seen and `portals.yml` does not have |
-| `node engine/detect-reposts.mjs` | Lists jobs that were posted again and again |
 
 [KEEPING_PORTALS_LIVE.md](KEEPING_PORTALS_LIVE.md) shows how to check `portals.yml` after you change it, and [SUPPORTED_JOB_BOARDS.md](SUPPORTED_JOB_BOARDS.md) lists the boards that can be read.
 
@@ -36,8 +35,6 @@ The app and the agent start these by name, and you can run them yourself. `node 
 | `node engine/fetch-jd.mjs <url>` | Prints the text of a post, for the job systems that give it without a browser. `5` when the site refuses: stop there |
 | `node engine/browser-extract.mjs <url>` | The same with a browser, for any page |
 | `node engine/archive-posting.mjs <url>` | Saves a post as a PDF before it disappears |
-| `node engine/check-jd-archive.mjs` | Finds reports whose post was never saved. See [below](#check-jd-archive) |
-| `node engine/jd-similarity.mjs <new.txt> <old.txt>` | Says how alike two posts are |
 | `node engine/classify-tier.mjs "<title>"` | Intern, entry, mid or senior |
 | `node engine/sponsor-check.mjs --company "<Company>"` | Looks an employer up in the British list of visa sponsors |
 
@@ -73,10 +70,7 @@ The app and the agent start these by name, and you can run them yourself. `node 
 | Command | What it does |
 |---|---|
 | `node engine/followup-cadence.mjs` | When to follow up on each application |
-| `node engine/plan-ics.mjs <plan.json> --out <file.ics>` | Makes a calendar file of an interview plan |
 | `node engine/assessment-log.mjs` | Your test tasks: `add`, `submit` and `open` |
-| `node engine/contacts.mjs` | The people you know. `--vcf` makes a file for your phone |
-| `node engine/contact-extract.mjs --file <email.txt>` | Adds the person who wrote an email |
 
 ## Learning from it
 
@@ -86,31 +80,11 @@ The app and the agent start these by name, and you can run them yourself. `node 
 | `node engine/funnel-velocity.mjs --summary` | How far applications come and how long each step takes, beside usual numbers |
 | `node engine/analyze-patterns.mjs --summary` | What the applications that worked have in common |
 | `node engine/calibrate.mjs` | Whether jobs with a high score really answer more often |
-| `node engine/company-history.mjs --company "<Company>"` | Whether a company answered you before, and whether it posts the same job again |
 | `node engine/process-quality.mjs --summary` | Your notes on interviews that went badly, by company |
 | `node engine/salary-gap.mjs --summary` | What you wanted, what was offered and what you got |
 | `node engine/all-in-comp.mjs` | An offer in the United States with its bonus, benefits and time off |
 | `node engine/learn.mjs check <candidates.json>` | Checks a rule before it is offered to you |
 
-## check-jd-archive
-
-A post disappears when the job is filled, and you want to read it again before an interview. So every report keeps the words of the post, in a `## Job Description` section, or a file in `jds/` does: one that starts with the report's number, or one that the tracker row links. A sign-in page, an error page, a placeholder or a summary in that section does not count.
-
-| It finds | When |
-|---|---|
-| `missing-jd-archive` | The post was not saved, and there is no tracker to look the job up in. The only finding that ends with `1` |
-| `jd-archive-review-due` | The post was not saved, and the job is still open. A job that ended is not mentioned |
-| `application-no-archive` | You applied, and there is no report and no saved post |
-
-```bash
-node engine/check-jd-archive.mjs                      # JSON
-node engine/check-jd-archive.mjs --summary            # a table to read
-node engine/check-jd-archive.mjs --no-tracker         # without looking up the jobs
-node engine/check-jd-archive.mjs --reports-dir <dir>  # other folders and files, for trying it out
-node engine/check-jd-archive.mjs --jds-dir <dir>
-node engine/check-jd-archive.mjs --tracker <file>
-node engine/check-jd-archive.mjs --help
-```
 
 ## Settings of a scan
 

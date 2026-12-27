@@ -211,9 +211,9 @@ export function findDeadReportLink(reportCell, trackerDir, dataRoot, options = {
  *
  * Company names can contain spaces, punctuation, or branding variants in the
  * tracker and incoming rows. Folding them gives every consumer (merge-tracker
- * dedup, set-status/outcome row resolution, company-history grouping, the
- * scan blacklist) the same stable company key, so a row one script would match
- * is never missed by another.
+ * dedup, set-status/outcome row resolution, the scan blacklist) the same
+ * stable company key, so a row one script would match is never missed by
+ * another.
  *
  * Script-preserving via the shared normalizeTextKey(): the previous
  * `[a-z0-9]` filter DELETED every non-Latin name, so アクメ株式会社,
