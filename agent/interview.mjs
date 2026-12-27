@@ -24,6 +24,7 @@ import { approvedCv, history, onBreak, readProfile } from './person.mjs';
 import { checksFor, runTests } from './interview-code.mjs';
 import { payToAsk } from './offer.mjs';
 import { languageFor, languagesFor, levelOf, likelyRounds, ROUNDS, roundFor, startWith, trackOf, TRACKS } from './rounds.mjs';
+import { OLD } from './claude.mjs';
 import { alive, isBack, TRY_AGAIN_MS } from './work.mjs';
 import { byQuestion } from '../web/src/lib/interviews/words.mjs';
 
@@ -280,7 +281,7 @@ export function viewSession(session, root) {
 export async function resumeSteps(saved, write, start) {
   const { working } = viewSession(saved);
   const same = (now, name) => JSON.stringify([now.working[name], now.problems[name]]) === JSON.stringify([saved.working[name], saved.problems[name]]);
-  const over = ({ at = 0, ...problem }) => Date.now() - Date.parse(at) > TRY_AGAIN_MS || isBack({ ...problem, endedAt: at });
+  const over = ({ at = 0, ...problem }) => (problem.error !== OLD && Date.now() - Date.parse(at) > TRY_AGAIN_MS) || isBack({ ...problem, endedAt: at });
   const names = [];
   for (const [name, work] of Object.entries(saved.working)) {
     const problem = saved.problems[name];

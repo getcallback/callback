@@ -9,7 +9,7 @@ import { askAccount, useAccount } from "@/components/shell/use-account";
 import { send } from "@/components/you/post";
 import { copyText } from "@/lib/copy";
 
-export type Account = { installed: boolean; email: string | null; /** Claude turned a saved sign-in away. */ refused?: boolean; limits: { rows: { label: string; percent: number; resets: string | null }[] } | null; accounts: { dir: string; email: string; active: boolean }[]; /** What to type, and where, when a button fails. */ by_hand: { place: string; install: string; signIn: string } };
+export type Account = { installed: boolean; /** Claude Code has to be updated first. Nobody is asked who is signed in then. */ old?: boolean; email: string | null; /** Claude turned a saved sign-in away. */ refused?: boolean; limits: { rows: { label: string; percent: number; resets: string | null }[] } | null; accounts: { dir: string; email: string; active: boolean }[]; /** What to type, and where, when a button fails. */ by_hand: { place: string; install: string; update: string | null; signIn: string } };
 
 /** Asked before anybody pays. The figure is from Anthropic's own page, 25 December 2026. */
 const Price = () => <>The cheapest, Claude Pro, costs 20 dollars a month before tax. <a href="https://claude.com/pricing" target="_blank" rel="noreferrer" className="link">See the prices</a></>;
@@ -28,14 +28,14 @@ function Command({ children }: { children: string }) {
   </>;
 }
 
-/** The way back to Claude: getting Claude Code, signing in when nobody is, or another of their accounts when they have one. */
+/** The way back to Claude: getting Claude Code or a newer one, signing in when nobody is, or another of their accounts when they have one. */
 export function SwitchAccount() {
   const account = useAccount();
-  const way = account && (!account.installed ? "Install Claude Code" : !account.email ? "Sign in" : account.accounts.some((entry) => !entry.active) && "Switch account");
+  const way = account && (!account.installed ? "Install Claude Code" : account.old ? "Update Claude Code" : !account.email ? "Sign in" : account.accounts.some((entry) => !entry.active) && "Switch account");
   return way && <Link href="/settings#claude" className={buttonVariants({ size: "sm", variant: "secondary" })}>{way}</Link>;
 }
 
-/** Install Claude Code, or sign in to it. Each is one button, with a command to run by hand only when the button fails. */
+/** Install Claude Code, update it, or sign in to it. Each is one button, with a command to run by hand only when the button fails. */
 export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: () => void }) {
   const [installing, setInstalling] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
@@ -59,16 +59,18 @@ export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: (
     if (!error) onCheck();
   };
   const active = account.accounts.find((entry) => entry.active);
-  if (!account.installed) return (
+  const { old } = account;
+  if (!account.installed || old) return (
     <div className="space-y-4">
-      <p>I read and write with Claude Code, and it is not on this computer yet. It needs a paid Claude plan. <Price /></p>
-      <Button disabled={installing} onClick={() => void install()}>{installing ? "Installing Claude Code" : "Install Claude Code"}</Button>
-      <p role="status" className="text-sm text-quiet">{installing ? "This takes about a minute. Then you sign in." : "This runs Anthropic’s own installer, from claude.ai. It may replace a copy that you installed with npm."}</p>
+      {old ? <p>I read and write with Claude Code, and the one on this computer is too old for the models I use. Once it is updated, I continue by myself.</p>
+        : <p>I read and write with Claude Code, and it is not on this computer yet. It needs a paid Claude plan. <Price /></p>}
+      <Button disabled={installing} onClick={() => void install()}>{`${old ? installing ? "Updating" : "Update" : installing ? "Installing" : "Install"} Claude Code`}</Button>
+      <p role="status" className="text-sm text-quiet">{installing ? `This takes about a minute.${old ? "" : " Then you sign in."}` : old ? `This runs: ${account.by_hand.update}` : "This runs Anthropic’s own installer, from claude.ai. It may replace a copy that you installed with npm."}</p>
       {problem && (
         <div className="space-y-3 text-sm">
           <p role="alert" className="font-medium text-problem">{problem}</p>
           <p className="text-quiet">If it fails again, run this in {account.by_hand.place}:</p>
-          <Command>{account.by_hand.install}</Command>
+          <Command>{old ? account.by_hand.update! : account.by_hand.install}</Command>
         </div>
       )}
     </div>

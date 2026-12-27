@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
-import { claudeEnv, claudeFolders } from '../../agent/account.mjs';
+import { byHand, claudeEnv, claudeFolders, isOld, notRefused, setOld, tooOld, updateClaude } from '../../agent/account.mjs';
 import { askClaude, ClaudeLimitError, inParallel, plainQuotes, SIGNED_OUT } from '../../agent/claude.mjs';
 import { whileOnline } from '../../agent/online.mjs';
 
@@ -70,6 +70,19 @@ test('something only they can fix stops the tries at once', async () => {
   await assert.rejects(ask([{ is_error: true, result: 'Not logged in · Please run /login' }, good({})], {}, seen), new RegExp(SIGNED_OUT));
   for (const result of ['Your organization has disabled Claude subscription access for Claude Code · Use an Anthropic API key instead', 'Claude Code access has not been granted']) await assert.rejects(ask([{ is_error: true, result }]), new RegExp(SIGNED_OUT), 'an account that may not use Claude Code');
   assert.equal(seen.length, 2);
+});
+
+test('a Claude Code that is too old is not asked again, whatever numbers its version has', async () => {
+  // Both from https://code.claude.com/docs/en/errors#claude-code-does-not-support-this-model, and the same for a later version.
+  for (const result of [
+    "API Error: 400 Claude Code 2.1.219 does not support this model; version 2.1.255 or newer is required. Run 'claude update', or update the Claude desktop app, then try again.",
+    "API Error: 400 Claude Code 2.1.285 or later is required for your organization. You're on 2.1.240. Run 'claude update', or update the Claude desktop app, to continue. If your IT team manages updates, ask them for 2.1.285 or later.",
+    'API Error: 400 Claude Code 2.1.401 does not support this model; version 2.1.529 or newer is required.',
+  ]) {
+    const seen = [];
+    await assert.rejects(ask([{ is_error: true, result }, good({})], {}, seen), (err) => err.old && err.message === 'Claude Code has to be updated. The Settings page says how.');
+    assert.equal(seen.length, 1);
+  }
 });
 
 test('short forms are written out, and one that can mean two things goes back once', async () => {
@@ -176,6 +189,49 @@ test('Claude Code is found where npm keeps it for another Node, although a progr
   assert.ok(claudeFolders(home).includes(npm));
   const searched = claudeEnv({ PATH: '/bin', CLAUDE_CONFIG_DIR: '/x' }).PATH.split(path.delimiter);
   assert.deepEqual(searched, ['/bin', ...claudeFolders()]);
+});
+
+test('a version is old when it comes before the least one, and one that cannot be read is not', () => {
+  assert.deepEqual(['2.1.219 (Claude Code)', '2.1.99', '2.1.354 (Claude Code)', '2.2.0', '10.0.0', 'command not found', undefined].map(tooOld), [true, true, false, false, false, false, false]);
+});
+
+const unix = { skip: process.platform === 'win32' && 'a script cannot stand in for a program there' };
+test('a version that Claude turned away stays old, also when I would take it, until there is another one', unix, async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-old-'));
+  const { PATH } = process.env;
+  t.after(() => { process.env.PATH = PATH; rmSync(root, { recursive: true, force: true }); });
+  process.env.PATH = `${root}${path.delimiter}${PATH}`;
+  const has = (version) => writeFileSync(path.join(root, 'claude'), `#!/bin/sh\necho '${version} (Claude Code)'\n`, { mode: 0o755 });
+  mkdirSync(path.join(root, 'data'));
+  has('9.0.1');
+  assert.equal(await isOld(root), false);
+  await setOld(root);
+  assert.equal(await isOld(root), true);
+  has('9.0.2');
+  assert.equal(await isOld(root), false);
+  has('9.0.1');
+  notRefused(root);
+  assert.equal(await isOld(root), false, 'a call went through');
+});
+
+test('Homebrew and WinGet update the copy they installed, and any other copy updates itself', unix, (t) => {
+  const base = realpathSync(mkdtempSync(path.join(tmpdir(), 'callback-copies-')));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  mkdirSync(path.join(base, 'bin'));
+  const copy = (name, ...folders) => {
+    const [folder, bin] = [path.join(base, ...folders), path.join(base, 'bin', name)];
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, 'claude'), '');
+    symlinkSync(path.join(folder, 'claude'), bin);
+    return bin;
+  };
+  const stable = copy('a', 'Caskroom', 'claude-code', '2.1.219');
+  assert.deepEqual(updateClaude(stable), [path.join(base, 'bin', 'brew'), ['upgrade', 'claude-code']]);
+  assert.equal(byHand(stable).update, 'brew upgrade claude-code');
+  assert.equal(byHand(copy('b', 'Caskroom', 'claude-code@latest', '2.1.219')).update, 'brew upgrade claude-code@latest');
+  assert.equal(byHand(copy('c', 'WinGet', 'Packages', 'Anthropic.ClaudeCode')).update, 'winget upgrade Anthropic.ClaudeCode');
+  const own = copy('d', 'versions', '2.1.219');
+  assert.deepEqual([updateClaude(own), byHand(own).update, byHand(null).update], [[own, ['update']], `${own} update`, null]);
 });
 
 test('a quotation mark escaped twice loses its backslash, and nothing else changes', () => {

@@ -156,18 +156,26 @@ async function choosePort(isUp) {
 
 /** What is left to do about Claude, or null. Signing in is the app's: on a Mac, Claude Code's own sign-in crashes on the terminal that a piped installer has. */
 async function getClaude() {
-  const { claudeEnv, INSTALL_CLAUDE } = await import('./agent/account.mjs');
+  const { byHand, claudeEnv, INSTALL_CLAUDE, tooOld, updateClaude } = await import('./agent/account.mjs');
   const claude = (...argv) => spawnSync('claude', argv, { env: claudeEnv(env), encoding: 'utf8' });
   const signedIn = () => { try { return JSON.parse(claude('auth', 'status', '--json').stdout).loggedIn === true; } catch { return false; } };
 
   // It looks beyond PATH too: see claudeFolders(). A copy missed here would be replaced for nothing.
-  const { status, error } = claude('--version');
+  const { status, error, stdout } = claude('--version');
   if (status !== 0) {
     if (dry) return 'Would ask to install Claude Code, which Callback does its thinking with.';
     say(`Callback does its thinking with Claude Code, which ${error?.code === 'ENOENT' ? `I cannot find on this ${COMPUTER}` : `is on this ${COMPUTER} but does not start`}.`);
     if (!await ask(`May I run Anthropic's own installer, from claude.ai? It puts Claude Code in ${WIN ? '.local, in your user folder' : '~/.local'}, and may replace another copy that was installed with npm.`)) return 'Callback needs Claude Code to read and write. It can install it for you when you open it.';
     // Without it the rest still works, and the app has a button that tries again.
     if (!await step(['Installing Claude Code', 'Installed Claude Code'], 'about a minute', ...INSTALL_CLAUDE).then(() => true, () => false)) return "I could not install Claude Code. Callback can try again when you open it.";
+  } else if (tooOld(stdout)) {
+    if (dry) return 'Would ask to update Claude Code, which is too old for the models Callback uses.';
+    const [, folders] = Object.entries(claudeEnv(env)).find(([name]) => name.toUpperCase() === 'PATH');
+    const bin = folders.split(path.delimiter).map((folder) => path.join(folder, WIN ? 'claude.exe' : 'claude')).find((file) => existsSync(file));
+    say(`Callback does its thinking with Claude Code, and the one on this ${COMPUTER} is too old for the models it uses.`);
+    if (!await ask(`May I update it? This runs: ${byHand(bin).update}`)) return 'Callback cannot read or write until Claude Code is updated. It has a button for that when you open it.';
+    const updated = await step(['Updating Claude Code', 'Updated Claude Code'], 'about a minute', ...updateClaude(bin)).then(() => !tooOld(claude('--version').stdout), () => false);
+    if (!updated) return `I could not get a Claude Code that is new enough. Callback can try again when you open it, or you run: ${byHand(bin).update}`;
   }
   return signedIn() ? null : `One thing is left: sign in to Claude. Callback has a button for that${existsSync(path.join(await personalFolder(), 'cv.md')) ? ' in Settings' : ' on its first page'}.`;
 }
