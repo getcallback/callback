@@ -170,6 +170,45 @@ test('a look they ask for is the whole morning, said step by step and without an
   assert.deepEqual(lastLook(root), { at: result.at, left: 1 }, 'it could not look, so the time before stands');
 });
 
+test('what has its day today is said before the search starts, and it is the only alert of that day', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const day = (from) => new Date(Date.now() + from * 86_400_000).toLocaleDateString('en-CA');
+  writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | ${day(-9)} | Kitebird Labs | AI Engineer | 4.4/5 | Interview | x | [001](reports/001-k.md) | | https://a.example/1 |\n`);
+  const meet = (on) => saveKit('1', { company: 'Kitebird Labs', title: 'AI Engineer', interview_on: on, interview: { on, at: '23:59', starts: new Date(`${on}T23:59`).toISOString(), minutes: 45 } }, root);
+  const file = path.join(root, 'data', 'morning.json');
+  const before = { at: `${day(-1)}T07:00:00Z`, looked_at: `${day(-1)}T07:00:00Z`, problems: [], said: [] };
+  const run = async (searching = () => {}) => {
+    const heard = [];
+    await morning(root, { start: () => rmSync(path.join(root, 'data', 'work'), { recursive: true, force: true }), ask: async () => ({ habits: [], limits: [] }), alert: async (text) => { heard.push(text); }, look: async () => {
+      heard.push('search');
+      searching();
+      return { looked: true };
+    } });
+    return heard;
+  };
+  meet(day(3));
+  const [first, later] = await run();
+  assert.equal(first, 'search', 'an interview on another day can wait for the search');
+  assert.match(later, /^Kitebird Labs interviews you on /);
+
+  meet(day(0));
+  writeFileSync(file, JSON.stringify(before));
+  assert.deepEqual(await run(() => assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { ...before, said: [{ on: day(0), text: 'Kitebird Labs interviews you today at 11:59 pm.' }] })), ['Kitebird Labs interviews you today at 11:59 pm.', 'search']);
+  assert.deepEqual(await run(), ['search'], 'and never twice, also when the morning starts again');
+
+  appendFileSync(path.join(root, 'data', 'applications.md'), `| 2 | ${day(-9)} | Oakline | AI Engineer | 4.4/5 | Offer | x | [002](reports/002-o.md) | | https://b.example/2 |\n`);
+  saveKit('2', { company: 'Oakline', title: 'AI Engineer', replies: [{ at: `${day(-3)}T09:00:00Z`, kept: true, answer_by: day(0) }] }, root);
+  writeFileSync(file, JSON.stringify({ ...before, said: [{ on: day(-3), text: 'Oakline made you an offer.' }] }));
+  assert.deepEqual(await run(), ['Oakline wants your answer today. Kitebird Labs interviews you today at 11:59 pm.', 'search'], 'all that is today, in one alert, also an offer they heard of before');
+
+  writeFileSync(path.join(root, 'data', 'applications.md'), '');
+  writeFileSync(file, JSON.stringify(before));
+  const find = () => appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: jobId('https://jobs.example.com/1'), url: 'https://jobs.example.com/1', company: 'Harbourline', title: 'AI Engineer', at: new Date().toISOString(), state: 'read', score: 4.4, trust: { verdict: 'verified', reasons: [] }, read: { company: 'Harbourline', title: 'AI Engineer', workplace: 'remote' } })}\n`);
+  assert.deepEqual(await run(find), ['search', 'One new job is worth your time: Harbourline.'], 'with nothing said early, new jobs are still said');
+});
+
 test('a job I have read does not become new when I meet a second page for it', async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

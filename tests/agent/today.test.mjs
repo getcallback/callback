@@ -192,6 +192,28 @@ test('an interview today or tomorrow comes before an offer, unless the offer is 
   assert.deepEqual(['2026-01-05', '2026-01-06'].map((day) => seen(day)[0].href), ['/applications/2#next', '/interviews/half'], 'on the day they need the time and the link, not a practice');
 });
 
+test('the day an answer to an offer is due is in the title, today and tomorrow', () => {
+  const title = (over) => today({ jobs: [], now: Date.parse('2026-01-05T10:00Z'), applications: [application({ company: 'Oakline', stage: 'offer', status: 'Offer', offer: {}, ...over })] }).next.title;
+  assert.deepEqual(['2026-01-05', '2026-01-06', '2026-01-07', null].map((answer_by) => title({ answer_by })), ['Oakline wants your answer today.', 'Oakline wants your answer tomorrow.', 'Oakline made you an offer.', 'Oakline made you an offer.']);
+  assert.equal(title({ answer_by: '2026-01-05', wrote: true }), 'Oakline wants your answer today.', 'also when they wrote since');
+});
+
+test('of two interviews on one day the first one comes first', () => {
+  const meet = (n, interview_at) => application({ n, company: n, stage: 'interview', status: 'Interview', interview_on: '2026-01-05', interview_at });
+  const { next, waiting } = today({ jobs: [], now: Date.parse('2026-01-05T05:00Z'), applications: [meet('Late', '16:00'), meet('Early', '09:00')] });
+  assert.deepEqual([next, ...waiting].map((s) => s.company), ['Early', 'Late']);
+});
+
+test('an interview today stays on Today when their last message is not saved yet', () => {
+  const { next, waiting } = today({ jobs: [], now: Date.parse('2026-01-05T05:00Z'), applications: [
+    application({ n: '3', company: 'Sol', stage: 'offer', status: 'Offer', offer: {}, answer_by: '2026-01-15' }),
+    application({ n: '2', company: 'Kite', stage: 'interview', status: 'Interview', interview_on: '2026-01-05', interview_at: '11:00', wrote: true, owes: true, next: 'See what they wrote' }),
+  ] });
+  assert.deepEqual([next, ...waiting].map((s) => s.title), ['Kite interviews you today at 11 am.', 'Sol made you an offer.', 'Kite wrote to you.']);
+  assert.deepEqual([next.button, next.href], ['See what they wrote', '/applications/2#next']);
+  assert.match(next.why, /can change the time/);
+});
+
 test('an answer they wait for tops its company, except on the day of the interview', () => {
   const now = Date.parse('2026-01-05T10:00Z');
   const kinds = (over) => { const { next, waiting } = today({ jobs: [], now, applications: [application({ company: 'Kite', stage: 'interview', status: 'Interview', owes: true, ...over })] }); return [next, ...waiting].map((s) => s.kind); };
