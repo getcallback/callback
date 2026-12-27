@@ -48,10 +48,10 @@ function lookThrough(root) {
   }
 }
 
-export async function recheck({ limit = EACH_MORNING, hours, root = getCallbackRoot(), open = fetchPost, step = () => {} } = {}) {
+export async function recheck({ hours, root = getCallbackRoot(), open = fetchPost, step = () => {} } = {}) {
   lookThrough(root);
   const reads = loadReads(root);
-  const due = dueForRecheck(loadJobs(root, { years: yearsOfExperience() }).filter(({ id }) => reads.has(id)), reads, { hours }).slice(0, limit);
+  const due = dueForRecheck(loadJobs(root, { years: yearsOfExperience() }).filter(({ id }) => reads.has(id)), reads, { hours }).slice(0, EACH_MORNING);
   const closed = [];
   const line = createKeyedLimiter({ perKey: ON_ONE_SITE, total: AT_ONCE });
   let done = 0;
@@ -82,6 +82,7 @@ export function askEmployers({ root = getCallbackRoot(), ...how } = {}) {
 
 const LOOK_AGAIN_DAYS = 7;
 const EMPLOYERS_AT_ONCE = 3;
+const EMPLOYERS_EACH_MORNING = 120;
 
 /** Jobs whose only link is a job board's, best first, that I have not looked for at the employer this week. */
 const dueAtEmployer = (jobs, reads, now = Date.now()) => jobs.filter((job) => {
@@ -90,9 +91,9 @@ const dueAtEmployer = (jobs, reads, now = Date.now()) => jobs.filter((job) => {
 });
 
 /** Swap in the employer's own link where there is one. The earlier reading still holds, so nothing is read again. */
-export async function findEmployers({ limit = 120, root = getCallbackRoot(), step = () => {}, ...how } = {}) {
+export async function findEmployers({ root = getCallbackRoot(), step = () => {}, ...how } = {}) {
   const reads = loadReads(root);
-  const due = dueAtEmployer(loadJobs(root, { years: yearsOfExperience() }), reads).slice(0, limit);
+  const due = dueAtEmployer(loadJobs(root, { years: yearsOfExperience() }), reads).slice(0, EMPLOYERS_EACH_MORNING);
   const readJob = jobReader(root, how);
   let [done, found] = [0, 0];
   await inParallel(due, EMPLOYERS_AT_ONCE, async ({ id }) => {

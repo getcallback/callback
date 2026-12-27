@@ -3,10 +3,10 @@
  * Read every waiting job in data/pipeline.md: sort by title (Haiku), fetch the post, check it is
  * real, then have Sonnet read it against the user's own rules. Results go to data/job-reads.jsonl.
  *
- *   node agent/read-jobs.mjs [--best N | --limit N] [--parallel N] [--again]
+ *   node agent/read-jobs.mjs [--best N | --limit N] [--parallel N]
  *
  * --best chooses the N best titles, and --limit takes the first N as they stand on the list.
- * --again reads jobs that already have a reading. Safe to stop and run again: finished jobs are skipped.
+ * Safe to stop and run again: finished jobs are skipped.
  */
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -424,8 +424,8 @@ export function jobReader(root, { ask, open = fetchPost, find, askSite } = {}) {
 
 async function main() {
   const args = process.argv.slice(2);
-  const usage = 'Usage: node agent/read-jobs.mjs [--best N | --limit N] [--parallel N] [--again] [--picked]';
-  validateFlags(args, ['--best', '--limit', '--parallel', '--again', '--picked', '--help'], usage, { valueFlags: ['--best', '--limit', '--parallel'], requireOperand: true, rejectPositionals: true });
+  const usage = 'Usage: node agent/read-jobs.mjs [--best N | --limit N] [--parallel N] [--picked]';
+  validateFlags(args, ['--best', '--limit', '--parallel', '--picked', '--help'], usage, { valueFlags: ['--best', '--limit', '--parallel'], requireOperand: true, rejectPositionals: true });
   if (hasFlag(args, '--help')) {
     console.log(usage);
     return;
@@ -433,14 +433,13 @@ async function main() {
   const root = getCallbackRoot();
   const reads = loadReads(root);
   const notes = profileNotes(root);
-  const again = hasFlag(args, '--again');
   const waiting = waitingJobs(readText(path.join(root, 'data', 'pipeline.md')));
   const listed = new Set(waiting.map((job) => job.id));
-  const toRead = (job) => again || !reads.has(job.id) || worthAnotherTry(reads.get(job.id));
+  const toRead = (job) => !reads.has(job.id) || worthAnotherTry(reads.get(job.id));
   const tracked = trackedJobs(loadTrackerRows(root).rows).filter((job) => !listed.has(job.id) && toRead(job));
   const best = flagValue(args, '--best');
   // They take places among the best of this look, so a change in what they want costs no more than any other morning.
-  const second = best && !again ? secondLook(root) : null;
+  const second = best ? secondLook(root) : null;
   const open = [...waiting.filter(toRead), ...(second?.jobs ?? [])];
   const orStop = (err) => { throw beyondThePost(err) ? err : new Error(KEEPS_FAILING, { cause: err }); };
   const jobs = best ? await bestToRead({ tracked, waiting: open }, Number(best)).catch(orStop) : [...tracked, ...open].slice(0, Number(flagValue(args, '--limit') ?? Infinity));

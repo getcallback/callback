@@ -3,16 +3,17 @@
  * The last line for a job wins. A line marked `note` only adds to the one before it. The posts themselves are kept in data/job-posts/.
  */
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { guardPosting } from '../engine/posting-guard.mjs';
 import { appendLedgerRows } from '../engine/tracker-utils.mjs';
 import { normalizeUrl } from '../engine/url-key.mjs';
-import { writeWhole } from './kits.mjs';
+import { asOneStep, readText, writeWhole } from './kits.mjs';
 import { WEIGHTS } from './score.mjs';
 
 const dataDir = (root) => path.join(root ?? getCallbackRoot(), 'data');
+const readsFile = (root) => path.join(dataDir(root), 'job-reads.jsonl');
 export const jobId = (url) => createHash('sha256').update(normalizeUrl(url) || url).digest('hex').slice(0, 12);
 
 /** A reading with a rating missing cannot be scored or shown. It counts as unread, so one damaged line does not stop the whole list. */
@@ -21,7 +22,7 @@ const isWhole = ({ read }) => !read?.fit || Object.keys(WEIGHTS).every((part) =>
 export function loadReads(root) {
   let text;
   try {
-    text = readFileSync(path.join(dataDir(root), 'job-reads.jsonl'), 'utf8');
+    text = readFileSync(readsFile(root), 'utf8');
   } catch (err) {
     if (err.code === 'ENOENT') return new Map();
     throw err;
@@ -44,8 +45,17 @@ export function loadReads(root) {
 }
 
 export function saveRead(read, root) {
-  mkdirSync(dataDir(root), { recursive: true });
-  appendLedgerRows(path.join(dataDir(root), 'job-reads.jsonl'), `${JSON.stringify(read)}\n`, { rollback: false });
+  asOneStep(readsFile(root), () => appendLedgerRows(readsFile(root), `${JSON.stringify(read)}\n`));
+}
+
+/** One line for each job again, with every note on it, because only that is ever read. */
+export function tidyReads(root) {
+  if (!existsSync(readsFile(root))) return;
+  asOneStep(readsFile(root), () => {
+    const reads = loadReads(root);
+    if (!reads.size || readText(readsFile(root)).trimEnd().split('\n').length <= reads.size) return; // a list with no whole line is broken, not empty
+    writeWhole(readsFile(root), [...reads.values()].map((read) => `${JSON.stringify(read)}\n`).join(''));
+  });
 }
 
 /** Add to what is known about a job I have read, such as the day I last opened it. */

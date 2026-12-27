@@ -20,6 +20,7 @@ import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
 import { isOld, readAccounts, signedIn, wasRefused } from './account.mjs';
 import { awayIn, BUSY, claudeIsAway, ClaudeLimitError, MISSING, OLD, OUT, whyAway } from './claude.mjs';
+import { tidyReads } from './job-reads.mjs';
 import { asOneStep, isUnsaved, readJson, readText, writeWhole } from './kits.mjs';
 import { isOnline, NO_LINE } from './online.mjs';
 
@@ -166,6 +167,22 @@ export const seeWork = (id, root) => inQueue(root, () => {
 /** The application is out, so the pages I wrote for it are news no longer. */
 export const seePages = (job, root) => { for (const { id, kind, subject } of listWork(root)) if (subject === job && /^(cv|review|letter)$/.test(kind)) seeWork(id, root); };
 
+const KEPT_FOR_MS = 30 * 86_400_000;
+/**
+ * Work that is done goes after a month, or every look at the queue takes longer than the one before. What stays: work that failed,
+ * what they wrote or chose with their request, and the last one of each kind, because it says when I last did it and can hold lines that wait for a yes.
+ */
+function tidy(root, now = Date.now()) {
+  inQueue(root, () => {
+    const kinds = new Set();
+    for (const { id, kind, input, endedAt } of listWork(root).filter((item) => item.status === 'done')) {
+      if (kinds.has(kind) && now - Date.parse(endedAt) > KEPT_FOR_MS && (input?.auto || wordsOf(input) === '{}')) rmSync(fileOf(id, root), { force: true });
+      kinds.add(kind);
+    }
+  });
+  tidyReads(root);
+}
+
 /** Is this number still a program of ours: `mine`, or else a worker or the morning run? After a restart another program can have it. */
 export const alive = (pid, mine = /\bnode\b.*(work|morning)/) => pid === process.pid || mine.test(commandLine(pid));
 
@@ -289,6 +306,7 @@ export async function runQueue(doWork, root, { idleMs = 1_000 } = {}) {
   const release = await claimWorker(root);
   if (!release) return false;
   try {
+    try { tidy(root); } catch (err) { console.error('What is old was not cleared away:', err); } // it is tried again next time, and the work goes on
     inQueue(root, () => {
       for (const item of listWork(root)) {
         const cut = (item.cut ?? 0) + (item.status === 'running');

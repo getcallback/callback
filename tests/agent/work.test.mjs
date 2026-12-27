@@ -320,6 +320,26 @@ test('names in every alphabet stay apart, and work that waits under an older nam
   assert.deepEqual(listWork(root).map(({ subject, status }) => [subject, status]).sort(), ['Ромашка', ...names].map((subject) => [subject, subject === 'कमल' ? 'queued' : 'done']).sort());
 });
 
+test('what is done goes after a month, and what they said, what failed and the last of each kind stay', async (t) => {
+  const root = scratch(t);
+  const past = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+  mkdirSync(path.join(root, 'data', 'work'), { recursive: true });
+  const had = (kind, subject, days, more = {}) => writeFileSync(path.join(root, 'data', 'work', `${kind}--${subject}.json`), JSON.stringify({ id: `${kind}--${subject}`, kind, subject, label: kind, input: { auto: true }, status: 'done', addedAt: past(days), endedAt: past(days), ...more }));
+  had('people', '1', 31);
+  had('people', '2', 32, { input: null });
+  had('people', '3', 33, { status: 'failed', error: 'I had to stop.' });
+  had('people', '4', 34, { status: 'failed', stopped: true });
+  had('people', '5', 29);
+  had('reply', '1', 90, { input: { text: 'We would like to talk to you.' } });
+  had('reply', '2', 40, { input: { text: 'We chose somebody else.' } });
+  had('message', '1', 60, { input: { purpose: 'thank_you', auto: true } });
+  had('message', '2', 50, { input: { purpose: 'thank_you', auto: true } });
+  had('lines', 'talk', 80, { input: null, result: { lines: ['A line that waits for a yes'] } });
+  had('cv', 'a', 70, { status: 'waiting', error: OUT });
+  await runQueue(async () => {}, root);
+  assert.deepEqual(listWork(root).map(({ id }) => id).sort(), ['cv--a', 'lines--talk', 'message--2', 'people--3', 'people--4', 'people--5', 'reply--1', 'reply--2']);
+});
+
 test('two kinds of work on one job take turns, and work asked for late still starts', async (t) => {
   const root = scratch(t);
   addWork({ kind: 'cv', subject: 'a' }, root);
