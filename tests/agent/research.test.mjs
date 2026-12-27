@@ -70,7 +70,7 @@ test('an employer I found nothing about is looked up again, and one I know somet
   const root = mkdtempSync(path.join(tmpdir(), 'research-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   let asked = 0;
-  const look = (stage) => researchCompany({ company: 'Kestrel Maps' }, { root, ask: async () => { asked += 1; return { stage, pay: [] }; } });
+  const look = (stage) => researchCompany({ company: 'Kestrel Maps' }, { root, ask: async ({ check }) => { asked += 1; const answer = { stage, pay: [] }; check(answer, 0, seen); return answer; } });
   await look([]);
   await look([theirs]);
   assert.equal(asked, 2);
