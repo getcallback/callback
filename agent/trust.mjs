@@ -74,10 +74,10 @@ const ALL_SIGNS = {
   scam: { why: "It says something real employers do not" },
   other: { why: 'It describes another company' },
 };
-const contactKind = (quote) => (SIGNS.contact.says.test(quote) || /telegram|\bt\.me\b/i.test(quote) ? 'contact' : /whats ?app/i.test(quote) ? 'whatsapp' : 'personal');
+const contactKind = (quote) => (SIGNS.contact.says.test(quote) || /telegram|\bt\.me\b/i.test(quote) ? 'contact' : SIGNS.mailbox.says.test(quote) ? 'mailbox' : /whats ?app/i.test(quote) ? 'whatsapp' : 'personal');
 
 /** Whether a sign says that nobody real is hiring. The others say something about the job itself. */
-const doubtsIt = ({ kind }) => Boolean(ALL_SIGNS[kind].fake) || /^(?:whatsapp|personal|scam)$/.test(kind);
+const doubtsIt = ({ kind }) => Boolean(ALL_SIGNS[kind].fake) || /^(?:mailbox|whatsapp|personal|scam)$/.test(kind);
 
 /** Everything in the post that speaks against it. When they told me it is real, what made it look fake no longer counts. */
 export const signsOf = (entry) => { const all = allSigns(entry); return saidOf(entry) === 'real' ? all.filter((sign) => !doubtsIt(sign)) : all; };
@@ -144,8 +144,10 @@ const THEIR_WORD = { open: 'You told me it is still open', real: 'You told me it
 
 /** What they told me about a job, while it holds. The post can change after that: "still open" ends when it closes in another way, and "real" when it shows a new sign. */
 export function saidOf(entry) {
+  // Before a free mail address had a kind of its own it was kept as "contact".
+  const knew = (kind) => entry.said_of?.includes(kind) || (kind === 'mailbox' && entry.said_of?.includes('contact'));
   const changed = entry.said === 'open' ? entry.state === 'closed' && entry.trust?.reasons[0] !== entry.said_of
-    : entry.said === 'real' && allSigns(entry).some((sign) => doubtsIt(sign) && !entry.said_of?.includes(sign.kind));
+    : entry.said === 'real' && allSigns(entry).some((sign) => doubtsIt(sign) && !knew(sign.kind));
   return changed ? null : entry.said ?? null;
 }
 

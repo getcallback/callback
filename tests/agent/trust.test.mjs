@@ -9,8 +9,9 @@ import { loadJobs, viewOf } from '../../agent/jobs.mjs';
 import { saveKit } from '../../agent/kits.mjs';
 import { askTheirSite, findOwners } from '../../agent/owners.mjs';
 import { factsIn } from '../../agent/read-jobs.mjs';
+import { postSigns } from '../../agent/signs.mjs';
 import { correctJob, judge, loadKnown, ownPage, signsOf, trustVerdict } from '../../agent/trust.mjs';
-import { BAD, HONEST } from './posts.mjs';
+import { ASKS_MONEY, BAD, HONEST, NO_FEE, NOT_YET } from './posts.mjs';
 
 const NOW = new Date('2026-12-24T12:00:00');
 
@@ -61,6 +62,26 @@ test('what Claude quotes counts as much as what the code finds, and is said once
   assert.deepEqual(kinds({ scam_sign: 'Odd', off_platform_contact: 'Text me on WhatsApp' }), ['whatsapp']);
   assert.deepEqual(kinds({ scam_sign: 'Odd' }), ['scam']);
   assert.deepEqual(kinds({ employer_type: 'staffing_firm' }), ['recruiter']);
+});
+
+test('a cost the applicant pays is a sign, and one the employer pays is none', () => {
+  const asks = (post) => postSigns(post, { company: 'Acme' }).some(({ kind }) => kind === 'money');
+  for (const post of [...ASKS_MONEY, ...NOT_YET.flagged]) assert.equal(asks(post), true, post);
+  for (const post of [...NO_FEE, ...NOT_YET.missed]) assert.equal(asks(post), false, post);
+  const long = `Visa costs are paid by the company, ${'as we have done for everybody who moved here, '.repeat(6)}registration fee ₹2,000 only.`;
+  assert.match(postSigns(long)[0].quote, /registration fee ₹2,000/, 'the quote shows the words that count');
+});
+
+test("a free mail address on the employer's own page asks for a look, and Telegram is fake everywhere", () => {
+  const verdict = (post, own = true, reader = {}) => trustVerdict({ ...facts, page: own ? facts.page : { own: false }, signs: signsOf({ signs: postSigns(post), read: { employer_named: true, ...reader } }) }).verdict;
+  const mail = 'Send your CV to acme.jobs@gmail.com.';
+  assert.deepEqual([verdict(mail), verdict(mail, false)], ['check', 'fake']);
+  assert.deepEqual([verdict('', true, { off_platform_contact: mail }), verdict('', false, { off_platform_contact: mail })], ['check', 'fake'], 'also when it was Claude who noticed');
+  for (const post of ['Message us on Telegram @acme_hr to start.', `${mail}\nMessage us on Telegram @acme_hr to start.`, 'Write to acme.jobs (at) gmail (dot) com.']) assert.deepEqual([verdict(post), verdict(post, false)], ['fake', 'fake'], post);
+  assert.equal(verdict(mail, true, { off_platform_contact: 'Our Telegram is acme_hr' }), 'fake', 'the address does not hide what Claude noticed');
+  assert.equal(verdict('Beware of scams: we never write from acme.jobs@gmail.com.'), 'verified');
+  const told = { said: 'real', said_of: ['contact'], signs: postSigns(mail) };
+  assert.deepEqual(signsOf(told), [], 'what they told me before it had a kind of its own still holds');
 });
 
 test("only the employer's own page counts as theirs", () => {
