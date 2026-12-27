@@ -24,7 +24,6 @@ import { isRefusal } from '../engine/lib/refusal.mjs';
 import { flagValue, hasFlag, validateFlags } from '../engine/lib/cli-flags.mjs';
 import { classifyLiveness, isClosureEvidence } from '../engine/liveness-core.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
-import { namesPlaceOutsideHome } from '../engine/providers/_country.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 import { ownersOf } from './boards.mjs';
 import { askClaude, claudeIsAway, inParallel } from './claude.mjs';
@@ -43,8 +42,9 @@ import { KEEP_OUT, refusesSoftware } from './refused.mjs';
 import { fitScore } from './score.mjs';
 import { postSigns, saysPosted } from './signs.mjs';
 import { boardFacts } from './sources.mjs';
-import { visaAnswers, workRights } from './sponsor.mjs';
+import { workRights } from './sponsor.mjs';
 import { isJobBoard, judge, loadKnown, ownPage } from './trust.mjs';
+import { isAtHome } from './wishes.mjs';
 import { sayWhy } from './work.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -344,17 +344,13 @@ export async function readPost(job, text, { country = wherePerson().country, sys
 
 const engineer = (notes) => `<engineer>\n${notes}\n</engineer>`;
 /**
- * The places they picked to work in, when one of them is in another country. Otherwise none, and the prompts speak of their own country only.
- * shortcut: a profile from before `work_in` goes by the cities I can place, so there "Hamburg" alone is not seen, and "Hamburg, Germany" on the You page is.
+ * The places they picked to work in, when one of them is not in their own country. Otherwise none, and the prompts speak of their own country only.
+ * A place I do not know counts as abroad. That mistake keeps a few titles more, and the other one would lose the very job they asked for.
  */
 export function placesAbroad(root) {
   const { country, cities } = wherePerson(root);
-  const { location } = readProfile(root);
-  const home = codesOf(country);
-  const isAbroad = (place) => namesPlaceOutsideHome(place, home);
-  // "Cambridge" is also in Massachusetts and in Ontario, so there a city is not enough by itself.
-  const sure = !(home.has('US') || home.has('CA')) || visaAnswers(location).some(({ name }) => isAbroad(name));
-  return [location?.work_in ?? []].flat().some(isAbroad) || (sure && cities.some(isAbroad)) ? cities : [];
+  const profile = readProfile(root);
+  return codesOf(country).size && !cities.every((place) => isAtHome(place, profile)) ? cities : [];
 }
 /** A prompt for where they live. A line that starts with {abroad} is only for someone who also picked a place in another country. */
 function forCountry(prompt, country, places) {

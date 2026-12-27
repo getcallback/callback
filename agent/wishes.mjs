@@ -21,19 +21,24 @@ export function lookingFor(portals, root) {
 
 /** Fewer posts than this in two weeks are not worth one more word in the search. */
 const OFTEN = 3;
-/** The word for their own kind of work that their search does not have, and that most posts in their places had since that day. Counted from what my search passed over, each job once. */
+/** The countries they would work in, for the titles in the languages there. @param {Record<string, any>} [location] as in their profile */
+const landsOf = ({ country, work_in: more } = {}) => [country ?? [], more ?? []].flat();
+/** The word for their own kind of work that their search does not have, and that most posts in their places had since that day. Counted from what my search passed over, each job once. `name` is how to say it. */
 export function missedTitle(portals, root, since) {
   const { titles, places } = readSearch(portals);
-  const { country, tracks: mine } = lookingFor(portals, root);
-  const lands = [country, readProfile(root).location?.work_in ?? []].flat();
-  const words = TRACKS.filter(({ id }) => mine.includes(id)).flatMap((track) => [...track.titles, ...localTitles([track], lands)]).filter((word) => !has(titles, word));
+  const mine = lookingFor(portals, root).tracks;
+  const words = TRACKS.filter(({ id }) => mine.includes(id)).flatMap((track) => wordsOf(track, landsOf(readProfile(root).location))).filter((word) => !has(titles, word));
   const [head, ...rows] = words.length ? readText(path.join(root, 'data', 'scan-history.tsv')).split('\n').map((line) => line.split('\t')) : [[]];
   const [day, title, company, status, location] = ['first_seen', 'title', 'company', 'status', 'location'].map((name) => head.indexOf(name));
   const passed = new Map(rows.filter((row) => row[status] === 'skipped_title' && row[day] >= since && places.some((place) => says(row[location] ?? '', place))).map((row) => [lower(`${row[company]} ${row[title]}`), row[title]]));
-  return words.map((word) => ({ word, name: word.replace(' + ', ' '), posts: [...passed.values()].filter(buildTitleFilter({ positive: [word], negative: portals.title_filter?.negative ?? [] })).length }))
-    .filter(({ posts }) => posts >= OFTEN).sort((a, b) => b.posts - a.posts)[0] ?? null;
+  return words.map((word) => {
+    const found = [...passed.values()].filter(buildTitleFilter({ positive: [word], negative: portals.title_filter?.negative ?? [] })).sort((a, b) => a.length - b.length);
+    return { word, name: word.includes(' + ') ? found[0] : word, posts: found.length }; // "Ingenier + Datos" is no title, and "Ingeniera de Datos" is
+  }).filter(({ posts }) => posts >= OFTEN).sort((a, b) => b.posts - a.posts)[0] ?? null;
 }
 
+/** Every word for a kind of work, also in the languages of these countries. @param {string[]} [lands] every language without it */
+const wordsOf = (track, lands) => [...track.titles, ...localTitles([track], lands)];
 const lower = (text) => text.toLowerCase();
 const has = (list, entry) => list.some((other) => lower(other) === lower(entry));
 const SHORT = [[/machine learning/i, 'ML'], [/site reliability engineer/i, 'SRE']];
@@ -66,17 +71,17 @@ const atLevel = (roles) => TRACKS.filter((track) => roles.some((role) => !has(tr
 /**
  * portals.yml after they change the job titles they look for.
  * shortcut: a word I once suggested for work outside TRACKS stays when that work goes, unless it holds the title itself. Keep which title each word came from if that bothers anyone.
- * @param {string} source @param {string[]} before @param {string[]} after
+ * @param {string} source @param {string[]} before @param {string[]} after @param {Record<string, any>} [location] as in their profile
  */
-export function followRoles(source, before, after) {
+export function followRoles(source, before, after, location) {
   const doc = loadYaml(source);
   const mine = doc.added_by_hand?.titles ?? [];
   const kept = atLevel(after);
-  const over = TRACKS.filter((track) => track.roles.some((role) => has(before, role)) && !track.roles.some((role) => has(after, role)) && !kept.includes(track)).flatMap((track) => [...track.titles, ...localTitles([track])]);
+  const over = TRACKS.filter((track) => track.roles.some((role) => has(before, role)) && !track.roles.some((role) => has(after, role)) && !kept.includes(track)).flatMap((track) => wordsOf(track));
   const gone = before.filter((role) => !has(after, role) && !kept.some(({ roles }) => has(roles, role)));
   const stay = readSearch(doc).titles.filter((word) => mine.includes(word) || after.some((role) => finds(word, role)) || !(over.includes(word) || gone.some((role) => finds(word, role) || finds(role, word))));
   // A title I know brings every word for its kind of work, as on the start page. The same title at another level is not a new one.
-  const known = TRACKS.filter(({ roles }) => after.some((role) => has(roles, noLevel(role)) && !has(before.map(noLevel), noLevel(role)))).flatMap((track) => track.titles);
+  const known = TRACKS.filter(({ roles }) => after.some((role) => has(roles, noLevel(role)) && !has(before.map(noLevel), noLevel(role)))).flatMap((track) => wordsOf(track, landsOf(location)));
   const more = [...known, ...after.filter((role) => ![...stay, ...known].some((word) => finds(word, role))).flatMap(wordsFor)];
   // A word the search leaves out would hide the very job they ask for: "Android" for an Android engineer.
   const out = doc.title_filter?.negative ?? [];
@@ -132,20 +137,27 @@ export function followPlaces(source, before, after, home) {
   return places.length ? changeSearch(source, { places }, { byHand: false }) : source;
 }
 
+/** Do I know where this place is? */
+const isKnown = (place) => namesPlaceOutsideHome(place, new Set(['none']));
+/** Is a place in the country they live in? One I do not know is not, unless they live there. @param {string} place @param {Record<string, any>} profile */
+export function isAtHome(place, { candidate, location }) {
+  const home = codesOf(String(location?.country ?? ''));
+  return isKnown(place) ? !namesPlaceOutsideHome(place, home) : (home.has('IN') && citiesIn(place).length > 0) || says(String(candidate?.location ?? ''), place);
+}
 /** The country a place is in, or '' when I cannot tell. @param {string} place */
 function landOf(place) {
-  if (!namesPlaceOutsideHome(place, new Set(['none']))) return ''; // no place I know
+  if (!isKnown(place)) return '';
   const lands = COUNTRIES.filter((land) => { const codes = codesOf(land); return codes.size && !namesPlaceOutsideHome(place, codes); });
   return lands.length === 1 ? lands[0] : '';
 }
 
 /**
- * The same change for `location` in their profile, which the posts are read by: `city` is the places they picked, `work_in` the countries.
+ * The same change for `location` in their profile: `city` is the places they picked, which the posts are read by, and `work_in` the countries, for the titles there.
  * A city whose country I cannot tell is kept, and a country stays while such a city could be in it.
  * @param {string} before @param {string} after what they said, in their own words
  */
 export function placesPicked(before, after, root) {
-  const { candidate, location } = readProfile(root);
+  const profile = readProfile(root);
   const { country, cities } = wherePerson(root);
   const { is, named, dropped } = placeChange(before, after);
   const same = (land) => (other) => [...codesOf(land)].some((code) => codesOf(other).has(code));
@@ -153,10 +165,8 @@ export function placesPicked(before, after, root) {
   const more = named.filter((name) => says(is, name) && !same(country)(name) && !ANYWHERE.includes(name) && ![name, ...citiesIn(name)].some((city) => has(left, city)));
   const places = [...left, ...more];
   const lands = new Map(places.map((place) => [place, landOf(place)]));
-  const unclear = places.some((place) => !lands.get(place) && !says(String(candidate?.location ?? ''), place));
-  const stay = [location?.work_in ?? []].flat().filter((land) => unclear || [country, ...lands.values()].some(same(land)));
-  // "Cambridge" is also in Massachusetts and in Ontario, so there only a country they name counts.
-  const shared = ['United States', 'Canada'].some(same(country));
-  const found = places.filter((place) => !shared || codesOf(place).size).map((place) => lands.get(place)).filter((land) => land && ![country, ...stay].some(same(land)));
+  const unclear = places.some((place) => !lands.get(place) && !isAtHome(place, profile));
+  const stay = [profile.location?.work_in ?? []].flat().filter((land) => unclear || [country, ...lands.values()].some(same(land)));
+  const found = [...lands.values()].filter((land) => land && ![country, ...stay].some(same(land)));
   return { city: places.join(' and '), work_in: [...stay, ...new Set(found)] };
 }

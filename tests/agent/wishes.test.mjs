@@ -47,9 +47,14 @@ test('a level in front of a title keeps every word for that kind of work', () =>
 test('a title of a kind of work brings every word for it, also after it was gone for a while', () => {
   const words = (kind) => TRACKS.find(({ id }) => id === kind).titles;
   const [backend, data] = [['Backend Engineer', 'Software Engineer'], ['Data Engineer', 'Data Scientist', 'Data Analyst']];
-  const follow = (titles, ...steps) => readSearch(loadYaml(steps.slice(1).reduce((source, after, i) => followRoles(source, steps[i], after), `title_filter:\n  positive: ${JSON.stringify(titles)}\n  negative: []\n`))).titles;
+  const followIn = (location) => (titles, ...steps) => readSearch(loadYaml(steps.slice(1).reduce((source, after, i) => followRoles(source, steps[i], after, location), `title_filter:\n  positive: ${JSON.stringify(titles)}\n  negative: []\n`))).titles;
+  const follow = followIn();
   assert.deepEqual(follow(words('data'), data, backend, data), words('data'));
   assert.deepEqual(follow(words('backend'), backend, [...backend, 'Senior Data Analyst']), [...words('backend'), ...words('data')]);
+  const german = (track) => [...words(track), ...localTitles([{ id: track }], ['Germany'])];
+  const inBerlin = followIn({ country: 'Germany', work_in: ['Germany'] });
+  assert.deepEqual(inBerlin(german('data'), data, backend, data), german('data'), 'with the titles in German');
+  assert.ok(inBerlin(german('backend'), backend, [...backend, 'Data Analyst']).includes('Datenanalyst'));
   assert.deepEqual(follow(['Backend'], backend, [...backend, 'Staff Backend Engineer']), ['Backend', 'Software Engineer'], 'another level is no new kind of work');
 });
 
@@ -98,6 +103,9 @@ test('a place abroad named later is one the posts are read for, and no longer on
   writeFileSync(path.join(root, 'data', 'scan-history.tsv'), ['first_seen\ttitle\tcompany\tstatus\tlocation', ...posts].join('\n'));
   const portals = { title_filter: { positive: ['Data Engineer'] }, location_filter: { allow: ['Nigeria', 'Berlin'] } };
   assert.equal(missedTitle(portals, root, '2026-12-14').word, 'Datenanalyst', 'and the usual titles there can be offered');
+  write({ ...lagos, work_in: ['Spain'] });
+  writeFileSync(path.join(root, 'data', 'scan-history.tsv'), ['first_seen\ttitle\tcompany\tstatus\tlocation', ...posts].join('\n').replaceAll('Senior Datenanalyst', 'Ingeniera de Datos'));
+  assert.deepEqual(missedTitle(portals, root, '2026-12-14'), { word: 'Ingenier + Datos', name: 'Ingeniera de Datos', posts: 3 }, 'by a title from a post, and never by half a word');
   assert.deepEqual(say(lagos, home, abroad, home), lagos);
   assert.doesNotMatch(prompt(), /places they picked/);
 
@@ -105,8 +113,7 @@ test('a place abroad named later is one the posts are read for, and no longer on
   assert.deepEqual(say(both, 'Lagos, Hamburg or Berlin', 'Lagos or Hamburg'), { ...both, city: 'Lagos and Hamburg' }, 'Hamburg could be in Germany, so Germany stays');
   assert.deepEqual(say(both, 'Lagos, Hamburg or Berlin', 'Only Lagos'), lagos);
   assert.deepEqual(say(lagos, 'Lagos', 'Lagos or Hamburg'), { ...lagos, city: 'Lagos and Hamburg' }, 'kept, and no country guessed');
-  const boston = { country: 'United States', city: 'Boston', work_in: ['United States'] };
-  assert.deepEqual([say(boston, 'Boston', 'Boston or Cambridge'), say(boston, 'Boston', 'Boston, or Berlin in Germany')].map(({ work_in }) => work_in), [['United States'], ['United States', 'Germany']]);
+  assert.match(prompt(), /places they picked: Lagos, Hamburg\./, 'and it still counts as abroad');
   assert.equal(say({ country: 'India', city: 'Bengaluru' }, 'Bengaluru', 'Remote from India, Bangalore or worldwide').city, 'Bengaluru');
 });
 

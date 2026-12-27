@@ -125,7 +125,7 @@ test('a place they picked abroad is named to who sorts the titles and who reads 
   process.env.CALLBACK_ROOT = root;
   t.after(() => { if (before === undefined) delete process.env.CALLBACK_ROOT; else process.env.CALLBACK_ROOT = before; rmSync(root, { recursive: true, force: true }); });
   mkdirSync(path.join(root, 'config'));
-  const lives = (location) => writeFileSync(path.join(root, 'config', 'profile.yml'), JSON.stringify({ location })); // JSON is YAML
+  const lives = (location) => writeFileSync(path.join(root, 'config', 'profile.yml'), JSON.stringify({ candidate: { location: 'Lagos, or Austin, TX' }, location })); // JSON is YAML
   const job = { id: 'a', company: 'Mock Metals', title: 'ML Engineer', place: 'Berlin' };
   const told = async () => {
     const heard = [];
@@ -143,10 +143,8 @@ test('a place they picked abroad is named to who sorts the titles and who reads 
   assert.equal(readerPrompt('Nigeria', ['Berlin']).split('\n').length, readerPrompt('Nigeria').split('\n').length + 1, 'one line more, and every other one as it was');
 
   const abroad = (location) => { lives(location); return placesAbroad(root); };
-  assert.deepEqual(abroad({ country: 'Nigeria', city: 'Hamburg', work_in: ['Germany'] }), ['Hamburg'], 'a city I cannot place, in a country they named');
-  assert.deepEqual(abroad({ country: 'India', city: 'Pune', needs_visa_in: ['United Kingdom'] }), [], 'an answer about a permit picks no place');
-  assert.deepEqual(abroad({ country: 'the Netherlands', city: 'Amsterdam', work_in: ['Netherlands'] }), []);
-  assert.deepEqual([abroad({ country: 'United States', city: 'Boston and Cambridge', work_in: ['United States'] }), abroad({ country: 'United States', city: 'London', needs_visa_in: ['UK'] })], [[], ['London']]);
+  for (const [country, city] of [['Nigeria', 'Lagos, Hamburg'], ['Nigeria', 'Lagos, Europe'], ['Germany', 'Berlin, Basel'], ['United States', 'Austin, London'], ['United States', 'Austin, Toronto'], ['Canada', 'Toronto, Oslo']]) assert.deepEqual(abroad({ country, city }), city.split(', '), 'a place I do not know, or one that is known best in another country');
+  for (const [country, city] of [['United States', 'Austin'], ['India', 'Pune and Kochi'], ['the Netherlands', 'Amsterdam'], ['', 'Hamburg']]) assert.deepEqual(abroad({ country, city, needs_visa_in: ['United Kingdom'] }), [], country);
   assert.deepEqual(abroad({}), []);
 });
 

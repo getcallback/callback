@@ -84,17 +84,22 @@ test("where jobs are posted in another language, the usual titles there are look
   const search = (country, track, permits = {}) => answersFor(readForm({ ...form, country, permits, tracks: [track] }).want).portals;
   for (const [country, track, yes, no] of [
     ["Germany", "ai", ["KI-Entwickler (m/w/d)", "KI Engineer"], ["KI-Vertriebsmanager"]],
+    ["Germany", "security", ["IT-Sicherheitsexperte", "IT-Sicherheitsexpertin"], ["Sicherheitsmitarbeiter"]],
     ["Austria", "backend", ["Softwareentwickler/in", "Software-Entwicklerin Java", "Anwendungsentwickler"], ["Personalentwickler"]],
     ["Switzerland", "data", ["Datenanalystin", "Analyste de données"], ["Finanzanalyst", "Analyste financier"]],
     ["France", "security", ["INGENIEUR CYBERSECURITE H/F", "Ingénieure sécurité informatique"], ["Ingénieur Sécurité Environnement"]],
-    ["Spain", "data", ["Analista de Datos", "Científico/a de Datos"], ["Analista Financiero"]],
+    ["Belgium", "frontend", ["Développeuse web", "Intégratrice Web", "Webontwikkelaar"], ["Développeuse commerciale"]],
+    ["Spain", "data", ["Analista de Datos", "Científica de Datos", "Ingeniera de Datos", "Analista de BI"], ["Analista Financiero"]],
+    ["Colombia", "backend", ["Ingeniera de Software"], ["Ingeniera Civil"]],
+    ["Chile", "platform", ["Ingeniero Cloud"], ["Ingeniero en Minas"]],
+    ["Peru", "data", ["Analista de Datos"], ["Analista Contable"]],
     ["Mexico", "backend", ["Ingeniero de Software Sr"], ["Ingeniero Civil"]],
     ["Argentina", "mobile", ["Desarrollador/a de aplicaciones móviles"], ["Desarrollador de Negocios"]],
-    ["Brazil", "data", ["Analista de Dados Pleno", "Cientista de Dados"], ["Analista de Marketing"]],
+    ["Brazil", "data", ["Analista de Dados Pleno", "Cientista de Dados", "Engenheira de Dados", "Analista de BI"], ["Analista de Marketing"]],
     ["Portugal", "backend", ["Engenheiro(a) de Software", "Programador de Software"], ["Programador CNC"]],
-    ["Italy", "backend", ["Sviluppatore Software", "Analista Programmatore"], ["Ingegnere Meccanico"]],
+    ["Italy", "backend", ["Sviluppatore Software", "Sviluppatrice Software", "Analista Programmatore"], ["Ingegnere Meccanico"]],
     ["the Netherlands", "data", ["Data-analist"], ["Financieel analist"]],
-    ["Poland", "backend", ["Inżynier oprogramowania", "Programista Python"], ["Programista CNC"]],
+    ["Poland", "backend", ["Inżynier oprogramowania", "Programista Python", "Programistka Python"], ["Programista CNC"]],
   ]) {
     const wanted = buildTitleFilter({ positive: search(country, track).positive });
     for (const title of yes) assert.ok(wanted(title), `${title} in ${country}`);

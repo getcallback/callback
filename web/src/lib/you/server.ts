@@ -240,7 +240,7 @@ export async function savePortals(change: { titles?: string[]; places?: string[]
   });
 }
 
-type WishesModule = { followRoles(source: string, before: string[], after: string[]): string; followPlaces(source: string, before: string, after: string, home?: string): string; placesPicked(before: string, after: string, root: string): { city: string; work_in: string[] } };
+type WishesModule = { followRoles(source: string, before: string[], after: string[], location?: Location): string; followPlaces(source: string, before: string, after: string, home?: string): string; placesPicked(before: string, after: string, root: string): { city: string; work_in: string[] } };
 
 /**
  * Make the search follow the titles or the places they want now, before that is saved. Gives what it looks for from then on, what it stopped looking for,
@@ -254,7 +254,7 @@ export async function followWish(now: Notes, change: { roles: string[] } | { pla
   await changePortals((source) => {
     const doc = loadYaml(source) as { title_filter?: { negative?: string[] } };
     Object.assign(was, "roles" in change ? { titles: readSearch(doc).titles, block: doc.title_filter?.negative ?? [] } : { places: readSearch(doc).places });
-    return back ? changeSearch(source, back, { byHand: false }) : "roles" in change ? followRoles(source, now.roles, change.roles) : followPlaces(source, now.places, change.places, readLocation()?.country as string | undefined);
+    return back ? changeSearch(source, back, { byHand: false }) : "roles" in change ? followRoles(source, now.roles, change.roles, readLocation()) : followPlaces(source, now.places, change.places, readLocation()?.country as string | undefined);
   });
   const next = (await readPortals()) as Search;
   const [before, looks] = "roles" in change ? [was.titles!, next.titles] : [was.places!, next.places];
