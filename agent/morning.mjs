@@ -48,6 +48,10 @@ const CODE_ROOT = path.dirname(path.dirname(HERE));
 const LABEL = 'app.callback.morning';
 export const HOUR = 7;
 const PREPARE_EACH_MORNING = 3;
+/** With this many written and not sent, one more only makes the pile harder to start on. */
+const READY_AT_MOST = 6;
+/** Written, and nothing keeps them from sending it. */
+const isReady = ({ stage, doubt, after }) => stage === 'ready' && !doubt && !after;
 const morningFile = (root) => path.join(root, 'data', 'morning.json');
 
 /** An alert is not repeated within this many days. */
@@ -226,7 +230,7 @@ const PEOPLE_EACH_MORNING = 5;
 /** Find who to write to for what is ready to send and has nobody yet, the first in the list first. An application I prepare now brings its own. */
 export function findMissingPeople(applications, root, limit = PEOPLE_EACH_MORNING) {
   const stopped = new Set(listWork(root).filter((item) => item.kind === 'people' && item.stopped).map((item) => item.subject));
-  const bare = applications.filter(({ n, stage, doubt, after, company }) => !stopped.has(n) && stage === 'ready' && !doubt && !after && !loadKit(n, root)?.people && toLookFor(company, root)).slice(0, limit);
+  const bare = applications.filter((a) => !stopped.has(a.n) && isReady(a) && !loadKit(a.n, root)?.people && toLookFor(a.company, root)).slice(0, limit);
   for (const { n, company } of bare) addWork({ kind: 'people', subject: n, label: `${company}: who to write to`, input: { auto: true } }, root);
   return bare.length;
 }
@@ -238,9 +242,9 @@ async function settled(root, everyMs, forMs = 2 * 60 * 60_000) {
 
 /**
  * `look`, `start`, `alert` and `ask` are the four things that reach outside this folder, so a test can stand in for them.
- * `asked` and `step`: they pressed the button, so they read how far I am, and need no alert. `since`: when they did, for a morning that waited halfway for their Claude plan.
+ * `asked` and `step`: they pressed the button, so they read how far I am, and need no alert. `since`: when they did, for a morning that waited halfway for their Claude plan. `auto`: such a morning that nobody pressed for.
  */
-export async function morning(root = getCallbackRoot(), { look = lookOutside, start = startWorker, alert = showAlert, ask, everyMs = 5_000, asked, since, step = () => {} } = {}) {
+export async function morning(root = getCallbackRoot(), { look = lookOutside, start = startWorker, alert = showAlert, ask, everyMs = 5_000, asked, auto = !asked, since, step = () => {} } = {}) {
   const last = readJson(morningFile(root));
   const problems = [];
   const part = async (name, work) => {
@@ -287,7 +291,13 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   const isNew = ({ ids }) => !ids.some((id) => before.has(id));
   const newJobs = () => (rests && !asked ? [] : jobsNow()).filter((job) => job.view === 'best' && job.score >= WORTH_APPLYING && isNew(job));
   const good = newJobs().length;
-  const prepared = rests || problems.some((line) => line.endsWith(KEEPS_FAILING)) ? [] : await part('Getting jobs ready', async () => prepareBest({ limit: PREPARE_EACH_MORNING, root, start }));
+  const away = () => daysSinceVisit(root, localToday()) > BREAK_DAYS;
+  /** How many more I may write for by myself. What I am still on counts too. */
+  const room = async () => {
+    const written = (await applicationsNow(root)).filter(isReady).length + listWork(root).filter((item) => item.kind === 'prepare' && /^(queued|running|waiting)$/.test(item.status)).length;
+    return auto && away() ? 0 : Math.min(PREPARE_EACH_MORNING, Math.max(0, READY_AT_MOST - written));
+  };
+  const prepared = rests || problems.some((line) => line.endsWith(KEEPS_FAILING)) ? [] : await part('Getting jobs ready', async () => prepareBest({ limit: await room(), root, start }));
   await part('Writing the messages that are due', async () => draftMessages(await applicationsNow(root), root));
   if (!rests) await part('Finding who to write to', async () => findMissingPeople(await applicationsNow(root), root));
   if (!rests && !problems.some((line) => line.startsWith(FINDING))) {
@@ -304,8 +314,8 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   const applications = await applicationsNow(root, jobs);
   const found = new Set((prepared ?? []).filter(isNew).map((job) => job.id));
   const told = await tell(alertText({
-    next: screenNow({ applications, jobs }, root).next, ask: rests ? openQuestions({ applications, jobs }, root).find((q) => q.kind === 'settle')?.what : null, ready: applications.filter((a) => a.stage === 'ready' && !a.doubt && !a.after && found.has(a.job_id)), newJobs: newJobs().filter((job) => !job.tracked),
-    away: daysSinceVisit(root, localToday()) > BREAK_DAYS, signedOut: problems.some((line) => line.includes(OUT)), said: said.map((alerted) => alerted.text),
+    next: screenNow({ applications, jobs }, root).next, ask: rests ? openQuestions({ applications, jobs }, root).find((q) => q.kind === 'settle')?.what : null, ready: applications.filter((a) => isReady(a) && found.has(a.job_id)), newJobs: newJobs().filter((job) => !job.tracked),
+    away: away(), signedOut: problems.some((line) => line.includes(OUT)), said: said.map((alerted) => alerted.text),
   }));
   if (told) keep(result);
   return result;

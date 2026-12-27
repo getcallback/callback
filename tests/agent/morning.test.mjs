@@ -7,10 +7,10 @@ import { test } from 'node:test';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
 import { saveKit } from '../../agent/kits.mjs';
 import { alertArgs, alertText, draftMessages, findMissingPeople, install, lastLook, launchdPlist, morning, online, rootIn, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
-import { jobId } from '../../agent/job-reads.mjs';
+import { jobId, savePost } from '../../agent/job-reads.mjs';
 import { isStarted, onePerCompanyFirst } from '../../agent/prepare-best.mjs';
 import { dueForRecheck } from '../../agent/recheck.mjs';
-import { listWork, runQueue } from '../../agent/work.mjs';
+import { addWork, listWork, runQueue } from '../../agent/work.mjs';
 
 test('the alert is one sentence, about the most urgent thing', () => {
   const [ready, newJobs] = [[{ company: 'Orbit' }, { company: 'Kite' }], [{ company: 'Sol' }]];
@@ -207,6 +207,34 @@ test('what has its day today is said before the search starts, and it is the onl
   writeFileSync(file, JSON.stringify(before));
   const find = () => appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: jobId('https://jobs.example.com/1'), url: 'https://jobs.example.com/1', company: 'Harbourline', title: 'AI Engineer', at: new Date().toISOString(), state: 'read', score: 4.4, trust: { verdict: 'verified', reasons: [] }, read: { company: 'Harbourline', title: 'AI Engineer', workplace: 'remote' } })}\n`);
   assert.deepEqual(await run(find), ['search', 'One new job is worth your time: Harbourline.'], 'with nothing said early, new jobs are still said');
+});
+
+test('nothing new is written by itself on top of six that wait to be sent, or while they are away', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const day = (from) => new Date(Date.now() + from * 86_400_000).toLocaleDateString('en-CA');
+  for (const n of [1, 2, 3, 4]) {
+    const url = `https://careers.harbour${n}.com/jobs/${n}`; // on the company's own address and new, so nothing speaks against it
+    savePost(jobId(url), 'Build a search box.', root);
+    appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: jobId(url), url, posted: day(0), company: `Harbour ${n}`, title: 'AI Engineer', at: new Date().toISOString(), state: 'read', score: 4.4, trust: { verdict: 'verified', reasons: [] }, read: { company: `Harbour ${n}`, title: 'AI Engineer', workplace: 'remote' } })}\n`);
+  }
+  /** How many it begins on, with this many written and not sent. */
+  const begins = async (ready, { visit = 0, busy = 0, ...how } = {}) => {
+    rmSync(path.join(root, 'data', 'work'), { recursive: true, force: true });
+    for (let n = 1; n <= ready; n += 1) saveKit(String(n), { company: `Kite ${n}`, title: 'AI Engineer', cv: {}, letter: 'Dear team' }, root);
+    for (let n = 0; n < busy; n += 1) addWork({ kind: 'prepare', subject: `busy-${n}`, input: { auto: true } }, root);
+    writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n${Array.from({ length: ready }, (_, i) => `| ${i + 1} | ${day(-1)} | Kite ${i + 1} | AI Engineer | 4.4/5 | Evaluated | x | [00${i + 1}](reports/00${i + 1}.md) | | https://a.example/${i + 1} |\n`).join('')}`);
+    writeFileSync(path.join(root, 'data', 'today.json'), JSON.stringify({ last: day(-visit) }));
+    writeFileSync(path.join(root, 'data', 'morning.json'), JSON.stringify({ said: [{ on: day(0), text: 'x' }] })); // no alert, so nothing waits for the queue
+    await morning(root, { start: () => {}, ask: async () => ({ habits: [], limits: [] }), look: async () => ({ looked: true }), ...how });
+    return listWork(root).filter((item) => item.kind === 'prepare').length - busy;
+  };
+  assert.deepEqual([await begins(0), await begins(4), await begins(6), await begins(7)], [3, 2, 0, 0]);
+  for (const file of ['README.md', 'web/src/components/settings/morning.tsx']) assert.doesNotMatch(readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8'), /best few ready(?!, until six are waiting)/, `${file} says the limit`);
+  assert.equal(await begins(3, { busy: 2 }), 1, 'what I am still writing counts');
+  const press = { asked: async () => ({}) };
+  assert.deepEqual([await begins(0, { visit: 3 }), await begins(0, { visit: 4 }), await begins(0, { visit: 4, ...press }), await begins(0, { visit: 4, ...press, auto: true })], [3, 0, 3, 0], 'three whole days without a visit, unless they pressed the button');
 });
 
 test('a job I have read does not become new when I meet a second page for it', async (t) => {

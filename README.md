@@ -70,7 +70,7 @@ Git, Node.js and Claude Code are installed for you if they are missing, after yo
 </picture>
 
 - **When your CV does not say it all**, it looks through your GitHub, private repositories too, and the folders you choose. It asks you about the rest, and shows you the exact lines to add. Nothing goes in without your yes.
-- **Every morning at seven**, once you say yes to it, it looks for new jobs, reads the ones that suit you best and gets the best few ready. It alerts you at most once a day, and only when something needs you.
+- **Every morning at seven**, once you say yes to it, it looks for new jobs, reads the ones that suit you best and gets the best few ready, until six are waiting for you to send. It alerts you at most once a day, and only when something needs you.
 - **While you fill in a form**, it opens the employer's own page and puts in what it knows. You check it and press Submit. When their page thanks you, it saves that you applied.
 - **After you apply**, it keeps the days: when to write to somebody there, when to follow up, and when to stop. No follow-up falls on a weekend.
 - **When a company writes back**, paste the message. It says what they mean, writes your answer, and turns the times they offer into buttons in your own time zone. One press puts the time into your answer and the interview on its day.
