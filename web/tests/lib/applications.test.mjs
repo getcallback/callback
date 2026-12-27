@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addressFor, beforeApplying, clock, clockAt, grouped, namedIn, pasteAt, referenceNote, rowOf, senderIn, toWhom } from "../../src/lib/applications.mjs";
+import { GIVE_THEM } from "../../../agent/network.mjs";
+import { plus } from "../../../agent/timeline.mjs";
+import { addressFor, beforeApplying, clock, clockAt, grouped, namedIn, pasteAt, referenceNote, rowOf, senderIn, stillNew, toWhom } from "../../src/lib/applications.mjs";
 
 const entry = (over = {}) => ({ n: "1", company: "Lumen Labs", title: "AI Engineer", status: "Evaluated", stage: "ready", next: "Check it and apply", yours: true, score: 4.5, unanswered: 0, doubt: false, late: false, found: null, question: null, after: null, asked: null, wrote: false, owes: false, test: null, message: null, due: null, clash: null, closing: null, answer_by: null, interview_on: null, interview_at: null, ...over });
 const kit = { cv: {}, letter: "Hello", answers: [{}, {}, {}] };
@@ -13,7 +15,7 @@ test("a time is written one way, from a clock or from a moment", () => {
 test("the top of an application says one thing, and only calls for the form when nothing speaks against it", () => {
   const says = (over, more = {}) => { const { title, act } = beforeApplying({ application: entry(over), kit, ready: true, ...more }); return [title, act]; };
   assert.deepEqual(says(), ["Your application to Lumen Labs is ready.", "form"]);
-  assert.equal(beforeApplying({ application: entry({ unanswered: 1 }), kit, ready: true }).why, "Your CV, a letter and 2 answers are written. Read them once, then open their form.");
+  assert.equal(beforeApplying({ application: entry({ unanswered: 1 }), kit, ready: true }).why, "Your CV, a letter and 2 answers are written. Read the CV and the letter now. You see every answer again before it goes into their form.");
   assert.deepEqual(says({ after: { n: "2", title: "ML Engineer", sent: true, chosen: false } }), ["You already applied to Lumen Labs.", "first"]);
   assert.deepEqual(says({ doubt: true, question: "Is it remote?" }), ["I would ask this before you send it.", "none"]);
   const no = beforeApplying({ application: entry({ doubt: true, score: 3.8, question: "What is the pay?" }), kit: { ...kit, evaluation: { decision: "Skip", verdict: "Skip this one. They ask for a degree you do not have." } }, ready: true });
@@ -79,6 +81,11 @@ test("the box for what a company wrote is open when nothing else can happen, and
   assert.deepEqual([at(note("follow_up", "2026-03-02")), at({ status: "Interview" }), at({ status: "Interview", interview_on: "2026-03-04", ...note("sooner", "2026-03-01") })], ["folded", "folded", "folded"]);
   assert.deepEqual([at({ ...note("reply", "2026-03-02"), owes: true }), at({ ...note("follow_up", "2026-03-06"), owes: true }), at(note("reply", "2026-03-02"))], ["folded", "folded", "top"], "they wrote, and I have not seen it");
   assert.deepEqual([at({ test: { due: null } }), at({ test: { due: null } }, { test: { what: "x" } })], ["top", "folded"]);
+  assert.equal(at({ ...note("follow_up", "2026-03-06"), person: { name: "Noor Haddad", title: null, written: true } }), "folded", "a note to somebody there is still theirs to send");
+});
+
+test("the page speaks of a note to somebody there for as many days as the agent does", () => {
+  assert.deepEqual([GIVE_THEM, GIVE_THEM + 1].map((days) => stillNew("2026-02-27", plus("2026-02-27", days))), [true, false]);
 });
 
 test("a note goes to the person it is for, or to whoever wrote last, and says when I have no address", () => {

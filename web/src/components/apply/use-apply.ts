@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApplyState } from "@/lib/apply/types";
 import { STOPPED } from "@/lib/stopped";
 
-type Action = { do: "open" | "fill" | "show" | "close" | "sent" | "leave" } | { do: "answer"; id: string; value: string };
+type Action = { do: "open" | "fill" | "show" | "sent" | "leave" } | { do: "answer"; id: string; value: string };
 const RESTING = ["ready", "filled", "stopped"];
 
 const send = (n: string, action: Action) =>
@@ -56,7 +56,7 @@ export function useApply(n: string) {
   /** One at a time and in order, so an answer is saved before the form is filled. Resolves to what went wrong, or null. */
   const act = useCallback((action: Action): Promise<string | null> => {
     const turn = queue.current.then(async () => {
-      if (action.do === "close" || action.do === "sent") done.current = true;
+      if (action.do === "sent") done.current = true;
       try {
         const res = await send(n, action);
         const body = (await res.json()) as { state?: ApplyState | null; error?: string };

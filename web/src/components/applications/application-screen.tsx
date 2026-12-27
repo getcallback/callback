@@ -11,7 +11,7 @@ import { ClientNote, Note } from "@/components/ui/note";
 import { ToPart } from "@/components/ui/to-part";
 import type { Application, Correction, Fact, Kit, Message, MoreTime, PayTalk, Person, Question, Settling, Reason } from "@/lib/agent/types";
 import type { Known } from "@/lib/you/types";
-import { pasteAt, WORTH_APPLYING } from "@/lib/applications.mjs";
+import { pasteAt, stillNew, WORTH_APPLYING } from "@/lib/applications.mjs";
 import { STATUSES, statusName } from "@/lib/statuses.mjs";
 import { whyNotSaved } from "@/lib/stopped";
 import { Busy, today } from "./band";
@@ -128,8 +128,8 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const job: Part = { id: "job", name: "The job", about: before && ready && application.score !== null ? `${application.score.toFixed(1)}, ${application.words?.toLowerCase()}` : null, body: <JobPart application={application} kit={kit} people={people} post={post} study={study} pay={before ? <PayPart n={n} company={company} talk={talk} named={null} /> : null} /> };
   const papers: Part[] = [
     ...(kit?.cv ? [{ id: "cv", name: "Your CV", state: toCheck(kit.cv.new_wording, "line"), body: <CvPart n={n} kit={kit} cv={kit.cv} jobId={jobId} company={company} open={before} /> }] : []),
-    ...(kit?.letter ? [{ id: "letter", name: "Letter", state: toCheck(kit.letter_doubts, "claim"), body: <LetterPart n={n} kit={kit} letter={kit.letter} jobId={before ? jobId : null} company={company} locked={rewriting} sources={before ? sources : []} /> }] : []),
-    ...(kit?.answers?.length ? [{ id: "answers", name: "Answers", state: unanswered ? `${unanswered} for you` : undefined, body: <AnswersPart n={n} answers={kit.answers} intro={!before ? null : kit.real_questions ? "These are the questions on their form." : kit.form_read ? "I have read their form. What it asks is here, with what I had written before that." : `Their form is not public, so these are the ones ${kit.evaluation?.to_answer?.length ? "in the post, and the ones " : ""}most companies ask. I will read the real ones when we fill it in.`} locked={rewriting} /> }] : []),
+    ...(kit?.letter ? [{ id: "letter", name: "Letter", state: toCheck(kit.letter_doubts, "claim"), body: <LetterPart n={n} kit={kit} letter={kit.letter} jobId={before ? jobId : null} company={company} locked={rewriting} sent={!before} sources={before ? sources : []} /> }] : []),
+    ...(kit?.answers?.length ? [{ id: "answers", name: "Answers", state: unanswered ? `${unanswered} for you` : undefined, body: <AnswersPart n={n} answers={kit.answers} intro={!before ? null : kit.real_questions ? "These are the questions on their form." : kit.form_read ? "I have read their form. What it asks is here, with what I had written before that." : `Their form is not public, so these are the ones ${kit.evaluation?.to_answer?.length ? "in the post, and the ones " : ""}most companies ask. I will read the real ones when we fill it in.`} locked={rewriting} sent={!before} /> }] : []),
   ];
   const plan = kit?.evaluation?.interview;
   const messages = (kit?.messages ?? []).filter((message) => message !== unsent(kit, application));
@@ -153,7 +153,9 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const paste = theirs || sent || before || stage === "closed" || (stage === "offer" && !out) ? "folded" : pasteAt(application, kit, today());
   const wrote: Part[] = paste === "top" ? [] : [{ id: "wrote", name: `Paste what ${company} wrote`, open: paste === "open" || (reply?.status === "failed" && !theirs), body: <div className="max-w-reading"><PasteReply n={n} company={company} asked /></div> }];
   const toWrite = kit?.people?.found.find((person) => person.message && !person.message.sent);
-  const someone: Part = { id: "follow-up", name: "Who to write to", about: toWrite ? `The message to ${toWrite.name} is ready` : null, open: !before && (known.length > 0 || Boolean(toWrite)), body: <KnownPeople company={company} n={n} known={known} open={Boolean(kit?.people?.found.length)}><PeoplePart application={application} kit={kit} people={people} past={past} connected={connected} known={known} /></KnownPeople> };
+  // After they applied it opens for as long as I speak of a note, and for the day they sent one. Then it is theirs to open.
+  const writing = Boolean(application.person) || (known.length > 0 && stillNew(application.applied, today())) || kit?.people?.found.some(({ message }) => message?.sent === today());
+  const someone: Part = { id: "follow-up", name: "Who to write to", about: toWrite && (before || application.person) ? `The message to ${toWrite.name} is ready` : null, open: !before && writing, body: <KnownPeople company={company} n={n} known={known} open={Boolean(kit?.people?.found.length)}><PeoplePart application={application} kit={kit} people={people} past={past} connected={connected} known={known} /></KnownPeople> };
   const lookUp: Part[] = before ? [
     ...papers, ...(ready ? [job] : []),
     ...(client ? [] : [someone]), ...thread(kit?.messages ?? []), ...wrote,

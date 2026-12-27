@@ -125,7 +125,7 @@ export function offerWait({ waits, answer_by: by, answer_at }, today = new Date(
 /** The CV, the letter and the answers I wrote, and what to do with them. @param {Kit | null} kit @param {number} unanswered */
 function written(kit, unanswered) {
   const answers = (kit?.answers?.length ?? 0) - unanswered;
-  return `${answers > 0 ? `Your CV, a letter and ${plural(answers, "answer")}` : "Your CV and a letter"} are written. Read them once, then open their form.`;
+  return answers > 0 ? `Your CV, a letter and ${plural(answers, "answer")} are written. Read the CV and the letter now. You see every answer again before it goes into their form.` : "Your CV and a letter are written. Read them once, then open their form.";
 }
 
 /**
@@ -165,18 +165,21 @@ export function beforeApplying({ application, kit, ready, step = null, weighing 
   return { title: `Your application to ${company} is ready.`, why: written(kit, unanswered), act: "form" };
 }
 
+/** The days in which a note to somebody there still helps, as the agent counts them (`GIVE_THEM` in agent/network.mjs). @param {string} applied @param {string} today */
+export const stillNew = (applied, today) => Date.parse(today) - Date.parse(applied) <= 3 * 86_400_000;
+
 const inPlay = (/** @type {Application} */ { stage }) => /^(applied|interview|offer)$/.test(stage);
 const signed = (/** @type {Application} */ { status }) => /^hired$/i.test(status);
 
 /**
  * After it is sent, where they put what a company wrote: `top` when I need it to go on, `open` when nothing else can happen now, or `folded`.
- * @param {Pick<Application, "status" | "message" | "test" | "owes" | "interview_on">} application @param {Kit | null} kit @param {string} today
+ * @param {Pick<Application, "status" | "message" | "test" | "owes" | "person" | "interview_on">} application @param {Kit | null} kit @param {string} today
  */
-export function pasteAt({ status, message, test, owes, interview_on: day }, kit, today) {
+export function pasteAt({ status, message, test, owes, person, interview_on: day }, kit, today) {
   const next = message && "on" in message ? message : null;
   if (status === "Interview" && (!message || (next?.purpose === "sooner" && !(day && day < today)))) return "folded";
   if ((test && !kit?.test) || (next?.purpose === "reply" && next.on <= today && !owes)) return "top";
-  return test || owes || (next && next.on <= today) ? "folded" : "open";
+  return test || owes || person || (next && next.on <= today) ? "folded" : "open";
 }
 
 /** The groups of the list, in order. `about`: one line beside the name. @type {{ id: string, title: string, about?: string, folded?: boolean }[]} */
@@ -187,7 +190,7 @@ const GROUPS = [
   { id: "theirs", title: "Waiting for them", about: "I tell you when it is time to write." },
   { id: "doubt", title: "One question first", about: "I would not send these yet." },
   { id: "behind", title: "Waiting for another one first", about: "A company gets one application at a time, the best one first." },
-  { id: "looked", title: "Not ready yet" },
+  { id: "looked", title: "Not ready yet", about: "Open one to get it ready now." },
   { id: "unsent", title: "Nothing left to do", about: "You signed, so these can rest.", folded: true },
   { id: "weak", title: "Studied, and I would skip", folded: true },
   { id: "silent", title: "No answer", about: "If one of them writes, it comes back by itself.", folded: true },

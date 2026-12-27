@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { agent, kits, readApplications } from "@/lib/agent/server";
 import type { Kit } from "@/lib/agent/types";
 import { callbackRoot } from "@/lib/callback";
+import { getProfilePath } from "@/lib/core/profile-path.mjs";
 import { readApplyProfile } from "./blank-unknown.mjs";
 import { classifyEmpty } from "./diagnose";
 import { driveSession } from "./drive";
@@ -30,6 +31,8 @@ const RUNS: Map<string, Run> = (globalThis.__applyRuns ??= new Map());
 const LEAVE_MS = 20_000;
 /** Often enough to see a thank-you page before the user closes it. */
 const WATCH_MS = 2_000;
+/** Their page can lead on to a test of theirs, so its window stays this long after the application went in. */
+const SENT_MS = 2 * 60 * 60_000;
 const NOTES = ["captcha-present", "multi-step", "ai-interpreted", "unlabeled-fields"];
 
 const NOTHING_USED = "Claude gave me no answer that I could use.";
@@ -90,7 +93,8 @@ export function openApply(n: string): ApplyState {
   void read(run, n).catch(async (err) => {
     console.error(`apply ${n}:`, err);
     const away = await whyAway(err);
-    await stop(run, n, away ? { code: "claude", name: away } : { code: stopCode(err) });
+    const code = stopCode(err);
+    await stop(run, n, away ? { code: "claude", name: away } : { code, ...(code === "profile" && { name: getProfilePath(callbackRoot()) }) });
   });
   return run.state;
 }
@@ -295,11 +299,20 @@ export async function closeApply(n: string) {
   if (run) await end(run);
 }
 
-/** It is saved as sent. Their page stays open, because it can still say what comes next, and the next time starts from a new form. */
+/** It is saved as sent. Their page stays open for a while, because it can still say what comes next, and because a press too early must lose nothing: Undo leads back to the same form. */
 export function leaveSent(n: string) {
   const run = RUNS.get(n);
+  if (!run) return;
+  setTimeout(() => {
+    const session = getSession(run.sessionId ?? "");
+    // Looked at again since: they took it back, and are at it.
+    if (session && Date.now() - session.createdAt > SENT_MS / 2) void end(run);
+  }, SENT_MS).unref();
+  const { shown, closed, sent } = run.state;
+  if (shown && !closed && !sent) return;
+  // Their page said so itself, or there is no window to come back to, so the next time starts from a new form.
   RUNS.delete(n);
-  if (run) run.ended = true;
+  run.ended = true;
 }
 
 /** The page went away. A reload comes back before the browser is closed. */

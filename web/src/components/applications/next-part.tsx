@@ -63,7 +63,7 @@ function Coming({ application, kit, practice, planned, main }: { application: Ap
 
 /** After applying: the one thing to do now. A test comes first, then the message whose day has come. */
 export function NextPart({ application, kit, people, practice, planned }: { application: Application; kit: Kit | null; people: Person[]; practice: string | null; planned: boolean }) {
-  const { n, company, status, message, interview_on: day } = application;
+  const { n, company, status, message, person, interview_on: day } = application;
   const draft = unsent(kit, application);
   const waiting = message && "on" in message && message.on > today();
   const now = message && "on" in message && !waiting ? message : null;
@@ -85,6 +85,8 @@ export function NextPart({ application, kit, people, practice, planned }: { appl
   );
   const first = answer || (early && now && (coming || test) && <Band title={WRITE.sooner(company)} why={now.why}>{words}</Band>);
   const went = status === "Interview" && !coming && day && day <= today();
+  // Before the note to them, because what they promised goes into it. And after it, because the day they promised to write by is only asked there.
+  const goOver = went && kit?.review?.on !== day && <p className="text-sm"><Link href={`/interviews?open=real&job=${n}`} className="link">Go over what they asked</Link> while you still remember it.{now?.purpose === "thank_you" && " What you promised them then goes into this note."}</p>;
 
   return (
     <div className="space-y-6">
@@ -95,12 +97,13 @@ export function NextPart({ application, kit, people, practice, planned }: { appl
         : answer ? null
         : now ? (
           <Band title={WRITE[now.purpose](company)} why={now.why}>
+            {goOver}
             {words}
-            {went && kit?.review?.on !== day && <p className="text-sm"><Link href={`/interviews?open=real&job=${n}`} className="link">Go over what they asked</Link> while you still remember it.{now.purpose === "thank_you" && " What you promised them then goes into this note."}</p>}
           </Band>
         )
-        : message && "stop" in message ? <Band title={`Wait for ${company}.`} why={message.stop} />
-        : <Band title={waiting ? waitFor(message.on, company) : `Now ${company} has to answer.`} why={waiting ? (kit?.hear_by ? message.why : "If they do not answer by then, I will help you write a short note.") : "I will tell you when it is time to write."} />}
+        : message && "stop" in message ? <Band title={`Wait for ${company}.`} why={message.stop}>{goOver}</Band>
+        : person ? <Band title={`Now ${company} has to answer.`} why={<>Only {person.written ? "the" : "a"} note to {person.name} is left for you. <a href="#follow-up" className="link">{person.written ? "Read it and send it" : "See who it is"}</a></>} />
+        : <Band title={waiting && !goOver ? waitFor(message.on, company) : `Now ${company} has to answer.`} why={waiting ? (kit?.hear_by ? message.why : `If they do not answer by ${goOver ? onDay(message.on).replace(/^on /, "") : "then"}, I will help you write a short note.`) : "I will tell you when it is time to write."}>{goOver}</Band>}
       {meeting && first}
       {status === "Assessment" && kit?.test?.sent === today() && <Done title="You sent the test in." path={`/api/applications/${n}/test`} />}
       {!now && !answer && <SentToday application={application} />}

@@ -28,7 +28,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Menu />
         <main id="main-content" tabIndex={-1} className="sheet min-w-0 flex-1 focus:outline-none">
           {mistake ? (
-            <Page title="I cannot read your file with your details" intro="There is a mistake in config/profile.yml. Fix it, then load this page again. This is the place:">
+            <Page title="I cannot read one of your files" intro={`Nothing is lost. There is a mistake in ${getProfilePath(callbackRoot())}. Open that file in a text editor, correct the place below, save it, and load this page again.`}>
               <pre tabIndex={0} aria-label="Where the mistake is" className="code max-w-reading overflow-x-auto rounded-2xl bg-soft px-5 py-4">{mistake}</pre>
               {older && <p className="mt-4">Older versions are beside it. Their names start with profile.yml.bak.</p>}
             </Page>

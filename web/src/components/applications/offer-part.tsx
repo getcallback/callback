@@ -166,6 +166,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
         {kit.signs && <SignsNote signs={kit.signs} company={company} />}
         <div>
           <h3 className="text-lg font-semibold">{answered && wrote && !newer && !writing ? `You are waiting for ${company}` : "What to write back"}</h3>
+          {soon && <p className="mt-1 max-w-sentence text-sm font-medium">Send the note above first. This one can wait for their answer.</p>}
           {newer ? <div className="mt-3"><Send key={newer.at} application={application} replies={kit.replies} message={newer} people={people} main={!soon} /></div>
             : writing ? <p role="status" className="mt-1 text-quiet">I am writing it now. It takes about half a minute.</p>
             : answered && wrote ? <div className="mt-1 space-y-3"><p className="max-w-sentence text-quiet">When {company} answers, <a href="#wrote" className="link">paste it here</a>. I tell you what it means and write your next answer.</p><SentToday application={application} /></div>
@@ -187,7 +188,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
         )}
         <div>
           <h3 className="text-lg font-semibold">When you have decided</h3>
-          <p className="mt-1 max-w-sentence text-sm text-quiet">I read this offer with Claude, and we can be wrong. Ask a lawyer about the legal parts before you sign.</p>
+          <p className="mt-1 max-w-sentence text-sm text-quiet">Say yes to them first. When you have both signed, tell me here, and I stop looking for jobs. I read this offer with Claude, and we can be wrong. Ask a lawyer about the legal parts before you sign.</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button variant="secondary" disabled={saving} onClick={() => onStatus("Hired")}>We have both signed</Button>
             <Button variant="secondary" disabled={saving} onClick={decline}>I said no to this offer</Button>

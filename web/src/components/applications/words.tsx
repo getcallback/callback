@@ -168,7 +168,7 @@ const grow = "field-sizing-content";
 type Lock = "now" | "behind" | null;
 const Locked = ({ lock }: { lock: Lock }) => <p role="status" className="mb-4 text-sm font-medium">{lock === "behind" ? "I write the letter and the answers again as soon as your CV is done, as you asked. You can change them in about two minutes." : "I am writing the letter and the answers again, as you asked. You can change them in about half a minute."}</p>;
 
-export function LetterPart({ n, kit, letter, jobId, company, locked, sources }: { n: string; kit: Kit; letter: string; jobId: string | null; company: string; locked: Lock; sources: Fact[] }) {
+export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sources }: { n: string; kit: Kit; letter: string; jobId: string | null; company: string; locked: Lock; /** The employer has it, so it stays as it went. */ sent: boolean; sources: Fact[] }) {
   const saved = useSaved(`letter-${n}`, letter, (words, from) => patch(n, { letter: words, from }));
   const { text, change, flush } = saved;
   const [problem, setProblem] = useState<string | null>(null);
@@ -177,8 +177,8 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sources }: 
   const wrong = problem ?? (rewrite?.status === "failed" ? rewrite.error : null);
   return (
     <div className="max-w-reading">
-      {locked ? <Locked lock={locked} /> : <Rewritten n={n} kit={kit} />}
-      <Textarea aria-label="Letter" readOnly={locked !== null} value={text} onChange={(e) => change(e.target.value)} onBlur={flush} className={`${grow} min-h-64 border-line px-5 py-4 read-only:bg-fill`} />
+      {locked ? <Locked lock={locked} /> : !sent && <Rewritten n={n} kit={kit} />}
+      <Textarea aria-label="Letter" readOnly={locked !== null || sent} value={text} onChange={(e) => change(e.target.value)} onBlur={flush} className={`${grow} min-h-64 border-line px-5 py-4 read-only:bg-fill`} />
       <div className="mt-2 flex items-center gap-6"><Copy text={text} what="the letter" /><a href={`/api/applications/${n}/file?letter`} target="_blank" rel="noreferrer" className="link-alone text-sm">Open as a PDF</a></div>
       <NotSaved of={saved} />
       <Doubts claims={kit.letter_doubts} />
@@ -200,16 +200,19 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sources }: 
   );
 }
 
-function Answer({ n, item, locked }: { n: string; item: NonNullable<Kit["answers"]>[number]; locked: Lock }) {
+function Answer({ n, item, locked, sent }: { n: string; item: NonNullable<Kit["answers"]>[number]; locked: Lock; sent: boolean }) {
   const saved = useSaved(`answer-${n}-${item.question}`, item.answer, (answer, from) => patch(n, { question: item.question, answer, from }));
   const { text, change, flush } = saved;
+  // One that went out blank takes what they wrote on the form, and stays open while they type it.
+  const [blank] = useState(!item.answer);
+  const fixed = locked !== null || (sent && !blank);
   return (
     <li className="py-6 first:pt-0 last:pb-0">
-      <Field label={spoken(item.question)} hint={item.note ? item.note : item.needs_you && !text ? "Only you can answer this one." : item.from_last && text === item.answer ? "From your last application. Check that it is still true." : undefined}>
+      <Field label={spoken(item.question)} hint={item.note ? item.note : item.needs_you && !text ? "Only you can answer this one." : item.from_last && text === item.answer && !sent ? "From your last application. Check that it is still true." : undefined}>
         {item.options.length ? (
-          <Select value={text} disabled={locked !== null} onChange={(e) => change(e.target.value)} onBlur={flush}><option value="">Choose one</option>{item.options.map((option) => <option key={option}>{option}</option>)}</Select>
+          <Select value={text} disabled={fixed} onChange={(e) => change(e.target.value)} onBlur={flush}><option value="">Choose one</option>{item.options.map((option) => <option key={option}>{option}</option>)}</Select>
         ) : (
-          <Textarea value={text} readOnly={locked !== null} onChange={(e) => change(e.target.value)} onBlur={flush} className={`${grow} min-h-11 read-only:bg-fill`} />
+          <Textarea value={text} readOnly={fixed} onChange={(e) => change(e.target.value)} onBlur={flush} className={`${grow} min-h-11 read-only:bg-fill`} />
         )}
       </Field>
       <NotSaved of={saved} />
@@ -219,13 +222,13 @@ function Answer({ n, item, locked }: { n: string; item: NonNullable<Kit["answers
   );
 }
 
-export function AnswersPart({ n, answers, intro, locked }: { n: string; answers: NonNullable<Kit["answers"]>; /** Whose questions these are. */ intro: string | null; locked: Lock }) {
+export function AnswersPart({ n, answers, intro, locked, sent }: { n: string; answers: NonNullable<Kit["answers"]>; /** Whose questions these are. */ intro: string | null; locked: Lock; sent: boolean }) {
   const [yours, mine] = [answers.filter((a) => a.needs_you), answers.filter((a) => !a.needs_you)];
   return (
     <div className="max-w-reading">
       {intro && <p className="mb-4 text-sm text-quiet">{intro}</p>}
       {locked && <Locked lock={locked} />}
-      <ul className="divide-y divide-line">{[...yours, ...mine].map((item) => <Answer key={item.question} n={n} item={item} locked={locked} />)}</ul>
+      <ul className="divide-y divide-line">{[...yours, ...mine].map((item) => <Answer key={item.question} n={n} item={item} locked={locked} sent={sent} />)}</ul>
     </div>
   );
 }

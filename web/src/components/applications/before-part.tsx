@@ -33,7 +33,7 @@ export function BeforePart({ application, kit, ready, known, client, step, weigh
     skip: <Button disabled={saving} onClick={onSkip}>Skip it</Button>,
   }[act];
   const working = step !== null || Boolean(away);
-  // Said under the buttons, one at a time: it can change when they send this, and it never stops them.
+  // Said above the buttons, one at a time: it can change when they send this, and it never stops them.
   const aside = ready && step !== null ? <>{step ? `${step}. The` : "The"} new version replaces this one when it is done. You can wait, or send this one now.</>
     : ready && away ? <>{away} I write the new version once it is back.</>
     : asked?.back && act !== "back" ? <>{asked.name ?? "The one you wrote to there"} answered. <a href="#follow-up" className="link">Read what I wrote back</a></>
@@ -49,6 +49,7 @@ export function BeforePart({ application, kit, ready, known, client, step, weigh
           <p className="mt-3 text-pretty text-quiet">{why}{act === "form" && unanswered > 0 && <> <a href="#answers" className="link">{unanswered === 1 ? "1 question is" : `${unanswered} questions are`} for you.</a></>}</p>
         </div>
         {client && <div className="mt-6"><ClientNote client={client} /></div>}
+        {aside && <p className="mt-4 text-pretty text-sm text-quiet">{aside}</p>}
         <div className="mt-6 flex flex-wrap items-center gap-2 empty:hidden">
           {main}
           {ready && form}
@@ -58,7 +59,6 @@ export function BeforePart({ application, kit, ready, known, client, step, weigh
           {act === "post" && !ready && !working && prepare}
         </div>
         {problem && <Note kind="problem" title={problem} className="mt-4" />}
-        {aside && <p className="mt-4 text-pretty text-sm text-quiet">{aside}</p>}
       </div>
       {ready && kit?.cv && <Papers cv={`/api/applications/${n}/file?picture&at=${encodeURIComponent(kit.at)}`} letter={kit.letter ?? null} />}
     </div>
