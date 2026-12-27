@@ -126,6 +126,7 @@ test('a scan reads the merged list, leaves portals.yml alone and says when nothi
   await scanSources({ root, today: '2026-12-28', scan });
   assert.ok(scanned.names.includes('Acme'), 'and is asked again after a few days');
   await assert.rejects(scanSources({ root, today: TODAY, scan: async () => ({ scanned: 9, added: 0, board_counts: [] }) }), /No job board could be read/);
+  await assert.rejects(scanSources({ root, today: TODAY, scan: async () => ({ scanned: 20, added: 0, no_connection: true, board_counts: [{ company: 'Acme', jobs: 1 }] }) }), /Nearly no job board could be read. Check the internet connection/);
 });
 
 test('a look goes back to the last one that finished, and over the full time once after a change', async () => {

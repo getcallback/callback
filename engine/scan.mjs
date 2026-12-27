@@ -5482,6 +5482,10 @@ async function main() {
   // sweep (see retryTransientFailures below).
   const TRANSIENT_KINDS = new Set(['network', 'server']);
   const TRANSIENT_RETRY_GAP_MS = 3_000;
+  // Nearly every one of ten boards or more: that is this computer's connection, not the boards.
+  const NO_CONNECTION_FROM = 10;
+  const NO_CONNECTION_SHARE = 0.9;
+  let noConnection = false;
   /** @type {Array<{ company: any, entry: any }>} */
   const transientFailures = [];
   const retriedTargets = new Set();
@@ -5869,8 +5873,14 @@ async function main() {
   // Library advice to retry with the load reduced rather than amplify it
   // ("Timeouts, retries, and backoff with jitter"). Bounded: one extra attempt
   // per board, never for a 4xx (a 403 or 404 will not change in seconds).
+  // shortcut: a connection that breaks halfway still has its other half tried again, look at the connection itself if that happens.
   const retryTransientFailures = async () => {
     if (transientFailures.length === 0) return;
+    noConnection = targets.length >= NO_CONNECTION_FROM && transientFailures.length >= targets.length * NO_CONNECTION_SHARE;
+    if (noConnection) {
+      process.stderr.write(`scan: ${transientFailures.length} of ${targets.length} boards could not be reached, so there is no connection and none is tried again\n`);
+      return;
+    }
     const pending = transientFailures.splice(0);
     process.stderr.write(`scan: retrying ${pending.length} board(s) that failed on a transient error, one at a time: ${pending.map((p) => p.company.name).join(', ')}\n`);
     for (const { company, entry } of pending) {
@@ -6399,6 +6409,7 @@ async function main() {
       // them while another scan path does, so automation can tell two
       // runs of the same portals.yml apart instead of guessing.
       ...(ignoredScanSettings.length ? { ignored_settings: ignoredScanSettings } : {}),
+      ...(noConnection ? { no_connection: true } : {}),
       dry_run: dryRun,
     }, errors.length > 0 ? 2 : 0);
   }

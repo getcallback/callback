@@ -148,9 +148,10 @@ export async function scanSources({ root = getCallbackRoot(), today = new Date()
   // One day more, because that look was somewhere in the middle of its day.
   const receipt = await scan(last ? ['--since', String(Math.max(SHORTEST_LOOK, daysBetween(last.day, today) + 1))] : [], root, listFile('scan-list.yml', list, root));
   const { reads, warnings } = readsAfter(receipt, before, today);
-  const finished = Boolean(receipt.board_counts?.length);
+  const read = receipt.board_counts?.length;
+  const finished = Boolean(read && !receipt.no_connection);
   writeWhole(readsFile(root), `${JSON.stringify({ ...reads, ...(finished && { [LAST_LOOK]: { day: today, mark } }) }, null, 1)}\n`);
-  if (receipt.scanned && !finished) throw new Error('No job board could be read. Check the internet connection.');
+  if (receipt.scanned && !finished) throw new Error(`${read ? 'Nearly no' : 'No'} job board could be read. Check the internet connection.`);
   return { added: receipt.added, warnings };
 }
 

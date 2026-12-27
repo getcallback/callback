@@ -15,7 +15,7 @@ import { describeSpawn } from './helpers/describe-spawn.mjs';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCAN = join(ROOT, 'engine/scan.mjs');
 
-function run(script) {
+function run(script, boards = 1) {
   const dir = mkdtempSync(join(tmpdir(), 'co-scan-transient-'));
   mkdirSync(join(dir, 'data'), { recursive: true });
   mkdirSync(join(dir, 'config'), { recursive: true });
@@ -23,17 +23,20 @@ function run(script) {
   writeFileSync(join(dir, 'portals.yml'), [
     'title_filter:', '  positive:', '    - "Engineer"',
     'tracked_companies:',
-    '  - name: Flaky Co',
-    '    careers_url: https://self-hosted.example.com/careers',
-    '    parser:', '      command: node', `      script: ${script}`,
+    ...Array.from({ length: boards }, (_, i) => [
+      `  - name: Flaky Co${i || ''}`,
+      `    careers_url: https://self-hosted.example.com/careers${i || ''}`,
+      '    parser:', '      command: node', `      script: ${script}`,
+    ]).flat(),
     'job_boards: []', '',
   ].join('\n'));
   const marker = join(dir, 'runs.txt');
   const env = { ...process.env };
   for (const name of Object.keys(env)) if (name.toUpperCase().startsWith('CALLBACK_')) delete env[name];
-  const result = spawnSync(process.execPath, [SCAN, '--quiet', '--dry-run'], {
+  // Without the marker file the flaky parser fails every time.
+  const result = spawnSync(process.execPath, [SCAN, '--dry-run', '--json'], {
     cwd: dir,
-    env: { ...env, CALLBACK_ROOT: dir, CALLBACK_PORTALS: join(dir, 'portals.yml'), CO_TEST_PARSER_MARKER: marker },
+    env: { ...env, CALLBACK_ROOT: dir, CALLBACK_PORTALS: join(dir, 'portals.yml'), ...(boards === 1 && { CO_TEST_PARSER_MARKER: marker }) },
     encoding: 'utf-8',
   });
   let runs = 0;
@@ -59,6 +62,18 @@ test('a permanent failure is not retried', () => {
   try {
     assert.equal(runs, 1, describeSpawn(result));
     assert.doesNotMatch(result.stderr, /retrying/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('when every board fails there is no connection, and none is tried again', () => {
+  const { dir, result } = run('tests/fixtures/flaky-parser.mjs', 10);
+  try {
+    assert.doesNotMatch(result.stderr, /retrying/, describeSpawn(result));
+    const receipt = JSON.parse(result.stdout);
+    assert.equal(receipt.failed_boards.length, 10);
+    assert.equal(receipt.no_connection, true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
