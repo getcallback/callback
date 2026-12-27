@@ -129,7 +129,10 @@ export const ROUNDS = Object.freeze({
   behaviour: { name: 'Behaviour', minutes: 30, questions: 5, about: 'Real stories about conflict, failure and influence. They want one event, not a policy.',
     listens: ['One real event with a date and people in it', 'What you did when it went wrong', 'What you do differently now'],
     ask: 'Behaviour questions that need one real event: a failure in production, a disagreement with someone senior, changing direction, influencing people who do not report to them, a deadline that was going to be missed. If they answer with a policy ("I usually..."), ask for one time it happened.',
-    by: { early: { name: 'HR and behaviour', ask: 'What an HR round asks someone at the start of their career: a project that went wrong, a time they disagreed in a team, something they taught themselves, why this company, where they want to be in a few years, moving city. College projects and internships count as real events. If they answer with a policy ("I usually..."), ask for one time it happened.' } } },
+    by: { staff: { about: 'Real stories about direction, saying no and changing minds. They want one event, not a policy.',
+      listens: ['A direction that several teams followed, and why they did', 'What you chose not to build, and what that cost', 'Someone who disagreed, and what changed their mind'],
+      ask: 'Behaviour questions that need one real event from someone who leads by argument and not by rank: a direction they set across teams, something they chose not to build or talked others out of, changing the mind of people who do not report to them, a decision of theirs that turned out wrong years later, two teams that wanted opposite things. If they answer with a policy ("I usually..."), ask for one time it happened. If the work stayed within one team, ask how far it reached.' },
+    early: { name: 'HR and behaviour', ask: 'What an HR round asks someone at the start of their career: a project that went wrong, a time they disagreed in a team, something they taught themselves, why this company, where they want to be in a few years, moving city. College projects and internships count as real events. If they answer with a policy ("I usually..."), ask for one time it happened.' } } },
   pay: { name: 'Pay talk', minutes: 15, questions: 5, about: 'A recruiter who wants your number first. Practise saying yours, then stopping.',
     listens: ['Whether you ask for their range first', 'One clear number, said once', 'What you do with silence and "that is over budget"'],
     ask: 'You are a friendly, experienced recruiter who wants their number early and as low as possible. Ask what they expect, ask what they earn now, say their number is above the budget, press for the lowest they would accept, make a slightly low offer. Stay polite and realistic. Never reveal that this is a tactic.',
@@ -142,6 +145,7 @@ const LEVELS = {
   early: 'a first or second job in software: a clean, right answer to an easy or middling question is what gets hired',
   mid: 'an engineer with a few years behind them: middling questions, with real pressure on edge cases and cost',
   senior: 'a senior engineer: expect them to lead, name the trade-offs before you do, and reach the harder follow-ups',
+  staff: 'a staff engineer, principal or architect, the level above senior: they set the direction for several teams. A design spans several systems that other teams own, and a talk about their work asks what they chose not to build and how they changed the mind of people who do not report to them',
   manager: 'a job that leads engineers: expect judgment about people, plans and systems, and less code written by hand',
 };
 
@@ -173,7 +177,8 @@ const leadsPeople = (title) => NAMES_A_LEAD.test(title) || (MAY_LEAD.test(title)
 export function levelOf(title, years) {
   if (/\b(intern|graduate|fresher|trainee|junior|entry.?level|new.?grad|sde.?1|sde.?i|engineer 1)\b/i.test(title)) return 'early';
   if (leadsPeople(title)) return 'manager';
-  if (/\b(senior|sr|(?<!technical )staff|principal|lead|architect|head)\b/i.test(title)) return 'senior';
+  if (/\b((?<!technical )staff|principal|architect)\b/i.test(title)) return 'staff';
+  if (/\b(senior|sr|lead|head)\b/i.test(title)) return 'senior';
   return years < 2 ? 'early' : years >= 7 ? 'senior' : 'mid';
 }
 
@@ -253,7 +258,7 @@ function expected({ track, level, india = false, away = false, told = '', post =
   const [inPost, inReports] = [roundsIn(hiringPart(post), track).map(as('post')), reports.flatMap(({ fact, source }) => roundsIn(fact, track).map(({ id }) => as('reports')({ id, said: fact, link: source })))];
   const studied = roundsIn(study.join('\n'), track).map(as('study'));
   const { rounds, india: local } = TRACKS[track];
-  const typical = [...(away ? ['recruiter'] : []), ...(level === 'early' ? FIRST_JOB[track] ?? FIRST_JOB.any : level === 'manager' ? LEADING : india && local ? local : rounds)].map((id) => as('typical')({ id, said: null }));
+  const typical = [...(away ? ['recruiter'] : []), ...(level === 'early' ? FIRST_JOB[track] ?? FIRST_JOB.any : level === 'manager' ? LEADING : india && local ? local : rounds), ...(level === 'staff' ? ['behaviour'] : [])].map((id) => as('typical')({ id, said: null }));
   // What the company or its candidates said beats my guess, and one lone round is not a process.
   const base = studied.length > 1 ? studied : inPost.length > 1 ? inPost : typical;
   const known = [...inPost, ...inReports];
