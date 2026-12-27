@@ -22,7 +22,7 @@ const WEB_TOOLS = 'WebSearch';
 const LIMIT_RE = /(?:hit|reached) your .{0,40}limit|(?:usage|hour|weekly|session) limit reached/i;
 const REFUSED_RE = /usage policy|safeguards flagged|can't help with this|content filtering|unable to respond to this request/i;
 const OLD_RE = /Claude Code [\d.]+ (?:does not support this model|or later is required)|older than the minimum version|claude_code_version_too_old/i; // code.claude.com/docs/en/errors
-const MODEL_RE = /\b(Opus|Sonnet)(?: weekly)? limit/; // "You've hit your Opus limit": the other models go on
+const MODEL_RE = /\b(Opus|Sonnet)(?: weekly)? limit/; // a limit for one model names it, and the other models go on
 const RESET_RE = /(?:resets?|until)\s+(?:at\s+)?([^·\n.(]+)/i; // without the "(Europe/Paris)" after it: it is this computer's own time
 
 /** The account's allowance is used up, or only what it has for one `model`. Retrying before `resets` cannot work. */
