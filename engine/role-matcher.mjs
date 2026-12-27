@@ -19,7 +19,7 @@ export const SENIORITY_TOKENS = new Set([
 // the req sits at a lower level than the unqualified title, with its own scope,
 // comp band, and req ID. "Associate X" and a bare "X" at one company are two
 // real openings, so a lone sub-baseline qualifier is a disagreement.
-export const SUB_BASELINE_SENIORITY = new Set([
+const SUB_BASELINE_SENIORITY = new Set([
   'associate', 'junior', 'entry', 'intern',
 ]);
 
@@ -54,7 +54,7 @@ const LEVEL_RE = /(?:^|[\s,(\/\-\u2013\u2014])(?:level|lvl|grade|tier)?\s*(i{1,3
 // Tokens that almost every role shares must not count as strong matching
 // signal. This set covers seniority, work mode, contract shape, locations, and
 // other words that frequently appear in titles without identifying the opening.
-export const ROLE_STOPWORDS = new Set([
+const ROLE_STOPWORDS = new Set([
   // seniority / level
   'junior', 'mid', 'middle', 'senior', 'staff', 'principal', 'lead', 'head',
   'chief', 'associate', 'intern', 'entry', 'level',
@@ -89,7 +89,7 @@ const MTS_PREFIX = /\bmember\s+of\s+technical\s+staff\b/g;
 // Short specialty acronyms that are discriminating despite their length.
 // Broad two-letter buckets such as AI/ML are intentionally excluded because
 // they appear across many unrelated roles.
-export const SHORT_SPECIALTY = new Set([
+const SHORT_SPECIALTY = new Set([
   'api', 'sre', 'sdk', 'cli', 'gpu', 'cpu',
   'ios', 'qa', 'ux', 'ui', 'ar', 'vr',
   'ocr', 'crm', 'erp',
@@ -97,7 +97,7 @@ export const SHORT_SPECIALTY = new Set([
 
 // Generic role-level descriptors. Two titles whose only overlap is in this set
 // are not the same opening; they are merely written at the same role altitude.
-export const BASELINE_TOKENS = new Set([
+const BASELINE_TOKENS = new Set([
   'software', 'engineer', 'developer', 'manager', 'architect',
   'analyst', 'designer', 'consultant', 'specialist',
   'platform', 'systems', 'services',
@@ -127,7 +127,7 @@ export const BASELINE_TOKENS = new Set([
  * @param {unknown} value - Raw title, possibly not a string.
  * @returns {string} Lowercased, accent-folded text.
  */
-export function normalizeTitle(value) {
+function normalizeTitle(value) {
   const text = typeof value === 'string' ? value : String(value ?? '');
   return text
     .toLowerCase()

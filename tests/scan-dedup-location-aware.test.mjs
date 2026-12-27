@@ -39,7 +39,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { execFileSync } from 'child_process';
-import { companyRoleDedupKey, collectSeenCompanyRoles, loadSeenCompanyRoles } from '../engine/scan.mjs';
+import { companyRoleDedupKey, collectSeenCompanyRoles, loadDedupSnapshot } from '../engine/scan.mjs';
 
 console.log('\nscan.mjs — opt-in location-aware company+role dedupe');
 
@@ -218,10 +218,11 @@ const BARE = companyRoleDedupKey(CO, ROLE);
   try {
     const appsPath = join(dir, 'applications.md');
     writeFileSync(appsPath, `${EMPTY_TRACKER}| 1 | 2026-01-01 | ${CO} | ${ROLE} | 4.5/5 | Applied | ✅ | — | seed row |\n`);
-    const seen = loadSeenCompanyRoles(appsPath, undefined, {
+    const { seenCompanyRoles: seen } = loadDedupSnapshot({}, undefined, {
       includeLocation: true,
       scanHistoryPath: join(dir, 'scan-history.tsv'),
       pipelinePath: join(dir, 'pipeline.md'),
+      applicationsPath: appsPath,
     });
     if (seen.has(BARE)) pass('a tracker row with no Location column seeds the bare wildcard key');
     else fail(`location-less tracker row did not seed the wildcard — got [${[...seen].join(', ')}]`);

@@ -63,7 +63,7 @@ export function atomicWrite(filePath, text, { followSymlinks = true } = {}) {
 }
 
 /** Today in YYYY-MM-DD, local time (a capture belongs to the day it was made). */
-export function today(now = new Date()) {
+function today(now = new Date()) {
   const pad = (n) => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
@@ -144,7 +144,7 @@ export function pastedIdentity(text) {
  * @param {string} company
  * @param {string} role
  */
-export function pastedRow(reference, company, role) {
+function pastedRow(reference, company, role) {
   const cells = [reference, company, role];
   while (cells.length > 1 && !cells.at(-1)) cells.pop();
   return `- [ ] ${cells.join(' | ')}`;

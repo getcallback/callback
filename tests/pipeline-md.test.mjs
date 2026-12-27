@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  entryLocalRef, entryPosting, entryUrl, parsePipelineEntry, pipelineEntries, pipelineUrls,
+  entryLocalRef, entryPosting, entryUrl, parsePipelineEntry, pipelineEntries,
 } from '../engine/lib/pipeline-md.mjs';
 import { resolvePipelinePath } from '../engine/path-resolver.mjs';
 import { extractPipelineCompanies } from '../engine/sponsor-check.mjs';
@@ -126,10 +126,6 @@ test('sections follow heading depth, in any language pipeline-sections knows', (
   assert.equal(byUrl.get(U(21)).finished, true, 'an open row under Processed is finished');
   assert.equal(byUrl.get(U(22)).finished, false, 'an open row outside any section is still queued');
   assert.equal(byUrl.get(U(1)).index, 4);
-});
-
-test('pipelineUrls lists every entry URL once, in file order', () => {
-  assert.deepEqual(pipelineUrls(FILE), [U(1), U(9), U(6), U(20), U(21), U(3), U(22)]);
 });
 
 test('the readers built on the module agree on the same file', () => {

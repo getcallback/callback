@@ -69,7 +69,7 @@ export const SUPPORTED_LANGUAGES = [
 // ("Berufserfahrung & Projekte").
 
 /** @type {Record<string, Record<string, string[]>>} */
-export const SECTION_HEADINGS = {
+const SECTION_HEADINGS = {
   experience: {
     en: ['experience', 'work history', 'employment', 'career'],
     ar: ['خبر', 'العمل', 'المهني'],
@@ -875,7 +875,7 @@ export function metricNounIndex() {
  * @param {string|null|undefined} tag
  * @returns {string|null} a supported code, or null when unrecognized
  */
-export function normalizeLanguageTag(tag) {
+function normalizeLanguageTag(tag) {
   if (typeof tag !== 'string') return null;
   const cleaned = tag.trim().replace(/_/g, '-');
   if (!cleaned) return null;

@@ -288,7 +288,7 @@ export function buildPcsxUrl(tenant, start = 0, search = {}) {
  * @returns {{positions: any[], count: (number|undefined)} | null} null when the
  *   body is not a recognizable PCSX page.
  */
-export function normalizePcsxPage(json) {
+function normalizePcsxPage(json) {
   const data = json && typeof json === 'object' ? /** @type {any} */ (json).data : null;
   if (!data || typeof data !== 'object' || !Array.isArray(data.positions)) return null;
   // PCSX also renames fields the v2 parser reads: postedTs (epoch seconds) for

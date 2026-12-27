@@ -100,7 +100,7 @@ const CSB_LOCALE_PRIORITY = ['de_DE', 'en_US', 'en_GB', 'en_EN'];
 // "public named host": no credentials, no loopback/private/link-local/metadata
 // address, no bare IP, no non-default port, and https only.
 /** @param {URL} u */
-export function isAllowedHost(u) {
+function isAllowedHost(u) {
   if (u.protocol !== 'https:') return false;
   if (u.username || u.password || u.port) return false;
   const h = u.hostname.toLowerCase().replace(/\.$/, '');
@@ -278,7 +278,7 @@ export function parseTiles(htmlText, jobBase) {
 // markup carries none. listLocales returns the whole list, so a caller can tell
 // which locales the limit left out.
 /** @param {string} html */
-export function listLocales(html) {
+function listLocales(html) {
   const found = new Set();
   const re = /locale=([a-z]{2}_[A-Z]{2})\b/g;
   let m;

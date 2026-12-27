@@ -35,7 +35,7 @@ import { getProfilePath } from './path-resolver.mjs';
 
 // Recognized style tokens → the CSS custom property each maps to. Anything not
 // listed here is ignored, so a typo or an unrelated `style:` key is inert.
-export const STYLE_VAR_MAP = {
+const STYLE_VAR_MAP = {
   accent_color:     '--accent-color',
   secondary_color:  '--secondary-color',
   tag_color:        '--tag-color',
@@ -201,11 +201,10 @@ export function readCvPageBudget(profilePath = getProfilePath()) {
  * a typo in a stated budget must not quietly become the 2-page default. An
  * empty key (`max_pages:`, which parses as null) reads as unset. A quoted
  * whole number ("1") is accepted, since YAML users quote values by habit.
- * Exported for tests.
  * @param {unknown} cv
  * @returns {{maxPages?: number, strictPages?: boolean, invalid?: {key: string, message: string}[]}}
  */
-export function cvPageBudgetFrom(cv) {
+function cvPageBudgetFrom(cv) {
   if (!cv || typeof cv !== 'object' || Array.isArray(cv)) return {};
   const budget = {};
   const invalid = [];

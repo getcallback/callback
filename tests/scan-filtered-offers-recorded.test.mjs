@@ -23,7 +23,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, mkdirSync
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { execFileSync } from 'child_process';
-import { collectSeenUrls, collectSeenCompanyRoles, unrecordedOffers, shouldDedupScanHistoryRow } from '../engine/scan.mjs';
+import { collectSeenUrls, collectSeenCompanyRoles, unrecordedOffersInHistory, shouldDedupScanHistoryRow } from '../engine/scan.mjs';
 
 console.log('\nscan.mjs — title-, location- and age-filtered offers are recorded in scan-history.tsv');
 
@@ -164,7 +164,16 @@ const BLOCKED = 'https://boards.example.com/fixture/2002';
   }
 }
 
-// 1c. unrecordedOffers: one row per URL and status, nothing more.
+/** The offers of one bucket that a history with this text does not have yet. */
+function unrecorded(offers, status, history) {
+  const dir = mkdtempSync(join(tmpdir(), 'scan-unrecorded-'));
+  try {
+    writeFileSync(join(dir, 'scan-history.tsv'), history);
+    return unrecordedOffersInHistory([[status, offers]], join(dir, 'scan-history.tsv'))[0];
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+// 1c. One row per URL and status, nothing more.
 {
   const header = 'url\tfirst_seen\tportal\ttitle\tcompany\tstatus\n';
   const history = header + [
@@ -177,12 +186,12 @@ const BLOCKED = 'https://boards.example.com/fixture/2002';
     { url: 'https://a.example.com/3' }, // new
     { url: 'https://a.example.com/3/' }, // the same posting listed twice in one scan
   ];
-  const kept = unrecordedOffers(offers, 'skipped_location', history).map((o) => o.url);
+  const kept = unrecorded(offers, 'skipped_location', history).map((o) => o.url);
   const want = ['https://a.example.com/2', 'https://a.example.com/3'];
   if (JSON.stringify(kept) === JSON.stringify(want)) {
-    pass('unrecordedOffers keeps a new URL or a changed verdict, once per scan');
+    pass('a history row is new for a new URL or a changed verdict, once per scan');
   } else {
-    fail(`unrecordedOffers kept ${JSON.stringify(kept)}, want ${JSON.stringify(want)}`);
+    fail(`the skip bucket kept ${JSON.stringify(kept)}, want ${JSON.stringify(want)}`);
   }
 }
 
@@ -192,7 +201,7 @@ const BLOCKED = 'https://boards.example.com/fixture/2002';
   const header = 'url\tfirst_seen\tportal\ttitle\tcompany\tstatus\n';
   const history = header + 'https://a.example.com/4\t2026-09-01\tp\tRole\tCo\tskipped_no_apply_control\n';
   const droppedAgain = [{ url: 'https://a.example.com/4' }, { url: 'https://a.example.com/5' }];
-  const kept = unrecordedOffers(droppedAgain, 'skipped_no_apply_control', history).map((o) => o.url);
+  const kept = unrecorded(droppedAgain, 'skipped_no_apply_control', history).map((o) => o.url);
   if (JSON.stringify(kept) === JSON.stringify(['https://a.example.com/5'])) {
     pass('a posting dropped again for no Apply control is not recorded twice');
   } else {

@@ -18,7 +18,7 @@ import { pass, fail, ROOT } from './helpers.mjs';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import * as yaml from 'js-yaml';
-import { compileKeyword, buildTitleFilter } from '../engine/scan.mjs';
+import { compileKeyword, buildTitleFilter } from '../engine/title-keywords.mjs';
 
 console.log('\ntitle filter — `stem:` prefix');
 

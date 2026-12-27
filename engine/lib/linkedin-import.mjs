@@ -13,7 +13,7 @@ const JOB_LINK = /https?:\/\/[^\s"'<>]+|(?<![\w.\-/%@:=&?#~+])(?:[a-z0-9-]+\.)?l
  * @param {string} id
  * @returns {string}
  */
-export function canonicalLinkedInJobUrl(id) {
+function canonicalLinkedInJobUrl(id) {
   return `https://www.linkedin.com/jobs/view/${id}`;
 }
 
@@ -74,7 +74,7 @@ export function linkedInJobsFromText(text) {
  * @param {{added: number, already: number, found: number, dryRun?: boolean}} counts
  * @returns {string}
  */
-export function linkedInImportMessage({ added, already, found, dryRun = false }) {
+function linkedInImportMessage({ added, already, found, dryRun = false }) {
   if (found === 0) return EMPTY_MESSAGE;
   if (dryRun && added > 0) {
     return added === 1

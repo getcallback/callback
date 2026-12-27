@@ -60,7 +60,7 @@ import { currentAbortSignal, currentPaceMeter, meterWait } from './_connection-s
  * that asked for 12 a second was answered in full; a test that asked for hundreds at
  * once on 2026-12-25 got the whole address blocked (403, no Retry-After).
  */
-export const HOST_FAMILIES = Object.freeze([
+const HOST_FAMILIES = Object.freeze([
   Object.freeze({
     id: 'workday',
     test: (host) => /(^|\.)myworkdayjobs\.com$/i.test(host) || /(^|\.)myworkdaysite\.com$/i.test(host),

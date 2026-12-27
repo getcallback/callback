@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { jdHtmlToText, normalizeAshbyJob, normalizeHireHiveJob, normalizeLeverJob, normalizeWorkableJob } from '../engine/browser-extract.mjs';
-import { jdFromPageHtml } from '../engine/lib/jd-page-fetch.mjs';
+import { inspectPage } from '../engine/lib/jd-page-fetch.mjs';
 
 const HIDDEN = [
   '<p style="display:none">UNSEEN</p>', '<p hidden>UNSEEN</p>', '<span style="font-size:0">UNSEEN</span>', '<div style="opacity:0"><b>UN</b>UNSEEN</div>', '<p style="position:absolute;left:-9999px">UNSEEN</p>',
@@ -27,7 +27,7 @@ const WAYS = {
   Ashby: (html) => normalizeAshbyJob({ jobs: [{ id: '1', title: 'Engineer', descriptionHtml: html, descriptionPlain: plain(html) }] }, '1', url).text,
   Lever: (html) => normalizeLeverJob({ text: 'Engineer', description: html, descriptionPlain: plain(html), additional: html, additionalPlain: plain(html) }, url).text,
   Workable: (html) => normalizeWorkableJob({ shortcode: 'A', title: 'Engineer', description: html }, 'A', url).text,
-  'the page itself': (html) => jdFromPageHtml(`<script type="application/ld+json">${JSON.stringify({ '@type': 'JobPosting', title: 'Engineer', description: html }).replaceAll('<', '\\u003c')}</script>`).text,
+  'the page itself': (html) => inspectPage(`<script type="application/ld+json">${JSON.stringify({ '@type': 'JobPosting', title: 'Engineer', description: html }).replaceAll('<', '\\u003c')}</script>`).found.text,
 };
 
 for (const [way, read] of Object.entries(WAYS)) {

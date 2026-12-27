@@ -196,7 +196,7 @@ const onlyThey = (wrong, payload) => ONLY_THEY.map(([said, say]) => { const foun
 const theirs = (message) => Object.assign(new Error(message), { theirs: true });
 
 /** The words a check refused, as they stand on the page: a claim it found, or what its message quotes. */
-export const refusedWords = (wrong, facts) => [...new Set(facts ? [...facts.invented, ...facts.unsupportedFacts.map(({ value }) => value), ...facts.forbidden] : [...wrong.matchAll(/"([^"\n]{2,})"/g)].map(([, words]) => words))];
+const refusedWords = (wrong, facts) => [...new Set(facts ? [...facts.invented, ...facts.unsupportedFacts.map(({ value }) => value), ...facts.forbidden] : [...wrong.matchAll(/"([^"\n]{2,})"/g)].map(([, words]) => words))];
 
 /**
  * The same page without the lines that hold these words, and with each of those lines in `left_out`. The headline becomes the title they

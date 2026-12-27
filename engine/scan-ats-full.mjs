@@ -159,7 +159,7 @@ function validParkedSources(parked) {
  * @param {{ current?: { name?: string } | null, parked?: Record<string, object> } | null | undefined} checkpoint
  * @param {string} name
  */
-export function checkpointResumeRecord(checkpoint, name) {
+function checkpointResumeRecord(checkpoint, name) {
   if (checkpoint?.current?.name === name) return checkpoint.current;
   const parked = checkpoint?.parked;
   return parked && Object.hasOwn(parked, name) ? parked[name] : null;
@@ -368,7 +368,7 @@ export function entryOnHost(name, careersUrl, isCanonicalHost) {
 
 // Each source: the provider module that does the fetching, plus how to turn a
 // dataset entry into a synthetic PortalEntry the provider can detect/fetch.
-export const SOURCES = {
+const SOURCES = {
   greenhouse: {
     provider: greenhouse,
     // Whole directory behind one host that throttles a long sweep — see
@@ -698,7 +698,7 @@ export function sourcesWithoutEmploymentType(gate, sources) {
  * dedup check, so it never claims the identity and an allowed URL of the same
  * posting is saved.
  */
-export function identityClaimable(offer, blacklist) {
+function identityClaimable(offer, blacklist) {
   return !findBlacklistEntry(blacklist, offer.company || '', offer.url);
 }
 
@@ -820,7 +820,7 @@ function isoDay(v) {
 }
 
 /** Whether a checkpoint cannot be continued under this run's settings. Says so, since the sweep then starts fresh. */
-export function resumeRejected(cp, opts, filters) {
+function resumeRejected(cp, opts, filters) {
   const changed = changedFilterKeys(cp, filters);
   const why = [checkpointMismatch(cp, opts), changed.length > 0 && `portals.yml ${changed.join(', ')}`].filter(Boolean).join('; ');
   if (!why) return false;

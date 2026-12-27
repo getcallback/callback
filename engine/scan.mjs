@@ -74,7 +74,7 @@ import { localToday } from './lib/local-today.mjs';
 import { printScanSummaryHeader } from './lib/scan-summary-marker.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { ignoredSettings, warnIgnoredSettings } from './lib/scan-settings.mjs';
-import { OBSERVATIONAL_SCAN_HISTORY_STATUSES, SCAN_HISTORY_COLUMNS, forEachScanHistoryLine, forEachScanHistoryTextLine, parseScanHistoryLine, parsedScanHistory, scanHistoryCell, scanHistoryRawCell } from './lib/scan-history-columns.mjs';
+import { OBSERVATIONAL_SCAN_HISTORY_STATUSES, SCAN_HISTORY_COLUMNS, forEachScanHistoryLine, parseScanHistoryLine, parsedScanHistory, scanHistoryCell, scanHistoryRawCell } from './lib/scan-history-columns.mjs';
 import { closesAtIso } from './lib/posting-close.mjs';
 import { normalizeLocation, USPS_STATES } from './lib/location-normalize.mjs';
 import { escapeFormulaCell } from './lib/tsv-formula-escape.mjs';
@@ -106,9 +106,8 @@ import { resolveTrackerPath } from './path-resolver.mjs';
 import { applyEntryResponseCap } from './lib/entry-response-cap.mjs';
 import { locationNameVariants, localizedTitleSignalsRemote } from './providers/_location-names.mjs';
 import { applyEntryTimeout } from './lib/entry-timeout.mjs';
-export { applyEntryResponseCap };
 import { boardTruncation, describeTruncation, partialBoardsNote, partialRepeatHints } from './lib/board-truncation.mjs';
-import { LOCAL_JD_REF, entryLocalRef, entryPosting, entryUrl, pipelineEntries, unescapeMarkdownField } from './lib/pipeline-md.mjs';
+import { LOCAL_JD_REF, entryLocalRef, entryPosting, entryUrl, pipelineEntries } from './lib/pipeline-md.mjs';
 
 export const PORTALS_PATH = process.env.CALLBACK_PORTALS || path.join(DATA_ROOT, 'portals.yml');
 // An explicit override wins; otherwise the root fixed above, since the .env just
@@ -252,12 +251,7 @@ export function emitJsonReceipt(receipt, exitCode) {
 
 // How a keyword matches text lives in title-keywords.mjs, because
 // other code needs it too and cannot import this file (scan.mjs
-// creates data/ at import time). There is one implementation and this file
-// re-exports it, so existing importers — scan-ats-full.mjs and the
-// title filter tests among them — keep resolving it from here.
-// compileContentKeyword shares the `word:`/`stem:` prefix machinery but skips
-// the title filter's short-acronym auto-anchor.
-export { compileKeyword, compilePositiveKeyword, compileContentKeyword, buildTitleFilter, foldContentText, compileContentTraits };
+// creates data/ at import time).
 
 // ── Declared-field whitelists ──────────────────────────────
 // A title whitelist cannot express "this posting is in an occupation I want"
@@ -718,7 +712,7 @@ export function locationHintFromUrl(url) {
 // "remote" must be followed by end-of-string, a non-letter (")", ",", "-"),
 // or " in …" as in "Remote in MO" — never by another word, which is what makes
 // "remote sensing" / "remote monitoring" compounds.
-export const REMOTE_TITLE_RE = /(?<![a-z])remote(?=$|\s*[^a-z\s]|\s+in\b)/;
+const REMOTE_TITLE_RE = /(?<![a-z])remote(?=$|\s*[^a-z\s]|\s+in\b)/;
 
 // …and a negation before the word has to lose, which the marker regex alone
 // cannot see: in "Non-Remote" / "Not Remote" the delimiter clears the lookbehind
@@ -738,7 +732,7 @@ export const REMOTE_TITLE_RE = /(?<![a-z])remote(?=$|\s*[^a-z\s]|\s+in\b)/;
 // A negation anywhere in the title disqualifies it. Over-rejecting here is the
 // safe direction: this tier only ever *rescues* a posting, so a false negative
 // restores the previous behavior while a false positive admits an on-site role.
-export const REMOTE_NEGATED_RE = /\b(?:non|not|no|nicht|kein|keine|ohne|sin|sans|senza|niet|geen|zonder|inte|utan|nie|bez)[^a-z]*remote/;
+const REMOTE_NEGATED_RE = /\b(?:non|not|no|nicht|kein|keine|ohne|sin|sans|senza|niet|geen|zonder|inte|utan|nie|bez)[^a-z]*remote/;
 
 /** @param {unknown} title @returns {boolean} whether the title marks the role remote. */
 export function titleSignalsRemote(title) {
@@ -1311,7 +1305,7 @@ export function buildContentFilterOrExit(contentFilter) {
 // The title_filter config an entry's own block resolves to. The block
 // replaces the global filter for that entry; an entry without usable positive
 // keywords keeps the global positives, with or without its own negatives.
-export function entryTitleFilterConfig(entryFilter, globalTitleFilter) {
+function entryTitleFilterConfig(entryFilter, globalTitleFilter) {
   const hasEntryPositives = Array.isArray(entryFilter.positive)
     && entryFilter.positive.some(k => typeof k === 'string' && k.trim().length > 0);
   if (!hasEntryPositives && globalTitleFilter?.positive) {
@@ -2097,7 +2091,9 @@ const PERMANENT_SCAN_HISTORY_STATUSES = new Set([
 const RECHECKABLE_SCAN_HISTORY_STATUSES = new Set(['added', 'skipped_expired', 'skipped_dup']);
 
 /**
- * The offers not yet recorded under `status`, one per URL.
+ * The offers of each bucket not yet recorded under its status, one per URL, in
+ * one streamed pass over the history. Only the keys of the offers being checked
+ * are remembered, so memory follows the buckets, not the file.
  *
  * The title, location and posting-age cuts run before dedup, and their rows never
  * pin a URL (OBSERVATIONAL_SCAN_HISTORY_STATUSES), so without this every scan
@@ -2106,31 +2102,18 @@ const RECHECKABLE_SCAN_HISTORY_STATUSES = new Set(['added', 'skipped_expired', '
  * A different status still writes, so a posting whose verdict changes is
  * recorded again.
  *
- * @param {Array<{url: string}>} offers
- * @param {string} status
- * @param {string} [scanHistoryText] - Full scan-history.tsv contents.
- */
-export function unrecordedOffers(offers, status, scanHistoryText = '') {
-  return unrecordedOffersByStatus([[status, offers]], (fn) => forEachScanHistoryTextLine(scanHistoryText, fn))[0];
-}
-
-/**
- * {@link unrecordedOffers} for several buckets at once, in one pass over the
- * history. Only the keys of the offers being checked are remembered, so memory
- * follows the buckets, not the file.
- *
  * @param {Array<[string, Array<{url: string}>]>} buckets - `[status, offers]` pairs.
- * @param {(fn: (line: string) => void) => void} eachLine - Line source.
+ * @param {string} [historyPath=SCAN_HISTORY_PATH]
  * @returns {Array<Array<{url: string}>>} The fresh offers of each bucket, in order.
  */
-function unrecordedOffersByStatus(buckets, eachLine) {
+export function unrecordedOffersInHistory(buckets, historyPath = SCAN_HISTORY_PATH) {
   const wanted = new Map();
   for (const [status, offers] of buckets) {
     if (!wanted.has(status)) wanted.set(status, new Set());
     for (const offer of offers) wanted.get(status).add(seenJobKey(offer.url));
   }
   const recorded = new Map([...wanted.keys()].map((status) => [status, new Set()]));
-  eachLine((line) => {
+  forEachScanHistoryLine(historyPath, (line) => {
     // The raw cells, as stored: a status is never formula-escaped.
     const rowStatus = scanHistoryRawCell(line, 5);
     const keys = wanted.get(rowStatus);
@@ -2149,18 +2132,6 @@ function unrecordedOffersByStatus(buckets, eachLine) {
       return true;
     });
   });
-}
-
-/**
- * {@link unrecordedOffers} against a history file, streamed: one pass for all
- * `[status, offers]` buckets.
- *
- * @param {Array<[string, Array<{url: string}>]>} buckets
- * @param {string} [historyPath=SCAN_HISTORY_PATH]
- * @returns {Array<Array<{url: string}>>}
- */
-export function unrecordedOffersInHistory(buckets, historyPath = SCAN_HISTORY_PATH) {
-  return unrecordedOffersByStatus(buckets, (fn) => forEachScanHistoryLine(historyPath, fn));
 }
 
 function daysBetweenIsoDates(start, end) {
@@ -2239,7 +2210,7 @@ function historyPolicyFromPortals() {
  * @param {object} [config] - Parsed portals.yml.
  * @returns {boolean} Whether the location joins the company+role dedupe key.
  */
-export function resolveDedupIncludeLocation(config = {}) {
+function resolveDedupIncludeLocation(config = {}) {
   if (config.scan_history?.dedup_include_location === true) return true;
   if (config.scan_history?.dedup_include_location === false) return false;
   const policy = config.location_filter?.workplace_policy;
@@ -3174,7 +3145,7 @@ export const ANY_REQUISITION = '*';
  * A row whose scan-history entry exists but names no id is still
  * {@link ANY_REQUISITION}.
  */
-export const UNRECORDED_REQUISITION = '?';
+const UNRECORDED_REQUISITION = '?';
 
 /**
  * Canonical requisition IDs for company+role dedupe — every form the source
@@ -3278,18 +3249,6 @@ export function requisitionIdsForDedup({ url, text, requisitionId } = {}) {
     if (/\d/.test(id) && !forms.includes(id)) forms.push(id);
   }
   return forms;
-}
-
-/**
- * The source's requisition ID as labelled — the first form of
- * {@link requisitionIdsForDedup} — or null. A convenience for callers that
- * want one ID to print; the dedupe decision itself compares every form.
- *
- * @param {{url?: unknown, text?: unknown}} [source]
- * @returns {string|null}
- */
-export function requisitionIdForDedup(source) {
-  return requisitionIdsForDedup(source)[0] ?? null;
 }
 
 /**
@@ -3654,7 +3613,7 @@ function postingAttributeKey(url) {
  * @param {((ref: string) => string|null)|null} [resolveLocalRef]
  * @returns {Set<string>}
  */
-export function postingAttributeLookupKeys(applicationsText = '', pipelineText = '', resolveLocalRef = null) {
+function postingAttributeLookupKeys(applicationsText = '', pipelineText = '', resolveLocalRef = null) {
   const keys = new Set();
   for (const row of trackerRoleRows(applicationsText)) {
     const key = postingAttributeKey(row.url);
@@ -3706,48 +3665,6 @@ function readIfExists(filePath) {
   return existsSync(filePath) ? readFileSync(filePath, 'utf-8') : '';
 }
 
-/**
- * Load company+role keys already surfaced by a prior scan or tracked by the user.
- *
- * Thin filesystem wrapper over {@link collectSeenCompanyRoles}, mirroring the
- * source list `loadSeenUrls` already reads.
- *
- * The two leading positional parameters are unchanged, so existing callers keep
- * working. The extra sources are injectable via the trailing options object: the
- * module-level paths are relative to `process.cwd()`, so a test that passes only a
- * sandbox tracker would otherwise pick up the developer's real scan-history and
- * pipeline (CI only avoids this because those files are gitignored).
- *
- * @param {string} [appsPath=APPLICATIONS_PATH] - Applications tracker path.
- * @param {(name: unknown) => string} [canonicalize=defaultCompanyNormalizer] -
- *   Company canonicalizer shared with scan-side dedupe.
- * @param {object} [options] - Additional sources and policy.
- * @param {{recheckAfterDays?: number|null, today?: string}} [options.policy] -
- *   Scan-history recheck policy, shared with `loadSeenUrls`.
- * @param {string} [options.scanHistoryPath=SCAN_HISTORY_PATH] - Scan-history path.
- * @param {string} [options.pipelinePath=PIPELINE_PATH] - Pipeline inbox path.
- * @param {boolean} [options.includeLocation=false] - Opt-in location-aware keys,
- *   forwarded to {@link collectSeenCompanyRoles}.
- * @param {Set<string>|null} [options.locatedBases=null] - Optional reverse-index
- *   sink, forwarded to {@link collectSeenCompanyRoles} so the two seed paths
- *   cannot drift.
- * @returns {Set<string>} Existing company+role dedupe keys.
- */
-export function loadSeenCompanyRoles(
-  appsPath = APPLICATIONS_PATH,
-  canonicalize = defaultCompanyNormalizer,
-  { policy = {}, scanHistoryPath = SCAN_HISTORY_PATH, pipelinePath = PIPELINE_PATH, includeLocation = false, locatedBases = null } = {},
-) {
-  const applicationsText = readIfExists(appsPath);
-  const pipelineText = readIfExists(pipelinePath);
-  const { historyRows, postingAttributes } = readDedupHistory(
-    (fn) => forEachScanHistoryLine(scanHistoryPath, fn),
-    { rows: true, attributeKeys: postingAttributeLookupKeys(applicationsText, pipelineText) },
-  );
-  return collectSeenCompanyRoles({ applicationsText, pipelineText, historyRows },
-    policy, canonicalize, { includeLocation, locatedBases, postingAttributes });
-}
-
 // ── Pipeline writer ─────────────────────────────────────────────────
 
 function normalizeScanScalar(value) {
@@ -3791,7 +3708,6 @@ export function sanitizeMarkdownField(value) {
 }
 
 // The inverse of the escapes above lives with the pipeline reader.
-export { unescapeMarkdownField };
 
 function sanitizePipelineUrl(value) {
   // Percent-encode the characters that can break the row's markdown cell: a
@@ -3814,7 +3730,7 @@ function sanitizePipelineUrl(value) {
 // spaces (the format has no escape for them), then reversible formula
 // escaping. parseScanHistoryLine undoes the escaping, so a reader gets back
 // normalizeScanScalar(value).
-export function sanitizeTsvField(value) {
+function sanitizeTsvField(value) {
   return escapeFormulaCell(normalizeScanScalar(value));
 }
 
@@ -3839,7 +3755,7 @@ export function formatCompensation(salary) {
 // (e.g. missing_apply_url, invalid_url, suspicious_domain). A clean posting
 // (score 100) or a scan without trust_filter configured stays byte-identical
 // (empty), exactly like the posted:/note: segments.
-export function trustIsFlagged(offer) {
+function trustIsFlagged(offer) {
   return typeof offer.trustScore === 'number' && Number.isFinite(offer.trustScore) && offer.trustScore < 100;
 }
 
@@ -3851,7 +3767,7 @@ function trustFlagList(offer) {
 
 // Labeled pipeline segment, e.g. `trust: 60 missing_apply_url,suspicious_domain`.
 // '' when the posting is not flagged, so an unflagged offer produces no segment.
-export function formatTrustSegment(offer) {
+function formatTrustSegment(offer) {
   if (!trustIsFlagged(offer)) return '';
   const flags = trustFlagList(offer);
   const body = flags.length ? `${offer.trustScore} ${flags.join(',')}` : String(offer.trustScore);
@@ -4015,25 +3931,6 @@ export function markOfferSeen(offer, seenUrls, { includeIdentity = true } = {}) 
   }
 }
 
-/**
- * Parse scan-history.tsv rows that carry a fingerprint, for the cross-listing
- * check. Older rows without the 8th column simply never match. Takes the file
- * text ('' for an absent file), like its `collect*` siblings.
- *
- * @param {string} [scanHistoryText] - Full scan-history.tsv contents.
- * @param {Array<Record<string, string>>|null} [historyRows] - Rows from
- *   {@link parsedScanHistory} when the caller already parsed the file.
- * @returns {Array<{url: string, dateStr: string, company: string, title: string, fingerprint: string}>}
- */
-export function collectFingerprintHistory(scanHistoryText = '', historyRows = null) {
-  const rows = [];
-  for (const row of scanHistoryRows(scanHistoryText, historyRows)) {
-    const record = fingerprintRecordOf(row);
-    if (record) rows.push(record);
-  }
-  return rows;
-}
-
 function fingerprintRecordOf(row) {
   // The header's url cell is the word "url". A real row never is.
   if (row.url === 'url') return null;
@@ -4048,16 +3945,6 @@ function fingerprintRecordOf(row) {
 }
 
 /**
- * Filesystem wrapper over {@link collectFingerprintHistory}. Streams the file
- * and keeps only the rows that carry a fingerprint.
- *
- * @param {string} [historyPath] - Override for tests.
- */
-export function loadFingerprintHistory(historyPath = SCAN_HISTORY_PATH) {
-  return readDedupHistory((fn) => forEachScanHistoryLine(historyPath, fn), { fingerprints: true }).fingerprintHistory;
-}
-
-/**
  * Stream scan-history once and keep what the dedup readers use, instead of
  * parsing every row of a file that is mostly observational rows (an earlier change's
  * `skipped_title` and friends, over 95% of a long-running install's history).
@@ -4068,8 +3955,8 @@ export function loadFingerprintHistory(historyPath = SCAN_HISTORY_PATH) {
  *   same result from these as from every row.
  * - `postingAttributes` (with `attributeKeys`): requisition id and language for
  *   those URLs only, merged in file order as collectPostingAttributes does.
- * - `fingerprintHistory` (with `fingerprints`): collectFingerprintHistory's
- *   records, from any status.
+ * - `fingerprintHistory` (with `fingerprints`): the fingerprint records of the
+ *   postings that have one, from any status.
  * - `historyDates` (with `ageCutoff`): earliestHistoryDates' map, from any
  *   status, for the posting-age filter.
  *
@@ -4198,7 +4085,7 @@ function sameJobWriteKey(url) {
 
 // The posting url a cached JD file recorded in its frontmatter when it was
 // saved. Null when the file is missing, unreadable or carries no safe url.
-export function localJdPostingUrl(ref, root = DATA_ROOT) {
+function localJdPostingUrl(ref, root = DATA_ROOT) {
   if (typeof ref !== 'string' || !LOCAL_JD_REF.test(ref)) return null;
   try {
     const text = readFileSync(path.join(root, ref.slice('local:'.length)), 'utf-8');
@@ -4415,18 +4302,10 @@ export async function appendToPipeline(offers, {
 // Both surface as rows that silently stop counting, because every reader skips
 // a malformed line quietly.
 //
-// `alreadyLocked` is for a caller whose APPEND is decided by a READ of this
-// same file, such as appendUnrecordedToScanHistory below: it must hold the lock
-// across both, or its plan is a check-then-act (a concurrent scanner appending
-// in between makes it write a row that is no longer needed). The lock is not
-// reentrant, so such a caller cannot simply wrap this call; it takes the lock itself and
-// passes true. Everything else must leave it alone: true with no lock actually
-// held reintroduces both races described above.
 // `historyPath` is for a caller that resolves its own data root at call time,
 // as the LinkedIn mail drop does. SCAN_HISTORY_PATH is fixed when this module
 // first loads. The dedup read, the append, and the lock share that path.
 export async function appendToScanHistory(offers, date, status = 'added', {
-  alreadyLocked = false,
   historyPolicy = null,
   historyPath = SCAN_HISTORY_PATH,
 } = {}) {
@@ -4439,7 +4318,7 @@ export async function appendToScanHistory(offers, date, status = 'added', {
       atomicWriteFile(historyPath, `${SCAN_HISTORY_COLUMNS.join('\t')}\n`);
     }
 
-    // Re-read under the lock (the caller holds it, or withPipelineLock does).
+    // Re-read under the lock.
     // A same-status row still blocks a duplicate while it pins. `added` and
     // `skipped_expired` stop blocking once the recheck window releases them,
     // so a later scan can record the posting coming back or closing again.
@@ -4459,31 +4338,7 @@ export async function appendToScanHistory(offers, date, status = 'added', {
     return recorded.length;
   };
 
-  if (alreadyLocked) return write();
-  else return await withPipelineLock(historyPath, write);
-}
-
-/**
- * appendToScanHistory for a skip bucket a scanner refills on every run: only
- * the offers not yet recorded under `status` are written (unrecordedOffers),
- * so the file grows with new postings rather than with scans. This is
- * how scan.mjs records its own skips; the scanners beside it appended theirs
- * straight, re-recording every skipped posting on every run.
- *
- * @param {Array<object>} offers
- * @param {string} date
- * @param {string} status
- * @returns {Promise<number>} rows written
- */
-export async function appendUnrecordedToScanHistory(offers, date, status) {
-  if (offers.length === 0) return 0;
-  return withPipelineLock(SCAN_HISTORY_PATH, async () => {
-    const [fresh] = unrecordedOffersInHistory([[status, offers]], SCAN_HISTORY_PATH);
-    if (fresh.length === 0) return 0;
-    // The inner write re-reads under this same lock and may drop an alias the
-    // pre-check still treated as new. The count is rows that landed.
-    return appendToScanHistory(fresh, date, status, { alreadyLocked: true });
-  });
+  return await withPipelineLock(historyPath, write);
 }
 
 // ── Company blacklist ───────────────────────────────────────
@@ -4750,7 +4605,7 @@ export function appendScanRunSummary(c, filePath = SCAN_RUNS_PATH) {
 // tests/portal-health-path.test.mjs, which still asserts the checkout's own data
 // directory is never touched.
 const PORTAL_HEALTH_PATH = path.join(DATA_ROOT, 'data/portal-health.tsv');
-export const PORTAL_HEALTH_HEADER = 'timestamp\tcompany\tstatus\n';
+const PORTAL_HEALTH_HEADER = 'timestamp\tcompany\tstatus\n';
 
 // Locked (portal-health-lock.mjs) so a concurrent read-modify-write of this
 // same file — e.g. tests/portal-health-guard.mjs's regression-cleanup path —
@@ -4767,7 +4622,7 @@ export async function appendPortalHealth(healthRecords, filePath = PORTAL_HEALTH
   });
 }
 
-export function loadPortalHealth(filePath = PORTAL_HEALTH_PATH) {
+function loadPortalHealth(filePath = PORTAL_HEALTH_PATH) {
   if (!existsSync(filePath)) return [];
   const lines = readFileSync(filePath, 'utf-8').split('\n');
   const records = [];
@@ -4899,7 +4754,7 @@ export async function parallelFetch(tasks, limit, onDone = () => {}, { hostOf, h
 }
 
 // stderr, so it shows under --quiet and never mixes into the --json receipt.
-export function progressTicker(total, { every = PROGRESS_EVERY, write = (line) => process.stderr.write(line), now = () => new Date() } = {}) {
+function progressTicker(total, { every = PROGRESS_EVERY, write = (line) => process.stderr.write(line), now = () => new Date() } = {}) {
   let done = 0;
   return () => {
     done++;

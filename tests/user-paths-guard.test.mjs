@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { trackedFiles } from '../engine/lib/mjs-files.mjs';
+import { trackedFiles } from './helpers/mjs-files.mjs';
 
 const ROOT = join(import.meta.dirname, '..');
 const THEIRS = String.raw`(?:data|reports|output|jds|interview-prep|cv\.md|article-digest\.md|portals\.yml|config/profile\.yml)\b`;

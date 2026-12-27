@@ -1597,10 +1597,7 @@ export {
   extractVisibleText,
   extractHeadings,
   auditAts,
-  CHECK_SCOPE,
-  gradeFor,
   isPass,
-  normalizeKeywords,
   DEFAULT_MIN_SCORE,
 };
 

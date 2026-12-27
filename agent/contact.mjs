@@ -43,7 +43,7 @@ export function onCv(cv, field, value) {
 const sameJob = (a, b) => a.company === b.company && a.role === b.role && JSON.stringify(parseExperienceStart(a.dates)) === JSON.stringify(parseExperienceStart(b.dates));
 
 /** A CV with their details and the dates of their jobs as they are on the approved one, and what they told me about working where the job of this `study` is. */
-export function withDetails(cv, approved, study, root) {
+function withDetails(cv, approved, study, root) {
   const kept = Object.fromEntries(Object.entries(cv.candidate).filter(([field]) => !SHOWN.includes(field)));
   const details = Object.fromEntries(FIELDS.filter((field) => approved.candidate[field] !== undefined).map((field) => [field, approved.candidate[field]]));
   const { line: permit } = permitWords(study?.where, readProfile(root).location);

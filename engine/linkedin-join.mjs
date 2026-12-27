@@ -85,7 +85,7 @@ const GENERIC = new Set([
  * back to normalizeTextKey, which preserves script (and with it the Devanagari
  * क/का distinction that tracker-parse.mjs exists to protect).
  */
-export function foldToken(token) {
+function foldToken(token) {
   const raw = String(token);
   const folded = asciiFold(raw, { punctuation: 'delete' });
   if (folded) return folded;

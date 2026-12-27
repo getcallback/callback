@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as awaitedModule from '../engine/lib/jd-page-fetch.mjs';
-import { visibleClosureEvidence, jdFromPageHtml, fetchJdFromPage, capJdText, markCappedAtsText, isLinkedInHost, sameDocument, MIN_PAGE_JD_WORDS, TRUNCATION_NOTICE } from '../engine/lib/jd-page-fetch.mjs';
+import { visibleClosureEvidence, inspectPage, fetchJdFromPage, capJdText, markCappedAtsText, isLinkedInHost, sameDocument, MIN_PAGE_JD_WORDS, TRUNCATION_NOTICE } from '../engine/lib/jd-page-fetch.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { inProviderFetch } from '../engine/providers/_ip-guard.mjs';
@@ -25,41 +25,43 @@ function page(ldDescription, { extraLd = [], posting: extra = {}, body = '' } = 
   return `<html><head>${blocks}</head><body><main>Staff Engineer Remote Apply now</main>${body}</body></html>`;
 }
 
-test('jdFromPageHtml reads the description out of a JSON-LD JobPosting', () => {
-  const found = jdFromPageHtml(page(`<p>${BODY}</p>`));
+const jdOf = (html, now) => inspectPage(html, now).found;
+
+test('inspectPage reads the description out of a JSON-LD JobPosting', () => {
+  const found = jdOf(page(`<p>${BODY}</p>`));
   assert.ok(found, 'a JobPosting over the floor is a JD');
   assert.equal(found.method, 'ld+json');
   assert.match(found.text, /Staff Engineer/);
   assert.match(found.text, /production services/);
 });
 
-test('jdFromPageHtml unescapes entity-escaped markup instead of leaking raw tags (Phenom)', () => {
+test('inspectPage unescapes entity-escaped markup instead of leaking raw tags (Phenom)', () => {
   const escaped = `&lt;div&gt;&lt;p&gt;&lt;b&gt;Who We Are&lt;/b&gt;&lt;/p&gt;&lt;p&gt;${BODY}&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Python&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;`;
-  const found = jdFromPageHtml(page(escaped));
+  const found = jdOf(page(escaped));
   assert.ok(found);
   assert.doesNotMatch(found.text, /[<>]/, 'no markup may survive into the JD text');
   assert.match(found.text, /Who We Are/);
   assert.match(found.text, /Python/);
 });
 
-test('jdFromPageHtml leaves prose that merely mentions &lt; alone', () => {
-  const found = jdFromPageHtml(page(`<p>${BODY} Latency must stay &lt; 50 ms.</p>`));
+test('inspectPage leaves prose that merely mentions &lt; alone', () => {
+  const found = jdOf(page(`<p>${BODY} Latency must stay &lt; 50 ms.</p>`));
   assert.ok(found);
   assert.match(found.text, /Latency must stay < 50 ms\./);
 });
 
-test('jdFromPageHtml refuses a stub JobPosting', () => {
+test('inspectPage refuses a stub JobPosting', () => {
   assert.ok(MIN_PAGE_JD_WORDS >= 50);
-  assert.equal(jdFromPageHtml(page('<p>Great role. Apply today.</p>')), null);
+  assert.equal(jdOf(page('<p>Great role. Apply today.</p>')), null);
 });
 
-test('jdFromPageHtml refuses a page with two different JobPostings (a listing, not one job)', () => {
+test('inspectPage refuses a page with two different JobPostings (a listing, not one job)', () => {
   const other = { '@type': 'JobPosting', title: 'Other Job', description: `<p>${BODY} Different.</p>` };
-  assert.equal(jdFromPageHtml(page(`<p>${BODY}</p>`, { extraLd: [other] })), null);
+  assert.equal(jdOf(page(`<p>${BODY}</p>`, { extraLd: [other] })), null);
 });
 
-test('jdFromPageHtml returns null for a page with no structured data', () => {
-  assert.equal(jdFromPageHtml(`<html><body><main>${BODY}</main></body></html>`), null);
+test('inspectPage finds nothing on a page with no structured data', () => {
+  assert.equal(jdOf(`<html><body><main>${BODY}</main></body></html>`), null);
 });
 
 function stubNetwork(handler) {
@@ -241,8 +243,8 @@ test('every hop runs inside the connect-time address guard (DNS-rebinding defenc
 
 const NOW = Date.parse('2026-11-06T12:00:00Z');
 
-test('jdFromPageHtml reports a posting whose validThrough is past as closed, with no JD text', () => {
-  const out = jdFromPageHtml(page(`<p>${BODY}</p>`, { posting: { validThrough: '2026-10-01T00:00:00Z' } }), NOW);
+test('inspectPage reports a posting whose validThrough is past as closed, with no JD text', () => {
+  const out = jdOf(page(`<p>${BODY}</p>`, { posting: { validThrough: '2026-10-01T00:00:00Z' } }), NOW);
   assert.equal(out.closed, true);
   assert.match(out.evidence, /validThrough 2026-10-01/);
   assert.equal(out.text, '', 'a closed posting must never hand its text to a scorer');
@@ -259,55 +261,55 @@ test('fetchJdFromPage passes the closure on even when the visible page still sho
   } finally { net.restore(); }
 });
 
-test('jdFromPageHtml accepts a future, absent or unparseable validThrough', () => {
+test('inspectPage accepts a future, absent or unparseable validThrough', () => {
   for (const validThrough of ['2026-12-31T00:00:00Z', undefined, 'sometime soon', '']) {
-    assert.ok(jdFromPageHtml(page(`<p>${BODY}</p>`, { posting: { validThrough } }), NOW), String(validThrough));
+    assert.ok(jdOf(page(`<p>${BODY}</p>`, { posting: { validThrough } }), NOW), String(validThrough));
   }
 });
 
 const embedded = (text) => `<script>window.__appData={"descriptionHtml":${JSON.stringify(`<p>${text}</p>`)}}</script>`;
 const long = (word, n = 120) => Array.from({ length: n }, (_, i) => `${word}${i}`).join(' ');
 
-test('jdFromPageHtml does not borrow another job\'s embedded description when the page lists several postings', () => {
+test('inspectPage does not borrow another job\'s embedded description when the page lists several postings', () => {
   const other = { '@type': 'JobPosting', title: 'Other Job', description: `<p>${long('other')}</p>` };
-  const out = jdFromPageHtml(page(`<p>${BODY}</p>`, { extraLd: [other], body: embedded(long('unrelated', 400)) }), NOW);
+  const out = jdOf(page(`<p>${BODY}</p>`, { extraLd: [other], body: embedded(long('unrelated', 400)) }), NOW);
   assert.equal(out, null, 'an ambiguous page must be a miss, not the longest description on it');
 });
 
-test('jdFromPageHtml refuses a page with several embedded descriptions and no structured posting', () => {
+test('inspectPage refuses a page with several embedded descriptions and no structured posting', () => {
   const body = embedded(long('first', 150)) + embedded(long('second', 300));
-  assert.equal(jdFromPageHtml(`<html><body>${body}</body></html>`, NOW), null);
+  assert.equal(jdOf(`<html><body>${body}</body></html>`, NOW), null);
 });
 
-test('jdFromPageHtml still uses a single embedded description when the structured posting is a thin stub', () => {
-  const out = jdFromPageHtml(page('<p>Short teaser.</p>', { body: embedded(long('full', 200)) }), NOW);
+test('inspectPage still uses a single embedded description when the structured posting is a thin stub', () => {
+  const out = jdOf(page('<p>Short teaser.</p>', { body: embedded(long('full', 200)) }), NOW);
   assert.ok(out);
   assert.equal(out.method, 'embedded-description');
 });
 
-test('jdFromPageHtml counts a posting with no description when deciding the page is ambiguous', () => {
+test('inspectPage counts a posting with no description when deciding the page is ambiguous', () => {
   const stub = { '@type': 'JobPosting', title: 'Other Job' }; // no description at all
-  const out = jdFromPageHtml(page('<p>Short teaser.</p>', { extraLd: [stub], body: embedded(long('unrelated', 300)) }), NOW);
+  const out = jdOf(page('<p>Short teaser.</p>', { extraLd: [stub], body: embedded(long('unrelated', 300)) }), NOW);
   assert.equal(out, null, 'a described and a description-less posting are two postings: no borrowing');
 });
 
 test('a date-only validThrough is valid through that whole day', () => {
-  const sameDay = jdFromPageHtml(page(`<p>${BODY}</p>`, { posting: { validThrough: '2026-11-06' } }), NOW);
+  const sameDay = jdOf(page(`<p>${BODY}</p>`, { posting: { validThrough: '2026-11-06' } }), NOW);
   assert.ok(sameDay && !sameDay.closed, 'on the stated date the posting is still open');
-  const dayAfter = jdFromPageHtml(page(`<p>${BODY}</p>`, { posting: { validThrough: '2026-11-05' } }), Date.parse('2026-11-06T00:30:00Z'));
+  const dayAfter = jdOf(page(`<p>${BODY}</p>`, { posting: { validThrough: '2026-11-05' } }), Date.parse('2026-11-06T00:30:00Z'));
   assert.equal(dayAfter.closed, true, 'the day after, it is closed');
 });
 
 test('description-less postings with no title still count as separate postings', () => {
   const a = { '@type': 'JobPosting', url: 'https://careers.example.com/job/a' };
   const b = { '@type': 'JobPosting', url: 'https://careers.example.com/job/b' };
-  const out = jdFromPageHtml(page('<p>Short teaser.</p>', { posting: { title: undefined, description: undefined, url: 'https://careers.example.com/job/c' }, extraLd: [a, b], body: embedded(long('unrelated', 300)) }), NOW);
+  const out = jdOf(page('<p>Short teaser.</p>', { posting: { title: undefined, description: undefined, url: 'https://careers.example.com/job/c' }, extraLd: [a, b], body: embedded(long('unrelated', 300)) }), NOW);
   assert.equal(out, null);
 });
 
 test('one posting written twice (same fields) is still a single posting', () => {
   const dup = { '@type': 'JobPosting', title: 'Staff Engineer', description: '<p>Short teaser.</p>', hiringOrganization: { name: 'Acme' } };
-  const out = jdFromPageHtml(page('<p>Short teaser.</p>', { extraLd: [dup], body: embedded(long('full', 200)) }), NOW);
+  const out = jdOf(page('<p>Short teaser.</p>', { extraLd: [dup], body: embedded(long('full', 200)) }), NOW);
   assert.ok(out, 'a duplicate representation must not make the page ambiguous');
 });
 
@@ -325,18 +327,18 @@ test('fetchJdFromPage fails closed when the connect-time lookup guard is opted o
 
 test('a full posting next to a description-less one is ambiguous, so the JSON-LD description is not used', () => {
   const stub = { '@type': 'JobPosting', title: 'Other Job', url: 'https://careers.example.com/job/other' };
-  assert.equal(jdFromPageHtml(page(`<p>${BODY}</p>`, { extraLd: [stub] }), NOW), null);
+  assert.equal(jdOf(page(`<p>${BODY}</p>`, { extraLd: [stub] }), NOW), null);
 });
 
 test('an unrelated expired posting on the page is not reported as the requested posting closing', () => {
   const expired = { '@type': 'JobPosting', title: 'Old Job', description: '<p>Gone.</p>', validThrough: '2020-01-01T00:00:00Z' };
-  assert.equal(jdFromPageHtml(page(`<p>${BODY}</p>`, { extraLd: [expired] }), NOW), null, 'ambiguous expiry must be a miss, not a closure');
+  assert.equal(jdOf(page(`<p>${BODY}</p>`, { extraLd: [expired] }), NOW), null, 'ambiguous expiry must be a miss, not a closure');
 });
 
 // Otherwise-identical, description-less postings that differ in exactly one field.
 const sameButFor = (field, value) => {
   const base = { '@type': 'JobPosting', title: 'Engineer', hiringOrganization: { name: 'A' }, jobLocation: { address: { addressLocality: 'Paris' } } };
-  return jdFromPageHtml(page('<p>Short teaser.</p>', {
+  return jdOf(page('<p>Short teaser.</p>', {
     posting: { title: 'Engineer', description: undefined, hiringOrganization: base.hiringOrganization, jobLocation: base.jobLocation },
     extraLd: [{ ...base, [field]: value }],
     body: embedded(long('unrelated', 300)),
@@ -520,14 +522,14 @@ test('conditional text before a closure banner does not hide the banner', async 
 
 test('a ">" inside a quoted script attribute does not hide the ld+json block', () => {
   const ld = JSON.stringify({ '@context': 'https://schema.org', '@type': 'JobPosting', title: 'Eng', description: `<p>${BODY}</p>`, hiringOrganization: { name: 'Acme' } });
-  const out = jdFromPageHtml(`<html><head><script data-x="a>b" type="application/ld+json">${ld}</script></head><body></body></html>`);
+  const out = jdOf(`<html><head><script data-x="a>b" type="application/ld+json">${ld}</script></head><body></body></html>`);
   assert.ok(out && out.method === 'ld+json');
 });
 
 test('hostile markup in a JSON-LD description stays linear', () => {
   for (const junk of ['<script '.repeat(300_000), '<style '.repeat(300_000), '<'.repeat(1_500_000)]) {
     const t0 = cpuMs();
-    jdFromPageHtml(page(`<p>${BODY}</p>${junk}`));
+    jdOf(page(`<p>${BODY}</p>${junk}`));
     assert.ok(cpuMs() - t0 < 15_000, `took ${cpuMs() - t0}ms`);
   }
 });
@@ -550,7 +552,7 @@ test('an inherited property name such as &constructor; is not decoded as an enti
 
 test('a character whose lowercase form is longer does not misalign the ld+json scan', () => {
   const ld = JSON.stringify({ '@context': 'https://schema.org', '@type': 'JobPosting', title: 'Eng', description: `<p>${BODY}</p>`, hiringOrganization: { name: 'Acme' } });
-  const out = jdFromPageHtml(`<html><body><p>${'İ'.repeat(50)}</p><script type="application/ld+json">${ld}</script></body></html>`);
+  const out = jdOf(`<html><body><p>${'İ'.repeat(50)}</p><script type="application/ld+json">${ld}</script></body></html>`);
   assert.ok(out && out.method === 'ld+json');
 });
 
@@ -559,7 +561,7 @@ test('a very large @graph array is walked without spread or shift limits', () =>
   const posting = { '@type': 'JobPosting', title: 'Eng', description: `<p>${BODY}</p>`, hiringOrganization: { name: 'Acme' } };
   const ld = JSON.stringify({ '@context': 'https://schema.org', '@graph': [...nodes, posting] });
   const t0 = cpuMs();
-  const out = jdFromPageHtml(`<html><body><script type="application/ld+json">${ld}</script></body></html>`);
+  const out = jdOf(`<html><body><script type="application/ld+json">${ld}</script></body></html>`);
   assert.ok(out && out.method === 'ld+json');
   assert.ok(cpuMs() - t0 < 15_000, `took ${cpuMs() - t0}ms`);
 });
@@ -574,7 +576,7 @@ test('a page with no extractable JD but a closure banner is closed, not a plain 
 });
 
 test('named Latin-1 entities decode in visible text, case-sensitively', () => {
-  const found = jdFromPageHtml(page(`<p>${BODY}</p><p>Ce poste est ferm&eacute; &mdash; M&uuml;nchen &Eacute;cole.</p>`));
+  const found = jdOf(page(`<p>${BODY}</p><p>Ce poste est ferm&eacute; &mdash; M&uuml;nchen &Eacute;cole.</p>`));
   assert.ok(found);
   assert.match(found.text, /fermé — München École/);
   assert.doesNotMatch(found.text, /&eacute;|&Eacute;|&uuml;|&mdash;/);
@@ -590,19 +592,19 @@ test('repeated unterminated description fields stay linear', () => {
   const hostile = '"descriptionHtml":"'.repeat(150_000);
   const t0 = cpuMs();
   visibleClosureEvidence(hostile, 'https://careers.example.com/job/1');
-  jdFromPageHtml(hostile);
+  jdOf(hostile);
   assert.ok(cpuMs() - t0 < 15_000, `took ${cpuMs() - t0}ms`);
 });
 
 test('the same posting twice with different description whitespace is not ambiguous', () => {
   const node = (d) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'JobPosting', title: 'Engineer', description: d })}</script>`;
-  const out = jdFromPageHtml(`<html>${node(`<p>${BODY}</p>`)}${node(`<p>${BODY.replace(/ /g, '  ')}\n</p>`)}</html>`);
+  const out = jdOf(`<html>${node(`<p>${BODY}</p>`)}${node(`<p>${BODY.replace(/ /g, '  ')}\n</p>`)}</html>`);
   assert.ok(out);
 });
 
 test('a malformed JSON-LD description does not stop the closure check', () => {
   const bad = `<script type="application/ld+json">{"@type":"JobPosting","title":{"toString":null,"valueOf":null},"description":{"toString":null}}</script><p>This job is no longer available.</p>`;
-  assert.equal(jdFromPageHtml(bad), null);
+  assert.equal(jdOf(bad), null);
   assert.ok(visibleClosureEvidence(bad, 'https://careers.example.com/job/1'));
 });
 
@@ -610,7 +612,7 @@ test('a malformed description-sized field still counts toward ambiguity', () => 
   const words = Array.from({ length: 200 }, (_, n) => `w${n}`).join(' ');
   const ctrl = '"descriptionHtml":"' + words + '\u0001 tail"';
   const good = '"descriptionHtml":"' + words + ' other"';
-  const out = jdFromPageHtml(`<html><script>{${ctrl.replace('\\u0001', String.fromCharCode(1))},${good}}</script></html>`);
+  const out = jdOf(`<html><script>{${ctrl.replace('\\u0001', String.fromCharCode(1))},${good}}</script></html>`);
   assert.equal(out, null);
 });
 
@@ -679,9 +681,9 @@ test('an expiry-view class named only inside a script does not hide a real closu
 
 test('the same posting with nested fields in a different key order is one posting', () => {
   const node = (org) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'JobPosting', title: 'Engineer', description: `<p>${BODY}</p>`, hiringOrganization: org })}</script>`;
-  const out = jdFromPageHtml(`<html>${node({ '@type': 'Organization', name: 'Acme' })}${node({ name: 'Acme', '@type': 'Organization' })}</html>`);
+  const out = jdOf(`<html>${node({ '@type': 'Organization', name: 'Acme' })}${node({ name: 'Acme', '@type': 'Organization' })}</html>`);
   assert.ok(out);
-  const two = jdFromPageHtml(`<html>${node({ name: 'Acme' })}${node({ name: 'Other Co' })}</html>`);
+  const two = jdOf(`<html>${node({ name: 'Acme' })}${node({ name: 'Other Co' })}</html>`);
   assert.equal(two, null);
 });
 
@@ -721,7 +723,7 @@ test('a malformed copy that differs only in whitespace does not make the page am
   const words = Array.from({ length: 200 }, (_, n) => `w${n}`).join(' ');
   const valid = `"descriptionHtml":"${words}\\nend"`;
   const malformed = `"descriptionHtml":"${words}${String.fromCharCode(10)}end"`;
-  const out = jdFromPageHtml(`<html><script>{${valid},${malformed}}</script></html>`);
+  const out = jdOf(`<html><script>{${valid},${malformed}}</script></html>`);
   assert.ok(out);
 });
 

@@ -130,7 +130,7 @@ export function resolveBoard(raw, { vendorOnly = true } = {}) {
  * @param {unknown} raw
  * @returns {{foHost: string, siteId: string} | null}
  */
-export function resolveSiteLink(raw) {
+function resolveSiteLink(raw) {
   if (typeof raw !== 'string' || !raw) return null;
   let u;
   try {

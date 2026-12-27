@@ -26,7 +26,7 @@ import { resolveColumns, parseTrackerRow, extractCellUrl } from '../engine/track
 import { normalizeUrl } from '../engine/url-key.mjs';
 import { canonicalizeTrackerPath } from '../engine/path-resolver.mjs';
 import { mergeTracker } from '../engine/merge-tracker.mjs';
-import { loadSeenCompanyRoles } from '../engine/scan.mjs';
+import { loadDedupSnapshot } from '../engine/scan.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const NODE = process.execPath;
@@ -162,6 +162,7 @@ function sandboxSources(sb) {
   return {
     scanHistoryPath: join(sb.dir, 'scan-history.tsv'),
     pipelinePath: join(sb.dir, 'pipeline.md'),
+    applicationsPath: sb.tracker,
   };
 }
 
@@ -240,13 +241,13 @@ describe('legacy 9-column tracker', () => {
 
 // ── Test 5: removeRowByNum resolves the Report column by header ─────────────
 // ── Test 6: scan.mjs seen-set maps company/role by header ───────────────────
-// loadSeenCompanyRoles used a positional regex, so a 10-col tracker produced
+// The seen-set used a positional regex, so a 10-col tracker produced
 // keys like "engineer::remote" and scan dedup missed real matches.
 describe('scan.mjs seen-set: 10-column tracker', () => {
   let sb, seen;
   before(() => {
     sb = makeSandbox(HEADER_10);
-    seen = loadSeenCompanyRoles(sb.tracker, undefined, sandboxSources(sb));
+    seen = loadDedupSnapshot({}, undefined, sandboxSources(sb)).seenCompanyRoles;
   });
   after(() => removeSandbox(sb));
 
@@ -268,7 +269,7 @@ describe('contract: an unknown extra column', () => {
   let sb, seen;
   before(async () => {
     sb = makeSandbox(HEADER_UNKNOWN);
-    seen = loadSeenCompanyRoles(sb.tracker, undefined, sandboxSources(sb));
+    seen = loadDedupSnapshot({}, undefined, sandboxSources(sb)).seenCompanyRoles;
   });
   after(() => removeSandbox(sb));
 

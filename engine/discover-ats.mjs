@@ -58,11 +58,6 @@ const BLACKLIST_PATH = process.env.CALLBACK_BLACKLIST || join(DATA_ROOT, 'data',
 // tampered or malformed input can never inject unexpected characters into a URL.
 // Mixed case is intentional: Ashby boards are case-sensitive (AlephAlpha, DeepL).
 // Defined in engine/lib/ats-board-url.mjs next to the URL builders it guards.
-export { SLUG_RE };
-
-// The canonical board URL of {ats, region, board, workday_host}, built by the
-// same functions VENDORS uses below.
-export { buildBoardUrl } from './lib/ats-board-url.mjs';
 
 // Bounded concurrency for live probes — lower than scan-ats-full.mjs's 20
 // because Ashby's provider holds a ~30s connection per board.
@@ -582,7 +577,7 @@ export function splicedCorrectly(text, expectedCount) {
  * Probe a single vendor candidate for one company.
  * @returns {Promise<{status:'match'|'empty'|'error', jobCount:number, error?:string}>}
  */
-export async function probeVendor(company, candidate, ctx) {
+async function probeVendor(company, candidate, ctx) {
   const cfg = VENDORS[candidate.vendor];
   const entry = { name: company.name, careers_url: candidate.careers_url };
   if (!cfg || !cfg.provider.detect(entry)) {
@@ -626,7 +621,7 @@ export async function probeVendor(company, candidate, ctx) {
  * @param {{httpStatus?: number}} probeError
  * @returns {boolean}
  */
-export function isDefinitiveAbsence(probeError) {
+function isDefinitiveAbsence(probeError) {
   return probeError?.httpStatus === 404 || probeError?.httpStatus === 410;
 }
 
@@ -876,7 +871,7 @@ async function parallelEach(items, limit, fn) {
  * Probe every company (bounded concurrency) and split into resolved/unresolved.
  * @returns {Promise<{resolved:any[], unresolved:any[]}>}
  */
-export async function runDiscovery(companies, { vendors = VENDOR_ORDER, ctx, concurrency = DEFAULT_CONCURRENCY, includeWorkday = true } = {}) {
+async function runDiscovery(companies, { vendors = VENDOR_ORDER, ctx, concurrency = DEFAULT_CONCURRENCY, includeWorkday = true } = {}) {
   const results = new Array(companies.length);
   const httpCtx = ctx || makeHttpCtx();
   await parallelEach(companies, concurrency, async (company, idx) => {

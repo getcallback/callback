@@ -41,7 +41,7 @@ const PAGE_DELAY_MS = 200;
  * @param {unknown} raw
  * @returns {string | null}
  */
-export function extractSlug(raw) {
+function extractSlug(raw) {
   if (typeof raw !== 'string' || !raw.trim()) return null;
   let u;
   try {
@@ -72,12 +72,12 @@ export function extractSlug(raw) {
  * @param {import('./_types.js').PortalEntry} entry
  * @returns {string | null}
  */
-export function resolveSlug(entry) {
+function resolveSlug(entry) {
   return extractSlug(entry?.api) || extractSlug(entry?.careers_url);
 }
 
 /** @param {import('./_types.js').PortalEntry} entry */
-export function resolveMaxPages(entry) {
+function resolveMaxPages(entry) {
   const v = entry?.max_pages;
   if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
   return DEFAULT_MAX_PAGES;

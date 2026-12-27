@@ -43,7 +43,7 @@ import { workplaceField } from './_workplace-type.mjs';
 import { toEpochMs } from './_dates.mjs';
 import { httpsLink } from './_safe-url.mjs';
 
-export const CAREERPUCK_APP_HOST = 'app.careerpuck.com';
+const CAREERPUCK_APP_HOST = 'app.careerpuck.com';
 const API_ORIGIN = 'https://api.careerpuck.com';
 
 // `/job-board/<permalink>` — the permalink is the only part of the path read.

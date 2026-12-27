@@ -180,7 +180,7 @@ export function startLines(root = getCallbackRoot(), start = startWorker) {
 }
 
 /** Nothing is left to ask, so what they said becomes lines by itself. */
-export function finishTalk(root = getCallbackRoot(), start = startWorker) {
+function finishTalk(root = getCallbackRoot(), start = startWorker) {
   const { planning, questions } = viewTalk(root);
   if (!planning && !questions.some(({ state }) => state === 'open')) startLines(root, start);
 }

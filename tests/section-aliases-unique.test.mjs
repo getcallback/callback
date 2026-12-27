@@ -9,7 +9,8 @@
 // language blocks, each written on its own, so the check is mechanical.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SECTION_ALIAS_ENTRIES, foldDiacritics, sectionKey } from '../engine/generate-pdf.mjs';
+import { SECTION_ALIAS_ENTRIES, foldDiacritics } from '../engine/lib/cv-section-aliases.mjs';
+import { sectionKey } from '../engine/generate-pdf.mjs';
 
 test('no two SECTION_ALIASES entries fold to the same key', () => {
   const first = new Map();

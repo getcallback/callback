@@ -13,7 +13,7 @@
 // TX" and the like are left to the English matcher.
 
 /** @type {ReadonlyArray<readonly string[]>} */
-export const LOCATION_NAME_GROUPS = Object.freeze([
+const LOCATION_NAME_GROUPS = Object.freeze([
   // countries
   ['germany', 'deutschland', 'allemagne', 'alemania', 'germania', 'duitsland', 'tyskland', 'niemcy', 'alemanha'],
   ['austria', 'österreich', 'osterreich', 'autriche', 'oostenrijk', 'österrike', 'osterrike', 'áustria', 'austria', 'ausztria'],

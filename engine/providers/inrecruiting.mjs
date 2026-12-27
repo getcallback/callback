@@ -117,7 +117,7 @@ export function resolveTenant(entry) {
  * @param {string} host - The tenant hostname every posting URL must carry.
  * @returns {{ title: string, url: string, location: string }[]}
  */
-export function parseCards(html, host) {
+function parseCards(html, host) {
   const source = String(html ?? '');
   /** @type {{ url: string, title: string, start: number, end: number }[]} */
   const cards = [];
@@ -151,7 +151,7 @@ export function parseCards(html, host) {
  * @param {string} html
  * @param {string} url
  */
-export function assertParsedSomething(html, url) {
+function assertParsedSomething(html, url) {
   if (!POSTING_LINK_RE.test(String(html ?? ''))) return;
   throw new Error(`inrecruiting: ${url} still links postings but none could be parsed — the career page markup changed`);
 }
@@ -163,7 +163,7 @@ export function assertParsedSomething(html, url) {
  * @param {string} host
  * @returns {{ announcesUrl: string, section: string } | null}
  */
-export function parsePagingConfig(html, host) {
+function parsePagingConfig(html, host) {
   const source = String(html ?? '');
   const urlMatch = ANNOUNCES_URL_RE.exec(source);
   const sectionMatch = SECTION_RE.exec(source);
@@ -184,7 +184,7 @@ export function parsePagingConfig(html, host) {
  * @param {string} html
  * @returns {{ page: number, order: string } | null}
  */
-export function parseNextPage(html) {
+function parseNextPage(html) {
   const m = NEXT_PAGE_RE.exec(String(html ?? ''));
   return m ? { page: Number(m[1]), order: m[2] } : null;
 }

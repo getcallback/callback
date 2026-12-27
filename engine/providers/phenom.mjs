@@ -118,7 +118,7 @@ export function slugify(title) {
  * The public path of one job: its own locale, "en_US" → "us/en".
  * @param {unknown} locale
  */
-export function localePrefix(locale) {
+function localePrefix(locale) {
   const [, lang, country] = String(locale ?? '').match(/^([a-z]{2})_([a-z]{2,10})$/i) ?? [];
   return lang ? `${country}/${lang}`.toLowerCase() : 'global/en';
 }
@@ -167,7 +167,7 @@ export function parseRefineSearch(json, cfg) {
 }
 
 /** Resolve the page cap: a positive integer `max_pages` on the entry, capped. */
-export function resolveMaxPages(entry) {
+function resolveMaxPages(entry) {
   const v = entry?.max_pages;
   if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
   return DEFAULT_MAX_PAGES;

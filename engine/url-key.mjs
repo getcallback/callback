@@ -489,7 +489,7 @@ const FRAGMENT_POSTING_ROUTE = /^#!?(?:\/|detail\/)jobs?\/([^/?#]+)\/?(?:\?([^#]
  * @param {string} hash - A URL's `hash`, leading `#` included.
  * @returns {string|null} null when the fragment is not a posting route.
  */
-export function fragmentPostingId(hash) {
+function fragmentPostingId(hash) {
   const match = FRAGMENT_POSTING_ROUTE.exec(hash);
   if (!match) return null;
   try { return decodeURIComponent(match[1]) || null; } catch { return null; }
@@ -759,7 +759,7 @@ export function postingLanguageKey(raw) {
  * @param {unknown} value - A language param value.
  * @returns {string} A script subtag (`Hant`), or ''.
  */
-export function postingScript(value) {
+function postingScript(value) {
   if (typeof value !== 'string') return '';
   const v = value.trim();
   if (!v) return '';
@@ -849,7 +849,7 @@ function relatePostingLanguageKeys(a, b) {
   return a.language && b.language ? 'distinct' : 'one-sided-language';
 }
 
-export const PATH_FOLD_HOSTS = /^(?:jobs\.(?:eu\.)?lever\.co|jobs\.ashbyhq\.com|apply\.workable\.com|[\w-]+\.wd[\w-]*\.myworkdayjobs\.com|wd[\w-]*\.myworkdaysite\.com|jobs\.jobvite\.com|[\w-]+\.teamtailor\.com|[\w-]+\.recruitee\.com)$/;
+const PATH_FOLD_HOSTS = /^(?:jobs\.(?:eu\.)?lever\.co|jobs\.ashbyhq\.com|apply\.workable\.com|[\w-]+\.wd[\w-]*\.myworkdayjobs\.com|wd[\w-]*\.myworkdaysite\.com|jobs\.jobvite\.com|[\w-]+\.teamtailor\.com|[\w-]+\.recruitee\.com)$/;
 
 /**
  * Two normalizeUrl() keys that canonicalJobKey() reads as one posting: an id

@@ -90,10 +90,8 @@ import { PAGE_CSS_SIZE, PAGE_FORMATS, normalizePageFormat, pageFormatForCountry,
 import { browserLaunchOptions } from './lib/browser-launch.mjs';
 import { unwrapPandocLine } from './lib/cv-markdown.mjs';
 // The section-title table and its folding live in engine/lib/cv-section-aliases.mjs, so
-// the cv.md checks read the same names this script renders. Re-exported for the
-// tests and callers that import them from here.
-import { foldDiacritics, SECTION_ALIAS_ENTRIES, SECTION_ALIASES } from './lib/cv-section-aliases.mjs';
-export { foldDiacritics, SECTION_ALIAS_ENTRIES };
+// the cv.md checks read the same names this script renders.
+import { foldDiacritics, SECTION_ALIASES } from './lib/cv-section-aliases.mjs';
 
 const CODE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const trackerPath = resolveTrackerPath(getCallbackRoot());
@@ -1540,7 +1538,7 @@ export async function measurePageFill(page, format) {
 }
 
 /** A second page with less than this on it looks like a page that ran over. */
-export const MIN_SECOND_PAGE = 0.35;
+const MIN_SECOND_PAGE = 0.35;
 
 /**
  * The warning for an underfilled CV of one or two pages, or '' when there is none.
@@ -2341,7 +2339,7 @@ async function generatePDF() {
  * @param {{maxPages?: number, strictPages?: boolean, invalid?: {key: string, message: string}[]}} profile - From readCvPageBudget().
  * @returns {{maxPages: number, strictPages: boolean, fromProfile: string[]}}
  */
-export function pageBudgetFor(kind, flags, profile = {}) {
+function pageBudgetFor(kind, flags, profile = {}) {
   const budget = { maxPages: flags.maxPages, strictPages: flags.strictPages, fromProfile: [] };
   if (kind !== 'cv') return budget;
   const read = (profile.invalid || []).filter((p) =>
@@ -2763,4 +2761,4 @@ if (isMainModule(import.meta.url)) {
   });
 }
 
-export { normalizeTextForATS, reportAtsReplacements, sectionKey };
+export { normalizeTextForATS, sectionKey };

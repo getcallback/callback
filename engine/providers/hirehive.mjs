@@ -44,7 +44,7 @@ import { hasWholeWord as containsWholeWord } from './_country.mjs';
 import { markTruncated } from '../lib/board-truncation.mjs';
 import { toEpochMs } from './_dates.mjs';
 
-export const HIREHIVE_HOST_RE = /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.hirehive\.com$/;
+const HIREHIVE_HOST_RE = /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.hirehive\.com$/;
 
 // Labels under hirehive.com that serve the vendor's own site, login or apply
 // flow rather than a tenant board: `curl -sI https://<label>.hirehive.com/`

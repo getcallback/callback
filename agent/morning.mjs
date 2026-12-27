@@ -50,7 +50,7 @@ const run = promisify(execFile);
 const HERE = fileURLToPath(import.meta.url);
 const CODE_ROOT = path.dirname(path.dirname(HERE));
 const LABEL = 'app.callback.morning';
-export const HOUR = 7;
+const HOUR = 7;
 const PREPARE_EACH_MORNING = 3;
 /** With this many written and not sent, one more only makes the pile harder to start on. */
 const READY_AT_MOST = 6;

@@ -262,9 +262,9 @@ function splitCards(htmlText) {
 }
 
 /**
- * Number of result cards on a page, before `parseArticles` drops any (no
+ * Number of result cards on a page, before `parseArticlesDetailed` drops any (no
  * posting link, empty title). The short-page stop compares this count, not
- * the parsed one. Shares `ARTICLE_PATTERN` with `parseArticles`.
+ * the parsed one. Shares `ARTICLE_PATTERN` with `parseArticlesDetailed`.
  * @param {string} htmlText
  */
 export function countArticles(htmlText) {
@@ -272,7 +272,7 @@ export function countArticles(htmlText) {
 }
 
 /**
- * Like parseArticles, and also counts the cards whose posting link was
+ * The postings on a page, and the cards whose posting link was
  * rejected (credentials, other scheme, unparseable), which are bad rows and not
  * a sign that the selector stopped matching.
  * @param {string} htmlText @param {string} origin
@@ -323,11 +323,6 @@ export function parseArticlesDetailed(htmlText, origin) {
     });
   }
   return { articles: out, rejected, rejectedKeys };
-}
-
-/** @param {string} htmlText @param {string} origin */
-export function parseArticles(htmlText, origin) {
-  return parseArticlesDetailed(htmlText, origin).articles;
 }
 
 /** @type {Provider} */

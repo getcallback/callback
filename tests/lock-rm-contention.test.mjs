@@ -21,7 +21,7 @@ import { join } from 'path';
 import { tmpdir } from 'os';
 import { pass, fail, ROOT } from './helpers.mjs';
 import { isMkdirContention, isRmContention, rmLockArtifactSync } from '../engine/lib/dir-lock.mjs';
-import { trackedFiles } from '../engine/lib/mjs-files.mjs';
+import { trackedFiles } from './helpers/mjs-files.mjs';
 
 console.log('\n🔒 lock artifacts: rm contention is contention, not death');
 

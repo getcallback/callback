@@ -82,7 +82,7 @@ export function placeOf(given) {
 }
 /** Windows copies a path with quotes around it. */
 export const bare = (given) => given.trim().replace(/^"([A-Z]:\\[^"\n]+)"$/i, '$1');
-export const isPath = (one) => !one.includes('\n') && /^(?:[~/]|[A-Z]:\\)/i.test(one);
+const isPath = (one) => !one.includes('\n') && /^(?:[~/]|[A-Z]:\\)/i.test(one);
 
 function fromFolder(given, root) {
   const folder = placeOf(given);

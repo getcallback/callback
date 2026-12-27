@@ -180,26 +180,6 @@ function embeddedDescriptionCount(html) {
   return seen.size;
 }
 
-/**
- * Pick the JD out of already-downloaded page HTML. Pure — exported for tests.
- * Null when the page holds no single posting of at least MIN_PAGE_JD_WORDS
- * words. A posting past its `validThrough` date returns `{closed: true,
- * evidence}` instead, so the caller can pass the closure on rather than
- * letting a fallback fetch score a posting the page itself calls closed.
- *
- * @param {string} html
- * @param {number} [now] epoch ms, injectable for tests
- * @returns {{text: string, method: string, closed?: boolean, evidence?: string}|null}
- */
-export function jdFromPageHtml(html, now = Date.now()) {
-  return inspectPage(html, now).found;
-}
-
-/**
- * Like jdFromPageHtml, but says when the page is ambiguous (several postings or several
- * description-sized payloads): nothing on such a page, closure included, belongs to one URL.
- * @returns {{found: object|null, ambiguous: boolean}}
- */
 const collapseWs = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : v);
 
 /** Stable form of a JSON value: object keys sorted at every depth, strings whitespace-collapsed. */
@@ -253,6 +233,19 @@ function postingNamesOtherJob(node, requestedUrl) {
   return !want.some((t) => got.includes(t));
 }
 
+/**
+ * Pick the JD out of already-downloaded page HTML. `found` is null when the page
+ * holds no single posting of at least MIN_PAGE_JD_WORDS words. A posting past its
+ * `validThrough` date gives `{closed: true, evidence}` instead, so the caller can
+ * pass the closure on rather than letting a fallback fetch score a posting the
+ * page itself calls closed. An ambiguous page has several postings or several
+ * description-sized payloads: nothing on it, closure included, belongs to one URL.
+ *
+ * @param {string} html
+ * @param {number} [now] epoch ms, injectable for tests
+ * @param {string} [requestedUrl]
+ * @returns {{found: {text: string, method: string, title?: string, closed?: boolean, evidence?: string}|null, ambiguous: boolean}}
+ */
 export function inspectPage(html, now = Date.now(), requestedUrl = '') {
   const postings = jobPostingNodes(html);
   // A page that names more than one posting is a listing, or a page whose other

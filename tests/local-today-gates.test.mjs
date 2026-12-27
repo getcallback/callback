@@ -22,7 +22,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { trackedFiles } from '../engine/lib/mjs-files.mjs';
+import { trackedFiles } from './helpers/mjs-files.mjs';
 import { codeMask, isCodeRange } from './helpers.mjs';
 import { shouldDedupScanHistoryRow } from '../engine/scan.mjs';
 import { parseScanHistory, detectReposts } from '../engine/detect-reposts.mjs';
@@ -210,15 +210,12 @@ test('the week premise: this instant is a different ISO week in New York', () =>
 
 /**
  * The argument list of every `appendToScanHistory(...)` CALL in `src`,
- * paren-matched over CODE positions only. `appendUnrecordedToScanHistory` is
- * the same writer for a scanner's skip buckets (date second, as here), so its
- * calls count too: otherwise moving a scanner's skip rows onto it would take
- * them out of this census.
+ * paren-matched over CODE positions only.
  *
- * `(?<!function )` skips the definitions in scan.mjs — their own `date`
+ * `(?<!function )` skips the definition in scan.mjs — its own `date`
  * parameter is not stamped by anything and would read as an offender.
  */
-const SCAN_HISTORY_WRITER = /(?<!function )\b(?:appendToScanHistory|appendUnrecordedToScanHistory)\s*\(/g;
+const SCAN_HISTORY_WRITER = /(?<!function )\bappendToScanHistory\s*\(/g;
 
 function scanHistoryCallArgs(src) {
   const isCode = codeMask(src);
@@ -261,7 +258,7 @@ function topLevelArgs({ list, isCode }) {
 /**
  * Every tracked .mjs source file in the repo, at any depth, tests excluded.
  *
- * Enumerated through engine/lib/mjs-files.mjs rather than a private walk. The
+ * Enumerated through tests/helpers/mjs-files.mjs rather than a private walk. The
  * walk this replaces named `node_modules`, `.git`, `.next`, `coverage`, `dist`,
  * `build`, `.tmp-script-test-*` and — via isNestedCheckout() — a linked
  * worktree, whose stale sources once failed this very gate by naming files that
@@ -311,7 +308,7 @@ test('the scanner resolves every call the two known writers contain', () => {
   // The shapes above are synthetic. This is the real files, and it is what
   // would catch masking that is correct in miniature and wrong at scale.
   // Both scanners pass the same localToday() date in every call.
-  for (const [file, expected] of [['engine/scan.mjs', 7], ['engine/scan-ats-full.mjs', 3]]) {
+  for (const [file, expected] of [['engine/scan.mjs', 6], ['engine/scan-ats-full.mjs', 3]]) {
     const src = readFileSync(join(ROOT, file), 'utf-8');
     const naive = [...src.matchAll(SCAN_HISTORY_WRITER)].length;
     assert.equal(naive, expected, `${file}: expected ${expected} call sites, source has ${naive} — update this expectation deliberately`);

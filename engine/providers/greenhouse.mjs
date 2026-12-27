@@ -145,8 +145,8 @@ function usableBoardJobs(json, entry) {
 // board, and every run aborted, leaving each Stripe role as a bare "Hybrid"
 // the location filter cannot place. 64 MB / 60 s leaves 2x headroom on the
 // largest board seen while still bounding a hostile endpoint.
-export const OFFICES_MAX_BYTES = 64 * 1024 * 1024;
-export const OFFICES_TIMEOUT_MS = 60_000;
+const OFFICES_MAX_BYTES = 64 * 1024 * 1024;
+const OFFICES_TIMEOUT_MS = 60_000;
 
 const WORK_MODEL = /^(?:hybrid|in[-\s]?office|on[-\s]?site|distributed|remote|flexible)$/i;
 

@@ -16,7 +16,7 @@
 //      class, so a new one fails here instead of surviving until someone notices
 //      two files disagree.
 import { pass, fail, rmSync, ROOT } from './helpers.mjs';
-import { trackedFiles } from '../engine/lib/mjs-files.mjs';
+import { trackedFiles } from './helpers/mjs-files.mjs';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'fs';
 import { join, relative, sep } from 'path';
 import { tmpdir } from 'os';

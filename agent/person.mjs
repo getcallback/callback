@@ -44,7 +44,7 @@ export function yearsWorked(jobs, now = new Date()) {
 }
 
 /** Two pages are offered from here on. With fewer years the second page has nothing to add. */
-export const LONG_CAREER = 10;
+const LONG_CAREER = 10;
 /** How many pages a CV for a job may take: one, or two when they chose that and have the years for it. */
 export const pagesOf = (profile = readProfile()) => (experienceOf(profile).years > LONG_CAREER && Number(profile.cv?.max_pages) >= 2 ? 2 : 1);
 

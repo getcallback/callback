@@ -74,7 +74,7 @@ export function scanList(portals, due) {
 }
 
 /** Everywhere I look. */
-export const everyPlace = (portals, root = getCallbackRoot()) => scanList(portals, feedsFor(wherePerson(root).country, loadSources()));
+const everyPlace = (portals, root = getCallbackRoot()) => scanList(portals, feedsFor(wherePerson(root).country, loadSources()));
 
 /** The ones the scan has a reader for, which is all Settings may count or offer to tick: the scan passes over the others. */
 export async function placesIRead(portals, root) {

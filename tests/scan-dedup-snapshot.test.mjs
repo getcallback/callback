@@ -1,8 +1,7 @@
 // tests/scan-dedup-snapshot.test.mjs — one read per dedup source per scan run.
 //
-// A scan run used to parse scan-history.tsv three separate times (loadSeenUrls,
-// loadSeenCompanyRoles, loadFingerprintHistory) and pipeline.md/applications.md
-// twice each. `loadDedupSnapshot` reads each file once and hands the text to the
+// A scan run used to parse scan-history.tsv three separate times and
+// pipeline.md/applications.md twice each. `loadDedupSnapshot` reads each file once and hands the text to the
 // three collectors, so the run operates on one coherent snapshot.
 //
 // The maintainer's mergeability bar for an earlier change is "identical output before/after

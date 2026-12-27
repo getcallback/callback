@@ -180,7 +180,7 @@ export function resolveAppliedDate(row, explicitDate, statusChangeDate) {
  * @param {string} setDate - YYYY-MM-DD
  * @returns {string}
  */
-export function formatPinLine(appNum, nextDate, setDate) {
+function formatPinLine(appNum, nextDate, setDate) {
   return `- next #${appNum} ${nextDate} (set ${setDate})`;
 }
 

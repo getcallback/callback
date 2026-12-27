@@ -222,7 +222,7 @@ export function workableListingIdentity(slug, shortcode) {
  * so an "Internship" level decides for those rows.
  * @param {any} raw
  */
-export function workableEmploymentType(raw) {
+function workableEmploymentType(raw) {
   // Only a string level is an internship signal. String() on an object whose
   // toString is missing throws, and this runs once per row with no try around
   // it, so one malformed optional field would drop the whole board.

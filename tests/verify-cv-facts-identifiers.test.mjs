@@ -1,5 +1,6 @@
 import { pass, fail } from './helpers.mjs';
-import { metricClaims, auditClaims } from '../engine/verify-cv-facts.mjs';
+import { metricClaims } from '../engine/verify-cv-facts.mjs';
+import { auditClaims } from './helpers/audit-claims.mjs';
 
 console.log('\nStandard identifiers are not count claims (EIP-712, ERC-4626, BIP-39)');
 

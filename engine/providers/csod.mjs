@@ -85,7 +85,7 @@ export function resolveConfig(entry) {
  * caller treats as "send no cookie header at all".
  * @param {string[]} setCookies @returns {string}
  */
-export function cookieHeaderFrom(setCookies) {
+function cookieHeaderFrom(setCookies) {
   const jar = new Map();
   for (const raw of Array.isArray(setCookies) ? setCookies : []) {
     if (typeof raw !== 'string') continue;

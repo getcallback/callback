@@ -83,7 +83,7 @@ function parseZohoUrl(entry) {
  * @param {any} entry
  * @returns {{ origin: string, boardUrl: string } | null}
  */
-export function resolveZohoBoard(entry) {
+function resolveZohoBoard(entry) {
   const parsed = parseZohoUrl(entry);
   if (!parsed) return null;
   const origin = `https://${parsed.hostname}`;
@@ -101,7 +101,7 @@ const INPUT_TAG_RE = /<input\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
  * @param {unknown} html
  * @returns {any[]}
  */
-export function extractZohoListRecords(html) {
+function extractZohoListRecords(html) {
   if (typeof html !== 'string' || !html.trim()) {
     throw new Error('zoho-recruit: empty careers page');
   }
@@ -176,16 +176,6 @@ function normalizeRecord(record, board, company) {
   const description = htmlToText(record.Job_Description);
   if (description) job.description = description;
   return job;
-}
-
-/**
- * List page → normalized jobs. Exported for tests.
- * @param {unknown} html
- * @param {{ origin: string }} board
- * @param {string} company
- */
-export function parseZohoJobsPage(html, board, company) {
-  return pairRecords(extractZohoListRecords(html), board, company).map(({ job }) => job);
 }
 
 /**

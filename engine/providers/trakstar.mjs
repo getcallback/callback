@@ -65,12 +65,12 @@ export function extractClient(raw) {
  * @param {import('./_types.js').PortalEntry} entry
  * @returns {string | null}
  */
-export function resolveClient(entry) {
+function resolveClient(entry) {
   return extractClient(entry?.api) || extractClient(entry?.careers_url);
 }
 
 /** @param {import('./_types.js').PortalEntry} entry */
-export function resolveMaxPages(entry) {
+function resolveMaxPages(entry) {
   const v = entry?.max_pages;
   if (Number.isInteger(v) && v > 0) return Math.min(v, MAX_PAGES_CAP);
   return DEFAULT_MAX_PAGES;

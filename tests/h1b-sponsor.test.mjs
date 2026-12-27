@@ -167,24 +167,12 @@ if (!existsSync(TIER_PATH)) {
   }
 }
 
-// ---------- lib/clean.mjs: CONTROL_CHARS, cleanForDisplay ----------
+// ---------- lib/clean.mjs: cleanForDisplay ----------
 if (!existsSync(CLEAN_PATH)) {
   fail('clean.mjs missing: the repository ships it');
 } else {
   try {
-    const { CONTROL_CHARS, cleanForDisplay } = await import(pathToFileURL(CLEAN_PATH).href);
-
-    if (CONTROL_CHARS instanceof RegExp) {
-      pass('lib/clean.mjs: CONTROL_CHARS is a RegExp');
-    } else {
-      fail('lib/clean.mjs: CONTROL_CHARS is not a RegExp');
-    }
-
-    if (typeof cleanForDisplay === 'function') {
-      pass('lib/clean.mjs: cleanForDisplay is a function');
-    } else {
-      fail('lib/clean.mjs: cleanForDisplay is not a function');
-    }
+    const { cleanForDisplay } = await import(pathToFileURL(CLEAN_PATH).href);
 
     // null / undefined / empty string handling
     if (cleanForDisplay(null) === '' && cleanForDisplay(undefined) === '' && cleanForDisplay('') === '') {

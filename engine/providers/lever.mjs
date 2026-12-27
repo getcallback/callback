@@ -66,11 +66,10 @@ function resolveRawPlaces(categories) {
 /**
  * Deduplicated individual places from `categories.location` and `categories.allLocations`,
  * in order, case-insensitively deduped, without appended "Remote" or work models.
- * Exported for tests.
  * @param {any} categories
  * @returns {string[]}
  */
-export function resolvePlaces(categories) {
+function resolvePlaces(categories) {
   return resolveRawPlaces(categories).filter(l => !isWorkModelOnly(l));
 }
 
@@ -154,12 +153,11 @@ const LEVER_INTERVAL_MULTIPLIERS = {
  * from the other, bounds are ordered, and an unrecognised interval
  * leaves salary off. A range with no bound above 0 is no salary.
  *
- * Exported for tests.
  *
  * @param {any} j - one posting from the v0 postings list
  * @returns {{min: number, max: number, currency: string} | undefined}
  */
-export function leverSalary(j) {
+function leverSalary(j) {
   const range = j?.salaryRange;
   if (!range || typeof range !== 'object') return undefined;
   // An interval naming an inherited Object property (e.g. 'constructor')

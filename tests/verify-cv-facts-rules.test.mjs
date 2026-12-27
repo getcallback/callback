@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { auditClaims, metricClaims, verifyFacts, collapseMarkdownLinks, normalizeClaim, factClaims, scopeInflationClaims, adoptionClaims } from '../engine/verify-cv-facts.mjs';
+import { metricClaims, verifyFacts, collapseMarkdownLinks, normalizeClaim, factClaims, scopeInflationClaims, adoptionClaims } from '../engine/verify-cv-facts.mjs';
+import { auditClaims } from './helpers/audit-claims.mjs';
 
 // With no config file, the phrase lists are empty.
 const missingConfigPath = fileURLToPath(new URL('./no-such-cv-facts.json', import.meta.url));

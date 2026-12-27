@@ -115,7 +115,7 @@ export const DNS_LABEL_ATS = Object.freeze(
 export const ADP_MYJOBS_RESERVED = Object.freeze(['public', 'admin', 'myadp_prefix']);
 
 // One DNS label: letters, digits and inner hyphens, at most 63 characters.
-export const SUBDOMAIN_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const SUBDOMAIN_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /**
  * Subdomains a vendor runs for itself, which its provider never reads as a
@@ -141,7 +141,7 @@ export const SUBDOMAIN_RESERVED_LABELS = Object.freeze({
  * @param {string} ats
  * @param {string} board
  */
-export function isSubdomainBoard(ats, board) {
+function isSubdomainBoard(ats, board) {
   const label = lower(board);
   if (!SUBDOMAIN_LABEL_RE.test(label)) return false;
   return !(Object.hasOwn(SUBDOMAIN_RESERVED_LABELS, ats) && SUBDOMAIN_RESERVED_LABELS[ats].includes(label));
@@ -185,7 +185,7 @@ export const BOARD_ATS = Object.freeze([...Object.keys(BOARD_URL_BUILDERS), 'suc
  * @param {{host: string, site: string}} coords
  * @returns {string|null} null when a coordinate is malformed.
  */
-export function oraclecloudBoardUrl({ host, site }) {
+function oraclecloudBoardUrl({ host, site }) {
   if (typeof host !== 'string' || !ORACLECLOUD_HOST_RE.test(host)) return null;
   if (typeof site !== 'string' || !ORACLECLOUD_SITE_RE.test(site)) return null;
   return `https://${host}/hcmUI/CandidateExperience/en/sites/${site}/jobs`;
@@ -196,7 +196,7 @@ export function oraclecloudBoardUrl({ host, site }) {
  * @param {{tenant: string, site: string, corp: string}} coords
  * @returns {string|null} null when a coordinate is malformed, reserved or a test tenant.
  */
-export function csodBoardUrl({ tenant, site, corp }) {
+function csodBoardUrl({ tenant, site, corp }) {
   if (typeof tenant !== 'string' || !CSOD_TENANT_RE.test(tenant) || CSOD_TENANT_TEST_RE.test(tenant)) return null;
   if (CSOD_RESERVED_TENANTS.includes(tenant)) return null;
   if (typeof site !== 'string' || !CSOD_SITE_RE.test(site)) return null;
@@ -209,7 +209,7 @@ export function csodBoardUrl({ tenant, site, corp }) {
  * @param {{label: string, domain: string, company: string}} coords
  * @returns {string|null} null when a coordinate is malformed.
  */
-export function successfactorsClassicBoardUrl({ label, domain, company }) {
+function successfactorsClassicBoardUrl({ label, domain, company }) {
   if (typeof label !== 'string' || !SF_CLASSIC_LABEL_RE.test(label)) return null;
   if (!SF_CLASSIC_DOMAINS.includes(domain)) return null;
   if (typeof company !== 'string' || !SF_CLASSIC_COMPANY_RE.test(company)) return null;
@@ -221,7 +221,7 @@ export function successfactorsClassicBoardUrl({ label, domain, company }) {
  * @param {{tenant: string, instance: string, site: string, host?: string}} coords
  * @returns {string|null} null when a coordinate is malformed or the host form is unknown.
  */
-export function workdayBoardUrl({ tenant, instance, site, host = 'jobs' }) {
+function workdayBoardUrl({ tenant, instance, site, host = 'jobs' }) {
   if (typeof tenant !== 'string' || !WORKDAY_SEGMENT_RE.test(tenant)) return null;
   if (typeof site !== 'string' || !WORKDAY_SEGMENT_RE.test(site)) return null;
   if (typeof instance !== 'string' || !WORKDAY_INSTANCE_RE.test(instance)) return null;

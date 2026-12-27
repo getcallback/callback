@@ -19,8 +19,6 @@ import {
   buildBoardUrl,
 } from '../engine/lib/ats-board-url.mjs';
 import {
-  buildBoardUrl as discoverBuildBoardUrl,
-  SLUG_RE as discoverSlugRe,
   buildCandidateUrls,
   buildWorkdayCandidates,
 } from '../engine/discover-ats.mjs';
@@ -240,11 +238,6 @@ test('a subdomain board id of 63 characters builds a URL its provider reads; 64 
     assert.ok(url && PROVIDERS[ats].detect({ name: 'Acme', careers_url: url }), `${ats}: 63`);
     assert.equal(buildBoardUrl({ ats, board: 'a'.repeat(64) }), null, `${ats}: 64`);
   }
-});
-
-test('discover-ats.mjs re-exports the same builder and slug guard', () => {
-  assert.equal(discoverBuildBoardUrl, buildBoardUrl);
-  assert.equal(discoverSlugRe, SLUG_RE);
 });
 
 test('discovery probes exactly the URL buildBoardUrl() gives, for every slug vendor it probes', () => {

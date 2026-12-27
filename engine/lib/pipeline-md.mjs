@@ -129,7 +129,7 @@ export function entryUrl(entry) {
  * @param {unknown} value
  * @returns {string}
  */
-export function unescapeMarkdownField(value) {
+function unescapeMarkdownField(value) {
   return String(value ?? '').replace(/\\([\\[\]])/g, '$1');
 }
 
@@ -222,14 +222,4 @@ export function pipelineEntries(text) {
     out.push({ ...entry, index, line, section, finished: entry.checked || section === 'processed' });
   }
   return out;
-}
-
-/**
- * The http(s) URLs of every entry, once each, in file order.
- *
- * @param {string} text
- * @returns {string[]}
- */
-export function pipelineUrls(text) {
-  return [...new Set(pipelineEntries(text).map(entryUrl).filter(Boolean))];
 }

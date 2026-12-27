@@ -14,7 +14,7 @@
 // Skill tokenizer. Superset of the tech regex in analyze-patterns.mjs
 // (deliberately duplicated — discussion: extracting a shared module
 // from a tested core script is a follow-up once both call sites are stable).
-export const SKILL_TOKENS = [
+const SKILL_TOKENS = [
   // Languages
   'JavaScript', 'TypeScript', 'Python3', 'Python', 'Ruby', 'Java', 'Golang', 'Rust', 'PHP',
   'Kotlin', 'Swift', 'Scala', 'Elixir', 'C\\+\\+', 'C#', 'C Sharp', '\\.NET', 'dotnet', 'SQL',
@@ -233,7 +233,7 @@ const SAFE_CERT_PATTERN = /(?<!\w)SAFe(?!\w)/;
 // the match still resolves to the display form.
 const spaced = (token) => token.replace(/ /g, '[ \\t]+');
 
-export const SKILL_PATTERN = new RegExp(
+const SKILL_PATTERN = new RegExp(
   '(?<!\\w)(?:' + SKILL_TOKENS.map(spaced).join('|') + ')(?!\\w)',
   'gi'
 );
@@ -375,7 +375,7 @@ const MODEL_SKILLS = new Set([
 // lowercase → canonical display casing, derived from SKILL_TOKENS by stripping
 // regex syntax ('Vue\\.?js' → 'Vue.js'). Keeps case-insensitive matches like
 // "graphql" resolving to the same key ("GraphQL") as the CV-known-skills set.
-export const DISPLAY = Object.fromEntries(
+const DISPLAY = Object.fromEntries(
   SKILL_TOKENS.map(t => {
     const display = t.replace(/\\/g, '').replace(/\?/g, '');
     return [display.toLowerCase(), display];
@@ -387,7 +387,7 @@ export const DISPLAY = Object.fromEntries(
 // AWS/GCP/Azure — a generous map silently suppresses real gaps, and the
 // "cv skill never appears as gap" acceptance test rewards exactly that
 // failure mode. Every entry here maps spellings of the SAME skill.
-export const CANONICAL = {
+const CANONICAL = {
   'k8s': 'Kubernetes',
   'golang': 'Go',
   'postgres': 'PostgreSQL',

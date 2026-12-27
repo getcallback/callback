@@ -19,8 +19,7 @@ import { pass, fail, ROOT } from './helpers.mjs';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import * as yaml from 'js-yaml';
-import { buildTitleFilter, compileKeyword } from '../engine/scan.mjs';
-import { AND_SEPARATOR } from '../engine/title-keywords.mjs';
+import { AND_SEPARATOR, buildTitleFilter, compileKeyword } from '../engine/title-keywords.mjs';
 console.log('\ntitle filter — `word:` prefix and dead-positive guard');
 
 // ── 1. The matcher itself ────────────────────────────────────────────

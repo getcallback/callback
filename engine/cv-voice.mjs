@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { comparisonUsesZh, metricClaims, sourceMetricClaims, stripMarkup } from './verify-cv-facts.mjs';
 
-export const BANNED_PHRASES = [
+const BANNED_PHRASES = [
   'passionate about',
   'results-oriented',
   'results-driven',

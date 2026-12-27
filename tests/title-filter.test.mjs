@@ -5,7 +5,8 @@ import { pass, fail, ROOT } from './helpers.mjs';
 
 console.log('Title filter — acronym word boundaries');
 try {
-  const { buildTitleFilter, compileKeyword, matchedTitleKeywords } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
+  const { matchedTitleKeywords } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
+  const { buildTitleFilter, compileKeyword } = await import(pathToFileURL(join(ROOT, 'engine/title-keywords.mjs')).href);
 
   // Short all-letter acronyms match on WORD BOUNDARIES, not as substrings.
   const cooFilter = buildTitleFilter({ positive: ['coo'] });

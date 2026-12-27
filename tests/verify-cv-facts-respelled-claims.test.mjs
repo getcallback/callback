@@ -11,7 +11,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { auditClaims, metricClaims } from '../engine/verify-cv-facts.mjs';
+import { metricClaims } from '../engine/verify-cv-facts.mjs';
+import { auditClaims } from './helpers/audit-claims.mjs';
 
 const SOURCE = 'Led a team of 4 engineers. Reduced latency by 15%. Managed a $300K budget. Grew throughput 3x.';
 

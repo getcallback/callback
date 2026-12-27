@@ -5,8 +5,9 @@ import { pass, fail, ROOT } from './helpers.mjs';
 
 console.log('Title filter overrides (scan-ats-full.mjs per-company broadening)');
 try {
-  const { buildTitleFilterOverrides, buildTitleFilterWithOverrides, buildTitleFilter } =
+  const { buildTitleFilterOverrides, buildTitleFilterWithOverrides } =
     await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
+  const { buildTitleFilter } = await import(pathToFileURL(join(ROOT, 'engine/title-keywords.mjs')).href);
 
   const titleFilterConfig = {
     positive: ['instructional designer', 'edtech'],

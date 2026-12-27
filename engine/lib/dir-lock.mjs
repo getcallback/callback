@@ -135,7 +135,7 @@ const READBACK_RETRY_MS = 10;
  * @param {string} lockDir
  * @returns {{inspected: boolean, owner: any}} `owner` is the parsed stamp, unvalidated.
  */
-export function readLockOwner(lockDir) {
+function readLockOwner(lockDir) {
   let raw;
   try {
     raw = readFileSync(join(lockDir, 'owner.json'), 'utf-8');
@@ -197,7 +197,7 @@ function sameAsCreated(created, now) {
  * @param {DirIdentity} right
  * @returns {boolean}
  */
-export function sameLockDirectory(left, right) {
+function sameLockDirectory(left, right) {
   return left.dev === right.dev && left.ino === right.ino
     && (left.ino !== 0 || left.birthtimeMs === right.birthtimeMs);
 }

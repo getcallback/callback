@@ -6,7 +6,7 @@ import { accessSync, constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtem
 import { tmpdir } from 'os';
 import { basename, join, dirname, resolve, sep } from 'path';
 import { fileURLToPath } from 'url';
-import { trackedFiles } from '../engine/lib/mjs-files.mjs';
+import { trackedFiles } from './helpers/mjs-files.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { describeDrift, diffSnapshots, snapshotDataRoot } from './data-root-guard.mjs';
@@ -497,7 +497,7 @@ export function fileExists(path) { return existsSync(join(ROOT, path)); }
 /**
  * Every TRACKED file under `dir` whose basename matches `match`.
  *
- * Enumerated through engine/lib/mjs-files.mjs, not a private walk. This used
+ * Enumerated through tests/helpers/mjs-files.mjs, not a private walk. This used
  * to recurse the working tree with a skip-list its one caller passed in
  * (`node_modules`, `.next`, `.git`, `out`, `dist`, `coverage`) — the same
  * hand-maintained shape an earlier change removed from the syntax gate, and the same silent

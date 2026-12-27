@@ -67,7 +67,7 @@ const HEADER_ALIASES = (() => {
  * never matches this, which is what makes it a reliable discriminator between
  * the score and status columns regardless of their order.
  */
-export const SCORE_CELL_RE = /^\d+(?:\.\d+)?\/5$/;
+const SCORE_CELL_RE = /^\d+(?:\.\d+)?\/5$/;
 
 /** @param {string} v @returns {boolean} whether the cell reads as a score. */
 export function looksLikeScoreCell(v) {

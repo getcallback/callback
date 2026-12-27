@@ -80,11 +80,11 @@ export function parseFromHeader(from) {
   return { name: trimmed, email: null };
 }
 
-export function normalizeStr(s) {
+function normalizeStr(s) {
   return (s || '').toLowerCase().replace(/\s+/g, '');
 }
 
-export function normalizeChinese(s) {
+function normalizeChinese(s) {
   return (s || '')
     .replace(/有限公司/g, '')
     .replace(/公司/g, '')

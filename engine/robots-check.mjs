@@ -75,9 +75,9 @@ export const ROBOTS_PRODUCT_TOKEN = (/compatible;\s*([A-Za-z_-]+)\//.exec(DEFAUL
 
 /** RFC 9309 section 2.5: a parser must read at least 500 KiB. Larger is refused, not truncated. */
 export const ROBOTS_MAX_BYTES = 500 * 1024;
-export const ROBOTS_TIMEOUT_MS = 10_000;
+const ROBOTS_TIMEOUT_MS = 10_000;
 /** RFC 9309 section 2.3.1.2: follow at least five consecutive redirects. */
-export const ROBOTS_MAX_REDIRECTS = 5;
+const ROBOTS_MAX_REDIRECTS = 5;
 
 const DIRECTIVES = new Set(['user-agent', 'allow', 'disallow', 'sitemap', 'crawl-delay', 'host']);
 const RULE_FIELDS = new Set(['user-agent', 'allow', 'disallow']);
@@ -198,7 +198,7 @@ function agentKey(value) {
  * @param {string} text
  * @returns {Map<string, {allow: boolean, pattern: string}[]>}
  */
-export function parseRobotsGroups(text) {
+function parseRobotsGroups(text) {
   const groups = new Map();
   let agents = [];
   let expectingAgents = true;

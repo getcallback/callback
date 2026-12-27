@@ -399,7 +399,7 @@ export function hardened(entry, theirs) {
 /** Words that make someone the one in charge, or the only one. They have to come from the person. */
 const IN_CHARGE = [['led', /\bled\b|\blead(?:ing|s)?\b|\bheaded\b/i], ['managed', /\bmanag(?:ed|es|ing)\b/i], ['owned', /\bown(?:ed|s|ing)\b/i], ['architected', /\barchitect(?:ed|s|ing)?\b/i], ['drove', /\bdr(?:ove|iven|iving)\b|\bspearhead/i], ['founded', /\bfound(?:ed|er|ing)\b/i], ['alone', /\bsingle-?handed|\bsolely\b|\balone\b|\bby myself\b/i]];
 /** The line claims a part in the work that they never said they had. */
-export const promoted = (entry, theirs) => { const [word] = IN_CHARGE.find(([, re]) => re.test(entry) && !re.test(theirs)) ?? []; return word ? `"${entry}" says they ${word === 'alone' ? 'did it alone' : `${word} it`}, and they never said so. Use the verb they used.` : null; };
+const promoted = (entry, theirs) => { const [word] = IN_CHARGE.find(([, re]) => re.test(entry) && !re.test(theirs)) ?? []; return word ? `"${entry}" says they ${word === 'alone' ? 'did it alone' : `${word} it`}, and they never said so. Use the verb they used.` : null; };
 
 const figures = (line) => inDigits(line).replace(/(?<=\d),(?=\d{2,3}\b)/g, '').match(/\d+(?:\.\d+)?/g) ?? [];
 /** What the line of today says and the new one lost: a figure, or the name of a tool. */

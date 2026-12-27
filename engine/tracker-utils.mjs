@@ -17,7 +17,7 @@ import { loadYaml } from './lib/yaml-document.mjs';
 import { acquireDirLock } from './lib/dir-lock.mjs';
 // The rename retry lives in a dependency-free module.
 import { renameSyncWithRetry } from './lib/rename-retry.mjs';
-export { RENAME_RETRY_DELAYS_MS, isRenameContention, renameSyncWithRetry } from './lib/rename-retry.mjs';
+export { renameSyncWithRetry } from './lib/rename-retry.mjs';
 import { normalizeTextKey, firstLinkTarget, unwrapReportUrlToken, stripStatusDecoration } from './tracker-parse.mjs';
 
 
@@ -451,7 +451,7 @@ function collapseInitialisms(tokens) {
  *
  */
 // eslint-disable-next-line no-control-regex
-export const CONTROL_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/g;
+const CONTROL_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/g;
 
 /**
  * Neutralize characters that would corrupt the applications.md table.
@@ -921,7 +921,7 @@ export function replaceUserFile(path, content) {
  * @param {string} path
  * @returns {string}
  */
-export function userFileWriteTarget(path) {
+function userFileWriteTarget(path) {
   let current = canonicalizeTrackerPath(path);
   for (let hops = 0; hops < 40; hops++) {
     let stat;

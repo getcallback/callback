@@ -294,7 +294,7 @@ function loadJournals(workspaceRoot) {
  * calibration falls back to journals and current tracker status.
  * @returns {Map<number, {reachedInterview:boolean, reachedOffer:boolean}>}
  */
-export function loadLedgerReached(appsFile, states = loadCanonicalStates(STATES_FILE)) {
+function loadLedgerReached(appsFile, states = loadCanonicalStates(STATES_FILE)) {
   const reached = new Map();
   // Beside the tracker, where every writer puts it and loadClosedNoResponse()
   // below reads it. <workspace>/data/ is that place only for the default

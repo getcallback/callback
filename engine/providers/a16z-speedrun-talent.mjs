@@ -200,7 +200,7 @@ function resolveDetails(entry) {
  * @param {any} detail
  * @returns {string | null}
  */
-export function applyUrlOf(detail) {
+function applyUrlOf(detail) {
   const apply = detail?.apply;
   if (apply?.kind !== 'external' || typeof apply.url !== 'string') return null;
   try {

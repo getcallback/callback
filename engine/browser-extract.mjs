@@ -1417,7 +1417,7 @@ export function leftPosting(fromUrl, toUrl) {
  * jdFailure()'s rules alone, so a live JD quoting a closure phrase is not
  * refused.
  */
-export function landedPageFailure(postingUrl, result, status = 0, documentUrl = result.url) {
+function landedPageFailure(postingUrl, result, status = 0, documentUrl = result.url) {
   // Judged by the URL the landed document was loaded from, not the address
   // it shows: a replaceState() rewrite after loading (a slug without the id)
   // does not make the posting's own page a departure.

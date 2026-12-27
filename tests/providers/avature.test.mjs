@@ -9,7 +9,8 @@ console.log('\nProvider — avature (career-site SearchJobs parser)');
 try {
   const avatureModule = await import(pathToFileURL(join(ROOT, 'engine/providers/avature.mjs')).href);
   const avature = avatureModule.default;
-  const { parseArticles, countArticles, assertParsedSomething } = avatureModule;
+  const { parseArticlesDetailed, countArticles, assertParsedSomething } = avatureModule;
+  const parseArticles = (html, origin) => parseArticlesDetailed(html, origin).articles;
 
   if (avature.id === 'avature') pass('avature.id is "avature"');
   else fail(`avature.id is ${JSON.stringify(avature.id)}`);

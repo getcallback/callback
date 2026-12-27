@@ -18,7 +18,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { metricClaims, auditClaims } from '../engine/verify-cv-facts.mjs';
+import { metricClaims } from '../engine/verify-cv-facts.mjs';
+import { auditClaims } from './helpers/audit-claims.mjs';
 import { describeSpawn } from './helpers/describe-spawn.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));

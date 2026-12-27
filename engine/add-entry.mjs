@@ -72,7 +72,7 @@ export function locateSection(md, section) {
 // (**Name**) and any sub-headings (### / ####). Matching dedup against these
 // discrete names — not the raw section text — stops a short key like "AI" from
 // colliding with an unrelated substring (e.g. the "ai" inside "email").
-export function extractIdentifiers(body) {
+function extractIdentifiers(body) {
   const ids = [];
   for (const m of body.matchAll(/\*\*([^*]+)\*\*/g)) ids.push(m[1]);
   for (const m of body.matchAll(/^#{3,}\s+(.*\S)\s*$/gm)) ids.push(m[1]);
@@ -93,7 +93,7 @@ const isHeadingUpToLevel3 = (line) => [1, 2, 3].some(level => headingText(line, 
 // The roles in a block of cv.md lines: each `### Company — Location` heading
 // with the titles under it, up to the next heading of level 3 or above. One
 // employer block can hold several titles (a promotion), so `titles` is a list.
-export function extractRoles(text) {
+function extractRoles(text) {
   const lines = text.split('\n').map(normalizePandocLine);
   const roles = [];
   let current = null;
@@ -141,7 +141,7 @@ export function cvHasEntry(md, section, dedupKey, entry) {
 // Insert a pre-formatted entry under `## <section>`, creating the section at
 // end-of-file when absent. Trailing whitespace inside the section is trimmed so
 // entries stack cleanly with a single blank line between the heading and body.
-export function insertIntoCvSection(md, section, entry) {
+function insertIntoCvSection(md, section, entry) {
   const block = entry.replace(/\s+$/, '');
   const loc = locateSection(md, section);
   if (!loc) {

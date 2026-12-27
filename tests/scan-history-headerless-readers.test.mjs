@@ -10,8 +10,11 @@
 // scanHistoryDataLines(), now reads line 0 the way for all of them.
 import { pass, fail } from './helpers.mjs';
 import assert from 'node:assert';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { scanHistoryDataLines, SCAN_HISTORY_COLUMNS } from '../engine/lib/scan-history-columns.mjs';
-import { unrecordedOffers, collectSeenCompanyRoles, collectPostingAttributes } from '../engine/scan.mjs';
+import { unrecordedOffersInHistory, collectSeenCompanyRoles, collectPostingAttributes } from '../engine/scan.mjs';
 
 const ok = (name, fn) => { try { fn(); pass(name); } catch (e) { fail(`${name} — ${e.message}`); } };
 
@@ -36,8 +39,12 @@ ok('scanHistoryDataLines drops line 0 only when it is the header', () => {
 });
 
 for (const [label, text] of [['headed', headed], ['headerless', headerless]]) {
-  ok(`${label}: unrecordedOffers sees the first row's status`, () => {
-    assert.deepStrictEqual(unrecordedOffers([{ url: FIRST }], 'added', text), []);
+  ok(`${label}: the recorded-status check sees the first row's status`, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'scan-headerless-'));
+    try {
+      writeFileSync(join(dir, 'scan-history.tsv'), text);
+      assert.deepStrictEqual(unrecordedOffersInHistory([['added', [{ url: FIRST }]]], join(dir, 'scan-history.tsv')), [[]]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
   ok(`${label}: the company+role index has the first row`, () => {
     const seen = collectSeenCompanyRoles({ scanHistoryText: text });

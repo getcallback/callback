@@ -97,7 +97,7 @@ function placeName(location) {
  * @param {{ origin: string, company: string }} board
  * @param {string} companyName
  */
-export function parseRequisitions(json, board, companyName) {
+function parseRequisitions(json, board, companyName) {
   const rows = json && typeof json === 'object' ? json.job_requisitions : null;
   if (!Array.isArray(rows)) {
     const got = json && typeof json === 'object' ? Object.keys(json).join(', ') : typeof json;
@@ -132,7 +132,7 @@ export function parseRequisitions(json, board, companyName) {
  * and the requirements, as plain text. Missing parts are skipped.
  * @param {any} json
  */
-export function parseDetailText(json) {
+function parseDetailText(json) {
   if (!json || typeof json !== 'object') return '';
   return [json.job_preview, json.job_description, json.job_requirement]
     .filter((part) => typeof part === 'string' && part.trim())

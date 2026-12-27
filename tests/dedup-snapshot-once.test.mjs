@@ -11,7 +11,6 @@ import {
   loadDedupSnapshot,
   collectSeenUrls,
   collectSeenCompanyRoles,
-  collectFingerprintHistory,
   collectPostingAttributes,
   companyRoleDedupKey,
 } from '../engine/scan.mjs';
@@ -82,7 +81,6 @@ test('one history parse matches the collectors and the dedup rules', () => {
   assert.deepEqual([...snap.seen].sort(), [...urls.seen].sort());
   assert.equal(snap.recheckEligible, urls.recheckEligible);
   assert.deepEqual([...snap.seenCompanyRoles].sort(), [...roles].sort());
-  assert.deepEqual(snap.fingerprintHistory, collectFingerprintHistory(historyText));
 });
 
 test('a headerless history still counts its first row', () => {

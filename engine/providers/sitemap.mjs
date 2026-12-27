@@ -93,7 +93,7 @@ export function titleFromSlug(slug) {
 }
 
 /** sitemaps.org: at most 50,000 URLs per sitemap file. */
-export const MAX_URLS_PER_SITEMAP = 50_000;
+const MAX_URLS_PER_SITEMAP = 50_000;
 /** sitemaps.org: at most 50 MB (52,428,800 bytes) per file, uncompressed. */
 export const MAX_SITEMAP_BYTES = 52_428_800;
 const DEFAULT_MAX_SITEMAPS = 50;
@@ -183,7 +183,7 @@ function warn(message) {
  * @param {unknown} raw
  * @returns {URL|null}
  */
-export function resolveSitemapUrl(raw) {
+function resolveSitemapUrl(raw) {
   let parsed;
   try {
     parsed = new URL(text(raw));

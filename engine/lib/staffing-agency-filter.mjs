@@ -25,8 +25,8 @@
 //   - a block that lists neither is a config error, so a typo cannot leave the
 //     filter switched on and doing nothing
 
-export const AGENCY_MODES = Object.freeze(['flag', 'skip']);
-export const DEFAULT_AGENCY_MODE = 'flag';
+const AGENCY_MODES = Object.freeze(['flag', 'skip']);
+const DEFAULT_AGENCY_MODE = 'flag';
 /** The note a flagged posting carries in data/pipeline.md. */
 export const AGENCY_FLAG_NOTE = 'agency, employer unknown';
 

@@ -138,7 +138,7 @@ export function shortfall({ paid, whole, currency }, stated, { minimum, currency
 }
 
 /** The pay they already named to this company: in the form, or in the engine's own notes for this row of the tracker. */
-export function namedPay(kit, row, root = getCallbackRoot()) {
+function namedPay(kit, row, root = getCallbackRoot()) {
   const noted = getStatedObservations(parseObservations(readText(observationsPath(root))), row).at(-1);
   const { question, answer } = kit?.answers?.find((a) => asksFigure(a.question) && /ctc|salary|compensation|\bpay\b/i.test(a.question) && /\d/.test(a.answer)) ?? {};
   // A number box names its currency in the question: "Expected salary (USD)".

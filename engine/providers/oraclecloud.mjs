@@ -90,7 +90,7 @@ const BRANDED_HOST_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-
  * @param {any} entry
  * @returns {string|null}
  */
-export function brandedOracleHost(entry) {
+function brandedOracleHost(entry) {
   const raw = entry?.oracle_host;
   if (typeof raw !== 'string') return null;
   const host = raw.trim().toLowerCase();
@@ -154,7 +154,7 @@ export function resolveSite(entry) {
  * @param {number} offset
  * @param {number} limit
  */
-export function buildApiUrl(site, offset = 0, limit = PAGE_SIZE) {
+function buildApiUrl(site, offset = 0, limit = PAGE_SIZE) {
   // Finder grammar: `findReqs;key=val,key=val,...` — a ';' after the finder
   // name, then comma-separated key/value pairs. (A comma after findReqs 400s.)
   const finderParams = [

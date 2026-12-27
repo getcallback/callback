@@ -53,7 +53,7 @@ const plural = (n, one, many = `${one}s`) => `${n.toLocaleString('en-IN')} ${n =
 const and = new Intl.ListFormat('en', { type: 'conjunction' });
 
 /** The notes that only ask for news, on or after their day. */
-export const newsDue = (applications, day = localToday()) => applications.filter((a) => a.due && !a.wrote && !a.owes && !FIRST.test(a.message.purpose) && !lapsed(a, day));
+const newsDue = (applications, day = localToday()) => applications.filter((a) => a.due && !a.wrote && !a.owes && !FIRST.test(a.message.purpose) && !lapsed(a, day));
 
 /** Who has their application on a day when nothing needs them, so the day off is a real one. The same ones as under "Waiting for them" on Applications. */
 function underway(applications, day) {

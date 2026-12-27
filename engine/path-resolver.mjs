@@ -11,7 +11,7 @@ const CODE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
  *
  * @returns {string} Absolute path to the data root
  */
-export function getDataRoot() {
+function getDataRoot() {
   const env = process.env.CALLBACK_ROOT?.trim() || process.env.CALLBACK_DATA_DIR?.trim();
   if (env) {
     return resolve(CODE_ROOT, env);

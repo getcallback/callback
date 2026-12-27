@@ -311,4 +311,4 @@ export default {
   },
 };
 
-export { extractPortal, extractHeadings, buildBody, buildSearchUrl, resolveBoard };
+export { extractHeadings };

@@ -83,7 +83,7 @@ function slugify(title) {
  * @param {unknown} id
  * @returns {{ats_provider: 'inhire', board_slug: string, posting_id: string} | undefined}
  */
-export function inhireListingIdentity(tenant, id) {
+function inhireListingIdentity(tenant, id) {
   if (typeof tenant !== 'string' || !INHIRE_HOST_RE.test(`${tenant}.inhire.app`)) return undefined;
   if (typeof id !== 'string' || id === '' || id !== id.trim() || /[\u0000-\u001f\u007f]/.test(id)) return undefined;
   return { ats_provider: 'inhire', board_slug: tenant, posting_id: id };

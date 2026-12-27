@@ -10,7 +10,7 @@ const MAIL_EXT = new Set(['.eml', '.txt', '.mbox']);
  * @param {string} dir
  * @returns {string[]}
  */
-export function mailDropFiles(dir) {
+function mailDropFiles(dir) {
   return readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isFile() && MAIL_EXT.has(extname(entry.name).toLowerCase()))
     .map((entry) => entry.name)

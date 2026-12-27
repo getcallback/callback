@@ -65,7 +65,7 @@ function envLimit(name, fallback) {
 // Workday requests overall: every tenant sits behind the same edge, and a full
 // Workday sweep takes hours anyway, so the low rate costs little. Tune with
 // CALLBACK_WORKDAY_TENANT_CONCURRENCY and CALLBACK_WORKDAY_CONCURRENCY.
-export const WORKDAY_TENANT_CONCURRENCY = envLimit('CALLBACK_WORKDAY_TENANT_CONCURRENCY', 1);
+const WORKDAY_TENANT_CONCURRENCY = envLimit('CALLBACK_WORKDAY_TENANT_CONCURRENCY', 1);
 const WORKDAY_CONCURRENCY = envLimit('CALLBACK_WORKDAY_CONCURRENCY', 4);
 const workdayLimiter = createKeyedLimiter({ perKey: WORKDAY_TENANT_CONCURRENCY, total: WORKDAY_CONCURRENCY });
 
@@ -759,7 +759,7 @@ function locationFromPath(externalPath) {
  * exactly the rule they had, so no key they produced before moves (scan
  * history is re-keyed through workdayDedupKey).
  *
- * Shared with scan.mjs's `requisitionIdForDedup` so that a tracker note which
+ * Shared with scan.mjs's `requisitionIdsForDedup` so that a tracker note which
  * copied the URL tail (`req JR25919-1`) and the URL itself name the same
  * requisition: without one rule for both, the note read as `259191` while the
  * URL read as `25919`, and the already-applied posting was re-queued as a new
@@ -1019,7 +1019,7 @@ export function isLocationCountPlaceholder(location) {
 // A count ("6 Locations") or "Multiple Locations" label names no place, with
 // or without the " · Remote" marker. A posting still carrying one after the
 // detail attempt has an undecided location, not a rejected one.
-export function isUnresolvedMultiLocation(location) {
+function isUnresolvedMultiLocation(location) {
   const bare = String(location || '').replace(REMOTE_SUFFIX_RE, '');
   return isLocationCountPlaceholder(bare) || /^\s*multiple\s+locations?\s*$/i.test(bare);
 }

@@ -66,7 +66,7 @@ export function normalizePandocLine(line) {
 }
 
 /** Decode Markdown punctuation escapes after structural markers are removed. */
-export function unescapeMarkdownPunctuation(text) {
+function unescapeMarkdownPunctuation(text) {
   return text.replace(/\\([!-/:-@[-`{-~])/g, '$1');
 }
 

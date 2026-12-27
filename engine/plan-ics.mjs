@@ -39,7 +39,7 @@ export function escapeText(value) {
 }
 
 /** Epoch ms as an RFC 5545 UTC date-time, e.g. 20261202T090000Z. */
-export function utcStamp(ms) {
+function utcStamp(ms) {
   return new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 }
 

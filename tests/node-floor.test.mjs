@@ -14,7 +14,9 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { pass, fail, ROOT } from './helpers.mjs';
-import { nodeFloor, NODE_MIN, NODE_MIN_23, NODE_ENGINES } from '../engine/lib/node-floor.mjs';
+import { nodeFloor, NODE_MIN, NODE_MIN_23 } from '../engine/lib/node-floor.mjs';
+
+const NODE_ENGINES = `^${NODE_MIN} || >=${NODE_MIN_23}`;
 
 console.log('\n🔎 Node floor (one number, every restatement in step)');
 

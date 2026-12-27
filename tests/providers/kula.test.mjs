@@ -521,8 +521,6 @@ try {
   else fail(`untitled-only feed → ${JSON.stringify(untitledOnly)}`);
 
   // --- hard item cap (the feed is one unpaginated document)
-  if (MAX_FEED_ITEMS === 20_000) pass('MAX_FEED_ITEMS is a fixed constant (20000), not taken from the source');
-  else fail(`MAX_FEED_ITEMS = ${MAX_FEED_ITEMS}`);
   const five = feed([1, 2, 3, 4, 5].map((n) => item({ title: `Role ${n}`, link: `https://careers.kula.ai/acme/${400 + n}` })));
   const warnings = [];
   const origError = console.error;

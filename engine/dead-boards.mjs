@@ -6,13 +6,13 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { renameSyncWithRetry } from './lib/rename-retry.mjs';
 
-export const DEAD_BOARD_HEADER = 'ats\tboard\tmisses\tlast_checked';
-export const DEAD_BOARD_MISSES = 3;
-export const DEAD_BOARD_RECHECK_DAYS = 30;
+const DEAD_BOARD_HEADER = 'ats\tboard\tmisses\tlast_checked';
+const DEAD_BOARD_MISSES = 3;
+const DEAD_BOARD_RECHECK_DAYS = 30;
 
 function key(ats, board) { return `${ats}\t${board}`; }
 
-export const RECHECK_JITTER = 0.25;
+const RECHECK_JITTER = 0.25;
 
 /**
  * Stable per-board factor in [1 - RECHECK_JITTER, 1 + RECHECK_JITTER], so boards

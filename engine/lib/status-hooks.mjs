@@ -28,7 +28,7 @@ import { captureSlug, findCaptureForReport } from '../jd-capture.mjs';
 
 const CODE_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
-export const JD_ARCHIVE_TIMEOUT_MS = Math.min(
+const JD_ARCHIVE_TIMEOUT_MS = Math.min(
   300_000,
   Math.max(100, Number(process.env.CALLBACK_JD_ARCHIVE_TIMEOUT_MS) || 120_000),
 );

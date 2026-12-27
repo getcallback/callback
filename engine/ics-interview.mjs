@@ -45,7 +45,7 @@ export function unfoldLines(text) {
  * Split one unfolded content line into { name, params, value }. Parameter
  * values may be double-quoted and then may contain ':' / ';' / ','.
  */
-export function parseContentLine(line) {
+function parseContentLine(line) {
   let i = 0;
   const n = line.length;
   const readUntil = (stops) => {
@@ -77,7 +77,7 @@ export function parseContentLine(line) {
 }
 
 /** iCalendar TEXT unescaping: \n \N newline, \, \; \\ literals. */
-export function unescapeText(value) {
+function unescapeText(value) {
   return String(value ?? '').replace(/\\([nN,;\\])/g, (_, c) => (c === 'n' || c === 'N' ? '\n' : c));
 }
 
@@ -122,7 +122,7 @@ export function parseIcsDate(value, params = {}) {
  * Parse the FIRST VEVENT of an .ics body, plus the calendar's METHOD.
  * @returns {{ props: Array<{name:string, params:object, value:string}>, method: string|null } | null}
  */
-export function firstEvent(text) {
+function firstEvent(text) {
   const lines = unfoldLines(text);
   let depth = 0;
   let inEvent = false;
@@ -202,7 +202,7 @@ function parseObservance(props) {
 }
 
 /** Every VTIMEZONE in the body, keyed by TZID. A zone with any unreadable block is left out. */
-export function parseVtimezones(text) {
+function parseVtimezones(text) {
   const zones = new Map();
   let tzid = null;
   let blocks = null;
@@ -259,7 +259,7 @@ function onsetIn(obs, year) {
  * Wall-clock time -> epoch ms through a VTIMEZONE, with the same overlap and
  * gap rules as wallToInstant. Null when no observance covers the time.
  */
-export function vtimezoneToInstant(d, observances) {
+function vtimezoneToInstant(d, observances) {
   const wallMs = Date.UTC(d.y, d.mo - 1, d.d, d.h, d.mi, d.s);
   let best = null;
   for (const obs of observances) {
@@ -293,7 +293,7 @@ export function isValidZone(zone) {
   }
 }
 
-export function machineZone() {
+function machineZone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 }
 

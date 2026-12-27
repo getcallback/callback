@@ -6,7 +6,7 @@ import * as yaml from 'js-yaml';
  * @param {string} text
  * @returns {boolean}
  */
-export function hasYamlContent(text) {
+function hasYamlContent(text) {
   return String(text ?? '').split(/\r\n?|\n/).some((line) => {
     const t = line.trim();
     return t !== '' && !t.startsWith('#');

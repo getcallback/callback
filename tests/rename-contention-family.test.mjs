@@ -16,7 +16,7 @@
 import { readFileSync } from 'fs';
 import { dirname, join, posix } from 'path';
 import { pass, fail, ROOT } from './helpers.mjs';
-import { trackedFiles } from '../engine/lib/mjs-files.mjs';
+import { trackedFiles } from './helpers/mjs-files.mjs';
 
 console.log('\n📝 rename contention: no shipped core module calls bare renameSync');
 

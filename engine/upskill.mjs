@@ -122,7 +122,7 @@ export function knownSkillsText(cvRaw, profileRaw) {
  * @param {string} name
  * @returns {string}
  */
-export function companyKey(name) {
+function companyKey(name) {
   return String(name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 

@@ -12,7 +12,7 @@ function isObject(value) {
 // one or two edits from a real setting is different. `tracked_companys` is not
 // `tracked_companies`, so the company list is read as missing, the scan reports
 // zero companies, and the process exits 0.
-export const PORTAL_TOP_LEVEL_KEYS = [
+const PORTAL_TOP_LEVEL_KEYS = [
   'title_filter',
   'title_filter_full',
   'title_filter_overrides',
