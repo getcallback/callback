@@ -12,7 +12,7 @@ import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { changeNote, readNotes, setField, setLine, startFields, startWhen } from '../web/src/lib/you/notes.mjs';
 import { changeSearch, readSearch } from '../web/src/lib/you/search.mjs';
-import { inTheirWords, isDay, NO_REASON_YET, RIGHTS, tidyLink } from '../web/src/lib/you/start.mjs';
+import { inTheirWords, isDay, longDate, NO_REASON_YET, RIGHTS, tidyLink } from '../web/src/lib/you/start.mjs';
 import { newestFirst } from '../engine/cv-experience-order.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { knownSkillsText } from '../engine/upskill.mjs';
@@ -25,12 +25,12 @@ import { datedJob, endedIn, goesOn, isDates, jobsOf } from './cv-text.mjs';
 import { countGaps, thinLines, TOPICS, withDates } from './grow.mjs';
 import { reasonsToPass } from './corrections.mjs';
 import { flat } from './grounding.mjs';
-import { habitsFound, limitsFound, passPatterns, plain as plainRule, teach } from './habits.mjs';
+import { habitsFound, limitsFound, passPatterns, plain as plainRule, teach, waysOf } from './habits.mjs';
 import { asOneStep, allKits, isUnsaved, loadKit, readJson, readText, sameQuestion, saveKit, scamFrom, takes, writeWhole } from './kits.mjs';
 import { reasonsFor, stageReached } from './outcome.mjs';
 import { install, lastLook, schedule, uninstall } from './morning.mjs';
 import { backToSent, firstName, oneOf, waitingAsks } from './network.mjs';
-import { isBreak, noNotice, readProfile, voice, withMore } from './person.mjs';
+import { isBreak, noNotice, ownVoice, readProfile, voice, withMore } from './person.mjs';
 import { markScam, setInterview } from './reply.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { saveSettle, settling, signedFor } from './settle.mjs';
@@ -64,7 +64,7 @@ const MOST = 3;
 export const RESTS_AFTER = 7;
 /** What only makes the next CV better is asked this seldom, all of it together, or it turns into a quiz. */
 const BETTER_EVERY = 7;
-const BETTER = /^(skill|result|ten)$/;
+const BETTER = /^(skill|result|ten|voice)$/;
 /** Two scores this near say the same thing, so which goes first is a matter of taste. */
 const CLOSE = 0.3;
 /** With fewer good jobs than this, a limit of theirs may be costing them more than they know. */
@@ -125,6 +125,7 @@ const lower = (text) => (/^\p{Lu}\p{Ll}/u.test(text) ? text[0].toLowerCase() + t
 const yes = (say = 'Yes', more = {}) => ({ value: 'yes', say, ...more });
 const no = (say = 'No', more = {}) => ({ value: 'no', say, ...more });
 
+const voiceFile = (root) => path.join(root, 'voice-dna.md');
 const YOU_FILES = { profile: getProfilePath, notes: (root) => path.join(root, 'modes', '_profile.md'), brief: (root) => path.join(root, 'modes', '_brief.md') };
 const readYou = (root) => Object.fromEntries(Object.entries(YOU_FILES).map(([name, file]) => [name, readText(file(root))]));
 /** Change what the You page shows, in every file that repeats it. */
@@ -848,6 +849,26 @@ const KINDS = {
       if (said) await teach(root, { op: 'remove', oldLine: `- ${rule}` }, { quote, said: 'Take that back' });
     },
   },
+  /** How they write, from a text of their own. Until then the letters of everyone sound alike. `hear` counts before anything is saved, so the text itself is never kept. */
+  voice: {
+    weight: 37,
+    from: ({ applications, root }) => (!justMet(root) && !ownVoice(root) && applications.some((a) => /^(ready|applied|interview|offer)$/.test(a.stage)) ? [{
+      id: 'voice', by: null, company: '', href: '/you', what: 'Shall I learn how you write, from an email or a post you wrote yourself?', why: 'Then your letters sound like you. I keep how you write, such as how long your sentences are, and not the text.',
+      choices: [{ value: 'text', say: 'Yes, from a text of mine', best: true, words: { label: 'Your email or post' } }, no('Skip this')], otherwise: 'I write plainly, in a style that is not your own.',
+      done: { text: 'I write like this from now on. I did not keep your text.', no: 'I will not ask again.' }, to: {},
+    }] : []),
+    hear: (text) => (text.trim() ? waysOf(text).join(' ') : ''),
+    keep(_, { words }, root) {
+      if (!words) return {};
+      const text = `# How I write\n\nCounted in a text of mine on ${longDate(localToday())}. ${words}\n`;
+      writeWhole(voiceFile(root), [ownVoice(root).trimEnd(), text].filter(Boolean).join('\n\n'));
+      return { text };
+    },
+    // What they have changed in that file since is theirs, and stays.
+    back(_, { text }, root) {
+      if (text) writeWhole(voiceFile(root), ownVoice(root).replace(text, ''));
+    },
+  },
   /** Only they were in the room. A no without a round behind it is not worth a question. */
   ended: {
     weight: 10,
@@ -988,7 +1009,7 @@ export async function answerQuestion(id, { value, words = '' }, root = getCallba
   const entry = load(root)[id];
   if (!entry) throw new Error('That question is no longer open.');
   const { q } = entry;
-  const said = String(words).replace(/\s+/g, ' ').trim().slice(0, 4000);
+  const said = KINDS[q.kind].hear?.(String(words).slice(0, 4000)) ?? String(words).replace(/\s+/g, ' ').trim().slice(0, 4000);
   const choice = q.choices.find((other) => straight(other.value) === straight(value));
   const typed = !choice && q.words && said;
   if (typed && q.words.type === 'date' && !isDay(said)) throw new Error('Give the day.');

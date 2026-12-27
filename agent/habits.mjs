@@ -11,7 +11,7 @@ import { readNotes } from '../web/src/lib/you/notes.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { askClaude } from './claude.mjs';
 import { reasonsToPass } from './corrections.mjs';
-import { flat, inventedNumber } from './grounding.mjs';
+import { flat, inventedNumber, sentences } from './grounding.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { houseRules, voice } from './person.mjs';
 
@@ -138,6 +138,45 @@ export async function lookForHabits(root = getCallbackRoot(), { ask = askClaude 
 }
 
 export const habitsFound = (root = getCallbackRoot()) => (readJson(habitsFile(root)) ?? { found: [] }).found;
+
+// The only words of a text that I can say back stand in these four lists. So no name, company, figure or subject of it is ever kept.
+const GREETINGS = ['good morning', 'good afternoon', 'good evening', 'hello', 'dear', 'hey', 'hi'];
+const GOODBYES = ['best regards', 'kind regards', 'warm regards', 'best wishes', 'all the best', 'many thanks', 'thank you', 'yours sincerely', 'sincerely', 'take care', 'talk soon', 'regards', 'thanks', 'cheers', 'best'];
+const OPENERS = ['and', 'but', 'so', 'also', 'because'];
+const LIKED = ['I think', 'I feel', 'I guess', 'to be honest', 'of course', 'a bit', 'a lot', 'kind of', 'actually', 'anyway', 'basically', 'definitely', 'glad', 'great', 'happy', 'honestly', 'hopefully', 'just', 'maybe', 'perhaps', 'please', 'pretty', 'probably', 'quite', 'really', 'simply', 'sorry', 'though', 'very'];
+/** Fewer words than this say little about how somebody writes. */
+const ENOUGH = 40;
+const quoted = (words) => new Intl.ListFormat('en', { type: 'conjunction' }).format(words.map((word) => `"${word}"`));
+const capital = (word) => word[0].toUpperCase() + word.slice(1);
+const count = (text, word) => text.match(new RegExp(`\\b${word}\\b`, 'gi'))?.length ?? 0;
+const wordsIn = (text) => text.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)?.length ?? 0;
+/**
+ * How somebody writes, counted in a text of theirs, one sentence for each thing.
+ * shortcut: it counts, with English words only. Let Claude read the text when that is too little to tell two people apart, and check what comes back for names and figures.
+ */
+export function waysOf(text) {
+  const startsWith = (line, list) => list.find((words) => new RegExp(`^${words}(?![\\p{L}\\p{N}])`, 'iu').test(line));
+  // Under an email they answered stands what somebody else wrote.
+  const lines = text.split(/^(?:>.*|On .+(?:\n.*)?\bwrote:|-{2,} ?(?:Original|Forwarded) message.*|From: .*)$/im)[0].split('\n').map((line) => line.trim()).filter(wordsIn);
+  const greeting = startsWith(lines[0] ?? '', GREETINGS);
+  const end = lines.findIndex((line, i) => i > 0 && i >= lines.length - 4 && wordsIn(line) <= 4 && startsWith(line, GOODBYES));
+  const body = lines.slice(greeting && wordsIn(lines[0]) <= 5 ? 1 : 0, end < 0 ? undefined : end);
+  const all = body.join('\n');
+  const long = sentences(all).map(wordsIn).filter(Boolean);
+  if (long.length < 3 || wordsIn(all) < ENOUGH) throw new Error(`That is too little to learn from. Paste at least ${ENOUGH} words that you wrote yourself, in a few sentences.`);
+  const openers = OPENERS.map((word) => [word, sentences(all).filter((sentence) => startsWith(sentence, [word])).length]).filter(([, times]) => times);
+  const liked = LIKED.map((word) => [word, count(all, word)]).filter(([, times]) => times > 1).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const each = Math.round(long.length / body.length);
+  return [
+    `Sentences have about ${Math.round(wordsIn(all) / long.length)} words, and the longest has ${Math.max(...long)}.`,
+    `Paragraphs have about ${each} ${each === 1 ? 'sentence' : 'sentences'}.`,
+    greeting && `A message starts with "${capital(greeting)}"${/^\s+\p{Lu}/u.test(lines[0].slice(greeting.length)) ? ' and the name of the reader' : ''}.`,
+    end > 0 && `It ends with "${capital(startsWith(lines[end], GOODBYES))}".`,
+    openers.length > 0 && openers.reduce((sum, [, times]) => sum + times, 0) > 1 && `Some sentences start with ${quoted(openers.map(([word]) => capital(word)))}.`,
+    liked.length > 0 && `Words used often: ${quoted(liked.map(([word]) => word))}.`,
+    all.includes('!') ? 'An exclamation mark is fine now and then.' : 'No exclamation marks.',
+  ].filter(Boolean);
+}
 
 const LIMITS_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['limits'],

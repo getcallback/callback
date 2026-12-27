@@ -10,7 +10,7 @@ What you wrote, and what Callback found or made for you. The same list, as code,
 |------|---------|
 | `cv.md` | Your history, in Markdown. It is what every CV is written from. An entry whose first non-blank line under its heading is `<!-- visibility: hidden -->` never reaches a generated CV; `<!-- visibility: ask -->` only with your OK for that application (`engine/verify-cv-facts.mjs --allow-ask=<id>`, the heading as a slug). The same marker works in `article-digest.md` |
 | `article-digest.md` | Proof that does not fit in a CV: projects, writing, results |
-| `voice-dna.md` | How you write: words to avoid, tone (optional) |
+| `voice-dna.md` | How you write: words to avoid, tone, and what Callback counted in a text you gave it (optional) |
 | `config/profile.yml` | Who you are, what you want and what you want to be paid |
 | `config/cv-facts.json` | Facts the CV check accepts, and phrases it refuses |
 | `modes/_profile.md` | What makes a job right for you |

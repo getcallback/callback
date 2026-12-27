@@ -644,6 +644,7 @@ test('the talk about their work is offered while it would change something, and 
 test('a star is asked for once, from the day after their first application, and either answer ends it', async () => {
   const folder = mkdtempSync(path.join(tmpdir(), 'callback-star-'));
   mkdirSync(path.join(folder, 'data'));
+  writeFileSync(path.join(folder, 'voice-dna.md'), 'Short sentences.'); // or how they write is asked first
   const day = (from) => new Date(Date.now() + from * 86_400_000).toLocaleDateString('en-CA');
   const sent = (days, stage = 'applied') => [{ n: '1', stage, applied: day(-days), company: 'Lumen Labs' }];
   const asked = (applications) => openQuestions({ applications, jobs: [] }, folder).find(({ kind }) => kind === 'star');

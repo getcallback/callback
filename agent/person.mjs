@@ -60,10 +60,11 @@ export const houseRules = (root = getCallbackRoot()) => readText(path.join(root,
 // shortcut: when the example changes, the sha256 of the one before goes in this list, or everyone's old copy counts as their own voice.
 const OLD_EXAMPLES = ['730779a1caaf574daed077ad3c8dbab45776c339ed7ec12bad1f197859c4fe9c'];
 const isExample = (text) => text === readText(fileURLToPath(new URL('../templates/voice-dna.template.md', import.meta.url))) || OLD_EXAMPLES.includes(createHash('sha256').update(text).digest('hex'));
+/** What stands in their own file about how they write, or "" while that is still the example. */
+export const ownVoice = (root = getCallbackRoot()) => { const own = readText(path.join(root, 'voice-dna.md')); return isExample(own) ? '' : own; };
 /** How they write: their own notes, then the habits they said yes to, which learn.mjs keeps under Output Preferences. */
 export function voice(root = getCallbackRoot()) {
-  const own = readText(path.join(root, 'voice-dna.md'));
-  return [isExample(own) ? '' : own, ...houseRules(root).replace(/^\(none yet.*/gm, '').split(/^(?=## )/m).filter((part) => /^## Output Preferences\s+\S/.test(part))].join('\n\n').trim()
+  return [ownVoice(root), ...houseRules(root).replace(/^\(none yet.*/gm, '').split(/^(?=## )/m).filter((part) => /^## Output Preferences\s+\S/.test(part))].join('\n\n').trim()
     || 'They have not shown how they write yet. Write plainly, and put on no style.';
 }
 export const forbiddenPhrases = (root = getCallbackRoot()) => JSON.parse(readText(path.join(root, 'config', 'cv-facts.json')) || '{}').forbidden_phrases ?? [];
