@@ -3,10 +3,11 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { companyFile } from './companies.mjs';
-import { asThem, bannedPhrase, borrowedNumber, inventedLink, inventedMotive, inventedNumber, leakedPay, overclaims, plainPauses, problems, toCheck } from './grounding.mjs';
+import { asThem, bannedPhrase, inventedNumber, plainPauses, problems } from './grounding.mjs';
 import { readJson, writeWhole } from './kits.mjs';
 import { forbiddenPhrases, hidePrivatePay, neverSay, privatePay, profileSections, readProfile, TEMPLATE, voice, whyLooking } from './person.mjs';
 import { knownOf, theirWords } from './told.mjs';
@@ -64,15 +65,16 @@ export async function writePitch({ company, research, root = getCallbackRoot(), 
   const about = hidePrivatePay([whyLooking(), profileSections(['Claims To Keep Out']), knownOf()].join('\n\n'));
   const proven = theirWords(about);
   const prompt = `Company: ${company.name}\nToday: ${localToday()}\n\n<company>\n${JSON.stringify({ facts, people: company.people.map(({ name, title }) => ({ name, title })) }, null, 1)}\n</company>`;
+  const known = { own: proven, links: about, given: `${proven} ${prompt}`, secret: privatePay(), company: company.name, to: company.people.map((person) => person.name).join(' '), root };
   const { full_name: name } = readProfile(root).candidate ?? {};
   const pitch = await ask({
     task: 'message', schema: PITCH_SCHEMA, prompt, system: `${readFileSync(PROMPT, 'utf8')}\nThe engineer's name: ${name || 'not known, so end the note without one'}.\n\n<their_voice>\n${voice()}\n</their_voice>\n\n<engineer>\n${about}\n</engineer>${neverSay(TEMPLATE)}`,
     check: (made) => problems(
-      notToThem(made, name), unknownSource(made.evidence, facts.map((fact) => fact.source)), wrongTry(made, facts.map((fact) => fact.source)), leakedPay(made.message, privatePay()), bannedPhrase(made.message, [...forbiddenPhrases(), ...TEMPLATE]), inventedNumber({ 'the message': made.message, 'the proof': made.proof, 'the need': made.need, 'the thing to try': made.try_first?.what ?? '' }, `${proven} ${prompt}`), inventedMotive(made.message), borrowedNumber(`${made.message}\n${asThem(made.proof)}`, about), inventedLink(`${made.message}\n${made.proof}`, about),
+      notToThem(made, name), unknownSource(made.evidence, facts.map((fact) => fact.source)), wrongTry(made, facts.map((fact) => fact.source)), bannedPhrase(made.message, [...forbiddenPhrases(), ...TEMPLATE]), inventedNumber({ 'the need': made.need, 'the thing to try': made.try_first?.what ?? '' }, `${proven} ${prompt}`), untrue(`${made.message}\n\n${asThem(made.proof)}`, known),
     ),
   });
   const entry = { company: company.name, at: new Date().toISOString(), ...pitch, message: plainPauses(pitch.message),
-    doubts: [...toCheck(`${pitch.message}\n${asThem(pitch.proof)}`, proven, prompt), ...overclaims(plainPauses(pitch.message), proven), ...overclaims(pitch.proof, proven, asThem)] };
+    doubts: [...toSettle(pitch.message, known), ...toSettle(pitch.proof, known, asThem)] };
   writeWhole(fileOf(company.name, root), JSON.stringify(entry, null, 1));
   return entry;
 }

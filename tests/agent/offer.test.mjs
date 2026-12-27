@@ -107,11 +107,12 @@ test('another offer is a reason for more, with only what is better in it, and ne
   assert.equal(reason(held('2', 'Kite', { fixed: 6_800_000 })), null, 'their own second offer is no other offer');
 
   const best = { n: '3', company: 'Lumen Labs', better: '₹68 lakh fixed a year' };
-  const write = (reply, given = best) => replyWithReason({ company: 'Kite', offer: { text: 'Fixed pay is ₹52 lakh.', reply: 'Thank you. Could the fixed pay be ₹60 lakh?' }, reason: given, ask: async (asked) => ({ reply: [asked.check({ reply }) ?? 'fine', /Lumen/.test(asked.system + asked.prompt)].join() }) });
+  const write = async (reply, given = best) => (await replyWithReason({ company: 'Kite', offer: { text: 'Fixed pay is ₹52 lakh.', reply: 'Thank you. Could the fixed pay be ₹60 lakh?' }, reason: given, ask: async (asked) => ({ reply: [asked.check({ reply }) ?? 'fine', /Lumen/.test(asked.system + asked.prompt)].join() }) })).reply;
   assert.equal(await write('Thank you. I hold another offer with ₹68 lakh fixed a year. Could the fixed pay be ₹60 lakh?'), 'fine,false');
   assert.match(await write('Thank you. Could the fixed pay be ₹60 lakh?'), /does not say that they hold another offer/);
   assert.equal(await write('I hold another offer. Could I start later than the day in your offer?'), 'fine,false', 'the day they start is not the day they answer');
   assert.match(await write('I hold another offer. Could I accept your offer a week later?'), /another day to answer by/);
+  assert.match(await write('I hold another offer, but I accept yours.'), /answers the offer for them/);
   assert.match(await write('I hold another offer, from Lumen Labs. Could the fixed pay be ₹60 lakh?'), /names the company/);
   assert.match(await write('I hold another offer with ₹75 lakh. Could the fixed pay be ₹60 lakh?'), /says ₹75 lakh/);
   assert.match(await write('I hold another offer with ₹68 lakh. Could you do ₹60 lakh?', { ...best, better: null }), /says ₹68 lakh/);

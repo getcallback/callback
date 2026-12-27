@@ -108,6 +108,7 @@ test('shared work and contest work keep saying so', () => {
   assert.match(droppedCredit(['Planned bus routes reaching 84% on-time trips in winter'], history), /leaves out "Challenge"/);
   assert.equal(droppedCredit(['Joint trial of how readers find old maps', 'Planned bus routes for an open transit contest, 84% on-time trips in winter', 'Built the billing service in Go'], history), null);
   assert.equal(droppedCredit(['Built an assistant that books lab time'], ['- Built an AI co-scientist, an assistant that books lab time']), null, 'a co-scientist is a tool');
+  assert.equal(droppedCredit(['Wrote 12 modules for the move to AWS', 'One of three engineers who moved the billing system'], ['- Supported the move to AWS by writing 12 modules', '- Helped move the billing system with two other engineers']), null, 'both say what they did and with whom');
   assert.match(droppedCredit(['Led the search rewrite for 40 shops'], ['- Co-led the search rewrite for 40 shops']), /leaves out "Co-led"/);
   const part = ['- Involved in migration of the billing monolith to services, wrote the rollback scripts', '- Contributed to the search service by building its cache', '- Built the login service, which supported three million people'];
   assert.match(droppedCredit(['Migrated the billing monolith to services'], part), /leaves out "Involved in"/);

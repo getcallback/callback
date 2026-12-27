@@ -7,12 +7,13 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { getStatedObservations, observationsPath, parseObservations } from '../engine/salary-gap.mjs';
 import { openOffers } from './applications.mjs';
+import { toSettle, untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { leaving } from './ctc.mjs';
 import { currencyIn, readPay, sayMoney } from '../web/src/lib/money.mjs';
 import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
-import { asksLess, bannedPhrase, inventedNumber, inventedPay, inventedQuote, leakedPay, nameIn, plainPauses, problems, within } from './grounding.mjs';
+import { asksLess, bannedPhrase, inventedPay, inventedQuote, leakedPay, nameIn, plainPauses, problems, within } from './grounding.mjs';
 import { readText } from './kits.mjs';
 import { ruleCountry } from './leaving-rules.mjs';
 import { marketRules } from './market.mjs';
@@ -20,6 +21,7 @@ import { payTalk } from './pay-range.mjs';
 import { approvedCv, hidePrivatePay, privatePay, profileSections, readProfile, theirPay, voice, wherePerson } from './person.mjs';
 import { list, shape } from './schema.mjs';
 import { dayWords, daysFrom, plus, workingDayAfter } from './timeline.mjs';
+import { knownOf, theirWords } from './told.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PROMPT = path.join(HERE, 'prompts', 'offer.md');
@@ -48,24 +50,28 @@ export async function readOffer({ company, title, offer, stated = null, place = 
   const free = leaving(null, notice, undefined, ruleCountry(location?.country));
   const script = hidePrivatePay(profileSections(['Your Negotiation Scripts']));
   const where = [place && `Their post said the job is here: ${place}.`, wherePerson().cities.length && `The engineer looks for work in: ${wherePerson().cities.join(', ')}.`].filter(Boolean).join(' ');
+  const own = theirWords(hidePrivatePay(knownOf()));
   /** Everything the reply may take a number from. */
-  const given = [offer, stated, place, promised, wrote, asks?.words, script, ...proof, notice, free?.last_day].join('\n');
+  const given = [offer, stated, place, promised, wrote, asks?.words, script, ...proof, notice, free?.last_day, own].join('\n');
+  // Their own figure is only a secret while the offer and the post do not name it.
+  const secret = privatePay().filter((n) => !leakedPay(`${offer}\n${stated ?? ''}\n${wrote}`, [n]));
+  const known = { own, said: `${own}\n${promised}`, figures: given, given, secret, company, to: title };
   const data = await ask({
     task: 'evaluate', schema: OFFER_SCHEMA,
     system: `${readFileSync(PROMPT, 'utf8')}\n\n<their_voice>\n${voice()}\n</their_voice>\n\n<negotiation_script>\n${script}\n</negotiation_script>\n\n${marketRules('offer')}`,
     prompt: `${title} at ${whoHires(company)}. The engineer, who signs the reply, is ${approvedCv()?.candidate?.name ?? 'not named'}.\n\n${wrote && `${within('they_wrote_before', wrote)}\n\n`}<promised>\n${promised || 'Nothing noted.'}\n</promised>\n\n${stated ? `Their post said it pays: ${stated}.\n\n` : ''}${where && `${where}\n\n`}${asks ? `They ask this company for ${asks.words}. That figure stands in place of the one in the script.\n\n` : ''}${proof.length ? `<their_proof>\n${proof.join('\n')}\n</their_proof>\n\n` : ''}${within('offer', offer)}${free ? `\n\nIf they resign today, their last day where they work now is ${free.last_day}. When the offer starts on that day or before it, the reply asks to move the start date. Name both dates in it and do not count the days between them, because code does that beside it. Their notice there is ${notice} days. When the offer gives them so long to answer that a start after serving it is no longer possible, the reply asks for a start at least ${notice} days after the day they sign, and names no day of its own.` : ''}${notice === 0 ? '\n\nThey have no job to leave, so say nothing about resigning or serving a notice there.' : ''}${keeps ? '\n\nThey work at this company now, and it offers this so that they stay. They never applied for it, and there is no first day, no notice and no resignation to speak of.' : ''}${letters?.start_from && !keeps ? `\n\nThey can start from then, in their own words: "${letters.start_from}". When the offer starts before that, the reply asks to move the start date.` : ''}${location?.permit_ends ? `\n\nThe last day of the work permit they have now is ${dayWords(location.permit_ends)} ${location.permit_ends.slice(0, 4)}. When the offer does not say by which day the company files for the next one, \`questions_for_them\` asks for that day.` : ''}`,
-    // Their own figure is only a secret while the offer and the post do not name it.
     check: (d) => problems(
-      inventedQuote(d.clauses.map((c) => c.quote), offer), leakedPay([d.reply, ...d.settle.map(({ what }) => what), ...d.questions_for_them].join('\n'), privatePay().filter((n) => !leakedPay(`${offer}\n${stated ?? ''}\n${wrote}`, [n]))),
+      inventedQuote(d.clauses.map((c) => c.quote), offer), leakedPay([...d.settle.map(({ what }) => what), ...d.questions_for_them].join('\n'), secret),
       // Every amount they read is one somebody stated. A sum of mine could be wrong, and the page has the sums that code made.
-      inventedPay({ '`reply`': d.reply, '`summary`': d.summary, '`clauses`': d.clauses.map((c) => c.says).join('\n'), '`promised`': d.promised.map((p) => p.note).join('\n'), '`settle`': d.settle.map((s) => `${s.what}\n${s.why}`).join('\n'), '`questions_for_them`': d.questions_for_them.join('\n'), '`lawyer_questions`': d.lawyer_questions.join('\n') }, `${offer}\n${stated ?? ''}\n${promised}\n${wrote}\n${asks?.words ?? ''}\n${script}`),
-      inventedNumber({ '`reply`': d.reply }, given),
+      inventedPay({ '`reply`': d.reply, '`summary`': d.summary, '`clauses`': d.clauses.map((c) => c.says).join('\n'), '`promised`': d.promised.map((p) => p.note).join('\n'), '`settle`': d.settle.map((s) => `${s.what}\n${s.why}`).join('\n'), '`questions_for_them`': d.questions_for_them.join('\n'), '`lawyer_questions`': d.lawyer_questions.join('\n') }, `${offer}\n${stated ?? ''}\n${promised}\n${wrote}\n${asks?.words ?? ''}\n${script}\n${own}`),
+      untrue(d.reply, known),
       asksLess(d.reply, asks, `${offer}\n${stated ?? ''}\n${promised}\n${wrote}`),
       asksForTime(d.reply) && '`reply` asks for another day to answer by. Leave that day alone, in `settle` too: a note of its own asks for more time.',
       bannedPhrase([d.summary, ...d.clauses.map((c) => c.says)].join('\n'), VERDICTS),
     ),
   });
-  return { ...data, reply: plainPauses(data.reply.replace(/^\s*subject:.*\n+/i, '')) }; // it goes into the thread they started
+  const reply = plainPauses(data.reply.replace(/^\s*subject:.*\n+/i, '')); // it goes into the thread they started
+  return { ...data, reply, doubts: toSettle(reply, known) };
 }
 
 /** What another offer pays, in words they can say to a company, and never who made it. */
@@ -90,20 +96,22 @@ export function reasonToGive({ n, offer }, applications) {
     .sort((a, b) => b.by - a.by).map(({ by, ...reason }) => reason)[0] ?? null;
 }
 
-/** The reply with that offer as its reason, once they agreed to say so. The company behind it is not in the prompt. @returns {Promise<string>} */
+/** The reply with that offer as its reason, once they agreed to say so. The company behind it is not in the prompt. @returns {Promise<{ reply: string, doubts: (string | { claim: string, line: string })[] }>} */
 export async function replyWithReason({ company, offer: { text: offer, reply: before }, reason, ask = askClaude }) {
   const known = `${before}\n${reason.better ?? ''}\n${offer}`;
+  const own = theirWords(hidePrivatePay(knownOf()));
+  const about = { own, given: `${known}\n${own}`, figures: `${known}\n${own}`, secret: privatePay().filter((n) => !leakedPay(known, [n])), company, offer: true };
   const { reply } = await ask({
     task: 'message', schema: shape({ reply: text }), system: readFileSync(REASON, 'utf8'),
     prompt: `The reply goes to ${whoHires(company)}.\n\n<reply_now>\n${before}\n</reply_now>\n\n<better_in_the_other_offer>\n${reason.better ?? 'Nothing better.'}\n</better_in_the_other_offer>`,
     check: ({ reply: made }) => problems(
       !/\b(?:another|other|second|competing)\b[^.?!]{0,30}\boffer\b/i.test(made) && 'the reply does not say that they hold another offer.',
       nameIn(reason.company).test(made) && 'the reply names the company behind the other offer. Say "another offer".',
-      inventedPay({ 'the reply': made }, known), inventedNumber({ 'the reply': made }, known), leakedPay(made, privatePay().filter((n) => !leakedPay(known, [n]))),
+      inventedPay({ 'the reply': made }, known), untrue(made, about),
       asksForTime(made) && 'the reply asks for another day to answer by. Leave that day alone.',
     ),
   });
-  return plainPauses(reply);
+  return { reply: plainPauses(reply), doubts: toSettle(reply, about) };
 }
 
 /** The reply they gave that reason in, while that offer still stands as it was. A reason that is gone is no longer true. */

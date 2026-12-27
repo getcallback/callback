@@ -12,6 +12,7 @@ import { injectThemeStyle, readStyleTokens } from '../engine/theme-style.mjs';
 import { resolvePdfIndexPath, writeFileAtomic } from '../engine/tracker-utils.mjs';
 import { byFacts, lineSaying } from '../web/src/lib/cv-page/edits.mjs';
 import { askClaude } from './claude.mjs';
+import { onPage, plainSkills, RANK, titlesIn, unheldDegree } from './claims.mjs';
 import { whoHires } from './companies.mjs';
 import { run, slug, today } from './evaluate.mjs';
 import { MOVES, scaleOf, secondsIn, stillInvented, wrongFigures } from './figures.mjs';
@@ -85,9 +86,6 @@ export function cvSchema(approved, needs = [], wish = null, summary = false) {
   });
 }
 
-const RANK = /\b(?:intern|junior|senior|staff|principal|lead|head|chief|director|vp|president|founder|founding|co-?founder|manager|architect|fellow|c[etp]o)\b/gi;
-const DEGREE = /\b(?:ph\.?\s?d|doctorate|mba|(?:m|b)\.?\s?(?:tech|sc|eng|ed)|master'?s|bachelor'?s)\b/gi;
-
 /**
  * A recruiter looks for the job title first. The place and the dates stand elsewhere on the page. @param {object} approved the CV they approved
  * @returns {{ fix: string, title: string, why: string } | null} `fix`: for the writer. `title` and `why`: for them, when they typed it.
@@ -98,7 +96,7 @@ function headlineFault(headline, approved) {
   const said = flat(headline);
   // "Tech lead for the ledger" in a job of theirs makes them a tech lead, whatever the title of that job was.
   const done = flat(jobs.flatMap((job) => job.bullets ?? []).join('\n'));
-  const higher = (said.match(RANK) ?? []).find((rank) => !flat(jobs.map((job) => job.role).join(' ')).includes(rank) && !(said.match(new RegExp(`\\p{L}+ ${rank}\\b`, 'u')) ?? []).some((two) => done.includes(two))) ?? (said.match(DEGREE) ?? []).find((degree) => !flat(JSON.stringify(approved.education ?? '')).includes(degree));
+  const higher = (said.match(RANK) ?? []).find((rank) => !flat(jobs.map((job) => job.role).join(' ')).includes(rank) && !(said.match(new RegExp(`\\p{L}+ ${rank}\\b`, 'u')) ?? []).some((two) => done.includes(two))) ?? unheldDegree(headline, JSON.stringify(approved.education ?? ''));
   const from = headline.match(/\b(?:ex|formerly|previously)\b(?:[- ]at)?[- ]([\p{L}\p{N}]+)/iu)?.[1];
   const start = held.length ? `Start with a title you have held: ${held.join(', ')}.` : 'Take it out.';
   const fault = (fix, title, why = start) => ({ fix: `the headline "${headline}" ${fix}`, title, why });
@@ -112,9 +110,6 @@ function headlineFault(headline, approved) {
 }
 export const headlineProblem = (headline, approved) => headlineFault(headline, approved)?.fix ?? null;
 
-/** A job title a sentence can claim: "tech lead", "principal engineer", "head of data". */
-const TITLE = /\b(?:(?:tech(?:nical)?|team) lead|(?:junior|senior|staff|principal|lead|chief|founding|distinguished)(?: [\p{L}/&-]+){0,2} (?:engineer|developer|scientist|architect|researcher|manager)|(?:head|director|vp) of [\p{L}-]+|engineering manager|c[te]o)\b/giu;
-const titlesIn = (words) => flat(words).match(TITLE) ?? [];
 const JOB = /^(?:(?!(?:an?|the|to|of|for|by|in|as)\b)[\p{L}\d+#.-]+ ){0,3}(?:engineer|developer|programmer|scientist|analyst|designer|researcher|architect|manager)$/u;
 /** The jobs a summary opens with: "Teacher turned software developer who" has one of a kind that is hired here. */
 const openingTitles = (summary) => flat(summary ?? '').split(/[.:;](?:\s|$)|\b(?:who|whose|with|that)\b/)[0].split(/,|\/|&|\b(?:and|turned)\b/).map((part) => part.trim().replace(/^(?:an?|the) /, '')).filter((part) => JOB.test(part) && !titlesIn(part).length);
@@ -138,13 +133,14 @@ export function unproven(payload, approved, facts, post = '') {
   const all = `${facts} ${JSON.stringify(approved)}`;
   const { title } = payload.candidate;
   const figures = wrongFigures(lines, all, own);
+  const claims = onPage([...lines, ...(payload.projects ?? []).filter((project) => project.badge).map((project) => project.badge)], own.join('\n\n'), approved);
   return {
     wrong: problems(
       headlineProblem(payload.candidate.title, approved),
       foreignName([...payload.projects.map((p) => p.name), ...payload.awards.map((a) => a.title), ...payload.certifications.map((c) => c.title)], own),
-      unknownName([namesOnly(title, post), ...lines], all), droppedCredit(lines, own), figures.wrong, ledNobody(lines, own),
+      unknownName([namesOnly(title, post), ...lines], all), droppedCredit(lines, own), figures.wrong, ledNobody(lines, own), claims.wrong, plainSkills(payload.skills ?? [], facts),
     ),
-    fresh: [...newWording(lines, own).filter((sentence) => !inOnePart(sentence, historyParts(facts))), ...figures.unsure, ...(newNames(title, all).length ? [title] : [])],
+    fresh: [...newWording(lines, own).filter((sentence) => !inOnePart(sentence, historyParts(facts))), ...figures.unsure, ...claims.unsure, ...(newNames(title, all).length ? [title] : [])],
   };
 }
 

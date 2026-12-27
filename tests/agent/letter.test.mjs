@@ -62,13 +62,14 @@ test('a claim about themselves that nothing backs is found, and one from the pos
 test('a number their history holds in other words is not doubted, and one it does not hold still is', async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'cb-counts-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  writeFileSync(path.join(root, 'cv.md'), '# Tara Quill\n\n## Experience\n\n### Kitebird Labs\n\n- Replaced a 20-person team with 2 reviewers\n- Drafts a quote in 5 minutes against 95 by hand; 640 sent\n- Reviewed code for a team of six\n- Cut night pages from 14 to 3 a month\n- Taught all 60+ employees\n- A help desk in 12 languages for tenants\n- One file took about 25 min before, now around 9\n');
+  writeFileSync(path.join(root, 'cv.md'), '# Tara Quill\n\n## Experience\n\n### Kitebird Labs\n\n- Replaced a 20-person team with 2 reviewers\n- Drafts a quote in 5 minutes against 95 by hand; 640 sent\n- Reviewed code for a team of six\n- Cut night pages from 14 to 3 a month\n- Taught all 60+ employees\n- A help desk in 12 languages for tenants\n- One file took about 25 min before, now around 9\n- Helped move billing with two other engineers\n');
   const doubts = (text) => claimsWithoutProof(text, { kit: {} }, root);
   assert.deepEqual(await doubts('2 reviewers now cover what took 20 people. It took 95 minutes by hand. I taught 60 people.'), []);
   assert.deepEqual(await doubts('It is a help desk in 12 languages that helps people find a home.'), []);
   assert.deepEqual(await doubts("I reviewed code for a team of six. That meant reading other people's changes."), []);
   assert.deepEqual(await doubts('I reviewed code for six people. Night pages have gone from 14 a month to 3.'), []);
   assert.deepEqual(await doubts("I led a team of seven. That meant reading other people's changes."), ['7', 'I led a team of seven'], 'they reviewed code, and led nobody');
+  assert.deepEqual(await doubts('I was one of three engineers who moved billing. The guide I wrote is what our team of six uses on call.'), []);
   assert.deepEqual(await doubts('Night pages came 41 a month before that.'), ['41 a month']);
   assert.deepEqual(await doubts('I led 48 people.'), ['48 people', 'I led 48 people']);
   assert.deepEqual([await doubts('One file took about 25 minutes before.'), await doubts('One file took about 35 minutes before.')], [[], ['35 minutes']], 'they typed "25 min"');

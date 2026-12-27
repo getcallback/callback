@@ -224,7 +224,8 @@ export type Kit = {
   offer?: {
     at?: string; text: string; promised: { promise: string; state: string; note: string }[]; summary: string;
     clauses: { about: string; says: string; quote: string }[]; questions_for_them: string[]; lawyer_questions: string[]; reply: string; /** What else the reply asks for. Not on one read before I listed it. */ settle?: { what: string; why: string }[];
-    /** The reply with their other offer as a reason, once they agreed to it. */ lever?: Reason & { reply: string };
+    /** The reply with their other offer as a reason, once they agreed to it. */ lever?: Reason & { reply: string; doubts?: Doubt[] };
+    /** Claims in the reply that their history does not hold. */ doubts?: Doubt[];
   };
 };
 

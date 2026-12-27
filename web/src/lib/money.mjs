@@ -8,10 +8,12 @@ const ONES = "zero one two three four five six seven eight nine ten eleven twelv
 const TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
 const SPELLED = new RegExp(`\\b(?:(${TENS.join("|")})(?:[ -](${ONES.slice(1, 10).join("|")}))?|(${ONES.join("|")}))(?: point (${ONES.slice(0, 10).join("|")}))?\\b`, "gi");
 const at = (/** @type {string[]} */ words, /** @type {string | undefined} */ word) => words.indexOf(word?.toLowerCase() ?? "");
-/** The same text with its number words as figures: "fifty two" is 52, "one point two" is 1.2. @param {string} text */
+/** The same text with its number words as figures: "fifty two" is 52, "one point two" is 1.2, and "two and a half thousand" is 2.5 thousand. @param {string} text */
 export const inDigits = (text) => String(text).replace(/\ba hundred\b/gi, "one hundred")
   .replace(SPELLED, (_, ten, one, alone, tenth) => `${ten ? (at(TENS, ten) + 2) * 10 + Math.max(0, at(ONES, one)) : at(ONES, alone)}${tenth ? `.${at(ONES, tenth)}` : ""}`)
-  .replace(/\b(\d+) hundred(?: and)?(?: (\d+))?\b/gi, (_, hundreds, rest) => String(hundreds * 100 + Number(rest ?? 0)));
+  .replace(/\b(\d+) hundred(?: and)?(?: (\d+))?\b/gi, (_, hundreds, rest) => String(hundreds * 100 + Number(rest ?? 0)))
+  .replace(/\b(\d+)[ -]and[ -]a[ -]half(?=[ -]?(?:k|thousand|lakhs?|crores?|million|billion)\b)/gi, "$1.5")
+  .replace(/\b(\d+)[ -]thousand(?:,? and)?[ -](\d{1,3})\b(?![.,]?\d|[ -]?(?:%|thousand|lakhs?|crores?|million)\b)/gi, (_, thousands, rest) => String(thousands * 1000 + Number(rest)));
 
 /**
  * How each currency is written, with what stands between its thousands and before its cents, and what a year's pay

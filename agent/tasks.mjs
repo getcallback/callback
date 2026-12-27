@@ -375,8 +375,8 @@ const WORK = {
     const reason = row?.offer && reasonToGive(row, applications);
     if (!reason) return; // the other offer has gone since
     step('Writing your reply again');
-    const reply = await replyWithReason({ company: row.company, offer: loadKit(n).offer, reason });
-    saveKit(n, ({ offer }) => ({ offer: { ...offer, lever: { ...reason, reply } } }));
+    const written = await replyWithReason({ company: row.company, offer: loadKit(n).offer, reason });
+    saveKit(n, ({ offer }) => ({ offer: { ...offer, lever: { ...reason, ...written } } }));
   },
   async research(company, step) {
     step('Searching the web');

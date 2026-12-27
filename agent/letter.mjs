@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { kebab } from '../engine/lib/output-names.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { byDates, toSettle } from './claims.mjs';
 import { factProblems, theirFiles } from './cv.mjs';
-import { flat, historyLines, inventedPay, overclaims, sameCount, saysMore, sentences, thingsIn, toCheck, yearsGiven, yearsIn } from './grounding.mjs';
+import { flat, historyLines, inventedPay, sameCount, saysMore, sentences, thingsIn, yearsGiven, yearsIn } from './grounding.mjs';
 import { loadKit } from './kits.mjs';
 import { readProfile } from './person.mjs';
 import { permitWords } from './sponsor.mjs';
@@ -40,7 +41,7 @@ export const asksTerms = (question) => asksPresentPay(question) || /\b(?:pay|sal
 
 /**
  * Claims about themselves that their history does not hold, in words they or I wrote, for them to check: what
- * `toCheck` and `overclaims` find, and for numbers the CV's own fact check, which here may also lean on the post,
+ * `toSettle` finds, and for numbers the CV's own fact check, which here may also lean on the post,
  * the research and what they told this form. `said`: what else they told me for this one.
  */
 export async function claimsWithoutProof(text, { kit, post = '', said = '' }, root = getCallbackRoot()) {
@@ -52,7 +53,7 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
   const isTheirs = (claim) => moneyIn(claim).some((one) => !one.bare) && !inventedPay({ claim }, `${own}\n${given}\n${wanted}`);
   // "The work I want to do at Snowflake" names the company. "I built it in Snowflake" names the tool.
   const theCompany = (claim) => flat(kit.company ?? '').split(' ').includes(flat(claim)) && flat(text).split(flat(claim)).slice(0, -1).every((before) => /\b(?:at|join|joining|for)\s$/.test(before));
-  const found = [...toCheck(text, own, given).filter((claim) => !isTheirs(claim) && !theCompany(claim)), ...overclaims(text, own)];
+  const found = toSettle(text, { own, given, company: kit.company, to: `${kit.title} ${kit.place}`, root }).filter((claim) => typeof claim !== 'string' || (!isTheirs(claim) && !theCompany(claim)));
   if (!/\d/.test(inDigits(text))) return found;
   const folder = mkdtempSync(path.join(tmpdir(), 'callback-words-'));
   try {
@@ -63,7 +64,7 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
     const years = Number(readProfile().candidate?.years_of_experience) || 0; // time in one job comes from its dates
     // "A team of six. People" is two sentences, so only the number in it is a claim.
     const claims = invented.flatMap((claim) => { const [, n] = claim.match(/^(\d[\d,]*)\. /) ?? []; return !n ? [claim] : new RegExp(`(?<![\\d.,])${n}(?![\\d.,]*\\d)`).test(inDigits(own)) ? [] : [n]; });
-    const counted = claims.filter((claim) => !isTheirs(claim) && !sameCount(claim, inDigits(text), inDigits(own)) && !(Number.parseInt(claim, 10) <= years && /^\d+ years?$/.test(claim)));
+    const counted = claims.filter((claim) => !isTheirs(claim) && !sameCount(claim, inDigits(text), inDigits(own)) && !(Number.parseInt(claim, 10) <= years && /^\d+ years?$/.test(claim)) && !byDates(claim, text, root));
     // The fact check says "₹90l" for "₹90 lakh". They see their own words.
     const asWritten = (claim) => { const [sum] = moneyIn(claim); return (sum && !sum.bare && moneyIn(text).find(({ low, high }) => low === sum.low && high === sum.high)?.said) || claim; };
     return [...new Set([...counted.map(asWritten), ...unsupportedFacts.map((fact) => fact.value), ...found.filter((claim) => !counted.some((said) => Number.parseFloat(said) === Number.parseFloat(claim)))])];

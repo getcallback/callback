@@ -60,7 +60,7 @@ test('a CV cannot claim a rank, an employer, a tool, a project or a clearance th
   assert.match(check({ headline: 'Billing and Go' }).wrong, /names no job title.*Senior Engineer, Engineer\./);
   assert.match(check({ headline: 'Engineer since 2019' }).wrong, /has a year/);
   assert.match(check({ headline: 'Principal Engineer' }).wrong, /says "principal"/);
-  assert.match(check({ headline: 'Engineer, PhD' }).wrong, /says "phd"/);
+  assert.match(check({ headline: 'Engineer, PhD' }).wrong, /says "PhD"/);
   assert.match(check({ headline: 'Engineer, ex-Google' }).wrong, /names "Google", where they have not worked/);
   const graduate = { ...approved, experience: [] };
   assert.equal(headlineProblem('Computer science graduate, Python and Go', graduate), null);

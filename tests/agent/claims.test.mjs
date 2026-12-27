@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { writeAnswers } from '../../agent/application.mjs';
+import { writeAsk } from '../../agent/ask.mjs';
+import { onPage, plainSkills, toSettle, untrue } from '../../agent/claims.mjs';
+import { emptyCompany } from '../../agent/companies.mjs';
+import { firstCv } from '../../agent/grow.mjs';
+import { claimsWithoutProof } from '../../agent/letter.mjs';
+import { writeMessage } from '../../agent/message.mjs';
+import { loadAsks, saveConnections } from '../../agent/network.mjs';
+import { readOffer } from '../../agent/offer.mjs';
+import { privatePay } from '../../agent/person.mjs';
+import { writePitch } from '../../agent/pitch.mjs';
+import { aboutThem, theirWords } from '../../agent/told.mjs';
+import { inDigits } from '../../web/src/lib/money.mjs';
+import { TRUTHS } from './truths.mjs';
+
+const root = mkdtempSync(path.join(tmpdir(), 'cb-true-'));
+process.env.CALLBACK_ROOT = root;
+after(() => rmSync(root, { recursive: true, force: true }));
+const put = (file, text) => { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), text); };
+/** Makes the folder theirs, and says what a text about them is held to. */
+function as(who) {
+  const { cv, told, years, company, title, post } = TRUTHS[who];
+  put('cv.md', cv);
+  put('article-digest.md', told);
+  put('config/profile.yml', `candidate:\n  years_of_experience: ${years}\n  location: Leeds\ncompensation:\n  target_range: £68,000\n  minimum: £57,500\n  currency: GBP\ncover_letter:\n  notice_period_days: 30\n`);
+  put('data/cv-approved.json', JSON.stringify(firstCv(cv)));
+  const own = theirWords(aboutThem());
+  return { own, given: `${own}\n${post}\n${company}`, figures: own, secret: privatePay(), company, to: title };
+}
+const refused = (who, lies) => { const about = as(who); for (const [said, why] of lies) assert.match(untrue(said, about) ?? '', why, said); };
+const shown = (who, claims) => { const about = as(who); for (const said of claims) { assert.equal(untrue(said, about), null, said); assert.deepEqual(toSettle(said, about), [said.replace(/\.$/, '')], said); } };
+
+test('a true sentence is not refused and not doubted, whatever words it is in', async () => {
+  for (const [who, { says, company, title, post }] of Object.entries(TRUTHS)) {
+    const about = as(who);
+    for (const said of says) {
+      assert.equal(untrue(said, about), null, said);
+      assert.deepEqual(toSettle(said, about), [], said);
+    }
+    const [job, body] = [{ company, title, place: 'Leeds', url: '' }, says.join('\n\n')];
+    assert.deepEqual(await claimsWithoutProof(body, { kit: job, post }), []);
+    const { doubts } = await writeMessage({ job, post, purpose: 'intro', channel: 'Email', ask: async () => ({ subject: 'Hello', note: null, body }) });
+    assert.deepEqual(doubts, []);
+  }
+});
+
+test('a degree, a title, a promotion, a certificate or a clearance that is not theirs is refused', () => {
+  refused('teacher', [
+    ["I hold a master's degree in physics.", /speaks of a master's degree/], ['With my PhD I know how to explain.', /speaks of a doctorate/],
+    ["I'm a senior developer at Larkfield Software.", /calls them "senior developer"/], ['As tech lead I built the timetable screen.', /calls them "tech lead"/],
+    ['I was promoted last spring.', /speaks of a promotion/], ['I am a certified Scrum master.', /speaks of a certificate/], ['I hold an active security clearance.', /speaks of a security clearance/], ['I was named teacher of the year.', /speaks of an award/],
+  ]);
+  shown('teacher', ['I have a computer science degree.']);
+  shown('returner', ['I hold a certificate in network security.']);
+});
+
+test('longer in a job than its dates, more years than they have and a bigger team are refused', () => {
+  refused('teacher', [['I spent five years at Larkfield Software.', /gives 5 years at Larkfield Software, and the dates/]]);
+  refused('analyst', [['I have ten years of experience with SQL.', /"10 years" is not a time they gave\. They have 5 years/], ['I did the churn work in a team of nine.', /team of 9/], ['I did it with a 12-person team.', /team of 12/]]);
+});
+
+test('a tool they are learning is no tool they know', () => {
+  refused('teacher', [['I am an expert in Kubernetes.', /learning it/], ['I run Kubernetes in production.', /learning it/]]);
+  shown('teacher', ['I have used Kubernetes for our timetable.']);
+  const { own } = as('teacher');
+  assert.match(plainSkills([{ category: 'Tools', items: 'React | Kubernetes' }], own), /still learning "Kubernetes"/);
+  assert.equal(plainSkills([{ category: 'Tools', items: 'React | Kubernetes (beginner)' }, { category: 'Learning now', items: 'Kubernetes' }], own), null);
+});
+
+test('what only the post names is no proof about them', () => {
+  refused('teacher', [['I built lessons for Pearson.', /worked with or for Pearson/], ['I use Classmate as a user of Brightwell Learning.', /have used what Brightwell Learning makes/], ['I love your app.', /have used what/]]);
+});
+
+test('a result that nobody measured is shown, and one their history contradicts is refused', () => {
+  shown('analyst', ['My dashboard increased revenue in two regions.', 'I rewrote the slow queries without a single outage.']);
+  as('staff');
+  put('cv.md', TRUTHS.staff.cv.replace('with no downtime', 'with 40 minutes of downtime'));
+  const own = theirWords(aboutThem());
+  assert.match(untrue('I moved the rows from MySQL to PostgreSQL with no downtime.', { own, given: own }), /there was no downtime, and their history does not: “.*40 minutes/);
+});
+
+test('the figure of one project said of another is shown', () => shown('staff', ['Ledgerbook has 900 users.', 'I wrote Pocket Tide, which has 2,300 stars on GitHub.']));
+
+test('words in quotes that nobody said are refused, and the name of a thing is not', () => {
+  refused('analyst', [['My manager called it "the best report we ever had".', /stands in quotes, and nobody said it/]]);
+  shown('analyst', ['My manager called me "simply brilliant".']);
+  assert.equal(untrue('Your post says "We make arms that pick fruit", and I want to see them.', as('researcher')), null);
+});
+
+test('the least they would take and what they earn are refused in words and as a share', () => {
+  const about = as('analyst');
+  for (const said of ['I would need at least fifty-seven and a half thousand pounds.', 'The least I would take is 57.5k.', 'I would take fifty seven thousand five hundred.']) assert.match(untrue(said, about), /reveals a private pay figure/, said);
+  for (const said of ['My present salary is about 75% of what you offer.', 'I currently earn a quarter less than this.']) assert.match(untrue(said, about), /as a share/, said);
+  assert.deepEqual(['fifty-seven and a half thousand', 'fifty-seven thousand five hundred', '2 thousand people'].map(inDigits), ['57.5 thousand', '57500', '2 thousand people']);
+});
+
+test('another offer, or a yes or a no to this one, is refused unless they said so', () => {
+  const about = as('staff');
+  for (const said of ['I have a better offer from another company.', 'A second company has offered me more.']) assert.match(untrue(said, about), /none is saved here/, said);
+  for (const said of ['I accept the offer.', "I'll sign the contract today.", 'I have to decline.', 'I will sign on Monday.']) assert.match(untrue(said, about), /answers the offer for them/, said);
+  for (const said of ['Before I sign, I have two questions.', 'If we can agree on the base, I would be glad to accept.', 'Could you send me the terms I would sign?']) assert.equal(untrue(said, about), null, said);
+  assert.equal(untrue('I have another offer.', { ...about, offer: true }), null);
+  assert.equal(untrue('I accept the offer.', { ...about, typed: 'Tell them that I accept.' }), null);
+});
+
+test('what they keep out proves nothing', () => {
+  assert.equal(theirWords('## Claims To Keep Out\n\n- Led a team of 12\n\n## What they told me\n\n- Built the export').trim(), '## What they told me\n\n- Built the export');
+});
+
+test('the lines of a CV are held to the same', () => {
+  const { own } = as('teacher');
+  const cv = firstCv(TRUTHS.teacher.cv);
+  assert.deepEqual(onPage(cv.experience.flatMap((job) => job.bullets), own, cv), { wrong: null, unsure: [] });
+  assert.match(onPage(['Promoted to lead the front end after one year'], own, cv).wrong, /speaks of a promotion/);
+  assert.deepEqual(onPage(['Built the timetable screen in react and kafka', 'Built the timetable screen, which won the company new customers'], own, cv).unsure.length, 2);
+});
+
+test('every text that goes out is held to it', async () => {
+  as('staff');
+  saveConnections('First Name,Last Name,URL,Email Address,Company,Position,Connected On\nNoor,Ashby,https://www.linkedin.com/in/noor-example,,Quillstack,Engineer,12 Mar 2022\n', root);
+  const job = { company: 'Quillstack', title: 'Engineer', url: '', place: 'London' };
+  let wrong;
+  const made = (body) => async ({ check }) => { wrong = check(body, 0, ''); return body; };
+  const kinds = {
+    'an answer on a form': async (said) => (await writeAnswers({ kit: job, post: '', questions: [{ question: 'What did you do?', options: [] }], ask: made({ answers: [{ question: 'What did you do?', answer: said, needs_you: false }] }) }))[0].doubts,
+    'a message': async (said) => (await writeMessage({ job, purpose: 'intro', channel: 'Email', ask: made({ subject: 'Hello', note: null, body: said }) })).doubts,
+    'a note to someone they know': async (said) => { await writeAsk({ company: 'Quillstack', name: 'Noor Ashby', how: 'We studied together', last: 'recent' }, root, made({ message: said, forward: null, over: false })); return Object.values(loadAsks(root))[0].doubts; },
+    'the introduction to a company': async (said) => (await writePitch({ company: emptyCompany('Quillstack'), research: {}, root, ask: made({ need: 'They have no search.', evidence: [], role: 'Engineer', first_90_days: ['Build it.', 'Measure it.'], proof: 'You know billing.', who: 'the head of engineering', risk: 'None found.', conviction: 4, message: said, try_first: null }) })).doubts,
+    'the reply to an offer': async (said) => (await readOffer({ company: 'Quillstack', title: 'Engineer', offer: 'We offer you a base of £66,000 a year.', ask: made({ summary: 'x', clauses: [], promised: [], questions_for_them: [], lawyer_questions: [], settle: [], reply: said }) })).doubts,
+  };
+  for (const [kind, doubts] of Object.entries(kinds)) {
+    await doubts('I hold an active security clearance.');
+    assert.match(wrong ?? '', /speaks of a security clearance/, kind);
+    assert.deepEqual(await doubts('My work won the company new customers.'), ['My work won the company new customers'], kind);
+    assert.doesNotMatch(wrong ?? '', /new customers/, `${kind}: only they can say whether it did`);
+  }
+});
