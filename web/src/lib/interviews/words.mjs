@@ -89,6 +89,17 @@ export function dueRound(plan, past, day) {
   return plan?.days.find(({ date }) => date === day)?.tasks.find(({ round }) => round && !done.includes(round))?.round ?? null;
 }
 
+/** What to do with the hours that are left before an interview, or null while it is further away. Today says the same. @param {string | null} day @param {boolean} practised they have finished a practice for it today */
+export function restWords(day, practised, today = new Date()) {
+  const { away } = day ? placed(day, today) : { away: null };
+  if (away === 0) return "The interview is today. Read the likely questions once more, then rest.";
+  if (away !== 1) return null;
+  return practised ? "The interview is tomorrow, and you have practised today. Rest now." : "The interview is tomorrow. Do this once today, then stop. You will do better rested.";
+}
+
+/** How far a practice they stopped had come. @param {number} answers @param {number} questions about how many it has */
+export const answeredWords = (answers, questions) => (answers < questions ? `You have answered ${answers} of about ${questions} questions.` : `You have answered ${answers} questions, so you can finish it.`);
+
 /** Somebody's words without a full stop of their own, where the sentence around them has one. @param {string} text */
 export const noStop = (text) => text.trim().replace(/\.+$/, "");
 

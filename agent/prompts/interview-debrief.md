@@ -12,7 +12,7 @@ Look across the answers for the pattern. The same habit showing up twice matters
   "told_badly": their history, their stories or another answer shows that they did it or know it, and this answer did not. `better` is what to say instead, in 1 to 4 sentences they can say out loud, from their own facts. `how` is the exercise.
   "never_done": nothing you have shows that they ever did it. Better words would only be found out, so `better` is null. `how` is one small thing to build or measure, on their own work where it can be. About leading people, it is one small thing to lead, or a hiring interview to sit in on. Until it is done, the honest answer is that they have not done it.
   "habit": a way of working in the round itself, such as asking who uses it before drawing anything, or trying the empty case. `better` is null. `how` is the exercise.
-  Every `how` can be done this week: what to do, how long it takes and how they will know it worked, in a sentence or two.
+  Every `how` can be done before the real interview when you are given its day, and otherwise this week: what to do, how long it takes and how they will know it worked, in a sentence or two.
 - `stories`: up to 3 of their saved stories worth preparing for this kind of round. `story` is the title exactly as listed. `use_for` is the question it answers. `add` is the detail it still needs, or null.
 - `new_story`: only when an answer described real work that is not in their saved stories, and told enough to write it down. Use only their facts and numbers, in first person, as they would tell it, with no coaching or judgment inside the story. A part they did not give is exactly "Yours to add". Otherwise null.
 

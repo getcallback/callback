@@ -1,6 +1,7 @@
 /**
  * What Claude does in an interview: asks, judges each answer, debriefs and plans. Runs beside the
- * app, one process for each move: node agent/interview-ai.mjs <session> question|feedback|debrief|plan
+ * app, one process for each move: node agent/interview-ai.mjs <session> question|feedback|debrief
+ * A plan has nobody waiting in front of it, so the queue makes it (`tasks.mjs`).
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -454,13 +455,11 @@ async function judge(session, index, root, ask, run) {
 
 export function writeDebrief(id, root, ask = askClaude, run = runCases) {
   return step(id, 'debrief', async (session) => {
-    if (session.straight) {
-      // Another process can still be reading the last answers. Two that read the same one would cost twice.
-      while (viewSession(loadSession(id, root), root).working.feedback) await wait(500);
-      const unread = await judgeWaiting(id, root, ask, run, true);
-      session = loadSession(id, root);
-      if (unread && !session.turns.some((t) => t.feedback)) throw unread;
-    }
+    // Another process can still be reading the last answers. Two that read the same one would cost twice.
+    while (viewSession(loadSession(id, root), root).working.feedback) await wait(500);
+    const unread = await judgeWaiting(id, root, ask, run, true);
+    session = loadSession(id, root);
+    if (unread && !session.turns.some((t) => t.feedback)) throw unread;
     const turns = session.turns.filter((t) => t.feedback);
     const { weak, last_time } = earlier(session, root);
     const answers = numbered(session.turns, (t, asked, before) => (!t.feedback ? `QUESTION ${asked}\nTHEM: I could not read this answer, so leave it out.` : `QUESTION ${asked}\nTHEM: ${withCode(t, before)}\nFEEDBACK: ${t.feedback.score} out of 5.${t.feedback.breaks ? ` The code breaks: ${t.feedback.breaks}` : ''} ${t.feedback.verdict} Fix: ${t.feedback.fix}${t.feedback.wrong ? ` Wrong: ${t.feedback.wrong}` : ''}${t.feedback.unbacked ? ` Not in their history: ${t.feedback.unbacked}` : ''}`));
@@ -472,11 +471,12 @@ export function writeDebrief(id, root, ask = askClaude, run = runCases) {
     const told = given(said, root);
     const backed = `${told}\n${sent.join('\n')}`;
     const asked = turns.map((t) => t.question).join(' ');
+    const day = session.job?.n ? loadTarget(session.job.n, root)?.day : null;
     const known = { given: `${backed}\n${offered}\n${otherWords(others)}`, question: `${asked} ${ANYONE_MAY_SAY}`, job };
     const sources = `${proven(root)} ${weak.join(' ')} ${answers} ${offered} ${otherWords(others)}`;
     const better = (made) => made.say_better ?? [];
     const debrief = await ask({
-      task: 'interview', schema: session.offer ? OFFER_DEBRIEF : DEBRIEF, exact: [...COPIED, 'said'], system: coach('debrief', session, root), prompt: `The round: ${roundFor(session.round, session).name}.\n\n${weak.length ? `<earlier_weak_spots>\n${weak.map((w) => `- ${w}`).join('\n')}\n</earlier_weak_spots>\n\n` : ''}<answers>\n${answers}\n</answers>`,
+      task: 'interview', schema: session.offer ? OFFER_DEBRIEF : DEBRIEF, exact: [...COPIED, 'said'], system: coach('debrief', session, root), prompt: `The round: ${roundFor(session.round, session).name}.${day ? ` Today is ${localToday()}. The real interview is on ${day}.` : ''}\n\n${weak.length ? `<earlier_weak_spots>\n${weak.map((w) => `- ${w}`).join('\n')}\n</earlier_weak_spots>\n\n` : ''}<answers>\n${answers}\n</answers>`,
       check: (made, attempt) => checkDebrief(made, { sources, told, backed, asked, job, titles, forbidden: forbiddenPhrases(root) }, attempt)
         ?? problems(theirs(inventedQuote(better(made).map((one) => one.said), said.join('\n'))), givesAway([...better(made), ...made.work_on].map((one) => says(one.better)).join('\n'), offered, root), asksUnder(better(made).map((one) => says(one.better)).join('\n'), offered, session, root), ...(attempt ? [] : [...better(made).map((one) => notBacked(one.better, known)), session.offer && guessedPronoun([made.headline, ...made.ready, ...made.not_ready, ...made.work_on.map((one) => one.how)].join(' '), `${offered} ${said.join(' ')}`), wrongAboutOthers([made.headline, ...made.ready, ...made.not_ready, ...made.work_on.flatMap((one) => [one.what, one.how])].join(' '), [...better(made), ...made.work_on].map((one) => says(one.better)).join(' '), others)])),
     });
@@ -504,27 +504,35 @@ export function debriefReal(id, root, ask = askClaude, start = startWorker) {
   }, root);
 }
 
-function writePlan(id, root, ask = askClaude) {
-  return step(id, 'plan', async (session) => {
-    const from = localToday();
-    if (session.date < from) throw new Error('The day of this interview has passed. Give me the new one, and I plan up to it.');
-    const minutes = session.hours * 60;
-    const past = earlier({ ...session, round: session.round }, root);
-    const target = loadTarget(session.job.n, root);
-    const about = `Today is ${from}. The interview is on ${session.date}. The round: ${roundFor(session.round, target ?? {}).name}. They have ${minutes} minutes a day.${session.notes ? `\n\nWhat they know about it: ${session.notes}` : ''}\n\n${past.text}\n\nPractice rounds in this app: ${Object.keys(ROUNDS).map((key) => [key, roundFor(key, target ?? {})]).map(([key, r]) => `${key} (${r.name}, ${r.minutes} minutes)`).join('; ')}.\n\nThe plan they already follow:\n${withoutUnconfirmed(practicePlan(root), proven(root))}`;
-    const { sent, job } = paperOf(session, root);
-    const known = given([session.notes, ...sent], root);
-    const plan = await ask({
-      task: 'interview', schema: PLAN, exact: COPIED, system: coach('plan', session, root), prompt: about,
-      check: (made, attempt) => checkPlan(made, { from, to: session.date, minutes, sources: `${proven(root)} ${about}`, given: known, job }, attempt) ?? givesAway([made.anchor, ...made.likely.map((q) => q.open_with)].map(says).join('\n'), '', root),
-    });
-    const said = (answer, question = '') => spoken(answer, { given: known, question, job });
-    return () => ({ plan: { ...plan, anchor: said(plan.anchor), likely: plan.likely.map((q) => ({ ...q, open_with: said(q.open_with, q.question) })) }, planned_at: new Date().toISOString() });
-  }, root);
+/** The days before an interview. What they changed while I wrote is planned again, so no plan is kept for a day that has moved. */
+export async function writePlan(id, root, ask = askClaude) {
+  for (let session = loadSession(id, root); session;) {
+    const made = await planDays(session, root, ask);
+    const now = await change(id, ({ at }) => (at === session.at ? made : {}), root);
+    if (now?.at === session.at) return;
+    session = now;
+  }
+}
+
+async function planDays(session, root, ask) {
+  const from = localToday();
+  if (session.date < from) throw new Error('The day of this interview has passed. Give me the new one, and I plan up to it.');
+  const minutes = session.hours * 60;
+  const past = earlier({ ...session, round: session.round }, root);
+  const target = loadTarget(session.job.n, root);
+  const about = `Today is ${from}. The interview is on ${session.date}. The round: ${roundFor(session.round, target ?? {}).name}. They have ${minutes} minutes a day.${session.notes ? `\n\nWhat they know about it: ${session.notes}` : ''}\n\n${past.text}\n\nPractice rounds in this app: ${Object.keys(ROUNDS).map((key) => [key, roundFor(key, target ?? {})]).map(([key, r]) => `${key} (${r.name}, ${r.minutes} minutes)`).join('; ')}.\n\nThe plan they already follow:\n${withoutUnconfirmed(practicePlan(root), proven(root))}`;
+  const { sent, job } = paperOf(session, root);
+  const known = given([session.notes, ...sent], root);
+  const plan = await ask({
+    task: 'interview', schema: PLAN, exact: COPIED, system: coach('plan', session, root), prompt: about,
+    check: (made, attempt) => checkPlan(made, { from, to: session.date, minutes, sources: `${proven(root)} ${about}`, given: known, job }, attempt) ?? givesAway([made.anchor, ...made.likely.map((q) => q.open_with)].map(says).join('\n'), '', root),
+  });
+  const said = (answer, question = '') => spoken(answer, { given: known, question, job });
+  return { plan: { ...plan, anchor: said(plan.anchor), likely: plan.likely.map((q) => ({ ...q, open_with: said(q.open_with, q.question) })) }, planned_at: new Date().toISOString() };
 }
 
 const STEPS = {
-  question: thinkOfQuestion, feedback: judgeAnswer, plan: writePlan,
+  question: thinkOfQuestion, feedback: judgeAnswer,
   debrief: (id, root) => (loadSession(id, root).kind === 'real' ? debriefReal : writeDebrief)(id, root),
 };
 

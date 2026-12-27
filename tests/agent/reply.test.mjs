@@ -54,6 +54,7 @@ test('they offer three times, one press picks one, and it stands in the answer i
   await keepReply(n, '2027-01-02T09:00:00Z', { date: '2027-01-07', time: '22:00' }, root);
   const now = loadKit(n, root);
   assert.deepEqual([now.interview_on, now.interview.at, now.interview.starts, now.interview.picked], ['2027-01-07', '22:00', '2027-01-07T16:30:00.000Z', 'Thursday 7 January at 16:30 London time']);
+  assert.equal(removeWork(`plan--${n}`, root), true, 'with a day to plan for, the practice plans itself');
   assert.match(now.messages[0].body, /^Hello Imran,\n\nThursday 7 January at 16:30 London time works for me\./);
   assert.match(now.messages[1].body, /the time you pick/, 'an answer from before is left alone');
   fresh();

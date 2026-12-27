@@ -14,6 +14,7 @@ export function resultOf({ kind, subject, result }) {
   if (/^(message|people|offer|reason|pay|settle|test|check)$/.test(kind)) return [`/applications/${Number(subject)}`, "Open the application"];
   if (kind === "weigh") return ["/applications#beside", "See your offers"];
   if (kind === "interview") return ["/interviews", "See your interviews"];
+  if (kind === "plan") return [`/interviews?application=${Number(subject)}`, "Read your plan"];
   if (kind === "skills") return ["/you#learn", "See what to learn"];
   if (kind === "lines") return result?.lines?.length ? ["/you/talk", "Read them"] : result?.stories ? ["/you/work", "Read it"] : ["/you#told", "See what you told me"];
   if (kind === "work") return ["/you/work", "See what I found"];

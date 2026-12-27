@@ -65,17 +65,19 @@ type Saved<Kind extends string> = {
   kept: string | null;
   working: Partial<Record<Step, boolean>>; problems: Partial<Record<Step, Problem | null>>;
 };
-/** `last_time`: what the debrief said the time before. An earlier version saved a score there. `straight`: no stop after an answer, and all feedback at the end. */
-export type Practice = Saved<"practice"> & { round: RoundId; turns: Turn[]; next: { question: string } | null; wants_next: boolean; ended: string | null; debrief: PracticeDebrief | null; language?: string | null; last_time?: Verdict | number | null; straight?: boolean };
+/** `story`: the title of the one they practise telling. `last_time`: what the debrief said the time before. An earlier version saved a score there. `straight`: no stop after an answer, and all feedback at the end. */
+export type Practice = Saved<"practice"> & { round: RoundId; turns: Turn[]; next: { question: string } | null; wants_next: boolean; ended: string | null; story?: string | null; debrief: PracticeDebrief | null; language?: string | null; last_time?: Verdict | number | null; straight?: boolean };
 export type Real = Saved<"real"> & { round: RoundId | null; date: string; told: string; debrief: RealDebrief | null };
-export type Planned = Saved<"plan"> & { round: RoundId; date: string; hours: number; notes: string; plan: Plan | null };
+/** `auto`: I chose the round and the hours. */
+export type Planned = Saved<"plan"> & { round: RoundId; date: string; hours: number; notes: string; plan: Plan | null; auto?: boolean };
 export type Session = Practice | Real | Planned;
 
 export type Story = { title: string; theme: string; source: string; situation: string; task: string; action: string; result: string; reflection: string; tags: string[]; unconfirmed: string[] };
 
 type Fact = { fact: string; source: string };
 export type Target = {
-  n: string; job_id: string | null; company: string; title: string; status: string; track: string; told_rounds: string; rounds: string[]; questions: { question: string; why: string; use: string }[]; gaps: { gap: string; answer: string }[];
+  /** `day`: when they meet, until the talk has begun. */
+  n: string; job_id: string | null; company: string; title: string; status: string; day: string | null; track: string; told_rounds: string; rounds: string[]; questions: { question: string; why: string; use: string }[]; gaps: { gap: string; answer: string }[];
   research: { interviews?: Fact[]; ai_work?: Fact[] } | null; notes: string;
 };
 
@@ -84,4 +86,4 @@ export type Start = (round: RoundId, n: string | null, more?: { story?: string; 
 
 /** What the lists need. The rest is fetched when a row is opened. */
 export type JobRow = { n: string; company: string; title: string; status: string; booked: boolean; date: string | null; time: string | null; /** The day it was, once it has come, and the kind of round. */ met: string | null; round: RoundId | null; closed: boolean };
-export type PastRow = { id: string; kind: "practice" | "real"; round: RoundId | null; title: string; n: string | null; company: string | null; at: string; score: number | null; verdict: Verdict | null; answers: number; /** The day it was over. */ ended: string | null; /** Over, and I have read what they said. */ done: boolean };
+export type PastRow = { id: string; kind: "practice" | "real"; round: RoundId | null; title: string; n: string | null; company: string | null; at: string; score: number | null; verdict: Verdict | null; /** The questions they have answered. */ answers: number; /** The day it was over. */ ended: string | null; /** Over, and I have read what they said. */ done: boolean };

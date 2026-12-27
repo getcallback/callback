@@ -61,7 +61,7 @@ function groupsOf(view: View, { rounds, jobs: all, past, stories, plan }: Omit<I
     });
     return [
       { title: "Real interviews", rows: [{ key: "real", title: "Go over what they asked", sub: "Tell me how it went. I will find the gaps." }, ...past.filter((p) => p.kind === "real").map(row)] },
-      { title: "Practice", rows: past.filter((p) => p.kind === "practice").map(row), empty: "Rounds you practise show here, with what to work on." },
+      { title: "Practice", rows: past.filter((p) => p.kind === "practice" && (p.ended || p.answers > 0)).map(row), empty: "Rounds you practise show here, with what to work on." },
     ];
   }
   if (view === "stories") {
@@ -74,7 +74,7 @@ function groupsOf(view: View, { rounds, jobs: all, past, stories, plan }: Omit<I
   }
   return [
     { title: "Coming up", rows: jobs.filter((job) => job.booked).map(jobRow) },
-    { title: "Common rounds", tracks: true, rows: rounds.likely.map((round) => {
+    { title: "For any job", tracks: true, rows: rounds.likely.map((round) => {
       const last = past.find((entry) => entry.kind === "practice" && entry.round === round.id && entry.done);
       // An interview they have booked says itself which round to start with, and it can be another one.
       const first = round.id === rounds.start.id && !jobs.some((job) => job.booked);
@@ -177,11 +177,11 @@ export function InterviewsScreen(data: InterviewsData) {
         {picked && (
           <div className="page-edge page-top lg:hidden"><h1 className="sr-only">Interviews</h1><button type="button" onClick={() => { pick(null); backTo(list.current!, picked); }} className={BACK}><ArrowLeft aria-hidden className="size-4" /> Interviews</button></div>
         )}
-        {round && <RoundPane key={round.id} round={round} past={past} problem={problem} onStart={start} onPick={pick} />}
+        {round && <RoundPane key={round.id} round={round} past={past} jobs={jobs} problem={problem} onStart={start} onPick={pick} />}
         {kind === "job" && <JobPane key={value} n={value} row={jobs.find((job) => job.n === value)} past={past.filter((entry) => entry.n === value)} tracks={tracks} problem={problem} onStart={start} onDebrief={() => change({ ...NOTHING, open: "real", job: value })} />}
         {kind === "past" && <PastPane key={value} id={value} name={past.find((entry) => entry.id === value)?.title ?? null} onGone={() => reopen({ view: "past" })} />}
         {chosen === "real" && <RealForm rounds={every} jobs={jobs} job={address.get("job")} />}
-        {story && <StoryPane key={story.title} story={story} problem={problem} onStart={() => start("behaviour", null, { story: story.title })} onMoved={(title) => reopen(title ? { story: title } : { view: "stories" })} />}
+        {story && <StoryPane key={story.title} story={story} round={every.find((r) => r.id === "behaviour")!} problem={problem} onStart={() => start("behaviour", null, { story: story.title })} onMoved={(title) => reopen(title ? { story: title } : { view: "stories" })} />}
         {chosen === "plan" && <PlanFilePane plan={plan} />}
         {lost && <p className="grid h-full place-items-center px-5 text-sm text-quiet max-lg:py-10">This story is not in your list any more. It has been renamed or deleted.</p>}
       </div>

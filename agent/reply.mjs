@@ -19,7 +19,7 @@ import { applicationsNow } from './applications.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { guessedPronoun, inventedQuote, plainPauses, problems, within } from './grounding.mjs';
-import { ROUNDS } from './interview.mjs';
+import { planAhead, ROUNDS } from './interview.mjs';
 import { loadPost } from './job-reads.mjs';
 import { loadKit, neverAnswered, saveKit } from './kits.mjs';
 import { TIME_GAP, writeMessage } from './message.mjs';
@@ -225,13 +225,20 @@ export async function keepReply(n, at, { date = null, time = null, none = false 
   if (reply.test) await addTest(n, reply.test, root);
   const { on, off, was, link } = reply.interview ?? {};
   const ahead = kit.interview_on >= localToday();
-  return saveKit(n, (now) => ({
+  const saved = saveKit(n, (now) => ({
     replies: now.replies.map((entry) => (entry.at === at ? { ...reply, kept: new Date().toISOString() } : entry)),
     ...(picked && now.messages && { messages: now.messages.map((message) => (message.at > at ? withTime(message, picked.theirs) : message)) }),
     ...(none && now.messages && { messages: now.messages.filter((message) => message.purpose !== 'reply' || message.at < at) }), // it said yes
     ...(on ? { interview_on: on, interview: carriedOver(kit.interview, reply.interview) } : off && ahead && (!was || was === kit.interview_on) ? { interview_on: null, interview: null } : link && ahead && kit.interview ? { interview: { ...kit.interview, link } } : {}),
     ...(reply.hear_by || reply.status ? { hear_by: reply.hear_by } : {}), // a receipt leaves an earlier promise standing
   }), root);
+  if (on) planIt(n, root);
+  return saved;
+}
+
+/** With a day to plan for, the practice plans itself. The day is saved whatever comes of that, and opening the interview tries it too. */
+function planIt(n, root) {
+  try { planAhead(n, root); } catch (err) { console.error('The practice was not planned:', err); }
 }
 
 /**
@@ -255,7 +262,9 @@ export async function keepReview(n, { on, hear_by, thank_you }, root = getCallba
 /** The day of an interview, set or moved by hand. What I know about the call itself stays. */
 export function setInterview(n, { date, time = null }, root = getCallbackRoot()) {
   const before = loadKit(n, root)?.interview;
-  return saveKit(n, { interview_on: date, interview: date ? { minutes: null, link: null, round: null, round_name: null, with: [], notes: [], ...before, ...momentOf({ date, time, zone: null }, resolveDisplayZone().zone) } : null }, root);
+  const saved = saveKit(n, { interview_on: date, interview: date ? { minutes: null, link: null, round: null, round_name: null, with: [], notes: [], ...before, ...momentOf({ date, time, zone: null }, resolveDisplayZone().zone) } : null }, root);
+  planIt(n, root);
+  return saved;
 }
 
 /** What they say about a message I took for a scam. @param {{ scam?: boolean, posed?: boolean }} said `posed`: somebody else wrote it in the company's name */

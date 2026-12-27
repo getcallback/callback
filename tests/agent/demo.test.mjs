@@ -43,6 +43,18 @@ test('the CV in the demo passes every check a real one goes through, and so do t
   for (const entry of entries) assert.equal(wrongEntries([entry], { cv, theirs: `${cv}\n${entry.facts.map(({ quote }) => quote).join('\n')}` }), null, entry.title);
 });
 
+test('opening the interview in the demo asks Claude for nothing, because its plan is there', async () => {
+  const { planAhead, viewSession } = await import('../../agent/interview.mjs');
+  const { listWork } = await import('../../agent/work.mjs');
+  const { n } = loadApplications(root).find((a) => a.stage === 'interview');
+  const { plan, working, problems } = viewSession(planAhead(n, root), root);
+  assert.deepEqual([working.plan, problems.plan, listWork(root)], [false, null, []]);
+  const { checkPlan } = await import('../../agent/interview-ai.mjs');
+  const suggested = (says) => ({ asks_about: 'them', sentences: [{ says, from: [says] }] });
+  const days = plan.days.map(({ date }) => date);
+  assert.equal(checkPlan({ ...plan, anchor: suggested(plan.anchor), likely: plan.likely.map((q) => ({ ...q, open_with: suggested(q.open_with) })) }, { from: days[0], to: days.at(-1), minutes: 120, sources: readFileSync(path.join(root, 'cv.md'), 'utf8'), given: '', job: '' }, 1), null, 'it would pass the check on a real one');
+});
+
 test('every letter in the demo would pass the check on a real one, beside all the others', async () => {
   const { checkApplication } = await import('../../agent/application.mjs'); // it makes a folder as it loads
   const cv = readFileSync(path.join(root, 'cv.md'), 'utf8');

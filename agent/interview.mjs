@@ -25,7 +25,8 @@ import { checksFor, runTests } from './interview-code.mjs';
 import { payToAsk } from './offer.mjs';
 import { languageFor, languagesFor, levelOf, likelyRounds, ROUNDS, roundFor, startWith, trackOf, TRACKS } from './rounds.mjs';
 import { OLD } from './claude.mjs';
-import { alive, isBack, TRY_AGAIN_MS } from './work.mjs';
+import { plus } from './timeline.mjs';
+import { addWork, alive, isBack, listWork, TRY_AGAIN_MS, workId } from './work.mjs';
 import { byQuestion } from '../web/src/lib/interviews/words.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -74,13 +75,13 @@ export function listSessions(root) {
 }
 
 /**
- * The round that is ahead with a company: the one their message named, or else the one they made a plan for.
+ * The round that is ahead with a company: the one their message named, or else the one they made a plan for. A plan I made by myself knows no more than I do.
  * It is ahead until they tell me how it went, even on its own day. One they gave no name to may have been that one.
  */
 function roundAhead(sessions, { round, on } = {}) {
   const over = (one, day) => sessions.some((s) => s.kind === 'real' && s.date >= day && [one, null, 'full'].includes(s.round));
   if (round && round !== 'full' && on >= localToday() && !over(round, on)) return round;
-  return sessions.findLast((s) => s.kind === 'plan' && s.date >= localToday() && !over(s.round, s.date))?.round ?? null;
+  return sessions.findLast((s) => s.kind === 'plan' && !s.auto && s.date >= localToday() && !over(s.round, s.date))?.round ?? null;
 }
 
 /**
@@ -201,7 +202,10 @@ export function loadTarget(n, root) {
   return {
     // The round their own message named, until its day has passed.
     booked: next?.on >= localToday() && next.round !== 'full' ? next.round : null,
-    booked_on: next?.on ?? null, unnamed: next?.on >= localToday() && !next.round,
+    booked_on: next?.on ?? null,
+    // The day they meet, until the talk has begun.
+    day: entry.interview_on >= localToday() && !entry.signed_with && entry.stage !== 'closed' && !(next?.on === entry.interview_on && Date.parse(next.starts) < Date.now()) ? entry.interview_on : null,
+    unnamed: next?.on >= localToday() && !next.round,
     // What they corrected, then what the title says. A plain "Software Engineer" is the work they look for.
     track: kit?.track ?? trackOf(entry.title) ?? track, level: levelOf(entry.title, years), told_rounds: kit?.told_rounds ?? '',
     n: entry.n, job_id: entry.job_id, company: entry.company, title: entry.title, status: entry.status,
@@ -261,8 +265,19 @@ function keptAs({ id, debrief }, root) {
   return (stories.find((story) => story.source.includes(id)) ?? stories.find((story) => story.title === titleLine(debrief.new_story.title)))?.title ?? null;
 }
 
+/** The queue makes the plan (`tasks.mjs`), so its item says how far it is. */
+function planState({ plan, at, planned_at: made, job }, root) {
+  const item = listWork(root).find(({ id }) => id === workId('plan', job.n));
+  const working = /^(?:queued|running)$/.test(item?.status);
+  const problem = working || (plan && !(made < at)) ? null
+    : item?.status === 'waiting' ? { limit: true, error: item.error, message: `${item.error} I go on by myself when it is back.` }
+      : { limit: false, message: (item?.status === 'failed' && item.error) || 'I stopped before I finished.', ...(item?.final && { final: true }) };
+  return { working: { plan: working }, problems: { plan: problem } };
+}
+
 /** The session as the app shows it: what is running now, and what stopped before it finished. */
 export function viewSession(session, root) {
+  if (session.kind === 'plan') return { ...session, ...planState(session, root), score: null, kept: null };
   const working = {};
   const problems = { ...session.problems };
   for (const [name, work] of Object.entries(session.working)) {
@@ -295,7 +310,7 @@ export async function resumeSteps(saved, write, start) {
   await write((now) => { mine = names.filter((name) => same(now, name)); return { working: { ...now.working, ...Object.fromEntries(mine.map((name) => [name, { ...mark(process.pid), again: true, held: now.problems[name]?.held }])) } }; });
   if (mine.length) await start(mine);
 }
-export const resumeSession = async (id, root = getCallbackRoot(), start = startSteps) => { const saved = loadSession(id, root); return saved && resumeSteps(saved, (edit) => change(id, edit, root), (names) => start(id, names, root)); };
+export const resumeSession = async (id, root = getCallbackRoot(), start = startSteps) => { const saved = loadSession(id, root); return saved && saved.kind !== 'plan' && resumeSteps(saved, (edit) => change(id, edit, root), (names) => start(id, names, root)); };
 
 /* What the app asks for. These return at once; the caller starts the steps that follow. */
 
@@ -340,8 +355,8 @@ export async function runExamples(id, { language, text }, root) {
 /** Show the next question, or note that they are waiting for it. */
 export const nextQuestion = (id, root) => change(id, (s) => (s.next ? { turns: [...s.turns, freshTurn(s.next)], next: null } : { wants_next: true }), root);
 export const answerAgain = (id, root) => change(id, (s) => ({ turns: [...s.turns, freshTurn(s.turns.at(-1), true)] }), root);
-/** What Claude was away for is over too: what is left to read is read with the summary, and no question comes after the end. */
-export const finish = (id, root) => change(id, (s) => ({ ended: new Date().toISOString(), turns: s.turns.filter((t) => (s.straight ? t.answer !== null : t.feedback)), next: null, wants_next: false, problems: { ...s.problems, question: null, feedback: null } }), root);
+/** Every answer they sent stays, also one I could not read: it is read with the summary. What Claude was away for is over too, and no question comes after the end. */
+export const finish = (id, root) => change(id, (s) => ({ ended: new Date().toISOString(), turns: s.turns.filter((t) => t.answer !== null), next: null, wants_next: false, problems: { ...s.problems, question: null, feedback: null } }), root);
 
 export function startReal({ n = null, company = '', round = null, date, told }, root) {
   const target = n ? loadTarget(n, root) : null;
@@ -352,11 +367,34 @@ export function startReal({ n = null, company = '', round = null, date, told }, 
 
 export const planId = (n) => `plan-${String(n).padStart(3, '0')}`;
 
-export function startPlan({ n, date, round, hours, notes = '' }, root) {
+/** Save what the plan is for, and queue the writing of it. The caller starts the worker. `auto`: I chose the round and the hours, not they. */
+export function startPlan({ n, date, round, hours, notes = '', auto = false }, root) {
   const target = loadTarget(n, root);
   if (!target) throw new Error('That application is no longer on your list. Pick another one to plan for.');
   const id = planId(target.n);
-  return save({ plan: null, ...loadSession(id, root), id, kind: 'plan', at: new Date().toISOString(), job: jobOf(target), date, round, hours, notes, working: {}, problems: {} }, root);
+  const before = loadSession(id, root);
+  // The days up to another date are no plan for this one.
+  const session = save({ ...before, plan: before?.date === date ? before.plan : null, id, kind: 'plan', at: new Date().toISOString(), job: jobOf(target), date, round, hours, notes, auto, working: {}, problems: {} }, root);
+  addWork({ kind: 'plan', subject: target.n, label: `${target.company}: your practice plan`, input: auto ? { auto } : null }, root);
+  return session;
+}
+
+/**
+ * The plan for the interview that is ahead with this company, or null when I know of none. It makes itself once for each day, so one that failed waits for them to press.
+ * When the interview moves, what they said themselves about the first plan holds for the next one. The caller starts the worker.
+ */
+export function planAhead(n, root) {
+  const target = loadTarget(n, root);
+  const before = target && loadSession(planId(target.n), root);
+  // They can still be waiting for the call when its hour comes, so what to read stays for the day.
+  if (!target?.day) return before?.date === localToday() ? before : null;
+  const { day } = target;
+  const named = target.booked_on === day ? target.booked : null;
+  // A round I guessed gives way to the one the company has named since.
+  if (before?.date === day && !(before.auto && named && before.round !== named)) return before;
+  const theirs = before && !before.auto && before.date >= localToday() ? before : null;
+  const hours = theirs?.hours ?? (day <= plus(localToday(), 1) ? 1 : 2);
+  return startPlan({ n: target.n, date: day, round: named ?? theirs?.round ?? roundsFor({ target }, root).start.id, hours, notes: theirs?.notes, auto: !theirs }, root);
 }
 
 /* The story bank is theirs. Only the two buttons that say so write to it. */
@@ -428,7 +466,7 @@ export function addStory(story, source, root) {
 
 /* A step runs in its own process, so it finishes even if the app is closed. */
 
-/** @param {('question' | 'feedback' | 'debrief' | 'plan')[]} names */
+/** @param {('question' | 'feedback' | 'debrief')[]} names */
 export async function startSteps(id, names, root = getCallbackRoot()) {
   const pid = startApart([path.join(HERE, 'interview-ai.mjs'), id, ...names], path.join(dir(root), 'steps.log'), { cwd: root });
   return change(id, (s) => ({ working: { ...s.working, ...Object.fromEntries(names.map((name) => [name, { ...(s.working[name]?.again && s.working[name]), ...mark(pid) }])) }, problems: { ...s.problems, ...Object.fromEntries(names.map((name) => [name, null])) } }), root);

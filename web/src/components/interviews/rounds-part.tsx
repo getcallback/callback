@@ -46,7 +46,7 @@ export function RoundsPart({ target, rounds, tracks, past, onStart, onChanged }:
     return (
       <li key={round.id} className="flex items-baseline justify-between gap-6">
         <div className="min-w-0">
-          <p className="font-medium">{round.name}</p>
+          <p className="font-medium">{round.name} <span className="text-sm font-normal text-quiet">{round.minutes} min</span></p>
           {"from" in round && <Origin round={round} known={round.from === main} />}
           {tries.length > 0 && <p className="text-sm">Your practice: {trend(tries)}.</p>}
         </div>

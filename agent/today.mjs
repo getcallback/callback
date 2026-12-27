@@ -69,9 +69,9 @@ const nextLook = (looks, now) => `${clock(looks)} ${new Date(now).toTimeString()
 
 /**
  * One step for each application, so no company is listed twice for the same job. One I doubt is a question, and questions.mjs asks it.
- * @param {{ applications: object[], jobs: object[], looks?: string | null, now?: number, work?: object[] }} input `applications` from applicationsNow, `jobs` with their `view`, `looks`: the hour I look for jobs each day, or null when I do not, `daily`: whether this computer can do that, `work`: my own queue, `start`: the job I said I would start with, `practising`: the id of the practice they stopped partway, by application
+ * @param {{ applications: object[], jobs: object[], looks?: string | null, now?: number, work?: object[] }} input `applications` from applicationsNow, `jobs` with their `view`, `looks`: the hour I look for jobs each day, or null when I do not, `daily`: whether this computer can do that, `work`: my own queue, `start`: the job I said I would start with, `practising`: the id of the practice they stopped partway, by application, `practised`: the applications they finished one for today
  */
-export function today({ applications, jobs, looks = null, daily = true, now = Date.now(), work = [], start = null, practising = new Map() }) {
+export function today({ applications, jobs, looks = null, daily = true, now = Date.now(), work = [], start = null, practising = new Map(), practised = new Set() }) {
   const first = work.find((item) => item.kind === 'first');
   const underWay = (item) => /^(queued|running|waiting)$/.test(item?.status);
   if (underWay(first)) return { next: first.status === 'waiting' ? step('first', 'Your first application waits for Claude.', `${first.error} I start on it by myself once it is back.`, 'See how it is going', '/start') : step('first', 'I am getting your first application ready.', 'It will be here when it is done. You do not have to wait.', 'See how it is going', '/start'), waiting: [], list: [], list_is: 'best', ready: 0 };
@@ -109,8 +109,8 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   const meeting = (a) => stillAhead(a, localToday(new Date(now)));
   const meet = (a) => withAnswer(a, step('interview', a.interview_on ? `${a.company} interviews you ${meets(a)}.` : `You are interviewing with ${a.company}.`, a.clash?.say ?? (a.wrote ? 'What they wrote last is not saved yet. Read it first, because it can change the time.' : null) ?? {
     today: 'Read the likely questions once more, then rest. After the interview, tell me how it went and I will write your thank-you.',
-    tomorrow: `One more practice for ${a.title}, then stop for the day. You will do better rested.`,
-  }[when(a.interview_on)] ?? (practising.has(a.n) ? `You stopped in the middle of a practice for ${a.title}. Your answers are saved.` : `I have the questions they are likely to ask for ${a.title}.`), ...(a.clash || a.wrote || when(a.interview_on) === 'today' ? [a.wrote ? a.next : 'See the interview', `/applications/${a.n}#next`] : practising.has(a.n) ? ['Continue your practice', `/interviews/${practising.get(a.n)}`] : ['Practise', `/interviews?application=${a.n}`]), a.company, which(a, a.clash ? `Overlaps with ${a.clash.company}` : a.interview_on ? `Interview ${meets(a)}` : a.title)));
+    tomorrow: practised.has(a.n) ? 'You have practised today. Rest now.' : `One more practice for ${a.title}, then stop for the day. You will do better rested.`,
+  }[when(a.interview_on)] ?? (practising.has(a.n) ? `You stopped in the middle of a practice for ${a.title}. Your answers are saved.` : `I have the questions they are likely to ask for ${a.title}.`), ...(a.clash || a.wrote || when(a.interview_on) === 'today' || (when(a.interview_on) === 'tomorrow' && practised.has(a.n)) ? [a.wrote ? a.next : 'See the interview', `/applications/${a.n}#next`] : practising.has(a.n) ? ['Continue your practice', `/interviews/${practising.get(a.n)}`] : ['Practise', `/interviews?application=${a.n}`]), a.company, which(a, a.clash ? `Overlaps with ${a.clash.company}` : a.interview_on ? `Interview ${meets(a)}` : a.title)));
   // Mail can wait until tonight. An interview today or tomorrow cannot, also when they wrote since.
   const soon = (a) => a.interview_on <= localToday(new Date(now + 86_400_000));
   const begins = (a) => `${a.interview_on ?? '9'} ${a.interview_at ?? ''}`;
@@ -191,9 +191,10 @@ function signedToday(steps, { n, company, now, stage, start_on: start, resign_by
 
 /** The screen for where they are: looking, or signed. */
 export function screenNow({ applications, jobs, looks = null, daily = true, now = Date.now() }, root = getCallbackRoot()) {
-  const screen = today({ applications, jobs, looks, daily, now, work: listWork(root), start: readJson(path.join(root, 'data', 'first-meeting.json'))?.first?.id ?? null, practising: halfDone(listSessions(root), applications) });
-  const signed = signedFor(applications, root);
+  const sessions = listSessions(root);
   const day = localToday(new Date(now));
+  const screen = today({ applications, jobs, looks, daily, now, work: listWork(root), start: readJson(path.join(root, 'data', 'first-meeting.json'))?.first?.id ?? null, practising: halfDone(sessions, applications), practised: new Set(sessions.filter((s) => s.kind === 'practice' && s.ended && localToday(new Date(s.ended)) === day).map((s) => s.job?.n)) });
+  const signed = signedFor(applications, root);
   return signed ? signedToday([screen.next, ...screen.waiting], { ...settling(signed.n, signed.company, root, day), n: signed.n }, day) : screen;
 }
 

@@ -7,13 +7,15 @@ import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { awayIn, BUSY, ClaudeLimitError } from '../../agent/claude.mjs';
 import {
-  addStory, change, answerAgain, answerScore, choosePace, editStory, finish, loadSession, loadStories, loadTarget, nextQuestion, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
+  addStory, change, answerAgain, answerScore, choosePace, editStory, finish, loadSession, loadStories, loadTarget, nextQuestion, planAhead, planId, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPlan, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
 } from '../../agent/interview.mjs';
 import { cannotRun, checkCodeFeedback, checksFor, checkTested, proveTests, UNTESTED } from '../../agent/interview-code.mjs';
 import { loadKit, saveKit } from '../../agent/kits.mjs';
-import { listWork } from '../../agent/work.mjs';
+import { plus } from '../../agent/timeline.mjs';
+import { listWork, removeWork, runQueue } from '../../agent/work.mjs';
+import { localToday } from '../../engine/lib/local-today.mjs';
 import { notBacked } from '../../agent/suggest.mjs';
-import { checkDebrief, checkFeedback, checkPlan, checkQuestion, judgeAnswer, debriefReal, onlyKnownNumbers, saidNumbers, thinkOfQuestion, writeDebrief } from '../../agent/interview-ai.mjs';
+import { checkDebrief, checkFeedback, checkPlan, checkQuestion, judgeAnswer, debriefReal, onlyKnownNumbers, saidNumbers, thinkOfQuestion, writeDebrief, writePlan } from '../../agent/interview-ai.mjs';
 
 const CV = '# Sam Example\n\n- Built a search service used by 12 teams, with 91% recall.\n';
 const STORIES = `# Stories
@@ -198,6 +200,20 @@ test('an answer I cannot read is tried again only at the end, and the summary ke
   await writeDebrief(id, root, ask);
   assert.deepEqual(read.slice(3), ['What did you build?']);
   assert.match(summed, /QUESTION 1\. What did you build\?\nTHEM: I could not read this answer, so leave it out\.\s+QUESTION 2\. What broke first\?\nTHEM: it was fine/);
+});
+
+test('an answer they sent is there at the end, also when I could not read it the first time', async (t) => {
+  const root = rootWith(t);
+  const { id } = startPractice({ round: 'projects' }, root);
+  for (const [question, read] of [['What did you build?', async () => plain], ['What broke first?', async () => { throw new Error('No.'); }]]) {
+    await thinkOfQuestion(id, root, asks(question));
+    if (question === 'What broke first?') await nextQuestion(id, root);
+    await saveAnswer(id, { text: `it was fine: ${question}` }, root);
+    await judgeAnswer(id, root, read);
+  }
+  await finish(id, root);
+  await writeDebrief(id, root, async ({ schema }) => (schema.properties.headline ? summary : plain));
+  assert.deepEqual(loadSession(id, root).turns.map((turn) => [turn.answer, Boolean(turn.feedback)]), [['it was fine: What did you build?', true], ['it was fine: What broke first?', true]]);
 });
 
 test('nothing Claude was away for goes on after the end but the summary', async (t) => {
@@ -514,6 +530,64 @@ const tracked = (root, status) => {
   mkdirSync(path.join(root, 'data'), { recursive: true });
   writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-12-10 | Lumen Labs | Engineer | 4.4/5 | ${status} | x | [007](reports/007-x.md) | | https://a.example/1 |\n`);
 };
+
+test('the plan makes itself once for the day they meet, and keeps what they said themselves when that day moves', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Interview');
+  const day = (days) => plus(localToday(), days);
+  const meet = (days, more) => { saveKit('7', { company: 'Lumen Labs', title: 'Engineer', interview_on: days === null ? null : day(days), ...more }, root); const plan = planAhead('7', root); return plan && viewSession(plan, root); };
+  assert.equal(meet(null), null);
+  const tomorrow = meet(1);
+  assert.deepEqual([tomorrow.date, tomorrow.hours, tomorrow.auto, tomorrow.working.plan], [day(1), 1, true, true]);
+  assert.doesNotMatch(roundsFor({ target: loadTarget('7', root) }, root).start.why, /date for/, 'I guessed the round, so nobody booked it');
+  await runQueue(async () => { throw new Error('It did not work.'); }, root, { idleMs: 1 });
+  const failed = meet(1);
+  assert.deepEqual([failed.at, failed.working.plan, failed.problems.plan], [tomorrow.at, false, { limit: false, message: 'It did not work.' }], 'one that failed waits for them to press');
+  await change(failed.id, () => ({ plan: { days: [] }, planned_at: new Date().toISOString() }), root);
+  assert.deepEqual([meet(1).problems.plan, meet(1).plan], [null, { days: [] }]);
+  const moved = meet(4);
+  assert.deepEqual([moved.date, moved.hours, moved.plan], [day(4), 2, null], 'the days up to the old date are no plan for the new one');
+  assert.equal(meet(4, { interview: { on: day(4), round: 'manager' } }).round, 'manager', 'the round they named beats my guess');
+  const mine = startPlan({ n: '7', date: day(4), round: 'design', hours: 5, notes: 'Dana asks.' }, root);
+  assert.equal(meet(4).at, mine.at);
+  assert.deepEqual((({ date, round, hours, notes, auto }) => [date, round, hours, notes, auto])(meet(6, { interview: null })), [day(6), 'design', 5, 'Dana asks.', false]);
+  const begun = { interview: { on: day(0), starts: new Date(Date.now() - 60_000).toISOString() } };
+  assert.equal(meet(0, begun), null, 'nothing is planned once the talk has begun');
+  startPlan({ n: '7', date: day(0), round: 'design', hours: 1 }, root);
+  assert.equal(meet(0, begun).date, day(0), 'what to read stays there while they wait for the call');
+});
+
+test('a day that moves while I write its plan is planned again', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Interview');
+  const plan = (days) => startPlan({ n: '7', date: plus(localToday(), days), round: 'manager', hours: 1 }, root);
+  plan(1);
+  const asked = [];
+  await writePlan(planId('7'), root, async ({ prompt }) => {
+    asked.push(prompt.match(/The interview is on (\S+)\./)[1]);
+    if (asked.length === 1) { await wait(5); plan(3); }
+    return { days: [], anchor: { asks_about: 'them', sentences: [] }, remember: [`for ${asked.at(-1)}`], likely: [], ask_them: [] };
+  });
+  assert.deepEqual(asked, [1, 3].map((days) => plus(localToday(), days)));
+  removeWork('plan--7', root);
+  const { plan: kept, problems } = viewSession(loadSession(planId('7'), root), root);
+  assert.deepEqual([kept.remember, problems.plan], [[`for ${asked[1]}`], null]);
+});
+
+test('the summary knows the day of the real interview while it is ahead', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Interview');
+  const told = async (day) => {
+    saveKit('7', { company: 'Lumen Labs', title: 'Engineer', interview_on: day }, root);
+    const { id } = startPractice({ round: 'projects', n: '7' }, root);
+    await change(id, () => ({ turns: [{ question: 'What did you build?', answer: 'it was fine', feedback: { ...plain, score: 3 } }] }), root);
+    let about;
+    await writeDebrief(id, root, async ({ prompt }) => { about = prompt; return summary; });
+    return about.match(/Today is .+? is on \S+/)?.[0] ?? null;
+  };
+  const [today, tomorrow] = [localToday(), plus(localToday(), 1)];
+  assert.deepEqual([await told(tomorrow), await told(plus(today, -1))], [`Today is ${today}. The real interview is on ${tomorrow}.`, null]);
+});
 
 test('the talk about their work begins with the test I checked for this company', async (t) => {
   const root = rootWith(t);

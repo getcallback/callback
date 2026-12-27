@@ -22,11 +22,15 @@ const { loadJobs } = await import('../../agent/jobs.mjs');
 const { allKits, loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { answerQuestion, loadAsked } = await import('../../agent/questions.mjs');
 const { askInTalk } = await import('../../agent/talk.mjs');
+const { startPlan } = await import('../../agent/interview.mjs');
+const { plus } = await import('../../agent/timeline.mjs');
+const { localToday } = await import('../../engine/lib/local-today.mjs');
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
 const idOf = (company) => loadJobs(root, { years: 5 }).find((job) => job.company === company).id;
 const quill = allKits(root).find((kit) => kit.company === 'Quillstack');
 const offer = (fixed) => ({ at: '2026-12-20T09:00:00Z', text: `We offer you ${fixed} rupees.`, says: [], checks: [], clauses: [], promised: [{ state: 'open', promise: 'A budget for books' }], pay: { currency: 'INR', fixed } });
+startPlan({ n: '4', date: plus(localToday(), 3), round: 'manager', hours: 1 }, root);
 const POST = `AI Engineer, Search\nFernbank, Remote, India\n\n${'Build the search that people at Fernbank trust, and keep it running. '.repeat(6)}`;
 
 /** What each kind of work is asked for. */
@@ -34,7 +38,7 @@ const ASKS = {
   add: ['a post', { text: POST }], prepare: [idOf('Lumen Labs')], evaluate: [idOf('Quillstack')], cv: [idOf('Quillstack'), { wish: 'Open with the search work' }], review: [idOf('Quillstack')], letter: [idOf('Quillstack'), { wish: 'Shorter' }],
   research: ['Fernbank'], pitch: ['Marrow Works'], message: ['4', { purpose: 'follow_up', channel: 'Email' }], ask: ['a friend', { company: 'Quillstack', name: 'Noor Ashby', how: 'We worked on search together in 2021.' }],
   reply: ['4', { text: 'Hi Tara, thank you for applying. Could we talk on Monday at 11:00? Best, Sana' }], test: ['9'], check: ['9', { brief: 'Build a small service that reads a receipt.', ai: 'allowed', given: 'def main():\n    return read(photo)\n'.repeat(20) }],
-  offer: ['7', { offer: 'We offer you 52 lakh rupees fixed as AI Engineer at Brindle. Please answer by Friday.' }], pay: ['4'], people: ['4', { name: 'Rhea Castellan' }], settle: ['7'], skills: ['all'], profiles: ['all'], talk: ['your work', { auto: true }], lines: ['your work'],
+  offer: ['7', { offer: 'We offer you 52 lakh rupees fixed as AI Engineer at Brindle. Please answer by Friday.' }], pay: ['4'], plan: ['4'], people: ['4', { name: 'Rhea Castellan' }], settle: ['7'], skills: ['all'], profiles: ['all'], talk: ['your work', { auto: true }], lines: ['your work'],
   work: ['your work', { picks: [`paper:${path.join(root, 'cv.md')}`] }],
 };
 /** These ask Claude nothing, or only through one of the others, or read the web first. */

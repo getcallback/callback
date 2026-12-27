@@ -10,12 +10,13 @@ import { Changed } from "@/components/ui/changed";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { isMissing, notOnCv } from "@/lib/interviews/words.mjs";
-import type { Story } from "@/lib/interviews/types";
+import type { Round, Story } from "@/lib/interviews/types";
 import { noMarkdownImages } from "@/lib/markdown-options.mjs";
 import { useOpener } from "@/lib/use-opener";
 import { useRewrite } from "@/lib/use-rewrite";
 import { DeleteButton } from "./delete-button";
 import { Pane } from "./pane";
+import { STOP } from "./round-pane";
 import { send } from "./use-session";
 
 const PARTS = [
@@ -27,8 +28,8 @@ const PARTS = [
 ] as const;
 type Part = (typeof PARTS)[number][0];
 
-/** `onMoved`: the title it has now, or null once it is deleted. */
-export function StoryPane({ story, problem, onStart, onMoved }: { story: Story; problem: string | null; onStart: () => Promise<void>; onMoved: (title: string | null) => void }) {
+/** `round`: the one they tell it in. `onMoved`: the title it has now, or null once it is deleted. */
+export function StoryPane({ story, round, problem, onStart, onMoved }: { story: Story; round: Round; problem: string | null; onStart: () => Promise<void>; onMoved: (title: string | null) => void }) {
   const [starting, setStarting] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const rename = useOpener(renaming);
@@ -46,6 +47,7 @@ export function StoryPane({ story, problem, onStart, onMoved }: { story: Story; 
       </>}
     >
       {(problem ?? stuck) && <Note kind="problem" title={(problem ?? stuck)!} />}
+      <p>About {round.questions} questions on this one story, in about {round.minutes} minutes. {STOP}</p>
       {renaming && <Rename title={story.title} onClose={() => setRenaming(false)} onMoved={onMoved} />}
       {missing.length > 0 && <Note title={`${missing.map(([, name]) => name).join(" and ")} ${missing.length === 1 ? "is" : "are"} missing.`}>Interviewers ask for exactly this. Two honest sentences are enough.</Note>}
       {story.unconfirmed.length > 0 && <Note title={claims.title}>{claims.says} <Link href="/you/work" className="link">{claims.add}</Link>.</Note>}

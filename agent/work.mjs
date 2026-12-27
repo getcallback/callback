@@ -54,6 +54,7 @@ export const KINDS = Object.freeze({
   people: 'Find who to write to',
   ask: 'Write to someone you know',
   reply: 'Read what they wrote',
+  plan: 'Plan your practice',
   test: 'Plan the test',
   check: 'Check a test before it goes out',
   outcome: 'Save how it ended',
@@ -82,7 +83,7 @@ const WITHOUT_CLAUDE = /^(outcome|contact|backup|restore)$/;
 /** What goes on when only this model is used up. A kind in neither needs both. The message that `people` ends with still waits for Opus, and what `morning` learns last is left for the next one. */
 export const WITHOUT = {
   Opus: /^(look|morning|find|read|reread|wider|add|people|research|pay)$/,
-  Sonnet: /^(cv|review|letter|message|ask|reply|test|check|offer|reason|weigh|settle|profiles|talk|lines|work)$/,
+  Sonnet: /^(cv|review|letter|message|ask|reply|plan|test|check|offer|reason|weigh|settle|profiles|talk|lines|work)$/,
 };
 /** What goes on once they have signed: what others wait for, the new start, and their own files. The rest looks for jobs or gets one ready. */
 const AFTER_SIGNING = /^(message|ask|reply|offer|outcome|settle|contact|backup|restore)$/;

@@ -14,6 +14,7 @@ import { companyKey, companyNamed, emptyCompany, loadCompanies } from './compani
 import { draftFiles, publishCv, toldAfter, withTold, writeCv } from './cv.mjs';
 import { claudeIsAway } from './claude.mjs';
 import { evaluateJob, run, saveReport } from './evaluate.mjs';
+import { planId } from './interview.mjs';
 import { planLearning } from './grow.mjs';
 import { keepEdit } from './habits.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
@@ -313,6 +314,12 @@ const WORK = {
   /** What a company wrote, pasted: read it, then draft the answer. */
   async reply(n, step, input) {
     await answerReply(n, await tracked(n), step, input);
+  },
+  /** The days before their interview. */
+  async plan(n, step) {
+    step('Planning your days');
+    const { writePlan } = await import('./interview-ai.mjs'); // only here: it loads the browser that code runs in
+    await writePlan(planId(n));
   },
   async test(n, step) {
     const kit = await tracked(n);

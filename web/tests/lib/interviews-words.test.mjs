@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byQuestion, clock, dayWords, dueRound, gradeWords, isMissing, isNear, lastDay, noStop, notOnCv, openTitle, pastWords, scoreWords, starterOf, stillOpen, testsWords, timeWords, trend } from '../../src/lib/interviews/words.mjs';
+import { answeredWords, byQuestion, clock, dayWords, dueRound, gradeWords, isMissing, isNear, lastDay, noStop, notOnCv, openTitle, pastWords, restWords, scoreWords, starterOf, stillOpen, testsWords, timeWords, trend } from '../../src/lib/interviews/words.mjs';
 
 test('a score reads as one plain word', () => {
   assert.deepEqual([4, 3.9, 3, 2.9, 2.2, 2.1].map(scoreWords), ['Strong', 'Good', 'Good', 'Fair', 'Fair', 'Weak']);
@@ -50,6 +50,16 @@ test('words nobody has sent keep their question on the screen once another windo
   const shown = { ended: null, turns: [turn('a'), turn(null)] };
   assert.equal(stillOpen(shown, shown), true);
   for (const saved of [{ ended: null, turns: [turn('a'), turn('b')] }, { ended: null, turns: [turn('a'), turn('b'), turn(null)] }, { ended: '2026-03-02', turns: [turn('a')] }]) assert.equal(stillOpen(shown, saved), false, JSON.stringify(saved));
+});
+
+test('the evening before an interview says when to stop', () => {
+  const now = new Date(2026, 2, 2, 21);
+  const said = (day, practised) => restWords(day, practised, now);
+  assert.deepEqual([said(null, false), said('2026-03-01', true), said('2026-03-04', false)], [null, null, null]);
+  assert.match(said('2026-03-03', false), /tomorrow\. Do this once today, then stop/);
+  assert.match(said('2026-03-03', true), /Rest now/);
+  assert.match(said('2026-03-02', true), /is today\. Read the likely questions once more/);
+  assert.deepEqual([answeredWords(3, 6), answeredWords(6, 6)], ['You have answered 3 of about 6 questions.', 'You have answered 6 questions, so you can finish it.']);
 });
 
 test('a second try is the same question, and keeps its number', () => {

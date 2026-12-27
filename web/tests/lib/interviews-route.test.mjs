@@ -39,3 +39,12 @@ test("a practice that is over and that nobody has read is not called weak", asyn
   await change(id, ({ turns }) => ({ turns: [{ ...turns[0], feedback: { score: 3 } }] }), root);
   assert.deepEqual(await row(), [true, true]);
 });
+
+test("a second try at a question is one more try, not one more answer", async () => {
+  const { id } = startPractice({ round: "manager" }, root);
+  const answered = { ...question("Why this job?"), answer: "Because." };
+  await change(id, () => ({ turns: [answered, { ...answered, again: true }, question("What broke first?")] }), root);
+  // A page reads the list once, so this is a page of its own.
+  const { readInterviews } = await import("@/lib/interviews/server.ts");
+  assert.equal((await readInterviews()).past.find((entry) => entry.id === id).answers, 1);
+});

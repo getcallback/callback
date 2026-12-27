@@ -287,6 +287,12 @@ test('a practice left halfway for a coming interview is carried on, not started 
   assert.match(next.why, /You stopped in the middle/);
 });
 
+test('the evening before, one practice is enough', () => {
+  const why = (practised) => { const { next } = today({ jobs: [], now: Date.parse('2026-01-08T10:00Z'), practised: new Set(practised), applications: [application({ n: '1', company: 'Kite', stage: 'interview', status: 'Interview', interview_on: '2026-01-09' })] }); return [next.why, next.button]; };
+  assert.match(why([])[0], /^One more practice/);
+  assert.deepEqual(why(['1']), ['You have practised today. Rest now.', 'See the interview']);
+});
+
 test('one booked interview has one next step: only a practice for that round is carried on', () => {
   const day = (from) => new Date(Date.now() + from * 86_400_000).toLocaleDateString('en-CA');
   const practice = (id, round) => ({ id, kind: 'practice', round, ended: null, turns: [{}], job: { n: '1' } });

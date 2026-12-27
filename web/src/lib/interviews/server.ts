@@ -2,9 +2,10 @@ import "server-only";
 import { cache as oncePerPage } from "react";
 import { callbackRoot } from "@/lib/callback";
 import { agent, readApplications } from "@/lib/agent/server";
+import { byQuestion } from "./words.mjs";
 import type { Code, JobRow, NewStory, PastRow, Ran, Round, RoundId, RoundSet, Session, Story, Target, Tracks } from "./types";
 
-type StepName = "question" | "feedback" | "debrief" | "plan";
+type StepName = "question" | "feedback" | "debrief";
 type InterviewModule = {
   ROUNDS: Record<RoundId, unknown>;
   TRACKS: Tracks;
@@ -20,10 +21,10 @@ type InterviewModule = {
   loadTarget(n: string, root: string): (Target & { post: string; cv: string; letter: string; doubts: string[]; ask_first: string[] }) | null;
   loadStories(root: string): Story[];
   practicePlan(root: string): string;
-  planId(n: string): string;
+  planAhead(n: string, root: string): Session | null;
   startPractice(input: { round: string | null; after: string | null; n: string | null; story: string | null; track: string | null; write: string | null }, root: string): Session;
   startReal(input: { n: string | null; company: string; round: string | null; date: string; told: string }, root: string): Session;
-  startPlan(input: { n: string; date: string; round: string; hours: number; notes: string }, root: string): Session;
+  startPlan(input: { n: string; date: string; round: string; hours: number; notes: string; auto: boolean }, root: string): Session;
   choosePace(id: string, straight: boolean, root: string): Promise<Session>;
   saveAnswer(id: string, input: { text: string; seconds: number | null; spent: number | null; code: Code | null }, root: string): Promise<Session>;
   runExamples(id: string, code: Code, root: string): Promise<Ran[] | null>;
@@ -61,7 +62,7 @@ export const readInterviews = oncePerPage(async (track: string | null = null): P
   const root = callbackRoot();
   const module = await interviews();
   const applications = await readApplications();
-  const sessions = module.listSessions(root).map((session) => module.viewSession(session, root));
+  const sessions = module.listSessions(root).filter(({ kind }) => kind !== "plan").map((session) => module.viewSession(session, root));
   const today = new Date().toLocaleDateString("en-CA");
   const ahead = (day: string | null) => (day && day >= today ? day : null);
   const nameOf = (session: Session) => session.round && module.roundFor(session.round, session).name;
@@ -74,7 +75,7 @@ export const readInterviews = oncePerPage(async (track: string | null = null): P
       if (s.kind === "plan" || (s.kind === "practice" && !s.turns.length)) return [];
       const base = { id: s.id, n: s.job?.n ?? null, company: s.job?.company ?? null, score: s.score, verdict: s.kind === "practice" ? s.debrief?.move_on ?? null : null, round: s.round };
       if (s.kind === "real") return [{ ...base, kind: "real", title: nameOf(s) ?? "Interview", at: s.date, answers: s.debrief?.questions.length ?? 0, ended: s.date, done: Boolean(s.debrief) }];
-      return [{ ...base, kind: "practice", title: nameOf(s) ?? "Practice", at: new Date(s.at).toLocaleDateString("en-CA"), answers: s.turns.filter((t) => t.answer !== null).length, ended: s.ended && new Date(s.ended).toLocaleDateString("en-CA"), done: Boolean(s.ended) && s.score !== null }];
+      return [{ ...base, kind: "practice", title: nameOf(s) ?? "Practice", at: new Date(s.at).toLocaleDateString("en-CA"), answers: byQuestion(s.turns.filter((t) => t.answer !== null)).length, ended: s.ended && new Date(s.ended).toLocaleDateString("en-CA"), done: Boolean(s.ended) && s.score !== null }];
     }),
   };
 });

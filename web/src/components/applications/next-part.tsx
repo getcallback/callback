@@ -21,7 +21,7 @@ const WRITE: Record<string, (company: string) => string> = {
 };
 
 /** An interview that is coming: when, who, and getting ready for it. */
-function Coming({ application, kit, practice, main }: { application: Application; kit: Kit | null; practice: string | null; main: boolean }) {
+function Coming({ application, kit, practice, planned, main }: { application: Application; kit: Kit | null; practice: string | null; planned: boolean; main: boolean }) {
   const { n, company, interview_on: day, clash } = application;
   const router = useRouter();
   const call = kit?.interview?.on === day ? kit?.interview : null;
@@ -36,7 +36,10 @@ function Coming({ application, kit, practice, main }: { application: Application
     setChanging(false);
     router.refresh();
   };
-  const practise = <Link href={practice ? `/interviews/${practice}` : `/interviews?application=${n}${call?.round ? `&round=${call.round}` : ""}`} className={buttonVariants({ variant: main ? "primary" : "secondary" })}>{practice ? "Continue your practice" : "Practise for it"}</Link>;
+  // On the day itself they read, and no longer practise.
+  const now = day === today();
+  const practise = now && planned ? <Link href={`/interviews?application=${n}`} className={buttonVariants({ variant: main ? "primary" : "secondary" })}>Read this 15 minutes before</Link>
+    : <Link href={practice ? `/interviews/${practice}` : `/interviews?application=${n}${call?.round ? `&round=${call.round}` : ""}`} className={buttonVariants({ variant: main && !now ? "primary" : "secondary" })}>{practice ? "Continue your practice" : "Practise for it"}</Link>;
   return (
     <Band title={day ? `You meet ${company} ${onDay(day)}${call?.at ? ` at ${clock(call.at)}` : ""}.` : `You have an interview with ${company}.`} why={day ? undefined : "Give me the day and I will remind you, and tell you when to thank them."}>
       {clash && <Overlap clash={clash} />}
@@ -59,7 +62,7 @@ function Coming({ application, kit, practice, main }: { application: Application
 }
 
 /** After applying: the one thing to do now. A test comes first, then the message whose day has come. */
-export function NextPart({ application, kit, people, practice }: { application: Application; kit: Kit | null; people: Person[]; practice: string | null }) {
+export function NextPart({ application, kit, people, practice, planned }: { application: Application; kit: Kit | null; people: Person[]; practice: string | null; planned: boolean }) {
   const { n, company, status, message, interview_on: day } = application;
   const draft = unsent(kit, application);
   const waiting = message && "on" in message && message.on > today();
@@ -87,7 +90,7 @@ export function NextPart({ application, kit, people, practice }: { application: 
     <div className="space-y-6">
       {!meeting && first}
       {kit && test ? <TestPart application={application} kit={kit} test={test} main={!first} />
-        : coming ? <Coming application={application} kit={kit} practice={practice} main={meeting || !first} />
+        : coming ? <Coming application={application} kit={kit} practice={practice} planned={planned} main={meeting || !first} />
         : pasteAt(application, kit, today()) === "top" ? <Band title={application.test ? `${company} sent you a test.` : `${company} wrote back.`} why={application.test ? "Paste what they sent. I will find the deadline and plan it with you." : "Paste it here and I will tell you what it means and write your answer."}><PasteReply n={n} company={company} main /></Band>
         : answer ? null
         : now ? (

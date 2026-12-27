@@ -6,20 +6,22 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Filter } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { dayWords, pastWords } from "@/lib/interviews/words.mjs";
-import type { PastRow, Round, Start } from "@/lib/interviews/types";
+import type { JobRow, PastRow, Round, Start } from "@/lib/interviews/types";
 import { FoldRow, Pane, Points } from "./pane";
 import { RUNS_AS } from "./run-code";
 
-const STOP = "Stop when you like: I keep your place.";
+export const STOP = "Stop when you like: I keep your place.";
 
 /** One round for no job in particular. For a job, they open it in the list. */
-export function RoundPane({ round, past, problem, onStart, onPick }: {
-  round: Round; past: PastRow[]; problem: string | null; onStart: Start; onPick: (key: string) => void;
+export function RoundPane({ round, past, jobs, problem, onStart, onPick }: {
+  round: Round; past: PastRow[]; jobs: JobRow[]; problem: string | null; onStart: Start; onPick: (key: string) => void;
 }) {
   const [write, setWrite] = useState(round.language);
   const [starting, setStarting] = useState(false);
   const mine = past.filter((entry) => entry.kind === "practice" && entry.round === round.id);
   const unfinished = mine.find((entry) => !entry.ended && entry.n === null);
+  const tried = mine.filter((entry) => entry.ended || entry.answers > 0);
+  const booked = jobs.find((job) => job.booked && job.round === round.id);
   return (
     <Pane
       title={round.name}
@@ -35,6 +37,7 @@ export function RoundPane({ round, past, problem, onStart, onPick }: {
       </>}
     >
       {problem && <Note kind="problem" title={problem} />}
+      {booked && <Note title={`You have this round at ${booked.company}.`}>This practice is for no company. <Link href={`/interviews?application=${booked.n}`} className="link">Practise it for {booked.company}</Link>, and I ask from their post.</Note>}
       <section>
         <h3 className="text-lg font-semibold">How it goes</h3>
         {round.code
@@ -42,11 +45,11 @@ export function RoundPane({ round, past, problem, onStart, onPick }: {
           : <p className="mt-3">I write about {round.questions} questions for you, one at a time. I tell you how to make each answer better, after it or at the end: you choose when it starts. Answer out loud if you can. {STOP}</p>}
       </section>
       <Points title="What they listen for" items={round.listens} />
-      {mine.length > 0 && (
+      {tried.length > 0 && (
         <section>
           <h3 className="text-lg font-semibold">Your last rounds</h3>
           <ul className="mt-1">
-            {mine.slice(0, 5).map((entry) => (
+            {tried.slice(0, 5).map((entry) => (
               <li key={entry.id}>
                 <button type="button" onClick={() => onPick(`past-${entry.id}`)} className="row -mx-3 flex min-h-11 w-[calc(100%+1.5rem)] items-baseline justify-between gap-6 text-left text-sm">
                   <span className="font-medium">{[entry.company, dayWords(entry.at)].filter(Boolean).join(", ")}</span>
