@@ -35,7 +35,7 @@ get_git() {
     # Until Apple's tools are there, running git only opens Apple's own dialog.
     apple_git() { [ -x "$(xcode-select -p 2> /dev/null)/usr/bin/git" ]; }
     if apple_git; then return; fi
-    may_i "Callback needs git, which comes with Apple's command line tools. May I ask macOS to install them? It takes 5 to 10 minutes." ||
+    may_i "Callback needs git, which comes with Apple's command line tools. May I ask macOS to install them? It is a big download, and can take longer than all the rest." ||
       stop "Install them with: xcode-select --install
 Then run the same line again."
     xcode-select --install 2> /dev/null || true

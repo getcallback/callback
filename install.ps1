@@ -37,7 +37,7 @@ function Install-Git($Flags) {
   if (Find-Git) { return }
   $byHand = "Install it from https://git-scm.com/download/win, then run the same line again."
   if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { throw "Callback needs git. $byHand" }
-  if (-not (Get-Yes 'Callback needs git, and I cannot find it here. May I ask Windows to install it? It takes about a minute.' $Flags)) { throw "Callback needs git. $byHand" }
+  if (-not (Get-Yes 'Callback needs git, and I cannot find it here. May I ask Windows to install it? It is one more download, so all of this takes a little longer.' $Flags)) { throw "Callback needs git. $byHand" }
   & winget install --id Git.Git --exact --source winget | Out-Host
   if (-not (Find-Git)) { throw "Windows did not install git. $byHand" }
 }

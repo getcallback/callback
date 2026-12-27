@@ -26,7 +26,7 @@ You need a paid Claude plan. The cheapest, Claude Pro, cost [20 dollars a month]
 
 ## Install it
 
-One line installs it. It takes 2 to 5 minutes, longer on a slow computer. It may ask you a question or two, and Enter means yes.
+One line installs it. It takes a few minutes, longer on a slow computer or on a Mac that first has to install Apple's command line tools. It may ask you a question or two, and Enter means yes.
 
 **Mac and Linux.** Open Terminal and paste this:
 
@@ -60,7 +60,7 @@ If Callback helped you, star it on GitHub. That is how the next person finds it.
 
 One application, from reading about the company to a finished CV, letter and answers, uses about 8 calls to Claude and takes about 4 minutes. That was measured with three made-up jobs on 25 December 2026, and includes one draft each that the checks sent back. Finding who to write to is about 2 more calls and 1 to 2 minutes, in the background. Settings shows how much of your plan is left.
 
-Git, Node.js and Claude Code are installed for you if they are missing, after you say yes. On Linux, you install git yourself, and it tells you how. Claude Code comes from Anthropic's own installer, which may replace another copy that was installed with npm. One that is too old is updated, also after you say yes. A copy of the Chromium browser is downloaded without asking, into the folder Playwright shares between programs. [install.sh](install.sh) and [install.ps1](install.ps1), the one for Windows, are under 130 lines each, if you would rather read them first.
+Git, Node.js and Claude Code are installed for you if they are missing, after you say yes. On Linux, you install git yourself, and it tells you how. Claude Code comes from Anthropic's own installer, which may replace another copy that was installed with npm. One that is too old is updated, also after you say yes. A copy of the Chromium browser is downloaded without asking, into the folder Playwright shares between programs. [install.sh](install.sh) and [install.ps1](install.ps1), the one for Windows, are under 140 lines each, if you would rather read them first.
 
 ## What it does by itself
 
