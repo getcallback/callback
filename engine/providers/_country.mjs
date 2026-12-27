@@ -658,8 +658,8 @@ const REGION_LABEL = /(?<![\p{L}\p{N}])(?:emea|apac|europe|latam)(?![\p{L}\p{N}]
 const NORTH_AMERICA = new Set(['US', 'CA']);
 // A region in the config is wider than any home country list.
 const REGION_KEYWORD = /^(?:eu|european union|europe|emea|apac|asia|africa|latam|(?:north|south|latin) america|worldwide|global|international)$/;
-// "New Mexico", "New Jersey" and "Georgia" contain a country word.
-const US_STATE_NAMES_WITH_COUNTRY_WORD = /(?<![\p{L}\p{N}])(?:new mexico|new jersey|georgia)(?![\p{L}\p{N}])/gu;
+// "New Mexico", "New Jersey", "Georgia", "New South Wales" and "New England" contain the name of another place.
+const US_STATE_NAMES_WITH_COUNTRY_WORD = /(?<![\p{L}\p{N}])(?:new mexico|new jersey|new south wales|new england|georgia)(?![\p{L}\p{N}])/gu;
 const GEORGIA = /(?<![\p{L}\p{N}])georgia(?![\p{L}\p{N}])/u;
 const US_MARKER = /(?<![\p{L}\p{N}])(?:united states(?: of america)?|usa|u\.s\.a?\.?|us)(?![\p{L}\p{N}])/u;
 
@@ -677,8 +677,9 @@ export function countryKeywordCodes(keywords) {
 
 /**
  * Home countries named by a location keyword list: full country names and
- * aliases, plus the US for a US state name. A bare two-letter entry is skipped
- * because US configs use them for states ("IL" is Illinois, not Israel). Any
+ * aliases, plus the US for a US state name. A bare two-letter entry other than
+ * "UK" and "US" is skipped because US configs use them for states ("IL" is
+ * Illinois, not Israel). Any
  * region keyword returns an empty set, which turns the home check off.
  * @param {unknown} keywords
  * @param {Set<string>} usStateNames
@@ -687,7 +688,7 @@ export function countryKeywordCodes(keywords) {
 export function homeCountryCodes(keywords, usStateNames = new Set()) {
   const values = list(keywords);
   if (values.some(v => REGION_KEYWORD.test(v))) return new Set();
-  const codes = new Set(values.filter(v => !/^[a-z]{2}$/.test(v) && isCountryKeyword(v)).flatMap(v => [...countries(countryValue(v))]));
+  const codes = new Set(values.filter(v => !/^(?!uk$|us$)[a-z]{2}$/.test(v) && isCountryKeyword(v)).flatMap(v => [...countries(countryValue(v))]));
   if (values.some(v => usStateNames.has(v))) codes.add('US');
   return codes;
 }
@@ -758,9 +759,67 @@ function readCountrySlot(place) {
  * @returns {boolean} whether the text names a place and none of them is home.
  */
 export function namesPlaceOutsideHome(location, home, namesUsState = false) {
+  const named = placesNamed(location, home, namesUsState);
+  return named.length > 0 && !named.some(codes => codes.some(code => home.has(code)));
+}
+
+/**
+ * Whether the text names the home country, or one of its known cities with nothing beside it that is somewhere else:
+ * "Bangalore" and "Manchester, UK", but not "Birmingham, Alabama", "London, Ontario" or "Non-UK".
+ * @param {string} location
+ * @param {Set<string>} home ISO codes from homeCountryCodes
+ * @param {(segment: string) => boolean} namesUsState
+ */
+export function namesHome(location, home, namesUsState) {
   if (!home.size) return false;
+  const text = fold(location).replace(/\bnew york\b/g, ' '); // "London, New York" is two cities
+  if (/\b(?:non|not|no|except|excluding|excl|outside)\b/.test(text)) return false;
+  if ([...countries(text.replace(US_STATE_NAMES_WITH_COUNTRY_WORD, ' '))].some(code => home.has(code))) return true;
+  const places = text.split(/[;|/·]|\s(?:or|and|&)\s/).filter(withoutWorkModeWords);
+  return places.some(place => {
+    if (!home.has('CA') && /\bontario\b|,\s*on\b/.test(place)) return false;
+    const named = placesNamed(place, home, namesUsState);
+    // Beside other places, a lone "CA" is more often California than Canada.
+    return named.length > 0 && named.every(codes => codes.some(code => home.has(code)) && !(places.length > 1 && codes.includes('US')));
+  });
+}
+
+const EU = 'AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE';
+const EUROPE = `${EU} AD AL BA BY CH GB GE IS LI MC MD ME MK NO RS RU SM TR UA VA XK`;
+const AFRICA = 'AO BF BI BJ BW CD CF CG CI CM CV DJ DZ EG EH ER ET GA GH GM GN GQ GW KE KM LR LS LY MA MG ML MR MU MW MZ NA NE NG RW SC SD SL SN SO SS ST SZ TD TG TN TZ UG ZA ZM ZW';
+const MIDDLE_EAST = 'AE BH CY EG IL IQ IR JO KW LB OM PS QA SA SY TR YE';
+const ASIA = 'AF AM AZ BD BN BT CN GE HK ID IN JP KG KH KP KR KZ LA LK MM MN MO MV MY NP PH PK SG TH TJ TL TM TW UZ VN';
+const SOUTH_AMERICA = 'AR BO BR CL CO EC GY PE PY SR UY VE';
+const LATIN_AMERICA = `${SOUTH_AMERICA} CR CU DO GT HN MX NI PA PR SV`;
+/** The countries in each region that a remote job is open to, in the words job posts use. */
+const REGION_COUNTRIES = new Map(Object.entries({
+  eu: EU, 'european union': EU, europe: EUROPE, emea: `${EUROPE} ${AFRICA} ${MIDDLE_EAST}`,
+  africa: AFRICA, 'middle east': MIDDLE_EAST, mena: `${MIDDLE_EAST} DZ LY MA TN`,
+  asia: ASIA, apac: `${ASIA} AU NZ FJ PG`, 'asia pacific': `${ASIA} AU NZ FJ PG`,
+  'south america': SOUTH_AMERICA, latam: LATIN_AMERICA, 'latin america': LATIN_AMERICA,
+  'north america': 'US CA MX', americas: `US CA ${LATIN_AMERICA}`, 'the americas': `US CA ${LATIN_AMERICA}`,
+  dach: 'DE AT CH', nordics: 'DK FI IS NO SE',
+}).map(([region, codes]) => [region, new Set(codes.split(' '))]));
+
+/**
+ * Whether a label says no more than "remote", or names only regions and the home country is in one of them:
+ * "Remote", "Remoto", "Anywhere", "Remote - EMEA", "LATAM or Europe". "Remote - Canada" and "Hybrid, Europe" say more.
+ * @param {unknown} label
+ * @param {Set<string>} home ISO codes from homeCountryCodes
+ */
+export function isRemoteAtHome(label, home) {
+  const text = fold(label);
+  if (!text || OFFICE.test(text) || NOT_REMOTE.test(text)) return false;
+  const parts = stripWorkMode(text).replace(/asia-pacific/g, 'asia pacific').split(/[()[\],;:|/·&\u2013\u2014-]+|\s(?:or|and)\s|\b(?:only|fully|anywhere(?: in the world)?)\b|100%/).map(part => part.trim()).filter(Boolean);
+  if (!parts.length) return REMOTE.test(text) || /\banywhere\b/.test(text);
+  return parts.every(part => REGION_COUNTRIES.has(part)) && parts.some(part => [...home].some(code => REGION_COUNTRIES.get(part).has(code)));
+}
+
+/** Each place the text names, as the ISO codes it can stand for. Empty without a home country, because there is nothing to compare. */
+function placesNamed(location, home, namesUsState) {
+  if (!home.size) return [];
   const text = fold(location);
-  if (!text) return false;
+  if (!text) return [];
   const named = trailingCountryCodes(location).map(code => [code]);
   // A US marker in one `;` segment must not hide a city named in another.
   for (const segment of text.split(';')) {
@@ -829,7 +888,7 @@ export function namesPlaceOutsideHome(location, home, namesUsState = false) {
     }
   }
   if (REGION_LABEL.test(text) && [...home].every(code => NORTH_AMERICA.has(code))) named.push([]);
-  return named.length > 0 && !named.some(codes => codes.some(code => home.has(code)));
+  return named;
 }
 
 const plain = (v) => fold(v).replace(/<[^>]*(>?)/g, (tag, close) => (close ? ' ' : tag)).replace(/&nbsp;|&#160;/g, ' ').replace(/\s+/g, ' ');

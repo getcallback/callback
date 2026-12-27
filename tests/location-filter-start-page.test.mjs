@@ -1,0 +1,43 @@
+// What the start page writes for six people, against the labels that job boards write.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildLocationFilter } from '../engine/scan.mjs';
+
+const listFor = (country, city, remote) => ({ always_allow: [country], allow: [country, city, ...(remote ? ['Worldwide', 'Global'] : [])] });
+const PEOPLE = [
+  { country: 'United States', city: 'Austin',
+    remote: ['Remote', 'Remote - US', 'Remote (US)', 'Remote (US only)', 'Remote in the US', 'USA', 'Remote, North America', 'Remote, Americas'], home: ['San Francisco', 'Seattle (Remote)', 'Austin, TX', 'Los Angeles, USA'],
+    never: ['Berlin, Germany', 'Remote - Canada', 'Remote, Europe', 'Remote - EMEA', 'Remote (Hong Kong)', 'London', 'Bengaluru', 'Remote (Non-US)'] },
+  { country: 'United Kingdom', city: 'London', remote: ['Remote', 'Remote, Europe', 'Remote - EMEA', 'EMEA'], home: ['UK', 'Remote - UK', 'Manchester, UK', 'Remote, UK or Ireland', 'Cardiff, Wales', 'London, New York'],
+    never: ['Remote - US', 'New York, NY', 'Remote - LATAM', 'Bengaluru, India', 'Remote - Germany', 'Remote (EU)', 'Remote (Non-UK)', 'Sydney, New South Wales, Australia', 'Flex - Cambridge, Massachusetts', 'Birmingham, Alabama'] },
+  { country: 'Germany', city: 'Berlin', remote: ['Remote', 'Homeoffice', 'Remote - Europe', 'Remote (EU)', 'Remote - DACH'], home: ['München', 'Remote, Germany'],
+    never: ['Remote - US', 'Paris, France', 'London, UK', 'Remote - Brazil', 'Remote - APAC', 'Hybrid, Europe'] },
+  { country: 'Brazil', city: 'São Paulo', remote: ['Remote', 'Remoto', 'Remote - LATAM', 'Remote, Latin America', 'LATAM or Europe'], home: ['Brasil', 'Sao Paulo, Brazil'],
+    never: ['Remote - US', 'Remote - Germany', 'Remote, Europe', 'Remote - EMEA', 'Lisbon, Portugal'] },
+  { country: 'Nigeria', city: 'Lagos', remote: ['Remote', 'Remote, Africa', 'Remote - EMEA'], home: ['Abuja, Nigeria'],
+    never: ['Remote - US', 'London, UK', 'Remote, Europe', 'Remote - LATAM', 'Remote - Kenya'] },
+  { country: 'India', city: 'Bengaluru', remote: ['Remote', 'Remote, APAC', 'Remote - Asia'], home: ['Bangalore', 'Hyderabad', 'Pune, IN', 'Bangalore / Singapore'],
+    never: ['Remote - US', 'San Francisco, CA', 'Remote - EMEA', 'Singapore', 'Indianapolis, IN', 'Hyderabad, Pakistan'] },
+  { country: 'Canada', city: 'Toronto', remote: ['Remote', 'Remote, North America'], home: ['Remote - Canada', 'Vancouver', 'Ottawa, Ontario', 'Remote - CA'],
+    never: ['Vancouver, Washington, United States', 'Vancouver, WA', 'Melbourne, Victoria, Australia', 'Remote - CA; Remote - Chicago; Remote - Houston', 'London, UK'] },
+  { country: 'UK', city: 'Leeds', remote: ['Remote', 'Remote - Europe'], home: ['Leeds, England', 'United Kingdom'], never: ['Remote - US', 'Berlin', 'London, Ontario', 'London, ON', 'Remote - New England'] },
+];
+
+for (const { country, city, remote, home, never } of PEOPLE) {
+  test(`${country}: a remote job they may take gets through, and one they may not stays out`, () => {
+    const wants = buildLocationFilter(listFor(country, city, true));
+    for (const label of [...remote, ...home, city, 'Worldwide', 'Anywhere', 'Anywhere in the World', 'Fully Remote']) assert.equal(wants(label, '', 'Engineer', {}), true, label);
+    for (const label of never) assert.equal(wants(label, '', 'Engineer', {}), false, label);
+    const office = buildLocationFilter(listFor(country, city, false));
+    for (const label of [...home, city]) assert.equal(office(label, '', 'Engineer', {}), true, `${label}, without Remote ticked`);
+    for (const label of ['Remote', 'Worldwide', ...never]) assert.equal(office(label, '', 'Engineer', {}), false, `${label}, without Remote ticked`);
+  });
+}
+
+test('a plain "Remote" does not hide what the board or the address says', () => {
+  const wants = buildLocationFilter(listFor('India', 'Bengaluru', true));
+  assert.equal(wants('Remote', '', 'Engineer', { workplaceType: 'hybrid' }), false);
+  assert.equal(wants('Remote', 'https://acme.wd1.myworkdayjobs.com/en-US/jobs/job/Austin-TX/Engineer_R1', 'Engineer', {}), false);
+  assert.equal(wants('Remote', 'https://acme.wd1.myworkdayjobs.com/en-US/jobs/job/Remote-California/Engineer_R1', 'Engineer', {}), false);
+  assert.equal(buildLocationFilter({ ...listFor('India', 'Bengaluru', true), block: ['Remote'] })('Remote', '', 'Engineer', {}), false);
+});
