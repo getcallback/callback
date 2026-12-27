@@ -19,7 +19,7 @@ The app and the agent start these by name, and you can run them yourself. `node 
 
 | Command | What it does |
 |---|---|
-| `node engine/scan.mjs` | Reads the employers and job boards in `portals.yml`, without Claude. [SCAN_SUMMARY_TABLE.md](SCAN_SUMMARY_TABLE.md) explains what it prints |
+| `node engine/scan.mjs` | Reads the employers and job boards in `portals.yml`, without Claude |
 | `node engine/scan-ats-full.mjs` | Reads the public lists of companies on Greenhouse, Lever and Ashby instead of your own list |
 | `node engine/discover-ats.mjs "<Company>"` | Finds the job board of a company. `--write` adds it to `portals.yml` |
 | `node engine/discover-new-companies.mjs` | Lists companies the scans have seen and `portals.yml` does not have |
@@ -33,7 +33,6 @@ The app and the agent start these by name, and you can run them yourself. `node 
 | `node engine/fetch-jd.mjs <url>` | Prints the text of a post, for the job systems that give it without a browser. `5` when the site refuses: stop there |
 | `node engine/browser-extract.mjs <url>` | The same with a browser, for any page |
 | `node engine/archive-posting.mjs <url>` | Saves a post as a PDF before it disappears |
-| `node engine/classify-tier.mjs "<title>"` | Intern, entry, mid or senior |
 | `node engine/sponsor-check.mjs --company "<Company>"` | Looks an employer up in the British list of visa sponsors |
 
 ## Writing the CV

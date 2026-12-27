@@ -683,8 +683,8 @@ function firstMatch(patterns, text = '') {
 // happened. A live posting often says how it will end: "applications will be
 // accepted until the position has been filled", "we will contact shortlisted
 // candidates once applications have closed". Both read as banners, and hard
-// patterns are checked before the apply control, so the scan recorded the
-// live posting as skipped_expired and every later scan skipped it.
+// patterns are checked before the apply control, so the live posting read as
+// expired.
 //
 // So an occurrence counts only when no time or condition word opens its clause:
 // none within ten words of the end of the match, with no clause punctuation and
@@ -948,18 +948,15 @@ export function classifyLiveness({ status = 0, requestedUrl = '', finalUrl = '',
   // 429 belongs with 403/503: rate limiting is the board throttling US, never
   // evidence the posting is gone. Its body is a short "Too Many Requests", well
   // under MIN_CONTENT_CHARS, so without this it fell through to
-  // insufficient_content, which then read as `expired` — and an expired result is
-  // written to scan-history as skipped_expired, whose URL every later scan
-  // dedup-skips (indefinitely, unless scan_history.recheck_after_days is set).
-  // Scanning harder is exactly what earns a 429, so this compounds.
+  // insufficient_content, which then read as `expired`. Asking more often is
+  // exactly what earns a 429, so this compounds.
   if (status === 403 || status === 429 || status === 503) {
     return { result: 'uncertain', code: 'access_blocked', reason: `HTTP ${status} (access blocked, likely anti-bot)` };
   }
   // 401 and 451 refuse the REQUEST, not the posting: a sign-in wall, and a
   // posting withheld for legal reasons, usually by region. AGENTS.md: "a
   // login/error page is unconfirmed, not closed". Both bodies are short error
-  // pages, so they fell through to insufficient_content and read as expired,
-  // which the scan writes as skipped_expired and later scans dedup-skip.
+  // pages, so they fell through to insufficient_content and read as expired.
   if (status === 401 || status === 451) {
     const why = status === 401 ? 'sign-in required' : 'unavailable for legal reasons, usually by region';
     return { result: 'uncertain', code: 'access_blocked', reason: `HTTP ${status} (${why})` };

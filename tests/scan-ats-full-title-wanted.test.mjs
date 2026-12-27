@@ -7,5 +7,5 @@ import { pass, fail, ROOT } from './helpers.mjs';
 
 console.log('\nscan-ats-full — title decision for the provider');
 
-if (/provider\.fetch\(entry, \{ \.\.\.ctx, titleWanted: titleFilter \}\)/.test(readFileSync(join(ROOT, 'engine/scan-ats-full.mjs'), 'utf-8'))) pass('the provider gets the title filter');
+if (/provider\.fetch\(entry, \{ \.\.\.ctx, titleWanted: titleFilter\b/.test(readFileSync(join(ROOT, 'engine/scan-ats-full.mjs'), 'utf-8'))) pass('the provider gets the title filter');
 else fail('the provider is not told which titles are wanted');

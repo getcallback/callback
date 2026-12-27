@@ -54,7 +54,7 @@ test('verify reports the unknown provider and says it does not run a local parse
   assert.equal(byName['Typo Co'].status, 'missing');
   assert.match(byName['Typo Co'].reason, /unknown provider: greenhose/);
   assert.equal(byName['Silent Co'].status, 'skipped');
-  assert.match(byName['Silent Co'].reason, /scan_method: websearch/);
+  assert.match(byName['Silent Co'].reason, /Name a provider this scanner loads, or set a careers_url/);
   assert.match(byName['Silent Co'].reason, /does not verify/);
 });
 

@@ -60,6 +60,19 @@ ${preloadBody}`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
+test('a sweep never asks for the texts of the posts, also on a board with a wanted job', () => {
+  const result = runScan(['--json'], { preloadBody: `const asked = [];
+globalThis.fetch = async (url) => {
+  requests++;
+  asked.push(String(url));
+  return Response.json({ jobs: [{ id: 1, title: 'Software Engineer', absolute_url: 'https://job-boards.greenhouse.io/fictional-employer/jobs/1', location: { name: 'Oslo' }, first_published: new Date().toISOString() }] });
+};
+process.on('exit', () => writeSync(2, asked.map((url) => 'asked ' + url + '\\n').join('')));` });
+  assert.equal(result.status, 0, describeSpawn(result));
+  assert.deepEqual(JSON.parse(result.stdout).offers.map(({ title }) => title), ['Software Engineer']);
+  assert.deepEqual([...new Set(result.stderr.match(/(?<=^asked ).*\/jobs.*$/gm))], ['https://boards-api.greenhouse.io/v1/boards/fictional-employer/jobs']);
+});
+
 test('a sweep exits 0 after its requests, without calling process.exit', () => {
   const result = runScan([]);
   assert.equal(result.status, 0, describeSpawn(result));

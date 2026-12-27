@@ -158,13 +158,7 @@ const AGGREGATOR_SUPPLEMENT = [
   // evaluate carries one of these URLs rather than an employer-controlled one.
   //
   // They belong here rather than in the shared file for the same reason
-  // indeed.com does, and the cost of getting it wrong is concrete: the shared
-  // file also drives the "Possible aggregator reposts" warning in scan.mjs,
-  // which prints a line per offer whose host it lists. Listing a board the
-  // scanner itself reads there would flag EVERY offer that board returns as a
-  // suspected repost of itself, on every run. A warning that fires on its own
-  // input teaches people to skip reading it, and then it stops working for the
-  // scraped reposts it exists to catch.
+  // indeed.com does: they do not scrape and repost.
   'remoteok.com',       // board-wide remote feed; engine/providers/remoteok.mjs
   'jobicy.com',         // board-wide remote feed; engine/providers/jobicy.mjs
   'remotive.com',       // board-wide remote feed
@@ -177,7 +171,7 @@ const AGGREGATOR_SUPPLEMENT = [
   'welcometothejungle.com', // multi-employer board, board-controlled URLs
   'echojobs.io',        // multi-employer board
   // Job boards and search sites that list many employers' jobs under their own URLs.
-  // Kept here, not in the shared file, so scan.mjs's repost warning does not fire on them.
+  // Kept here, not in the shared file, for the same reason.
   'builtinchicago.org',   // board (Built In city site)
   'builtinnyc.com',       // board (Built In city site)
   'builtinseattle.com',   // board (Built In city site)

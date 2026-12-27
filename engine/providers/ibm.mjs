@@ -174,8 +174,7 @@ export default {
       console.error(`⚠️  ibm: ${entry.name} truncated at max_pages=${maxPages} (${out.length} jobs) — raise max_pages on this entry for more`);
     }
     // The stop reason that drives the warnings marks the result too, so scan.mjs
-    // logs a partly read board `partial` instead of `reachable`
-    // (engine/lib/board-truncation.mjs). 'cap' is named page-cap.
+    // names the board as partly read (engine/lib/board-truncation.mjs). 'cap' is named page-cap.
     if (stopReason !== 'complete') markTruncated(out, stopReason === 'cap' ? 'page-cap' : stopReason, { fetched: out.length });
 
     return out;

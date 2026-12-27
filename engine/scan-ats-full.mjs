@@ -1263,7 +1263,7 @@ async function main() {
         await boardScope(`${name}/${entry.name}`, COMPANY_TIMEOUT_MS, async () => {
           // Most boards in a public directory hold nothing the title filter
           // wants; where the provider can list a board cheaply, find that out
-          // before downloading every posting body.
+          // first.
           if (typeof source.provider.fetchListing === 'function') {
             const listing = await source.provider.fetchListing(entry, ctx);
             if (!listingMayMatch(listing, { cutoff, titleFilter })) {
@@ -1277,7 +1277,7 @@ async function main() {
               return;
             }
           }
-          const jobs = await source.provider.fetch(entry, { ...ctx, titleWanted: titleFilter });
+          const jobs = await source.provider.fetch(entry, { ...ctx, titleWanted: titleFilter, textsUnused: true });
           undoDeadBoard();
           recordBoardResult(deadBoards, name, deadBoard, 200);
           endRateLimitStreak();

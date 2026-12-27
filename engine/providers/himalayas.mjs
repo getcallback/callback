@@ -310,7 +310,7 @@ export default {
     if (probeCap === Infinity) {
       console.error(`⚠️  himalayas: ${entry.name || 'Himalayas'} truncated at max_pages=${maxPages} (${jobs.length} jobs)`);
       // A cursor was left when max_pages ran out: the result says so too, so
-      // scan.mjs logs the board partial instead of reachable (engine/lib/board-truncation.mjs).
+      // scan.mjs names the board as partly read (engine/lib/board-truncation.mjs).
       markTruncated(jobs, 'page-cap', { fetched: jobs.length });
     }
     return jobs;

@@ -765,7 +765,7 @@ async function verifyOne(company, { fetchJson, fetchText, providers, httpCtx }) 
   return {
     name,
     status: 'skipped',
-    reason: 'no provider matched. Name a provider this scanner loads, set a careers_url a provider detects, or set scan_method: websearch for the scan.mjs agent handoff. verify-portals does not verify that board.',
+    reason: 'no provider matched. Name a provider this scanner loads, or set a careers_url a provider detects. verify-portals does not verify that board.',
   };
 }
 

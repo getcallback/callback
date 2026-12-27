@@ -5,7 +5,7 @@
 // Handles both explicit `api:` URLs and auto-detection from `careers_url`.
 // Requests the board with `content=true` so each posting carries its
 // full body as plain-text `description`. A caller that reads no texts, as
-// scan.mjs, says so (ctx.textsUnused) and gets the plain list.
+// both scans, says so (ctx.textsUnused) and gets the plain list.
 
 import { departmentTeamFields, sourceLabels } from './_department-team.mjs';
 import { htmlToText } from './_html-to-text.mjs';

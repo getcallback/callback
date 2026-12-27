@@ -4,7 +4,7 @@ Your own do-not-apply list (user layer, opt-in). Copy this file to `data/blackli
 
 When `data/blacklist.md` exists:
 
-- `engine/scan.mjs` skips postings from listed companies (matched case- and punctuation-insensitively) and reports the count in the run summary.
+- `engine/scan.mjs` skips postings from listed companies (matched case- and punctuation-insensitively).
 - `engine/discover-ats.mjs` and `engine/discover-new-companies.mjs` leave listed companies out: `engine/discover-ats.mjs` never adds one to `portals.yml`, and both report how many they skipped.
 - The app leaves them out of the jobs it finds and shows.
 - A blacklist entry never changes any score anywhere — it is a gate, not a signal.

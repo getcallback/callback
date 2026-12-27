@@ -271,9 +271,9 @@
  *                              Present in scan.mjs runs: this scan's own place decision,
  *                              made without the link. A provider that pays extra for the
  *                              links reads them only where this returns true.
- * @property {boolean} [textsUnused] True in a scan.mjs run where no filter reads
- *                              `description` or any field but the title. A provider that
- *                              can list a board without its texts then does so.
+ * @property {boolean} [textsUnused] True in both scans (scan.mjs and scan-ats-full.mjs):
+ *                              neither reads `description`. A provider that can list a
+ *                              board without its texts then does so.
  * @property {{get: (key: string) => any, set: (key: string, value: any) => void, delete: (key: string) => void}} [idCache]
  *                              This provider's slice of the store in provider-id-cache.mjs:
  *                              values it resolved on an earlier scan (a board id that only
