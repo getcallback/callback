@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -17,6 +17,10 @@ test('counts what was finished each day, once each, however often it was written
     for (const name of ['001-demo-cv-tara-quill-2026-01-06.pdf', '001-demo-old-cv-tara-quill-2026-01-06.pdf', '001-demo-cv-tara-quill-2026-01-06.html', 'approved-cv.pdf']) put(`output/${name}`, '');
     put('data/applications/001.json', JSON.stringify({ letter: 'Hello', cv: { pdf: 'output/001-demo-cv-tara-quill-2026-01-06.pdf' }, messages: [{ at: at(7) }] }));
     assert.deepEqual(finishedByDay(root), { '2026-01-06': { read: 2, researched: 1, studied: 1, cvs: 1, letters: 1 }, '2026-01-07': { messages: 1 } });
+    put('data/interviews/practice.json', JSON.stringify({ kind: 'practice', at: at(7) }));
+    put('data/research/old.json', JSON.stringify({ company: 'Old', at: at(7) }));
+    utimesSync(path.join(root, 'data/research/old.json'), new Date(2026, 0, 2), new Date(2026, 0, 2));
+    assert.deepEqual(finishedByDay(root, { since: '2026-01-07' }), { '2026-01-07': { messages: 1, practised: 1 } }, 'only what was written since that day is opened');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

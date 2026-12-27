@@ -36,7 +36,7 @@ import { saveSettle, settling, signedFor } from './settle.mjs';
 import { answerVisa, permitToAsk, visaFor } from './sponsor.mjs';
 import { setStatus } from './status.mjs';
 import { silentStretch } from './stuck.mjs';
-import { calledOff, daysFrom, dayWords, plus } from './timeline.mjs';
+import { calledOff, clock, daysFrom, dayWords, plus } from './timeline.mjs';
 import { says } from './untrue.mjs';
 import { lookingFor, missedTitle } from './wishes.mjs';
 import { everythingTold, knownOf, theirWords } from './told.mjs';
@@ -602,7 +602,7 @@ const KINDS = {
     weight: 55,
     from: ({ root }) => (!schedule(root).can || !readJson(path.join(root, 'data', 'first-meeting.json'))?.done || schedule(root).installed ? [] : [{
       id: 'morning', by: null, company: '', href: '/settings#morning', what: 'Shall I look for new jobs every morning?', why: 'Then new jobs are ready when you get up. It adds a task to this computer, so you decide.',
-      choices: [yes('Yes, every morning', { best: true }), no('Only when I ask')], otherwise: 'I look only when you ask.', done: { yes: `Every day at ${schedule(root).time}, if this computer is on. You can turn it off in Settings.`, no: 'You can turn it on in Settings.' }, to: {},
+      choices: [yes('Yes, every morning', { best: true }), no('Only when I ask')], otherwise: 'I look only when you ask.', done: { yes: `Every day at ${clock(schedule(root).time)}, if this computer is on. You can turn it off in Settings.`, no: 'You can turn it on in Settings.' }, to: {},
     }]),
     keep: (_, { value }, root) => (value === 'yes' ? install(root).then(() => ({ on: true })) : {}),
     back: (_, { on }, root) => (on ? uninstall(root) : undefined),

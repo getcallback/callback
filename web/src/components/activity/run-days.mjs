@@ -41,7 +41,7 @@ function didWords({ read, researched, studied, cvs, letters, messages, practised
     messages && `drafted ${count(messages, "message")}`,
     practised && `practised with you ${practised === 1 ? "once" : `${practised} times`}`,
   ].filter(Boolean)));
-  return sentence && `${sentence[0].toUpperCase()}${sentence.slice(1)}.`;
+  return sentence && `I ${sentence}.`;
 }
 
 /**

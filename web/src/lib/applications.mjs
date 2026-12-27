@@ -77,6 +77,9 @@ export const clock = (time) => {
   return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
 };
 
+/** The time of day of a moment, the same way. @param {string | Date} at */
+export const clockAt = (at) => clock(new Date(at).toTimeString().slice(0, 5));
+
 /** "Tomorrow at 3:30 pm", or only the day while no time is known. @param {string} day @param {string | null} time */
 export const callWords = (day, time) => `${dayWords(day)}${time ? ` at ${clock(time)}` : ""}`;
 

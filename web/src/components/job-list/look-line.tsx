@@ -3,16 +3,17 @@
 import Link from "next/link";
 import { Said } from "@/components/ui/note";
 import type { Looked, Work } from "@/lib/agent/types";
+import { clockAt } from "@/lib/applications.mjs";
 import { dayWords, midSentence } from "@/lib/interviews/words.mjs";
 import { useWorkItem } from "./use-work";
 
 /** The piece of work that does at once what I do each morning. */
 export const LOOK = ["morning", "all"] as const;
 
-/** "today at 14:02" */
+/** "today at 2:02 pm" */
 function when(at: string) {
   const time = new Date(at);
-  return `${midSentence(dayWords(time.toLocaleDateString("en-CA"))).replace(/^(?!to|yes)/, "on ")} at ${time.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+  return `${midSentence(dayWords(time.toLocaleDateString("en-CA"))).replace(/^(?!to|yes)/, "on ")} at ${clockAt(time)}`;
 }
 
 function came({ found, good }: Looked) {

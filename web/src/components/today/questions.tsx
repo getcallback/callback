@@ -102,7 +102,7 @@ export function Questions({ questions, className }: { questions: Asked[]; classN
   const shown = open ? rows.slice(0, rows.findIndex((row) => !row.answer) + 1) : rows;
   return (
     <section aria-labelledby="questions" className={className}>
-      <h2 id="questions" className="text-lg font-semibold">{open ? "A question only you can answer" : "Thank you, that is all I needed"}</h2>
+      <h2 id="questions" className="text-lg font-semibold">{open ? "A question for you" : "Thank you, that is all I needed"}</h2>
       <ul className="rows">
         {shown.map(({ question, answer }, at) => (
           <Row key={question.id} question={question} answer={answer} onChange={(next) => {

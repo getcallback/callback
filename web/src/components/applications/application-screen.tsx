@@ -151,7 +151,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   ) }] : []);
   // In their own order it never moves: the first line once it is sent, and the last one before.
   const paste = theirs || sent || before || stage === "closed" || (stage === "offer" && !out) ? "folded" : pasteAt(application, kit, today());
-  const wrote: Part[] = paste === "top" ? [] : [{ id: "wrote", name: `${company} wrote to me`, open: paste === "open" || (reply?.status === "failed" && !theirs), body: <div className="max-w-reading"><PasteReply n={n} company={company} asked /></div> }];
+  const wrote: Part[] = paste === "top" ? [] : [{ id: "wrote", name: `Paste what ${company} wrote`, open: paste === "open" || (reply?.status === "failed" && !theirs), body: <div className="max-w-reading"><PasteReply n={n} company={company} asked /></div> }];
   const toWrite = kit?.people?.found.find((person) => person.message && !person.message.sent);
   const someone: Part = { id: "follow-up", name: "Who to write to", about: toWrite ? `The message to ${toWrite.name} is ready` : null, open: !before && (known.length > 0 || Boolean(toWrite)), body: <KnownPeople company={company} n={n} known={known} open={Boolean(kit?.people?.found.length)}><PeoplePart application={application} kit={kit} people={people} past={past} connected={connected} known={known} /></KnownPeople> };
   const lookUp: Part[] = before ? [

@@ -39,7 +39,7 @@ import { KEEPS_FAILING, leftToRead } from './read-jobs.mjs';
 import { askEmployers, findEmployers, recheck } from './recheck.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { signedFor } from './settle.mjs';
-import { daysSinceVisit, screenNow } from './today.mjs';
+import { daysSinceVisit, lastCall, lookedAt, screenNow } from './today.mjs';
 import { checkBoards } from './watching.mjs';
 import { addWork, listWork, reasonFor, startWorker } from './work.mjs';
 import { stableNodePath, systemdQuote } from '../web/src/lib/web-service.mjs';
@@ -64,14 +64,15 @@ const BREAK_DAYS = 3;
 const CAN_WAIT = /^(first|asked|ready|looked|late|job|find|quiet|person|follow-ups?|chase|signed)$/;
 /**
  * One sentence worth being interrupted for, or null. Interviews and offers come before new jobs, and nothing is said twice.
- * `ask`: a question about leaving one job for the next, which has a day it is too late. `ready`: the companies I found and wrote for this morning. `newJobs`: good ones with nothing written yet.
+ * `waiting`: the steps after `next`. `ask`: a question about leaving one job for the next, which has a day it is too late. `ready`: the companies I found and wrote for this morning. `newJobs`: good ones with nothing written yet.
  */
-export function alertText({ next, ready = [], newJobs = [], said = [], ask = null, away = false, signedOut = false }) {
+export function alertText({ next, waiting = [], ready = [], newJobs = [], said = [], ask = null, away = false, signedOut = false }) {
   const [names, what] = ready.length ? [ready, 'ready for you to send'] : [newJobs, 'worth your time'];
   return [
     !CAN_WAIT.test(next.kind) && next.title,
     ask,
     next.kind === 'ready' && next.closing && next.title,
+    waiting.find((step) => step.kind === 'ready' && lastCall(step))?.title,
     signedOut && 'Claude is signed out, so I cannot look for jobs. Open Callback to sign in.',
     !away && names.length && (names.length === 1 ? `One new job is ${what}: ${names[0].company}.` : `${names.length} new jobs are ${what}, starting with ${names[0].company}.`),
   ].find((text) => text && !said.includes(text)) ?? null;
@@ -161,8 +162,6 @@ export function schedule(root = getCallbackRoot(), now = new Date()) {
   return { can, installed, time: `${String(HOUR).padStart(2, '0')}:00`, last: readJson(morningFile(root)), next: installed ? next.toISOString() : null };
 }
 
-// A morning that could not look, or did not, keeps the time of the one before. Older results only have `at`.
-const lookedAt = (last) => (last?.looked_at === undefined ? last?.at : last.looked_at) ?? null;
 /** When I last looked for new jobs, whoever started it, or null, and how many posts are `left` for the next look. A whole morning also says how many it `found`, and how many were `good`. */
 export function lastLook(root = getCallbackRoot()) {
   const last = readJson(morningFile(root));
@@ -318,8 +317,9 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   const jobs = jobsNow();
   const applications = await applicationsNow(root, jobs);
   const found = new Set((prepared ?? []).filter(isNew).map((job) => job.id));
+  const { next, waiting } = screenNow({ applications, jobs }, root);
   const told = await tell(alertText({
-    next: screenNow({ applications, jobs }, root).next, ask: rests ? openQuestions({ applications, jobs }, root).find((q) => q.kind === 'settle')?.what : null, ready: applications.filter((a) => isReady(a) && found.has(a.job_id)), newJobs: newJobs().filter((job) => !job.tracked),
+    next, waiting, ask: rests ? openQuestions({ applications, jobs }, root).find((q) => q.kind === 'settle')?.what : null, ready: applications.filter((a) => isReady(a) && found.has(a.job_id)), newJobs: newJobs().filter((job) => !job.tracked),
     away: away(), signedOut: problems.some((line) => line.includes(OUT)), said: said.map((alerted) => alerted.text),
   }));
   if (told) keep(result);

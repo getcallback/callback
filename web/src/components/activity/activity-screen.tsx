@@ -12,6 +12,7 @@ import { Empty, Note, Said } from "@/components/ui/note";
 import { Page, Section } from "@/components/ui/page";
 import { cn } from "@/lib/cn";
 import type { Work } from "@/lib/agent/types";
+import { clockAt } from "@/lib/applications.mjs";
 import { nameOf, resultOf, worthSaying } from "@/lib/work-result.mjs";
 import { dayName, dayOf, howLong } from "./run-days.mjs";
 
@@ -19,7 +20,6 @@ type Day = { day: string; did: string };
 /** What the 7 o'clock run wrote down. */
 export type Morning = { at: string; found: number; good: number; closed: number; /** Companies they follow whose jobs all went at once. */ quiet?: string[]; problems: string[] };
 
-const clock = (at: string) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const posts = (n: number) => `${n.toLocaleString("en-IN")} new ${n === 1 ? "post" : "posts"}`;
 
 const ROWS_AT_FIRST = 6;
@@ -164,7 +164,7 @@ export function ActivityScreen({ loaded, runs, morning, loadedAt }: { loaded: Wo
             <div className="min-w-0">
               {morning && dayOf(morning.at) === day && (
                 <div className="mb-3">
-                  <p className="text-lg">I looked for jobs at {clock(morning.at)} and found {morning.found ? `${posts(morning.found)}, ${morning.good || "none"} of them worth your time` : "nothing new"}.{morning.closed > 0 && ` ${morning.closed} on your list had closed.`}</p>
+                  <p className="text-lg">I looked for jobs at {clockAt(morning.at)} and found {morning.found ? `${posts(morning.found)}, ${morning.good || "none"} of them worth your time` : "nothing new"}.{morning.closed > 0 && ` ${morning.closed} on your list had closed.`}</p>
                   {morning.quiet?.map((text) => <p key={text} className="mt-1 text-sm text-quiet">{text}</p>)}
                   {morning.problems.length > 0 && <Note className="mt-3" kind="problem" title={`${morning.problems.length === 1 ? "One part" : `${morning.problems.length} parts`} of that did not work.`}><ul>{morning.problems.map((text) => <li key={text}>{text}</li>)}</ul></Note>}
                 </div>
@@ -177,7 +177,7 @@ export function ActivityScreen({ loaded, runs, morning, loadedAt }: { loaded: Wo
                     return (
                       <Row key={keyOf(item)} title={nameOf(item)} actions={result && <Link href={result[0]} className={link}>{result[1]}<span className="sr-only">: {nameOf(item)}</span></Link>}>
                         {item.result?.stopped === "ask" ? "I studied it and stopped, because there is something to ask them first. The application says what. " : item.result?.stopped ? "I studied it and stopped, because I would not send this one. The application says why. " : ""}
-                        {item.endedAt && <>Done at {clock(item.endedAt)}{item.startedAt && `, after ${howLong(Date.parse(item.endedAt) - Date.parse(item.startedAt))}`}.</>}
+                        {item.endedAt && <>Done at {clockAt(item.endedAt)}{item.startedAt && `, after ${howLong(Date.parse(item.endedAt) - Date.parse(item.startedAt))}`}.</>}
                       </Row>
                     );
                   }} />

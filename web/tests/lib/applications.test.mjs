@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addressFor, beforeApplying, grouped, namedIn, pasteAt, rowOf, senderIn, toWhom } from "../../src/lib/applications.mjs";
+import { addressFor, beforeApplying, clock, clockAt, grouped, namedIn, pasteAt, rowOf, senderIn, toWhom } from "../../src/lib/applications.mjs";
 
 const entry = (over = {}) => ({ n: "1", company: "Lumen Labs", title: "AI Engineer", status: "Evaluated", stage: "ready", next: "Check it and apply", yours: true, score: 4.5, unanswered: 0, doubt: false, late: false, found: null, question: null, after: null, asked: null, wrote: false, owes: false, test: null, message: null, due: null, clash: null, closing: null, answer_by: null, interview_on: null, interview_at: null, ...over });
 const kit = { cv: {}, letter: "Hello", answers: [{}, {}, {}] };
+
+test("a time is written one way, from a clock or from a moment", () => {
+  assert.deepEqual(["07:00", "12:05", "00:30"].map(clock), ["7 am", "12:05 pm", "12:30 am"]);
+  assert.equal(clockAt(new Date(2026, 0, 5, 14, 2).toISOString()), "2:02 pm");
+});
 
 test("the top of an application says one thing, and only calls for the form when nothing speaks against it", () => {
   const says = (over, more = {}) => { const { title, act } = beforeApplying({ application: entry(over), kit, ready: true, ...more }); return [title, act]; };

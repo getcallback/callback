@@ -6,9 +6,10 @@ import { askAgent, useNewer, useWorkItem } from "@/components/job-list/use-work"
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import type { Work } from "@/lib/agent/types";
+import { clockAt } from "@/lib/applications.mjs";
 import type { Copy } from "@/lib/you/types";
 
-const when = (at: string) => new Date(at).toLocaleString("en-GB", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const when = (at: string) => `${new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} at ${clockAt(at)}`;
 const files = (n: number) => `${n.toLocaleString("en-IN")} ${n === 1 ? "file" : "files"}`;
 const isLive = (item?: Work) => item?.status === "queued" || item?.status === "running";
 const restore = (from: string, replace = false) => askAgent("restore", "copy", "Bring your copy back", { from, replace });

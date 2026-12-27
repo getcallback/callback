@@ -27,6 +27,9 @@ export const nameOf = ({ kind, label }) => (kind === "prepare" ? label.replace(/
 /** What to show of the work. Filing how an application ended and choosing what to ask them are my own bookkeeping, so they are said only when they fail. @template {Pick<Item, "kind" | "status">} T @param {T[]} work */
 export const worthSaying = (work) => work.filter(({ kind, status }) => !/^(outcome|talk)$/.test(kind) || status === "failed");
 
+/** What ended before it was done, and not because they stopped it. @template {Pick<Item, "kind" | "status"> & { stopped?: boolean }} T @param {T[]} work */
+export const brokeOff = (work) => worthSaying(work).filter(({ status, stopped }) => status === "failed" && !stopped);
+
 /** Am I looking for new jobs with this? @param {Pick<Item, "kind" | "status">} item */
 export const isLook = ({ kind, status }) => /^(morning|find|read|look|first)$/.test(kind) && /^(queued|running)$/.test(status);
 

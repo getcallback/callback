@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useBlocked, useNews, useWork } from "@/components/job-list/use-work";
-import { nameOf, worthSaying } from "@/lib/work-result.mjs";
+import { brokeOff, nameOf, worthSaying } from "@/lib/work-result.mjs";
 
 /** One small line of news in the menu. */
 export const LINE = "press block min-h-9 content-center rounded-lg px-2 py-2 text-xs text-quiet hover:bg-fill hover:text-ink finger:min-h-11 max-md:px-3";
@@ -15,7 +15,7 @@ export function WorkStatus() {
   const running = work.filter((item) => item.status === "running");
   const queued = work.filter((item) => item.status === "queued").length;
   const more = running.length + queued - 1;
-  const stopped = work.filter((item) => item.status === "failed" && !item.stopped);
+  const stopped = brokeOff(work);
   // It goes on by itself when their Claude account is back, so it asks nothing of them.
   const waiting = work.filter((item) => item.status === "waiting").length;
   return <>
@@ -24,7 +24,7 @@ export function WorkStatus() {
       {running.length ? (
         <>
           <span className="flex items-center gap-2 font-medium text-ink"><span aria-hidden className="size-2 shrink-0 animate-breathe rounded-full bg-accent" /><span className="truncate">{nameOf(running[0])}</span></span>
-          <span className="block pl-4">{running[0].step ?? "Starting"}{more > 0 && `. ${more} more ${more === 1 ? "thing" : "things"} after this`}</span>
+          <span className="block pl-4">{running[0].step ?? "Starting"}{more > 0 && `. And ${more} more ${more === 1 ? "thing" : "things"}`}</span>
         </>
       ) : queued && !waiting ? `${queued} waiting to start` : stopped.length === 1 ? (
         <><span className="block truncate font-medium text-ink">{nameOf(stopped[0])}</span>This stopped. See why</>
