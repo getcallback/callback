@@ -686,7 +686,7 @@ test('after twenty applications without a call I propose one change, from their 
   track([...some(14, 'Applied', 40), ...some(4, 'Rejected', 20), ...some(2, 'Interview', 20)]);
   assert.equal(ask(), undefined, 'two of twenty talked to them');
   track([...some(30, 'Interview', 90), ...some(16, 'Applied', 40), ...some(4, 'Rejected', 20)]);
-  assert.match(ask().why, /^None of your last 20 applications led to a call or a test so far\. I know of no note from you to a person for any of them\./, 'what went well before says nothing about now');
+  assert.match(ask().why, /^None of your last 20 applications led to a call or a test so far\. That happens to many people\. I know of no note from you to a person for any of them\./, 'what went well before says nothing about now');
   assert.equal(ask({ 1: { interview_on: day(-1) } }), undefined, 'not the day before an interview');
   assert.equal(ask({ 1: { interview_on: day(0) } }), undefined, 'and not on its day');
   assert.equal(ask({ 1: { status: 'Offer', stage: 'offer' } }), undefined, 'not beside an open offer');

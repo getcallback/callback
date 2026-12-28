@@ -864,7 +864,7 @@ const KINDS = {
       if (!idea) return [];
       const { say, ...rest } = idea;
       return [{
-        id: `silence:${before.length + 1}`, by: null, company: '', href: '/you#working', ...rest, why: `${silent.some((a) => a.reached) ? 'One' : 'None'} of your last ${silent.length} applications led to a call or a test so far. ${rest.why}`,
+        id: `silence:${before.length + 1}`, by: null, company: '', href: '/you#working', ...rest, why: `${silent.some((a) => a.reached) ? 'One' : 'None'} of your last ${silent.length} applications led to a call or a test so far. That happens to many people. ${rest.why}`,
         choices: [yes(say, { best: true }), no('Keep it as it is')], otherwise: 'Nothing changes.', done: { yes: rest.done, no: `Nothing changes. I ask about this again only after ${silent.length} more go the same way.` },
       }];
     },

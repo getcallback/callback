@@ -337,7 +337,7 @@ function putAsideSince(root, day, applications) {
   const names = [...new Set(those.map((a) => a.company))];
   return {
     numbers: those.map((a) => a.n), title: `I moved ${names.length > 3 ? `${those.length} applications` : and.format(names)} to “No answer”.`,
-    why: `A month went by without a word. If ${names.length === 1 ? 'they write' : 'one of them writes'}, paste it here and it comes back.`,
+    why: `A month went by without a word. Many companies never answer, so it says little about you. If ${names.length === 1 ? 'they write' : 'one of them writes'}, paste it here and it comes back.`,
   };
 }
 
