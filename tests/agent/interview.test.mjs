@@ -610,6 +610,7 @@ test('what they wrote about the interview is in the practice and in the plan as 
   await wait(5);
   const said = wrote(new Date().toISOString(), { says: words });
   assert.deepEqual(now({ replies: [said] }), words);
+  assert.equal(roundsFor({ target: loadTarget('7', root) }, root).likely.find((round) => round.id === 'projects').said, words[0], 'and it says which rounds to expect');
   const planned = planAhead('7', root);
   assert.notEqual(planned.at, early.at, 'a plan from before they wrote is written again');
   assert.equal(planAhead('7', root).at, planned.at, 'once');

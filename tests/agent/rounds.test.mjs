@@ -90,6 +90,26 @@ test('what they were told beats everything, then the post and reports, then my g
   assert.deepEqual([likely[0].from, likely[1].from, likely[1].link], ['post', 'reports', 'https://example.com/a']);
 });
 
+test('what the company wrote comes before the usual rounds, and what it rules out is not among them', () => {
+  const known = { track: 'backend', level: 'senior' };
+  const post = 'How we hire\nA call of 30 minutes, one task of two hours that we pay for, and a day with the team.\n';
+  const named = likelyRounds({ ...known, post, study: ['Recruiter call', 'Algorithms', 'System design'] });
+  assert.deepEqual(named.map((round) => [round.id, round.from]), [['recruiter', 'post'], ['coding', 'post'], ['behaviour', 'post'], ['pay', 'typical']]);
+  assert.equal(named[1].said, 'one task of two hours that we pay for');
+  const wrote = ['45 min live coding with me.', 'Think of a small practical problem, not puzzles.', '45 min system design with Tom, our CTO.'];
+  assert.deepEqual(likelyRounds({ ...known, wrote }).map((round) => [round.id, round.from]), [['coding', 'you'], ['design', 'you'], ['pay', 'typical']]);
+  assert.equal(likelyRounds({ ...known, wrote })[0].said, '45 min live coding with me.', 'their words stay whole');
+  assert.deepEqual(ids(likelyRounds({ ...known, wrote: wrote.slice(0, 2) })), ['coding', 'design', 'manager', 'behaviour', 'pay'], 'one round is no process, and there are no puzzles in it');
+  assert.deepEqual(roundsIn('There is no coding in this one.', 'backend'), []);
+  assert.deepEqual(ids(roundsIn('System design with Ada Moor (VP Engineering), then how you lead without being the manager', 'platform')), ['design', 'behaviour']);
+});
+
+test('reading code, coding with AI and a recorded interview are heard, and an AI job is not taken for one', () => {
+  const round = { 'Code comprehension round with Gemini': 'debug', 'Codebase navigation': 'debug', 'Merge request review': 'debug', 'AI-native interview': 'coding', 'AI-enabled coding interview': 'coding', 'One-way video interview on HireVue': 'recorded', 'Pre-recorded video questions': 'recorded', 'An AI interviewer will ask you a few questions': 'recorded', 'AI screening call': 'recruiter' };
+  assert.deepEqual(Object.fromEntries(Object.keys(round).map((line) => [line, ids(roundsIn(line, 'backend')).join()])), round);
+  for (const line of ['Interview with an AI engineer', 'AI interview questions at this company', 'This call will be recorded', 'There is one way to prepare']) assert.deepEqual(roundsIn(line, 'backend'), [], line);
+});
+
 test('one line names one round, and machine coding depends on the work', () => {
   assert.deepEqual(ids(roundsIn('Coding round on data structures', 'backend')), ['dsa']);
   assert.deepEqual(ids(roundsIn('Machine coding', 'backend')), ['lld']);

@@ -224,7 +224,7 @@ export function roundsFor({ target = null, track = null }, root) {
   const held = mine.filter((s) => target && s.kind === 'real' && s.round && s.round !== 'full').map((s) => ({ id: s.round, date: s.date }));
   const practised = mine.filter((s) => s.kind === 'practice' && s.ended).map((s) => ({ round: s.round, score: sessionScore(s) })).filter((s) => s.score !== null);
   const { india, away } = person(root);
-  const likely = likelyRounds({ ...who, india, away, held, told: who.told_rounds, study: target?.rounds, reports: target?.research?.interviews });
+  const likely = likelyRounds({ ...who, india, away, held, told: who.told_rounds, wrote: target?.they_wrote ?? [], study: target?.rounds, reports: target?.research?.interviews });
   const theirs = { last: lastLanguage(root), cv: history(root), track: who.track };
   const library = loadLibrary();
   const show = (id) => {

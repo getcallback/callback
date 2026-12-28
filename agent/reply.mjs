@@ -58,19 +58,19 @@ const orNull = (description, properties) => ({ description, anyOf: [{ type: 'nul
 const WHEN = { date: maybe('YYYY-MM-DD'), time: maybe('HH:MM, 24 hours'), zone: maybe('IANA time zone, such as Europe/Paris, when the message names one') };
 
 const REPLY_SCHEMA = shape({
-  kind: { enum: Object.keys(STATUS_AFTER), description: 'interview: any call or meeting about the job, set, proposed, moved or taken off. test: a task or an online test to do alone. offer: they want to hire. rejection: this job is over. question: they need something from the engineer before the next step. receipt: an automatic note that changes nothing.' },
+  kind: { enum: Object.keys(STATUS_AFTER), description: 'interview: any call or meeting about the job, set, proposed, moved or taken off, and an interview they record alone or hold with an AI. test: a task or an online test to do alone. offer: they want to hire. rejection: this job is over. question: they need something from the engineer before the next step. receipt: an automatic note that changes nothing.' },
   meaning: text('What it means for the engineer, in one or two sentences'),
   quote: text('The few words that settle it, copied exactly'),
   signed: maybe('The name of the person who wrote it, as it stands under the message. Null when a team or a program signs, and when no name is there'),
   interview: orNull('The next call or meeting, also beside a test in the same message. Null when the message only speaks of one that was set before', {
-    ...WHEN, date: maybe('YYYY-MM-DD, only once one time is set. Null when they offer several or ask the engineer to choose'),
+    ...WHEN, date: maybe('YYYY-MM-DD, only once one time is set. Null when they offer several or ask the engineer to choose. For an interview to record alone, the last day for it'),
     off: { type: 'boolean', description: 'They take a call off that was set before, or have to move it, and name no new time yet' },
     was: maybe('YYYY-MM-DD. The day of the call they take off, when the message names it'),
     times: { ...list(8, shape({ date: text('YYYY-MM-DD'), time: text('HH:MM, 24 hours') })), description: 'Every start time they offer when the engineer can choose from several, in their time zone. Empty when one time is set, when they name only a part of a day, and when they send a page to choose on' },
     minutes: { type: ['integer', 'null'] }, round: { enum: [...Object.keys(ROUNDS).filter((round) => round !== 'full'), null], description: `The closest kind of round, or null when the message gives no clue. ${Object.entries(ROUNDS).filter(([id]) => id !== 'full').map(([id, { name }]) => `${id}: ${name}`).join('. ')}` }, with: { type: 'array', maxItems: 5, items: text('The name of someone who will be there, as written') },
     says: { ...list(6, text('One sentence, copied exactly')), description: 'Each sentence that says what will happen in it or what to get ready for it, in their order. None about pay, and none that only gives the day or the place. Empty when the message does not say' },
   }),
-  test: orNull('A task or online test to do alone, also beside a call in the same message. Null when the message only speaks of one they sent before', { what: text('What they have to do, in one sentence'), ...WHEN, hand_in: { enum: ['link', 'file', 'video', null], description: 'What they send back, when it is said' } }),
+  test: orNull('A task or online test to do alone, also beside a call in the same message. Questions to answer on video are an interview, and no test. Null when the message only speaks of one they sent before', { what: text('What they have to do, in one sentence'), ...WHEN, hand_in: { enum: ['link', 'file', 'video', null], description: 'What they send back, when it is said' } }),
   hear_by: maybe('YYYY-MM-DD. The last day by which the company says it will write again'),
   answer_by: maybe('YYYY-MM-DD. The last day by which they want the engineer to answer an offer'),
   answer_at: maybe('HH:MM, 24 hours. The hour of that day, only when the message names one'),
