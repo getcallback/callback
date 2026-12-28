@@ -61,6 +61,15 @@ export type ReadySearches = { site: string; searches: { title: string; url: stri
 /** Jobs I left out by their title alone: the newest of them, and how many there are. */
 export type LeftOut = { total: number; jobs: { id: string; title: string; company: string; place: string | null; why: string }[] };
 
+/** A job that an alert email names. `state`: what came of it, or null before I looked. `why`: why I left it or could not find it. `now`: the job on their list. `careers`: the page of an employer that I may not read. */
+export type AlertJob = {
+  key: string; title: string; company: string | null; place: string | null; pay: string | null; link: string | null;
+  state: "known" | "left" | "added" | "closed" | "missing" | null; why?: string | null; careers?: string; /** The name of the site its link is on, when it is one that keeps software out. */ site: string | null;
+  now: { id: string; view: JobView; score: number | null; words: string | null; application: string | null } | null;
+};
+/** One alert they gave me. `from`: the sites it links to. `unread`: how many of its emails I have still to read. */
+export type JobAlert = { id: string; at: string; from: string[]; unread: number; jobs: AlertJob[]; /** My reading of it, as it stood when the page was read. */ work?: Work };
+
 export type Person = { name: string; company: string; type: string; title: string; email: string; link: string; notes: string };
 
 /** What in a text of mine they should check: words their history does not have, or a sentence that says more than `line`, their own words for that work. */

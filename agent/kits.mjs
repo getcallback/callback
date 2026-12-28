@@ -93,6 +93,8 @@ function withTimes(kit) {
 /** Old files keep the reason for how one ended in short forms. */
 const readKit = (file) => { const kit = readJson(file); if (kit?.outcome?.reason) kit.outcome.reason = fullWords(kit.outcome.reason); return kit && withTimes(kit); };
 export const loadKit = (n, root) => readKit(fileOf(n, root));
+/** The page of the CV for this job, or null. The oldest ones kept only the PDF. */
+export const cvOf = (kit, root = getCallbackRoot()) => (kit?.cv?.json ? readJson(path.join(root, kit.cv.json)) : null);
 
 // These have to be answered afresh each time: how they found the job, what they agree to, whether they may work where this one is, and "if so, which?".
 const EACH_TIME = /\b(hear|heard|learn|learned|find|found)\b.*\b(about|us|this|job|role|position|opportunity)\b|\b(?:visa|sponsor|(?:work|legally) authori[sz]|authori[sz]ed|right to work|eligible to work)|consent|certify|acknowledg|agree|privacy|confirm|^(please|if)\b/i;

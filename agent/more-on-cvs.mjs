@@ -7,7 +7,7 @@ import { plain } from './cv-text.mjs';
 import { inDigits, moneyIn } from '../web/src/lib/money.mjs';
 import { CARRIES, digitsOnly, droppedCredit, flat, inHistory, isForeign, ledNobody, MONTH, nameIn, newNames, newWording, NUMBER, PERSON, plainDigits, plainNumber, sentences, sharedWords, start } from './grounding.mjs';
 import { figures, firstCv, jobPutRight, TOPICS } from './grow.mjs';
-import { loadKit, readJson, saveKit, writeWhole } from './kits.mjs';
+import { cvOf, loadKit, readJson, saveKit, writeWhole } from './kits.mjs';
 import { readProfile } from './person.mjs';
 import { jobHead, markAgain, plainLines, untrueLines } from './untrue.mjs';
 import { addWork, startWorker, WorkBusyError } from './work.mjs';
@@ -185,7 +185,7 @@ export function stillOld(before, after, root = getCallbackRoot()) {
   const back = ({ line }) => !denied.includes(line) && ((renamed && line === jobHead(to)) || came.some((own) => stands(line, own)));
   return [...best.map((one) => ({ n: null, job: null, company: null, ...one })), ...loadApplications(root).filter(unsent).flatMap(({ n, job_id: job, company, stage }) => {
     const kit = loadKit(n, root);
-    const cv = kit?.cv?.json && readJson(path.join(root, kit.cv.json));
+    const cv = cvOf(kit, root);
     if (!cv?.experience) return [];
     const words = [...plainLines(cv), ...(cv.skills ?? []).map(({ items }) => items), kit.letter ?? '', ...(kit.answers ?? []).filter((q) => !q.from_you).map((q) => q.answer ?? '')].flatMap(sentences);
     const marked = (kit.cv.untrue ?? []).filter((mark) => !back(mark));

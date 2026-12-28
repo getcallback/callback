@@ -9,12 +9,13 @@ import { fetchPost, jobReader, profileNotes, readPost } from './read-jobs.mjs';
 import { refusesSoftware } from './refused.mjs';
 import { saidOf } from './trust.mjs';
 
-const cell = (text) => String(text ?? '').replace(/[|\s]+/g, ' ').trim();
+export const cell = (text) => String(text ?? '').replace(/[|\s]+/g, ' ').trim();
+export const NO_CV = 'Give me your CV first. I need it to tell you how well a job fits you.';
 const PASTE_IT = 'Open it yourself, copy the whole post and paste the text here.';
 
 /** @returns {Promise<{ job: string, known?: boolean }>} the job's id, as the Jobs page knows it */
 export async function addJob({ url = '', text = '' }, { root = getCallbackRoot(), step = () => {}, open = fetchPost, reach = isOnline, ask, find } = {}) {
-  if (!existsSync(path.join(root, 'modes', '_brief.md'))) throw new Error('Give me your CV first. I need it to tell you how well a job fits you.');
+  if (!existsSync(path.join(root, 'modes', '_brief.md'))) throw new Error(NO_CV);
   const reads = loadReads(root);
   const seen = url ? reads.get(jobId(url)) : null;
   const known = seen?.to ? reads.get(seen.to) : seen;
@@ -45,7 +46,7 @@ export async function addJob({ url = '', text = '' }, { root = getCallbackRoot()
   step('Reading the post');
   const reading = await readPost({ company: '', title: '', place: '', posted }, cleanPost(post), { notes: profileNotes(root), ask });
   const { read } = reading;
-  if (read.one_job === false) throw new Error(`That is not one job post. ${url ? 'Open the job itself and paste its own link.' : 'Paste the text of a single job.'}`);
+  if (read.one_job === false) throw Object.assign(new Error(`That is not one job post. ${url ? 'Open the job itself and paste its own link.' : 'Paste the text of a single job.'}`), { many: !url });
 
   if (url) await appendPendingRow(path.join(root, 'data', 'pipeline.md'), `- [ ] ${link} | ${cell(read.company)} | ${cell(read.title)}`, link);
   else {

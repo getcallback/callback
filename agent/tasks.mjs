@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { addJob } from './add.mjs';
+import { keepAlert, readAlert } from './alert.mjs';
 import { firstJob, look } from './first-look.mjs';
 import { writeAsk } from './ask.mjs';
 import { writeNote } from './circle.mjs';
@@ -14,6 +15,7 @@ import { applicationsNow, loadApplications } from './applications.mjs';
 import { companyKey, companyNamed, emptyCompany, loadCompanies } from './companies.mjs';
 import { draftFiles, publishCv, toldAfter, withTold, writeCv } from './cv.mjs';
 import { claudeIsAway } from './claude.mjs';
+import { mailWords } from './email.mjs';
 import { evaluateJob, run, saveReport } from './evaluate.mjs';
 import { planId } from './interview.mjs';
 import { planLearning } from './grow.mjs';
@@ -21,7 +23,7 @@ import { keepEdit } from './habits.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { loadPost, loadReads, saveRead } from './job-reads.mjs';
 import { pageText } from './cv-text.mjs';
-import { fromLastTime, holdsUp, loadKit, readJson, readText, saveKit, studyDoubt, whereFound } from './kits.mjs';
+import { cvOf, fromLastTime, holdsUp, loadKit, readJson, readText, saveKit, studyDoubt, whereFound } from './kits.mjs';
 import { readProfile, yearsOfExperience } from './person.mjs';
 import { writeMessage, wroteBefore } from './message.mjs';
 import { lookAt, lookForPeople, savedAt, toLookFor, writeTo } from './people.mjs';
@@ -200,7 +202,7 @@ async function improve(kit, step, asked = false) {
 export async function letterWithout(untrue, kit, step) {
   if (!kit.letter) return;
   step('Taking it out of the letter');
-  const { left_out, ...written } = await writeApplication({ ...kit, page: pageText(readJson(path.join(getCallbackRoot(), kit.cv.json))), wish: `${withoutThem(untrue)}\nIt was on the CV. Where the letter or an answer says it, put that right. Everything else stays word for word.`, now: { letter: kit.letter, answers: kit.answers } });
+  const { left_out, ...written } = await writeApplication({ ...kit, page: pageText(cvOf(kit)), wish: `${withoutThem(untrue)}\nIt was on the CV. Where the letter or an answer says it, put that right. Everything else stays word for word.`, now: { letter: kit.letter, answers: kit.answers } });
   saveKit(kit.n, (now) => (now.letter === kit.letter ? { ...written, letter_before: undefined, answers: keepTyped(written.answers, now.answers) } : {}));
 }
 
@@ -221,11 +223,22 @@ const PAGES_HOLD_MS = 24 * 60 * 60_000;
 const WORK = {
   /** A job the person brought. One worth applying to is studied and written up too, like the ones I find. */
   async add(_, step, input) {
-    const added = await addJob(input ?? {}, { step });
+    let added;
+    try {
+      added = await addJob(input ?? {}, { step });
+    } catch (err) {
+      if (!err.many) throw err;
+      // Several jobs in one text is a list of them, such as an alert that did not look like one to me.
+      const alert = keepAlert([mailWords({ text: input.text })], getCallbackRoot());
+      addWork({ kind: 'alert', subject: alert });
+      return { alert };
+    }
     const job = loadJobs(getCallbackRoot(), { years: yearsOfExperience() }).find((entry) => entry.ids.includes(added.job));
     if (!added.known && job && viewOf(job) === 'best' && job.trust.verdict === 'verified') addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: { auto: true } });
     return { job: added.job, ...(job && { name: `${job.title} at ${job.company}` }) };
   },
+  /** A job alert they brought. It reads its own file, so it goes on where it stopped, and does what they asked for since. */
+  alert: (id, step) => readAlert(id, { root: getCallbackRoot(), step }),
   /** A job I left out by its title, read because they asked. From then on it is on the list like any other, as one found now. */
   async reread(id, step) {
     const { state, why, at, ...job } = loadReads().get(id) ?? {};
