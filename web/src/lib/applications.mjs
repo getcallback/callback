@@ -3,6 +3,7 @@ import { dayWords, lastDay, midSentence } from "./interviews/words.mjs";
 
 /** @typedef {import("./agent/types").Application} Application */
 /** @typedef {import("./agent/types").Kit} Kit */
+/** @typedef {import("./agent/types").Reply} Reply */
 
 /** Below this I say to skip it. */
 export const WORTH_APPLYING = 4;

@@ -22,7 +22,7 @@ If you are looking for work too, it is for you as well. I hope it makes the sear
 
 Callback is an app for your own Mac, Windows or Linux computer. It finds jobs on companies' own hiring pages and in public job lists, reads the ones that suit you best, and tells you how well each one fits you and what the catch is. It looks for signs that a job has closed or is fake, and says so when it cannot tell. For the good ones it writes a one-page CV, a letter and the form answers. It also finds who to write to there, and has the message ready. Then it stays with you through follow-ups, interview practice and the offer. You press Submit and Send yourself, always.
 
-You need a paid plan for Claude, the AI made by Anthropic. The cheapest, Claude Pro, cost [20 dollars a month](https://claude.com/pricing) before tax on 28 December 2026. The free plan does not work.
+You need a paid plan for Claude, the AI made by Anthropic. The cheapest, Claude Pro, cost [20 dollars a month](https://claude.com/pricing) before tax on 28 December 2026. The free plan does not work. You can [cancel a paid one at any time](https://support.claude.com/en/articles/8325617-cancel-your-pro-max-or-ultra-subscription). Do it at least a day before the next payment. It then runs to the end of the time you paid for, and what Callback has written stays on your computer.
 <!-- The price is also in site/index.html and web/src/components/settings/claude.tsx. Change all three together. -->
 
 ## Install it
@@ -55,7 +55,7 @@ If Callback helped you, star it on GitHub. That is how the next person finds it.
 
 ## What you need
 
-- **A paid Claude plan.** Callback does its thinking with [Claude Code](https://claude.com/claude-code), signed in as you. It uses your plan's limits, and costs nothing else. Anthropic allows this today, and could change it. If you would rather pay for each use, sign Claude Code in to an Anthropic Console account with `claude auth login --console`, and Callback uses that.
+- **A paid Claude plan.** Callback does its thinking with [Claude Code](https://claude.com/claude-code), signed in as you. It uses your plan's limits, and costs nothing else. You sign in yourself, with your own plan, to Claude Code as Anthropic made it, and [Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) leave you free to do that. They also say that an app may not send requests through the plans of its users for them, that a plan is meant for ordinary use by one person, and that Anthropic can act without telling you first. Whether Callback fits those rules is for Anthropic to say, and Anthropic does not endorse it. If you would rather pay for each use, sign Claude Code in to an Anthropic Console account with `claude auth login --console`, and Callback uses that.
 - **A Mac, Windows 10 or 11, or Linux**, with about 2 GB of disk.
 - **Chrome, Edge or Brave**, on Windows and Linux, for a window of its own. With Firefox, Callback opens in a tab and works the same.
 
@@ -74,7 +74,7 @@ Git, Node.js and Claude Code are installed for you if they are missing, after yo
 - **Every morning at seven**, once you say yes to it, it looks for new jobs, reads the ones that suit you best and gets the best few ready, until six are waiting for you to send. It alerts you at most once a day, and only when something needs you.
 - **While you fill in a form**, it opens the employer's own page and puts in what it knows. You check it and press Submit. When their page thanks you, it saves that you applied.
 - **After you apply**, it keeps the days: when to write to somebody there, when to follow up, and when to stop. No follow-up falls on a weekend.
-- **When a company writes back**, paste the message. It says what they mean, writes your reply, and turns the times they offer into buttons in your own time zone. One press puts the time into your reply and the interview on its day.
+- **When a company writes back**, paste the message. It says what they mean, writes your reply, and turns the times they offer into buttons in your own time zone. One press puts the time into your reply and the interview on its day. The message can also be from a stranger with an offer, and it says when that reads like a scam.
 - **Before an interview**, it knows the CV and letter you sent and practises with you on what they are likely to ask.
 - **When an offer comes**, it reads it line by line, says what is missing and what to ask for.
 
