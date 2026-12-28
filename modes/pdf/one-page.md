@@ -16,7 +16,7 @@ The page has no room for a claim made twice, so there is no summary and no compe
 | `skills` | 5-7 rows that fit one line each, most relevant row first |
 | `education`, `certifications`, `awards` | One line each. Publications can use `awards` with `"sections": {"awards": "Publications"}` |
 
-A full Letter page holds about 750-950 words. The design has no photo: when a market expects one, use another template.
+A full Letter page holds about 600 words. The design has no photo: when a market expects one, use another template.
 
 Separate skills with a bar: `"items": "Go | Kafka | PostgreSQL"`.
 
@@ -26,7 +26,7 @@ Separate skills with a bar: `"items": "Go | Kafka | PostgreSQL"`.
 2. **Lead with the strongest proof for this job.** List the posting's top needs, then put the bullet that answers the first need first. A role that ships products leads with shipped systems and their results; a research role leads with the method and how it was measured.
 3. **Name the thing.** A bullet says what was built, how it works, at what scale, and what changed. Give the baseline beside the result when the source has one: "5 minutes, against 2 hours by hand".
 4. **Never let a bullet run past two lines.** That is about 20-45 words. Split a longer one or cut it; a check of the printed page names any that wrap to a third.
-5. **Bold the proof, about a third to a half of the bullet:** the thing built, the number, the named customer. Read only the bold down the page: it should tell the story alone. Here it does the summary's job.
+5. **Bold one thing in a bullet, eight words at most:** the result with its number, or the thing built when there is no number. A page that is half bold has nothing that stands out. Read only the bold down the page: it should tell the story alone. Here it does the summary's job.
 6. **State each fact once.** Two wordings of one achievement count as one.
 7. **Claim only finished results.** Work still running is described as running.
 8. **Use the posting's own words** where they mean the same thing as the source. This is where the posting's keywords go, along with the skill rows.

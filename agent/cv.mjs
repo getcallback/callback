@@ -34,8 +34,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CODE_ROOT = path.dirname(HERE);
 const TEMPLATE = path.join(CODE_ROOT, 'templates', 'one-page', 'cv-template.one-page.html');
 const designRules = () => readFileSync(path.join(CODE_ROOT, 'modes', 'pdf', 'one-page.md'), 'utf8').trim();
-/** A page with less than this on it, in percent, is printed at the size a page usually has: small type on a half-empty page looks like a mistake. Null when they chose a size themselves. */
-export const largerType = () => (readStyleTokens()['--font-size'] ? null : { under: 70, size: '10pt' });
+/** A page with less than this on it, in percent, is printed larger and with more air: small, tight type on a half-empty page looks like a mistake. Null when they chose a size themselves. */
+export const largerType = () => (readStyleTokens()['--font-size'] ? null : { under: 75, style: { '--font-size': '10pt', '--air': '2' } });
 /** After this many tries a page that is only a little loose is accepted. A wrong fact never is. */
 const TRIES_FOR_POLISH = 3;
 const TRIES = 5;
@@ -251,7 +251,7 @@ export function cvPayload(approved, written, { permit = null, order } = {}) {
 const TWO_PAGES = `They have more than ten years of work and chose up to two pages, so where a rule says one page, read two. Many readers never turn the page, so the first one has to win the interview alone: what this job needs most, and the newest jobs. The second holds the older jobs, the projects and the rest, and is at least half full. When one page says it all, stop there.`;
 
 /** Printed lines on one page, at the usual size. The heading of a section takes two. */
-const LINES = { a4: 56, letter: 52 };
+const LINES = { a4: 52, letter: 48 };
 /** The room for what the writer chooses, once the headings, the jobs and the education have theirs. A page that runs over is refused, and written again from the start. */
 export const roomFor = (approved, pages = 1) => {
   const { experience = [], education = [], page_format: format } = approved;
@@ -468,7 +468,7 @@ async function canDraw() {
 }
 
 /**
- * Check a CV and turn it into a PDF. `fill` is in percent of one page, so 140 is a second page that is 40% full. `most`: the pages it may take. `vouched`: lines of it that they say are true, which their history does not have yet.
+ * Check a CV and turn it into a PDF. `fill` is in percent of one page at the usual size, so 140 is a second page that is 40% full. `most`: the pages it may take. `vouched`: lines of it that they say are true, which their history does not have yet.
  * @returns {Promise<{ wrong: string, needs: string | null, facts?: object } | { polish: string | null, fill: number | null, unsure: string[] }>}
  *   `wrong` must be fixed. `needs`: the same for them to read, when only they can fix it. `facts`: the claims their history does not hold. `polish` would only make the page look better. `unsure`: lines for them to check.
  */
@@ -514,9 +514,8 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
     ({ fill } = printed);
     const larger = largerType();
     if (larger && fill && fill < larger.under) {
-      writeFileSync(html, injectThemeStyle(page, { '--font-size': larger.size }));
+      writeFileSync(html, injectThemeStyle(page, larger.style));
       last = await print().catch(() => { writeFileSync(html, page); return print(); });
-      ({ fill } = last);
     }
   } catch (err) {
     if (typeof err.code !== 'number') throw err;

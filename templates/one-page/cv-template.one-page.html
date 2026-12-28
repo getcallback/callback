@@ -12,8 +12,8 @@ sections: all
   /* ── One Page ────────────────────────────────────────────────────────────
      A dense single page for candidates with more proof than space. Role,
      employer and dates share one line, every bullet runs the full width, and
-     bold carries the proof, so the page can be read in six seconds or in five
-     minutes. modes/pdf/one-page.md has the writing rules it is built for.
+     a few words in bold carry the proof, so the page can be read in half a
+     minute or in five. modes/pdf/one-page.md has the writing rules it is built for.
 
      Fit is a content decision: cut the weakest bullet, never the type size.
 
@@ -32,8 +32,9 @@ sections: all
     --accent-color: #008080;
     --font-family: Barlow, "Liberation Sans", 'Helvetica Neue', Arial, 'DejaVu Sans', 'Arial Unicode MS', sans-serif;
     /* Every other size is in em, so style.font_size scales the whole page. */
-    --font-size: 8.6pt;
+    --font-size: 9.2pt;
     --page-margin: 0.38in;
+    --air: 1; /* how far things stand apart. agent/cv.mjs doubles it on a page with little on it, which would look cut off */
     --job-break-inside: auto;
     --project-break-inside: auto;
   }
@@ -57,6 +58,7 @@ sections: all
     text-rendering: geometricPrecision; /* without it, Linux Chromium rounds letter widths and the PDF text splits words */
     font-size: var(--font-size);
     line-height: 1.315;
+    word-spacing: 0.03em; /* the space of Barlow is so narrow that some PDF readers join the words */
     color: #111318;
     background: #ffffff;
     overflow-wrap: break-word; /* a very long address does not run off the page */
@@ -90,7 +92,7 @@ sections: all
 
   .contact-row {
     margin-top: 0.07in;
-    font-size: 0.866em;
+    font-size: 0.92em; /* five links and a place fit one line */
     font-weight: 500;
     line-height: 1.2;
     color: #3f444d;
@@ -111,13 +113,13 @@ sections: all
   }
 
   /* === SECTIONS === */
-  .section { margin-top: 0.076in; }
+  .section { margin-top: calc(0.076in * var(--air)); }
 
   .section-title {
     display: flex;
     align-items: center;
     gap: 0.18in;
-    margin-bottom: 0.034in;
+    margin-bottom: calc(0.034in * var(--air));
     font-size: 1.163em;
     font-weight: 800;
     line-height: 1.15; /* at 1, tall CJK glyphs show on the page before */
@@ -132,7 +134,7 @@ sections: all
   }
 
   /* === ENTRY LINES: title on the left, dates on the right === */
-  .job, .project, .edu-item, .award-item { margin-top: 0.062in; }
+  .job, .project, .edu-item, .award-item { margin-top: calc(0.062in * var(--air)); }
   .section-title + * { margin-top: 0; }
 
   .job-header, .project-header, .edu-header, .award-item {
@@ -180,7 +182,7 @@ sections: all
 
   .job li {
     --max-lines: 2;
-    margin-top: 0.031in;
+    margin-top: calc(0.031in * var(--air));
     padding-inline-start: 0.025in;
   }
 
@@ -189,14 +191,14 @@ sections: all
   .edu-desc { --max-lines: 2; margin-top: 0.02in; }
 
   /* === ONE-LINE LISTS === */
-  .competencies-grid, .cert-item, .skill-item { font-size: 0.881em; line-height: 1.22; }
+  .competencies-grid, .cert-item, .skill-item { line-height: 1.22; }
 
   .competency-tag { font-weight: 600; }
 
   .cert-item { display: inline; }
   .cert-title { font-weight: 600; }
 
-  .skill-item { --max-lines: 1; margin-top: 0.017in; }
+  .skill-item { --max-lines: 1; margin-top: calc(0.017in * var(--air)); }
   .skill-category { font-weight: 700; margin-inline-end: 0.04in; }
 
   /* === GDPR / RODO CONSENT (footer) === */

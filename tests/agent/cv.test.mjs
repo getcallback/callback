@@ -291,16 +291,16 @@ test('a CV without an email takes the one they told me, and says what is missing
   assert.match((await buildCv(other, files)).needs, /^Your CV says ".*2019 - now", and cv\.md does not say that any more/i);
   writeFileSync(path.join(root, 'config', 'profile.yml'), 'candidate:\n  full_name: "Tara Quill"\n  email: "tara@example.com"\n  phone: "+91 90000 00000"\n');
   assert.deepEqual([approvedCv(root).candidate.email, approvedCv(root).candidate.phone], ['tara@example.com', '+91 90000 00000']);
-  // A page with little on it is printed larger, unless they chose a size. One that is nearly full stays as it was.
-  const [short, sized] = [() => readFileSync(files.html, 'utf8').includes('--font-size: 10pt;'), { ...cv, candidate: { ...cv.candidate, email: 'tara@example.com' } }];
+  // A page with little on it is printed larger and with more air, unless they chose a size, and says how full it is at the usual one. One that is nearly full stays as it was.
+  const [short, sized] = [() => readFileSync(files.html, 'utf8').includes('--font-size: 10pt; --air: 2;'), { ...cv, candidate: { ...cv.candidate, email: 'tara@example.com' } }];
   const roomy = await buildCv(sized, files);
-  assert.deepEqual([short(), roomy.fill < 70], [true, true], JSON.stringify(roomy));
+  assert.deepEqual([short(), roomy.polish.includes(`${roomy.fill}% `)], [true, true], JSON.stringify(roomy));
   // 420 letters: three lines in the usual type, and four in the larger one, which is what they see.
   const summary = `Engineer who ${Array(7).fill('built the search that 200 people use every day to find a claim').join(', ')}.`.slice(0, 420);
   assert.match((await buildCv({ ...sized, summary }, files)).polish, /"Engineer who .* runs to 4 lines \(limit 3\)/);
   const many = Array.from({ length: 40 }, (_, i) => lines[i % 3]);
   const full = await buildCv({ ...sized, experience: [{ ...cv.experience[0], bullets: many }] }, files);
-  assert.deepEqual([short(), full.fill >= 70], [false, true], JSON.stringify(full));
+  assert.deepEqual([short(), full.fill >= 75], [false, true], JSON.stringify(full));
   writeFileSync(path.join(root, 'config', 'profile.yml'), 'style:\n  font_size: 9pt\n');
   assert.equal(largerType(), null);
   writeFileSync(path.join(root, 'config', 'profile.yml'), 'candidate:\n  email: "jane@example.com"\n');
@@ -385,9 +385,9 @@ test('a line can open with the result when their own words give the before and t
 
 test('the writer is told how many lines the page has for what it chooses', () => {
   const job = { bullets: [], context: 'What they make' };
-  assert.equal(roomFor({ page_format: 'a4', experience: [job, { bullets: [] }], skills: [{}], education: [{}] }), 56 - 6 - 3 - 1);
+  assert.equal(roomFor({ page_format: 'a4', experience: [job, { bullets: [] }], skills: [{}], education: [{}] }), 52 - 6 - 3 - 1);
   assert.ok(roomFor({ page_format: 'letter', experience: [job], education: [{}] }) < roomFor({ page_format: 'a4', experience: [job], education: [{}] }));
-  assert.equal(roomFor({ page_format: 'a4', experience: [job] }, 2) - roomFor({ page_format: 'a4', experience: [job] }), 56, 'a second page is all room');
+  assert.equal(roomFor({ page_format: 'a4', experience: [job] }, 2) - roomFor({ page_format: 'a4', experience: [job] }), 52, 'a second page is all room');
 });
 
 test('after the last try a line I cannot prove comes off the page, and without a page they hear what to change', async (t) => {

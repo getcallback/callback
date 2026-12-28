@@ -158,12 +158,14 @@ export function Paper({ cv, main, pages, by, css, larger, shown, onChange, onUnd
     const onePage = sheet.height - 2 * margin;
     const end = margin + pages * onePage;
     const used = (all: { bottom: number }[]) => ((Math.max(...all.map((line) => line.bottom)) - margin) / onePage) * 100;
-    // The type size the PDF gets, chosen as `buildCv` in agent/cv.mjs does.
+    // The look the PDF gets, chosen as `buildCv` in agent/cv.mjs does.
     const { style } = doc.documentElement;
-    style.removeProperty("--font-size");
+    const looks = Object.entries(larger?.style ?? {});
+    const usual = () => looks.forEach(([name]) => style.removeProperty(name));
+    usual();
     if (larger && used(textLines(page)) < larger.under) {
-      style.setProperty("--font-size", larger.size);
-      if (page.getBoundingClientRect().bottom > end + 0.5) style.removeProperty("--font-size");
+      looks.forEach(([name, value]) => style.setProperty(name, value));
+      if (page.getBoundingClientRect().bottom > end + 0.5) usual();
     }
     const lines = textLines(page);
     const last = page.getBoundingClientRect().bottom;
