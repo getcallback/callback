@@ -22,7 +22,8 @@ export function onePerCompanyFirst(jobs) {
 /** A job I only studied is still to be written for, unless the study speaks against it. */
 export const isStarted = (kit) => Boolean(kit) && !(kit.evaluation && holdsUp(kit) && !kit.cv && !kit.letter);
 
-export function prepareBest({ limit = 25, root = getCallbackRoot(), start = startWorker } = {}) {
+/** `only`: which of them may be picked. */
+export function prepareBest({ limit = 25, root = getCallbackRoot(), start = startWorker, only = () => true } = {}) {
   const today = new Date().toLocaleDateString('en-CA');
   const asked = listWork(root).filter((item) => item.kind === 'prepare' && (item.status !== 'failed' || item.stopped || item.final));
   // What failed for good, such as a post that Claude refuses, fails again until the post itself is another one.
@@ -33,7 +34,7 @@ export function prepareBest({ limit = 25, root = getCallbackRoot(), start = star
   // Employers choose among the people who came in the first days. All of these are good, so a new one goes before an older one with a better score.
   good.sort((a, b) => Boolean(b.closing) - Boolean(a.closing) || isFresh(b) - isFresh(a));
   // Started jobs take their company's first turn, so its second job waits for the other companies.
-  const picked = onePerCompanyFirst([...good.filter(started), ...good.filter((job) => !started(job))]).filter((job) => !started(job) && loadPost(job.id, root)).slice(0, limit);
+  const picked = onePerCompanyFirst([...good.filter(started), ...good.filter((job) => !started(job))]).filter((job) => !started(job) && only(job) && loadPost(job.id, root)).slice(0, limit);
   for (const job of picked) addWork({ kind: 'prepare', subject: job.id, label: `${job.company}: application`, input: { auto: true } }, root);
   if (picked.length) start(root);
   return picked;

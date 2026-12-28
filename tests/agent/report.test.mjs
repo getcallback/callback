@@ -66,7 +66,8 @@ test('a report says the versions, the computer, the browser, and how often and w
 test('a page that failed is named by its route in the code, and by nothing that stood in its address', async (t) => {
   const root = scratch(t);
   const at = new Date().toISOString();
-  writeFileSync(path.join(root, 'data', 'work', 'app.log'), `${at} /applications/[n] TypeError \n${at} /jobs/lumen labs?q=mira TypeError\n${at} /jobs Error ENOSPC\n`);
+  writeFileSync(path.join(root, 'data', 'work', 'app.log.old'), `${at} /applications/[n] TypeError \n`); // it got too long
+  writeFileSync(path.join(root, 'data', 'work', 'app.log'), `${at} /jobs/lumen labs?q=mira TypeError\n${at} /jobs Error ENOSPC\n`);
   assert.deepEqual(errorsIn(await reportText(CHROME, root, outside)).map((line) => line.split(', once')[0]).sort(), ['- The page /applications/[n]: a mistake in the code', '- The page /jobs: no room on the disk']);
 });
 

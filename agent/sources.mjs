@@ -86,10 +86,16 @@ export async function placesIRead(portals, root) {
   return { ...rest, tracked_companies: readable(companies), job_boards: readable(boards) };
 }
 
-const WENT_QUIET_FROM = 20;
+/** A place with fewer jobs than this says nothing by having few. */
+const WORTH_COUNTING = 20;
+const LOOKS_KEPT = 7;
+const FAILED_TOO_OFTEN = 3;
+/** The number in the middle, so that one odd look does not change what is usual. */
+const middle = (counts) => counts.toSorted((a, b) => a - b)[counts.length >> 1] ?? 0;
+const GIVES_LESS = 'I get fewer jobs than before, or none, from ';
+export const givesLess = (line) => line.startsWith(GIVES_LESS);
 /** A board cut at a limit of its reader, or read whole but for some descriptions. Any other reason means I missed jobs. */
 const AS_PLANNED = /^(?:(?:(?:page|job|item)-)?cap|(?:page|time)-budget|structural|counted|descriptions-omitted)$/;
-const dayWords = (day) => new Date(`${day}T00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 
 export const partOf = (company) => `I could read only part of ${company} this time.`;
 const OLD_SETTINGS = 'I do not use some of your settings any more.';
@@ -108,27 +114,42 @@ export function readsAfter(receipt, before, today) {
   const warnings = [];
   // The next look at one of these starts where the last whole one did, so that no day is left out.
   const cut = new Set((receipt.partial ?? []).filter(({ reason }) => !AS_PLANNED.test(reason)).map(({ company }) => company));
-  const unread = new Set([...cut, ...receipt.unverified_zero ?? []]);
-  for (const { company, jobs } of receipt.board_counts ?? []) {
+  const unclear = new Set(receipt.unverified_zero);
+  const unread = new Set([...cut, ...unclear]);
+  const less = [];
+  // Without a connection nothing answers, and that says nothing about the places.
+  const reached = Boolean(receipt.board_counts?.length && !receipt.no_connection);
+  const failed = ({ fails = 0, jobs } = {}, company) => {
+    const times = fails + (reached ? 1 : 0);
+    if (reached && times >= FAILED_TOO_OFTEN) less.push({ usual: middle([jobs ?? []].flat()), say: `${company} (could not be read the last ${times} times)` });
+    return times && { fails: times };
+  };
+  for (const { company, jobs, only_new: news } of receipt.board_counts ?? []) {
     const last = before[company];
     const short = onlyNew(last, today);
     const whole = unread.has(company) || short ? last?.whole : today;
     const broke = (short || cut.has(company)) && (lately(last?.cut, today) ? last.cut : today);
-    if (!jobs && last?.jobs >= WENT_QUIET_FROM) warnings.push(`${company} had ${last.jobs} openings on ${dayWords(last.day)} and shows none now. Its page may have changed.`);
-    reads[company] = { day: today, jobs, ...(whole ? { whole } : broke && { cut: broke }) };
+    const found = [last?.jobs ?? []].flat(); // an older version kept one number
+    const usual = middle(found);
+    // Of a place that I ask only for its new jobs, a few are no sign of anything.
+    const few = (count) => (news ? !count : count < usual / 5);
+    if (usual >= WORTH_COUNTING && !unread.has(company) && few(jobs) && few(found.at(-1))) less.push({ usual, say: `${company} (${jobs || 'none'}, usually ${usual})` });
+    reads[company] = { day: today, jobs: unread.has(company) ? found : [...found, jobs].slice(-LOOKS_KEPT), ...(whole ? { whole } : broke && { cut: broke }), ...(unclear.has(company) && failed(last, company)) };
   }
   for (const { company, kind } of receipt.failed_boards ?? []) {
     const refused = turnedAway(kind);
     warnings.push(refused ? `${company} turned software away, so I left it alone.` : kind === 'slug_gone' ? `${company} has no job board at the address I have.` : `${company} did not answer. I try again next time.`);
-    reads[company] = { ...before[company], ...(refused && { refused: today }) };
+    reads[company] = { ...before[company], ...failed(before[company], company), ...(refused && { refused: today }) };
   }
   for (const { company, reason } of receipt.partial ?? []) {
     if (!AS_PLANNED.test(reason)) warnings.push(partOf(company));
     if (reason === 'rate-limited') reads[company] = { ...reads[company], refused: today };
   }
+  const [first, second, third, ...more] = less.sort((a, b) => b.usual - a.usual).map(({ say }) => say);
+  if (first) warnings.push(`${GIVES_LESS}${new Intl.ListFormat('en-GB').format([first, second, third, more.length && `${more.length} more`].filter(Boolean))}. You can switch a place off in Settings.`);
   if (receipt.retired_settings) warnings.push(`${OLD_SETTINGS} You can delete ${fromTheirFiles(receipt.retired_settings)}.`);
   warnings.push(...(receipt.not_sites ?? []).map(notASite));
-  return { reads, warnings };
+  return { reads, warnings, reached };
 }
 
 /** A list of places in a file of its own, for the engine to read instead of portals.yml. */
@@ -177,11 +198,9 @@ export async function scanSources({ root = getCallbackRoot(), today = new Date()
   const awake = (entries) => entries.filter(({ name }) => !rests(before[name], today)).map((entry) => ({ ...entry, ...since(entry) }));
   const list = { ...all, ...(all.tracked_companies && { tracked_companies: awake(all.tracked_companies) }), job_boards: awake(all.job_boards) };
   const receipt = await scan(root, listFile('scan-list.yml', list, root));
-  const { reads, warnings } = readsAfter(receipt, before, today);
-  const read = receipt.board_counts?.length;
-  const reached = Boolean(read && !receipt.no_connection);
+  const { reads, warnings, reached } = readsAfter(receipt, before, today);
   writeWhole(readsFile(root), `${JSON.stringify({ ...reads, ...(reached && { [LAST_LOOK]: { mark } }) }, null, 1)}\n`);
-  if (receipt.scanned && !reached) throw new Error(`${read ? 'Nearly no' : 'No'} job board could be read. Check the internet connection.`);
+  if (receipt.scanned && !reached) throw new Error(`${receipt.board_counts?.length ? 'Nearly no' : 'No'} job board could be read. Check the internet connection.`);
   return { added: receipt.added, warnings };
 }
 

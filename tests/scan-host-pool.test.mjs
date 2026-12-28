@@ -111,6 +111,25 @@ test('Eightfold tenants share one slot while other providers keep their host slo
   assert.deepEqual(results, [0, 1, 2, 3, 4]);
 });
 
+test('Workday boards take at most four places, so the other boards are read beside them', async () => {
+  const { default: workday } = await import('../engine/providers/workday.mjs');
+  const targets = [
+    ...Array.from({ length: 8 }, (_, n) => ({ _provider: workday, careers_url: `https://firm${n}.wd5.myworkdayjobs.com/Careers` })),
+    { careers_url: 'https://careers.example/jobs/1' },
+  ];
+  let active = 0;
+  let peak = 0;
+  let before = null;
+  const tasks = targets.map((target) => async () => {
+    if (!target._provider) { before = active; return; }
+    peak = Math.max(peak, ++active);
+    await new Promise((resolve) => setImmediate(resolve));
+    active--;
+  });
+  await parallelFetch(tasks, 5, undefined, companyFetchPoolOptions(targets));
+  assert.deepEqual([peak, before], [4, 4], 'the fifth place is for the board that is not on Workday');
+});
+
 test('a thrown task releases its slot and the rest still run', async () => {
   let ran = 0;
   const tasks = [

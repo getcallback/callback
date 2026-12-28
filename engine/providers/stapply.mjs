@@ -47,6 +47,9 @@ function placeOf(place, code) {
 /** @type {Provider} */
 export default {
   id: 'stapply',
+  // About 90 MB, so a slow line needs longer than for one employer. What it got by then is saved, and the next search goes on from there.
+  boardTimeoutMs: 30 * 60_000,
+  onlyNew: true,
 
   async fetch(entry, ctx) {
     const given = /** @type {any} */ (entry).systems;

@@ -36,6 +36,7 @@ import { loadYaml } from './lib/yaml-document.mjs';
 
 import { makeHttpCtx } from './providers/_http.mjs';
 import { isCloudflareChallenge, isRefusal } from './lib/refusal.mjs';
+import { BOARD_TIMEOUT_MS, boardScope } from './providers/_connection-scope.mjs';
 import { configureHostPacing } from './providers/_host-pacing.mjs';
 import { formatHttpCacheWindow, httpCacheStats, resolveHttpCacheTtlMs, withHttpCache } from './providers/_http-cache.mjs';
 import { loadProviders, resolveProvider } from './providers/_registry.mjs';
@@ -2103,6 +2104,7 @@ async function main() {
   const employerLocationAccepted = new Set();
   const TRANSIENT_KINDS = new Set(['network', 'server']);
   const TRANSIENT_RETRY_GAP_MS = 3_000;
+  const RETRIES_AT_ONCE = 5;
   // Nearly every one of ten boards or more: that is this computer's connection, not the boards.
   const NO_CONNECTION_FROM = 10;
   const NO_CONNECTION_SHARE = 0.9;
@@ -2149,6 +2151,7 @@ async function main() {
     applyEntryResponseCap(ctx, company);
     applyEntryTimeout(ctx, company);
     let sourceName = provider.id === 'local-parser' ? 'local-parser' : `${provider.id}-api`;
+    const read = () => boardScope(provider.id, provider.boardTimeoutMs ?? BOARD_TIMEOUT_MS, () => provider.fetch(company, ctx));
     const recordError = (err, { retryable = false } = {}) => {
       failedTargets++;
       const entry = {
@@ -2168,7 +2171,7 @@ async function main() {
     try {
       let jobs;
       try {
-        jobs = await provider.fetch(company, ctx);
+        jobs = await read();
       } catch (parserErr) {
         if (provider.id !== 'local-parser') throw parserErr;
         const fallback = resolveProvider(company, providers, { skipIds: ['local-parser'] });
@@ -2176,7 +2179,7 @@ async function main() {
         provider = fallback.provider;
         sourceName = `${provider.id}-api`;
         ctx.idCache = idCaches.forProvider(provider.id);
-        jobs = await provider.fetch(company, ctx);
+        jobs = await read();
         errors.push({
           company: company.name,
           error: `local parser failed, used API fallback: ${parserErr.message}`,
@@ -2280,7 +2283,7 @@ async function main() {
   });
 
   // Boards that failed on a timeout, a reset or a 5xx get one more try. A provider's own retries run inside the burst that
-  // caused the failure, so these run after the sweep, one at a time. Never for a 4xx: it does not change in seconds.
+  // caused the failure, so these run after the sweep and a pause, a few at a time. Never for a 4xx: it does not change in seconds.
   // shortcut: a connection that breaks halfway still has its other half tried again, look at the connection itself if that happens.
   const retryTransientFailures = async () => {
     if (transientFailures.length === 0) return;
@@ -2292,13 +2295,14 @@ async function main() {
       return;
     }
     const pending = transientFailures.splice(0);
-    process.stderr.write(`scan: retrying ${pending.length} board(s) that failed on a transient error, one at a time: ${pending.map((p) => p.company.name).join(', ')}\n`);
-    for (const { company, entry } of pending) {
+    process.stderr.write(`scan: retrying ${pending.length} board(s) that failed on a transient error: ${pending.map((p) => p.company.name).join(', ')}\n`);
+    await new Promise((r) => setTimeout(r, TRANSIENT_RETRY_GAP_MS));
+    const again = pending.map(({ company, entry }) => () => {
       retriedTargets.add(company);
       forgetFailure(company, entry);
-      await new Promise((r) => setTimeout(r, TRANSIENT_RETRY_GAP_MS));
-      await tasks[targets.indexOf(company)]();
-    }
+      return tasks[company._targetId]();
+    });
+    await parallelFetch(again, Math.min(RETRIES_AT_ONCE, SCAN_CONCURRENCY), undefined, companyFetchPoolOptions(pending.map(({ company }) => company)));
   };
 
   const companyFetches = async () => {
@@ -2384,7 +2388,7 @@ async function main() {
       recovered_boards: [...recoveredBoards.values()],
       unverified_zero: unverifiedZeroTargets,
       // Before any filter, so that a board that went quiet can be told from one that never had a job.
-      board_counts: targets.filter((t) => t._found !== undefined).map((t) => ({ company: t.name, jobs: t._found })),
+      board_counts: targets.filter((t) => t._found !== undefined).map((t) => ({ company: t.name, jobs: t._found, ...(t.since && t._provider.onlyNew && { only_new: true }) })),
       partial: [...partialTargets].map(([company, { source: _source, ...t }]) => ({ company, ...t })),
       ...(queryScopedTargets.size ? { query_scoped: targets.flatMap(target => queryScopedTargets.get(target) ?? []) } : {}),
       ...(ignoredScanSettings.length ? { ignored_settings: ignoredScanSettings } : {}),

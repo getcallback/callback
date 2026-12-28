@@ -33,6 +33,34 @@ function fakeCli(replies, seen = []) {
 const ask = (replies, extra = {}, seen = []) => askClaude({ task: 'read_job', system: 's', prompt: 'p', schema: {}, log: false, sleep: async () => {}, spawnFn: fakeCli(replies, seen), ...extra });
 const good = (data) => ({ is_error: false, structured_output: data, usage: {} });
 
+test('each call leaves one line with its numbers and nothing of what was said, and the list keeps to its size', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'calls-'));
+  const { CALLBACK_ROOT: was } = process.env;
+  t.after(() => { if (was === undefined) delete process.env.CALLBACK_ROOT; else process.env.CALLBACK_ROOT = was; rmSync(root, { recursive: true, force: true }); });
+  process.env.CALLBACK_ROOT = root;
+  mkdirSync(path.join(root, 'data'));
+  const file = path.join(root, 'data', 'claude-calls.jsonl');
+  const lines = () => readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  const took = { duration_ms: 12_400, total_cost_usd: 0.031, usage: { input_tokens: 900, cache_creation_input_tokens: 40, cache_read_input_tokens: 7_000, output_tokens: 310, service_tier: 'standard' }, session_id: 'secret-session' };
+  const told = { log: true, system: 'secret-system', prompt: 'secret-prompt' };
+  await ask([{ ...good({ n: 'secret-draft' }), ...took }, { ...good({ n: 'secret-answer' }), ...took }], { ...told, check: (d) => (d.n === 'secret-draft' ? 'secret-reason' : null) });
+  await assert.rejects(ask([{ is_error: true, result: 'secret-words: 5-hour limit reached ∙ resets 2pm', duration_ms: 300 }], told), ClaudeLimitError);
+  await assert.rejects(ask(['secret-words, overloaded', 'secret-words, overloaded'], { ...told, retries: 1 }));
+  await assert.rejects(ask([], { ...told, reach: async () => false }), /cannot reach Claude/);
+  assert.deepEqual(lines().map(({ ended }) => ended), ['sent back', 'answered', 'limit', 'busy', 'busy'], 'without a connection nothing was asked');
+  const { at, ...first } = lines()[0];
+  assert.ok(Date.now() - Date.parse(at) < 60_000);
+  assert.deepEqual(first, { task: 'read_job', model: modelFor('read_job').model, seconds: 12, input_tokens: 900, cache_creation_input_tokens: 40, cache_read_input_tokens: 7_000, output_tokens: 310, total_cost_usd: 0.031, ended: 'sent back' });
+  assert.doesNotMatch(readFileSync(file, 'utf8'), /secret/);
+
+  writeFileSync(file, `${JSON.stringify({ ended: 'long ago' })}\n`.repeat(50_000));
+  await ask([good({})], told);
+  assert.ok(statSync(file).size < 600_000);
+  assert.deepEqual([lines()[0].ended, lines().at(-1).ended], ['long ago', 'answered']);
+  rmSync(path.join(root, 'data'), { recursive: true });
+  assert.deepEqual(await ask([good({ n: 1 })], told), { n: 1 }, 'a call that cannot be written down is still answered');
+});
+
 test('a rejected answer is asked again with the reason', async () => {
   const seen = [];
   const data = await ask([good({ n: 1 }), good({ n: 2 })], { check: (d) => (d.n === 1 ? 'n must be 2.' : null) }, seen);

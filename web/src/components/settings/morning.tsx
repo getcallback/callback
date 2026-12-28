@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { send } from "@/components/you/post";
 import { clock, clockAt } from "@/lib/applications.mjs";
-import { useMac } from "@/lib/use-mac";
 
 export type Schedule = { /** Whether this kind of computer can do it. */ can: boolean; installed: boolean; time: string; next: string | null; last: { at: string; found: number; good: number; closed: number; problems: string[] } | null };
 
@@ -16,11 +15,8 @@ const jobs = (n: number) => `${n} ${n === 1 ? "job" : "jobs"}`;
 /** `signed`: what they chose, in words, while the search rests because of it. */
 export function Morning({ schedule: loaded, signed }: { schedule: Schedule; signed: string | null }) {
   const [schedule, setSchedule] = useState(loaded);
-  const mac = useMac();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // launchd leaves out a run whose hour passed while the Mac was off. systemd and the server on Windows catch up.
-  const missed = mac ? "If this Mac is asleep at that time, I start when it wakes. If it is shut down, I miss that day." : "If this computer is asleep or shut down at that time, I start once it is on again and you are signed in to it.";
   const { installed, time, last, next } = schedule;
   const turn = async () => {
     setBusy(true);
@@ -43,7 +39,7 @@ export function Morning({ schedule: loaded, signed }: { schedule: Schedule; sign
       {last && last.problems.length > 0 && <Note kind="problem" title="Part of it did not work last time."><ul>{last.problems.map((line) => <li key={line}>{line}</li>)}</ul></Note>}
       {problem && <Note kind="problem" title={problem} />}
       <Button variant="secondary" disabled={busy} onClick={turn}>{busy ? "One moment" : installed ? "Turn it off" : "Turn it on"}</Button>
-      <p className="text-sm text-quiet">{installed ? missed : "Each search downloads about 110 MB. I alert you at most once a day, when something needs you."}</p>
+      <p className="text-sm text-quiet">{installed ? "If this computer is asleep or shut down at that time, I start once it is on again and you are signed in to it." : "Each search downloads about 110 MB. I alert you at most once a day, when something needs you."}</p>
     </div>
   );
 }

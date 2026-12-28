@@ -520,6 +520,11 @@ per-posting detail fetches:
   wrap each in `fetchTextWithRetry` / `fetchJsonWithRetry`. One that exhausts
   retry is caught and the listing row is kept as-is — it never fails the run.
 
+- **Five minutes for one board.** After that the scan aborts it and loses every
+  page read. A provider that honestly needs longer sets `boardTimeoutMs`
+  (`stapply.mjs`), and one that can stop itself earlier hands back what it has
+  (`workday.mjs`, `teamtailor.mjs`).
+
 **Exhaustion is your call, not the helper's.** `withRetry` rethrows; the
 error carries `.attempts` (the real request count). Decide per provider: keep
 the pages already collected and `warn` (`workday.mjs`), or fail loud rather

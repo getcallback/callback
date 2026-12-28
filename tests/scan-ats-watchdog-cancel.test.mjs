@@ -4,8 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { boardScope } from '../engine/scan-ats-full.mjs';
 import {
+  boardScope,
   withAbortScope,
   currentAbortSignal,
 } from '../engine/providers/_connection-scope.mjs';

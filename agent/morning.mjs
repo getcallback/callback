@@ -5,15 +5,15 @@
  * "Look for new jobs" in the app does the same at once, without the alert.
  *
  *   node agent/morning.mjs             do it now
+ *   node agent/morning.mjs due         do it when the one of today is still to do: a Mac runs this at 07:00 and at every login
  *   node agent/morning.mjs install     every day at 07:00
  *   node agent/morning.mjs uninstall
  */
-import { existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
-import { loadTrackerRows } from '../engine/company-history.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
 import { MAC, MORNING, morningPlan, showToast, WIN } from '../engine/lib/computer.mjs';
@@ -40,9 +40,10 @@ import { askEmployers, findEmployers, recheck } from './recheck.mjs';
 import { run } from './run.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { signedFor } from './settle.mjs';
-import { isOnFiles, partOf } from './sources.mjs';
+import { givesLess, isOnFiles, partOf } from './sources.mjs';
 import { plus } from './timeline.mjs';
 import { daysSinceVisit, lastCall, lookedAt, screenNow } from './today.mjs';
+import { rowsLeftOut } from './unread.mjs';
 import { checkBoards } from './watching.mjs';
 import { addWork, listWork, reasonFor, startWorker } from './work.mjs';
 import { argsIn, stableNodePath, systemdQuote } from '../web/src/lib/web-service.mjs';
@@ -82,22 +83,30 @@ export function alertText({ next, waiting = [], ready = [], newJobs = [], said =
   ].find((text) => text && !said.includes(text)) ?? null;
 }
 
-/** `Interactive`, because at background priority the pages it opens run out of time before they load. */
+/** `Interactive`, because at background priority the pages it opens run out of time before they load. `RunAtLoad`: a Mac that was off at that hour starts at the login, when `isDue` says so. */
 export function launchdPlist({ node, script, workDir, root = workDir, log, hour = HOUR }) {
   const xml = (text) => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>${LABEL}</string>
-  <key>ProgramArguments</key><array><string>${xml(node)}</string><string>${xml(script)}</string></array>
+  <key>ProgramArguments</key><array><string>${xml(node)}</string><string>${xml(script)}</string><string>due</string></array>
   <key>WorkingDirectory</key><string>${xml(workDir)}</string>
   <key>EnvironmentVariables</key><dict><key>PATH</key><string>${xml(path.dirname(node))}:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string><key>CALLBACK_ROOT</key><string>${xml(root)}</string></dict>
   <key>StartCalendarInterval</key><dict><key>Hour</key><integer>${hour}</integer><key>Minute</key><integer>0</integer></dict>
+  <key>RunAtLoad</key><true/>
   <key>StandardOutPath</key><string>${xml(log)}</string>
   <key>StandardErrorPath</key><string>${xml(log)}</string>
   <key>ProcessType</key><string>Interactive</string>
 </dict></plist>
 `;
+}
+
+/** Whether the run of today is still to do. `last`: when one ended. `on`: when it was switched on, because after that hour it begins tomorrow. Both in ms, and a time that is still to come is from a wrong clock. */
+export function isDue({ last, on }, now = new Date()) {
+  const from = new Date(now).setHours(HOUR, 0, 0, 0);
+  const today = (at) => at >= from && at <= now;
+  return now >= from - 60_000 && !today(last) && !today(on); // a minute early, as launchd can be
 }
 
 const TIMER = 'callback-morning';
@@ -221,25 +230,26 @@ export async function online({ reach = isOnline, everyMs = 20_000, forMs = 10 * 
 export const alertArgs = (text) => ['-e', 'on run argv', '-e', 'display notification (item 1 of argv) with title "Callback"', '-e', 'end run', '--', text];
 const showAlert = async (text) => (WIN ? showToast(text) : MAC ? run('osascript', alertArgs(text)) : run('notify-send', ['--app-name=Callback', '--', 'Callback', text]));
 
-/** What the scan noticed that they would want to know: a company they follow whose jobs are all gone at once, a page they added that I could read only in part, and settings that do nothing. The rest is mine to sort out. */
+/** What the scan noticed that they would want to know: the places that stopped giving me jobs, a page they added that I could read only in part, and settings that do nothing. The rest is mine to sort out. */
 export function wentQuiet(warnings, portals) {
   const [followed, boards] = [portals?.tracked_companies ?? [], portals?.job_boards ?? []];
   const mine = new Set(loadEmployers().map(({ name }) => name));
   const added = new Set([...followed.filter(({ name }) => !mine.has(name)), ...boards].map(({ name }) => partOf(name)));
-  return warnings.filter((line) => added.has(line) || isOnFiles(line) || (/ shows none now\b/.test(line) && followed.some(({ name }) => line.startsWith(`${name} had `))));
+  return warnings.filter((line) => added.has(line) || isOnFiles(line) || givesLess(line));
 }
 
 const FINDING = 'Finding and reading jobs';
 const LEARNING = 'Learning'; // it comes last and the next morning does it too, so a search never waits for it
-/** Everything in the morning that needs the outside world. One part failing must not stop the others. `asked`: how to find jobs when this runs in the queue itself, which must not wait for the queue. */
-export async function lookOutside(root, part, { asked, step, reach } = {}) {
+/** Everything in the morning that needs the outside world. One part failing must not stop the others. `asked`: how to find jobs when this runs in the queue itself, which must not wait for the queue. `first`: what is done with the new jobs before the long checks of the old ones. */
+export async function lookOutside(root, part, { asked, step, reach, first = () => {} } = {}) {
   let line = false;
   const found = await part(FINDING, async () => {
     await online({ reach, ...(asked && { forMs: 0 }) }); // someone is waiting for the answer
     line = true;
-    return asked ? asked() : throughQueue({ kind: 'find', subject: 'all', label: 'Finding new jobs' }, root);
+    return asked ? asked() : throughQueue({ kind: 'find', subject: 'all', label: 'Finding new jobs', input: { auto: true } }, root);
   });
   if (!line) return { looked: false, closed: 0, quiet: [] }; // the other parts would keep "I found nothing" for weeks
+  if (found) await first();
   await part('Asking for the newest version', () => askNewest(root));
   await part('Finding logos', () => findLogos(root));
   const again = await part('Checking they are still open', () => recheck({ root, step }));
@@ -315,25 +325,32 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
     const today = [next, ...waiting].filter(({ kind, title }) => !CAN_WAIT.test(kind) && /\btoday\b/.test(title)).map(({ title }) => title);
     if (await tell(today.join(' ')) && last) keep({ ...last, said });
   }
-  const { looked = false, closed = 0, quiet: noticed = [] } = searches ? await look(root, unlessSigned, { asked, step }) : {};
-  // What does nothing in their own files is said once, and again only when it changes.
-  const quiet = noticed.filter((line) => !last?.old_settings?.split('\n').includes(line));
-  // A row they typed by hand with too few cells is on no other screen.
-  for (const { line } of loadTrackerRows(root).unread) quiet.push(`I cannot read this row of applications.md, so its job is not on your list: “${line}” Write it like the other rows, with as many cells and a | at both ends.`);
-  const old_settings = noticed.filter(isOnFiles).join('\n') || last?.old_settings;
-  const rests = await signed();
-  const jobsNow = () => loadJobs(root, { years: yearsOfExperience() }).map((job) => ({ ...job, view: viewOf(job) }));
   // By every link I know it under: a job I have read does not become new when I meet a second page for it.
   const isNew = ({ ids }) => !ids.some((id) => before.has(id));
-  const newJobs = () => (rests && !asked ? [] : jobsNow()).filter((job) => job.view === 'best' && job.score >= WORTH_APPLYING && isNew(job));
-  const good = newJobs().length;
+  const prepared = [];
   const away = () => daysSinceVisit(root, localToday()) > BREAK_DAYS;
   /** How many more I may write for by myself. What I am still on counts too. */
   const room = async () => {
     const written = (await applicationsNow(root)).filter(isReady).length + listWork(root).filter((item) => item.kind === 'prepare' && /^(queued|running|waiting)$/.test(item.status)).length;
-    return auto && away() ? 0 : Math.min(PREPARE_EACH_MORNING, Math.max(0, READY_AT_MOST - written));
+    return auto && away() ? 0 : Math.min(PREPARE_EACH_MORNING - prepared.length, Math.max(0, READY_AT_MOST - written));
   };
-  const prepared = rests || problems.some((line) => line.endsWith(KEEPS_FAILING)) ? [] : await part('Getting jobs ready', async () => prepareBest({ limit: await room(), root, start }));
+  const prepare = async (name, { most = PREPARE_EACH_MORNING, only } = {}) => {
+    if (await signed() || problems.some((line) => line.endsWith(KEEPS_FAILING))) return;
+    prepared.push(...await part(name, async () => prepareBest({ limit: Math.min(most, await room()), root, start, only })) ?? []);
+  };
+  // Employers choose among the people who came first, and the checks of the old jobs can take an hour. A new one was opened a moment ago.
+  const first = () => prepare('Getting the best new job ready', { most: 1, only: isNew });
+  const { looked = false, closed = 0, quiet: noticed = [] } = searches ? await look(root, unlessSigned, { asked, step, first }) : {};
+  // What does nothing in their own files is said once, and again only when it changes.
+  const quiet = noticed.filter((line) => !last?.old_settings?.split('\n').includes(line));
+  // A row they typed by hand with too few cells is on no other screen.
+  quiet.push(...rowsLeftOut(root).map(({ say, file }) => `I cannot read a row of ${file}. ${say}`));
+  const old_settings = noticed.filter(isOnFiles).join('\n') || last?.old_settings;
+  const rests = await signed();
+  const jobsNow = () => loadJobs(root, { years: yearsOfExperience() }).map((job) => ({ ...job, view: viewOf(job) }));
+  const newJobs = () => (rests && !asked ? [] : jobsNow()).filter((job) => job.view === 'best' && job.score >= WORTH_APPLYING && isNew(job));
+  const good = newJobs().length;
+  await prepare('Getting jobs ready');
   await part('Putting aside what nobody answered', async () => putAside(await applicationsNow(root), root));
   await part('Writing the messages that are due', async () => draftMessages(await applicationsNow(root), root));
   if (!rests) await part('Finding who to write to', async () => findMissingPeople(await applicationsNow(root), root));
@@ -351,7 +368,7 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
   await settled(root, everyMs);
   const jobs = jobsNow();
   const applications = await applicationsNow(root, jobs);
-  const found = new Set((prepared ?? []).filter(isNew).map((job) => job.id));
+  const found = new Set(prepared.filter(isNew).map((job) => job.id));
   const { next, waiting } = screenNow({ applications, jobs }, root);
   const told = await tell(alertText({
     next, waiting, ask: rests ? openQuestions({ applications, jobs }, root).find((q) => q.kind === 'settle')?.what : null, ready: applications.filter((a) => isReady(a) && found.has(a.job_id)), newJobs: newJobs().filter((job) => !job.tracked),
@@ -364,10 +381,11 @@ export async function morning(root = getCallbackRoot(), { look = lookOutside, st
 if (isMainModule(import.meta.url)) {
   process.umask(0o077); // what I write is about them, so only their own account may read it
   const [command] = process.argv.slice(2);
-  const usage = 'Usage: node agent/morning.mjs [install|uninstall]';
+  const usage = 'Usage: node agent/morning.mjs [due|install|uninstall]';
   validateFlags(process.argv.slice(2), ['--help'], usage);
-  const work = { install, uninstall, undefined: morning }[command];
+  const work = { install, uninstall, due: morning, undefined: morning }[command];
   if (!work) throw new Error(usage);
+  if (command === 'due' && !isDue({ last: Date.parse(readJson(morningFile(getCallbackRoot()))?.at), on: statSync(plistFile(), { throwIfNoEntry: false })?.mtimeMs })) process.exit();
   if (!process.env.NODE_USE_SYSTEM_CA) { // as in web/server.mjs, because the computer starts this one by itself
     process.env.NODE_USE_SYSTEM_CA = '1';
     tls.setDefaultCACertificates?.([...tls.getCACertificates('default'), ...tls.getCACertificates('system')]);

@@ -116,6 +116,8 @@
  * @property {((entry: PortalEntry) => (DetectHit | null))} [detect]           Optional auto-detection.
  * @property {{limit: number}} [fetchConcurrencyGroup] How many boards of this provider are read at the same time,
  *   also when they are on different hosts.
+ * @property {boolean} [onlyNew] It stops at `ctx.sinceMs`, so how many jobs it returns depends on the last look.
+ * @property {number} [boardTimeoutMs] The time for one board, when BOARD_TIMEOUT_MS in _connection-scope.mjs is too short.
  * @property {(entry: PortalEntry, ctx: Context) => Promise<Job[] & {queryScope?: {config: string, queries: string[]}}>} fetch
  *   Attach queryScope when the jobs only cover keyword queries, even when every query was read to its end.
  */

@@ -343,13 +343,14 @@ export async function runQueue(doWork, root, { idleMs = 1_000 } = {}) {
     // What has not begun waits for the same reason, so no screen says that it is starting.
     const holdAll = () => { for (const item of listWork(root)) if (item.status === 'queued' && limitOf(item)) hold(item, limitOf(item)); };
     let stuck = null; // I cannot write down where the work is, so none of it begins until I can
-    const busy = new Set();
+    const busy = new Map(); // what is running, by its lane
     // A pay look-up writes one field of its own, so nothing they asked for waits behind it.
     const lane = (item) => (item.kind === 'pay' ? `pay:${item.subject}` : item.subject);
-    // Oldest first, but what the user asked for goes ahead. Two pieces of work on one job would write over each other, so the second waits.
+    // Oldest first, but what the user asked for goes ahead, and one place is always free for it. Two pieces of work on one job would write over each other, so the second waits.
     const next = () => {
       const queued = listWork(root).filter((item) => item.status === 'queued' && !busy.has(lane(item)) && !limitOf(item));
-      return queued.filter((item) => !item.input?.auto).at(-1) ?? queued.at(-1);
+      const alone = [...busy.values()].filter((item) => item.input?.auto).length;
+      return queued.filter((item) => !item.input?.auto).at(-1) ?? (alone < AT_ONCE - 1 ? queued.at(-1) : undefined);
     };
     const one = async () => {
       while (!stuck) {
@@ -371,7 +372,7 @@ export async function runQueue(doWork, root, { idleMs = 1_000 } = {}) {
           await new Promise((resolve) => setTimeout(resolve, idleMs)); // more may be asked for while others work
           continue;
         }
-        busy.add(lane(item));
+        busy.set(lane(item), item);
         let current = item;
         const step = (text, kept) => { current = { ...current, step: text, ...(kept && { kept: { ...current.kept, ...kept } }) }; save(current, root); };
         const account = readAccounts(root).active;
