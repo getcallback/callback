@@ -345,4 +345,7 @@ test('what they promised in an interview stays on Today until they say that it i
   await x.says();
   keptPromise(x.n, what, false, root);
   assert.equal((await x.find()).promised.length, 1, 'a slip can be taken back');
+  keptPromise(x.n, what, true, root);
+  await keepReview(x.n, { on: on(251), hear_by: null, thank_you: [], promised: [{ what: 'Send your code sample to Ana', by: null }, { what: 'Send the link of the map to Ana', by: on(255) }] }, root);
+  assert.deepEqual((await x.find()).promised.map((one) => one.what), ['Send your code sample to Ana'], 'going over it again does not bring back what they have done');
 });

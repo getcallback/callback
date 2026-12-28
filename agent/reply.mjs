@@ -16,7 +16,7 @@ import { applicationsNow, isBooked } from './applications.mjs';
 import { askClaude } from './claude.mjs';
 import { onThisClock, placeOf, zoneOf } from './clocks.mjs';
 import { whoHires } from './companies.mjs';
-import { flat, guessedPronoun, inventedQuote, plainPauses, problems, within } from './grounding.mjs';
+import { flat, guessedPronoun, inventedQuote, plainPauses, problems, sharedWords, within } from './grounding.mjs';
 import { planAhead, ROUNDS } from './interview.mjs';
 import { loadPost } from './job-reads.mjs';
 import { loadKit, neverAnswered, readText, saveKit } from './kits.mjs';
@@ -315,6 +315,17 @@ async function unkeep(n, kit, { at, stood, test, hear_by, interview }, root) {
   }), root);
 }
 
+/** The promises after another look at the interview of that day. One they have kept stays kept, and takes away the new line that says the same in other words. */
+function stillToDo(before, found, on) {
+  const kept = before.filter((one) => one.on !== on || one.done);
+  const left = [...found];
+  for (const { what } of kept.filter((one) => one.on === on)) {
+    const alike = left.map((one) => (one.what === what ? Infinity : sharedWords(one.what, what)));
+    if (Math.max(...alike) > 1) left.splice(alike.indexOf(Math.max(...alike)), 1);
+  }
+  return [...kept, ...left.map((one) => ({ ...one, on, done: null }))];
+}
+
 /**
  * Keep what going over a real interview showed: the day they promised to write by, what the thank-you should carry, and what the person promised them. True when a thank-you I wrote before the interview has to be written again, because it still has a gap where the talk belongs.
  * @param {{ on: string, hear_by: string | null, thank_you: string[], promised?: { what: string, by: string | null }[] }} read `on`: the day of the interview
@@ -324,7 +335,7 @@ export async function keepReview(n, { on, hear_by, thank_you, promised = [] }, r
   const row = rowOf(n, root);
   if (!row) return false;
   // It stands until they have kept it, also once the next interview is set.
-  if (promised.length || kit?.promised) saveKit(n, (now) => ({ promised: [...(now.promised ?? []).filter((one) => one.on !== on), ...promised.map((one) => ({ ...one, on, done: null }))] }), root);
+  if (promised.length || kit?.promised) saveKit(n, (now) => ({ promised: stillToDo(now.promised ?? [], promised, on) }), root);
   if (!/^interview$/i.test(standsAt(row.status, kit, localToday())) || kit?.interview_on > on || kit?.met?.on === on) {
     if (kit && !(kit.review?.on > on)) saveKit(n, { review: { on, thank_you } }, root); // they are past it, so its promise and its thank-you are too
     return false;
