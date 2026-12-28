@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { real } from "@/components/applications/job-part";
 import { askAgent, useLooking } from "@/components/job-list/use-work";
 import { SwitchAccount } from "@/components/settings/claude";
@@ -9,6 +9,7 @@ import { Note } from "@/components/ui/note";
 import { Tile } from "@/components/ui/tile";
 import { cn } from "@/lib/cn";
 import { unnamed } from "@/lib/applications.mjs";
+import { draftKey } from "@/lib/use-draft";
 import { doing, kept, some } from "./looking";
 import { Quick } from "./quick";
 import { Sheet } from "./sheet";
@@ -67,7 +68,8 @@ function Working({ look }: { look: Look }) {
         </>
       )}
       <Steps steps={stepsOf(look)} stopped={stopped !== null} />
-      {look.best.length > 0 && (
+      {/* While I write for one of them, the step above names it. */}
+      {look.best.length > 0 && look.stage !== "prepare" && (
         <section aria-labelledby="best-so-far" className="mt-10">
           <h2 id="best-so-far" className="text-sm font-semibold">The best so far</h2>
           <ul className="mt-3 space-y-3">
@@ -84,6 +86,9 @@ function Job({ first, look }: { first: First; look: Look }) {
   const looking = useLooking();
   const { id, ready, unfinished, n, company, title, place, pay, permit, why, worry, url, study, cv, letter, doing, stopped, others } = first;
   const good = ready || unfinished;
+  /** The job came while they were writing an answer about their work. */
+  const [writing, setWriting] = useState(false);
+  useEffect(() => setWriting(Object.keys(localStorage).some((key) => key.startsWith(draftKey("talk-")))), []);
   const done = Boolean(cv && letter);
   const halted = doing ? null : stopped;
   const here = n ? `/applications/${n}` : `/jobs?job=${id}`;
@@ -118,6 +123,7 @@ function Job({ first, look }: { first: First; look: Look }) {
         {others.count > 0 ? <Link href={`/jobs?view=${others.view}`} className={buttonVariants({ variant: good ? "secondary" : "primary", className: good ? "max-md:bg-transparent max-md:px-0 max-md:text-link" : undefined })}>See {others.view === "best" ? some(others.count, "other good job", "other good jobs") : `${others.count} more that ${others.count === 1 ? "comes" : "come"} close`}</Link> : !good && <Link href="/you#want" className={buttonVariants()}>Change what I look for</Link>}
       </div>
       {ready && <p className="mt-4 max-w-sentence text-pretty text-sm text-quiet">{study?.checked && `${real(study, url)} `}Nothing goes to {company} until you send it.</p>}
+      {writing && <p className="mt-4 max-w-sentence text-pretty text-sm text-quiet">I kept what you were writing about your work. <Link href="/you/talk" className="link">Finish your answer</Link></p>}
       <div className="mt-6"><Verdict level={good ? "h2" : "h3"} good={good && why ? ["Why it fits you", why] : undefined} catch={worry ? [good ? "Why it may not fit" : "Why it does not fit", worry] : undefined} /></div>
       {good && <Papers first={first} />}
     </>

@@ -66,7 +66,7 @@ export function Answers({ question: { id, choices, words, what }, onAnswer, onCa
             : <Link key={value} href={href} className={buttonVariants({ variant: "secondary" })}>{say}</Link>) : (
             <Button key={value} variant={best || !choices.some((other) => other.best) ? "secondary" : "ghost"} className="max-w-full whitespace-normal text-left" disabled={saving} onClick={() => (more ? setOpen({ value, label: more.label, date: false, pick: more.pick }) : give(value))}>{say}</Button>
           )))}
-          {words && <Button variant="ghost" disabled={saving} onClick={() => setOpen({ value: "", label: words.label, date: words.type === "date" })}>{words.label}</Button>}
+          {words && <Button variant={choices.some((choice) => choice.best) ? "ghost" : "secondary"} disabled={saving} onClick={() => setOpen({ value: "", label: words.label, date: words.type === "date" })}>{words.label}</Button>}
           {onCancel && <Button variant="ghost" onClick={onCancel}>Cancel</Button>}
         </div>
       )}

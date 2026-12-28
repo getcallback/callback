@@ -477,7 +477,7 @@ test('a street stays off the CV and the forms, and what they said about their CV
 test('someone who came without a CV gets a pay example for a first job, and their proof to lead with', async (t) => {
   const root = await meeting(t, { file: 'what you told me', intro: { ...intro, years: 0, pay: [], proof: 'They made the complaint pages of their hostel.' } });
   const asked = (id) => viewMeeting(root).questions.find((q) => q.id === id);
-  assert.deepEqual([asked('pay').box, asked('lowest').box, asked('lowest').options], ['8 LPA', '8 LPA', []], 'no "another number" when I gave none');
+  assert.deepEqual([asked('pay').box, asked('lowest').box, asked('lowest').options], ['Such as 8 LPA', 'Such as 8 LPA', []], 'an example that nobody takes for an answer, and no "another number" when I gave none');
   for (const id of ['work', 'where', 'own1', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
   await settle({ start: () => {} }, root);
   assert.deepEqual(loadYaml(readFileSync(path.join(root, 'config/profile.yml'), 'utf8')).narrative.superpowers, ['They made the complaint pages of their hostel.']);
@@ -501,10 +501,10 @@ test('years of doctoral research are work, they are named, and nobody with a doc
   assert.deepEqual([0.8, 0.02, 1.5, yearsWorked([{ dates: '', from: '2026-03', to: null }], now)].map((years) => yearsWords({ years })), ['10 months of experience', '1 month of experience', '18 months of experience', '9 months of experience'], 'under two years it is months, and March to the end of November is nine');
 });
 
-test('the pay example is one of the figures beside it, and "what is normal?" gets an answer from what I know', async (t) => {
+test('beside my figures the box asks for another amount, and "what is normal?" gets an answer from what I know', async (t) => {
   const root = await meeting(t, { intro: { ...intro, pay: [3_500_000, 4_500_000, 6_000_000] } });
   const pay = viewMeeting(root).questions.find(({ id }) => id === 'pay');
-  assert.equal(pay.box, pay.options[0].name);
+  assert.deepEqual([pay.box, pay.options.length > 0], ['Another amount', true]);
   assert.match(pay.hint, /guess of what good employers in India pay/);
   const back = (ask) => ({ ...NOTHING, follow_up: { ask, options: ['₹35 lakh fixed'] } });
   const known = 'Pay: my own rough estimate is ₹35 lakh fixed, ₹45 lakh fixed, ₹60 lakh fixed a year.';

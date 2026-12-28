@@ -38,6 +38,10 @@ export function Ask({ q, busy, button, onAnswer, children }: { q: Question; busy
     setAnswered(q.answered);
     if (!said.trim() && !picked.length) { setPicked(q.picked); setFrom(q.at); }
   }
+  // What I understood while they type does not move the box under their hands.
+  const [options, setOptions] = useState(q.options);
+  if (options !== q.options && !said.trim()) setOptions(q.options);
+  const [empty, setEmpty] = useState(false);
   // Nothing ticked is an answer to what I should never bring.
   const given = picked.length > 0 || said.trim() !== "" || q.id === "never";
   const send = async (answer: Answer) => {
@@ -45,7 +49,11 @@ export function Ask({ q, busy, button, onAnswer, children }: { q: Question; busy
     if (saved) setSaid(q.said);
     if (saved === undefined) setFrom(undefined); // they have seen the other answer now, so the next press is meant
   };
-  const give = () => { if (given && !busy) void send({ picked, said, ...(hasDay(picked[0]) && { ends }) }); };
+  const give = () => {
+    if (busy) return;
+    if (given) void send({ picked, said, ...(hasDay(picked[0]) && { ends }) });
+    else setEmpty(true);
+  };
   const tap = (value: string) => {
     // One answer is enough here, so the tap gives it. Unless they typed something too, or a day goes with it: then they are still at it.
     if (q.many || said.trim() || hasDay(value)) setPicked(picked.includes(value) ? picked.filter((entry) => entry !== value) : q.many ? [...picked, value] : [value]);
@@ -53,18 +61,19 @@ export function Ask({ q, busy, button, onAnswer, children }: { q: Question; busy
   };
   return (
     <>
-      {q.options.length > 0 && (
+      {options.length > 0 && (
         <div role="group" aria-label={q.ask} className="mb-4 flex flex-wrap gap-2">
-          {q.options.map((option) => <Choice key={option.value} on={picked.includes(option.value)} many={q.many} disabled={busy} onClick={() => tap(option.value)}>{option.name}</Choice>)}
+          {options.map((option) => <Choice key={option.value} on={picked.includes(option.value)} many={q.many} disabled={busy} onClick={() => tap(option.value)}>{option.name}</Choice>)}
         </div>
       )}
       {q.hint && <p className="-mt-2 mb-4 text-sm text-quiet">{q.hint}</p>}
       {q.day && hasDay(picked[0]) && <Field label="If the permit you have now ends on a set day, which one?" hint={q.day.hint} className="mb-6 max-w-field"><Input type="date" value={ends} onChange={(event) => setEnds(event.target.value)} /></Field>}
       {q.box ? (
-        <Say label={q.options.length ? `${q.ask} In your own words` : q.ask} placeholder={q.box} value={said} onChange={setSaid} onSend={give} note={false}>
-          {(finish) => <><Button disabled={!given || busy} onClick={() => { finish(); give(); }}>{button}</Button>{children}</>}
+        <Say label={options.length ? `${q.ask} In your own words` : q.ask} placeholder={q.box} value={said} onChange={setSaid} onSend={give} note={false}>
+          {(finish) => <><Button disabled={busy} onClick={() => { finish(); give(); }}>{button}</Button>{children}</>}
         </Say>
-      ) : <div className="flex flex-wrap gap-2"><Button disabled={!given || busy} onClick={give}>{button}</Button>{children}</div>}
+      ) : <div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={give}>{button}</Button>{children}</div>}
+      {empty && !given && <p role="alert" className="mt-3 text-sm font-medium text-problem">{!options.length ? "Write a few words first." : `Pick ${q.many ? "at least one" : "one"}${q.box ? ", or write your own" : ""}.`}</p>}
     </>
   );
 }

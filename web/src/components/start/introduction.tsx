@@ -38,7 +38,7 @@ export function Introduction({ view, act, busy, error, onRight, onAnother }: { v
         <div className="mt-4">
           {/* One button: with nothing written all of it is right, and with words there is something to put right. */}
           <Say label={intro.unsure.length ? "Your answer, or what I should change" : "What I should change"} placeholder={intro.unsure.length ? "Your answer, or what I should change" : "If something is wrong, say it here"} value={words} onChange={setWords} onSend={() => void fix()}>
-            {(finish) => words.trim() ? <Button disabled={busy} onClick={() => { finish(); return fix(); }}>Save this</Button> : <Button disabled={busy} onClick={() => { finish(); return onRight(); }}>{intro.unsure.length ? "Go on without an answer" : "That is right"}</Button>}
+            {(finish) => words.trim() ? <Button disabled={busy} onClick={() => { finish(); return fix(); }}>Save this</Button> : <Button variant={intro.unsure.length ? "secondary" : "primary"} disabled={busy} onClick={() => { finish(); return onRight(); }}>{intro.unsure.length ? "Go on without an answer" : "That is right"}</Button>}
           </Say>
         </div>
       )}

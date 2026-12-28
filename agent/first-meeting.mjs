@@ -244,7 +244,7 @@ export function questionsOf(m) {
   const aboutGoal = said && `You said ${facts.goal}. For your years and place ${said} Your number stays. Go back if you want to change it. `;
   const guesses = payPicks(guessed, floor, base);
   // The example is one of the figures beside it. One from another stage of a career tells someone new that this is not for them.
-  const example = guesses.options[0]?.name ?? (homeCurrency(base) === 'INR' ? (isNew(facts) ? '8 LPA' : '45 LPA') : sayMoney(isNew(facts) ? 50_000 : 95_000, homeCurrency(base)));
+  const example = `Such as ${guesses.options[0]?.name ?? (homeCurrency(base) === 'INR' ? (isNew(facts) ? '8 LPA' : '45 LPA') : sayMoney(isNew(facts) ? 50_000 : 95_000, homeCurrency(base)))}`;
   const list = [
     { id: 'work', name: 'Work', many: true, ask: 'What work should I look for?', why: 'I ticked what I see in your CV. Change it, or say it in your own words.', box: 'Something else, or more exactly',
       options: [...(intro.own ? [pick(`own:${intro.own.role}`, intro.own.role)] : []), ...[...TRACKS].sort((a, b) => rank(intro.tracks, a.id) - rank(intro.tracks, b.id)).map((t) => pick(t.id, t.name, t.about))],
@@ -260,7 +260,7 @@ export function questionsOf(m) {
         ...(country === home && { day: { value: answers[`permit:${home}`]?.ends ?? facts.dayTold?.on ?? '', hint: facts.dayTold ? `${said(facts.dayTold.quote)}. Change the day if I have it wrong.` : 'Leave it empty when it has none. I use it to tell you in time what has to happen before that day.' } }) };
     }),
     ...intro.questions.flatMap((q, i) => (CAN_WAIT.includes(q.kind) ? [] : [{ id: `own${i + 1}`, name: q.name || KINDS[q.kind], ask: q.ask, why: q.why, box: 'In your own words', options: q.options.map((o) => pick(o)), suggested: [], needed: false }])),
-    { id: 'pay', name: 'Pay', ask: 'What pay should I ask for?', why: `For a year, before tax.${base === 'India' ? ' Fixed pay is the part without bonus or stock.' : ''} I write this when an application asks what you expect.`, box: example,
+    { id: 'pay', name: 'Pay', ask: 'What pay should I ask for?', why: `For a year, before tax.${base === 'India' ? ' Fixed pay is the part without bonus or stock.' : ''} I write this when an application asks what you expect.`, box: guesses.options.length ? 'Another amount' : example,
       ...guesses, suggested: [], needed: false },
     { id: 'lowest', name: 'Lowest', ask: 'What is the lowest you would take?', why: crossed ? `You said ${facts.floor} before, and that is more than the pay you want me to ask for.` : `${aboutGoal}I skip jobs that pay less${aboutGoal ? ' than the lowest' : ''}. I never write this in an application.`, box: goal ? 'Another number' : example, options: lowestPicks(goal), suggested: [], needed: false },
     { id: 'never', name: 'Never', many: true, ask: 'Which jobs should I never show you?', why: intro.employer ? `I ticked ${intro.employer}, because it is the newest job on your CV.` : '', box: 'Anything else you do not want',
