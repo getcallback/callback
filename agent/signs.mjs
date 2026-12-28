@@ -26,6 +26,12 @@ const OWED = any(
   String.raw`(?:processing|kit|laptop|id card|background check|bgv):?\s*(?:${MONEY})`,
 );
 
+const PAPER = String.raw`(?:aadhaa?r|pan card|bank statements?|cancell?ed cheque|passport (?:cop(?:y|ies)|scan)|(?:cop(?:y|ies)|scan|photo) of (?:your |the |a )?(?:passport|id\b|identity card|national id)|social (?:security|insurance) number|national insurance number|(?:your|the) (?:sin|ssn)\b|\b(?:sin|ssn) (?:number|card)|driver'?s licen[cs]e)`;
+/** A scan of the person. "Fingerprint login" is a product, so the words around it have to speak to the applicant. */
+const BODY = String.raw`(?:face|facial|eyes?|iris|retina|palm|fingers?|finger[- ]?prints?|biometric)`;
+const BODY_SCAN = String.raw`\b${BODY} (?:scan|check|verification)\b`;
+const BEFORE_HIRED = String.raw`(?:\b(?:before|to (?:book|get|confirm)) (?:the|your|an?|any|our) (?:first |video |online )?(?:interview|call)\b|\bverify your (?:own )?identity\b|\b(?:with|in|complete|finish|submit) (?:the|your) application\b|\bto apply\b|\bwhen you apply\b)`;
+
 /** What each sign means, in words for the person. `fake`: no real employer does this. The rest need a look first. `says` are the words that show it. `unless` are the words that make the same sentence harmless. */
 export const SIGNS = {
   money: {
@@ -71,10 +77,11 @@ export const SIGNS = {
     ),
   },
   papers: {
-    why: 'It wants identity or bank papers before you have an offer',
+    why: 'Do not send papers that prove who you are, bank details or a scan of yourself before you have an offer. This post asks for them',
     says: any(
-      String.raw`(?:aadhaa?r|pan card|bank statements?|cancell?ed cheque|passport cop(?:y|ies)|social security number|driver'?s licen[cs]e).{0,160}(?:aadhaa?r|pan card|pan\b|bank statements?|cancell?ed cheque|photo|with (?:the|your) application|to apply|when you apply|before the interview)`,
-      String.raw`(?:with|to complete|attach to|send with) (?:the|your) application.{0,120}(?:aadhaa?r|pan card|bank (?:statements?|details|account)|cancell?ed cheque|passport|social security number)`,
+      String.raw`${PAPER}.{0,160}(?:aadhaa?r|pan card|pan\b|bank statements?|cancell?ed cheque|photo|with (?:the|your) application|to apply|when you apply|before the interview)`,
+      String.raw`(?:with|to complete|attach to|send with) (?:the|your) application.{0,120}(?:${PAPER}|bank (?:details|account)|passport)`,
+      String.raw`\bscan (?:of )?your ${BODY}\b`, String.raw`${BEFORE_HIRED}.{0,80}${BODY_SCAN}`, String.raw`${BODY_SCAN}.{0,80}${BEFORE_HIRED}`,
     ),
     unless: /\b(?:after|once) you (?:accept|join|sign)|\bonly after\b|\bon (?:joining|the day)\b/i,
   },
@@ -115,7 +122,9 @@ export const SIGNS = {
   pool: {
     why: 'It collects CVs rather than filling a job today',
     says: any(
-      String.raw`\bevergreen (?:req|requisition|role|position|post|posting|job|opening)`, String.raw`\b(?:is|as) an? evergreen\b`, String.raw`may not have an? (?:\w+ )?(?:opening|vacancy)`, String.raw`not (?:for )?an? (?:active|current|immediate|specific) (?:\w+ )?(?:opening|vacancy|position|role)`,
+      String.raw`\bevergreen (?:req|requisition|role|position|post|posting|job|opening)`, String.raw`\b(?:is|as) an? evergreen\b`, String.raw`may not have an? (?:\w+ )?(?:opening|vacancy)`, String.raw`not (?:for |represent )?an? (?:active|current|immediate|specific) (?:\w+ )?(?:opening|vacancy|position|role)`,
+      // Ontario makes an employer say this since January 2026. "Not an existing role" is a new job, and no sign.
+      String.raw`not (?:for |represent )?an existing (?:\w+ )?(?:opening|vacancy)`, String.raw`\bexisting vacancy ?[:-] ?no\b`,
       String.raw`stays? (?:up|open|live) (?:all year|year-?round)`, String.raw`build(?:ing)? (?:our|a|up our) (?:bench|talent pool|talent pipeline|pipeline of)`, String.raw`(?:strong |your |all )?(?:profiles?|cvs?|resumes?) on file`,
       String.raw`\b(?:this|the) (?:is a |posting is (?:for )?a |role is a )(?:general application|talent pool|talent community|pipeline (?:role|requisition|posting))`, String.raw`for (?:our )?future (?:openings|needs|requirements|vacancies) (?:only|and)`,
     ),
@@ -154,8 +163,8 @@ export function postSigns(post, { title = '', url = '', company = '' } = {}) {
   const found = new Map();
   const unnamed = (line) => (company?.length > 1 ? line.replaceAll(company, '_'.repeat(company.length)) : line);
   for (const [i, line] of lines.entries()) {
-    // A heading and the line under it are read as one: "Documents required with the application" and then the list.
-    const pair = i && lines[i - 1].length < 80 ? `${lines[i - 1]} ${line}` : line;
+    // A heading and the line under it are read as one: "Documents required with the application" and then the list. A sentence before it is about something else.
+    const pair = i && lines[i - 1].length < 80 && !/[.!?]$/.test(lines[i - 1]) ? `${lines[i - 1]} ${line}` : line;
     for (const [kind, { says, unless }] of Object.entries(SIGNS)) {
       if (found.has(kind)) continue;
       const text = kind === 'papers' ? pair : kind === 'money' ? unnamed(line) : line;

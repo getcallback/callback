@@ -120,6 +120,12 @@ test('a suspicious employer without a reason is asked about twice, and the study
   } });
 });
 
+test('a post that asks for money ends in "Skip", whatever the study made of it', async () => {
+  const made = { fit: { work: 5, skills: 5, level: 5, place: 5, company: 5 }, fit_why: { work: 'w', skills: 's', level: 'l', place: 'p', company: 'c' }, needs: [], dealbreakers: [], decision: 'Consider', verdict: 'Only you can weigh the fee.', closes_on: null, where: { quote: null, permission_quote: null, countries: [] }, legitimacy: { tier: 'Proceed with Caution', signals: [], doubt: null }, pay: { stated: null, market: '', found: null, more: null } };
+  const { decision, score, legitimacy, verdict } = await evaluateJob({ job: { company: 'Sol', title: 'Engineer', url: 'https://sol.example', place: 'Leeds', signs: [{ kind: 'money', quote: 'Pay £59' }] }, post: 'Pay £59.', research: {}, ask: async () => structuredClone(made) });
+  assert.deepEqual([decision, score, legitimacy.tier, verdict], ['Skip', 2.5, 'Suspicious', 'Skip it. The post asks you for money, and a real employer never does.']);
+});
+
 test('why it fits may say what the visa record, the title and the date of the listing say, and no other number', async () => {
   const fit = { work: 4, skills: 4, level: 4, place: 4, company: 4 };
   const about = (company, level = 'The title says Engineer 2, and it was posted on 23 October 2025.') => ({ fit, fit_why: { work: 'w', skills: 's', level, place: 'p', company }, needs: [], dealbreakers: [], decision: 'Apply', closes_on: null, where: { quote: null, permission_quote: null, countries: [] }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, pay: { stated: null, market: '', ask: '', found: null, more: null } });

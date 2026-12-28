@@ -167,9 +167,12 @@ export async function evaluateJob({ job, post, research, openOn = null, sponsor 
   // A figure of theirs that is not below it, or in another currency, stays the one to give. A range that starts under it and goes well above counts.
   const { stated, more } = judged.pay;
   judged.pay.more = [more, stated].find((pay) => pay && aboveGoal(pay, undefined, paidIn(judged))) ?? null;
+  // The words of the post settle this one, whatever else speaks for the job.
+  const fee = job.signs?.find(({ kind }) => kind === 'money') && 'The post asks you for money, and a real employer never does.';
+  if (fee) judged.legitimacy = { ...judged.legitimacy, tier: 'Suspicious', doubt: judged.legitimacy.doubt ?? { about: 'employer', what: fee } };
   const score = fitScore({ ...judged, pay_below_floor });
   const work_auth = workAuth(judged.where, readProfile().location);
-  const no = judged.dealbreakers[0]?.what ?? (work_auth === 'no_sponsorship' ? 'You would need a work visa through them, and the post rules that out.' : low(judged) ? LOW_PAY : null);
+  const no = fee ?? judged.dealbreakers[0]?.what ?? (work_auth === 'no_sponsorship' ? 'You would need a work visa through them, and the post rules that out.' : low(judged) ? LOW_PAY : null);
   // The marks stay. Whoever is asked to look at them again raises one to keep "Apply". The verdict argued for something else, so it goes too.
   const lowered = no && judged.decision !== 'Skip' ? { decision: 'Skip', verdict: `Skip it. ${no.replace(/\.?$/, '.')}` }
     : judged.decision === 'Apply' && score < WORTH_APPLYING && { decision: 'Consider', verdict: `I would apply to better matches first. ${mostAgainst({ ...judged, pay_below_floor }, WORTH_APPLYING) ?? ''}`.trim() };
