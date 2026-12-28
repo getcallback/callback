@@ -1,6 +1,6 @@
 // The CV as the browser draws it, so typing shows at once what will print. build-cv-html.mjs and generate-pdf.mjs are the real renderer, and web/tests/lib/cv-page.test.mjs holds this copy to their output.
 
-import { shortPlace, shownUrl } from "./one-row.mjs";
+import { elsewhere, shortPlace, shownUrl, withBars } from "./one-row.mjs";
 
 /** Sheet sizes in CSS px, 96 to the inch. */
 export const SHEETS = { a4: { width: (210 / 25.4) * 96, height: (297 / 25.4) * 96 }, letter: { width: 816, height: 1056 } };
@@ -145,8 +145,8 @@ const address = (url) => (/^(https?|mailto|tel):/i.test(url) ? url : /^[a-z][a-z
 const link = (url, text) => (address(url) ? `<a href="${escape(address(url))}">${text}</a>` : text);
 
 function contact({ phone, email, linkedin, github, portfolio, location, permit }) {
-  const site = (entry) => entry?.url && link(entry.url, toHtml(entry.display || shownUrl(entry.url)));
-  return [phone && link(`tel:${String(phone).replace(/\s+/g, "")}`, toHtml(phone)), email && link(`mailto:${email}`, toHtml(email)), site(linkedin), site(github), site(portfolio), location && `<span data-short="${escape(shortPlace(location))}">${toHtml(location)}</span>`, permit && `<span class="permit">${toHtml(permit)}</span>`]
+  const site = (entry) => entry?.url && link(entry.url, toHtml(shownUrl(entry.display || entry.url)));
+  return [location && `<span data-short="${escape(shortPlace(location))}">${toHtml(location)}</span>`, email && link(`mailto:${email}`, toHtml(email)), phone && link(`tel:${String(phone).replace(/\s+/g, "")}`, toHtml(phone)), site(linkedin), site(github), site(portfolio), permit && `<span class="permit">${toHtml(permit)}</span>`]
     .filter(Boolean).join("\n      ");
 }
 
@@ -185,21 +185,22 @@ const LISTS = {
   <div class="award-title"${line(`${at}.title`)}>${award.url ? link(award.url, toHtml(award.title)) : toHtml(award.title)}</div>
   <div class="award-meta">${has(award.org) ? `<span class="award-org"${line(`${at}.org`)}>${toHtml(award.org)}</span> ` : ""}${award.year ? `<span class="award-year"${fact("dates")}>${toHtml(award.year)}</span>` : ""}</div>
 </div>`,
-  skills: (row, at) => `<div class="skill-item"${item(at)}>${has(row.category) ? `<span class="skill-category"><span${line(`${at}.category`)}>${toHtml(row.category)}</span>${row.category ? ":" : ""}</span> ` : ""}<span${line(`${at}.items`)}>${toHtml(row.items)}</span></div>`,
+  skills: (row, at) => `<div class="skill-item"${item(at)}>${has(row.category) ? `<span class="skill-category"><span${line(`${at}.category`)}>${toHtml(row.category)}</span></span> ` : ""}<span${line(`${at}.items`)}>${withBars(toHtml(row.items))}</span></div>`,
 };
 
-const ORDER = ["experience", "projects", "education", "certifications", "awards", "skills"];
-/** The sections of a CV from top to bottom, all of them. One saved before it had an order of its own keeps this one. @param {{ order?: string[] }} cv */
+const ORDER = ["experience", "projects", "skills", "awards", "certifications", "education"];
+/** The sections of a CV from top to bottom, all of them. One saved without an order of its own gets this one. @param {{ order?: string[] }} cv */
 export const orderOf = ({ order = [] }) => [...new Set([...order.filter((key) => ORDER.includes(key)), ...ORDER])];
 
 /** Everything inside the template's <body>. @param {import("./types").Cv} cv */
 export function paperHtml(cv) {
+  const placed = (one) => (one.location ? { ...one, location: elsewhere(one.location, cv.candidate.location) } : one);
   const section = (key, body) => `<div class="section">
     <div class="section-title"${fact("section")}>${toHtml(cv.sections?.[key] ?? SECTION_NAMES[key])}</div>
     ${body}
   </div>`;
   const lists = orderOf(cv).filter((key) => cv[key]?.length).map((key) => {
-    const body = cv[key].map((entry, n) => LISTS[key](entry, `${key}.${n}`)).join("\n  ");
+    const body = cv[key].map((entry, n) => LISTS[key](placed(entry), `${key}.${n}`)).join("\n  ");
     return section(key, key === "skills" ? `<div class="skills-grid">\n${body}\n  </div>` : body);
   });
   return `<div class="page">
@@ -219,7 +220,7 @@ export function paperHtml(cv) {
 
 const MARKS = { "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " ", "&amp;": "&" };
 /** The page as plain text, for a form that has a box and takes no file. @param {import("./types").Cv} cv */
-export const paperText = (cv) => paperHtml(cv).replace(/\s+/g, " ")
+export const paperText = (cv) => paperHtml(cv).replace(/\s+/g, " ").replace(/(class="skill-category"><span[^>]*>[^<]+)/g, "$1:")
   .replace(/<div class="section">/g, "\n\f").replace(/<li\b[^>]*>/g, "\n- ").replace(/<\/(?:div|h1|ul)>/g, "\n").replace(/<[^>]+>/g, "")
   .replace(/&(?:lt|gt|quot|#39|nbsp|amp);/g, (mark) => MARKS[mark])
   .replace(/ {2,}/g, " ").replace(/ *\n[ \n]*/g, "\n").replace(/\f ?/g, "\n").trim();

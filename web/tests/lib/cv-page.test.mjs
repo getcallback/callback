@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { addAfter, byFacts, joinWithPrevious, lineSaying, moveItem, onlyListed, removeItem, splitBullet, withEdits } from "../../src/lib/cv-page/edits.mjs";
 import { historyOf, namedIn, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
 import { orderOf, paperHtml, paperText, runsOf, splitLine, toHtml, toMarkdown, toggleBold } from "../../src/lib/cv-page/paper.mjs";
+import { elsewhere, shownUrl } from "../../src/lib/cv-page/one-row.mjs";
 import { inWords } from "../../src/lib/cv-page/problems.mjs";
 import { rightAt, saidBefore } from "../../src/lib/cv-page/your-word.mjs";
 import { normalizeTextForATS } from "../../../engine/generate-pdf.mjs";
@@ -40,7 +41,7 @@ test("the page in the editor is the page that prints", (t) => {
     const printed = normalizeTextForATS(readFileSync(path.join(dir, "cv.html"), "utf8")).html;
     const body = printed.slice(printed.indexOf("<body>") + 6, printed.indexOf("</body>")).split(/<!--[\s\S]*?-->/).join("");
     const ours = paperHtml(cv)
-      .replace(/<span data-path="skills\.\d+\.category">(.*?)<\/span>:<\/span>/g, "$1:</span>").replace(/<span data-path="skills\.\d+\.items">(.*?)<\/span><\/div>/g, "$1</div>")
+      .replace(/<span data-path="skills\.\d+\.category">(.*?)<\/span><\/span>/g, "$1</span>").replace(/<span data-path="skills\.\d+\.items">(.*?)<\/span><\/div>/g, "$1</div>")
       .replace(/ data-(?:path|item|fact|to)="[^"]*"/g, "");
     assert.equal(flat(ours), flat(body));
   }
@@ -49,6 +50,12 @@ test("the page in the editor is the page that prints", (t) => {
 test("the page as text has every word of it, a line for each bullet, and no markup", () => {
   const cv = { candidate: { name: "Tara Quill", title: "Backend engineer", email: "tara@example.com" }, experience: [{ company: "Lumen & Co", role: "Engineer", dates: "2022 - Now", bullets: ["Cut **search to 600 ms**", "Built the [cache](https://x.example)"] }], skills: [{ category: "Languages", items: "Go | SQL" }] };
   assert.equal(paperText(cv), "Tara Quill\nBackend engineer\ntara@example.com\n\nWork Experience\nEngineer Lumen & Co\n2022 - Now\n- Cut search to 600 ms\n- Built the cache\n\nSkills\nLanguages: Go | SQL");
+});
+
+test("a link is as short as people say it, and a job says its place only when the top of the page does not", () => {
+  const links = { "https://www.linkedin.com/in/tara-quill/": "linkedin/tara-quill", "in.linkedin.com/in/tara": "linkedin/tara", "https://GitHub.com/tara": "github/tara", "https://tara.dev/work/": "tara.dev/work", "https://notgithub.com/tara": "notgithub.com/tara" };
+  assert.deepEqual(Object.keys(links).map(shownUrl), Object.values(links));
+  assert.deepEqual([["India", "Pune, India"], ["Pune", "Pune, India"], ["Remote", "Pune, India"], ["US", "Austin, Texas"], [undefined, "Pune"], ["Pune", undefined]].map(([place, home]) => elsewhere(place, home)), ["", "", "Remote", "US", "", "Pune"]);
 });
 
 test("a line survives being shown and read back", () => {

@@ -200,11 +200,13 @@ sections: all
 
   .competency-tag { font-weight: 600; }
 
-  .cert-item { display: inline; }
+  .cert-item { display: inline; font-size: 0.92em; }
+  .cert-item:not(:last-child)::after { margin-inline: 0.1in; }
   .cert-title { font-weight: 600; }
 
-  .skill-item { --max-lines: 1; margin-top: calc(0.017in * var(--air)); }
-  .skill-category { font-weight: 700; margin-inline-end: 0.04in; }
+  .skill-item { --max-lines: 1; font-size: 0.92em; margin-top: calc(0.017in * var(--air)); }
+  .skill-category { font-weight: 700; margin-inline-end: 0.06in; }
+  .bar { margin-inline: 0.028in; color: #5e6570; }
 
   /* === GDPR / RODO CONSENT (footer) === */
   .cv-consent {
@@ -250,11 +252,11 @@ sections: all
     <h1>{{NAME}}</h1>
     {{TITLE_BLOCK}}
     <div class="contact-row">
-      <a href="tel:{{PHONE}}">{{PHONE}}</a>
+      <span>{{LOCATION}}</span>
       <a href="mailto:{{EMAIL}}">{{EMAIL}}</a>
+      <a href="tel:{{PHONE}}">{{PHONE}}</a>
       <a href="{{LINKEDIN_URL}}">{{LINKEDIN_DISPLAY}}</a>
       <a href="{{PORTFOLIO_URL}}">{{PORTFOLIO_DISPLAY}}</a>
-      <span>{{LOCATION}}</span>
     </div>
   </div>
 
@@ -284,16 +286,10 @@ sections: all
     {{PROJECTS}}
   </div>
 
-  <!-- EDUCATION -->
+  <!-- SKILLS -->
   <div class="section">
-    <div class="section-title">{{SECTION_EDUCATION}}</div>
-    {{EDUCATION}}
-  </div>
-
-  <!-- CERTIFICATIONS -->
-  <div class="section">
-    <div class="section-title">{{SECTION_CERTIFICATIONS}}</div>
-    {{CERTIFICATIONS}}
+    <div class="section-title">{{SECTION_SKILLS}}</div>
+    {{SKILLS}}
   </div>
 
   <!-- AWARDS -->
@@ -302,10 +298,16 @@ sections: all
     {{AWARDS}}
   </div>
 
-  <!-- SKILLS -->
+  <!-- CERTIFICATIONS -->
   <div class="section">
-    <div class="section-title">{{SECTION_SKILLS}}</div>
-    {{SKILLS}}
+    <div class="section-title">{{SECTION_CERTIFICATIONS}}</div>
+    {{CERTIFICATIONS}}
+  </div>
+
+  <!-- EDUCATION -->
+  <div class="section">
+    <div class="section-title">{{SECTION_EDUCATION}}</div>
+    {{EDUCATION}}
   </div>
 
   <!-- END -->

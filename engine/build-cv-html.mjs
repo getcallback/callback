@@ -11,7 +11,7 @@ import { readFile, writeFile, stat, mkdir } from 'fs/promises';
 import { existsSync, readFileSync, realpathSync } from 'fs';
 import { resolve, dirname, basename, join, extname, isAbsolute } from 'path';
 import { fileURLToPath } from 'url';
-import { shortPlace, shownUrl } from '../web/src/lib/cv-page/one-row.mjs';
+import { elsewhere, shortPlace, shownUrl, withBars } from '../web/src/lib/cv-page/one-row.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { stripEmptySections } from './cv-sections-core.mjs';
 import { getCallbackRoot, getProfilePath } from './path-resolver.mjs';
@@ -574,7 +574,7 @@ function buildSkills(categories, partial) {
     ]);
     return fillEntry(entryTemplate, blocks, {
       CATEGORY:    escapeHtml(c.category || ''),
-      ITEMS_TEXT:  escapeHtml(joinItems(c.items)),
+      ITEMS_TEXT:  withBars(escapeHtml(joinItems(c.items))),
     }, blockValues);
   }).join('\n');
   return `<div class="skills-grid">\n${items}\n  </div>`;
@@ -584,28 +584,28 @@ function buildSkills(categories, partial) {
 function buildContactRow(candidate) {
   const c = candidate || {};
   const items = [];
-  if (c.phone) {
-    const tel = sanitizeUrl('tel:' + String(c.phone).replace(/\s+/g, ''));
-    items.push(`<a href="${tel}">${escapeHtml(c.phone)}</a>`);
+  if (c.location) {
+    // The printer puts the short one there when the row does not fit on one line.
+    items.push(`<span data-short="${escapeHtml(shortPlace(c.location))}">${escapeHtml(c.location)}</span>`);
   }
   if (c.email) {
     items.push(`<a href="${sanitizeUrl('mailto:' + c.email)}">${escapeHtml(c.email)}</a>`);
   }
+  if (c.phone) {
+    const tel = sanitizeUrl('tel:' + String(c.phone).replace(/\s+/g, ''));
+    items.push(`<a href="${tel}">${escapeHtml(c.phone)}</a>`);
+  }
   if (c.linkedin && c.linkedin.url) {
-    items.push(`<a href="${sanitizeUrl(c.linkedin.url)}">${escapeHtml(c.linkedin.display || shownUrl(c.linkedin.url))}</a>`);
+    items.push(`<a href="${sanitizeUrl(c.linkedin.url)}">${escapeHtml(shownUrl(c.linkedin.display || c.linkedin.url))}</a>`);
   }
   if (c.github && c.github.url) {
     const githubHref = sanitizeUrl(c.github.url);
     if (githubHref) {
-      items.push(`<a href="${githubHref}">${escapeHtml(c.github.display || shownUrl(c.github.url))}</a>`);
+      items.push(`<a href="${githubHref}">${escapeHtml(shownUrl(c.github.display || c.github.url))}</a>`);
     }
   }
   if (c.portfolio && c.portfolio.url) {
-    items.push(`<a href="${sanitizeUrl(c.portfolio.url)}">${escapeHtml(c.portfolio.display || shownUrl(c.portfolio.url))}</a>`);
-  }
-  if (c.location) {
-    // The printer puts the short one there when the row does not fit on one line.
-    items.push(`<span data-short="${escapeHtml(shortPlace(c.location))}">${escapeHtml(c.location)}</span>`);
+    items.push(`<a href="${sanitizeUrl(c.portfolio.url)}">${escapeHtml(shownUrl(c.portfolio.display || c.portfolio.url))}</a>`);
   }
   if (c.permit) {
     items.push(`<span class="permit">${escapeHtml(c.permit)}</span>`);
@@ -630,6 +630,7 @@ function buildTitle(candidate) {
 function renderReport(payload, partials) {
   const sectionTitles = { ...DEFAULT_SECTION_TITLES, ...(payload.sections || {}) };
   const candidate = payload.candidate || {};
+  const placed = (list) => (Array.isArray(list) ? list.map((one) => (one?.location ? { ...one, location: elsewhere(String(one.location), candidate.location) } : one)) : list);
   const pageWidth = PAGE_WIDTHS[resolvePageFormat(payload.page_format, { profilePath: PROFILE_PATH })];
 
   const substitutions = {
@@ -641,11 +642,11 @@ function renderReport(payload, partials) {
     SECTION_COMPETENCIES: escapeHtml(sectionTitles.competencies),
     COMPETENCIES: buildCompetencies(payload.competencies, partials.get('competencies')),
     SECTION_EXPERIENCE: escapeHtml(sectionTitles.experience),
-    EXPERIENCE: buildExperience(payload.experience, partials.get('experience')),
+    EXPERIENCE: buildExperience(placed(payload.experience), partials.get('experience')),
     SECTION_PROJECTS: escapeHtml(sectionTitles.projects),
     PROJECTS: buildProjects(payload.projects, partials.get('projects')),
     SECTION_EDUCATION: escapeHtml(sectionTitles.education),
-    EDUCATION: buildEducation(payload.education, partials.get('education')),
+    EDUCATION: buildEducation(placed(payload.education), partials.get('education')),
     SECTION_CERTIFICATIONS: escapeHtml(sectionTitles.certifications),
     CERTIFICATIONS: buildTitleOrgYear('certifications', 'cert', payload.certifications, partials.get('certifications')),
     SECTION_AWARDS: escapeHtml(sectionTitles.awards),

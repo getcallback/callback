@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, Bold, GripVertical, Redo2, Trash2, TriangleAlert, U
 import { cn } from "@/lib/cn";
 import { addAfter, getAt, joinWithPrevious, linesOf, moveItem, placeOf, removeItem, setAt, splitBullet } from "@/lib/cv-page/edits.mjs";
 import { SHEETS, paperHtml, plain, runsOf, toHtml, toMarkdown, toggleBold } from "@/lib/cv-page/paper.mjs";
-import { onOneRow, spread } from "@/lib/cv-page/one-row.mjs";
+import { onOneRow, spread, withBars } from "@/lib/cv-page/one-row.mjs";
 import type { Cv, CvFile } from "@/lib/cv-page/types";
 import { useMac } from "@/lib/use-mac";
 import { useRouter } from "@/lib/use-router";
@@ -297,7 +297,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, shown, onChan
     const path = el.dataset.path!;
     const text = toMarkdown(runsOf(el.innerHTML));
     const clean = doc!.createElement("div");
-    clean.innerHTML = toHtml(text);
+    clean.innerHTML = path.startsWith("skills.") ? withBars(toHtml(text)) : toHtml(text);
     if (clean.innerHTML !== el.innerHTML) {
       const fromEnd = length(el) - (caretIn(el)?.end ?? length(el));
       el.innerHTML = clean.innerHTML;

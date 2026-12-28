@@ -635,7 +635,7 @@ export function firstCv(cv) {
       name, title: isTitle(summary) ? summary : jobs.find((job) => !isIntern(job))?.role ?? plain(bullets(/education/i)[0]?.split(',')[0] ?? ''), phone: contact('Phone') ?? '', email: contact('Email') ?? '', location: contact('Location') ?? '',
       ...Object.fromEntries(['LinkedIn', 'GitHub', 'Portfolio'].flatMap((label) => (contact(label) ? [[label.toLowerCase(), site(contact(label), label.toLowerCase())]] : []))),
     },
-    sections: { experience: 'Experience', projects: 'Projects', education: 'Education', skills: 'Skills', ...(awards.length ? { awards: awards.join(', ') } : {}) },
+    sections: { experience: jobs.some((job) => !isIntern(job)) ? 'Professional Experience' : 'Experience', projects: 'Projects', education: 'Education', skills: 'Skills', ...(awards.length ? { awards: awards.join(', ') } : {}) },
     experience,
     projects: bullets(MADE).map((line) => { const [, title, badge = '', description = ''] = line.match(/^\*\*(.+?)\*\*\s*(?:\(([^)]*)\))?\s*(?:--|\u2014|:)?\s*(.*)$/) ?? [null, plain(line)]; return { name: plain(title), badge, description: plain(description) }; }),
     skills: [...bullets(/skill/i), ...(spoken ? [`**Languages:** ${spoken}`] : [])].map((line) => { const [, category = '', items] = line.match(/^\*\*(.+?):?\*\*:?\s*(.*)$/) ?? [null, '', line]; return { category, items: plain(items).split(/,\s*(?![^(]*\))/).join(' | ') }; }),

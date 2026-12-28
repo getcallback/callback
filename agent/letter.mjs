@@ -18,6 +18,7 @@ import { aboutThem, theirWords } from './told.mjs';
 import { tellable } from './research.mjs';
 import { classifyApplyQuestion, holdsYears } from '../web/src/lib/apply/blank-unknown.mjs';
 import { aboutPay, asksPresentPay, isSensitiveQuestion } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { shownUrl } from '../web/src/lib/cv-page/one-row.mjs';
 import { inDigits, moneyIn } from '../web/src/lib/money.mjs';
 
 const CODE_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -25,14 +26,13 @@ const TEMPLATE = path.join(CODE_ROOT, 'templates', 'one-page', 'cv-template.one-
 const LETTER_STYLE = 'body{font-size:11pt;line-height:1.5}.page{padding:.5in .55in}.contact{margin:.08in 0 .5in;font-size:9pt}p{margin-bottom:.16in}.page h1{font-size:20pt;font-weight:800;line-height:1}';
 
 const escape = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const bare = (link) => String(link).replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
 
 /** The name people use: "Acme Labs Private Limited" is Acme Labs. */
 export const shortCompany = (name) => String(name).replace(/(?:[,\s]+(?:private|pvt|pte|pty|limited|ltd|inc|incorporated|llc|llp|plc|gmbh|corp|corporation)\b\.?)+$/i, '');
 
 export function letterHtml({ company, title, letter, letter_to: to }, { full_name: name, email, phone, linkedin } = {}, paper = 'a4') {
   const style = readFileSync(TEMPLATE, 'utf8').match(/<style>([\s\S]*?)<\/style>/)[1].replace('{{PAGE_WIDTH}}', PAGE_WIDTHS[paper]);
-  const contact = [phone, email, linkedin && bare(linkedin)].filter(Boolean).map(escape).join(' &nbsp;|&nbsp; ');
+  const contact = [email, phone, linkedin && shownUrl(linkedin)].filter(Boolean).map(escape).join(' &nbsp;|&nbsp; ');
   const body = [title && `Application for ${title}`, `Hi ${to ?? `${shortCompany(company)} team`},`, ...letter.trim().split(/\n{2,}/), `Kind regards,\n${name ?? ''}`].filter(Boolean).map((part) => `<p>${escape(part).replace(/\n/g, '<br>')}</p>`).join('\n');
   return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="UTF-8"><title>${escape(name)}, letter to ${escape(company)}</title><style>${style}${LETTER_STYLE}</style></head>\n<body><div class="page"><h1>${escape(name)}</h1><div class="contact">${contact}</div>\n${body}\n</div></body></html>\n`;
 }
