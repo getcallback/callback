@@ -2,7 +2,10 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomBytes } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { gunzip, gzip } from 'node:zlib';
 
+const [pack, unpack] = [promisify(gzip), promisify(gunzip)];
 const storage = new AsyncLocalStorage();
 
 const DEFAULT_TTL_MS = 15 * 60 * 1000;
@@ -148,7 +151,8 @@ async function readEntry(store, key) {
     const target = join(store.dir, key);
     const st = await lstat(target);
     if (st.isSymbolicLink() || !st.isFile()) return null;
-    const entry = parseEntry(await readFile(target, 'utf8'));
+    const raw = await readFile(target);
+    const entry = parseEntry(raw[0] === 0x1f ? (await unpack(raw)).toString('utf8') : raw.toString('utf8')); // a file from before 1.7.1 is not packed
     if (!entry) return null;
     remember(store, key, entry);
     return unpacked(key, entry);
@@ -169,13 +173,13 @@ async function writeEntry(store, key, entry) {
     }
     if (targetSt && (targetSt.isSymbolicLink() || !targetSt.isFile())) return;
     // Without the address: it can carry a token.
-    await writeFile(tmp, JSON.stringify({
+    await writeFile(tmp, await pack(JSON.stringify({
       storedAt: entry.storedAt,
       body: packed(key, entry.body),
       etag: entry.etag,
       status: entry.status ?? 200,
       headers: storableHeaders(entry.headers),
-    }), { encoding: 'utf8', flag: 'wx' });
+    }), { level: 1 }), { flag: 'wx' });
     await rename(tmp, target);
   } catch {
     await rm(tmp, { force: true }).catch(() => {});
