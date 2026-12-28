@@ -237,10 +237,25 @@ test("only what the page shows is typed, less what the gate refuses", () => {
   assert.equal(fillValues({ questions: typed, profile }).Gender, "Woman");
 });
 
-test("the list to copy holds the contact details, the letter and every answer", () => {
-  assert.deepEqual(copyList({ kit, profile }).map((row) => row.label), ["First name", "Last name", "Full name", "Email", "Phone", "Location", "LinkedIn", "Notice period", "Letter", ...kit.answers.map((a) => a.question)]);
-  const notice = copyList({ kit: { ...kit, answers: [{ question: "What is your notice period?", answer: "" }] }, profile }).filter((row) => /notice/i.test(row.label));
+test("the list to copy goes in the order of a form, says what a form splits, and asks nothing twice", () => {
+  const past = {
+    jobs: [{ title: "Tester", company: "Farco", place: "Testville", dates: "Mar 2024 - Now", from: { year: 2024, month: 3 }, to: null, now: true, did: ["- Built 9 forms", "- Cut errors"] }, { title: "Helper", company: "Oldco", place: "", dates: "Long ago", from: null, to: null, now: false, did: [] }],
+    schools: [{ school: "Example Institute", degree: "BSc", subject: "Physics", result: "", dates: "2019", from: null, to: { year: 2019, month: null }, now: false }],
+    languages: [{ name: "Hindi", level: "fluent" }], skills: "Python, Docker",
+  };
+  const groups = copyList({ kit, profile: { ...profile, candidate: { ...profile.candidate, phone: "+49 151 000000" } }, past });
+  const lines = (title) => groups.find((group) => group.title.startsWith(title)).lines.map((line) => line.map(({ label, value, also }) => [label, value, ...(also ? [also] : [])]));
+  assert.deepEqual(groups.map(({ title }) => title), ["About you", "Job 1: Farco", "Job 2: Oldco", "School 1: Example Institute", "Languages and skills", "Links", "Your letter", "Questions"]);
+  assert.deepEqual(lines("About you")[0].map(([label]) => label), ["First name", "Last name"]);
+  assert.deepEqual(lines("About you").find(([[label]]) => label.startsWith("Phone,")), [["Phone, country code", "+49"], ["Phone, the rest", "151 000000"]]);
+  assert.deepEqual(lines("Job 1").slice(3), [[["From, month", "03", "March"], ["From, year", "2024"]], [["To", ""]], [["What you did there", "- Built 9 forms\n- Cut errors"]]]);
+  assert.deepEqual(lines("Job 2"), [[["Job title", "Helper"]], [["Company", "Oldco"]], [["From and to", "Long ago"]]], "nothing is made up for what the CV does not say");
+  assert.deepEqual(lines("School 1").at(-1), [["To, year", "2019"]]);
+  assert.deepEqual(lines("Questions").slice(-kit.answers.length).map(([[label]]) => label), kit.answers.map((a) => a.question));
+  const notice = copyList({ kit: { ...kit, answers: [{ question: "What is your notice period?", answer: "" }] }, profile }).flatMap((group) => group.lines.flat()).filter((row) => /notice/i.test(row.label));
   assert.deepEqual(notice.map(({ label, value }) => [label, value]), [["What is your notice period?", "45 days"]], "asked once, with what the profile says");
+  const read = copyList({ kit, profile, past, questions: [{ label: "Your team", value: "", note: "Say it yourself." }] });
+  assert.deepEqual([read[0].lines, read.map(({ title }) => title)], [[[{ label: "Your team", value: "", note: "Say it yourself.", doubts: undefined }]], ["Your answers", "Job 1: Farco", "Job 2: Oldco", "School 1: Example Institute", "Languages and skills", "Your letter"]]);
 });
 
 test("a form that asks for the city gets the one they live in, never every place they would work in", () => {

@@ -10,13 +10,13 @@ import { classifyApplyQuestion, prepareFillAnswers, statedAnswer } from "./blank
 import { checkboxOptionWanted, checkboxSelections } from "./checkbox-options.mjs";
 import { screeningKind } from "./handoff-gate.mjs";
 import { pickComboboxOption } from "./option-match.mjs";
+import { monthName, questionKey, twoDigits } from "./past-fields.mjs";
 import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { asksPresentPay, isSensitiveQuestion, sensitiveCategory } from "./sensitive-questions.mjs";
 import { namesAnother, namesPlace, noticeAnswer, officeAnswer, othersIn, payAnswer } from "./told-once.mjs";
 
 /** Lever's place box carries its own menu's messages in its label, and forms mark required fields with a star. */
 const plainLabel = (label) => String(label ?? "").replace(/\s*No location found\. Try entering a different location.*$/i, "").replace(/[\s*\u2731]+$/, "").trim();
-const questionKey = (text) => String(text ?? "").toLowerCase().replace(/\((?:optional|required)\)/g, " ").replace(/[^\p{L}\p{N}+#]+/gu, " ").trim();
 
 /** Where the saved answer for this field is. A form can ask the same thing twice: the second field takes the second answer. */
 export function answerIndex(answers, fields, field) {
@@ -181,10 +181,10 @@ export function answeredBefore(answers, { kit, profile }) {
 /**
  * The form's fields as the questions the page shows. `yours` stays as it is once set, so a question
  * does not move while the user types. `by_hand` marks what only the user can do, in the form itself.
- * `asks` is the pay I told them to ask this company for.
- * @param {{ fields: object[], kit: object | null, profile: object, asks?: string | null, today?: string }} given
+ * `asks` is the pay I told them to ask this company for. `history` is what their CV says about the jobs and schools the form asks for.
+ * @param {{ fields: object[], kit: object | null, profile: object, asks?: string | null, history?: ReturnType<typeof import("./past-fields.mjs").pastAnswers>["answers"], today?: string }} given
  */
-export function matchFields({ fields: read, kit, profile, asks = null, today = new Date().toLocaleDateString("en-CA") }) {
+export function matchFields({ fields: read, kit, profile, asks = null, history = new Map(), today = new Date().toLocaleDateString("en-CA") }) {
   const fields = read.map((field) => ({ ...field, label: plainLabel(field.label) }));
   const answers = kit?.answers ?? [];
   const facts = profileFacts(profile);
@@ -205,6 +205,11 @@ export function matchFields({ fields: read, kit, profile, asks = null, today = n
     const typed = saved?.from_you ? fitted(field, saved.answer) : null;
     if (saved?.from_you && (typed || !saved.answer)) return { ...question, value: typed ?? "", from: "you", yours: !typed, ...(saved.caution && { caution: saved.caution }) };
     if (aboutAi || isAiDirectedField(field)) return { ...question, why: aboutAi ? "ai_rule" : "ai" };
+    const past = history.get(id);
+    if (past) {
+      const value = fitted(field, past.value);
+      return value ? answered(value, "cv") : past.blank ? { ...answered("", "cv"), note: past.note } : { ...question, why: "personal", note: past.note ?? (past.value ? undefined : "Your CV does not say."), ...(past.value && { suggestion: past.value, fits: false }) };
+    }
 
     const category = classifyApplyQuestion(field);
     const visa = RIGHT_TO_WORK.test(category ?? "");
@@ -284,22 +289,68 @@ export function withWritten(questions, asked, written) {
   });
 }
 
+/**
+ * A later page of the form, as they have it open. What stands there already is theirs, and nothing goes in that they have not seen and I cannot prove.
+ * @param {import("./types").ApplyQuestion[]} questions @param {Record<string, string>} there what each field says now
+ * @returns {import("./types").ApplyQuestion[]}
+ */
+export function withTheirs(questions, there) {
+  const plain = (text) => questionKey(text).replaceAll(" ", "");
+  return questions.map((q) => {
+    const says = there[q.id];
+    const left = (note) => ({ ...q, value: "", from: null, yours: true, why: undefined, suggestion: q.value, note });
+    if (says) return q.value && plain(q.value) !== plain(says) ? { ...left(`The form already says “${says}”, so I left it.`), there: says } : { ...q, there: says };
+    return q.value && q.doubts?.length ? left("I did not type this one, because it says something your history does not show. Check it first.") : q;
+  });
+}
+
 /** Exactly what is typed into the form: what the page shows, less anything the engine's own gate refuses. */
 export function fillValues({ questions, profile }) {
   const shown = Object.fromEntries(questions.filter((q) => q.value && !q.by_hand).map((q) => [q.id, q.value]));
-  const edited = questions.filter((q) => q.from === "you" || q.from === "profile" || (classifyApplyQuestion(q) === "essay" && !isAiDirectedField(q) && !isAboutAiHere(q))).map((q) => q.id);
+  const edited = questions.filter((q) => ["you", "profile", "cv"].includes(q.from) || (classifyApplyQuestion(q) === "essay" && !isAiDirectedField(q) && !isAboutAiHere(q))).map((q) => q.id);
   const allowed = prepareFillAnswers({ fields: questions, answers: shown, profile, edited });
   return Object.fromEntries(Object.entries(shown).filter(([id]) => allowed[id]));
 }
 
-/** Everything a form usually asks, to copy by hand when its own questions could not be read. */
-export function copyList({ kit, profile }) {
+/** A day of theirs in the two parts most forms want. The month is a number, because a box takes one and a list shows its name. */
+const parts = (label, at) => (at ? [...(at.month ? [{ label: `${label}, month`, value: twoDigits(at.month), also: monthName(at.month) }] : []), { label: `${label}, year`, value: String(at.year) }] : []);
+
+const span = ({ dates, from, to, now }, still) => (from || to || now ? [parts("From", from), now ? [{ label: "To", value: "", note: still }] : parts("To", to)] : [[{ label: "From and to", value: dates }]]);
+
+/** The two questions nearly every form asks about their right to work, for each country of this job. The ones that have an answer already stand with the others. */
+function workRows(kit, profile) {
+  const answered = new Set((kit?.answers ?? []).map((a) => classifyApplyQuestion({ label: a.question })));
+  const { country, authorized_in: can = [], needs_visa_in: needs = [] } = profile?.location ?? {};
+  const places = kit?.evaluation?.where?.countries?.length ? kit.evaluation.where.countries : [country].filter(Boolean);
+  return places.flatMap((place) => [`Are you authorized to work in ${place}?`, `Will you need visa sponsorship to work in ${place}?`]).filter((label) => !answered.has(classifyApplyQuestion({ label }))).map((label) => {
+    const told = [...can, ...needs].some((one) => namesPlace(label, one));
+    const { answer, note } = rightToWork({ type: "radio", label, options: ["Yes", "No"] }, { profile, kit });
+    return [{ label, value: answer ?? "", ...(!answer && { note: told ? note : "You have not told me about a work permit there." }) }];
+  });
+}
+
+/**
+ * Everything a form usually asks, to copy by hand, in the order that most of them ask it. What stands on one line is what a form often splits.
+ * `past`: their jobs and schools, from the CV of this job. `questions`: what this form asks, when it could be read before it stopped.
+ * @param {{ kit: any, profile: any, past?: import("./past-fields.mjs").Past | null, questions?: any[] }} given
+ * @returns {import("./types").CopyGroup[]}
+ */
+export function copyList({ kit, profile, past = null, questions = [] }) {
   const facts = profileFacts(profile);
   const answers = kit?.answers ?? [];
-  const asked = (fact) => answers.some((a) => fact.asks.test(questionKey(a.question)));
-  return [
-    ...facts.filter((fact) => !["City", "Country"].includes(fact.name) && !asked(fact)).map((fact) => ({ label: fact.name, value: fact.value })),
-    ...(kit?.letter ? [{ label: "Letter", value: fullLetter(kit, profile), doubts: kit.letter_doubts }] : []),
-    ...answers.map((a) => ({ label: a.question, value: a.answer || (factFor(facts, { label: a.question }) ?? ""), doubts: a.doubts })),
+  const row = (name) => facts.filter((fact) => fact.name === name && !answers.some((a) => fact.asks.test(questionKey(a.question)))).map(({ value }) => ({ label: name, value }));
+  const [, code, number] = row("Phone")[0]?.value.match(/^(\+\d{1,3})[\s-]+(.+)$/) ?? [];
+  const read = questions.length > 0;
+  const groups = [
+    read ? { title: "Your answers", lines: questions.filter((q) => !q.by_hand).map((q) => [{ label: q.label, value: q.value || q.suggestion || "", ...(!q.value && !q.suggestion && { note: q.note }), doubts: q.doubts }]) }
+      : { title: "About you", lines: [[...row("First name"), ...row("Last name")], row("Full name"), row("Email"), row("Phone"), code ? [{ label: "Phone, country code", value: code }, { label: "Phone, the rest", value: number }] : [], row("Location"), [...row("City"), ...row("Country")]] },
+    ...(past?.jobs ?? []).map((job, i) => ({ title: `Job ${i + 1}: ${job.company}`, lines: [[{ label: "Job title", value: job.title }], [{ label: "Company", value: job.company }], [{ label: "Place", value: job.place }], ...span(job, "You work there now, so tick the box that says so."), [{ label: "What you did there", value: job.did.join("\n"), long: true }]] })),
+    ...(past?.schools ?? []).map((one, i) => ({ title: `School ${i + 1}${one.school && `: ${one.school}`}`, lines: [[{ label: "School", value: one.school }], [{ label: "Degree", value: one.degree }], [{ label: "Subject", value: one.subject }], [{ label: "Grade", value: one.result }], ...span(one, "You are still there.")] })),
+    { title: "Languages and skills", lines: [...(past?.languages ?? []).map(({ name, level }) => [{ label: "Language", value: name }, { label: "How well", value: level }]), [{ label: "Skills", value: past?.skills ?? "", long: true }]] },
+    ...(read ? [] : [{ title: "Links", lines: ["LinkedIn", "GitHub", "Website"].map((name) => row(name)) }]),
+    ...(kit?.letter && !questions.some((q) => q.from === "letter") ? [{ title: "Your letter", lines: [[{ label: "Letter", value: fullLetter(kit, profile), long: true, doubts: kit.letter_doubts }]] }] : []),
+    ...(read ? [] : [{ title: "Questions", lines: [...workRows(kit, profile), row("Notice period"), ...answers.map((a) => [{ label: a.question, value: a.answer || (factFor(facts, { label: a.question }) ?? ""), ...(!a.answer && { note: a.note }), doubts: a.doubts }])] }]),
   ];
+  const asked = ["Your answers", "Questions"]; // a question without an answer still stands there, because the form will ask it
+  return groups.map(({ title, lines }) => ({ title, lines: lines.map((line) => line.filter((cell) => cell.value || cell.note || asked.includes(title))).filter((line) => line.length) })).filter(({ lines }) => lines.length);
 }

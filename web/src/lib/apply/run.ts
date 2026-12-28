@@ -4,22 +4,26 @@ import { agent, givesAway, kits, readApplications } from "@/lib/agent/server";
 import type { Kit } from "@/lib/agent/types";
 import { callbackRoot } from "@/lib/callback";
 import { getProfilePath } from "@/lib/core/profile-path.mjs";
-import { mayLeave } from "@/lib/you/server";
+import { inRoot, mayLeave, readOwn } from "@/lib/you/server";
 import { readApplyProfile } from "./blank-unknown.mjs";
 import { classifyEmpty } from "./diagnose";
 import { driveSession } from "./drive";
-import { armSubmitBlock, releaseSubmitBlock, SUBMIT_WORDING } from "./drive-action.mjs";
 import { handoffAllowed } from "./handoff-gate.mjs";
 import type { ApplyIssue } from "./issue";
-import { answerIndex, copyList, fillValues, fitted, matchByMeaning, matchFields, stillAsked, unwritten, withWritten } from "./match-answers.mjs";
+import { answerIndex, copyList, fillValues, fitted, matchByMeaning, matchFields, stillAsked, unwritten, withTheirs, withWritten } from "./match-answers.mjs";
+import { type Past, pastAnswers, type Used } from "./past-fields.mjs";
 import { isLetterLabel, isResumeLabel } from "./resume-label.mjs";
 import { saysSent } from "./sent-words.mjs";
-import { closeSession, extractCurrent, fillSession, finalizeDrivenSession, getSession, handoffSession, looksLikeApplicationForm, openSession, refusedDestination } from "./session";
+import { allowSending, blockSending, closeSession, extractCurrent, fillSession, finalizeDrivenSession, getSession, handoffSession, looksLikeApplicationForm, openSession, readOpenPage, refusedDestination } from "./session";
 import type { ApplyQuestion, ApplyState, Ask } from "./types";
 import { cvUploadName, letterUploadName } from "./upload-name.mjs";
 import { isUnsafeApplyUrlError } from "./url-guard.mjs";
 
-type Run = { state: ApplyState; sessionId?: string; cvPath?: string; leaving?: ReturnType<typeof setTimeout>; ended?: boolean };
+type Run = {
+  state: ApplyState; sessionId?: string; cvPath?: string; leaving?: ReturnType<typeof setTimeout>; ended?: boolean;
+  /** The page I filled in last, and how many of their jobs and schools the form had before it and with it. A later page goes on from there. */
+  last?: { print: string; before?: Used; used: Used };
+};
 
 declare global {
   // eslint-disable-next-line no-var
@@ -36,6 +40,13 @@ const WATCH_MS = 2_000;
 const SENT_MS = 2 * 60 * 60_000;
 const NOTES = ["captcha-present", "multi-step", "ai-interpreted", "unlabeled-fields"];
 
+/** While I am at one of these, the window is not to be touched. */
+const STEPS_OF_FILLING = ["reading", "matching", "writing", "filling"];
+
+type Fields = NonNullable<ReturnType<typeof getSession>>["fields"];
+/** What a page asks, to tell it from another one. */
+const printOf = (url: string, fields: Fields) => JSON.stringify([url, fields.map(({ label, type, options }) => [label, type, options])]);
+
 const NOTHING_USED = "Claude gave me no answer that I could use.";
 
 /** A sentence for the page, sent as it is. */
@@ -48,11 +59,29 @@ async function stop(run: Run, n: string, why: Stop) {
   if (run.sessionId) await closeSession(run.sessionId);
   run.sessionId = undefined;
   Object.assign(run.state, { phase: "stopped", stop: why });
+  await toCopy(run, n, run.state.questions);
+}
+
+/** Everything they may have to fill in by hand. */
+async function toCopy({ state }: Run, n: string, questions: ApplyQuestion[] = []) {
   try {
     const root = callbackRoot();
-    run.state.copy = copyList({ kit: (await kits()).loadKit(n, root), profile: readApplyProfile(root) });
+    const kit = (await kits()).loadKit(n, root);
+    state.copy = copyList({ kit, profile: readApplyProfile(root), past: await pastOn(kit), questions });
   } catch (err) {
     console.error(`apply ${n}:`, err); // a broken profile: the page still says what stopped
+  }
+}
+
+/** Their jobs and schools, as the CV of this job tells them, so the form and the CV say the same. Null when there is no CV, or none I can read. */
+async function pastOn(kit: Kit | null): Promise<Past | null> {
+  const cv = kit?.cv?.json ? readOwn(inRoot(kit.cv.json)) : null;
+  if (cv === null) return null;
+  try {
+    return (await agent<{ pastOf(cv: object): Past }>("form")).pastOf(JSON.parse(cv));
+  } catch (err) {
+    console.error(`apply ${kit!.n}: I cannot read ${kit!.cv!.json}:`, err);
+    return null;
   }
 }
 
@@ -89,7 +118,7 @@ export function openApply(n: string): ApplyState {
   const old = RUNS.get(n);
   if (old && old.state.phase !== "stopped" && !old.state.closed) return old.state;
   if (old) void end(old);
-  const run: Run = { state: { phase: "opening", site: "", questions: [], cv: { name: "", state: "waiting" }, notes: [], unanswered: null, shown: false, sent: null, closed: false, stop: null, copy: [] } };
+  const run: Run = { state: { phase: "opening", site: "", questions: [], cv: { name: "", state: "waiting" }, notes: [], unanswered: null, shown: false, sent: null, closed: false, stop: null, copy: [], next: false, later: null } };
   RUNS.set(n, run);
   void read(run, n).catch(async (err) => {
     console.error(`apply ${n}:`, err);
@@ -126,21 +155,35 @@ async function read(run: Run, n: string) {
     form = found;
   }
 
-  state.phase = "matching";
   state.notes = form.issues.map((issue) => issue.code).filter((code) => NOTES.includes(code));
   if (run.cvPath && !form.fields.some((field) => field.type === "file" && isResumeLabel(field.label))) state.cv.state = "unasked";
+  const print = printOf(getSession(opened.id)?.frame.url() ?? "", form.fields);
+  run.last = { print, used: await answer(run, n, form.fields, askClaude) };
+  await leaveOutUnasked(run, n);
+  state.phase = "ready";
+}
+
+/** What I know for these fields of the form. What is missing is written, and the rest is theirs. `before`: the jobs and schools the form has by now. */
+async function answer(run: Run, n: string, fields: Fields, ask: Ask, before?: Used): Promise<Used> {
+  const { state } = run;
+  state.phase = "matching";
+  state.unanswered = null;
+  const root = callbackRoot();
+  const profile = readApplyProfile(root);
+  const kit = (await kits()).loadKit(n, root);
+  const row = (await readApplications()).find((entry) => entry.n === n)!.row;
   const { payToAsk } = await agent<{ payToAsk(kit: Kit | null, row: string, root: string): { words: string } | null }>("offer");
-  state.questions = matchFields({ fields: form.fields, kit, profile, asks: payToAsk(kit, application.row, root)?.words });
+  const { answers: history, used } = pastAnswers(fields, await pastOn(kit), before);
+  state.questions = matchFields({ fields, kit, profile, asks: payToAsk(kit, row, root)?.words, history });
   try {
-    state.questions = await matchByMeaning({ questions: state.questions, kit, profile, ask: askClaude });
+    state.questions = await matchByMeaning({ questions: state.questions, kit, profile, ask });
   } catch (err) {
     // The questions it would have matched are asked on the page instead.
     console.error(`apply ${n}: matching by meaning failed:`, err);
     state.unanswered = await whyAway(err) ?? NOTHING_USED;
   }
   await writeRest(run, n);
-  await leaveOutUnasked(run, n);
-  state.phase = "ready";
+  return used;
 }
 
 /** An open question I expected, and that this form does not ask, is no question for them any more. With more pages to come it may still be. */
@@ -173,7 +216,7 @@ async function writeRest({ state }: Run, n: string) {
 }
 
 /** The post is open but its form is not: Claude clicks through to it. It never submits (submit-guard.mjs). */
-async function findForm(id: string, ask: Ask): Promise<{ fields: NonNullable<ReturnType<typeof getSession>>["fields"]; issues: ApplyIssue[] } | Stop> {
+async function findForm(id: string, ask: Ask): Promise<{ fields: Fields; issues: ApplyIssue[] } | Stop> {
   const session = getSession(id)!;
   const isReady = async () => {
     try {
@@ -248,42 +291,104 @@ async function fill(run: Run & { sessionId: string }, n: string) {
   const letter = await letterFile(run, n);
   // They can have put something right in their history while the form was open.
   if (!(await mayLeave(n))) return stop(run, n, { code: "untrue" });
-  // The page itself refuses to submit until the window is handed over, whatever its own scripts do with a click or a change.
-  await getSession(sessionId)!.frame.locator("body").evaluate(armSubmitBlock, SUBMIT_WORDING);
+  await blockSending(sessionId); // until the window is handed over
   // Checked last, so nothing waited for in between can move the page past it.
   const refused = await refusedDestination(sessionId);
   if (refused) return stop(run, n, refusal(refused));
   const { steps, issues, navigated } = await fillSession(sessionId, values, fields, cvPath, cvPath && state.cv.name, letter);
   if (issues.some((issue) => issue.level === "block")) return stop(run, n, { code: "login-wall" });
 
+  const { empty } = landed(run, fields, values, { steps, issues, navigated }, Boolean(letter));
+  await leaveOutUnasked(run, n); // before the window is theirs: if this fails, the form is closed
+  if (handoffAllowed({ fields, answers: values, cvAttached: Boolean(cvPath), steps, unmetLabels: [...empty] })) await handOver(run);
+  if (state.notes.includes("multi-step")) await toCopy(run, n);
+  state.phase = "filled";
+}
+
+/** Says of each answer, the CV and the letter whether it is in the form now. */
+function landed({ state, cvPath }: Run, fields: Fields, values: Record<string, string>, { steps, issues, navigated }: Awaited<ReturnType<typeof fillSession>>, letter: boolean) {
   const labels = (...codes: string[]) => new Set(issues.filter((issue) => codes.includes(issue.code)).flatMap((issue) => issue.labels ?? []));
   const [empty, wrong] = [labels("required-empty"), labels("fill-mismatch", "fill-unverified")];
   const name = new Map(fields.map((field) => [field.id, field.label]));
   const failed = new Set(steps.filter((step) => !step.ok).map((step) => step.fieldId));
-  for (const q of state.questions as ApplyQuestion[]) q.missed = Boolean(q.value) && !q.by_hand && (failed.has(q.id) || !values[q.id] || wrong.has(name.get(q.id)!) || empty.has(name.get(q.id)!));
+  for (const q of state.questions) q.missed = Boolean(q.value) && !q.by_hand && !q.there && (failed.has(q.id) || !values[q.id] || wrong.has(name.get(q.id)!) || empty.has(name.get(q.id)!));
   const cvFields = fields.filter((field) => field.type === "file" && isResumeLabel(field.label));
   if (cvPath && cvFields.length) state.cv.state = cvFields.some((field) => failed.has(field.id) || empty.has(field.label) || wrong.has(field.label)) ? "refused" : "attached";
-  for (const q of state.questions) if (q.letter) q.letter = letter && !failed.has(q.id) && !empty.has(name.get(q.id)!) && !wrong.has(name.get(q.id)!) ? "attached" : "refused";
+  for (const q of state.questions) if (q.letter) q.letter = q.there ? "attached" : letter && !failed.has(q.id) && !empty.has(name.get(q.id)!) && !wrong.has(name.get(q.id)!) ? "attached" : "refused";
   if (navigated) state.notes.push("moved");
   if (issues.some((issue) => issue.code === "validation")) state.notes.push("validation");
 
-  await leaveOutUnasked(run, n); // before the window is theirs: if this fails, the form is closed
-  if (handoffAllowed({ fields, answers: values, cvAttached: Boolean(cvPath), steps, unmetLabels: [...empty] })) await handOver(run);
-  state.phase = "filled";
+  return { empty };
+}
+
+/**
+ * Fill in the page of the form that is open now, in the background. They pressed Next themselves, and I press nothing that leads on
+ * or sends. The window is theirs by now, so whatever goes wrong it stays open, and its buttons work again.
+ */
+export function nextApply(n: string) {
+  const run = RUNS.get(n);
+  if (!run?.sessionId || run.state.phase !== "filled" || !run.state.shown || readApply(n)?.closed) throw new ApplyProblem("The form is not open any more. Reload this page to open it again.");
+  const { state, sessionId } = run;
+  Object.assign(state, { phase: "reading", later: null });
+  void later(run as Run & { sessionId: string }, n).catch(async (err): Promise<ApplyState["later"]> => {
+    console.error(`apply ${n}: a later page:`, err);
+    return { code: "failed" };
+  }).then(async (end) => {
+    await allowSending(sessionId);
+    if (end?.code) await toCopy(run, n);
+    // What I meant to type is on no page of theirs then.
+    if (end?.code) state.questions = [];
+    else await handOver(run as Run & { sessionId: string });
+    Object.assign(state, { phase: "filled", later: end, next: false });
+  }).catch((err) => {
+    console.error(`apply ${n}: a later page:`, err);
+    Object.assign(state, { phase: "filled", later: { code: "failed" } });
+  });
+}
+
+async function later(run: Run & { sessionId: string }, n: string): Promise<ApplyState["later"]> {
+  const { state, sessionId, cvPath } = run;
+  const page = await readOpenPage(sessionId);
+  if ("code" in page) return page;
+  const print = printOf(page.url, page.fields);
+  // The same questions with something in them are the page I was at before. Empty, they ask for the next job or school.
+  const again = print === run.last?.print && Object.keys(page.there).length > 0;
+  const before = again ? run.last?.before : run.last?.used;
+  const { askClaude } = await agent<{ askClaude: Ask }>("claude");
+  const used = await answer(run, n, page.fields, askClaude, before);
+  const letter = await letterFile(run, n);
+  // They can have put something right in their history while the form was open.
+  if (!(await mayLeave(n))) return { code: "untrue" };
+  state.phase = "filling";
+  await blockSending(sessionId);
+  // They can have typed or gone on while I looked, so what goes in is decided on the page as it is behind the block.
+  const now = await readOpenPage(sessionId);
+  if ("code" in now) return now;
+  if (printOf(now.url, now.fields) !== print) return { code: "moved" };
+  state.questions = withTheirs(state.questions, now.there);
+  const fields = now.fields.filter((field) => field.type !== "file" || !now.there[field.id]);
+  const values = fillValues({ questions: state.questions.filter((q) => !q.there), profile: readApplyProfile(callbackRoot()) });
+  const files = fields.filter((field) => field.type === "file" && ((cvPath && isResumeLabel(field.label)) || (letter && isLetterLabel(field.label))));
+  if (!Object.keys(values).length && !files.length && (again || !state.questions.some((q) => !q.there))) return { code: "nothing" };
+  const filled = await fillSession(sessionId, values, fields, cvPath, cvPath && state.cv.name, letter);
+  if (filled.issues.some((issue) => issue.level === "block")) return { code: "sign-in" };
+  run.last = { print, before, used };
+  state.notes = now.notes;
+  landed(run, fields, values, filled, Boolean(letter));
+  if (now.fields.some((field) => field.type === "file" && isResumeLabel(field.label) && now.there[field.id])) state.cv.state = "attached";
+  return {};
 }
 
 export async function showApply(n: string) {
   const run = RUNS.get(n);
   if (!run?.sessionId) throw new ApplyProblem("The form is not open any more. Reload this page to open it again.");
-  if (run.state.phase === "filling") throw new ApplyProblem("I am still filling in the form. Give me a moment.");
+  if (STEPS_OF_FILLING.includes(run.state.phase)) throw new ApplyProblem("I am still filling in the form. Give me a moment.");
   await handOver(run as Run & { sessionId: string });
 }
 
 async function handOver(run: Run & { sessionId: string }) {
   clearTimeout(run.leaving); // they left this page while I filled in the form, and the form is theirs now
-  const session = getSession(run.sessionId);
-  // From here on Submit is the user's to press. Opening the form can have blocked the page around the form's own frame.
-  if (session) await Promise.all(session.page.frames().map((frame) => releaseSubmitBlock(frame)));
+  await allowSending(run.sessionId); // from here on Submit is the user's to press
   await handoffSession(run.sessionId);
   if (!run.state.shown) watch(run);
   run.state.shown = true;
@@ -299,9 +404,16 @@ function watch(run: Run & { sessionId: string }) {
   const look = async () => {
     if (run.ended || run.state.sent || page.isClosed()) return;
     try {
-      const frames = await Promise.all(page.frames().map((frame) => frame.evaluate((fields) => ({ form: [...document.querySelectorAll(fields)].some((field) => field.getClientRects().length > 0), text: document.body?.innerText ?? "" }), TO_FILL_IN).catch(() => null)));
+      const frames = await Promise.all(page.frames().map((frame) => frame.evaluate((fields) => {
+        const open = [...document.querySelectorAll(fields)].filter((field) => field.getClientRects().length > 0);
+        return { form: open.length > 0, read: open.some((field) => field.hasAttribute("data-co-field")), text: document.body?.innerText ?? "" };
+      }, TO_FILL_IN).catch(() => null)));
       // A frame that did not answer is one that is loading, so this look says nothing.
-      if (!frames.includes(null) && !frames.some((frame) => frame!.form)) run.state.sent = saysSent(frames.map((frame) => frame!.text).join("\n"));
+      if (!frames.includes(null) && run.state.phase === "filled") {
+        const form = frames.some((frame) => frame!.form);
+        if (!form) run.state.sent = saysSent(frames.map((frame) => frame!.text).join("\n"));
+        run.state.next = form && !frames.some((frame) => frame!.read); // none of its fields is one I have read
+      }
     } catch {
       // The page is on its way to the next one.
     }

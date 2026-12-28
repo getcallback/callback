@@ -297,7 +297,7 @@ export async function captchaWarning(page: Page): Promise<ApplyIssue | null> {
   return interactive ? { level: "warn", code: "captcha-present" } : null;
 }
 
-/** A form in steps: we read and fill only page 1. Only on a "Step 1 of N", or a visible Next with NO Submit. */
+/** A form in steps, with more pages after this one. Only on a "Step 1 of N", or a visible Next with NO Submit. */
 export async function multiStepInfo(page: Page): Promise<ApplyIssue | null> {
   const ms = await page
     .evaluate(() => {
@@ -317,6 +317,32 @@ export async function multiStepInfo(page: Page): Promise<ApplyIssue | null> {
 /** True when the displayed combobox text is the option fill would click. */
 export function comboboxDisplayMatches(actual: string, intended: string): boolean {
   return pickComboboxOption([actual], intended) === 0;
+}
+
+/** What each field says now, for a page the person had open before me: theirs, or filled in by the site. An empty one is left out. */
+export async function readAnswers(frame: Frame): Promise<Record<string, string>> {
+  return frame.evaluate(() => {
+    const flat = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
+    const found: Record<string, string> = {};
+    for (const el of Array.from(document.querySelectorAll("[data-co-field]"))) {
+      const id = el.getAttribute("data-co-field")!;
+      const field = el as HTMLInputElement;
+      const choice = flat(el.getAttribute("data-co-option")) || "yes";
+      let says = "";
+      if (el.tagName === "BUTTON") says = el.getAttribute("aria-pressed") === "true" ? choice : "";
+      else if (field.type === "radio" || field.type === "checkbox") says = field.checked ? choice : "";
+      else if (field.type === "file") says = field.files?.[0]?.name ?? "";
+      else if (el.tagName === "SELECT") {
+        // The browser itself picks the first choice of a list, so that one is nobody's answer.
+        const list = el as HTMLSelectElement;
+        const text = flat(list.selectedOptions[0]?.textContent);
+        says = list.value && (list.selectedIndex > 0 || list.selectedOptions[0].defaultSelected) && !/^(select|choose|please|--)/i.test(text) ? text : "";
+      } else if (el.getAttribute("role") === "combobox") says = flat(el.closest('[class*="select-shell" i], [class*="select__control" i]')?.querySelector('[class*="single-value" i], [class*="singleValue" i], [class*="multi-value" i]')?.textContent) || field.value.trim();
+      else says = field.value.trim();
+      if (says) found[id] = found[id] ? `${found[id]}, ${says}` : says;
+    }
+    return found;
+  });
 }
 
 /** Read the real form back after the fill: did every answer land, is a required field empty, does the page show an error?

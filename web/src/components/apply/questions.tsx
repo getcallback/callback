@@ -23,7 +23,7 @@ const INPUTS = ["email", "tel", "url", "number", "date"];
 const box = "size-5 shrink-0";
 const quoted = "mt-1 whitespace-pre-line text-base text-ink [overflow-wrap:anywhere]";
 
-function hintFor(q: ApplyQuestion) {
+export function hintFor(q: ApplyQuestion) {
   if (q.why === "unread") return "Look at it in the form, or on the post, before you answer.";
   if (q.why === "ai") return "They wrote this one for AI tools, so I left it alone.";
   if (q.why === "ai_rule") return AI_IS_THEIRS;
@@ -128,7 +128,7 @@ export function QuestionField({ question: q, save, missing, focus }: { question:
 }
 
 const shown = (q: ApplyQuestion) => (q.type === "checkbox" && !q.options.length ? (q.value === "yes" ? "Ticked" : "Not ticked") : q.value);
-const FROM = { profile: "From your profile", letter: "Your letter", you: "You wrote this", kit: "" };
+const FROM = { profile: "From your profile", cv: "From your CV", letter: "Your letter", you: "You wrote this", kit: "" };
 
 export function Row({ id, label, value, note, doubts, caution, action }: { id?: string; label: string; value?: string; note?: string; doubts?: ApplyQuestion["doubts"]; caution?: string; action?: React.ReactNode }) {
   return (
@@ -156,11 +156,11 @@ export function AnswerRow({ question: q, save }: { question: ApplyQuestion; save
     );
   }
   return (
-    <Row id={`answer-${q.id}`} label={spoken(q.label)} value={shown(q) || "Left blank"} doubts={q.doubts} caution={q.caution} note={q.matched ? `From your answer to “${q.matched}”` : q.from === "profile" && q.note ? q.note : FROM[q.from ?? "kit"]}
+    <Row id={`answer-${q.id}`} label={spoken(q.label)} value={shown(q) || "Left blank"} doubts={q.doubts} caution={q.caution} note={q.matched ? `From your answer to “${q.matched}”` : (q.from === "profile" || q.from === "cv") && q.note ? q.note : FROM[q.from ?? "kit"]}
       action={<Button variant="ghost" size="sm" className="-my-2 -mr-3" aria-label={`Change: ${spoken(q.label)}`} onClick={() => setOpen(true)}>Change</Button>} />
   );
 }
 
 export const CopyRow = ({ label, value, note, doubts }: { label: string; value: string; note?: string; doubts?: ApplyQuestion["doubts"] }) => <Row label={label} value={value || "Only you can answer this one."} note={note} doubts={doubts} action={value ? <Copy text={value} what={label} /> : undefined} />;
 
-export const FilledRow = ({ question: q }: { question: ApplyQuestion }) => <Row label={spoken(q.label)} value={shown(q)} />;
+export const FilledRow = ({ question: q }: { question: ApplyQuestion }) => <Row label={spoken(q.label)} value={shown(q) || "Left blank"} note={q.value ? undefined : q.note} />;
