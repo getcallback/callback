@@ -5,7 +5,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { callWords } from '../web/src/lib/applications.mjs';
 import { readPay } from '../web/src/lib/money.mjs';
 import { asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
-import { onDay } from '../web/src/lib/interviews/words.mjs';
+import { midSentence, onDay } from '../web/src/lib/interviews/words.mjs';
 import { NO_REASON_YET } from '../web/src/lib/you/start.mjs';
 import { sentences } from './grounding.mjs';
 import { cvOf, seeKit } from './kits.mjs';
@@ -126,7 +126,7 @@ export function onTheCall(applications, root = getCallbackRoot(), today = localT
   const taken = applications.filter(({ ahead, interview_on: on }) => ahead && on >= today).sort((a, b) => `${a.interview_on} ${a.interview_at}`.localeCompare(`${b.interview_on} ${b.interview_at}`));
   return {
     pay: sayPay(null, null, root, secret), notice: sayNotice(readProfile(root), root), why: sayWhy(root), away: sayBreak(approvedCv(root)?.experience), asks: toAsk(), fake: FAKE,
-    taken: taken.map(({ n, company, interview_on: on, interview_at: at }) => ({ n, company, when: callWords(on, at) })),
+    taken: taken.map(({ n, company, interview_on: on, interview_at: at }) => ({ n, company, when: midSentence(callWords(on, at)) })),
     applications: applications.map((entry) => {
       const { n, row, company, title, stage, scam } = entry;
       const kit = seeKit(n, root);

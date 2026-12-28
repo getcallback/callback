@@ -439,6 +439,54 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("once Callback has stopped, a press moves no line at the top", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/", url).href, { waitUntil: "networkidle" });
+    await page.context().setOffline(true);
+    await page.locator("aside nav a", { hasText: "Applications" }).click({ noWaitAfter: true });
+    await page.locator("aside [data-said]").waitFor();
+    await page.locator('.route-bar[data-state="idle"]').waitFor({ state: "attached", timeout: 1_000 });
+    await page.close();
+  });
+
+  await t.test("a page is not read again after a save that failed", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/applications/5", url).href, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Tell me what is wrong" }).click();
+    await page.getByRole("button", { name: "The pay is wrong" }).click();
+    const note = page.getByRole("textbox", { name: /^What does it pay/ });
+    await note.waitFor();
+    const undo = page.getByRole("button", { name: "Undo", exact: true }).last(); // an earlier check leaves one above it
+    await page.waitForLoadState("networkidle");
+    await page.route("**/api/corrections", (route) => route.fulfill({ status: 500, json: {} }));
+    let read = 0;
+    page.on("request", (request) => { if (/\/applications\/5\?_rsc=/.test(request.url()) && !request.headers()["next-router-prefetch"]) read += 1; });
+    await undo.click();
+    await page.getByText("That did not save. Try again.").waitFor();
+    await page.waitForTimeout(500);
+    assert.equal(read, 0);
+    await page.unrouteAll({ behavior: "wait" });
+    await undo.click();
+    await note.waitFor({ state: "detached" });
+    await page.close();
+  });
+
+  await t.test("notes of a call that was about another company go along to it", async () => {
+    const file = path.join(root, "data", "applications", "005.json");
+    const was = fs.readFileSync(file, "utf8");
+    const reply = { at: "2026-01-05T10:00:00.000Z", text: "harrow bikes, dana. backend role, talk again friday", call: true, elsewhere: "Harrow Bikes", kind: "other", meaning: "You talked about a job at Harrow Bikes.", quote: "harrow bikes", status: null, interview: null, test: null, hear_by: null, asks: [], facts: [], answer: false, kept: null };
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(was), replies: [reply] }));
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/applications/5", url).href, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Take my notes to Harrow Bikes" }).click();
+    await page.waitForURL("**/applications/call");
+    await page.getByText("I do not know Harrow Bikes yet.").waitFor();
+    assert.equal(await page.getByRole("textbox", { name: /^Your notes/ }).inputValue(), reply.text);
+    assert.equal(await page.getByLabel("The company, or the agency").inputValue(), "Harrow Bikes");
+    fs.writeFileSync(file, was);
+    await page.close();
+  });
+
   await t.test("on a phone Back in the same moment as the tap still shows the list", async () => {
     const phone = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true });
     for (const list of ["/jobs", "/companies?list=all", "/interviews"]) {

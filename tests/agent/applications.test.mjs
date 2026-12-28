@@ -367,7 +367,7 @@ test('the offer that runs out first is first, and one that ran out or names no d
   const root = mkdtempSync(path.join(tmpdir(), 'cb-offers-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(path.join(root, 'data'));
-  const offers = [['Gone', '2026-12-01', 5], ['No day', null, 4.9], ['Later', '2027-01-20', 4.8], ['Soon', '2026-12-28', 3.1]];
+  const offers = [['Gone', '2026-12-15', 5], ['No day', null, 4.9], ['Later', '2027-01-20', 4.8], ['Soon', '2026-12-28', 3.1]];
   writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n${offers.map(([company, , score], i) => `| ${i + 1} | 2026-12-10 | ${company} | AI Engineer | ${score}/5 | Offer | x | [00${i + 1}](reports/00${i + 1}-x.md) | | https://a.example/${i} |\n`).join('')}`);
   const pay = { currency: 'EUR', fixed: 60_000, variable: null, joining: null, benefits: null, equity: null, notes: '' };
   offers.forEach(([company, answer_by], i) => saveKit(String(i + 1), { company, title: 'AI Engineer', url: `https://a.example/${i}`, offer: { pay, promised: [], package: { currency: 'EUR', total: null, lines: [], variable: null, once: [], stock: null, start_on: null, answer_by, notice: null, probation: null, bond: null } } }, root));
@@ -375,9 +375,9 @@ test('the offer that runs out first is first, and one that ran out or names no d
   const list = loadApplications(root, { today: day });
   assert.deepEqual(list.map(({ company }) => company), ['Soon', 'Later', 'Gone', 'No day']);
   const { next, waiting } = today({ applications: list, jobs: [], now: Date.parse(`${day}T12:00`) });
-  assert.deepEqual([next, ...waiting].map(({ company, about }) => [company, about]), [['Soon', 'Answer by Monday 28 December, in 4 days'], ['Later', 'Answer by Wednesday 20 January'], ['Gone', 'They wanted your answer by Tuesday 1 December'], ['No day', 'AI Engineer']]);
+  assert.deepEqual([next, ...waiting].map(({ company, about }) => [company, about]), [['Soon', 'Answer by Monday 28 December, in 4 days'], ['Later', 'Answer by Wednesday 20 January'], ['Gone', 'They wanted your answer by Tuesday 15 December'], ['No day', 'AI Engineer']]);
   assert.deepEqual(openOffers(list, '4', day).map(({ company }) => company), ['Later', 'No day'], 'the others that still stand');
-  assert.match(waiting.find(({ company }) => company === 'Gone').why, /They wanted to hear by Tuesday 1 December, so ask if it still stands/);
+  assert.match(waiting.find(({ company }) => company === 'Gone').why, /They wanted to hear by Tuesday 15 December, so ask if it still stands/);
   // A later message can give more time, and one from before I read the offer cannot.
   const answerOf = (at) => { saveKit('4', { offer: { ...loadKit('4', root).offer, at: '2026-12-24T10:00:00Z' }, replies: [{ at, kind: 'other', kept: at, answer_by: '2027-01-08' }] }, root); return loadApplications(root, { today: day }).find(({ company }) => company === 'Soon').answer_by; };
   assert.deepEqual([answerOf('2026-12-23T10:00:00Z'), answerOf('2026-12-25T10:00:00Z')], ['2026-12-28', '2027-01-08']);

@@ -95,6 +95,7 @@ test('more time is worth asking for while another company is still deciding, ano
   assert.deepEqual([held({ answer_by: '2027-01-15' }).others, held({ answer_by: '2027-01-15' }).offers], [[], ['Fern']]);
   assert.equal(held({ answer_by: '2026-12-20' }), null, 'that one has run out');
   assert.equal(moreTime({ n: '1', answer_by: '2026-12-25' }, [], '2026-12-24').until, '2027-01-01', 'one day is not enough to settle anything in writing');
+  assert.equal(moreTime({ n: '1', answer_by: '2026-12-25', countries: ['Egypt'] }, [], '2026-12-24').until, '2027-01-03', 'nobody works there on a Friday');
 });
 
 test('another offer is a reason for more, with only what is better in it, and never who made it', async () => {

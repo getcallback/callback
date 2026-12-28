@@ -118,6 +118,7 @@ test('a note asking them to decide sooner tells of the offer, and gives away nei
   assert.doesNotMatch(prompt, /Kite Works/);
   assert.match((await about('2026-12-31', 'Hello,\n\nI have an offer. Could we talk soon?'))[1], /answer their offer by Thursday,? 31 December/);
   for (const tells of ['Kite Works made me an offer', 'I have an offer of ₹40 lakh']) assert.match((await about('2026-12-31', `Hello,\n\n${tells}, and I answer by 31 December.`))[1], /gives away the other offer/, tells);
+  assert.match((await about('2099-01-04', 'Hello'))[0], /answer it by Sunday,? 4 January\. That day is on a weekend, so the engineer asks to hear from the company by Friday,? 2 January\./);
   assert.match((await about(null, 'Hello,\n\nI have an offer and must answer by Friday.'))[1], /it names a day, and nobody gave one/);
   assert.equal((await about(null, 'Hello,\n\nI have an offer from another company. When do you expect to decide?'))[1], null);
 });

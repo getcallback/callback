@@ -5,6 +5,7 @@
 import path from 'node:path';
 import { analyze, parseFollowups } from '../engine/followup-cadence.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
+import { countryCodeOf } from '../engine/providers/_country.mjs';
 import { clockAt, TEST_REPLY } from '../web/src/lib/applications.mjs';
 import { dayWords as shortDay, midSentence } from '../web/src/lib/interviews/words.mjs';
 import { readText } from './kits.mjs';
@@ -37,14 +38,23 @@ export const plus = (day, days) => {
 };
 /** How many days `b` is after `a`. */
 export const daysFrom = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
-/** The first working day after a day they promised. */
-export const workingDayAfter = (day) => {
+/** Where people work from Sunday to Thursday. */
+const FRIDAY_OFF = new Set(['BD', 'BH', 'DZ', 'EG', 'IL', 'IQ', 'JO', 'KW', 'LY', 'MV', 'OM', 'PS', 'QA', 'SA', 'SD', 'SY', 'YE']);
+const weekendIn = (countries) => (countries?.length && countries.every((name) => FRIDAY_OFF.has(countryCodeOf(name))) ? [5, 6] : [0, 6]);
+/** Is this day on the weekend there? A country nobody has named rests on Saturday and Sunday. @param {string} day @param {string[]} [countries] */
+export const onWeekend = (day, countries) => weekendIn(countries).includes(new Date(`${day}T12:00Z`).getUTCDay());
+/** The countries of a job, as my study found them. */
+export const countriesOf = (kit) => kit?.evaluation?.where?.countries ?? [];
+/** The first working day after a day they promised, in these countries. */
+export const workingDayAfter = (day, countries) => {
   let after = plus(day, 1);
-  while ([0, 6].includes(new Date(`${after}T12:00Z`).getUTCDay())) after = plus(after, 1);
+  while (onWeekend(after, countries)) after = plus(after, 1);
   return after;
 };
-/** The day itself, or the Monday after when it is on a weekend: nobody reads a note on a Saturday. */
-const onWorkingDay = (day) => workingDayAfter(plus(day, -1));
+/** The day itself, or the working day after when it is on a weekend: nobody reads a note on a Saturday. */
+const onWorkingDay = (day, countries) => workingDayAfter(plus(day, -1), countries);
+/** The day itself, or the last working day before it. */
+export const workingDayBy = (day, countries) => (onWeekend(day, countries) ? workingDayBy(plus(day, -1), countries) : day);
 export const dayWords = (day) => new Date(`${day}T00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 
 /** "in 5 hours, today at 6 pm", "on Friday at 6 pm": when a test is due, or that it is past. */
@@ -89,7 +99,7 @@ export function standing(kit, entry, counts = () => true) {
   const sent = [...(entry?.followups ?? [])].sort((a, b) => a.date.localeCompare(b.date) || a.num - b.num);
   const theirs = kit?.replies?.filter((reply) => reply.kept && !reply.scam && (reply.answer || !/^(receipt|other)$/.test(reply.kind))) ?? [];
   const since = (one) => sentSince(sent, one).filter(counts);
-  const settled = (reply) => since(reply).length > 0 || (reply.kind === 'test' && kit.test?.sent >= dayOf(reply.at));
+  const settled = (reply) => since(reply).length > 0 || (reply.kind === 'test' && [kit.test?.sent, kit.no_test].some((day) => day >= dayOf(reply.at)));
   const [word = null] = theirs;
   const asked = theirs.find((reply) => reply.answer && !settled(reply)) ?? null;
   const newest = kit?.messages?.[0];
@@ -139,7 +149,7 @@ export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test,
   const promised = kit?.hear_by && !(mine > kit.hear_by) ? `They said they would write by ${day(kit.hear_by)}` : null;
   if (at === 'interview' && !meet && !answered && !promised && !calledOff(kit) && !testIn(kit, word)) return null; // they have not told me the day
   // The last thing that happened. On one day, what stands later here came later.
-  const [last, what] = [[applied, 'You applied'], [word && wroteOn(word), how(word)], [meet, 'You met'], [kit?.test?.sent, 'You sent the test in'], [mine, sent.at(-1)?.notes === MORE_TIME ? ASKED_TIME : 'You wrote']].filter(([date]) => date).sort(([a], [b]) => a.localeCompare(b)).at(-1);
+  const [last, what] = [[applied, 'You applied'], [word && wroteOn(word), how(word)], [meet, 'You met'], [kit?.test?.sent, 'You sent the test in'], [kit?.no_test, 'You said no to the test'], [mine, sent.at(-1)?.notes === MORE_TIME ? ASKED_TIME : 'You wrote']].filter(([date]) => date).sort(([a], [b]) => a.localeCompare(b)).at(-1);
   const since = promised ?? `${what} ${when(last)}`;
   return { on: 'them', since, line: `You are waiting for them. ${since}.`, ...(what === ASKED_TIME && { time: true }) };
 }
@@ -159,18 +169,21 @@ export function nextMessage({ status, entry, kit, offer = null, today }) {
   const at = status.toLowerCase();
   const { sent, word, owes } = standing(kit, entry);
   const last = sent.at(-1)?.date ?? null;
+  const there = countriesOf(kit);
   if (kit?.out_since && /^(applied|responded|assessment|interview|offer)$/.test(at)) return sent.some(({ date, notes }) => date >= kit.out_since && GOODBYE.test(notes)) ? { stop: 'You told them you are no longer applying.', out: true } : { purpose: 'withdraw', on: kit.out_since, why: 'You are no longer applying, and they may be holding a place for you.' };
   // A thank-you sent before the day they promised does not settle the promise, though the engine drops its own date for it.
-  const asks = kit?.hear_by && (entry?.nextOverride ?? (last && last <= kit.hear_by ? workingDayAfter(kit.hear_by) : null));
+  const asks = kit?.hear_by && (entry?.nextOverride ?? (last && last <= kit.hear_by ? workingDayAfter(kit.hear_by, there) : null));
   const promise = asks ? { purpose: 'chase', on: asks, why: `They said they would write by ${dayWords(kit.hear_by)}. If they have not, you can send a short note.` } : null;
   // What they owe this company goes first, and two notes never go to one company on the same day.
   const since = offer && !(offer.by < today) ? kit.sooner.on : null;
   const told = since && sent.some(({ date, notes }) => date >= since && SOONER.test(notes));
+  // On a working day, unless their offer has run out by then.
+  const working = last && onWorkingDay(plus(last, 1), there);
   const sooner = since && !told
-    ? { purpose: 'sooner', on: last && last >= since ? plus(last, 1) : since, ...(offer.by && { by: offer.by }), why: `${offer.by ? `You have to answer your offer by ${dayWords(offer.by)}` : 'You have an offer'}, and they can only be faster if they know.` } : null;
+    ? { purpose: 'sooner', on: !(last >= since) ? since : working < (offer.by ?? '9') ? working : plus(last, 1), ...(offer.by && { by: offer.by }), why: `${offer.by ? `You have to answer your offer by ${dayWords(offer.by)}` : 'You have an offer'}, and they can only be faster if they know.` } : null;
   if (at === 'applied') {
     if (sooner ?? promise) return sooner ?? promise;
-    if (entry?.nextFollowupDate) return { purpose: 'follow_up', on: onWorkingDay(entry.nextFollowupDate), why: sent.length ? 'This is the second and last one. After it, stop there.' : 'A week is long enough to wait. Send a short note with something new in it.' };
+    if (entry?.nextFollowupDate) return { purpose: 'follow_up', on: onWorkingDay(entry.nextFollowupDate, there), why: sent.length ? 'This is the second and last one. After it, stop there.' : 'A week is long enough to wait. Send a short note with something new in it.' };
     return sent.length ? { stop: `You have written ${sent.length === 1 ? 'once' : `${sent.length} times`} with no answer. Stop there, and spend your time on the next one.` } : null;
   }
   // What they wrote last starts the count again: a week for them to act on it, then the engine's days, and an end.
@@ -178,7 +191,7 @@ export function nextMessage({ status, entry, kit, offer = null, today }) {
   const ask = (from, since, why, next = entry?.nextFollowupDate) => {
     const [start, notes] = heard > from ? [heard, sentSince(sent, word)] : [from, since];
     const on = notes.length ? next : plus(start, 7);
-    return notes.length >= MOST_UNANSWERED ? { stop: `You have written ${notes.length} times with no answer. Now they have to write.` } : { purpose: 'chase', on: on && onWorkingDay(on), why };
+    return notes.length >= MOST_UNANSWERED ? { stop: `You have written ${notes.length} times with no answer. Now they have to write.` } : { purpose: 'chase', on: on && onWorkingDay(on, there), why };
   };
   if (at === 'responded') {
     if (owes || !word) return { purpose: 'reply', on: today, why: 'Reply to them today.' };

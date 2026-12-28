@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { sameQuery } from "@/lib/opened.mjs";
 import { keepFocus, onSay } from "@/lib/keep-focus";
+import { useGone } from "@/components/job-list/use-work";
 
 type ProgressState = "idle" | "loading" | "done";
 
@@ -30,7 +31,9 @@ export function RouteProgress() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const locationKey = `${pathname}?${searchParams.toString()}`;
-  const [state, setState] = useState<ProgressState>("idle");
+  const [move, setState] = useState<ProgressState>("idle");
+  // Once Callback has stopped no page comes, and the menu says so.
+  const state = useGone() ? "idle" : move;
   const doneTimer = useRef<number | undefined>(undefined);
   const safetyTimer = useRef<number | undefined>(undefined);
   const activeLocation = useRef(locationKey);

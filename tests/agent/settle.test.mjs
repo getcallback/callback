@@ -142,6 +142,14 @@ test('before a background check, the dates on the CV they sent are held against 
   assert.match(person([job('Kitebird Labs', 'three years')]).jobs[0].ask[0], /cannot read/);
 });
 
+test('a paper that the offer names and did not bring is asked for before they sign, and stands with what their start needs', () => {
+  const now = person();
+  saveKit('7', ({ offer }) => ({ offer: { ...offer, text: 'You agree to the policies in Annexure B.', clauses: [], settle: [] } }), root);
+  put('data/applications.md', `# Applications\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|---|---|---|---|---|---|---|---|\n| 7 | ${TODAY} | Lumen Labs | AI Engineer | 4.5/5 | Offer | ✅ | [7](reports/007-lumen.md) | |\n`);
+  assert.deepEqual(loadApplications(root, { today: TODAY })[0].offer.points.map(({ what }) => what), ['Annexure B']);
+  assert.deepEqual(now().papers.filter(({ what }) => /Annexure/.test(what)).map(({ when, what }) => [when, what]), [['new', 'Annexure B of your offer']]);
+});
+
 test('someone who leaves no job, or lives where I know no rules, gets only what holds for them', () => {
   const free = person({ jobs: [{ ...JOB, dates: 'Mar 2024 - Dec 2026' }] })();
   assert.equal(free.stage, 'start');
