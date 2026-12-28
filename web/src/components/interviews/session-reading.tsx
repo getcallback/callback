@@ -13,6 +13,7 @@ import { byQuestion, dayWords, restWords, roundWords } from "@/lib/interviews/wo
 import type { NewStory, Practice, PracticeDebrief, Real, RealDebrief, Verdict } from "@/lib/interviews/types";
 import { DeleteButton } from "./delete-button";
 import { today } from "@/components/applications/band";
+import { unnamed } from "@/lib/applications.mjs";
 import { StoryWords } from "./story-words";
 import { Coded, Question, Stopped, WithGaps } from "./feedback";
 import { FoldRow } from "./pane";
@@ -50,9 +51,9 @@ export function SessionReading({ session, day = null, roundName, act, error, inL
     <Level value={inList ? "h3" : "h2"}><article className={inList ? "flex h-full min-h-0 flex-col" : undefined}>
       <Head
         {...(inList ? { level: "h2" as const } : { back: { href: placeOf(session), label: "Interviews" } })}
-        tile={job?.company} title={practice ? `${roundName}: how you did` : `Your interview at ${job?.company}`}
+        tile={job?.company} title={practice ? `${roundName}: how you did` : unnamed(`Your interview at ${job?.company ?? "?"}`)}
         facts={<>
-          {practice && job && <span>{job.company}, {job.title}</span>}
+          {practice && job && <span>{unnamed(`${job.company}, ${job.title}`)}</span>}
           {!practice && roundName && <span>{roundName}</span>}
           <span>{dayWords(practice ? new Date(session.at).toLocaleDateString("en-CA") : session.date)}</span>
         </>}
@@ -75,7 +76,7 @@ export function SessionReading({ session, day = null, roundName, act, error, inL
           {session.debrief && !working.debrief && (session.kind === "practice"
             ? <PracticeDebriefBody debrief={session.debrief} before={typeof session.last_time === "string" ? session.last_time : null} />
             : <RealDebriefBody debrief={session.debrief} job={job} />)}
-          {session.debrief?.new_story && !working.debrief && <KeepStory session={session.id} story={session.debrief.new_story} from={practice ? `Practice: ${roundName}` : `Interview at ${job?.company}`} kept={session.kept} />}
+          {session.debrief?.new_story && !working.debrief && <KeepStory session={session.id} story={session.debrief.new_story} from={practice ? `Practice: ${roundName}` : unnamed(`Interview at ${job?.company ?? "?"}`)} kept={session.kept} />}
           {session.kind === "practice" ? (
             <section>
               <Title>Every question</Title>

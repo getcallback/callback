@@ -30,7 +30,7 @@ const WAITING_AT_FIRST = 3;
 const STOPPED_AT_MOST = 2;
 /** Further back, what I did last is on Activity only. */
 const DONE_WITHIN = 7 * 86_400_000;
-const HEADINGS = { new: "New and worth your time", best: "Best jobs you have not started", ready: "Ready for you to send", near: "Close, but under 4.0" };
+const HEADINGS = { new: "New and worth your time", best: "Best jobs you have not started", ready: "Ready for you to send", near: "Close, but under 4.0", rest: "Jobs you have not started" };
 
 /** With no job to show, whoever has met me is never asked to start again. */
 const NONE_YET = { title: "I have not found a job for you yet.", why: "Add a place or a kind of work, and I have more jobs to look at.", button: "See what I look for", href: "/you#want" };
@@ -120,7 +120,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
         )}
         {aside && <Done title={aside.title} path="/api/applications/no-answer" body={{ numbers: aside.numbers }}>{aside.why}</Done>}
         <Questions questions={questions} />
-        {signed ? <Looking n={signed.n} company={signed.company} /> : !none && <section aria-labelledby="best-jobs">
+        {signed ? <Looking {...signed} /> : !none && <section aria-labelledby="best-jobs">
           <div className="flex items-baseline justify-between gap-6">
             <h2 id="best-jobs" className="text-lg font-semibold">{HEADINGS[kind]}</h2>
             {all.words && <Link href={all.href} className="link-alone -my-2 shrink-0 text-sm">{all.words}</Link>}
@@ -151,7 +151,8 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
                 </li>
               ))}
             </ul>
-          ) : <p className="mt-3 text-quiet">I have no strong match right now.{closest > 0 && " Some jobs come close, and each one says why it may not fit."}</p>}
+          ) : kind === "rest" ? <p className="mt-3 text-quiet">They wait on Jobs until you want one.</p>
+            : <p className="mt-3 text-quiet">I have no strong match right now.{closest > 0 && " Some jobs come close, and each one says why it may not fit."}</p>}
         </section>}
         {!none && <p className="text-sm text-quiet">{done} <Link href="/activity" className="link">{done ? "See every day" : "See what I have done"}</Link></p>}
         {copy && <Note title={copy.title} action={<Link href="/settings#copy" className={buttonVariants({ size: "sm", variant: "secondary" })}>Keep a copy</Link>}>{copy.why}</Note>}

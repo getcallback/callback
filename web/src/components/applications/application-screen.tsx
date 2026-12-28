@@ -48,7 +48,7 @@ export type PayNotes = { goal: string; happy: string; floor: string };
 
 /** `client`: a client of the user's employer, where I never suggest writing to anyone before they apply. */
 export function ApplicationScreen({ application, kit, past, connected, people, client, pay, ask, post, sources, study, known, upNext, ending, named, backing, short, time, reason, beside, talk, settling, took, practice, references, planned, justApplied }: { application: Application; kit: Kit | null; /** Their schools and past employers. */ past: string[]; /** They gave me their LinkedIn connections. */ connected: boolean; people: Person[]; client: boolean | "maybe"; pay: PayNotes | null; ask: Question | null; post: string | null; sources: Fact[]; /** What I wrote about the job before studies had parts. */ study: string | null; known: Known[]; /** The application to go on with, once this one is sent. */ upNext: { n: string; company: string; title: string } | null; ending: Ending | null; named: string | null; backing: string[]; short: string | null; time: MoreTime | null; reason: Reason | null; beside: boolean; /** A practice for this job they stopped partway. */ practice: string | null; /** There is something to read right before their interview. */ planned: boolean; talk: PayTalk; settling: Settling | null; /** What the search took, once they have signed. */ took: { applications: number; conversations: number } | null; /** What to send each person they name, once the company asked for some. */ references: string | null; justApplied: boolean | "seen" }) {
-  const { n, company, title, stage, status, job_id: jobId } = application;
+  const { n, company, title, stage, status, job_id: jobId, keeps } = application;
   const url = /^https?:/.test(application.url) ? application.url : null; // a job they pasted has no page
   const router = useRouter();
   const { find, waiting: stopped } = usePageWork(jobId, n);
@@ -87,7 +87,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
     if (next === "Hired") {
       setRests(saved.rests === true);
       if (!saved.rests) setProblem("I could not stop what I am doing. To stop it, press the line about it in the menu.");
-      void askAgent("outcome", n, `${company}: save how it ended`);
+      if (!keeps) void askAgent("outcome", n, `${company}: save how it ended`);
     }
     // They may ask what you want to earn on the first call, so the figure is there before it.
     if (/^(Responded|Interview)$/.test(next) && !talk.on) void askAgent("pay", n, `${company}: what the job pays`);
@@ -128,8 +128,8 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const ready = Boolean(kit?.cv && kit?.letter && !untrue.length);
   // Every part is one line under what comes next, with what is left for them in it at the far end.
   const before = stage === "ready" || stage === "looked";
-  // The best moment there is stands alone. What is still to settle comes when they ask for it, or the next time they are here.
-  const signed = moved === "Hired" && status === "Hired";
+  // The best moment there is stands alone. What is still to settle comes when they ask for it, or the next time they are here. To stay is a quieter one.
+  const signed = moved === "Hired" && status === "Hired" && !keeps;
   /** They sent it a moment ago. */
   const sent = moved === "Applied" && status === "Applied";
   const job: Part = { id: "job", name: "The job", about: before && ready && application.score !== null ? `${application.score.toFixed(1)}, ${application.words?.toLowerCase()}` : null, body: <JobPart application={application} kit={kit} people={people} post={post} study={study} pay={before ? <PayPart n={n} company={company} talk={talk} named={null} /> : null} /> };
@@ -145,11 +145,11 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const newest = kit?.replies?.[0];
   const reply = find("reply");
   const reading = isRunning(reply) && reply!.step !== "Writing your reply";
-  const unread = newest && !newest.kept ? <ReplyCard key={newest.at} n={n} company={company} reply={newest} clash={application.clash} times={application.times} status={status} onStatus={setStatus} onKept={(changed) => { setKept(newest.at); if (!changed) setMoved(null); }} onDone={() => router.refresh()} /> : null;
+  const unread = newest && !newest.kept ? <ReplyCard key={newest.at} n={n} company={company} keeps={keeps} reply={newest} clash={application.clash} times={application.times} status={status} first={settling?.start_on ?? null} onStatus={setStatus} onKept={(changed) => { setKept(newest.at); if (!changed) setMoved(null); }} onDone={() => router.refresh()} /> : null;
   const suspect = application.scam && !unread ? received.find((entry) => entry.scam && !entry.posed) : null;
   const theirs = unread ?? (suspect ? <OnHold n={n} company={company} reply={suspect} why={application.scam!} saving={saving} sent={!before} onLetGo={() => setStatus(before ? "SKIP" : "Discarded")} onDone={() => router.refresh()} /> : null);
   const purpose = application.message && "purpose" in application.message ? application.message.purpose : null;
-  /** They took another job, so an offer here gets a polite no. */
+  /** They took another job, or stay in theirs, so an offer here gets a polite no. */
   const out = purpose === "withdraw";
   // A test that came after the offer stands beside it, what is due first comes first.
   const test = application.test && kit?.test ? kit.test : null;
@@ -194,7 +194,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
     <div className="mb-6 space-y-4 empty:hidden">
       {problem && !panel && <Note kind="problem" title={problem} />}
       {!before && client && stage !== "closed" && <ClientNote client={client} />}
-      {(moved === status || kept) && !sent && !unread && <Note kind="good" title={moved === status ? `Saved. This now says “${statusName(status)}”.` : "Saved."} action={<Button size="sm" variant="secondary" disabled={saving} onClick={undoStatus}>Undo</Button>} />}
+      {(moved === status || kept) && !sent && !unread && <Note kind="good" title={moved === status ? `Saved. This now says “${statusName(status, keeps)}”.` : "Saved."} action={<Button size="sm" variant="secondary" disabled={saving} onClick={undoStatus}>Undo</Button>} />}
       {moved === null && status === "Rejected" && newest?.by_itself && !kit?.outcome && <Done title={`Saved. This now says “${statusName(status)}”.`} path={`/api/applications/${n}/reply`} method="POST" body={{ at: newest.at, undo: true }}>If I read it wrong, undo it and tell me.</Done>}
       {stopped && !(panel && away) && !(stage === "offer" && stopped.kind === "offer" && !kit?.offer) && <Note title={stopped.error ?? "Your Claude account is used up."} action={<SwitchAccount />}>I will continue with this when it is back.</Note>}
     </div>
@@ -215,12 +215,12 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   return (
     <article>
       <ToPart />
-      <Head back={{ href: "/applications", label: "Applications" }} tile={company} title={title} titleRef={top} under={company} {...(before && !ready ? { score: application.score, words: application.words } : {})} facts={<>
+      <Head back={{ href: "/applications", label: "Applications" }} tile={company} title={title} titleRef={top} under={unnamed(company)} {...(before && !ready ? { score: application.score, words: application.words } : {})} facts={<>
         <label className={before || stage === "closed" ? "-ml-3" : undefined}>
           <span className="sr-only">Where this stands</span>
           <Filter on={!before && stage !== "closed"} value={status} disabled={saving} onChange={(e) => setStatus(e.target.value)}>
             {!STATUSES.some(([id]) => id === status) && <option value={status}>{status}</option>}
-            {STATUSES.map(([id, name]) => <option key={id} value={id}>{id === status && application.no_answer ? "No answer" : name}</option>)}
+            {STATUSES.map(([id]) => <option key={id} value={id}>{id === status && application.no_answer ? "No answer" : statusName(id, keeps)}</option>)}
           </Filter>
         </label>
         {url && <a href={url} target="_blank" rel="noreferrer" className="press inline-flex min-h-8 items-center gap-1 font-medium hover:text-ink finger:min-h-11">See the post <ArrowUpRight aria-hidden className="size-4" /></a>}

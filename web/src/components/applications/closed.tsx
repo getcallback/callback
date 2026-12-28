@@ -47,7 +47,7 @@ export function Closed({ application, kit, people, ending }: { application: Appl
   if (kept && !changing) return (
     <Band title={title} why={silent ? `${aside ? "I put it aside after a month without a word." : "I have kept what you sent."} If they write, paste it under “${pasteName(company)}”, and it comes back by itself.` : <>Your reason: {(/^I /.test(kept.reason) ? "I" : kept.reason[0].toLowerCase()) + kept.reason.slice(1)}. {no && kept.stage && `It ended ${kept.stage === ending.stages[0] ? "before any call" : `after ${kept.stage.toLowerCase()}`}. `}{no && kept.reason !== ending.reasons[0] ? "We will work on that when you practise." : "I have kept what you sent."}</>}>
       <div className="flex flex-wrap items-center gap-2">
-        {no && kept.stage !== ending.stages[0] ? <Link href={`/interviews?open=real&job=${n}`} className={buttonVariants()}>Go over what they asked</Link> : kept.reason !== "I took another job" && <Link href="/jobs" className={buttonVariants({ variant: "secondary" })}>See your best jobs</Link>}
+        {no && kept.stage !== ending.stages[0] ? <Link href={`/interviews?open=real&job=${n}`} className={buttonVariants()}>Go over what they asked</Link> : !/^I (?:took another|stayed in my) job$/.test(kept.reason) && <Link href="/jobs" className={buttonVariants({ variant: "secondary" })}>See your best jobs</Link>}
         <Button variant="ghost" onClick={() => setChanging(true)}>Change</Button>
       </div>
       {thanks}

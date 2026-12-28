@@ -7,6 +7,8 @@ import { money, moneyName } from "./money.mjs";
 /** @typedef {import("./agent/types").Application} Application */
 
 const and = new Intl.ListFormat("en", { type: "conjunction" });
+/** "30 December", with the year when it is another one and far away. @param {string} day */
+export const longDay = (day) => new Date(`${day}T00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: day.startsWith(`${new Date().getFullYear()}`) || Math.abs(Date.parse(day) - Date.now()) < 180 * 86_400_000 ? undefined : "numeric" });
 /** @param {number} n */
 export const months = (n) => (n % 12 === 0 ? `${n / 12} ${n === 12 ? "year" : "years"}` : `${n} ${n === 1 ? "month" : "months"}`);
 const rupees = (/** @type {number} */ amount) => `₹${(Math.round(amount / 1000) * 1000).toLocaleString("en-IN")}`;
@@ -61,6 +63,15 @@ function payBack({ once, bond }) {
   return first ? [first[0], ...first.slice(1), ...more.map((part) => part.join(". "))] : [null];
 }
 
+/** The row that weigh.mjs says in words of its own, because these count from today. */
+export const FIRST_DAY = "Your first day";
+/** The day an offer wants them, and whether their notice lets them make it. Nothing on that while I do not know their notice. @param {OfferFigures} figures */
+function firstDay({ start_on: on, leaving: left }) {
+  if (!on) return null;
+  const late = left?.short_by ? `You cannot make it. If you resign today, your last day is ${left.short_by === 1 ? "that same day" : `${longDay(left.last_day)}, ${left.short_by - 1} ${left.short_by === 2 ? "day" : "days"} after it`}` : null;
+  return { main: longDay(on), notes: [late ?? (left?.resign_by && `You can make it if you resign by ${longDay(left.resign_by)}`)] };
+}
+
 /** @typedef {{ main: string, notes?: (string | null | false)[] } | null} Cell */
 /**
  * Offers beside each other, in the rows a person decides on. A row where no offer says anything is left out. `null`: this offer does not say.
@@ -71,10 +82,11 @@ export function offerRows(offers, today = new Date()) {
   const say = (/** @type {string | null | undefined} */ main, /** @type {(string | null | false)[]} */ ...notes) => (main ? { main, notes } : null);
   const rows = /** @type {[string, (entry: (typeof offers)[number]) => Cell, string?][]} */ ([
     ["In your bank, a month", ({ offer: { figures: f } }) => say(f.month && monthly(f.month)), "Not clear yet"],
-    ["Fixed pay, a year", ({ offer: { figures: f } }) => say(f.fixed && money(f.fixed, f.currency), insideFixed(f))],
+    ["Fixed pay, a year", ({ offer: { figures: f, now } }) => say(f.fixed && money(f.fixed, f.currency), insideFixed(f), now?.pay && `You earn ${now.pay} now`)],
     ["In a full year", ({ offer: { figures: f } }) => say(f.whole && money(f.whole, f.currency), Boolean(f.variable) && `${money(f.variable, f.currency)} of it is variable`, paidOnce(f), f.stock_terms && f.stock === null && "Without the shares")],
     ["Shares", ({ offer: { figures: f } }) => say(sharesWorth(f.stock_terms) ?? f.stock_terms?.what, Boolean(f.stock_terms?.value && f.stock_terms.first_months) && `The first part after ${months(/** @type {number} */ (f.stock_terms?.first_months))}`), "None named"],
     ["Answer by", ({ answer_by: by }) => say(by && capital(lastDay(by, today)))],
+    [FIRST_DAY, ({ keeps, offer: { figures: f } }) => (keeps ? say("You work there already", f.start_on && `What they offer starts on ${longDay(f.start_on)}`) : firstDay(f))],
     ["Where you work", ({ offer: { figures: f } }) => say(f.place?.match(/^.*?[^.](?=\.(?:\s|$)|$)/)?.[0])],
     ["Notice to leave them", ({ offer: { figures: f } }) => say(f.notice && `${f.notice.days} days`)],
     ["What you would pay back", ({ offer: { figures: f } }) => say(...payBack(f)), "Nothing named"],
@@ -85,6 +97,29 @@ export function offerRows(offers, today = new Date()) {
     const cells = offers.map(value);
     return cells.some(Boolean) ? [{ name, cells: cells.map((cell) => ({ main: cell?.main ?? nothing, notes: /** @type {string[]} */ ((cell?.notes ?? []).filter(Boolean)) })) }] : [];
   });
+}
+
+/** What the offer of the company they work for changes: what they have now beside it, for their own eyes. @param {Application & { offer: NonNullable<Application["offer"]> }} entry @returns {{ what: string, why: string, state: string }[]} */
+export function againstNow({ title, offer: { figures: f, now } }) {
+  const pay = f.fixed ?? f.whole;
+  const from = f.start_on ? ` from ${longDay(f.start_on)}` : "";
+  return [
+    ...(pay ? [{ what: "Your pay", why: `They offer ${money(pay, f.currency)} a year${from}. ${now?.pay ? `You told me that you earn ${now.pay} now.` : "You have not told me what you earn now, so hold it against your payslip."}`, state: "New" }] : []),
+    ...(now?.role && now.role.toLowerCase() !== title.toLowerCase() ? [{ what: "Your title", why: `They write ${title}. You are ${now.role} now.`, state: "New" }] : []),
+  ];
+}
+
+/** How to say no to an offer, for them to copy. @param {boolean} keeps it is from where they work now */
+export const sayNo = (keeps) => `Thank you for the offer, and for ${keeps ? "wanting me to stay" : "the time you all gave me"}. I have thought about it, and I will not accept it.${keeps ? "" : " I hope we speak again one day."}`;
+
+/**
+ * How to say yes to an offer as it is written. It names the first day only when the offer has one and I know that their notice is over by then, because a day they cannot keep is no yes.
+ * @param {Pick<Application, "keeps" | "answer_by"> & { offer: { figures: OfferFigures } }} entry
+ */
+export function sayYes({ keeps, answer_by: by, offer: { figures: { start_on: on, leaving: left } } }) {
+  if (keeps) return "Thank you for the offer. I have thought about it, and I say yes to it as you wrote it. I am staying. Please confirm it to me in writing.";
+  const makes = on && left?.resign_by && !left.short_by && !(by && left.resign_by < by);
+  return `Thank you for the offer, and for the time you all gave me. I say yes to it as you wrote it${makes ? `, with ${longDay(on)} as my first day` : ""}. Please send me what I have to sign.`;
 }
 
 /** The rows where the offers differ, and those where all of them say the same. @param {ReturnType<typeof offerRows>} rows */

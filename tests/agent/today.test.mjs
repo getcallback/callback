@@ -127,6 +127,24 @@ test('a quiet day says so, and only promises to look when it will', () => {
   assert.equal(today({ jobs: [{ ...old, foundAt: '2026-01-09T01:00Z' }], applications, looks: '07:00', now }).next.kind, 'job', 'a new one is news');
 });
 
+test('a job that has stood on Today for a week makes room for the next, and an open offer for all of them', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'callback-stood-'));
+  mkdirSync(path.join(root, 'data'));
+  const now = Date.parse('2026-01-09T10:00');
+  const good = (id, over) => ({ ...job, id, ids: [id], company: `Co ${id}`, foundAt: '2026-01-01T01:00Z', ...over });
+  const jobs = [good('a'), good('b', { closing: 'Closes Monday 26 January' }), good('c'), good('d'), good('e')];
+  const applications = [application({ stage: 'applied', status: 'Applied', yours: false, due: null, sent: [] })];
+  const seen = (days, { visit = true, more = [] } = {}) => { const { list, list_is: kind } = todayNow({ applications: [...applications, ...more], jobs }, root, { now: now + days * 86_400_000, visit }); return [kind, list.map((row) => row.job.id).join('')]; };
+  assert.deepEqual([seen(0), seen(6)], [['best', 'bac'], ['best', 'bac']]);
+  assert.deepEqual([seen(7, { visit: false }), seen(7), seen(13)], [['best', 'bde'], ['best', 'bde'], ['best', 'bde']], 'one that is about to close stays');
+  assert.deepEqual(seen(14), ['best', 'b']);
+  jobs.splice(1, 1);
+  assert.deepEqual(seen(14), ['rest', ''], 'and they are still good jobs');
+  jobs.push(good('f'));
+  assert.deepEqual([seen(14), seen(14, { more: [application({ n: '3', company: 'Sol', stage: 'offer', status: 'Offer' })] })], [['best', 'f'], ['rest', '']]);
+  rmSync(root, { recursive: true, force: true });
+});
+
 test('an empty day shows at most three jobs a little under the line, each with its catch, and no other day does', () => {
   const near = (id, over = {}) => ({ id, ids: [id], company: `Co ${id}`, title: 'AI Engineer', view: 'weak', score: 3.8, tracked: null, stretch: false, quality: { aside: false }, trust: { verdict: 'verified' }, foundAt: '2026-01-01T01:00Z', read: { top_worry: 'It asks for Go.', dealbreakers: [] }, ...over });
   const jobs = [near('a'), near('b', { score: 3.9 }), near('c'), near('d', { score: 3.7 }), near('e', { company: 'Co b' }), near('low', { score: 3.6 }), near('aside', { quality: { aside: true } }), near('check', { trust: { verdict: 'check' } }), near('rule', { read: { top_worry: 'x', dealbreakers: [{}] } })];

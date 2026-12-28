@@ -17,6 +17,7 @@ import { whyNotSaved } from "@/lib/stopped";
 import { focusHere } from "@/lib/use-opener";
 import { spoken } from "@/lib/typeset.mjs";
 import { Doubts } from "@/components/applications/words";
+import { unnamed } from "@/lib/applications.mjs";
 import { AnswerRow, CopyRow, FilledRow, QuestionField, Row } from "./questions";
 import { useApply } from "./use-apply";
 
@@ -68,7 +69,7 @@ export function Header({ application: { n, company }, heading, text, children }:
     say([!lost && `${heading}.`, text !== was.current.text && text].filter(Boolean).join(" "));
     was.current = { heading, text };
   }, [heading, text]);
-  return <Head back={{ href: `/applications/${n}`, label: `${company} application` }} tile={company} title={heading} titleRef={top} under={<span className="block max-w-sentence">{text}</span>}>{children}</Head>;
+  return <Head back={{ href: `/applications/${n}`, label: unnamed(`${company} application`) }} tile={company} title={heading} titleRef={top} under={<span className="block max-w-sentence">{text}</span>}>{children}</Head>;
 }
 
 const Body = ({ children, className }: { children: React.ReactNode; className?: string }) => <div className={cn("page-edge pb-24 pt-10", className)}><div className="max-w-reading">{children}</div></div>;
@@ -253,7 +254,7 @@ export function ApplyScreen({ application }: { application: Application }) {
         )}
         {questions.length > yours.length && <Section title="What I will fill in" className={needed.length ? undefined : "first-of-type:border-t first-of-type:pt-10"}><ul className="divide-y divide-line">{questions.filter((q) => !q.yours).map((q) => <AnswerRow key={q.id} question={q} save={save} />)}</ul></Section>}
         <Cv n={n} state={state} />
-        <ByHand title={`You do these in ${company}’s form`} state={state} />
+        <ByHand title={unnamed(`You do these in ${company}’s form`)} state={state} />
         <div className="foot">
           {problem && <Note kind="problem" title={problem} className="mb-4" />}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

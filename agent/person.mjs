@@ -116,14 +116,18 @@ export function approvedCv(root = getCallbackRoot()) {
 const THEIR_PAY = /\b(?:underpaid|paid|pay|salary|ctc|package|lpa|in-hand|take-home|compensation|wages?|hike|increment|earn(?:ing|ed)?)\b|\bI(?: am|['’]m)? (?:(?:only|just|still|now|currently) )*(?:get|getting|make|making|draw|drawing|on|at)\b/i;
 /** "18 LPA, with 2 variable": the 2 alone can mean anything. */
 const clearAmounts = (words) => moneyIn(inDigits(words)).filter(({ bare, low }) => !bare || low >= 10_000);
-/** What they earn now or earned before, as they told it on any form, to a question of mine or as a reason to leave. */
-export function whatTheyEarn(root = getCallbackRoot()) {
+/** What they were asked about the pay they have or had, on any form or by me, and what they said. @returns {[string, string][]} */
+function askedTheirPay(root) {
   const notes = ['modes/_profile.md', 'article-digest.md'].map((file) => readText(path.join(root, file))).join('\n');
-  const answers = [
+  return [
     ...allKits(root).flatMap((kit) => kit.answers ?? []).map(({ question, answer }) => [question, answer]),
     ...Object.values(readJson(path.join(root, 'data', 'questions.json')) ?? {}).map(({ q, answer }) => [`${q?.what ?? ''} ${q?.quote ?? ''}`, answer?.words || answer?.say]),
     ...[...notes.matchAll(/Asked "([^"\n]+)" (?:Said by them on \S+ )?"([^"\n]*)"/g)].map(([, question, words]) => [question, words]),
-  ].filter(([question, words]) => words && asksPresentPay(question)).map(([, words]) => words);
+  ].filter(([question, words]) => words && asksPresentPay(question));
+}
+/** What they earn now or earned before, as they told it on any form, to a question of mine or as a reason to leave. */
+export function whatTheyEarn(root = getCallbackRoot()) {
+  const answers = askedTheirPay(root).map(([, words]) => words);
   const reasons = sentences(profileSections(['Your Exit Narrative'], root)).filter((sentence) => THEIR_PAY.test(sentence));
   return [...answers.flatMap((words) => { const clear = clearAmounts(words); return clear.length ? clear : moneyIn(inDigits(words)).slice(0, 1); }), ...reasons.flatMap(clearAmounts)].flatMap(({ could }) => could);
 }
@@ -142,6 +146,13 @@ export function privatePay(root = getCallbackRoot()) {
 
 /** What they want or need, as an amount for a year, or null when there is none I am sure of. `currency`: theirs, for a figure without one. */
 export const theirPay = (words, currency) => { const pay = readPay(words, { home: currency || null, own: true }); return pay?.low ? pay : null; };
+
+/** What they told me they earn now, for a page that only they read. Null when nobody asked, or when two answers do not agree. */
+export function earnsNow(root = getCallbackRoot()) {
+  const { currency } = readProfile(root).compensation ?? {};
+  const told = askedTheirPay(root).filter(([question]) => /\b(?:current|present|now|today|aktuell|derzeit)/i.test(question)).flatMap(([, words]) => theirPay(words, currency) ?? []);
+  return new Set(told.map(({ low, currency: money }) => `${low} ${money}`)).size === 1 ? told[0].words : null;
+}
 
 /** Whether the most that a stated pay can mean is still under the least they would take. Two currencies are never compared. */
 export function underMinimum(stated, { minimum, currency } = readProfile().compensation ?? {}, home = null) {

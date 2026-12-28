@@ -12,14 +12,14 @@ export const STAGES = ['No call yet', 'The first call', 'Their test', 'The later
 /** Why it ended, by the status it ended in, and the engine's own name for it. Without a name it is only kept with the application. */
 const REASONS = {
   Rejected: { "They did not say": 'rejected', 'More experience': 'rejected', 'A skill I lack': 'rejected', 'How a round went': 'rejected', 'Pay': 'rejected', 'Notice period': 'rejected', 'Someone else fitted better': 'rejected' },
-  Discarded: { [NO_ANSWER]: 'no_response', 'I turned the offer down': 'offer_declined', 'I took another job': null, "It was not for me": null },
+  Discarded: { [NO_ANSWER]: 'no_response', 'I turned the offer down': 'offer_declined', 'I took another job': null, 'I stayed in my job': null, "It was not for me": null },
 };
 export const reasonsFor = (status) => Object.keys(REASONS[status] ?? {});
-/** Why it ended, as they said it. Once they told this company that they took another job, I know it, and nobody asks them. */
+/** Why it ended, as they said it. Once they told this company that they took another job, or stay in theirs, I know it, and nobody asks them. */
 export function whyEnded(kit, status) {
   const [last] = kit?.messages ?? [];
   const at = kit?.out_since ?? (last?.purpose === 'withdraw' ? last.at : null);
-  return kit?.outcome ?? (at && status === 'Discarded' ? { stage: null, reason: 'I took another job', said: null, at } : undefined);
+  return kit?.outcome ?? (at && status === 'Discarded' ? { stage: null, reason: kit.messages?.some(({ stays }) => stays) ? 'I stayed in my job' : 'I took another job', said: null, at } : undefined);
 }
 
 /** How far it got, as far as I can tell. A call counts once it has been: not while it is ahead, and not when their no came before it. */

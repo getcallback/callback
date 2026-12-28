@@ -20,6 +20,7 @@ import { useOpener } from "@/lib/use-opener";
 import { useRouter } from "@/lib/use-router";
 import type { JobRow, PastRow, Plan, Planned, Round, RoundId, RoundSet, Start, Target, Tracks } from "@/lib/interviews/types";
 import { callWords, today } from "@/components/applications/band";
+import { unnamed } from "@/lib/applications.mjs";
 import { Stopped, WithGaps } from "./feedback";
 import { FoldRow, Pane, PaneLoading } from "./pane";
 import { STOP } from "./round-pane";
@@ -103,7 +104,7 @@ export function JobPane({ n, row, past, tracks, problem, onStart, onDebrief }: {
   return (
     <Pane
       title={target.title} tile={target.company}
-      facts={<><span>{target.company}</span><Link href={`/applications/${target.n}`} className="link-alone">Open the application</Link>{!date && /^(interview|assessment)$/i.test(target.status) && <span>{statusName(target.status)}</span>}{date && <span>Interview: {callWords(date, row!.time)}</span>}</>}
+      facts={<><span>{unnamed(target.company)}</span><Link href={`/applications/${target.n}`} className="link-alone">Open the application</Link>{!date && /^(interview|assessment)$/i.test(target.status) && <span>{statusName(target.status)}</span>}{date && <span>Interview: {callWords(date, row!.time)}</span>}</>}
       actions={<>
         {carryOn && <Link href={`/interviews/${carryOn}`} className={buttonVariants({ variant: calm || met ? "secondary" : "primary" })}>Continue</Link>}
         <Button variant={carryOn || calm || met ? "secondary" : "primary"} disabled={starting} onClick={async () => { setStarting(true); await start(next.id); setStarting(false); }}>{starting ? "Starting" : carryOn ? "Start a new one" : "Start practising"}</Button>
@@ -140,7 +141,7 @@ export function JobPane({ n, row, past, tracks, problem, onStart, onDebrief }: {
       )}
       {!target.questions.length && (
         <Note
-          title={studying ? `${study?.step ?? "Starting"}.` : `I have not looked into how ${target.company} interviews yet.`}
+          title={studying ? `${study?.step ?? "Starting"}.` : unnamed(`I have not looked into how ${target.company} interviews yet.`)}
           action={!studying && target.job_id ? <Button size="sm" variant="secondary" onClick={async () => setFailed(await askAgent("evaluate", target.job_id!, `${target.company}: study the job`))}>Study the job</Button> : undefined}
         >
           {studying ? "It continues if you leave." : "I can search for their real rounds and questions. You can also practise now: I will use the post and your CV."}

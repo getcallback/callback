@@ -8,6 +8,7 @@ import { Facts, Verdict } from "@/components/ui/facts";
 import { Note } from "@/components/ui/note";
 import { Tile } from "@/components/ui/tile";
 import { cn } from "@/lib/cn";
+import { unnamed } from "@/lib/applications.mjs";
 import { doing, kept, some } from "./looking";
 import { Quick } from "./quick";
 import { Sheet } from "./sheet";
@@ -26,7 +27,7 @@ function stepsOf(look: Look) {
   if (past("search")) steps.push({ words: past("read") ? `Read ${some(read, "post", "posts")}: ${worth || "none fits you well yet"}` : stage === "choose" ? "Choosing the best of them to read" : `Reading the best ${chosen}`, done: past("read") });
   if (past("read")) steps.push({ words: past("again") ? "Checked the good ones against your limits and pay" : "Checking the good ones against your limits and pay", done: past("again") });
   if (past("again")) {
-    const names = preparing.map(({ company }) => company);
+    const names = preparing.map(({ company }) => unnamed(` ${company}`).trim());
     steps.push({ words: names.length ? <>Studying {names.join(" and ")}, and writing a CV, letter and answers for {names.length > 1 ? "each" : "it"}{preparing.map(({ company, step }) => step && <span key={company} className="mt-1 block text-sm text-quiet">{names.length > 1 && `${company}: `}{step}</span>)}</> : "Writing your CV for the best one", done: past("prepare") });
   }
   // The step I am on says what I am on at this moment. While I prepare a job, its own steps do.
@@ -127,7 +128,7 @@ function Job({ first, look }: { first: First; look: Look }) {
 function Papers({ first: { n, company, cv, letter, answers, yours, doing } }: { first: First }) {
   const read = (part: string, say = "Read it") => <Link href={`/applications/${n}${part}`} className="link">{say}</Link>;
   const parts = [
-    { done: Boolean(cv), words: cv ? <>Your CV, written for {company}. {read("/cv")}</> : doing ? "Writing your CV for this job" : "Your CV for this job, not written yet" },
+    { done: Boolean(cv), words: cv ? <>{unnamed(`Your CV, written for ${company}.`)} {read("/cv")}</> : doing ? "Writing your CV for this job" : "Your CV for this job, not written yet" },
     { done: letter, words: letter ? <>A letter. {read("#letter")}</> : doing ? "Writing a letter" : "A letter, not written yet" },
     { done: letter, words: answers ? <>{[answers > yours && `${some(answers - yours, "answer", "answers")} for the form`, yours > 0 && `${some(yours, "question", "questions")} only you can answer`].filter(Boolean).join(", and ")}. {read("#answers", yours ? "Answer them" : "Read them")}</> : letter ? "No questions on the form that need an answer from me" : doing ? "Writing the answers for the form" : "The answers for the form, not written yet" },
   ];

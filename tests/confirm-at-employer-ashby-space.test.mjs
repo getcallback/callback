@@ -34,7 +34,7 @@ test('the Ashby provider reads that board URL as the board the posting is on', a
 test('an aggregator listing is found on the Ashby board scan history holds, without slug probing', async () => {
   const asked = [];
   const result = await confirmAtEmployer(
-    { url: 'https://www.linkedin.com/jobs/view/4001', company: 'Acme Labs', title: 'Senior Engineer' },
+    { company: 'Acme Labs', title: 'Senior Engineer' },
     {
       historyText: HEADER + row(POSTING),
       listBoard: async (url) => { asked.push(url); return url === BOARD ? [{ title: 'Senior Engineer', url: POSTING }] : null; },
@@ -45,12 +45,6 @@ test('an aggregator listing is found on the Ashby board scan history holds, with
   assert.equal(result.board, BOARD);
   assert.equal(result.employerUrl, POSTING);
   assert.deepEqual(asked, [BOARD]);
-});
-
-test('an employer posting on such a board reports the board', async () => {
-  const result = await confirmAtEmployer({ url: POSTING, company: 'Acme Labs', title: 'Senior Engineer' }, { checkLiveness: async () => null });
-  assert.equal(result.verdict, 'employer_url');
-  assert.equal(result.board, BOARD);
 });
 
 test('a malformed or empty encoded board id still maps to no board', () => {

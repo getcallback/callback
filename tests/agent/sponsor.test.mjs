@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rightWords } from '../../web/src/lib/you/start.mjs';
-import { answerVisa, checkSponsor, letterWithPermit, ownPermit, permitPace, permitTold, permitWords, ukWords, usWords, visaAnswers, visaFor, visaNeeded, workRights, filesLate, permitDay, permitEnds } from '../../agent/sponsor.mjs';
+import { answerVisa, checkSponsor, letterWithPermit, ownPermit, permitPace, permitTold, permitWords, ukWords, usWords, visaAnswers, visaFor, visaNeeded, workRights, filesLate, permitDay, permitEnds, countryNamed, movedTo } from '../../agent/sponsor.mjs';
 import { buildRegisterIndex, lookupSponsor, parseRegister } from '../../engine/sponsor-check.mjs';
 
 const job = (city, { view = 'best', workplace = 'office', cities } = {}) => ({ city, place: `${city}, in the office`, view, cities, read: { workplace } });
@@ -165,4 +165,15 @@ test('the last day of a permit is shown to the few who gave one, and only the US
   assert.doesNotMatch(workRights({ ...germany, permit_ends: undefined }), /contractor|last day/);
   assert.match(filesLate('2027-02-28', us.permit_ends), /17 days too late/);
   assert.deepEqual([filesLate('2027-02-11', us.permit_ends), filesLate('2027-02-28', undefined), filesLate(undefined, us.permit_ends)], [null, null, null]);
+});
+
+test('the country follows the place they live in only when that names one', () => {
+  assert.deepEqual(['Berlin, Germany', 'Berlin (Deutschland)', 'Leeds, UK', 'Edinburgh, Scotland', 'Utrecht, the Netherlands', 'Boston, MA, USA'].map(countryNamed), ['Germany', 'Germany', 'United Kingdom', 'United Kingdom', 'Netherlands', 'United States']);
+  for (const place of ['Berlin', 'London', 'Atlanta, GA', 'Atlanta, Georgia', 'Goa, IN', 'Remote', '']) assert.equal(countryNamed(place), null, place);
+});
+
+test('what I had for the old country alone goes when they move', () => {
+  assert.deepEqual(movedTo({ location: { country: 'India', authorized_in: ['Germany'] } }, 'Germany'), [['location', 'country', 'Germany']]);
+  assert.deepEqual(movedTo({ location: { country: 'India', authorized_in: ['India', 'Germany'], permit_guessed: true, permit_ends: '2027-05-01' }, language: { modes_dir: 'modes/in' } }, 'Germany').slice(1),
+    [['location', 'permit_ends', null], ['location', 'permit_guessed', false], ['location', 'authorized_in', ['Germany']], ['language', 'modes_dir', 'modes']]);
 });

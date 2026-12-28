@@ -9,6 +9,7 @@ import { dayWords, midSentence } from "@/lib/interviews/words.mjs";
 import type { JobRow, Round } from "@/lib/interviews/types";
 import { useDraft } from "@/lib/use-draft";
 import { useOnce } from "@/lib/use-once";
+import { unnamed } from "@/lib/applications.mjs";
 import { AnswerBox } from "./answer-box";
 import { Pane } from "./pane";
 import { useDictation } from "./use-dictation";
@@ -50,11 +51,11 @@ export function RealForm({ rounds, jobs, job }: { rounds: Round[]; jobs: JobRow[
   return (
     <Pane title="Go over what they asked" facts={<span>I will find the gaps, write stronger answers and tell you what comes next.</span>}>
       {row && !changing ? (
-        <p className="text-sm"><span className="font-medium">{row.company}, {row.title}.</span> {[rounds.find((r) => r.id === round)?.name, midSentence(dayWords(date))].filter(Boolean).join(", ")}. <button type="button" onClick={() => setChanging(true)} className="link">Change</button></p>
+        <p className="text-sm"><span className="font-medium">{unnamed(`${row.company}, ${row.title}`)}.</span> {[rounds.find((r) => r.id === round)?.name, midSentence(dayWords(date))].filter(Boolean).join(", ")}. <button type="button" onClick={() => setChanging(true)} className="link">Change</button></p>
       ) : <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Which job">
           <Select autoFocus={sure} value={n} onChange={(event) => change(known(jobs.find((row) => row.n === event.target.value)))}>
-            {jobs.map((job) => <option key={job.n} value={job.n}>{job.company}, {job.title}</option>)}
+            {jobs.map((job) => <option key={job.n} value={job.n}>{unnamed(`${job.company}, ${job.title}`)}</option>)}
             <option value="">Another company</option>
           </Select>
         </Field>

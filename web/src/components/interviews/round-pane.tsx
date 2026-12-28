@@ -7,6 +7,7 @@ import { Filter } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { dayWords, pastWords } from "@/lib/interviews/words.mjs";
 import type { JobRow, PastRow, Round, Start } from "@/lib/interviews/types";
+import { unnamed } from "@/lib/applications.mjs";
 import { FoldRow, Pane, Points } from "./pane";
 import { RUNS_AS } from "./run-code";
 
@@ -37,7 +38,7 @@ export function RoundPane({ round, past, jobs, problem, onStart, onPick }: {
       </>}
     >
       {problem && <Note kind="problem" title={problem} />}
-      {booked && <Note title={`You have this round at ${booked.company}.`}>This practice is for no company. <Link href={`/interviews?application=${booked.n}`} className="link">Practise it for {booked.company}</Link>, and I ask from their post.</Note>}
+      {booked && <Note title={unnamed(`You have this round at ${booked.company}.`)}>This practice is for no company. <Link href={`/interviews?application=${booked.n}`} className="link">Practise it for {booked.company}</Link>, and I ask from their post.</Note>}
       <section>
         <h3 className="text-lg font-semibold">How it goes</h3>
         {round.code

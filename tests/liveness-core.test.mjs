@@ -466,7 +466,7 @@ expired('This job listing is closed as of today.') === 'expired'
 // is a hard-expired signal (strong enough to override an apply control),
 // so it fires from HARD_EXPIRED_PATTERNS with code expired_body. Bare
 // "JOB EXPIRED" is a weak signal (a "Similar jobs" carousel entry on a
-// LIVE page carries the same string), so it fires from SOFT_EXPIRED_PATTERNS
+// LIVE page carries the same string), so it fires from SOFT_EXPIRED_NOTICE
 // after the apply-control branch and carries code expired_body_soft. The
 // distinction is measured here, not just in the tier assertion below,
 // because a future refactor that put both banners back in one tier would
@@ -521,7 +521,7 @@ classifyLiveness({
   ? pass('active posting with non-adjacent "job" / "expired" stays active')
   : fail('false positive: non-adjacent "job" / "expired" read as expired');
 
-console.log('\nliveness-core — SOFT_EXPIRED_PATTERNS tier: weak signals must lose to a visible apply control');
+console.log('\nliveness-core — SOFT_EXPIRED_NOTICE tier: weak signals must lose to a visible apply control');
 
 // Each is a body a live posting can
 // legitimately carry (carousel item, filter chip, footer FAQ), and each

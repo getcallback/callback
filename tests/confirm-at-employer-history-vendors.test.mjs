@@ -57,7 +57,7 @@ test('an aggregator listing is found on the board scan history holds for the emp
     const board = boardOfPosting(posting);
     const asked = [];
     const result = await confirmAtEmployer(
-      { url: 'https://www.linkedin.com/jobs/view/4001', company: 'Acme', title: 'Senior Engineer' },
+      { company: 'Acme', title: 'Senior Engineer' },
       {
         historyText: HEADER + row(posting),
         listBoard: async (url) => { asked.push(url); return url === board ? [{ title: 'Senior Engineer', url: posting }] : null; },
@@ -75,7 +75,7 @@ test('an aggregator listing is found on the board scan history holds for the emp
 test('a known board without the role establishes the absence', async () => {
   const posting = 'https://acme.teamtailor.com/jobs/123456-senior-engineer';
   const result = await confirmAtEmployer(
-    { url: 'https://www.linkedin.com/jobs/view/4002', company: 'Acme', title: 'Staff Data Scientist' },
+    { company: 'Acme', title: 'Staff Data Scientist' },
     {
       historyText: HEADER + row(posting),
       listBoard: async () => [{ title: 'Senior Engineer', url: posting }],
@@ -97,7 +97,7 @@ test('an InRecruiting posting keeps its language, so the board read is the one i
   assert.deepEqual(providers.get('inrecruiting').detect({ name: 'Acme', careers_url: board }), { url: 'https://acme.intervieweb.it/en/career' });
   const asked = [];
   const result = await confirmAtEmployer(
-    { url: 'https://www.linkedin.com/jobs/view/4005', company: 'Acme', title: 'Data Analyst' },
+    { company: 'Acme', title: 'Data Analyst' },
     {
       historyText: HEADER + row(posting, 'Data Analyst'),
       listBoard: async (url) => { asked.push(url); return url === board ? [{ title: 'Data Analyst', url: posting }] : []; },
@@ -116,7 +116,7 @@ test('an Oracle posting that names no site is not read as a board', async () => 
   assert.equal(boardOfPosting(posting), '');
   let probed = 0;
   const result = await confirmAtEmployer(
-    { url: 'https://www.linkedin.com/jobs/view/4006', company: 'Acme', title: 'Senior Engineer' },
+    { company: 'Acme', title: 'Senior Engineer' },
     { historyText: HEADER + row(posting), listBoard: async () => null, candidates: () => { probed++; return []; } },
   );
   assert.equal(probed, 1);
@@ -137,7 +137,7 @@ test('a known ApplicantPro board read in part does not establish the absence', a
   let result;
   try {
     result = await confirmAtEmployer(
-      { url: 'https://www.linkedin.com/jobs/view/4007', company: 'Acme', title: 'Staff Data Scientist' },
+      { company: 'Acme', title: 'Staff Data Scientist' },
       { historyText: HEADER + row(posting), listBoard, candidates: () => { throw new Error('slug probing ran'); } },
     );
   } finally { console.error = realError; }
@@ -166,7 +166,7 @@ test('control: a posting whose history seed is not its board still gives no boar
   }
   let probed = 0;
   const result = await confirmAtEmployer(
-    { url: 'https://www.linkedin.com/jobs/view/4003', company: 'Acme', title: 'Senior Engineer' },
+    { company: 'Acme', title: 'Senior Engineer' },
     {
       historyText: HEADER + row('https://jobs.deel.com/acme/job-details/abc123/overview'),
       listBoard: async () => null,

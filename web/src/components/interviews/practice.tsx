@@ -11,6 +11,7 @@ import type { Practice, Round, Turn } from "@/lib/interviews/types";
 import { useDraft } from "@/lib/use-draft";
 import { say } from "@/lib/keep-focus";
 import { focusHere } from "@/lib/use-opener";
+import { unnamed } from "@/lib/applications.mjs";
 import { AnswerBox } from "./answer-box";
 import { CodeBox, CodeLines } from "./code-box";
 import { Coded, FeedbackBody, Length, Question, Stopped, Verdict, WhereFrom, Words } from "./feedback";
@@ -83,7 +84,7 @@ function Asking({ session, round, languages, error, act, unsent }: { session: Pr
       <Head
         back={{ href: placeOf(session), label: "Interviews" }} tile={session.job?.company} title={round.name}
         facts={<>
-          {session.job && <span>{session.job.company}, {session.job.title}</span>}
+          {session.job && <span>{unnamed(`${session.job.company}, ${session.job.title}`)}</span>}
           {session.story && <span>Your story: {session.story}</span>}
           <span>{asked === 0 ? `About ${round.questions} questions` : `Question ${asked}${last ? ", the last one" : ` of about ${round.questions}`}`}</span>
           <span className="tabular-nums">{timeWords(gone, round.minutes)}</span>
@@ -103,7 +104,7 @@ function Asking({ session, round, languages, error, act, unsent }: { session: Pr
           {waiting || !current ? <>
             {problems.question
               ? <Stopped problem={problems.question} what="I could not think of a question." safe="Everything so far is saved." onRetry={() => act({ do: "next" })} />
-              : <Thinking>{turns.length ? "Thinking of the next question." : round.code ? "Writing a problem for you." : session.job ? `Reading the ${session.job.company} post and your CV.` : "Reading your CV."} <Takes seconds={!turns.length && round.code ? 60 : 10} />{!answered && <span className="sr-only"> Until your first answer you can choose when you get feedback, just before this.</span>}</Thinking>}
+              : <Thinking>{turns.length ? "Thinking of the next question." : round.code ? "Writing a problem for you." : session.job ? session.job.company === "?" ? "Reading the post and your CV." : `Reading the ${session.job.company} post and your CV.` : "Reading your CV."} <Takes seconds={!turns.length && round.code ? 60 : 10} />{!answered && <span className="sr-only"> Until your first answer you can choose when you get feedback, just before this.</span>}</Thinking>}
             {finish && <div className="-mx-4 mt-6">{finish}</div>}
           </> : <Current key={turns.length} turn={current} past={past} round={round} languages={languages} spent={spent} onSent={clearSpent} session={session} act={act} last={last} finish={finish} unsent={unsent} />}
         </div>

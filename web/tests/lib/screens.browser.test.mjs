@@ -120,6 +120,15 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     });
   }
 
+  await t.test("for somebody who wants less movement the page turns dark at once, with every text", { timeout: 30_000 }, async () => {
+    const page = await browser.newPage({ colorScheme: "light", reducedMotion: "reduce" });
+    await page.goto(url, { waitUntil: "networkidle" });
+    await page.evaluate(`void (window.turned = new Promise((done) => matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => done((${problems})({ phone: false })))))`); // it listens before the change
+    await page.emulateMedia({ colorScheme: "dark" });
+    assert.deepEqual(await page.evaluate("window.turned"), []);
+    await page.close();
+  });
+
   await t.test("code in a practice round runs, is kept, and lets the keyboard out", async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(new URL(`/interviews/${practice}`, url).href);

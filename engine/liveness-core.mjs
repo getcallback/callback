@@ -93,12 +93,17 @@ const CLOSURE_TAIL = String.raw`(?:(?:available|active|open)${CLOSURE_SCOPE_GUAR
 // buried a few words later.
 const FILLED_WORD = String.raw`(?!(?:for|of|to|in|on|with|at|from|by|who|which|that|about)\b)(?![^\s]*[.!?;:\u2026])\S+\s+`;
 const FILLED_WITH_GUARD = String.raw`(?!\s+with\b(?!\s+(?:(?:a|an|the|another|one|our|their|his|her|this)\s+)?(?:${FILLED_WORD}){0,4}(?:candidates?|applicants?|hires?)\b))`;
-const CLOSURE_PREDICATE = String.raw`(?:(?:is|was|has|have)(?:\s+been)?\s+(?:now\s+)?(?:(?:closed|filled${FILLED_WITH_GUARD}|removed|withdrawn)${CLOSURE_CHANNEL_GUARD}${CLOSURE_GROUP_GUARD}|expired(?!\s+(?:from|via|through)\b)|(?:unavailable|not\s+available(?:\s+any\s?more)?(?!\s+any\s?more))${CLOSURE_SCOPE_GUARD}${CLOSURE_GROUP_GUARD}|no longer\s+${CLOSURE_TAIL})|no longer\s+${CLOSURE_TAIL})`;
+// "Has" alone closes only with a word that takes no object: "this position has removed all travel" is live copy.
+const HAS_ENDED = String.raw`(?:has|have)\s+(?:now\s+)?(?:closed${CLOSURE_CHANNEL_GUARD}${CLOSURE_GROUP_GUARD}|expired(?!\s+(?:from|via|through)\b)|filled(?=\s*(?:[.!]|$)))`;
+const CLOSURE_PREDICATE = String.raw`(?:${HAS_ENDED}|(?:is|was|(?:has|have)\s+(?:now\s+)?been)\s+(?:now\s+)?(?:(?:closed|filled${FILLED_WITH_GUARD}|removed|withdrawn)${CLOSURE_CHANNEL_GUARD}${CLOSURE_GROUP_GUARD}|expired(?!\s+(?:from|via|through)\b)|(?:unavailable|not\s+available(?:\s+any\s?more)?(?!\s+any\s?more))${CLOSURE_SCOPE_GUARD}${CLOSURE_GROUP_GUARD}|no longer\s+${CLOSURE_TAIL})|no longer\s+${CLOSURE_TAIL})`;
 // \b(?!-) keeps "closed-loop", "closed-form" and "closed-source" prose out.
 const CLOSURE_SENTENCE = new RegExp(`(?<!\\b(?:until|till|til|once|if|when|whenever|unless|before|after|whether)\\s+(?:\\w+\\s+){0,4})${CLOSURE_SUBJECT}\\s+${CLOSURE_PREDICATE}\\b(?!-)`, 'i');
 // The bare form reads the line-preserving text, so `^` is the start of a
 // line and not of the flattened body.
-const CLOSURE_LINE_NOTICE = new RegExp(`^[ \\t]*${CLOSURE_BARE_NOUN}\\s+${CLOSURE_PREDICATE}\\b(?!-)`, 'im');
+// "Job not found" and "Job expired" count only as a line of their own: in a sentence they speak of a queue or an alert.
+// The last two are all that UKG and HiBob show in place of a job that is gone.
+const NOTICE_START = String.raw`^[^a-z\n]{0,12}(?:(?:(?:we're|we are) )?(?:sorry|oops|error|status)[^a-z\n]{0,12})?`;
+const CLOSURE_LINE_NOTICE = new RegExp(`^[ \\t]*${CLOSURE_BARE_NOUN}\\s+${CLOSURE_PREDICATE}\\b(?!-)|(?:${NOTICE_START}|^[^\\n]{1,60}[ \\t][|–—-][ \\t]+)job(?:\\s+listing)?\\s+not\\s+found[ \\t]*(?:$|[.,:!|(–—-]|or\\b)|^[ \\t]*(?:this opportunity is currently not available|no job openings match this url)[ \\t]*(?:$|[.!])`, 'im');
 // A line that ends a sentence, optionally after a closing quote or bracket.
 const LINE_ENDS_SENTENCE = /[.!?:;]["'”’)\]]*$/;
 // A word that cannot end a sentence: the noun after it is the one the next line
@@ -161,13 +166,14 @@ function continuesPreviousLine(text, index) {
 }
 
 /**
- * The first bare-noun closure notice that stands on its own line.
+ * The first closure notice that stands on its own line.
  *
  * @param {string} text - The line-preserving body.
+ * @param {RegExp} [notice]
  * @returns {RegExpExecArray|null}
  */
-function firstStandaloneLineNotice(text) {
-  const re = new RegExp(CLOSURE_LINE_NOTICE.source, 'gim');
+function firstStandaloneLineNotice(text, notice = CLOSURE_LINE_NOTICE) {
+  const re = new RegExp(notice.source, 'gim');
   let match;
   while ((match = re.exec(text)) !== null) {
     if (match.index === re.lastIndex) re.lastIndex += 1;
@@ -251,7 +257,6 @@ const HARD_EXPIRED_PATTERNS = [
   // appointment if you are a serving civil servant".
   /\byou (?:can't|cannot) apply for this appointment\W+the application deadline has passed\b/i,
   /\bthe appointment has been closed for applications\b/i,
-  /job (listing )?not found/i,
   // Built In keeps a removed posting's full JD and its APPLY control, and says
   // it is gone only in a banner under the title: "Sorry, this job was removed
   // at 08:47 p.m. (UTC) on Wednesday, Oct 14, 2026". The "sorry"
@@ -260,7 +265,7 @@ const HARD_EXPIRED_PATTERNS = [
   // A closure page whose only content is the sentence itself:
   // "You can't view this job because it's not available at this time". It sits
   // in the hard tier because the sentence is a statement about THIS posting,
-  // like "job not found" above, and it is often the only thing a closed page
+  // and it is often the only thing a closed page
   // renders. Spelled in the normalized alphabet like every pattern here.
   /can't view this job because it's not available/i,
   /the page you are looking for doesn.t exist/i,
@@ -383,29 +388,8 @@ const LISTING_PAGE_PATTERNS = [
   /search for jobs page is loaded/i,
 ];
 
-// Weak expiry signals: real when nothing else on the page contradicts them,
-// but too broad to override a visible apply control. The tier distinction
-// exists because HARD_EXPIRED_PATTERNS is checked BEFORE hasApplyControl —
-// anything placed there wins over a live Apply button on the page.
-//
-// /\bjob expired\b/i once lived in HARD_EXPIRED_PATTERNS
-// and false-fired on four live-posting shapes: a "Similar jobs" carousel with a "Job Expired" entry, a "Hide job
-// expired" filter chip, a footer FAQ asking "what happens when a job
-// expired?", and — before the closed-loop guard on the closed pattern above —
-// "This role is closed-loop control of the platform" prose. The caller
-// hands classifyLiveness the text of the whole page, so those elements are in
-// scope.
-//
-// Moved down here so the same phrase in a dead-page scenario (nodesk.co's
-// bare "JOB EXPIRED" banner, no apply control) still fires. The
-// pre-existing comments on the 5xx and 429 guards spell out the underlying
-// rule: a false `expired` is written to scan-history as skipped_expired and
-// dedup-filters a real job out of every later scan (indefinitely, unless
-// scan_history.recheck_after_days is set), so this direction of error is
-// always the more expensive one.
-const SOFT_EXPIRED_PATTERNS = [
-  /\bjob expired\b/i,
-];
+// A weak sign: a card for another job or a filter carries the same words, so an Apply control on the page wins over it.
+const SOFT_EXPIRED_NOTICE = new RegExp(`${NOTICE_START}(?:this\\s+)?job\\s+expired[ \\t]*(?:$|[.!|(–—-]|:?[ \\t]*(?:on\\b|\\d))`, 'im');
 
 // Anti-bot interstitials (Cloudflare "Just a moment...", hCaptcha walls, etc.)
 // render a tiny challenge page instead of the posting. Headless Playwright trips
@@ -906,6 +890,24 @@ function pageNamesTitle(bodyText, title) {
   return found / words.length >= 0.6;
 }
 
+const JOB_NOUN = '(?:job|position|role|posting|opening|vacancy|requisition|req|listing)';
+const JOB_NAME = String.raw`((?:(?!(?:this|that|you|your|our|its|the)\b)[^\s.!?;:,]+[ \t]+){0,7}?(?!(?:this|that|you|your|our|its|the)\b)[^\s.!?;:,]+)`;
+const NAMED_FILLED = new RegExp(String.raw`\b(?:the|our|an?)[ \t]+(?:${JOB_NOUN}[ \t]+(?:of|for)[ \t]+(?:(?:an?|the)[ \t]+)?${JOB_NAME}|${JOB_NAME}[ \t]+${JOB_NOUN})(?:[ \t]+(?:at|in|with)\b[^\n.!?;]{0,50}?)?[ \t]+has been filled\b`, 'gi');
+// "The advertised position" names no job.
+const SAYS_WHICH = /^(?:above|advertised|applicable|available|corresponding|current|desired|following|full|job|listed|mentioned|open|original|part|permanent|posted|previous|referenced|relevant|requested|respective|said|searched|selected|specific|temporary|time|vacant|work)$/;
+
+/**
+ * The text without each "has been filled" that names another job: on the page of a baker, that the data analyst was found is news.
+ * With no title, the name must stand somewhere else on the page too, unless the notice is about all there is.
+ */
+function withoutOtherJobs(text, title) {
+  const about = ` ${squashWords(title ? normalizeForMatch(title) : text.trim().length < MIN_CONTENT_CHARS ? text : text.replace(NAMED_FILLED, ' '))} `;
+  return text.replace(NAMED_FILLED, (notice, after, before) => {
+    const name = squashWords(after ?? before).split(' ').filter((word) => !SAYS_WHICH.test(word)).join(' ');
+    return !name || about.includes(` ${name} `) ? notice : ' ';
+  });
+}
+
 // A sign-in page is a refusal of the request, not evidence the posting closed.
 // The body test needs a sentence that asks for sign-in, so a "Sign in" link in a
 // landing page's navigation does not match.
@@ -996,7 +998,7 @@ export function classifyLiveness({ status = 0, requestedUrl = '', finalUrl = '',
   // paragraph breaks kept, joining them left two spaces and a notice set under a
   // break ("Job" / blank line / "not found.") missed, so the page read as a
   // sign-in wall instead of a closed posting.
-  const structuralText = cutAtRelatedRail(bodyLines);
+  const structuralText = withoutOtherJobs(cutAtRelatedRail(bodyLines), expectedTitle);
   if (lostJobId && !reissued && (signInUrl
     || (signInCopy
       && !firstStatedMatch(HARD_EXPIRED_PATTERNS, structuralText.replace(/\n+/g, '\n'))
@@ -1085,11 +1087,9 @@ export function classifyLiveness({ status = 0, requestedUrl = '', finalUrl = '',
     return { result: 'expired', code: 'deadline_passed', reason: `application deadline passed: ${labelledDeadline}` };
   }
 
-  // Weak expiry signals — see SOFT_EXPIRED_PATTERNS above for why these
-  // live below the apply-control check rather than in HARD_EXPIRED_PATTERNS.
-  const softExpired = firstMatch(SOFT_EXPIRED_PATTERNS, bodyText);
+  const softExpired = firstStandaloneLineNotice(structuralText, SOFT_EXPIRED_NOTICE);
   if (softExpired) {
-    return { result: 'expired', code: 'expired_body_soft', reason: `pattern matched: ${softExpired.source}` };
+    return { result: 'expired', code: 'expired_body_soft', reason: `pattern matched: ${softExpired[0].trim()}` };
   }
 
   const listingPage = firstMatch(LISTING_PAGE_PATTERNS, bodyText);
@@ -1127,17 +1127,12 @@ export function isUnreadableVerdict(verdict) {
 }
 
 /**
- * Does this verdict prove the posting is CLOSED?
- *
- * `expired` alone does not. classifyLiveness now returns an
- * `insufficient_content` verdict as `uncertain`, but an older or hand-built
- * verdict can still carry that code under `expired`, and it means the body
- * could not be read: a page that is still loading, or one that draws itself in
- * the browser and never did. That is unconfirmed, not closed.
+ * Does this verdict prove that the job is closed? Every reader asks here: a post, a page and the text of an API.
+ * `expired` alone does not: a page that could not be read, or that only looks like a list of jobs, says nothing about this one.
  *
  * @param {{result?: string, code?: string}|null|undefined} verdict
  * @returns {boolean}
  */
 export function isClosureEvidence(verdict) {
-  return verdict?.result === 'expired' && !isUnreadableVerdict(verdict);
+  return verdict?.result === 'expired' && verdict.code !== 'listing_page' && !isUnreadableVerdict(verdict);
 }

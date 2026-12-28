@@ -77,7 +77,7 @@ export const saveNote = (id, facts, root) => saveRead({ id, note: true, ...facts
 const postFile = (id, root) => path.join(dataDir(root), 'job-posts', `${id}.txt`);
 
 /** A post without the parts no person would see on it, and without a tag that would end it early in a question to Claude. */
-export const cleanPost = (text) => unmarked('post', guardPosting(text, 'text').clean);
+export const cleanPost = (text) => unmarked('post', guardPosting(text).clean);
 
 /** Kept clean, so that is what every later reader gets. The same text again leaves the file alone, so its time says when the post changed. */
 export function savePost(id, text, root) {

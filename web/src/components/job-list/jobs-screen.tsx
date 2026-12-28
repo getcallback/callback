@@ -57,7 +57,7 @@ function flagOf({ closing, note, trust }: JobRow, mine: string | null) {
 /** All the jobs, as this window last had them, so that Back finds the list whole. */
 let kept: JobRow[] | null = null;
 
-export function JobsScreen({ start, cities, country, looked: lastLook, signed }: { start: Jobs; cities: City[]; country: string; looked: Looked | null; /** The company they signed with: the search rests. */ signed: { n: string; company: string } | null }) {
+export function JobsScreen({ start, cities, country, looked: lastLook, signed }: { start: Jobs; cities: City[]; country: string; looked: Looked | null; /** The company they signed with, or stay at: the search rests. */ signed: { n: string; company: string; keeps: boolean } | null }) {
   const [rows, setRows] = useState(start.whole ? start.rows : kept ?? start.rows);
   const [whole, setWhole] = useState(start.whole || kept !== null);
   useEffect(() => { if (whole) kept = rows; }, [rows, whole]);

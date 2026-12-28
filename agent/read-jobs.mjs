@@ -22,6 +22,7 @@ import { normalizeCompany } from '../engine/tracker-utils.mjs';
 import { companyKey, detectReposts, parseScanHistory } from '../engine/detect-reposts.mjs';
 import { isRefusal } from '../engine/lib/refusal.mjs';
 import { flagValue, hasFlag, validateFlags } from '../engine/lib/cli-flags.mjs';
+import { checkLivenessViaApi, resolveAtsApi } from '../engine/liveness-api.mjs';
 import { classifyLiveness, isClosureEvidence } from '../engine/liveness-core.mjs';
 import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
@@ -159,11 +160,10 @@ const run = (script, args) => new Promise((resolve) => {
 
 /** Oracle's hiring pages draw the post after they load, from a public address on the same site. This reads that address. */
 export async function oraclePost(url, get = fetch) {
-  const { origin, hostname, pathname } = new URL(url);
-  const [, site, id] = pathname.match(/\/sites\/([\w-]+)\/(?:job|requisitions\/preview)\/(\d+)/) ?? [];
-  if (!id || !/\.oraclecloud(?:\d{2})?\.com$/.test(hostname)) return null;
+  const api = resolveAtsApi(url);
+  if (api?.ats !== 'oraclecloud') return null;
   try {
-    const res = await get(`${origin}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=ById;Id=%22${id}%22,siteNumber=${site}`, { headers: { 'user-agent': DEFAULT_USER_AGENT }, redirect: 'error', signal: AbortSignal.timeout(30_000) });
+    const res = await get(api.apiUrl, { headers: { 'user-agent': DEFAULT_USER_AGENT }, redirect: 'error', signal: AbortSignal.timeout(30_000) });
     if (isRefusal(res)) return { refused: true };
     const { items } = res.ok ? await res.json() : {};
     if (items?.length === 0) return { closed: "The employer's own hiring system no longer has it" };
@@ -190,7 +190,7 @@ export async function firstPosted(url, { facts = boardFacts, list = boardReader(
 const dayAbove = (text) => text.slice(0, 600).match(/^Posted: (\d{4}-\d{2}-\d{2})$/m)?.[1];
 
 /** An employer's feed can still hand out a post whose own words say it is over. */
-export const saysClosed = (url, bodyText) => isClosureEvidence(classifyLiveness({ status: 200, requestedUrl: url, finalUrl: url, bodyText }));
+export const saysClosed = (url, bodyText, title) => isClosureEvidence(classifyLiveness({ status: 200, requestedUrl: url, finalUrl: url, bodyText, expectedTitle: title }));
 
 const MOVED = 'Its link now opens another page of theirs, so it has closed or moved';
 const TOO_SHORT = 60;
@@ -233,7 +233,7 @@ export async function fetchPost(url, title = '', look = openPost) {
     const copy = await fetchPost(there, title, look);
     return copy.text ? { ...copy, url: there } : copy;
   }
-  if (saysClosed(url, post.text)) return { closed: "The post says it has closed" };
+  if (saysClosed(url, post.text, title)) return { closed: "The post says it has closed" };
   return describes(post.text, title) ? { text: post.text, posted: post.posted ?? dayAbove(post.text) ?? await firstPosted(post.at ?? url) } : { empty: true };
 }
 
@@ -249,6 +249,13 @@ export async function openPost(url, start = run, closed = closedToRobots) {
   if (await closed(url)) return { refused: true };
   let given = await oraclePost(url);
   if (given && !(given.text?.length < SHORT_POST)) return given;
+  const list = resolveAtsApi(url);
+  // These sites keep the page of a closed job up, text and button too: only their own list of jobs tells.
+  if (list?.interpret && !(await closed(list.apiUrl))) {
+    const open = await checkLivenessViaApi(url);
+    if (open?.result === 'expired') return { closed: 'The site it is on no longer lists it' };
+    if (open?.code === 'access_blocked') return { refused: true };
+  }
   const api = await start('engine/fetch-jd.mjs', [url]);
   if (api.code === 0 && api.stdout.trim()) {
     given = { text: api.stdout };

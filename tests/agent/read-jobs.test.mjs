@@ -186,6 +186,33 @@ test('a page that robots.txt closes to everyone is not opened', async () => {
   assert.deepEqual(await openPost(url, () => assert.fail('nothing opens it'), async () => true), { refused: true });
 });
 
+test('a site that keeps the page of a closed job up is asked whether the job is still on its list', async (t) => {
+  const url = 'https://www.atlassian.com/company/careers/details/99901';
+  const text = `Backend Engineer. ${'You build services with the team and own them in production. '.repeat(20)} Apply for this job`;
+  const page = async (script) => ({ code: 0, stdout: script.includes('fetch-jd') ? text : JSON.stringify({ text, url }) });
+  const listOf = (...ids) => `<script>window._uniformPreloadedComposition=${JSON.stringify({ slots: [{ type: 'careersGallery', parameters: { data: { value: ids.map((id) => ({ fields: { id } })) } } }] })}</script>`;
+  const answers = (answer) => t.mock.method(globalThis, 'fetch', answer);
+  const look = (link = url, shut = async () => false) => fetchPost(link, 'Backend Engineer', (address) => openPost(address, page, shut));
+
+  answers(async () => new Response(listOf(12345)));
+  assert.match((await look()).closed, /no longer lists it/);
+  answers(async () => new Response(listOf(12345, 99901)));
+  assert.equal((await openPost(url, page, async () => false)).text, text);
+  for (const answer of [async () => new Response('', { status: 500 }), async () => new Response('<p>Back soon</p>'), async () => { throw new Error('too slow'); }]) {
+    answers(answer);
+    assert.equal((await openPost(url, page, async () => false)).text, text, 'no clear answer is no proof that it closed');
+  }
+  answers(async () => new Response('', { status: 403 }));
+  assert.deepEqual(await openPost(url, page, async () => false), { refused: true }, 'a site that says no is not asked a second way');
+  answers(() => assert.fail('robots.txt closes the list'));
+  assert.equal((await openPost(url, page, async (address) => address !== url)).text, text);
+
+  answers(async () => new Response(JSON.stringify({ status: 1, data: { jobUnionId: '7', jobStatus: '001' } })));
+  assert.ok((await look('https://zhaopin.meituan.com/web/position/detail?jobUnionId=7')).closed);
+  answers(() => assert.fail('the first reader already asks this hiring system'));
+  assert.equal((await openPost('https://job-boards.greenhouse.io/acme/jobs/12', page, async () => false)).text, text);
+});
+
 test("a post on Oracle's hiring site is read from the address the page itself uses", async () => {
   const asked = [];
   const get = (item) => async (url) => { asked.push(url); return { ok: true, json: async () => ({ items: item ? [item] : [] }) }; };
@@ -246,6 +273,13 @@ test('a post that says it is over is closed, even when the employer still hands 
   const post = 'Lead AI Engineer\nBengaluru\n\nNo longer accepting applications.\n\nYou would build agents for a team of eight, with your own choice of tools and models.';
   assert.equal(saysClosed(url, post), true);
   assert.equal(saysClosed(url, post.replace('No longer accepting applications.', 'We are no longer accepting applications from staffing agencies.')), false);
+  const saying = (line) => post.replace('No longer accepting applications.', line);
+  for (const line of [
+    'Since 2019, people like you made 40,000 jobs found on Lumenfield.', 'Similar jobs\n24 jobs found\nData Engineer',
+    'You will own the alerts for when a job expired in our Sidekiq queue.', 'You will fix the error our API gives for a job not found in the queue.',
+    'This position has removed all travel.',
+  ]) assert.equal(saysClosed(url, saying(line)), false, line);
+  for (const line of ['Job not found', 'JOB EXPIRED', 'This position has been removed.']) assert.equal(saysClosed(url, saying(line)), true, line);
 });
 
 test('a closing date that has passed asks for a look, and never softens a worse verdict', () => {

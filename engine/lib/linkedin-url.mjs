@@ -41,11 +41,6 @@ function foldLinkedInHost(host) {
   return h.length > 1 && h.endsWith('.') && !h.endsWith('..') ? h.slice(0, -1) : h;
 }
 
-/** LinkedIn's own hosts, its short links included. */
-export function isLinkedInHost(hostname) {
-  return /(^|\.)(linkedin\.com|lnkd\.in)$/.test(foldLinkedInHost(hostname || ''));
-}
-
 export function linkedInCanonicalKey(raw) {
   if (typeof raw !== 'string') return '';
   let u;

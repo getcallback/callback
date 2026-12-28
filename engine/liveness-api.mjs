@@ -1,42 +1,23 @@
 // @ts-check
 /**
- * liveness-api.mjs — zero-token liveness check for ATS-hosted job postings.
+ * liveness-api.mjs — the public address where a hiring system gives one posting.
  *
- * Many postings live on ATS platforms (Greenhouse, Lever, Ashby, Workday, ...) that
- * expose a public JSON endpoint. We can confirm whether a posting is still live by
- * hitting that endpoint directly — no browser, no LLM tokens — and leave non-ATS
- * pages, and an API that is inconclusive, to the caller.
+ * resolveAtsApi() turns the link of a posting into that address, for everything
+ * that reads a posting without a browser. checkLivenessViaApi() asks the few
+ * sites that keep the page of a closed job up, text and button too, whether
+ * the job is still open.
  *
- * CONSERVATIVE BY DESIGN: a false "expired" is worse than the status quo (the user
- * misses a real job). So we return `expired` only on a definitive signal — a
- * 404/410, or a closed marker the provider's `interpret` step recognises — and for
- * anything ambiguous (unknown ATS, redirect, 5xx, network/timeout) we return
- * `null` (→ caller falls back to Playwright).
+ * A false "closed" is the worse mistake: the person misses a real job. Only
+ * the site's own word for closed counts, and anything unclear is null.
  *
- * Three endpoint shapes:
- *   - Per-job (Greenhouse, Lever, Workday): the URL maps to a single-job endpoint,
- *     so a 200 is itself proof the posting is live. Workday also reads its 403
- *     body, whose error code tells a withdrawn posting apart from a blocked
- *     request.
- *   - Org-level (Ashby): the URL maps to the org's whole job board. A 200 only
- *     proves the board exists, so the provider's `interpret` step parses the board
- *     and confirms THIS posting is still listed before returning active/expired.
- *     (Ashby pages are JS-rendered, so the browser/static rung sees only nav/footer
- *     and false-reports live postings as expired — this API rung is authoritative.)
- *   - Per-job HTML (Zoho Recruit, UltiPro): the posting page embeds the record
- *     and answers 200 for a removed posting too, so `interpret` reads the body.
- *
- * SSRF-safe by construction: the request URL is built from a FIXED, hard-coded API
- * host plus path segments extracted from the posting URL with a strict charset
- * (no slashes / traversal), and server-side redirects are refused.
+ * The address is built from a fixed host and parts of the link that hold only
+ * safe characters (no slash, no "..").
  */
 
-import { resolveHimalayasPosting, retrieveHimalayasPosting } from './himalayas-posting.mjs';
 import { DEFAULT_USER_AGENT } from './user-agent.mjs';
-import { parseWwrFeed } from './providers/weworkremotely.mjs';
 import { hireHiveTenantOf } from './providers/hirehive.mjs';
-import { ZOHO_HOST_RE, isZohoRecordClosed, parseZohoDetailPage } from './providers/zoho-recruit.mjs';
-import { HOST_RE as ULTIPRO_HOST_RE, extractCandidateOpportunityDetail } from './providers/ultipro.mjs';
+import { ZOHO_HOST_RE } from './providers/zoho-recruit.mjs';
+import { HOST_RE as ULTIPRO_HOST_RE } from './providers/ultipro.mjs';
 import { BOARD_URL as ATLASSIAN_BOARD_URL, parseListings as parseAtlassianListings } from './providers/atlassian.mjs';
 import { resolveHibobTenant } from './providers/hibob.mjs';
 import { cxsTenantFromHost } from './providers/workday.mjs';
@@ -66,32 +47,21 @@ function isSafeValue(v) {
   return v.split('/').every((seg) => seg.length > 0 && SAFE_SEGMENT.test(seg) && !seg.includes('..'));
 }
 
-// Each ATS: detect its posting URL, then map to a public JSON API URL.
+// Each ATS: detect its posting URL, then map to a public API URL.
 // `match` returns the extracted path params (or null); `api` builds the FIXED-host URL.
 // Optional per-provider fields:
-//   `timeoutMs`  — override the default fetch timeout (slow/rate-limited APIs).
+//   `acceptsHttp` — take a plain http link too. Only for a provider whose API
+//                  host is fixed.
+//   `timeoutMs`  — a longer time limit, for a slow API.
 //   `throttleMs` — minimum interval between our requests to this provider.
 //   `accept`     — override the Accept header (providers that answer in HTML).
 //   `headers`    — extra request headers, or a function of the extracted
 //                  params that returns them (see the `hibob` entry).
-//   `method`     — HTTP method of the API request; defaults to GET.
-//   `body`       — builds the request body from the extracted params, for an
-//                  endpoint that only answers a POST (see the `meituan` entry).
-//   `interpret`  — read the response body to decide liveness (org-level APIs
-//                  where a 200 alone does not prove THIS posting is live, and
-//                  per-job APIs that answer 200 for a closed posting). The third
-//                  argument is the request's abort signal, for a provider that
-//                  needs a second request to decide (see the `hibob` entry).
-//   `interpretStatuses` — the statuses whose body `interpret` reads; defaults
-//                  to [200]. A provider that answers a closed posting with an
-//                  error status carrying a recognisable body lists that status
-//                  here instead (see the `workday` entry); a 200 it leaves out
-//                  takes the default per-job reading, proof the posting is live.
-//                  A 404 or 410 listed here is read the same way, in place of
-//                  the 404 rule below (see the `nofluffjobs` entry).
-//   `api404Authoritative` — defaults to true (a 404/410 means gone). Set to
-//                  false when the provider's public API can 404 a posting that
-//                  is still genuinely live elsewhere (see the `lever` entry).
+//   `method`, `body` — for an endpoint that only answers a POST (see the `meituan` entry).
+//   `followEmbed` — reads the API URL from the answer of a first request.
+//   `interpret`  — only for a site that keeps the page of a closed job up: what
+//                  its answer (JSON, or the text of a page) says of this posting.
+//   `interpretStatuses` — the statuses `interpret` reads; defaults to [200].
 const GREENHOUSE_BOARD_HOSTS = new Set([
   'boards.greenhouse.io',
   'boards.eu.greenhouse.io',
@@ -143,13 +113,7 @@ const ATS_PROVIDERS = [
       return { apiHost: `api.${host[1]}`, slug: m[1], id: m[2] };
     },
     api: ({ apiHost, slug, id }) => `https://${apiHost}/v0/postings/${slug}/${id}`,
-    // Lever's Confidential/Internal Postings feature explicitly excludes some
-    // live postings from the public v0/postings API while the direct
-    // jobs.lever.co page keeps serving them normally. Real-world repro
-    // (2026-08-09): api.lever.co 404s two postings whose jobs.lever.co pages
-    // return 200 with the real job title and a working Apply control. A 404
-    // here is NOT proof of removal — fall through to Playwright instead.
-    api404Authoritative: false,
+    // A 404 here does not mean closed: Lever leaves its confidential postings out of this API.
   },
   {
     id: 'workable',
@@ -165,17 +129,6 @@ const ATS_PROVIDERS = [
       return { account: m[1], shortcode };
     },
     api: ({ account, shortcode }) => `https://apply.workable.com/api/v2/accounts/${account}/jobs/${shortcode}`,
-    // Workable's posting pages render client-side, so the browser rung reads a
-    // not-yet-painted live posting as nav/footer only (insufficient_content),
-    // which used to read as expired, the costly direction. The v2 JSON endpoint is per-job and needs no
-    // browser. Measured live: 200 with state "published" is the live
-    // shape and 404 ("Job not found") is the removed shape, so a 404 is
-    // authoritative here and any other readable state stays uncertain.
-    async interpret(res) {
-      let posting;
-      try { posting = await res.json(); } catch { return null; }
-      return classifyWorkablePosting(posting);
-    },
   },
   {
     id: 'workable-short',
@@ -199,19 +152,12 @@ const ATS_PROVIDERS = [
       if (!m || m[2] !== shortcode || !isSafeValue(m[1])) return null;
       return `https://apply.workable.com/api/v2/accounts/${m[1]}/jobs/${m[2]}`;
     },
-    async interpret(res) {
-      let posting;
-      try { posting = await res.json(); } catch { return null; }
-      return classifyWorkablePosting(posting);
-    },
   },
   {
     id: 'ashby',
     // jobs.ashbyhq.com/{org}/{jobId}[/application]. Ashby's public posting API is
-    // ORG-level (the whole job board), not per-job — so `api` maps to the board and
-    // `interpret` confirms this {jobId} is still listed. Only {org} reaches the
-    // fixed-host URL; {jobId} is used solely to filter the parsed board (SAFE_SEGMENT
-    // still validates both).
+    // ORG-level (the whole job board), so `api` maps to the board and the reader
+    // looks for {jobId} in it.
     match(u) {
       if (atsVendorOf(u.href) !== 'ashby' || u.hostname !== 'jobs.ashbyhq.com') return null;
       const m = u.pathname.match(/^\/([^/]+)\/([^/]+)(?:\/application)?\/?$/);
@@ -219,39 +165,15 @@ const ATS_PROVIDERS = [
     },
     api: ({ org }) => `https://api.ashbyhq.com/posting-api/job-board/${org}`,
     // Ashby's posting-api has a server-side latency floor and rate-limits repeated
-    // unauthenticated hits (see engine/providers/ashby.mjs). Give it more room than the ATS
-    // default so a slow-but-live board does not time out into a Playwright fallback.
+    // unauthenticated hits (see engine/providers/ashby.mjs), so it gets more time.
     timeoutMs: 20_000,
-    // The API is board-level, so a 404 means the board API is off for this org
-    // (embed-only boards such as Whatnot, engine/providers/ashby.mjs `ashby.embed`) or
-    // the slug is wrong. Neither says THIS posting is gone. A 200 board that
-    // does not list the id says nothing conclusive either: an unlisted posting
-    // is live behind its direct link (`ashby_api_unlisted`, uncertain).
-    api404Authoritative: false,
-    // One board answers for every posting under the org, so a caller checking
-    // several postings can pass checkLivenessViaApi a `boardCache` and fetch it
-    // once.
-    interpretBoard: (json, { jobId }) => classifyAshbyBoard(json, jobId),
-    async interpret(res, { jobId }) {
-      let json;
-      try {
-        json = await res.json();
-      } catch {
-        return null; // unparseable body → inconclusive, let the browser decide
-      }
-      return classifyAshbyBoard(json, jobId);
-    },
   },
   {
     id: 'workday',
     // {tenant}.{shard}.myworkdayjobs.com[/{xx-XX}]/{site}/job/{jobPath...}
     // {shard}.myworkdaysite.com[/{xx-XX}]/recruiting/{tenant}/{site}/job/{jobPath...}
     // Mirrors the tenant/shard/site detection in engine/providers/workday.mjs, but for a
-    // single posting rather than the board-wide CXS search endpoint. Workday's
-    // per-job CXS endpoint (`/wday/cxs/{tenant}/{site}/job/{jobPath}`) is a
-    // genuinely PER-JOB API like Greenhouse/Lever: a live posting returns 200, a
-    // missing one returns 404, and a withdrawn posting returns a structured 403,
-    // whose body classifyWorkday403 reads.
+    // single posting rather than the board-wide CXS search endpoint.
     //
     // jobPath is intentionally multi-segment (Workday encodes a location slug and
     // a title slug as separate path parts, e.g.
@@ -278,17 +200,6 @@ const ATS_PROVIDERS = [
       ? `https://${shard}.myworkdaysite.com/wday/cxs/${tenant}/${site}/job/${jobPath}`
       // A hyphenated host serves an underscored tenant id (see cxsTenantFromHost).
       : `https://${tenant}.${shard}.myworkdayjobs.com/wday/cxs/${cxsTenantFromHost(tenant)}/${site}/job/${jobPath}`,
-    interpretStatuses: [403],
-    apiUnavailableUncertain: true,
-    async interpret(res) {
-      let json;
-      try {
-        json = await res.json();
-      } catch {
-        return null; // unparseable body (e.g. a WAF HTML interstitial) → inconclusive
-      }
-      return classifyWorkday403(json);
-    },
   },
   {
     id: 'smartrecruiters',
@@ -300,20 +211,6 @@ const ATS_PROVIDERS = [
       return { company: m[1], id };
     },
     api: ({ company, id }) => `https://api.smartrecruiters.com/v1/companies/${company}/postings/${id}`,
-    api404Authoritative: false, // the API also uses 400 for unknown IDs
-    async interpret(res, { id }) {
-      let posting;
-      try { posting = await res.json(); } catch { return null; }
-      const postingId = posting?.id == null ? '' : String(posting.id);
-      const postingUuid = posting?.uuid == null ? '' : String(posting.uuid);
-      const sameId = id.includes('-')
-        ? postingUuid.toLowerCase() === id || postingId.toLowerCase() === id
-        : postingId === id;
-      if (!sameId || typeof posting.active !== 'boolean') return null;
-      return posting.active
-        ? { result: 'active', code: 'smartrecruiters_api_active', reason: 'SmartRecruiters marks the posting active' }
-        : { result: 'expired', code: 'smartrecruiters_api_inactive', reason: 'SmartRecruiters marks the posting inactive' };
-    },
   },
   {
     id: 'oraclecloud',
@@ -324,23 +221,12 @@ const ATS_PROVIDERS = [
       return id ? { host: u.hostname, site, id } : null;
     },
     api: ({ host, site, id }) => `https://${host}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=ById;Id=%22${id}%22,siteNumber=${site}`,
-    // Oracle answers 200 for every id. A closed one has no items.
-    async interpret(res) {
-      let json;
-      try { json = await res.json(); } catch { return null; }
-      if (!Array.isArray(json?.items)) return null;
-      return json.items.length
-        ? { result: 'active', code: 'oraclecloud_api_ok', reason: 'Oracle returns the posting (live)' }
-        : { result: 'expired', code: 'oraclecloud_api_empty', reason: 'Oracle no longer has this posting' };
-    },
   },
   {
     id: 'zoho-recruit',
     // {tenant}.zohorecruit.<regional tld>/jobs/{portal}/{id}[/{slug}]. Zoho Recruit has no
     // JSON endpoint; the posting page itself embeds the record (see
-    // engine/providers/zoho-recruit.mjs), so `api` is that page and `interpret` reads
-    // it. Zoho answers 200 for a removed posting too, so liveness comes from
-    // the body, never from the status.
+    // engine/providers/zoho-recruit.mjs), so `api` is that page.
     match(u) {
       const host = u.hostname.match(ZOHO_HOST_RE);
       if (!host) return null;
@@ -349,21 +235,12 @@ const ATS_PROVIDERS = [
     },
     api: ({ host, portal, id }) => `https://${host}/jobs/${portal}/${id}`,
     accept: 'text/html',
-    async interpret(res, { id }) {
-      let html;
-      try { html = await res.text(); } catch { return null; }
-      return classifyZohoPostingPage(html, id);
-    },
   },
   {
     id: 'hirehive',
     // <tenant>.hirehive.com/<title-slug>-<shortid> reads the tenant's per-posting
     // v2 API (`job_<shortid>`); /job/<number>[/<title-slug>] reads the v1 API by
-    // that number. Both answer 200 with the posting and 404 with a JSON
-    // `message`. The posting page says "This job is no longer available." for
-    // an unpublished posting, which is the API's "Job is not published"; the
-    // other messages ("Job not found", "Company not found", "Job does not match
-    // company") do not prove a posting closed, so they stay inconclusive.
+    // that number.
     match(u) {
       const tenant = hireHiveTenantOf(u.hostname);
       if (!tenant) return null;
@@ -374,28 +251,12 @@ const ATS_PROVIDERS = [
       return bySlug ? { host, version: 'v2', id: `job_${bySlug[1]}` } : null;
     },
     api: ({ host, version, id }) => `https://${host}/api/${version}/jobs/${id}`,
-    interpretStatuses: [200, 404],
-    api404Authoritative: false,
-    async interpret(res, { id }) {
-      let json;
-      try { json = await res.json(); } catch { return null; }
-      return classifyHireHivePosting(json, id, res.status);
-    },
   },
   {
     id: 'ultipro',
     // {host}/{tenant}/JobBoard/{boardId}/OpportunityDetail?opportunityId={id}, the
     // URL engine/providers/ultipro.mjs writes. Like Zoho Recruit, UKG has no per-posting
-    // JSON endpoint: the detail page embeds the record (see engine/providers/ultipro.mjs)
-    // and answers 200 for a closed posting too, so `interpret` reads the body.
-    //
-    // The browser reads a closed posting here as uncertain: it either keeps its
-    // page without an Apply control or gets the board's near-empty page, and on
-    // 2026-10-28 all 57 closed postings read uncertain. Measured that day on 156
-    // postings across 24 tenants, against each board's own listing: 99 listed
-    // postings carried an open record, 14 unlisted ones a closed record and 42
-    // the empty page's notice; the last, an internal-only posting, stays with
-    // the browser.
+    // JSON endpoint: the detail page embeds the record (see engine/providers/ultipro.mjs).
     match(u) {
       if (!ULTIPRO_HOST_RE.test(u.hostname)) return null;
       const m = u.pathname.match(/^\/([^/]+)\/JobBoard\/([^/]+)\/OpportunityDetail\/?$/);
@@ -406,11 +267,6 @@ const ATS_PROVIDERS = [
     },
     api: ({ host, tenant, boardId, id }) => `https://${host}/${tenant}/JobBoard/${boardId}/OpportunityDetail?opportunityId=${id}`,
     accept: 'text/html',
-    async interpret(res, { id }) {
-      let html;
-      try { html = await res.text(); } catch { return null; }
-      return classifyUltiproDetailPage(html, id);
-    },
   },
   {
     id: 'atlassian',
@@ -429,33 +285,13 @@ const ATS_PROVIDERS = [
     accept: 'text/html',
     // The list page is about 2 MB.
     timeoutMs: 20_000,
-    // No status of the list page says anything about this posting, and the
-    // browser fallback would read the details page as live. A failing list
-    // page is therefore uncertain: 404/410 here, 5xx through
-    // `apiUnavailableUncertain`, a failed request (network, timeout, redirect)
-    // through `transportErrorUncertain`.
-    interpretStatuses: [200, 404, 410],
-    apiUnavailableUncertain: true,
-    transportErrorUncertain: true,
-    async interpret(res, { id }) {
-      if (res.status !== 200) {
-        return { result: 'uncertain', code: 'atlassian_api_unavailable', reason: `Atlassian jobs list page answered ${res.status} — inconclusive, retry later` };
-      }
-      let html;
-      try { html = await res.text(); } catch { html = undefined; }
-      return classifyAtlassianBoard(html, id);
-    },
+    interpret: (html, { id }) => classifyAtlassianBoard(html, id),
   },
   {
     id: 'hibob',
     // {tenant}.careers.hibob.com/jobs/{uuid}[/apply], the URL engine/providers/hibob.mjs
-    // writes. The posting page reads only this per-posting endpoint and, when
-    // it answers 404, shows "No job openings match this URL" in place of the
-    // posting, and a 200 is a live posting. A label with no careers site answers
-    // 404 with the same body on its board endpoint too, so a 404 closes the
-    // posting only when the tenant's board answers 200; otherwise it stays
-    // inconclusive. The `companyidentifier` header names the tenant; without it,
-    // or for a label that is not a tenant, the answer is 401, also inconclusive.
+    // writes. The posting page reads only this endpoint. The `companyidentifier`
+    // header names the tenant; without it the answer is 401.
     match(u) {
       const tenant = resolveHibobTenant(u.href);
       if (!tenant) return null;
@@ -464,68 +300,6 @@ const ATS_PROVIDERS = [
     },
     api: ({ tenant, jobId }) => `https://${tenant}.careers.hibob.com/api/job-ad/${jobId}/application-form`,
     headers: ({ tenant }) => ({ companyidentifier: tenant }),
-    interpretStatuses: [404],
-    api404Authoritative: false,
-    async interpret(res, { tenant }, signal) {
-      await res.body?.cancel().catch(() => {});
-      const board = await fetch(`https://${tenant}.careers.hibob.com/api/job-ad`, {
-        headers: { 'user-agent': DEFAULT_USER_AGENT, accept: 'application/json', companyidentifier: tenant },
-        redirect: 'error',
-        signal,
-      });
-      await board.body?.cancel().catch(() => {});
-      return board.status === 200
-        ? { result: 'expired', code: 'hibob_api_gone', reason: 'HiBob answers 404 for the posting while the tenant board answers 200' }
-        : null;
-    },
-  },
-  {
-    id: 'arbeitsagentur',
-    match(u) {
-      if (u.hostname !== 'www.arbeitsagentur.de') return null;
-      const m = u.pathname.match(/^\/jobsuche\/jobdetail\/([^/]+)\/?$/);
-      if (!m) return null;
-      // The path holds the reference number encoded once, except a slash, which
-      // is encoded once or twice (%2F or %252F). Decoding once keeps a literal
-      // percent sign, and leaves only a twice-encoded slash still encoded.
-      // The API takes the base64url of the real number. Only that form is passed
-      // on: the real number can hold characters the safe-value check refuses.
-      try {
-        const refnr = decodeURIComponent(m[1]).replace(/%2F/gi, '/');
-        return { refnrBase64: Buffer.from(refnr).toString('base64url') };
-      } catch {
-        return null;
-      }
-    },
-    api: ({ refnrBase64 }) => `https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v4/jobdetails/${refnrBase64}`,
-    headers: { 'X-API-Key': 'jobboerse-jobsuche' },
-    api404Authoritative: false, // no expired real-job control; absence stays unknown
-    async interpret(res, { refnrBase64 }) {
-      let posting;
-      try { posting = await res.json(); } catch { return null; }
-      return posting?.referenznummer === Buffer.from(refnrBase64, 'base64url').toString() && posting?.stellenangebotsTitel
-        ? { result: 'active', code: 'arbeitsagentur_api_active', reason: 'Arbeitsagentur returns the matching job detail' }
-        : null;
-    },
-  },
-  {
-    id: 'weworkremotely',
-    match(u) {
-      if (u.hostname !== 'weworkremotely.com' || !/^\/remote-jobs\/[^/]+\/?$/.test(u.pathname)) return null;
-      return { slug: u.pathname.split('/')[2] };
-    },
-    api: () => 'https://weworkremotely.com/remote-jobs.rss',
-    accept: 'application/rss+xml',
-    api404Authoritative: false,
-    async interpret(res, { slug }) {
-      let feed;
-      try { feed = await res.text(); } catch { return null; }
-      if (!/<rss\b/i.test(feed)) return null;
-      const listed = parseWwrFeed(feed).some((job) => new URL(job.url).pathname.replace(/\/$/, '') === `/remote-jobs/${slug}`);
-      return listed
-        ? { result: 'active', code: 'weworkremotely_feed_listed', reason: 'Posting is listed in the current RSS feed' }
-        : null; // feed is bounded; absence cannot prove expiry
-    },
   },
   {
     id: 'nofluffjobs',
@@ -548,13 +322,9 @@ const ATS_PROVIDERS = [
     // Measured 2026-10-18: a live posting answers 200 with status "PUBLISHED", a
     // closed one 200 with status "EXPIRED" (and expiredBeforeDays), and a slug the
     // board does not have 404 {"status":"DOES_NOT_EXIST"}. The 404 body is read
-    // too, so only that answer closes a posting: a 404 saying anything else falls back to the browser.
+    // too, so only that answer closes a posting.
     interpretStatuses: [200, 404],
-    async interpret(res) {
-      let posting;
-      try { posting = await res.json(); } catch { return null; }
-      return classifyNoFluffJobsPosting(posting, res.status);
-    },
+    interpret: (posting, _parts, status) => classifyNoFluffJobsPosting(posting, status),
   },
   {
     id: 'tencent',
@@ -577,13 +347,8 @@ const ATS_PROVIDERS = [
     // Measured 2026-10-18: a live posting answers 200 {"Code":200,"Data":{…}},
     // a closed one HTTP 500 {"Code":500,"Data":"E1005"}.
     interpretStatuses: [200, 500],
-    api404Authoritative: false, // a closed posting has its own answer
     throttleMs: 1_000,
-    async interpret(res, { id }) {
-      let json;
-      try { json = await res.json(); } catch { return null; }
-      return classifyTencentPost(json, id);
-    },
+    interpret: (json, { id }) => classifyTencentPost(json, id),
   },
   {
     id: 'meituan',
@@ -602,13 +367,8 @@ const ATS_PROVIDERS = [
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: ({ id }) => JSON.stringify({ jobUnionId: id, jobShareType: '1' }),
-    api404Authoritative: false, // a closed posting has its own answer, a 200
     throttleMs: 1_000,
-    async interpret(res, { id }) {
-      let json;
-      try { json = await res.json(); } catch { return null; }
-      return classifyMeituanJob(json, id);
-    },
+    interpret: (json, { id }) => classifyMeituanJob(json, id),
   },
   {
     id: 'vdab',
@@ -633,15 +393,9 @@ const ATS_PROVIDERS = [
     // Measured 2026-10-22: a published vacancy answers 200 with gepubliceerd
     // true, an unpublished one 200 with gepubliceerd false and a status, and an
     // id VDAB never had 404 {"code":"NOT_FOUND"}. The 404 body is read too, so
-    // a 404 saying anything else falls back to the browser instead of closing
-    // the vacancy for good, and so does a 410, which VDAB never answered.
+    // that a 404 saying anything else does not close the vacancy.
     interpretStatuses: [200, 404],
-    api404Authoritative: false,
-    async interpret(res, { id }) {
-      let json;
-      try { json = await res.json(); } catch { return null; }
-      return classifyVdabVacancy(json, id, res.status);
-    },
+    interpret: (json, { id }, status) => classifyVdabVacancy(json, id, status),
   },
   {
     id: 'greenhouse-embedded',
@@ -651,8 +405,7 @@ const ATS_PROVIDERS = [
     // still required because even closed jobs can have an embed redirect.
     // Scanners often record these pages as plain http (http://block.xyz/careers/
     // jobs/N?gh_jid=N); only the gh_jid matters and both API hosts are fixed, so
-    // the page's scheme is accepted. Without this the posting fell to the browser,
-    // which timed out or saw the id dropped by a redirect and answered uncertain.
+    // the page's scheme is accepted.
     acceptsHttp: true,
     match(u) {
       if (GREENHOUSE_BOARD_HOSTS.has(u.hostname)) {
@@ -674,11 +427,11 @@ const ATS_PROVIDERS = [
       return /^[a-z0-9-]+$/.test(boardHint) ? { id, boardHint } : { id };
     },
     api: ({ id }) => `https://boards.greenhouse.io/embed/job_app?token=${id}`,
+    accept: '*/*', // the first answer is a page or a redirect
     async followEmbed(res, { id, boardHint }, signal) {
       // A closed job answers the embed with 404 and no board, so the per-job
-      // API is asked on the board the careers domain names. A 404 there then
-      // reads as removed, as on any mapped Greenhouse board; a guessed board
-      // that does not exist leaves the posting to the browser.
+      // API is asked on the board the careers domain names, once that board is
+      // known to exist.
       if (res.status === 404 && boardHint) {
         const board = await fetch(`https://boards-api.greenhouse.io/v1/boards/${boardHint}`, {
           headers: { 'user-agent': DEFAULT_USER_AGENT, accept: 'application/json' },
@@ -725,67 +478,12 @@ export async function throttleProviderRequest(providerId, intervalMs) {
 }
 
 /**
- * Decide liveness for one Ashby posting from its org's job-board API payload.
- * Pure + deterministic (no I/O), mirroring classifyLiveness in liveness-core.mjs.
- *
- * A present, listed posting → active. A posting the board does not list, absent
- * or explicitly `isListed: false`, → uncertain: Ashby keeps an unlisted posting
- * live behind its direct link, so absence from the public board is not proof it
- * closed, and an `expired` here would tell the person that a live job is gone. An unexpected shape → null (inconclusive), so a
- * future API change degrades to a Playwright fallback rather than a false
- * "expired".
- *
- * @param {any} json - parsed job-board response, expected shape `{ jobs: [...] }`
- * @param {string} jobId - the {jobId} from jobs.ashbyhq.com/{org}/{jobId}
- * @returns {{ result: 'active' | 'uncertain', code: string, reason: string } | null}
- */
-export function classifyAshbyBoard(json, jobId) {
-  if (!json || !Array.isArray(json.jobs)) return null; // unexpected shape → fall back
-  const target = String(jobId).toLowerCase();
-  const job = json.jobs.find((j) => typeof j?.id === 'string' && j.id.toLowerCase() === target);
-  if (job && job.isListed !== false) {
-    return { result: 'active', code: 'ashby_api_ok', reason: 'Ashby posting is listed on the board (live)' };
-  }
-  return { result: 'uncertain', code: 'ashby_api_unlisted', reason: 'Ashby posting not listed on the public board (removed, or unlisted but live)' };
-}
-
-/**
- * Decide liveness for one Workable posting from its v2 endpoint JSON.
- * Pure + deterministic (no I/O), mirroring classifyLiveness in liveness-core.mjs.
- *
- * The live shape measured against a real posting is `state: "published"`;
- * every other readable state stays `uncertain` rather than expired, because the
- * endpoint is authoritative in the removed direction through its 404 alone, and a
- * state this rung does not recognise is exactly the case the browser rung cannot
- * improve on: Workable pages render client-side, so the fallback would call a live
- * posting expired. An unreadable body returns null so a future API change degrades
- * to the browser rung rather than to a verdict.
- *
- * @param {any} posting - the parsed v2 endpoint response
- * @returns {{ result: 'active' | 'uncertain', code: string, reason: string } | null}
- */
-export function classifyWorkablePosting(posting) {
-  if (!posting || typeof posting !== 'object') return null;
-  if (posting.state === 'published') {
-    return { result: 'active', code: 'workable_api_published', reason: 'Workable reports the posting published (live)' };
-  }
-  return {
-    result: 'uncertain',
-    code: 'workable_state_unrecognised',
-    reason: `Workable reports state ${String(posting.state)}; not a verdict this rung can make`,
-  };
-}
-
-/**
  * Decide liveness for one No Fluff Jobs posting from its /api/posting/{slug} answer.
- * Pure + deterministic (no I/O), mirroring classifyWorkablePosting.
+ * Pure + deterministic (no I/O).
  *
  * "PUBLISHED" is live and "EXPIRED" is the board's own word for closed; on a 404,
- * only "DOES_NOT_EXIST" says the posting is gone. Any other status on a 200 is one
- * this rung has not seen, so it stays uncertain rather than falling to the
- * browser, which reads most closed postings on this board as active. A body with
- * no status, and a 404 saying anything else, return null so a future API change
- * degrades to the browser rung rather than to a verdict.
+ * only "DOES_NOT_EXIST" says the posting is gone. Any other status on a 200 is
+ * uncertain. A body with no status, and a 404 saying anything else, return null.
  *
  * @param {any} posting - the parsed per-posting API response
  * @param {number} [httpStatus=200] - the response's HTTP status (200 or 404)
@@ -808,7 +506,7 @@ export function classifyNoFluffJobsPosting(posting, httpStatus = 200) {
   return {
     result: 'uncertain',
     code: 'nofluffjobs_status_unrecognised',
-    reason: `No Fluff Jobs reports status ${String(posting.status)}; not a verdict this rung can make`,
+    reason: `No Fluff Jobs reports status ${String(posting.status)}; not a clear answer`,
   };
 }
 
@@ -822,14 +520,12 @@ function isSameId(value, id) {
 
 /**
  * Decide liveness for one Tencent posting from its ByPostId answer (HTTP 200 or
- * 500). Pure + deterministic (no I/O), mirroring classifyNoFluffJobsPosting.
+ * 500). Pure + deterministic (no I/O).
  *
  * `Code 200` carrying THIS PostId is live. `Code 500` with `Data: "E1005"` is
  * the board's answer for a posting it no longer has; an id that never existed
- * gets it too, and neither belongs in the pipeline. Any other readable answer,
- * a Code 200 for another PostId included, stays uncertain rather than falling
- * to the browser, which misreads this board both ways. An unreadable
- * body returns null so the browser rung decides.
+ * gets it too. Any other readable answer, a Code 200 for another PostId
+ * included, stays uncertain. An unreadable body returns null.
  *
  * @param {any} json - parsed ByPostId body
  * @param {string} postId - the postId query parameter of the posting URL
@@ -849,22 +545,20 @@ export function classifyTencentPost(json, postId) {
     result: 'uncertain',
     code: 'tencent_answer_unrecognised',
     reason: json.Code === 200
-      ? 'Tencent answers Code 200 without this PostId; not a verdict this rung can make'
-      : `Tencent answers Code ${String(json.Code)}, Data ${data}; not a verdict this rung can make`,
+      ? 'Tencent answers Code 200 without this PostId; not a clear answer'
+      : `Tencent answers Code ${String(json.Code)}, Data ${data}; not a clear answer`,
   };
 }
 
 /**
  * Decide liveness for one Meituan posting from its getJobDetail answer.
- * Pure + deterministic (no I/O), mirroring classifyTencentPost.
+ * Pure + deterministic (no I/O).
  *
  * A closed posting keeps `status: 1` and its whole record; only `jobStatus`
  * changes, from "000" (live) to "001" (closed). Any other readable answer
  * (another jobStatus, a record for another id, or `status: 0` "职位已下线或不存在！",
  * seen only for ids that never existed and for a wrong request method) stays
- * uncertain rather than falling to the browser, which cannot tell live from
- * closed on this board. An unreadable body returns null so the browser
- * rung decides.
+ * uncertain. An unreadable body returns null.
  *
  * @param {any} json - parsed getJobDetail body
  * @param {string} jobUnionId - the jobUnionId query parameter of the posting URL
@@ -877,8 +571,8 @@ export function classifyMeituanJob(json, jobUnionId) {
       result: 'uncertain',
       code: 'meituan_answer_unrecognised',
       reason: json.status === 1
-        ? 'Meituan answers status 1 without this jobUnionId; not a verdict this rung can make'
-        : `Meituan answers status ${String(json.status)}; not a verdict this rung can make`,
+        ? 'Meituan answers status 1 without this jobUnionId; not a clear answer'
+        : `Meituan answers status ${String(json.status)}; not a clear answer`,
     };
   }
   if (json.data.jobStatus === '000') {
@@ -890,21 +584,20 @@ export function classifyMeituanJob(json, jobUnionId) {
   return {
     result: 'uncertain',
     code: 'meituan_answer_unrecognised',
-    reason: `Meituan reports jobStatus ${String(json.data.jobStatus)}; not a verdict this rung can make`,
+    reason: `Meituan reports jobStatus ${String(json.data.jobStatus)}; not a clear answer`,
   };
 }
 
 /**
  * Decide liveness for one VDAB vacancy from its detail answer (HTTP 200 or 404).
- * Pure + deterministic (no I/O), mirroring classifyNoFluffJobsPosting.
+ * Pure + deterministic (no I/O).
  *
  * `gepubliceerd` is what the page's closed banner reports ("Deze vacature is
  * niet meer gepubliceerd"): true is live. An unpublished vacancy's `status`
  * says why. PASSIEF is closed. HANGEND (pending) also covers vacancies VDAB has
- * not published yet, so it stays uncertain. An unpublished status this rung has not seen
- * stays uncertain too. On a 404, only NOT_FOUND says the id is gone. A record
- * for another vacancy, or one without the flag, returns null so the browser
- * rung decides.
+ * not published yet, so it stays uncertain, as any other unpublished status does.
+ * On a 404, only NOT_FOUND says the id is gone. A record for another vacancy, or
+ * one without the flag, returns null.
  *
  * @param {any} json - the parsed detail response
  * @param {string} id - the vacancy id from the posting URL
@@ -931,108 +624,19 @@ export function classifyVdabVacancy(json, id, httpStatus = 200) {
   return {
     result: 'uncertain',
     code: 'vdab_status_unrecognised',
-    reason: `VDAB reports the vacancy unpublished with status ${String(json.status)}; not a verdict this rung can make`,
+    reason: `VDAB reports the vacancy unpublished with status ${String(json.status)}; not a clear answer`,
   };
 }
 
 /**
- * Classify one HireHive per-posting API answer (see the `hirehive` entry).
- * A 200 counts only when the body is the posting the URL names.
- * @param {any} json
- * @param {string} id - `job_<shortid>` (v2) or the posting number (v1)
- * @param {number} httpStatus
- */
-export function classifyHireHivePosting(json, id, httpStatus = 200) {
-  if (httpStatus === 404) {
-    return json?.message === 'Job is not published'
-      ? { result: 'expired', code: 'hirehive_unpublished', reason: 'HireHive API: "Job is not published" (the posting page says the job is no longer available)' }
-      : null;
-  }
-  if (httpStatus !== 200 || !json || String(json.id) !== String(id) || typeof json.title !== 'string' || !json.title.trim()) return null;
-  return { result: 'active', code: 'hirehive_api_ok', reason: 'HireHive API returns the published posting (live)' };
-}
-
-/**
- * Decide liveness for one Zoho Recruit posting from its own page.
- * Pure + deterministic (no I/O), mirroring classifyAshbyBoard.
- *
- * A live posting page embeds its record; a record for THIS id marked
- * `Is_Locked` or unpublished is a posting the career site shows as filled
- * (expired), any other record for it is live. A removed posting is a 200 page
- * with no record and Zoho's "This job posting is no longer available." notice.
- * Anything else (a record for another id, an error page, a markup change)
- * returns null so the browser rung decides.
- *
- * @param {any} html - the posting page's body
- * @param {string} id - the {id} path segment from the posting URL
- * @returns {{ result: 'active' | 'expired', code: string, reason: string } | null}
- */
-export function classifyZohoPostingPage(html, id) {
-  if (typeof html !== 'string' || !html) return null;
-  const record = parseZohoDetailPage(html);
-  if (record) {
-    if (String(record.id) !== String(id)) return null;
-    return isZohoRecordClosed(record)
-      ? { result: 'expired', code: 'zoho_recruit_filled', reason: 'Zoho Recruit marks the posting locked or unpublished (filled)' }
-      : { result: 'active', code: 'zoho_recruit_page_ok', reason: 'Zoho Recruit posting page carries the open posting (live)' };
-  }
-  return /This job posting is no longer available/i.test(html)
-    ? { result: 'expired', code: 'zoho_recruit_unavailable', reason: 'Zoho Recruit shows "This job posting is no longer available."' }
-    : null;
-}
-
-// The notice on UKG's empty detail page, the one the browser shows as "This
-// opportunity is currently not available." An internal-only posting's page has
-// no record either, but carries a sign-in notice instead, so it does not match.
-const ULTIPRO_UNAVAILABLE_NOTICE = 'data-i18n="Opportunity.OpportunityError.OpportunityUnavailableMessage"';
-
-/**
- * Decide liveness for one UltiPro (UKG Pro Recruiting) posting from its own
- * detail page. Pure + deterministic (no I/O), mirroring classifyZohoPostingPage.
- *
- * A posting's page embeds its record, and the record for THIS id says whether
- * it is closed: `OpportunityIsClosed` false is live, true is closed (a closed
- * posting can keep its whole page, only without an Apply control). A posting
- * UKG no longer shows gets the board's empty page: no record, and the
- * "opportunity unavailable" notice. Anything else (a record for another id or
- * without the flag, an internal-only notice, an error page, a markup change)
- * returns null so the browser rung decides.
- *
- * @param {any} html - the detail page's body
- * @param {string} id - the opportunityId from the posting URL
- * @returns {{ result: 'active' | 'expired', code: string, reason: string } | null}
- */
-export function classifyUltiproDetailPage(html, id) {
-  if (typeof html !== 'string' || !html) return null;
-  let page;
-  try {
-    page = extractCandidateOpportunityDetail(html, id);
-  } catch {
-    return null; // a record for another id, or one that no longer parses
-  }
-  if (page.status === 'ok') {
-    const closed = page.detail.OpportunityIsClosed;
-    if (typeof closed !== 'boolean') return null;
-    return closed
-      ? { result: 'expired', code: 'ultipro_api_closed', reason: 'UKG marks the opportunity closed (OpportunityIsClosed)' }
-      : { result: 'active', code: 'ultipro_api_open', reason: 'UKG marks the opportunity open (live)' };
-  }
-  return html.includes(ULTIPRO_UNAVAILABLE_NOTICE)
-    ? { result: 'expired', code: 'ultipro_api_unavailable', reason: 'UKG shows "This opportunity is currently not available."' }
-    : null;
-}
-
-/**
  * Decide liveness for one Atlassian posting from the jobs list page.
- * Pure + deterministic (no I/O), mirroring classifyAshbyBoard.
+ * Pure + deterministic (no I/O).
  *
  * The list page embeds every open posting (see engine/providers/atlassian.mjs). If
  * {id} is in the list, the posting is live. If the list parsed, every row has
  * an id and none is {id}, the posting is closed. A page that does not parse
  * (a markup change, an error page), an empty list, or a list with a row
- * whose id cannot be read is uncertain, not null: the browser rung would read
- * the details page, which shows an Apply button for a closed posting too. An
- * empty list more likely means a broken page than a closed board, and a row
+ * whose id cannot be read is uncertain. An empty list more likely means a broken page than a closed board, and a row
  * without an id could be this posting.
  *
  * @param {any} html - the jobs list page's body
@@ -1066,30 +670,10 @@ export function classifyAtlassianBoard(html, id) {
 }
 
 /**
- * Decide liveness for one Workday posting from the body of a 403 on its per-job
- * CXS endpoint. Pure + deterministic (no I/O), mirroring classifyAshbyBoard.
- *
- * On this endpoint a live posting is a 200 and a missing one is a 404, both
- * concluded from the status alone by the generic path. A withdrawn posting is a
- * 403 whose JSON body carries `errorCode: "S22"`, "permission denied" — the
- * only case where the body decides. Only that exact S22 shape reads as expired;
- * any other 403 body — a WAF or bot-wall page, or a Workday error with a
- * different code — stays inconclusive.
- *
- * @param {any} json - parsed body of a 403 from the CXS per-job endpoint
- * @returns {{ result: 'expired', code: string, reason: string } | null}
- */
-export function classifyWorkday403(json) {
-  return json?.httpStatus === 403 && json?.errorCode === 'S22'
-    ? { result: 'expired', code: 'workday_api_withdrawn', reason: 'Workday CXS answers 403 S22 — posting withdrawn' }
-    : null;
-}
-
-/**
  * Map a posting URL to its ATS API URL, or null if it is not a known ATS posting
  * (or any extracted segment fails the strict charset). Pure + deterministic.
  * @param {string} rawUrl
- * @returns {{ ats: string, apiUrl: string, method: string, body?: string, parts: Record<string, string>, timeoutMs?: number, throttleMs?: number, accept?: string, interpret?: (res: Response, parts: Record<string, string>, signal: AbortSignal) => Promise<{ result: 'active' | 'expired' | 'uncertain', code: string, reason: string } | null>, interpretStatuses?: number[], api404Authoritative: boolean, apiUnavailableUncertain: boolean, transportErrorUncertain: boolean } | null}
+ * @returns {{ ats: string, apiUrl: string, method: string, body?: string, parts: Record<string, string>, timeoutMs?: number, throttleMs?: number, accept?: string, headers?: Record<string, string>, followEmbed?: (res: Response, parts: Record<string, string>, signal?: AbortSignal) => Promise<string | null>, interpret?: (answer: any, parts: Record<string, string>, status: number) => { result: 'active' | 'expired' | 'uncertain', code: string, reason: string } | null, interpretStatuses?: number[] } | null}
  */
 export function resolveAtsApi(rawUrl) {
   let u;
@@ -1123,22 +707,12 @@ export function resolveAtsApi(rawUrl) {
       followEmbed: provider.followEmbed,
       interpret: provider.interpret,
       interpretStatuses: provider.interpretStatuses,
-      api404Authoritative: provider.api404Authoritative !== false,
-      interpretBoard: provider.interpretBoard,
-      apiUnavailableUncertain: provider.apiUnavailableUncertain === true,
-      transportErrorUncertain: provider.transportErrorUncertain === true,
     };
   }
   return null;
 }
 
-/** True if `url` is an ATS posting we can check via API (lets callers stay lazy about the browser). */
-export function isAtsPosting(url) {
-  return resolveAtsApi(url) !== null;
-}
-
-// ATS ids whose public API returns the actual JD body (not just a liveness
-// signal). Greenhouse (`content`), Lever (`descriptionPlain`), Ashby
+// ATS ids whose public API returns the actual JD body. Greenhouse (`content`), Lever (`descriptionPlain`), Ashby
 // (`descriptionPlain` on the org board), Workday (`jobPostingInfo.jobDescription`
 // on the per-job CXS endpoint) and SmartRecruiters (`jobAd.sections`) all ship
 // full text for free in the same payload resolveAtsApi() already points at.
@@ -1153,10 +727,6 @@ export function isAtsPosting(url) {
 // on the per-posting v2 API, after the existing guarded account-resolution hop.
 // HireHive, BambooHR and Himalayas expose the description in per-posting APIs.
 // The last two also have JD-specific routes in resolveJdApi().
-// Microsoft is on ATS_PROVIDERS
-// for liveness only — its public endpoint answers search/status, never body
-// text — so it is deliberately excluded here; see fetch-jd.mjs / the
-// fetch*Jd() family in browser-extract.mjs for the per-provider fetchers.
 //
 // One ATS per line, in alphabetical order: PRs that add different ATSes then
 // touch different lines, which reduces merge conflicts.
@@ -1180,113 +750,29 @@ export const JD_TEXT_API_ATS = new Set([
 const refusedBy = (status) => ({ result: 'uncertain', code: 'access_blocked', reason: `The hiring system refused to answer (HTTP ${status})` });
 
 /**
- * Zero-token liveness check via the posting's ATS API.
+ * Ask a site that keeps the page of a closed job up whether this job is still open.
  * @param {string} url
- * @param {{ boardCache?: Map<string, unknown> }} [options]
- *   boardCache: for a provider whose API is the whole board (Ashby), the parsed
- *   board is kept here under its API URL and reused for the next posting on the
- *   same board. Only a 200 that parsed into a board is kept; anything else is
- *   retried next time.
- *   Without it, every posting fetches its board, as before.
  * @returns {Promise<{ result: 'active' | 'expired' | 'uncertain', code: string, reason: string } | null>}
- *   null = not a known ATS posting, or inconclusive → caller should fall back to Playwright.
- *   `uncertain` is a conclusion in its own right: the provider reached the posting
- *   and could not read it, and no other rung would do better.
+ *   null = not a posting on such a site, or no clear answer. `access_blocked` = the site said no.
  */
-export async function checkLivenessViaApi(url, { boardCache } = {}) {
-  // Himalayas is not an ATS, but it publishes a single-job API (himalayas-posting.mjs). Its pages sit behind a Cloudflare challenge, so the browser rung
-  // could only report a challenge. The API answers instead: a documented 410 closes the
-  // posting, a 200 for this exact posting is live, and anything else (404,
-  // transport, partial payload) stays inconclusive for the browser to try.
-  if (resolveHimalayasPosting(url)) {
-    const h = await retrieveHimalayasPosting(url);
-    if (h.publisherStatus === 'open') return { result: 'active', code: 'himalayas_publisher_open', reason: 'Himalayas API: posting is listed' };
-    if (h.publisherStatus === 'closed') return { result: 'expired', code: 'himalayas_closed', reason: 'Himalayas API 410: posting expired' };
-    if (isRefusal({ status: h.httpStatus })) return refusedBy(h.httpStatus);
-    return null;
-  }
+export async function checkLivenessViaApi(url) {
   const resolved = resolveAtsApi(url);
-  if (!resolved) return null;
-  const { ats, apiUrl, method, body, parts, interpret, interpretStatuses, timeoutMs, throttleMs, accept, headers, followEmbed, api404Authoritative, interpretBoard, apiUnavailableUncertain, transportErrorUncertain } = resolved;
-  const cacheBoard = Boolean(boardCache && interpretBoard);
-  // Checked before the throttle: a board already in hand costs no request.
-  if (cacheBoard && boardCache.has(apiUrl)) return interpretBoard(boardCache.get(apiUrl), parts);
-
-  // Wait out any provider rate limit BEFORE arming the timeout, so the spacing
-  // does not eat the budget the request itself needs.
+  if (!resolved?.interpret) return null;
+  const { ats, apiUrl, method, body, parts, interpret, interpretStatuses = [200], timeoutMs = TIMEOUT_MS, throttleMs, accept = 'application/json', headers } = resolved;
+  // Before the time limit starts, which is for the request itself.
   await throttleProviderRequest(ats, throttleMs);
-
-  // The timeout guards the whole classification (fetch + any `interpret` body read),
-  // since aborting the shared signal also tears down an in-flight res.json().
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs || TIMEOUT_MS);
   try {
-    let res;
-    try {
-      res = await fetch(apiUrl, {
-        method,
-        headers: { 'user-agent': DEFAULT_USER_AGENT, accept: accept || 'application/json', ...headers },
-        body,
-        redirect: followEmbed ? 'manual' : 'error',
-        signal: controller.signal,
-      });
-      if (followEmbed && !isRefusal(res)) {
-        const jobApiUrl = await followEmbed(res, parts, controller.signal);
-        if (!jobApiUrl) return null;
-        res = await fetch(jobApiUrl, {
-          method: 'GET',
-          headers: { 'user-agent': DEFAULT_USER_AGENT, accept: 'application/json' },
-          redirect: 'error',
-          signal: controller.signal,
-        });
-      }
-    } catch {
-      // A provider whose browser fallback cannot decide (Atlassian's details
-      // page always shows Apply) reports uncertain so a later scan retries.
-      if (transportErrorUncertain) {
-        return { result: 'uncertain', code: `${ats}_api_unreachable`, reason: 'ATS API request failed (network, timeout or redirect) — inconclusive, retry later' };
-      }
-      return null; // network / timeout / redirect → inconclusive, let Playwright decide
-    }
-
-    // The site said no. The posting page is not opened after that, and nothing is concluded about the job.
-    const refusal = isRefusal(res) ? refusedBy(res.status) : null;
-    if (refusal && !interpretStatuses?.includes(res.status)) return refusal;
-    if ((res.status === 404 || res.status === 410) && !interpretStatuses?.includes(res.status)) {
-      if (!api404Authoritative) return null; // inconclusive → let Playwright check the real page
-      return { result: 'expired', code: `${ats}_api_gone`, reason: `ATS API ${res.status} — posting removed` };
-    }
-    // Providers with an `interpret` step read the body of the statuses they
-    // list (by default the 200: org-level Ashby, and per-job APIs whose 200 can
-    // still describe a closed posting); any other 200 is proof the posting is live.
-    if (cacheBoard && res.status === 200) {
-      let json;
-      try {
-        json = await res.json();
-      } catch {
-        return null; // unparseable body → inconclusive, and not cached
-      }
-      // Kept only when it classifies: a 200 whose body is not a board (no
-      // `jobs` array) stays uncached, so the next posting retries the API.
-      const verdict = interpretBoard(json, parts);
-      if (verdict) boardCache.set(apiUrl, json);
-      return verdict;
-    }
-    if (interpret && (interpretStatuses || [200]).includes(res.status)) return (await interpret(res, parts, controller.signal)) ?? refusal;
-    if (res.status === 200) {
-      return { result: 'active', code: `${ats}_api_ok`, reason: 'ATS API returns the posting (live)' };
-    }
-    // Providers whose browser fallback cannot decide (Workday reads the
-    // unrendered SPA as expired, Atlassian's details page always shows Apply):
-    // a failing API says nothing about the posting. Report uncertain so a
-    // later scan retries.
-    if (apiUnavailableUncertain && res.status >= 500) {
-      return { result: 'uncertain', code: `${ats}_api_unavailable`, reason: `ATS API answered ${res.status} — inconclusive, retry later` };
-    }
-    return null; // other statuses → inconclusive, fall back to the browser check
+    const res = await fetch(apiUrl, {
+      method,
+      headers: { 'user-agent': DEFAULT_USER_AGENT, accept, ...headers },
+      body,
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (isRefusal(res)) return refusedBy(res.status);
+    if (!interpretStatuses.includes(res.status)) return null;
+    return interpret(accept === 'text/html' ? await res.text() : await res.json(), parts, res.status);
   } catch {
-    return null; // interpret abort / unexpected error → inconclusive
-  } finally {
-    clearTimeout(timer);
+    return null; // no answer, a redirect, or one that cannot be read
   }
 }

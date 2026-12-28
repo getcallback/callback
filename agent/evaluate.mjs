@@ -16,6 +16,7 @@ import { isDay } from '../web/src/lib/you/start.mjs';
 import { asThem, inventedNumber, inventedPay, inventedQuote, problems, tooMuchCredit } from './grounding.mjs';
 import { loadKit, saveKit, writeWhole } from './kits.mjs';
 import { marketRules } from './market.mjs';
+import { currentEmployers, oneOf } from './network.mjs';
 import { paidIn } from './pay-range.mjs';
 import { aboveGoal, hidePrivatePay, houseRules, mostToAsk, profileSections, readProfile, theirPay, underMinimum } from './person.mjs';
 import { list, shape } from './schema.mjs';
@@ -306,12 +307,14 @@ ${post || 'The post could not be read.'}
 /**
  * A company wrote to them about a job I knew nothing of. Its name and the title make it an application, as far as anyone
  * in touch with a company is, and what they paste next says how far it really got. Returns the number of its report.
+ * `keeps` in its kit: they work there now, so what it offers is for staying. It is kept, because once they sign elsewhere the CV says otherwise.
  */
 export async function recordTalk({ company, title }, root = getCallbackRoot()) {
   const known = loadApplications(root).find((entry) => companyKey(entry.company) === companyKey(company) && titleKey(entry.title) === titleKey(title));
   if (known && !/^evaluated$/i.test(known.status)) return known.n;
   const n = known?.n ?? String(Number(await recordJob({ job: { id: null, url: '', company, title, score: null, trust: { verdict: null } }, post: 'You told me about this one yourself, so I have no post.' }, root)));
   await run(process.execPath, [path.join(CODE_ROOT, 'engine/set-status.mjs'), '--report', n, 'Applied', '--json'], { env: { ...process.env, CALLBACK_ROOT: root }, timeout: 60_000 });
+  if (oneOf(currentEmployers(root))(company)) saveKit(n, { keeps: true }, root);
   return n;
 }
 

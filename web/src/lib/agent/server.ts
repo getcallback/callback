@@ -83,11 +83,11 @@ export const readApplications = oncePerPage(async (): Promise<Application[]> => 
   return (await agent<{ listAndPutAside(root: string, jobs: AgentJob[]): Promise<Application[]> }>("no-answer")).listAndPutAside(callbackRoot(), await readJobs());
 });
 
-/** The company they signed with, for as long as the search rests because of it. */
-export async function readSigned(): Promise<{ n: string; company: string } | null> {
+/** The company they signed with, or stay at, for as long as the search rests because of it. */
+export async function readSigned(): Promise<{ n: string; company: string; keeps: boolean } | null> {
   const [applications, { signedFor }] = await Promise.all([readApplications(), agent<{ signedFor(applications: Application[], root: string): Application | null }>("settle")]);
   const signed = signedFor(applications, callbackRoot());
-  return signed && { n: signed.n, company: signed.company };
+  return signed && { n: signed.n, company: signed.company, keeps: signed.keeps };
 }
 
 type KitsModule = { loadKit(n: string, root: string): Kit | null; holdsUp(kit: Kit): boolean; studyDoubt(kit: Kit): { what: string } | null; saveKit(n: string, changes: Partial<Kit> | ((kit: Partial<Kit>) => Partial<Kit>), root: string): Kit; shareAnswer(n: string, question: string, answer: string, root: string): void };
@@ -98,8 +98,8 @@ type Schedule = { installed: boolean; time: string; last: { at: string; problems
 type TodayModule = {
   newsDue(applications: Application[]): Application[];
   todayNow(input: { applications: Application[]; jobs: AgentJob[]; schedule: Schedule }, root: string, options: { visit: boolean }): {
-    next: NextStep; waiting: NextStep[]; list: { job: AgentJob; href: string; todo: string | null }[]; list_is: "new" | "best" | "ready" | "near"; ready: number; questions: Question[];
-    away: { title: string; lines: string[] } | null; /** What moved to “No answer” by itself since their last visit. */ aside: { numbers: string[]; title: string; why: string } | null; stuck: { title: string; why: string } | null; signed: { n: string; company: string } | null; /** The last day of their permit, when they gave me one and it is near. */ permit: { on: string; title: string; why: string; /** How many applications a week leave time before it. */ pace: string | null } | null;
+    next: NextStep; waiting: NextStep[]; list: { job: AgentJob; href: string; todo: string | null }[]; list_is: "new" | "best" | "ready" | "near" | "rest"; ready: number; questions: Question[];
+    away: { title: string; lines: string[] } | null; /** What moved to “No answer” by itself since their last visit. */ aside: { numbers: string[]; title: string; why: string } | null; stuck: { title: string; why: string } | null; signed: { n: string; company: string; keeps: boolean } | null; /** The last day of their permit, when they gave me one and it is near. */ permit: { on: string; title: string; why: string; /** How many applications a week leave time before it. */ pace: string | null } | null;
     /** The version of Callback that waits for them. */ newer: string | null; /** Their copy is old, or there is none. */ copy: { title: string; why: string } | null;
   };
 };

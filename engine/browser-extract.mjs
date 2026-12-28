@@ -1,12 +1,7 @@
 #!/usr/bin/env node
 /**
- * browser-extract.mjs — headless Playwright reader for the scan / JD-extraction
- * path (the opt-in alternative to the browser MCP).
- *
- * The token cost of the MCP path is `browser_snapshot` streaming a page's whole
- * accessibility tree back to the model on every navigate. This helper renders
- * the same page headlessly and returns COMPACT JSON — just the fields the agent
- * needs — so the model processes a small result instead of a full snapshot.
+ * browser-extract.mjs — reads one posting, or the list of jobs on a page, from its
+ * hiring system's public address or in a hidden browser, and returns compact JSON.
  *
  * STRICTLY READ-ONLY: it navigates and reads the DOM. No clicks, typing, or form
  * fills — that boundary is exactly what keeps this separate from `apply`.
@@ -33,24 +28,22 @@
  * liveness-api.mjs so the two cannot drift.
  *
  * Output: compact JSON to stdout. Exit 0 on success; exit 1 on a hard error,
- * printing `{ "error": "...", "code": "..." }` (so a caller/mode can fall back
- * to the MCP path silently). An empty/near-empty jd-mode extraction is one of
- * those hard errors (`code: "empty_text"`) rather than a successful-looking
- * empty JD — the documented silent fallback only fires if the tool actually
- * reports failure. So is a Cloudflare challenge or block page served in place
- * of the posting (`code: "bot_challenge"`). A LinkedIn address is refused before
+ * printing `{ "error": "...", "code": "..." }`. An empty/near-empty jd-mode
+ * extraction is one of those hard errors (`code: "empty_text"`) rather than a
+ * successful-looking empty JD. So is a Cloudflare challenge or block page served in place
+ * of the posting (`code: "bot_challenge"`). The address of a site that keeps software out is refused before
  * anything opens it (`code: "access_blocked"`, as for a site that says no). Reuses
  * liveness-browser.mjs's SSRF host guard and realistic-UA context so it is not
  * instantly bot-walled.
  */
 
-import { LIVENESS_CONTEXT_OPTIONS, rejectPrivateOrInvalid, rejectUnreadable, turnedAway } from './liveness-browser.mjs';
-import { classifyWorkday403, resolveAtsApi, JD_TEXT_API_ATS } from './liveness-api.mjs';
+import { LIVENESS_CONTEXT_OPTIONS, rejectPrivateOrInvalid, turnedAway } from './liveness-browser.mjs';
+import { resolveAtsApi, JD_TEXT_API_ATS } from './liveness-api.mjs';
 import { resolveHimalayasPosting, retrieveHimalayasPosting } from './himalayas-posting.mjs';
-import { fetchJdFromPage } from './lib/jd-page-fetch.mjs';
+import { fetchJdFromPage, rejectUnreadable } from './lib/jd-page-fetch.mjs';
 import { fetchJson } from './providers/_http.mjs';
 import { isRefusal } from './lib/refusal.mjs';
-import { classifyLiveness, cloudflareInterstitial, JOB_ID_PATTERN } from './liveness-core.mjs';
+import { classifyLiveness, cloudflareInterstitial, isClosureEvidence, JOB_ID_PATTERN } from './liveness-core.mjs';
 import { decodeEntities } from './providers/_html-entities.mjs';
 import { HTML_TAG_RE } from './providers/_html-to-text.mjs';
 import { visibleMarkup } from './posting-guard.mjs';
@@ -77,9 +70,8 @@ const WORKDAY_TIMEOUT_MS = 10_000;
 
 // Floor below which a jd-mode extraction is treated as failure, not content.
 // A posting page whose main text is a couple of sentences is a render we
-// missed (SPA shell, consent wall, bot interstitial), never a real JD; the
-// cost of being wrong is one silent fallback to the MCP path, whereas the
-// cost of NOT failing is an empty JD evaluated as if it were the posting.
+// missed (SPA shell, consent wall, bot interstitial), never a real JD, and an
+// empty JD must not be judged as if it were the posting.
 // Only jd mode gets this guard: an empty `listing` result is legitimate — a
 // company with no open roles.
 const MIN_JD_TEXT_CHARS = 200;
@@ -305,9 +297,8 @@ export function normalizeWorkdayJob(json, postingUrl, textCap = JD_TEXT_CAP) {
  * arrives, and return null, or `{ refused }` when the site said no: the caller
  * stops there instead of trying the page. Left unread, a body still arriving keeps its
  * socket open, and with it the process: fetch-jd.mjs exits once nothing is
- * left to run. Fetchers await this inside their try, so the read stays under
- * their abort timer and a body that never ends stops at the same timeout as
- * the rest of the request. Reading, not cancelling: these error bodies are
+ * left to run. A body that never ends stops at the same time limit as the rest
+ * of the request. Reading, not cancelling: these error bodies are
  * small, while a cancel aborts the request mid-body and undici then opens a
  * new connection that the process waits for (0.1 to 2.5 s on real Greenhouse
  * and Workday misses, Node 24).
@@ -318,54 +309,60 @@ async function discard(res) {
   try {
     const reader = res.body?.getReader();
     while (reader && !(await reader.read()).done) { /* drop the chunk */ }
-  } catch { /* cut off by the abort timer, or unreadable */ }
+  } catch { /* cut off by the time limit, or unreadable */ }
   return isRefusal(res) ? { refused: res.status } : null;
 }
 
 /**
- * Fetch + shape one Workday posting from its CXS endpoint. Returns null for
- * ANY inconclusive outcome (blocked host, redirect, non-200, unparseable or
- * unexpected body, timeout) so the caller falls through to the browser path —
- * where a removed posting still yields the real "this job is no longer
- * available" page rather than a hard error.
+ * Ask a hiring system for one posting, at the address resolveAtsApi() gives, and let `read` shape the answer.
+ * null = no clear answer (an address inside this computer or network, a redirect, an error, a body that
+ * cannot be read, too slow), so the caller opens the page. `{ refused }` = the site said no.
  *
- * @param {string} apiUrl
- * @param {string} postingUrl
- * @param {number} textCap
- * @param {number} timeoutMs
+ * @param {{ apiUrl: string, accept?: string, headers?: Record<string, string>, parts?: Record<string, string>, followEmbed?: Function }} resolved
+ * @param {number} timeoutMs - for all requests together
+ * @param {(answer: any) => object | null} read - gets the JSON, or the text of a page
+ * @param {{ query?: string, onError?: (res: Response) => Promise<object | null> }} [more]
  */
-async function fetchWorkdayJd(apiUrl, postingUrl, textCap, timeoutMs) {
-  // Same host as the already-guarded input, but the guard is cheap and this is
-  // the request that actually leaves the process.
-  if (rejectPrivateOrInvalid(apiUrl)) return null;
-
+async function askApi({ apiUrl, accept = 'application/json', headers, parts, followEmbed }, timeoutMs, read, { query = '', onError = discard } = {}) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.max(timeoutMs, WORKDAY_TIMEOUT_MS));
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const get = (address, redirect) => (rejectPrivateOrInvalid(address) ? null
+    : fetch(address, { headers: { accept, 'user-agent': DEFAULT_USER_AGENT, ...headers }, redirect, signal: controller.signal }));
+  let first;
   try {
-    const res = await fetch(apiUrl, {
-      headers: { accept: 'application/json', 'user-agent': DEFAULT_USER_AGENT },
-      redirect: 'error', // a redirect off the derived host is not one to follow
-      signal: controller.signal,
-    });
-    // Workday answers 403 for a withdrawn posting too, and says so in the body.
-    if (res.status === 403) return classifyWorkday403(await res.json().catch(() => null)) ? closedPosting(postingUrl, '', 'Workday CXS answers 403 S22') : { refused: 403 };
-    if (!res.ok) return await discard(res);
-    return normalizeWorkdayJob(await res.json(), postingUrl, textCap);
+    let address = apiUrl;
+    if (followEmbed) {
+      first = await get(address, 'manual');
+      if (!first || isRefusal(first)) return first && { refused: first.status };
+      address = await followEmbed(first, parts, controller.signal);
+      if (!address) return null;
+    }
+    const res = await get(address + query, 'error');
+    if (!res) return null;
+    if (!res.ok) return await onError(res);
+    return read(accept === 'text/html' ? await res.text() : await res.json());
   } catch {
     return null;
   } finally {
+    // Only the status and the Location of the first answer are read. Its body goes last: read before, a slow one would take the time of the second request.
+    if (first) await discard(first);
     clearTimeout(timer);
   }
 }
+
+/** Workday answers 403 for a withdrawn posting too, and says so in the body. */
+const withdrawnAtWorkday = (postingUrl) => async (res) => {
+  if (res.status !== 403) return discard(res);
+  const said = await res.json().catch(() => null);
+  return said?.httpStatus === 403 && said.errorCode === 'S22' ? closedPosting(postingUrl, '', 'Workday CXS answers 403 S22') : { refused: 403 };
+};
 
 /**
  * Shape one Ashby board entry into a jd-mode result. Pure, so the field
  * mapping is unit-testable without a network round trip.
  *
  * Ashby's public API is ORG-level (the whole board), not per-job, so the job
- * is selected here by a case-insensitive `id` compare — mirroring
- * classifyAshbyBoard's match logic without importing it, since that function
- * returns a liveness verdict, not a job record.
+ * is selected here by a case-insensitive `id` compare.
  *
  * `descriptionHtml` comes first: only markup shows which text the page hides. `descriptionPlain` is only for a post without it.
  * The metadata header carries what the rendered page shows and the description
@@ -421,43 +418,6 @@ export function normalizeAshbyJob(json, jobId, postingUrl, textCap = JD_TEXT_CAP
 }
 
 /**
- * Fetch + shape one Ashby posting from its org's job-board API. Returns null
- * for ANY inconclusive outcome (blocked host, non-200, unparseable body, job
- * not found on the board, timeout) so the caller falls through to the browser
- * path, same contract as fetchWorkdayJd.
- *
- * Ashby's public API is ORG-level (the whole board), not per-job — this fetches
- * the board once and picks out `jobId`, mirroring classifyAshbyBoard's match
- * logic (case-insensitive `id` compare) without importing it, since that
- * function returns a liveness verdict, not a job record.
- *
- * @param {string} apiUrl - the org board URL (`resolveAtsApi(url).apiUrl`)
- * @param {string} jobId - the {jobId} path segment from the original URL
- * @param {string} postingUrl
- * @param {number} textCap
- * @param {number} timeoutMs
- */
-async function fetchAshbyJd(apiUrl, jobId, postingUrl, textCap, timeoutMs) {
-  if (rejectPrivateOrInvalid(apiUrl)) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(apiUrl, {
-      headers: { accept: 'application/json', 'user-agent': DEFAULT_USER_AGENT },
-      redirect: 'error',
-      signal: controller.signal,
-    });
-    if (!res.ok) return await discard(res);
-    const json = await res.json();
-    return normalizeAshbyJob(json, jobId, postingUrl, textCap);
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
  * Shape one Greenhouse per-job payload into a jd-mode result. Pure, same
  * contract as normalizeWorkdayJob/normalizeAshbyJob.
  *
@@ -508,41 +468,6 @@ export function normalizeGreenhouseJob(json, postingUrl, textCap = JD_TEXT_CAP) 
 }
 
 /**
- * Fetch + shape one Greenhouse posting from its per-job boards-api endpoint.
- * Same failure contract as fetchWorkdayJd/fetchAshbyJd.
- *
- * `content=true` is required — without it the endpoint omits the JD body
- * entirely (same query param engine/providers/greenhouse.mjs uses for its list scan).
- * `content` comes back as HTML, so it goes through jdHtmlToText like Workday's
- * `jobDescription`.
- *
- * @param {string} apiUrl - `resolveAtsApi(url).apiUrl` (no query string)
- * @param {string} postingUrl
- * @param {number} textCap
- * @param {number} timeoutMs
- */
-async function fetchGreenhouseJd(apiUrl, postingUrl, textCap, timeoutMs) {
-  const withContent = `${apiUrl}?content=true`;
-  if (rejectPrivateOrInvalid(withContent)) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(withContent, {
-      headers: { accept: 'application/json', 'user-agent': DEFAULT_USER_AGENT },
-      redirect: 'error',
-      signal: controller.signal,
-    });
-    if (!res.ok) return await discard(res);
-    const json = await res.json();
-    return normalizeGreenhouseJob(json, postingUrl, textCap);
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
  * Shape one Lever posting into a jd-mode result. Pure, same contract as the
  * other normalizers.
  *
@@ -564,9 +489,8 @@ async function fetchGreenhouseJd(apiUrl, postingUrl, textCap, timeoutMs) {
  * `--max-chars` has to drop boilerplate, not requirements.
  *
  * There is no closed-state check. The public v0 endpoint 404s a closed posting
- * (liveness-api.mjs:91) and emits no `state` field at all on a live one
- * (verified over 10 postings on two boards), so the fetcher's non-OK guard is
- * the whole of it.
+ * and emits no `state` field at all on a live one (verified over 10 postings on
+ * two boards).
  *
  * @param {any} json - parsed postings-api response body
  * @param {string} postingUrl
@@ -601,67 +525,6 @@ export function normalizeLeverJob(json, postingUrl, textCap = JD_TEXT_CAP) {
     title: compactText(str(json.text), 300),
     text: compactText([meta.join('\n'), body].filter(Boolean).join('\n\n'), textCap),
   };
-}
-
-/**
- * Fetch + shape one Lever posting from its per-job postings endpoint. Same
- * failure contract as fetchWorkdayJd/fetchAshbyJd/fetchGreenhouseJd.
- *
- * `description` is HTML, like at Greenhouse and Workday. `lists` carries the JD's labeled sections (e.g.
- * "Requirements", "Nice to have") as separate HTML blocks — appended after
- * the main description the same way the rendered page shows them.
- *
- * @param {string} apiUrl - `resolveAtsApi(url).apiUrl`
- * @param {string} postingUrl
- * @param {number} textCap
- * @param {number} timeoutMs
- */
-async function fetchLeverJd(apiUrl, postingUrl, textCap, timeoutMs) {
-  if (rejectPrivateOrInvalid(apiUrl)) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(apiUrl, {
-      headers: { accept: 'application/json', 'user-agent': DEFAULT_USER_AGENT },
-      redirect: 'error',
-      signal: controller.signal,
-    });
-    if (!res.ok) return await discard(res);
-    const json = await res.json();
-    return normalizeLeverJob(json, postingUrl, textCap);
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
- * Greenhouse posting reached through a company careers page (`?gh_jid=` only,
- * no board in the URL). The embed redirect names the board — the same
- * `followEmbed` hop liveness uses, which also pins the redirect target to
- * greenhouse.io — and the per-job boards-api endpoint then ships the JD.
- */
-async function fetchGreenhouseEmbeddedJd(resolved, postingUrl, textCap, timeoutMs) {
-  if (rejectPrivateOrInvalid(resolved.apiUrl)) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let jobApiUrl;
-  try {
-    const res = await fetch(resolved.apiUrl, {
-      headers: { 'user-agent': DEFAULT_USER_AGENT },
-      redirect: 'manual',
-      signal: controller.signal,
-    });
-    jobApiUrl = await resolved.followEmbed(res, resolved.parts);
-    const refusal = await discard(res); // only its status and Location header are read
-    if (refusal) return refusal;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-  return jobApiUrl ? fetchGreenhouseJd(jobApiUrl, postingUrl, textCap, timeoutMs) : null;
 }
 
 /**
@@ -708,26 +571,6 @@ export function normalizeSmartRecruitersJob(json, postingUrl, textCap = JD_TEXT_
   return { url: postingUrl, title, text };
 }
 
-async function fetchSmartRecruitersJd(apiUrl, postingUrl, textCap, timeoutMs) {
-  if (rejectPrivateOrInvalid(apiUrl)) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(apiUrl, {
-      headers: { accept: 'application/json', 'user-agent': DEFAULT_USER_AGENT },
-      redirect: 'error',
-      signal: controller.signal,
-    });
-    if (!res.ok) return await discard(res);
-    const json = await res.json();
-    return normalizeSmartRecruitersJob(json, postingUrl, textCap);
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /**
  * Shape one Zoho Recruit posting page into a jd-mode result. Pure, same
  * contract as the other normalizers. The page embeds the posting record
@@ -761,25 +604,6 @@ export function normalizeZohoJob(html, id, postingUrl, textCap = JD_TEXT_CAP) {
   return { url: postingUrl, title, text };
 }
 
-async function fetchZohoJd(apiUrl, id, postingUrl, textCap, timeoutMs) {
-  if (rejectPrivateOrInvalid(apiUrl)) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(apiUrl, {
-      headers: { accept: 'text/html', 'user-agent': DEFAULT_USER_AGENT },
-      redirect: 'error',
-      signal: controller.signal,
-    });
-    if (!res.ok) return await discard(res);
-    return normalizeZohoJob(await res.text(), id, postingUrl, textCap);
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /**
  * Shape one HireHive per-posting API answer into a jd-mode result. Pure, same
  * contract as the other normalizers. The body must be THIS posting's: another
@@ -811,25 +635,6 @@ export function normalizeHireHiveJob(json, id, postingUrl, textCap = JD_TEXT_CAP
     title: compactText(str(json.title), 300),
     text: compactText([meta.join('\n'), body].filter(Boolean).join('\n\n'), textCap),
   };
-}
-
-async function fetchHireHiveJd(apiUrl, id, postingUrl, textCap, timeoutMs) {
-  if (rejectPrivateOrInvalid(apiUrl)) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(apiUrl, {
-      headers: { accept: 'application/json', 'user-agent': DEFAULT_USER_AGENT },
-      redirect: 'error',
-      signal: controller.signal,
-    });
-    if (!res.ok) return await discard(res);
-    return normalizeHireHiveJob(await res.json(), id, postingUrl, textCap);
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 // `JobLocationType` as the board labels it. The page maps the number in script
@@ -943,25 +748,6 @@ export function normalizeUltiproJob(html, id, postingUrl, textCap = JD_TEXT_CAP)
   return { url: postingUrl, title, text };
 }
 
-async function fetchUltiproJd(apiUrl, id, postingUrl, textCap, timeoutMs) {
-  if (rejectPrivateOrInvalid(apiUrl)) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(apiUrl, {
-      headers: { accept: 'text/html', 'user-agent': DEFAULT_USER_AGENT },
-      redirect: 'error',
-      signal: controller.signal,
-    });
-    if (!res.ok) return await discard(res);
-    return normalizeUltiproJob(await res.text(), id, postingUrl, textCap);
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /**
  * Shape one HiBob `/api/job-ad/{uuid}/application-form` answer into a jd-mode
  * result. Pure, same contract as the other normalizers. `data.jobAd` carries
@@ -1008,25 +794,6 @@ export function normalizeHibobJob(json, postingUrl, textCap = JD_TEXT_CAP) {
   };
 }
 
-async function fetchHibobJd(resolved, postingUrl, textCap, timeoutMs) {
-  if (rejectPrivateOrInvalid(resolved.apiUrl)) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(resolved.apiUrl, {
-      headers: { accept: 'application/json', 'user-agent': DEFAULT_USER_AGENT, ...resolved.headers },
-      redirect: 'error',
-      signal: controller.signal,
-    });
-    if (!res.ok) return await discard(res);
-    return normalizeHibobJob(await res.json(), postingUrl, textCap);
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /** Workable full-body JD, independent of liveness state and listing text caps. */
 export function normalizeWorkableJob(json, shortcode, postingUrl, textCap = JD_TEXT_CAP) {
   if (!json || typeof json !== 'object' || json.shortcode !== shortcode ||
@@ -1048,40 +815,7 @@ export function normalizeWorkableJob(json, shortcode, postingUrl, textCap = JD_T
   };
 }
 
-/** Reuse the resolver's guarded share-link hop; never follow API redirects. */
-async function fetchWorkableJd(resolved, postingUrl, textCap, timeoutMs) {
-  if (rejectPrivateOrInvalid(resolved.apiUrl)) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const options = {
-    headers: { accept: 'application/json', 'user-agent': DEFAULT_USER_AGENT },
-    redirect: 'error',
-    signal: controller.signal,
-  };
-  // The share link's redirect, of which only the status and Location header
-  // are read. Its body is drained last: both requests share one timer, so a
-  // slow body read first would spend the posting request's budget.
-  let redirect;
-  try {
-    let apiUrl = resolved.apiUrl;
-    if (resolved.followEmbed) {
-      redirect = await fetch(apiUrl, { ...options, redirect: 'manual' });
-      if (isRefusal(redirect)) return { refused: redirect.status };
-      apiUrl = await resolved.followEmbed(redirect, resolved.parts);
-      if (!apiUrl || rejectPrivateOrInvalid(apiUrl)) return null;
-    }
-    const res = await fetch(apiUrl, options);
-    if (!res.ok) return await discard(res);
-    return normalizeWorkableJob(await res.json(), resolved.parts.shortcode, postingUrl, textCap);
-  } catch {
-    return null;
-  } finally {
-    if (redirect) await discard(redirect);
-    clearTimeout(timer);
-  }
-}
-
-/** JD-only sources leave the liveness resolver and its classifications unchanged. */
+/** The address of a posting's text. Two sites have it at an address that nothing else needs. */
 export function resolveJdApi(url) {
   const himalayas = resolveHimalayasPosting(url);
   if (himalayas) return { ats: 'himalayas', apiUrl: himalayas.apiUrl };
@@ -1138,44 +872,26 @@ function isJobicyPosting(url) {
     && /^(?:www\.)?jobicy\.com$/.test(parsed.hostname) && /^\/jobs\/[a-z0-9-]+\/?$/.test(parsed.pathname);
 }
 
-/**
- * ats id → fetcher. THE routing table `fetchJdViaKnownApi` dispatches through,
- * exported so the owned test can assert its key set IS `JD_TEXT_API_ATS`.
- *
- * A `switch` could not carry that guarantee: deleting `case 'lever'` leaves a
- * test that only re-derives ids from `resolveAtsApi` green, because such a
- * test never touches the dispatcher. A map's keys ARE the dispatcher, so the
- * same deletion reddens it.
- *
- * Every entry takes the same `(resolved, url, textCap, timeoutMs)` shape so
- * dispatch stays a lookup; the extra `parts` arguments (Ashby's `jobId`, Zoho
- * Recruit's, UltiPro's and HireHive's `id`) are unpacked inside their own
- * entries rather than widening the shared signature.
- */
+const workable = (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (json) => normalizeWorkableJob(json, resolved.parts.shortcode, url, textCap));
+// Without `content=true` Greenhouse leaves the text out.
+const greenhouse = (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (json) => normalizeGreenhouseJob(json, url, textCap), { query: '?content=true' });
+
+/** How each system's posting is read. A test holds its keys to JD_TEXT_API_ATS. */
 export const JD_FETCHERS = {
   bamboohr: fetchBambooHrJd,
   himalayas: fetchHimalayasJd,
-  workable: fetchWorkableJd,
-  'workable-short': fetchWorkableJd,
-  workday: (resolved, url, textCap, timeoutMs) =>
-    fetchWorkdayJd(resolved.apiUrl, url, textCap, timeoutMs),
-  ashby: (resolved, url, textCap, timeoutMs) =>
-    fetchAshbyJd(resolved.apiUrl, resolved.parts.jobId, url, textCap, timeoutMs),
-  greenhouse: (resolved, url, textCap, timeoutMs) =>
-    fetchGreenhouseJd(resolved.apiUrl, url, textCap, timeoutMs),
-  lever: (resolved, url, textCap, timeoutMs) =>
-    fetchLeverJd(resolved.apiUrl, url, textCap, timeoutMs),
-  'greenhouse-embedded': (resolved, url, textCap, timeoutMs) =>
-    fetchGreenhouseEmbeddedJd(resolved, url, textCap, timeoutMs),
-  smartrecruiters: (resolved, url, textCap, timeoutMs) =>
-    fetchSmartRecruitersJd(resolved.apiUrl, url, textCap, timeoutMs),
-  'zoho-recruit': (resolved, url, textCap, timeoutMs) =>
-    fetchZohoJd(resolved.apiUrl, resolved.parts.id, url, textCap, timeoutMs),
-  ultipro: (resolved, url, textCap, timeoutMs) =>
-    fetchUltiproJd(resolved.apiUrl, resolved.parts.id, url, textCap, timeoutMs),
-  hirehive: (resolved, url, textCap, timeoutMs) =>
-    fetchHireHiveJd(resolved.apiUrl, resolved.parts.id, url, textCap, timeoutMs),
-  hibob: fetchHibobJd,
+  workable,
+  'workable-short': workable,
+  greenhouse,
+  'greenhouse-embedded': greenhouse,
+  workday: (resolved, url, textCap, timeoutMs) => askApi(resolved, Math.max(timeoutMs, WORKDAY_TIMEOUT_MS), (json) => normalizeWorkdayJob(json, url, textCap), { onError: withdrawnAtWorkday(url) }),
+  ashby: (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (json) => normalizeAshbyJob(json, resolved.parts.jobId, url, textCap)),
+  lever: (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (json) => normalizeLeverJob(json, url, textCap)),
+  smartrecruiters: (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (json) => normalizeSmartRecruitersJob(json, url, textCap)),
+  'zoho-recruit': (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (html) => normalizeZohoJob(html, resolved.parts.id, url, textCap)),
+  ultipro: (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (html) => normalizeUltiproJob(html, resolved.parts.id, url, textCap)),
+  hirehive: (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (json) => normalizeHireHiveJob(json, resolved.parts.id, url, textCap)),
+  hibob: (resolved, url, textCap, timeoutMs) => askApi(resolved, timeoutMs, (json) => normalizeHibobJob(json, url, textCap)),
 };
 
 /**
@@ -1201,12 +917,7 @@ export async function fetchJdViaKnownApi(url, textCap = JD_TEXT_CAP, timeoutMs =
   const fetcher = JD_FETCHERS[resolved.ats];
   if (!fetcher) return null;
 
-  // `resolveAtsApi` carries a per-ATS timeout for the APIs that need one
-  // (Ashby: 20 s, liveness-api.mjs:113); without it a slow Ashby board that
-  // liveness waits for falls through here on the generic 15 s both callers
-  // pass. Same precedence liveness-api.mjs:357 applies to the same field —
-  // the resolved value wins, the argument is the fallback for every ATS that
-  // declares none.
+  // A slow system has a time limit of its own (Ashby: 20 s), which wins over the caller's.
   const budgetMs = resolved.timeoutMs || timeoutMs;
   const result = await fetcher(resolved, url, textCap, budgetMs);
   return result ? { ...withApiTextClosure(result, url, resolved.ats), ats: resolved.ats } : null;
@@ -1217,7 +928,7 @@ export async function fetchJdViaKnownApi(url, textCap = JD_TEXT_CAP, timeoutMs =
  * with no flag set. Every reader of a JD normalizer's result passes it through
  * here (fetchJdViaKnownApi, and jd-years.mjs's direct JSON path), so that text
  * reads as a closure exactly as a flag does: `closed: true` with no text,
- * never a JD to score. Only isClosedPostingVerdict() counts: a live description
+ * never a JD to score. Only isClosureEvidence() counts: a live description
  * can match a page-layout heuristic ("the search UI displays 3 jobs found").
  * Pure — exported for jd-years.mjs and tests.
  * @template {{text?: string, title?: string, closed?: true}} R
@@ -1228,8 +939,8 @@ export async function fetchJdViaKnownApi(url, textCap = JD_TEXT_CAP, timeoutMs =
  */
 export function withApiTextClosure(result, url, ats) {
   if (!result || result.closed || !result.text) return result;
-  const verdict = classifyLiveness({ status: 200, requestedUrl: url, finalUrl: url, bodyText: result.text });
-  if (!isClosedPostingVerdict(verdict)) return result;
+  const verdict = classifyLiveness({ status: 200, requestedUrl: url, finalUrl: url, bodyText: result.text, expectedTitle: result.title });
+  if (!isClosureEvidence(verdict)) return result;
   return { ...result, ...closedPosting(url, result.title ?? '', `closure text in the ${ats} API description: ${verdict.code}`, result.text) };
 }
 
@@ -1291,7 +1002,7 @@ export function jdFailure(result, maxChars, status = 0) {
     finalUrl: result.url,
     bodyText: `${result.text}\n${result.bodyText || ''}`,
   });
-  if (verdict.result === 'expired' && (verdict.code === 'http_gone' || verdict.code === 'expired_body' || verdict.code === 'expired_body_soft')) {
+  if (isClosureEvidence(verdict)) {
     return { error: `posting is no longer available (${verdict.reason})`, code: 'unavailable', url: result.url };
   }
   return {
@@ -1314,17 +1025,6 @@ function emitJd(result, maxChars, status = 0) {
   const { bodyText: _bodyText, closed: _closed, evidence: _evidence, ...emitted } = result;
   process.stdout.write(JSON.stringify(emitted));
 }
-
-// liveness-core verdicts that say the posting itself is gone: a landed 404 or
-// 410, a closure URL, a closure statement. Its weaker
-// verdicts (expired_body_soft, deadline_passed, listing_page) are left out:
-// a page that left the posting usually meets its redirected-off-posting check
-// first, and where it does not, they are too weak to make a terminal verdict.
-const CLOSED_POSTING_CODES = new Set(['http_gone', 'expired_url', 'expired_body']);
-
-// Shared by the API-text and landed-page checks, so neither ends a posting on
-// a bare `expired` with a weaker code.
-const isClosedPostingVerdict = (verdict) => verdict.result === 'expired' && CLOSED_POSTING_CODES.has(verdict.code);
 
 /**
  * Two URLs name the same document when they differ at most in the fragment.
@@ -1402,7 +1102,7 @@ function landedPageFailure(postingUrl, result, status = 0, documentUrl = result.
     finalUrl: documentUrl,
     bodyText: `${result.text}\n${result.bodyText || ''}`,
   });
-  if (isClosedPostingVerdict(verdict)) {
+  if (isClosureEvidence(verdict)) {
     return { error: `posting is no longer available (${verdict.reason})`, code: 'unavailable', url: result.url };
   }
   return null;
@@ -1717,7 +1417,7 @@ async function main() {
   // browser is never needed for those hosts. Workday additionally hydrates its
   // JD into a virtualized DOM the readDom() below cannot see at all, so this
   // is not just an optimization for it — it is the only path that works.
-  // Inconclusive -> fall through to Playwright, unchanged.
+  // No clear answer: the browser opens the page.
   if (mode === 'jd') {
     const apiResult = await fetchJdViaKnownApi(url, maxChars, timeout);
     // Jobicy exposes its description as structured data on the posting page.

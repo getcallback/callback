@@ -1,13 +1,10 @@
 import type { OfferFigures, Signs } from "@/lib/agent/types";
 import { answerWords, unnamed } from "@/lib/applications.mjs";
 import { money } from "@/lib/money.mjs";
-import { leftOut, months, sharesWorth } from "@/lib/offers.mjs";
+import { leftOut, longDay, months, sharesWorth } from "@/lib/offers.mjs";
 import { capital, ended } from "@/lib/typeset.mjs";
 
 const lower = (text: string) => text[0].toLowerCase() + text.slice(1);
-
-/** "30 December", with the year when it is another one and far away. */
-export const longDay = (day: string) => new Date(`${day}T00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: day.startsWith(`${new Date().getFullYear()}`) || Math.abs(Date.parse(day) - Date.now()) < 180 * 86_400_000 ? undefined : "numeric" });
 
 const Row = ({ name, value, children }: { name: string; value?: string; children?: React.ReactNode }) => (
   <div className="grid grid-cols-ends gap-x-6">

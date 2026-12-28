@@ -7,7 +7,6 @@ import { DEFAULT_USER_AGENT } from './user-agent.mjs';
 import { isIP } from 'node:net';
 import { isSinkholeAddress, isBlockedAddress } from './providers/_ip-guard.mjs';
 import { isRefusal } from './lib/refusal.mjs';
-import { isLinkedInHost } from './lib/linkedin-url.mjs';
 import { isPrivateUseName } from './lib/egress-proxy.mjs';
 
 // The hidden browser gives the same name as every other request.
@@ -79,12 +78,6 @@ export function rejectPrivateOrInvalid(url) {
     return { code: 'blocked_host', reason: `blocked host ${parsed.hostname}` };
   }
   return null;
-}
-
-/** Like rejectPrivateOrInvalid, and it also refuses LinkedIn, whose terms keep software out. For every page read here, from the app or a terminal. */
-export function rejectUnreadable(url) {
-  return rejectPrivateOrInvalid(url)
-    ?? (isLinkedInHost(new URL(url).hostname) ? { code: 'access_blocked', reason: 'LinkedIn does not let software read its pages' } : null);
 }
 
 const dnsCache = new Map();

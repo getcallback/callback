@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
 import { Button } from "@/components/ui/button";
@@ -9,10 +10,11 @@ import { Fold } from "@/components/ui/fold";
 import { Note } from "@/components/ui/note";
 import { Press } from "@/components/ui/press";
 import type { FirstDays, Settling } from "@/lib/agent/types";
-import { unnamed } from "@/lib/applications.mjs";
+import { chosen, unnamed } from "@/lib/applications.mjs";
+import { cn } from "@/lib/cn";
 import { dayWords, midSentence } from "@/lib/interviews/words.mjs";
 import { Band, send, today } from "./band";
-import { longDay } from "./offer-figures";
+import { longDay } from "@/lib/offers.mjs";
 import { Looking } from "@/components/today/looking";
 import { Copy } from "./words";
 
@@ -54,6 +56,12 @@ export function Settle({ n, settling: s }: { n: string; settling: Settling }) {
     if (!wrong) router.refresh();
     return !wrong;
   };
+  if (s.keeps) return (
+    <div className="space-y-10">
+      <Band title={`${chosen(s)}.`} why={<>If another company still waits for you, I ask about it on <Link href="/" className="link">Today</Link>, and the short note to it is there once it is written.</>} />
+      <Looking n={n} {...s} />
+    </div>
+  );
   const save: Save = (change) => put(`/api/applications/${n}/settle`, "PATCH", change);
   const askNotice = s.now && s.stage === "resign" && !s.notice_days && <Ask name="notice" type="number" min={0} max={365} label="How many days’ notice do you have to give?" hint={`Your contract with ${s.now.company} says. I work out your last day from it.`} onSave={(value) => put("/api/you/note", "POST", { key: "notice", value })} />;
   const askStart = !s.start_on && <Ask name="start" min={today()} label={unnamed(`When do you start at ${s.company}?`)} hint="The offer did not say, or I have not read it." onSave={(start_on) => save({ start_on })} />;
@@ -145,8 +153,9 @@ function Papers({ s, save }: { s: Settling; save: Save }) {
   return order.map((when) => ({ when, items: s.papers.filter((paper) => paper.when === when) })).filter(({ items }) => items.length).map(({ when, items }) => (
     <Part key={when} id={`papers-${when}`} title={WHEN[when](s)} side={`${items.filter(({ id }) => isDone(id)).length} of ${items.length} done`} open={s.stage === "start" ? when === "new" : s.stage === "notice" && when !== "new"}>
       <ul className="rows">
-        {items.map(({ id, what, why, link }) => (
+        {items.map(({ id, what, why, link, by }) => (
           <li key={id}>
+            {by && <h3 className={cn("mb-1 text-sm font-semibold", !isDone(id) && by <= today() && "text-careful")}>{by < today() ? `The day was ${longDay(by)}` : `By ${longDay(by)}`}</h3>}
             <label className="flex cursor-pointer gap-3">
               <input type="checkbox" checked={isDone(id)} onChange={(e) => tick(id, e.target.checked)} className="mt-1" />
               <span className="min-w-0"><span className={isDone(id) ? "text-quiet line-through" : "font-medium"}>{what}</span><span className="block text-sm text-quiet">{why}</span></span>

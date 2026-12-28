@@ -77,8 +77,8 @@ export function SentToday({ application }: { application: Application }) {
   return last ? <Done title="You wrote to them today." path="/api/followups/log" body={{ num: last.num }} /> : null;
 }
 
-/** Ask for a message. `purpose`: why, which I have chosen. `first`: who it goes to when they choose nobody. `until`: the day to ask for, which they can change. `main`: nothing else on the page is more pressing. */
-export function Write({ n, company, purpose, first = null, people, received = "", until, main = true }: { n: string; company: string; purpose: string; first?: ReturnType<typeof toWhom>; people: Person[]; received?: string; until?: string; main?: boolean }) {
+/** Ask for a message. `purpose`: why, which I have chosen. `first`: who it goes to when they choose nobody. `until`: the day to ask for, which they can change. `fixed`: the words are always the same, so nothing can be added to them here. `main`: nothing else on the page is more pressing. */
+export function Write({ n, company, purpose, first = null, people, received = "", until, fixed = false, main = true }: { n: string; company: string; purpose: string; first?: ReturnType<typeof toWhom>; people: Person[]; received?: string; until?: string; fixed?: boolean; main?: boolean }) {
   const [channel, setChannel] = useState<string>("Email");
   const [to, setTo] = useState("");
   const [day, setDay] = useState(until);
@@ -98,7 +98,7 @@ export function Write({ n, company, purpose, first = null, people, received = ""
       {until ? <Field label="Ask for until" className="max-w-field"><Input type="date" required min={today()} value={day} onChange={(e) => setDay(e.target.value)} /></Field> : purpose === "thank_you" && Mention}
       {(problem ?? (work?.status === "failed" ? work.error : null)) && <Note kind="problem" title={problem ?? work?.error ?? ""} />}
       <Button type="submit" variant={main ? "primary" : "secondary"} disabled={busy}>{busy ? "Writing it" : "Write it for me"}</Button>
-      <details><summary className="text-sm font-medium">Change who it goes to</summary><div className="mt-3 grid gap-4 sm:grid-cols-2">{Where}{To}{purpose !== "thank_you" && Mention}</div></details>
+      <details><summary className="text-sm font-medium">Change who it goes to</summary><div className="mt-3 grid gap-4 sm:grid-cols-2">{Where}{To}{purpose !== "thank_you" && !fixed && Mention}</div></details>
     </form>
   );
 }

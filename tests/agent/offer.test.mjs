@@ -32,6 +32,13 @@ test('an offer is read with the rules of their country, and the reply never give
   assert.doesNotMatch(asked.schema.required.join(), /pay/, 'the pay is taken apart once, by the step whose sums code does');
 });
 
+test('an offer from where they work now speaks of no notice and no first day', async () => {
+  let asked;
+  await readOffer({ company: 'Kitebird Labs', title: 'Engineer', offer: 'Fixed pay is 60 LPA from 1 February.', keeps: true, ask: async (given) => { asked = given.prompt; return { reply: 'Thank you.' }; } });
+  assert.match(asked, /They work at this company now, and it offers this so that they stay\./);
+  assert.doesNotMatch(asked, /If they resign today|Their notice there/);
+});
+
 test('what the company wrote before is held against the offer, and its figures may be named', async () => {
   let asked;
   const read = (reply, wrote) => readOffer({ company: 'Lumen Labs', title: 'Engineer', offer: 'Fixed pay is 45 LPA.', wrote, ask: async (given) => { asked = given; const data = { summary: 'x', clauses: [], promised: [], reply, settle: [], questions_for_them: [], lawyer_questions: [] }; return { ...data, wrong: given.check(data) }; } });

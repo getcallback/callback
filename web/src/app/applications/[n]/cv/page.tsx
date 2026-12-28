@@ -5,6 +5,7 @@ import { NoCv } from "@/components/cv-page/no-cv";
 import { kits } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
 import { openCv, withSources } from "@/lib/cv-page/server";
+import { unnamed } from "@/lib/applications.mjs";
 
 type Props = { params: Promise<{ n: string }> };
 
@@ -12,7 +13,7 @@ const find = async (n: string) => (/^\d{1,6}$/.test(n) ? (await kits()).loadKit(
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const kit = await find((await params).n);
-  return { title: kit ? `CV for ${kit.company}` : "CV" };
+  return { title: kit ? unnamed(`CV for ${kit.company}`) : "CV" };
 }
 
 export default async function ApplicationCvPage({ params }: Props) {

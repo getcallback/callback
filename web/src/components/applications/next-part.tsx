@@ -93,7 +93,7 @@ export function NextPart({ application, kit, people, practice, planned }: { appl
   // As on Today and in the list: a test can go before a note that can wait an hour.
   const testFirst = application.next === "Do their test";
   const main = !meeting && !testFirst;
-  const words = now && (draft?.purpose === now.purpose && draft.by === now.by ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={main} /> : <Write key={now.purpose} n={n} company={company} purpose={now.purpose} first={toWhom(kit, now.purpose, application.sent.length)} people={people} main={main} />);
+  const words = now && (draft?.purpose === now.purpose && draft.by === now.by ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={main} /> : <Write key={now.purpose} n={n} company={company} purpose={now.purpose} first={toWhom(kit, now.purpose, application.sent.length)} people={people} fixed={now.purpose === "withdraw" && application.staying} main={main} />);
   const reading = useWorkItem("reply", n);
   // I write the reply right after I have read their message.
   const writing = /^(queued|running)$/.test(reading?.status ?? "");

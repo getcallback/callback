@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { apart, askAboutShares, leftOut, offerRows } from "../../src/lib/offers.mjs";
+import { againstNow, apart, askAboutShares, leftOut, offerRows, sayYes } from "../../src/lib/offers.mjs";
 
 const figures = (over) => ({ currency: "INR", total: null, paid: 4e6, fixed: 4e6, variable: null, stock: null, whole: 4e6, missing: 0, kept: [], month: null, variable_terms: null, once: [], stock_terms: null, start_on: null, answer_by: null, notice: null, probation: null, bond: null, place: null, leaving: null, ...over });
 const shares = (value) => ({ what: "0.15% in options", in_total: false, years: 4, first_months: 12, leaving: null, value });
@@ -20,6 +20,30 @@ test("an offer with shares lists what it does not say, and nothing that has no s
   assert.deepEqual(ask({ options: false, price: null }), [], "nobody pays for shares they are given");
   assert.deepEqual(ask({ listed: true, options: false, of_all: null, price: null, last_price: null }), [], "anybody can look up a company on a stock exchange");
   assert.deepEqual([askAboutShares(null), askAboutShares({ ...shares(null), years: null })], [[], []], "no shares, or read before I looked for this");
+});
+
+test("the first day stands beside the others with whether they can make it", () => {
+  const entry = (leaving, over) => ({ n: "1", answer_by: null, score: null, offer: { not_written: 0, figures: figures({ start_on: "2027-04-01", leaving }) }, ...over });
+  const day = (...entries) => offerRows(entries).find(({ name }) => name === "Your first day")?.cells.map(({ main, notes }) => [main.replace(/ \d{4}$/, ""), ...notes].join(". "));
+  assert.deepEqual(day(entry({ mine: 90, last_day: "2027-04-30", resign_by: null, short_by: 30 }), entry({ mine: 30, last_day: "2027-02-05", resign_by: "2027-03-01", short_by: 0 }), entry(null), entry(null, { keeps: true })), [
+    "1 April. You cannot make it. If you resign today, your last day is 30 April, 29 days after it",
+    "1 April. You can make it if you resign by 1 March", "1 April", "You work there already. What they offer starts on 1 April",
+  ]);
+  assert.equal(day(entry(null, { offer: { not_written: 0, figures: figures({}) } })), undefined, "no offer names a day");
+});
+
+test("a yes names the first day only when their notice is over by then", () => {
+  const yes = (leaving, over) => sayYes({ keeps: false, answer_by: "2027-01-08", offer: { figures: figures({ start_on: "2027-04-01", leaving }) }, ...over });
+  const fine = { mine: 60, last_day: "2027-03-05", resign_by: "2027-01-29", short_by: 0 };
+  assert.match(yes(fine), /I say yes to it as you wrote it, with 1 April(?: \d{4})? as my first day\./);
+  for (const [why, no] of [["too early", yes({ ...fine, resign_by: null, short_by: 30 })], ["resigning before they answer", yes({ ...fine, resign_by: "2027-01-05" })], ["a notice I do not know", yes(null)]]) assert.doesNotMatch(no, /April|\[/, why);
+  assert.doesNotMatch(yes(null, { keeps: true }), /April|sign|first day/);
+});
+
+test("what the offer to stay changes is said beside what they have, and a pay they never told me is not made up", () => {
+  const said = (now) => againstNow({ title: "Lead AI Engineer", offer: { figures: figures({ start_on: null }), now } }).map(({ why }) => why);
+  assert.deepEqual(said({ role: "Senior AI Engineer", pay: "₹36 lakh" }), ["They offer ₹40 lakh a year. You told me that you earn ₹36 lakh now.", "They write Lead AI Engineer. You are Senior AI Engineer now."]);
+  assert.deepEqual(said({ role: "Lead AI Engineer", pay: null }), ["They offer ₹40 lakh a year. You have not told me what you earn now, so hold it against your payslip."]);
 });
 
 test("offers beside each other compare like with like, and a row that says nothing is not drawn", () => {

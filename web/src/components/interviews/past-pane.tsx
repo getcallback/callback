@@ -6,6 +6,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { byQuestion, dayWords } from "@/lib/interviews/words.mjs";
 import type { Practice, Real } from "@/lib/interviews/types";
+import { unnamed } from "@/lib/applications.mjs";
 import { DeleteButton } from "./delete-button";
 import { Coded, Grade } from "./feedback";
 import { Pane, PaneLoading } from "./pane";
@@ -43,7 +44,7 @@ function Unfinished({ session, name, onGone }: { session: Practice; name: string
   return (
     <Pane
       title={name} tile={session.job?.company}
-      facts={<>{session.job && <span>{session.job.company}, {session.job.title}</span>}<span>{dayWords(new Date(session.at).toLocaleDateString("en-CA"))}</span></>}
+      facts={<>{session.job && <span>{unnamed(`${session.job.company}, ${session.job.title}`)}</span>}<span>{dayWords(new Date(session.at).toLocaleDateString("en-CA"))}</span></>}
       actions={<><Link href={`/interviews/${session.id}`} className={buttonVariants({ variant: "primary" })}>Continue</Link><DeleteButton url={`/api/interviews/${session.id}`} onDeleted={onGone} onProblem={setProblem} /></>}
     >
       {problem && <Note kind="problem" title={problem} />}

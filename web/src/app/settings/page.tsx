@@ -5,6 +5,7 @@ import type { Schedule } from "@/components/settings/morning";
 import { Page } from "@/components/ui/page";
 import { Backup } from "@/components/you/backup";
 import { agent, engine, readSigned } from "@/lib/agent/server";
+import { chosen } from "@/lib/applications.mjs";
 import type { BrokenBoard } from "@/lib/agent/types";
 import { callbackRoot } from "@/lib/callback";
 import { backup, readPortals } from "@/lib/you/server";
@@ -25,7 +26,7 @@ export default async function SettingsPage() {
   const [root, folder] = [callbackRoot(), nextFolder()];
   return (
     <Page title="Settings">
-      <SettingsScreen search={await readPortals()} schedule={schedule(root)} signed={signed?.company ?? null} broken={(loadBoardCheck(root)?.broken ?? []).map(({ name, kind, owner }) => ({ name, kind, owner }))}
+      <SettingsScreen search={await readPortals()} schedule={schedule(root)} signed={signed && chosen(signed)} broken={(loadBoardCheck(root)?.broken ?? []).map(({ name, kind, owner }) => ({ name, kind, owner }))}
         lines={{ update: installLine("--update"), remove: installLine("--uninstall"), place: TERMINAL }} newer={newerVersion(root)}
         copy={<Backup at={at} folder={folder} shown={shortPath(folder)} copies={copies()} />} />
     </Page>

@@ -32,6 +32,11 @@ test('a company I never heard of becomes an application from its name and a titl
   assert.deepEqual([made.n, made.title, made.status, made.url, made.score, more], [n, 'Backend Engineer', 'Applied', '', null, []]);
 });
 
+test('a company they work for now is known as such when it writes', async () => {
+  const kept = async (company) => loadKit(await recordTalk({ company, title: 'Lead AI Engineer' }, root), root).keeps;
+  assert.deepEqual([await kept('Kitebird Labs'), await kept('Copperleaf')], [true, undefined]);
+});
+
 test('a second role at one company takes a line of its own when no link tells the two apart', async () => {
   const pasted = (title, id) => ({ id, url: `local:jds/${id}.md`, company: 'Fern & Co', title, score: 4.2, trust: { verdict: 'verified' } });
   const first = await recordTalk({ company: 'Fern & Co', title: 'Machine Learning Engineer' }, root);

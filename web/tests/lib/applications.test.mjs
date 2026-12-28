@@ -142,12 +142,13 @@ test("the note to the people they name is there once the company asks for refere
 test("the company and the job come from the mail when it names them, and stay empty when it does not", () => {
   assert.deepEqual(namedIn("From: Farah <farah@tallgrass.example>\nHi, thank you for applying for the Senior Backend Engineer role at Tallgrass. Can we talk on Tuesday?"), { company: "Tallgrass", title: "Senior Backend Engineer" });
   assert.deepEqual(namedIn("From: Farah <farah@tallgrass.example>\nWe would like to talk about the position of Data Engineer, Payments."), { company: "Tallgrass", title: "Data Engineer" });
+  assert.equal(namedIn("We would like you to stay, with a raise and the title Lead AI Engineer. Sunil").title, "Lead AI Engineer");
   assert.deepEqual(namedIn("From: Sam <sam@gmail.com>\nare you free tomorrow?"), { company: "", title: "" });
   assert.deepEqual(["priya@kitelabs.co.in", "hr@mail.kitelabs.com", "no-reply@bamboohr.com"].map((from) => namedIn(`From: ${from}\nHello`).company), ["Kitelabs", "Kitelabs", ""]);
 });
 
 test("an employer without a name is called the company, and a question keeps its mark", () => {
-  assert.deepEqual(["? said no.", "What ? wrote", "It is not from ?", "Did ? write to you?", "Do you want to apply to ??", "Do you want Kite?"].map(unnamed), ["The company said no.", "What the company wrote", "It is not from the company", "Did the company write to you?", "Do you want to apply to the company?", "Do you want Kite?"]);
+  assert.deepEqual(["? said no.", "What ? wrote", "It is not from ?", "Did ? write to you?", "Do you want to apply to ??", "Do you want Kite?", "?", "?, AI Engineer"].map(unnamed), ["The company said no.", "What the company wrote", "It is not from the company", "Did the company write to you?", "Do you want to apply to the company?", "Do you want Kite?", "Company not named", "AI Engineer"]);
 });
 
 test("the part to paste in is called one thing, and what points to it uses that name", () => {

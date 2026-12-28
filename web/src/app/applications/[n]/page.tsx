@@ -4,7 +4,7 @@ import { ApplicationScreen } from "@/components/applications/application-screen"
 import { readEmployer } from "@/app/api/companies/load";
 import { agent, kits, questions, readApplications } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
-import { referenceNote } from "@/lib/applications.mjs";
+import { referenceNote, unnamed } from "@/lib/applications.mjs";
 import { forReading } from "@/lib/old-study.mjs";
 import { typeset } from "@/lib/typeset.mjs";
 import type { Application, Fact, Kit, MoreTime, OfferFigures, PayTalk, Reason, Settling } from "@/lib/agent/types";
@@ -17,7 +17,7 @@ const find = async (n: string) => (await readApplications()).find((entry) => ent
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const application = await find((await params).n);
-  return { title: application ? `${application.company}, ${application.title}` : "Application" };
+  return { title: application ? unnamed(`${application.company}, ${application.title}`) : "Application" };
 }
 
 export default async function ApplicationPage({ params, searchParams }: Props) {

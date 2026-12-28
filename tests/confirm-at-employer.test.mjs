@@ -1,8 +1,7 @@
 // tests/confirm-at-employer.test.mjs — confirm-at-employer.mjs.
 //
-// One case per step of the confirmation, from a URL that already is the
-// employer's to a title matched on the company's board. No network: the board
-// lister, the liveness check and the probe candidates are injected.
+// One case per step, from no employer name to a title matched on the company's
+// board. No network: the board lister and the probe candidates are injected.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -25,63 +24,29 @@ function fakeBoards(boards) {
   const listBoard = async (url) => { calls.push(url); return boards[url] ?? null; };
   return { listBoard, calls };
 }
-const noLiveness = async () => { throw new Error('liveness must not be called'); };
 
-test('step 1: a URL that is not an aggregator is the employer posting, liveness via the ATS API', async () => {
-  const url = 'https://job-boards.greenhouse.io/acme/jobs/123';
-  const r = await confirmAtEmployer({ url, company: 'Acme', title: 'Product Manager' }, {
-    checkLiveness: async () => ({ result: 'active' }),
-    listBoard: async () => assert.fail('no board listing for an employer URL'),
-  });
-  assert.equal(r.verdict, 'employer_url');
-  assert.equal(r.employerUrl, url);
-  assert.equal(r.board, 'https://job-boards.greenhouse.io/acme');
-  assert.equal(r.live, 'open');
-});
-
-test('step 1: an expired ATS answer reads as closed', async () => {
-  const r = await confirmAtEmployer({ url: 'https://jobs.ashbyhq.com/acme/abc', company: 'Acme', title: 'PM' }, {
-    checkLiveness: async () => ({ result: 'expired', reason: 'not on board' }),
-  });
-  assert.equal(r.verdict, 'employer_url');
-  assert.equal(r.live, 'closed');
-});
-
-test('step 2: an employer link given by the posting is used as the employer URL', async () => {
-  const origin = 'https://jobs.lever.co/acme/1111-2222';
-  const r = await confirmAtEmployer({ url: AGG, origin, company: 'Acme', title: 'PM' }, {
-    checkLiveness: async () => ({ result: 'active' }),
-    listBoard: async () => assert.fail('no board listing when the posting gives the employer link'),
-  });
-  assert.equal(r.verdict, 'found');
-  assert.equal(r.match, 'origin');
-  assert.equal(r.employerUrl, origin);
-  assert.equal(r.board, 'https://jobs.lever.co/acme');
-});
-
-test('step 3: no employer name → unidentified, nothing is probed', async () => {
+test('step 1: no employer name → unidentified, nothing is probed', async () => {
   for (const company of ['', '?', 'Confidential']) {
-    const r = await confirmAtEmployer({ url: AGG, company, title: 'PM' }, { checkLiveness: noLiveness, listBoard: async () => assert.fail('probed') });
+    const r = await confirmAtEmployer({ company, title: 'PM' }, { listBoard: async () => assert.fail('probed') });
     assert.equal(r.verdict, 'unidentified', company);
   }
 });
 
-test('step 4a: a board from portals.yml is read first, and a matching title is found', async () => {
+test('step 2a: a board from portals.yml is read first, and a matching title is found', async () => {
   const portalsText = 'tracked_companies:\n  - name: Acme GmbH\n    careers_url: https://jobs.ashbyhq.com/acme\n';
   const { listBoard, calls } = fakeBoards({ 'https://jobs.ashbyhq.com/acme': [
     { title: 'Senior Product Manager (f/m/d)', url: 'https://jobs.ashbyhq.com/acme/9' },
     { title: 'Data Engineer', url: 'https://jobs.ashbyhq.com/acme/8' },
   ] });
-  const r = await confirmAtEmployer({ url: AGG, company: 'Acme', title: 'Sr. Product Manager (m/w/d)' }, {
-    portalsText, listBoard, checkLiveness: noLiveness, candidates: () => assert.fail('no probing when a board is known'),
+  const r = await confirmAtEmployer({ company: 'Acme', title: 'Sr. Product Manager (m/w/d)' }, {
+    portalsText, listBoard, candidates: () => assert.fail('no probing when a board is known'),
   });
   assert.equal(r.verdict, 'found');
   assert.equal(r.employerUrl, 'https://jobs.ashbyhq.com/acme/9');
-  assert.equal(r.live, 'open');
   assert.deepEqual(calls, ['https://jobs.ashbyhq.com/acme']);
 });
 
-test('step 4b: an ATS link of the same company in scan history gives the board', () => {
+test('step 2b: an ATS link of the same company in scan history gives the board', () => {
   const historyText = HEADER
     + 'https://jobs.ashbyhq.com/acme/1\t2026-10-01\tashby\tPM\tAcme GmbH\tadded\t\t\t\t\t\tacme\n'
     + `${AGG}\t2026-10-02\tlinkedin\tPM\tAcme\tadded\t\t\t\t\t\tacme\n`
@@ -89,14 +54,14 @@ test('step 4b: an ATS link of the same company in scan history gives the board',
   assert.deepEqual(knownBoards('Acme', { historyText }), ['https://jobs.ashbyhq.com/acme']);
 });
 
-test('step 4c: with no known board, every probe candidate is tried and each board is listed once', async () => {
+test('step 2c: with no known board, every probe candidate is tried and each board is listed once', async () => {
   const { listBoard, calls } = fakeBoards({
     'https://job-boards.greenhouse.io/acme-labs': [{ title: 'Data Engineer', url: 'https://job-boards.greenhouse.io/acme-labs/jobs/1' }],
     'https://acme-labs.jobs.personio.de': [{ title: 'Product Owner', url: 'https://acme-labs.jobs.personio.de/job/7' }],
   });
   const candidates = ['https://job-boards.greenhouse.io/acme-labs', 'https://acme-labs.jobs.personio.de', 'https://jobs.lever.co/acme-labs'];
-  const r = await confirmAtEmployer({ url: AGG, company: 'Acme Labs GmbH', title: 'Product Owner (m/w/d)' }, {
-    listBoard, checkLiveness: noLiveness, candidates: () => candidates,
+  const r = await confirmAtEmployer({ company: 'Acme Labs GmbH', title: 'Product Owner (m/w/d)' }, {
+    listBoard, candidates: () => candidates,
   });
   assert.equal(r.verdict, 'found', 'the first board with jobs does not stop the search on the others');
   assert.equal(r.match, 'exact');
@@ -104,9 +69,9 @@ test('step 4c: with no known board, every probe candidate is tried and each boar
   assert.deepEqual([...calls].sort(), [...candidates].sort(), 'each candidate listed once');
 });
 
-test('step 4c: an answered empty board is a board, and a probed board never establishes absence', async () => {
-  const r = await confirmAtEmployer({ url: AGG, company: 'Acme', title: 'Product Owner' }, {
-    listBoard: async (u) => (u === 'https://jobs.ashbyhq.com/acme' ? [] : null), checkLiveness: noLiveness,
+test('step 2c: an answered empty board is a board, and a probed board never establishes absence', async () => {
+  const r = await confirmAtEmployer({ company: 'Acme', title: 'Product Owner' }, {
+    listBoard: async (u) => (u === 'https://jobs.ashbyhq.com/acme' ? [] : null), 
     candidates: () => ['https://jobs.ashbyhq.com/acme', 'https://jobs.lever.co/acme'],
   });
   assert.equal(r.verdict, 'board_without_role');
@@ -121,49 +86,49 @@ test('a Greenhouse body without a jobs array is no answer, not an empty board', 
   assert.deepEqual(await empty('https://job-boards.greenhouse.io/acme', 'Acme'), [], 'a real empty board stays an answer');
 });
 
-test('step 5: a board read only in part does not establish absence', async () => {
+test('step 3: a board read only in part does not establish absence', async () => {
   const portalsText = 'tracked_companies:\n  - name: Acme\n    careers_url: https://jobs.lever.co/acme\n';
   const partial = markTruncated([{ title: 'Recruiter', url: 'https://jobs.lever.co/acme/1' }], 'cap');
-  const r = await confirmAtEmployer({ url: AGG, company: 'Acme', title: 'Product Owner' }, { portalsText, listBoard: async () => partial, checkLiveness: noLiveness });
+  const r = await confirmAtEmployer({ company: 'Acme', title: 'Product Owner' }, { portalsText, listBoard: async () => partial });
   assert.equal(r.verdict, 'board_without_role');
   assert.equal(r.complete, false);
-  const whole = await confirmAtEmployer({ url: AGG, company: 'Acme', title: 'Product Owner' }, {
-    portalsText, listBoard: async () => [{ title: 'Recruiter', url: 'https://jobs.lever.co/acme/1' }], checkLiveness: noLiveness });
+  const whole = await confirmAtEmployer({ company: 'Acme', title: 'Product Owner' }, {
+    portalsText, listBoard: async () => [{ title: 'Recruiter', url: 'https://jobs.lever.co/acme/1' }] });
   assert.equal(whole.complete, true, 'a known board read whole');
 });
 
-test('step 4d: no board anywhere → no_board', async () => {
-  const r = await confirmAtEmployer({ url: AGG, company: 'Acme', title: 'PM' }, {
-    listBoard: async () => null, checkLiveness: noLiveness, candidates: () => ['https://jobs.ashbyhq.com/acme'],
+test('step 2d: no board anywhere → no_board', async () => {
+  const r = await confirmAtEmployer({ company: 'Acme', title: 'PM' }, {
+    listBoard: async () => null, candidates: () => ['https://jobs.ashbyhq.com/acme'],
   });
   assert.equal(r.verdict, 'no_board');
 });
 
-test('step 5: the one board title that contains ours is found as a contained match', async () => {
+test('step 3: the one board title that contains ours is found as a contained match', async () => {
   const portalsText = 'tracked_companies:\n  - name: Acme\n    careers_url: https://jobs.ashbyhq.com/acme\n';
   const { listBoard } = fakeBoards({ 'https://jobs.ashbyhq.com/acme': [
     { title: 'Senior Product Manager, Payments Platform', url: 'https://jobs.ashbyhq.com/acme/5' },
     { title: 'Office Manager', url: 'https://jobs.ashbyhq.com/acme/6' },
   ] });
-  const r = await confirmAtEmployer({ url: AGG, company: 'Acme', title: 'Senior Product Manager' }, { portalsText, listBoard, checkLiveness: noLiveness });
+  const r = await confirmAtEmployer({ company: 'Acme', title: 'Senior Product Manager' }, { portalsText, listBoard });
   assert.equal(r.verdict, 'found');
   assert.equal(r.match, 'contained');
   assert.equal(r.employerUrl, 'https://jobs.ashbyhq.com/acme/5');
 });
 
-test('step 5: the board lists other roles → board_without_role with the nearest three', async () => {
+test('step 3: the board lists other roles → board_without_role with the nearest three', async () => {
   const portalsText = 'tracked_companies:\n  - name: Acme\n    careers_url: https://jobs.ashbyhq.com/acme\n';
   const jobs = ['Product Designer', 'Product Marketing Manager', 'Backend Engineer', 'Recruiter']
     .map((t, i) => ({ title: t, url: `https://jobs.ashbyhq.com/acme/${i}` }));
   const { listBoard } = fakeBoards({ 'https://jobs.ashbyhq.com/acme': jobs });
-  const r = await confirmAtEmployer({ url: AGG, company: 'Acme', title: 'Product Manager Identity' }, { portalsText, listBoard, checkLiveness: noLiveness });
+  const r = await confirmAtEmployer({ company: 'Acme', title: 'Product Manager Identity' }, { portalsText, listBoard });
   assert.equal(r.verdict, 'board_without_role');
   assert.equal(r.near.length, 3);
   assert.equal(r.near[0].title, 'Product Marketing Manager');
   assert.equal(r.employerUrl, '');
 });
 
-test('step 5: a two-word title is not matched to a longer one, and several near titles are not a match', async () => {
+test('step 3: a two-word title is not matched to a longer one, and several near titles are not a match', async () => {
   const portalsText = 'tracked_companies:\n  - name: Acme\n    careers_url: https://jobs.ashbyhq.com/acme\n';
   const { listBoard } = fakeBoards({ 'https://jobs.ashbyhq.com/acme': [
     { title: 'Product Manager - Realtime', url: 'https://jobs.ashbyhq.com/acme/1' },
@@ -171,43 +136,11 @@ test('step 5: a two-word title is not matched to a longer one, and several near 
     { title: 'Senior Product Manager Payments', url: 'https://jobs.ashbyhq.com/acme/3' },
     { title: 'Senior Product Manager Identity', url: 'https://jobs.ashbyhq.com/acme/4' },
   ] });
-  const two = await confirmAtEmployer({ url: AGG, company: 'Acme', title: 'Product Manager' }, { portalsText, listBoard, checkLiveness: noLiveness });
+  const two = await confirmAtEmployer({ company: 'Acme', title: 'Product Manager' }, { portalsText, listBoard });
   assert.equal(two.verdict, 'board_without_role');
-  const many = await confirmAtEmployer({ url: AGG, company: 'Acme', title: 'Senior Product Manager Platform' }, { portalsText, listBoard, checkLiveness: noLiveness });
+  const many = await confirmAtEmployer({ company: 'Acme', title: 'Senior Product Manager Platform' }, { portalsText, listBoard });
   assert.equal(many.verdict, 'board_without_role', 'two different near titles: the agent decides');
   assert.deepEqual(many.near.map((n) => n.title), ['Senior Product Manager Payments', 'Senior Product Manager Identity', 'Product Manager - Realtime'], 'nearest titles listed once each');
-});
-
-test('step 1: a Built In market host is an aggregator, not the employer', async () => {
-  const r = await confirmAtEmployer({ url: 'https://www.builtinseattle.com/job/product-manager/123', company: '', title: 'PM' }, { checkLiveness: noLiveness });
-  assert.equal(r.verdict, 'unidentified');
-});
-
-test('step 1: aggregators AGENTS.md names but the shared list lacks are not the employer', async () => {
-  for (const url of [
-    'https://www.instahyre.com/job-123456-product-manager-at-acme-bangalore/',
-    'https://cutshort.io/job/Product-Manager-Bengaluru-Acme-AbCdEf',
-    'https://internshala.com/job/detail/product-manager-job-in-delhi-at-acme1234',
-    'https://www.naukri.com/job-listings-product-manager-acme-bengaluru-3-to-6-years-123456',
-  ]) {
-    const r = await confirmAtEmployer({ url, company: '', title: 'Product Manager' }, { checkLiveness: noLiveness });
-    assert.equal(r.verdict, 'unidentified', url);
-  }
-  const lookalike = await confirmAtEmployer({ url: 'https://jobs.notnaukri.com/pm/1', company: '', title: 'Product Manager' }, { checkLiveness: noLiveness });
-  assert.equal(lookalike.verdict, 'employer_url', 'label boundary, not a substring');
-});
-
-test('step 1: listings from boards the scanner itself reads are not the employer', async () => {
-  for (const url of [
-    'https://www.arbeitsagentur.de/jobsuche/jobdetail/15158-2026286309-S',
-    'https://www.welcometothejungle.com/en/companies/example/jobs/senior-ai-engineer',
-    'https://app.welcometothejungle.com/jobs/AbCdEf12',
-  ]) {
-    const r = await confirmAtEmployer({ url, company: '', title: 'Senior AI Engineer' }, { checkLiveness: noLiveness });
-    assert.equal(r.verdict, 'unidentified', url);
-  }
-  const lookalike = await confirmAtEmployer({ url: 'https://jobs.notwelcometothejungle.com/pm/1', company: '', title: 'Product Manager' }, { checkLiveness: async () => ({ result: 'active' }) });
-  assert.equal(lookalike.verdict, 'employer_url', 'label boundary, not a substring');
 });
 
 test('title matching ignores gender tags and Sr./Senior, and needs three words to contain', () => {

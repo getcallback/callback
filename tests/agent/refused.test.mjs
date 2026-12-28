@@ -9,7 +9,7 @@ import { fetchPost } from '../../agent/read-jobs.mjs';
 test('one list says who keeps software out, by address', async (t) => {
   t.mock.method(globalThis, 'fetch', () => assert.fail('a refused site was opened'));
   const says = {
-    'https://in.linkedin.com/jobs/view/1': 'LinkedIn', 'https://lnkd.in/abc': 'LinkedIn', 'https://www.naukri.com/job-1': 'Naukri', 'https://hiringcafe.com/job/1': 'HiringCafe',
+    'https://in.linkedin.com/jobs/view/1': 'LinkedIn', 'https://lnkd.in/abc': 'LinkedIn', 'https://WWW.LINKEDIN.COM./jobs': 'LinkedIn', 'https://linkedin.com.evil.example/1': false, 'https://www.naukri.com/job-1': 'Naukri', 'https://hiringcafe.com/job/1': 'HiringCafe',
     'https://in.indeed.com/viewjob?jk=1': 'Indeed', 'https://www.glassdoor.co.in/Salary/x.htm': 'Glassdoor', 'https://wellfound.com/jobs/1': 'Wellfound', 'https://careers.smartrecruiters.com/Acme/1': 'SmartRecruiters',
     'https://acme.bamboohr.com/careers/1': 'BambooHR', 'https://micron.eightfold.ai/careers/job/1': 'Micron', 'https://www.ycombinator.com/companies/acme/jobs/1': 'Y Combinator',
     'https://www.metacareers.com/jobs/1': 'Meta', 'https://ats.rippling.com/acme/jobs/1': 'Rippling',

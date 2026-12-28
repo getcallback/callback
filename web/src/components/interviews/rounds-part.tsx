@@ -12,6 +12,7 @@ import type { LikelyRound, PastRow, Round, RoundId, RoundSet, Target, Tracks } f
 import { onDay } from "@/components/applications/band";
 import { useOpener } from "@/lib/use-opener";
 import { useRewrite } from "@/lib/use-rewrite";
+import { unnamed } from "@/lib/applications.mjs";
 import { FoldRow } from "./pane";
 import { send } from "./use-session";
 
@@ -106,7 +107,7 @@ function Tell({ words: { text, from, write, drop }, told, track: before, tracks,
   const save = async (began = from) => { if (await onSave({ track, told_rounds: text, from: began })) { drop(); onClose(); } };
   return (
     <form className="mt-3 space-y-4" onKeyDown={(event) => { if (event.key === "Escape") onClose(); }} onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      <Field label={`What ${company} told you about the rounds`} hint="Paste their message or list them. I will go by this. Leave it empty to go back to my guess.">
+      <Field label={unnamed(`What ${company} told you about the rounds`)} hint="Paste their message or list them. I will go by this. Leave it empty to go back to my guess.">
         <Textarea autoFocus maxLength={4000} value={text} onChange={(event) => write(event.target.value)} className="field-sizing-content" />
       </Field>
       <Field label="Kind of work" className="max-w-field"><Select value={track} onChange={(event) => setTrack(event.target.value)}>{Object.entries(tracks).map(([id, { name }]) => <option key={id} value={id}>{name}</option>)}</Select></Field>

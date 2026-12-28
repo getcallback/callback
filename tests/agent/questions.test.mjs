@@ -755,7 +755,7 @@ test('the talk about their work is offered while it would change something, and 
   assert.ok(offered());
 });
 
-test('a star is asked for once, from the day after their first application, and either answer ends it', async () => {
+test('a star is asked for on one day only, from the day after their first application, and either answer ends it', async () => {
   const folder = mkdtempSync(path.join(tmpdir(), 'callback-star-'));
   mkdirSync(path.join(folder, 'data'));
   writeFileSync(path.join(folder, 'voice-dna.md'), 'Short sentences.'); // or how they write is asked first
@@ -773,7 +773,6 @@ test('a star is asked for once, from the day after their first application, and 
     await takeBack('star', folder);
   }
   assert.equal(openQuestions({ applications: sent(1), jobs: [], quiet: true }, folder).some(({ kind }) => kind === 'star'), false, 'a day off stays a day off');
-  assert.ok(onToday(1));
-  assert.equal(onToday(9, day(8)), false, 'left alone for a week, it leaves Today');
+  assert.deepEqual([onToday(1), onToday(1), onToday(2, day(1)), onToday(9, day(8))], [true, true, false, false], 'left alone, it stays for that day and does not come back');
   rmSync(folder, { recursive: true, force: true });
 });

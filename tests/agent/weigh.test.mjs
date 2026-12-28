@@ -40,6 +40,17 @@ test('offers are weighed once against what they want, and again only when an off
   assert.equal(weighed([held('1', 'Kite', 6_500_000, 'In the office.'), offers[1]], root).said, null, 'an offer has changed');
 });
 
+test('whether they can make the first day is weighed, and counting it from another day changes nothing', async () => {
+  const [kite, fern] = [held('1', 'Kite', 6_000_000, 'In the office.'), held('2', 'Fern', 5_200_000, 'Remote from anywhere in India.')];
+  const starts = (last_day) => [{ ...kite, offer: { ...kite.offer, figures: { ...kite.offer.figures, start_on: '2027-02-01', leaving: { mine: 60, last_day, resign_by: null, short_by: 30 } } } }, { ...fern, keeps: true }];
+  let asked;
+  await weighOffers(starts('2027-03-03'), { root, ask: async (request) => { asked = request; return made; } });
+  assert.match(asked.prompt, /Your first day: 2027-02-01\. Their notice where they work now is not over by then\.[\s\S]+They work here now, and this is what it offers so that they stay\./);
+  assert.doesNotMatch(asked.prompt, /resign today|March/);
+  assert.equal(weighed(starts('2027-03-04'), root).said.company, 'Fern', 'the next day I still say it');
+  assert.match(asked.check({ ...made, why: 'Most people who stay leave within a year.' }), /must never appear/);
+});
+
 test('one more offer is weighed with the others by itself, however it came to be one', async () => {
   held('1', 'Kite', 6_100_000, 'In the office.');
   held('2', 'Fern', 5_200_000, 'Remote from anywhere in India.');

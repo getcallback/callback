@@ -14,8 +14,11 @@ const { loadApplications } = await import('../../agent/applications.mjs');
 const { screenNow, todayNow, whileAway } = await import('../../agent/today.mjs');
 const { answerQuestion, openQuestions, questionsNow, takeBack } = await import('../../agent/questions.mjs');
 const { addWork, listWork, restWork, wakeWork } = await import('../../agent/work.mjs');
+const { inHand, reasonToGive } = await import('../../agent/offer.mjs');
 const { whyEnded } = await import('../../agent/outcome.mjs');
+const { howFar } = await import('../../agent/stuck.mjs');
 const { alertText } = await import('../../agent/morning.mjs');
+const { plus } = await import('../../agent/timeline.mjs');
 const { rowOf } = await import('../../web/src/lib/applications.mjs');
 test.after(() => { mock.timers.reset(); rmSync(root, { recursive: true, force: true }); });
 
@@ -98,6 +101,38 @@ test('two offers at once: what I sent, who waits, and the no to the second one',
   assert.equal(whyEnded({ messages: [{ purpose: 'withdraw', at: '2027-01-20T10:00:00Z' }] }, 'Discarded').reason, 'I took another job', 'and nobody asks why it ended');
 });
 
+test('the company they work for makes an offer too, and they stay: the others hear it, and nothing speaks of a first day or a notice', () => {
+  person({ days: 60 });
+  on('2027-01-06');
+  const ends = (kitebird, brindle) => tracker([1, 'Brindle', brindle], [2, 'Kitebird Labs', kitebird], [3, 'Paperlantern', 'Interview']);
+  ends('Offer', 'Offer');
+  offer('1', 'Brindle', { start_on: '2027-02-01', lines: [{ kind: 'fixed', name: 'Fixed pay', amount: 5e6, per: 'year', counted: 'in total' }] });
+  offer('2', 'Kitebird Labs', { start_on: '2027-02-01', lines: [{ kind: 'fixed', name: 'Fixed pay', amount: 6e6, per: 'year', counted: 'in total' }] });
+  saveKit('2', { keeps: true }, root);
+  saveKit('3', { company: 'Paperlantern', title: 'AI Engineer', answers: [{ question: 'What is your current CTC?', answer: '42 LPA' }] }, root);
+  const row = (company) => list().find((a) => a.company === company);
+  assert.deepEqual([row('Kitebird Labs').offer.now, row('Brindle').offer.now], [{ role: 'Senior AI Engineer', pay: '₹42 lakh' }, undefined]);
+  assert.deepEqual([row('Kitebird Labs').offer.figures.leaving, row('Brindle').offer.figures.leaving.short_by > 0], [null, true], 'nobody leaves the job they stay in');
+  assert.deepEqual([inHand(list(), '1'), reasonToGive(row('Brindle'), list()), howFar(root).length], [[], null, 2], 'no other company hears what they would get at home, and it is no application');
+
+  ends('Offer', 'Applied');
+  assert.deepEqual(openQuestions({ applications: list(), jobs: [] }, root).filter(({ id }) => id.startsWith('sooner')), [], 'and none is told that another company made them an offer');
+
+  ends('Hired', 'Offer');
+  const screen = todayNow({ applications: list(), jobs: [], schedule: null }, root);
+  const [talk, no] = [screen.next, ...screen.waiting];
+  assert.deepEqual([talk.company, no.title, screen.signed], ['Paperlantern', 'Brindle still waits for your answer.', { n: '2', company: 'Kitebird Labs', keeps: true }]);
+  assert.match(talk.why, /^You are staying at Kitebird Labs\. If you do not go, tell them soon/);
+  assert.match(no.why, /You are staying at Kitebird Labs\. Once what you agreed there is in writing, tell them no\.$/);
+  assert.deepEqual(screen.questions.map(({ what }) => what), ['Shall I write to Brindle and Paperlantern that you are staying where you are?']);
+  const all = JSON.stringify([screen, list().map(({ message, next }) => [message, next]), settling('2', 'Kitebird Labs', root)]);
+  assert.doesNotMatch(all, /You signed|another job|first day|90 days|last day|resign|notice|42/i);
+  assert.equal(whyEnded({ messages: [{ purpose: 'withdraw', stays: true, at: '2027-01-06T10:00:00Z' }] }, 'Discarded').reason, 'I stayed in my job');
+
+  ends('Offer', 'Hired');
+  assert.deepEqual([row('Kitebird Labs').message, openQuestions({ applications: list(), jobs: [] }, root).find(({ id }) => id === 'others:1').what], [null, 'Shall I write to Paperlantern that you took another job?'], 'where they work now hears it with the letter of resignation');
+});
+
 test('they resigned and did not tell me: I ask for a week, and nobody asks for a later start once the first day has come', () => {
   person({ days: 30 });
   tracker([1, 'Brindle', 'Hired']);
@@ -148,6 +183,40 @@ test('laid off: the new job keeps its place while another offer waits for a no',
   assert.equal(next.title, 'Paperlantern still waits for your answer.');
   assert.deepEqual(waiting.map(({ title }) => title), ['You start at Brindle on Monday 1 February.']);
   assert.doesNotMatch(JSON.stringify([next, waiting]), /[Rr]esign/);
+});
+
+test('an offer whose day has passed stands below their own step, and goes after two weeks', () => {
+  person({ days: 0, jobs: [{ ...OLD_JOB, dates: 'Mar 2024 - Dec 2026' }] });
+  tracker([1, 'Brindle', 'Hired'], [2, 'Paperlantern', 'Offer']);
+  offer('1', 'Brindle', { start_on: '2027-03-01' });
+  const seen = (day) => { on(day); const { next, waiting } = top(); return [next.company, ...waiting.map(({ company }) => company)]; };
+  // One without a day waits for two weeks after it came.
+  for (const [more, open, first, last] of [[{ answer_by: '2027-01-12' }, '2027-01-12', '2027-01-13', '2027-01-26'], [{}, '2027-01-18', '2027-01-19', '2027-02-01']]) {
+    offer('2', 'Paperlantern', more);
+    assert.deepEqual([seen(open), seen(first), seen(last), seen(plus(last, 1))], [['Paperlantern', 'Brindle'], ['Brindle', 'Paperlantern'], ['Brindle', 'Paperlantern'], ['Brindle']]);
+    const { yours, message } = list().find(({ company }) => company === 'Paperlantern');
+    assert.deepEqual([yours, message.purpose], [false, 'withdraw'], 'the no stays on its own page');
+  }
+});
+
+test('the day the law sets for registering in Germany is on Today when it comes near', () => {
+  person({ days: 90 });
+  put('config/profile.yml', 'location:\n  country: Germany\n  city: Berlin\ncover_letter:\n  notice_period_days: 90\n');
+  tracker([1, 'Brindle', 'Hired']);
+  offer('1', 'Brindle', { start_on: '2027-05-01' });
+  const by = () => settling('1', 'Brindle', root).papers.find(({ id }) => id === 'register').by;
+  on('2027-01-05');
+  assert.equal(by(), null, 'no day while they have not resigned');
+  saveSettle('1', { resigned_on: '2027-01-05', last_day: '2027-04-30' }, root);
+  const titles = (day) => { on(day); const { next, waiting } = top(); return [next, ...waiting].map(({ title }) => title); };
+  const last = 'Your last day at Kitebird Labs is Friday 30 April.';
+  assert.equal(by(), '2027-01-30');
+  assert.deepEqual(['2027-01-15', '2027-01-16', '2027-01-30', '2027-02-13', '2027-02-14'].map(titles), [[last], ['Register as looking for work by Saturday 30 January.', last], ['Register as looking for work today.', last], ['Register as looking for work now.', last], [last]]);
+  on('2027-01-30');
+  saveSettle('1', { done: { id: 'register', on: true } }, root);
+  assert.deepEqual(titles('2027-01-30'), [last]);
+  saveSettle('1', { last_day: '2027-03-31' }, root);
+  assert.equal(by(), '2027-01-08', 'less than three months before the end, the law gives three days');
 });
 
 test('from the first day on, one quiet line with one way in, and the end of the probation in time', () => {

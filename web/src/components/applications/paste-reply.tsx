@@ -13,15 +13,16 @@ import { cn } from "@/lib/cn";
 import { draftKey, useDraft } from "@/lib/use-draft";
 
 const LONGEST = 20_000;
+type Job = { company: string; title: string };
 
-/** The words in a file they were sent, or in what they pasted, and the applications it may be about. */
-export async function openGiven(given: { file?: File; text?: string }): Promise<{ text: string; whose: string[] } | { error: string }> {
+/** The words in a file they were sent, or in what they pasted, and the applications it may be about. `now`: the job they have, when it comes from there. */
+export async function openGiven(given: { file?: File; text?: string }): Promise<{ text: string; whose: string[]; now: Job | null } | { error: string }> {
   const form = new FormData();
   if (given.file) form.set("file", given.file);
   if (given.text) form.set("text", given.text);
   const res = await fetch("/api/applications/read", { method: "POST", body: form }).catch(() => null);
-  const data = (await res?.json().catch(() => null)) as { text?: string; whose?: string[]; error?: string } | null;
-  return res?.ok && data?.text ? { text: data.text, whose: data.whose ?? [] } : { error: data?.error ?? "Only part of it arrived. Try again." };
+  const data = (await res?.json().catch(() => null)) as { text?: string; whose?: string[]; now?: Job | null; error?: string } | null;
+  return res?.ok && data?.text ? { text: data.text, whose: data.whose ?? [], now: data.now ?? null } : { error: data?.error ?? "Only part of it arrived. Try again." };
 }
 
 type Known = Pick<Application, "n" | "company" | "title" | "stage">;
@@ -36,6 +37,8 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
   const work = useWorkItem("reply", n ?? "");
   const [text, setText] = useDraft(`wrote-${n ?? "any"}`, work?.status);
   const [asked, setAsked] = useState<string[] | null>(null);
+  /** Where they work now, when what they pasted comes from there. */
+  const [now, setNow] = useState<string | null>(null);
   const [picked, setPicked] = useState(n || applications.length ? "" : NEW);
   const [them, setThem] = useState({ company: "", title: "" });
   const [problem, setProblem] = useState<string | null>(null);
@@ -79,6 +82,11 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
       const found = await open({ text });
       if (!found) return;
       const whose = found.whose.filter((one) => applications.some((entry) => entry.n === one));
+      setNow(found.now?.company ?? null);
+      if (found.now) {
+        setPicked(NEW);
+        setThem({ ...found.now, title: namedIn(text).title || found.now.title });
+      }
       if (whose.length !== 1) return setAsked(whose);
       to = whose[0];
     }
@@ -98,7 +106,7 @@ export function PasteReply({ n, company, applications = [], main = false, asked:
       <Field label={unnamed(known ? `What ${company ?? "they"} wrote` : `Did ${company ?? "a company"} write to you?`)} hint="Paste the email or message, or drop its file here. I will say what it means, keep the dates and write your reply.">
         <Textarea value={text} maxLength={LONGEST} readOnly={busy} onChange={(e) => { setText(e.target.value); setAsked(null); setProblem(null); }} className={cn("field-sizing-content max-h-64 min-h-24 read-only:bg-fill", over && "border-accent")} />
       </Field>
-      {choices && <Field label="Which one is it from?" hint={asked?.length ? "It could be more than one." : "I could not match it to one of your applications."}><Select value={picked} onChange={(e) => { setPicked(e.target.value); if (e.target.value === NEW && !them.company && !them.title) setThem(namedIn(text)); }}><option value="">Choose one</option>{choices.map((entry) => <option key={entry.n} value={entry.n}>{entry.company}, {entry.title}</option>)}<option value={NEW}>Another company</option></Select></Field>}
+      {choices && <Field label="Which one is it from?" hint={asked?.length ? "It could be more than one." : now ? `It reads as if it is from ${now}, where you work now. If it is not, choose another one.` : "I could not match it to one of your applications."}><Select value={picked} onChange={(e) => { setPicked(e.target.value); if (e.target.value === NEW && !them.company && !them.title) setThem(namedIn(text)); }}><option value="">Choose one</option>{choices.map((entry) => <option key={entry.n} value={entry.n}>{unnamed(`${entry.company}, ${entry.title}`)}</option>)}<option value={NEW}>Another company</option></Select></Field>}
       {picked === NEW && (
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="The company"><Input value={them.company} maxLength={120} autoComplete="off" onChange={(e) => { setThem({ ...them, company: e.target.value }); setProblem(null); }} /></Field>
