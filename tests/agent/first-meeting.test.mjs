@@ -514,6 +514,22 @@ test('everything goes to the files Callback reads, marked with who said it, and 
   await assert.rejects(begin({ text: 'another CV' }, root), /already set up/);
 });
 
+test('somebody whose CV names no place has the one where they live on it, and never the one they want to move to', async (t) => {
+  const homeless = CV.replace('**Location:** Pune, India\n', '');
+  const placed = async (changes) => {
+    const root = await meeting(t, { source: homeless, cv: { markdown: homeless, check: [] }, ...changes });
+    await saveAnswer({ id: 'work', picked: ['ai'] }, root);
+    await saveAnswer({ id: 'where', said: 'Berlin' }, root);
+    await understood(root, 'where', { places: [{ name: 'Berlin', country: 'Germany', quote: 'Berlin' }] });
+    assert.equal(viewMeeting(root).cv.street, null, 'nothing was taken out');
+    await settle({ start: () => {} }, root);
+    return [loadYaml(readFileSync(path.join(root, 'config/profile.yml'), 'utf8')).candidate.location, JSON.parse(readFileSync(path.join(root, 'data/cv-approved.json'), 'utf8')).candidate.location];
+  };
+  assert.deepEqual(await placed({}), ['Pune, India', 'Pune, India']);
+  assert.deepEqual(await placed({ intro: { ...intro, city: null } }), ['India', 'India']);
+  assert.deepEqual(await placed({ details: { country: 'Nepal' } }), ['Nepal', 'Nepal'], 'the city was of the other country');
+});
+
 test('a street stays off the CV and the forms, and what they said about their CV is kept with its day', async (t) => {
   const address = CV.replace('Pune, India', '7 Sample Lane, Pune 411001, India');
   const root = await meeting(t, { source: `${address}\nOpen to relocate`, cv: { markdown: address, check: ['One thing'] }, fixes: [{ words: 'Laid off in April, the whole team closed. I earned 28 LPA there.' }] });
