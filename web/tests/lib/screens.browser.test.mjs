@@ -420,6 +420,24 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await phone.close();
   });
 
+  await t.test("a page that is slow to come shows its shape, and Back shows the list before it is read again", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/applications", url).href, { waitUntil: "networkidle" });
+    let hold = Promise.withResolvers();
+    await page.route(/_rsc=/, async (route) => { if (!route.request().headers()["next-router-prefetch"]) await hold.promise; await route.continue(); });
+    await page.locator('main a[href^="/applications/"]').first().click();
+    await page.locator(".skeleton").first().waitFor({ timeout: 5_000 });
+    hold.resolve();
+    await page.locator(".skeleton").first().waitFor({ state: "detached" });
+    hold = Promise.withResolvers();
+    const again = page.waitForRequest((request) => /\/applications\?_rsc=/.test(request.url()) && !request.headers()["next-router-prefetch"]);
+    await page.goBack({ waitUntil: "commit" });
+    await page.getByRole("heading", { level: 1, name: "Applications" }).waitFor({ timeout: 5_000 }); // the answer is still held back
+    await again;
+    hold.resolve();
+    await page.close();
+  });
+
   await t.test("on a phone Back in the same moment as the tap still shows the list", async () => {
     const phone = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true });
     for (const list of ["/jobs", "/companies?list=all", "/interviews"]) {

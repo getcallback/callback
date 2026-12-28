@@ -22,16 +22,21 @@ import { parseStatusLogStages, recoverFunnelStages } from './funnel-stages.mjs';
 import { flagValue, hasFlag, validateFlags } from './lib/cli-flags.mjs';
 import { localToday } from './lib/local-today.mjs';
 
-const CALLBACK = getCallbackRoot();
-const APPS_FILE = resolveTrackerPath(CALLBACK);
-// The tracker or its folder can be a link to another place. A report is then named from either place, so both are tried.
-const TRACKER_DIRS = trackerLinkDirsFor(CALLBACK);
-// A tracker in another folder (CALLBACK_TRACKER) can have its reports there, or here.
-const REPORTS_ROOTS = [...new Set([
-  join(CALLBACK, 'reports'),
-  join(resolveWorkspaceRootFor(CALLBACK), 'reports'),
-  join(resolveWorkspaceRoot(APPS_FILE), 'reports'),
-])];
+/** Where the files of `root` are. */
+function placesOf(root) {
+  const tracker = resolveTrackerPath(root);
+  return {
+    tracker,
+    // The tracker or its folder can be a link to another place. A report is then named from either place, so both are tried.
+    trackerDirs: trackerLinkDirsFor(root),
+    // A tracker in another folder (CALLBACK_TRACKER) can have its reports there, or here.
+    reportsRoots: [...new Set([
+      join(root, 'reports'),
+      join(resolveWorkspaceRootFor(root), 'reports'),
+      join(resolveWorkspaceRoot(tracker), 'reports'),
+    ])],
+  };
+}
 
 // A field that is not here is dropped. Most are only passed on to who reads the report, and none may change a score.
 const MACHINE_SUMMARY_FIELDS = new Set([
@@ -405,14 +410,14 @@ export function extractTechMentions(description) {
 }
 
 // It is next to the tracker, where set-status.mjs writes it.
-function readStatusLog() {
-  const file = join(dirname(APPS_FILE), 'status-log.tsv');
+function readStatusLog(tracker) {
+  const file = join(dirname(tracker), 'status-log.tsv');
   return existsSync(file) ? readFileSync(file, 'utf-8') : '';
 }
 
-function parseTracker() {
-  if (!existsSync(APPS_FILE)) return [];
-  const content = readFileSync(APPS_FILE, 'utf-8');
+function parseTracker(tracker) {
+  if (!existsSync(tracker)) return [];
+  const content = readFileSync(tracker, 'utf-8');
   const lines = content.split('\n');
   const colmap = resolveColumns(lines);
   const entries = [];
@@ -425,7 +430,7 @@ function parseTracker() {
 
 // Keeps a link in the tracker from leading to any other file: one like reports/../../etc/passwd by its path, and a symbolic link by
 // where it ends. A file that is not there passes, because reading it gives nothing.
-function withinReports(candidate, reportsRoot = join(CALLBACK, 'reports')) {
+function withinReports(candidate, reportsRoot) {
   const rootRelative = relative(reportsRoot, candidate);
   if (!rootRelative || isAbsolute(rootRelative) || rootRelative.includes('..')) return false;
   let realRoot;
@@ -946,7 +951,10 @@ export function buildRoleFamilyInterviewRate(enriched, statusLogContent = '', { 
   };
 }
 
-export function analyze(entries = parseTracker(), { statusLogContent } = {}) {
+/** What the applications of `root` show, from its files as they are now. `given`: the rows, when they are read already. */
+export function analyze(given, { statusLogContent, root = getCallbackRoot() } = {}) {
+  const { tracker, trackerDirs, reportsRoots } = placesOf(root);
+  const entries = given ?? parseTracker(tracker);
   if (entries.length === 0) {
     return { error: 'No applications found in tracker.', noData: true };
   }
@@ -957,11 +965,11 @@ export function analyze(entries = parseTracker(), { statusLogContent } = {}) {
     let reportData = null;
     if (reportTarget != null) {
       const candidates = new Set([
-        ...TRACKER_DIRS.map((dir) => join(dir, reportTarget)),
-        join(CALLBACK, reportTarget),
+        ...trackerDirs.map((dir) => join(dir, reportTarget)),
+        join(root, reportTarget),
       ]);
       for (const candidate of candidates) {
-        if (!REPORTS_ROOTS.some((root) => withinReports(candidate, root))) continue;
+        if (!reportsRoots.some((folder) => withinReports(candidate, folder))) continue;
         reportData = parseReport(candidate);
         if (reportData) break;
       }
@@ -1184,7 +1192,7 @@ export function analyze(entries = parseTracker(), { statusLogContent } = {}) {
     funnel,
     scoreComparison,
     archetypeBreakdown,
-    roleFamilyInterviewRate: buildRoleFamilyInterviewRate(enriched, statusLogContent ?? readStatusLog()),
+    roleFamilyInterviewRate: buildRoleFamilyInterviewRate(enriched, statusLogContent ?? readStatusLog(tracker)),
     blockerAnalysis,
     remotePolicy,
     companySizeBreakdown,

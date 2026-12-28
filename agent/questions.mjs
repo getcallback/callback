@@ -717,10 +717,10 @@ const KINDS = {
   /** A line of their CV that does not say what came of the work. */
   result: {
     weight: 31,
-    from({ root }) {
+    from({ root, bareLines }) {
       // What the talk asks about, or has asked about, is not asked here as well.
       const inTalk = new Set(Object.values(load(root)).filter(({ turn }) => turn).map(({ q }) => flat(q.quote ?? '')));
-      return thinLines(readText(path.join(root, 'cv.md')), everythingTold(root)).filter(({ line }) => !inTalk.has(flat(line))).map(({ line, open }) => resultQuestion(line, open));
+      return bareLines().filter(({ line }) => !inTalk.has(flat(line))).map(({ line, open }) => resultQuestion(line, open));
     },
     keep({ line }, { value, words }, root) {
       if (value !== 'yes') return {};
@@ -790,13 +790,13 @@ const KINDS = {
   /** The talk itself, offered while it would change something: their CV has work with no result on it, or we stopped partway. */
   ten: {
     weight: 34,
-    from({ root }) {
+    from({ root, bareLines }) {
       const state = load(root);
       if (justMet(root) || refused(state)) return [];
       const all = Object.values(state);
       const nos = all.filter(({ q, answer }) => q?.kind === 'ten' && answer);
       const [left, begun] = [all.filter(isOpen).length, all.some(({ turn, answer }) => turn && answer)];
-      const thin = !all.some(({ turn }) => turn) && thinLines(readText(path.join(root, 'cv.md')), everythingTold(root)).length > 0;
+      const thin = !all.some(({ turn }) => turn) && bareLines().length > 0;
       return !left && !thin ? [] : [{
         id: `ten:${nos.length}${begun ? '-more' : ''}`, by: null, company: '', href: '/you/talk', ...(begun
           ? { what: `Shall we finish our talk about your work? ${left === 1 ? 'One question is' : `${word(left)[0].toUpperCase()}${word(left).slice(1)} questions are`} left.`, why: 'What you told me so far is saved.' }
@@ -1099,7 +1099,10 @@ export function openQuestions({ applications, jobs, quiet = false }, root = getC
   const rests = signedFor(applications, root) !== null;
   const ready = rests ? [] : applications.filter((a) => a.stage === 'ready' && !a.after);
   const closes = (a) => jobs.find((job) => job.ids.includes(a.job_id))?.read?.closes_on ?? null;
-  return Object.entries(KINDS).filter(([kind]) => !rests || WHILE_RESTING.test(kind)).flatMap(([kind, { from, weight }]) => from({ applications, ready, jobs, closes, root, quiet }).map((q) => ({ kind, weight, now: false, words: null, ...q })));
+  let bare;
+  /** The lines of their CV without a result. Two kinds of question start from them, and what they told me about those is in every application. */
+  const bareLines = () => (bare ??= thinLines(readText(path.join(root, 'cv.md')), everythingTold(root)));
+  return Object.entries(KINDS).filter(([kind]) => !rests || WHILE_RESTING.test(kind)).flatMap(([kind, { from, weight }]) => from({ applications, ready, jobs, closes, root, quiet, bareLines }).map((q) => ({ kind, weight, now: false, words: null, ...q })));
 }
 
 const rested = (entry, day) => !entry.answer && !entry.gone && !entry.turn && daysFrom(entry.shown, day) >= restsAfter(entry.q?.id);

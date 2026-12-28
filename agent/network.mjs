@@ -128,6 +128,12 @@ export function oneOf(names) {
   const keys = new Set(names.flatMap((name) => keysOf(companyTokens(name))));
   return (name) => keysOf(companyTokens(name)).some((key) => keys.has(key));
 }
+/** The first of these companies that goes by a name, by the same rule. A long list is read once, however many names are looked up. @template T @param {T[]} list @param {(company: T) => string[]} namesOf @returns {(name: string) => T | undefined} */
+export function firstNamed(list, namesOf) {
+  const at = new Map();
+  list.forEach((company, i) => { for (const key of namesOf(company).flatMap((name) => keysOf(companyTokens(name)))) if (!at.has(key)) at.set(key, i); });
+  return (name) => list[Math.min(...keysOf(companyTokens(name)).map((key) => at.get(key) ?? Infinity))];
+}
 /** What people write where a company belongs, and places to learn. */
 const NO_COMPANY = /\b(?:self.?employed|freelanc\w*|stealth|confidential|student|unemployed|career break|looking for|open to|universit\w*|college|institute|school|academy)\b/i;
 

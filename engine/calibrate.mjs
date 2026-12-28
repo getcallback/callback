@@ -25,8 +25,6 @@ import { parseStatusLog, replayObservations } from './funnel-velocity.mjs';
 const CODE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const STATES_FILE = join(CODE_ROOT, 'templates/states.yml');
 
-const DATA_ROOT = getCallbackRoot();
-
 // A process that ended after interviews still reached one, and a declined offer still was an offer.
 // Only canonical names stand here: a journal holds whatever was typed, so every read goes through canonicalOutcome().
 export const JOURNAL_OUTCOMES = {
@@ -251,6 +249,14 @@ export function loadClosedNoResponse(appsFile, rows, states) {
   return closed;
 }
 
+/** The calibration of `root`, from its files as they are now. There has to be a tracker. */
+export function calibrate(root, options = {}) {
+  const appsFile = resolveTrackerPath(root);
+  const rows = loadTrackerRows(appsFile);
+  const states = loadCanonicalStates(STATES_FILE);
+  return computeCalibration(rows, loadJournals(resolveWorkspaceRoot(appsFile)), { ...options, reached: loadLedgerReached(appsFile, states), closedNoResponse: loadClosedNoResponse(appsFile, rows, states) });
+}
+
 import { isMainModule } from './lib/is-main-module.mjs';
 import { flagValue, hasFlag, validateFlags } from './lib/cli-flags.mjs';
 
@@ -279,17 +285,11 @@ if (isMainModule(import.meta.url)) {
     console.error('--min-band-n must be a positive integer');
     process.exit(2);
   }
-  const appsFile = resolveTrackerPath(DATA_ROOT);
+  const root = getCallbackRoot();
+  const appsFile = resolveTrackerPath(root);
   if (!existsSync(appsFile)) {
     console.error(`No tracker found at ${appsFile} — nothing to calibrate yet.`);
     process.exit(1);
   }
-  const workspaceRoot = resolveWorkspaceRoot(appsFile);
-  const rows = loadTrackerRows(appsFile);
-  const journals = loadJournals(workspaceRoot);
-  const states = loadCanonicalStates(STATES_FILE);
-  const reached = loadLedgerReached(appsFile, states);
-  const closedNoResponse = loadClosedNoResponse(appsFile, rows, states);
-  const result = computeCalibration(rows, journals, { minBandN, reached, closedNoResponse });
-  console.log(JSON.stringify(result, null, 2));
+  console.log(JSON.stringify(calibrate(root, { minBandN }), null, 2));
 }

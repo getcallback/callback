@@ -3,6 +3,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addEntry } from '../engine/add-entry.mjs';
+import { analyze } from '../engine/analyze-patterns.mjs';
+import { calibrate } from '../engine/calibrate.mjs';
 import { cvMention, mergedWork, normalizeGithubUser } from '../engine/github-evidence.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { extractSkills } from '../engine/skill-extract.mjs';
@@ -14,7 +16,6 @@ import { resolveTrackerPath } from '../engine/tracker-utils.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
-import { run } from './evaluate.mjs';
 import { jobsOf, LISTED, partsOf, plain } from './cv-text.mjs';
 import { wordsNeverGiven } from './figures.mjs';
 import { droppedCredit, flat, historyLines, inventedLink, inventedNumber, inventedQuote, newNames, newWording, plainDigits, plainPauses, problems, sentences, standsIn, tookCredit, unknownName, unlinked } from './grounding.mjs';
@@ -93,8 +94,6 @@ export function readGaps(root = getCallbackRoot(), most = WORTH_NAMING, jobs = l
   return { ...rest, gaps: [...first, ...gaps.filter(({ skill }) => !named.has(skill))].slice(0, most) };
 }
 
-const engine = async (root, script, ...args) => JSON.parse((await run(process.execPath, [path.join(CODE_ROOT, 'engine', script), ...args], { env: { ...process.env, CALLBACK_ROOT: root }, maxBuffer: 32e6 })).stdout);
-
 /**
  * What the outcomes show, or null before anything was sent. `stops`: the step where most stop.
  * For the rest the engine decides when there is enough to compare: five finished applications in each of two score ranges, or twenty sent for one kind of job.
@@ -102,8 +101,8 @@ const engine = async (root, script, ...args) => JSON.parse((await run(process.ex
 export async function whatWorked(root = getCallbackRoot()) {
   const stops = existsSync(resolveTrackerPath(root)) ? whereItStops(howFar(root)) : null;
   if (!stops) return null;
-  const [{ verdict, bands }, patterns] = await Promise.all([engine(root, 'calibrate.mjs', '--json'), engine(root, 'analyze-patterns.mjs').catch((err) => JSON.parse(err.stdout))]);
-  const { overall, families = [] } = patterns.roleFamilyInterviewRate ?? {};
+  const { verdict, bands } = calibrate(root);
+  const { overall, families = [] } = analyze(undefined, { root }).roleFamilyInterviewRate ?? {};
   const kinds = families.filter((kind) => kind.verdict === 'suggest').map(({ family, applied, interviews }) => ({ name: family, sent: applied, interviews }));
   return {
     stops,

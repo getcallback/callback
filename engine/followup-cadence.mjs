@@ -10,7 +10,7 @@ import { fileURLToPath } from 'url';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { loadCanonicalStates, foldStatusInput, stripStatusDecoration } from './tracker-utils.mjs';
 import { resolveColumns, parseTrackerRow } from './tracker-parse.mjs';
-import { getCallbackRoot, getProfilePath, resolveTrackerPath } from './path-resolver.mjs';
+import { getCallbackRoot, getProfilePath, hasProfileOverride, resolveTrackerPath } from './path-resolver.mjs';
 import { validateFlags } from './lib/cli-flags.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { parseStatusLog, foldObservations } from './funnel-velocity.mjs';
@@ -18,13 +18,7 @@ import { parseDate } from './lib/parse-date.mjs';
 
 // templates/states.yml comes with the code, not with the person's files.
 const CODEBASE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const CALLBACK = getCallbackRoot();
-const APPS_FILE = resolveTrackerPath(CALLBACK);
-
-const FOLLOWUPS_FILE = process.env.CALLBACK_FOLLOWUPS || join(CALLBACK, 'data/follow-ups.md');
-const STATUS_LOG_FILE = join(dirname(APPS_FILE), 'status-log.tsv');
 const PROFILE_FILE = getProfilePath();
-
 
 export const DEFAULT_CADENCE = {
   applied_first: 7,
@@ -91,7 +85,7 @@ export function resolveCadenceConfig({ profilePath = PROFILE_FILE } = {}) {
 const CADENCE = resolveCadenceConfig();
 
 // From templates/states.yml, never a copy of it: a copy misses the spellings that are added there later.
-// Read once, because each run is short. A server must not keep it like this.
+// Read once for each run of analyze(), so a server that asks for years sees a change too.
 let aliasMapCache = null;
 
 /** Each alias, id and label in lowercase, with its canonical id. */
@@ -524,31 +518,31 @@ export function resolveRedirect(num, redirects, live) {
 
 // After an answer, each logged follow-up restarts the clock. An assessment runs like `responded`, an
 // interview gets a thank-you first and then the same. Null: nothing more is due.
-export function computeNextFollowupDate(status, appDate, lastFollowupDate, followupCount) {
+export function computeNextFollowupDate(status, appDate, lastFollowupDate, followupCount, cadence = CADENCE) {
   if (status === 'applied') {
-    if (followupCount >= CADENCE.applied_max_followups) return null; // cold
-    if (followupCount === 0) return addDays(parseDate(appDate), CADENCE.applied_first);
-    if (lastFollowupDate) return addDays(parseDate(lastFollowupDate), CADENCE.applied_subsequent);
-    return addDays(parseDate(appDate), CADENCE.applied_first);
+    if (followupCount >= cadence.applied_max_followups) return null; // cold
+    if (followupCount === 0) return addDays(parseDate(appDate), cadence.applied_first);
+    if (lastFollowupDate) return addDays(parseDate(lastFollowupDate), cadence.applied_subsequent);
+    return addDays(parseDate(appDate), cadence.applied_first);
   }
   if (status === 'responded' || status === 'assessment') {
-    if (lastFollowupDate) return addDays(parseDate(lastFollowupDate), CADENCE.responded_subsequent);
-    return addDays(parseDate(appDate), CADENCE.responded_initial);
+    if (lastFollowupDate) return addDays(parseDate(lastFollowupDate), cadence.responded_subsequent);
+    return addDays(parseDate(appDate), cadence.responded_initial);
   }
   if (status === 'interview') {
-    if (CADENCE.interview_followups === false) return null;
+    if (cadence.interview_followups === false) return null;
     // After the thank-you, follow-ups run like `responded`.
-    if (lastFollowupDate) return addDays(parseDate(lastFollowupDate), CADENCE.responded_subsequent);
-    return addDays(parseDate(appDate), CADENCE.interview_thankyou);
+    if (lastFollowupDate) return addDays(parseDate(lastFollowupDate), cadence.responded_subsequent);
+    return addDays(parseDate(appDate), cadence.interview_thankyou);
   }
   return null;
 }
 
 // From strings, so tests use the same rules without a disk.
-export function analyzeFromContent(trackerContent, followupsContent = '', { enabled = true, statusLogContent = '' } = {}) {
-  if (!enabled) return { followupsEnabled: false, entries: [], cadenceConfig: CADENCE };
+export function analyzeFromContent(trackerContent, followupsContent = '', { enabled = true, statusLogContent = '', cadence = CADENCE } = {}) {
+  if (!enabled) return { followupsEnabled: false, entries: [], cadenceConfig: cadence };
   const apps = parseTrackerContent(trackerContent);
-  if (apps.length === 0) return { error: 'No applications found in tracker.', noData: true, entries: [], cadenceConfig: CADENCE };
+  if (apps.length === 0) return { error: 'No applications found in tracker.', noData: true, entries: [], cadenceConfig: cadence };
 
   const followups = parseFollowups(followupsContent);
   const overridesRaw = parseNextOverrides(String(followupsContent ?? ''));
@@ -585,7 +579,7 @@ export function analyzeFromContent(trackerContent, followupsContent = '', { enab
     const normalized = normalizeStatus(app.status);
     if (!ACTIONABLE_STATUSES.includes(normalized)) continue;
     // Before the pins, so an old pin cannot revive a row that is switched off.
-    if (normalized === 'interview' && CADENCE.interview_followups === false) continue;
+    if (normalized === 'interview' && cadence.interview_followups === false) continue;
 
     // Tells the reader a measured age from an inferred one.
     const { appliedDate, appDateSource } = resolveAppliedDate(app, appliedOn.get(app.num));
@@ -619,20 +613,23 @@ export function analyzeFromContent(trackerContent, followupsContent = '', { enab
       notes: app.notes,
       followupCount,
       followups: sortedFollowups,
-      nextFollowupDate: nextOverride ?? computeNextFollowupDate(normalized, appliedDate, lastFollowupDate, followupCount),
+      nextFollowupDate: nextOverride ?? computeNextFollowupDate(normalized, appliedDate, lastFollowupDate, followupCount, cadence),
       nextOverride,
     });
   }
 
-  return { entries, cadenceConfig: CADENCE };
+  return { entries, cadenceConfig: cadence };
 }
 
-function analyze() {
-  if (!loadFollowupsEnabled()) return analyzeFromContent('', '', { enabled: false });
-  const trackerContent = existsSync(APPS_FILE) ? readFileSync(APPS_FILE, 'utf-8') : '';
-  const followupsContent = existsSync(FOLLOWUPS_FILE) ? readFileSync(FOLLOWUPS_FILE, 'utf-8') : '';
-  const statusLogContent = existsSync(STATUS_LOG_FILE) ? readFileSync(STATUS_LOG_FILE, 'utf-8') : '';
-  return analyzeFromContent(trackerContent, followupsContent, { enabled: loadFollowupsEnabled(), statusLogContent });
+/** What is due, from the files of `root` as they are now. */
+export function analyze(root = getCallbackRoot()) {
+  aliasMapCache = null;
+  const profilePath = hasProfileOverride() ? getProfilePath() : getProfilePath(root);
+  const cadence = resolveCadenceConfig({ profilePath });
+  if (!loadFollowupsEnabled(profilePath)) return analyzeFromContent('', '', { enabled: false, cadence });
+  const read = (file) => (existsSync(file) ? readFileSync(file, 'utf-8') : '');
+  const tracker = resolveTrackerPath(root);
+  return analyzeFromContent(read(tracker), read(process.env.CALLBACK_FOLLOWUPS || join(root, 'data/follow-ups.md')), { statusLogContent: read(join(dirname(tracker), 'status-log.tsv')), cadence });
 }
 
 // JSON is what the script prints anyway. The flag is listed because callers pass it.
