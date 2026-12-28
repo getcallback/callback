@@ -79,7 +79,7 @@ const SETTLED_IN = 3;
 const NOT_NOW = 60;
 /** After this many days without a good new job, I ask whether to look wider. */
 const QUIET = 5;
-/** This many more companies at once, and no more: each one makes the morning longer. */
+/** This many more companies at once: each one makes the morning longer. */
 const MORE = 40;
 /** Titles are counted over this many days. */
 const LATELY = 14;
@@ -215,7 +215,6 @@ const dropLine = (text, line) => text.split('\n').filter((other) => other !== li
 
 const WHY = 'Your Exit Narrative';
 const LEAVE_OUT = 'Leave it out';
-/** Why the talk is worth their ten minutes, in one breath. */
 const WHY_TALK = 'Employers look for what changed because of you. Your CV does not say it everywhere, and only you know it.';
 /** They said "not now" to the talk, and not long ago. */
 const refused = (state) => Object.values(state).some(({ q, answer }) => q?.kind === 'ten' && answer && daysFrom(localToday(new Date(answer.at)), localToday()) < NOT_NOW);
@@ -272,7 +271,7 @@ const KINDS = {
     },
     back({ same }, { value, before }, root) {
       onForms(root, same, (q) => (q.answer === value ? { ...q, answer: '', from_you: undefined, from_last: undefined } : q));
-      if (before !== undefined) setProfile(root, 'cover_letter', typeof before === 'object' ? before : { notice_period_days: before }); // it was only the days until I kept a start too
+      if (before !== undefined) setProfile(root, 'cover_letter', typeof before === 'object' ? before : { notice_period_days: before }); // an older answer kept only the days
     },
   },
   /** A job with no dates stops every CV. */
@@ -377,7 +376,7 @@ const KINDS = {
       if (fact) writeWhole(digest(root), dropLine(readText(digest(root)), fact));
     },
   },
-  /** I prepared or studied it, and something speaks against it. Theirs to weigh. One thing I could not find out, such as the pay, stays on its page. */
+  /** I prepared or studied it, and something speaks against it. Theirs to weigh. */
   doubt: {
     weight: 70,
     from: ({ applications, closes, root }) => applications.filter((a) => (a.scam ? !a.wrote : a.doubt && !a.late && !a.after && (a.stage === 'ready' || (a.stage === 'looked' && a.found && a.score >= WORTH_APPLYING)))).flatMap((a) => {
@@ -390,7 +389,7 @@ const KINDS = {
         done: { send: 'It goes on as before.', posed: 'It goes on as before, and I leave that message out.', skip: 'It is with the closed ones now.' }, to: { n: a.n, sent: !/^(ready|looked)$/.test(a.stage), scam: scamFrom(kit).at },
       }];
       const ready = a.stage === 'ready';
-      // One thing I could not find out stays on its page, unless the job closes in a day or two: then they would miss it there.
+      // One thing I could not find out, such as the pay, stays on its page, unless the job closes in a day or two: then they would miss it there.
       const open = !a.found && evaluation?.decision !== 'Skip' && a.score >= WORTH_APPLYING;
       if (open && !(ready && a.closing)) return [];
       return [{
@@ -689,7 +688,7 @@ const KINDS = {
       changeYou(root, ({ notes }) => ({ notes: dropLine(notes, line) }));
     },
   },
-  /** A line of their CV that does not say what came of the work. Thin proof is mostly good work that nobody wrote down. */
+  /** A line of their CV that does not say what came of the work. */
   result: {
     weight: 31,
     from({ root }) {
@@ -783,7 +782,7 @@ const KINDS = {
     keep: () => ({}),
     back: () => {},
   },
-  /** Two jobs at one company fit about equally. One application at a time reads best, and which is theirs to say. */
+  /** Two jobs at one company fit about equally, and which goes first is theirs to say. */
   which: {
     weight: 60,
     from: ({ applications, closes }) => applications.filter((a) => a.stage === 'ready' && !a.after && !a.doubt).flatMap((lead) => {
@@ -817,7 +816,7 @@ const KINDS = {
       if (said) setRules(root, (rules) => [...rules, rule]);
     },
   },
-  /** Days without one good new job. Looking wider is theirs to decide, and the line stays where it is. */
+  /** Days without one good new job. Looking wider is theirs to decide, and a job still has to score as high. */
   wider: {
     weight: 36,
     from({ jobs, applications, ready, root }) {
@@ -922,7 +921,7 @@ const KINDS = {
       if (said) await teach(root, { op: 'remove', oldLine: `- ${rule}` }, { quote, said: 'Take that back' });
     },
   },
-  /** How they write, from a text of their own. Until then the letters of everyone sound alike. `hear` counts before anything is saved, so the text itself is never kept. */
+  /** How they write, from a text of their own. `hear` counts before anything is saved, so the text itself is never kept. */
   voice: {
     weight: 37,
     from: ({ applications, root }) => (!justMet(root) && !ownVoice(root) && applications.some((a) => /^(ready|applied|interview|offer)$/.test(a.stage)) ? [{
@@ -961,7 +960,7 @@ const KINDS = {
     },
     back: ({ n }, _, root) => saveKit(n, { outcome: undefined }, root),
   },
-  /** The one thing I ask for myself, once: from the day after their first application, and never on a day that has nothing else for them. Either answer ends it. */
+  /** The one thing I ask for myself, and never on a day that has nothing else for them. Either answer ends it. */
   star: {
     weight: 1,
     from: ({ applications, quiet }) => (!quiet && applications.some((a) => /^(applied|interview|offer)$/.test(a.stage) && daysFrom(a.applied, localToday()) >= 1) ? [{
@@ -1187,7 +1186,7 @@ export function toldOnForm({ question, options = [], company, answer }, root = g
   change(root, (state) => { const undo = { ...kept, ...state[q.id]?.undo, value: answer }; state[q.id] = { shown: day, now: true, ...state[q.id], q, answer: { value: answer, say: answer, words: '', at: new Date().toISOString() }, undo }; });
 }
 
-/** What they said when we met, which the first meeting has just written into their files. From here on it is an answer like any other, with a day, to change or take back. @param {{ ask: string, words: string }[]} said */
+/** What they said when we met, which is in their files already. From here on it is an answer like any other, to change or take back. @param {{ ask: string, words: string }[]} said */
 export const keepMeeting = (said, root = getCallbackRoot(), day = localToday()) => change(root, (state) => {
   const at = new Date().toISOString();
   for (const [i, { ask, words }] of said.entries()) {
@@ -1201,7 +1200,7 @@ export const keepMeeting = (said, root = getCallbackRoot(), day = localToday()) 
   }
 });
 
-/** "I have done this", said beside a need their CV does not show or a doubt that only a new fact settles. It is kept like any other answer, and that CV is written again with it. */
+/** "I have done this", said beside a need or a doubt about one CV. It is kept like any other answer, and that CV is written again with it. */
 export async function tellOnCv({ n, need = null, doubt = null, words }, root = getCallbackRoot(), day = localToday()) {
   const { stage } = loadApplications(root).find((a) => a.n === String(Number(n))) ?? {};
   const { cv, company } = loadKit(n, root) ?? {};
@@ -1223,7 +1222,7 @@ export async function tellOnCv({ n, need = null, doubt = null, words }, root = g
   return answerQuestion(q.id, { value: 'typed', words }, root);
 }
 
-/** They put a line right on their own CV, and say that it is true: `start` is the sign before it in their history, `was` and `now` are its words. A line put right twice is one answer. */
+/** They put a line right on their own CV, and say that it is true. `start`: the sign before it in their history. A line put right twice is one answer. */
 export async function putRight({ start, was, now }, root = getCallbackRoot(), day = localToday()) {
   const state = load(root);
   const again = Object.values(state).find(({ q, answer, undo }) => q?.kind === 'right' && answer && undo.line === `${start}${was}`);

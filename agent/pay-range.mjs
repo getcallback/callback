@@ -136,7 +136,7 @@ async function onTheirBoard(kit, currency, listBoard) {
   }).slice(0, POSTS);
 }
 
-/** Posts I already read for them that state their pay, in the same currency. No search finds better ones. */
+/** Posts I already read for them that state their pay, in the same currency. */
 function postsLikeIt(kit, currency, root) {
   const jobs = loadJobs(root);
   const own = jobs.find((job) => job.ids.includes(kit.job_id));
@@ -167,8 +167,8 @@ const PER = { year: 'a year', month: 'a month', week: 'a week', day: 'a day', ho
 const FAR_UP = 0.75;
 /**
  * What to say on the call, worked out from what was found and what they want. Nothing here is saved with the job, and
- * `sentence` never holds the least they would take. The post is read again from its words each time, so a figure an
- * earlier version misread is gone.
+ * `sentence` never holds the least they would take. The post is read again from its words each time, so a misread
+ * figure does not stay.
  */
 export function payTalk(kit, root = getCallbackRoot()) {
   const { target_range: goalWords = '', minimum = '' } = readProfile(root).compensation ?? {};
