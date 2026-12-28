@@ -113,7 +113,7 @@ const FOR_ME = /^\W*i (?:just|only) (?:did|do) (?:my|the|what)\b|\bno idea\b|\b(
 export const asFact = (words) => words.split(/(?<=[,.;])\s+/).filter((part) => !(DOUBTS_SELF.test(part) || FOR_ME.test(part)) || /\d/.test(part)).join(' ').replace(/[\s,;]+$/, '');
 
 /** What they said to a question. Empty when they do not know, or have not been asked. */
-const heardOf = ({ answer }) => (!answer || answer.value === 'none' ? '' : answer.value);
+const heardOf = ({ answer }) => (!answer || answer.value === 'none' ? '' : answer.words || answer.value);
 
 /** Which of the questions to come this answer has settled already, and one more about it when it needs one. */
 async function listen(id, root, ask) {
@@ -158,8 +158,10 @@ export async function answerTalk(id, { words = '' } = {}, root = getCallbackRoot
   clearTimeout(timer);
 }
 
-/** What they told me that no line was proposed from yet. */
-const toWrite = (state) => inTalk(state).filter((entry) => heardOf(entry) && !entry.used);
+/** Questions about their work that they answer outside the talk: beside a need, a doubt, a skill or a line of their CV. */
+const ELSEWHERE = /^(?:proof|result|study|skill)$/;
+/** What they told me, wherever they said it, that no line was proposed from yet. */
+const toWrite = (state) => [...inTalk(state), ...Object.values(state).filter(({ q, turn, answer }) => !turn && ELSEWHERE.test(q?.kind) && answer?.value !== 'no')].filter((entry) => heardOf(entry) && !entry.used);
 
 export function startLines(root = getCallbackRoot(), start = startWorker) {
   if (!toWrite(loadAsked(root)).length || listWork(root).some(({ id, status }) => id === workId('lines', SUBJECT) && status === 'done')) return;
@@ -181,7 +183,9 @@ export async function writeLines(step = () => {}, root = getCallbackRoot(), ask 
   const told = toWrite(loadAsked(root));
   if (!told.length) return { lines: [], from: [] };
   step('Writing lines for your CV from what you told me');
-  const { entries, stories = [] } = await proposeFromAnswers(told.map(({ q, answer }) => ({ question: q.what, work: q.work, line: q.quote ?? null, answer: heardOf({ answer }) })), root, ask);
+  // Beside a proof stands what an employer asked for, and no line of theirs.
+  const answers = told.map(({ q, answer }) => ({ question: q.kind === 'proof' ? `${q.quote} ${q.what}` : q.what, work: q.work, line: q.kind === 'proof' ? null : q.quote ?? null, answer: heardOf({ answer }) }));
+  const { entries, stories = [] } = await proposeFromAnswers(answers, root, ask);
   const from = told.map(({ q, answer }) => ({ id: q.id, at: answer.at }));
   addFound({ stories }, root); // they wait with everything else for an interview, under Your work
   if (!entries.length) markUsed(from, root); // no line waits for a yes

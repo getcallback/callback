@@ -10,8 +10,8 @@ const { makeDemo } = await import('../../agent/demo.mjs');
 const { applicationsNow } = await import('../../agent/applications.mjs');
 const { loadJobs, viewOf } = await import('../../agent/jobs.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
-const { history } = await import('../../agent/person.mjs');
-const { answerQuestion, openQuestions, questionsNow, takeBack } = await import('../../agent/questions.mjs');
+const { history, profileSections } = await import('../../agent/person.mjs');
+const { answerQuestion, leaveOut, openQuestions, questionsNow, takeBack, told } = await import('../../agent/questions.mjs');
 const { today } = await import('../../agent/today.mjs');
 const { deniedClaim, deniedWords, markAgain, says, untrueLines, untrueOn, withoutThem } = await import('../../agent/untrue.mjs');
 const { doWork } = await import('../../agent/tasks.mjs');
@@ -84,6 +84,23 @@ test('no draft for any job may say it again, in those words or in near ones', as
   assert.match(history(root), /with two others/);
   await takeBack(id, root);
   assert.deepEqual([untrueLines(root), /with two others/.test(history(root))], [[], false]);
+});
+
+test('a line they left out of their CV is true, and no draft for an employer says it', async () => {
+  await twoReady();
+  writeFileSync(path.join(root, 'cv.md'), '# Ira Holm\n\n## Work\n\n- Built a site of 200 practice questions that 5 other schools still use\n- Wrote tests for the booking site\n');
+  await leaveOut(['- Built a site of 200 practice questions that 5 other schools still use, with about 600 pupils, estimated from its **counter**', '- Found that Sunday lessons showed an hour early after the clocks went back, and fixed the time zone'], root);
+  const says = (line) => deniedClaim(page(line), [], root);
+  assert.match(says('Built a practice site that about 600 pupils use.'), /left out of their CV what this says: "Built a practice site that about 600 pupils use\."/);
+  assert.match(says('Fixed a time zone fault that showed Sunday lessons an hour early.'), /left out/, 'also in other words');
+  assert.match(deniedWords('Hello. I fixed a time zone fault that showed Sunday lessons an hour early.', history(root), root), /left out/, 'and in a letter');
+  for (const line of ['Built a site of 200 practice questions that 5 other schools still use.', 'Wrote tests for the booking site, 600 in all.']) assert.equal(says(line), null, line);
+  assert.match(profileSections(['Claims To Keep Out'], root), /about 600 pupils, estimated from its counter" Say only/);
+  const [no] = told(root).answers.filter(({ quote }) => /600/.test(quote ?? ''));
+  assert.equal(no.answer.say, 'No, leave it out');
+  await takeBack(no.id, root);
+  assert.equal(says('Built a practice site that about 600 pupils use.'), null, 'taken back, it may be said');
+  assert.doesNotMatch(profileSections(['Claims To Keep Out'], root), /600 pupils/);
 });
 
 test('an answer changed later still reaches a CV written since', async () => {

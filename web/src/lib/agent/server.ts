@@ -128,6 +128,7 @@ type QuestionsModule = {
   answerQuestion(id: string, answer: { value: string; words?: string }, root: string): Promise<Question>;
   takeBack(id: string, root: string): Promise<boolean>;
   studyQuestion(application: Application, root: string): Question | null;
+  leaveOut(lines: string[], root: string): Promise<void>;
   toldOnForm(said: { question: string; options?: string[]; company: string; answer: string }, root: string): void;
   tellOnCv(said: { n: string; need: string | null; doubt: string | null; words: string }, root: string): Promise<Question>;
   putRight(line: { start: string; was: string; now: string }, root: string): Promise<unknown>;

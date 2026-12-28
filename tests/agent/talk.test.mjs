@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { told, takeBack } from '../../agent/questions.mjs';
-import { answerTalk, asFact, askInTalk, checkPlan, planTalk, settleLines, startLines, startTalk, viewTalk } from '../../agent/talk.mjs';
+import { answerTalk, asFact, askInTalk, checkPlan, planTalk, settleLines, startLines, startTalk, viewTalk, writeLines } from '../../agent/talk.mjs';
 import { theirWords } from '../../agent/told.mjs';
 import { listWork } from '../../agent/work.mjs';
 
@@ -137,4 +137,18 @@ test('lines wait for their yes or no, and an answer makes a line once', async (t
   settleLines(root, start);
   assert.deepEqual([viewTalk(root).lines, viewTalk(root).writing], [null, false]);
   assert.equal(states(root)[0][1], 'answered', 'what they told me stays');
+});
+
+test('what they said outside the talk makes lines for their CV too, once', async (t) => {
+  const root = home(t);
+  const asked = (kind, value, words = '', more = {}) => ({ q: { kind, id: `${kind}:${value}`, what: 'What have you done with this?', quote: 'Own one feature from start to end', choices: [], to: {}, ...more }, answer: { value, say: value, words, at: '2026-12-01T10:00:00.000Z' } });
+  const all = [asked('proof', 'The search page took 9 seconds to load, and 2 after I rewrote it'), asked('result', 'yes', 'Pickers stopped calling us', { quote: 'Built the order screens in React' }), asked('skill', 'no'), asked('met', 'I like Java more')];
+  writeFileSync(path.join(root, 'data/questions.json'), JSON.stringify(Object.fromEntries(all.map((one) => [one.q.id, one]))));
+  let prompt;
+  const { from } = await writeLines(() => {}, root, async (call) => { prompt = call.prompt; return { entries: [] }; });
+  assert.match(prompt, /1\. I asked: Own one feature[^\n]*\nThey answered: The search page took 9 seconds/);
+  assert.match(prompt, /The line on the CV: Built the order screens in React\nI asked: [^\n]*\nThey answered: Pickers stopped calling us/);
+  assert.doesNotMatch(prompt, /Java more|They answered: (?:yes|no)\b/);
+  assert.equal(from.length, 2);
+  assert.deepEqual((await writeLines(() => {}, root, () => assert.fail('nothing is left to write'))).lines, []);
 });

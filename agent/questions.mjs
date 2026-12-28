@@ -388,6 +388,18 @@ const KINDS = {
       if (fact) writeWhole(digest(root), dropLine(readText(digest(root)), fact));
     },
   },
+  /** A line I proposed for their CV and they left out, through `leaveOut`. It is true, so it stays in their history, and no employer reads it. */
+  out: {
+    weight: 0,
+    from: () => [],
+    keep({ line }, { value }, root) {
+      if (value !== 'no') return {};
+      const rule = `- True, and they left it out, so it stays off every CV, letter and form: "${line}" Say only what their CV says of it.`;
+      changeYou(root, ({ notes }) => ({ notes: setLine(notes, KEEP_OUT, rule, rule) }));
+      return { rule };
+    },
+    back: (_, { rule }, root) => changeYou(root, ({ notes }) => ({ notes: dropLine(notes, rule) })),
+  },
   /** I prepared or studied it, and something speaks against it. Theirs to weigh. */
   doubt: {
     weight: 70,
@@ -1216,6 +1228,19 @@ export const keepMeeting = (said, root = getCallbackRoot(), day = localToday()) 
     state[q.id] ??= { shown: day, q, answer: { value: words, say: words, words: '', at }, undo: { said: words } };
   }
 });
+
+/** The lines I proposed and they took the tick from. Each is a no like any other, to change or take back under You. @param {string[]} lines as I proposed them */
+export async function leaveOut(lines, root = getCallbackRoot(), day = localToday()) {
+  for (const proposed of lines) {
+    const line = proposed.replaceAll('**', '').replace(/^[-*•]\s+/gm, '').replace(/\s+/g, ' ').trim();
+    const q = {
+      kind: 'out', id: `out:${slug(line)}`, by: null, company: '', href: '/you', quote: line, what: 'May an employer read this?', why: 'I proposed it for your CV, and you left it out.', choices: [yes('Yes, use it'), no('No, leave it out')], words: null,
+      otherwise: 'I leave it out.', done: { yes: 'I use it where a job asks for it.', no: 'It stays in your history, and I leave it out of every CV, letter and form I write.' }, to: { line },
+    };
+    change(root, (state) => { state[q.id] = { shown: day, ...state[q.id], q }; });
+    await answerQuestion(q.id, { value: 'no' }, root);
+  }
+}
 
 /** "I have done this", said beside a need or a doubt about one CV. It is kept like any other answer, and that CV is written again with it. */
 export async function tellOnCv({ n, need = null, doubt = null, words }, root = getCallbackRoot(), day = localToday()) {

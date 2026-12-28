@@ -26,23 +26,25 @@ export function Lines({ entries, talk = false, found = false, onAdded, onNone, c
   const [adding, setAdding] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const picked = drafts.filter((d) => d.on);
-  const add = async () => {
+  /** A line without its tick is a no: I keep it, so that no employer reads it. */
+  const put = async (picked: Draft[]) => {
     setAdding(true);
-    const { data, error } = await send<Added>("/api/you/add", { talk, found: found ? entries.map(({ entry }) => entry) : undefined, entries: picked.map(({ section, role, title, entry, instead }) => ({ section, role, title, entry, instead })) }, "PUT");
+    const { data, error } = await send<Added>("/api/you/add", { talk, found: found ? entries.map(({ entry }) => entry) : undefined, left: entries.filter((_, i) => !picked.includes(drafts[i])).map(({ entry }) => entry), entries: picked.map(({ section, role, title, entry, instead }) => ({ section, role, title, entry, instead })) }, "PUT");
     setAdding(false);
     setProblem(error);
-    if (data) { settle(); onAdded(data); }
+    return data;
   };
-  const none = async () => { const left = await onNone(); if (left !== null && left !== false) settle(); };
+  const add = async () => { const data = await put(picked); if (data) { settle(); onAdded(data); } };
+  const none = async () => { if (!await put([])) return; const left = await onNone(); if (left !== null && left !== false) settle(); };
   return (
     <>
-      <p>{found ? "Nothing is added until you press the button. I keep a line under Your work, and use it in every CV I write for a job that asks for it." : "Nothing goes on your CV until you press the button."} Change any word, or take out the tick beside a line you do not want.{drafts.some(({ entry }) => entry.slice(nameIn(entry).length).includes("**")) && " The ** signs only mark bold words, so leave them as they are."}</p>
+      <p>{found ? "Nothing is added until you press the button. I keep a line under Your work, and use it in every CV I write for a job that asks for it." : "Nothing goes on your CV until you press the button."} Change any word, or take out the tick beside a line that no employer should read.{drafts.some(({ entry }) => entry.slice(nameIn(entry).length).includes("**")) && " The ** signs only mark bold words, so leave them as they are."}</p>
       <ol className="rows mt-1">{drafts.map((draft, i) => <Line key={i} draft={draft} onEdit={(change) => edit(entries[i].entry, change)} />)}</ol>
       {children}
       {problem && <Note kind="problem" title={problem} className="mt-4" />}
       <div className="mt-6 flex flex-wrap gap-2">
         <Button onClick={add} disabled={!picked.length || adding}>{adding ? "Adding" : !found ? "Put on my CV" : picked.length === 1 ? "Add this line" : `Add these ${picked.length} lines`}</Button>
-        <Button variant="ghost" disabled={adding} onClick={none}>{found ? entries.length === 1 ? "Leave it out" : "Leave them out" : "Do not add anything"}</Button>
+        <Button variant="ghost" disabled={adding} onClick={none}>{entries.length === 1 ? "Leave it out" : "Leave them all out"}</Button>
       </div>
     </>
   );

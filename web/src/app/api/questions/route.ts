@@ -4,6 +4,7 @@ import { kits, questions, work } from "@/lib/agent/server";
 import { movedOn, same } from "@/lib/kept-words.mjs";
 import { typeset } from "@/lib/typeset.mjs";
 import { readJsonObject } from "@/lib/json-body";
+import { talk } from "@/lib/you/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,6 +40,7 @@ export async function PUT(req: Request) {
     const other = movedOn(body!.from, (await kits()).loadKit(body!.n as string, callbackRoot())?.cv?.told?.find((said) => same(said.about, about) && !said.gone)?.words, body!.words);
     if (other) return NextResponse.json(other, { status: 409 });
     const answered = await (await questions()).tellOnCv({ n: body!.n as string, need: text(body!.need), doubt: text(body!.doubt), words: text(body!.words) ?? "" }, callbackRoot());
+    (await talk()).finishTalk(callbackRoot()); // it can make a line of the CV that every other one starts from
     await goOn();
     return NextResponse.json(typeset(answered));
   } catch (err) {
