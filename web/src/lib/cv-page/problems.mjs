@@ -31,9 +31,16 @@ export function inWords({ invented = [], unsupportedFacts = [], forbidden = [] }
     }
     return null;
   };
+  /** The check says "47 customers" where the line says "47 clients". The figure finds it, when only one line has it. */
+  const withFigure = (value) => {
+    const [figure] = flat(value).match(/\d+(?:[ .]\d+)*%?/) ?? [];
+    const alone = figure && new RegExp(`(?<![\\d.] ?)${figure.replaceAll(".", "\\.")}(?! ?\\d)`);
+    const has = lines.filter(({ text }) => alone && alone.test(text));
+    return has.length === 1 ? has[0].path : null;
+  };
   const say = (kind, value, quote, source) => {
     const [title, why = ""] = (REASONS[kind] ?? REASONS.metric)(value, source?.replace(/^[-*]\s+/, "").replaceAll("**", ""));
-    return { path: where(quote, value), title, why };
+    return { path: where(quote, value) ?? (kind === "metric" ? withFigure(value) : null), title, why };
   };
   return [
     ...invented.map((value) => say("metric", value)),

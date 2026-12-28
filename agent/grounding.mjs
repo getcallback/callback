@@ -195,9 +195,9 @@ export function guessedPronoun(text, given) {
 
 /** "Co-led" and "co-author" share the credit. An "AI co-scientist" is a tool, and "co-located" says where. */
 export const CO_WORK = String.raw`\bco-(?!pilot|scientist|locat|ordinat|operat|op\b|occur|exist|process|routine)\w+`;
-const SHARED = new RegExp(String.raw`\bjoint(?:ly)?\b|${CO_WORK}|\btogether with\b|\bwith (?:[\w-]+ ){0,4}(?:colleagues?|engineers?|scientists?|researchers?|students?|university|lab|institute)\b`, 'i');
-// What the history says, and what a line made from it has to say too.
-const CREDITS = [[SHARED, SHARED], [/\b(?:[Cc]ontest|[Hh]ackathon|[Cc]ompetition|Challenge)\b/, /contest|hackathon|competition|challenge/i]];
+const SHARED = new RegExp(String.raw`\bjoint(?:ly)?\b|${CO_WORK}|\btogether with\b|\bwith (?:[\w-]+ ){0,4}(?:colleagues?|engineers?|scientists?|researchers?|students?|university|lab|institute)\b|\bas (?:a )?part of (?:an?|the|our) (?:[\w-]+ ){0,3}team\b`, 'i');
+// What the history says, and what a line made from it has to say too. "In a team of five" says it, and "ran a team" does not.
+const CREDITS = [[SHARED, new RegExp(String.raw`${SHARED.source}|\b(?:in|on|with|within) (?:an?|the|our|my) (?:[\w-]+ ){0,3}team\b`, 'i')], [/\b(?:[Cc]ontest|[Hh]ackathon|[Cc]ompetition|Challenge)\b/, /contest|hackathon|competition|challenge/i]];
 // "Involved in migration of the billing system" is a part in it. "Migrated the billing system" is all of it.
 const PART = /\b(?:involved|participated|took part|assisted|contributed) (?:in|to|with)\b|^(?:[-*]\s+)?(?:helped|assisted|supported)\b/i;
 /** A line may open with a verb their own line has for this work: "Involved in the move to Go, wrote the scripts" makes "Wrote the scripts" true, and "by building" makes "Built" true. */
@@ -251,6 +251,18 @@ const verbFirst = (sentence) => sentence.replace(/^(.*?)\bI\s+(?:(?:have|had|als
 const NOW = { lead: 'led', manag: 'managed', head: 'headed', supervis: 'supervised', direct: 'directed', own: 'owned', maintain: 'maintained', runn: 'ran', build: 'built', rebuild: 'rebuilt', mov: 'moved', migrat: 'migrated', design: 'designed', redesign: 'redesigned', rewrit: 'rewrote' };
 /** What they say they lead or run today is held to the same history: "am leading" and "lead" are "led". "I build payment services" says what they do for a living, and stays. */
 const asDone = (line) => line.replace(/^(?:(?:am|was|been)\s+(?:(?:now|still|also|\p{L}+ly)\s+)*(?:responsible for\s+|in charge of\s+)?(\p{L}+)ing|(lead|manage|head|supervise|direct|own|maintain))\b/iu, (all, doing, does) => NOW[(doing ?? does).toLowerCase().replace(/e$/, '')] ?? all);
+/** Words of theirs as lines of a CV have them: "I helped move billing" is "helped move billing". A sentence about "it" belongs to the work before it, or to `about`. */
+const asLines = (told, about = '') => sentences(told.replace(/(?<=[^\n]{60})\n\s*(?=\p{Ll})/gu, ' ')) // a long line that goes on in small letters was only wrapped
+  .map((sentence) => verbFirst(sentence.replace(/^\s*[-*•▪●]\s+/, '')))
+  .reduce((all, line) => {
+    if (!/^(?:[\p{L}\d]+ ){0,6}it\b/iu.test(line)) return [...all, line];
+    const before = all.at(-1) ?? about;
+    // The verb of the line before would say that they did all of it.
+    return [...all.slice(0, -1), PART.test(line) || SHARED.test(line) ? `${line} ${before.replace(/^\W*\p{L}+/u, '')}` : `${all.at(-1) ?? ''} ${line}`.trim()];
+  }, []);
+/** The same check for lines made from what they told me in whole sentences, or from a CV in another form. @param {string} told @param {string} [about] the line of theirs they were asked about */
+export const tookCredit = (lines, told, about) => droppedCredit(lines.map((line) => line.replace(/^(?:[-*]\s+)?\*\*[^*]+\*\*\s*(?:\([^)]*\)\s*)?[\s:–—-]*(?=\S)/, '')), asLines(told, about));
+
 /** Verbs that take no credit, and "built it", which does not say what. */
 const NO_CREDIT = /^(?:worked|joined|spent|learn(?:ed|t)|used|saw|watched|enjoyed|liked|loved|paired|shared|met|did not)\b|^\p{L}+ (?:it|this|that|them)\b/iu;
 const NOT_ALONE = new RegExp(`\\b(?:we|together|alongside|part (?:of|in)|members? of|help (?:of|from)|(?:with|one of) (?:[\\w-]+ ){0,4}${OTHERS}|${OTHERS} and I)\\b`, 'i');

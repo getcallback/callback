@@ -14,7 +14,7 @@ const { loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { localToday } = await import('../../engine/lib/local-today.mjs');
 const { idOf, keepAsk } = await import('../../agent/network.mjs');
 const { history, houseRules, profileSections, readProfile } = await import('../../agent/person.mjs');
-const { answerQuestion, choose, dayNamed, openQuestions, questionsNow, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
+const { answerQuestion, choose, dayNamed, openQuestions, putRight, questionsNow, studyQuestion, takeBack, told, toldOnForm } = await import('../../agent/questions.mjs');
 const { bringBack, setStatus } = await import('../../agent/status.mjs');
 const { permitDay } = await import('../../agent/sponsor.mjs');
 const { startFields } = await import('../../web/src/lib/you/notes.mjs');
@@ -341,6 +341,26 @@ test('every kind of question can be answered and taken back, and changes the rea
     saveKit(written, { cv }, root);
   });
 
+  await t.test('a line they put right on their CV and call true takes the place of the old one, and can be changed and taken back', async () => {
+    const [cv, page] = [file('cv.md'), JSON.parse(file('data/cv-approved.json'))];
+    const bullets = () => JSON.parse(file('data/cv-approved.json')).experience.flatMap((job) => job.bullets);
+    const [was] = page.experience[0].bullets.filter((line) => line.includes('14% to 3%') && cv.includes(`\n- ${line}\n`));
+    const as = (share) => was.replace('14% to 3%', `14% to ${share}`);
+    const said = () => told(root).answers.filter(({ kind }) => kind === 'right');
+    await putRight({ start: '- ', was, now: as('5%') }, root);
+    assert.equal(file('cv.md'), cv.replace(was, as('5%')), 'only that line changes, and its bold words stay');
+    assert.ok(bullets().includes(as('5%')), 'the CV that others start from follows');
+    await putRight({ start: '- ', was: as('5%'), now: as('4%') }, root);
+    assert.deepEqual(said().map(({ what, answer }) => [what.includes('14% to 3%'), answer.say.includes('14% to 4%')]), [[true, true]], 'put right twice, it is one answer');
+    await answerQuestion(said()[0].id, { value: '', words: as('6%').replaceAll('**', '') }, root);
+    assert.ok(file('cv.md').includes(`\n- ${as('6%').replaceAll('**', '')}\n`));
+    await takeBack(said()[0].id, root);
+    assert.deepEqual([file('cv.md'), bullets().includes(was), said()], [cv, true, []]);
+    await assert.rejects(putRight({ start: '- ', was: 'Nobody wrote this', now: 'Somebody did' }, root), /not in your history any more/);
+    assert.equal(file('cv.md'), cv);
+    writeFileSync(path.join(root, 'data', 'cv-approved.json'), JSON.stringify(page, null, 1));
+  });
+
   await t.test('a skill they have never written down is added, or never claimed', async () => {
     const q = await show('skill:');
     await assert.rejects(answerQuestion(q.id, { value: 'yes' }, root), /Write something/);
@@ -457,6 +477,16 @@ test('every kind of question can be answered and taken back, and changes the rea
     assert.equal(openQuestions({ applications: applications.map((a) => (a.n === offer.n ? { ...a, status: 'Discarded' } : a)), jobs: [] }, root).some((other) => other.kind === 'sooner'), false, 'and only while there is an offer');
     await takeBack(q.id, root);
     assert.equal((await now()).applications.find((a) => a.n === first.n).in_hand, null);
+    // Only those that have talked to them are in the question. The others can be chosen.
+    assert.ok(q.to.all.every(({ n }) => !/^applied$/i.test(applications.find((a) => a.n === n).status)));
+    const { pick } = q.choices.find(({ value }) => value === 'some').words;
+    const quiet = pick.find(({ on }) => !on).name;
+    assert.ok(q.to.everyone.some(({ company }) => company === quiet) && !q.what.includes(quiet));
+    await answerQuestion(q.id, { value: 'some', words: quiet }, root);
+    const told = async () => (await now()).applications.filter((a) => a.in_hand && a.n !== offer.n).map((a) => a.company);
+    assert.deepEqual([...new Set(await told())], [quiet]);
+    await takeBack(q.id, root);
+    assert.deepEqual(await told(), []);
   });
 
   await t.test('after signing I ask for the days no paper says, one after the other', async () => {
@@ -467,7 +497,7 @@ test('every kind of question can be answered and taken back, and changes the rea
     assert.match(start.what, /^When do you start at Brindle\?$/);
     const inDays = (days) => new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-CA');
     await answer(start, { value: 'typed', words: inDays(5) });
-    assert.deepEqual(asked().filter((q) => q.kind === 'settle'), [], 'the notice is longer than that, so a later start is agreed first');
+    assert.deepEqual(asked().filter((q) => q.kind === 'settle').map((q) => q.id.split('-').at(-1)), ['resigned_on'], 'the notice is longer than that, and they may have resigned already');
     saveKit(signed.n, { settle: { start_on: inDays(readProfile(root).cover_letter.notice_period_days + 1) } }, root);
     const resigned = asked().find((q) => q.id.endsWith('resigned_on'));
     assert.match(resigned.what, /^Have you resigned from Kitebird Labs\?$/, 'today is the last day that leaves time for the notice');
@@ -573,6 +603,9 @@ test('every kind of question can be answered and taken back, and changes the rea
     saveKit(meets.n, { replies: before }, root);
     saveKit(meets.n, ({ replies }) => ({ replies: [{ at, kept: at, kind: 'interview', interview: { off: true } }, ...(replies ?? [])] }), root);
     assert.ok(!(await open()).some(({ id }) => id === `when:${meets.n}`), 'one they took off has no day to ask for');
+    const invited = { at, kept: at, kind: 'interview', interview: { on: null, times: [] } };
+    saveKit(meets.n, { replies: [invited, invited] }, root);
+    assert.ok((await open()).some(({ id }) => id === `when:${meets.n}-2`), 'the day of the first round answers nothing about the second');
   });
 });
 

@@ -2,8 +2,7 @@
 // hyphenated word on one line. A line break after a hard hyphen splits
 // the term in the PDF text layer ("go-" / "to-market"), so the ATS loses it.
 // The string checks always run; the layout check renders in headless Chromium
-// and is skipped with a warning where Chromium is not installed (a failure under
-// `test-all.mjs --needs browser`, which the tool-suites CI job runs).
+// and is skipped with a warning where Chromium is not installed (tests/required-tools.mjs).
 import { pass, fail, toolUnavailable, ROOT } from './helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';

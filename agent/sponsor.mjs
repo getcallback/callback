@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { hasWholeWord } from '../engine/providers/_country.mjs';
+import { canonicalCountryName, hasWholeWord } from '../engine/providers/_country.mjs';
 import { locationNameVariants } from '../engine/providers/_location-names.mjs';
 import { namesIn } from '../engine/lib/h1b/api.mjs';
 import { isDay, RIGHTS, rightWords } from '../web/src/lib/you/start.mjs';
@@ -25,12 +25,13 @@ const COUNTRIES = {
   US: { name: 'United States', where: 'the US', place: /\b(?:USA?|United States)\b|\bU\.S\.|^(?:San Francisco(?: Bay Area)?|New York(?: City)?|NYC|Seattle|Palo Alto|Mountain View|Menlo Park|Sunnyvale|Los Angeles|Chicago)(?:, [A-Z]{2})?$/ },
 };
 const WANTED = ['best', 'stretch', 'applied'];
-const countryOf = (place) => {
+export const countryOf = (place) => {
   const found = Object.values(COUNTRIES).filter((country) => country.place.test(place));
   return found.length === 1 ? found[0] : null;
 };
-const bareCountry = (name) => name.toLowerCase().replace(/^the /, '');
-const sameCountry = (a, b) => bareCountry(a) === bareCountry(b) || (countryOf(a) !== null && countryOf(a) === countryOf(b));
+const bareCountry = (name) => { const bare = String(name ?? '').trim().replace(/^the /i, ''); return (canonicalCountryName(bare) || bare).toLowerCase(); };
+/** "UAE" and "the United Arab Emirates" are one country, and so are "England" and "UK". */
+export const sameCountry = (a, b) => bareCountry(a) === bareCountry(b) || (countryOf(a) !== null && countryOf(a) === countryOf(b));
 const named = (list) => (Array.isArray(list) ? list.map((name) => String(name).trim()).filter(Boolean) : []);
 const inWords = (name) => countryOf(name)?.where ?? (/^(?:United|Netherlands|Philippines|UAE|EU\b|European)/.test(name) ? `the ${name}` : name);
 
@@ -83,11 +84,16 @@ export function permitWords({ countries = [], permission = null } = {}, location
   };
 }
 
+/** Words about a permit or a sponsor of their own. "Our sponsors use my dashboard" and a payment with Visa are not about them. */
+const ABOUT_PERMIT = new RegExp(String.raw`\b(?:(?:need|require|without|seek)\w*(?: \w+){0,2} (?:sponsor\w*|visas?)|visa (?:sponsor\w*|support|transfer|status)|sponsor(?:s|ing)? (?:me|my|(?:an? |the )?(?:\w+ )?(?:visa|permit))|sponsorship (?:is|would|will|for)|my (?:\w+ ){0,2}(?:visa|permit)|work(?:ing)? (?:visa|permit|authori[sz]ation)s?|residence permit|right to work|I(?: am|'m)(?: \w+){0,2} (?:authori[sz]ed|allowed|permitted|eligible|entitled) to work in|may work in|for any employer|blue card|h-?1b|I(?: am|'m) an? (?:[\w-]+ ){0,2}(?:citizen|permanent resident))\b`, 'i');
+/** What a text says about a permit or a sponsor of theirs, or null. */
+export const permitTold = (text) => String(text).replaceAll('\u2019', "'").match(ABOUT_PERMIT)?.[0] ?? null;
+
 const asSentence = (line) => `I ${line[0].toLowerCase()}${line.slice(1)}.`;
 /** The letter says the line of the CV once, at its end. `was`: the line it said before their answer changed. What they or the writer say about it in other words stays. */
 export function letterWithPermit(letter, line, was = null) {
   if (was) return letter.replace(asSentence(was), line ? asSentence(line) : '').trim();
-  return !line || /\bsponsor|\bwork permit|\bright to work|\bmay work in\b/i.test(letter) ? letter : `${letter.trim()}\n\n${asSentence(line)}`;
+  return !line || permitTold(letter) ? letter : `${letter.trim()}\n\n${asSentence(line)}`;
 }
 
 const LAWYER = 'an immigration lawyer';

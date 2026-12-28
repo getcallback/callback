@@ -139,7 +139,7 @@ test("the systemd unit neutralises quotes, backslashes, percent signs and dollar
   assert.match(unit, /^WorkingDirectory=\/w%%x$/m);
 });
 
-// Assembled, because test-all.mjs bans a literal home-directory path in tracked files.
+// Assembled, because tests/absolute-paths.test.mjs bans a literal home-directory path in tracked files.
 const MAC_HOME = ["", "Users", "me"].join("/");
 
 test("definitionPath is the LaunchAgents plist, or the systemd user unit", () => {

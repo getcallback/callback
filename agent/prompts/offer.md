@@ -20,4 +20,4 @@ Every amount of money you write, in any field, is one that the offer, the post, 
   The company reads this, so leave out other offers, what they earn now, any lower figure they would accept and what you think of a clause. Say nothing about the day they have to answer by: the app writes a note of its own for more time, and two emails that ask for two days contradict each other.
 - `settle`: one entry for each thing `reply` asks for or puts right, in the same order, so the list and the email say the same. `what` names it in under eight words. `why` says in one sentence what the offer has now and what to ask for. A figure the reply asks for is always an entry. Leave out what `promised` already has as "different" or "missing", a total that does not add up, the start date and what the offer leaves out about shares, because the page lists those itself.
 
-Everything but `reply` speaks to the engineer as "you".
+Everything but `reply` speaks to the engineer as "you". They read it again on later days, so name each day by its date and never count from today.

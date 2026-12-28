@@ -85,5 +85,5 @@ export type Target = {
 export type Start = (round: RoundId, n: string | null, more?: { story?: string; write?: string }) => Promise<void>;
 
 /** What the lists need. The rest is fetched when a row is opened. */
-export type JobRow = { n: string; company: string; title: string; status: string; booked: boolean; date: string | null; time: string | null; /** The day it was, once it has come, and the kind of round. */ met: string | null; round: RoundId | null; closed: boolean };
+export type JobRow = { n: string; company: string; title: string; status: string; booked: boolean; date: string | null; time: string | null; /** The day of the last one they had, and the kind of round. */ met: string | null; round: RoundId | null; closed: boolean };
 export type PastRow = { id: string; kind: "practice" | "real"; round: RoundId | null; title: string; n: string | null; company: string | null; at: string; score: number | null; verdict: Verdict | null; /** The questions they have answered. */ answers: number; /** The day it was over. */ ended: string | null; /** Over, and I have read what they said. */ done: boolean };

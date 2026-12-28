@@ -1,0 +1,166 @@
+/**
+ * Ninety days between the steps, on the real code with a made-up clock and no Claude: after each thing that happens, one
+ * company at a time, what Today says first, what else it says, and what I ask. Read it with `SHOW=1 node tests/agent/between-steps.test.mjs`.
+ */
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, mock, test } from 'node:test';
+
+process.env.TZ = 'Asia/Kolkata'; // where the made-up person lives, wherever this test runs
+
+/** Day 0 is a Monday. The clock only runs forward from the real one. */
+const start = new Date();
+start.setDate(start.getDate() + ((8 - start.getDay()) % 7 || 7));
+const at = (day, hour = 9) => { const then = new Date(start); then.setDate(then.getDate() + day); then.setHours(hour, 0, 0, 0); return then; };
+mock.timers.enable({ apis: ['Date'], now: at(0) });
+const clock = (day, hour) => { mock.timers.setTime(at(day, hour).getTime()); process.env.FAKE_NOW = String(Date.now()); };
+// The engine's own scripts run beside this one, and have to live on the same day.
+process.env.NODE_OPTIONS = `--import=data:text/javascript,${encodeURIComponent('const Real=Date;const by=Number(process.env.FAKE_NOW)-Real.now();globalThis.Date=class extends Real{constructor(...a){a.length?super(...a):super(Real.now()+by)}static now(){return Real.now()+by}};')}`;
+clock(0);
+
+const root = mkdtempSync(path.join(tmpdir(), 'between-'));
+process.env.CALLBACK_ROOT = root;
+after(() => rmSync(root, { recursive: true, force: true }));
+const { applicationsNow } = await import('../../agent/applications.mjs');
+const { makeDemo } = await import('../../agent/demo.mjs');
+const { loadKit, saveKit } = await import('../../agent/kits.mjs');
+const { alertText } = await import('../../agent/morning.mjs');
+const { openQuestions } = await import('../../agent/questions.mjs');
+const { answerReply, interviewCalendar, keepReply, keepReview, setInterview } = await import('../../agent/reply.mjs');
+const { setStatus } = await import('../../agent/status.mjs');
+const { sentTest } = await import('../../agent/test-task.mjs');
+const { today } = await import('../../agent/today.mjs');
+
+const on = (day) => at(day).toLocaleDateString('en-CA');
+const talk = (day, over = {}) => ({ date: day === null ? null : on(day), time: day === null ? null : '10:00', zone: null, off: false, was: null, times: [], minutes: 45, round: null, with: [], ...over });
+const task = (day) => ({ what: 'Build a small search box.', date: day === null ? null : on(day), time: day === null ? null : '18:00', zone: null, hand_in: 'link' });
+const NOTHING = { meaning: 'They want the next step.', quote: 'the next step', interview: null, test: null, hear_by: null, answer_by: null, answer_at: null, permit_by: null, against: [], asks: [], answer: false, scam: false };
+
+await makeDemo(root, { pdfs: false });
+const file = (name) => path.join(root, 'data', name);
+rmSync(file('assessments.tsv'), { force: true });
+const names = ['Kestrel Maps', 'Saltmarsh', 'Oakline Health', 'Paperlantern'];
+writeFileSync(file('applications.md'), readFileSync(file('applications.md'), 'utf8').split('\n').filter((line) => !/^\| \d/.test(line) || names.some((name) => line.includes(`| ${name} |`))).map((line) => { const cells = line.split('|'); if (/^\| \d/.test(line)) { cells[2] = ` ${on(0)} `; cells[6] = ' Applied '; } return cells.join('|'); }).join('\n'));
+rmSync(file('follow-ups.md'), { force: true });
+
+/** One application, from the day it went out. */
+async function company(name) {
+  const find = async () => (await applicationsNow(root)).find((entry) => entry.company === name);
+  const { n, row, title } = await find();
+  saveKit(n, { replies: [], messages: [], test: undefined, interview_on: undefined, interview: undefined, hear_by: undefined, offer: undefined, outcome: undefined, people: undefined }, root);
+  let count = 0;
+  const it = {
+    n,
+    /** They wrote, I read it, and the person saved it. */
+    async wrote(kind, made = {}) {
+      count += 1;
+      mock.timers.setTime(Date.now() + 60_000); // no two at the same moment
+      await answerReply(n, loadKit(n, root), () => {}, { text: `Hello, here is the next step. ${count}` }, async ({ schema }) => (schema.properties.body ? { subject: null, body: 'Hello,\n\nThank you for writing.\n\nTara' } : { ...NOTHING, kind, ...made }));
+      const [reply] = loadKit(n, root).replies;
+      const { status } = await find();
+      if (reply.kept) return;
+      if (reply.status && reply.status !== status) await setStatus(root, '--report', n, reply.status);
+      await keepReply(n, reply.at, {}, root);
+    },
+    sent(notes) {
+      if (!existsSync(file('follow-ups.md'))) writeFileSync(file('follow-ups.md'), '# Follow-ups\n\n| num | appNum | date | company | role | channel | contact | notes |\n|---|---|---|---|---|---|---|---|\n');
+      const text = readFileSync(file('follow-ups.md'), 'utf8');
+      writeFileSync(file('follow-ups.md'), `${text}| ${text.split('\n').filter((line) => /^\| \d/.test(line)).length + 1} | ${row} | ${new Date().toLocaleDateString('en-CA')} | ${name} | ${title} | Email |  | ${notes} |\n`);
+    },
+    find,
+    /** What Today says about it, first things first. */
+    async says(...expected) {
+      const entry = await find();
+      const screen = today({ applications: [entry], jobs: [], now: Date.now() });
+      const asks = openQuestions({ applications: [entry], jobs: [] }, root).filter((q) => q.company === name).map((q) => q.what);
+      const says = [...[screen.next, ...screen.waiting].filter((step) => step.company === name).map((step) => step.title), ...asks].map((line) => line.replaceAll(name, 'X').replace(/ \d+ [A-Z][a-z]+(?= at)/g, ''));
+      if (process.env.SHOW) console.log(`${new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}  ${name.padEnd(14)} ${says.join(' | ') || 'Nothing.'}\n${' '.repeat(29)}${entry.next}. ${entry.waits?.line ?? ''}`);
+      assert.deepEqual(says, expected, new Date().toDateString());
+      if (says[0] && !/^Ask/.test(says[0])) assert.equal(alertText(screen), screen.next.title, 'the alert says what Today says first');
+      return entry;
+    },
+  };
+  return it;
+}
+
+test('in the order of the diary: times sent and silence, a talk, a test before it, a second round without a day, and both in one mail', async () => {
+  const x = await company('Kestrel Maps');
+  clock(25);
+  await x.wrote('interview', { interview: talk(null, { round: 'recruiter' }), answer: true });
+  x.sent('Your answer');
+  await x.says(); // the day is for them to name
+  clock(29);
+  assert.match((await x.says('Ask X for news.')).message.why, /^They have not named a day yet\. Ask for one\.$/);
+  await x.wrote('interview', { interview: talk(35, { round: 'recruiter', with: ['Ana Ruiz'] }) });
+  clock(30);
+  await x.wrote('test', { test: task(34) });
+  await x.says("X's test is due on Sunday at 6 pm.", 'X interviews you on Monday at 10 am.');
+  clock(34);
+  await x.says("X's test is due in 9 hours, today at 6 pm.", 'X interviews you tomorrow at 10 am.');
+  await sentTest(x.n, root);
+  clock(35);
+  await x.says('X interviews you today at 10 am.');
+  assert.match(interviewCalendar(loadKit(x.n, root)), /DTSTART/);
+  clock(35, 12);
+  await x.says('Thank X for the interview.');
+  x.sent('Your thank-you');
+  clock(41);
+  await x.says(); // a week from the thank-you, not three days
+  await x.wrote('interview', { interview: talk(null, { round: 'design' }) });
+  await x.says('You are interviewing with X.', 'What day do you meet X?');
+  await keepReview(x.n, { on: on(35), hear_by: on(38), thank_you: ['The cache'] }, root);
+  assert.deepEqual([loadKit(x.n, root).review.on, loadKit(x.n, root).hear_by], [on(35), null], 'what they learned from the first round is kept, and its promise is over');
+  setInterview(x.n, { date: on(45), time: '10:00' }, root);
+  assert.deepEqual([loadKit(x.n, root).met.on, loadKit(x.n, root).met.with], [on(35), ['Ana Ruiz']], 'the first round is not forgotten');
+  clock(45, 12);
+  await x.says('Thank X for the interview.');
+  x.sent('Your thank-you');
+  await x.wrote('interview', { interview: talk(48), test: task(50) });
+  clock(48);
+  await x.says('X interviews you today at 10 am.', "X's test is due on Tuesday at 6 pm.");
+  clock(48, 12);
+  await x.says('Thank X for the interview.', "X's test is due on Tuesday at 6 pm.");
+});
+
+test('a test before the interview, which then moves past it', async () => {
+  const x = await company('Saltmarsh');
+  clock(66);
+  await x.wrote('test', { test: task(70) });
+  await x.wrote('interview', { interview: talk(69) });
+  await x.says('X interviews you on Sunday at 10 am.', "X's test is due on Monday at 6 pm.");
+  await x.wrote('interview', { interview: talk(71) });
+  await x.says("X's test is due on Monday at 6 pm.", 'X interviews you on Tuesday at 10 am.');
+  clock(71);
+  assert.equal((await x.says('X interviews you today at 10 am.', "X's test is past its deadline.")).next, 'Practise for the interview');
+  await sentTest(x.n, root);
+  clock(71, 12);
+  await x.says('Thank X for the interview.');
+});
+
+test('an offer before the answer to a test, and who else hears of it', async () => {
+  const x = await company('Oakline Health');
+  clock(80);
+  await x.wrote('test', { test: task(null) });
+  await x.says('X sent you a test.');
+  await sentTest(x.n, root);
+  clock(84);
+  await x.wrote('offer', { answer: true });
+  await x.says('X made you an offer.');
+  const all = (await applicationsNow(root)).filter((entry) => names.includes(entry.company));
+  assert.equal(openQuestions({ applications: all, jobs: [] }, root).find((q) => q.kind === 'sooner').what, 'Shall I ask Kestrel Maps and Saltmarsh to answer faster?', 'Paperlantern has not said a word');
+});
+
+test('a no after an invitation and a test', async () => {
+  const x = await company('Paperlantern');
+  clock(85);
+  await x.wrote('interview', { interview: talk(90) });
+  await x.wrote('test', { test: task(null) });
+  await x.says('X interviews you on Sunday at 10 am.', 'X sent you a test.');
+  await setStatus(root, '--report', x.n, 'Assessment'); // as versions up to 1.6 left it
+  await x.says('X interviews you on Sunday at 10 am.', 'X sent you a test.');
+  await x.wrote('rejection');
+  clock(100);
+  await x.says(); // they never met, so I do not ask how it went
+});

@@ -824,8 +824,8 @@ const withoutComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\
  * Every TRACKED `.mjs` under `root` that names hardDeadline in code, as
  * repo-relative POSIX paths. `exclude` holds absolute paths that are allowed to.
  *
- * Tracked, not the working tree. This walked the tree with
- * collectMjsFiles and then read every file it listed, so a file another suite
+ * Tracked, not the working tree. This walked the tree
+ * and then read every file it listed, so a file another suite
  * created and removed under the repository root while the scan ran was listed
  * and then gone: plugins-cli-usage.test.mjs installs a fixture into the
  * gitignored plugins.local/, and the read threw ENOENT and failed this suite in

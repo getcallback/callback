@@ -2,9 +2,7 @@
 // a page that did not render. Both leave the cleaned `text` empty; only the first
 // is terminal. The verdict comes from liveness-core's classifyLiveness, so the
 // phrase list lives in one place. The readDom() cases need headless Chromium and
-// are skipped with a warning when it cannot launch (the test job installs with
-// --ignore-scripts), and fail under `test-all.mjs --needs browser`, which the
-// tool-suites CI job runs.
+// are skipped with a warning when it cannot launch (tests/required-tools.mjs).
 import { pass, fail, toolUnavailable, ROOT } from './helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';

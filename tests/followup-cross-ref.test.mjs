@@ -87,6 +87,7 @@ const OWN = [
 
   // A sentence break always ends a pointer's scope, in both directions.
   ['Sibling #140 was slow. Applied 2026-08-06.', '2026-08-06', 'sentence break after the pointer'],
+  ['#154 Sr PM M&A is already live in the same ATS (applied 2026-08-04) - recommend applying anyway. APPLIED 2026-08-06 - submitted directly.', '2026-08-06', 'dated citation, then a sentence break'],
   ['Applied 2026-11-20. Sibling row 51 is open.', '2026-11-20', 'sentence break before a later pointer'],
 
   // Once the citation HAS its own date, a separator ends it and what follows is

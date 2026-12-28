@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { placesAbroad, readerPrompt } from '../../agent/read-jobs.mjs';
-import { followPlaces, followRoles, keepKinds, missedTitle, placesPicked } from '../../agent/wishes.mjs';
+import { followPlaces, followRoles, keepKinds, missedTitle, outOfPlace, placesPicked } from '../../agent/wishes.mjs';
 import { loadYaml } from '../../engine/lib/yaml-document.mjs';
 import { buildTitleFilter } from '../../engine/title-keywords.mjs';
 import { changeNote, readNotes } from '../../web/src/lib/you/notes.mjs';
@@ -106,15 +106,37 @@ test('a place abroad named later is one the posts are read for, and no longer on
   write({ ...lagos, work_in: ['Spain'] });
   writeFileSync(path.join(root, 'data', 'scan-history.tsv'), ['first_seen\ttitle\tcompany\tstatus\tlocation', ...posts].join('\n').replaceAll('Senior Datenanalyst', 'Ingeniera de Datos'));
   assert.deepEqual(missedTitle(portals, root, '2026-12-14'), { word: 'Ingenier + Datos', name: 'Ingeniera de Datos', posts: 3 }, 'by a title from a post, and never by half a word');
-  assert.deepEqual(say(lagos, home, abroad, home), lagos);
+  assert.deepEqual(say(lagos, home, abroad, home), { ...lagos, taken_out: ['Berlin'] });
   assert.doesNotMatch(prompt(), /places they picked/);
+  assert.deepEqual(say(lagos, home, abroad, home, abroad).taken_out, [], 'named again');
 
   const both = { ...lagos, city: 'Lagos and Hamburg and Berlin', work_in: ['Nigeria', 'Germany'] };
-  assert.deepEqual(say(both, 'Lagos, Hamburg or Berlin', 'Lagos or Hamburg'), { ...both, city: 'Lagos and Hamburg' }, 'Hamburg could be in Germany, so Germany stays');
-  assert.deepEqual(say(both, 'Lagos, Hamburg or Berlin', 'Only Lagos'), lagos);
+  assert.deepEqual(say(both, 'Lagos, Hamburg or Berlin', 'Lagos or Hamburg'), { ...both, city: 'Lagos and Hamburg', taken_out: ['Berlin'] }, 'Hamburg could be in Germany, so Germany stays');
+  assert.deepEqual(say(both, 'Lagos, Hamburg or Berlin', 'Only Lagos'), { ...lagos, taken_out: ['Hamburg', 'Berlin'] });
   assert.deepEqual(say(lagos, 'Lagos', 'Lagos or Hamburg'), { ...lagos, city: 'Lagos and Hamburg' }, 'kept, and no country guessed');
   assert.match(prompt(), /places they picked: Lagos, Hamburg\./, 'and it still counts as abroad');
   assert.equal(say({ country: 'India', city: 'Bengaluru' }, 'Bengaluru', 'Remote from India, Bangalore or worldwide').city, 'Bengaluru');
+});
+
+test('a job is in a place they do not want only when their words and the place leave no doubt', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-place-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'config'));
+  const against = (words, city, location, { workplace = 'hybrid', office_days = 2 } = {}) => {
+    writeFileSync(path.join(root, 'config', 'profile.yml'), JSON.stringify({ compensation: { location_flexibility: words }, location: { country: 'India', city: 'Bengaluru', ...location } }));
+    return outOfPlace(root)({ city, read: { workplace, office_days } });
+  };
+  for (const words of ['Only remote. No office any more.', 'only remote from now on', 'Remote from India']) assert.equal(against(words, 'Bengaluru'), 'It is in Bengaluru, and you want only remote now.', words);
+  assert.equal(against('Only remote', null, {}, { workplace: 'office', office_days: null }), 'It is in an office, and you want only remote now.');
+  for (const work of [{ workplace: 'remote', office_days: null }, { workplace: 'unstated', office_days: null }, { office_days: 0 }]) assert.equal(against('Only remote', 'Bengaluru', {}, work), null);
+  for (const words of ['', 'Mostly remote', 'Remote preferred', 'Not only remote', 'Only remote, except Bengaluru', 'Remote, no office more than 2 days a week', 'Remote from India, or anywhere in India', 'Remote or Pune']) assert.equal(against(words, 'Bengaluru'), null, words);
+
+  const moved = { city: 'Pune', taken_out: ['Bangalore', 'Berlin'] };
+  const pune = 'Remote from India, or an office in Pune';
+  assert.deepEqual(['Bengaluru', 'Berlin'].map((city) => against(pune, city, moved)), ['Bengaluru', 'Berlin'].map((city) => `It is in ${city}, and you do not want to work there now.`));
+  assert.deepEqual(['Pune', 'Pune or Bengaluru', 'Hyderabad', null].map((city) => against(pune, city, moved)), [null, null, null, null], 'a place they never named is for the marks');
+  for (const words of ['Pune, or anywhere in India', 'Pune, or an office in Germany', 'Pune, and open to more']) assert.equal(against(words, 'Berlin', moved), null, words);
+  assert.equal(against('Hybrid is fine', 'Berlin', { ...moved, city: '' }), null);
 });
 
 test('a search with no list of places takes any place, and still does', () => {

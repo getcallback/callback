@@ -68,7 +68,7 @@ export const readInterviews = oncePerPage(async (track: string | null = null): P
   const nameOf = (session: Session) => session.round && module.roundFor(session.round, session).name;
   return {
     rounds: module.roundsFor({ track }, root), tracks: module.TRACKS, stories: module.loadStories(root), plan: module.practicePlan(root),
-    jobs: applications.filter((entry) => entry.stage !== "closed" || entry.status === "Rejected").map(({ n, company, title, status, stage, off, signed_with, interview_on: day, interview_at: time, interview_round: round }) => ({ n, company, title, status, booked: !signed_with && (Boolean(ahead(day)) || (stage === "interview" && !day && !off)), date: ahead(day), time, met: day && day <= today ? day : null, round: round as RoundId | null, closed: stage === "closed" }))
+    jobs: applications.filter((entry) => entry.stage !== "closed" || entry.status === "Rejected").map(({ n, company, title, status, stage, off, signed_with, interview_on: day, interview_at: time, interview_round: next, met }) => ({ n, company, title, status, booked: !signed_with && (Boolean(ahead(day)) || (stage === "interview" && !day && !off)), date: ahead(day), time, ...(day && day <= today ? { met: day, round: next as RoundId | null } : { met: met?.on ?? null, round: (met ? met.round : next) as RoundId | null }), closed: stage === "closed" }))
       .sort((a, b) => Number(b.booked) - Number(a.booked) || (a.date ?? "9").localeCompare(b.date ?? "9") || (a.time ?? "").localeCompare(b.time ?? "")),
     past: sessions.flatMap((s): PastRow[] => {
       // A practice that never got its first question holds nothing to read or carry on with.

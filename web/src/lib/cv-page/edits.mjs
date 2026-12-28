@@ -107,7 +107,7 @@ export function byFacts(cv, quote) {
   return parts.length > 0 && parts.every((part) => worked.includes(part)) ? "dates" : null;
 }
 
-const tidy = (text) => String(text ?? "").replace(/\*\*(\s*)([^*]*?)(\s*)\*\*/g, (_, before, inner, after) => (inner ? `${before}**${inner}**${after}` : before || after)).replace(/\s+/g, " ").trim();
+export const tidy = (text) => String(text ?? "").replace(/\*\*(\s*)([^*]*?)(\s*)\*\*/g, (_, before, inner, after) => (inner ? `${before}**${inner}**${after}` : before || after)).replace(/\s+/g, " ").trim();
 const tidyAll = (entry, keys) => Object.fromEntries(keys.map((key) => [key, tidy(entry[key])]).filter(([, value]) => value));
 const jobKey = (job) => [job.company, job.role, job.dates].join("|");
 const list = (value) => (Array.isArray(value) ? value.slice(0, 40).filter((entry) => entry && typeof entry === "object") : []);
@@ -121,8 +121,16 @@ export function withEdits(stored, sent, known) {
   const jobs = new Map(known.flatMap((cv) => cv.experience).map((job) => [jobKey(job), job]));
   const certificates = new Map(known.flatMap((cv) => cv.certifications ?? []).map((cert) => [cert.title, cert]));
   const { summary, competencies, ...rest } = stored;
-  const experience = list(sent.experience).filter((job) => jobs.has(jobKey(job))).map((job) => {
-    const { context, ...facts } = jobs.get(jobKey(job));
+  const named = new Set(list(sent.experience).map(jobKey));
+  const unnamed = stored.experience.filter((job) => !named.has(jobKey(job)));
+  /** The job as it is on disk. One whose name or date was put right after they opened the page is the job there that the page does not name. */
+  const onDisk = (job) => {
+    if (jobs.has(jobKey(job))) return jobs.get(jobKey(job));
+    const alike = (other) => ["company", "role", "dates"].filter((fact) => other[fact] === job[fact]).length;
+    const [closest] = unnamed.filter(alike).sort((a, b) => alike(b) - alike(a));
+    return closest && unnamed.splice(unnamed.indexOf(closest), 1)[0];
+  };
+  const experience = list(sent.experience).map((job) => [job, onDisk(job)]).filter(([, found]) => found).map(([job, { context, ...facts }]) => {
     return { ...facts, ...tidyAll(job, ["context"]), bullets: (Array.isArray(job.bullets) ? job.bullets : []).slice(0, 40).map(tidy).filter(Boolean) };
   });
   return {

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
-import { kits, work } from "@/lib/agent/server";
+import { agent as agentModule, kits, work } from "@/lib/agent/server";
 import { interviews } from "@/lib/interviews/server";
 import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
@@ -71,7 +71,7 @@ export async function POST(req: Request) {
       if (!date || date < new Date().toLocaleDateString("en-CA")) return refuse("Give the day of the interview, today or later.");
       if (!(hours >= 0.5 && hours <= 12)) return refuse("Give the hours a day you have, from half an hour to 12.");
       const planned = agent.startPlan({ n, date, round, hours, notes: typeof body.notes === "string" ? body.notes.trim().slice(0, 4000) : "", auto: body.auto === true }, root);
-      (await kits()).saveKit(n, { interview_on: date }, root);
+      if ((await kits()).loadKit(n, root)?.interview_on !== date) (await agentModule<{ setInterview(n: string, when: { date: string }, root: string): unknown }>("reply")).setInterview(n, { date }, root);
       (await work()).startWorker(root);
       return NextResponse.json({ plan: agent.viewSession(planned, root) }, { status: 201 });
     }

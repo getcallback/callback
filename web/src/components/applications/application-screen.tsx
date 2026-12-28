@@ -11,7 +11,7 @@ import { ClientNote, Note } from "@/components/ui/note";
 import { ToPart } from "@/components/ui/to-part";
 import type { Application, Correction, Fact, Kit, Message, MoreTime, PayTalk, Person, Question, Settling, Reason } from "@/lib/agent/types";
 import type { Known } from "@/lib/you/types";
-import { pasteAt, WORTH_APPLYING } from "@/lib/applications.mjs";
+import { pasteAt, stillNew, WORTH_APPLYING } from "@/lib/applications.mjs";
 import { STATUSES, statusName } from "@/lib/statuses.mjs";
 import { whyNotSaved } from "@/lib/stopped";
 import { Busy, today } from "./band";
@@ -55,6 +55,8 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const [saving, setSaving] = useState(false);
   /** The status just picked, for as long as it can be taken back. */
   const [moved, setMoved] = useState<string | null>(justApplied ? "Applied" : null);
+  /** The message they just saved, for as long. */
+  const [kept, setKept] = useState<string | null>(null);
   // The page says it once, so an address they come back to, or keep, does not say it again.
   useEffect(() => { if (justApplied) window.history.replaceState(null, "", `/applications/${n}`); }, [justApplied, n]);
   const busy = [prepare, redoCv, redoLetter].find(isRunning);
@@ -88,10 +90,13 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
     // They may ask what you want to earn on the first call, so the figure is there before it.
     if (/^(Responded|Interview)$/.test(next) && !talk.on) void askAgent("pay", n, `${company}: what the job pays`);
     setMoved(next);
+    setKept(null);
     return true;
   };
   const undoStatus = async () => {
-    if (!(await save("/api/status", "POST", { ...row, undo: true }))) return;
+    if (moved === status && !(await save("/api/status", "POST", { ...row, undo: true }))) return;
+    if (kept && !(await save(`/api/applications/${n}/reply`, "POST", { at: kept, undo: true }))) return;
+    setKept(null);
     void refresh(); // what rested because they signed goes on again
     if (!signed) setMoved(null); // the signed panel stays until the page knows where it stands again
   };
@@ -128,8 +133,8 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const job: Part = { id: "job", name: "The job", about: before && ready && application.score !== null ? `${application.score.toFixed(1)}, ${application.words?.toLowerCase()}` : null, body: <JobPart application={application} kit={kit} people={people} post={post} study={study} pay={before ? <PayPart n={n} company={company} talk={talk} named={null} /> : null} /> };
   const papers: Part[] = [
     ...(kit?.cv ? [{ id: "cv", name: "Your CV", state: toCheck(kit.cv.new_wording, "line"), body: <CvPart n={n} kit={kit} cv={kit.cv} jobId={jobId} company={company} open={before} /> }] : []),
-    ...(kit?.letter ? [{ id: "letter", name: "Letter", state: toCheck(kit.letter_doubts, "claim"), body: <LetterPart n={n} kit={kit} letter={kit.letter} jobId={before ? jobId : null} company={company} locked={rewriting} sources={before ? sources : []} /> }] : []),
-    ...(kit?.answers?.length ? [{ id: "answers", name: "Answers", state: unanswered ? `${unanswered} for you` : undefined, body: <AnswersPart n={n} answers={kit.answers} intro={!before ? null : kit.real_questions ? "These are the questions on their form." : kit.form_read ? "I have read their form. What it asks is here, with what I had written before that." : `Their form is not public, so these are the ones ${kit.evaluation?.to_answer?.length ? "in the post, and the ones " : ""}most companies ask. I will read the real ones when we fill it in.`} locked={rewriting} /> }] : []),
+    ...(kit?.letter ? [{ id: "letter", name: "Letter", state: toCheck(kit.letter_doubts, "claim"), body: <LetterPart n={n} kit={kit} letter={kit.letter} jobId={before ? jobId : null} company={company} locked={rewriting} sent={!before} sources={before ? sources : []} /> }] : []),
+    ...(kit?.answers?.length ? [{ id: "answers", name: "Answers", state: unanswered ? `${unanswered} for you` : undefined, body: <AnswersPart n={n} answers={kit.answers} intro={!before ? null : kit.real_questions ? "These are the questions on their form." : kit.form_read ? "I have read their form. What it asks is here, with what I had written before that." : `Their form is not public, so these are the ones ${kit.evaluation?.to_answer?.length ? "in the post, and the ones " : ""}most companies ask. I will read the real ones when we fill it in.`} locked={rewriting} sent={!before} /> }] : []),
   ];
   const plan = kit?.evaluation?.interview;
   const messages = (kit?.messages ?? []).filter((message) => message !== unsent(kit, application));
@@ -138,7 +143,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const newest = kit?.replies?.[0];
   const reply = find("reply");
   const reading = isRunning(reply) && reply!.step !== "Writing your answer";
-  const unread = newest && !newest.kept ? <ReplyCard key={newest.at} n={n} company={company} reply={newest} clash={application.clash} times={application.times} status={status} onStatus={setStatus} onDone={() => router.refresh()} /> : null;
+  const unread = newest && !newest.kept ? <ReplyCard key={newest.at} n={n} company={company} reply={newest} clash={application.clash} times={application.times} status={status} onStatus={setStatus} onKept={(changed) => { setKept(newest.at); if (!changed) setMoved(null); }} onDone={() => router.refresh()} /> : null;
   const suspect = application.scam && !unread ? received.find((entry) => entry.scam && !entry.posed) : null;
   const theirs = unread ?? (suspect ? <OnHold n={n} company={company} reply={suspect} why={application.scam!} saving={saving} onLetGo={() => setStatus(before ? "SKIP" : "Discarded")} onDone={() => router.refresh()} /> : null);
   const purpose = application.message && "purpose" in application.message ? application.message.purpose : null;
@@ -153,7 +158,9 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const paste = theirs || sent || before || stage === "closed" || (stage === "offer" && !out) ? "folded" : pasteAt(application, kit, today());
   const wrote: Part[] = paste === "top" ? [] : [{ id: "wrote", name: `Paste what ${company} wrote`, open: paste === "open" || (reply?.status === "failed" && !theirs), body: <div className="max-w-reading"><PasteReply n={n} company={company} asked /></div> }];
   const toWrite = kit?.people?.found.find((person) => person.message && !person.message.sent);
-  const someone: Part = { id: "follow-up", name: "Who to write to", about: toWrite ? `The message to ${toWrite.name} is ready` : null, open: !before && (known.length > 0 || Boolean(toWrite)), body: <KnownPeople company={company} n={n} known={known} open={Boolean(kit?.people?.found.length)}><PeoplePart application={application} kit={kit} people={people} past={past} connected={connected} known={known} /></KnownPeople> };
+  // After they applied it opens for as long as I speak of a note, and for the day they sent one. Then it is theirs to open.
+  const writing = Boolean(application.person) || (known.length > 0 && stillNew(application.applied, today())) || kit?.people?.found.some(({ message }) => message?.sent === today());
+  const someone: Part = { id: "follow-up", name: "Who to write to", about: toWrite && (before || application.person) ? `The message to ${toWrite.name} is ready` : null, open: !before && writing, body: <KnownPeople company={company} n={n} known={known} open={Boolean(kit?.people?.found.length)}><PeoplePart application={application} kit={kit} people={people} past={past} connected={connected} known={known} /></KnownPeople> };
   const lookUp: Part[] = before ? [
     ...papers, ...(ready ? [job] : []),
     ...(client ? [] : [someone]), ...thread(kit?.messages ?? []), ...wrote,
@@ -161,7 +168,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
     ...wrote,
     ...(references && !out ? [{ id: "references", name: "For the people you name", about: `${company} asked for references`, body: <div className="max-w-reading"><p className="text-quiet">Send this to each of them before you give {company} their names. Put their own name where the brackets are.</p><p className="my-4 whitespace-pre-line break-words">{references}</p><Copy text={references} what="the note to the people you name" /></div> }] : []),
     ...(status === "Applied" && !out && (!client || known.length > 0) ? [someone] : []),
-    ...(plan && /^(applied|interview)$/.test(stage) ? [{ id: "interview", name: "What they will ask", open: status === "Interview" && (!application.message || purpose === "sooner"), body: <InterviewPart n={n} kit={kit} practise={status !== "Interview"} /> }] : []),
+    ...(plan && /^(applied|interview)$/.test(stage) ? [{ id: "interview", name: "What they will ask", open: application.ahead, body: <InterviewPart n={n} kit={kit} practise={status !== "Interview"} /> }] : []),
     ...(/^(applied|interview)$/.test(stage) ? [{ id: "pay", name: "What pay to ask for", open: Boolean(talk.on) && /^(Responded|Interview)$/.test(status), body: <PayPart n={n} company={company} talk={talk} named={named} /> }] : []),
     ...(papers.length ? [{ id: "sent", name: "What you sent", state: unanswered ? `${unanswered} left blank` : undefined, open: sent && unanswered > 0, body: <div className="space-y-10">{papers.map(({ id, name, body }) => <section key={id} id={id} aria-label={name} className="scroll-mt-24"><h3 className="mb-3 font-semibold">{name}</h3>{body}</section>)}</div> }] : []),
     job, ...thread(messages),
@@ -178,7 +185,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
     <div className="mb-6 space-y-4 empty:hidden">
       {problem && !panel && <Note kind="problem" title={problem} />}
       {!before && client && stage !== "closed" && <ClientNote client={client} />}
-      {moved === status && !sent && <Note kind="good" title={`Saved. This now says “${statusName(status)}”.`} action={<Button size="sm" variant="secondary" disabled={saving} onClick={undoStatus}>Undo</Button>} />}
+      {(moved === status || kept) && !sent && !unread && <Note kind="good" title={moved === status ? `Saved. This now says “${statusName(status)}”.` : "Saved."} action={<Button size="sm" variant="secondary" disabled={saving} onClick={undoStatus}>Undo</Button>} />}
       {moved === null && status === "Rejected" && newest?.by_itself && !kit?.outcome && <Done title={`Saved. This now says “${statusName(status)}”.`} path={`/api/applications/${n}/reply`} method="POST" body={{ at: newest.at, undo: true }}>If I read it wrong, undo it and tell me.</Done>}
       {stopped && !(panel && away) && !(stage === "offer" && stopped.kind === "offer" && !kit?.offer) && <Note title={stopped.error ?? "Your Claude account is used up."} action={<SwitchAccount />}>I will continue with this when it is back.</Note>}
     </div>
@@ -222,7 +229,8 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
             : sent ? <SentPart company={company} seen={justApplied === "seen"} person={application.person} until={application.message && "on" in application.message ? application.message.on : null} blank={unanswered} next={upNext} saving={saving} onUndo={undoStatus} />
             : stage === "offer" && !out ? settling ? <Settle n={n} settling={settling} /> : <OfferPart application={application} kit={kit} work={find("offer")} pay={pay} named={named} backing={backing} short={short} time={time} reason={reason} reasoning={find("reason")} beside={beside} people={people} saving={saving} onStatus={setStatus} />
             : stage === "closed" ? <Closed application={application} kit={kit} people={people} ending={ending} />
-            : <NextPart application={application} kit={kit} people={people} practice={practice} planned={planned} />}</div>
+            : <NextPart application={application} kit={kit} people={people} practice={practice} planned={planned} />}
+            {out && !theirs && stage === "offer" && <p className="mt-3 text-sm"><button type="button" className="link min-h-11" disabled={saving} onClick={() => setStatus("Discarded")}>I have told them already</button></p>}</div>
         </section>
         {before && !askFirst && questions && <div className="mt-10 empty:hidden">{questions}</div>}
         {before && !ready && <section id="job" aria-labelledby="the-job" className="mt-10"><h2 id="the-job" className="mb-3 text-lg font-semibold">{job.name}</h2>{job.body}</section>}

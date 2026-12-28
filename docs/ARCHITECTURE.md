@@ -40,4 +40,4 @@ How Callback is put together. [DATA_CONTRACT.md](DATA_CONTRACT.md) says which fi
 
 The app and the agent start the engine's scripts by their path (`node engine/scan.mjs`), so one script does one job and its path does not change. A path in code starts from the top folder. What two scripts share goes in `engine/lib/`, and what only the agent needs in `agent/`. The top folder is for what a person or GitHub looks for there.
 
-`tests/test-all.mjs` finds every `tests/**/*.test.mjs` by itself, so a new one runs as soon as it is written; `tests/no-root-suites.test.mjs` fails when one is put at the top, where it would never run. Name a test after its script, or after what it holds in place. [tests/README.md](../tests/README.md) has the rest.
+`tests/test-all.mjs` finds every `tests/**/*.test.mjs` by itself, so a new one runs as soon as it is written; `tests/test-all.test.mjs` fails when one is put where no check runs it. Name a test after its script, or after what it holds in place. [tests/README.md](../tests/README.md) has the rest.

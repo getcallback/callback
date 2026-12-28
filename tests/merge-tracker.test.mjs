@@ -506,20 +506,30 @@ try {
     fail(`same req number on both sides failed to merge as a re-evaluation: ${sameReqRows.join(' // ')}`);
   }
 
-  // Control: NEITHER side has a req number — the guard steps aside and the
-  // existing fuzzy-match-only behavior (same company + fuzzy title = duplicate)
-  // is unchanged.
+  // Two postings with titles that look alike, each with its own number.
+  const twoReqs = runMergeDetailed({
+    '002-acme.tsv': '2\t2026-01-15\tAcme\tLearning Development Curriculum Designer\tEvaluated\t4.5/5\t✅\t[2](reports/002-acme-2026-01-15.md)\tReq R_1000002, distinct posting\n',
+  }, { rows: '| 1 | 2026-01-01 | Acme | Learning Development Designer III | 3.8/5 | Evaluated | ✅ | [1](reports/001-acme-2026-01-01.md) | Req R_1000001 |\n' });
+  const twoReqRows = dataRows(twoReqs.tracker);
+  if (twoReqRows.length === 2 && twoReqRows.some((r) => /Designer III/.test(r) && /3\.8\/5/.test(r) && /R_1000001/.test(r))) {
+    pass('different req numbers on titles that look alike stay two rows');
+  } else {
+    fail(`different req numbers were merged: ${twoReqRows.join(' // ')}`);
+  }
+
+  // Control: NEITHER side has a req number or a link — the same title is one
+  // job, however its capitals are written.
   const NEITHER_REQ_ROW =
     '| 1 | 2026-01-01 | Acme | Administrative Assistant | 3.5/5 | Applied | ✅ | ' +
     '[1](reports/001-acme-2026-01-01.md) | on-site, general admin support |\n';
   const neitherReq = runMergeDetailed({
-    '002-acme.tsv': '2\t2026-01-15\tAcme\tAdministrative Assistant\tEvaluated\t4.0/5\t✅\t[2](reports/002-acme-2026-01-15.md)\tre-scored, still no req number\n',
+    '002-acme.tsv': '2\t2026-01-15\tAcme\tAdministrative assistant\tEvaluated\t4.0/5\t✅\t[2](reports/002-acme-2026-01-15.md)\tre-scored, still no req number\n',
   }, { rows: NEITHER_REQ_ROW });
   const neitherReqRows = dataRows(neitherReq.tracker);
   if (neitherReqRows.length === 1 && /4\.0\/5/.test(neitherReqRows[0])) {
-    pass('no req number on either side falls back to fuzzy-match-only, unchanged');
+    pass('no req number on either side: the same title is one job');
   } else {
-    fail(`no-req-number fallback behavior regressed: ${neitherReqRows.join(' // ')}`);
+    fail(`the same title was not merged: ${neitherReqRows.join(' // ')}`);
   }
 } catch (e) {
   fail(`merge-tracker one-sided req-number tests crashed: ${e.message}`);

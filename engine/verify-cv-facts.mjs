@@ -2859,9 +2859,8 @@ function driftKeySet(words, lang = DRIFT_EN) {
 const hasKey = (keys, word, lang = DRIFT_EN) => [...lang.keys(word)].some(key => keys.has(key));
 
 /**
- * Rendered bullets: HTML list items and markdown list lines. Only bullets are anchored. A summary sentence
- * or a cover-letter paragraph is free prose, not a restatement of one source
- * bullet, and is left to the checks above.
+ * Rendered bullets: HTML list items and markdown list lines. A cover-letter paragraph is free prose, not a
+ * restatement of one source bullet, and is left to the checks above.
  */
 function renderedBullets(text) {
   const raw = String(text ?? '');
@@ -2879,6 +2878,17 @@ function renderedBullets(text) {
   }
   return bullets.map(bullet => bullet.replace(/^[\s.]+|[\s.]+$/gu, '').trim()).filter(Boolean);
 }
+
+/** The sentences of a summary, each from its verb on: "Physics teacher who has led the lab" says "led the lab". */
+function summarySentences(text) {
+  const raw = String(text ?? '');
+  return findBalancedElements(raw, /<(div|p)\b[^>]*\bclass="[^"]*\bsummary-text\b[^>]*>/gi)
+    .flatMap(({ contentStart, contentEnd }) => factStatements(raw.slice(contentStart, contentEnd)))
+    .map(sentence => sentence.replace(/^(?:an?\s+)?(?:(?!(?:an?|the|with|for|by|to)\s)[\p{L}/&+-]+\s+){1,6}who\s+(?:(?:has|have|had)\s+)?/iu, ''));
+}
+
+/** What a summary may open with in place of a verb: "Experienced teacher with", "Engineering manager at". */
+const DESCRIBES = /ing$|^(?:experienced|skilled|seasoned|dedicated|motivated|qualified|certified|licensed|accomplished|established|focused|talented|committed|driven)$/u;
 
 /**
  * The words in predicate position: the first word of each clause, where a CV
@@ -3047,11 +3057,15 @@ export function bulletDriftClaims(targetText, sourceText, { allowSwaps = [], all
   if (!sources.length) return [];
 
   const claims = [];
-  for (const bullet of renderedBullets(targetText)) {
-    for (const statement of factStatements(bullet).map(stripListMarker)) {
+  const lines = [
+    ...renderedBullets(targetText).map(text => ({ text, sure: () => true })),
+    ...(language === 'en' ? summarySentences(targetText) : []).map(text => ({ text, sure: ({ word, certain }) => certain && !DESCRIBES.test(word) })),
+  ];
+  for (const { text, sure } of lines) {
+    for (const statement of factStatements(text).map(stripListMarker)) {
       const content = [...new Set(driftContentWords(statement, lang))];
       if (!content.length) continue;
-      const predicates = lang.predicates(statement);
+      const predicates = lang.predicates(statement).filter(sure);
       // Anchor: the source statement sharing the most distinct content words.
       // Two shared words, or every word of a one-word statement: the
       // threshold the scope and authorship checks above use to link entries.

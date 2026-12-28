@@ -5,8 +5,8 @@ import { fullWords } from './full-words.mjs';
 import { flat, historyLines, newWording, sentences, unlinked } from './grounding.mjs';
 import { readJson } from './kits.mjs';
 
-/** A CV's sentences about their work, as they read on the page. */
-export const plainLines = (cv) => [...(cv.summary ? [cv.summary] : []), ...cv.experience.flatMap((job) => job.bullets), ...(cv.projects ?? []).map((project) => `${project.name}: ${project.description}`)].map((line) => line.replaceAll('**', ''));
+/** A CV's lines about their work, as they read on the page. A summary speaks of several pieces of work, so each of its sentences is a line. */
+export const plainLines = (cv) => [...sentences((cv.summary ?? '').replaceAll('**', '')), ...cv.experience.flatMap((job) => job.bullets), ...(cv.projects ?? []).map((project) => `${project.name}: ${project.description}`)].map((line) => line.replaceAll('**', ''));
 
 // A letter says "I led" where the CV says "Led".
 const bare = (sentence) => flat(fullWords(sentence)).replace(/^i /, '').replace(/[.!?]+$/, '');

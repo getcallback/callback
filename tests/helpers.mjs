@@ -1,18 +1,17 @@
-// tests/helpers.mjs — shared assertion helpers + counters for the test suite.
-// Moved verbatim from test-all.mjs; no framework by design:
-// the suite must run on a fresh clone with only Node.
+// What the tests share: pass, fail and warn, running a script, and a data folder of their own.
+// No framework: the tests run on a fresh clone with only Node.
+import './temp-folder.mjs'; // first, so that all below is in that folder
 import { execFileSync } from 'child_process';
-import { accessSync, appendFileSync, constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync as _rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'fs';
+import { accessSync, constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync as _rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { basename, join, dirname, resolve, sep, delimiter } from 'path';
-import { fileURLToPath, pathToFileURL } from 'url';
+import { basename, join, dirname, resolve, sep } from 'path';
+import { fileURLToPath } from 'url';
 import { trackedFiles } from '../engine/lib/mjs-files.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { describeDrift, diffSnapshots, snapshotDataRoot } from './data-root-guard.mjs';
 import { refused } from './helpers/refusal.mjs';
 import { REQUIRED_TOOL_ENV, toolRequired } from './required-tools.mjs';
-import { annotations, recapLines, stepSummary } from './failure-recap.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 export const ROOT = join(__dirname, '..');   // repo root (tests/ lives one level down)
@@ -25,7 +24,7 @@ export const NODE = process.execPath;
 // its fixture root rewrote the developer's tracker instead (and left a .bak
 // beside it), and a dozen checks failed on rows that were not theirs.
 //
-// Blanked here because test-all.mjs imports this module before it runs
+// Blanked here because the runner imports this module before it runs
 // anything, so the runner and each child it spawns start without the override;
 // a suite that imports these helpers is covered when run on its own as well.
 // Blanked rather than deleted: every reader trims the value and treats an empty
@@ -143,8 +142,8 @@ let realRootChecked = false;
 /**
  * Compare the real data root with how the run found it.
  *
- * Answers once: finish() reports through the counters, and the exit hook
- * below must not report the same paths a second time.
+ * Answers once: the runner asks before it prints its verdict, and the exit
+ * hook below must not report the same paths a second time.
  *
  * @returns {string[]|null} Lines describing what changed, or null when nothing
  *   did, the check already ran, or this process does not own the sandbox.
@@ -180,7 +179,7 @@ export function exitOnInterrupt() {
 
 if (ownsSandbox) {
   // 'exit' also fires for process.exit(), so this covers a suite run on its
-  // own, which never reaches finish(), and a run ended by exitOnInterrupt().
+  // own and a run ended by exitOnInterrupt().
   process.on('exit', () => {
     const drift = realDataRootDrift();
     if (drift) {
@@ -212,9 +211,7 @@ export function isolatedBatchStatePath(additionsDir) {
 // though every assertion passed — `force: true` suppresses ENOENT, not EPERM.
 // Node retries exactly that error class (EBUSY/EMFILE/ENFILE/ENOTEMPTY/EPERM)
 // with linear backoff when given maxRetries, so default it here. An explicit
-// option still wins, and a removal that keeps failing still throws. Same
-// wrapper test-all.mjs applies to its own call sites, shared so the
-// suites under tests/ cannot drift from it.
+// option still wins, and a removal that keeps failing still throws.
 export const rmSync = (target, opts = {}) => {
   // A junction (or directory symlink) reports itself as a directory, so
   // _rmSync treats it as a real directory and throws ERR_FS_EISDIR instead of
@@ -246,473 +243,35 @@ export const rmSync = (target, opts = {}) => {
 
 const TRANSIENT_UNLINK_ERRORS = new Set(['EBUSY', 'EMFILE', 'ENFILE', 'ENOTEMPTY', 'EPERM']);
 
-/**
- * The per-script budget run() applies when a caller does not override it.
- *
- * Deliberately NOT substituted into the `timeout: 30000` literal inside run()
- * below. The comment there explains why that execFileSync call is kept
- * byte-identical: editing the line makes CodeQL re-attribute its long-standing
- * "uncontrolled command line" finding to whichever PR touched it. Exported so
- * callers can reason about the budget — how close a script came to it, say —
- * rather than hard-coding the number in a second file. The two are linked by
- * this comment, not by the compiler: change one, change the other.
- */
-export const DEFAULT_SCRIPT_TIMEOUT_MS = 30_000;
-
-/**
- * How many times DEFAULT_SCRIPT_TIMEOUT_MS test-all.mjs gives a `node:test`
- * suite, which spawns child processes per test and shares the machine with
- * the rest of the pool.
- *
- * 4 was measured on 8 cores: a file takes about 1.7x as long at 8 jobs as
- * alone, and the slowest is 16s alone. On the windows-latest runner (4 vCPU,
- * 4 jobs) the same suites take about twice as long as on ubuntu-latest, and
- * that baseline swings 1.7x between runs of the same tree, so a suite that
- * used 40% of 120s on ubuntu overran it on a slow Windows run.
- * Windows gets double the factor for the doubled baseline.
- */
-export const NODE_TEST_BUDGET_FACTOR = process.platform === 'win32' ? 8 : 4;
-
-/** The budget in ms for one node:test suite. */
-export const NODE_TEST_BUDGET_MS = DEFAULT_SCRIPT_TIMEOUT_MS * NODE_TEST_BUDGET_FACTOR;
-
-let passed = 0;
 let failed = 0;
-let warnings = 0;
-// What failed, for the recap finish() prints at the end of the log
-// (tests/failure-recap.mjs). The counters above stay the verdict; this list
-// only says where. `suite` is the repo-relative file being imported when the
-// failure was recorded (importSuiteContained sets it), or null for
-// test-all.mjs's own inline sections. Capped: a run failing thousands of times
-// has one cause, and the first entries name it.
-const MAX_RECORDED_FAILURES = 250;
-const failures = [];
-let currentSuite = null;
-function recordFailure(entry) {
-  if (failures.length < MAX_RECORDED_FAILURES) failures.push(entry);
-}
+
+/** Print one check that passed. */
+export function pass(msg) { console.log(`  ✅ ${msg}`); }
+
+/** Print one check that failed. The checks after it still run, and the file ends red. */
+export function fail(msg) { console.log(`  ❌ ${msg}`); failed++; }
+
+/** Print something this computer lacks, so that a check left out is seen. It does not fail the file. */
+export function warn(msg) { console.log(`  ⚠️  ${msg}`); }
+
+process.on('exit', () => { if (failed > 0 && !process.exitCode) process.exitCode = 1; });
 
 /**
- * Record and print one passing test assertion.
- *
- * The suite uses these small counters instead of a framework so it can run in
- * any freshly cloned Callback checkout with only Node.js available.
- *
- * @param {string} msg - Human-readable success message for the terminal log.
- * @returns {void}
- */
-export function pass(msg) { console.log(`  ✅ ${msg}`); passed++; }
-
-/**
- * Record and print one failing test assertion.
- *
- * Failures increment the shared counter that controls the final process exit
- * code, while still allowing later checks to run and show the full problem set.
- *
- * @param {string} msg - Human-readable failure message for the terminal log.
- * @returns {void}
- */
-export function fail(msg) { console.log(`  ❌ ${msg}`); failed++; recordFailure({ suite: currentSuite, msg: String(msg), detail: [] }); }
-
-/**
- * Record and print one failure that belongs to a named suite.
- *
- * For the runner itself (test-all.mjs), which reports a whole suite's outcome
- * from outside it: a node:test suite that failed, a child that was killed. The
- * line printed is fail()'s; `suite` and `detail` only feed the recap.
- *
- * @param {string} suite - Repo-relative path of the suite.
- * @param {string} msg - Human-readable failure message for the terminal log.
- * @param {string[]} [detail] - What the suite printed, for the step summary.
- * @returns {void}
- */
-export function failIn(suite, msg, detail = []) {
-  console.log(`  ❌ ${msg}`);
-  failed++;
-  recordFailure({ suite, msg: String(msg), detail: detail.map(String) });
-}
-
-/** The failures recorded so far, oldest first. */
-export function failureList() { return failures.map((f) => ({ ...f, detail: [...f.detail] })); }
-
-/**
- * Record and print one non-fatal warning.
- *
- * Warnings are used for expected local-environment gaps, such as missing user
- * data in a clean repo, where the check should stay visible but not fail CI.
- *
- * @param {string} msg - Human-readable warning message for the terminal log.
- * @returns {void}
- */
-export function warn(msg) { console.log(`  ⚠️  ${msg}`); warnings++; }
-
-/**
- * Report that a tool this suite needs is missing (see tests/required-tools.mjs).
- *
- * A warning on a machine that simply lacks the tool, and a failure in a run
- * that must have it (`test-all.mjs --needs <tool>`, or its variable set to 1),
- * where a skip would turn the check green without running it.
+ * Say that a tool this file needs is missing (see tests/required-tools.mjs): a
+ * warning, or a failure in a run that must have it.
  *
  * @param {'browser'} tool
- * @param {string} msg - What was skipped and why.
- * @returns {void}
+ * @param {string} msg - What was left out and why.
  */
 export function toolUnavailable(tool, msg) {
   if (toolRequired(tool)) fail(`${msg} — ${REQUIRED_TOOL_ENV[tool]}=1, so a missing ${tool} is a failure in this run`);
   else warn(msg);
 }
 
-/** Current counter snapshot. */
-export function results() { return { passed, failed, warnings }; }
-
-/**
- * Add another process's counters to this one's.
- *
- * `test-all.mjs --jobs N` runs each discovered suite in a child process. The
- * child counts its own pass()/fail()/warn() calls and has already printed their
- * lines; the parent only needs the totals, so the summary line and the exit
- * code cover every suite exactly as they do when suites run in-process.
- *
- * @param {{passed?: number, failed?: number, warnings?: number}} counts - A results() snapshot from a child.
- * @returns {void}
- */
-export function absorbResults({ passed: p = 0, failed: f = 0, warnings: w = 0, failures: list = [] } = {}, suite = null) {
-  passed += p;
-  failed += f;
-  warnings += w;
-  // A child's failures keep the suite it recorded them under; one recorded
-  // outside any import (a timer that fired after it) belongs to `suite`.
-  for (const entry of Array.isArray(list) ? list : []) {
-    recordFailure({ suite: entry?.suite ?? suite, msg: String(entry?.msg ?? ''), detail: Array.isArray(entry?.detail) ? entry.detail.map(String) : [] });
-  }
-}
-
-/**
- * Import one discovered pass/fail-style suite, containing a throw.
- *
- * Shared by the two places a suite is imported: test-all.mjs's in-process loop
- * (`--jobs 1`) and tests/run-discovered-child.mjs (one suite per process), so a
- * crashing suite reads the same whichever way the run was started.
- *
- * An uncaught THROW from a suite ends the run just as completely as a
- * process.exit() would, and rather more quietly: node unwinds straight out of
- * test-all, finish() never prints its summary, and every suite sorting after
- * this one silently never runs. That does not read as a broken suite — it reads
- * as a finished one, so the screen of green above the cut looks like a pass.
- * (Measured on a Windows box with no symlink privilege: tests/intake.test.mjs
- * threw at import and took 2067 of 3693 checks with it, with no verdict line at
- * all.) A discovered suite is a guest, not a co-host: its crash is one
- * failure, not the end of the run.
- *
- * How much "one failure" actually cost is reported as `ran`, the exact number
- * of assertions made before the throw; the reported totals only ever include
- * those, and nothing else says the rest never happened. An earlier
- * version also estimated how many assertions never ran, from a static count of
- * pass()/fail() call sites in the file. artemtrofymenko (the issue's author)
- * measured that estimate against real suites and found it wrong in both
- * directions badly enough to make the diagnostic worse than none: a suite
- * asserting through a local wrapper has far more real assertions than call
- * sites (tests/discover-ats.test.mjs: 155 executed, 4 call sites — the estimate
- * goes negative and the line silently does not print, for 38 of 278 in-process
- * suites), and a suite writing `if (cond) pass(...); else fail(...)` pairs has
- * roughly twice as many call sites as real assertions, so the estimate invents
- * lost assertions that never existed. A signal present for some suites and
- * silently absent for others turns its own absence into a false reassurance.
- * `ran` alone does not have that failure mode, so it is printed
- * unconditionally.
- *
- * @param {string} file - Absolute path of the suite.
- * @param {string} rel - The name to report it under (repo-relative path).
- * @returns {Promise<void>} Resolves when the import has; never rejects.
- */
-export async function importSuiteContained(file, rel) {
-  const before = results();
-  const outerSuite = currentSuite;
-  currentSuite = rel;
-  try {
-    await import(pathToFileURL(file).href);
-  } catch (err) {
-    const ran = (results().passed - before.passed) + (results().failed - before.failed);
-    fail(`${rel} — suite threw and was contained (${err?.code ?? err?.name ?? 'Error'}): ${err?.message ?? err}`);
-    console.log(`      ${ran} assertion${ran === 1 ? '' : 's'} ran before the throw; everything after it in this file did not run`);
-    // The throw site, not just the message: a suite that dies mid-import
-    // leaves no other clue how far it got.
-    for (const line of String(err?.stack ?? '').split('\n').slice(1, 4)) {
-      if (line.trim()) console.log(`      ${line.trim()}`);
-    }
-  } finally {
-    currentSuite = outerSuite;
-  }
-}
-
-/**
- * Print the summary line and exit with the suite's exit code.
- * Moved verbatim from the tail of test-all.mjs — output must stay byte-identical.
- */
-export function finish() {
-  // A discovered suite under tests/ that uses node:test reports through node's
-  // own runner, which increments none of the counters above. node:test does set
-  // process.exitCode = 1 when one of its tests fails, but process.exit(0) below
-  // overwrites that -- so a failing tests/*.test.mjs printed "All tests passed"
-  // and exited 0. Verified 2026-08-03 by dropping a deliberately failing suite
-  // into tests/: "📊 2049 passed, 0 failed" / "🟢 All tests passed" / exit 0.
-  //
-  // That silently covered every node:test suite in the directory (url-identity,
-  // digest, stats, filter-precision, pipeline-state, the provider tests...):
-  // they only ever reported when run directly with `node --test`.
-  //
-  // Read before printing so the summary line tells the truth too. The counters
-  // stay authoritative for inline assertions; this only adds a failure source
-  // that was already being computed and thrown away.
-  const runnerFailed = Boolean(process.exitCode);
-  // Before the summary, so a run that wrote to the developer's data cannot
-  // print "All tests passed" above the line that says it did.
-  const drift = realDataRootDrift();
-  if (drift) fail(drift.join('\n     '));
-  reportFailures();
-  console.log('\n' + '='.repeat(50));
-  console.log(`📊 Results: ${passed} passed, ${failed} failed, ${warnings} warnings`
-    + (runnerFailed ? ' — plus failures in a discovered node:test suite (see above)' : ''));
-  if (failed > 0 || runnerFailed) {
-    console.log('🔴 TESTS FAILED — do NOT push/merge until fixed\n');
-    process.exit(1);
-  } else if (warnings > 0) {
-    console.log('🟡 Tests passed with warnings — review before pushing\n');
-    process.exit(0);
-  } else {
-    console.log('🟢 All tests passed — safe to push/merge\n');
-    process.exit(0);
-  }
-}
-
-// The only executables the test harness is allowed to spawn. run() maps its
-// cmd argument onto these literals (never passing the argument itself through
-// to the OS), so a test can never be tricked into executing an arbitrary
-// binary — and CodeQL's uncontrolled-command-line finding is closed by
-// construction rather than dismissed (alerts #36/#41/#42).
-// Scoop installs Git for Windows under the user profile, not Program Files, so
-// a Program-Files-only list misses it entirely and getBash() falls through to
-// WSL bash. That fallback launches the script but not the environment: WSL has
-// its own PATH, so the Windows `node` (and any stub binary a test injects via
-// PATH) is invisible, and batch-runner.sh dies with `node: command not found`,
-// exit 127. run() converts that to null, the caller does `|| ''`, and the
-// assertion reports an empty argv -- which reads as a routing bug in the code
-// under test rather than a missing shell. That is what all five spend_tier
-// tests were doing on a machine where Git Bash was installed the whole time.
-//
-// Kept as fixed-shape literals joined onto %USERPROFILE% / %SCOOP% rather than
-// a PATH search, so this stays an allowlist of trusted literals (see
-// resolveAllowedExecutable below and CodeQL alerts #36/#41/#42).
-const SCOOP_ROOTS = [
-  process.env.SCOOP,
-  process.env.USERPROFILE ? join(process.env.USERPROFILE, 'scoop') : null,
-].filter(Boolean);
-
-const WINDOWS_BASH_CANDIDATES = [
-  'C:\\Program Files\\Git\\bin\\bash.exe',
-  'C:\\Program Files\\Git\\usr\\bin\\bash.exe',
-  ...SCOOP_ROOTS.flatMap((root) => [
-    join(root, 'apps', 'git', 'current', 'bin', 'bash.exe'),
-    join(root, 'apps', 'git', 'current', 'usr', 'bin', 'bash.exe'),
-  ]),
-];
-
-/**
- * Bash candidates for the Git install that `git --exec-path` names.
- *
- * The literals above only cover the two installers whose locations are fixed.
- * Anywhere else (D:\Git, a portable Git, an MSYS2 root) the probe misses and the
- * PATH fallback takes over, which is a different shell from a different install.
- * Asking the `git` on PATH where it lives answers the same question for every
- * installer at once, and derives the bash that belongs to it.
- *
- * `usr/bin/bash.exe` comes first because it is the shell itself; `bin/bash.exe`
- * on Git for Windows is a small launcher that sets up the MSYS environment and
- * then starts it (43 KB against 2.4 MB measured on a current install). Both work
- * from an interactive prompt, and the launcher is the one PATH usually exposes,
- * but spawning the launcher from the harness is measurably worse: a suite that
- * spawns `bin/bash.exe` with a PATH-injected stub binary hit its own 30 s
- * spawnSync timeout on the machine this was written on, and passed again on
- * `usr/bin/bash.exe`. Preferring the real shell keeps this function's answer
- * close to what the PATH fallback would have produced.
- *
- * Pure string logic on purpose — no filesystem, no spawning — so the rule is
- * assertable and the caller decides whether the answer is worth probing. Only a
- * drive-letter path is accepted: `/usr/lib/git-core` is a POSIX git, where this
- * function has nothing to say, and a relative path is not an install.
- *
- * @param {string|undefined|null} execPath - Output of `git --exec-path`.
- * @returns {string[]} Candidate bash paths, the real shell before the launcher.
- *   Empty when the input is not a Windows git install.
- */
-export function bashCandidatesFromGitExecPath(execPath) {
-  if (typeof execPath !== 'string') return [];
-  const path = execPath.trim().replace(/\\/g, '/').replace(/\/+$/, '');
-  if (!/^[a-z]:\//i.test(path)) return [];
-  // <root>/<environment>/libexec/git-core, or the older <root>/libexec/git-core.
-  // The environment directory is not always mingw64: Git for Windows ARM64 ships
-  // clangarm64, MSYS2 packages git under ucrt64 or clang64, and a git running
-  // from MSYS2's own environment sits under usr. Leaving any of those in place
-  // would build `<root>/<environment>/usr/bin/bash.exe`, one level too deep.
-  const stripped = path.replace(/\/libexec\/git-core$/i, '');
-  if (stripped === path) return [];
-  const segments = stripped.split('/');
-  const ENV_DIR = /^(?:mingw(?:32|64)|ucrt64|clang(?:32|64|arm64)|msys2?|usr)$/i;
-  const root = ENV_DIR.test(segments[segments.length - 1]) ? segments.slice(0, -1).join('/') : stripped;
-  if (!/^[a-z]:\/+[^/]/i.test(root)) return [];
-  return [`${root}/usr/bin/bash.exe`, `${root}/bin/bash.exe`];
-}
-
-/**
- * `git --exec-path` for the git on PATH, or '' when git is missing or silent.
- *
- * Separated from the caller so a test can supply the answer instead of
- * depending on which git the machine happens to have.
- *
- * @returns {string}
- */
-export function readGitExecPath() {
-  try {
-    return execFileSync('git', ['--exec-path'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  } catch {
-    return '';
-  }
-}
-
-/** Memo for the real (non-injected) chain; see windowsBashCandidates(). */
-let derivedBashCandidatesCache = null;
-
-/**
- * The fixed literals plus whatever the local git install adds to them.
- *
- * Both inputs are injectable so the appending can be asserted on any machine:
- * a test supplies a fake exec-path and a short fixed list, and checks what the
- * chain looks like without touching the local Git at all. The injected form
- * never writes the memo, so a test cannot poison the answer the harness uses.
- *
- * Lazy and memoized for the real call: probing git costs one child process, and
- * every getBash() caller on a machine that found a literal above should not pay
- * for it.
- *
- * @param {object} [options]
- * @param {string[]} [options.fixed] - Literal candidates, tried first.
- * @param {() => string} [options.gitExecPath] - Source of `git --exec-path`.
- * @returns {string[]}
- */
-export function windowsBashCandidates({ fixed = WINDOWS_BASH_CANDIDATES, gitExecPath = readGitExecPath } = {}) {
-  const isDefault = fixed === WINDOWS_BASH_CANDIDATES && gitExecPath === readGitExecPath;
-  if (isDefault && derivedBashCandidatesCache !== null) return derivedBashCandidatesCache;
-  const derived = bashCandidatesFromGitExecPath(gitExecPath());
-  const list = [...fixed, ...derived.filter((candidate) => !fixed.includes(candidate))];
-  if (isDefault) derivedBashCandidatesCache = list;
-  return list;
-}
-
-/**
- * The first candidate whose probe succeeds, or null.
- *
- * Pure apart from the probe, so the selection rule — first match wins, a throw
- * counts as "not this one" — is assertable without spawning anything.
- *
- * @param {string[]} candidates
- * @param {(candidate: string) => boolean} probe
- * @returns {string|null}
- */
-export function firstProbeable(candidates, probe) {
-  for (const candidate of candidates) {
-    try {
-      if (probe(candidate)) return candidate;
-    } catch {}
-  }
-  return null;
-}
-
-// Same discovery problem, same fix: cygpath must come from the SAME Git
-// install as the bash above. Mixing them is an earlier change in reverse -- cygpath emits
-// /c/... while WSL bash expects /mnt/c/..., so the path silently fails to
-// resolve inside the shell that receives it.
-const WINDOWS_CYGPATH_CANDIDATES = [
-  'C:\\Program Files\\Git\\usr\\bin\\cygpath.exe',
-  ...SCOOP_ROOTS.map((root) => join(root, 'apps', 'git', 'current', 'usr', 'bin', 'cygpath.exe')),
-];
-
-/**
- * The Git install a bash.exe belongs to, or null when the path is not one.
- *
- * `<root>/bin/bash.exe`, `<root>/usr/bin/bash.exe` and the Scoop
- * `<root>/apps/git/current/bin/bash.exe` all name the same install two levels
- * below. Forward-slashed output on purpose: it is what both `existsSync` and
- * `execFileSync` accept on Windows, and it keeps this function pure so the
- * pairing can be asserted without touching the filesystem.
- *
- * @param {string|undefined|null} bashPath
- * @returns {string|null} The install root, e.g. `D:/Git`, or null.
- */
-export function gitRootOfBash(bashPath) {
-  if (typeof bashPath !== 'string') return null;
-  const path = bashPath.trim().replace(/\\/g, '/').replace(/\/+$/, '');
-  const match = path.match(/^(.*?)\/(?:usr\/bin\/|bin\/)bash(?:\.exe)?$/i);
-  if (!match) return null;
-  const root = match[1];
-  return root && (root.includes('/') || /^[a-z]:$/i.test(root)) ? root : null;
-}
-
-/**
- * cygpath candidates inside one Git install.
- *
- * `usr/bin/cygpath.exe` is where Git for Windows and MSYS2 put it; `bin/` is
- * included because a stripped-down distribution may only expose the wrapper
- * there. Empty for a null root, so an unresolved bash adds nothing.
- *
- * @param {string|null} root
- * @returns {string[]}
- */
-export function cygpathCandidatesForGitRoot(root) {
-  if (!root) return [];
-  return [`${root}/usr/bin/cygpath.exe`, `${root}/bin/cygpath.exe`];
-}
-
-/**
- * Every cygpath worth trying, the bash install's own first.
- *
- * The fixed list alone answered "is a cygpath present on this machine", not
- * "is it the one that belongs to this shell": on a Git outside Program Files
- * and Scoop, a machine that also has either of those installed would hand Git
- * Bash a cygpath from the other install, which is the mismatch the comment
- * above warns about. Asking getBash() first is what keeps the pair together,
- * and it costs nothing because that answer is memoized.
- *
- * Exported so a test can assert the pairing on the machine it runs on, rather
- * than trusting that toBashPath() still calls it.
- *
- * @returns {string[]}
- */
-export function cygpathCandidates() {
-  return [...cygpathCandidatesForGitRoot(gitRootOfBash(getBash())), ...WINDOWS_CYGPATH_CANDIDATES];
-}
-
-/**
- * Map a requested executable onto the harness allowlist, returning the
- * trusted literal (not the caller-supplied string).
- *
- * @param {string} cmd - Requested executable.
- * @returns {string} Allowlisted executable path/name.
- */
+/** The programs a test can start. */
 function resolveAllowedExecutable(cmd) {
   if (cmd === process.execPath || cmd === 'node') return process.execPath;
-  if (cmd === 'bash') return 'bash';
   if (cmd === 'git') return 'git';
-  if (cmd === 'go') return 'go';
-  if (cmd === 'wsl') return 'wsl';
-  for (const candidate of WINDOWS_BASH_CANDIDATES) {
-    if (cmd === candidate) return candidate;
-  }
-  // The PATH probe resolves bash to an install dir the candidate list does not
-  // know (a Git outside Program Files/Scoop, e.g. D:\Git). Allow exactly the
-  // path getBash() itself resolved and memoized — never an arbitrary caller
-  // string: bash callers reach it as run(getBash(), ...), so the cache is set
-  // by construction, and what it holds is the same shell the probes ran.
-  if (bashCache !== null && cmd === bashCache) return cmd;
   throw new Error(`run(): executable not in the test-helper allowlist: ${cmd}`);
 }
 
@@ -764,7 +323,6 @@ export function run(cmd, args = [], opts = {}) {
       stdout: e?.stdout == null ? '' : String(e.stdout),
       stderr: e?.stderr == null ? '' : String(e.stderr),
     };
-    warnFallbackShell(exe);
     return null;
   }
 }
@@ -790,25 +348,6 @@ export { describeSpawn } from './helpers/describe-spawn.mjs';
 
 export function lastRunFailure() {
   return lastFailure;
-}
-
-/**
- * How a failed run() ended, in the words a CI line should use.
- *
- * A timed-out `node --test` child does not look signalled: node handles
- * SIGTERM and exits 1, so the record has status 1, signal null and only
- * code 'ETIMEDOUT' to say the budget ran out. Reading the signal alone reports
- * that as an assertion failure.
- *
- * @param {{status: number|null, signal: string|null, code: string|null}|null} failure lastRunFailure()
- * @param {number} budgetMs the timeout the run() was given
- * @returns {string} `killed after Ns`, `killed: <signal>` or `exit <status>`
- */
-export function describeRunEnd(failure, budgetMs) {
-  if (failure?.code === 'ETIMEDOUT') return `killed after ${budgetMs / 1000}s`;
-  // Killed by something other than the timeout (OOM killer, a CI cancel).
-  if (failure?.signal) return `killed: ${failure.signal}`;
-  return `exit ${failure?.status ?? '?'}`;
 }
 
 /**
@@ -887,9 +426,7 @@ export function daysSpanned(before, after) {
  * A test that captures the day once and compares it to a date the child
  * computed for itself is reading the clock twice, and a UTC midnight between
  * those two reads makes them disagree — turning an otherwise-green run red on
- * whichever runner happens to straddle the boundary (macOS crossed
- * midnight four seconds into test-all §12, while ubuntu and windows reached
- * the same section after the rollover and passed).
+ * whichever runner happens to straddle the boundary.
  *
  * Bracketing the call removes the race without weakening the assertion: the
  * child ran somewhere inside [before, after], so its own day is one of the
@@ -929,60 +466,23 @@ export function runAcrossLocalDay(cmd, args = [], opts = {}) {
 }
 
 /**
- * The last failure rendered for interpolation into a failure message, or an
- * empty string when nothing has failed, so a caller can append it
- * unconditionally without changing its message on the success path.
+ * The last failure as text to put behind a message, or an empty string. A long
+ * output keeps its start and, mostly, its end, where the cause stands.
  *
- * Over-long streams keep BOTH ENDS rather than the head. A failing script's
- * diagnostic line can be at either end: an early case that blew up, or — for
- * the suites here, which print a tick per assertion — the `Results:` summary
- * and the newest cases at the very bottom. Keeping only the head means the
- * later a case was added, the more certain it is to be truncated away, which
- * is exactly backwards for something read only when a run goes red.
- *
- * That is not hypothetical: `tests/agent-inbox.test.mjs` grew past this cap, and a
- * windows-latest failure of its §7 cut off mid-word one assertion short of §8's
- * verdict — the assertion added specifically to attribute that failure.
- *
- * @param {number} [maxChars=2000] - Per-stream cap, keeping a runaway log readable.
+ * @param {number} [maxChars=2000]
  * @returns {string}
  */
 export function formatRunFailure(maxChars = 2000) {
   if (!lastFailure) return '';
-  const clip = (s) => {
-    const t = String(s ?? '').trim();
-    if (!t || t.length <= maxChars) return t;
-    // The marker's own width comes OUT of the budget rather than on top of it,
-    // so maxChars is a promise about the string this returns. (Appending the
-    // marker after slicing to maxChars, as this did before, put every clipped
-    // stream over its documented cap.)
-    const mark = (n) => `\n    ... (${n} more chars elided)\n`;
-    // The dropped count is printed inside the marker, so the marker's width
-    // depends on the budget and the budget depends on its width. Break the
-    // circle with the widest that count can ever be — t.length — which can only
-    // over-reserve, never under.
-    const budget = maxChars - mark(t.length).length;
-    // Degenerate cap, narrower than the marker itself: honour the number rather
-    // than emit a marker that alone overruns it.
-    if (budget <= 0) return t.slice(0, maxChars);
-    // Weighted to the tail, which is where a suite that prints per-assertion
-    // puts its summary, but never zero head — an early stack trace is the
-    // other common shape and dropping it entirely would just invert the bug.
-    //
-    // Math.floor(budget * 0.35) rounds to 0 below budget 3, which would hand
-    // the whole allowance to the tail and quietly reinstate exactly that
-    // inversion. Floor the head at one character whenever there is room for
-    // two. A one-character budget is genuinely single-sided — there is no way
-    // to keep both ends of a string in one character — so it keeps the tail.
-    const head = budget >= 2 ? Math.max(1, Math.floor(budget * 0.35)) : 0;
-    const tail = budget - head;
-    return `${t.slice(0, head)}${mark(t.length - budget)}${t.slice(t.length - tail)}`;
+  const clip = (text) => {
+    const t = text.trim();
+    return t.length <= maxChars ? t : `${t.slice(0, maxChars / 4)}\n... (cut) ...\n${t.slice(-maxChars * 3 / 4)}`;
   };
   const parts = [` (exit ${lastFailure.status ?? 'null'}${lastFailure.signal ? `, signal ${lastFailure.signal}` : ''})`];
-  const out = clip(lastFailure.stdout);
-  const err = clip(lastFailure.stderr);
-  if (out) parts.push(`\n    stdout: ${out.replace(/\n/g, '\n    ')}`);
-  if (err) parts.push(`\n    stderr: ${err.replace(/\n/g, '\n    ')}`);
+  for (const name of ['stdout', 'stderr']) {
+    const text = clip(lastFailure[name]);
+    if (text) parts.push(`\n    ${name}: ${text.replace(/\n/g, '\n    ')}`);
+  }
   return parts.join('');
 }
 
@@ -1013,8 +513,7 @@ export function fileExists(path) { return existsSync(join(ROOT, path)); }
  * that second checkout is tracked HERE, so the index cannot name it — the
  * hazard is gone by construction instead of by a rule each walker remembers.
  *
- * Deterministic by construction (sorted), which is the property test-all.mjs's
- * own `tests/` discovery relies on.
+ * Deterministic by construction (sorted), so two runs report the same.
  *
  * A missing `dir` yields `[]` rather than throwing, so the caller reports its
  * own contract failure (e.g. "discovery is empty") instead of the run dying on
@@ -1181,29 +680,6 @@ export function linkRepoPackage(sandboxDir, pkgName) {
 }
 
 /**
- * Source with its comments blanked, for a structural check that greps a file
- * for a call or a guard it has to contain.
- *
- * A regex cannot tell code from a comment that mentions it, so a suite that
- * only documents the construct -- or a revert that comments one out instead of
- * deleting it -- satisfies a raw grep and the check goes vacuous. Shared, so
- * every suite that pins a caller structurally strips the same way.
- *
- * The line-comment pass cannot see strings, so `"a//b"` loses everything after
- * the `//`, including any real call later on that line. Use this only where
- * losing the rest of such a line is acceptable. A scan that must keep code next
- * to a string holding comment-like text should use `codeMask` and `isCodeRange`.
- *
- * @param {string} source - JavaScript source text.
- * @returns {string} The same source without block and line comments.
- */
-export function stripJsComments(source) {
-  return source
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(^|[^:])\/\/.*$/gm, '$1');
-}
-
-/**
  * Whether the `/` at `i` opens a regex literal rather than being division.
  *
  * The classic heuristic — look at the last significant token before it. A regex
@@ -1215,7 +691,7 @@ export function stripJsComments(source) {
  * under-reading lets a regex's contents open a phantom string frame, which is
  * the failure that hides code.
  */
-export function startsRegex(src, i) {
+function startsRegex(src, i) {
   let j = i - 1;
   while (j >= 0 && /\s/.test(src[j])) j--;
   if (j < 0) return true;
@@ -1265,8 +741,8 @@ export function startsRegex(src, i) {
  * template TEXT and comments are not, but a template's `${...}` substitution
  * is, recursively.
  *
- * Not a JavaScript lexer, and deliberately not one: `test-all.mjs` states the
- * suite runs "on a fresh clone with only Node", so there is no parser
+ * Not a JavaScript lexer, and deliberately not one: the suite
+ * runs on a fresh clone with only Node, so there is no parser
  * dependency available to a test here. This covers the constructs a
  * scan-history call is actually written with — the status string argument
  * (`'added'`, `'skipped_title'`), a commented-out call, and the template-string
@@ -1438,7 +914,7 @@ function linkInheritedDependencies(destDir, root, link) {
  * sandbox.
  *
  * A git worktree is not that state, though it looks like it: `join(root,
- * 'node_modules')` does not exist there either, while test-all.mjs and every
+ * 'node_modules')` does not exist there either, while every
  * script under test resolve their packages through the parent checkout's tree
  * by Node's upward walk. Reporting "not installed" there skipped (or, where the
  * caller throws on the reason, failed) suites whose dependencies were one
@@ -1512,173 +988,6 @@ export function linkNodeModules(destDir, root = ROOT, { link } = {}) {
   return null;
 }
 
-let bashCache = null;
-let bashSourceCache = null;
-
-/**
- * Which probe in getBash() produced the current bash, or null before the first
- * getBash() call.
- *
- * getBash() returns the bare string 'bash' from two different branches -- the
- * WSL probe and the give-up path -- so its return value alone cannot tell a
- * caller which shell it is about to run. On Windows those are not
- * interchangeable: 'bash' via WSL is a different OS with a different PATH and a
- * different mount scheme (/mnt/c/... vs /c/...). Recording the branch is what
- * lets a failure name the shell instead of leaving the reader to infer it.
- *
- * @returns {'posix'|'git-bash'|'wsl'|'path'|'unresolved'|null} Resolution source.
- */
-export function bashSource() { return bashSourceCache; }
-
-/** Sources whose shell is ambiguous or foreign, and worth naming on failure. */
-const FALLBACK_BASH_SOURCES = new Set(['wsl', 'path', 'unresolved']);
-
-let warnedFallbackShell = false;
-
-/**
- * Say out loud, once per process, that a failing shell command ran in a
- * fallback shell rather than Git Bash.
- *
- * Unconditional by design. formatRunFailure() already surfaces the child's
- * stderr to callers that ask for it, but the shell that produced it is still
- * invisible, and the whole failure mode of this bug is that nobody suspects the
- * shell: it is missing, the script dies at `node`, run() returns null, `|| ''`
- * turns that into an empty string, and the assertion accuses the code under
- * test of a routing bug it does not have.
- *
- * Two things keep this from becoming noise in the suites that provoke command
- * failures on purpose. It fires only when getBash() landed on a fallback -- a
- * Git Bash resolved by literal path is unambiguous and stays silent, which is
- * every correctly provisioned machine -- and it fires at most once per process.
- *
- * @param {string} exe - Executable that just failed.
- * @returns {void}
- */
-function warnFallbackShell(exe) {
-  if (warnedFallbackShell) return;
-  if (bashCache === null || exe !== bashCache) return;
-  if (!FALLBACK_BASH_SOURCES.has(bashSourceCache)) return;
-  warnedFallbackShell = true;
-  const where = {
-    wsl: 'WSL bash (`wsl -e bash`) -- a different OS with its own PATH',
-    path: '`bash` from PATH, provenance unknown',
-    unresolved: '`bash`, which no probe could confirm exists',
-  }[bashSourceCache];
-  console.error(`    [shell] this command ran under ${where},`);
-  console.error('            because no Git Bash was found at any known location.');
-  console.error('            The Windows `node` and any PATH-injected stub binary may be invisible there,');
-  console.error('            so scripts calling node die with `node: command not found` (exit 127) and the');
-  console.error('            assertion sees an empty result. Suspect the shell before the code under test.');
-  console.error('            Install Git for Windows, or see formatRunFailure() for the raw stderr.');
-}
-
-/**
- * The absolute path of `name` as the ambient PATH resolves it, or null when
- * no PATH entry holds it.
- *
- * The bare command name only resolves through the process's own PATH, and
- * several bash-driven fixtures deliberately spawn with PATH replaced by a
- * POSIX-only list (`SYSTEM_PATH`, e.g. tests/batch-runner-dry-run-without-cli
- * .test.mjs). On Windows that override hides every real install directory, so
- * a bare `bash` cached from the probe comes back ENOENT at spawn time. Resolve
- * the file once here, while the ambient PATH is still intact, and later spawns
- * need no PATH at all.
- *
- * Follows Windows executable resolution order (current directory unless
- * NoDefaultCurrentDirectoryInExePath is set, then PATH directories in order,
- * checking executable extensions: .com before .exe).
- *
- * @param {string} name - Executable base name, e.g. 'bash'.
- * @returns {string|null} Absolute path, or null if not found on PATH.
- */
-function resolveOnPath(name) {
-  const pathEnv = process.env.PATH || '';
-  const pathext = ['.com', '.exe'];
-  const includeCwd = !process.env.NoDefaultCurrentDirectoryInExePath;
-  const dirs = [
-    ...(includeCwd ? ['.'] : []),
-    ...pathEnv.split(delimiter).filter(Boolean),
-  ];
-  for (const entry of dirs) {
-    const dir = entry.replace(/^"|"$/g, ''); // Windows PATH entries may be quoted
-    for (const ext of pathext) {
-      for (const e of [ext, ext.toUpperCase()]) {
-        const candidate = join(dir, `${name}${e}`);
-        try { if (statSync(candidate).isFile()) return resolve(candidate); } catch {}
-      }
-    }
-  }
-  return null;
-}
-
-/**
- * Resolve the bash executable to use for shell-script checks, lazily.
- *
- * The Windows probes below shell out up to four times (the WSL probe can even
- * boot the WSL VM). Every test file imports this module, so doing the probes
- * eagerly at module load would repeat that cost once per spawned test process.
- * Resolution therefore happens on first call and is memoized for the rest of
- * the process; suites that never touch bash never pay for it.
- *
- * @returns {string} Bash executable path or command name.
- */
-export function getBash() {
-  if (bashCache !== null) return bashCache;
-  if (process.platform !== 'win32') { bashSourceCache = 'posix'; return (bashCache = 'bash'); }
-  const pickedFromGit = firstProbeable(windowsBashCandidates(), (cmd) => {
-    execFileSync(cmd, ['-c', 'true'], { stdio: 'ignore' });
-    return true;
-  });
-  if (pickedFromGit) {
-    bashSourceCache = 'git-bash';
-    return (bashCache = pickedFromGit);
-  }
-  try {
-    // Probe via argv vector — no shell string, nothing to interpolate.
-    execFileSync('wsl', ['-e', 'bash', '-c', 'true'], { stdio: 'ignore' });
-    bashSourceCache = 'wsl';
-    return (bashCache = 'bash');
-  } catch {}
-  for (const cmd of ['bash']) {
-    try {
-      execFileSync(cmd, ['-c', 'true'], { stdio: 'ignore' });
-      bashSourceCache = 'path';
-      // The probe proved `bash` resolves on the ambient PATH; cache the file
-      // it resolved to, not the bare name — a spawn that overrides PATH (the
-      // POSIX-only SYSTEM_PATH fixtures) cannot re-resolve it on Windows.
-      return (bashCache = resolveOnPath(cmd) || cmd);
-    } catch {}
-  }
-  bashSourceCache = 'unresolved';
-  return (bashCache = 'bash');
-}
-
-export function toBashPath(wpath) {
-  if (process.platform !== 'win32') return wpath;
-  const forwardSlashed = wpath.replace(/\\/g, '/');
-  // Try cygpath first: it ships with Git for Windows, which is also what
-  // provides `bash` on PATH on most Windows dev machines (see getBash()
-  // above). cygpath emits /c/... paths that match Git Bash's mount scheme.
-  // wslpath emits /mnt/c/... paths, which only resolve inside WSL's own
-  // bash -- if WSL happens to be installed but `bash` on PATH still
-  // resolves to Git Bash, a wslpath-first order silently produces a path
-  // Git Bash cannot find. Only fall back to wslpath (and only
-  // pay the cost of booting the WSL VM) when cygpath is unavailable.
-  try {
-    // execFileSync: the path is passed as an argv element, never interpolated
-    // into a shell string, so quotes/spaces in it cannot be re-parsed.
-    const cygpathCmd = cygpathCandidates().find((p) => existsSync(p)) || 'cygpath';
-    const out = execFileSync(cygpathCmd, ['-u', forwardSlashed], { stdio: ['pipe', 'pipe', 'ignore'] }).toString().trim();
-    if (out) return out;
-  } catch {}
-  try {
-    execFileSync('wsl', ['-e', 'bash', '-c', 'true'], { stdio: 'ignore' });
-    const out = execFileSync('wsl', ['wslpath', '-u', forwardSlashed], { stdio: ['pipe', 'pipe', 'ignore'] }).toString().trim();
-    if (out) return out;
-  } catch {}
-  return wpath.replace(/^[A-Za-z]:/, m => '/' + m[0].toLowerCase()).replace(/\\/g, '/');
-}
-
 /**
  * Capture console.error output produced by an async callback.
  *
@@ -1738,7 +1047,7 @@ export function hermeticGitEnv(gitConfigPath, base = process.env) {
   //                          Measured: with it set, a commit made through this
   //                          env took its author from the ambient value.
   //   GIT_CONFIG             redirects the `git config` command, reads AND
-  //                          writes. The fixtures in test-all.mjs call `git config` to
+  //                          writes. Fixtures call `git config` to
   //                          set themselves up, so with it set that write lands
   //                          in the ambient file instead of the fixture: the
   //                          setting never takes effect, and the suite mutates
@@ -1876,29 +1185,4 @@ export async function withLocalServerAs(publicOrigin, localOrigin, fn) {
     return realFetch(url.startsWith(publicOrigin) ? localOrigin + url.slice(publicOrigin.length) : input, init);
   };
   try { return await fn(); } finally { globalThis.fetch = realFetch; }
-}
-
-/**
- * Say where the run failed, at the end of the log and, under GitHub Actions,
- * on the run's summary page and the PR's checks. Nothing on a passing run.
- *
- * Never throws: a recap that cannot be written must not change the verdict.
- *
- * @returns {void}
- */
-function reportFailures() {
-  if (failures.length === 0) return;
-  try {
-    for (const line of recapLines(failures)) console.log(line);
-    if (process.env.GITHUB_ACTIONS === 'true') {
-      for (const line of annotations(failures)) console.log(line);
-    }
-    const summaryFile = process.env.GITHUB_STEP_SUMMARY;
-    if (summaryFile) {
-      const md = stepSummary(failures, { os: process.env.RUNNER_OS || '' });
-      if (md) appendFileSync(summaryFile, `${md}\n`);
-    }
-  } catch (err) {
-    console.log(`  (could not write the failure recap: ${err?.message ?? err})`);
-  }
 }

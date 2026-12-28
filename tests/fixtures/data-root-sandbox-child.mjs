@@ -5,7 +5,7 @@ import { execFileSync } from 'child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
-import { run, finish, exitOnInterrupt, NODE, ROOT, REAL_DATA_ROOT, SANDBOX_DATA_ROOT } from '../helpers.mjs';
+import { run, exitOnInterrupt, NODE, ROOT, REAL_DATA_ROOT, SANDBOX_DATA_ROOT } from '../helpers.mjs';
 import { getCallbackRoot } from '../../engine/path-resolver.mjs';
 
 const [mode, arg] = process.argv.slice(2);
@@ -40,9 +40,6 @@ if (mode === 'report') {
   report();
 } else if (mode === 'write-real') {
   writeReal();
-} else if (mode === 'write-real-finish') {
-  writeReal();
-  finish();
 } else if (mode === 'write-real-signal') {
   exitOnInterrupt();
   writeReal();

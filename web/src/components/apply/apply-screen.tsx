@@ -24,7 +24,7 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** Why the form could not be filled in, and whether trying again can help. */
 function stopWords({ code, name }: { code: string; name?: string }, site: string): { title: string; text: string; again?: string } {
-  const byHand = "Everything you need is below, ready to copy.";
+  const byHand = "Everything you need is below, ready to copy. When you have submitted it, tell me here.";
   switch (code) {
     case "own-account": return { title: `${name} forms are yours to fill in`, text: `${name} asks you to make an account with the company first, and I never sign in for you. ${byHand}` };
     case "by-hand": return { title: "You do this site yourself", text: `Your settings say I never fill in forms on ${name}. ${byHand}` };
@@ -37,7 +37,7 @@ function stopWords({ code, name }: { code: string; name?: string }, site: string
     case "no-browser": return { title: "I need Google Chrome for this", text: "Install Google Chrome, then try again. I open the form in it.", again: "Try again" };
     case "no-link": case "bad-link": return { title: "I have no link to their form", text: `Find the job on the company’s own site. ${byHand}` };
     case "claude": return { title: name!, text: `The post does not open their form by itself, and I need Claude to find it. Open the form again when it is back. ${byHand}`, again: "Try again" };
-    case "profile": return { title: "I cannot read your profile", text: "There is a mistake in config/profile.yml. Fix it, then try again.", again: "Try again" };
+    case "profile": return { title: "I cannot read one of your files", text: `Nothing is lost. There is a mistake in ${name}. Open that file in a text editor, correct it, save it, then try again.`, again: "Try again" };
     case "closed": return { title: "The form’s window was closed", text: "Your answers are saved. Open the form again to go on.", again: "Open it again" };
     case "unreachable": case "rate-limited": case "server-error": return { title: `${site || "The site"} did not answer`, text: `Check your connection and try again. ${byHand}`, again: "Try again" };
     default: return { title: "I could not finish with this form", text: `Try once more. If it stops again, fill it in yourself. ${byHand}`, again: "Try again" };
@@ -128,36 +128,32 @@ export function ApplyScreen({ application }: { application: Application }) {
     setBusy(false);
     if (wrong && action.do === "fill") setAsked((times) => times + 1);
   };
+  /** It is being saved, because they told me or because their page did. */
+  const told = useRef(false);
   /** `seen`: what their page said, when I noticed it myself. */
   const submitted = async (seen?: string) => {
+    told.current = true;
     setBusy(true);
     const res = await fetch("/api/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ n: row, status: "Applied", expectStatus: status, expectReport: report }) }).catch(() => null);
     if (!res?.ok) {
+      told.current = false;
       setBusy(false);
       return setProblem(await whyNotSaved(res));
     }
-    await act({ do: seen ? "sent" : "close" });
+    await act({ do: "sent" });
     router.push(`/applications/${n}?applied=${seen ? "seen" : 1}`);
     router.refresh();
   };
   // Their page says it went in, so nobody has to come back and tell me.
-  const told = useRef(false);
   const sent = state?.sent;
   useEffect(() => {
-    if (!sent || told.current) return;
-    told.current = true;
-    void submitted(sent);
+    if (sent && !told.current) void submitted(sent);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sent]);
-  const leave = async () => {
-    setBusy(true);
-    await act({ do: "close" });
-    router.push(`/applications/${n}`);
-  };
 
   const main = (label: string, onClick: () => void) => <Button variant="primary" disabled={busy} onClick={onClick}>{label}</Button>;
   const other = (label: string, onClick: () => void) => <Button variant="secondary" disabled={busy} onClick={onClick}>{label}</Button>;
-  const post = (style: string) => url && <a href={url} target="_blank" rel="noreferrer" className={style}>See the post <ArrowUpRight aria-hidden className="size-4" /></a>;
+  const post = (style: string, label = "See the post") => url && <a href={url} target="_blank" rel="noreferrer" className={style}>{label} <ArrowUpRight aria-hidden className="size-4" /></a>;
   const alert = problem && <Note kind="problem" title={problem} className="mb-6" />;
   const phase = state?.phase ?? "opening";
   // Only the heading changes from step to step, so nothing under it moves.
@@ -174,11 +170,12 @@ export function ApplyScreen({ application }: { application: Application }) {
   if (phase === "stopped") {
     const { title, text, again } = stopWords(state.stop!, state.site);
     const noLink = /^(no|bad)-link$/.test(state.stop!.code);
+    const gone = /^(expired|not-found)$/.test(state.stop!.code);
     const rows = state.questions.length ? questions.map((q) => ({ label: q.label, value: q.value || q.suggestion || "" })) : state.copy;
     return (
       <>
         <Header application={application} heading={title} text={text}>
-          {again ? main(again, () => void run({ do: "open" })) : !noLink && post(buttonVariants())}
+          {again ? main(again, () => void run({ do: "open" })) : !noLink && post(buttonVariants(), gone ? undefined : "Open the post and apply there")}
           {again && post(buttonVariants({ variant: "secondary" }))}
           {other("I submitted it", () => void submitted())}
         </Header>
@@ -197,13 +194,12 @@ export function ApplyScreen({ application }: { application: Application }) {
     const refused = state.cv.state === "refused";
     const [heading, text] = state.closed ? ["The form’s window is closed", "If you pressed Submit, tell me. If you did not, I can open the form again."]
       : !state.shown ? [refused ? "The form did not take your CV" : "Some answers did not go in", refused ? "The rest is filled in. Attach the CV below yourself, then check the form and press Submit." : "The rest is filled in. Finish what is below in the form, then press Submit there."]
-      : ["Your form is filled", `${/^(unasked|missing)$/.test(state.cv.state) ? "Your CV is not attached. " : ""}Check the form in the other window and press Submit there. Keep this page open: when theirs thanks you, I save that you applied.`];
+      : ["Your form is filled in, and not sent yet", `${/^(unasked|missing)$/.test(state.cv.state) ? "Your CV is not attached. " : ""}Check the form in the other window and press Submit there. Keep this page open: when theirs thanks you, I save that you applied.`];
     return (
       <>
         <Header application={application} heading={heading} text={text}>
-          {!state.shown && !state.closed ? main("Show me the form", () => void run({ do: "show" })) : main("I submitted it", () => void submitted())}
-          {state.closed ? other("Open it again", () => void run({ do: "open" })) : state.shown && other("Show the window", () => void run({ do: "show" }))}
-          {other("I did not apply", leave)}
+          {state.closed ? main("I submitted it", () => void submitted()) : main("Show me the form", () => void run({ do: "show" }))}
+          {state.closed ? other("Open it again", () => void run({ do: "open" })) : state.shown && other("I submitted it", () => void submitted())}
         </Header>
         <Body key={phase}>
           {alert}
@@ -224,7 +220,7 @@ export function ApplyScreen({ application }: { application: Application }) {
   return (
     <>
       <Header application={application} heading={open ? `${count(open, "question")} left for you` : "Ready to fill in"}
-        text={open ? "Answer them here, and I type everything into their form." : "Check the answers, and I type them into their form."} />
+        text={open ? `Answer ${open === 1 ? "it" : "them"} here, and I type everything into their form.` : "Check the answers, and I type them into their form."} />
       {/* What the keyboard reaches stays clear of the strip at the bottom. */}
       <Body key="ready" className="pb-0 [&_:is(a,button,input,select,summary,textarea)]:scroll-mb-40">
         {state.unanswered && open > 0 && <Note title="I could not answer every question this time." className="mb-6">{state.unanswered} So more of them are for you. I save what you write.</Note>}

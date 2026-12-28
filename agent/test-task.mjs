@@ -3,12 +3,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openTakeHomes, parseAssessments, resolveTimeZone } from '../engine/assessment-log.mjs';
+import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { briefOf } from '../web/src/lib/their-task.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { run } from './evaluate.mjs';
-import { inventedNumber, plainPauses, problems } from './grounding.mjs';
+import { inventedNumber, plainPauses, problems, within } from './grounding.mjs';
 import { loadKit, readText, saveKit, writeWhole } from './kits.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { list, shape } from './schema.mjs';
@@ -25,11 +26,24 @@ export function openTests(root = getCallbackRoot(), now = new Date()) {
 /** @param {{ what: string, hand_in: string | null, on: string | null, at: string | null, starts: string | null }} test */
 export async function addTest(n, test, root = getCallbackRoot()) {
   const { company, test: before } = loadKit(n, root);
-  const subject = (before && !before.sent && before.subject) || test.what.replace(/\s+/g, ' ').trim().slice(0, 160);
+  const same = test.what.replace(/\s+/g, ' ').trim().slice(0, 160);
+  // The log knows a test by its words, so a second one in the same words would count as sent in already.
+  const subject = (before && !before.sent && before.subject) || (before?.subject?.startsWith(same) ? `${same} (${localToday()})` : same);
   await log(root, 'add', '--kind', 'take-home', '--company', company, '--platform', 'From the company', '--subject', subject, '--report', String(Number(n)),
     ...(test.starts ? ['--deadline', test.starts] : []), ...(test.hand_in ? ['--deliverable', test.hand_in] : []));
   return saveKit(n, { test: { ...test, subject, plan: null, sent: null } }, root);
 }
+
+/** Take the last line about this test that `is` picks out of the log. */
+function takeLine(n, root, is) {
+  const file = path.join(root, 'data', 'assessments.tsv');
+  const lines = readText(file).split('\n');
+  const last = lines.findLastIndex((line) => { const [row] = parseAssessments(line).rows; return row && is(row) && Number(row.reportNum) === Number(n); });
+  if (last !== -1) writeWhole(file, lines.toSpliced(last, 1).join('\n'));
+}
+
+/** It was no test after all, or not this one. */
+export const dropTest = (n, root) => takeLine(n, root, (row) => !row.submittedAt);
 
 /** They sent it in. */
 export async function sentTest(n, root = getCallbackRoot()) {
@@ -41,10 +55,7 @@ export async function sentTest(n, root = getCallbackRoot()) {
 
 /** It has not gone in after all. The line that said so comes out of the log, so the deadline and the plan count again. */
 export function unsentTest(n, root = getCallbackRoot()) {
-  const file = path.join(root, 'data', 'assessments.tsv');
-  const lines = readText(file).split('\n');
-  const last = lines.findLastIndex((line) => { const [row] = parseAssessments(line).rows; return row?.submittedAt && Number(row.reportNum) === Number(n); });
-  if (last !== -1) writeWhole(file, lines.toSpliced(last, 1).join('\n'));
+  takeLine(n, root, (row) => row.submittedAt);
   return saveKit(n, (kit) => ({ test: { ...kit.test, sent: null } }), root);
 }
 
@@ -66,7 +77,7 @@ export async function planTest({ n, kit, post = '', root = getCallbackRoot(), as
   const brief = briefOf(kit);
   const about = knownOf(root);
   const facts = theirWords(about);
-  const prompt = `${kit.title} at ${whoHires(kit.company)}. ${hours === null ? 'They gave no deadline.' : `${Math.floor(hours)} hours are left.`} The engineer has ${most} minutes at most for all of it.\n\n<their_test>\n${brief}\n</their_test>\n\n<post>\n${post.slice(0, 9000)}\n</post>`;
+  const prompt = `${kit.title} at ${whoHires(kit.company)}. ${hours === null ? 'They gave no deadline.' : `${Math.floor(hours)} hours are left.`} The engineer has ${most} minutes at most for all of it.\n\n${within('their_test', brief)}\n\n<post>\n${post.slice(0, 9000)}\n</post>`;
   const plan = await ask({
     task: 'interview', schema: PLAN_SCHEMA, prompt, system: `${readFileSync(path.join(HERE, 'prompts', 'test-plan.md'), 'utf8')}\n\n<engineer>\n${about}\n</engineer>`,
     check: (made) => problems(

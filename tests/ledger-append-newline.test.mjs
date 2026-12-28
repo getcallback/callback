@@ -54,7 +54,7 @@ try {
     // process can ignore the mode.
     const denied = spawnSync(NODE, ['--experimental-test-module-mocks', '--input-type=module', '-e', `
       import { mock } from 'node:test';
-      import * as fs from 'node:fs';
+      import fs from 'node:fs';
       const realAppend = fs.appendFileSync;
       mock.module('fs', { namedExports: { ...fs, appendFileSync(path, data, enc) {
         if (String(path).endsWith('rollback.tsv')) {
@@ -72,7 +72,7 @@ try {
 
     const child = spawnSync(NODE, ['--experimental-test-module-mocks', '--input-type=module', '-e', `
       import { mock } from 'node:test';
-      import * as fs from 'node:fs';
+      import fs from 'node:fs';
       const real = fs.appendFileSync;
       mock.module('fs', { namedExports: { ...fs, appendFileSync(path, data, enc) {
         real(path, data, enc);
@@ -98,7 +98,7 @@ try {
     // Windows, so a mode bit would not exercise this branch.
     const denied = spawnSync(NODE, ['--experimental-test-module-mocks', '--input-type=module', '-e', `
       import { mock } from 'node:test';
-      import * as fs from 'node:fs';
+      import fs from 'node:fs';
       const realOpen = fs.openSync;
       mock.module('fs', { namedExports: { ...fs, openSync(path, flag) {
         if (String(path).endsWith('write-only.tsv')) {
@@ -121,7 +121,7 @@ try {
     writeFileSync(f, 'kept\n');
     const child = spawnSync(NODE, ['--experimental-test-module-mocks', '--input-type=module', '-e', `
       import { mock } from 'node:test';
-      import * as fs from 'node:fs';
+      import fs from 'node:fs';
       const realAppend = fs.appendFileSync;
       mock.module('fs', { namedExports: { ...fs,
         appendFileSync(path, data, enc) {

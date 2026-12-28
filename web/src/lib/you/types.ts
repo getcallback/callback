@@ -53,8 +53,8 @@ export type Network = { at: string; total: number; companies: { name: string; pe
 
 export type Watched = { name: string; enabled: boolean; host: string };
 export type Search = { titles: string[]; places: string[]; companies: Watched[]; boards: Watched[] };
-/** The lists of the search as they were. `block`: the words that leave a title out. `city` and `work_in`: the places in their profile, as it has them. */
-export type SearchWas = { titles?: string[]; block?: string[]; places?: string[]; city?: string[]; work_in?: string[] };
+/** The lists of the search as they were. `block`: the words that leave a title out. `city`, `work_in` and `taken_out`: the places in their profile, as it has them. */
+export type SearchWas = { titles?: string[]; block?: string[]; places?: string[]; city?: string[]; work_in?: string[]; taken_out?: string[] };
 /** What the search does after a change to the titles or the places they want: what it looks for from then on, and what it stopped looking for. */
 export type Searched = { looks: string[]; stopped: string[]; was: SearchWas };
 

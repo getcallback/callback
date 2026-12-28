@@ -127,6 +127,7 @@ type QuestionsModule = {
   studyQuestion(application: Application, root: string): Question | null;
   toldOnForm(said: { question: string; options?: string[]; company: string; answer: string }, root: string): void;
   tellOnCv(said: { n: string; need: string | null; doubt: string | null; words: string }, root: string): Promise<Question>;
+  putRight(line: { start: string; was: string; now: string }, root: string): Promise<unknown>;
   told(root: string): Told;
 };
 export const questions = () => agent<QuestionsModule>("questions");

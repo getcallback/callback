@@ -46,6 +46,7 @@ after(() => {
 });
 
 const { GET, POST } = await import("../../src/app/api/apply/[n]/route.ts");
+const { closeApply, leaveSent } = await import("../../src/lib/apply/run.ts");
 const params = Promise.resolve({ n: "7" });
 const post = async (body) => {
   const res = await POST(new Request("http://localhost/api/apply/7", { method: "POST", body: JSON.stringify(body) }), { params });
@@ -62,7 +63,7 @@ async function until(...phases) {
 }
 
 beforeEach(async () => {
-  await post({ do: "close" });
+  await closeApply("7");
   writeFileSync(kitFile, JSON.stringify({ n: "007", company: "Acme", url: "https://jobs.example.test/7", letter: "I build test forms.", answers, cv: { pdf: CV } }));
 });
 
@@ -99,6 +100,31 @@ test("nothing is filled before the form is open, and no action submits", async (
   assert.equal(await state(), null);
 });
 
+test("a window stays for a while after they say it was sent, with the form as it was, and none stays for ever", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const closed = [];
+  const open = (n, sent, windowClosed = false) => {
+    const page = { isClosed: () => false };
+    globalThis.__coApplySessions.set(n, { id: n, page, context: { close: async () => { closed.push(n); } }, createdAt: Date.now() });
+    globalThis.__applyRuns.set(n, { state: { phase: "filled", shown: true, sent, closed: windowClosed }, sessionId: n });
+  };
+  open("7", null);
+  open("8", "Thank you for applying");
+  leaveSent("8");
+  open("9", null, true);
+  leaveSent("9");
+  assert.equal(globalThis.__applyRuns.has("9"), false, "no window to come back to");
+  globalThis.__coApplySessions.delete("9");
+  await post({ do: "sent" });
+  assert.deepEqual([(await state()).phase, (await state()).closed], ["filled", false], "a press too early, and Undo leads back to the same form");
+  assert.equal(globalThis.__applyRuns.has("8"), false, "their page said it, so the next time starts from a new form");
+  t.mock.timers.tick(60 * 60_000);
+  assert.deepEqual(closed, []);
+  t.mock.timers.tick(61 * 60_000);
+  assert.deepEqual(closed.sort(), ["7", "8"]);
+  assert.equal((await state()).closed, true, "and the page says that its window is gone");
+});
+
 describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, concurrency: 1 }, () => {
   let browser;
   let page;
@@ -127,7 +153,7 @@ describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, con
     };
   });
   after(async () => {
-    await post({ do: "close" });
+    await closeApply("7");
     clearTimeout(globalThis.__coIdleTimer);
     await browser.close();
     server.close();

@@ -21,6 +21,7 @@
 //   node tests/browser-suites.mjs                 # every suite
 //   node tests/browser-suites.mjs screens         # suites whose name contains it
 
+import "../../tests/temp-folder.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";

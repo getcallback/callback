@@ -105,7 +105,7 @@ export function JobPane({ n, row, past, tracks, problem, onStart, onDebrief }: {
         {carryOn && <Link href={`/interviews/${carryOn}`} className={buttonVariants({ variant: calm || met ? "secondary" : "primary" })}>Continue</Link>}
         <Button variant={carryOn || calm || met ? "secondary" : "primary"} disabled={starting} onClick={async () => { setStarting(true); await start(next.id); setStarting(false); }}>{starting ? "Starting" : carryOn ? "Start a new one" : "Start practising"}</Button>
         {row?.booked && !date && !plan && !planning && <Button ref={planButton} variant="secondary" onClick={() => setPlanning(true)}>Plan my practice</Button>}
-        {(date ? date <= today() : !/^(evaluated|applied)$/i.test(target.status)) && <Button variant={met ? "primary" : "ghost"} onClick={onDebrief}>Go over what they asked</Button>}
+        {(row?.met || (!date && !/^(evaluated|applied)$/i.test(target.status))) && <Button variant={met ? "primary" : "ghost"} onClick={onDebrief}>Go over what they asked</Button>}
       </>}
     >
       {problem && <Note kind="problem" title={problem} />}

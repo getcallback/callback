@@ -9,6 +9,7 @@ import { addAfter, byFacts, joinWithPrevious, lineSaying, moveItem, removeItem, 
 import { historyOf, namedIn, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
 import { orderOf, paperHtml, paperText, runsOf, splitLine, toHtml, toMarkdown, toggleBold } from "../../src/lib/cv-page/paper.mjs";
 import { inWords } from "../../src/lib/cv-page/problems.mjs";
+import { rightAt, saidBefore } from "../../src/lib/cv-page/your-word.mjs";
 import { normalizeTextForATS } from "../../../engine/generate-pdf.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -99,6 +100,28 @@ test("saving never changes a job, a date, contact details or education, and drop
   assert.deepEqual([summed(" Teaches  **Python** ").summary, "summary" in summed(" "), "summary" in saved], ["Teaches **Python**", false, false]);
 });
 
+test("edits made before a date was put right keep their job, with the date as it is now", () => {
+  const now = structuredClone(CV);
+  now.experience[0].dates = "Apr 2023 - Present";
+  const edited = structuredClone(CV);
+  edited.experience[0].bullets = ["Built it"];
+  edited.experience.push({ company: "Made Up", role: "Chief", dates: "2010 - 2020", bullets: ["Ran it all"] });
+  assert.deepEqual(withEdits(now, edited, [now]).experience.map(({ dates, bullets }) => [dates, bullets.length]), [["Apr 2023 - Present", 1], ["Aug 2020 - Feb 2023", 1]]);
+});
+
+test("a number put right on the page goes to the one line of the history that has the old words", () => {
+  const history = `## Work Experience\n\n### Lumen & Co\n\n**Engineer**\nAug 2020 - Feb 2023\n\n- Cut review of timetables from **3 days** to 2 hours\n- Moved 40 dashboards to one warehouse\n\n## Projects\n\n- **Plain Tool** (2024) -- Used by 30 teams every week. [Link](https://example.com/p)\n- **Kite** (2026) -- Runs 70 builds a day for two teams\n`;
+  const page = { ...CV, experience: [{ ...CV.experience[1], bullets: ["Cut review of timetables from **3 days** to 2 hours", "Moved 40 dashboards to one warehouse"] }], projects: [{ name: "Plain Tool", description: "Used by 30 teams every week." }, { name: "Kite", description: "Runs 70 builds a day for two teams" }] };
+  const typed = (path, words) => { const sent = structuredClone(page); path.split(".").slice(0, -1).reduce((at, key) => at[key], sent)[path.split(".").at(-1)] = words; return [page, sent, path]; };
+  const review = typed("experience.0.bullets.0", "Cut review of timetables from **5 days** to 2 hours");
+  assert.deepEqual(rightAt(...review, history), { path: "experience.0.bullets.0", start: "- ", was: "Cut review of timetables from **3 days** to 2 hours", now: "Cut review of timetables from **5 days** to 2 hours" });
+  assert.equal(rightAt(...typed("projects.1.description", "Runs 90 builds a day for two teams"), history).start, "- **Kite** (2026) -- ");
+  assert.equal(rightAt(...typed("projects.0.description", "Used by 50 teams every week."), history), null, "the line has a link that the page does not show");
+  assert.equal(rightAt(...review, `${history}\n- Cut review of timetables from **3 days** to 2 hours\n`), null, "it stands there twice");
+  assert.equal(saidBefore(...typed("experience.0.bullets.1", "Hired and led nine engineers in Pune")), null, "another claim is not the old one put right");
+  assert.equal(saidBefore(page, page, "experience.0.bullets.0"), null, "they did not change it");
+});
+
 test("a need stays with its line while the line is edited, and loses it when the line goes", () => {
   const proof = CV.experience[0].bullets[0];
   const edited = structuredClone(CV);
@@ -134,6 +157,8 @@ test("a failed check names the line and the reason", () => {
   assert.equal(first.why, "", "once their history has it, the line can stay");
   assert.equal(second.path, "experience.1.bullets.0");
   assert.match(second.why, /Helped revenue/);
+  cv.experience[1].bullets.push("Served 1,200 clients in 9 countries", "Hired 9 people");
+  assert.deepEqual(inWords({ invented: ["1,200 customers", "9 lands", "200 customers"] }, cv).map(({ path }) => path), ["experience.1.bullets.1", null, null], "the check has its own word for a client, and two lines have a 9");
   const [headline, title] = inWords({ unsupportedFacts: [{ kind: "headline", value: "Tech Lead", title: "It names no title.", why: "Start with Engineer." }, { kind: "title", value: "sole owner", line: cv.experience[1].bullets[0] }] }, cv);
   assert.deepEqual([headline, title.path, title.title], [{ path: "candidate.title", title: "It names no title.", why: "Start with Engineer." }, "experience.1.bullets.0", 'Your history does not say that you were "sole owner".']);
 });

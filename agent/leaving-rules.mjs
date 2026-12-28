@@ -36,7 +36,7 @@ const RULES = {
       check('the offer and relieving letters'),
       item('form122', 'new', 'Form 122, with what you have earned this tax year', 'It lets them take the right tax for the whole year. It took the place of Form 12B.', page('Income Tax Department, Form 122', 'https://www.incometaxindia.gov.in/documents/d/guest/form-122-faqs', true)),
       item('pf', 'new', 'Check that your PF moved', 'Look in the EPFO member portal after your first month. If the old balance has not moved, ask for the transfer there.', page('EPFO, questions and answers', 'https://www.epfo.gov.in/faq-epfo/')),
-      item('exit', 'new', 'Check your exit date in the same portal', `If ${now?.company ?? 'your old employer'} has not entered it two months after you left, you can enter it yourself under Mark Exit.`, page('EPFO booklet for employees', 'https://www.epfo.gov.in/wp-content/themes/epfo-child/assets/pdfs/Employees_Information_Booklet.pdf')),
+      item('exit', 'new', 'Check your exit date in the EPFO member portal', `If ${now?.company ?? 'your old employer'} has not entered it two months after you left, you can enter it yourself under Mark Exit.`, page('EPFO booklet for employees', 'https://www.epfo.gov.in/wp-content/themes/epfo-child/assets/pdfs/Employees_Information_Booklet.pdf')),
     ],
     careful: [
       { what: 'Your contract sets the notice. Some states set a least one too: in Delhi it is a month.', link: page('Delhi Shops and Establishments Act, section 30', 'https://indiacode.gov.in/server/api/core/bitstreams/956ac45e-8b35-4a9e-8934-28ceb1f8ae8e/content') },
@@ -95,6 +95,9 @@ const ALSO = { uk: 'united kingdom', 'great britain': 'united kingdom', england:
 /** The country as the rules name it. */
 export const ruleCountry = (name) => { const said = String(name ?? '').trim().toLowerCase(); return ALSO[said] ?? said; };
 
+/** The countries whose own pages I have read. */
+export const RULED = Object.keys(RULES);
+
 /** @param {string} country from `ruleCountry` @param {{ company: string, now: { company: string } | null, years: number | null }} job */
 export function leavingRules(country, job) {
   const known = RULES[country]?.(job);
@@ -108,4 +111,13 @@ export function leavingRules(country, job) {
     ],
     careful: [{ what: 'I have not checked the law on leaving a job where you live. Your contract says how long your notice is. For anything about money or where you may work next, ask an employment lawyer there.', link: null }],
   };
+}
+
+/** A paper from an employer in that country, which somebody who comes from another one does not have. */
+const FROM_THERE = new Set(['payroll']);
+/** What the new employer asks for, by the country the job is in. What is about the job they leave follows the country they leave. @param {string} there '' when I do not know it @param {string} home */
+export function startingRules(there, home, job) {
+  const asked = (country) => leavingRules(country, job).papers.filter(({ when }) => when === 'new');
+  if (there === home) return asked(home);
+  return [...asked(there).filter(({ id }) => id !== 'check' && !FROM_THERE.has(id)), ...asked(home).filter(({ id }) => id === 'check' || id === 'exit')];
 }

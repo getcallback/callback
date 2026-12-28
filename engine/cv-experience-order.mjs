@@ -46,7 +46,7 @@ export function parseExperienceStart(period) {
  * @param {string} period
  * @returns {{ start: { year: number, month: number|null }, end: { year: number, month: number|null } }|null}
  */
-function parsePeriod(period) {
+export function parsePeriod(period) {
   if (typeof period !== 'string') return null;
   // A dash stays a dash: blanked with the other entities, "Jun &ndash; Aug 2022"
   // stops being a range.

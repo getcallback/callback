@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { pass, fail, results } from '../helpers.mjs';
+import { pass, fail } from '../helpers.mjs';
 import comeet, { parseComeetResponse } from '../../engine/providers/comeet.mjs';
 
 const hosted = 'https://www.comeet.com/jobs/fixture/engineer/AB.123';
@@ -50,5 +50,3 @@ await check('Comeet fetch recovers the hosted posting without fetching either di
   assert.equal(jobs[0]?.url, hosted);
   assert.deepEqual(calls, [{ url: api, options: { redirect: 'error' } }]);
 });
-
-if (results().failed) process.exitCode = 1;

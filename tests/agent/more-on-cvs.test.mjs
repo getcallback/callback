@@ -55,5 +55,22 @@ test('the approved page follows a change by hand, and I say what it still has', 
   const gone = afterEdit(page, CV, CV.replace('- **Tides** (Side Project) -- Draws the tides\n', ''));
   assert.deepEqual([gone.page, gone.still], [page, ['Tides', 'Draws the tides']], 'what they took out of their history is still theirs to take off the page');
   const renamed = afterEdit(page, CV, CV.replace('### Fernway', '### Fernway Systems'));
-  assert.deepEqual([renamed.page.experience.length, renamed.still], [1, ['Fernway']], 'a new name is no second job');
+  assert.deepEqual([renamed.page.experience.map(({ company }) => company), renamed.still], [['Fernway Systems'], []], 'a new name is no second job');
+});
+
+test('a company, a title or a date is put right in one place, and the page keeps what it says in its own way', () => {
+  const page = firstCv(CV);
+  const job = ({ experience: [{ company, role, location, dates, bullets }], candidate }) => [candidate.title, company, role, location, dates, bullets.length];
+  const right = CV.replace('### Fernway -- Pune', '### Fernway Labs -- Goa').replace('**Engineer**\n2022 - 2023', '**Data Engineer**\nMar 2022 - 2023');
+  assert.deepEqual(job(afterEdit(page, CV, right).page), ['Data Engineer', 'Fernway Labs', 'Data Engineer', 'Goa', 'Mar 2022 - 2023', 1]);
+  const own = { ...page, candidate: { ...page.candidate, title: 'Engineer for boats' }, experience: [{ ...page.experience[0], dates: '2021 - 2023', bullets: ['Moved training, by hand'] }] };
+  assert.deepEqual(job(afterEdit(own, CV, right).page), ['Engineer for boats', 'Fernway Labs', 'Data Engineer', 'Goa', '2021 - 2023', 1]);
+  const twice = CV.replace('## Projects', '### Fernway -- Pune\n\n**Engineer**\n2018 - 2019\n\n- Wrote tests\n\n## Projects');
+  const both = afterEdit(firstCv(twice), twice, twice.replace('2018 - 2019', '2017 - 2019')).page.experience;
+  assert.deepEqual(both.map(({ dates, bullets }) => [dates, bullets.length]), [['2022 - 2023', 1], ['2017 - 2019', 1]], 'of two jobs with one name, only the one they changed');
+  assert.equal(afterEdit(page, CV, CV.replace('2022 - 2023\n', '')).page.experience[0].dates, '2022 - 2023', 'a job without dates stops every CV');
+  const other = CV.replace('### Fernway', '### Oakline').replace('**Engineer**\n2022 - 2023', '**Teacher**\n2015 - 2016').replace('Moved training to a pipeline', 'Taught physics');
+  assert.deepEqual(job(afterEdit(page, CV, other).page), job(page), 'another job in its place is not this one put right');
+  const described = { ...page, projects: page.projects.map((project) => ({ ...project, description: 'In my words' })) };
+  assert.deepEqual(afterEdit(described, CV, CV.replace('**Kite** (Side Project)', '**Kite** (2024)')).page.projects[0], { name: 'Kite', badge: '2024', description: 'In my words' });
 });

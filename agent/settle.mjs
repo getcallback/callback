@@ -7,17 +7,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { hasWholeWord } from '../engine/providers/_country.mjs';
+import { locationNameVariants } from '../engine/providers/_location-names.mjs';
 import { loadApplications } from './applications.mjs';
 import { askClaude } from './claude.mjs';
-import { whoHires } from './companies.mjs';
+import { sameCompany, whoHires } from './companies.mjs';
 import { goesOn } from './cv-text.mjs';
 import { bannedPhrase, inventedNumber, leakedPay, plainPauses, problems } from './grounding.mjs';
 import { listSessions, ROUNDS } from './interview.mjs';
+import { loadReads } from './job-reads.mjs';
 import { loadKit, saveKit } from './kits.mjs';
-import { leavingRules, ruleCountry, RULES_CHECKED } from './leaving-rules.mjs';
-import { approvedCv, isBreak, privatePay, readProfile } from './person.mjs';
+import { leavingRules, ruleCountry, RULED, RULES_CHECKED, startingRules } from './leaving-rules.mjs';
+import { approvedCv, isBreak, privatePay, readProfile, wherePerson } from './person.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { shape } from './schema.mjs';
+import { countryOf, visaAnswers } from './sponsor.mjs';
 import { howFar } from './stuck.mjs';
 import { restWork, wakeWork } from './work.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
@@ -28,6 +32,8 @@ const utc = (day) => new Date(`${day}T00:00Z`);
 const iso = (date) => date.toISOString().slice(0, 10);
 const plus = (day, days) => iso(new Date(Date.parse(day) + days * DAY));
 const monthEnd = (day, months = 0) => { const d = utc(day); return iso(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months + 1, 0))); };
+/** The same day of the month some months on, or the last one that month has. */
+const monthsOn = (day, months) => [monthEnd(day, months), `${monthEnd(day, months).slice(0, 8)}${day.slice(8)}`].sort()[0];
 const fullDay = (day, locale = 'en-GB') => utc(day).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /** The job they leave: the first on their CV that has no end. */
@@ -71,6 +77,9 @@ export function dates({ country, today, days, start, resigned = null, agreed = n
   return { last_day: last, resign_by: !resigned && start && days ? resignBy(country, start, days, today) : null, gap };
 }
 
+/** Said with every letter of resignation, because the offer to stay comes in that same talk. */
+const IF_THEY_ASK = 'They may offer you more to stay. Decide before the talk what you would say, and give no answer in the room.';
+
 /** The letters, in plain templates: nothing in them can be made up, and none says where they are going. */
 function letters({ country, now, company, name, dates: { last_day: last, gap }, start, resigned }) {
   const manager = '[your manager’s name]';
@@ -85,7 +94,7 @@ function letters({ country, now, company, name, dates: { last_day: last, gap }, 
     },
     !resigned && {
       id: 'resign', to: now.company, name: 'Your resignation', subject: german ? null : `Resignation, ${name}`,
-      note: german ? 'Print it and sign it by hand. German law does not accept a resignation by email. It says you resign on time, asks them to confirm the date, and asks for a full reference.' : 'It does not say where you are going or why. You do not owe them either.',
+      note: german ? `Print it and sign it by hand. German law does not accept a resignation by email. It says you resign on time, asks them to confirm the date, and asks for a full reference. ${IF_THEY_ASK}` : `It does not say where you are going or why. You do not owe them either. ${IF_THEY_ASK}`,
       body: german
         ? `${name}\n[Ihre Adresse]\n\n${now.company}\n[Adresse der Firma]\n\n[Ort], [Datum]\n\nKündigung meines Arbeitsverhältnisses\n\nSehr geehrte Damen und Herren,\n\nhiermit kündige ich mein Arbeitsverhältnis fristgerecht zum ${last ? fullDay(last, 'de-DE') : '[Datum]'}, hilfsweise zum nächstmöglichen Termin.\n\nBitte bestätigen Sie mir den Erhalt dieses Schreibens und das Datum meines letzten Arbeitstags schriftlich. Außerdem bitte ich um ein qualifiziertes Arbeitszeugnis.\n\nVielen Dank für die gute Zusammenarbeit.\n\nMit freundlichen Grüßen\n\n\n${name}`
         : `Hi ${manager},\n\nI am resigning from my role as ${now.role}. ${last ? `Going by my notice period, my last working day is ${fullDay(last)}.` : 'Please tell me what my last working day will be, going by my notice period.'}\n\nI will hand my work over properly before then. Tell me who should take over what, and I will start with that.\n\nCould you ask HR to confirm the date in writing, and to tell me how and when I will get ${papers}?\n\nThank you for the time here.\n\n${name}`,
@@ -99,9 +108,29 @@ function letters({ country, now, company, name, dates: { last_day: last, gap }, 
 }
 const workday = (day) => (weekend(day) ? workday(plus(day, 1)) : day);
 
+/** The country the new job is in, as the rules name it: the offer says it best, then my study, then the post. '' when none of them does. */
+function jobCountry(kit, home, root) {
+  const words = (country) => [...locationNameVariants(country), ...(country === home ? wherePerson(root).cities : [])];
+  const inPlace = (place) => {
+    const found = place ? [...new Set([home, ...RULED])].filter((country) => country && (ruleCountry(countryOf(place)?.name) === country || words(country).some((word) => hasWholeWord(place, word)))) : [];
+    return found.length === 1 ? found[0] : null;
+  };
+  const studied = (kit.evaluation?.where?.countries ?? []).map(ruleCountry);
+  const post = kit.job_id ? loadReads(root).get(kit.job_id) : null;
+  return inPlace(kit.offer?.package?.place?.says) ?? (studied.includes(home) ? home : studied.length === 1 ? studied[0] : null) ?? inPlace(post?.read?.city) ?? inPlace(post?.place) ?? '';
+}
+
+/** Every CV would leave out the job they have, or had last, since they signed for it here. The month they began, or null. */
+export function notOnCv({ n, company }, root = getCallbackRoot(), today = localToday()) {
+  const kit = loadKit(n, root);
+  const start = kit?.settle?.start_on ?? kit?.offer?.package?.start_on;
+  const cv = approvedCv(root);
+  return cv && start <= today && !cv.experience?.some((job) => sameCompany(job.company, company)) ? utc(start).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : null;
+}
+
 /**
  * Everything the page shows once they have signed.
- * `stage`: 'resign' before they told their employer, 'notice' until their last day, 'start' after it or when they leave no job: none on their CV, or no notice to serve.
+ * `stage`: 'resign' before they told their employer, 'notice' until their last day, 'start' after it or when they leave no job: none on their CV, or no notice to serve. Also from the first day on when they never told me that they resigned.
  */
 /** `company`: from their list, because a job they added by hand has nothing prepared for it. */
 export function settling(n, company, root = getCallbackRoot(), today = localToday()) {
@@ -113,17 +142,27 @@ export function settling(n, company, root = getCallbackRoot(), today = localToda
   const country = ruleCountry(place);
   const told = profile.cover_letter?.notice_period_days;
   // shortcut: someone employed who may leave without notice gets no letters either. Ask them apart when that comes up.
-  const now = told === 0 ? null : jobNow(cv);
+  // Once the new job is on the CV, it is not the one they leave.
+  const now = told === 0 ? null : jobNow({ experience: cv?.experience?.filter((job) => !sameCompany(job.company, company)) });
   const start = saved.start_on ?? kit.offer?.package?.start_on ?? null;
   const days = Number(told) || null;
   const when = now ? dates({ country, today, days, start, resigned: saved.resigned_on, agreed: saved.last_day }) : { last_day: null, resign_by: null, gap: null };
-  const stage = !now ? 'start' : !saved.resigned_on ? 'resign' : when.last_day && when.last_day < today ? 'start' : 'notice';
+  const begun = Boolean(start && start <= today);
+  const stage = !now ? 'start' : !saved.resigned_on ? (begun ? 'start' : 'resign') : when.last_day && when.last_day < today ? 'start' : 'notice';
   const name = cv?.candidate?.name ?? profile.candidate?.full_name ?? '';
   const rules = leavingRules(country, { company, now, years: now && yearsThere(now, today) });
+  const there = jobCountry(kit, country, root);
+  // Their own words about a permit. Nothing here guesses that somebody needs one.
+  const visa = visaAnswers(profile.location).find(({ name, needs }) => needs && ruleCountry(name) === there)?.where ?? null;
+  const months = kit.offer?.package?.probation?.months;
   return {
     company, now, country: place, start_on: start, notice_days: days, stage, ...when, resigned_on: saved.resigned_on ?? null, looking: saved.looking === true, done: saved.done ?? [], plan: saved.plan ?? null,
-    letters: now && stage !== 'start' ? letters({ country, now, company, name, dates: when, start, resigned: saved.resigned_on }) : [],
-    papers: now ? rules.papers : rules.papers.filter(({ when: at }) => at === 'new'), careful: now ? rules.careful : [], checked: rules.known ? RULES_CHECKED : null,
+    letters: now && stage !== 'start' ? letters({ country, now, company, name, dates: begun ? { ...when, gap: null } : when, start, resigned: saved.resigned_on }) : [], // nobody asks for a later start once that day has come
+    // No day to resign holds while one of these can still fall through. A yes on the phone is not signed either.
+    wait: `Do not resign while a signature, a background check or ${visa ? 'your' : 'a'} visa is still open.${when.resign_by ? ` If that takes longer${visa ? ` than ${dayOf(when.resign_by)}` : ''}, ask ${company} for a later start.` : ''}`, visa,
+    probation_ends: start && months ? monthsOn(start, months) : null,
+    papers: [...(now ? rules.papers.filter(({ when: at }) => at !== 'new') : []), ...startingRules(there, country, { company, now, years: null })],
+    careful: now ? [...(visa && there !== country ? [{ what: `You told me that you need a visa to work in ${visa}. Ask ${company} on which day you will have it, and resign after that.`, link: null }] : []), ...rules.careful] : [], checked: rules.known ? RULES_CHECKED : null,
     interviews: listSessions(root).filter((session) => session.kind === 'real' && session.job?.n === String(Number(n)) && session.debrief).length,
   };
 }

@@ -9,6 +9,7 @@ import { extractSkills } from '../engine/skill-extract.mjs';
 import { orderOf } from '../web/src/lib/cv-page/paper.mjs';
 import { contactFrom, inDigits, isNew, tidyLink } from '../web/src/lib/you/start.mjs';
 import { aggregateGaps, knownSkillsText } from '../engine/upskill.mjs';
+import { parsePeriod } from '../engine/cv-experience-order.mjs';
 import { resolveTrackerPath } from '../engine/tracker-utils.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 import { askClaude } from './claude.mjs';
@@ -16,11 +17,11 @@ import { whoHires } from './companies.mjs';
 import { run } from './evaluate.mjs';
 import { jobsOf, LISTED, partsOf, plain } from './cv-text.mjs';
 import { wordsNeverGiven } from './figures.mjs';
-import { droppedCredit, flat, historyLines, inventedLink, inventedNumber, inventedQuote, newNames, newWording, plainDigits, plainPauses, problems, standsIn, unknownName, unlinked } from './grounding.mjs';
+import { droppedCredit, flat, historyLines, inventedLink, inventedNumber, inventedQuote, newNames, newWording, plainDigits, plainPauses, problems, standsIn, tookCredit, unknownName, unlinked } from './grounding.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { get } from './logos.mjs';
-import { experienceOf, history, isBreak, isIntern, profileSections, readProfile, yearsOfExperience } from './person.mjs';
+import { experienceOf, history, isBreak, isIntern, profileSections, readProfile, yearsOfExperience, yearsWorked } from './person.mjs';
 import { trackOf } from './rounds.mjs';
 import { list, shape } from './schema.mjs';
 import { STORY, storyProblems, storyWords } from './story.mjs';
@@ -252,9 +253,17 @@ export function placeEntry(cv, { section, role, title, entry, instead = null }) 
   return lines.join('\n');
 }
 
+/** The one job they put right by hand in cv.md, before and after. With nothing left of the old one it is another job, and that is null too. */
+function jobPutRight(before = [], after) {
+  const changed = before.length === after.length ? before.map((job, i) => [job, after[i]]).filter(([a, b]) => JSON.stringify(a) !== JSON.stringify(b)) : [];
+  const still = ([a, b]) => ['company', 'role', 'dates'].some((fact) => a[fact] && flat(a[fact]) === flat(b[fact])) || a.bullets.some((line) => b.bullets.includes(line));
+  return changed.length === 1 && still(changed[0]) ? changed[0] : null;
+}
+
 /**
  * The approved CV with what an entry brought to cv.md, in the job and beside the line it stands beside there. What they wrote on that page themselves stays.
  * The same page comes back when it has no place for the entry, such as a job they took off it, or a line in place of one they have put in other words there.
+ * The company, title, place and dates of a job they put right in cv.md follow, where the page still has the old ones.
  */
 export function onPage(page, was, now) {
   const [old, fresh] = [firstCv(was), firstCv(now)];
@@ -266,9 +275,15 @@ export function onPage(page, was, now) {
   const inBold = (text) => lines.find((line) => line.replaceAll('**', '').trim() === text) ?? text;
   const more = (list) => (fresh[list] ?? []).filter((one) => !(old?.[list] ?? []).some((other) => same(one, other)));
   const jobIn = (jobs, { company, role }) => jobs?.find((job) => same([job.company, job.role], [company, role]));
+  const [from, to] = jobPutRight(old?.experience, fresh.experience) ?? [];
+  const named = page.experience.filter((job) => from && same([job.company, job.role], [from.company, from.role]));
+  const it = named.find((job) => job.dates === from.dates) ?? (named.length === 1 ? named[0] : null);
   const experience = page.experience.map((job) => {
-    const [before, after] = [jobIn(old?.experience, job)?.bullets ?? [], jobIn(fresh.experience, job)?.bullets ?? []];
-    return { ...job, bullets: after.reduce((bullets, line, i) => {
+    const [had, has] = job === it ? [from, to] : from ? [] : [jobIn(old?.experience, job), jobIn(fresh.experience, job)];
+    const [before, after] = [had?.bullets ?? [], has?.bullets ?? []];
+    // A job without dates stops every CV, so none are taken off the page.
+    const facts = job === it && Object.fromEntries(['company', 'role', 'location', 'dates'].filter((fact) => same([job[fact] ?? ''], [from[fact]]) && (to[fact] || fact === 'location')).map((fact) => [fact, to[fact]]));
+    return { ...job, ...facts, bullets: after.reduce((bullets, line, i) => {
       if (before.includes(line) || bullets.some((other) => same(other, line))) return bullets;
       // A line that says more now stands where the old one stood, and only there.
       if (before.length === after.length && !after.includes(before[i])) return bullets.map((other) => (same(other, before[i]) ? inBold(line) : other));
@@ -276,7 +291,7 @@ export function onPage(page, was, now) {
       return bullets.toSpliced(beside < 0 ? bullets.length : beside + 1, 0, inBold(line));
     }, job.bullets) };
   });
-  const jobs = more('experience').filter((job) => !jobIn(old?.experience, job) && !jobIn(experience, job));
+  const jobs = more('experience').filter((job) => job !== to && !jobIn(old?.experience, job) && !jobIn(experience, job));
   const skills = more('skills').reduce((all, { category, items }) => {
     const at = all.findIndex((one) => same(one.category, category));
     const known = at < 0 ? [] : all[at].items.split(' | ');
@@ -286,9 +301,13 @@ export function onPage(page, was, now) {
   const rest = Object.fromEntries(['projects', 'awards', 'certifications', 'education'].flatMap((list) => {
     const [add, gone] = [more(list).map((one) => (one.description ? { ...one, description: inBold(one.description) } : one)), (old?.[list] ?? []).filter((one) => !(fresh[list] ?? []).some((other) => same(one, other)))];
     if (!add.length) return [];
-    return [[list, add.length === 1 && gone.length === 1 ? (page[list] ?? []).map((one) => (same(one, gone[0]) ? add[0] : one)) : [...(page[list] ?? []), ...add]]];
+    // Under a project they describe in their own words on the page, its date still follows.
+    const instead = (one) => (same(one, gone[0]) ? add[0] : one.name && gone[0].badge !== add[0].badge && same([one.name, one.badge], [gone[0].name, gone[0].badge]) ? { ...one, badge: add[0].badge } : one);
+    return [[list, add.length === 1 && gone.length === 1 ? (page[list] ?? []).map(instead) : [...(page[list] ?? []), ...add]]];
   }));
-  return { ...page, ...rest, sections: { ...fresh.sections, ...page.sections }, experience: [...jobs, ...experience], skills };
+  // The title at the top is that of their newest job, until they write their own.
+  const candidate = it && same([page.candidate.title], [old.candidate.title]) ? { ...page.candidate, title: fresh.candidate.title } : page.candidate;
+  return { ...page, candidate, ...rest, sections: { ...fresh.sections, ...page.sections }, experience: [...jobs, ...experience], skills };
 }
 
 export const ENTRY = { section: text, role: { type: ['string', 'null'] }, title: text, entry: text, instead: { type: ['string', 'null'], description: 'The line of the CV that this entry takes the place of, copied exactly, when what they gave is one more fact for that line, such as the grade of a degree that is there. The entry then says everything that line says, and the new fact. A line in a job is never replaced, so this is null when `role` is set. Otherwise null' }, facts: { type: 'array', minItems: 1, maxItems: 8, items: shape({ fact: text, quote: text }) } };
@@ -300,6 +319,8 @@ const ENTRIES = {
 const ENTRY_SCHEMA = shape({ ...ENTRIES, stories: list(2, STORY) });
 const MISSING_SCHEMA = shape({ ...ENTRIES, page: { anyOf: [{ type: 'null' }, shape({ name: text, lacks: text, first: text })] } });
 
+/** Sections that list names and claim no work. */
+const LISTS = /skill|language|education|certif|interest/i;
 /** What is wrong with lines I would add, or null. `theirs`: what a line may take its facts, numbers and links from. */
 export function wrongEntries(entries, { cv, theirs, roles = rolesOf(cv) }) {
   const wrong = entries.find((e) => e.role && !roles.includes(e.role));
@@ -310,9 +331,13 @@ export function wrongEntries(entries, { cv, theirs, roles = rolesOf(cv) }) {
   const open = entries.flatMap((e) => e.entry.match(BLANKS) ?? []);
   if (open.length) return `${open.join(' and ')} is a blank they did not fill in. Write the line without it, and ask for it in \`questions\`.`;
   const own = `${theirs}\n${entries.map((e) => e.instead ?? '').join('\n')}`;
+  // Who did it stands beside the words the line is made from. "Led" said of other work is no proof.
+  const beside = (e) => [e.instead, ...e.facts.flatMap(({ quote }) => [quote, ...historyLines(theirs).filter((line) => flat(line).includes(flat(quote)))])].filter(Boolean).join('\n');
+  const bigger = (e) => promoted(e.entry, beside(e)) ?? hardened(e.entry, beside(e)) ?? (LISTS.test(e.section) ? null : tookCredit(e.entry.split('\n').filter((line) => LISTED.test(line) || !e.entry.includes('\n')), theirs));
   return inventedQuote(entries.flatMap((e) => e.facts.map((f) => f.quote)), theirs)?.replace('the post', 'what they gave')
     ?? inventedNumber(Object.fromEntries(entries.map((e) => [e.title, e.entry])), own) ?? wordsNeverGiven(entries.map((e) => e.entry), own)
-    ?? inventedLink(entries.map((e) => e.entry).join('\n'), own);
+    ?? inventedLink(entries.map((e) => e.entry).join('\n'), own)
+    ?? entries.map(bigger).find(Boolean) ?? unknownName(entries.map((e) => e.entry.replace(/\s--\s/g, ': ')), `${own}\n${cv}\n${own.replaceAll('.', ' ')}`); // a link to github.com names GitHub
 }
 
 /**
@@ -405,7 +430,8 @@ export async function proposeFromAnswers(answers, root = getCallbackRoot(), ask 
     prompt: `Sections on the CV: ${sections.join('; ')}\nJobs on the CV:\n${roles.map((role) => `- ${role}`).join('\n') || '- none'}\n\n<cv>\n${cv}\n</cv>\n\n<answers>\n${answers.map(({ question, answer, work, line }, i) => `${i + 1}. ${[work && `About: ${work}`, line && `The line on the CV: ${line}`, `I asked: ${question}`, `They answered: ${answer}`].filter(Boolean).join('\n')}`).join('\n\n')}\n</answers>`,
     check: ({ entries: made, stories: tales = [] }, attempt) => {
       const wrongLine = ({ entry, instead, role, facts, about }, i) => {
-        const own = `${instead ?? ''}\n${answers.filter((one) => one.line && one.line === answers[about - 1]?.line || one.work === answers[about - 1]?.work).map((one) => one.answer).join('\n')}`;
+        const told = answers.filter((one) => one.line && one.line === answers[about - 1]?.line || one.work === answers[about - 1]?.work).map((one) => one.answer).join('\n');
+        const own = `${instead ?? ''}\n${told}`;
         const long = unlinked(entry).replaceAll('**', '').replace(/^[-*]\s+/, '').length;
         return (entry.match(BLANKS) && `"${entry}" has a blank in square brackets. Write the line without that part.`)
           || (instead && !lines.includes(instead) && `"${instead}" is not a line of the CV. Copy the line exactly, with its "- " and its bold marks, or use null.`)
@@ -413,7 +439,7 @@ export async function proposeFromAnswers(answers, root = getCallbackRoot(), ask 
           || (entry.trim().includes('\n') && `"${entry}" is more than one line. Give one line for each entry.`)
           || (long > TWO_LINES && `"${entry}" has ${long} characters, and two printed lines hold ${TWO_LINES}. Say it shorter.`)
           || promoted(entry, own) || hardened(entry, said) || (instead && dropped(entry, instead))
-          || droppedCredit([entry], historyLines(own))
+          || (instead && droppedCredit([entry], [instead])) || tookCredit([entry], told, instead ?? answers[about - 1]?.line ?? '')
           || inventedQuote(facts.map(({ quote }) => quote), theirs)?.replace('the post', 'what they said')
           || inventedNumber({ 'the line': entry }, theirs) || wordsNeverGiven([entry], theirs) || inventedLink(entry, theirs) || unknownName([entry], theirs)
           || (instead && made.findIndex((other) => other.instead === instead) !== i && `two entries take the place of "${instead}". Make them one.`);
@@ -505,6 +531,7 @@ export function importCv(source, ask = askClaude, theirs = '') {
       // An open end would read as the job they have now.
       ?? (jobsOf(markdown).some((job) => isBreak(job) && /(?:now|present|current|today|[-\u2013\u2014])\s*$/i.test(job.dates)) ? 'a career break that goes on has "Since" and the month it began as its dates.' : null)
       ?? inventedNumber({ 'the CV': markdown }, `${given}\n${fullYears(given)}`) ?? inventedLink(markdown, given)
+      ?? tookCredit(Object.entries(partsOf(markdown)).flatMap(([section, lines]) => (LISTS.test(section) ? [] : lines.filter((line) => LISTED.test(line)))), `${theirs}\n${source}`)
       ?? (flat(markdown).length < flat(source).length * 0.6 ? 'a large part of the CV is missing. Keep every job, line and figure.' : null),
   });
 }
@@ -587,14 +614,21 @@ export function firstCv(cv) {
   };
 }
 
+/** The years on a CV in work of any kind, internships left out. */
+function yearsOn({ experience = [] }) {
+  const day = ({ year, month }) => (year === Infinity ? null : [year, ...(month ? [String(month).padStart(2, '0')] : [])].join('-'));
+  return yearsWorked(experience.filter((job) => !isBreak(job) && !/\b(?:intern(?:ship)?|trainee)\b/i.test(job.role)).map(({ dates }) => { const at = parsePeriod(fullYears(dates)); return { dates, from: at && day(at.start), to: at && day(at.end) }; }));
+}
+
 /**
- * The sections of a new CV from top to bottom, for who they are now. Someone new to work opens on what they studied, and a
- * researcher has papers right after the jobs. Papers share a list with awards, so the name of that section tells them apart.
+ * The sections of a new CV from top to bottom, for who they are now. Someone new to work opens on what they studied, unless they
+ * have worked for years in another job, which are not in their years of experience. A researcher has papers right after the jobs.
+ * Papers share a list with awards, so the name of that section tells them apart.
  */
 export function sectionOrder(cv, profile = readProfile()) {
   const them = experienceOf(profile);
   const papers = /publication|paper/i.test(cv.sections?.awards ?? '') && (them.doctorate !== null || trackOf(profile.target_roles?.primary?.[0] ?? '') === 'research');
-  return orderOf({ order: [...(isNew(them) ? ['education'] : []), 'experience', ...(papers ? ['awards'] : [])] });
+  return orderOf({ order: [...(isNew(them) && isNew({ years: yearsOn(cv) }) ? ['education'] : []), 'experience', ...(papers ? ['awards'] : [])] });
 }
 
 /** Their CV, where a job with no dates has the ones they wrote in cv.md since. */

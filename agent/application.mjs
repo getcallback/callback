@@ -16,7 +16,7 @@ import { marketRules } from './market.mjs';
 import { forbiddenPhrases, neverSay, privatePay, profileSections, readProfile, underMinimum, voice } from './person.mjs';
 import { tellable } from './research.mjs';
 import { shape } from './schema.mjs';
-import { letterWithPermit, permitWords } from './sponsor.mjs';
+import { letterWithPermit, permitTold, permitWords } from './sponsor.mjs';
 import { aboutThem, theirWords } from './told.mjs';
 import { rightToWork } from '../web/src/lib/apply/match-answers.mjs';
 import { asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
@@ -42,8 +42,9 @@ const GIVES_DAYS = new RegExp(`\\b${COUNT}\\b[^.\\n]{0,30}\\bdays?\\b[^.\\n]{0,4
 /**
  * @param {{ questions: object[], sources: string, own?: string, company?: string, forbidden: string[], secretPay?: number[], used?: { letters: string[], answers: string[] }, theirs?: string }} given
  *   `sources` is all the writer saw, `own` only what we know about the engineer, `theirs` what they typed.
+ *   `needsSponsor`: the letter may not say so, because when to tell them is the engineer's to decide.
  */
-export function checkApplication(data, { questions, sources, own = sources, company = '', forbidden, secretPay = [], used = { letters: [], answers: [] }, theirs = '' }) {
+export function checkApplication(data, { questions, sources, own = sources, company = '', forbidden, secretPay = [], used = { letters: [], answers: [] }, theirs = '', needsSponsor = false }) {
   if (data.answers.length !== questions.length) return `there are ${questions.length} questions and you answered ${data.answers.length}. Answer each once, in order.`;
   const written = [data.letter, ...data.answers.map((a) => a.answer)].join('\n');
   const inMyWords = [data.letter, ...data.answers.filter((_, i) => !questions[i].options.length).map((a) => a.answer)].join('\n'); // a choice is in the words of the form
@@ -61,6 +62,7 @@ export function checkApplication(data, { questions, sources, own = sources, comp
       ];
     }),
     words > LETTER_WORDS && `the letter is ${words} words. Cut it to 220 or fewer.`,
+    needsSponsor && permitTold(data.letter) && !permitTold(theirs) && `the letter speaks of a work permit or a sponsor: "${permitTold(data.letter)}". When to tell them is the engineer's to decide, so leave it out.`,
     // Each on its own: "30 days" of notice under an answer about pay is no pay.
     [data.letter, ...data.answers.map((a) => a.answer)].map((part) => leakedPay(part, secretPay)).find(Boolean), bannedPhrase(inMyWords, [...forbidden, ...TELLS]), inventedNumber({ 'the application': written }, sources), borrowedNumber(written, `${own} ${theirs} ${listed(questions)}`), inventedLink(written, `${own} ${theirs} ${employerLinks(sources, company)}`), inventedMotive(written, theirs),
     repeatedRun(data.letter, used.letters), repeatedRun(open, used.answers), deniedWords(written, own),
@@ -197,17 +199,19 @@ export async function writeApplication({ job, post, evaluation, research, page =
   const used = alreadyUsed(job);
   const said = JSON.stringify([wish, now]);
   const own = questions.map((question) => mine(question, { evaluation, company: job.company, said }));
+  const permit = () => permitWords(evaluation.where, readProfile().location);
   // The long material first, and what to do with it last.
   const given = `<post>\n${post}\n</post>\n\n${forWriter(evaluation, research)}${withPage(page)}`;
   const task = `${now ? `<application_now>\n${JSON.stringify(now)}\n</application_now>\n\n` : ''}Write the application for ${job.title} at ${whoHires(job.company)}, ${job.place}.\n\n<questions>\n${listed(questions, own)}\n</questions>${wish ? `\n\nThe engineer asked for this change: ${wish}${now ? '\nStart from <application_now>, which holds their own edits. Change only what they asked for.' : ''}` : ''}`;
   const written = await ask({
     task: 'write', schema: wish ? REWRITE_SCHEMA : APPLICATION_SCHEMA, prompt: `${given}${now ? '' : used.text}\n\n${task}`, retries: 3,
     system: systemWith(about),
-    check: checkEach(own, { questions, sources: `${facts} ${given} ${task}`, own: facts, company: job.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: said }, 3),
+    check: checkEach(own, { questions, sources: `${facts} ${given} ${task}`, own: facts, company: job.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: said, needsSponsor: Boolean(permit().note) && !permitTold((evaluation.to_answer ?? []).join('\n')) }, 3),
   });
   const known = { kit: { ...job, research, evaluation }, post, said: wish ?? '' };
   const letter = plainPauses(written.letter);
   // A letter that is only changed keeps what it says of this, or that it says nothing.
-  const whole = now ? letter : letterWithPermit(letter, permitWords(evaluation.where, readProfile().location).line);
-  return { letter: whole, letter_doubts: await claimsWithoutProof(letter, known), real_questions: real, answers: await asSaved(written.answers, questions, { evaluation, company: job.company, said }, known), ...(wish && { left_out: written.left_out }) };
+  const { line } = permit();
+  const whole = now ? letter : letterWithPermit(letter, line);
+  return { letter: whole, ...(!now && { letter_permit: line }), letter_doubts: await claimsWithoutProof(letter, known), real_questions: real, answers: await asSaved(written.answers, questions, { evaluation, company: job.company, said }, known), ...(wish && { left_out: written.left_out }) };
 }

@@ -36,12 +36,12 @@ jobs:
       - name: The app answers
         run: curl --fail --silent --show-error --location --output /dev/null http://localhost:3100
       - name: Test the agent and the installer
-        run: node --test "tests/agent/*.test.mjs"
+        run: node --import ./tests/temp-folder.mjs --test "tests/agent/*.test.mjs"
       - name: Check the app's types
         run: npm --prefix web run typecheck
       - name: Test the app
         run: npm --prefix web test
-      # The engine has about 1,200 test files of its own, and one system runs them. pdftotext lets them read the PDFs they make.
+      # The engine has about 1,000 test files of its own, and one system runs them. pdftotext lets them read the PDFs they make.
       - name: Test the engine
         if: runner.os == 'Linux'
         run: |

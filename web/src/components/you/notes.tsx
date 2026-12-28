@@ -13,7 +13,7 @@ const WANTS: { title: string; rows: Row[] }[] = [
   { title: "The job you want", rows: [
     { key: "roles", says: "Job titles", hint: "One on each line. I search for these, and for other names companies give the same job.", missing: "I do not know which jobs you want yet." },
     { key: "places", says: "Where you will work", hint: "In your own words: remote or not, cities, days in the office.", long: true, missing: "I do not know where you will work yet." },
-    { key: "rules", says: "Your limits", hint: "One on each line. A job that breaks one goes to the bottom of the list, and says which.", missing: "None yet." },
+    { key: "rules", says: "Your limits", hint: "One on each line. A job that breaks one goes to the bottom of the list or to Not for me, and says which.", missing: "None yet." },
   ] },
   { title: "Pay and start", rows: [
     { key: "goal", says: "Pay to ask for", hint: "For a year, before tax. I write this when an application asks what you expect.", missing: "I do not know what to ask for yet." },
@@ -44,7 +44,7 @@ const LONG_LIST = 12;
 const named = (words: string[]) => new Intl.ListFormat("en-GB").format([...new Set(words.map((word) => (/^(worldwide|global)$/i.test(word) ? "anywhere remote" : word)))]);
 /** The places I look in from now on, so that they see if I read them wrong. The words I made of a title are for the search, not for them. */
 const searchWords = (key: NoteKey, { looks, stopped }: Searched) => key === "roles" ? "I look for these from now on."
-  : `From now on I look in ${looks.length > LONG_LIST ? named([...looks.slice(0, 10), `${looks.length - 10} more`]) : named(looks)}.${stopped.length ? ` I stopped looking in ${named(stopped)}.` : ""}`;
+  : `From now on I look in ${looks.length > LONG_LIST ? named([...looks.slice(0, 10), `${looks.length - 10} more`]) : named(looks)}.${stopped.length ? ` I stopped looking in ${named(stopped)}. Jobs I found there before stay in your list.` : ""}`;
 
 /** Each value as it is shown and typed over. */
 const shown = (notes: NotesData, key: Row["key"]) => key !== "years" ? notes[key] : notes.years === null ? "" : `${notes.years} ${notes.years === 1 ? "year" : "years"}`;

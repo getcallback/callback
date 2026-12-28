@@ -1,0 +1,30 @@
+// All that the tests and the scripts they start write into the temporary folder of this computer goes into one folder,
+// and that one is removed at the end, also when a test fails. `helpers.mjs` loads this file. For tests that do not use
+// the helpers: node --import ./tests/temp-folder.mjs --test <files>, which makes one for each file.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+// A process that this one starts is already in the folder, and leaves it to the one that made it.
+if (process.env.CALLBACK_TEST_TEMP !== tmpdir()) {
+  const dir = mkdtempSync(join(tmpdir(), 'cb-test-'));
+  // Node and the browser read TMPDIR on a Mac and on Linux, and TEMP or TMP on Windows.
+  for (const name of ['CALLBACK_TEST_TEMP', 'TMPDIR', 'TEMP', 'TMP']) process.env[name] = dir;
+  // After every 'exit' listener, not as one of them: the code under test clears its own folders there.
+  const { emit } = process;
+  process.emit = (name, ...args) => {
+    try {
+      return emit.call(process, name, ...args);
+    } finally {
+      if (name === 'exit') remove(dir);
+    }
+  };
+}
+
+function remove(dir) {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } catch (err) {
+    console.error(`The temporary folder of the tests is still there: ${dir} (${err.code})`);
+  }
+}

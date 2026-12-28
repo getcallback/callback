@@ -842,8 +842,6 @@ function checkTemplateTokens(source, isResolved = () => false) {
   }
 }
 
-// Merge a payload into the template and return the final HTML (throws on any
-// unresolved placeholder so a malformed template fails loudly, not silently).
 /** The sections in the `order` saved with the CV, which names all that can move. The summary, above them, stays where it is. */
 function inOrder(html, order) {
   if (!Array.isArray(order)) return html;
@@ -853,6 +851,8 @@ function inOrder(html, order) {
   return parts.map((part, at) => (to.includes(at) ? parts[from[to.indexOf(at)]] : part)).join('');
 }
 
+// Merge a payload into the template and return the final HTML (throws on any
+// unresolved placeholder so a malformed template fails loudly, not silently).
 function renderHtml(template, payload, templatePath) {
   // Load section partials from the sections/ directory co-located with the
   // template. Falls back to built-in builders when no partials directory exists.

@@ -59,7 +59,7 @@ export default async function YouPage() {
               <iframe title="Your CV" src="/api/you/cv" tabIndex={-1} aria-hidden loading="lazy" className="pointer-events-none h-[1123px] w-[794px] origin-top-left scale-[0.4] border-0 bg-white" />
             </Link>
           ) : <MakeCv />}
-          {approved && <Link href="/you/talk" className="mt-2 flex min-h-11 max-w-[318px] items-center link text-sm">{ourTalk.lines?.length ? "New lines wait for your yes" : /open/.test(states) && /answered/.test(states) ? "Go on with our talk about your work" : "Tell me more to make it stronger"}</Link>}
+          {approved && <Link href="/you/talk" className="mt-2 flex min-h-11 max-w-[318px] items-center link text-sm">{ourTalk.lines?.length ? "New lines wait for your yes" : /open/.test(states) && /answered/.test(states) ? "Go on with our talk about your work" : "Talk about your work to make it stronger"}</Link>}
           {approved && <Link href="/you/profiles" className="flex min-h-11 max-w-[318px] items-center link text-sm">{profiles?.behind ? "Your CV has changed. Update your LinkedIn and other profiles" : profiles?.again ? `Paste ${profiles.again === 1 ? "one text" : `${profiles.again} texts`} again on your profiles` : "Use it on LinkedIn and other sites"}</Link>}
         </section>
         <div id="want" className="min-w-0 max-w-reading lg:col-start-1 lg:row-start-1">

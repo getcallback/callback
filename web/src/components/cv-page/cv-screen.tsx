@@ -12,10 +12,10 @@ import { send as post } from "@/components/you/post";
 import { cn } from "@/lib/cn";
 import { useDraft } from "@/lib/use-draft";
 import { useMac } from "@/lib/use-mac";
-import { getAt, linesOf } from "@/lib/cv-page/edits.mjs";
+import { getAt, linesOf, withEdits } from "@/lib/cv-page/edits.mjs";
 import { openKept } from "@/lib/cv-page/kept.mjs";
 import { paperText, plain } from "@/lib/cv-page/paper.mjs";
-import type { Cv, CvFile, LeftOut, Problem } from "@/lib/cv-page/types";
+import type { Cv, CvFile, LeftOut, Problem, Stays } from "@/lib/cv-page/types";
 import { Copy } from "@/components/applications/words";
 import { Paper, type ChangedBy } from "./paper";
 import { SidePanel } from "./side-panel";
@@ -38,7 +38,10 @@ function step(state: State, action: Action): State {
   return { cv, past: action.type === "undo" ? left : kept, future: action.type === "undo" ? kept : left, by: "undo", last: null };
 }
 
-type Failure = { error: string; problems?: Problem[]; stale?: boolean };
+type Failure = { error: string; problems?: Problem[]; stale?: boolean; vouch?: string[] };
+
+/** From this width on only the page scrolls, and the notes over it stay in sight. */
+const isWide = () => matchMedia("(min-width: 1200px)").matches;
 
 export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const router = useRouter();
@@ -48,6 +51,8 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   const [saving, setSaving] = useState(false);
   const mac = useMac();
   const [failure, setFailure] = useState<Failure | null>(null);
+  /** What their save did not change. `same`: they have just had it changed in their history too. */
+  const [stays, setStays] = useState<(Stays & { same?: boolean }) | null>(null);
   const [said, setNotice] = useState<"kept" | "rewritten" | null>(null);
   /** Edits they had not saved when the CV changed. They stay until they are brought back or discarded, whatever is edited meanwhile. */
   const [aside, setOlder] = useState<Cv[]>([]);
@@ -100,6 +105,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
     setFresh(new Set(linesOf(file.cv).filter(({ text }) => !before.has(text)).map(({ path }) => path)));
     setPicked({ need: null, path: null });
     setFailure(null);
+    setStays(null);
     setNotice("rewritten");
   });
   useEffect(() => arrive(), [file.version]);
@@ -121,28 +127,36 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
     if (error) { setPages(was); setFailure({ error }); }
   };
 
-  const save = useEffectEvent(async () => {
+  /** `vouch`: the lines they say are true. What I refused stays in sight until I have checked again. */
+  const save = useEffectEvent(async (vouch?: string[]) => {
     if (saving || (!dirty && saved.hasPdf)) return;
     setSaving(true);
-    setFailure(null);
+    if (!vouch) setFailure(null);
+    setStays(null);
     setNotice(null);
     const sent = cv;
     try {
-      const res = await fetch("/api/cv-page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ n: job?.n ?? null, version: saved.version, cv: sent }) });
+      const res = await fetch("/api/cv-page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ n: job?.n ?? null, version: saved.version, cv: sent, vouch }) });
       const body = await res.json();
-      if (res.ok) setSaved({ cv: sent, version: body.version, hasPdf: true });
-      else {
+      if (res.ok) {
+        setSaved({ cv: sent, version: body.version, hasPdf: true });
+        setFailure(null);
+        setPicked({ need: null, path: null });
+        if (body.stays?.still.length || body.stays?.unsent) setStays(body.stays);
+      } else {
         setFailure(body as Failure);
-        setPicked({ need: null, path: (body as Failure).problems?.find((problem) => problem.path)?.path ?? null });
+        if (isWide()) setPicked({ need: null, path: (body as Failure).problems?.find((problem) => problem.path)?.path ?? null });
       }
     } catch {
       setFailure({ error: "The app did not answer, so nothing was saved. Your edits are still here." });
     }
     setSaving(false);
   });
-  const [saveAsked, setSaveAsked] = useState(0);
-  const askSave = useCallback(() => setSaveAsked((n) => n + 1), []);
-  useEffect(() => { if (saveAsked) void save(); }, [saveAsked]);
+  const answer = useRef<HTMLDivElement>(null);
+  useEffect(() => { if ((failure || stays) && !isWide()) answer.current?.scrollIntoView({ block: "center" }); }, [failure, stays]);
+  const [saveAsked, setSaveAsked] = useState<{ vouch?: string[] } | null>(null);
+  const askSave = useCallback((vouch?: string[]) => setSaveAsked({ vouch }), []);
+  useEffect(() => { if (saveAsked) void save(saveAsked.vouch); }, [saveAsked]);
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (!(event.metaKey || event.ctrlKey)) return;
@@ -159,6 +173,16 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
     return () => window.removeEventListener("keydown", listen);
   }, []);
 
+  const alsoInHistory = async () => {
+    setSaving(true);
+    for (const line of stays!.still) {
+      const { error } = await post("/api/you/work", line, "PATCH");
+      if (error) { setSaving(false); return setFailure({ error }); }
+    }
+    setSaving(false);
+    setStays({ ...stays!, still: [], same: true });
+  };
+
   /** The lines I refused, ready in the box where they can tell me more. */
   const carry = () => {
     const lines = failure!.problems!.filter(({ path, why }) => path && !why).map(({ path }) => plain(getAt(cv, path!)));
@@ -166,6 +190,13 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
   };
   const pdf = job ? `/api/cv-page?n=${job.n}` : "/api/cv-page";
   const upToDate = !dirty && saved.hasPdf;
+  const saveButton = (size?: "sm") => (
+    <>
+      {dirty && !saving && <span className="text-sm text-careful">Not saved yet</span>}
+      <Button size={size} variant={upToDate ? "ghost" : "primary"} className={cn(upToDate && "aria-disabled:opacity-100")} aria-disabled={saving || upToDate} onClick={() => askSave()} title={mac ? "⌘S" : "Ctrl+S"}>{saving ? "Checking the facts" : upToDate ? "Saved" : "Save"}</Button>
+    </>
+  );
+  const unproven = failure?.problems?.filter(({ why }) => !why) ?? [];
   return (
     <div className="flex flex-col lg:h-[calc(100dvh-1rem)]">
       <header className="flex flex-wrap items-end justify-between page-top gap-x-6 gap-y-3 px-5 pb-4">
@@ -181,32 +212,41 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {dirty && !saving && <span className="mr-2 text-sm text-careful">Not saved yet</span>}
           <Copy text={paperText(cv)} label="Copy as text" />
           {saved.hasPdf && <a href={pdf} target="_blank" rel="noreferrer" title={dirty ? "Opens the last version you saved" : undefined} className={buttonVariants({ variant: "secondary" })}>Open the PDF</a>}
-          <Button variant={upToDate ? "ghost" : "primary"} className={cn(upToDate && "aria-disabled:opacity-100")} aria-disabled={saving || upToDate} onClick={askSave} title={mac ? "⌘S" : "Ctrl+S"}>{saving ? "Checking the facts" : upToDate ? "Saved" : "Save PDF"}</Button>
+          <span className="flex items-center gap-2 max-lg:hidden">{saveButton()}</span>
         </div>
       </header>
-      {(failure || notice) && (
-        <div className="px-5 pb-4">
+      {(failure || stays || notice) && (
+        <div ref={answer} className="px-5 pb-4">
           {failure ? (
-            <Note kind="problem" title={failure.error} action={failure.stale ? <Button size="sm" variant="secondary" onClick={() => router.refresh()}>Show the new version</Button> : <Button size="sm" variant="ghost" onClick={() => { setFailure(null); setPicked({ need: null, path: null }); }}>Close</Button>}>
-              {failure.problems?.some(({ why }) => !why) ? <p>If it is true, <Link href="/you/work" onClick={carry} className="link">add it to your history</Link>. I put the line there for you. If it is not, take it out. Your edits here stay.</p> : null}
+            <Note kind="problem" title={failure.error} action={failure.stale ? <Button size="sm" variant="secondary" onClick={() => router.refresh()}>Show the new version</Button> : <span className="flex flex-wrap gap-2">{failure.vouch && <Button size="sm" variant="secondary" aria-disabled={saving} onClick={() => askSave(failure.vouch)}>{saving ? "Checking the facts" : "It is true. Change my history too"}</Button>}<Button size="sm" variant="ghost" onClick={() => { setFailure(null); setPicked({ need: null, path: null }); }}>Close</Button></span>}>
+              {!failure.vouch && unproven.length > 0 && (unproven.every(({ before }) => before)
+                ? <p>If it is true, change it under <Link href="/you/work#all" className="link">Your work</Link> first, then save here again. If it is not, take it out. Your edits here stay.</p>
+                : <p>If it is true, <Link href="/you/work" onClick={carry} className="link">add it to your history</Link>. I put the line there for you. If it is not, take it out. Your edits here stay.</p>)}
               {failure.problems?.map(({ path, title, why }) => (
                 <p key={title + why} className="mt-1"><span className="font-semibold text-ink">{title}</span> {why} {path && <button type="button" onClick={() => setPicked({ need: null, path })} className="link">Show the line</button>}</p>
               ))}
+              {failure.vouch && [...new Set(unproven.map(({ before }) => before))].map((before) => <p key={before} className="mt-1">Your history says: “{before}”</p>)}
+              {failure.vouch && <p className="mt-1">If it is not true, take it out. Your edits here stay.</p>}
+            </Note>
+          ) : stays ? !dirty && (
+            <Note kind="good" title="Saved." action={stays.still.length > 0 && <Button size="sm" variant="secondary" disabled={saving} onClick={() => void alsoInHistory()}>{saving ? "Changing it" : `Change ${stays.still.length > 1 ? "them" : "it"} there too`}</Button>}>
+              {stays.same && <p>Your work says the same now.</p>}
+              {stays.still.map(({ was }) => <p key={was}>Your work still says “{plain(was).replace(/^[-*+•]\s+/, "")}”</p>)}
+              {stays.unsent > 0 && <p>The <Link href="/applications" className="link">{stays.unsent === 1 ? "CV" : `${stays.unsent} CVs`} you have not sent yet</Link> {stays.unsent === 1 ? "stays as it is" : "stay as they are"}.</p>}
             </Note>
           ) : notice === "kept" ? dirty && (
             <Note title="I kept the edits you had not saved." action={<Button size="sm" variant="secondary" onClick={() => { change(saved.cv); setNotice(null); }}>Discard them</Button>}>Save when you are ready.</Note>
           ) : notice === "outdated" ? (
-            <Note title={dirty ? "I kept other edits you had not saved." : "This CV changed after your last unsaved edits."} action={<span className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => { change(older[0]); setOlder([...older.slice(1), ...(dirty ? [cv] : [])]); }}>Bring my edits back</Button><Button size="sm" variant="ghost" onClick={() => setOlder([])}>Discard them</Button></span>}>{dirty ? "If you bring them back, I also keep the ones on the page now." : "This is the newer version."}</Note>
+            <Note title={dirty ? "I kept other edits you had not saved." : "This CV changed after your last unsaved edits."} action={<span className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => { change(job ? older[0] : withEdits(saved.cv, older[0], [saved.cv, { ...older[0], experience: [] }])); setOlder([...older.slice(1), ...(dirty ? [cv] : [])]); }}>Bring my edits back</Button><Button size="sm" variant="ghost" onClick={() => setOlder([])}>Discard them</Button></span>}>{dirty ? "If you bring them back, I also keep the ones on the page now." : "This is the newer version."}</Note>
           ) : (
             <Note kind="good" title="The new version is on the page." action={<Button size="sm" variant="secondary" onClick={() => { undo(); setNotice(null); setFresh(null); }}>Undo</Button>}>{fresh?.size ? `${fresh.size === 1 ? "1 line" : `${fresh.size} lines`} changed. ` : ""}Its PDF is saved.</Note>
           )}
         </div>
       )}
-      <div className={cn("min-h-0 flex-1 border-t border-line", job && "lg:grid lg:grid-cols-aside")}>
-        <Paper cv={cv} main={!job} pages={pages} by={state.by} css={file.css} larger={file.larger} shown={picked.path} fresh={fresh} onChange={change} onUndo={undo} onRedo={redo} canUndo={state.past.length > 0} canRedo={state.future.length > 0} onSave={askSave} />
+      <div className={cn("min-h-0 flex-1 border-t border-line lg:grid", job && "lg:grid-cols-aside")}>
+        <Paper cv={cv} main={!job} pages={pages} by={state.by} css={file.css} larger={file.larger} shown={picked.path} fresh={fresh} onChange={change} onUndo={undo} onRedo={redo} canUndo={state.past.length > 0} canRedo={state.future.length > 0} onSave={askSave} save={saveButton("sm")} />
         {job && (
           <aside aria-label="About this CV" className="min-h-0 border-line pb-10 max-lg:border-t lg:overflow-y-auto lg:border-l">
             <SidePanel cv={cv} dirty={dirty} jobId={job.jobId} company={job.company} asks={job.asks} leftOut={job.leftOut} picked={picked.need} onPick={(need, path) => setPicked({ need, path })} onChange={(next, item) => { change(next); setPicked({ need: null, path: item }); }} />

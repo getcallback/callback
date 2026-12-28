@@ -61,8 +61,7 @@ const floor = NODE_MIN.split('.').slice(0, 2).join('.');
 
   // web/ kept its own ">=22.6.0" for weeks now raised the floor, because
   // nothing here checked it. It states the full NODE_ENGINES range, 23.0–23.3
-  // gap included; tests/web-test-layout.test.mjs parses that union to
-  // prove its glob-discovery floor.
+  // gap included.
   const webGot = engines('web/package.json');
   ok(webGot === NODE_ENGINES, `web/package.json engines.node is "${NODE_ENGINES}" (found ${JSON.stringify(webGot)})`);
 

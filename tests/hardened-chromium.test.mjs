@@ -13,11 +13,7 @@
 // No browser is launched and no network is touched: a copy of the real
 // module source with the 'playwright' specifier rewritten to a fake module
 // (same directory, so its './egress-proxy.mjs' import still resolves to the
-// real proxy logic) is written to a temp dir and imported from there. The
-// browser is still declared as required: the module under test is the launch
-// wrapper itself, so a path that ends up needing Playwright's real chromium
-// should be selected by `test-all.mjs --needs browser` rather than silently
-// skipping, and required-tools-declared.test.mjs matches on the source.
+// real proxy logic) is written to a temp dir and imported from there.
 //
 // Run: node --test tests/hardened-chromium.test.mjs
 
@@ -27,20 +23,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { toolRequired } from './required-tools.mjs';
-import { toolUnavailable } from './helpers.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const LIB_DIR = join(ROOT, 'engine', 'lib');
-
-// Keep the declaration in code, not in a comment: required-tools-declared
-// reads the source with comments stripped. The suite itself never launches a
-// browser, but the module under test is the launch wrapper, so declaring the
-// tool is what selects this suite in the tool-suites job instead of leaving
-// it on no CI job at all (tests/required-tools.mjs).
-if (!toolRequired('browser')) {
-  toolUnavailable('browser', 'hardened-chromium wrapper tests declared for the browser job; the fake seam needs no real browser');
-}
 
 const calls = { launch: [], launchPersistentContext: [] };
 globalThis.__hardenedChromiumCalls = calls;

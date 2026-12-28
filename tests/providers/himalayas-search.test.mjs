@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { pass, fail, results } from '../helpers.mjs';
+import { pass, fail } from '../helpers.mjs';
 import himalayas, { himalayasFilters, buildHimalayasSearchUrl } from '../../engine/providers/himalayas.mjs';
 
 async function check(name, run) {
@@ -175,5 +175,3 @@ await check('fetch() respects probe maxPages without retrying or marking truncat
   assert.equal(jobs.length, 1);
   assert.equal(jobs.truncated, undefined);
 });
-
-if (results().failed) process.exitCode = 1;

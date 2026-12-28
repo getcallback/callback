@@ -123,7 +123,7 @@ function Row({ n, company, person, busy, writing, onAsk }: { n: string; company:
         {source && source !== profile && !source.includes("linkedin.com/in/") && <a href={source} target="_blank" rel="noreferrer" aria-label={`Where I found ${name}`} className="link-alone">Where I found them</a>}
       </div>
       {message && !writing && (message.sent ? (
-        <details className="mt-2 text-sm"><summary className="text-quiet">You wrote to them {onDay(message.sent)}</summary>{words}<p className="mt-4 text-quiet">When they answer, <a href="#wrote" className="link">paste it here</a> and I write your reply.</p><Button size="sm" variant="ghost" className="-ml-3 mt-3" onClick={() => mark(false)}>I did not send it</Button></details>
+        <details className="mt-2 text-sm"><summary className="text-quiet">{message.note ? `You invited them ${onDay(message.sent)}. When they accept, your message is here` : `You wrote to them ${onDay(message.sent)}`}</summary>{words}<p className="mt-4 text-quiet">When they answer, <a href="#wrote" className="link">paste it here</a> and I write your reply.</p><Button size="sm" variant="ghost" className="-ml-3 mt-3" onClick={() => mark(false)}>I did not send it</Button></details>
       ) : (
         <>
           {words}
@@ -133,7 +133,7 @@ function Row({ n, company, person, busy, writing, onAsk }: { n: string; company:
               <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary" disabled={busy}>Write it again</Button><Button variant="ghost" onClick={() => setOpen(false)}>Not now</Button></div>
             </form>
           )}
-          {!open && <div className="mt-4 flex flex-wrap items-center gap-2"><Button variant="secondary" onClick={() => mark(true)}>I sent it</Button><Button variant="ghost" disabled={busy} onClick={() => setOpen(true)}>Change it</Button></div>}
+          {!open && <div className="mt-4 flex flex-wrap items-center gap-2"><Button variant="secondary" onClick={() => mark(true)}>{message.note ? "I sent the invitation" : "I sent it"}</Button><Button variant="ghost" disabled={busy} onClick={() => setOpen(true)}>Change it</Button></div>}
         </>
       ))}
       {problem && <Note className="mt-3" kind="problem" title={problem} />}

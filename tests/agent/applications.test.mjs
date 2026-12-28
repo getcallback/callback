@@ -5,9 +5,10 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { beforeRewrite, keepTyped, swapRewrite } from '../../agent/application.mjs';
 import { loadApplications, nextStep, openOffers, stageOf } from '../../agent/applications.mjs';
-import { jobId } from '../../agent/job-reads.mjs';
+import { jobId, savePost } from '../../agent/job-reads.mjs';
 import { loadJobs, plainName, viewOf } from '../../agent/jobs.mjs';
 import { loadKit, saveKit } from '../../agent/kits.mjs';
+import { prepareBest } from '../../agent/prepare-best.mjs';
 import { today } from '../../agent/today.mjs';
 import { localToday } from '../../engine/lib/local-today.mjs';
 
@@ -300,6 +301,28 @@ test('what they told me about a job, and the least they take, count on every scr
   assert.deepEqual([says({ said: 'open' }, doubt('closed'))[0], says({ said: 'real' }, doubt('employer'))[0], says({ said: 'open' }, doubt('employer'))[0]], ['Check it and apply', 'Check it and apply', check]);
   const passed = { read: { closes_on: '2026-01-04' } };
   assert.deepEqual([says(passed)[0], says({ ...passed, said: 'open' })[0]], ['Check that it is still open', 'Check it and apply']);
+});
+
+test('after "only remote", an office job leaves the best matches, is not prepared, and a ready application says why', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-remote-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const folder of ['config', 'data/job-posts', 'data/applications']) mkdirSync(path.join(root, folder), { recursive: true });
+  const urlOf = (company) => `https://jobs.${company.toLowerCase()}.com/ai-engineer`;
+  const job = (company, workplace, city = null) => ({ id: jobId(urlOf(company)), url: urlOf(company), company, title: 'AI Engineer', posted: localToday(), at: '2026-01-02T00:00Z', state: 'read', score: 4.4, trust: { verdict: 'verified', reasons: [] }, read: { city, workplace, office_days: workplace === 'hybrid' ? 2 : null, must_have: ['Python'] } });
+  const reads = [job('Fernway', 'hybrid', 'Bengaluru'), job('Tidemill', 'remote'), job('Larkfield', 'hybrid', 'Bengaluru')];
+  writeFileSync(path.join(root, 'data', 'job-reads.jsonl'), reads.map((read) => JSON.stringify(read)).join('\n'));
+  for (const { id } of reads) savePost(id, 'We look for an AI engineer.', root);
+  writeFileSync(path.join(root, 'data', 'applications.md'), `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-01-02 | Larkfield | AI Engineer | 4.4/5 | Evaluated |  | [001](reports/001.md) |  | ${reads[2].url} |\n`);
+  saveKit('001', { url: reads[2].url, evaluation: { decision: 'Apply', score: 4.4, legitimacy: { tier: 'High Confidence', signals: [] } }, cv: {}, letter: 'Hello' }, root);
+  const want = (words) => writeFileSync(path.join(root, 'config', 'profile.yml'), JSON.stringify({ compensation: { location_flexibility: words }, location: { country: 'India', city: 'Bengaluru' } }));
+  const now = () => [loadJobs(root).filter((each) => viewOf(each) === 'best').map(({ company }) => company).sort(), loadApplications(root, { today: '2026-01-05' }).map(({ next, found }) => [next, found])[0]];
+
+  want('Remote from India, or an office in Bengaluru');
+  assert.deepEqual(now(), [['Fernway', 'Larkfield', 'Tidemill'], ['Check it and apply', null]]);
+  want('Only remote. No office any more.');
+  assert.deepEqual(now(), [['Tidemill'], ['Read what I would check first', 'It is in Bengaluru, and you want only remote now.']]);
+  assert.equal(loadJobs(root).find(({ company }) => company === 'Fernway').quality.note, 'Not where you want to work');
+  assert.deepEqual(prepareBest({ root, start: () => {} }).map(({ company }) => company), ['Tidemill']);
 });
 
 test('one company sees one application at a time: the one sent, or else the best one written', (t) => {

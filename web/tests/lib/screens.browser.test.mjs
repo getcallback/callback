@@ -336,12 +336,12 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     const title = async () => { await page.goto(url, { waitUntil: "load" }); return page.locator("h1").first().innerText(); };
     fs.writeFileSync(profile, `${was}\nbroken: [one\n`);
     try {
-      assert.equal(await title(), "I cannot read your profile");
+      assert.equal(await title(), "I cannot read one of your files");
       assert.match(await page.locator("main pre").innerText(), /broken: \[one/);
     } finally {
       fs.writeFileSync(profile, was);
     }
-    assert.notEqual(await title(), "I cannot read your profile");
+    assert.notEqual(await title(), "I cannot read one of your files");
     await page.close();
   });
 

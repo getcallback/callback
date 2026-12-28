@@ -10,46 +10,30 @@
  * under test does not contain — passing or failing on the age of somebody
  * else's working tree.
  *
- * With fourteen hand-rolled recursions that question had to be answered
- * fourteen times, and a static test tried to prove it had been by reading the
- * source of each one. Over four review rounds that test found and closed
- * *eleven distinct bypasses*: a guard on the directory being read rather than
- * the one about to be entered; a guard on an unrelated path; `const full = dir`
- * (a parent wearing a child's name); a result computed and dropped; a guard
- * placed after the descent; a guard on the second of two descents; the right
- * argument in the wrong branch. Each fix was real, and round twelve would very
- * likely have found something too — because `guardsEveryDescent()` was asking a
- * **dataflow** question with **text matching**, and an approximation of a
- * dataflow question has no fixed point.
- *
- * So the guard stops being a judgement about fourteen recursions and becomes a
- * property of the one that remains. There is a single place to get it wrong, a
- * single behavioural test that proves it is not got wrong
- * (`tests/walk-tree.test.mjs`), and the static rule left over asks about
- * *presence* — "is there another recursion here?" — which is decidable, rather
- * than about semantics, which is not.
+ * So the guard is a property of the one walker, and one test proves it
+ * (`tests/walk-tree.test.mjs`).
  *
  * ## Why the exemption lives at the call site
  *
  * Some walks must NOT skip a marked directory: the check that a test run left
  * the person's own files alone reads a checkout nested in them too, because it is
  * theirs, and skipping it would leave a place to write unseen. Those callers
- * pass `allowNestedCheckouts: true` — declared next to the reason it exists,
- * rather than in an `EXEMPT` map in a test file that needs its own assertion to
- * keep from going stale.
+ * pass `allowNestedCheckouts: true`, next to the reason.
  *
  * ## What does NOT belong here
  *
  * Keep the options object small or it becomes a config blob with a walker
  * attached. Most callers already post-filter their results and should keep
  * doing so — there is deliberately no `match`, no `extensions`, no `depth`
- * limit. A walk whose requirements would distort this signature stays hand-rolled with a reasoned exemption in the gate,
- * which is a better outcome than a shared function nobody can read.
+ * limit. A walk whose requirements would distort this signature stays hand-rolled.
  */
 
 import { existsSync, readdirSync, realpathSync, statSync } from 'fs';
 import { join } from 'path';
-import { isScratchDir } from './scratch-dirs.mjs';
+
+/** A test that must work inside the checkout names its folder like this. Git ignores it, and no walk enters it. */
+export const SCRATCH_PREFIX = '.tmp-script-test-';
+const isScratchDir = (name) => name.startsWith(SCRATCH_PREFIX);
 
 /**
  * Is `dir` a checkout of its own, rather than a subdirectory of this one?
@@ -140,7 +124,7 @@ export function isNestedCheckout(dir) {
  *   it is a reordering of the run itself).
  * @param {boolean} [options.allowNestedCheckouts=false]
  *   Descend into marked directories anyway — nested checkouts AND directories
- *   named like a `test-all.mjs` scratch copy. For walks anchored at a tree this
+ *   named like a scratch folder of a test. For walks anchored at a tree this
  *   repository does not own, where skipping either would let it hide code from
  *   an integrity hash or a deny-list scan. Declare it at the call site with the
  *   reason.
@@ -210,13 +194,9 @@ export function walkTree(root, {
         //
         // Two kinds of "a second copy of this repository that is not its
         // source", told apart by how they mark themselves. A nested checkout
-        // carries `.git`. A scratch copy left by an interrupted `test-all.mjs`
-        // carries no `.git` at all — it is copied without one — so only its
-        // name gives it away, and only engine/lib/scratch-dirs.mjs may spell that name. Directories only, which is why this sits inside `isDir`: the
-        // prefix can name a FILE too, and dropping `.tmp-script-test-x.mjs` from
-        // a gate's file list would be the "gate covering a file set nobody
-        // chose" failure engine/lib/mjs-files.mjs exists to remove. Any depth, because
-        // a copy that wrapped an earlier leftover nests one inside the other.
+        // carries `.git`. The scratch folder of an interrupted test carries no
+        // `.git` at all, so only its name gives it away. Directories only,
+        // which is why this sits inside `isDir`: a FILE with that name is source.
         //
         // `allowNestedCheckouts` turns off both halves together. The walks that
         // pass it scan a third-party tree for integrity or a deny-list, and to
@@ -228,9 +208,7 @@ export function walkTree(root, {
         // there is no way to re-enter a directory, so the default path pays
         // nothing. A link pointing at one of its own ancestors (docs/current ->
         // docs/) passes statSync as an ordinary directory and would otherwise
-        // be descended until the path length or the stack gives out. The
-        // caller that follows links walks a tree a user can shape:
-        // `test-all.mjs`'s repo copy.
+        // be descended until the path length or the stack gives out.
         //
         // Scoped to the ANCESTOR CHAIN, not a global visited set: two sibling
         // links onto the same real directory are not a cycle, and collapsing
