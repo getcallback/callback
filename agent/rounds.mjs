@@ -127,7 +127,7 @@ export const ROUNDS = Object.freeze({
     listens: ['One real event, and what you said and did in it', 'What you decided yourself, and what it did to the team', 'How you know the team does well, without guessing'],
     ask: `You lead the managers here, and this person would run a team for you. Ask about leading people and nothing technical, a new topic every one or two questions: someone they hired or turned down, someone who struggled, a conflict in the team, a plan that changed under them, how they know that the team does well. If they answer with a policy ("I usually..."), ask for one time it happened. ${LED}` },
   behaviour: { name: 'Behaviour', minutes: 30, questions: 5, about: 'Real stories about conflict, failure and influence. They want one event, not a policy.',
-    listens: ['One real event with a date and people in it', 'What you did when it went wrong', 'What you do differently now'],
+    listens: ['One real event with a date and people in it', 'What you did when it went wrong', 'How it ended, how you know, and what you do differently now'],
     ask: 'Behaviour questions that need one real event: a failure in production, a disagreement with someone senior, changing direction, influencing people who do not report to them, a deadline that was going to be missed. If they answer with a policy ("I usually..."), ask for one time it happened.',
     by: { staff: { about: 'Real stories about direction, saying no and changing minds. They want one event, not a policy.',
       listens: ['A direction that several teams followed, and why they did', 'What you chose not to build, and what that cost', 'Someone who disagreed, and what changed their mind'],

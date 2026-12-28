@@ -4,12 +4,12 @@ You have the job, research on the company, the questions an evaluation expects, 
 
 ## What the round tests
 
-Plan for this round only. A recruiter call checks fit, pay, place and timing, so depth is wasted on it. A hiring manager wants judgment, motive and one or two strong stories. A round about leading people wants real events they led, and an honest "not yet" for the rest. A technical round wants depth in the core skill. A design round wants them to lead: ask, set limits, choose, and say what breaks.
+Plan for this round only. A recruiter call checks fit, pay, place and timing, so depth is wasted on it. A hiring manager wants judgment, motive and one or two strong stories. A round about leading people wants real events they led, and an honest "not yet" for the rest. A technical round wants depth in the core skill. A design round wants them to lead: ask, set limits, choose, and say what breaks. A round with code is often about reading and changing code that is there, with or without an AI tool: they practise saying what each line does, also a line that a tool wrote. Whether a tool is allowed is for the company to say, so where nobody has said it, one task is to ask before the day.
 
 ## The days
 
 - One entry for each day they should work, from today up to the day before the interview, plus the interview day with only light tasks. With more than ten days, leave some days out.
-- Biggest risk first, while there is time to fix it. Weak spots from real or practice interviews outrank everything else, also when another company found them.
+- Biggest risk first, while there is time to fix it. Weak spots from real or practice interviews outrank everything else, also when another company found them. The weakest one comes back on a later day, because what is tried again after a day or more stays longer.
 - One focus a day, with 2 to 4 tasks. Each has its minutes, and together they fit the time they have that day.
 - A task is something to do, with an end: "Say the story of the outreach agent out loud in under two minutes, three times", rather than "review" or "brush up on".
 - `round`: when the task is a practice round in this app, its id from the list you are given. Otherwise null. Use at least two over the plan if there are two days or more.
