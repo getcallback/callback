@@ -267,7 +267,7 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
       done = startPractice({ round: "projects", n: String(kit.n) }, root).id;
       await change(done, () => ({ ended: at, wants_next: false, turns: [{ ...freshTurn({ question: "Why?", tests: "Nothing", follow_up: false }), answer: "Because.", feedback: { score: 3 } }] }), root);
       const after = await open();
-      assert.match(after, /Rest now\./);
+      assert.match(after, /Do the one short exercise from it, then rest\./);
       assert.doesNotMatch(after, /Next: /);
     } finally {
       fs.writeFileSync(file, was);

@@ -31,8 +31,8 @@ import { COPIED, notBacked, spoken, suggested } from './suggest.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { problemOf, startWorker } from './work.mjs';
 import { aboutPay } from '../web/src/lib/apply/sensitive-questions.mjs';
-import { byQuestion } from '../web/src/lib/interviews/words.mjs';
-import { moneyIn, sayMoney } from '../web/src/lib/money.mjs';
+import { byQuestion, restWords } from '../web/src/lib/interviews/words.mjs';
+import { inDigits, moneyIn, sayMoney } from '../web/src/lib/money.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
 
 const prompt = (name) => readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', `interview-${name}.md`), 'utf8');
@@ -56,6 +56,9 @@ const debriefParts = {
 const DEBRIEF = shape(debriefParts);
 /** After a call about an offer, the better words stand beside what they said, so what to work on has none. */
 const OFFER_DEBRIEF = shape({ ...debriefParts, work_on: list(3, shape({ what: text, how: text }), 3), say_better: { ...list(3, shape({ said: { ...text, description: '3 to 30 of their words in a row, copied exactly from one answer' }, better: suggested(4) }), 1), description: 'What they said on the call that a better sentence would have served, most costly first, with what to say in its place' } });
+/** The evening before an interview, and on its day, one short exercise is enough. The screen says so too (`restWords`). */
+const justOne = ({ properties }) => shape({ ...properties, work_on: { ...properties.work_on, minItems: 1, maxItems: 1 } });
+const tooLong = ({ how }) => ([...inDigits(how).matchAll(/(\d+)[\s-]*min/gi)].some(([, minutes]) => minutes > 10) || /\b(?:takes?|spend)\b[^.]*\bhours?\b/i.test(how)) && `"${how}" takes more than 10 minutes, and the interview is too close for that. Make it shorter.`;
 const REAL = shape({
   headline: text, questions: list(12, shape({ question: text, said: maybe, went: { enum: ['strong', 'fair', 'gap'] }, missing: maybe, better: orNull(suggested(10)), build: maybe }), 1),
   they_care_about: list(4, shape({ what: text, quote: maybe, use: text })), about_them: list(3, shape({ sign: text, quote: text, ask: text })),
@@ -493,13 +496,15 @@ export function writeDebrief(id, root, ask = askClaude, run = runCases) {
     const backed = `${told}\n${sent.join('\n')}`;
     const asked = turns.map((t) => t.question).join(' ');
     const day = session.job?.n ? loadTarget(session.job.n, root)?.day : null;
+    const near = Boolean(day && restWords(day, true));
+    const whole = session.offer ? OFFER_DEBRIEF : DEBRIEF;
     const known = { given: `${backed}\n${offered}\n${otherWords(others)}`, question: `${asked} ${ANYONE_MAY_SAY}`, job };
     const sources = `${proven(root)} ${weak.join(' ')} ${answers} ${openFigures(session, root)} ${otherWords(others)}`;
     const better = (made) => made.say_better ?? [];
     const debrief = await ask({
-      task: 'interview', schema: session.offer ? OFFER_DEBRIEF : DEBRIEF, exact: [...COPIED, 'said'], system: coach('debrief', session, root), prompt: `The round: ${roundFor(session.round, session).name}.${day ? ` Today is ${localToday()}. The real interview is on ${day}.` : ''}\n\n${weak.length ? `<earlier_weak_spots>\n${weak.map((w) => `- ${w}`).join('\n')}\n</earlier_weak_spots>\n\n` : ''}<answers>\n${answers}\n</answers>`,
+      task: 'interview', schema: near ? justOne(whole) : whole, exact: [...COPIED, 'said'], system: coach('debrief', session, root), prompt: `The round: ${roundFor(session.round, session).name}.${day ? ` Today is ${localToday()}. The real interview is on ${day}.${near ? ' That is so close that they need rest: give one thing in `work_on`, with an exercise of at most 10 minutes in all.' : ''}` : ''}\n\n${weak.length ? `<earlier_weak_spots>\n${weak.map((w) => `- ${w}`).join('\n')}\n</earlier_weak_spots>\n\n` : ''}<answers>\n${answers}\n</answers>`,
       check: (made, attempt) => checkDebrief(made, { sources, told, backed, asked, job, titles, forbidden: forbiddenPhrases(root) }, attempt)
-        ?? problems(theirs(inventedQuote(better(made).map((one) => one.said), said.join('\n'))), ...[...better(made), ...made.work_on].map((one) => givesAway(says(one.better), offered, root, onPay(session, one.what))), asksUnder(better(made).map((one) => says(one.better)).join('\n'), offered, session, root), ...(attempt ? [] : [...better(made).map((one) => notBacked(one.better, known)), session.offer && guessedPronoun([made.headline, ...made.ready, ...made.not_ready, ...made.work_on.map((one) => one.how)].join(' '), `${offered} ${said.join(' ')}`), wrongAboutOthers([made.headline, ...made.ready, ...made.not_ready, ...made.work_on.flatMap((one) => [one.what, one.how])].join(' '), [...better(made), ...made.work_on].map((one) => says(one.better)).join(' '), others)])),
+        ?? problems(theirs(inventedQuote(better(made).map((one) => one.said), said.join('\n'))), ...[...better(made), ...made.work_on].map((one) => givesAway(says(one.better), offered, root, onPay(session, one.what))), asksUnder(better(made).map((one) => says(one.better)).join('\n'), offered, session, root), ...(attempt ? [] : [...(near ? made.work_on.map(tooLong) : []), ...better(made).map((one) => notBacked(one.better, known)), session.offer && guessedPronoun([made.headline, ...made.ready, ...made.not_ready, ...made.work_on.map((one) => one.how)].join(' '), `${offered} ${said.join(' ')}`), wrongAboutOthers([made.headline, ...made.ready, ...made.not_ready, ...made.work_on.flatMap((one) => [one.what, one.how])].join(' '), [...better(made), ...made.work_on].map((one) => says(one.better)).join(' '), others)])),
     });
     // One that is all gaps tells them nothing.
     const say_better = better(debrief).map((one) => ({ said: one.said, better: onlyKnownNumbers(spoken(one.better, known), sources) })).filter((one) => /\p{L}/u.test(withoutGaps(one.better)));

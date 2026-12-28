@@ -126,8 +126,8 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   const meeting = (a) => stillAhead(a, localToday(new Date(now)));
   const hasty = tests.filter((a) => a.test.soon && !a.test.later);
   const talk = (a) => step('interview', a.interview_on ? `${a.company} interviews you ${meets(a)}.` : `You are interviewing with ${a.company}.`, a.clash?.say ?? (a.wrote ? 'What they wrote last is not saved yet. Read it first, because it can change the time.' : null) ?? {
-    today: 'Read the likely questions once more, then rest. After the interview, tell me how it went and I will write your thank-you.',
-    tomorrow: practised.has(a.n) ? 'You have practised today. Rest now.' : `Practise once for ${a.title}, then stop for the day. You will do better rested.`,
+    today: `${practised.has(a.n) ? 'Do the one short exercise from your practice, and read' : 'Read'} the likely questions once more, then rest. After the interview, tell me how it went and I will write your thank-you.`,
+    tomorrow: practised.has(a.n) ? 'You have practised today. Do the one short exercise from it, then rest.' : `Practise once for ${a.title}, then stop for the day. You will do better rested.`,
   }[when(a.interview_on)] ?? (practising.has(a.n) ? `You stopped in the middle of a practice for ${a.title}. Your answers are saved.` : `I have the questions they are likely to ask for ${a.title}.`), ...(a.clash || a.wrote || when(a.interview_on) === 'today' || (when(a.interview_on) === 'tomorrow' && practised.has(a.n)) ? [a.wrote ? a.next : 'See the interview', `/applications/${a.n}#next`] : practising.has(a.n) ? ['Continue your practice', `/interviews/${practising.get(a.n)}`] : ['Practise', `/interviews?application=${a.n}`]), a.company, which(a, a.clash ? `Overlaps with ${a.clash.company}` : a.interview_on ? `Interview ${meets(a)}` : a.title));
   // A test from the same company stands beside its interview, the nearest of the two first.
   const meet = (a) => (hasty.includes(a) ? [talk(a)] : !tests.includes(a) ? withAnswer(a, talk(a)) : withAnswer(a, ...(a.test.later ? [talk(a), doTest(a)] : [doTest(a), talk(a)])));

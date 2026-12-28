@@ -12,6 +12,7 @@ import {
 import { cannotRun, checkCodeFeedback, checksFor, checkTested, proveTests, UNTESTED } from '../../agent/interview-code.mjs';
 import { loadKit, saveKit } from '../../agent/kits.mjs';
 import { plus } from '../../agent/timeline.mjs';
+import { restWords } from '../../web/src/lib/interviews/words.mjs';
 import { listWork, removeWork, runQueue } from '../../agent/work.mjs';
 import { localToday } from '../../engine/lib/local-today.mjs';
 import { notBacked } from '../../agent/suggest.mjs';
@@ -891,6 +892,27 @@ test('what was told badly gets better words, and what was never done gets someth
     return made;
   });
   assert.deepEqual([loadSession(real.id, root).debrief.questions[0].better, loadSession(real.id, root).debrief.questions[0].build], [null, asked.build]);
+});
+
+test('today or tomorrow, a practice leaves one exercise of ten minutes at most, and the screen says the same', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Interview');
+  const exercise = (how) => ({ what: 'The recall number', kind: 'habit', how, better: null });
+  const debrief = (...work_on) => ({ move_on: 'no', headline: 'h', ready: [], not_ready: [], improved: [], stories: [], new_story: null, work_on });
+  for (const [away, most] of [[0, 1], [1, 1], [2, 3]]) {
+    const day = plus(localToday(), away);
+    saveKit('7', { company: 'Lumen Labs', title: 'Engineer', interview_on: day }, root);
+    const { id } = startPractice({ round: 'projects', n: '7' }, root);
+    await change(id, () => ({ turns: [{ question: 'How good is the search?', tests: 't', follow_up: false, again: false, answer: 'it was fine', feedback: { ...feedback, stronger: null, score: 2 } }], ended: 'now' }), root);
+    await writeDebrief(id, root, async ({ schema, prompt, check }) => {
+      assert.equal(schema.properties.work_on.maxItems, most, `${away} days before`);
+      assert.equal(/at most 10 minutes/.test(prompt), most === 1);
+      for (const how of ['Say it aloud for 15 minutes.', 'Say it aloud. It takes half an hour.']) assert.equal(/too close/.test(check(debrief(exercise(how)), 0)), most === 1, how);
+      assert.equal(check(debrief(exercise('Say it aloud twice. It takes ten minutes.')), 0), null);
+      return debrief(exercise('Say it aloud twice. It takes ten minutes.'));
+    });
+    assert.equal(Boolean(restWords(day, true)?.includes('one short exercise')), most === 1);
+  }
 });
 
 test('after a real interview the next round opens, and starts from what that one showed', async (t) => {
