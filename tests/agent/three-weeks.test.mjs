@@ -36,7 +36,7 @@ const { keepReply, readReply } = await import('../../agent/reply.mjs');
 const { history } = await import('../../agent/person.mjs');
 const { saveSettle } = await import('../../agent/settle.mjs');
 const { sentTest } = await import('../../agent/test-task.mjs');
-const { todayNow } = await import('../../agent/today.mjs');
+const { todayNow, visited } = await import('../../agent/today.mjs');
 const { runQueue } = await import('../../agent/work.mjs');
 const INBOX = new URL('../../web/src/lib/core/inbox-skip.mjs', import.meta.url);
 const { setInboxSkip } = existsSync(INBOX) ? await import(INBOX) : {};
@@ -151,6 +151,7 @@ test('three weeks: she decides what is hers, I do the rest, and most days need l
     let taps = 0;
     const look = async (visit = false) => todayNow({ applications: await applicationsNow(root), jobs: jobsNow(), schedule: { installed: true, time: '07:00', last: result } }, root, { visit });
     const first = await look(true);
+    visited(root, { onToday: true });
     const said = [];
 
     // Her questions first: one tap each, and one more where I need a few words.

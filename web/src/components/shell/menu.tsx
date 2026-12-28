@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/use-router";
 import { BriefcaseBusiness, Building2, Ellipsis, FileText, MessageCircle, SlidersHorizontal, Sun, UserRound, type LucideIcon } from "lucide-react";
+import { eachDay } from "@/lib/each-day.mjs";
 import { IN_REACH, MENU, SETTINGS, isHere } from "@/lib/nav-destinations.mjs";
 import { brokeOff, isAt, worthSaying } from "@/lib/work-result.mjs";
 import { cn } from "@/lib/cn";
@@ -76,6 +77,11 @@ export function Menu() {
     window.addEventListener("popstate", again);
     return () => window.removeEventListener("popstate", again);
   }, [router]);
+  // A page left open says what was true on the day it was read. While the app does not answer, a refresh would lose the page.
+  useEffect(() => eachDay({
+    read: async () => { if (!(await fetch("/icon.svg", { cache: "no-store" })).ok) throw new Error(); router.refresh(); },
+    here: () => void fetch("/api/visit", { method: "POST", body: JSON.stringify({ today: path === "/" }) }).catch(() => {}), // the next page they open says it again
+  }), [router, path]);
   return (
     <>
       <Suspense fallback={null}><Opened /></Suspense>

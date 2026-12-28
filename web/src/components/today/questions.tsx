@@ -75,7 +75,7 @@ export function Answers({ question: { id, choices, words, what }, onAnswer, onCa
   );
 }
 
-function Row({ question, answer, onChange }: { question: Asked; answer: QuestionAnswer | null; onChange: (answer: QuestionAnswer | null) => void }) {
+function Row({ question, answer, onBegin, onChange }: { question: Asked; answer: QuestionAnswer | null; onBegin: () => void; onChange: (answer: QuestionAnswer | null) => void }) {
   const [problem, setProblem] = useState<string | null>(null);
   const undo = async () => {
     const { error } = await send("/api/questions", { id: question.id }, "DELETE");
@@ -83,7 +83,7 @@ function Row({ question, answer, onChange }: { question: Asked; answer: Question
     if (!error) onChange(null);
   };
   return (
-    <li>
+    <li onInput={onBegin}>
       <p className="max-w-reading text-pretty font-medium">{question.what}</p>
       {answer ? (
         <div className="mt-1 flex flex-wrap items-baseline gap-x-4">
@@ -107,7 +107,10 @@ function Row({ question, answer, onChange }: { question: Asked; answer: Question
 export function Questions({ questions, className }: { questions: Asked[]; className?: string }) {
   const router = useRouter();
   const [answered, setAnswered] = useState<{ question: Asked; answer: QuestionAnswer; at: number }[]>([]);
-  const rows: { question: Asked; answer: QuestionAnswer | null }[] = questions.filter(({ id }) => !answered.some((row) => row.question.id === id)).map((question) => ({ question, answer: null }));
+  /** The one they have begun to answer. It stays while they write, also when the page is read again and asks another one first. */
+  const [begun, begin] = useState<Asked | null>(null);
+  const asked = begun ? [begun, ...questions.filter(({ id }) => id !== begun.id)] : questions;
+  const rows: { question: Asked; answer: QuestionAnswer | null }[] = asked.filter(({ id }) => !answered.some((row) => row.question.id === id)).map((question) => ({ question, answer: null }));
   for (const row of answered) rows.splice(row.at, 0, row);
   if (!rows.length) return null;
   const open = rows.filter((row) => !row.answer).length;
@@ -117,7 +120,7 @@ export function Questions({ questions, className }: { questions: Asked[]; classN
       <h2 id="questions" className="text-lg font-semibold">{open ? "A question for you" : "Thank you, that is all I needed"}</h2>
       <ul className="rows">
         {shown.map(({ question, answer }, at) => (
-          <Row key={question.id} question={question} answer={answer} onChange={(next) => {
+          <Row key={question.id} question={question} answer={answer} onBegin={() => begin(question)} onChange={(next) => {
             setAnswered((before) => [...before.filter((row) => row.question.id !== question.id), ...(next ? [{ question, answer: next, at }] : [])].sort((a, b) => a.at - b.at));
             router.refresh();
           }} />

@@ -96,6 +96,7 @@ export const kits = () => agent<KitsModule>("kits");
 type NextStep = { kind: string; title: string; why: string; button: string | null; href: string; company: string; about: string; closing: string | null };
 type Schedule = { installed: boolean; time: string; last: { at: string; problems: string[] } | null };
 type TodayModule = {
+  visited(root: string, options: { onToday: boolean }): void;
   newsDue(applications: Application[]): Application[];
   todayNow(input: { applications: Application[]; jobs: AgentJob[]; schedule: Schedule }, root: string, options: { visit: boolean }): {
     next: NextStep; waiting: NextStep[]; list: { job: AgentJob; href: string; todo: string | null }[]; list_is: "new" | "best" | "ready" | "near" | "rest"; ready: number; questions: Question[];
@@ -120,6 +121,8 @@ export async function readToday() {
     fresh: jobs.filter((job) => job.view === "best" && isNew(job)).length, sent: applications.some(({ stage }) => /^(applied|interview|offer)$/.test(stage)),
   });
 }
+
+export const visited = async (onToday: boolean) => (await agent<TodayModule>("today")).visited(callbackRoot(), { onToday });
 
 type QuestionsModule = {
   answerQuestion(id: string, answer: { value: string; words?: string }, root: string): Promise<Question>;

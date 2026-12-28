@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { SIGNED_OUT } from '../../agent/claude.mjs';
 import { halfDone } from '../../agent/interview.mjs';
-import { copyDue, stuck, today, todayNow, whileAway } from '../../agent/today.mjs';
+import { copyDue, daysSinceVisit, stuck, today, todayNow, visited, whileAway } from '../../agent/today.mjs';
 import { avoider } from '../../agent/jobs.mjs';
 import { cannotSave } from '../../agent/work.mjs';
 
@@ -188,6 +188,21 @@ test('after a while away the dates that passed come first, and "nothing is lost"
   const kept = back([application(), application({ n: '2', stage: 'interview', status: 'Interview', interview_on: '2026-01-16' })]);
   assert.deepEqual([kept.title, kept.lines], ['You were away for 10 days. Nothing is lost.', ['I found nothing new worth your time.']]);
   assert.equal(back([application({ stage: 'applied', status: 'Responded', owes: true })]).title, 'You were away for 10 days.', 'somebody still waits for them');
+});
+
+test('any page counts as a visit, and what passed while they were away waits until they have read it on Today', (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'today-visit-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const says = (day) => todayNow({ applications: [], jobs: [] }, root, { visit: true, now: Date.parse(`${day}T12:00:00`) }).away?.title.slice(0, 26) ?? null;
+  visited(root, { day: '2026-01-05', onToday: true });
+  assert.deepEqual([says('2026-01-08'), daysSinceVisit(root, '2026-01-08')], [null, 3], 'a page that loads by itself is no visit');
+  for (const day of ['2026-01-08', '2026-01-12']) visited(root, { day });
+  assert.deepEqual([says('2026-01-12'), daysSinceVisit(root, '2026-01-12')], [null, 0], 'they work in Applications all week');
+  visited(root, { day: '2026-01-22' });
+  assert.deepEqual([says('2026-01-22'), says('2026-01-23')], Array(2).fill('You were away for 10 days.'), 'they opened Applications first, and Today only the day after');
+  for (const onToday of [true, false]) visited(root, { day: '2026-01-23', onToday });
+  assert.deepEqual([says('2026-01-23'), says('2026-01-24')], ['You were away for 10 days.', null], 'it stays for that day');
 });
 
 test('after a while away I say that I found nothing only when I looked', () => {
