@@ -5,7 +5,7 @@ import path from 'node:path';
 import { MAC, WIN } from '../engine/lib/computer.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { versionNow } from './account.mjs';
-import { BUSY, MISSING, OLD, OUT } from './claude.mjs';
+import { BEHIND, BUSY, MISSING, OLD, OUT } from './claude.mjs';
 import { readText } from './kits.mjs';
 import { NO_LINE, OFFLINE } from './online.mjs';
 import { KINDS, listWork } from './work.mjs';
@@ -16,6 +16,7 @@ const ERRORS = Object.entries({
   'Claude is busy': [BUSY],
   'Claude Code is missing': [MISSING],
   'Claude Code is too old': [OLD],
+  'Callback is too old for Claude': [BEHIND],
   'no connection to Claude': [NO_LINE, OFFLINE],
   'the Claude account is used up': ['Claude account is used up', 'ClaudeLimitError'],
   'Claude refused': ["Claude's own safety checks stopped this one"],
@@ -26,12 +27,16 @@ const ERRORS = Object.entries({
   'no room on the disk': ['There is no room left on this computer', 'ENOSPC', 'EDQUOT'],
   'not allowed to write': ['This computer does not let me write', 'EACCES', 'EPERM', 'EROFS'],
   'cut off again and again': ['I was cut off in the middle of this'],
+  'a mistake in the code': ['TypeError', 'RangeError', 'ReferenceError', 'SyntaxError'],
 });
 const errorIn = (text) => ERRORS.find(([, said]) => said.some((words) => String(text).includes(words)))?.[0] ?? 'other';
 
 /** Where failures are written down, and what the work is called when a line does not begin with a piece of work from the queue. */
 const LOGS = [['data/work/worker.log', KINDS.morning], ['data/work/morning.log', KINDS.morning], ['data/first-meeting.log', 'First meeting']];
 const LOGGED = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z) (?:(([a-z]+)--\S*) )?(.*)$/gm;
+/** A page that failed (`web/src/instrumentation.ts`), by the name its route has in the code: "/applications/[n]". */
+const PAGES = 'data/work/app.log';
+const PAGE = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z) (\/[\w\-/[\].]*) (\w+ \w*)$/gm;
 const nameOf = (kind) => (Object.hasOwn(KINDS, kind) ? KINDS[kind] : 'Other work');
 
 const DAYS = 30;
@@ -41,6 +46,7 @@ const MOST = 10;
 function recentErrors(root) {
   // shortcut: a log is read whole, and nothing trims it. Read only its end once one grows past what fits in memory.
   const logged = LOGS.flatMap(([file, name]) => [...readText(path.join(root, file)).matchAll(LOGGED)].map(([, at, id, kind, said]) => ({ at, id, work: kind ? nameOf(kind) : name, error: errorIn(said) })));
+  logged.push(...[...readText(path.join(root, PAGES)).matchAll(PAGE)].map(([, at, page, said]) => ({ at, work: `The page ${page}`, error: errorIn(said) })));
   // What waits for Claude is only in the queue, and so is what was cut off. Any other failure is in both.
   const kept = listWork(root).filter(({ id, status, stopped, startedAt }) => (status === 'waiting' || (status === 'failed' && !stopped)) && !logged.some((entry) => entry.id === id && entry.at >= startedAt))
     .map(({ kind, error, endedAt }) => ({ at: endedAt, work: nameOf(kind), error: errorIn(error) }));

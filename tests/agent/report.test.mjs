@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { askClaude, awayIn, BUSY, ClaudeLimitError, MISSING, OLD, OUT, SIGNED_OUT } from '../../agent/claude.mjs';
+import { askClaude, awayIn, BEHIND, BUSY, ClaudeLimitError, MISSING, OLD, OUT, SIGNED_OUT } from '../../agent/claude.mjs';
 import { NO_LINE, OFFLINE } from '../../agent/online.mjs';
 import { reportText } from '../../agent/report.mjs';
 import { addWork, listWork, reasonFor, runQueue } from '../../agent/work.mjs';
@@ -33,7 +33,7 @@ test('nothing private gets into a report, wherever it stands in what the report 
 
   const text = await reportText(`${all} Chrome/143.0 ${all}`, root, { version: async () => `2.1.34 ${all}`, release: `6.8.0-${all}` });
   for (const word of [...PRIVATE, ...all.split(/[\s/@.,]+/).filter((part) => part.length > 3 && part !== 'callback')]) assert.ok(!text.toLowerCase().includes(word.toLowerCase()), `${word} is in:\n${text}`);
-  assert.deepEqual(errorsIn(text).map((line) => line.split(/, (?:once|\d+ times)/)[0]).sort(), ['- First meeting: other', '- Look for new jobs: other', '- Other work: other', '- Write the CV: other', '- Write the cover letter: other', '- Write the cover letter: the Claude account is used up']);
+  assert.deepEqual(errorsIn(text).map((line) => line.split(/, (?:once|\d+ times)/)[0]).sort(), ['- First meeting: a mistake in the code', '- First meeting: other', '- Look for new jobs: a mistake in the code', '- Look for new jobs: other', '- Other work: other', '- Write the CV: other', '- Write the cover letter: other', '- Write the cover letter: the Claude account is used up']);
   const bare = await reportText(all, root, { version: async () => all, release: all });
   assert.match(bare, /^Claude Code gave no version$/m);
   assert.match(bare, /^Browser: other$/m);
@@ -63,6 +63,13 @@ test('a report says the versions, the computer, the browser, and how often and w
   ]);
 });
 
+test('a page that failed is named by its route in the code, and by nothing that stood in its address', async (t) => {
+  const root = scratch(t);
+  const at = new Date().toISOString();
+  writeFileSync(path.join(root, 'data', 'work', 'app.log'), `${at} /applications/[n] TypeError \n${at} /jobs/lumen labs?q=mira TypeError\n${at} /jobs Error ENOSPC\n`);
+  assert.deepEqual(errorsIn(await reportText(CHROME, root, outside)).map((line) => line.split(', once')[0]).sort(), ['- The page /applications/[n]: a mistake in the code', '- The page /jobs: no room on the disk']);
+});
+
 test('a log that cannot be read does not stop the report', async (t) => {
   const root = scratch(t);
   mkdirSync(path.join(root, 'data', 'work', 'worker.log'));
@@ -86,7 +93,7 @@ test('each error of mine has its kind, by the words I really say', async (t) => 
     [OUT, 'Claude is signed out'], [SIGNED_OUT, 'Claude is signed out'], [BUSY, 'Claude is busy'], [MISSING, 'Claude Code is missing'], [OLD, 'Claude Code is too old'], [NO_LINE, 'no connection to Claude'], [OFFLINE, 'no connection to Claude'],
     [reasonFor(new ClaudeLimitError('resets 5pm')), 'the Claude account is used up'], [await asked('limit'), 'the Claude account is used up'], [await asked('refuses'), 'Claude refused'], [await asked('nothing'), 'Claude stopped early'],
     [await asked('answers'), 'the drafts failed my checks'], [full, 'no room on the disk'], [reasonFor(full), 'no room on the disk'], [closed, 'not allowed to write'], [reasonFor(closed), 'not allowed to write'],
-    [new TypeError('x is undefined'), 'other'], [reasonFor(new TypeError('x is undefined')), 'other'],
+    [new TypeError('x is undefined'), 'a mistake in the code'], [reasonFor(new TypeError('x is undefined')), 'other'], [BEHIND, 'Callback is too old for Claude'],
   ]) assert.equal(await kindOf(String(said)), kind, String(said));
   // These two need a slow program or an answer in prose, so the words are looked up where they are said.
   const source = ['claude', 'work'].map((name) => readFileSync(new URL(`../../agent/${name}.mjs`, import.meta.url), 'utf8')).join('\n');

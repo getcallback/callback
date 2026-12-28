@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -72,6 +73,40 @@ test('install.sh accepts the same Node versions as setup.mjs', () => {
   }
 });
 
+test('an update renews the Node.js it downloaded once, and goes on with it when that does not work', { skip: process.platform === 'win32' }, (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'callback-install-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const put = (name, text) => { mkdirSync(path.dirname(path.join(home, name)), { recursive: true }); writeFileSync(path.join(home, name), text, { mode: 0o755 }); };
+  const node = (version) => `#!/bin/sh\ncase "$*" in '-p process.version') echo ${version} ;; '-p process.arch') echo x64 ;; *) exec '${process.execPath}' "$@" ;; esac\n`;
+  const standIn = (name, does) => put(`bin/${name}`, `#!/bin/sh\n${does}\n`);
+  for (const [name, does] of [['uname', '[ "$*" = -m ] && echo x86_64 || echo Linux'], ['git', 'exit 0'], ['node', 'exit 1']]) standIn(name, does);
+  copyFileSync(path.join(ROOT, 'install.sh'), path.join(home, 'install.sh'));
+  put('agent/work.mjs', '');
+  put('setup.mjs', "console.log('setup', ...process.argv.slice(2));\n");
+  put('.callback/node/bin/node', node('v24.1.0'));
+  const file = 'node-v24.9.0-linux-x64.tar.gz';
+  put('new/bin/node', node('v24.9.0'));
+  execFileSync('tar', ['-czf', path.join(home, file), '-C', home, 'new']);
+  const sum = createHash('sha256').update(readFileSync(path.join(home, file))).digest('hex');
+  const asks = path.join(home, 'asks');
+  const online = (published) => standIn('curl', `echo "$2" >> '${asks}'\ncase $2 in *SHASUMS256.txt) echo '${published}  ${file}' ;; *) cp '${path.join(home, file)}' "$4" ;; esac`);
+  const run = (...flags) => spawnSync('sh', [path.join(home, 'install.sh'), ...flags], { env: { HOME: home, PATH: `${path.join(home, 'bin')}:/usr/bin:/bin` }, encoding: 'utf8' }).stdout;
+  const has = () => execFileSync(path.join(home, '.callback', 'node', 'bin', 'node'), ['-p', 'process.version'], { encoding: 'utf8' }).trim();
+
+  standIn('curl', 'exit 6');
+  assert.equal(run('--update'), 'setup --update\n', 'no internet');
+  online('0'.repeat(64));
+  assert.equal(run(), 'setup\n', 'a repair changes no Node.js');
+  assert.match(run('--update'), /I could not get the newer Node\.js, so I use the one that is here\.\nsetup --update\n$/, 'not what nodejs.org says it is');
+  assert.equal(has(), 'v24.1.0');
+  online(sum);
+  assert.equal(run('--update'), 'Downloading Node.js\nsetup --update\n');
+  assert.equal(has(), 'v24.9.0');
+  rmSync(asks);
+  assert.equal(run('--update'), 'setup --update\n');
+  assert.equal(readFileSync(asks, 'utf8').trim().split('\n').length, 1, 'it is the newest, so nothing is downloaded');
+});
+
 test('install.sh leaves a folder with something else in it alone', { skip: process.platform === 'win32' }, () => {
   const home = mkdtempSync(path.join(tmpdir(), 'callback-install-'));
   try {
@@ -135,9 +170,9 @@ test('the pasted line updates the Callback folder it stands in and takes a short
   copyFileSync(path.join(ROOT, script), path.join(app, script));
   writeFileSync(path.join(app, 'agent', 'work.mjs'), '');
   writeFileSync(path.join(app, 'setup.mjs'), "// --fork-point\nconsole.log(['ran', ...process.argv.slice(2)].join(' '));\n");
-  // Git reaches nothing here. On a Mac and Linux the only Node that is new enough is the one inside the folder.
+  // Git and curl reach nothing here. On a Mac and Linux the only Node that is new enough is the one inside the folder.
   if (windows) writeFileSync(path.join(bin, 'git.cmd'), '@exit /b 1\r\n');
-  else for (const [file, does] of [[path.join(bin, 'git'), 'exit 1'], [path.join(bin, 'node'), 'exit 1'], [path.join(own, 'node'), `exec '${process.execPath}' "$@"`]]) writeFileSync(file, `#!/bin/sh\n${does}\n`, { mode: 0o755 });
+  else for (const [file, does] of [[path.join(bin, 'git'), 'exit 1'], [path.join(bin, 'curl'), 'exit 1'], [path.join(bin, 'node'), 'exit 1'], [path.join(own, 'node'), `exec '${process.execPath}' "$@"`]]) writeFileSync(file, `#!/bin/sh\n${does}\n`, { mode: 0o755 });
   const { CALLBACK_DIR: _, ...env } = process.env;
   const PATH = Object.keys(env).find((name) => name.toUpperCase() === 'PATH');
   Object.assign(env, { HOME: home, USERPROFILE: home, HOMEDRIVE: home.slice(0, 2), HOMEPATH: home.slice(2), [PATH]: `${bin}${path.delimiter}${env[PATH]}` });
@@ -408,6 +443,28 @@ test('an update takes the newest release, and never what reached main after it',
   assert.match(stdout, /Got the newest version\nthe newest release --updated\n$/);
   assert.equal(git('rev-parse', 'HEAD'), newest);
   assert.notEqual(git('rev-parse', '@{upstream}'), newest, 'main went on, and was fetched');
+});
+
+test('going back takes the version from before the last update, and one that does not work leaves the newer one', UNIX, (t) => {
+  const { from, app, release, git, setup } = published(t, OFFICIAL);
+  const real = readFileSync(path.join(from, 'setup.mjs'), 'utf8');
+  assert.match(setup('--back').stderr, /I know of no version from before this one/);
+  const noInternet = release('2.0.0');
+  says(from, 'the one before');
+  const good = release('2.1.0');
+  writeFileSync(path.join(from, 'setup.mjs'), real);
+  const newest = release('2.2.0');
+  git('fetch', '-q');
+  git('reset', '-q', '--keep', newest);
+  const before = (previous) => writeFileSync(path.join(app, '.callback', 'setup.json'), JSON.stringify({ previous }));
+
+  before(noInternet);
+  assert.match(setup('--back').stdout, /Got the version you had before[\s\S]*back on the version you had/);
+  assert.equal(git('rev-parse', 'HEAD'), newest);
+
+  before(good);
+  assert.match(setup('--back').stdout, /Got the version you had before\nthe one before --updated\n$/);
+  assert.equal(git('rev-parse', 'HEAD'), good);
 });
 
 test('an update copies their files first, also when parts are missing and nobody is there', UNIX, (t) => {
@@ -710,6 +767,25 @@ test('a dry run does not count as an answer to the questions', NOTHING_OPENS, (t
   assert.equal(state().port, port);
   assert.equal(install('--dry-run').status, 0);
   assert.equal(state().port, port, 'one that was set up keeps its address');
+});
+
+test('a new version that cannot show a page the one before it could is not kept', NOTHING_OPENS, (t) => {
+  const { app, worked, env, put, install, state } = whole(t);
+  const log = path.join(env.CALLBACK_ROOT, 'data', 'work', 'app.log');
+  const good = readFileSync(path.join(app, 'web', 'server.mjs'), 'utf8');
+  mkdirSync(path.dirname(log), { recursive: true });
+  put('web/server.mjs', `import { appendFileSync } from 'node:fs';\n${good.replace('(_, answer) => {', `(asked, answer) => { if (asked.url === '/jobs') appendFileSync('${log}', 'TypeError\\n');`)}`);
+  put('.callback/setup.json', JSON.stringify({ before: worked, worked: ['/', '/jobs'] }));
+  const bad = install('--updated');
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /This version cannot show \/jobs, and the one before it can/);
+  assert.deepEqual([state().before, state().previous], [worked, undefined], 'what called it can put the version before back');
+
+  rmSync(path.join(app, '.callback', 'before'), { recursive: true }); // as what called it does
+  put('.callback/setup.json', JSON.stringify({ ...state(), worked: ['/'] })); // the page did not work before either
+  const kept = install('--updated');
+  assert.equal(kept.status, 0, kept.stderr);
+  assert.deepEqual([state().before, state().previous], [null, worked]);
 });
 
 test('a file of the old version that cannot be removed yet does not undo a good update', NOTHING_OPENS, (t) => {

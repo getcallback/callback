@@ -4,6 +4,7 @@
  *
  *   node setup.mjs               install, or check everything and repair it
  *   node setup.mjs --update      get the newest version first
+ *   node setup.mjs --back        go back to the version from before the last update
  *   node setup.mjs --uninstall   undo what setup did; your files stay unless you say otherwise
  *
  *   --yes       take the suggested answer to every question
@@ -14,7 +15,7 @@
  * This file has to start on an old Node, to say so: anything newer is imported after the check.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -26,6 +27,7 @@ import { isMainModule } from './engine/lib/is-main-module.mjs';
 import { nodeFloor } from './engine/lib/node-floor.mjs';
 import { newestIn, RELEASES } from './engine/lib/releases.mjs';
 import { renameSyncWithRetry } from './engine/lib/rename-retry.mjs';
+import { MENU, SETTINGS } from './web/src/lib/nav-destinations.mjs';
 import { argsIn, CARRIED_ENV, carriedEnv, definitionPath, runArgs } from './web/src/lib/web-service.mjs';
 import { whoAnswers } from './web/src/lib/whose.mjs';
 
@@ -44,7 +46,7 @@ const AGAIN = installLine();
 
 // npm and npx start with `#!/usr/bin/env node`, so the Node running this has to be the first one they find.
 // What npm downloads stays in this folder, so removing Callback removes it, and a repair can do without the internet.
-const env = { ...withFolders(process.env, [path.dirname(process.execPath)]), npm_config_cache: path.join(OURS, 'npm') };
+const env = { ...withFolders(process.env, [path.dirname(process.execPath)]), npm_config_cache: path.join(OURS, 'npm'), NODE_USE_SYSTEM_CA: process.env.NODE_USE_SYSTEM_CA ?? '1' }; // a company network signs every connection itself, with a certificate that only the computer knows
 
 /** Something the person can act on. The message is all they see. */
 class Stop extends Error {}
@@ -73,7 +75,7 @@ function ask(question) {
 }
 
 /** The one thing to do about a step that failed, from what the tools printed. */
-export function whatToDo(printed, again = has('--update') || has('--updated') ? `${AGAIN} --update` : AGAIN, log = short(LOG)) {
+export function whatToDo(printed, again = has('--back') ? `${AGAIN} --back` : has('--update') || has('--updated') ? `${AGAIN} --update` : AGAIN, log = short(LOG)) {
   if (/ENOSPC|no space left|out of diskspace|unable to write/i.test(printed)) return `The disk is full. Free up about 2 GB, then run: ${again}`;
   if (WIN && /EACCES|EPERM|EBUSY|permission denied/i.test(printed)) return `Windows would not let me change a file, because another program has it open. Close Callback and any editor that has this folder open, then run: ${again}`;
   if (/EACCES|EPERM|permission denied/i.test(printed)) return `Something in this folder belongs to another user, often after using sudo. Make it yours with: sudo chown -R $(whoami) ${short(HERE)}   Then run: ${again}`;
@@ -380,12 +382,37 @@ async function getNewest() {
   // A release that the fetch did not bring is from before everything here: this copy was made from a change that came after it.
   if (git('cat-file', '-e', `${newest}^{commit}`) === null || goesOnFrom(newest, before)) return say('  ✓ This is the newest version');
   if (!goesOnFrom(before, newest)) mayStartOver(before, newest);
-  const stopFor = (mine) => { if (mine.length) throw new Stop(`The new version would write over what you changed or added here: ${names(mine)}. I changed nothing. Move it somewhere else, then run: ${AGAIN} --update`); };
-  stopFor(inTheWay(newest));
+  await take(newest, before, 'The new version', '--update');
+  say('  ✓ Got the newest version');
+}
+
+/** `flag`: what asked for it, and asks again. */
+async function take(version, before, name, flag) {
+  const stopFor = (mine) => { if (mine.length) throw new Stop(`${name} would write over what you changed or added here: ${names(mine)}. I changed nothing. Move it somewhere else, then run: ${AGAIN} ${flag}`); };
+  stopFor(inTheWay(version));
   await keepCopy();
   remember({ before });
-  stopFor(moveTo(newest)); // copying took a while
-  say('  ✓ Got the newest version');
+  stopFor(moveTo(version)); // copying took a while
+}
+
+/** For an update that turned out worse for them. Their files stay as they are now. */
+async function getPrevious() {
+  const [here, previous] = [git('rev-parse', 'HEAD').trim(), state.previous];
+  if (!previous || previous === here || git('cat-file', '-e', `${previous}^{commit}`) === null) throw new Stop('I know of no version from before this one, so I changed nothing.');
+  await take(previous, here, 'The version from before', '--back');
+  say('  ✓ Got the version you had before');
+}
+
+/** Of these pages, the ones that fail. A page that breaks off while it loads answers like a good one, but the app writes it down (`web/src/instrumentation.ts`). */
+async function failing(pages, mine) {
+  const written = () => statSync(path.join(mine, 'data', 'work', 'app.log'), { throwIfNoEntry: false })?.size ?? 0;
+  const failed = [];
+  for (const page of pages) {
+    const before = written();
+    await fetch(`http://127.0.0.1:${state.port}${page}`, { signal: AbortSignal.timeout(30_000) }).then((answer) => answer.text()).catch(() => {}); // a slow one is no reason to go back
+    if (written() > before) failed.push(page);
+  }
+  return failed;
 }
 
 /** `app`: open the app they have. On Windows and Linux that is a script, which finds their browser and shows a window. */
@@ -397,13 +424,15 @@ function open(address, app) {
 async function install() {
   const mine = await personalFolder();
   if (!existsSync(mine)) throw new Stop(`Your files belong in ${short(mine)}, and that folder is not there. If it is on another disk, connect that. Otherwise make the folder, or set CALLBACK_ROOT to the right one. Then run: ${AGAIN}`);
-  const updating = has('--update');
-  if (updating) {
+  if (has('--update') || has('--back')) {
     const wasRunning = running();
-    await getNewest();
+    const pages = [...MENU, SETTINGS].map(({ href }) => href);
+    const bad = wasRunning ? await failing(pages, mine) : pages;
+    remember({ worked: pages.filter((page) => !bad.includes(page)) });
+    await (has('--back') ? getPrevious() : getNewest());
     holdOn();
     // The version just fetched may have a newer copy of this file.
-    process.exitCode = spawnSync(process.execPath, [SELF, '--updated', ...args.filter((arg) => arg !== '--update')], { stdio: 'inherit' }).status ?? 1;
+    process.exitCode = spawnSync(process.execPath, [SELF, '--updated', ...args.filter((arg) => !['--update', '--back'].includes(arg))], { stdio: 'inherit' }).status ?? 1;
     if (!process.exitCode) return;
     state = setupState();
     const wasNewer = Boolean(state.before);
@@ -476,8 +505,10 @@ async function install() {
     if (cut || tries === 60) throw new Stop(cut ? 'Stopped.' : `Callback is built but it did not start. ${whatToDo('', undefined, short(login === 'ours' && !dry ? path.join(mine, 'data', 'web-service.log') : path.join(OURS, 'server.log')))}`);
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
+  const broken = leave ? [] : await failing(state.worked ?? [], mine);
+  if (broken.length) throw new Stop(`This version cannot show ${broken.join(' and ')}, and the one before it can. Report it at https://github.com/getcallback/callback/issues, and try again when there is a newer one.`);
   const { before } = state;
-  remember({ before: null, spent: true });
+  remember({ before: null, spent: true, worked: null, ...(before && { previous: before }) });
   try { dropKept(); } catch (err) { toLog(`\n${err.stack}\n`); } // the new version works, so a file that is still locked waits for the next run
   if (before) bringAlong(before);
 
@@ -576,7 +607,7 @@ async function uninstall() {
 
 async function main() {
   // --updated is this script calling itself after --update.
-  validateFlags(args, ['--update', '--updated', '--put-back', '--uninstall', '--yes', '--dry-run', '--help', '-h'], 'Usage: node setup.mjs [--update | --uninstall] [--yes] [--dry-run]', { rejectPositionals: true });
+  validateFlags(args, ['--update', '--back', '--updated', '--put-back', '--uninstall', '--yes', '--dry-run', '--help', '-h'], 'Usage: node setup.mjs [--update | --back | --uninstall] [--yes] [--dry-run]', { rejectPositionals: true });
   mkdirSync(OURS, { recursive: true });
   if (!has('--put-back')) carryOver(); // the service asks for that one, and has it all
   if (has('--uninstall')) return uninstall();

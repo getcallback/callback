@@ -11,6 +11,7 @@
 import { existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { loadTrackerRows } from '../engine/company-history.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -367,6 +368,10 @@ if (isMainModule(import.meta.url)) {
   validateFlags(process.argv.slice(2), ['--help'], usage);
   const work = { install, uninstall, undefined: morning }[command];
   if (!work) throw new Error(usage);
+  if (!process.env.NODE_USE_SYSTEM_CA) { // as in web/server.mjs, because the computer starts this one by itself
+    process.env.NODE_USE_SYSTEM_CA = '1';
+    tls.setDefaultCACertificates?.([...tls.getCACertificates('default'), ...tls.getCACertificates('system')]);
+  }
   await import('./keep-out.mjs');
   if (work === morning) {
     const pid = path.join(getCallbackRoot(), 'data', 'work', 'morning.pid'); // so that signing can end it
