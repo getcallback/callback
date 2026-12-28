@@ -14,12 +14,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A pull request runs on all three systems. On main one is enough: it finds two changes that are each fine and break together.
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
+    # shortcut: GitHub's Macs with Apple silicon are so few that a run waited for an hour or never got one. Its Intel Macs with the same
+    # macOS start at once. Back to `matrix.os` when GitHub takes the Intel ones away.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os }}
     timeout-minutes: 30
     defaults:
       run:
@@ -38,6 +41,7 @@ jobs:
       - name: Test the agent and the installer
         run: node --import ./tests/temp-folder.mjs --test "tests/agent/*.test.mjs"
       - name: Check the app's types
+        if: runner.os == 'Linux'
         run: npm --prefix web run typecheck
       # The tests in a real browser run on one system, like the engine: a form is filled in and never sent.
       - name: Test the app

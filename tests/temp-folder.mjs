@@ -1,9 +1,17 @@
 // All that the tests and the scripts they start write into the temporary folder of this computer goes into one folder,
 // and that one is removed at the end, also when a test fails. `helpers.mjs` loads this file. For tests that do not use
 // the helpers: node --import ./tests/temp-folder.mjs --test <files>, which makes one for each file.
-import { mkdtempSync, rmSync } from 'node:fs';
+import fs, { mkdtempSync, rmSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+// Windows holds a file for a moment after its last use, and refuses to remove its folder. So every removal in a test tries again there.
+if (process.platform === 'win32') {
+  const real = fs.rmSync;
+  fs.rmSync = (path, options) => real(path, options?.recursive ? { maxRetries: 10, ...options } : options);
+  syncBuiltinESMExports();
+}
 
 // A process that this one starts is already in the folder, and leaves it to the one that made it.
 if (process.env.CALLBACK_TEST_TEMP !== tmpdir()) {
