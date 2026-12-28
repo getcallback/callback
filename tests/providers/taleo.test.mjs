@@ -52,8 +52,7 @@ try {
   try { await provider.fetch({ name: 'X', careers_url: 'https://evil.example/careersection/demo/jobsearch.ftl' }, guardCtx); } catch { guarded = guardCalls === 0; }
   if (guarded) pass('SSRF guard rejects untrusted host before fetch'); else fail('SSRF guard failed');
 
-  // A public board with no postings is a valid empty result, while a shell
-  // without the portal id is a private/unavailable board and must be loud.
+  // No postings is empty; a shell without the portal id is unavailable and must be loud.
   const emptyCtx = { fetchText: async () => shell, fetchJson: async () => ({ requisitionList: [], pagingData: { totalCount: 0, pageSize: 25 } }) };
   const empty = await provider.fetch({ name: 'EmptyCo', careers_url: url }, emptyCtx);
   if (empty.length === 0) pass('valid public zero-result board returns []'); else fail('zero-result board should be empty');
@@ -61,8 +60,6 @@ try {
   try { await provider.fetch({ name: 'PrivateCo', careers_url: url }, { fetchText: async () => '<html><title>Sign in</title></html>', fetchJson: async () => response }); } catch (e) { unavailable = /portal id|private|unavailable/i.test(e.message); }
   if (unavailable) pass('private/unavailable shell without portal id throws descriptively'); else fail('private shell should not look like zero jobs');
 
-  // Pagination is bounded independently from the source total and cooperates
-  // with verify-portals probes through ctx.maxPages.
   const pageOne = { requisitionList: [{ jobId: '1', column: ['One', 'Toronto', '2026-09-01'] }], pagingData: { totalCount: 2, pageSize: 1 } };
   const pageTwo = { requisitionList: [{ jobId: '2', column: ['Two', 'London', '2026-09-02'] }], pagingData: { totalCount: 2, pageSize: 1 } };
   const pageCalls = [];
@@ -81,8 +78,7 @@ try {
   });
   if (probed.length === 1 && pageCalls.join(',') === '1' && probeDetailCalls === 0) pass('ctx.maxPages: 1 limits probe to one list request and skips details'); else fail(`probe page budget/details failed: ${pageCalls} / ${probeDetailCalls}`);
 
-  // A malformed row must not make a full raw page look short and hide a
-  // valid job on the following page.
+  // A malformed row must not make a full page look short.
   const malformedPage = { requisitionList: [
     { jobId: '', column: ['Malformed', 'X', ''] },
     { jobId: '3', column: ['Three', 'Ottawa', '2026-09-03'] },
@@ -116,8 +112,7 @@ try {
   });
   if (failedDetail.length === 2 && !failedDetail[0].description && failedDetail[1].description === 'Build R&D systems.') pass('failed detail enrichment keeps the listing and continues'); else fail(`failed detail was fatal or lost later descriptions: ${JSON.stringify(failedDetail)}`);
 
-  // Retryable transport failures use the shared retry helper; a probe error is
-  // allowed to propagate so callers retain their page-budget identity.
+  // A probe error propagates, so the caller keeps its page-budget identity.
   let attempts = 0;
   const retried = await provider.fetch({ name: 'RetryCo', careers_url: url }, {
     fetchText: async () => shell,
@@ -137,11 +132,7 @@ try {
   try { await provider.fetch({ name: 'ProbeErrorCo', careers_url: url }, { maxPages: 1, fetchText: async () => shell, fetchJson: async () => { throw probeError; } }); } catch (e) { sameError = e === probeError; }
   if (sameError) pass('probe fetch errors propagate with original identity'); else fail('probe error was swallowed or wrapped');
 
-  // A page can under-report relative to the board's own advertised pageSize
-  // (e.g. Taleo reports pageSize: 25 but returns only 14 rows on page 1).
-  // That must not be mistaken for end-of-results while totalCount says
-  // there is more — pagination should keep going until the accumulated row
-  // count reaches totalCount (or the maxPages ceiling).
+  // Taleo can return 14 rows on a page it reports as 25: totalCount decides.
   const shortFirstPage = {
     requisitionList: Array.from({ length: 14 }, (_, i) => ({ jobId: `f${i}`, column: [`First ${i}`, 'Calgary', '2026-09-01'] })),
     pagingData: { totalCount: 30, pageSize: 25 },
@@ -158,8 +149,7 @@ try {
   });
   if (underReport.length === 30 && underReportCalls.join(',') === '1,2') pass('keeps paginating when a page under-reports vs. its own pageSize but totalCount is not yet reached'); else fail(`under-reported page size terminated pagination early: ${underReportCalls.join(',')} / ${underReport.length}`);
 
-  // Taleo's location column sometimes carries the raw JSON-encoded array the
-  // UI groups multi-location postings from, instead of plain text.
+  // The location column can be a raw JSON array.
   const jsonLocationResponse = { requisitionList: [
     { jobId: 'loc-1', column: ['Single Location Role', '["AB-Calgary"]', '2026-09-01'] },
     { jobId: 'loc-2', column: ['Multi Location Role', '["AB-Calgary","AB-Edmonton"]', '2026-09-02'] },

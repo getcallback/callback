@@ -1,7 +1,4 @@
-// engine/lib/jd-parse.mjs stripMarkup: which tags are markup, and where a
-// script/style block really ends. Both rules have a near-miss that used to be
-// read as the real thing, and either one changes what a posting looks like to
-// the filters that read its description.
+// stripMarkup: which tags are markup, and where a script or style block ends.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { stripMarkup } from '../engine/lib/jd-parse.mjs';
@@ -26,15 +23,12 @@ test('the unclosed payload is the caller\'s choice, and the default drops it', (
   const input = '<p>before</p><script>var deadline = 1;';
   assert.equal(flat(input), 'before');
   assert.equal(stripMarkup(input, { unclosedPayloadIsText: true }).replace(/\s+/g, ' ').trim(), 'before var deadline = 1;');
-  // The payload keeps counting even when many unclosed openers precede it.
   const many = '<script>'.repeat(2000) + 'text that counts';
   assert.match(stripMarkup(many, { unclosedPayloadIsText: true }), /text that counts/);
 });
 
 test('a closer with no ">" is not rescanned for every opener', () => {
-  // The malformed shape: a boundary-valid `</script ` at the very end with no
-  // `>` after it. Every opener used to rescan to that same closer and then
-  // resume, which is quadratic on an input the 1 MiB cap allows.
+  // Rescanning to the unclosed closer from every opener is quadratic.
   const input = '<script>'.repeat(20000) + '</script ';
   const started = performance.now();
   const out = stripMarkup(input, { unclosedPayloadIsText: true });

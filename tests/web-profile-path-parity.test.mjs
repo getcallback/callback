@@ -1,29 +1,6 @@
-// tests/web-profile-path-parity.test.mjs — the web's profile.yml path resolver
-// (web/src/lib/core/profile-path.mjs) must keep the contract of the core's
-// getProfilePath() in path-resolver.mjs.
-//
-// The web app cannot import the core helper at build time: Turbopack's root is
-// pinned to web/ and refuses modules outside it (see web/next.config.mjs, and
-// web/src/lib/profile-keywords.mjs for the same arrangement). So the web carries
-// a mirror, and a mirror is what drifts. This guard lives in the ROOT suite, not
-// web/tests/, because it needs the core's modules.
-//
-// The contract is asserted directly (first block below), and the mirror is also
-// compared with the core helper itself wherever the two contracts agree (second
-// block), with the places they differ on purpose pinned on both sides:
-//   - no root argument semantics are the web's "derived data root" case, where
-//     the CALLBACK_PROFILE override (trimmed; blank counts as unset) wins;
-//   - the default is <root>/config/profile.yml;
-//   - a relative override resolves like core's CALLBACK_PORTALS /
-//     CALLBACK_PIPELINE / CALLBACK_SCAN_HISTORY: against the cwd the core CLI
-//     runs in. The web's own cwd is web/, one directory too deep, so the web
-//     anchors it to the root it passes (the spawned core scripts run with that
-//     root as their cwd); an absolute one is unchanged.
-// Compare against path-resolver.mjs's getProfilePath when changing either side.
-// Unlike core's getProfilePath(rootDir), the web's first argument is the data
-// root and the env wins over it. A relative override is the
-// other deliberate difference: core resolves it against the cwd, the web against
-// the root it passes.
+// The web cannot import getProfilePath() (Turbopack's root is web/), so it mirrors it.
+// Two deliberate differences: the web's argument is the data root and CALLBACK_PROFILE
+// wins, and a relative override resolves against that root, not the cwd.
 
 import { pass, fail, ROOT } from './helpers.mjs';
 import { getProfilePath as coreGetProfilePath } from '../engine/path-resolver.mjs';
@@ -35,8 +12,7 @@ console.log('\nprofile path — web mirror contract');
 
 const MIRROR = join(ROOT, 'web', 'src', 'lib', 'core', 'profile-path.mjs');
 
-// A checkout with no web/ at all is skipped. A web/ with the mirror missing is a
-// move, and a skip there is how a parity guard quietly stops guarding.
+// No web/ at all is skipped. web/ without the mirror means it moved, which must fail.
 if (!existsSync(join(ROOT, 'web'))) {
   pass('profile path parity skipped: no web/ in this checkout');
 } else if (!existsSync(MIRROR)) {
@@ -59,9 +35,6 @@ if (!existsSync(join(ROOT, 'web'))) {
     else fail(`${label}: got ${got}, want ${want}`);
   }
 }
-
-// ---------------------------------------------------------------------------
-// The mirror against the core helper itself, where the contracts agree.
 
 console.log('\nprofile path — web mirror against the core helper');
 
@@ -101,9 +74,7 @@ if (!existsSync(join(ROOT, 'web'))) {
       if (fromCore === fromWeb) pass(`web mirror equals core getProfilePath() for ${label}`);
       else fail(`web mirror and core getProfilePath() differ for ${label}: web ${fromWeb}, core ${fromCore}`);
     }
-    // The deliberate difference: a relative override names a file relative to the
-    // cwd the core CLI runs in, but the web's own cwd is web/, so it anchors to
-    // the root it passes. Both are pinned, so neither drifts unnoticed.
+    // The web's cwd is web/, so it anchors a relative override to the root.
     const cwd = join(dataRoot, 'elsewhere');
     mkdirSync(cwd, { recursive: true });
     const relCore = withCore('profiles/me.yml', cwd, () => coreGetProfilePath());
@@ -118,31 +89,24 @@ if (!existsSync(join(ROOT, 'web'))) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Scan guard: no tracked file under web/src builds the profile path by hand. A
-// new site that does is the next one to ignore CALLBACK_PROFILE. This
-// is a lexical guard, not proof every reader is covered: comment lines are
-// skipped, the helper is exempt, and batch/batch-runner.sh plus the prompts under
-// modes/ and batch/ are outside this change.
+// A lexical guard: no file under web/src builds the profile path by hand. Comment lines
+// are skipped.
 
 console.log('\nprofile path — no hand-built path under web/src');
 
 const BY_HAND = [
   /["']config["']\s*,\s*["']profile\.yml["']/,   // path.join(root, "config", "profile.yml")
   /\bloadYaml\(\s*["']config\/profile\.yml["']/, // portals.ts's relative loader
-  // A whole-string literal "config/profile.yml" passed to an existence check, a
-  // read or a path builder, e.g. existsSync(join(root, "config/profile.yml")) or
-  // has("config/profile.yml"). UI labels, prompts and error text are not calls,
-  // so they do not match; a literal inside a longer sentence is not whole-string.
+  // The whole literal passed to a read or a path builder; labels and error text do not match.
   /\b(?:exists\w*|has|statSync|accessSync|readFileSync|readFile|join|resolve)\([^)]*["'`]config\/profile\.yml["'`]/,
-  // A direct read of the variable; only the exempt files below may do it.
+  // Only the helper may read the variable.
   /\bprocess\.env\.CALLBACK_PROFILE\b/,
   /\benv\.CALLBACK_PROFILE\b/,
 ];
 const isComment = (line) => /^\s*(\/\/|\/\*|\*)/.test(line);
 const handBuilt = (line) => !isComment(line) && BY_HAND.some((re) => re.test(line));
 
-// The scan has to be able to find something, or a clean result means nothing.
+// The scan must be able to find something.
 const probes = [
   ['path.join(root, "config", "profile.yml")', true],
   ['loadYaml("config/profile.yml")', true],
@@ -175,7 +139,6 @@ if (existsSync(join(ROOT, 'web', 'src'))) {
   } catch (err) {
     fail(`could not list tracked web/src files: ${err.message}`);
   }
-  // The helper itself is the one reader of the variable. Nothing else is exempt.
   const scanned = tracked.filter((f) => f !== 'web/src/lib/core/profile-path.mjs');
   if (scanned.length > 50) pass(`scanned ${scanned.length} tracked web/src files`);
   else fail(`only ${scanned.length} tracked web/src files scanned; an empty scan cannot pass`);

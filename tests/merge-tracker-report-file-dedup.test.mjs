@@ -1,11 +1,4 @@
-// tests/merge-tracker-report-file-dedup.test.mjs — Pass 0.5: same report FILE
-// on disk is unambiguous proof of identity, even when company/role fuzzy
-// matching (tier 1's guard) would refuse the match on its own.
-//
-// Drives the REAL merge-tracker.mjs CLI end-to-end (same harness as
-// tests/merge-tracker-url-dedup.test.mjs) — the merge path is where the bug
-// lived, so asserting on the resulting tracker rows is what actually proves
-// the fix.
+// The same report file on disk proves identity, even where company matching would refuse.
 import { ADDITION_LABELS, pass, fail } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync } from 'node:fs';
@@ -58,9 +51,6 @@ ok('THE BUG: two concurrent additions for the SAME report, spelled differently, 
     writeTracker(env, [
       '| 2110 | 2026-09-20 | Revera | Recreation Therapist | 3.5/5 | Evaluated | ❌ | [2110](reports/2110-revera.md) | n |',
     ]);
-    // Concurrent session's addition: same report, but a division-qualified
-    // company spelling different enough that fuzzy company matching (and
-    // tier 1's company guard) would refuse to treat this as the same row.
     addTsv(env, '2110-revera.tsv', ['2110', '2026-09-20', 'Revera (Cogir Senior Living)', 'Recreation Therapist', 'Evaluated', '3.5/5', '❌', '[2110](reports/2110-revera.md)', 'concurrent-session re-eval']);
     runMerge(env);
     const rows = trackerRows(env);
@@ -92,8 +82,7 @@ ok('a conflicting explicit URL still blocks the report-file match (URL disagreem
     const S = '|---|---|---|---|---|---|---|---|---|---|';
     writeFileSync(env.tracker, ['# T', '', H, S,
       `| 30 | 2026-09-01 | Acme | Strategy Manager | 4.0/5 | Evaluated | ❌ | [30](reports/30-acme.md) | n | https://acme.com/jobs/111 |`, ''].join('\n'));
-    // Same report link, but the addition explicitly carries a DIFFERENT URL —
-    // a genuine conflict signal that must not be overridden by the file match.
+    // A different URL is a real conflict that the file match must not override.
     addTsv(env, '30-acme.tsv', ['30', '2026-09-02', 'Acme Corp', 'Strategy Manager', 'Evaluated', '4.2/5', '❌', '[30](reports/30-acme.md)', 'note', 'https://acme.com/jobs/999']);
     runMerge(env);
     const rows = trackerRows(env);
@@ -101,10 +90,8 @@ ok('a conflicting explicit URL still blocks the report-file match (URL disagreem
   } finally { cleanup(env); }
 });
 
-// Pass 0.5 compares resolved paths. Only the addition's own path has to be a
-// real file; an existing row whose path string equals it names the same file
-// by definition. Statting every existing row's report for each addition, under
-// the tracker lock, made the tier's cost grow with the tracker for no gain.
+// Only the addition's own path is checked on disk: a stat per existing row would grow with
+// the tracker, under its lock.
 ok('the report-file tier does not stat every existing row\'s report', () => {
   const env = makeEnv();
   try {
@@ -118,14 +105,12 @@ ok('the report-file tier does not stat every existing row\'s report', () => {
     writeFileSync(join(env.reportsDir, `${N + 1}-newco.md`), '# Eval\n**Score:** 4.1/5\n**URL:** N/A\n');
     addTsv(env, `${N + 1}-newco.tsv`, [String(N + 1), '2026-09-02', 'Newco', 'Platform Engineer', 'Evaluated', '4.1/5', '❌', `[${N + 1}](reports/${N + 1}-newco.md)`, 'new']);
 
-    // Count fs probes of reports/ in the child. syncBuiltinESMExports() makes
-    // merge-tracker's named `statSync`/`existsSync` imports see the wrappers.
+    // syncBuiltinESMExports() makes merge-tracker's named fs imports see the wrappers.
     const counter = join(env.base, 'count-stats.mjs');
     const countFile = join(env.base, 'stat-count.txt');
     writeFileSync(counter, [
       "import fs from 'node:fs';",
       "import { syncBuiltinESMExports } from 'node:module';",
-      // Values come from the environment, never spliced into this source.
       'const dirs = JSON.parse(process.env.COUNT_STAT_DIRS);',
       'let n = 0;',
       'for (const name of ["statSync", "existsSync"]) {',
@@ -140,7 +125,6 @@ ok('the report-file tier does not stat every existing row\'s report', () => {
       env: {
         ...process.env,
         CALLBACK_TRACKER: env.tracker, CALLBACK_ADDITIONS: env.addDir,
-        // Both spellings: macOS reports a tmpdir path as /var or /private/var.
         COUNT_STAT_DIRS: JSON.stringify([env.reportsDir, realpathSync(env.reportsDir)]),
         COUNT_STAT_FILE: countFile,
       },

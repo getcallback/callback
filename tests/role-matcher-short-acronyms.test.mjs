@@ -1,17 +1,5 @@
-// tests/role-matcher-short-acronyms.test.mjs — a short acronym on each side is
-// two openings, not one.
-//
-// roleTokens drops every word of three letters or fewer (bar a short list of
-// specialty acronyms), which is right for prepositions and wrong for the codes
-// employers use to split one title into many requisitions: a segment (DNB,
-// FSI), a platform (AWS, GCP), a country or state (DE, HU, GA, OH). The pairs
-// below tokenize identically, score a perfect Jaccard ratio and, with no URL or
-// req number to separate them, make merge-tracker fold the second requisition
-// into the first row.
-//
-// The acronym is read from the raw title and only when it is written in
-// capitals inside a title that is not itself all capitals. Titles that differ
-// by an acronym on one side only, or that state the same acronym, still match.
+// Short words are dropped from role tokens, but a capitalised code (DNB, AWS, DE) on each
+// side splits two requisitions. One side only, or the same code, still matches.
 import { pass, fail, ROOT } from './helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';

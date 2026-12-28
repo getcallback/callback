@@ -1,12 +1,4 @@
-// tests/cv-section-order.test.mjs — behavioural coverage for user-configurable CV
-// section order: reading `cv.sections` from config/profile.yml, permuting
-// the named sections among the slots they already occupy, and the end-to-end
-// promise that a CV whose order differs from the shipped template stops tripping
-// validateCvSectionOrder().
-//
-// Assertions run against rendered HTML rather than source patterns: the reorder
-// has to survive nested markup, comments, absent optional sections and a second
-// application, and none of that is observable from the source text.
+// Guards the `cv.sections` order from config/profile.yml, checked on rendered HTML.
 import { pass, fail, linkRepoPackage, ownRootEnv, ROOT, NODE, SANDBOX_DATA_ROOT } from './helpers.mjs';
 import { spawnSync } from 'child_process';
 import { join } from 'path';
@@ -16,15 +8,10 @@ import { tmpdir } from 'os';
 
 console.log('\nCV section order from config/profile.yml');
 
-// Wall-clock budget for the scan-complexity assertions below. Deliberately far
-// above what the linear scans cost (single-digit ms) so a loaded CI runner
-// cannot trip it, and far below what the superlinear implementations they
-// replaced cost on the fixtures used (several seconds each).
+// Far above the linear scan (milliseconds), far below a superlinear one (seconds).
 const TIME_BUDGET_MS = 2000;
 
-// Section titles the builders render for each key, mirroring
-// DEFAULT_SECTION_TITLES in build-cv-html.mjs. Used to turn the shipped
-// template into a realistic rendered document.
+// Mirrors DEFAULT_SECTION_TITLES in build-cv-html.mjs.
 const RENDERED_TITLES = {
   SECTION_SUMMARY: 'Professional Summary',
   SECTION_COMPETENCIES: 'Core Competencies',
@@ -37,9 +24,7 @@ const RENDERED_TITLES = {
   SECTION_SKILLS: 'Skills',
 };
 
-// A compact stand-in for a rendered CV: marker comments, nested markup inside a
-// section, and a comment whose text contains a tag (which must not be mistaken
-// for real markup while finding where a section ends).
+// The comment with a tag in it must not be read as markup.
 const FIXTURE = `<!DOCTYPE html>
 <html lang="en">
 <head><title>Test</title></head>
@@ -95,13 +80,10 @@ const FIXTURE = `<!DOCTYPE html>
 </html>
 `;
 
-// Read back the order a document actually renders, independent of the
-// implementation's own extraction.
 function renderedTitles(html) {
   return [...html.matchAll(/class="section-title">([^<]*)</g)].map(m => m[1].trim());
 }
 
-// Swallow the implementation's warnings while asserting on them.
 function captureWarnings(fn) {
   const original = console.warn;
   const lines = [];
@@ -118,8 +100,6 @@ try {
     await import(pathToFileURL(join(ROOT, 'engine/theme-style.mjs')).href);
   const { reorderCvSections, CV_SECTION_KEYS, validateCvSectionOrder, sectionKey } =
     await import(pathToFileURL(join(ROOT, 'engine/generate-pdf.mjs')).href);
-
-  // ── Reading the config ────────────────────────────────────────────────────
 
   const parsed = cvSectionOrderFrom({ sections: [' Skills ', 'EDUCATION', 42, '', null] });
   if (JSON.stringify(parsed) === JSON.stringify(['skills', 'education'])) {
@@ -159,8 +139,6 @@ try {
     rmSync(dir, { recursive: true, force: true });
   }
 
-  // ── The no-op contract ────────────────────────────────────────────────────
-
   const single = captureWarnings(() => reorderCvSections(FIXTURE, ['skills']));
   if (reorderCvSections(FIXTURE, []) === FIXTURE
       && reorderCvSections(FIXTURE, undefined) === FIXTURE
@@ -169,8 +147,6 @@ try {
   } else {
     fail('reorderCvSections should be a no-op without at least two named sections');
   }
-  // A single name is a no-op that looks like a setting, so it says so. An empty
-  // or absent list is not a statement at all, so it stays quiet.
   if (single.warnings.some(w => w.includes('skills'))
       && captureWarnings(() => reorderCvSections(FIXTURE, [])).warnings.length === 0) {
     pass('a one-name order reports that it states no relationship; an empty one is silent');
@@ -185,8 +161,6 @@ try {
     fail('reorderCvSections changed a document that already matched the configured order');
   }
 
-  // ── The permutation ───────────────────────────────────────────────────────
-
   const swapped = reorderCvSections(FIXTURE, ['skills', 'education']);
   const order = renderedTitles(swapped);
   const expected = ['Professional Summary', 'Work Experience', 'Projects', 'Skills', 'Certifications', 'Education'];
@@ -196,15 +170,13 @@ try {
     fail(`reordered => ${JSON.stringify(order)}, expected ${JSON.stringify(expected)}`);
   }
 
-  // Certifications sat between Education and Skills and was not named: it must
-  // still be exactly where it was, not carried along with a moving neighbour.
+  // Certifications is not named, so it must stay where it was.
   if (order[4] === 'Certifications' && renderedTitles(FIXTURE)[4] === 'Certifications') {
     pass('an unnamed section between two moved ones keeps its slot');
   } else {
     fail('an unnamed section between two moved ones did not keep its slot');
   }
 
-  // Nothing may be lost or duplicated: every section body survives exactly once.
   const bodies = ['Summary body.', 'class="job-company">Acme', 'class="project">P', 'class="edu-item">E', 'class="cert-table">C', 'class="skills-grid">K'];
   const intact = bodies.every(b => swapped.split(b).length === 2)
     && swapped.includes('<h1>Test Candidate</h1>')
@@ -215,9 +187,7 @@ try {
     fail('reordering lost, duplicated or truncated document content');
   }
 
-  // A three-way rotation, to prove the mapping is a real permutation rather
-  // than a pairwise swap that happens to work for two entries. Slots 2/3/5
-  // (Projects, Education, Skills) receive the named sections in the order given.
+  // A three-way rotation: a pairwise swap alone would pass with two names.
   const rotated = renderedTitles(reorderCvSections(FIXTURE, ['skills', 'projects', 'education']));
   const expectedRotation = ['Professional Summary', 'Work Experience', 'Skills', 'Projects', 'Certifications', 'Education'];
   if (JSON.stringify(rotated) === JSON.stringify(expectedRotation)) {
@@ -232,8 +202,6 @@ try {
     fail('reorderCvSections is not idempotent');
   }
 
-  // ── Names that do not resolve ─────────────────────────────────────────────
-
   const typo = captureWarnings(() => reorderCvSections(FIXTURE, ['sklls', 'skills', 'education']));
   const typoOrder = renderedTitles(typo.value);
   if (JSON.stringify(typoOrder) === JSON.stringify(expected)
@@ -243,9 +211,7 @@ try {
     fail(`unrecognized name: order=${JSON.stringify(typoOrder)} warnings=${JSON.stringify(typo.warnings)}`);
   }
 
-  // Asserted against a written-out vocabulary, not against CV_SECTION_KEYS:
-  // checking the message with the same list the message is built from would
-  // pass however many sections the implementation actually knows about.
+  // Written out, not CV_SECTION_KEYS: the message is built from that list.
   const EXPECTED_KEYS = ['summary', 'competencies', 'experience', 'projects', 'education', 'certifications', 'awards', 'interests', 'skills'];
   if (typo.warnings.some(w => EXPECTED_KEYS.every(k => w.includes(k)))) {
     pass('the unrecognized-name warning lists all nine recognized section keys');
@@ -266,8 +232,7 @@ try {
     fail(`duplicate name: order=${JSON.stringify(renderedTitles(dup.value))} warnings=${JSON.stringify(dup.warnings)}`);
   }
 
-  // A recognized section the CV does not carry (awards is stripped when empty)
-  // is ordinary, not a misconfiguration: no warning, and the rest still applies.
+  // A recognized section the CV does not carry is ordinary: no warning.
   const absent = captureWarnings(() => reorderCvSections(FIXTURE, ['skills', 'awards', 'education']));
   if (JSON.stringify(renderedTitles(absent.value)) === JSON.stringify(expected)
       && absent.warnings.length === 0) {
@@ -276,11 +241,7 @@ try {
     fail(`absent section: order=${JSON.stringify(renderedTitles(absent.value))} warnings=${JSON.stringify(absent.warnings)}`);
   }
 
-  // Malformed markup must not be guessed at. A stray closing tag between the
-  // marker and the section element makes the section's extent unknowable: the
-  // depth scan can be pushed negative and then "balance" in the middle of the
-  // section, which would move a truncated fragment and mangle the CV. Such a
-  // section is not extractable, so it takes no part in the reorder.
+  // A stray closing tag makes the section's extent unknowable, so it must not be moved.
   const malformed = FIXTURE.replace(
     '  <!-- SKILLS -->\n',
     '  <!-- SKILLS -->\n  </span>\n',
@@ -292,12 +253,8 @@ try {
     fail(`a malformed section was reordered anyway, or went unreported: ${JSON.stringify(malformedRun.warnings)}`);
   }
 
-  // A template may mark a section with a bare heading and leave the body as a
-  // sibling — nothing requires a wrapper element. Because a section's extent is
-  // taken from its markers rather than by pairing tags, the heading and its body
-  // move together. The failure this guards against is the heading travelling
-  // alone: the order guard compares headings only, so a CV whose Skills heading
-  // is followed by a degree would be reported as correctly ordered and pass.
+  // A bare heading with a sibling body: the heading must not travel alone, the order guard
+  // compares headings only.
   const unwrapped = `<html><body><div class="cv">
   <!-- EDUCATION -->
   <h2 class="section-title">Education</h2>
@@ -321,11 +278,7 @@ try {
     fail(`unexpected warnings for a heading-marked template: ${JSON.stringify(unwrappedRun.warnings)}`);
   }
 
-  // Raw text is not markup. A `</div>` inside <style> or <script> closes
-  // nothing, and treating it as a close tag ends the section early: the section
-  // moves as a fragment, its real closing tag stays behind, and whatever follows
-  // is swallowed into the broken wrapper. Nothing here reads as "lost" — the
-  // characters are all still present — which is what makes it worth pinning.
+  // A `</div>` inside <style> or <script> closes nothing.
   const rawText = `<html><body><div class="cv">
   <!-- EDUCATION -->
   <div class="section"><div class="section-title">Education</div><div class="edu-item">BSc</div></div>
@@ -345,10 +298,7 @@ try {
     fail(`raw-text handling corrupted the document:\n${rawOut}`);
   }
 
-  // A section may sit inside a container of its own. Swapping it with a section
-  // outside that container loses nothing — both bodies survive — but relocates
-  // one into markup that was never meant to hold it, which is invisible in the
-  // section order and shows up only in the rendered layout.
+  // Swapping with a section outside its container loses nothing but breaks the layout.
   const containered = `<html><body><div class="cv">
   <div class="education-layout">
   <!-- EDUCATION -->
@@ -366,19 +316,8 @@ try {
     fail(`a section was moved into another section's container:\n${containeredRun.value}\n${JSON.stringify(containeredRun.warnings)}`);
   }
 
-  // The markup scan runs over every candidate section, so no template should be
-  // able to stall a render through it. Both shapes below defeated an earlier
-  // regex-based scanner: a run of complete comments made it exponential, and a
-  // run of unterminated ones made it quadratic.
-  //
-  // On the bound: it has to sit far enough above the linear cost that a loaded
-  // CI runner cannot cross it, and far enough below the regressed cost to still
-  // fail. Those pull in opposite directions, so the *fixtures* are sized rather
-  // than the threshold loosened — each one is large enough that the regressed
-  // implementation needs several seconds, while the linear scan stays in
-  // single-digit milliseconds. Sizing them any larger would make a regression
-  // hang the suite instead of reporting, and a scan that never returns produces
-  // no failure at all.
+  // Complete comments made a regex scanner exponential, unterminated ones quadratic.
+  // The fixtures are sized to take such a scanner seconds, not to hang the suite.
   for (const [label, filler] of [
     ['complete comments', '<!-- x --> '.repeat(30) + 'y'],
     ['unterminated comments', '<!--'.repeat(96000)],
@@ -394,11 +333,7 @@ try {
     }
   }
 
-  // `>` is legal inside an attribute value, so a tag scan that stops at the
-  // first `>` reads one tag as several. The extra "tags" can be chosen to make
-  // an unbalanced slice look balanced, which is worse than a parse failure: the
-  // section passes validation and is then moved out of its container. The
-  // output stays a permutation and stays well-formed — only the meaning is wrong.
+  // `>` is legal inside an attribute value, and can make an unbalanced slice look balanced.
   const quotedAngle = `<html><body><div class="cv"><div class="education-layout">
 <!-- EDUCATION -->
 <h2 class="section-title">Education</h2><span data-x="> <div>">BSc</span>
@@ -412,10 +347,7 @@ try {
     fail(`attribute-quoted markup forged a balance and a section was relocated:\n${reorderCvSections(quotedAngle, ['skills', 'education'])}`);
   }
 
-  // Marker comments quoted inside a script are text. A search that starts at the
-  // marker has no way to know that, so raw-text ranges have to be established
-  // from the start of the document — otherwise part of a script body is treated
-  // as a CV section and moved across the page.
+  // Marker comments quoted inside a script are text.
   const markerInScript = `<html><head><script>const fixture = '<!-- EDUCATION --><div class="section-title">Education</div><!-- SKILLS --><div class="section-title">Skills</div><div><div>';</script></head><body><div class="cv"><p>Actual body</p></div></body></html>`;
   if (reorderCvSections(markerInScript, ['skills', 'education']) === markerInScript) {
     pass('marker comments quoted inside a script are text, not section boundaries');
@@ -423,10 +355,7 @@ try {
     fail(`a script body was reordered as if it were CV sections:\n${reorderCvSections(markerInScript, ['skills', 'education'])}`);
   }
 
-  // The same reasoning applies to titles, not just markers: a heading quoted
-  // inside a script names nothing, and taking it would label a block from
-  // markup that only looks like a heading — applying the user's ordering to the
-  // wrong section.
+  // So are headings quoted inside a script.
   const fakeTitle = `<html><body><div class="cv">
 <!-- EDUCATION -->
 <div class="section"><script>var t = '<x class="section-title">Education</x>';</script><div class="edu-item">BSc</div></div>
@@ -439,27 +368,15 @@ try {
     fail('a script-quoted title was used to identify a section');
   }
 
-  // Raw text is not only <script> and <style>. A parser builds no elements from
-  // <xmp>, <iframe>, <noembed>, <noframes> or <plaintext> either, so leaving one
-  // off the list means markup-shaped text inside it passes for structure.
-  // `<script/>` belongs here too: trailing-slash syntax does nothing to an HTML
-  // element, so it opens raw text rather than standing alone.
-  //
-  // Both fixtures put the sample markup at the end of the container, so that
-  // dropping the element from the raw-text list leaves two *balanced* fake
-  // sections that do get reordered — otherwise they would be refused for unrelated
-  // reasons and the assertion would hold either way.
+  // Other raw-text elements, and `<script/>`, which still opens raw text. The samples sit at
+  // the end of the container so that reading them as markup gives two balanced sections.
   const fakeSections = '<!-- EDUCATION --><div class="section-title">Education</div><!-- SKILLS --><div class="section-title">Skills</div>';
   const rawTextHosts = ['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes'];
   const leaked = rawTextHosts.filter((tag) => {
     const doc = `<html><body><div class="cv">\n<p>Real body</p>\n<${tag}>${fakeSections}</${tag}>\n</div></body></html>`;
     return reorderCvSections(doc, ['skills', 'education']) !== doc;
   });
-  // <plaintext> is checked separately, and with the sample placed *after* a
-  // literal `</plaintext>`: it has no end tag in HTML, so everything from the
-  // opening tag onwards is text to the end of the document. A fixture with the
-  // sample inside would pass either way, since an implementation that wrongly
-  // honours the literal close still covers that span.
+  // <plaintext> has no end tag, so the sample sits after a literal `</plaintext>`.
   const plaintextDoc = `<html><body><div class="cv">\n<p>Real body</p>\n<plaintext>still text</plaintext>${fakeSections}\n</div></body></html>`;
   if (leaked.length === 0 && reorderCvSections(plaintextDoc, ['skills', 'education']) === plaintextDoc) {
     pass(`markup-shaped text stays out of the structure in all ${rawTextHosts.length + 1} raw-text elements`);
@@ -477,12 +394,7 @@ try {
     fail(`<script/> contents were reordered as CV sections:\n${reorderCvSections(selfClosedScript, ['skills', 'education'])}`);
   }
 
-  // Establishing raw-text ranges is one pass, but consulting them is a lookup
-  // per marker and per candidate title, so both quantities have to grow
-  // together for the cost to show: 16k ranges against two markers is only four
-  // lookups, which a linear scan answers comfortably. Interleaving them makes
-  // it 16k x 16k if the lookup is a scan — 619ms before this became a search,
-  // against 13ms after.
+  // Ranges and lookups must both grow, or a linear lookup is not seen.
   {
     const many = '<script></script><!-- EXPERIENCE -->'.repeat(48000)
       + '<div class="cv"><!-- EDUCATION --><div class="section"><div class="section-title">Education</div>E</div>'
@@ -499,12 +411,7 @@ try {
     }
   }
 
-  // sectionKey() falls back to the normalized title when SECTION_ALIASES has no
-  // entry for it, so a CV rendered with titles outside that table produces
-  // blocks that are real and movable but can never match a configured name.
-  // Without a warning that is indistinguishable, from the user's side, from a
-  // setting that does nothing — the failure this feature exists to remove. The
-  // titles are Finnish: no Finnish market set ships, so none is in the table.
+  // No alias ships for Finnish, so these real, movable sections match no name.
   const unknownTitles = `<html><body><div class="cv">
   <!-- EDUCATION -->
   <div class="section"><div class="section-title">Koulutus</div><div>Uni</div></div>
@@ -520,10 +427,7 @@ try {
     fail(`unrecognized rendered titles went unreported: ${JSON.stringify(unknownRun.warnings)}`);
   }
 
-  // The report has to key on which names failed to resolve, not on how many
-  // sections were placed: here two of three names resolve, the two that do are
-  // already in the requested order, so nothing changes and a count-based check
-  // would see a successful reorder and stay silent.
+  // Two of three names resolve and are already in order: a count of moved sections stays silent.
   const partial = `<html><body><div class="cv">
   <!-- PROJECTS -->
   <div class="section"><div class="section-title">Projects</div><div>P</div></div>
@@ -540,9 +444,7 @@ try {
     fail(`partial resolution went unreported: ${JSON.stringify(partialRun.warnings)}`);
   }
 
-  // The title is quoted back into a terminal, so it is untrusted output: an
-  // escape sequence would let a CV repaint the console or forge a line of it,
-  // and an unbounded title would bury the warning it belongs to.
+  // The title goes to a terminal, so it is untrusted: escapes and unbounded length.
   const ESC = String.fromCharCode(27);
   const hostileTitle = unknownTitles
     .replace('Koulutus', `${ESC}[31mFAKE ERROR${ESC}[0m`)
@@ -557,10 +459,7 @@ try {
     pass('a rendered title is stripped of control characters and truncated before it reaches a warning');
   }
 
-  // A control character is not the only way text rewrites a terminal line:
-  // U+202E reverses what follows, so a title can be made to read as output the
-  // tool produced. And truncating by UTF-16 unit can cut a surrogate pair in
-  // half, emitting a lone surrogate into the log.
+  // U+202E reverses the line, and cutting by UTF-16 unit can split a surrogate pair.
   const RTL_OVERRIDE = '‮';
   const bidiAndAstral = unknownTitles
     .replace('Koulutus', `${RTL_OVERRIDE}sutuluoK`)
@@ -577,20 +476,11 @@ try {
     fail(`title sanitization leaked ${bidiText.includes(RTL_OVERRIDE) ? 'a bidi override' : 'a lone surrogate'}`);
   }
 
-  // The report is per-name, not per-render, and says only what can be checked.
-  // Whether an unresolved name is an absent optional section or the section
-  // under an unidentifiable heading is not knowable here, so the message states
-  // both facts and draws no conclusion. It must not depend on whether the
-  // document changed: an order that was already satisfied changes no bytes and
-  // is a success, while a partly-resolving order can change none and be a
-  // failure — the byte count distinguishes neither.
+  // The warning must not depend on whether the document changed.
   const alreadySatisfied = FIXTURE.replace('>Certifications<', '>Portfolio<');
   const satisfiedRun = captureWarnings(() => reorderCvSections(alreadySatisfied, ['education', 'skills', 'awards']));
   const swapRun = captureWarnings(() => reorderCvSections(alreadySatisfied, ['skills', 'education', 'awards']));
   const namesAwardsAndPortfolio = (w) => w.includes('"awards"') && w.includes('Portfolio') && !w.includes('changed nothing');
-  // Byte-for-byte equality of the emitted warnings, not merely "both mention
-  // awards" — the claim is that the report does not vary with the outcome, and
-  // a weaker check would hold even if the wording differed between the paths.
   if (satisfiedRun.value === alreadySatisfied && swapRun.value !== alreadySatisfied
       && JSON.stringify(satisfiedRun.warnings) === JSON.stringify(swapRun.warnings)
       && satisfiedRun.warnings.some(namesAwardsAndPortfolio)) {
@@ -599,8 +489,6 @@ try {
     fail(`report depends on whether bytes changed: satisfied=${JSON.stringify(satisfiedRun.warnings)} swapped=${JSON.stringify(swapRun.warnings)}`);
   }
 
-  // And it stays quiet when every configured name resolved, however many
-  // unidentifiable headings the CV carries elsewhere.
   const allResolved = captureWarnings(() => reorderCvSections(alreadySatisfied, ['skills', 'education']));
   if (allResolved.warnings.length === 0) {
     pass('no report when every configured name resolved, whatever else the CV renders');
@@ -608,8 +496,6 @@ try {
     fail(`spurious report when all names resolved: ${JSON.stringify(allResolved.warnings)}`);
   }
 
-  // The same must not fire when the setting simply had nothing to do: an
-  // English CV missing an optional section is ordinary, not a misconfiguration.
   const quiet = captureWarnings(() => reorderCvSections(FIXTURE, ['skills', 'awards']));
   if (quiet.warnings.length === 0) {
     pass('a recognized-but-absent section still warns about nothing');
@@ -617,9 +503,6 @@ try {
     fail(`unexpected warning for an ordinary absent section: ${JSON.stringify(quiet.warnings)}`);
   }
 
-  // Nor when the reorder worked. A custom heading elsewhere in the CV is the
-  // user's business; the warning is about the setting failing, not about the
-  // alias table being incomplete in the abstract.
   const mixed = FIXTURE.replace('>Certifications<', '>Sertifikaatit<');
   const mixedRun = captureWarnings(() => reorderCvSections(mixed, ['skills', 'education']));
   if (JSON.stringify(renderedTitles(mixedRun.value)) === JSON.stringify(
@@ -630,7 +513,6 @@ try {
     fail(`spurious warning or wrong order with a mixed-language CV: ${JSON.stringify(mixedRun.warnings)} ${JSON.stringify(renderedTitles(mixedRun.value))}`);
   }
 
-  // A cover letter has no sections at all — the same call must leave it alone.
   const letter = '<html><body><p>Dear hiring manager,</p><p>Regards</p></body></html>';
   if (reorderCvSections(letter, ['skills', 'education']) === letter) {
     pass('a document with no CV sections (e.g. a cover letter) is returned unchanged');
@@ -638,11 +520,6 @@ try {
     fail('reorderCvSections modified a document that has no CV sections');
   }
 
-  // ── The shipped template ──────────────────────────────────────────────────
-
-  // Render the real template's section titles so the structural contract this
-  // feature depends on (marker comment + .section-title per section) is guarded
-  // against future template edits, not just against the fixture above.
   const renderTemplate = (file) => {
     let html = readFileSync(join(ROOT, 'templates', file), 'utf-8');
     for (const [placeholder, title] of Object.entries(RENDERED_TITLES)) {
@@ -651,10 +528,7 @@ try {
     return html;
   };
 
-  // Every section the template carries must be movable — checked by reversing
-  // all of them at once, so a section the extractor silently cannot reach shows
-  // up as one that stayed put. Asserting only the Skills/Education pair would
-  // pass with the other six unreachable.
+  // Reverse all of them: swapping one pair would pass with the others unreachable.
   const rendered = renderTemplate('cv-template.html');
   const shippedOrder = renderedTitles(rendered);
   const allKeys = ['summary', 'competencies', 'experience', 'projects', 'education', 'certifications', 'awards', 'interests', 'skills'];
@@ -665,7 +539,6 @@ try {
     fail(`shipped template reversal: before=${JSON.stringify(shippedOrder)} after=${JSON.stringify(reversed)}`);
   }
 
-  // The documented worked example, against the template that ships.
   for (const file of ['cv-template.html']) {
     const html = renderTemplate(file);
     const after = renderedTitles(reorderCvSections(html, ['skills', 'education', 'certifications', 'awards']));
@@ -679,29 +552,8 @@ try {
     }
   }
 
-  // ── The point of the whole exercise ───────────────────────────────────────
-
-  // A cv.md ordered Skills-before-Education fails the guard against a CV
-  // rendered in some other order, and passes once the profile declares the
-  // same order. This is the behaviour an earlier change asks for; without the reorder the
-  // second call throws too.
-  //
-  // Moving Skills up past two sections is a rotation, not a swap: the sections
-  // it displaces are named too, in the order they should end up in. That is
-  // the shape needed to reach cv.md's own order here (`[experience, projects,
-  // skills, education, certifications]`), so the end-to-end case exercises a
-  // real rotation rather than a 2-cycle.
-  //
-  // FIXTURE itself is deliberately NOT used as the "before" input here: its
-  // order (Summary, Experience, Projects, Education, Certifications, Skills)
-  // is exactly the canonical modes/pdf.md tailoring order, so
-  // validateCvSectionOrder() now accepts it against ANY cv.md — it would no
-  // longer demonstrate a divergence the guard rejects. scrambledHtml instead
-  // hoists Education/Certifications ahead of Experience/Projects, which
-  // matches neither cv.md's order below nor the canonical one, so it still
-  // exercises the "genuinely scrambled, must be rejected" path this guard
-  // exists for — the case the cv.sections config feature
-  // exists to let a user correct on purpose.
+  // Skills has to move up past two sections, so the displaced ones are named too. FIXTURE is
+  // not the "before": it is the modes/pdf.md tailoring order, which the guard accepts.
   const cvMarkdown = [
     '# Candidate', '', '## Professional Summary', 'x', '', '## Work Experience', 'x', '',
     '## Projects', 'x', '', '## Skills', 'x', '', '## Education', 'x', '', '## Certifications', 'x', '',
@@ -776,24 +628,14 @@ try {
     fail('the fixture no longer diverges from cv.md and the canonical order — the end-to-end assertion proves nothing');
   }
 
-  // ── The documented modes/pdf.md tailoring order is a second accepted
-  //    target, so it stops needing --allow-reorder on every standard render ──
-
   const titlesToHtml = titles => titles.map(t => `<div class="section-title">${t}</div>`).join('\n');
 
-  // A typical master cv.md: Summary, then Education, then Experience/Projects,
-  // then Skills — the shape the issue's repro used, and a perfectly ordinary
-  // way to write a *master* CV even though it is not how a tailored CV should
-  // read.
   const typicalCvMd = [
     '# Candidate', '', '## Summary', 'x', '', '## Education', 'x', '',
     '## Experience', 'x', '', '## Projects', 'x', '', '## Skills', 'x', '',
   ].join('\n');
 
-  // FIXTURE renders Summary -> Work Experience -> Projects -> Education ->
-  // Certifications -> Skills: exactly modes/pdf.md's documented "6-second
-  // recruiter scan" order (Education moved after Experience/Projects). Against
-  // typicalCvMd this is the one divergence an earlier change exists to stop rejecting.
+  // FIXTURE's order is the one modes/pdf.md documents.
   const pdfMdOrderRun = captureWarnings(() => validateCvSectionOrder(FIXTURE, typicalCvMd));
   if (pdfMdOrderRun.warnings.length === 0) {
     pass('a CV rendered in the documented modes/pdf.md tailoring order passes with no warning and no --allow-reorder, even though it diverges from a typical cv.md');
@@ -801,9 +643,7 @@ try {
     fail(`the canonical modes/pdf.md order should need no warning: ${JSON.stringify(pdfMdOrderRun.warnings)}`);
   }
 
-  // A genuinely scrambled order — matching neither cv.md's order nor the
-  // canonical modes/pdf.md order — must still be rejected by default.
-  // narrows what the guard accepts; it must not disable the guard.
+  // Neither cv.md's order nor the modes/pdf.md one.
   const trulyScrambled = titlesToHtml(['Skills', 'Professional Summary', 'Projects', 'Education', 'Work Experience']);
 
   let scrambledThrew = false;
@@ -818,7 +658,6 @@ try {
     fail('a genuinely scrambled order should still be rejected — an earlier change must not have disabled the guard entirely');
   }
 
-  // --allow-reorder remains the escape hatch for exactly this remaining case.
   const scrambledAllowRun = captureWarnings(() => {
     try {
       validateCvSectionOrder(trulyScrambled, typicalCvMd, { allowReorder: true });
@@ -833,19 +672,8 @@ try {
     fail(`--allow-reorder should warn instead of throwing on a genuinely scrambled order: threw=${scrambledAllowRun.value} warnings=${JSON.stringify(scrambledAllowRun.warnings)}`);
   }
 
-  // ── Chinese CVs reach the same two mechanisms ──────────────────────
-
-  // SECTION_ALIASES carried English and Polish only, so for the two Chinese
-  // markets this repo ships modes for (modes/zh-TW, modes/zh) every rendered
-  // title fell through sectionKey()'s "return the normalized title" branch.
-  // Nothing then matched a canonical key, so cv.sections resolved fewer than
-  // two blocks and returned the document untouched — a silent no-op, and the
-  // only documented way to correct an order the guard rejects.
-  //
-  // Built the same way as scrambledHtml above (marker comments stay English:
-  // they come from the template, not from the CV's language) and validated
-  // against the same English cvMarkdown, because cv.md is the source of truth
-  // in every mode.
+  // Chinese titles (modes/zh-TW, modes/zh). Marker comments stay English: they come from
+  // the template.
   const zhSection = (marker, title, body) =>
     `  <!-- ${marker} -->\n  <div class="section">\n    <div class="section-title">${title}</div>\n    ${body}\n  </div>\n`;
   const zhDocument = sections => `<!DOCTYPE html>
@@ -861,8 +689,6 @@ ${sections.join('\n')}</div>
 </html>
 `;
 
-  // Traditional (modes/zh-TW), scrambled exactly like scrambledHtml: Education
-  // and Certifications hoisted ahead of Experience and Projects.
   const zhTwScrambled = zhDocument([
     zhSection('PROFESSIONAL SUMMARY', '專業摘要', '<div class="summary-text">Summary body.</div>'),
     zhSection('EDUCATION', '學歷', '<div class="edu-item">E</div>'),
@@ -871,7 +697,6 @@ ${sections.join('\n')}</div>
     zhSection('PROJECTS', '專案', '<div class="project">P</div>'),
     zhSection('SKILLS', '技能', '<div class="skills-grid">K</div>'),
   ]);
-  // Simplified (modes/zh), with the vocabulary that market actually uses.
   const zhCnScrambled = zhDocument([
     zhSection('PROFESSIONAL SUMMARY', '专业摘要', '<div class="summary-text">Summary body.</div>'),
     zhSection('EDUCATION', '学历', '<div class="edu-item">E</div>'),
@@ -888,7 +713,6 @@ ${sections.join('\n')}</div>
   ];
 
   for (const [label, html, expectedTitles] of zhCases) {
-    // The bug, stated as an observable: the document came back byte-identical.
     const run = captureWarnings(() => reorderCvSections(html, zhOrder));
     if (run.value === html) {
       fail(`${label}: cv.sections left the CV byte-identical — the order is still a no-op`);
@@ -899,23 +723,16 @@ ${sections.join('\n')}</div>
       fail(`${label}: reordered => ${JSON.stringify(got)}, expected ${JSON.stringify(expectedTitles)}`);
       continue;
     }
-    // Every body survives exactly once — the permutation must not lose or
-    // duplicate content just because the titles are non-Latin.
     const zhIntact = ['Summary body.', 'class="edu-item">E', 'class="cert-table">C', 'class="job">J', 'class="project">P', 'class="skills-grid">K']
       .every(b => run.value.split(b).length === 2);
     if (!zhIntact) {
       fail(`${label}: reordering lost or duplicated a section body`);
       continue;
     }
-    // "matched no section" is precisely the warning an earlier change quoted as the symptom.
     if (run.warnings.some(w => w.includes('matched no section'))) {
       fail(`${label}: still reported names that matched no section: ${JSON.stringify(run.warnings)}`);
       continue;
     }
-    // And the reason the feature matters here: the guard rejects the scrambled
-    // CV and accepts it once cv.sections declares cv.md's own order. Chinese
-    // reaches the guard already (it compares titles), so before this change the
-    // render was blocked with no working way to fix it.
     let zhThrewBefore = false;
     try {
       validateCvSectionOrder(html, cvMarkdown);
@@ -935,8 +752,6 @@ ${sections.join('\n')}</div>
     pass(`${label}: cv.sections reorders a Chinese CV and the section-order guard then accepts it`);
   }
 
-  // Spellings that do not appear in the fixtures above still have to resolve:
-  // both scripts, and the synonyms each market writes in practice.
   const zhKeyCases = [
     ['個人簡介', 'summary'], ['个人简介', 'summary'],
     ['核心競爭力', 'competencies'], ['核心竞争力', 'competencies'],
@@ -947,12 +762,9 @@ ${sections.join('\n')}</div>
     ['獲獎', 'awards'], ['荣誉', 'awards'],
     ['技術能力', 'skills'], ['专长', 'skills'],
     ['興趣', 'interests'], ['兴趣', 'interests'],
-    // The lookup folds diacritics through NFD before matching. Han characters
-    // have no combining marks to strip, so a Chinese title must survive that
-    // pass unchanged — asserted here rather than assumed.
+    // NFD folding must leave Han characters unchanged.
     ['專業摘要', 'summary'],
   ];
-  // The titles a Chinese CV uses: each must be nameable in cv.sections.
   const ZH_TITLES = [
     ['个人简介', 'summary'], ['核心能力', 'competencies'], ['工作经历', 'experience'],
     ['精选项目', 'projects'], ['教育经历', 'education'], ['认证', 'certifications'],
@@ -971,25 +783,13 @@ ${sections.join('\n')}</div>
 }
 
 
-// ── cv.sections is read from the WORKSPACE profile, like every other setting ──
-//    readStyleTokens() resolves config/profile.yml against workspaceRoot. This
-//    read was anchored to __dirname instead, so with CALLBACK_TRACKER pointing
-//    at a workspace outside the checkout the two settings came from two
-//    DIFFERENT files of the same name: style tokens from the workspace, section
-//    order from the repo. cv.md is read from workspaceRoot too, so the guard was
-//    judging the workspace's CV against the repo's declared order.
-//
-//    The fixture puts the profile ONLY in the external workspace, so an
-//    __dirname-anchored read finds nothing and silently applies no order.
+// cv.sections is read from the workspace profile, not the one beside the script. Only the
+// external workspace has a profile here.
 {
-  // Under the suite's own data root, not the checkout's output/: that
-  // directory is the developer's, and an interrupted run left this fixture in
-  // it.
+  // Not the checkout's output/: an interrupted run would leave the fixture there.
   const outputRoot = join(SANDBOX_DATA_ROOT, 'output');
   mkdirSync(outputRoot, { recursive: true });
-  // realpathSync: see tests/generate-pdf-page-budget.test.mjs -- argv[1] keeps the
-  // caller's spelling while import.meta.url is realpathed, so a symlinked
-  // output/ makes generate-pdf.mjs's isMain guard false and the spawn a no-op.
+  // realpathSync: a symlinked output/ makes generate-pdf.mjs's isMain guard false.
   const sandbox = realpathSync(mkdtempSync(join(outputRoot, 'section-order-anchor-')));
   try {
     const script = join(sandbox, 'engine/generate-pdf.mjs');
@@ -1001,40 +801,22 @@ ${sections.join('\n')}</div>
     ]) {
       copyFileSync(join(ROOT, f), join(sandbox, f));
     }
-    // generate-pdf.mjs resolves user-layer paths via path-resolver.mjs
-    // (CALLBACK_ROOT), so the fixture carries that too.
+    // The copy needs what generate-pdf.mjs imports beside it.
     copyFileSync(join(ROOT, 'engine/path-resolver.mjs'), join(sandbox, 'engine/path-resolver.mjs'));
-    // generate-pdf.mjs's main-guard now lives in engine/lib/is-main-module.mjs,
-    // so the copy needs it beside itself or it dies with ERR_MODULE_NOT_FOUND
-    // before parsing an argument.
     copyFileSync(join(ROOT, 'engine', 'lib', 'is-main-module.mjs'), join(sandbox, 'engine', 'lib', 'is-main-module.mjs'));
-    // engine/lib/page-format.mjs owns the paper size generate-pdf.mjs imports at
-    // module scope, so the copy needs it for the same reason.
     copyFileSync(join(ROOT, 'engine', 'lib', 'page-format.mjs'), join(sandbox, 'engine', 'lib', 'page-format.mjs'));
-    // engine/lib/cv-section-aliases.mjs holds the section-title table generate-pdf.mjs imports.
     copyFileSync(join(ROOT, 'engine', 'lib', 'cv-section-aliases.mjs'), join(sandbox, 'engine', 'lib', 'cv-section-aliases.mjs'));
-    // engine/lib/cv-markdown.mjs reads cv.md's Pandoc headings for the section checks.
     copyFileSync(join(ROOT, 'engine', 'lib', 'cv-markdown.mjs'), join(sandbox, 'engine', 'lib', 'cv-markdown.mjs'));
     copyFileSync(join(ROOT, 'engine', 'lib', 'browser-launch.mjs'), join(sandbox, 'engine', 'lib', 'browser-launch.mjs'));
-    // pipeline-lock.mjs runs the shared lock protocol from engine/lib/dir-lock.mjs.
     copyFileSync(join(ROOT, 'engine', 'lib', 'dir-lock.mjs'), join(sandbox, 'engine', 'lib', 'dir-lock.mjs'));
-    // tracker-utils.mjs imports its rename retry from engine/lib/rename-retry.mjs.
     copyFileSync(join(ROOT, 'engine', 'lib', 'rename-retry.mjs'), join(sandbox, 'engine', 'lib', 'rename-retry.mjs'));
-    // ...and resolves the lock path through engine/lib/lock-path.mjs, which it imports
-    // itself, so the sandbox needs that module for the same reason.
     copyFileSync(join(ROOT, 'engine', 'lib', 'lock-path.mjs'), join(sandbox, 'engine', 'lib', 'lock-path.mjs'));
     copyFileSync(join(ROOT, 'engine', 'lib', 'yaml-document.mjs'), join(sandbox, 'engine', 'lib', 'yaml-document.mjs'));
-    // generate-pdf.mjs dates its PDF index row with engine/lib/local-today.mjs.
     copyFileSync(join(ROOT, 'engine', 'lib', 'local-today.mjs'), join(sandbox, 'engine', 'lib', 'local-today.mjs'));
 
-    // theme-style.mjs and tracker-utils.mjs both `import * as yaml from
-    // 'js-yaml'`, resolved by walking up into the repo's node_modules -- from
-    // the sandbox's REALPATH, so a checkout with a symlinked output/ never
-    // reaches it and the spawned generate-pdf dies before parsing argv.
+    // js-yaml is found from the sandbox's real path, which may be outside the checkout.
     linkRepoPackage(sandbox, 'js-yaml');
 
-    // The external workspace: tracker, profile, CV and documents all live here,
-    // and NOT beside the script. This is the shape CALLBACK_TRACKER creates.
     const ws = join(sandbox, 'ws');
     mkdirSync(join(ws, 'data'), { recursive: true });
     mkdirSync(join(ws, 'config'), { recursive: true });
@@ -1128,27 +910,9 @@ export const chromium = {
 }
 
 
-// -- configured names reach the terminal, so they get displayTitle() too --
-//    The rendered-title warning already sanitizes, because these strings land in
-//    a terminal or a run log. The names from config/profile.yml did not: an ESC
-//    sequence repaints the line so a warning can appear to say something the
-//    tool never printed, U+202E reverses what follows, and an unbounded name
-//    buries the message it is attached to.
-//
-//    Every warning site an arbitrary name can REACH is exercised, not just one.
-//    Covering a single site let a dropped displayTitle() elsewhere pass: with
-//    only the not-a-section case here, reverting the duplicate-name site scored
-//    0 failures.
-//
-//    The two remaining sites -- the ambiguous-markup warning and the unresolved
-//    report -- are deliberately absent. Both sit after CV_SECTION_KEYS.includes(name)
-//    has passed, so `name` there is a canonical key like "skills" and no config
-//    string can reach them. A hostile-input case for those would assert nothing.
-//    displayTitle() stays on them as defence in depth, in case a later change
-//    widens what arrives.
-//
-//    The hostile names are BUILT at runtime rather than written as literals, so
-//    this file stays safe to cat and safe to paste into a review.
+// Configured names reach the terminal too. Every warning site an arbitrary name can reach is
+// exercised; the others only ever see a canonical key. The hostile names are built at
+// runtime so this file is safe to cat.
 {
   const { reorderCvSections: reorder } =
     await import(pathToFileURL(join(ROOT, 'engine/generate-pdf.mjs')).href);
@@ -1157,34 +921,23 @@ export const chromium = {
   const ESC = esc + '[31mFAKE-ERROR' + esc + '[0m';
   const RTL = 'testing' + String.fromCharCode(0x202e);
   const LONG = 'z'.repeat(200);
-  // Same, but carrying a double quote: displayTitle() leaves quotes alone, so
-  // this is the shape that defeats a lazy extractor.
+  // With a double quote: the shape that defeats a lazy extractor.
   const QLONG = 'aa"' + 'z'.repeat(200);
 
   const CONTROLS = new RegExp('[\u0000-\u001f\u007f-\u009f]');
   const BIDI = new RegExp('[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]');
-  // Mirrors DISPLAY_TITLE_MAX in generate-pdf.mjs. Asserted rather than just
-  // described: "the full 200-char name is absent" is satisfied by ANY
-  // truncation, so on its own it still passed with the cap widened to 150. Measuring the quoted name pins the
-  // documented bound instead.
+  // Mirrors DISPLAY_TITLE_MAX. "The full name is absent" alone passes with any truncation.
   const NAME_MAX = 60;
-  // Every warning quotes the configured name as `lists "X"` or `lists only "X"`.
   const quotedName = (w) => {
-    // GREEDY to the last quote, not lazy to the first. displayTitle() does not
-    // strip double quotes, so a name carrying one truncates a lazy capture at
-    // that character: `lists "aa"zzz..."` measured 2 code points instead of 60,
-    // which would let an overlong name pass the bound. Each site below quotes
-    // the name exactly once, so the last quote is its closing one.
+    // Greedy to the last quote: a name may carry one, and each warning quotes it once.
     const m = w.match(/lists (?:only )?"(.*)"/);
     return m ? [...m[1]] : null;   // spread: code points, not UTF-16 units
   };
 
-  // One entry per reachable site, each with the shape that actually lands there.
   const sites = [
-    // order.length < 2 returns early through its own warning, before the loop.
+    // Returns early through its own warning.
     { site: 'single-name', order: [ESC] },
-    // The second occurrence hits `seen.has(name)`; the first spends itself on
-    // the not-a-section branch, so both sites fire from this one call.
+    // The first ESC is not a section, the second is a duplicate: both sites fire.
     { site: 'duplicate-name', order: ['skills', ESC, ESC] },
     { site: 'not-a-CV-section', order: ['skills', ESC, RTL, LONG, QLONG] },
   ];
@@ -1196,17 +949,13 @@ export const chromium = {
       failures.push(site + ' emitted no warning (nothing was asserted)');
       continue;
     }
-    // Each warning on its own: joining them first splices in a newline, which is
-    // itself inside the C0 range below, so the control check would report a leak
-    // no matter how the code behaved. That is how the first version of this
-    // assertion "failed" against correct code.
+    // Each warning on its own: joining adds a newline, which the control check would report.
     const leaks = [];
     if (warnings.some(w => CONTROLS.test(w))) leaks.push('C0/C1 control');
     if (warnings.some(w => BIDI.test(w))) leaks.push('bidi override');
     if (warnings.some(w => w.includes(LONG))) leaks.push('untruncated name');
 
-    // The bound itself. A site whose warnings quote no name at all would make
-    // this assert nothing, so that counts as a failure rather than a pass.
+    // A site that quotes no name counts as a failure.
     const quoted = warnings.map(quotedName).filter(Boolean);
     if (quoted.length === 0) {
       leaks.push('no quoted name found (length bound asserted nothing)');

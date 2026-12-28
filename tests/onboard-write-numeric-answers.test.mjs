@@ -1,11 +1,4 @@
-// tests/onboard-write-numeric-answers.test.mjs — onboard-write.mjs reads a
-// free-text answer given as a JSON number as its text, and refuses any other
-// non-text value with the field named.
-//
-// It read those answers only when they were strings. "minimum": 85000 crashed
-// with "compensation.minimum?.trim is not a function" and wrote nothing,
-// "target_range": 120000 was reported as a missing answer, and
-// "phone": 5551234567 was written to the profile as "".
+// A free-text answer given as a JSON number is read as text; other non-text is refused by name.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -28,7 +21,6 @@ const ANSWERS = {
   portals: { positive: ['Data Analyst'] },
 };
 
-// One answers object with `patch` merged into its sections.
 function answers(patch) {
   const out = structuredClone(ANSWERS);
   for (const [section, fields] of Object.entries(patch)) {

@@ -1,20 +1,10 @@
-// tests/location-filter-city-country-code.test.mjs: "Pune, IN" is India, not Indiana.
-//
-// A two-letter code after a city is read as a US state when it is a USPS code, and a two-part "City, CC" stays ambiguous. Several USPS codes
-// are also ISO country codes (IN, CA, DE, IL). When the place names a
-// well-known city whose own country is that code, the code is the country:
-// "Pune, IN", "Toronto, CA", "München, DE, 80802". Read as a state, these
-// passed a US home with a Remote allow token, and they passed always_allow:
-// [United States] even when block listed the city and the country.
-//
-// Run:  node --test tests/location-filter-city-country-code.test.mjs
+// "Pune, IN" is India, not Indiana: a code that is also the city's own country is the country.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildLocationFilter } from '../engine/scan.mjs';
 import { homeCountryCodes, namesPlaceOutsideHome, withoutCityCountryCode } from '../engine/providers/_country.mjs';
 
 const FOREIGN = ['Pune, IN', 'Mumbai, IN', 'Bengaluru, IN', 'Toronto, CA', 'Vancouver, CA', 'München, DE, 80802', 'Munich, DE'];
-// US places, including towns named like foreign places and codes that are both.
 const US = ['Holland, MI', 'Paris, TX', 'Indianapolis, IN', 'Ontario, CA', 'Malta, MT', 'Ottawa, IL', 'Vancouver, WA', 'Munich, ND', 'Dublin, OH', 'Austin, TX, US'];
 const REMOTE_TITLE = 'Senior Data Engineer (Remote)';
 
@@ -27,7 +17,6 @@ test('withoutCityCountryCode: only a curated city loses its own country code', (
     const code = place.split(',')[1].trim();
     assert.equal(withoutCityCountryCode(place, code), place);
   }
-  // Here IN follows Indianapolis, so it stays Indiana.
   for (const place of ['Pune or Indianapolis, IN', 'Pune/Indianapolis, IN']) {
     assert.equal(withoutCityCountryCode(place, 'IN'), place);
   }
@@ -47,7 +36,6 @@ test('a known city and its code do not hide a US state, whatever separates the p
     assert.equal(allow(location, undefined, REMOTE_TITLE), true, location);
     assert.equal(always(location, undefined, 'Senior Data Engineer'), true, location);
   }
-  // Two foreign cities stay foreign.
   for (const location of ['Pune, IN/Mumbai, IN', 'Pune/Mumbai, IN', 'Toronto, CA / Vancouver, CA']) {
     assert.equal(namesPlaceOutsideHome(location, home), true, location);
     assert.equal(allow(location, undefined, REMOTE_TITLE), false, location);
@@ -59,7 +47,6 @@ test('namesPlaceOutsideHome: a known foreign city with its own code is outside a
   const home = homeCountryCodes(['United States']);
   for (const place of FOREIGN) assert.equal(namesPlaceOutsideHome(place, home), true, place);
   for (const place of US) assert.equal(namesPlaceOutsideHome(place, home), false, place);
-  // The same city is home for its own country.
   assert.equal(namesPlaceOutsideHome('Pune, IN', homeCountryCodes(['India'])), false);
   assert.equal(namesPlaceOutsideHome('Toronto, CA', homeCountryCodes(['Canada'])), false);
 });
@@ -76,7 +63,6 @@ test('always_allow [United States]: a state reading no longer overrides block fo
     block: ['India', 'Pune', 'Mumbai', 'Bengaluru', 'Canada', 'Toronto', 'Vancouver', 'Germany', 'Munich', 'München'],
   });
   for (const place of FOREIGN) assert.equal(filter(place, undefined, 'Senior Data Engineer'), false, place);
-  // US places named like a blocked city keep their state.
   for (const place of ['Indianapolis, IN', 'Ontario, CA', 'Vancouver, WA', 'Munich, ND']) {
     assert.equal(filter(place, undefined, 'Senior Data Engineer'), true, place);
   }

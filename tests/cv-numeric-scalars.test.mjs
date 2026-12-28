@@ -1,13 +1,4 @@
-// tests/cv-numeric-scalars.test.mjs — a numeric scalar in the CV payload must
-// render its value, not be silently dropped.
-//
-// escapeHtml() used to `return ''` for anything that was not a string, so a
-// machine-authored payload with `year: 2024` (a number, not "2024") rendered an
-// EMPTY edu-year / cert-year / job-period while `present` stayed true — the CV
-// shipped with employment dates and graduation/certification years missing, and
-// the builder still exited 0 with `"valid": true`. Coercing scalars via String()
-// fixes it. End-to-end through the real builder and the shipped default template,
-// because build-cv-html.mjs exports nothing.
+// A number in the CV payload (`year: 2024`) must be rendered, not dropped.
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
@@ -15,7 +6,6 @@ import { pass, fail, run, NODE, ROOT, lastRunFailure } from './helpers.mjs';
 
 console.log('\nbuild-cv-html.mjs — numeric year/date scalars render instead of vanishing');
 
-// Numbers on purpose: year and dates as JSON numbers, not strings.
 const PAYLOAD = {
   lang: 'en',
   page_format: 'letter',

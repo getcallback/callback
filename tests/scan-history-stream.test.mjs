@@ -1,7 +1,5 @@
-// scan-history is read by streaming, never as one string. A long-running
-// install's file is hundreds of MB, almost all of it observational rows, and
-// reading it whole (then parsing every row) took gigabytes. These tests pin
-// that the streamed readers give exactly what the text readers give.
+// scan-history can be hundreds of MB, so it is streamed. The streamed readers must give
+// what the text readers give.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -59,7 +57,7 @@ const LINE_CASES = {
 for (const [name, text] of Object.entries(LINE_CASES)) {
   test(`forEachScanHistoryLine gives scanHistoryDataLines' lines: ${name}`, () => {
     const want = scanHistoryDataLines(text);
-    // 1-3 bytes cut every multi-byte character and every CRLF somewhere.
+    // 1-3 bytes cut every multi-byte character and CRLF somewhere.
     for (const chunkBytes of [1, 2, 3, 5, 7, 64, 8 * 1024 * 1024]) {
       assert.deepEqual(streamedLines(text, chunkBytes), want, `chunkBytes=${chunkBytes}`);
     }
@@ -92,9 +90,6 @@ test('scanHistoryCell reads each column as parseScanHistoryLine does', () => {
   assert.throws(() => scanHistoryCell('x', 'nope'), /unknown column/);
 });
 
-// A history mixing every reader's rows: observational rows with and without a
-// fingerprint or posting attributes, pinned rows, a duplicate spelling, and
-// attributes recorded only on an observational row of a URL the pipeline holds.
 function fixtureHistory() {
   const cells = (url, date, status, { title = 'Engineer', company = 'Acme', location = 'Remote', fingerprint = '', req = '', lang = '', listing = '' } = {}) =>
     row([url, date, 'greenhouse', title, company, status, location, fingerprint, '', '', '', fold(company), req, lang, listing, '', '']);
@@ -159,8 +154,7 @@ test('loadDedupSnapshot streamed equals the text readers', () => {
     assert.deepEqual(snap.seenCompanyRoles, roles);
     assert.deepEqual(snap.seenCompanyRoleRequisitions, maps.requisitionsByBase);
     assert.deepEqual(snap.locatedRequisitionsByBase, maps.locatedRequisitionsByBase);
-    // The observational rows' attributes still reach the queued pipeline row.
-    // The queued pipeline row's requisition is recorded only on observational rows.
+    // The queued row's requisition is recorded only on observational rows.
     const plain = (value) => JSON.stringify(value, (_k, v) => (v instanceof Map || v instanceof Set ? [...v] : v));
     assert.match(plain(maps.requisitionsByBase), /r-9/i, 'fixture exercises an attribute from an observational row');
 

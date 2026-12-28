@@ -1,4 +1,3 @@
-// The check that each company in portals.yml still has its job board.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pass, fail, ROOT } from './helpers.mjs';
@@ -23,20 +22,14 @@ try {
     fail('verify-portals missing deepsetai suffix for Deepset');
   }
 
-  // ── ASCII fold ──
-  // The bug: `[a-z0-9\s]` turned an accented letter into a SEPARATOR, so
-  // "Telefónica" became the two words "telef nica" and never produced
-  // "telefonica" — the slug the board actually uses. "Société Générale" shattered into four fragments, so even
-  // the first-word heuristic yielded "soci" instead of "societe".
+  // An accented letter must fold, not split the name ("Telefónica" is the slug telefonica).
   const accented = [
     ['Telefónica', 'telefonica'],
     ['Société Générale', 'societegenerale'],
     ['Nestlé', 'nestle'],
     ['Ørsted', 'orsted'],   // ø does not decompose under NFD
     ['Æon', 'aeon'],        // æ expands to two letters
-    // Letters NFD does not decompose: the stroke/bar is part of the glyph, so
-    // stripping combining marks leaves them and [a-z0-9] deletes them. No substring luck here — "Işık" derived
-    // "isk" and never "isik", so a slug no board uses was probed.
+    // Letters NFD does not decompose.
     ['Işık', 'isik'],       // Turkish dotless ı
     ['Ħamrun', 'hamrun'],   // Maltese ħ
     ['Ŧorne', 'torne'],     // ŧ
@@ -49,30 +42,22 @@ try {
     fail(`verify-portals slug fold missed: ${missedFold.map(([n, w]) => `${n}->${w}`).join(', ')}`);
   }
 
-  // The fold must not turn every name into a match: a distinct company must
-  // still derive a distinct slug. Without this, returning a constant passes.
+  // Or returning a constant would pass.
   if (!deriveSlugCandidates('Telefónica').includes('vodafone') && deriveSlugCandidates('Société Générale').includes('societe')) {
     pass('verify-portals fold keeps distinct names distinct and preserves the first-word candidate');
   } else {
     fail('verify-portals fold collapsed distinct names or lost the first-word candidate');
   }
 
-  // A name with no Latin content folds to '' — a real answer (ATS slugs are
-  // ASCII).
   if (deriveSlugCandidates('楽天').length === 0 && deriveSlugCandidates('Сбербанк').length === 0) {
     pass('verify-portals derives no slug from a name with no Latin content');
   } else {
     fail('verify-portals derived an ASCII slug from a non-Latin name');
   }
 
-  // ── No suffix on the first word alone ──
-  // Crossing the bare first word with an invented suffix does not build a
-  // variant of the company's name, it builds a DIFFERENT company's name:
-  // "Nimbus Data" yields `nimbusai`, `nimbustech`, `nimbuslabs`, and what
-  // discoverAlternates suggests is written into portals.yml unreviewed. The
-  // bare first word stays on purpose: it adds no token the company lacks, and
-  // boards really are often just the brand (the "Diabolocom" row below relies
-  // on it).
+  // A suffix on the bare first word names a different company ("Nimbus AI"), and suggestions
+  // are written into portals.yml unreviewed. The bare first word stays: boards are often
+  // just the brand.
   const repairSet = deriveSlugCandidates('Nimbus Data');
   const coined = ['nimbusai', 'nimbustech', 'nimbusio', 'nimbushq', 'nimbuslabs', 'nimbus.tech', 'nimbus.io'];
   const ownName = ['nimbusdata', 'nimbus-data', 'nimbus_data', 'nimbus', 'nimbusdataai', 'nimbusdata.io'];
@@ -82,10 +67,7 @@ try {
     fail(`verify-portals slug set wrong: ${JSON.stringify(repairSet)}`);
   }
 
-  // End to end: the tracked company is "Nimbus Data" and its board has 404'd.
-  // The only live board belongs to "Nimbus AI". Nothing on the repair path
-  // checks identity, so a coined candidate becomes a portals.yml write that
-  // relabels another employer's postings. It must go unresolved instead.
+  // The only live board is another employer's: it must stay unresolved.
   const wrongEmployerBoard = 'https://boards-api.greenhouse.io/v1/boards/nimbusai/jobs';
   const nimbusFetch = async (url) => {
     if (url === wrongEmployerBoard) return { jobs: [{ id: 7788, title: 'VP Marketing' }] };
@@ -101,12 +83,8 @@ try {
     fail(`verify-portals adopted another employer's board: ${JSON.stringify(nimbus.suggested)}`);
   }
 
-  // The other half. The bare first word stays in the repair set on
-  // purpose, so "Nimbus Data" still probes `nimbus`, and narrowing the set
-  // further would break the "Diabolocom" row below. The candidate
-  // is not the problem; adopting it unchecked is. Greenhouse publishes the
-  // board owner's name at /v1/boards/{slug}, so the repair path can ask who
-  // owns the board instead of inferring identity from the slug it guessed.
+  // The bare first word is still probed, so the board's owner name decides (Greenhouse
+  // publishes it at /v1/boards/{slug}).
   const bareOwnerUrl = 'https://boards-api.greenhouse.io/v1/boards/nimbus';
   const bareFetch = async (url) => {
     if (url === `${bareOwnerUrl}/jobs`) return { jobs: [{ id: 991, title: 'VP Marketing' }] };
@@ -117,10 +95,7 @@ try {
     [{ name: 'Nimbus Data', careers_url: 'https://job-boards.greenhouse.io/nimbusdata' }],
     { fetchJson: bareFetch },
   );
-  // The refusal must still refuse: no top-level ats/slug, so nothing is adoptable
-  // and `fix-slugs` cannot write it. A refused board is REPORTED under
-  // `rejectedAlternate`, which is a record of what was found, not an
-  // invitation to use it.
+  // `rejectedAlternate` only reports: no ats/slug that fix-slugs could write.
   if (bare.status === 'missing' && !bare.suggested?.ats && !bare.suggested?.slug
       && bare.suggested?.rejectedAlternate?.ownerReason === 'owner-mismatch') {
     pass('verify-portals refuses a live board whose Greenhouse owner is a different company');
@@ -128,9 +103,6 @@ try {
     fail(`verify-portals adopted a mismatched owner: ${JSON.stringify(bare.suggested)}`);
   }
 
-  // The check must not cost the legitimate repair it exists to protect: a
-  // board that really is the brand still resolves. "Stripe Inc" 404s on every
-  // whole-name form and the live `stripe` board is owned by "Stripe".
   const stripeOwnerUrl = 'https://boards-api.greenhouse.io/v1/boards/stripe';
   const stripeFetch = async (url) => {
     if (url === `${stripeOwnerUrl}/jobs`) return { jobs: [{ id: 12, title: 'Engineer' }] };
@@ -147,13 +119,8 @@ try {
     fail(`verify-portals lost the legitimate brand repair: ${JSON.stringify(stripeCo.suggested)}`);
   }
 
-  // Token-prefix, not substring: "Apex" must not match "Apexon", but a trailing
-  // legal or descriptive word is the same company under a longer name.
-  // Canonical equality, not prefix. A shorter tracked name is NOT evidence that a
-  // longer board name is the same company: Mercury and Mercury Systems, Scale and
-  // Scale AI, Northrop and Northrop Grumman are all real, distinct employers. Only
-  // tokens that carry no identity (leading article, trailing legal designator) may
-  // be dropped before comparing.
+  // Canonical equality, not prefix or substring: Mercury and Mercury Systems are two
+  // employers. Only a leading article or a trailing legal form may be dropped.
   const identityCases = [
     ['Stripe Inc', 'Stripe', true],           // trailing legal designator
     ['Acme', 'Acme Corp', true],              // designator on the other side
@@ -179,14 +146,8 @@ try {
     fail(`verify-portals boardIdentityMatches wrong on: ${JSON.stringify(identityBad)}`);
   }
 
-  // ── The ampersand rule runs BEFORE the ASCII fold ──
-  // asciiFold resolves every '&' itself, so only the RAW string still separates
-  // a spaced ampersand (a word: 'Hims & Hers' -> hims and hers) from an unspaced
-  // one (punctuation: 'AT&T' -> att). Move the '&' rule after the fold and the
-  // distinction is gone in whichever direction the fold's `punctuation` mode
-  // picks: under 'delete' 'Hims & Hers' quietly loses its 'and'; under the
-  // default 'space' 'AT&T' splits into two tokens. Each pair pins one direction
-  // — the true row alone would still pass if the tokens collapsed the other way.
+  // The '&' rule must run before the fold: only the raw string tells 'Hims & Hers' (a word)
+  // from 'AT&T' (punctuation). Each pair pins one direction.
   const ampersandOrder = [
     ['Hims & Hers', 'Hims and Hers', true],   // spaced '&' became the word 'and'
     ['Hims & Hers', 'Hims Hers', false],      // ...and it is really there, not dropped
@@ -200,10 +161,6 @@ try {
     fail(`verify-portals ampersand-before-fold ordering broken on: ${JSON.stringify(ampersandBad)}`);
   }
 
-  // The fold is `asciiFold`, not a local strip-the-combining-marks pass, so the
-  // Latin letters that do NOT decompose under NFD come with it. Before this, the
-  // `[^a-z0-9\s]` strip deleted them outright: 'Işık' canonicalized to [isk] and
-  // never matched its own board titled "Isik".
   const nonDecomposing = [
     ['Işık Holding', 'Isik Holding', true],        // Turkish dotless ı
     ['Møller Group', 'Moller Group', true],        // ø
@@ -218,9 +175,7 @@ try {
     fail(`verify-portals non-decomposing fold wrong on: ${JSON.stringify(nonDecomposingBad)}`);
   }
 
-  // Lever and Ashby answer "whose board is this" only through the board
-  // page title. Tracked "Nimbus Data" 404s, the live Lever board `nimbus` is
-  // titled "Nimbus AI", and the repair must refuse it exactly as Greenhouse does.
+  // Lever and Ashby name the board owner only in the page title.
   const leverJson = async (url) => {
     if (url === 'https://api.lever.co/v0/postings/nimbus') return [{ id: 1 }];
     const err = new Error('HTTP 404'); err.status = 404; throw err;
@@ -241,8 +196,7 @@ try {
     fail(`verify-portals adopted a mismatched Lever owner: ${JSON.stringify(leverMismatch.suggested)}`);
   }
 
-  // The title suffix is stripped, not required: Lever titles the board with the
-  // bare name while Ashby appends "Jobs".
+  // Lever titles the board with the bare name, Ashby appends "Jobs".
   if (
     boardTitleOwner('<title>deepset Jobs</title>') === 'deepset' &&
     boardTitleOwner('<title>Diabolocom</title>') === 'Diabolocom' &&
@@ -289,7 +243,6 @@ try {
     fail(`verify-portals parseAtsSlug lever-eu: ${JSON.stringify(leverEuSlug)}`);
   }
 
-  // Mock fetchJson: 200+jobs → live, 200+empty → empty, otherwise 404 → missing.
   const mockFetch = async (url) => {
     if (url.includes('/boards/live/jobs')) return { jobs: [{}, {}] };
     if (url.includes('/boards/empty/jobs')) return { jobs: [] };
@@ -299,10 +252,7 @@ try {
     if (url === 'https://api.eu.lever.co/v0/postings/diabolocom') return [{}, {}];
     const err = new Error('HTTP 404'); err.status = 404; throw err;
   };
-  // Lever and Ashby publish no owner in their posting APIs, so the repair path
-  // reads the board page title instead. Injected here so the suite never
-  // reaches the network: without this the defaults would fetch jobs.lever.co and
-  // jobs.ashbyhq.com for real, and the fixtures would pass or fail on live data.
+  // Injected so the suite never reaches the network.
   const mockFetchText = async (url) => {
     if (url === 'https://jobs.ashbyhq.com/deepsetai') return '<title>deepset Jobs</title>';
     if (url === 'https://jobs.eu.lever.co/diabolocom') return '<title>Diabolocom</title>';
@@ -337,16 +287,12 @@ try {
     fail(`verify-portals classification wrong: ${JSON.stringify(byName)} (${results.length} rows)`);
   }
 
-  // Tier 2: non-ATS companies are probed through the scanner's provider layer,
-  // bounded to a few requests. Fake providers stand in for Workday/SF/etc.
   const fakeCtx = { transport: 'http', fetchJson: async () => ({}), fetchText: async () => ['x'] };
   const fakeProviders = new Map([
     ['fakeats', {
       id: 'fakeats',
       detect: (e) => (/fakeats\.io/.test(e.careers_url || '') ? { url: e.careers_url } : null),
       fetch: async (e, ctx) => {
-        // The probe MUST bound pagination — a provider is never asked to walk a
-        // whole board for a health check.
         if (ctx.maxPages !== 1) throw new Error('probe did not pass maxPages=1');
         if (e.careers_url.includes('/full')) return [{ title: 'A' }, { title: 'B' }];
         if (e.careers_url.includes('/empty')) return [];
@@ -354,8 +300,7 @@ try {
       },
     }],
     ['pager', {
-      // Ignores maxPages and paginates forever; the probe's request budget must
-      // still cut it off after the budgeted pages and classify it live.
+      // Ignores maxPages: the request budget must still cut it off.
       id: 'pager',
       detect: (e) => (/pager\.io/.test(e.careers_url || '') ? { url: e.careers_url } : null),
       fetch: async (e, ctx) => {
@@ -365,10 +310,8 @@ try {
       },
     }],
     ['swallower', {
-      // Mimics SuccessFactors CSB: burns the whole budget on discovery/locale
-      // requests that yield no jobs, swallowing every fetch error internally
-      // (per-locale try/catch). The probe must read "budget tripped + 0 jobs"
-      // as live/partial — the endpoint answered fine — never as 'empty'.
+      // Like SuccessFactors CSB: swallows every fetch error. Budget spent with 0 jobs is live,
+      // not empty.
       id: 'swallower',
       detect: (e) => (/swallower\.io/.test(e.careers_url || '') ? { url: e.careers_url } : null),
       fetch: async (e, ctx) => {
@@ -401,8 +344,6 @@ try {
     fail(`verify-portals provider-fallback wrong: ${JSON.stringify(pv)}`);
   }
 
-  // Without a providers map, non-ATS entries must stay skipped (unchanged CLI
-  // behavior for the ATS-only unit path).
   const noProv = await verifyCompanies(
     [{ name: 'X', careers_url: 'https://fakeats.io/full' }],
     { fetchJson: mockFetch },

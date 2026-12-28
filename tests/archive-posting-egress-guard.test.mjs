@@ -1,15 +1,10 @@
-// Saving a job post never opens a private address, not even after a redirect.
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pass, fail, ROOT } from './helpers.mjs';
 
-//
-// archive-posting.mjs drives Playwright at a URL the user pastes in (or that
-// arrives via data/pipeline.md), and used to navigate with zero egress
-// safeguards — so a hostile posting link could render an internal service or a
-// cloud metadata endpoint straight into a PDF. It now wires up the *same*
-// two-layer guard liveness-browser.mjs exports rather than carrying a second
-// implementation, so these tests pin the wiring, not a copy of the guard logic.
+
+// archive-posting.mjs drives a browser at a pasted or scanned URL. These pin that it uses
+// liveness-browser.mjs's egress guard.
 try {
   const { archiveUrl, installEgressGuard } = await import(
     pathToFileURL(join(ROOT, 'engine/archive-posting.mjs')).href
@@ -18,12 +13,9 @@ try {
     pathToFileURL(join(ROOT, 'engine/liveness-browser.mjs')).href
   );
 
-  // Stop each run the moment navigation starts: everything after goto() is PDF
-  // rendering and a writeFile into jds/, which these assertions do not need and
-  // must not perform.
+  // Stop at navigation: after goto() come the PDF and a write into jds/.
   const STOP = 'archive-guard-test-stop';
 
-  // Records what the guard did, and never lets the flow reach page.pdf().
   function makeMockBrowser({ landedUrl = 'https://example.com/job/1' } = {}) {
     const state = { routeCallback: null, contextCreated: false, closed: false };
     const context = {
@@ -54,7 +46,6 @@ try {
     return { browser, state };
   }
 
-  // Drives a registered route handler and reports the verdict it reached.
   async function runGuard(requestUrl) {
     const { browser, state } = makeMockBrowser();
     state.stopAtGoto = true;
@@ -69,8 +60,6 @@ try {
     return { registered: true, verdict, pattern: state.pattern };
   }
 
-  // 1. Pre-navigation refusal — an obviously-internal target must not reach
-  //    Playwright at all, so no context is ever created.
   const { browser: preBrowser, state: preState } = makeMockBrowser();
   let preError = null;
   await archiveUrl(preBrowser, 'http://169.254.169.254/latest/meta-data/')
@@ -81,8 +70,7 @@ try {
     fail(`archive-posting pre-navigation guard failed: error=${preError?.message ?? 'none'}, contextCreated=${preState.contextCreated}`);
   }
 
-  // 2. The guard is registered on the context for every request, not just the
-  //    page's first hop — a page-scoped route would not cover the whole flow.
+  // On the context, so it covers every request, not only the first page.
   const registration = await runGuard('https://example.com/assets/logo.png');
   if (registration.registered && registration.pattern === '**/*') {
     pass('archive-posting registers the egress guard on the context for all requests');
@@ -90,15 +78,12 @@ try {
     fail(`archive-posting did not register a context-wide route: ${JSON.stringify(registration)}`);
   }
 
-  // 3. Legitimate subresources still go through — a guard that blocks
-  //    everything would pass a naive block-only test while breaking archiving.
   if (registration.verdict?.action === 'continue') {
     pass('archive-posting egress guard allows legitimate public requests');
   } else {
     fail(`archive-posting egress guard blocked a legitimate request: ${JSON.stringify(registration.verdict)}`);
   }
 
-  // 4. Redirect hop straight to a literal private address.
   const literalHop = await runGuard('http://10.0.0.5/internal');
   if (literalHop.verdict?.action === 'abort' && literalHop.verdict.code === 'blockedbyclient') {
     pass('archive-posting egress guard blocks a redirect hop to a literal private IP');
@@ -106,9 +91,7 @@ try {
     fail(`archive-posting egress guard let a private-IP hop through: ${JSON.stringify(literalHop.verdict)}`);
   }
 
-  // 5. The case the literal-host check cannot see: a public-looking hostname
-  //    that resolves into loopback. Without the DNS layer this hop is allowed,
-  //    which is the whole reason validateUrlSecurity is reused here.
+  // A public name that resolves to loopback needs the DNS layer.
   const restoreArchiveResolver = setHostResolver(async (hostname) => (
     hostname === 'ssrf-blocked-host.example' ? ['127.0.0.1'] : ['93.184.216.34']
   ));
@@ -123,8 +106,7 @@ try {
     restoreArchiveResolver();
   }
 
-  // 6. Landed-URL re-check after navigation. A first-hop-only check is the
-  //    classic miss, so the settled URL is asserted too.
+  // The settled URL is checked too, not only the first hop.
   const { browser: landedBrowser } = makeMockBrowser({ landedUrl: 'http://169.254.169.254/latest/meta-data/' });
   let landedError = null;
   await archiveUrl(landedBrowser, 'https://example.com/job/1')

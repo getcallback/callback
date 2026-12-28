@@ -1,11 +1,4 @@
-// tests/discover-ats-crlf.test.mjs: adding boards to a CRLF portals.yml keeps it CRLF.
-//
-// insertIntoTrackedCompanies() (discover-ats.mjs, also used by agent/employers.mjs)
-// splices snippets that end in "\n". On a portals.yml saved with CRLF, the new
-// entries came out as LF lines in the middle of a CRLF file. The YAML still
-// parsed, but the file had mixed endings. fix-slugs had the same bug.
-//
-// Run:  node --test tests/discover-ats-crlf.test.mjs
+// Adding boards to a CRLF portals.yml must keep it CRLF.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

@@ -1,25 +1,5 @@
-// tests/archive-posting-non-content.test.mjs — archiveUrl() refuses to save a
-// non-content capture (login wall / 404 shell / paywall / JS-required /
-// bot-challenge) rather than silently reporting success — while a
-// real, long posting that merely CARRIES one of those phrases incidentally
-// (a sidebar sign-in nudge next to a full JD) is still archived normally,
-// since the marker check is gated on the page being short overall.
-//
-// check-jd-archive.mjs's detectNonContentMarker() already recognizes these
-// shapes, but only at AUDIT time — well after a bad capture is already sitting
-// in jds/. This exercises the REAL archiveUrl() (no mocking of the detection
-// logic itself), driven through a fake Playwright browser/context/page rather
-// than a real one: archive-posting.mjs has no dedicated test suite of its own
-// anywhere in this repo, precisely because it does real network navigation
-// through a real headless browser, and a unit test that launched Chromium
-// against a live URL would be flaky, slow, and network-dependent for no
-// benefit. The fake page satisfies exactly the Playwright surface
-// archiveUrl() calls (goto/url/title/$eval/waitForTimeout/evaluate/pdf) so the
-// REAL function logic runs end to end; only the browser layer underneath it
-// is faked. CALLBACK_ROOT is set to a temp dir BEFORE import, so JDS_DIR
-// resolves there instead of the real project's jds/.
-//
-// Run:  node --test tests/archive-posting-non-content.test.mjs
+// Guards archiveUrl() refusing a login wall, error page or challenge, with the real function
+// over a fake browser. CALLBACK_ROOT is set before import, so JDS_DIR is a temp folder.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -58,13 +38,8 @@ function makeFakeBrowser({ bodyText, pdfText = bodyText, title = 'Backend Engine
       if (h1 == null) throw new Error('no h1 in fixture');
       return h1;
     },
-    // Real Playwright serializes and runs the passed function IN the page.
-    // The fake cannot execute page-context code, so it just returns the
-    // controlled fixture text — testing archiveUrl()'s reaction to the
-    // extracted text is the point here, not Playwright's own extraction.
-    // evaluateRejects simulates a real extraction failure (the page
-    // navigating away, a detached frame, etc.) so the test verifies that
-    // archiveUrl() fails closed instead of archiving uninspected content.
+    // The fake cannot run page code, so it returns the fixture text. evaluateRejects is a
+    // failed read.
     async evaluate() {
       if (evaluateRejects) throw new Error('fake: page.evaluate() failed (simulated extraction failure)');
       return bodyText;
@@ -75,10 +50,7 @@ function makeFakeBrowser({ bodyText, pdfText = bodyText, title = 'Backend Engine
   const context = {
     async newPage() { return page; },
     async close() {},
-    // installEgressGuard() registers a route handler on every real Playwright
-    // context; the fake only needs to accept the call, since the guard's own
-    // logic (rejectPrivateOrInvalid / validateUrlSecurity) is exercised on the
-    // real navigation URL passed to archiveUrl(), not through this handler.
+    // Only has to accept the call.
     async route() {},
   };
   const browser = { async newContext() { return context; } };
@@ -137,8 +109,7 @@ test('a real posting is archived normally (control)', async () => {
   assert.ok(jdsFiles().includes(result.filename), 'the file was actually written to jds/');
 });
 
-// Akamai denial captured from a live posting; the employer URL and reference
-// are replaced, while the error wording and title-in-URL failure are retained.
+// A real Akamai denial, employer URL and reference replaced.
 const ACCESS_DENIED_BODY = `Access Denied
 You don't have permission to access "https://careers.acme.example/jobs/backend-engineer" on this server.
 Reference #18.redacted
@@ -214,11 +185,7 @@ test('the generated PDF must retain the posting text seen by Playwright', async 
 });
 
 test('a real extraction FAILURE (page.evaluate rejects) fails CLOSED — refuses to archive blind', async () => {
-  // Fail closed, not open: a rejected evaluate() means the page's actual
-  // content is UNKNOWN, not confirmed empty. Coercing that to '' (as an
-  // earlier version of this code did) let a page that genuinely could not be
-  // inspected reach page.pdf() anyway — the exact capture-time gap this
-  // whole check exists to close. The error must propagate.
+  // A rejected evaluate() means unknown content, not empty: fail closed.
   const { browser, pdfCalled } = makeFakeBrowser({ bodyText: 'unused — evaluate() rejects before returning it', evaluateRejects: true });
   await assert.rejects(
     () => archiveUrl(browser, 'https://boards.greenhouse.io/acme/jobs/4', {}),
@@ -237,10 +204,7 @@ test('a bot-challenge (Cloudflare-style) page is refused, not archived', async (
 });
 
 test('a bot-challenge page phrased "Verify that you are human" is refused, not archived', async () => {
-  // Regression for the "that"-less bot-challenge regex: a real, common
-  // Cloudflare-style challenge phrasing inserts "that" between "verify" and
-  // "you are human" ("Verify that you are human"), which the original
-  // verify(?:ing)? you are (?:a )?human branch did not match.
+  // Cloudflare wording with "that".
   const { browser, pdfCalled } = makeFakeBrowser({ bodyText: 'Verify that you are human by completing the action below.' });
   await assert.rejects(
     () => archiveUrl(browser, 'https://boards.greenhouse.io/acme/jobs/7', {}),
@@ -250,10 +214,7 @@ test('a bot-challenge page phrased "Verify that you are human" is refused, not a
 });
 
 test('a bot-challenge page phrased "CAPTCHA verification required to continue" is refused, not archived', async () => {
-  // A second real challenge phrasing that names the CAPTCHA mechanism
-  // directly, matched on the specific phrase (not the bare word "captcha")
-  // so a real posting that merely mentions CAPTCHA as a technology (a
-  // security-engineering role's requirements, say) is never mistaken for one.
+  // The phrase, not the bare word "captcha": a posting may name it as a technology.
   const { browser, pdfCalled } = makeFakeBrowser({ bodyText: 'CAPTCHA verification required to continue.' });
   await assert.rejects(
     () => archiveUrl(browser, 'https://boards.greenhouse.io/acme/jobs/8', {}),
@@ -263,9 +224,7 @@ test('a bot-challenge page phrased "CAPTCHA verification required to continue" i
 });
 
 test('a PerimeterX/HUMAN denial page is refused, not archived', async () => {
-  // A blocked fetch of a retail or ATS page comes back with this page, which
-  // clears the length gate on chrome alone (is the same shape for
-  // Akamai). The automation clause is what makes it the page and not prose.
+  // Long enough on chrome alone to pass the length gate; the automation clause marks it.
   const bodyText = 'Access to this page has been denied because we believe you are using automation tools to browse this website. '
     + 'This may happen as a result of javascript being disabled or blocked by an extension. Please make sure cookies are enabled. Reference ID: 6f2c1a30-9d2b-11ee-8c90-0242ac120002';
   const { browser, pdfCalled } = makeFakeBrowser({ bodyText, title: 'Access to this page has been denied', h1: null });
@@ -321,8 +280,6 @@ test('an anti-automation "unusual traffic" page is refused, not archived', async
 });
 
 test('Cloudflare\'s "Enable JavaScript and cookies to continue" shell is refused, not archived', async () => {
-  // The same sentence the liveness phrase list matches; the archive gate only
-  // knew "please enable javascript", so this shell cleared the length gate.
   const bodyText = 'Enable JavaScript and cookies to continue. This process is automatic. '
     + 'Your browser will redirect to your requested content shortly.';
   const { browser, pdfCalled } = makeFakeBrowser({ bodyText, title: 'acme.com', h1: null });
@@ -334,9 +291,7 @@ test('Cloudflare\'s "Enable JavaScript and cookies to continue" shell is refused
 });
 
 test('a PerimeterX denial whose two clauses are on separate lines is refused at audit time', async () => {
-  // The real page puts the automation clause on the line after the denial, and
-  // the audit path keeps line breaks, so the pattern has to span them; a
-  // single-line fixture would pass without ever proving that.
+  // The clause sits on the next line, so the pattern must span lines.
   const { detectJdSectionMarker } = await import('../engine/check-jd-archive.mjs');
   const report = '# Acme - Backend Engineer\n\n## Job Description\n\n'
     + 'Access to this page has been denied\nWe believe you are using automation tools to browse this website.\n'
@@ -345,8 +300,7 @@ test('a PerimeterX denial whose two clauses are on separate lines is refused at 
 });
 
 test('a real posting that names the bot-wall vendors is still archived (false-positive guard)', async () => {
-  // Short on purpose, so this exercises the marker regexes rather than the
-  // length gate: naming a vendor must not be enough to refuse a posting.
+  // Short, so the marker patterns decide, not the length gate.
   const bodyText = 'Backend Engineer at Acme. Our edge stack runs behind Cloudflare, DataDome, Imperva and the Sucuri Website Firewall; '
     + 'you will tune bot mitigation rules and review Access Denied errors. Requirements: production operations and software delivery.';
   assert.ok(bodyText.length <= 600, 'fixture must stay short enough to exercise the marker regex, not the length gate');
@@ -357,11 +311,7 @@ test('a real posting that names the bot-wall vendors is still archived (false-po
 });
 
 test('a real posting mentioning CAPTCHA as a technology is NOT mistaken for a challenge page (false-positive guard)', async () => {
-  // Deliberately kept SHORT (<= NON_CONTENT_PAGE_MAX_CHARS) so this actually
-  // exercises detectNonContentMarker()'s own regex specificity — a longer
-  // fixture would pass only because it skips the marker check entirely via
-  // the length gate, proving nothing about the regex itself. The separate
-  // "mixed content" test below covers the length-gate behavior.
+  // Kept short, or the length gate would skip the pattern under test.
   const shortJd = 'Requirements: experience implementing CAPTCHA verification for login flows.';
   assert.ok(shortJd.length <= 600, 'fixture must stay short enough to exercise the marker regex, not the length gate');
   const { browser, pdfCalled } = makeFakeBrowser({ bodyText: shortJd });
@@ -370,9 +320,7 @@ test('a real posting mentioning CAPTCHA as a technology is NOT mistaken for a ch
 });
 
 test('a real posting that ALSO carries an incidental "sign in" prompt is still archived (mixed content)', async () => {
-  // The marker check is length-gated specifically so a real, long JD with a
-  // small sidebar/footer sign-in nudge next to it does not get refused — only
-  // a page that IS essentially the wall (short, all-marker) should be.
+  // Length-gated: a sign-in nudge next to a full JD is not a wall.
   const longJd = 'We are looking for a Senior Backend Engineer to join our platform team and own the checkout service end to end. '
     + 'Requirements: 5+ years of experience with distributed systems, strong knowledge of payment processing, and a track record of shipping reliable services at scale. '
     + 'You will collaborate with product, design, and other engineering teams to define and deliver features that directly impact millions of customers every day. '
@@ -385,11 +333,7 @@ test('a real posting that ALSO carries an incidental "sign in" prompt is still a
   assert.match(result.filename, /\.pdf$/);
 });
 
-// A Cloudflare managed challenge on a 503: title "Just a
-// moment...", and a site-branded body that is longer than
-// NON_CONTENT_PAGE_MAX_CHARS and carries none of the challenge phrases, so the
-// body check never fires. The rendered title is what identifies it. Text is a
-// real employer-site interstitial with the ray id, IP and token removed.
+// A Cloudflare 503 whose long body has no challenge phrase: only the title tells.
 const CHALLENGE_BODY = 'Humans only\n\n'
   + 'Acme has been built on the contributions of real employees and job seekers. We use advanced security systems to keep our site safe and prevent misuse or unauthorized access.\n\n'
   + 'In rare cases, security protections may mistakenly block legitimate activity from real users. If you have been mistakenly blocked from accessing our site, please review our Help Center article for troubleshooting steps.\n\n'
@@ -421,8 +365,7 @@ test('a Cloudflare block page ("Attention Required! | Cloudflare", HTTP 503) is 
 });
 
 test('a 200 page titled "Just a moment..." is not treated as a challenge', async () => {
-  // Cloudflare serves its interstitial with a 403 or 503. A site whose own
-  // loading title is "Just a moment..." on a 200 keeps the existing checks.
+  // Cloudflare uses 403 or 503. A 200 with that title is the site's own loading page.
   const bodyText = 'We are looking for a Senior Backend Engineer to join our platform team and own the checkout service end to end. Requirements: 5+ years experience.';
   const { browser, pdfCalled } = makeFakeBrowser({ bodyText, title: 'Just a moment...', httpStatus: 200 });
   await archiveUrl(browser, 'https://careers.acme.example/jobs/10', { company: 'Acme', role: 'backend-engineer' });

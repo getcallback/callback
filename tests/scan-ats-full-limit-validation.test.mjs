@@ -1,12 +1,4 @@
-// tests/scan-ats-full-limit-validation.test.mjs — a malformed --limit is a
-// usage error, never an unbounded sweep.
-//
-// scan-ats-full.mjs read --limit as `Number(valueOf('--limit')) || Infinity`,
-// the pattern the --since comment right above it retired because it
-// "silently swallowed every malformed operand". `--limit abc`, `--limit 0`, a
-// typo like `--limit 1O` and a bare `--limit` all became Infinity: a sweep of
-// every company in every ATS directory, while the user believed they had
-// capped it at a handful.
+// A malformed --limit is a usage error, never an unbounded sweep.
 import { pass, fail, rmSync, ROOT, NODE } from './helpers.mjs';
 import assert from 'node:assert';
 import { mkdtempSync } from 'node:fs';
@@ -19,14 +11,11 @@ const ok = (name, fn) => { try { fn(); pass(name); } catch (e) { fail(`${name} �
 
 console.log('\nscan-ats-full — --limit must be a positive whole number');
 
-// All digits, so both pass the pattern alone: the first converts to Infinity,
-// the unbounded sweep again; the second stays finite but is the first integer
-// past the safe range, which an isFinite check would wave through.
+// All digits: the first converts to Infinity, the second is past the safe integers.
 const INFINITE = '9'.repeat(400);
 const UNSAFE = '9007199254740992';
 
-// An empty data root: if validation ever let a value through, the run would
-// stop at the missing portals.yml rather than reach the network.
+// An empty data root: a value that got through would stop at the missing portals.yml.
 const root = mkdtempSync(join(tmpdir(), 'ats-full-limit-'));
 try {
   for (const args of [['--limit', 'abc'], ['--limit', '0'], ['--limit', '-5'], ['--limit', '1O'], ['--limit', '2.5'], ['--limit=x'], ['--limit'], ['--limit', INFINITE], ['--limit', UNSAFE]]) {
@@ -39,8 +28,7 @@ try {
       assert.match(r.stderr, /--limit expects a positive whole number of companies/, r.stderr);
     });
   }
-  // Two caps are refused, as two --since windows are: which one applied
-  // depended on how each was spelled, not on the order typed.
+  // As with two --since windows, the spelling would decide which one applied.
   for (const args of [['--limit=10000', '--limit', '1'], ['--limit', '1', '--limit=10000'], ['--limit', '5', '--limit', '5']]) {
     ok(`${args.join(' ')} is refused`, () => {
       const r = spawnSync(NODE, [join(ROOT, 'engine/scan-ats-full.mjs'), ...args], {

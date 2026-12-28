@@ -1,15 +1,5 @@
-// tests/analyze-patterns-tracker-path.test.mjs — which tracker analyze-patterns
-// reads, and whether its report links still resolve once that path is
-// canonicalized.
-//
-// analyze-patterns used to pick data/applications.md or applications.md under
-// the data root itself, ignoring CALLBACK_TRACKER, so `patterns` and
-// `calibrate` analysed a different file than set-status.mjs writes whenever
-// that override was set. It now goes through resolveTrackerPath(), which
-// realpaths the result; report links must still resolve when the data root is
-// reached through a symlink (macOS's /var -> /private/var tmpdir is one), and
-// when the tracker file is itself a symlink, whose links are relative to its
-// target.
+// analyze-patterns must honour CALLBACK_TRACKER, and report links must resolve after the
+// path is realpathed (symlinked data root or tracker file).
 import { pass, fail, ROOT, NODE, rmSync } from './helpers.mjs';
 import { execFileSync } from 'child_process';
 import { mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'fs';
@@ -60,12 +50,11 @@ try {
   mkdirSync(join(root, 'data'), { recursive: true });
   mkdirSync(join(root, 'reports'), { recursive: true });
 
-  // The data root's own tracker: one row, linked tracker-relative.
   const inRoot = writeReport(root, 1, 'In-Root Archetype');
   writeFileSync(join(root, 'data', 'applications.md'),
     [...HEADER, trackerRow(1, `../reports/${inRoot}`)].join('\n') + '\n');
 
-  // A tracker outside the data root: two different rows, linked root-relative.
+  // Links here are root-relative.
   const outside = join(work, 'elsewhere');
   mkdirSync(outside);
   const a = writeReport(root, 2, 'Override Archetype A');
@@ -86,8 +75,7 @@ try {
     fail(`analyze-patterns.mjs failed with CALLBACK_TRACKER set: ${(e.stderr || e.message || '').toString().slice(0, 300)}`);
   }
 
-  // A tracker in another workspace (its own data/ and reports/): the reports
-  // move with the tracker, the way resolveWorkspaceRoot() lays them out.
+  // The reports move with a tracker in another workspace.
   const workspace = join(work, 'workspace');
   mkdirSync(join(workspace, 'data'), { recursive: true });
   mkdirSync(join(workspace, 'reports'), { recursive: true });
@@ -119,9 +107,6 @@ try {
     fail(`analyze-patterns.mjs failed on the data root tracker: ${(e.stderr || e.message || '').toString().slice(0, 300)}`);
   }
 
-  // The data root reached through a symlink: the tracker realpaths to the
-  // link's target, but tracker-relative report links must still land inside
-  // the reports/ directory the containment guard checks against.
   const link = join(work, 'linked-root');
   let linked = false;
   try {
@@ -144,9 +129,7 @@ try {
     }
   }
 
-  // A tracker file that is itself a symlink: its links are written relative
-  // to the target's directory, which only the realpathed tracker path names.
-  // The root is canonical so this is not also a symlinked-root case on macOS.
+  // Links are relative to the symlink's target. A canonical root keeps the root unsymlinked.
   const canonical = join(realpathSync(work), 'canonical-root');
   mkdirSync(join(canonical, 'data'), { recursive: true });
   mkdirSync(join(canonical, 'reports'), { recursive: true });
@@ -176,9 +159,6 @@ try {
     }
   }
 
-  // A CALLBACK_TRACKER that is a symlink into another workspace: the link's
-  // own workspace has no reports/, the target's does, and links are written
-  // relative to the target.
   const linkSide = join(realpathSync(work), 'link-side');
   const targetSide = join(realpathSync(work), 'target-side');
   mkdirSync(join(linkSide, 'data'), { recursive: true });

@@ -11,7 +11,6 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TEMPLATE_DIR = join(ROOT, 'templates');
 const BASE_TEMPLATE = join(TEMPLATE_DIR, 'cv-template.html');
 
-// Every CV template the project ships.
 const ALL_TEMPLATES = SHIPPED_DESIGNS.map((design) => design.path);
 
 function payload(title) {
@@ -50,15 +49,9 @@ test('no title emits no .header-title element and leaves no placeholder', () => 
 });
 
 test('no title leaves no blank line where the slot sat (byte-identical to before, a review an earlier change)', () => {
-  // Matching only the {{TITLE_BLOCK}} token (as every other placeholder does)
-  // would remove the token but leave its own line — an indented, now-empty
-  // line — between the name and whatever follows it. h1 must be immediately
-  // followed by its next real line, with no blank line in between.
+  // Replacing only {{TITLE_BLOCK}} would leave an empty line under the h1.
   const html = render(payload());
-  // [ \t]*, not \s*: \s would also match the blank line's own trailing
-  // newline and keep scanning past it, silently passing on the very bug this
-  // pins. Only inline whitespace may sit between the h1's newline and the
-  // next real character.
+  // [ \t]*, not \s*: \s would run past the blank line this looks for.
   assert.match(html, /<h1>Test Candidate<\/h1>\n[ \t]*\S/, 'no blank line survives between the name and the next element');
 });
 

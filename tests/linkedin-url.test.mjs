@@ -1,9 +1,4 @@
-// tests/linkedin-url.test.mjs — the shared LinkedIn job-URL parser.
-//
-// engine/lib/linkedin-url.mjs is the one body that reads a LinkedIn posting URL.
-// aggregatorPostingId in url-key.mjs resolves through it, so the shapes are pinned
-// here on the module itself, and a later section checks that both give the same
-// answer.
+// The shared LinkedIn posting-URL parser, engine/lib/linkedin-url.mjs.
 
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -21,7 +16,6 @@ function check(desc, condition, details = '') {
 const ID = '4402976479';
 const idOf = (url) => linkedInCanonicalKey(url).replace('linkedin.com:', '') || null;
 
-// -- 1. every shape that carries a posting id --------------------------------
 const ACCEPTS = [
   ['/jobs/view/{id}', `https://www.linkedin.com/jobs/view/${ID}`],
   ['/jobs/view/{id}/ with a trailing slash', `https://www.linkedin.com/jobs/view/${ID}/`],
@@ -40,7 +34,7 @@ for (const [desc, url] of ACCEPTS) {
   check(`${desc} yields the job id`, got === ID, `${url} -> ${JSON.stringify(got)}`);
 }
 
-// The path wins over the query: on /jobs/view/ the page IS the posting.
+// The path wins over the query.
 check('a /jobs/view/ id wins over a different ?currentJobId=',
   idOf(`https://www.linkedin.com/jobs/view/${ID}/?currentJobId=111`) === ID);
 
@@ -49,7 +43,6 @@ check('a bare short /jobs/view/ id is still that job',
 check('a slug trailing id of seven digits is the job',
   idOf('https://www.linkedin.com/jobs/view/data-scientist-1234567') === '1234567');
 
-// -- 2. what must NOT yield an id --------------------------------------------
 const REJECTS = [
   ['a non-LinkedIn host', `https://example.com/jobs/view/${ID}`],
   ['a lookalike host', `https://notlinkedin.com/jobs/view/${ID}`],
@@ -75,9 +68,6 @@ for (const [desc, url] of REJECTS) {
   check(`${desc} yields no id`, got === null, `${url} -> ${JSON.stringify(got)}`);
 }
 
-// -- 3. url-key.mjs reads the same id --------------------------------------
-// aggregatorPostingId matches the host its own way (it folds trailing dots), then
-// reads the path through linkedInPathJobId: same answer on every URL above.
 for (const [desc, url] of [...ACCEPTS, ...REJECTS]) {
   const id = idOf(url);
   const agg = aggregatorPostingId(url);
@@ -110,7 +100,6 @@ check('two title years are not one LinkedIn job',
   canonicalJobKey('https://www.linkedin.com/jobs/view/data-scientist-2024')
     !== canonicalJobKey('https://www.linkedin.com/jobs/view/engineer-2024'));
 
-// -- 4. loadable outside Node ------------------------------------------------
-// A browser bundle has to be able to load this file, so it must import nothing.
+// A browser bundle loads this file, so it must import nothing.
 const src = readFileSync(join(ROOT, 'engine', 'lib', 'linkedin-url.mjs'), 'utf-8');
 check('the module has no imports', !/^\s*import\b|\bimport\s*\(|\brequire\s*\(/m.test(src));

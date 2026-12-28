@@ -1,13 +1,5 @@
-// tests/browser-extract-page-title.test.mjs — readDom() reports the page's own
-// document title beside the <h1> it uses as `title`.
-//
-// challengeFailure() refuses a Cloudflare challenge served in place of a JD by
-// the document title ("Just a moment..."), which readDom() passes over for the
-// page's <h1> ("Humans only"). tests/browser-extract-challenge.test.mjs
-// drives the CLI against a fake page that hands that title over directly, so a
-// regression in the `document.title` read inside readDom() would still pass
-// there. This reads a real page. It needs headless Chromium and is skipped with
-// a warning when Chromium cannot launch, as browser-extract-unavailable is.
+// challengeFailure() judges the document title, which the fake page of the challenge test
+// hands over directly, so this reads a real page. Skipped where Chromium cannot launch.
 import { pass, fail, toolUnavailable, ROOT } from './helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';

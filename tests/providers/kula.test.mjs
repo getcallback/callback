@@ -1,12 +1,9 @@
-// tests/providers/kula.test.mjs — Kula per-tenant RSS feed provider.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 
 console.log('\nProvider — kula');
 
-// Minimal item builder mirroring the live feed shape: one <item>
-// per posting or per office, a CDATA <description>, and `job:` extension tags.
 function item({ title, link, pubDate = 'Thu, 24 Sep 2026 15:06:30 +0000', category = 'Engineering', description = '<p>Build things.</p>', extra = '' }) {
   return [
     '<item>',
@@ -62,7 +59,6 @@ try {
   if (kula.id === 'kula') pass('kula.id is "kula"');
   else fail(`kula.id is ${JSON.stringify(kula.id)}`);
 
-  // --- detect() ------------------------------------------------------------
   const detectCases = [
     ['board root', { careers_url: 'https://careers.kula.ai/acme' }],
     ['trailing slash', { careers_url: 'https://careers.kula.ai/acme/' }],
@@ -108,7 +104,6 @@ try {
   if (junkOk) pass('kula.detect() returns null (no throw) for null / non-string / missing careers_url and a null entry');
   else fail('kula.detect() must return null without throwing on junk entries');
 
-  // --- parseKulaFeed(): per-office variant (one item per office, /apply links)
   const perOffice = feed([
     item({
       title: 'Research &amp; Development Engineer',
@@ -183,7 +178,6 @@ try {
     fail(`posting 103 = ${JSON.stringify(backend)}`);
   }
 
-  // --- identity, employment / workplace type, locations[], salary period
   if (rd?.externalId === '101' && support?.externalId === '102' && jobs.every((j) => !('listingIdentity' in j))) {
     pass('parseKulaFeed sets externalId to the link id and never returns a URL-derived listingIdentity');
   } else {
@@ -240,7 +234,6 @@ try {
     fail(`one-sided salary = ${JSON.stringify(mixedBy.OneSided)}`);
   }
 
-  // --- per-posting variant (one item, several <job:location>, id-only link)
   const perPosting = feed([
     item({
       title: 'Staff Engineer',
@@ -280,10 +273,8 @@ try {
     fail(`fallback locations = ${JSON.stringify(pp.map((j) => j.location))}`);
   }
 
-  // --- merge rules across one posting's per-office items
   const merging = feed([
-    // Later pubDate first in feed order, so neither "first wins" nor "latest
-    // wins" can pass for "earliest wins".
+    // Later pubDate first, so neither "first wins" nor "latest wins" can pass.
     item({
       title: 'Platform Engineer',
       link: 'https://careers.kula.ai/acme/501/apply',
@@ -294,8 +285,6 @@ try {
       title: 'Platform Engineer',
       link: 'https://careers.kula.ai/acme/501/apply',
       pubDate: 'Tue, 22 Sep 2026 09:00:00 +0000',
-      // A second office that geocodes to the same place (different office
-      // name, same city/country, different case) must not repeat the label.
       extra: '<job:referencenumber>501-2</job:referencenumber>' + office({ name: 'Jakarta HQ', city: 'JAKARTA', country: 'indonesia' }),
     }),
     item({
@@ -304,7 +293,6 @@ try {
       pubDate: 'Thu, 24 Sep 2026 09:00:00 +0000',
       extra: '<job:referencenumber>501-3</job:referencenumber>' + office({ name: 'Singapore', country: 'Singapore' }),
     }),
-    // <guid> but no <link>: the id comes from the guid.
     '<item><title>Guid Only</title><guid isPermaLink="true">https://careers.kula.ai/acme/502</guid><pubDate>Thu, 24 Sep 2026 15:06:30 +0000</pubDate></item>',
   ]);
   const merged = Object.fromEntries(parseKulaFeed(merging, 'acme', 'Acme').map((j) => [j.url, j]));
@@ -325,11 +313,7 @@ try {
     fail(`guid-only item → ${JSON.stringify(Object.keys(merged))}`);
   }
 
-  // --- salary intervals: annual figures filed under a payroll frequency.
-  // Observed live: BI_WEEKLY / SEMI_MONTHLY ranges that carry annual amounts
-  // (e.g. BI_WEEKLY 164100–222100, matching the JD's yearly figures); ×26
-  // would read as $4.3M. Such ranges
-  // must yield no salary, never a guess.
+  // Seen live: BI_WEEKLY and SEMI_MONTHLY ranges that carry annual amounts. No salary then.
   const salaryCase = (n, blocks) => item({ title: `Pay ${n}`, link: `https://careers.kula.ai/acme/${600 + n}`, extra: blocks });
   const pay = Object.fromEntries(parseKulaFeed(feed([
     salaryCase(1, salary({ min: '164100.0', max: '222100.0', interval: 'BI_WEEKLY' })),
@@ -375,12 +359,10 @@ try {
     else fail(`${title} (${label}) salary = ${JSON.stringify(pay[title])}, want ${JSON.stringify(want)}`);
   }
 
-  // Company falls back to the channel <title> when the entry has no name.
   const noName = parseKulaFeed(perPosting, 'acme', '');
   if (noName[0]?.company === 'Acme Corp') pass('parseKulaFeed falls back to the channel <title> for company');
   else fail(`channel-title fallback company = ${JSON.stringify(noName[0]?.company)}`);
 
-  // --- bad rows are skipped, never fatal
   const messy = feed([
     item({ title: 'No Link' }),
     item({ title: 'Off Host', link: 'https://evil.example/acme/201' }),
@@ -420,7 +402,6 @@ try {
   if (messyJobs.find((j) => j.url.endsWith('/207'))?.salary === undefined) pass('ranges in two currencies yield no salary envelope');
   else fail('mixed-currency salary should be omitted');
 
-  // --- empty / contentless / wrong-shape bodies
   try {
     const out = parseKulaFeed(feed([]), 'acme', 'Acme');
     if (Array.isArray(out) && out.length === 0) pass('parseKulaFeed → [] for an RSS channel with no items (an honest empty board)');
@@ -455,7 +436,6 @@ try {
     }
   }
 
-  // --- a body cut off mid-transfer is a broken response, not an empty board
   const whole201 = feed([item({ title: 'Cut Test', link: 'https://careers.kula.ai/acme/901' })]);
   const truncatedBodies = [
     ['opening tags only, cut inside an item', '<rss version="2.0"><channel><item><title>Engineer'],
@@ -473,7 +453,6 @@ try {
       else fail(`truncated body (${label}) error message: ${err.message}`);
     }
   }
-  // Markup-looking text inside a CDATA description must not unbalance the count.
   const cdataItems = parseKulaFeed(feed([item({
     title: 'Mentions Items',
     link: 'https://careers.kula.ai/acme/902',
@@ -487,7 +466,6 @@ try {
   if (parseKulaFeed(feed([]) + '\n', 'acme', 'Acme').length === 0) pass('a complete channel with zero items, with a trailing newline, stays an empty board');
   else fail('complete empty channel with trailing newline should return []');
 
-  // --- an untitled item never contributes to a later valid item with the same id
   const untitledFirst = parseKulaFeed(feed([
     item({
       title: '',
@@ -520,7 +498,6 @@ try {
   if (untitledOnly.length === 0) pass('a feed whose only item is untitled yields no posting (and is not read as a format change)');
   else fail(`untitled-only feed → ${JSON.stringify(untitledOnly)}`);
 
-  // --- hard item cap (the feed is one unpaginated document)
   const five = feed([1, 2, 3, 4, 5].map((n) => item({ title: `Role ${n}`, link: `https://careers.kula.ai/acme/${400 + n}` })));
   const warnings = [];
   const origError = console.error;
@@ -544,8 +521,6 @@ try {
   const whole = parseKulaFeed(five, 'acme', 'Acme');
   if (whole.truncated === undefined) pass('a feed read in full carries no truncated marker');
   else fail(`full read truncated marker = ${JSON.stringify(whole.truncated)}`);
-  // The ceiling holds even against an override: a feed one item past
-  // MAX_FEED_ITEMS, parsed with a huge maxItems, still stops at the ceiling.
   const huge = feed(Array.from({ length: MAX_FEED_ITEMS + 1 }, (_, n) => `<item><title>R${n}</title><link>https://careers.kula.ai/acme/${n + 1}</link></item>`));
   const hugeWarnings = [];
   console.error = (...args) => { hugeWarnings.push(args.join(' ')); };
@@ -561,7 +536,6 @@ try {
     fail(`over-cap parse = ${overCap?.length}, warnings ${JSON.stringify(hugeWarnings)}`);
   }
 
-  // --- fetch(): exact URL, redirect:'error', one request
   const calls = [];
   const fetched = await kula.fetch(ENTRY, {
     transport: 'http',
@@ -581,7 +555,6 @@ try {
   if (fetched.every((j) => j.company === 'Acme')) pass('kula.fetch() labels postings with the portals.yml name');
   else fail(`kula.fetch() companies = ${JSON.stringify(fetched.map((j) => j.company))}`);
 
-  // SSRF: a non-Kula or path-spoofed careers_url throws BEFORE any request.
   for (const [label, entry] of [
     ['a non-Kula host', { name: 'X', careers_url: 'https://example.com/acme' }],
     ['a path-spoofed URL', { name: 'X', careers_url: 'https://evil.example/careers.kula.ai/acme' }],
@@ -601,7 +574,6 @@ try {
     }
   }
 
-  // Probe (ctx.maxPages: 1): still exactly one request, same jobs.
   const probeCalls = [];
   const probed = await kula.fetch(ENTRY, {
     transport: 'http',
@@ -612,7 +584,6 @@ try {
   if (probeCalls.length === 1 && probed.length === 3) pass('kula.fetch() under ctx.maxPages: 1 makes exactly one request');
   else fail(`probe made ${probeCalls.length} request(s), ${probed.length} jobs`);
 
-  // A ctx.fetch* rejection while probing propagates unwrapped (identity kept).
   class FakeSentinel extends Error {}
   try {
     await kula.fetch(ENTRY, {
@@ -628,7 +599,6 @@ try {
     else fail(`probe rejection was rewrapped: ${err?.constructor?.name} ${err?.message}`);
   }
 
-  // Transient 503 is retried; a 404 (unknown tenant) is not, and surfaces.
   let attempts = 0;
   const retried = await kula.fetch(ENTRY, {
     transport: 'http',
@@ -660,7 +630,6 @@ try {
     else fail(`404: status=${err.status}, attempts=${notFoundAttempts}`);
   }
 
-  // An empty channel is an honest empty board, not an error.
   const emptyBoard = await kula.fetch(ENTRY, {
     transport: 'http',
     fetchText: async () => feed([]),

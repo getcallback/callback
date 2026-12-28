@@ -10,17 +10,8 @@ import { parseDate } from '../engine/lib/parse-date.mjs';
 console.log('Follow-up cadence logic');
 
 try {
-  // Pin the cadence source BEFORE followup-cadence.mjs is evaluated.
-  // Its module-level `CADENCE = resolveCadenceConfig()` reads CALLBACK_PROFILE at
-  // import time and otherwise falls back to the USER's config/profile.yml - so the
-  // computeUrgency / computeNextFollowupDate cases below, which encode
-  // DEFAULT_CADENCE, went red on a perfectly healthy install where the user had
-  // customized followup_cadence. An earlier change pinned the two standalone suites this way;
-  // this in-process import was the piece left over.
-  //
-  // The import below must stay DYNAMIC: ESM hoists static imports above every
-  // statement in the file, so a static import would evaluate the module before this
-  // assignment and the pin would silently do nothing.
+  // followup-cadence.mjs reads CALLBACK_PROFILE once at import and otherwise takes the user's
+  // config/profile.yml, so pin it first. The import must stay dynamic: static ones are hoisted.
   const CADENCE_FIXTURE = join(ROOT, 'tests', 'fixtures', 'profile-default-cadence.yml');
   const priorCadenceProfile = process.env.CALLBACK_PROFILE;
   process.env.CALLBACK_PROFILE = CADENCE_FIXTURE;
@@ -30,14 +21,7 @@ try {
   try {
     cadence = await import(pathToFileURL(join(ROOT, 'engine/followup-cadence.mjs')).href);
 
-    // CLI regression: the import.meta.url guard must still let the module run as a CLI.
-    // Data-independent — default mode emits the result as JSON: a `metadata` object when
-    // the tracker has applications, or an `{error}` object (exit 1) when it is empty.
-    // Empty output would mean the guard wrongly suppressed main().
-    //
-    // The pin is passed explicitly: this is a FRESH process, so it re-resolves the
-    // profile on its own and would otherwise read the user's config/profile.yml no
-    // matter what the parent set.
+    // The import.meta.url guard must still let it run as a CLI. A fresh process: pin again.
     try {
       cliOut = execFileSync(NODE, [join(ROOT, 'engine/followup-cadence.mjs')], {
         cwd: ROOT,
@@ -49,22 +33,12 @@ try {
       cliOut = `${cliErr.stdout || ''}`; // exit 1 on an empty tracker is expected; keep stdout
     }
   } finally {
-    // Restore immediately. followup-cadence.mjs froze CADENCE at import above, so the
-    // pin has already done its job, and other modules read the same variable
-    // (scan.mjs, providers/_profile-keywords.mjs)
-    // - the checks below must not silently inherit the fixture.
+    // Restore: scan.mjs and the providers read the same variable.
     if (priorCadenceProfile === undefined) delete process.env.CALLBACK_PROFILE;
     else process.env.CALLBACK_PROFILE = priorCadenceProfile;
   }
 
-  // Guard the pin itself: if it ever stops taking effect, the two cadence-dependent
-  // blocks below revert to silently asserting against whatever the developer happens
-  // to have configured. This fails loudly instead.
-  //
-  // The module-private CADENCE is not exported, but resolveCadenceConfig() with no
-  // arguments re-reads the same module-level PROFILE_FILE that CADENCE was built
-  // from - which was resolved from CALLBACK_PROFILE at import time. So this is a
-  // faithful proxy for "the pin was in place when the module was evaluated".
+  // Fails loudly if the pin stops working. resolveCadenceConfig() reads the file CADENCE came from.
   {
     const pinned = cadence.resolveCadenceConfig();
     const drift = Object.keys(cadence.DEFAULT_CADENCE)
@@ -83,7 +57,6 @@ try {
     fail('CLI produced no structured JSON when run directly — import.meta.url guard may be broken');
   }
 
-  // Date helpers
   if (cadence.addDays(parseDate('2026-05-01'), 7) === '2026-05-08') {
     pass('addDays advances a parsed date by N days (UTC)');
   } else {
@@ -100,10 +73,7 @@ try {
     fail('parseDate validation wrong');
   }
 
-  // extractContacts — recorded outreach is usually a NAME (LinkedIn produces no
-  // email), so an email-only parser reports contacts: [] for rows that do have a
-  // human attached. "no contact" then reads identically to "contact with no
-  // email on file", which inverts the meaning of the field.
+  // Outreach is usually recorded as a name, so an email-only parser says "no contact".
   {
     const nameOnly = cadence.extractContacts('reached out to recruiter Julia Masera (LinkedIn)');
     if (nameOnly.length === 1 && nameOnly[0].name === 'Julia Masera' && nameOnly[0].email === null) {
@@ -130,17 +100,14 @@ try {
       fail('extractContacts should find nothing in notes with no outreach');
     }
 
-    // A bare capitalized word pair must not be mistaken for a contact — only a
-    // named outreach verb qualifies, or the field fills with company names.
+    // Only a named outreach verb qualifies, or company names fill the field.
     if (cadence.extractContacts('Strong fit for Acme Corp; Series B').length === 0) {
       pass('extractContacts does not treat a capitalized company name as a contact');
     } else {
       fail(`extractContacts false-positived on a company name: ${JSON.stringify(cadence.extractContacts('Strong fit for Acme Corp; Series B'))}`);
     }
 
-    // MULTIPLICITY: two contacts in one note, reached on DIFFERENT channels.
-    // A whole-note channel scan tags both with whichever channel word appears
-    // first, so the second contact is silently attributed to the wrong channel.
+    // Two channels in one note: each contact keeps its own.
     {
       const two = cadence.extractContacts('Messaged recruiter Asha Beirne on LinkedIn; called hiring manager Bob Smith');
       const asha = two.find(c => c.name === 'Asha Beirne');
@@ -157,8 +124,7 @@ try {
       }
     }
 
-    // MERGE: one outreach statement naming a person AND their email is ONE
-    // contact, not an email-only contact plus a separate name-only duplicate.
+    // A name and an email in one statement are one contact.
     {
       const merged = cadence.extractContacts('contacted Jane Doe at jane.doe@acme.com');
       if (merged.length === 1 && merged[0].name === 'Jane Doe' && merged[0].email === 'jane.doe@acme.com') {
@@ -168,7 +134,6 @@ try {
       }
     }
 
-    // DEDUP: the same address repeated in a note is one contact, not two.
     {
       const repeated = cadence.extractContacts('emailed jane.doe@acme.com; followed up jane.doe@acme.com');
       if (repeated.length === 1) {
@@ -176,7 +141,6 @@ try {
       } else {
         fail(`extractContacts repeated-email got ${JSON.stringify(repeated)}`);
       }
-      // Address case must not defeat the dedup.
       const cased = cadence.extractContacts('emailed Jane.Doe@Acme.com; then jane.doe@acme.com again');
       if (cased.length === 1) {
         pass('extractContacts deduplicates emails case-insensitively');
@@ -185,7 +149,6 @@ try {
       }
     }
 
-    // The same person named twice across statements stays one contact.
     {
       const dup = cadence.extractContacts('messaged recruiter Ryan Hill; recruiter Ryan Hill replied');
       if (dup.length === 1 && dup[0].name === 'Ryan Hill') {
@@ -195,10 +158,7 @@ try {
       }
     }
 
-    // LATE BRIDGE: a name-only and an email-only record can be recorded
-    // separately, then a later statement names BOTH and proves they are one
-    // person. Leaving two records behind reports two contacts where the note
-    // itself says there is one.
+    // A later statement naming both joins the two earlier records.
     {
       const bridged = cadence.extractContacts('recruiter Ann Lee; emailed ann.lee@acme.com; contacted Ann Lee at ann.lee@acme.com');
       if (bridged.length === 1 && bridged[0].name === 'Ann Lee' && bridged[0].email === 'ann.lee@acme.com') {
@@ -208,9 +168,6 @@ try {
       }
     }
 
-    // A hyphenated or apostrophed name is still a name. Dropping it reports
-    // "no contact" for a row that names a person, which is the exact silence
-    // this parser exists to remove.
     {
       const punct = cadence.extractContacts('reached out to recruiter Mary-Jane O’Brien (LinkedIn)');
       if (punct.length === 1 && punct[0].name === 'Mary-Jane O’Brien') {
@@ -220,7 +177,6 @@ try {
       }
     }
 
-    // An email with no name attached still yields a contact (name null).
     {
       const bare = cadence.extractContacts('sent CV to careers@acme.com');
       if (bare.length === 1 && bare[0].email === 'careers@acme.com' && bare[0].name === null) {
@@ -231,11 +187,7 @@ try {
     }
   }
 
-  // A date can match the token shape and still not exist. These must not be
-  // returned as MEASURED application dates: parseDate() rolls them over
-  // (2026-06-31 -> 2026-07-01), so an impossible date silently becomes a real
-  // but wrong one and shifts the cadence by days. The honest
-  // evaluation-date fallback is strictly better than a fabricated date.
+  // parseDate() rolls an impossible date over, so it must not count as measured.
   const impossibleDates = [
     ['Applied 2026-06-31', 'a 31st in a 30-day month'],
     ['Applied 2026-02-30', 'a 30th in February'],
@@ -252,42 +204,33 @@ try {
       fail(`parseAppliedDate should reject ${label}, got ${JSON.stringify(cadence.parseAppliedDate(notes, VALIDATE))} from ${JSON.stringify(notes)}`);
     }
   }
-  // Validation is OPT-IN. followup-seed.mjs depends on receiving the raw
-  // candidate so it can throw INVALID_DATE and make the user fix the typo;
-  // filtering unconditionally would turn that loud, fixable error into a
-  // silent wrong answer.
+  // Opt-in: followup-seed.mjs needs the raw candidate to throw INVALID_DATE.
   if (cadence.parseAppliedDate('Applied 2026-06-31') === '2026-06-31') {
     pass('parseAppliedDate returns the raw candidate by default so callers can reject it loudly');
   } else {
     fail(`parseAppliedDate default mode must not swallow an impossible date, got ${JSON.stringify(cadence.parseAppliedDate('Applied 2026-06-31'))}`);
   }
-  // A real leap day must still be accepted — the validity check must not
-  // over-reject.
   if (cadence.parseAppliedDate('Applied 2024-02-29', VALIDATE) === '2024-02-29') {
     pass('parseAppliedDate accepts a real leap day under validation');
   } else {
     fail(`parseAppliedDate should accept 2024-02-29, got ${JSON.stringify(cadence.parseAppliedDate('Applied 2024-02-29', VALIDATE))}`);
   }
-  // The continued-scan contract applies to calendar-invalid candidates too.
   if (cadence.parseAppliedDate('Applied 2026-06-31; corrected: Applied 2026-06-30', VALIDATE) === '2026-06-30') {
     pass('parseAppliedDate skips an impossible date and takes the next valid one');
   } else {
     fail(`parseAppliedDate should skip the impossible date, got ${JSON.stringify(cadence.parseAppliedDate('Applied 2026-06-31; corrected: Applied 2026-06-30', VALIDATE))}`);
   }
-  // isRealCalendarDate is exported so callers share one definition of validity.
   if (cadence.isRealCalendarDate('2024-02-29') && !cadence.isRealCalendarDate('2026-02-29') && !cadence.isRealCalendarDate('nope')) {
     pass('isRealCalendarDate distinguishes a real leap day from an impossible one');
   } else {
     fail('isRealCalendarDate mis-classifies a calendar date');
   }
-  // Date.UTC() maps years 0-99 onto 1900-1999, so a literal ISO year below
-  // 0100 would be validated against the wrong year entirely.
+  // Date.UTC() maps years 0-99 onto 1900-1999.
   if (cadence.isRealCalendarDate('0096-02-29') && !cadence.isRealCalendarDate('0097-02-29')) {
     pass('isRealCalendarDate preserves a literal ISO year below 0100');
   } else {
     fail(`isRealCalendarDate mishandles a sub-0100 year: 0096-02-29=${cadence.isRealCalendarDate('0096-02-29')} 0097-02-29=${cadence.isRealCalendarDate('0097-02-29')}`);
   }
-  // And the source must degrade to the fallback, not report a fabricated date.
   {
     const r = cadence.resolveAppliedDate({ date: '2026-06-01', notes: 'Applied 2026-06-31' });
     if (r.appliedDate === '2026-06-01' && r.appDateSource === 'evaluation-date-fallback') {
@@ -301,22 +244,16 @@ try {
   } else {
     fail(`parseAppliedDate should skip "reapplied" and continue, got ${JSON.stringify(cadence.parseAppliedDate('Reapplied 2026-06-09; applied 2026-06-17'))}`);
   }
-  // Two valid dates: the first still wins (already covered for a status date;
-  // this pins it for two literal "applied" mentions).
   if (cadence.parseAppliedDate('Applied 2026-06-09, then applied 2026-07-01 to a second req') === '2026-06-09') {
     pass('parseAppliedDate keeps the first of two "applied" dates');
   } else {
     fail(`parseAppliedDate should keep the first applied date, got ${JSON.stringify(cadence.parseAppliedDate('Applied 2026-06-09, then applied 2026-07-01 to a second req'))}`);
   }
-  // Reverse ordering: a later malformed candidate must not disturb the earlier
-  // valid match the scan already found.
   if (cadence.parseAppliedDate('Applied 2026-06-09; Applied 2026-06-171 (typo)') === '2026-06-09') {
     pass('parseAppliedDate keeps a valid first date despite a later malformed one');
   } else {
     fail(`parseAppliedDate should keep the valid first date, got ${JSON.stringify(cadence.parseAppliedDate('Applied 2026-06-09; Applied 2026-06-171 (typo)'))}`);
   }
-  // Boundary characters that legitimately terminate a date must keep matching —
-  // a boundary guard that also rejects these would break real tracker notes.
   const validTerminators = [
     ['Applied 2026-06-09', 'end of string'],
     ['Applied 2026-06-09.', 'a period'],
@@ -331,16 +268,13 @@ try {
       fail(`parseAppliedDate should match with ${label}, got ${JSON.stringify(cadence.parseAppliedDate(notes))} from ${JSON.stringify(notes)}`);
     }
   }
-  // Nullish notes must not throw (the tracker's Notes cell can be absent).
   if (cadence.parseAppliedDate(null) === null && cadence.parseAppliedDate(undefined) === null) {
     pass('parseAppliedDate returns null for nullish notes');
   } else {
     fail('parseAppliedDate should return null for null/undefined notes');
   }
 
-  // resolveAppliedDate — reports WHICH date the cadence is measured from, so a
-  // consumer can tell a real application date from the evaluation-date proxy.
-  // Without it a fallback age is indistinguishable from a measured one.
+  // Says which date the cadence is measured from, real or the evaluation date.
   {
     const measured = cadence.resolveAppliedDate({ date: '2026-06-01', notes: 'Applied 2026-06-09 via Personio' });
     if (measured.appliedDate === '2026-06-09' && measured.appDateSource === 'notes') {
@@ -363,8 +297,6 @@ try {
       fail(`resolveAppliedDate estimated-case got ${JSON.stringify(estimated)}`);
     }
 
-    // A malformed note must degrade to the honest fallback, not to a truncated
-    // date wearing the "notes" provenance label.
     const malformed = cadence.resolveAppliedDate({ date: '2026-06-01', notes: 'Applied 2026-06-091 (typo)' });
     if (malformed.appliedDate === '2026-06-01' && malformed.appDateSource === 'evaluation-date-fallback') {
       pass('resolveAppliedDate falls back rather than trusting a truncated apply date');
@@ -373,69 +305,30 @@ try {
     }
   }
 
-  // analyze() output contract: every emitted entry must carry appDateSource, and
-  // the value must match how the date was actually obtained. The unit tests above
-  // only cover the helper — this pins the field on the JSON consumers read, which
-  // is where a silently-inferred age would actually do damage.
+  // The field on the JSON consumers read, not only the helper.
   cadenceAppDateSourceE2e: {
-    // NOT realpathed, deliberately. This used to be, because followup-cadence's
-    // hand-rolled CLI guard compared a realpath-resolved import.meta.url against
-    // a lexical argv[1], so macOS's symlinked tmpdir silently suppressed main()
-    // and yielded empty stdout. engine/lib/is-main-module.mjs canonicalizes both sides, so the workaround can go.
-    //
-    // Do NOT read this as coverage of that fix: whether a symlink is involved
-    // at all depends on the platform's tmpdir (it is one on macOS, usually not
-    // on Linux CI), so on most runs this proves nothing about an earlier change. The
-    // deliberate coverage lives in tests/main-guard-convention.test.mjs, which
-    // creates its own symlink. What this line buys is the absence of a
-    // workaround that would otherwise outlive its reason and mislead a reader.
+    // Not realpathed: the CLI guard handles a symlinked tmpdir itself.
     const e2eTmp = mkdtempSync(join(tmpdir(), 'co-cadence-e2e-'));
     try {
       mkdirSync(join(e2eTmp, 'engine', 'lib'), { recursive: true });
       copyFileSync(join(ROOT, 'engine/followup-cadence.mjs'), join(e2eTmp, 'engine/followup-cadence.mjs'));
       copyFileSync(join(ROOT, 'engine/tracker-parse.mjs'), join(e2eTmp, 'engine/tracker-parse.mjs'));
       copyFileSync(join(ROOT, 'engine/tracker-aliases.json'), join(e2eTmp, 'engine/tracker-aliases.json'));
-      // followup-cadence now derives its status aliases from templates/states.yml
-      // via tracker-utils, so the fixture has to carry both — same reason
-      // tracker-aliases.json is copied for tracker-parse.mjs.
+      // The copy needs what followup-cadence.mjs imports beside it.
       copyFileSync(join(ROOT, 'engine/tracker-utils.mjs'), join(e2eTmp, 'engine/tracker-utils.mjs'));
-      // ...and tracker-utils imports the shared lock-contention helpers, so the fixture carries that import too.
       copyFileSync(join(ROOT, 'engine/pipeline-lock.mjs'), join(e2eTmp, 'engine/pipeline-lock.mjs'));
-      // ...and followup-cadence resolves user-layer paths via path-resolver.mjs
-      // (CALLBACK_ROOT), so the fixture carries that too.
       copyFileSync(join(ROOT, 'engine/path-resolver.mjs'), join(e2eTmp, 'engine/path-resolver.mjs'));
-      // ...and followup-cadence now resolves "today" as the LOCAL calendar day
-      // via engine/lib/local-today.mjs, so the fixture carries that too.
       copyFileSync(join(ROOT, 'engine', 'lib', 'local-today.mjs'), join(e2eTmp, 'engine', 'lib', 'local-today.mjs'));
-      // ...and pipeline-lock.mjs runs the shared lock protocol from
-      // engine/lib/dir-lock.mjs, so the fixture carries that too.
       copyFileSync(join(ROOT, 'engine', 'lib', 'dir-lock.mjs'), join(e2eTmp, 'engine', 'lib', 'dir-lock.mjs'));
-      // ...and tracker-utils imports its rename retry from engine/lib/rename-retry.mjs.
       copyFileSync(join(ROOT, 'engine', 'lib', 'rename-retry.mjs'), join(e2eTmp, 'engine', 'lib', 'rename-retry.mjs'));
       copyFileSync(join(ROOT, 'engine', 'lib', 'yaml-document.mjs'), join(e2eTmp, 'engine', 'lib', 'yaml-document.mjs'));
       copyFileSync(join(ROOT, 'engine', 'lib', 'parse-date.mjs'), join(e2eTmp, 'engine', 'lib', 'parse-date.mjs'));
-      // ...and followup-cadence now delegates flag validation to the shared
-      // engine/lib/cli-flags.mjs helper, so the fixture carries that too.
       copyFileSync(join(ROOT, 'engine', 'lib', 'cli-flags.mjs'), join(e2eTmp, 'engine', 'lib', 'cli-flags.mjs'));
-      // ...and its main-guard now comes from engine/lib/is-main-module.mjs,
-      // which is what lets the copy answer "am I main?" correctly from a
-      // symlinked tmpdir in the first place.
       copyFileSync(join(ROOT, 'engine', 'lib', 'is-main-module.mjs'), join(e2eTmp, 'engine', 'lib', 'is-main-module.mjs'));
-      // ...and it reads the apply date from status-log.tsv with funnel-velocity.mjs's
-      // ledger parser, so the fixture carries that module too.
       copyFileSync(join(ROOT, 'engine', 'funnel-velocity.mjs'), join(e2eTmp, 'engine', 'funnel-velocity.mjs'));
       mkdirSync(join(e2eTmp, 'templates'), { recursive: true });
       copyFileSync(join(ROOT, 'templates', 'states.yml'), join(e2eTmp, 'templates', 'states.yml'));
-      // The sandbox resolves js-yaml (and the rest of followup-cadence's
-      // package imports) through the repo's own installed tree. linkNodeModules
-      // junction-links on Windows, where a directory symlink would need
-      // SeCreateSymbolicLinkPrivilege and threw EPERM on an ordinary checkout.
-      // It also refuses to link blind against a tree that was never installed:
-      // symlinkSync succeeds on a missing target, the dangling link killed the
-      // child with ERR_MODULE_NOT_FOUND, and the catch below reported that as a
-      // crash of the appDateSource contract, which is innocent. This suite is
-      // meant to run on a fresh clone with only Node, so an absent tree is a
-      // skip that names itself.
+      // linkNodeModules skips, with a reason, on a tree that was never installed.
       const depsReason = linkNodeModules(e2eTmp);
       if (depsReason) {
         warn(`analyze() appDateSource end-to-end check skipped: ${depsReason}`);
@@ -491,7 +384,6 @@ try {
     }
   }
 
-  // Status normalization (strips bold + trailing date, lowercases, maps aliases)
   if (cadence.normalizeStatus('**Applied** 2026-05-01') === 'applied') {
     pass('normalizeStatus strips bold + trailing date and lowercases');
   } else {
@@ -535,10 +427,8 @@ try {
 
   rmSync(cadenceTmp, { recursive: true, force: true });
 
-  // Urgency decision tree (CADENCE defaults: applied_first=7, max_followups=2,
-  // responded_initial=1, responded_subsequent=3, interview_thankyou=1).
-  // For responded/interview a logged follow-up CLEARS overdue and the clock
-  // restarts from the last touch.
+  // CADENCE defaults: applied_first=7, max_followups=2, responded_initial=1,
+  // responded_subsequent=3, interview_thankyou=1. A logged follow-up restarts the clock.
   const urgencyCases = [
     [['applied', 7, null, 0], 'overdue', 'applied past applied_first → overdue'],
     [['applied', 3, null, 0], 'waiting', 'applied within window → waiting'],
@@ -556,7 +446,6 @@ try {
     else fail(`computeUrgency ${label}: expected ${expected}, got ${got}`);
   }
 
-  // Next follow-up date scheduling
   const nextCases = [
     [['applied', '2026-05-01', null, 0], '2026-05-08', 'first applied follow-up = appDate + applied_first'],
     [['applied', '2026-05-01', null, 2], null, 'cold (max follow-ups) → null'],
@@ -569,9 +458,7 @@ try {
     else fail(`computeNextFollowupDate ${label}: expected ${expected}, got ${got}`);
   }
 
-  // Impossible calendar dates: regex-valid strings that yield an Invalid Date
-  // (TRUTHY!) used to crash addDays().toISOString() and kill the whole analysis
-  // over one bad row — parseDate must reject them and the scheduler must degrade.
+  // An Invalid Date is truthy, and toISOString() on it throws.
   if (parseDate('2026-13-45') === null && parseDate('2026-02-31') === null) {
     pass('parseDate rejects impossible calendar dates (2026-13-45, 2026-02-31)');
   } else {
@@ -590,8 +477,7 @@ try {
     fail(`computeNextFollowupDate on impossible date: crashed=${impossibleCrashed}, result=${JSON.stringify(impossibleResult)}`);
   }
 
-  // parseFollowupsContent — both log formats coexist in data/follow-ups.md:
-  // table rows (canonical) and legacy web bullets `- YYYY-MM-DD · #NUM Co — note`.
+  // Both log formats: table rows and legacy `- YYYY-MM-DD · #NUM Co — note` bullets.
   const mixedLog = [
     '# Follow-ups',
     '',
@@ -630,9 +516,7 @@ try {
     fail(`noteless bullet parsed wrong: ${JSON.stringify(noteless)}`);
   }
 
-  // Next-date overrides (pins): `- next #N YYYY-MM-DD (set YYYY-MM-DD)` lines
-  // pin an app's next follow-up date until a follow-up logged after the pin
-  // resumes the cadence. Last pin per app wins; impossible dates are ignored.
+  // A pin holds until a follow-up logged after it. Last pin wins, impossible dates are ignored.
   const pinContent = [
     '| 1 | 42 | 2026-06-20 | Acme | Lead | Email |  | ping |',
     '- next #42 2026-07-10 (set 2026-07-01)',
@@ -671,16 +555,7 @@ try {
     else fail(`resolveNextOverride ${label}: expected ${expected}, got ${got}`);
   }
 
-  // A pin may carry a trailing `— note` explaining why the date moved. Hand
-  // written pins nearly always do. Anchoring the pattern right after `(set …)`
-  // made those pins silently unparseable, which is the dangerous direction:
-  // the deferral disappears and the row reports overdue again.
-  // All three dash characters the pattern accepts are covered: em dash (what
-  // this project's own docs and logs use), ASCII hyphen (what a plain-text
-  // editor produces), and en dash (what macOS substitution silently turns a
-  // hyphen into). The en-dash case is the one most likely to appear without
-  // the author intending it, so an untested branch there is the easiest
-  // regression to ship.
+  // Hand-written pins carry a note. All three dashes: macOS turns a hyphen into an en dash.
   const annotatedPins = cadence.parseNextOverrides([
     '- next #50 2026-08-11 (set 2026-08-04) — messaged 2026-08-04, give it a week',
     '- next #51 2026-08-11 (set 2026-08-04) - ascii hyphen note',
@@ -703,8 +578,6 @@ try {
     fail(`en-dash annotated pin dropped: ${JSON.stringify(annotatedPins.get(53))}`);
   }
 
-  // Retire directives: `- cleared #N YYYY-MM-DD — reason` drops one
-  // application out of the cadence without closing the application.
   const clearedContent = [
     '| 1 | 60 | 2026-07-20 | Acme | Lead | Email |  | ping |',
     '- cleared #60 2026-08-04 — no contact on file',
@@ -737,8 +610,6 @@ try {
     else fail(`isRetired ${label}: expected ${expected}, got ${got}`);
   }
 
-  // End to end: a retired row leaves `entries` and stops counting as
-  // actionable, but is still counted so the retirement stays visible.
   const retireTracker = [
     '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |',
     '|---|---|---|---|---|---|---|---|---|',

@@ -1,12 +1,4 @@
-// tests/user-layer-gitignored.test.mjs
-//
-// engine/lib/user-paths.mjs lists the user layer: the files a person fills with their own
-// data. Every one of those paths must be git-ignored, or a contributor
-// working in a fork can stage their own CV, proof points or tracker into a public
-// repository with a reflexive `git add .`.
-//
-// article-digest.md drifted off .gitignore while it was still on the list. This
-// test compares the two directly so they cannot diverge again.
+// Every user-layer path must be git-ignored, or `git add .` can stage a CV into a fork.
 
 import { spawnSync } from 'child_process';
 import { copyFileSync, lstatSync, mkdtempSync, rmSync } from 'fs';
@@ -16,20 +8,8 @@ import { USER_PATHS } from '../engine/lib/user-paths.mjs';
 import { pass, fail, warn, ROOT, hermeticGitRunner } from './helpers.mjs';
 
 /**
- * Ask git whether one path is ignored, keeping "git said no" and "git could not
- * answer" apart.
- *
- * check-ignore exits 1 for a path that is simply not ignored, and 128 for a
- * pathspec it refuses outright. The refusal that matters here is
- * `fatal: pathspec '...' is beyond a symbolic link`, which is every probe
- * through a user-layer directory symlinked out of the repo -- the layout people
- * adopt as the manual workaround. A bare `catch` collapses the two, so
- * this suite reported data/, output/ and reports/ as unignored PII leaks on a
- * checkout where they are ignored: a false negative on the one
- * assertion in the file whose whole point is to be trustworthy.
- *
- * `--no-index` does not avoid it. Git will not evaluate a pathspec that crosses
- * a symlink at all, with or without an index.
+ * check-ignore exits 1 for "not ignored" and 128 for a pathspec beyond a symlink, which is
+ * not a verdict (--no-index does not help).
  *
  * @param {string} probe - Repo-relative path to test.
  * @returns {{verdict: 'ignored'|'not-ignored'|'unanswerable', stderr: string}}
@@ -43,8 +23,7 @@ function checkIgnore(probe) {
 }
 
 /**
- * Whether a repo-relative path is itself a symlink (not merely reached through
- * one). lstat, so the link is described rather than followed.
+ * lstat: the link itself, not what it points at.
  *
  * @param {string} rel - Repo-relative path.
  * @returns {boolean}
@@ -58,11 +37,7 @@ function isSymlink(rel) {
 }
 
 /**
- * The outermost symlink on the way down to `rel`, if any.
- *
- * git stops at the FIRST symlink it meets walking a pathspec, so that entry --
- * not the leaf -- is the one it can still answer for. Returns the repo-relative
- * path of that ancestor (or `rel` itself when the leaf is the symlink), else null.
+ * The outermost symlink on the way to `rel`: git stops at the first one.
  *
  * @param {string} rel - Repo-relative path.
  * @returns {string|null}
@@ -77,16 +52,8 @@ function symlinkedAncestor(rel) {
 }
 
 /**
- * checkIgnore, but able to answer for probes that cross a user-layer symlink.
- *
- * The loop over USER_PATHS below has resolved this: when
- * git refuses a pathspec, ask about the symlinked entry instead, because that
- * entry is what actually governs whether `git add .` can stage anything through
- * it -- the contents live outside the repository. That fallback was written
- * inline, so the derived-index probe list added later did not inherit it and
- * went permanently red on the symlinked layout. Keeping it in one helper is
- * what lets the next probe list opt in with one call instead of rediscovering
- * exit 128 the hard way.
+ * When git refuses a path beyond a symlink, ask about the link: it decides what
+ * `git add .` stages there.
  *
  * @param {string} probe - Repo-relative path to test.
  * @returns {{verdict: 'ignored'|'not-ignored'|'unanswerable', stderr: string, via: string|null}}
@@ -103,13 +70,11 @@ function checkIgnoreThroughSymlinks(probe) {
 
 console.log('\n🔒 user-layer files are git-ignored');
 
-// The list a backup copies and an update never writes over.
 {
   const paths = USER_PATHS;
 
   for (const p of paths) {
-    // A directory glob is satisfied by a probe file inside it; a bare filename
-    // is checked directly.
+    // A directory is probed with a file inside it.
     const entry = p.endsWith('/') ? p.slice(0, -1) : p;
     const probe = p.endsWith('/') ? `${p}__gitignore_probe__.md` : p;
     const first = checkIgnore(probe);
@@ -123,10 +88,6 @@ console.log('\n🔒 user-layer files are git-ignored');
       continue;
     }
 
-    // Git refused the pathspec. If the declared path is itself a symlink, the
-    // question it CAN answer is whether the link entry is ignored -- and that is
-    // the question that actually governs what `git add .` stages here, since the
-    // contents live outside the repository entirely.
     if (!isSymlink(entry)) {
       fail(`${p}: git check-ignore could not answer — ${first.stderr}`);
       continue;
@@ -136,11 +97,8 @@ console.log('\n🔒 user-layer files are git-ignored');
     if (link.verdict === 'ignored') {
       pass(`${p} is git-ignored (symlinked out of the repo; checked the link entry itself)`);
     } else if (link.verdict === 'not-ignored') {
-      // A warning, not a failure. The leak is real but far smaller than the one
-      // the failure message above describes: staging a symlink commits its
-      // target path, not the user's CV or tracker. Failing here would just
-      // recreate the permanently-red suite this check was fixed to end, for the
-      // same people. `data/*` does not match `data`, so stock rules land here.
+      // Only a warning: staging a symlink commits its target path, not the data. `data/*` does
+      // not match a `data` link.
       warn(`${p} is symlinked out of the repo and the link entry itself is NOT ignored — `
         + `\`git add .\` would commit the link (its target path, not your data). `
         + `Add a rule matching the entry itself, e.g. \`/${entry}\` alongside \`${entry}/*\`.`);
@@ -150,9 +108,7 @@ console.log('\n🔒 user-layer files are git-ignored');
   }
 }
 
-// safe-write.ts names backups like `cv.md.bak-2026-08-05T16-55-08-641Z`.
-// The old `*.bak` pattern did not match those timestamped paths, so a
-// reflexive `git add .` could stage PII sitting in the repo root.
+// safe-write.ts names backups `cv.md.bak-<timestamp>`, which `*.bak` does not match.
 const timestampedBackupProbes = [
   'cv.md.bak-2026-08-05T16-55-08-641Z',
   'config/profile.yml.bak-2026-08-05T16-55-08-641Z',
@@ -167,18 +123,8 @@ for (const path of timestampedBackupProbes) {
   else fail(`${path}: git check-ignore could not answer — ${stderr}`);
 }
 
-// The backups' sibling, from the same two writers: the temp file an atomic
-// write renames into place. `.{name}.{pid}.{ts}.{uuid}.tmp` (tracker-utils.mjs
-// writeFileAtomic and web/src/lib/core/safe-write.ts atomicWrite), plus the
-// `{file}.tmp-{pid}-{uuid}` shape safe-write.ts used before they were aligned —
-// a checkout that predates the alignment can still have one lying around.
-//
-// It exists only between the write and the rename, so a passing rename leaves
-// nothing. A rename that THROWS does: Windows contention for the destination
-// handle (the class), ENOSPC, a read-only mount. What it leaves is
-// a byte-for-byte copy of cv.md / profile.yml / portals.yml under a second
-// name — the same PII the backup probes above exist for, reached by a different
-// door.
+// Temp files of an atomic write stay behind when the rename fails, with the same PII.
+// The last shape is an older one.
 const atomicWriteTempProbes = [
   '.cv.md.4821.1755900000000.1e0d6a0e-1b7c-4a1a-9f4a-7c1d2b3e4f56.tmp',
   '.applications.md.4821.1755900000000.1e0d6a0e.tmp',
@@ -194,46 +140,8 @@ for (const path of atomicWriteTempProbes) {
   else fail(`${path}: git check-ignore could not answer — ${stderr}`);
 }
 
-// The tracker's DERIVED SQLite index (tracker.mjs), which carries the
-// same content as the markdown it indexes — company, role, score, status,
-// notes.
-//
-// On the standard layout it lands in data/ and the rules above already cover
-// it. But resolveTrackerPath() falls back to `<root>/applications.md` when
-// data/applications.md is absent, and the index follows the markdown, so on
-// the legacy layout it sits in the repo root instead. That is also every fresh
-// clone: `node tests/test-all.mjs` leaves one there, 36KB, ready for `git add .`.
-//
-// The nested probes are the ones that decide the SHAPE of the rule. A
-// root-anchored `/*.db` covers the repo root and nothing else, and would still
-// pass every root probe below — but getCallbackRoot() resolves a RELATIVE
-// CALLBACK_ROOT (or .callback-data marker) against the codebase directory,
-// so a data root configured as `career-data` puts the tracker, and its index,
-// in a subdirectory of the checkout. `data/applications.db` cannot settle this
-// on its own: it is already covered by the blanket `data/*` rule at the top of
-// the file, so it passes either way.
-//
-// Built as a cross-product rather than hand-listed. tracker.mjs derives every
-// one of these from a single path — DB_PATH is resolveTrackerPath() with .md
-// swapped for .db, and SQLite appends the sidecar suffixes to that — so any
-// directory that can hold the index can hold all three names. Enumerating them
-// by hand is how the -shm sidecar ended up covered in the repo root and missed
-// one directory down.
-// The tracker and its follow-ups file in the LEGACY ROOT LAYOUT — the third
-// entry in resolveTrackerPath()'s own documented fallback chain
-// (CALLBACK_TRACKER > <root>/data/applications.md > <root>/applications.md),
-// and a supported install shape rather than a mistake.
-//
-// data/ is covered by the blanket rule at the top of .gitignore; the root
-// spelling was covered by nothing, so the file holding the user's entire job
-// search — company, role, score, status, notes — sat untracked and unignored,
-// one `git add .` from a commit. The derived .db index beside it was ignored
-// first, on the argument that it carries the same PII as the tracker.
-//
-// The career-data/ probes decide the SHAPE, exactly as they do for the index: a
-// relative CALLBACK_ROOT resolves against the codebase directory, so an
-// anchored rule would leave a configured data root inside the checkout
-// uncovered.
+// resolveTrackerPath() falls back to <root>/applications.md, and the SQLite index follows
+// it. A relative CALLBACK_ROOT puts both in a subfolder, so a root-anchored rule is not enough.
 const rootLayoutTrackerProbes = [
   'applications.md',
   'follow-ups.md',
@@ -263,8 +171,6 @@ for (const path of derivedIndexProbes) {
   if (verdict === 'ignored') {
     pass(via ? `${path} is git-ignored (reached through the ${via} symlink; checked that entry)` : `${path} is git-ignored`);
   } else if (verdict === 'not-ignored' && via) {
-    // Same call as the user-layer loop above: the index lives outside the repo,
-    // so staging the link commits its target path, not the tracker's contents.
     warn(`${path} sits behind the ${via} symlink and that entry is NOT ignored — `
       + `\`git add .\` would commit the link, not the index. Add a rule matching the entry itself, e.g. \`/${via}\`.`);
   } else if (verdict === 'not-ignored') {
@@ -274,19 +180,9 @@ for (const path of derivedIndexProbes) {
   }
 }
 
-// Files the probes above never reach. reports/ was covered for markdown
-// only, so an exported PDF or HTML copy of an evaluation sat beside it
-// unignored. A CV exported or saved at the repo root under any name but cv.md
-// was covered by nothing. The rules are root-anchored, which the docs/ probe pins: a PDF the
-// repo adds under a subdirectory must stay committable. The uppercase probes
-// pin the extension casing, since a case-sensitive checkout (Linux, or
-// core.ignorecase=false) would match `/*.pdf` against cv.pdf and not CV.PDF.
-//
-// These probes test the RULES, so they run in a throwaway repository holding
-// only a copy of .gitignore, under a sealed git environment. In the checkout
-// itself a contributor's global `*.pdf` exclude would fail the docs/ probe
-// with the rules correct, and a symlinked reports/ makes git refuse the
-// reports/ probes outright.
+// Exported copies of reports and CVs. Rules are root-anchored (the docs/ probe), and the
+// uppercase probes pin the casing. A throwaway repository, so that a contributor's global
+// excludes and a symlinked reports/ cannot change the answer.
 const exportedCopyProbes = [
   'reports/001-acme-2026-11-06.pdf',
   'reports/001-acme-2026-11-06.html',
@@ -296,7 +192,6 @@ const exportedCopyProbes = [
   'cv.docx',
   'CV.PDF',
   'Resume.Docx',
-  // What isGeneratedTemplateArtifact in engine/lib/user-paths.mjs calls the person's own.
   'templates/cv-jane-acme.html',
   'templates/cover-jane-acme.html',
 ];
@@ -306,7 +201,6 @@ const rulesRepo = mkdtempSync(join(tmpdir(), 'callback-gitignore-rules-'));
 try {
   const g = hermeticGitRunner(rulesRepo, { stdio: ['pipe', 'pipe', 'pipe'] });
   g('init', '--quiet');
-  // Pinned off, so the copied rules decide alone on every platform.
   g('config', 'core.ignorecase', 'false');
   copyFileSync(join(ROOT, '.gitignore'), join(rulesRepo, '.gitignore'));
 
@@ -345,13 +239,7 @@ try {
   rmSync(rulesRepo, { recursive: true, force: true });
 }
 
-// Not user-layer data, but the same mechanism: this one is about what a
-// reflexive `git add .` can swallow. test-all.mjs builds its script-runner
-// sandbox with mkdtempSync under the repo ROOT, and a suite interrupted
-// mid-run (a flake, a Ctrl-C) leaves that copy behind: ~650MB and ~1000
-// stageable files. The copied .gitignore does travel with it and does keep the
-// user-layer paths inside it ignored, so this is noise rather than a leak, but
-// it is noise a contributor can commit by accident.
+// An interrupted test-all.mjs leaves a large sandbox copy in the repo root.
 const scratchProbes = [
   '.tmp-script-test-abc123/AGENTS.md',
   '.tmp-script-test-abc123/nested/deep/file.mjs',

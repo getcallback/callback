@@ -1,11 +1,4 @@
-// tests/location-filter-iso3-country.test.mjs: "Ottawa, ON, CAN" is in Canada.
-//
 // ADP and some Workday boards end a place with a three-letter ISO country code.
-// location_filter names countries, so allow: [Canada] dropped these postings,
-// block: [Canada] let them through, and a US home with a Remote allow token
-// admitted them under a remote title.
-//
-// Run:  node --test tests/location-filter-iso3-country.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildLocationFilter } from '../engine/scan.mjs';
@@ -53,12 +46,10 @@ test('the code stands for one country, not for every word in its name', () => {
   const hongKong = buildLocationFilter({ always_allow: ['Hong Kong'], block_hard: ['China'] });
   assert.equal(hongKong('Central, HKG', undefined, 'Engineer'), true);
   assert.equal(hongKong('Shenzhen, CHN', undefined, 'Engineer'), false);
-  // "Papua New Guinea", "South Sudan", "Macao SAR China", "Caribbean Netherlands",
-  // and the other way round "Guinea" is not "Equatorial Guinea".
+  // Country names that contain another country's name.
   for (const [place, other] of [['Port Moresby, PNG', 'Guinea'], ['Juba, SSD', 'Sudan'], ['Taipa, MAC', 'China'], ['Kralendijk, BES', 'Netherlands'], ['Conakry, GIN', 'Equatorial Guinea']]) {
     assert.equal(buildLocationFilter({ block: [other] })(place, undefined, 'Engineer'), true, place);
   }
-  // Hong Kong is not home for a list that names China.
   assert.equal(buildLocationFilter({ allow: ['China', 'Remote'] })('Central, HKG', undefined, 'Engineer (Remote)'), false);
 });
 

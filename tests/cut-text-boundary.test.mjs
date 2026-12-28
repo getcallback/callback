@@ -1,12 +1,4 @@
-// tests/cut-text-boundary.test.mjs — text cut to a length limit never ends on
-// half of an emoji.
-//
-// String#slice counts UTF-16 units, so a cut between the halves of a surrogate
-// pair left a lone high surrogate. Written to a file or printed it became
-// U+FFFD: a capture label with an emoji at the 80th character, the JD text sent
-// to the model, a closing-date excerpt, a malformed tracker row.
-//
-// Run:  node --test tests/cut-text-boundary.test.mjs
+// Text cut to a length must not end on half a surrogate pair.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,7 +17,6 @@ test('cutText keeps a pair whole, and cuts plain text exactly', () => {
   assert.equal(cutText('abcdef', 3), 'abc');
   assert.equal(cutText('abc', 10), 'abc');
   assert.equal(cutText('', 5), '');
-  // a lone high surrogate that was already the whole input is left alone
   assert.equal(cutText('\ud83d', 1), '\ud83d');
 });
 

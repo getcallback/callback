@@ -1,8 +1,4 @@
-// tests/providers/sitemap.test.mjs — offline coverage for the generic employer
-// job-sitemap provider. The urlset fixture is a recorded live employer
-// careers sitemap (2026-11-06), trimmed and with its host rewritten to
-// careers.example.com. No test touches the network: robots.txt verdicts come
-// from an injected gate and every body from a ctx.fetchText stub.
+// Offline coverage of the sitemap provider, on a recorded and trimmed employer sitemap.
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -20,7 +16,6 @@ const ENTRY = {
 };
 const allowAll = async () => ({ allowed: true, code: 'robots_allowed', reason: 'permits' });
 
-/** Capture console.error lines while `fn` runs. */
 async function captureWarnings(fn) {
   const lines = [];
   const orig = console.error;
@@ -37,7 +32,6 @@ try {
   if (sitemap.id === 'sitemap') pass('sitemap.id is "sitemap"');
   else fail(`sitemap.id=${JSON.stringify(sitemap.id)}`);
 
-  // ── detect(): explicit-only ──────────────────────────────────────
   const hit = sitemap.detect(ENTRY);
   if (hit?.url === 'https://careers.example.com/sitemap.xml') pass('detect returns the configured sitemap URL for provider:sitemap');
   else fail(`detect=${JSON.stringify(hit)}`);
@@ -73,7 +67,6 @@ try {
   if (routed?.provider === sitemap) pass('registry resolves explicit provider:sitemap entries');
   else fail(`registry route=${JSON.stringify(routed)}`);
 
-  // ── config validation ───────────────────────────────────────────
   const configErrors = [
     [{ ...ENTRY, sitemap: { url: ENTRY.sitemap.url } }, /job_path is required/],
     [{ ...ENTRY, sitemap: { url: ENTRY.sitemap.url, job_path: '^/jobs/(\\d+)/' } }, /\(\?<slug>/],
@@ -97,7 +90,6 @@ try {
     pass('a blank index_filter (the portals.example.yml default) means no filter');
   } else fail('blank index_filter was compiled');
 
-  // ── titleFromSlug ───────────────────────────────────────────────
   const titles = [
     ['sr-consultant-value-excellence', 'Sr Consultant Value Excellence'],
     ['staff-software-engineer-platform-cryptography', 'Staff Software Engineer Platform Cryptography'],
@@ -111,7 +103,6 @@ try {
     else fail(`titleFromSlug(${slug}) = ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
   }
 
-  // ── parseSitemapDocument: empty vs broken ───────────────────────
   if (mod.parseSitemapDocument('<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>').locs.length === 0) {
     pass('an empty <urlset> parses to zero URLs');
   } else fail('empty sitemap handling changed');
@@ -151,7 +142,6 @@ try {
     pass('<loc> XML entities are decoded and CDATA is unwrapped');
   } else fail(`entity parse=${JSON.stringify(entityDoc)}`);
 
-  // ── fetch(): recorded urlset ────────────────────────────────────
   const calls = [];
   const gateUrls = [];
   const jobs = await make(async (url) => { gateUrls.push(url); return allowAll(); }).fetch(ENTRY, {
@@ -178,7 +168,6 @@ try {
   if (gateUrls.length === 1 && gateUrls[0] === ENTRY.sitemap.url) pass('robots.txt is consulted for the sitemap URL before fetching');
   else fail(`gate urls=${JSON.stringify(gateUrls)}`);
 
-  // req_id group → requisitionId; same-host rule; dedup on posting id.
   const reqJobs = mod.jobsFromLocs([
     'https://careers.example.com/job/R-100/finance-manager',
     'https://careers.example.com/job/R-100/finance-manager?utm=x',
@@ -192,7 +181,6 @@ try {
     pass('req_id → requisitionId; off-host, suffix-spoofed, http and non-job URLs are dropped');
   } else fail(`reqJobs=${JSON.stringify(reqJobs)}`);
 
-  // ── robots.txt refusal ──────────────────────────────────────────
   let robotsCalls = 0;
   let robotsErr = null;
   try {
@@ -203,7 +191,6 @@ try {
     pass('a sitemap robots.txt disallows is refused with a named error and no fetch');
   } else fail(`robots refusal err=${robotsErr?.message} calls=${robotsCalls}`);
 
-  // ── URL scheme change fails loud ────────────────────────────────
   let schemeErr = '';
   try {
     await make().fetch({ ...ENTRY, sitemap: { ...ENTRY.sitemap, job_path: '^/careers/(?<slug>[^/]+)$' } },
@@ -216,7 +203,6 @@ try {
   if (Array.isArray(emptyJobs) && emptyJobs.length === 0) pass('an empty <urlset> returns []');
   else fail('empty urlset did not return []');
 
-  // ── sitemap index ───────────────────────────────────────────────
   const child1 = '<urlset><url><loc>https://careers.example.com/jobs/1/strategy-manager/</loc></url></urlset>';
   const child2 = '<urlset><url><loc>https://careers.example.com/jobs/2/bizops-lead/</loc></url><url><loc>https://careers.example.com/jobs/1/strategy-manager/</loc></url></urlset>';
   const indexCalls = [];
@@ -240,14 +226,12 @@ try {
     pass('sitemapindex: index_filter, same-host and .gz rules applied; children deduped; every request redirect-blocked');
   } else fail(`index jobs=${indexJobs.length} urls=${JSON.stringify(indexUrls)} warn=${JSON.stringify(indexWarn)}`);
 
-  // max_sitemaps truncation is reported, never silent.
   const { result: cappedJobs, lines: capWarn } = await captureWarnings(() => make().fetch(
     { ...ENTRY, sitemap: { ...ENTRY.sitemap, index_filter: 'sitemap-jobs', max_sitemaps: 1 } }, indexCtx));
   if (cappedJobs.length === 1 && capWarn.some((l) => /lists 2 child sitemaps; read the first 1, raise sitemap\.max_sitemaps/.test(l))) {
     pass('max_sitemaps caps child fetches and warns naming the knob');
   } else fail(`capped=${cappedJobs.length} warn=${JSON.stringify(capWarn)}`);
 
-  // Nested index and robots-denied child are skipped and reported.
   let nestedErr = '';
   const { lines: nestedWarn } = await captureWarnings(() => make(async (url) => (
     url.endsWith('/sitemap-jobs-2.xml')
@@ -302,7 +286,6 @@ try {
     pass('XML comments are ignored: a commented-out </urlset> does not close a truncated root, a commented-out <url> is not an entry');
   } else fail(`comment err=${commentErr} commented=${JSON.stringify(commented)}`);
 
-  // A failing child keeps the others and is reported.
   const { result: partialJobs, lines: partialWarn } = await captureWarnings(() => make().fetch(
     { ...ENTRY, sitemap: { ...ENTRY.sitemap, index_filter: 'sitemap-jobs' } }, {
       fetchText: async (url) => {
@@ -315,14 +298,12 @@ try {
     pass('a failing child sitemap is reported and the rest are kept');
   } else fail(`partial=${partialJobs.length} warn=${JSON.stringify(partialWarn)}`);
 
-  // ── 50,000-URL per-file limit ───────────────────────────────────
   const big = `<urlset>${Array.from({ length: 50_002 }, (_, i) => `<url><loc>https://careers.example.com/jobs/${i}/role-${i}/</loc></url>`).join('')}</urlset>`;
   const { result: bigJobs, lines: bigWarn } = await captureWarnings(() => make().fetch(ENTRY, { fetchText: async () => big }));
   if (bigJobs.length === 50_000 && bigWarn.some((l) => /50002 URLs, over the protocol's 50000-per-file limit/.test(l))) {
     pass('a file over the protocol 50,000-URL limit is capped with a warning');
   } else fail(`big=${bigJobs.length} warn=${JSON.stringify(bigWarn)}`);
 
-  // ── parseJobPostingJsonLd ───────────────────────────────────────
   const detail = mod.parseJobPostingJsonLd(fixture('sitemap-employer-detail.html'));
   if (detail.title === 'Senior Strategy & Operations Manager'
       && detail.location === 'Santa Clara, CA, US'
@@ -335,7 +316,6 @@ try {
     pass('malformed or challenge detail pages yield no enrichment');
   } else fail('malformed detail handling changed');
 
-  // ── fetchDetails: only titles the scan keeps, bounded, paced, fail-open ──
   const detailCalls = [];
   const sleeps = [];
   const detailGate = [];
@@ -366,7 +346,6 @@ try {
     pass('fetchDetails enriches only title-filter survivors, capped at detailLimit, robots-checked, warns on the cap');
   } else fail(`detailCalls=${JSON.stringify(detailCalls.map((c) => c.url))} kept=${kept.length} warn=${JSON.stringify(enrichWarn)}`);
 
-  // Default (no fetchDetails) and the probe never fetch detail pages.
   const probeCalls = [];
   const probed = await make().fetch({ ...detailEntry }, {
     maxPages: 1,
@@ -389,7 +368,6 @@ try {
   if (probeSeen === probeErr) pass('a ctx.fetch* rejection during a probe propagates unwrapped');
   else fail(`probe error=${probeSeen?.message}`);
 
-  // A denied detail page keeps its sitemap row.
   const deniedCalls = [];
   const { result: deniedJobs, lines: deniedWarn } = await captureWarnings(() => make(async (url) => (
     url.includes('/jobs/') ? { allowed: false, code: 'robots_disallowed', reason: 'disallows' } : allowAll()

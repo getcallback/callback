@@ -1,12 +1,4 @@
-// tests/providers/talentlink.test.mjs — engine/providers/talentlink.mjs (Lumesse
-// TalentLink FO widget career pages read through the FO REST API).
-//
-// Fixtures follow the live payload shape: a static career page carrying
-// data-lumesse-fo-host / data-lumesse-site-tech-id, a /fo/rest/jobs/criteria
-// answer naming each list, and /fo/rest/jobs pages of
-// {globals: {jobsCount}, jobs: [{id, jobFields, customFields}]}.
-//
-// Run:  node --test tests/providers/talentlink.test.mjs
+// Guards talentlink.mjs; the fixtures follow the live payload shape.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -60,8 +52,7 @@ const CONFIG = { generalInfo: { language: 'EN' }, navigationPages: { jobListURL:
 const jobsPage = (rows, total = rows.length) => ({ globals: { jobsCount: total, typeDescriptor: {} }, jobs: rows });
 
 /**
- * Stub ctx. `pages` is an array of jobs-page answers (or Errors to throw).
- * Every call is recorded with its options.
+ * Stub ctx that records every call. `pages` holds jobs-page answers or Errors to throw.
  */
 function makeCtx({ html = page(), config = CONFIG, criteria = CRITERIA, pages = [jobsPage([row(1)])], maxPages, idCache } = {}) {
   const calls = [];
@@ -275,7 +266,6 @@ test('an explicit provider: talentlink reads a branded host, but the FO host mus
   assert.equal(jobs[0].url, 'https://careers.acme.example/jobs/details.html?jobId=1');
   assert.equal(ok.calls[0].url, 'https://careers.acme.example/jobs/index.html');
 
-  // The accessible widget on an employer page, with its own posting page named in the config.
   const wcag = makeCtx({
     html: wcagPage(),
     config: { navigationPages: { jobDescriptionURL: 'https://careers.acme.example/acme_jobdescription.html' } },
@@ -290,7 +280,6 @@ test('an explicit provider: talentlink reads a branded host, but the FO host mus
 });
 
 test('an empty board is empty; a wrong envelope throws', async () => {
-  // The live empty-board answer carries no jobs key at all.
   for (const body of [{ globals: { jobsCount: 0, selectedSearchCriteria: [] } }, { globals: { jobsCount: 0 }, jobs: [] }]) {
     const empty = makeCtx({ pages: [body] });
     assert.deepEqual(await talentlink.fetch({ name: 'Acme', careers_url: BOARD }, empty.ctx), [], JSON.stringify(body));
@@ -327,7 +316,6 @@ test('a 403 from the career page or the FO API reads as a missing board (404)', 
 test('pagination walks full pages and stops on a short one', async () => {
   const full = (start) => Array.from({ length: 100 }, (_, i) => row(start + i));
   const { ctx, calls } = makeCtx({ pages: [jobsPage(full(1), 0), jobsPage(full(101), 0), jobsPage([row(201)], 0)] });
-  // jobsCount 0 next to full pages is ignored; the short page ends the walk.
   const jobs = await talentlink.fetch({ name: 'Acme', careers_url: BOARD }, ctx);
   assert.equal(jobs.length, 201);
   assert.deepEqual(listCalls(calls).map((c) => new URL(c.url).searchParams.get('firstResult')), ['0', '100', '200']);
@@ -434,11 +422,10 @@ test('resolveDetailPage() keeps the configured posting page only on the career p
   assert.equal(resolveDetailPage('https://acme.recruitmentplatform.com/details.html', resolveBoard(BOARD)), 'https://acme.recruitmentplatform.com/details.html');
 });
 
-// ── Employer pages that only link to the vendor's apply form ────────────────
-// Such a page carries no FO widget; the site id sits in the link,
+// Employer pages with no widget, only the apply link:
 //   https://{tenant}.recruitmentplatform.com/syndicated/lay/syd_apply.cfm?id=<SITEID>
 //   https://{tenant}.recruitmentplatform.com/apply-app/pages/application-form?jobId=<SITEID>-<n>
-// and the FO API answers for it on the same host.
+// The FO API answers for the site id on the same host.
 const SYND = `https://emea3.recruitmentplatform.com/syndicated/lay/syd_apply.cfm?id=${SITE_ID}&lang=en`;
 const APPLY = `https://emea3.recruitmentplatform.com/apply-app/pages/application-form?jobId=${SITE_ID}-4521&langCode=en_GB`;
 

@@ -1,20 +1,10 @@
-// tests/providers/ashby-compensation-tiers.test.mjs — the posting-api returns
-// compensation as tiers[].components[], not as min/max on the compensation
-// object.
-//
-// The shape here is copied from a live `posting-api/job-board` payload, so the
-// test fails against a parser that only reads the flat form. Every existing
-// fixture in ashby.test.mjs uses the flat form, which is why the flat read went
-// unnoticed.
-//
-// Run:  node --test tests/providers/ashby-compensation-tiers.test.mjs
+// The posting-api nests pay in tiers[].components[]; the shape is from a live payload.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { parseCompensation } from '../../engine/providers/ashby.mjs';
 
-/** One component of a real payload's compensationTiers[0].components[]. */
 const salary = (over = {}) => ({
   id: 'feaef96f-559f-4df8-a38c-3eee072a8d74',
   summary: '$128K - $180K • Offers Equity',
@@ -53,7 +43,7 @@ test('reads the salary range from compensationTiers[].components[]', () => {
 });
 
 test('does not mistake an equity component for the salary range', () => {
-  // EquityPercentage carries no min/max, so it must never become the source.
+  // EquityPercentage has no min/max.
   const result = parseCompensation(jobWith([equity(), salary()]));
   assert.equal(result.min, 128000);
   assert.equal(result.max, 180000);
@@ -115,15 +105,13 @@ test('an unknown interval on a component is rejected', () => {
 });
 
 test('a nested component with no interval is rejected, not assumed yearly', () => {
-  // A component states its own interval. Defaulting it to 1 YEAR would annualize
-  // a monthly figure and present it as a salary with nothing signalling it.
+  // Defaulting a missing interval to 1 YEAR would annualize a monthly figure.
   assert.equal(parseCompensation(jobWith([salary({ interval: undefined })])), null);
   assert.equal(parseCompensation(jobWith([salary({ interval: '' })])), null);
 });
 
 test('only a Salary component is read, so an equity number is never the range', () => {
-  // A bonus component can carry real numbers. Reading the widest one regardless
-  // of type would report a one-off as the role's annual band.
+  // A bonus component must not be read as the annual band.
   const bonus = {
     id: 'b1',
     summary: '10% bonus',
@@ -137,21 +125,17 @@ test('only a Salary component is read, so an equity number is never the range', 
   assert.equal(result.min, 128000);
   assert.equal(result.max, 180000);
 
-  // And a tier with no Salary component at all has nothing to report.
   assert.equal(parseCompensation(jobWith([bonus, equity()])), null);
 });
 
 test('the flat shape keeps its 1 YEAR default', () => {
-  // The fallback is a flat-shape convenience and must survive the nested rule.
   const flat = parseCompensation({ compensation: { minValue: 80000, maxValue: 100000, currency: 'EUR' } });
   assert.equal(flat.min, 80000);
   assert.equal(flat.max, 100000);
 });
 
 test('a wider component with an unusable interval does not mask a readable one', () => {
-  // The widest range was chosen before its own interval was validated, so one
-  // wider component with an unknown interval made the whole parse return null
-  // while a narrower component was perfectly readable. Reported in review. The failure is order-independent, in both array orders.
+  // A wider component with an unknown interval must not beat a readable narrower one.
   const wide = salary({ minValue: 100000, maxValue: 200000, interval: 'BIWEEKLY' });
   const narrow = salary({ minValue: 120000, maxValue: 150000, interval: '1 YEAR' });
 
@@ -163,10 +147,7 @@ test('a wider component with an unusable interval does not mask a readable one',
 });
 
 test('a nested set with no readable interval at all still refuses', () => {
-  // The fallback must not become 'take anything': a nested component carries its
-  // own interval, so when none is usable there is still nothing to report. The
-  // flat shape is different and keeps its documented 1 YEAR default, covered by
-  // the test above this one.
+  // Nested components get no default interval; the flat shape does.
   assert.equal(
     parseCompensation(jobWith([salary({ minValue: 100000, maxValue: 200000, interval: 'BIWEEKLY' })])),
     null,
@@ -178,14 +159,7 @@ test('a nested set with no readable interval at all still refuses', () => {
 });
 
 test('a wider component with no interval does not mask a readable narrower one', () => {
-  // The sibling of the unusable-interval case above. A missing interval went on
-  // being admitted as a candidate, so a wider component without one won the
-  // width contest and then failed the nested check that refuses it, returning
-  // null while a valid `1 YEAR` component sat next to it. Reported in review, and reproduced in every shape below before changing anything.
-  //
-  // Built with an explicit spread rather than `salary({...})`, because that
-  // helper defaults `interval` to '1 YEAR': passing `interval: undefined` would
-  // be overwritten by the default and the "missing" case would test nothing.
+  // Nor may one with no interval. Spread by hand: salary() would default it to '1 YEAR'.
   const bare = (over = {}) => {
     const c = {compensationType: 'Salary', currencyCode: 'USD', ...over};
     if (!('interval' in over)) delete c.interval;
@@ -210,7 +184,5 @@ test('a wider component with no interval does not mask a readable narrower one',
     }
   }
 
-  // Still refuses when nothing in the set is readable, so the filter did not
-  // become "take anything".
   assert.equal(parseCompensation(jobWith([bare({minValue: 100000, maxValue: 200000})])), null);
 });

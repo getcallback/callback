@@ -1,12 +1,4 @@
-// Three French scope and drift edges a reviewer raised on the
-// French date PR, each written from the phrasing in that review.
-//
-// A coordinator that only adds another object does not start a new clause, so
-// a participation verb keeps the object it governs; "par" is a whole word in
-// the adoption patterns; and a "-é" label is a noun when a complement follows
-// it ("Marché du paiement mobile").
-//
-// All names and figures are synthetic.
+// French scope and drift edge cases. All names and figures are synthetic.
 import { pass, fail } from './helpers.mjs';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';

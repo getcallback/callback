@@ -1,11 +1,4 @@
-/**
- * tests/fix-slugs-crlf.test.mjs — fix-slugs must rewrite a CRLF portals.yml
- * the same way it rewrites an LF one.
- *
- * Splitting on "\n" left a "\r" on every line, so the field lookups did not
- * match: the old careers_url and api lines stayed beside the new careers_url,
- * the file ended with a duplicate key, and the line endings were mixed.
- */
+// fix-slugs must rewrite a CRLF portals.yml as it does an LF one.
 
 import * as yaml from 'js-yaml';
 import { computeFixes } from '../engine/fix-slugs.mjs';

@@ -27,9 +27,7 @@ async function withProxyEnv(values, run) {
 
 for (const emptyLowercase of [false, true]) {
 test(`opted-in provider request uses a scoped proxy (empty lowercase: ${emptyLowercase})`, {
-  // Windows aliases HTTP_PROXY and http_proxy, so assigning the empty lowercase
-  // value also clears the uppercase URL. This two-variable state only exists
-  // on platforms with case-sensitive environment variable names.
+  // Windows env names ignore case, so this state cannot exist there.
   skip: emptyLowercase && process.platform === 'win32',
 }, async () => {
   const destinations = [];
@@ -153,9 +151,7 @@ test('credential-bearing HTTP proxies are rejected without exposing their creden
 });
 
 test('credential-bearing HTTPS proxies remain available to provider requests', async () => {
-  // The request must be sent to the configured HTTPS proxy, not rejected up
-  // front. A bare TCP accept is enough: the TLS handshake fails, but the
-  // connection proves the proxy was used.
+  // A TCP accept is enough to prove the proxy was used.
   let connections = 0;
   const proxy = http.createServer();
   proxy.on('connection', (socket) => {
@@ -184,7 +180,6 @@ test('proxy path does not use globalThis.fetch', async () => {
   });
   const proxyUrl = await listening(proxy);
   const realFetch = globalThis.fetch;
-  // The proxy agent must be paired with undici's own fetch, never Node's bundled one.
   globalThis.fetch = () => { throw new Error('global fetch must not be used on the proxy path'); };
   try {
     await withProxyEnv({ CALLBACK_TRUST_PROXY_EGRESS: '1', HTTP_PROXY: proxyUrl.replace('127.0.0.1', 'localhost'), NO_PROXY: 'localhost,127.0.0.1' }, async () => {

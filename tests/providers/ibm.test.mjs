@@ -1,5 +1,3 @@
-// tests/providers/ibm.test.mjs — moved from test-all.mjs; pagination
-// cases follow engine/providers/ADDING_A_PROVIDER.md section 2.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -14,11 +12,9 @@ try {
   if (ibm.id === 'ibm') pass('ibm.id is "ibm"');
   else fail(`ibm.id is ${JSON.stringify(ibm.id)}`);
 
-  // buildPostFilter — empty config yields no filter terms
   if (buildPostFilter({}).bool.must.length === 0) pass('buildPostFilter({}) → no must terms');
   else fail(`buildPostFilter({}) = ${JSON.stringify(buildPostFilter({}))}`);
 
-  // buildPostFilter — country + categories produce the expected facet terms
   const pf = buildPostFilter({ country: 'Germany', categories: ['Software Engineering', 'Data & Analytics'] });
   const countryTerm = pf.bool.must.find(m => m.term && m.term.field_keyword_05);
   const catTerm = pf.bool.must.find(m => m.bool && m.bool.should);
@@ -28,7 +24,6 @@ try {
     fail(`buildPostFilter facets = ${JSON.stringify(pf)}`);
   }
 
-  // buildPostFilter — sanitizes empty/non-string category entries
   const sanitized = buildPostFilter({ categories: ['Valid', '', '   ', 42, null] });
   const sanitizedShould = sanitized.bool.must.find(m => m.bool && m.bool.should)?.bool.should;
   if (sanitizedShould?.length === 1 && sanitizedShould[0].term.field_keyword_08 === 'Valid') {
@@ -37,7 +32,6 @@ try {
     fail(`buildPostFilter sanitization = ${JSON.stringify(sanitizedShould)}`);
   }
 
-   // parseIbmResponse — happy path, location assembled from keyword_19 · keyword_17
   const sample = {
     hits: {
       hits: [
@@ -57,7 +51,6 @@ try {
   if (jobs[1].location === 'Remote') pass('parseIbmResponse omits the separator when work mode is absent');
   else fail(`row 1 location = ${JSON.stringify(jobs[1]?.location)}`);
 
-  // parseIbmResponse — the filed country is added only where the city names none
   const withCountry = parseIbmResponse({
     hits: {
       hits: [
@@ -77,7 +70,6 @@ try {
 
   if (!('postedAt' in jobs[2])) pass('parseIbmResponse skips an impossible calendar date like 2026-02-30');
   else fail(`impossible date postedAt = ${JSON.stringify(jobs[2]?.postedAt)}`);
-  // parseIbmResponse — drops title-less, url-less, and non-http(s) entries
   const dirty = parseIbmResponse({
     hits: {
       hits: [
@@ -91,13 +83,11 @@ try {
   if (dirty.length === 1 && dirty[0].title === 'Good') pass('parseIbmResponse drops title-less, url-less, and non-http(s) entries');
   else fail(`parseIbmResponse dirty = ${JSON.stringify(dirty)}`);
 
-  // parseIbmResponse — throws on unexpected shape (endpoint drift surfaces loudly)
   let drifted = false;
   try { parseIbmResponse({ results: [] }); } catch { drifted = true; }
   if (drifted) pass('parseIbmResponse throws when hits.hits[] is missing');
   else fail('parseIbmResponse should throw on unexpected API response shape');
 
-  // fetch() — paginates until a short page, via mock ctx
   let calls = 0;
   const mockCtx = {
     fetchJson: async (url, opts) => {
@@ -105,7 +95,6 @@ try {
       if (url !== 'https://www-api.ibm.com/search/api/v2') throw new Error(`unexpected url ${url}`);
       if (opts?.method !== 'POST') throw new Error('Expected POST');
       if (!JSON.parse(opts.body)._source.includes('dcdate')) throw new Error('dcdate not requested');
-      // Page 1: a full page (30 hits) → keep paging; page 2: short page → stop.
       const n = calls === 1 ? 30 : 2;
       const hits = Array.from({ length: n }, (_, i) => ({
         _source: { title: `Role ${calls}-${i}`, url: `https://ibm.com/careers/${calls}-${i}` },
@@ -121,8 +110,7 @@ try {
   if (sleeps === 1) pass('ibm.fetch() pauses between pages, not before the first');
   else fail(`ibm.fetch() slept ${sleeps} times for 2 pages`);
 
-  // A board that never returns a short page. `fail` makes the given 0-based
-  // calls throw, with `status` set as ctx.fetchJson's HTTP errors carry it.
+  // `fail` statuses go on the error as ctx.fetchJson's HTTP errors carry them.
   const fullBoard = ({ failOn = {}, maxPages } = {}) => {
     const state = { calls: 0, ctx: null };
     state.ctx = {
@@ -149,7 +137,6 @@ try {
     try { return { result: await fn(), lines }; } finally { console.error = orig; }
   };
 
-  // The liveness probe: exactly one list request, no truncation warning.
   const probe = fullBoard({ maxPages: 1 });
   const probed = await captureStderr(() => ibm.fetch({ name: 'IBM' }, probe.ctx));
   if (probe.calls === 1 && probed.result.length === 30 && probed.lines.length === 0) pass('ctx.maxPages: 1 makes exactly one list request and warns nothing');
@@ -158,8 +145,7 @@ try {
   if (JSON.stringify(probe.sort) === '[{"dcdate":"desc"},{"_id":"desc"}]') pass('ibm.fetch() asks for the newest first, in an order that never ties');
   else fail(`ibm.fetch() sorts by ${JSON.stringify(probe.sort)}`);
 
-  // max_pages: 1 on the entry: the probe's one page is also the entry's last.
-  // It is still a probe, so nothing warns and nothing is marked.
+  // Still a probe, though max_pages: 1 makes it the entry's last page too.
   const probeAtCap = fullBoard({ maxPages: 1 });
   const probedAtCap = await captureStderr(() => ibm.fetch({ name: 'IBM', max_pages: 1 }, probeAtCap.ctx));
   if (probeAtCap.calls === 1 && probedAtCap.result.length === 30 && probedAtCap.lines.length === 0 && probedAtCap.result.truncated === undefined) {
@@ -167,7 +153,6 @@ try {
   } else {
     fail(`probe at max_pages: 1 made ${probeAtCap.calls} calls, truncated=${JSON.stringify(probedAtCap.result.truncated)}, stderr ${JSON.stringify(probedAtCap.lines)}`);
   }
-  // The same entry in a real scan is still cut by its own cap.
   const scanAtCap = fullBoard();
   const scannedAtCap = await captureStderr(() => ibm.fetch({ name: 'IBM', max_pages: 1 }, scanAtCap.ctx));
   if (scannedAtCap.result.truncated?.reason === 'page-cap' && scannedAtCap.lines.some((l) => /raise max_pages/.test(l))) {
@@ -176,7 +161,6 @@ try {
     fail(`scan at max_pages: 1: truncated=${JSON.stringify(scannedAtCap.result.truncated)}, stderr ${JSON.stringify(scannedAtCap.lines)}`);
   }
 
-  // The entry's own cap on a full board: stops there and says to raise it.
   const capped = fullBoard();
   const cappedRun = await captureStderr(() => ibm.fetch({ name: 'IBM', max_pages: 3 }, capped.ctx));
   if (capped.calls === 3 && cappedRun.result.length === 90 && cappedRun.lines.some((l) => l.includes('raise max_pages'))) {
@@ -184,11 +168,9 @@ try {
   } else {
     fail(`capped run made ${capped.calls} calls, ${cappedRun.result.length} jobs, stderr ${JSON.stringify(cappedRun.lines)}`);
   }
-  // Each warned stop is also marked, so scan.mjs logs the board partial, not reachable.
   if (cappedRun.result.truncated?.reason === 'page-cap' && cappedRun.result.truncated.fetched === 90) pass('a full board cut at max_pages is marked page-cap');
   else fail(`capped run: truncated = ${JSON.stringify(cappedRun.result.truncated)}`);
 
-  // A board that ends exactly at the cap with a short page is complete.
   let shortCalls = 0;
   const shortAtCap = await captureStderr(() => ibm.fetch({ name: 'IBM', max_pages: 2 }, {
     sleep: async () => {},
@@ -202,13 +184,11 @@ try {
   if (shortAtCap.result.truncated === undefined) pass('a board ending on a short page at the cap is left unmarked');
   else fail(`short-at-cap was marked: ${JSON.stringify(shortAtCap.result.truncated)}`);
 
-  // A transient 503 is retried, not fatal.
   const flaky = fullBoard({ failOn: { 0: 503 } });
   const flakyRun = await captureStderr(() => ibm.fetch({ name: 'IBM', max_pages: 1 }, flaky.ctx));
   if (flaky.calls === 2 && flakyRun.result.length === 30) pass('a 503 on a page is retried');
   else fail(`flaky run made ${flaky.calls} calls, returned ${flakyRun.result.length} jobs`);
 
-  // A later page that keeps failing keeps the earlier pages and says why.
   const brokenLater = fullBoard({ failOn: { 1: 404 } });
   const laterRun = await captureStderr(() => ibm.fetch({ name: 'IBM', max_pages: 5 }, brokenLater.ctx));
   if (laterRun.result.length === 30 && laterRun.lines.some((l) => l.includes('truncated at page 2')) && !laterRun.lines.some((l) => l.includes('raise max_pages'))) {
@@ -219,13 +199,11 @@ try {
   if (laterRun.result.truncated?.reason === 'fetch-error' && laterRun.result.truncated.fetched === 30) pass('a failed later page marks the board partial');
   else fail(`later-failure run: truncated = ${JSON.stringify(laterRun.result.truncated)}`);
 
-  // A failed first page throws: an empty list would read as "no postings".
   let firstThrew = false;
   try { await ibm.fetch({ name: 'IBM' }, fullBoard({ failOn: { 0: 404 } }).ctx); } catch { firstThrew = true; }
   if (firstThrew) pass('a failed first page throws instead of returning []');
   else fail('a failed first page returned a result');
 
-  // Under a probe cap, a rejection reaches the caller unwrapped.
   class ProbeStop extends Error {}
   const sentinel = new ProbeStop('budget');
   let caught = null;

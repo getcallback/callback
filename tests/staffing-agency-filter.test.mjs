@@ -1,10 +1,4 @@
-// tests/staffing-agency-filter.test.mjs — staffing_agency_filter.
-//
-// The unit half pins the parser and the matcher: an absent block is off, `flag`
-// is the default, names match whole after folding (never by substring), hosts
-// match the hostname or a subdomain, and a block that could never match is a
-// config error. The end-to-end half runs scan.mjs against a fixture board and
-// checks what reached pipeline.md and the receipt.
+// staffing_agency_filter: parser, matcher, and scan.mjs end to end.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, mkdirSync } from 'fs';
@@ -17,7 +11,6 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const lib = await import(pathToFileURL(join(ROOT, 'engine/lib/staffing-agency-filter.mjs')).href);
 const { buildStaffingAgencyFilter, parseStaffingAgencyFilterConfig, foldAgencyName, AGENCY_FLAG_NOTE } = lib;
 
-// ── parser ──────────────────────────────────────────────────────────
 test('an absent block is off: nothing matches and there is no mode', () => {
   for (const block of [undefined, null]) {
     assert.equal(parseStaffingAgencyFilterConfig(block), null);
@@ -62,7 +55,6 @@ test('hosts are read as written: scheme, www and path are dropped, duplicates co
   assert.deepEqual(cfg.hosts, ['michaelpage.com', 'www.michaelpage.com', 'insightglobal.com']);
 });
 
-// ── matcher ─────────────────────────────────────────────────────────
 test('foldAgencyName ignores case, accents, punctuation and spacing', () => {
   assert.equal(foldAgencyName('  MORGAN   McKinley '), 'morgan mckinley');
   assert.equal(foldAgencyName('Michaël-Page,'), 'michael page');
@@ -104,9 +96,7 @@ test('a malformed block throws instead of filtering wrongly', () => {
   }
 });
 
-// ── End to end ──────────────────────────────────────────────────────
-// CALLBACK_TRACKER is here too: scan.mjs reads the tracker through it (resolveTrackerPath),
-// so one exported in the developer's shell would make these scans dedup against their real data.
+// CALLBACK_TRACKER too: one exported in the developer's shell would dedup against real data.
 const SCANNER_PATH_VARS = ['CALLBACK_PORTALS', 'CALLBACK_PROFILE', 'CALLBACK_PIPELINE', 'CALLBACK_SCAN_HISTORY', 'CALLBACK_TRACKER', 'CALLBACK_ROOT', 'CALLBACK_DATA_DIR'];
 
 const FILTER = (mode) => `staffing_agency_filter:
@@ -149,7 +139,6 @@ ${filterBlock}tracked_companies:
     const rows = existsSync(pipelinePath)
       ? readFileSync(pipelinePath, 'utf-8').split('\n').filter((l) => /^- \[[ x]\]\s+https:\/\//.test(l))
       : [];
-    // slug -> the note: segment ('' when the line carries none)
     const bySlug = Object.fromEntries(rows.map((l) => [
       l.match(/\/jobs\/(\w+)/)?.[1],
       l.match(/\| note: (.*)$/)?.[1] ?? '',

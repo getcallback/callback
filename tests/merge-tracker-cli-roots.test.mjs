@@ -1,8 +1,4 @@
-// merge-tracker CLI regression coverage for help safety and split code/data roots.
-//
-// The CLI is intentionally exercised as a child process because importing it
-// runs the merge. Every data path points at a disposable external DATA_ROOT;
-// no test reads or writes the repository's user-layer fixtures.
+// The merge-tracker CLI: help must not merge, and code and data roots may differ.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -20,7 +16,6 @@ const TRACKER_HEADER = [
   '|---|------|---------|------|-------|--------|-----|--------|-------|',
 ].join('\n');
 
-/** Run merge-tracker against a disposable external data root. */
 function runMergeTrackerCli(dataRoot, ...args) {
   const env = { ...process.env, CALLBACK_ROOT: dataRoot };
   delete env.CALLBACK_DATA_DIR;
@@ -76,8 +71,7 @@ test('merge-tracker resolves executable post-hook from code root and PDF data fr
       join(dataRoot, 'data', 'pdf-index.tsv'),
       '# report\tpdf\thtml\tformat\tdate\n012\toutput/cv-acme.pdf\toutput/cv-acme.html\tletter\t2026-01-04\n',
     );
-    // The PDF lives under the external DATA_ROOT, not beside the scripts, and a
-    // manifest row only counts while its file is on disk.
+    // A manifest row only counts while its file is on disk.
     mkdirSync(join(dataRoot, 'output'), { recursive: true });
     writeFileSync(join(dataRoot, 'output', 'cv-acme.pdf'), '%PDF-1.4\n');
 

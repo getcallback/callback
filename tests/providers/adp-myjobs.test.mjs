@@ -1,5 +1,4 @@
-// tests/providers/adp-myjobs.test.mjs
-// ADP Recruiting Management "myjobs" career sites (myjobs.adp.com/{site}/cx/...).
+// ADP "myjobs" career sites (myjobs.adp.com/{site}/cx/...).
 import assert from 'node:assert/strict';
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
@@ -19,7 +18,6 @@ try {
 
   check(adp.id === 'adp-myjobs', 'adp-myjobs.id is "adp-myjobs"');
 
-  // ── detect() ──────────────────────────────────────────────────────────────
   check(adp.detect(entry)?.url.startsWith('https://myjobs.adp.com/public/staffing/v1/job-requisitions'), 'detect() claims a myjobs.adp.com/{site}/cx/... URL');
   check(adp.detect({ name: 'X', careers_url: 'https://myjobs.adp.com/examplesite' }) !== null, 'detect() claims the bare site root');
   check(adp.detect({ name: 'X', careers_url: 'https://myjobs.adp.com/examplesite/cx/job-details?rb=CareerSite&reqId=5001' }) !== null, 'detect() claims a job-details permalink');
@@ -39,7 +37,6 @@ try {
   check(adp.detect({ name: 'X' }) === null && adp.detect(null) === null, 'detect() tolerates a missing careers_url and a null entry');
   check(resolveSite({ careers_url: 'https://MyJobs.ADP.com/Apply/cx' }) === 'Apply', 'resolveSite() keeps the slug as written, matches the host case-insensitively');
 
-  // ── pure helpers ─────────────────────────────────────────────────────────
   check(buildPostingUrl('apply', '5001236109606') === 'https://myjobs.adp.com/apply/cx/job-details?rb=CareerSite&reqId=5001236109606', 'buildPostingUrl() builds the public job-details URL with the site slug');
   check(buildPostingUrl('apply', '\uD800') === null, 'buildPostingUrl() drops a lone-surrogate reqId');
   check(extractLocation({ requisitionLocations: [
@@ -56,8 +53,8 @@ try {
   const parsed = parseListPage({ count: 5, jobRequisitions: [
     row('1', 'Engineer'),
     { reqId: '2', clientRequisitionID: 'x', type: 'Sourcing' },        // no title at all — talent pool, dropped
-    row('3', '   '),                                                   // blank title — dropped
-    row('', 'No id'),                                                  // no reqId — dropped
+    row('3', '   '),                                                   // blank title: dropped
+    row('', 'No id'),                                                  // no reqId: dropped
     null, 'junk',
     { reqId: 4, publishedJobTitle: 'Published Title' },               // numeric id, alt title field
   ] }, cfg);
@@ -71,7 +68,6 @@ try {
     check(threw, `parseListPage() throws on ${JSON.stringify(bad)}`);
   }
 
-  // ── fetch() ──────────────────────────────────────────────────────────────
   const mkRows = (start, n) => Array.from({ length: n }, (_, i) => row(String(start + i), `Job ${start + i}`));
   const mkCtx = (handler, extra = {}) => {
     const calls = [];
@@ -86,7 +82,6 @@ try {
   const skipOf = (url) => Number(new URL(url).searchParams.get('$skip'));
 
   {
-    // Site lookup → orgoid header, $top/$skip walk, count-bounded stop, dedup, redirect:'error' everywhere.
     const ctx = mkCtx((url) => {
       if (url.includes('/career-site/')) return siteResp;
       const skip = skipOf(url);
@@ -106,14 +101,12 @@ try {
   }
 
   {
-    // Explicit orgoid skips the lookup; no count → a short page ends the walk.
     const ctx = mkCtx(() => ({ jobRequisitions: mkRows(1, 3) }));
     const jobs = await adp.fetch({ ...entry, adpMyjobs: { orgoid: ORGOID } }, ctx);
     check(ctx.calls.length === 1 && !ctx.calls[0].url.includes('/career-site/') && jobs.length === 3, 'fetch() with adpMyjobs.orgoid skips the lookup and stops on a short page');
   }
 
   {
-    // idCache: second scan makes no lookup request.
     const store = new Map();
     const idCache = { get: k => store.get(k), set: (k, v) => store.set(k, v), delete: k => store.delete(k) };
     const handler = (url) => (url.includes('/career-site/') ? siteResp : { count: 1, jobRequisitions: mkRows(1, 1) });
@@ -125,7 +118,6 @@ try {
   }
 
   {
-    // Bad lookup responses fail loudly.
     for (const body of [{}, { orgoid: '' }, { orgoid: 'short' }, null]) {
       const ctx = mkCtx(() => body);
       let msg = '';
@@ -138,7 +130,6 @@ try {
   }
 
   {
-    // Envelope vs empty: {} throws, {count:0, jobRequisitions:[]} is an empty board.
     const bad = mkCtx(() => ({ count: 4 }));
     let msg = '';
     try { await adp.fetch({ ...entry, adpMyjobs: { orgoid: ORGOID } }, bad); } catch (e) { msg = e.message; }
@@ -148,7 +139,7 @@ try {
   }
 
   {
-    // HTTP errors surface (non-retryable 400 = the "Missing orgoid header" case).
+    // A 400 is what a missing orgoid header gets.
     const ctx = mkCtx(() => { const e = new Error('HTTP 400'); e.status = 400; throw e; });
     let status = 0;
     try { await adp.fetch({ ...entry, adpMyjobs: { orgoid: ORGOID } }, ctx); } catch (e) { status = e.status; }
@@ -156,7 +147,7 @@ try {
   }
 
   {
-    // A short-but-not-final page when count says more: keep walking (server clamped $top).
+    // A short page while count says more: the server clamped $top.
     const ctx = mkCtx((url) => {
       const skip = skipOf(url);
       return { count: 120, jobRequisitions: skip < 120 ? mkRows(skip + 1, Math.min(50, 120 - skip)) : [] };
@@ -166,7 +157,6 @@ try {
   }
 
   {
-    // Ceiling: max_pages truncates a full-page board, warns, and tags the result.
     const warns = [];
     const origErr = console.error;
     console.error = (...a) => warns.push(a.join(' '));
@@ -175,14 +165,12 @@ try {
     try { jobs = await adp.fetch({ ...entry, max_pages: 2, adpMyjobs: { orgoid: ORGOID } }, ctx); } finally { console.error = origErr; }
     check(ctx.calls.length === 2 && jobs.length === 400 && jobs.adpMyjobsTruncated === true && warns.some(w => /raise max_pages/.test(w)), 'fetch() stops at max_pages, warns "raise max_pages", and tags adpMyjobsTruncated');
 
-    // A natural end on the last allowed page is not a truncation.
     const warns2 = [];
     console.error = (...a) => warns2.push(a.join(' '));
     let j2;
     try { j2 = await adp.fetch({ ...entry, max_pages: 2, adpMyjobs: { orgoid: ORGOID } }, mkCtx((url) => ({ count: 250, jobRequisitions: mkRows(skipOf(url) + 1, skipOf(url) === 0 ? 200 : 50) }))); } finally { console.error = origErr; }
     check(j2.length === 250 && !j2.adpMyjobsTruncated && warns2.length === 0, 'fetch() does not warn when the board ends on the last allowed page');
 
-    // Hard ceiling regardless of what the source claims or the entry asks.
     const big = mkCtx((url) => ({ count: 1e9, jobRequisitions: mkRows(skipOf(url) + 1, 200) }));
     const origErr2 = console.error; console.error = () => {};
     try { await adp.fetch({ ...entry, max_pages: 99999, adpMyjobs: { orgoid: ORGOID } }, big); } finally { console.error = origErr2; }
@@ -190,26 +178,22 @@ try {
   }
 
   {
-    // A source that ignores $skip (same page forever) ends the walk instead of looping.
     const ctx = mkCtx(() => ({ count: 1000, jobRequisitions: mkRows(1, 200) }));
     const jobs = await adp.fetch({ ...entry, adpMyjobs: { orgoid: ORGOID } }, ctx);
     check(ctx.calls.length === 3 && jobs.length === 200, 'fetch() stops after two consecutive pages with no new reqIds');
   }
 
   {
-    // The stall is signalled (warning + tag) without blaming max_pages.
     const warns = [];
     const origErr = console.error; console.error = (...a) => warns.push(a.join(' '));
     let jobs;
     try { jobs = await adp.fetch({ ...entry, adpMyjobs: { orgoid: ORGOID } }, mkCtx(() => ({ count: 1000, jobRequisitions: mkRows(1, 200) }))); } finally { console.error = origErr; }
     check(jobs.adpMyjobsTruncated === true && warns.some(w => /incomplete/.test(w)) && !warns.some(w => /raise max_pages/.test(w)), 'a stalled walk warns "incomplete" and tags the result, without the max_pages warning');
 
-    // A repeated page that happens to carry skip past count is still a stall.
     const warns2 = [];
     console.error = (...a) => warns2.push(a.join(' '));
     let j2;
     try { j2 = await adp.fetch({ ...entry, adpMyjobs: { orgoid: ORGOID } }, mkCtx(() => ({ count: 250, jobRequisitions: mkRows(1, 200) }))); } finally { console.error = origErr; }
-    // One repeated page followed by fresh rows does not end the walk.
     const ctx3 = mkCtx((url) => {
       const skip = skipOf(url);
       return { count: 600, jobRequisitions: skip === 200 ? mkRows(1, 200) : mkRows(skip + 1, 200) };
@@ -220,7 +204,6 @@ try {
   }
 
   {
-    // Pagination + transient failure: a page-2 5xx that exhausts retry keeps page 1 and marks the board partial, no "raise max_pages" warning.
     const warns = [];
     const origErr = console.error; console.error = (...a) => warns.push(a.join(' '));
     let jobs = [];
@@ -234,7 +217,6 @@ try {
   }
 
   {
-    // Probe: ctx.maxPages=1 → one list request, no detail calls, ProbePageBudgetReached-style rejection propagates unwrapped.
     const ctx = mkCtx((url) => ({ count: 500, jobRequisitions: mkRows(1, 200) }), { maxPages: 1 });
     const jobs = await adp.fetch({ ...entry, adpMyjobs: { orgoid: ORGOID, fetchDetails: true } }, ctx);
     check(ctx.calls.length === 1 && jobs.length === 200 && !jobs.adpMyjobsTruncated, 'fetch() under ctx.maxPages=1 makes exactly one list request, no detail calls, no truncation warning');
@@ -245,7 +227,6 @@ try {
   }
 
   {
-    // fetchDetails: description + postedAt, bounded by detailLimit, redirect:'error', reqId path-encoded.
     const ctx = mkCtx((url) => {
       if (url.includes('/job-requisitions/')) return { jobRequisitions: [{ jobDescription: '<p>Build <b>things</b></p>', jobQualifications: '<ul><li>Node</li></ul>', postingDate: '2026-11-06T15:18:00Z' }] };
       return { count: 5, jobRequisitions: mkRows(1, 5) };
@@ -260,7 +241,6 @@ try {
   }
 
   {
-    // A failed detail fetch (or unparseable date) never loses the listing.
     const ctx = mkCtx((url) => {
       if (url.includes('/job-requisitions/')) { const e = new Error('boom'); e.status = 400; throw e; }
       return { count: 1, jobRequisitions: mkRows(1, 1) };

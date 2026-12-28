@@ -1,13 +1,4 @@
-// tests/verify-portals-entry-overrides.test.mjs — verify-portals checks a
-// board with the entry's own timeout_ms and max_response_mb, as scan does.
-//
-// scan.mjs applies both per-entry keys to the fetchers a
-// board is read with. verify-portals.mjs did not, so a
-// board that needs them was scanned fine and reported unresolved by the health
-// check: Jobgether's Lever board (about 44 MB) failed with "HTTP body exceeded
-// maxBytes of 10485760" even with max_response_mb: 80 on its entry.
-//
-// Run:  node --test tests/verify-portals-entry-overrides.test.mjs
+// verify-portals must apply the entry's timeout_ms and max_response_mb, as scan does.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +12,6 @@ const { LEVER_TIMEOUT_MS } = await load('engine/providers/lever.mjs');
 
 const MB = 1024 * 1024;
 
-/** A fetchJson stub that records the options of every call, by URL. */
 function recordingFetchJson(body) {
   const calls = [];
   const fetchJson = async (url, opts = {}) => {
@@ -68,8 +58,7 @@ test('one entry\'s keys do not reach the next entry', async () => {
 });
 
 test('a cross-probe of other slugs does not take the entry keys', async () => {
-  // The entry's own slug is gone, so verify-portals probes alternates. Those
-  // are other boards, and the entry's limits describe only its own.
+  // Alternates are other boards: the entry's limits do not apply to them.
   const { calls, fetchJson } = recordingFetchJson((url) => {
     if (url.endsWith('/bigco')) throw Object.assign(new Error('HTTP 404'), { status: 404 });
     throw Object.assign(new Error('HTTP 404'), { status: 404 });
@@ -85,8 +74,7 @@ test('a cross-probe of other slugs does not take the entry keys', async () => {
   assert.ok(others.length > 0, 'expected alternate probes');
   for (const c of others) {
     assert.notEqual(c.opts?.timeoutMs, 60_000, c.url);
-    // An alternate may carry its own provider ceiling (Ashby's posting API
-    // has one); what must not reach it is this entry's own 80 MB.
+    // An alternate may carry its provider's own limit, not this entry's.
     assert.notEqual(c.opts?.maxBytes, 80 * MB, c.url);
   }
 });

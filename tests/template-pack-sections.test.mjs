@@ -1,21 +1,5 @@
-// tests/template-pack-sections.test.mjs — a template pack can declare the
-// sections it owns, and a declared section never falls back silently.
-//
-// build-cv-html.mjs walks seven section names and renders each from the
-// pack's sections/<name>.html when one exists, otherwise from its built-in
-// builder. Before the manifest key pinned here, that fallback was the only
-// contract: a pack that shipped three partials got the other four from the
-// builders — the DOM it was written to avoid — and a typo in a partial it did
-// ship degraded the same way, with nothing in the output saying so.
-//
-// `sections: all` (or a list) in the <!-- callback-template --> block turns
-// ownership into a checkable claim. A declared section must exist and parse at
-// render (build-cv-html.mjs); a pack that
-// declares nothing keeps the old behaviour, which is what keeps every pack
-// written before the key on its existing contract.
-//
-// Lives in tests/ because only tests/**/*.test.mjs is discovered by
-// test-all.mjs.
+// A section a template pack declares under `sections:` must exist and parse, never fall
+// back to the built-in one. A pack that declares nothing keeps the fallback.
 
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
@@ -32,7 +16,6 @@ process.on('exit', () => {
     try {
       rmSync(dir, { recursive: true, force: true });
     } catch {
-      // A fixture that cannot be removed must not change the suite's verdict.
     }
   }
 });
@@ -41,7 +24,6 @@ const VALID_ENTRY = '<!--ENTRY--><div class="pack-job">{{ROLE}} at {{COMPANY}}</
 const MALFORMED_ENTRY = '<div class="pack-job">{{ROLE}}</div>'; // no ENTRY zone
 const EMPTY_ENTRY = '<!--ENTRY-->   <!--/ENTRY-->';
 
-/** A templates/ dir holding the base template plus one pack, "mine". */
 function fixture({ manifest = '', sections = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'pack-sections-'));
   fixtures.push(dir);
@@ -57,7 +39,6 @@ function fixture({ manifest = '', sections = {} } = {}) {
   return { dir, template: join(packDir, 'cv-template.mine.html') };
 }
 
-/** Assert `fn` throws with a message matching every pattern. */
 function throws(label, fn, ...patterns) {
   let err = null;
   try {
@@ -80,11 +61,6 @@ const PAYLOAD = {
   education: [{ title: 'BSc', org: 'University', year: '2020' }],
 };
 
-/**
- * Run build-cv-html.mjs against a template path. Returns { html } on a zero
- * exit or { stderr, status } on a non-zero one, so each check can assert the
- * outcome it expects instead of treating a crash as a suite abort.
- */
 function build(dir, template, payload = PAYLOAD) {
   const input = join(dir, 'payload.json');
   const output = join(dir, 'out.html');
@@ -96,8 +72,6 @@ function build(dir, template, payload = PAYLOAD) {
   if (!existsSync(output)) return { status: 0, stderr: 'exited 0 but wrote no output file' };
   return { status: 0, html: readFileSync(output, 'utf-8') };
 }
-
-// ── declaredSections: the manifest vocabulary ───────────────────────────────
 
 {
   if (declaredSections({}) === null && declaredSections({ name: 'X' }) === null) {
@@ -129,13 +103,7 @@ function build(dir, template, payload = PAYLOAD) {
   throws('a blank string declaration is an error', () => declaredSections({ sections: '' }), /empty/);
 }
 
-// ── A bare `sections:` reaches the empty-declaration error ──────────────────
-//
-// parseMeta records a key written with a blank value as '' rather than
-// dropping the line. It matched `(.+?)` once, so `sections:` parsed as no key
-// at all, declaredSections returned null, and the template fell silently back
-// to the built-in builders — the exact silence this key exists to remove, and
-// reachable by the most natural way to write an empty declaration.
+// A blank `sections:` must reach the empty-declaration error, not count as no key.
 
 {
   const { dir, template } = fixture({ manifest: 'sections:', sections: { experience: VALID_ENTRY } });
@@ -153,8 +121,6 @@ function build(dir, template, payload = PAYLOAD) {
     fail(`bare "sections:" rendered: exit ${r.status}, ${(r.stderr || '').trim()}`);
   }
 }
-
-// ── Rendering: a declared section must parse, and never falls back ──────────
 
 {
   const { dir, template } = fixture({ manifest: 'sections: experience', sections: { experience: MALFORMED_ENTRY } });
@@ -198,7 +164,6 @@ function build(dir, template, payload = PAYLOAD) {
 }
 
 {
-  // Same broken file, no declaration: today's silent fallback survives intact.
   const { dir, template } = fixture({ sections: { experience: MALFORMED_ENTRY } });
   const r = build(dir, template);
   if (r.status === 0 && r.html.includes('class="job-header"')) {
@@ -209,7 +174,6 @@ function build(dir, template, payload = PAYLOAD) {
 }
 
 {
-  // Declaring one section must not make the others strict.
   const { dir, template } = fixture({
     manifest: 'sections: experience',
     sections: { experience: VALID_ENTRY, education: MALFORMED_ENTRY },
@@ -221,8 +185,6 @@ function build(dir, template, payload = PAYLOAD) {
     fail(`mixed pack: exit ${r.status}, ${(r.stderr || '').trim()}`);
   }
 }
-
-// ── The shipped design ──────────────────────────────────────────────────────
 
 {
   const shipped = SHIPPED_DESIGNS.filter((t) => t.pack);
