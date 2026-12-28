@@ -1,10 +1,8 @@
 /** The letter as a one-page PDF in the CV's own type, for forms that want a file. */
-import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { kebab } from '../engine/lib/output-names.mjs';
 import { PAGE_WIDTHS } from '../engine/lib/page-format.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -14,6 +12,7 @@ import { stillInvented, wrongFigures } from './figures.mjs';
 import { flat, historyLines, inventedPay, isTheirTool, leakedPay, numbers, sameCount, saysMore, sentences, thingsIn, yearsGiven, yearsIn } from './grounding.mjs';
 import { loadKit } from './kits.mjs';
 import { approvedCv, paperFor, privatePay, readProfile } from './person.mjs';
+import { run } from './run.mjs';
 import { permitWords } from './sponsor.mjs';
 import { aboutThem, theirWords } from './told.mjs';
 import { tellable } from './research.mjs';
@@ -136,6 +135,6 @@ export async function letterPdf(n, root = getCallbackRoot()) {
   mkdirSync(path.dirname(base), { recursive: true });
   const [profile, paper] = [readProfile(), paperFor(kit.evaluation?.where)];
   writeFileSync(`${base}.html`, letterHtml(kit, profile.candidate, paper));
-  await promisify(execFile)(process.execPath, [path.join(CODE_ROOT, 'engine/generate-pdf.mjs'), `${base}.html`, `${base}.pdf`, `--format=${paper}`, '--kind=cover', `--report=${n}`, '--max-pages=1', '--strict-pages', '--skip-fact-check'], { cwd: root, maxBuffer: 8e6 });
+  await run(process.execPath, [path.join(CODE_ROOT, 'engine/generate-pdf.mjs'), `${base}.html`, `${base}.pdf`, `--format=${paper}`, '--kind=cover', `--report=${n}`, '--max-pages=1', '--strict-pages', '--skip-fact-check'], { cwd: root, maxBuffer: 8e6 });
   return `${base}.pdf`;
 }

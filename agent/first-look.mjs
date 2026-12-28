@@ -2,12 +2,11 @@
  * The first search. It starts while the person is still talking, in a folder of its own (data/first-look/), because their rules and their pay are not known yet. Once they agree with
  * the notes, what it found moves into their files, the good jobs are read again by everything they said, and one application is prepared.
  */
-import { execFile } from 'node:child_process';
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { isDeepStrictEqual, promisify } from 'node:util';
+import { isDeepStrictEqual } from 'node:util';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { claudeEnv } from './account.mjs';
@@ -23,13 +22,13 @@ import { onePerCompanyFirst } from './prepare-best.mjs';
 import { changedBy, choose, oneEach, profileNotes, readPost, waitingJobs, worthAnotherTry } from './read-jobs.mjs';
 import { KEEP_OUT } from './refused.mjs';
 import { researchCompany } from './research.mjs';
+import { run } from './run.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { scanList } from './sources.mjs';
 import { addWork, limitIn, listWork, startWorker, workId } from './work.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CODE_ROOT = path.dirname(HERE);
-const run = promisify(execFile);
 
 /** Few enough to read in a minute. When they hold too few good ones, I read on to the end of what I chose. */
 const READ_FIRST = 16;

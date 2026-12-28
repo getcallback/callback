@@ -1,9 +1,7 @@
 /** The companies I check on every search: which of their job pages stopped working, and which companies belong on the list because a job of theirs fits. */
-import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { buildCandidateUrls, dedupeAgainstPortals, insertIntoTrackedCompanies, renderPortalEntry, splicedCorrectly } from '../engine/discover-ats.mjs';
 import { computeFixes } from '../engine/fix-slugs.mjs';
 import { atsBoardUrlOf } from '../engine/lib/board-of-link.mjs';
@@ -23,10 +21,10 @@ import { readJson, readText, writeWhole } from './kits.mjs';
 import { oneOf, whereMostWork } from './network.mjs';
 import { isOnline } from './online.mjs';
 import { refusesSoftware } from './refused.mjs';
+import { run } from './run.mjs';
 import { listFile, scanList } from './sources.mjs';
 import { lookingFor } from './wishes.mjs';
 
-const run = promisify(execFile);
 const CODE_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PROVIDERS = path.join(CODE_ROOT, 'engine', 'providers');
 const CHECK_EVERY_DAYS = 7;

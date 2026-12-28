@@ -5,11 +5,9 @@
  * What was said is kept as it was said. The facts are worked out from it here, each time they are
  * needed. When they agree with the last page, `settle` hands everything to the engine's own files.
  */
-import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { startApart } from '../engine/lib/computer.mjs';
 import { acquireDirLock, releaseOrWarn } from '../engine/lib/dir-lock.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
@@ -27,13 +25,13 @@ import { mark, resumeSteps, viewSession } from './interview.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { marketOf } from './market.mjs';
 import { keepMeeting } from './questions.mjs';
+import { run } from './run.mjs';
 import { answerVisa, sameCountry } from './sponsor.mjs';
 import { askInTalk, queuePlan } from './talk.mjs';
 import { keepKinds } from './wishes.mjs';
 import { addWork, startWorker } from './work.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const run = promisify(execFile);
 const fileOf = (root) => path.join(root, 'data', 'first-meeting.json');
 /** Both parts of the search for the first job, so the second waits for the first. */
 const FIRST = 'first job';

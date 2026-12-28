@@ -1,8 +1,6 @@
 /** Opus's full judgment of one job, saved as the engine's report and a tracker row. */
-import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, readdirSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import * as yaml from 'js-yaml';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -28,11 +26,12 @@ import { titleKey } from './same-job.mjs';
 import { fitScore, LOW_PAY, mostAgainst, WORTH_APPLYING } from './score.mjs';
 import { passedBecause } from './corrections.mjs';
 import { lessons } from './outcome.mjs';
+import { run } from './run.mjs';
 import { knownOf, theirWords } from './told.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CODE_ROOT = path.dirname(HERE);
-export const run = promisify(execFile);
+export { run };
 export const today = () => new Date().toLocaleDateString('en-CA');
 export const slug = (text) => asciiFold(String(text)).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'company';
 
@@ -343,7 +342,7 @@ async function fileReport({ job, markdown, score, note, number: kept = null }, r
     // The tracker leaves a line that it refuses where it was, and calls that no failure.
     if (existsSync(line)) {
       rmSync(line);
-      console.error(stderr);
+      console.error((stderr.match(/Skipping .*/g) ?? ['merge-tracker.mjs did not say why']).join('\n')); // its other lines can quote a row, with the notes on it
       // Final: a second try would study it again, and the line would be the same.
       const why = stderr.match(/Skipping .*?: (Row #\d+ has .*)/)?.[1];
       throw Object.assign(new Error(`I could not add this job to your list${why ? `. ${why}` : `, because ${cell(job.title) ? 'the list did not take its line' : 'its post gives no job title'}.`} What I found is in reports/${name}.`), { final: true });

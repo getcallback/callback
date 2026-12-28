@@ -2,15 +2,14 @@
  * Who writes next, and when. The engine's cadence sets the days; what is known about this application
  * (an interview that has been, a day they promised) says which message it is, and when to stop.
  */
-import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { parseFollowups } from '../engine/followup-cadence.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { TEST_REPLY } from '../web/src/lib/applications.mjs';
 import { dayWords as shortDay, midSentence } from '../web/src/lib/interviews/words.mjs';
 import { readText } from './kits.mjs';
+import { run } from './run.mjs';
 
 const CADENCE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'engine/followup-cadence.mjs');
 /** A thank-you later than this reads as an afterthought. */
@@ -27,7 +26,7 @@ const MORE_TIME = 'Asking for more time';
 
 /** Every follow-up sent and due, by tracker row, from the engine's own calculator. It sets no days for an offer, but what went out about one counts too. */
 export async function cadence(root) {
-  const { stdout } = await promisify(execFile)(process.execPath, [CADENCE, '--json'], { cwd: root, env: { ...process.env, CALLBACK_ROOT: root }, timeout: 12_000, maxBuffer: 8e6, windowsHide: true });
+  const { stdout } = await run(process.execPath, [CADENCE, '--json'], { cwd: root, env: { ...process.env, CALLBACK_ROOT: root }, timeout: 12_000, maxBuffer: 8e6, windowsHide: true });
   const { entries = [] } = JSON.parse(stdout.slice(stdout.indexOf('{')));
   const all = new Map(entries.map((entry) => [String(entry.num), entry]));
   for (const [row, followups] of Map.groupBy(parseFollowups(readText(path.join(root, 'data', 'follow-ups.md'))), ({ appNum }) => String(appNum))) if (!all.has(row)) all.set(row, { followups });

@@ -97,10 +97,10 @@ function privateFile(text) {
   return file;
 }
 
-/** What to tell the user when Claude stops. Its own words go in the worker's log, as the cause. `prose`: it answered in words of its own, which can speak of a login or a network without meaning ours. */
+/** What to tell the user when Claude stops. What Claude Code says goes in the worker's log, as the cause. An answer does not, whole or half: it can hold their CV or their pay. `prose`: it answered in words of its own, which can speak of a login or a network without meaning ours. */
 function claudeProblem(text, prose = false) {
   const refused = REFUSED_RE.test(text);
-  const cause = text.slice(0, 1_000);
+  const cause = prose || /^[[{]/.test(text) ? 'Its answer is left out here, because it can hold what is theirs.' : text.slice(0, 1_000);
   if (refused) return Object.assign(new Error("Claude's own safety checks stopped this one, and asking again will not change that.", { cause }), { refused, final: true });
   if (prose) return new Error('Claude did not answer in the way I asked. Try again.', { cause });
   if (OLD_RE.test(text)) return away('old', cause); // first, because a version can hold a number such as 401
@@ -166,7 +166,8 @@ async function askUntilRight({ task, system, systemFile, prompt, schema, check, 
       const wrong = problems(await check?.(answer, attempt, seen), attempt === 0 && retries > 0 && unsure);
       if (log) notRefused();
       if (!wrong) return answer;
-      problem = Object.assign(new Error(`I tried ${attempt + 1} times and each draft failed one of my own checks, so I threw them away. Try again.`), { fix: wrong, answer });
+      problem = new Error(`I tried ${attempt + 1} times and each draft failed one of my own checks, so I threw them away. Try again.`);
+      Object.defineProperties(problem, { fix: { value: wrong }, answer: { value: answer } }); // not enumerable, so that no log prints a draft of their CV
     } catch (err) {
       if (log && err.signedOut) await setRefused();
       if (log && err.old) await setOld();

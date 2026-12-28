@@ -8,12 +8,10 @@
  *   node agent/morning.mjs install     every day at 07:00
  *   node agent/morning.mjs uninstall
  */
-import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { loadTrackerRows } from '../engine/company-history.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { validateFlags } from '../engine/lib/cli-flags.mjs';
@@ -38,6 +36,7 @@ import { askNewest } from './newest.mjs';
 import { isOnline, NO_LINE } from './online.mjs';
 import { KEEPS_FAILING, leftToRead } from './read-jobs.mjs';
 import { askEmployers, findEmployers, recheck } from './recheck.mjs';
+import { run } from './run.mjs';
 import { WORTH_APPLYING } from './score.mjs';
 import { signedFor } from './settle.mjs';
 import { isOnFiles, partOf } from './sources.mjs';
@@ -47,7 +46,6 @@ import { checkBoards } from './watching.mjs';
 import { addWork, listWork, reasonFor, startWorker } from './work.mjs';
 import { argsIn, stableNodePath, systemdQuote } from '../web/src/lib/web-service.mjs';
 
-const run = promisify(execFile);
 const HERE = fileURLToPath(import.meta.url);
 const CODE_ROOT = path.dirname(path.dirname(HERE));
 const LABEL = 'app.callback.morning';
@@ -375,6 +373,6 @@ if (isMainModule(import.meta.url)) {
     writeWhole(pid, String(process.pid));
     process.on('exit', () => rmSync(pid, { force: true }));
   }
-  const result = await work();
-  console.log(result ? JSON.stringify(result) : 'Done.');
+  await work();
+  console.log('Done.'); // what came of it is in data/morning.json, and its words are about them
 }
