@@ -22,6 +22,7 @@ test('the letter page greets, signs and never lets text become markup', () => {
 });
 
 test('a letter greets a company by the name people use', () => {
+  assert.match(letterHtml({ company: 'Pine Lab', letter: 'B', letter_to: 'Mina' }), /<p>Hi Mina,<\/p>/, 'or the person the post names');
   assert.deepEqual(['Acme Labs Private Limited', 'Acme Pvt. Ltd.', 'Acme, Inc.', 'The Browser Company', 'Ltd'].map(shortCompany), ['Acme Labs', 'Acme', 'Acme', 'The Browser Company', 'Ltd']);
 });
 

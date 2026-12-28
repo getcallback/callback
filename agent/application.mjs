@@ -14,6 +14,7 @@ import { allKits, openAnswers, readJson, sameQuestion, saveKit } from './kits.mj
 import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
 import { choiceWithoutProof, claimsWithoutProof } from './letter.mjs';
 import { marketRules } from './market.mjs';
+import { firstName } from './network.mjs';
 import { forbiddenPhrases, neverSay, privatePay, readProfile, underMinimum, voice } from './person.mjs';
 import { tellable } from './research.mjs';
 import { shape } from './schema.mjs';
@@ -22,6 +23,7 @@ import { aboutThem, theirWords } from './told.mjs';
 import { AI_IS_THEIRS, isAboutAiHere, isAiDirectedField } from '../web/src/lib/apply/ai-directed-field.mjs';
 import { rightToWork } from '../web/src/lib/apply/match-answers.mjs';
 import { aboutPay, asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { whoReads } from '../web/src/lib/apply/where-to-write.mjs';
 import { deniedWords } from './untrue.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'application.md');
@@ -213,5 +215,5 @@ export async function writeApplication({ job, post, evaluation, research, page =
   // A letter that is only changed keeps what it says of this, or that it says nothing.
   const { line } = permit();
   const whole = now ? letter : letterWithPermit(letter, line);
-  return { letter: whole, ...(!now && { letter_permit: line }), letter_doubts: await claimsWithoutProof(letter, known), real_questions: real, answers: await asSaved(written.answers, questions, { evaluation, company: job.company, said }, known), ...(wish && { left_out: written.left_out }) };
+  return { letter: whole, letter_to: firstName(whoReads(post, job.company)), ...(!now && { letter_permit: line }), letter_doubts: await claimsWithoutProof(letter, known), real_questions: real, answers: await asSaved(written.answers, questions, { evaluation, company: job.company, said }, known), ...(wish && { left_out: written.left_out }) };
 }

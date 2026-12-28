@@ -131,8 +131,8 @@ test('an answer that cannot pass is left to them, and takes neither the letter n
 
   const job = { url: 'https://wellfound.com/jobs/1', title: 'Engineer', company: 'Acme', place: 'Pune' };
   const { questions: usual } = await formQuestions(job.url);
-  const made = await writeApplication({ job, post: '', evaluation, research: {}, ask: asks(4, { letter: 'Hello.', answers: usual.map((_, i) => ({ answer: i ? '' : 'A fast-paced place.', needs_you: Boolean(i) })) }) });
-  assert.deepEqual([made.letter.startsWith('Hello.'), made.answers[0].answer, made.answers[0].needs_you], [true, '', true]);
+  const made = await writeApplication({ job, post: 'Send your CV to Mina Vale.', evaluation, research: {}, ask: asks(4, { letter: 'Hello.', answers: usual.map((_, i) => ({ answer: i ? '' : 'A fast-paced place.', needs_you: Boolean(i) })) }) });
+  assert.deepEqual([made.letter.startsWith('Hello.'), made.letter_to, made.answers[0].answer, made.answers[0].needs_you], [true, 'Mina', '', true]);
   await assert.rejects(writeApplication({ job, post: '', evaluation, research: {}, ask: asks(4, { letter: 'A fast-paced place.', answers: usual.map(() => ({ answer: '', needs_you: true })) }) }), /fast-paced/, 'a letter that cannot pass is no letter');
 });
 

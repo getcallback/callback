@@ -24,6 +24,7 @@ test("prepared answers come first, then the letter, then the profile", () => {
   const q = match([field("Why do you want to work here? *", { type: "textarea" }), field("Cover letter", { type: "textarea" }), field("First Name"), field("Last Name"), field("Email"), field("LinkedIn URL", { type: "url" }), field("Notice period in days", { type: "number" }), field("Company name")]);
   assert.deepEqual([q["Why do you want to work here? *"].value, q["Why do you want to work here? *"].from], ["Your forms are honest.", "kit"]);
   assert.equal(q["Cover letter"].value, "Hi Acme team,\n\nI build test forms.\n\nKind regards,\nAda Test Person");
+  assert.match(match([field("Cover letter", { type: "textarea" })], { kit: { ...kit, letter_to: "Mina" } })["Cover letter"].value, /^Hi Mina,\n/, "the same greeting as on the page");
   assert.deepEqual([q["First Name"].value, q["Last Name"].value, q.Email.value], ["Ada", "Test Person", "ada@example.test"]);
   const doubted = { ...kit, letter_doubts: ["Rust"], answers: [{ ...kit.answers[0], doubts: ["Kafka"] }] };
   const [why, letter, email] = matchFields({ fields: [field("Why do you want to work here?"), field("Cover letter", { type: "textarea" }), field("Email")], kit: doubted, profile });
