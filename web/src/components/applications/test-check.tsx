@@ -54,7 +54,7 @@ export function CheckTest({ n, company, test, brief: known, main, plan }: { n: s
   if (test.check && !busy && !(form ?? Boolean(wrong))) return <Found n={n} check={test.check} main={main} back={form === false} plan={plan} onAgain={() => setForm(true)} />;
   return (
     <section id="check">
-      <h3 ref={form ? focusHere : undefined} tabIndex={-1} className="text-lg font-semibold">Check it before you send it</h3>
+      <h3 ref={form ? focusHere : undefined} tabIndex={-1} className="text-lg font-semibold">Check your work before you send it</h3>
       <p className="mt-3 max-w-sentence text-quiet">I compare your finished work with their task and tell you what is missing. I read your files and never run them.</p>
       <form onSubmit={sends(check)} className="mt-6 max-w-reading space-y-6">
         <fieldset disabled={busy}>

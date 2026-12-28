@@ -73,6 +73,18 @@ test('the figure to say goes up with what they pay, and never below what the per
   assert.deepEqual([none.sure, none.number, none.warn], ['none', 5.5e6, null]);
 });
 
+test('"more than I found" is about the highest figure in the list they see', async () => {
+  const warn = async (goal, least) => {
+    kitWith();
+    person(`target_range: ${goal} fixed\n  minimum: ${least} fixed\n  currency: INR`);
+    const talk = payTalk(saveKit('3', { pay_range: await find([entry(), entry({ who: 'similar', url: 'https://c.example/survey', low: 3e6, high: 9e6 })]) }, root), root);
+    assert.deepEqual(talk.figures.map(({ high }) => high), [8e6, 9e6]);
+    return talk.warn;
+  };
+  assert.deepEqual([await warn('₹85 lakh', '₹70 lakh'), await warn('₹95 lakh', '₹85 lakh'), await warn('₹1 crore', '₹92 lakh')], [null, 'over', 'under']);
+  person();
+});
+
 test('fixed and everything together are never mixed', async () => {
   kitWith();
   const talk = payTalk(saveKit('3', { pay_range: await find([entry({ covers: 'total' })]) }, root), root);

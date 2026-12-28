@@ -60,18 +60,21 @@ const NOTES: Record<string, string> = {
   validation: "Fix what the form marks in red.",
 };
 
-export function Header({ application: { n, company }, heading, text, children }: { application: Application; heading: string; text: string; children?: React.ReactNode }) {
+export function Header({ application: { n, company }, heading, text, children }: { application: Application; heading: string; text: React.ReactNode; children?: React.ReactNode }) {
   // Each step is said once: the heading by the focus when the button they pressed is gone, and the rest where they are.
   const top = useRef<HTMLHeadingElement>(null);
-  const was = useRef({ heading, text });
+  const words = useRef<HTMLSpanElement>(null);
+  const was = useRef<{ heading: string; text: string } | null>(null);
   useEffect(() => {
-    if (was.current.heading === heading) return;
+    if (was.current?.heading === heading) return;
+    const [before, now] = [was.current, words.current?.textContent ?? ""];
+    was.current = { heading, text: now };
+    if (!before) return;
     const lost = document.activeElement === document.body;
     if (lost) focusHere(top.current);
-    say([!lost && `${heading}.`, text !== was.current.text && text].filter(Boolean).join(" "));
-    was.current = { heading, text };
+    say([!lost && `${heading}.`, now !== before.text && now].filter(Boolean).join(" "));
   }, [heading, text]);
-  return <Head back={{ href: `/applications/${n}`, label: unnamed(`${company} application`) }} tile={company} title={heading} titleRef={top} under={<span className="block max-w-sentence">{text}</span>}>{children}</Head>;
+  return <Head back={{ href: `/applications/${n}`, label: unnamed(`${company} application`) }} tile={company} title={heading} titleRef={top} under={<span ref={words} className="block max-w-sentence">{text}</span>}>{children}</Head>;
 }
 
 const Body = ({ children, className }: { children: React.ReactNode; className?: string }) => <div className={cn("page-edge pb-24 pt-10", className)}><div className="max-w-reading">{children}</div></div>;
@@ -83,9 +86,9 @@ const REFUSED = "The form did not take it. Download it and attach it yourself.";
 const Files = ({ file, more = "" }: { file: string; more?: string }) => <p className="mt-1 flex gap-6 text-sm"><a href={`${file}${more && `?${more}`}`} target="_blank" rel="noreferrer" className={LINK}>Open the PDF</a><a href={`${file}?${more && `${more}&`}download`} className={LINK}>Download</a></p>;
 
 /** The letter, where the form takes it as a file. */
-function Letter({ n, question: { letter, doubts } }: { n: string; question: ApplyQuestion }) {
+function Letter({ n, question: { id, letter, doubts } }: { n: string; question: ApplyQuestion }) {
   return (
-    <Section title="Your letter">
+    <Section id={`answer-${id}`} title="Your letter" className="scroll-mt-24">
       <p className={letter === "refused" ? "text-sm font-medium text-problem" : "text-sm text-quiet"}>{letter === "refused" ? REFUSED : letter === "attached" ? ATTACHED : WAITS}</p>
       <Files file={`/api/applications/${n}/file`} more="letter" />
       <Doubts claims={doubts} />
@@ -245,10 +248,13 @@ export function ApplyScreen({ application }: { application: Application }) {
   const needed = yours.filter((q) => q.required || q.suggestion);
   const optional = yours.filter((q) => !needed.includes(q));
   const open = needed.filter((q) => q.required && !q.value).length;
+  const doubtful = state.questions.filter((q) => q.doubts?.length && (q.value || q.letter));
+  const named = (q: ApplyQuestion) => <a href={`#answer-${q.id}`} className="link">{q.letter ? "your letter" : `“${spoken(q.label)}”`}</a>;
+  const check = doubtful.length > 0 && <>Check {named(doubtful[0])}{doubtful.length === 2 ? <> and {named(doubtful[1])}</> : doubtful.length > 2 && ` and ${doubtful.length - 1} more`} {open ? "too" : "first"}: {doubtful.length === 1 ? "it says something" : "they say things"} your history does not show.</>;
   return (
     <>
       <Header application={application} heading={open ? `${count(open, "question")} left for you` : "Ready to fill in"}
-        text={open ? `Answer ${open === 1 ? "it" : "them"} here, and I type everything into their form.` : "Check the answers, and I type them into their form."} />
+        text={open ? <>Answer {open === 1 ? "it" : "them"} here, and I type everything into their form. {check}</> : check ? <>{check} Then I type your answers into their form.</> : "Check the answers, and I type them into their form."} />
       {/* What the keyboard reaches stays clear of the strip at the bottom. */}
       <Body key="ready" className="pb-0 [&_:is(a,button,input,select,summary,textarea)]:scroll-mb-40">
         {state.unanswered && open > 0 && <Note title="I could not answer every question this time." className="mb-6">{state.unanswered} So more of them are for you. I save what you write.</Note>}

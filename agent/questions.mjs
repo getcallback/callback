@@ -535,20 +535,21 @@ const KINDS = {
     weight: 72,
     from({ applications, root }) {
       const today = localToday();
-      const waits = (a) => a.owes || a.wrote || (a.due && FIRST.test(a.message.purpose)) || a.sent.some(({ date }) => date === today);
+      const waits = (a) => (a.due && FIRST.test(a.message.purpose)) || a.sent.some(({ date }) => date === today);
       return openOffers(applications).filter((a) => !a.keeps).slice(0, 1).flatMap((offer) => {
         const open = applications.filter((a) => /^(applied|responded|assessment|interview)$/i.test(a.status) && a.company !== offer.company && !a.scam && !a.message?.stop && loadKit(a.n, root)?.sooner?.offer !== offer.n);
         const talking = open.filter((a) => !/^applied$/i.test(a.status));
-        const everyone = open.map((a) => ({ n: a.n, company: a.company, later: Boolean(waits(a)) }));
+        // One that waits for their reply, or whose message is not read yet, is not the slow one.
+        const everyone = open.filter((a) => !a.owes && !a.wrote).map((a) => ({ n: a.n, company: a.company, later: Boolean(waits(a)) }));
         // A company that has not said a word has nothing to hurry, so I name it only when they look for it.
         const all = talking.length ? everyone.filter(({ n }) => talking.some((a) => a.n === n)) : everyone;
         const later = all.filter((a) => a.later).map((a) => a.company);
         const names = [...new Set([...all, ...everyone].map((a) => a.company))];
         const done = 'They are on Today once they are written. You send them.';
-        return open.length ? [{
+        return all.length ? [{
           id: `sooner:${offer.n}`, now: true, by: offer.answer_by, company: offer.company, href: `/applications/${offer.n}`, what: `Shall I ask ${few(all.map((a) => a.company), 3)} to answer faster?`,
           why: `${offer.answer_by ? `${offer.company} wants your answer by ${lastDay(offer.answer_by)}. Each note says that you have an offer, and that day` : 'Each note says that you have an offer'}. It never says who made it or what it pays.`,
-          choices: [yes('Yes, write it for me to send', { best: true }), no('No, do not write'), ...(names.length > 1 ? [{ value: 'some', say: 'Choose who to ask', words: { label: 'Who shall I ask?', pick: names.map((name) => ({ name, on: all.some((a) => a.company === name) })) } }] : [])], otherwise: 'I write nothing, and they answer when they are ready.', done: { some: `${done} If one of them waits for something else from you, that goes first.`, yes: `${done}${later.length ? ` The one to ${few(later, 3)} comes after what you have to send there first.` : ''}`, no: 'I write to none of them about it.' },
+          choices: [yes('Yes, write it for me to send', { best: true }), no('No, do not write'), ...(names.length > 1 ? [{ value: 'some', say: 'Choose who to ask', words: { label: 'Who shall I ask?', pick: names.map((name) => ({ name, on: all.some((a) => a.company === name) })) } }] : [])], otherwise: 'I write nothing, and they answer when they are ready.', done: { some: `${done} If one of them waits for something else from you, that goes first.`, yes: `${done}${later.length ? ` The one to ${few(later, 3)} comes on another day, because one note a day to a company is enough.` : ''}`, no: 'I write to none of them about it.' },
           to: { offer: offer.n, all, everyone },
         }] : [];
       });
@@ -994,7 +995,7 @@ function someoneFirst(silent, root) {
   const [keyOf, asked] = [loadNameBook(root), placesAsked(root)];
   const wrote = silent.filter(({ n, company }) => asked.has(keyOf(company)) || loadKit(n, root)?.people?.found?.some((person) => person.message?.sent)).length;
   return wrote * 4 > silent.length || writesFirst(root) ? null : {
-    what: 'Shall we write to someone there before you apply?', why: `I know of ${wrote ? `a note from you to a person for ${word(wrote)}` : 'no note from you to a person for any'} of them. A short one to the right person gets an application read.`,
+    what: 'Shall we write to someone there before you apply?', why: `I know of ${wrote ? `a note from you to a person for ${word(wrote)}` : 'no note from you to a person for any'} of them. A short one to the right person can help.`,
     say: 'Write to someone first', done: 'When an application is ready and I have found someone there, I name them before you apply.', to: { change: 'person' },
   };
 }

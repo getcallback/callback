@@ -12,7 +12,7 @@ import { Press } from "@/components/ui/press";
 import { ToPart } from "@/components/ui/to-part";
 import type { Application, Correction, Fact, Kit, Message, MoreTime, PayTalk, Person, Question, Settling, Reason } from "@/lib/agent/types";
 import type { Known } from "@/lib/you/types";
-import { pasteAt, pasteName, stillNew, unnamed, WORTH_APPLYING } from "@/lib/applications.mjs";
+import { doubtsOnce, pasteAt, pasteName, stillNew, unnamed, WORTH_APPLYING } from "@/lib/applications.mjs";
 import { STATUSES, statusName } from "@/lib/statuses.mjs";
 import { whyNotSaved } from "@/lib/stopped";
 import { Busy, today } from "./band";
@@ -38,7 +38,7 @@ import { NextPart } from "./next-part";
 import { PasteReply } from "./paste-reply";
 import { OnHold, ReplyCard } from "./reply-card";
 import { SentPart } from "./sent-part";
-import { TestPart } from "./their-test";
+import { TestPart, TestReply } from "./their-test";
 import { isRunning, usePageWork } from "./use-page-work";
 
 const toCheck = (list: unknown[] | undefined, one: string) => (list?.length ? `${list.length} ${one}${list.length === 1 ? "" : "s"} to check` : undefined);
@@ -135,11 +135,11 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const job: Part = { id: "job", name: "The job", about: before && ready && application.score !== null ? `${application.score.toFixed(1)}, ${application.words?.toLowerCase()}` : null, body: <JobPart application={application} kit={kit} people={people} post={post} study={study} pay={before ? <PayPart n={n} company={company} talk={talk} named={null} /> : null} /> };
   const papers: Part[] = [
     ...(kit?.cv ? [{ id: "cv", name: "Your CV", state: toCheck(kit.cv.new_wording, "line"), body: <CvPart n={n} kit={kit} cv={kit.cv} jobId={jobId} company={company} open={before} /> }] : []),
-    ...(kit?.letter ? [{ id: "letter", name: !before && kit.letter_unasked ? "Letter, which their form had no place for" : "Letter", state: toCheck(kit.letter_doubts, "claim"), body: <LetterPart n={n} kit={kit} letter={kit.letter} jobId={before ? jobId : null} company={company} locked={rewriting} sent={!before} sources={before ? sources : []} /> }] : []),
-    ...(kit?.answers?.length ? [{ id: "answers", name: "Answers", state: [unanswered && `${unanswered} for you`, toCheck(kit.answers.flatMap((answer) => answer.doubts ?? []), "claim")].filter(Boolean).join(", ") || undefined, body: <AnswersPart n={n} answers={kit.answers} intro={!before ? null : kit.real_questions ? "These are the questions on their form." : kit.form_read ? "I have read their form. What it asks is here, with what I had written before that." : `Their form is not public, so these are the ones ${kit.evaluation?.to_answer?.length ? "in the post, and the ones " : ""}most companies ask. I will read the real ones when we fill it in.`} locked={rewriting} sent={!before} /> }] : []),
+    ...(kit?.letter ? [{ id: "letter", name: !before && kit.letter_unasked ? "Letter, which their form had no place for" : "Letter", state: toCheck(doubtsOnce(kit.letter_doubts ?? []), "claim"), body: <LetterPart n={n} kit={kit} letter={kit.letter} jobId={before ? jobId : null} company={company} locked={rewriting} sent={!before} sources={before ? sources : []} /> }] : []),
+    ...(kit?.answers?.length ? [{ id: "answers", name: "Answers", state: [unanswered && `${unanswered} for you`, toCheck(kit.answers.flatMap((answer) => doubtsOnce(answer.doubts ?? [])), "claim")].filter(Boolean).join(", ") || undefined, body: <AnswersPart n={n} answers={kit.answers} intro={!before ? null : kit.real_questions ? "These are the questions on their form." : kit.form_read ? "I have read their form. What it asks is here, with what I had written before that." : `Their form is not public, so these are the ones ${kit.evaluation?.to_answer?.length ? "in the post, and the ones " : ""}most companies ask. I will read the real ones when we fill it in.`} locked={rewriting} sent={!before} /> }] : []),
   ];
   const plan = kit?.evaluation?.interview;
-  const messages = (kit?.messages ?? []).filter((message) => message !== unsent(kit, application));
+  const messages = (kit?.messages ?? []).filter((message) => message !== unsent(kit, application) && message.at !== application.test_reply);
   const received = kit?.replies?.filter((reply) => reply.kept) ?? [];
   // What they wrote comes before anything else on the page, wherever the application stands.
   const newest = kit?.replies?.[0];
@@ -156,7 +156,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const testFirst = Boolean(test) && !application.test!.later;
   const offers = [
     <section key="offer" id={test ? "offer" : undefined} className="scroll-mt-24"><OfferPart application={application} kit={kit} work={find("offer")} pay={pay} named={named} backing={backing} short={short} time={time} reason={reason} reasoning={find("reason")} beside={beside} people={people} saving={saving} onStatus={setStatus} main={!testFirst} /></section>,
-    test && <section key="test" id="test" className="scroll-mt-24"><TestPart application={application} kit={kit!} test={test} main={testFirst} /></section>,
+    test && <section key="test" id="test" className="scroll-mt-24"><TestPart application={application} kit={kit!} test={test} main={testFirst} beside={<TestReply application={application} kit={kit!} people={people} writing={isRunning(reply) && Boolean(newest?.test)} />} /></section>,
   ];
   const thread = (mine: Message[]): Part[] => (mine.length + received.length ? [{ id: "messages", name: "Messages", body: (
     <ul className="max-w-reading divide-y divide-line">
@@ -201,7 +201,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   );
 
   const wrong = right ? <div className="mt-10"><PutRight key={right.id} about={{ job: jobId! }} kind={right.kind as Wrong} entry={right} title={before && kit?.evaluation ? "Saved. I wrote what is below before you told me." : "Saved."} onLine={(entry) => { setRight(entry); router.refresh(); }} onUndo={unsay} /></div>
-    : jobId && stage !== "offer" ? <div className="-ml-4 mt-6"><SomethingWrong onSay={say} /></div> : null;
+    : jobId && stage !== "offer" && !unread ? <div className="-ml-4 mt-6"><SomethingWrong onSay={say} /></div> : null;
 
   if (signed) {
     return (

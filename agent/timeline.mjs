@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { parseFollowups } from '../engine/followup-cadence.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
+import { TEST_REPLY } from '../web/src/lib/applications.mjs';
 import { dayWords as shortDay, midSentence } from '../web/src/lib/interviews/words.mjs';
 import { readText } from './kits.mjs';
 
@@ -88,22 +89,29 @@ const sentSince = (sent, { at, logged = 0 }) => sent.slice(Math.max(logged, sent
 
 /**
  * What waits between the user and one company, from everything that went back and forth, in order. Every screen gets it from here.
+ * `counts`: which of the notes that went out settle something here.
  * @returns {{ sent: object[], word: object | null, asked: object | null, owes: boolean, draft: object | null }} `sent`: oldest first. `word`: the last message from them that says something. `asked`: the last one that still waits for an answer, which a later one that asks nothing does not hide. `owes`: something is still to be answered. `draft`: my newest message, while it has not gone out and they have not written since.
  */
-export function standing(kit, entry) {
+export function standing(kit, entry, counts = () => true) {
   const sent = [...(entry?.followups ?? [])].sort((a, b) => a.date.localeCompare(b.date) || a.num - b.num);
   const theirs = kit?.replies?.filter((reply) => reply.kept && !reply.scam && (reply.answer || !/^(receipt|other)$/.test(reply.kind))) ?? [];
-  const settled = (reply) => sentSince(sent, reply).length > 0 || (reply.kind === 'test' && kit.test?.sent >= dayOf(reply.at));
+  const since = (one) => sentSince(sent, one).filter(counts);
+  const settled = (reply) => since(reply).length > 0 || (reply.kind === 'test' && kit.test?.sent >= dayOf(reply.at));
   const [word = null] = theirs;
   const asked = theirs.find((reply) => reply.answer && !settled(reply)) ?? null;
   const newest = kit?.messages?.[0];
   const late = /^(reply|follow_up|chase)$/.test(newest?.purpose) && ((newest.purpose === 'reply' && asked) || word)?.at > newest.at;
-  const draft = newest && !late && !sentSince(sent, newest).length ? newest : null;
+  const draft = newest && !late && !since(newest).length ? newest : null;
   return { sent, word, asked, owes: Boolean(asked) || (!(word && settled(word)) && draft?.purpose === 'reply'), draft };
 }
 
+/** Does this reply answer their message about a test? */
+const forTest = (kit, { purpose, at }) => purpose === 'reply' && Boolean(kit.replies?.find((reply) => reply.answer && !reply.scam && reply.at <= at)?.test);
+/** A test beside an offer is a thread of its own: what goes out in one settles nothing in the other. @param {boolean} test the thread of the test, or that of the offer */
+export const besideOffer = (kit, entry, test) => standing({ ...kit, replies: kit?.replies?.filter((reply) => Boolean(reply.test) === test), messages: kit?.messages?.filter((message) => forTest(kit, message) === test) }, entry, ({ notes }) => (notes === TEST_REPLY) === test);
+
 /** Whether the first answer to their offer has gone out, whatever they wrote since. */
-export const offerAnswered = (kit, entry) => sentSince(standing(kit, entry).sent, kit.offer).some(({ notes }) => notes !== MORE_TIME);
+export const offerAnswered = (kit, entry) => sentSince(standing(kit, entry).sent, kit.offer).some(({ notes }) => notes !== MORE_TIME && notes !== TEST_REPLY);
 
 /**
  * Who waits for whom, and since when, in the same words on every screen. Null when nobody does, or when I cannot know.
@@ -117,15 +125,15 @@ export function whoWaits({ status, entry, kit, applied, owes, wrote, been, test,
   const day = (date) => midSentence(shortDay(date, new Date(`${today}T12:00`)));
   const when = (date) => (/^(today|tomorrow|yesterday)$/.test(day(date)) ? day(date) : `on ${day(date)}`);
   const you = (since) => ({ on: 'you', since, line: `They are waiting for you.${since ? ` ${since}.` : ''}` });
-  const theyWrote = (reply) => `${reply.dated ? 'They wrote' : 'You showed it to me'} ${when(wroteOn(reply))}`;
+  const theyWrote = (reply) => `${reply.dated ? 'They wrote' : 'You showed me their message'} ${when(wroteOn(reply))}`;
   if (wrote) return kit.replies[0].answer ? you(theyWrote(kit.replies[0])) : null;
   const answered = word && sentSince(sent, word).length > 0;
   if (at === 'offer') {
-    // A test they have sent in is answered, so the offer is what is left between them.
-    const theirs = kit?.offer && (!(kit.offer.at <= word?.at) || (word.kind === 'test' && kit.test?.sent)) ? kit.offer : word;
+    const { word: about } = besideOffer(kit, entry, false);
+    const theirs = kit?.offer && !(kit.offer.at <= about?.at) ? kit.offer : about;
     const on = kit?.interview_on;
     const talk = on > today || (on === today && Date.parse(kit.interview?.starts) > Date.now()) ? `You talk to them ${when(on)}` : null;
-    if (!theirs || !sentSince(sent, theirs).length) return you([by ? `They ${by < today ? 'wanted' : 'want'} your answer by ${day(by)}` : word && theyWrote(word), talk].filter(Boolean).join('. ') || null);
+    if (!theirs || !sentSince(sent, theirs).some(({ notes }) => notes !== TEST_REPLY)) return you([by ? `They ${by < today ? 'wanted' : 'want'} your answer by ${day(by)}` : word && theyWrote(word), talk].filter(Boolean).join('. ') || null);
   }
   if (owes) return you(word && theyWrote(asked ?? word));
   const task = test && kit?.replies?.find((reply) => reply.kept && !reply.scam && reply.test);

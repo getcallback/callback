@@ -113,7 +113,7 @@ function PracticeDebriefBody({ debrief: d, before }: { debrief: PracticeDebrief;
     <>
       <div>
         <p className="text-lg leading-relaxed"><strong>{MOVE_ON[d.move_on]}</strong> <Coded text={d.headline} /></p>
-        {before && <p className="mt-3 text-sm">Last time this round was {words(before)}. This time it was {words(d.move_on)}.</p>}
+        {before && <p className="mt-3 text-sm">This round last time: {words(before)}. This time: {words(d.move_on)}.</p>}
       </div>
       {d.say_better && d.say_better.length > 0 && (
         <section>

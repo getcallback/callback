@@ -268,6 +268,44 @@ test('once they have answered the offer and sent the test in, the company has to
   assert.equal((await x.says('You are waiting for X.')).waits.line, 'You are waiting for them. You sent the test in today.');
 });
 
+test('beside an offer my reply about a test and my reply to the offer never take the place of each other, whichever came first', async () => {
+  const offer = () => ({ offer: { at: new Date().toISOString(), promised: [], clauses: [], pay: { currency: 'EUR', fixed: 60_000, variable: null, joining: null, benefits: null, equity: null } } });
+  const stands = async (x) => { const { draft, test_reply, offer: { answered, asked } } = await x.find(); return [draft, test_reply, answered, asked]; };
+  const start = async (day) => {
+    const x = await company('Oakline Health');
+    clock(day);
+    await setStatus(root, '--report', x.n, 'Offer');
+    saveKit(x.n, offer(), root);
+    clock(day + 1);
+    await x.wrote('test', { answer: true, test: task(day + 5) });
+    return { x, about: loadKit(x.n, root).messages[0].at };
+  };
+  const { x, about } = await start(210);
+  assert.deepEqual(await stands(x), [null, about, false, false], 'the reply to the offer is still theirs to send');
+  const { at } = loadKit(x.n, root).replies[0];
+  await undoReply(x.n, at, root);
+  assert.deepEqual([(await x.find()).test, ...(await stands(x))], [null, null, null, false, false]);
+  await keepReply(x.n, at, {}, root);
+  x.sent('Your reply to the offer');
+  assert.deepEqual(await stands(x), [null, about, true, false], 'the reply about the test has not gone out with it');
+  await x.wrote('question', { answer: true });
+  assert.deepEqual(await stands(x), [loadKit(x.n, root).messages[0].at, about, true, true], 'what they ask about the offer has a reply of its own');
+
+  const { x: y } = await start(220);
+  y.sent('Your reply about the test');
+  assert.deepEqual([...(await stands(y)), (await y.find()).sent.at(-1).test], [null, null, false, false, true]);
+  await sentTest(y.n, root);
+  assert.equal((await y.find()).waits.on, 'you', 'the offer still waits for them');
+
+  const z = await company('Oakline Health');
+  clock(230);
+  await setStatus(root, '--report', z.n, 'Applied');
+  await z.wrote('test', { answer: true, test: task(235) });
+  await z.wrote('offer');
+  saveKit(z.n, offer(), root);
+  assert.deepEqual([(await z.find()).status, ...(await stands(z))], ['Offer', null, null, false, false], 'a reply about the test from before is none to the offer');
+});
+
 test('a question after a no opens the application again with my reply, and Undo closes it as it was', async () => {
   const x = await company('Paperlantern');
   clock(200);

@@ -206,7 +206,8 @@ export function payTalk(kit, root = getCallbackRoot()) {
   // In order: what they pay, then the figure the person already names. Never one that gives away the least they take.
   const wanted = [Math.max(roundTo(aim / times, currency, per) * times, least), least].filter((year) => year > 0 && !(inOurs && floor && year <= floor.low) && !leakedPay(sentenceFor(year), secret));
   const year = most && wanted[0] > most ? null : wanted[0] ?? null;
-  const top = post ? (post.open ? 0 : post.high) : Math.max(fixed?.high ?? 0, total?.high ?? 0); // "from ₹45 lakh" has no top
+  // "From ₹45 lakh" has no top. Without a post it is the highest figure they see in the list, and not the middle of the highest ones.
+  const top = post ? (post.open ? 0 : post.high) : Math.max(0, ...figures.filter((entry) => entry.currency === currency).map(({ high }) => high));
   return {
     number: year && year / times, say: year && (per === 'year' ? sayMoney(year, currency) : sayPay([year / times, year / times], currency, per)), currency, sure,
     post: said && { words: found.post_says.words, say: post && `${post.open ? 'from ' : ''}${sayPay(per === 'year' ? [post.low, post.high] : post.said, currency, per)}` },

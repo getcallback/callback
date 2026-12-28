@@ -102,8 +102,8 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
         {permit && (
           <section aria-label="Your work permit" className="max-w-reading">
             <h2 className="font-medium">{permit.title}</h2>
-            <p className="mt-1 text-pretty text-sm text-quiet">{permit.why} <Link href="/you#visa" className="link">Change the day</Link></p>
-            {permit.pace && <p className="mt-2 text-pretty text-sm">{permit.pace}</p>}
+            {permit.pace && <p className="mt-1 text-pretty">{permit.pace.aim}</p>}
+            <p className="mt-2 text-pretty text-sm text-quiet">{permit.pace?.why} {permit.why} <Link href="/you#visa" className="link">Change the day</Link></p>
           </section>
         )}
         {(shown.length > 0 || sent) && (

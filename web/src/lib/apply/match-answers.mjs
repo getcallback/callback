@@ -175,7 +175,8 @@ export function matchFields({ fields: read, kit, profile, asks = null, today = n
   const answers = kit?.answers ?? [];
   const facts = profileFacts(profile);
   const { authorized_in: can = [], needs_visa_in: needed = [] } = profile?.location ?? {};
-  const beside = [...can, ...needed].filter((place) => fields.some((field) => RIGHT_TO_WORK.test(classifyApplyQuestion(field) ?? "") && namesPlace(field.label, place)));
+  // A permit tied to one employer stands in both lists, and it is one country.
+  const beside = [...new Set([...can, ...needed])].filter((place) => fields.some((field) => RIGHT_TO_WORK.test(classifyApplyQuestion(field) ?? "") && namesPlace(field.label, place)));
   return fields.filter((field) => !(field.type === "file" && isResumeLabel(field.label))).map((field) => {
     const { id, type, label, required, options = [], maxLength } = field;
     const question = { id, type, label: label || (type === "file" ? "A file with no name" : "A question I could not read"), required: Boolean(required), options, maxLength, value: "", from: null, yours: true };

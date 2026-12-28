@@ -153,9 +153,11 @@ test('a line about their own permit is told from work on permits', () => {
 
 test('the applications a week are counted back from the last day for an offer, and a short list never reads as enough', () => {
   const pace = (good, sent = 0, today = '2026-12-25') => permitPace('2027-02-02', { today, good, sent });
-  assert.match(pace(14), /^Aim for 6 applications a week until Wednesday 13 January\. That covers the 14 good jobs on your list, and leaves half of the time until Tuesday 2 February .* I do not know how fast an employer answers\.$/);
-  assert.match(pace(60, 3), /^Aim for 10 .* You sent 3 in the last seven days\. Take the best of the 60 good jobs/);
-  assert.match(pace(1), /^Send the good job on your list in the next seven days\. That is few/);
+  assert.equal(pace(14).aim, 'Aim for 6 applications a week until Wednesday 13 January.');
+  assert.match(pace(14).why, /^That covers the 14 good jobs on your list, and leaves half of the time until Tuesday 2 February .* I do not know how fast an employer answers\.$/);
+  assert.match(pace(60, 3).aim, /^Aim for 10 /);
+  assert.match(pace(60, 3).why, /^You sent 3 in the last seven days\. Take the best of the 60 good jobs/);
+  assert.deepEqual([pace(1).aim, pace(1).why.slice(0, 11)], ['Send the good job on your list in the next seven days.', 'That is few']);
   assert.deepEqual([pace(0), pace(14, 0, '2027-01-25'), permitPace(null, { today: '2026-12-25', good: 14, sent: 0 })], [null, null, null], 'no number where none is honest');
 });
 

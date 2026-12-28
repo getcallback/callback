@@ -6,6 +6,8 @@ export const REFUSED = {
   ".pages": "Apple Pages files are not supported. Export to PDF or Word, or paste the text.",
 };
 
+const PICTURE = /\.(png|jpe?g|heic|heif|webp|gif|tiff?|bmp)$/i;
+
 export const CV_UPLOAD_ACCEPT = [".pdf", ".tex", ".md", ".markdown", ".txt", ".docx", ...Object.keys(REFUSED)].join();
 /** 10,000,000 bytes and not 10 MiB: Next cuts a request off at 10 MiB (proxyClientMaxBodySize), and the form around the file needs room. */
 export const MAX_CV_UPLOAD_BYTES = 10_000_000;
@@ -16,7 +18,7 @@ export const MAX_CV_SOURCE_CHARS = 60_000;
 export function cvUploadError(file) {
   const ending = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
   if (Object.hasOwn(REFUSED, ending)) return REFUSED[ending];
-  if (!/\.(pdf|tex|md|markdown|txt|docx)$/i.test(file.name)) return "Choose a PDF, TeX, Markdown, text or Word file.";
+  if (!/\.(pdf|tex|md|markdown|txt|docx)$/i.test(file.name)) return `${PICTURE.test(file.name) ? "That file is a picture." : "I cannot read that kind of file."} Choose a PDF or a Word file, or paste the text.`;
   if (!file.size) return "That file is empty. Choose a CV with text in it.";
   if (file.size > MAX_CV_UPLOAD_BYTES) return TOO_LARGE;
   return null;

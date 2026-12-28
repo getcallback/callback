@@ -127,9 +127,9 @@ export function QuestionField({ question: q, save, missing, focus }: { question:
 const shown = (q: ApplyQuestion) => (q.type === "checkbox" && !q.options.length ? (q.value === "yes" ? "Ticked" : "Not ticked") : q.value);
 const FROM = { profile: "From your profile", letter: "Your letter", you: "You wrote this", kit: "" };
 
-export function Row({ label, value, note, doubts, action }: { label: string; value?: string; note?: string; doubts?: ApplyQuestion["doubts"]; action?: React.ReactNode }) {
+export function Row({ id, label, value, note, doubts, action }: { id?: string; label: string; value?: string; note?: string; doubts?: ApplyQuestion["doubts"]; action?: React.ReactNode }) {
   return (
-    <li className="py-4 first:pt-0 last:pb-0">
+    <li id={id} className="scroll-mt-24 py-4 first:pt-0 last:pb-0">
       <div className="flex items-baseline justify-between gap-6">
         <span className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">{label}</span>
         {action}
@@ -153,7 +153,7 @@ export function AnswerRow({ question: q, save }: { question: ApplyQuestion; save
     );
   }
   return (
-    <Row label={spoken(q.label)} value={shown(q) || "Left blank"} doubts={q.doubts} note={q.matched ? `From your answer to “${q.matched}”` : q.from === "profile" && q.note ? q.note : FROM[q.from ?? "kit"]}
+    <Row id={`answer-${q.id}`} label={spoken(q.label)} value={shown(q) || "Left blank"} doubts={q.doubts} note={q.matched ? `From your answer to “${q.matched}”` : q.from === "profile" && q.note ? q.note : FROM[q.from ?? "kit"]}
       action={<Button variant="ghost" size="sm" className="-my-2 -mr-3" aria-label={`Change: ${spoken(q.label)}`} onClick={() => setOpen(true)}>Change</Button>} />
   );
 }

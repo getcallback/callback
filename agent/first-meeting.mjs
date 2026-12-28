@@ -282,7 +282,7 @@ export const placeWords = ({ remote, cities, country, office }) => [[remote && (
 function rowWords(m, id, facts = factsOf(m)) {
   const answer = m.answers?.[id];
   const [, country] = id.split('permit:');
-  if (country) return `${rightWords({ where: placeName(country), ...RIGHTS.find((right) => right.id === facts.permits[country]) })}${facts.permitEnds && country === facts.country ? ` ${facts.permits[country] === 'need' ? 'The last day you gave me' : 'Its last day'} is ${longDate(facts.permitEnds)}.` : ''}`;
+  if (country) return `${rightWords({ where: placeName(country), ...RIGHTS.find((right) => right.id === facts.permits[country]) })}${facts.permitEnds && country === facts.country ? ` ${facts.permits[country] === 'need' ? 'The last day you gave me' : 'The last day of your permit'} is ${longDate(facts.permitEnds)}.` : ''}`;
   if (answer?.skipped) return { work: workWords(facts) || 'From your CV', pay: 'Not decided yet', lowest: 'Not given', never: 'Nothing', start: 'Not decided yet' }[id] ?? 'Skipped';
   // Not understood yet, so their own words stand beside what they ticked.
   if (answer?.said && !answer.read) return [...questionsOf(m).find((q) => q.id === id).options.filter(({ value }) => answer.picked.includes(value)).map(({ name }) => name), answer.said].join(', ');

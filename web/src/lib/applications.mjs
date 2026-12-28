@@ -9,6 +9,9 @@ export const WORTH_APPLYING = 4;
 /** @param {number} n @param {string} one */
 const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
+/** What the log says about my reply to a test that stands beside an offer. It answers nothing about the offer. */
+export const TEST_REPLY = "Your reply about the test";
+
 /** The address in "Noor Haddad <noor@kite.example>", or null. One that nobody reads is no address to write to. @param {string | null | undefined} from */
 export const addressIn = (from) => from?.match(/[^\s<>,;:"'()]+@[^\s<>,;:"'()]+\.[a-z]{2,}/i)?.[0].toLowerCase().replace(/^.*(?:no-?reply|do-?not-?reply|mailer-daemon|notifications?)[^@]*@.*$/, "") || null;
 
@@ -134,19 +137,31 @@ export function offerWait({ waits, answer_by: by, answer_at }, today = new Date(
   return `${waits.since}. ${by === day ? "If they gave you no later day, make sure today that they have your yes or no." : `They want to hear by ${answerWords({ answer_by: by, answer_at }, today)}.`}`;
 }
 
+/** What I put in their papers about where they may work, and why. @param {string} said @param {{ permission?: string | null } | undefined} where from the study of the job */
+export const permitAdded = (said, where) => `I added “${said}”. You told me so, and ${where?.permission ? "the post speaks of work permits" : "this job is not where you live"}.`;
+
+/**
+ * The doubts to show. The same figure stands alone and in the sentence around it, and they check it once, in the sentence.
+ * @template {string | { claim: string }} T @param {T[]} claims @returns {T[]}
+ */
+export function doubtsOnce(claims) {
+  const said = (/** @type {string | { claim: string }} */ doubt) => ` ${(typeof doubt === "string" ? doubt : doubt.claim).toLowerCase().replace(/(?:[^\p{L}\p{N}%.,]|[.,](?!\d))+/gu, " ").trim()} `;
+  return claims.filter((doubt) => typeof doubt !== "string" || !claims.some((other) => said(other).length > said(doubt).length && said(other).includes(said(doubt))));
+}
+
 /** The CV, the letter and the answers I wrote, and what to do with them. @param {Kit | null} kit @param {number} unanswered */
 function written(kit, unanswered) {
   const answers = (kit?.answers?.length ?? 0) - unanswered;
-  const check = [kit?.cv?.new_wording, kit?.letter_doubts, ...(kit?.answers ?? []).map((answer) => answer.doubts)].flatMap((claims) => claims ?? []).length;
+  const check = [kit?.cv?.new_wording, kit?.letter_doubts, ...(kit?.answers ?? []).map((answer) => answer.doubts)].flatMap((claims) => doubtsOnce(claims ?? [])).length;
   if (check) return `Everything is written. I could not find ${check === 1 ? "one thing in it" : `${check} things in it`} in your history, and marked ${check === 1 ? "it" : "each"} below. Check ${check === 1 ? "it" : "them"}, then open their form.`;
   return answers > 0 ? `Your CV, a letter and ${plural(answers, "answer")} are written. Read the CV and the letter now. You see every answer again before it goes into their form.` : "Your CV and a letter are written. Read them once, then open their form.";
 }
 
 /**
  * Before it is sent: what stands at the top, and which button calls.
- * `form` open theirs, `first` see the other application, `post` see the post, `back` read their reply to someone there, `prepare` get it ready, `again` try once more, `cv` write another CV, `choose` apply or skip, `skip` let it go, `none` nothing to press.
+ * `form` open theirs, `first` see the other application, `post` see the post, `back` read their reply to someone there, `prepare` get it ready, `again` try once more, `cv` write another CV, `choose` apply or skip, `skip` let it go, `doubt` let it go or send it all the same, `none` nothing to press.
  * @param {{ application: Application, kit: Kit | null, ready: boolean, step?: string | null, weighing?: boolean, asks?: boolean, away?: string | null, failed?: string | null, final?: boolean }} it `step`: what I am doing on it now, "" before I have begun. `weighing`: I weigh it again with what they told me. `asks`: a question for them above can change what I think of it. `away`: why it waits for Claude. `failed`: why I stopped.
- * @returns {{ title: string, why: string, act: "form" | "first" | "post" | "back" | "prepare" | "again" | "cv" | "choose" | "skip" | "none", ask?: string }} `ask`: `why` is a question for the employer
+ * @returns {{ title: string, why: string, act: "form" | "first" | "post" | "back" | "prepare" | "again" | "cv" | "choose" | "skip" | "doubt" | "none", ask?: string }} `ask`: `why` is a question for the employer
  */
 export function beforeApplying({ application, kit, ready, step = null, weighing = false, asks = false, away = null, failed = null, final = false }) {
   const { company, score, late, late_why: lateWhy, after, found, doubt, check, question, asked, unanswered } = application;
@@ -171,7 +186,7 @@ export function beforeApplying({ application, kit, ready, step = null, weighing 
     const reason = after.sent ? "Wait for their answer. A second application now makes you look unsure of what you want." : `${after.chosen ? `That is “${after.title}”.` : `“${after.title}” fits you better.`} Several at once make you look unsure of what you want.`;
     return { title: after.sent ? `You already applied to ${company}.` : after.chosen ? `You chose another job at ${company} first.` : `Send your best one to ${company} first.`, why: reason, act: "first" };
   }
-  if (found) return { title: "Check this before you send it.", why: found, act: "none" };
+  if (found) return { title: "Check this before you send it.", why: found, act: "doubt" };
   if (doubt && (kit?.evaluation?.decision === "Skip" || (score !== null && score < WORTH_APPLYING))) return { title: asks ? "As it stands, I would skip this one." : "I would skip this one.", why: whySkip(kit), act: "skip" };
   if (doubt) return question ? { title: "I would ask this before you send it.", why: question, act: "none", ask: question } : { title: "I would not send this one yet.", why: kit?.evaluation?.verdict ?? "“The job” below says why.", act: "none" };
   if (asked?.back) return { title: `${asked.name ?? "The one you wrote to there"} answered.`, why: "Send your reply before you apply. Many companies only count a referral that comes first.", act: "back" };

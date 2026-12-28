@@ -72,7 +72,9 @@ test("upload validation accepts PDF and TeX and rejects empty, oversized and uns
   }
   assert.match(cvUploadError({ name: "resume.pdf", size: 0 }), /empty/);
   assert.equal(cvUploadError({ name: "resume.tex", size: MAX_CV_UPLOAD_BYTES + 1 }), TOO_LARGE);
-  assert.match(cvUploadError({ name: "resume.exe", size: 100 }), /Choose/);
+  const instead = "Choose a PDF or a Word file, or paste the text.";
+  for (const name of ["cv.png", "IMG_1.HEIC", "scan.jpeg"]) assert.equal(cvUploadError({ name, size: 100 }), `That file is a picture. ${instead}`, name);
+  assert.equal(cvUploadError({ name: "resume.exe", size: 100 }), `I cannot read that kind of file. ${instead}`);
   // A format people do send gets its own way out.
   for (const name of ["resume.doc", "Resume.RTF", "resume.odt", "resume.pages"]) {
     assert.match(cvUploadError({ name, size: 100 }), /(?:Save it as \.docx or PDF|Export to PDF or Word), or paste the text\.$/, name);

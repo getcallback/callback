@@ -51,14 +51,14 @@ export function notOnCv(claims) {
 /** How an answer went, in a word or two. For code, whether it was right comes before how good it was. @param {{ score: number, works?: string }} feedback */
 export const gradeWords = ({ score, works }) => ({ yes: "Right", no: "Breaks", unfinished: "Not finished" }[works ?? ""] ?? scoreWords(score));
 
-const VERDICTS = { yes: "Ready", close: "Almost ready", no: "Not ready" };
+const VERDICTS = { yes: "Ready", close: "Almost ready", no: "Not yet" };
 /** How a whole round went: what its debrief said, or how good the answers were when there is no debrief. @param {{ score: number | null, verdict: string | null }} round */
 export const roundWords = ({ score, verdict }) => VERDICTS[/** @type {"yes" | "close" | "no"} */ (verdict)] ?? scoreWords(score ?? 0);
 
 /** The same for one in a list, which can be open still, or over with answers I have not read. @param {{ score: number | null, verdict: string | null, ended: string | null, done: boolean }} round */
 export const pastWords = (round) => (round.done ? roundWords(round) : round.ended ? "Not read yet" : "Not finished");
 
-/** The last few tries at a round, oldest first: "Not ready, then nearly ready". @param {{ score: number | null, verdict: string | null }[]} rounds */
+/** The last few tries at a round, oldest first: "Not yet, then almost ready". @param {{ score: number | null, verdict: string | null }[]} rounds */
 export const trend = (rounds) => rounds.slice(-3).map((round, i) => (i ? roundWords(round).toLowerCase() : roundWords(round))).join(", then ");
 
 /**

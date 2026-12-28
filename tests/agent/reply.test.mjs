@@ -398,12 +398,12 @@ test('from the day it goes out to the offer, Today and the application say who w
 
   on(10);
   await wrote({ kind: 'question', answer: true }, 'Responded');
-  assert.deepEqual(await now(), [you('You showed it to me today'), 'Reply to them', `Your reply to ${company} is ready.`, true], 'the follow-up before it does not hide it');
+  assert.deepEqual(await now(), [you('You showed me their message today'), 'Reply to them', `Your reply to ${company} is ready.`, true], 'the follow-up before it does not hide it');
   send('Your reply');
   assert.deepEqual(await now(), [them('You wrote today'), 'Wait for their answer', 'Nothing needs you today.', false]);
 
   await wrote(invite(14, 'recruiter'), 'Interview'); // the same day, so only the count tells what came first
-  assert.deepEqual(await now(), [you('You showed it to me today'), 'Reply to them', `Your reply to ${company} is ready.`, true]);
+  assert.deepEqual(await now(), [you('You showed me their message today'), 'Reply to them', `Your reply to ${company} is ready.`, true]);
   send('Your reply');
   assert.deepEqual((await now()).slice(0, 2), ['Nobody is waiting until you meet.', 'Practise for the interview']);
   on(14);
@@ -425,7 +425,7 @@ test('from the day it goes out to the offer, Today and the application say who w
 
   on(24);
   await wrote(invite(26, 'design'), 'Interview');
-  assert.deepEqual((await now()).slice(0, 3), [you('You showed it to me today'), 'Reply to them', `Your reply to ${company} is ready.`], 'the second interview is answered like the first');
+  assert.deepEqual((await now()).slice(0, 3), [you('You showed me their message today'), 'Reply to them', `Your reply to ${company} is ready.`], 'the second interview is answered like the first');
   on(26);
   await wrote({ kind: 'question', answer: true });
   send('Your reply'); // the morning of the interview, so it is no thank-you
@@ -461,12 +461,12 @@ test('a question they never answered, a call taken off and a message after the t
   await wrote('Send two references', { kind: 'question', answer: true }, 'Responded');
   clockTo(0, 1);
   await wrote('The call is set', talk(in3), 'Interview');
-  assert.deepEqual(await now(), ['They are waiting for you. You showed it to me today.', 'Reply to them', true, localToday(in3)], 'the call hides nothing');
+  assert.deepEqual(await now(), ['They are waiting for you. You showed me their message today.', 'Reply to them', true, localToday(in3)], 'the call hides nothing');
   await assert.rejects(answerReply(n, loadKit(n, root), () => {}, { text: 'Hello. The call is set' }, () => assert.fail('it was read before')), /pasted this message before/);
 
   clockTo(3, 4);
   await wrote('Good to meet you. Send the form', { kind: 'question', answer: true });
-  assert.deepEqual((await now()).slice(0, 3), ['They are waiting for you. You showed it to me today.', 'Reply to them', true], 'it came after the talk of that day');
+  assert.deepEqual((await now()).slice(0, 3), ['They are waiting for you. You showed me their message today.', 'Reply to them', true], 'it came after the talk of that day');
 
   clockTo(4);
   await wrote('A second call', talk(new Date(zero + 6 * 86_400_000)));

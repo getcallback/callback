@@ -10,6 +10,7 @@ import { Note } from "@/components/ui/note";
 import { sends } from "@/components/ui/press";
 import { Source } from "@/components/ui/source";
 import type { Doubt, Fact, Kit } from "@/lib/agent/types";
+import { doubtsOnce, permitAdded } from "@/lib/applications.mjs";
 import { copyText } from "@/lib/copy";
 import { leftBy } from "@/lib/kept-words.mjs";
 import { spoken } from "@/lib/typeset.mjs";
@@ -131,7 +132,8 @@ export function Copy({ text, label = "Copy", what }: { text: string; label?: str
 }
 
 /** What I cannot find in their history, and what says more than their own line does. They may know better, so it only asks. */
-export function Doubts({ claims = [] }: { claims?: Doubt[] }) {
+export function Doubts({ claims: all = [] }: { claims?: Doubt[] }) {
+  const claims = doubtsOnce(all);
   if (!claims.length) return null;
   const missing = claims.filter((doubt) => typeof doubt === "string");
   return (
@@ -176,12 +178,14 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
   const rewrite = useWorkItem("letter", jobId ?? "");
   const [wish, setWish] = useDraft(`wish-${n}`, rewrite?.status);
   const wrong = problem ?? (rewrite?.status === "failed" ? rewrite.error : null);
+  const permit = kit.letter_permit && `I ${kit.letter_permit[0].toLowerCase()}${kit.letter_permit.slice(1)}`;
   return (
     <div className="max-w-reading">
       {locked ? <Locked lock={locked} /> : !sent && <Rewritten n={n} kit={kit} />}
       <Textarea aria-label="Letter" readOnly={locked !== null || sent} value={text} onChange={(e) => change(e.target.value)} onBlur={flush} className={`${grow} min-h-64 border-line px-5 py-4 read-only:bg-fill`} />
       <div className="mt-2 flex items-center gap-6"><Copy text={text} what="the letter" /><a href={`/api/applications/${n}/file?letter`} target="_blank" rel="noreferrer" className="link-alone text-sm">Open as a PDF</a></div>
       <NotSaved of={saved} />
+      {!sent && permit && text.includes(permit) && <p className="mt-2 text-sm">{permitAdded(permit, kit.evaluation?.where)} You can take it out here.</p>}
       <Doubts claims={kit.letter_doubts} />
       {sources.length > 0 && (
         <div className="mt-6">
