@@ -242,3 +242,8 @@ test('the pay they named on a call is the figure for that company from then on, 
   assert.equal(after('₹58 lakh fixed'), '₹58 lakh fixed');
   assert.equal(after('₹42 lakh'), undefined);
 });
+
+test('a day that is taken stands in the middle of a sentence', () => {
+  const { taken } = onTheCall([{ n: '1', company: 'Umber', title: 'Engineer', stage: 'interview', date: '2026-12-01', applied: '2026-12-01', ahead: true, interview_on: new Date().toLocaleDateString('en-CA'), interview_at: '15:30' }], root);
+  assert.deepEqual(taken.map(({ when }) => when), ['today at 3:30 pm']);
+});
