@@ -6,6 +6,7 @@
  */
 
 import { localToday } from './lib/local-today.mjs';
+import { parseAtsSlug } from './verify-portals.mjs';
 
 /** `  - name: Foo` */
 const NAME_LINE_RE = /^([ \t]*)-\s*name:\s*(.+?)\s*$/;
@@ -30,23 +31,25 @@ function nameScalar(raw) {
 }
 
 /**
- * The lines of each company. An example that is commented out (`# - name: ...`) does not match.
+ * The lines of each company, and the list it is in. An example that is commented out (`# - name: ...`) does not match.
  * @param {string} text - Raw portals.yml contents.
- * @returns {{lines: string[], blocks: Array<{name: string, indent: string, startLine: number, endLine: number}>}}
+ * @returns {{lines: string[], blocks: Array<{name: string, list: string|null, indent: string, startLine: number, endLine: number}>}}
  */
 export function splitCompanyBlocks(text) {
   const lines = text.split('\n');
   const blocks = [];
   let current = null;
+  let list = null;
   for (let i = 0; i < lines.length; i++) {
     const m = lines[i].match(NAME_LINE_RE);
-    if (m) {
-      if (current) {
-        current.endLine = i;
-        blocks.push(current);
-      }
-      current = { name: nameScalar(m[2]), indent: m[1], startLine: i, endLine: null };
+    const key = lines[i].match(/^([^\s#:-][^:]*):/)?.[1];
+    if (!m && !key) continue;
+    if (current) {
+      current.endLine = i;
+      blocks.push(current);
     }
+    if (key) list = key;
+    current = m ? { name: nameScalar(m[2]), list, indent: m[1], startLine: i, endLine: null } : null;
   }
   if (current) {
     current.endLine = lines.length;
@@ -216,7 +219,14 @@ export function computeFixes(rawText, results, { dateStr = localToday() } = {}) 
   // The patterns do not match a line that ends in "\r", so edit with LF and put the CRLF back.
   const eol = rawText.includes('\r\n') ? '\r\n' : '\n';
   const { lines, blocks } = splitCompanyBlocks(eol === '\n' ? rawText : rawText.replace(/\r\n/g, '\n'));
-  const blocksByName = new Map(blocks.map((b) => [b.name, b]));
+  /** The entry a row is about. Two can share a name, and then the old address tells which. */
+  const blockOf = (r) => {
+    const named = blocks.filter((b) => b.name === r.name && (!r.list || b.list === r.list));
+    return named.length < 2 ? named[0] : named.find((b) => lines.slice(b.startLine, b.endLine).some((line) => {
+      const at = parseAtsSlug(line.match(/^\s*(?:api|careers_url):\s*["']?([^\s"']+)/)?.[1]);
+      return at?.ats === r.ats && at?.slug === r.slug;
+    }));
+  };
 
   // From the last block to the first: a change moves only the lines below it, so the line numbers of the
   // blocks that are still to do stay right.
@@ -225,16 +235,16 @@ export function computeFixes(rawText, results, { dateStr = localToday() } = {}) 
     // A suggestion can hold only `rejectedAlternate`, a board that was refused. That is for the report.
     if (r.status !== 'missing' || !r.suggested) continue;
     if (!r.suggested.ats || !r.suggested.slug) continue;
-    const block = blocksByName.get(r.name);
-    if (!block) continue; // another name: leave it alone and do not guess
+    const block = blockOf(r);
+    if (!block) continue; // another name, or one of two: leave it alone and do not guess
     pending.push({ r, block });
   }
   pending.sort((a, b) => b.block.startLine - a.block.startLine);
 
-  const fixesByName = new Map();
+  const fixesByRow = new Map();
   for (const { r, block } of pending) {
     const { careersUrlOld, careersUrlNew } = applyFix(lines, block, r.suggested, r.ats || 'unknown', dateStr);
-    fixesByName.set(r.name, {
+    fixesByRow.set(r, {
       name: r.name,
       oldAts: r.ats || 'unknown',
       newAts: r.suggested.ats,
@@ -244,7 +254,7 @@ export function computeFixes(rawText, results, { dateStr = localToday() } = {}) 
   }
 
   // In the order of the report, not from last to first.
-  const fixes = results.map((r) => fixesByName.get(r.name)).filter(Boolean);
+  const fixes = results.map((r) => fixesByRow.get(r)).filter(Boolean);
 
   return { text: lines.join(eol), fixes };
 }

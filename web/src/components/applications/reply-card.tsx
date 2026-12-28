@@ -71,14 +71,17 @@ const Times = ({ times, disabled, onPick }: { times: NonNullable<Application["ti
   <div className="max-w-field">
     <h3 className="text-sm font-semibold">Pick a time</h3>
     <ul className="mt-2 space-y-2">
-      {times.map((time) => (
-        <li key={`${time.on} ${time.at}`}>
-          <Button variant="secondary" disabled={disabled} onClick={() => onPick(time)} className="h-auto min-h-11 w-full flex-wrap justify-between gap-x-4 gap-y-0 py-2 text-left">
-            <span>{callWords(time.on, time.at)}</span>
-            {(time.taken || time.theirs.endsWith(" time")) && <span className="text-sm font-normal text-quiet">{time.taken ? `You meet ${time.taken} then` : time.theirs.split(" at ")[1]}</span>}
-          </Button>
-        </li>
-      ))}
+      {times.map((time) => {
+        const other = time.taken ? `You meet ${time.taken} then` : time.theirs.endsWith(" time") ? time.theirs.split(" at ")[1] : time.there;
+        return (
+          <li key={`${time.on} ${time.at}`}>
+            <Button variant="secondary" disabled={disabled} onClick={() => onPick(time)} className="h-auto min-h-11 w-full flex-wrap justify-between gap-x-4 gap-y-0 py-2 text-left">
+              <span>{callWords(time.on, time.at)}</span>
+              {other && <span className="whitespace-normal text-sm font-normal text-quiet">{other}</span>}
+            </Button>
+          </li>
+        );
+      })}
     </ul>
   </div>
 );
@@ -121,7 +124,7 @@ export function ReplyCard({ n, company, keeps, reply, clash, times, status, firs
   if (fixing) return (
     <Band title="Tell me what is wrong.">
       <form onSubmit={sends(again)} className="space-y-4">
-        <Field label="What is wrong"><Input value={wrong} onChange={(event) => setWrong(event.target.value)} autoFocus maxLength={400} placeholder="The call is on Thursday, not Tuesday" /></Field>
+        <Field label="What is wrong"><Input value={wrong} onChange={(event) => setWrong(event.target.value)} autoFocus placeholder="The call is on Thursday, not Tuesday" /></Field>
         <Field label={unnamed(`What ${company} wrote`)} hint="If part of it is missing, paste it again."><Textarea value={text} onChange={(event) => setText(event.target.value)} required className="field-sizing-content max-h-64 min-h-24" /></Field>
         {failed && <Note kind="problem" title={failed} />}
         <div className="flex flex-wrap items-center gap-2">

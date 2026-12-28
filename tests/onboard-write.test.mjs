@@ -23,7 +23,7 @@ const ANSWERS = {
   },
   target_roles: ['Data Analyst', 'Analytics Engineer'],
   compensation: { target_range: '$95K-120K', currency: 'USD', minimum: '$85K' },
-  location: { country: 'United States', city: 'Denver', timezone: 'America/Denver' },
+  location: { country: 'United States', city: 'Denver' },
   spend_tier: 'economy',
   portals: {
     positive: ['Data Analyst', 'Analytics Engineer', 'BI Analyst'],
@@ -59,7 +59,6 @@ test('writes the profile from answers and keeps the template comments', () => {
     assert.equal(p.compensation.target_range, '$95K-120K');
     assert.equal(p.compensation.minimum, '$85K');
     assert.equal(p.location.city, 'Denver');
-    assert.equal(p.location.timezone, 'America/Denver');
     assert.equal(p.spend_tier, 'economy');
     assert.match(text, /^# Callback Profile Configuration/);
     assert.ok(p.narrative, 'sections the answers do not cover stay in place');

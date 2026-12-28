@@ -3,7 +3,7 @@
 import { pass, fail, warn, run, NODE, ROOT } from './helpers.mjs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { chmod, mkdir, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
@@ -838,9 +838,9 @@ if (!existsSync(CHECK_PATH)) {
       && parsed.hasSponsorshipHistory === true
       && parsed.totals.n_lca === 5000 && parsed.totals.n_certified === 4800
       && parsed.totals.does_gc === true
-      && typeof parsed.fetchedAt === 'string';
+      && typeof parsed.fetchedAt === 'string' && parsed.installedAt === statSync(fixture).mtime.toISOString();
     if (shaped) {
-      pass('check.mjs: the full envelope (totals, redFlags, employerId, fetchedAt) is populated from the index');
+      pass('check.mjs: the full envelope (totals, redFlags, employerId, fetchedAt, installedAt) is populated from the index');
     } else {
       fail(`check.mjs envelope: ${found.out.slice(0, 240)}`);
     }
@@ -1016,6 +1016,11 @@ if (!existsSync(INSTALL_PATH)) {
     } else {
       fail(`installIndex version: sidecar=${JSON.stringify(meta && meta.version)} result=${JSON.stringify(good.version)}`);
     }
+    if (meta && await idx.installedAt(goodTarget) === meta.installedAt) {
+      pass('installedAt: the day comes from the sidecar');
+    } else {
+      fail(`installedAt: ${await idx.installedAt(goodTarget)}`);
+    }
     const resolved = await idx.resolveEmployer('Fixture Strong Corp', { indexPath: goodTarget });
     if (resolved && resolved.id === '900000001') {
       pass('installIndex: the installed file is a working index');
@@ -1035,6 +1040,14 @@ if (!existsSync(INSTALL_PATH)) {
       pass('installIndex: an existing index is kept, and no request is made, without --force');
     } else {
       fail(`installIndex no-force: ${JSON.stringify(again)} calls=${calls - before}`);
+    }
+
+    // Callback replaces an old index by itself, so one that fails to come must leave the old one as it was.
+    const broken = await installIndex({ fetchImpl: fakeRelease(goodPointer({ sha256: 'f'.repeat(64) })), targetPath: goodTarget, force: true });
+    if (!broken.ok && payload.equals(await readFile(goodTarget)) && await idx.installedAt(goodTarget) === meta?.installedAt) {
+      pass('installIndex: with --force, a failed download leaves the index from before whole');
+    } else {
+      fail(`installIndex forced failure: ${JSON.stringify(broken)}`);
     }
 
     // A failed write must come back as a result, not an uncaughtException. The way to force it depends on the system.

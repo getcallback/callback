@@ -41,7 +41,7 @@ export function isResolverFailure(err) {
 }
 
 const DEFAULT_TTL_MS = 5 * 60_000;
-const DEFAULT_MAX_ENTRIES = 512;
+const MAX_ENTRIES = 512;
 // Long enough to stop every worker from asking a refusing resolver again, short enough to notice that it is back.
 const DEFAULT_NEGATIVE_TTL_MS = 30_000;
 // Node asks for an A and an AAAA record each time, so this is about 800 questions a minute, under a Pi-hole's 1000.
@@ -142,7 +142,6 @@ export function createTokenBucket(options = {}) {
  * @param {Function} realLookup - The underlying `dns.lookup`.
  * @param {object} [options]
  * @param {number} [options.ttlMs]
- * @param {number} [options.maxEntries]
  * @param {() => number} [options.now] - For tests.
  * @param {number} [options.lookupsPerMin] - 0 turns the pace off.
  * @param {number} [options.burst]
@@ -152,7 +151,6 @@ export function createTokenBucket(options = {}) {
 export function createCachedLookup(realLookup, options = {}) {
   const ttlMs = options.ttlMs ?? DEFAULT_TTL_MS;
   const negativeTtlMs = options.negativeTtlMs ?? DEFAULT_NEGATIVE_TTL_MS;
-  const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
   const now = options.now ?? Date.now;
   const lookupsPerMin = options.lookupsPerMin ?? DEFAULT_LOOKUPS_PER_MIN;
   const bucket = lookupsPerMin > 0
@@ -223,7 +221,7 @@ export function createCachedLookup(realLookup, options = {}) {
       const ttl = err ? (isResolverFailure(err) ? negativeTtlMs : 0) : ttlMs;
       if (ttl > 0) {
         // The oldest goes first.
-        if (cache.size >= maxEntries) cache.delete(cache.keys().next().value);
+        if (cache.size >= MAX_ENTRIES) cache.delete(cache.keys().next().value);
         cache.set(key, { expires: now() + ttl, args: err ? [err] : [null, ...rest] });
       }
 

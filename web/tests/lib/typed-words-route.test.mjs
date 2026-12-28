@@ -1,6 +1,6 @@
-// Their own words in a letter or an answer are saved before they are checked, and a check that fails is not one that found nothing.
+// Their own words: saved before they are checked, and never cut.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -35,4 +35,34 @@ test("when the check fails, the words are saved and the earlier doubts that stil
   assert.deepEqual([letter, doubts, answer.answer, answer.doubts], ["Hello. I\u2019d led 70 people at Fernway.", [stays], "I cut costs by 95% there.", [goes]]);
   assert.equal(logged.callCount(), 2);
   assert.doesNotMatch(JSON.stringify(logged.calls.map(({ arguments: said }) => said)), /Fernway|95/);
+});
+
+test("what they typed is never cut: too much of it is refused with how much I can take", async (t) => {
+  const root = path.join(mkdtempSync(path.join(tmpdir(), "callback-long-")), "files");
+  t.after(() => rmSync(path.dirname(root), { recursive: true, force: true }));
+  await makeDemo(root, { pdfs: false });
+  process.env.CALLBACK_ROOT = root;
+  const long = "word ".repeat(4_001), line = { section: "Experience", title: "Work", entry: long };
+  const send = async (route, method, body) => {
+    const res = await (await import(`../../src/app/api/${route}/route.ts`))[method](new Request("http://127.0.0.1/", { method, body: JSON.stringify(body) }));
+    return [res.status, (await res.json()).error?.match(/I can take ([\d,]+) characters/)?.[1]];
+  };
+  writeFileSync(path.join(root, "data", "first-meeting.json"), JSON.stringify({ cv: { markdown: "x" }, fixes: [] })); // a first meeting that is not over
+  const rounds = `Coding, then system design. ${"They said more. ".repeat(400)}`.trim();
+  assert.deepEqual(await send("interviews", "POST", { do: "correct", n: "1", told_rounds: rounds }), [200, undefined]);
+  assert.equal(loadKit("1", root).told_rounds, rounds, "a long one is kept whole");
+  for (const [route, method, body, most = "20,000"] of [
+    ["interviews", "POST", { do: "correct", n: "1", told_rounds: long }],
+    ["interviews", "POST", { do: "plan", n: "1", notes: long }],
+    ["interviews", "POST", { do: "real", told: long.repeat(7) }, "120,000"],
+    ["questions", "PUT", { n: "1", need: "Kafka", words: long }],
+    ["you/add", "PUT", { entries: [line] }],
+    ["you/note", "POST", { key: "rules", value: ["No night shifts", "no ".repeat(200)] }, "500"],
+    ["you/work", "PATCH", { part: "Work Experience", title: "x", was: "x", text: long.repeat(4) }, "60,000"],
+    ["start", "POST", { do: "fix", words: long }],
+    ["start", "POST", { do: "cv", text: long.repeat(4) }, "60,000"],
+    ["corrections", "POST", { kind: "not_real", company: "Mock Metals", line: long }, "200"],
+    ["work", "POST", { kind: "letter", subject: "x", input: { wish: long.repeat(4) } }, "60,000"],
+    ["work", "POST", { kind: "ask", subject: "x", input: { said: long } }],
+  ]) assert.deepEqual(await send(route, method, body), [400, most], `${route} ${JSON.stringify(body).slice(0, 60)}`);
 });

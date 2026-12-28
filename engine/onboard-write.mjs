@@ -31,7 +31,7 @@ const USAGE = `
     "candidate": { "full_name", "email", "location", "phone"?, "linkedin"?, "portfolio_url"?, "github"?, "twitter"?, "years_of_experience"? },
     "target_roles": ["..."],
     "compensation": { "target_range", "currency"?, "minimum"?, "location_flexibility"? },
-    "location": { "country", "timezone", "city"?, "visa_status"?, "authorized_in"?, "needs_sponsorship"? },
+    "location": { "country", "city"?, "visa_status"?, "authorized_in"?, "needs_sponsorship"? },
     "spend_tier": "economy" | "standard" | "premium",
     "cv"?: { "max_pages"?: 1, "strict_pages"?: true },
     "archetypes": [{ "name", "level", "fit": "primary" | "secondary" | "adjacent" }]?,
@@ -157,7 +157,6 @@ export function normalizeAnswers(raw) {
     location: {
       country: required(location.country, 'location.country'),
       city: answerText(location.city, 'location.city'),
-      timezone: required(location.timezone, 'location.timezone'),
       visa_status: answerText(location.visa_status, 'location.visa_status'),
       authorized_in: list(location.authorized_in),
       needs_sponsorship: location.needs_sponsorship === true,

@@ -31,11 +31,9 @@ for (const clock of ['12:30', '12:30:00', '12:30:00.125']) {
       const { rows, malformed } = parseAssessments(buildRow({ ...base, deadline }, '2026-11-26'));
       assert.deepEqual(malformed, []);
       assert.equal(rows.length, 1);
-      const open = openTakeHomes(rows, { tz: 'UTC', now });
+      const open = openTakeHomes(rows, { now });
       assert.equal(open.length, 1);
       assert.equal(open[0].deadline, deadline);
-      const hour = offset === 'Z' ? '12' : offset.startsWith('+') ? '11' : '17';
-      assert.equal(open[0].deadlineLocal, `2026-11-27 ${hour}:30 UTC`);
       assert.equal(open[0].hoursLeft, offset === 'Z' ? 24 : offset.startsWith('+') ? 23 : 29);
       assert.equal(open[0].warn, true);
       assert.equal(open[0].overdue, false);
@@ -101,11 +99,10 @@ check('open lists readable deadlines before unreadable or missing ones', () => {
   ).join('\n');
   const { rows, malformed } = parseAssessments(ledger);
   assert.deepEqual(malformed, []);
-  const open = openTakeHomes(rows, { tz: 'UTC', now });
+  const open = openTakeHomes(rows, { now });
 
   assert.deepEqual(open.map(r => r.company), ['Soon', 'Same instant', 'Later', 'Legacy', 'No deadline', 'Unreadable']);
-  assert.deepEqual(open.map(r => r.deadlineLocal), ['2026-11-27 11:00 UTC', '2026-11-27 11:00 UTC',
-    '2026-11-29 12:30 UTC', null, null, null]);
+  assert.deepEqual(open.map(r => r.hoursLeft), [22.5, 22.5, 72, null, null, null]);
   assert.deepEqual(open.map(r => r.warn), [true, true, false, false, false, false]);
   assert.equal(open[3].deadline, legacyDeadlines[0]);
 });
@@ -114,7 +111,7 @@ for (const deadline of [...legacyDeadlines, '2026-11-27T12:30Z', '2026-11-27T12:
   check('CLI submit preserves the stored deadline (' + (deadline ?? 'none') + ')', () => {
     withStoredTakeHome(deadline, ({ log, cli }) => {
       const before = readFileSync(log);
-      const result = cli(...submitArgs, '--submitted-at', '2026-11-26', '--proof', 'receipt',
+      const result = cli(...submitArgs, '--submitted-at', '2026-11-26',
         '--deadline', '2030-01-01T09:00.5Z');
       assert.equal(result.status, 0, describeSpawn(result, 'expected legacy submission success'));
       const after = readFileSync(log);
@@ -124,13 +121,12 @@ for (const deadline of [...legacyDeadlines, '2026-11-27T12:30Z', '2026-11-27T12:
       assert.equal(rows.length, 2);
       assert.equal(rows[1].deadline, deadline);
       assert.equal(rows[1].submittedAt, '2026-11-26');
-      assert.equal(rows[1].proof, 'receipt');
       assert.equal(rows[1].reportNum, '42');
       assert.equal(rows[1].platform, 'portal');
       assert.equal(rows[1].deliverable, 'file');
-      assert.equal(rows[1].requirementsUrl, 'https://example.com/requirements');
+      assert.equal(rows[0].requirementsUrl, 'https://example.com/requirements');
       assert.equal(JSON.parse(result.stdout).row[9], deadline ?? '-');
-      assert.deepEqual(openTakeHomes(rows, { tz: 'UTC' }), []);
+      assert.deepEqual(openTakeHomes(rows), []);
     });
   });
 }
@@ -156,7 +152,6 @@ for (const [label, args, error] of [
   ['missing submission date', [], /--submitted-at is required/],
   ['invalid submission date', ['--submitted-at', '2026-02-30'], /--submitted-at must be/],
   ['unknown assignment', ['--subject', 'Other', '--submitted-at', '2026-11-26'], /no logged take-home matches/],
-  ['invalid proof', ['--submitted-at', '2026-11-26', '--proof', 'bad\tproof'], /--proof must not contain/],
 ]) {
   check('CLI submit with a legacy deadline still rejects ' + label, () => {
     withStoredTakeHome(legacyDeadlines[0], ({ log, cli }) => {

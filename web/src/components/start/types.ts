@@ -23,7 +23,7 @@ export type First = { id: string; ready: boolean; /** Good, but its CV is not fi
   letter: boolean; answers: number; yours: number; doing: string | null; stopped: Stopped | null; study: Pick<Evaluation, "checked" | "legitimacy"> | null };
 
 export type Meeting = {
-  moment: "reading" | "introduction" | "talk" | "plan" | "job"; file: string | null; /** They have no CV, and said what they did. */ told: boolean; count: number; copied: boolean; introduced: boolean; reading: boolean; problem: Stopped | null;
+  moment: "reading" | "introduction" | "talk" | "plan" | "job"; file: string | null; /** They have no CV, and said what they did. */ told: boolean; count: number; copied: boolean; introduced: boolean; reading: boolean; problem: Stopped | null; /** Something they corrected is not in the CV yet, with what stopped it. */ behind: { working: boolean; problem: Stopped | null } | null;
   cv: { markdown: string; /** What I say when I leave their street out. */ street: string | null } | null; intro: { text: string; proof: string; /** What I could not work out. */ unsure: string[] } | null;
   questions: Question[]; facts: { contact: { full_name: string; email: string; phone: string }; country: string; years: number | null; /** How many of them were a doctorate. Null without one. */ doctorate: number | null; current: string };
   missing: string[]; look: Look; first: First | null; nothing: boolean;

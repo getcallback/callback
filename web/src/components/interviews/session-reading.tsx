@@ -31,11 +31,12 @@ function Title({ children }: { children: string }) {
 }
 
 /** A finished practice round or a real interview: the debrief first, then every question. `day`: when they meet this company, if it is still ahead. */
-export function SessionReading({ session, day = null, roundName, act, error, inList = false, onDeleted }: {
-  session: Practice | Real; day?: string | null; roundName: string | null; act: (body: Record<string, unknown>) => Promise<boolean>; error: string | null; inList?: boolean; onDeleted?: () => void;
+export function SessionReading({ session, day = null, roundName, act, error, gone, inList = false, onDeleted }: {
+  session: Practice | Real; day?: string | null; roundName: string | null; act: (body: Record<string, unknown>) => Promise<boolean>; error: string | null; /** It was deleted somewhere else. */ gone: boolean; inList?: boolean; onDeleted?: () => void;
 }) {
   const router = useRouter();
   const [problem, setProblem] = useState<string | null>(null);
+  const leave = onDeleted ?? (() => router.push("/interviews"));
   const { working, problems, job } = session;
   const practice = session.kind === "practice";
   // After a practice without stops, the last answers are read now.
@@ -60,13 +61,13 @@ export function SessionReading({ session, day = null, roundName, act, error, inL
       >
         {over && !rest && <Link href={job?.n ? placeOf(session) : "/interviews"} className={buttonVariants({ variant: "primary" })}>Go to the next round</Link>}
         {(session.round || job?.n) && <Button variant={over || rest ? "secondary" : "primary"} onClick={again}>{practice ? "Practise again" : "Practise for the next round"}</Button>}
-        <DeleteButton url={`/api/interviews/${session.id}`} onDeleted={onDeleted ?? (() => router.push("/interviews"))} onProblem={setProblem} />
+        <DeleteButton url={`/api/interviews/${session.id}`} onDeleted={leave} onProblem={setProblem} />
       </Head>
       <div className={cn("page-edge", inList ? "reading" : "pb-24 pt-6 md:pt-10")}>
         <div className="max-w-reading space-y-10">
-          {(error ?? problem) && <Note kind="problem" title={(error ?? problem)!} />}
+          {(error ?? problem) && <Note kind="problem" title={(error ?? problem)!} action={gone && <Button size="sm" variant="secondary" onClick={leave}>Back to Interviews</Button>} />}
           {rest && <Note title={rest} />}
-          {working.debrief && (
+          {working.debrief && !gone && (
             <div role="status" data-wait>
               <p className="text-quiet">{unread ? `Reading your answers, ${all - unread} of ${all} done. This takes about half a minute for each.` : practice ? "Writing down how you did. This takes about half a minute." : "Going through what happened. This takes about a minute."} It continues if you leave.</p>
               <div className="mt-4 space-y-3"><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-4/5" /><Skeleton className="h-40 w-full" /></div>

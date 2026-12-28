@@ -61,6 +61,13 @@ const PAY = String.raw`(?:salar(?:y|ies)|ctc|cost to company|compensation|remune
 const PART_OF_PAY = String.raw`(?:package|fixed|variable|base|basic|bonus|gross|net|comp|tc|ote|rate|pay|income|earnings|equity|esops?|allowances?|hike|increment)`;
 const IN_HAND = String.raw`(?:in[- ]?hand|take[- ]?home)\b(?! (?:test|task|assign|exerc|project|challenge|cod|interview|work))`;
 const NOW = String.raw`(?:current(?:ly)?|curr|present(?:ly)?|existing|previous(?:ly)?|prior|former(?:ly)?|latest|last|past|(?:most )?recent(?:ly)?)`;
+/** What pay is called in the other languages it is read in. "Lohnbuchhaltung" is a job, and "lönsam" is profitable. */
+const PAY_ABROAD = String.raw`(?:gehalt(?!en)|gehält|vergütung|verdien(?:en|st(?!e))|(?<!be)lohn(?!t|en|abr|buch|steuer)|salaire|salari(?:al|o|s)|salário|sueldo|r[ée]mun[ée]ra|retribu(?:ci|zi|iç)|stipendi(?!u|e)|(?<!\p{L})ral(?!\p{L})|(?<!bal|sa)loon(?!\p{L})|l[öø]nn?(?!som|sam|n)|wynagrodze|zarob|pensj[aeiąę]|oczekiwania finansowe)`;
+/** The same as what somebody has, so without "expectativas salariales" and "löneanspråk". */
+const HAD_ABROAD = String.raw`(?<!(?:expectativas?|pretensi[oó]n(?:es)?|pretens(?:ão|ões)|aspiraci[oó]n(?:es)?|pr[ée]tentions?|attentes?|exigences?|aspettativ[ae]|pretese|richiest[ae]) )(?!oczekiwania|verdienen)${PAY_ABROAD}(?!\p{L}*(?:indicat|wens|verwacht|eis|anspr|förv|forv|krav|önsk|ønsk))`;
+const NOW_ABROAD = String.raw`(?<!\p{L})(?:actual(?:es|mente)?|atual(?:mente)?|atuais|actuel(?:le)?s?|actuellement|attual(?:e|i|mente)|[úu]ltim[oa]s?|derni[eè]re?s?|anterior(?:es)?|pr[ée]c[ée]dent\p{L}*|percibid\p{L}*|percepit\p{L}*|perçue?s?|huidige?|laatst\p{L}*|vorige?|momenteel|nuvarande|nuværende|nåværende|senaste|seneste|siste|tidigare|tidligere|forrige|obecn\p{L}*|aktualn\p{L}*|ostatni\p{L}*|poprzedni\p{L}*|hoy|ahora|hoje|agora|oggi|adesso|aujourd'hui|maintenant|nu|nå|i ?dag|teraz)(?!\p{L})`;
+/** "Current salary expectations" is about the pay they want. */
+const WANTED_NOW = new RegExp(String.raw`\b(?:current|present) (?:(?:${PAY}|pay|package|rate) )?(?=(?:expectation|requirement)s?\b)`, "g");
 /** What they want to earn is another question. */
 const WANTED = /\b(?:expect\w*|desire[ds]?|want|target\w*|ideal|prefer\w*|hop(?:e|ing)|looking|seeking|ask(?:ing)?|requir\w*|minimum|range|accept\w*|negotiab\w*|proposed|offer(?:s|ed|ing)?|would|like)\b/;
 const PAY_NOW = [
@@ -73,6 +80,9 @@ const PAY_NOW = [
   /\blast drawn\b|\bcctc\b|\b(?:pay|salary|wage) ?(?:slips?|stubs?)\b|\bunvested\b/,
   // What they are paid in Germany, where the word for it is part of a longer one.
   /(?:aktuell|derzeit|jetzig|bisherig|letzt|momentan|gegenwärtig|heutig|zuletzt|vorherig|früher)[^]*(?:gehalt|vergütung|einkommen|lohn|bezüge|verdienst)(?![\p{L}])|(?:gehalt|vergütung|einkommen|lohn|bezüge|verdienst)(?![\p{L}])[^]*(?:aktuell|derzeit|bisherig|letzt|momentan|gegenwärtig|zuletzt)|\b(?:was|wie ?viel)\b(?![^.?!]*(?:möcht|woll|würd))[^.?!]{0,20}\bverdien/u,
+  new RegExp(`${HAD_ABROAD}[^.?!]{0,60}${NOW_ABROAD}|${NOW_ABROAD}[^.?!]{0,60}${HAD_ABROAD}`, "u"),
+  // "Quanto guadagna?" is what they earn, and "Quanto vorrebbe guadagnare?" what they want.
+  /(?<!\p{L})(?:cu[áa]nto|quanto|combien|hoeveel|wat|vad|hur mycket|hvad?|hvor m(?:eget|ye)|ile)(?!\p{L})[^.?!]{0,30}(?<!\p{L})(?:gana(?!r)|ganha(?!r)|gagn(?!er)|guadagn(?!are)|verdien(?!en)|tjän(?:ar|ade)|tjen(?:er|te)|zarabia(?!ć))/u,
 ];
 /** The pay they want, asked without the word salary: "What package are you looking for?", "How much do you hope to earn?" */
 const PAY_WANTED = [
@@ -81,7 +91,7 @@ const PAY_WANTED = [
   /\b(?:pay|income|earnings|rate|money)\b (?:(?:do|would|are|did|will) )?you (?:(?:be|have) )?(?:expect|want|like|accept|look|hop|need|seek|ask|charg|in mind|prefer)/,
   /\b(?:what|which) (?:(?:annual|yearly|monthly|total|salary) )*package (?:do|would|are) you (?:expect|want|look|hop|seek|ask)/,
   /\b(?:expect|hop(?:e|ing)|like|want|need|looking) to (?:be paid|earn|get paid)\b/,
-  /gehalt|salarial|sal[áa]rio/,
+  new RegExp(PAY_ABROAD, "u"),
 ];
 /** Asked with none of the words for what they want, these too mean the pay they have. */
 const PAY_THEY_HAVE = [
@@ -94,11 +104,11 @@ const PAY_THEY_HAVE = [
 
 /**
  * Whether a question asks what they earn now or earned before. That is theirs to give, to one employer at a time: it goes
- * into no note and no text that I write. The words of India, the US, the UK and Germany.
+ * into no note and no text that I write. In every language that pay is read in.
  * @param {string} text
  */
 export function asksPresentPay(text) {
-  const q = String(text ?? "").toLowerCase().replace(/[’‘]/g, "'").replace(/\b(?:[a-z]\.){2,}/g, (short) => `${short.replaceAll(".", "")} `).replace(/\s+/g, " ");
+  const q = String(text ?? "").normalize("NFC").toLowerCase().replace(/[’‘]/g, "'").replace(/\b(?:[a-z]\.){2,}/g, (short) => `${short.replaceAll(".", "")} `).replace(/\s+/g, " ").replace(WANTED_NOW, "");
   return PAY_NOW.some((way) => way.test(q)) || (!WANTED.test(q) && PAY_THEY_HAVE.some((way) => way.test(q)));
 }
 
@@ -109,7 +119,7 @@ export function asksPresentPay(text) {
  * @returns {SensitiveCategory | null}
  */
 export function sensitiveCategory(text) {
-  const s = String(text ?? "");
+  const s = String(text ?? "").normalize("NFC");
   if (!s.trim()) return null;
   for (const { category, pattern } of SENSITIVE_PATTERNS) {
     if (pattern.test(s)) return category;
@@ -117,8 +127,8 @@ export function sensitiveCategory(text) {
   return PAY_WANTED.some((way) => way.test(s.toLowerCase())) || asksPresentPay(s) ? "salary" : null;
 }
 
-/** The words for pay in a question, in the languages pay is read in. Too wide to say who answers: "Which package did you write?" is here too. */
-const NAMES_PAY = /(?<!\p{L})(?:pay|paid|earn|wages?|package|gross|brut\p{L}*|ral|loon)(?!\p{L})|gehalt|gehält|vergütung|verdien(?:en|st)|lohn(?!t|en)|salair|salari(?:al|o|s)|salário|sueldo|r[ée]mun[ée]ra|retribu|stipendi|l[öø]n(?!s)|wynagrodze|zarob|oczekiwania finansowe/u;
+/** Words that can mean pay. Too wide to say who answers: "Which package did you write?" is here too. */
+const NAMES_PAY = /(?<!\p{L})(?:pay|paid|earn|wages?|package|gross|brut\p{L}*)(?!\p{L})/u;
 /**
  * Whether a question is about pay at all, what they want or what they have, whatever else it asks. For the check that keeps their pay private.
  * @param {string} text

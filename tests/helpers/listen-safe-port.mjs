@@ -13,8 +13,6 @@ const BAD_PORTS = new Set([
 
 const MAX_ATTEMPTS = 100;
 
-export const isFetchBadPort = (port) => BAD_PORTS.has(port);
-
 function listen(server, port, host) {
   return new Promise((resolve, reject) => {
     server.once('error', reject);

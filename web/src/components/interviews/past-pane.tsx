@@ -34,8 +34,8 @@ export function PastPane({ id, name, onGone }: { id: string; name: string | null
 }
 
 function Finished({ session: initial, name, onGone }: { session: Practice | Real; name: string | null; onGone: () => void }) {
-  const { session, error, act } = useSession(initial);
-  return <SessionReading session={session} roundName={name} act={act} error={error} inList onDeleted={onGone} />;
+  const { session, error, gone, act } = useSession(initial);
+  return <SessionReading session={session} roundName={name} act={act} error={error} gone={gone} inList onDeleted={onGone} />;
 }
 
 function Unfinished({ session, name, onGone }: { session: Practice; name: string; onGone: () => void }) {

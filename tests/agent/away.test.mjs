@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { askClaude, BUSY, inParallel, MISSING, OLD, OUT, SIGNED_OUT } from '../../agent/claude.mjs';
-import { jobId, loadReads } from '../../agent/job-reads.mjs';
+import { jobId, loadReads, saveRead } from '../../agent/job-reads.mjs';
 import { morning } from '../../agent/morning.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
 import { jobReader, KEEPS_FAILING, worthAnotherTry } from '../../agent/read-jobs.mjs';
@@ -26,7 +26,7 @@ function folder(t, jobs, says, signedIn = false) {
   for (const file of ['modes/_brief.md', 'modes/_profile.md', 'cv.md']) writeFileSync(path.join(root, file), '');
   writeFileSync(path.join(root, 'data', 'pipeline.md'), `## Pending\n\n${Array.from({ length: jobs }, (_, i) => `- [ ] https://jobs.example.com/${i} | Kitebird Labs | AI Engineer ${i}`).join('\n')}\n`);
   writeFileSync(path.join(root, 'said'), says);
-  writeFileSync(path.join(root, 'bin', 'claude'), `#!/bin/sh\n[ "$1" = auth ] && { echo '{"loggedIn": ${signedIn}}'; exit; }\necho x >> '${root}/asked'\ncat > /dev/null\ncat '${root}/said'\nexit 1\n`, { mode: 0o755 });
+  writeFileSync(path.join(root, 'bin', 'claude'), `#!/bin/sh\n[ "$1" = auth ] && { echo '{"loggedIn": ${signedIn}}'; exit; }\necho x >> '${root}/asked'\ncat > '${root}/prompt'\ncat '${root}/said'\nexit 1\n`, { mode: 0o755 });
   return { root, asked: () => readFileSync(path.join(root, 'asked'), 'utf8').trim().split('\n').length };
 }
 const windows = { skip: process.platform === 'win32' };
@@ -89,6 +89,22 @@ test('a look that a used-up plan stopped goes on with the reading, and does not 
   assert.deepEqual([said.name, said.resets, asked()], ['ClaudeLimitError', '11 pm', 1]);
   assert.deepEqual(said.steps[0], ['Reading the new jobs', ['Acme did not answer.']]);
   assert.ok(!said.steps.some(([text]) => /hiring pages/.test(text)));
+});
+
+test('one search reads 40 posts in all, however often a used-up plan stops it', windows, async (t) => {
+  const { root, asked } = folder(t, 60, '{"is_error":true,"result":"You have hit your session limit · resets 11pm (Asia/Kolkata)"}');
+  const pages = { at: new Date().toISOString(), warnings: [] };
+  const read = (from, to, more = {}) => { for (let i = from; i < to; i += 1) saveRead({ id: jobId(`https://jobs.example.com/${i}`), at: new Date().toISOString(), state: 'unread', tries: 3, ...more }, root); };
+  const goOn = () => promisify(execFile)(process.execPath, ['--input-type=module', '-e', `import { doWork } from ${JSON.stringify(new URL('../../agent/tasks.mjs', import.meta.url).href)};
+    await doWork({ kind: 'find', subject: 'all', input: null, kept: ${JSON.stringify({ pages })} }, () => {}).catch(() => {});`], { env: { ...process.env, CALLBACK_ROOT: root, PATH: `${path.join(root, 'bin')}:/usr/bin:/bin`, HTTPS_PROXY: 'http://127.0.0.1:9' } });
+  read(0, 5, { at: '2026-12-01T10:00:00Z' }); // by an earlier search
+  read(5, 42);
+  read(42, 43, { state: 'dropped', to: 'abc' }); // read on the employer's own page
+  await goOn();
+  assert.match(readFileSync(path.join(root, 'prompt'), 'utf8'), /Return up to 3 numbers/);
+  read(43, 46);
+  await goOn();
+  assert.equal(asked(), 1, 'all 40 are read, so there is nothing to choose');
 });
 
 test('a sign-in that Claude refuses is known as refused until a call goes through, or another account is used', windows, async (t) => {

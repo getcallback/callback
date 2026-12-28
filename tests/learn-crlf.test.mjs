@@ -62,7 +62,7 @@ function run(root, args) {
 function accept(root, change) {
   const file = join(root, 'candidates.json');
   writeFileSync(file, JSON.stringify({ candidates: [{
-    kind: 'house-rule',
+    kind: 'output-pref',
     change,
     evidence: { source: 'user-message', quote: 'please stop writing my summary in third person' },
   }] }));
@@ -78,7 +78,7 @@ test('an added rule in a CRLF _custom.md lands with CRLF', () => {
   const root = scratchRoot('\r\n');
   try {
     const out = accept(root, { op: 'add', text: 'Write the PDF summary in first person.' });
-    const want = [...CUSTOM_LINES.slice(0, 5), '- Write the PDF summary in first person.', ...CUSTOM_LINES.slice(5)].join('\r\n');
+    const want = [...CUSTOM_LINES.slice(0, 9), '- Write the PDF summary in first person.', ''].join('\r\n');
     assert(out === want, `got ${JSON.stringify(out)}`);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -90,7 +90,7 @@ test('an added rule in an LF _custom.md stays LF', () => {
   try {
     const out = accept(root, { op: 'add', text: 'Write the PDF summary in first person.' });
     assert(!out.includes('\r'), 'a CR appeared in an LF file');
-    assert(out.includes('- Write the PDF summary in first person.\n\n## Output Preferences'), 'the rule is misplaced');
+    assert(out.endsWith('- Keep the verdict first.\n- Write the PDF summary in first person.\n'), 'the rule is misplaced');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

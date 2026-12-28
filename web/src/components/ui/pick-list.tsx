@@ -170,7 +170,8 @@ export function PickList<Row extends { id: string }>({ alone, label, asked = "",
           {!last && foot && <div className="px-3">{foot}</div>}
         </div>
       </div>
-      <div ref={pane} onKeyDown={(event) => escapes(event, list.current!, chosenId, () => onPick(null))} className={cn("relative min-h-0", !open && "max-lg:hidden")}>
+      {/* What they write about is what they picked, so a better row that comes in above never takes its place. */}
+      <div ref={pane} onInput={() => { if (!open && chosenId) onPick(chosenId); }} onKeyDown={(event) => escapes(event, list.current!, chosenId, () => onPick(null))} className={cn("relative min-h-0", !open && "max-lg:hidden")}>
         {open && (
           <div className="page-edge page-top lg:hidden">
             <a href={hrefOf(null)} onClick={(event) => { event.preventDefault(); onPick(null); }} className={BACK}><ArrowLeft aria-hidden className="size-4" /> {back}</a>

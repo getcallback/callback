@@ -10,6 +10,7 @@ import { unsaved } from "@/lib/unsaved.mjs";
 import { yearsWords } from "@/lib/you/start.mjs";
 import { Ask } from "./ask";
 import type { Act } from "./first-meeting";
+import { CvAsRead } from "./introduction";
 import { progress } from "./looking";
 import { Noted } from "./talk";
 import { Title } from "./title";
@@ -19,7 +20,7 @@ const WHO_SEES: Record<string, string> = { pay: "I write this when an applicatio
 
 /** Everything I will act on, on one page. Any line opens where it stands. */
 export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy: boolean; error: string | null }) {
-  const { questions, facts, missing, look } = view;
+  const { questions, facts, missing, look, behind } = view;
   const [open, setOpen] = useState<string | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const close = () => { backTo(list.current!, open!); setOpen(null); };
@@ -33,7 +34,7 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
   /** The field that would not save. `error` says why. */
   const [stuck, setStuck] = useState<string | null>(null);
   const save = async (key: string, change: Record<string, unknown>) => setStuck((await details.save(key, change)) ? null : key);
-  const go = async () => {
+  const go = async (without = false) => {
     setGoing(true);
     const left = await details.settle();
     setStuck(left);
@@ -42,7 +43,7 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
       const field = document.querySelector<HTMLElement>(`[name=${left}]`);
       if (field && about.current?.contains(field)) about.current.open = true;
       field?.focus();
-    } else if (!(await act({ do: "go", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }))) {
+    } else if (!(await act({ do: "go", without }))) {
       setGoing(false);
       setTried(true);
       if (about.current && missing.length) { about.current.open = true; about.current.querySelector<HTMLElement>(`[name=${missing[0]}]`)?.focus(); }
@@ -63,6 +64,10 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
   if (fresh && !pending) setFresh(false);
   const waits = fresh && pending;
   const failed = questions.find((q) => q.problem);
+  // Once it is theirs to change by hand it stays, so nothing they write in it goes when I get my own correction in.
+  const [byHand, setByHand] = useState(false);
+  if (!byHand && behind && !behind.working && !behind.problem?.limit) setByHand(true);
+  const [clash, setClash] = useState(false);
   const looking = progress(look);
   const who = (
     <details ref={about} open={Boolean(incomplete) || undefined} className={cn("border-line [&_:is(summary,input)]:scroll-mb-40", incomplete ? "mt-6 border-b" : "border-y")}>
@@ -81,6 +86,11 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
   return (
     <>
       <Title key={String(waits)}>{waits ? "One moment, I am reading your answer" : "Is all of this right?"}</Title>
+      {behind && (behind.working ? <Note title="I am putting what you corrected into your CV. It takes up to a minute." className="mt-6" />
+        : <Note kind={behind.problem?.limit ? "plain" : "problem"} title="I have not put what you corrected into your CV yet." className="mt-6" action={!behind.problem?.final && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>{behind.problem?.limit ? "Try now" : "Try again"}</Button>}>
+          {behind.problem?.message}{!behind.problem?.limit && " You can change your CV yourself below, or go on without it."}
+        </Note>)}
+      {byHand && <CvAsRead view={view} act={act} busy={busy} clash={clash} onClash={setClash} />}
       {incomplete && who}
       {/* The button stays at the bottom, so what has the focus stops above it. */}
       <ul ref={list} className={cn("divide-y divide-line [&_:is(button,input,textarea)]:scroll-mb-40", !incomplete && "mt-6")}>
@@ -102,10 +112,11 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
         ))}
       </ul>
       {!incomplete && who}
-      {error && !stuck && <Note kind="problem" title={error} className="mt-6" />}
+      {error && !stuck && !clash && <Note kind="problem" title={error} className="mt-6" />}
       {failed && !error && <Note kind={failed.limit ? "plain" : "problem"} title={`I could not read your answer about “${failed.name}”. ${failed.problem}`} className="mt-6" action={!failed.final && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>{failed.limit ? "Try now" : "Try again"}</Button>} />}
       <div className="sticky bottom-0 mt-3 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-6 before:bg-linear-to-t before:from-page before:to-transparent flex flex-wrap items-center gap-x-4 gap-y-2 bg-page py-4 md:bottom-2">
-        <Button disabled={going || pending} onClick={() => go()}>{going ? "Starting" : pending ? "Saving your answer" : "Yes, get my first application ready"}</Button>
+        {behind && !behind.working && !pending && !going ? <Button variant="secondary" disabled={busy} onClick={() => go(true)}>Go on without my correction</Button>
+          : <Button disabled={going || pending || Boolean(behind)} onClick={() => go()}>{going ? "Starting" : pending ? "Saving your answer" : "Yes, get my first application ready"}</Button>}
         {looking && <p className="min-w-0 flex-1 basis-64 text-sm text-quiet">{looking}</p>}
       </div>
     </>

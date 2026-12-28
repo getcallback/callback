@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
-import { pass, fail, run, formatRunFailure, lastRunFailure, NODE, ROOT } from './helpers.mjs';
+import { pass, fail, run, formatRunFailure, NODE, ROOT } from './helpers.mjs';
 
 console.log('\nscan-ats-full — a resolver-outage stop keeps its checkpoint');
 

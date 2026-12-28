@@ -1,18 +1,3 @@
-/** engine/lib/personalization.mjs: the sections of modes/_profile.md, and where each one starts and ends. */
-
-/** In the order of the template. */
-export const SECTIONS = [
-  { id: "targetRoles", heading: "## Your Target Roles" },
-  { id: "adaptiveFraming", heading: "## Your Adaptive Framing" },
-  { id: "naturalLevel", heading: "## Your Natural Level & Company-Stage Calibration" },
-  { id: "exitNarrative", heading: "## Your Exit Narrative" },
-  { id: "crossCuttingAdvantage", heading: "## Your Cross-cutting Advantage" },
-  { id: "portfolio", heading: "## Your Portfolio / Demo" },
-  { id: "compTargets", heading: "## Your Comp Targets" },
-  { id: "negotiationScripts", heading: "## Your Negotiation Scripts" },
-  { id: "locationPolicy", heading: "## Your Location Policy" },
-];
-
 /**
  * Every `# ` and `## ` heading with its place in the text as it is, so that a caller can replace one part
  * and keep every other byte. Not one inside a code fence. `unsure` says what makes the borders unclear (a

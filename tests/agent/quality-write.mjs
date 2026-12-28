@@ -72,7 +72,8 @@ async function one(who) {
     } });
     return { ask, tries, drafts: () => tries.length };
   };
-  const told = ({ tries }, seconds, error) => ({ passed: tries.findIndex(({ wrong }) => !wrong) + 1 || null, seconds, tries: tries.map(({ seconds: s, wrong }) => ({ seconds: s, why: wrong?.slice(0, 400) ?? null })), ...(error && { error: error.message.slice(0, 200) }) });
+  // The try that went out is the last one. A draft that passed here and was still asked for again was turned away by claude.mjs, for a word it could not write in full.
+  const told = ({ tries }, seconds, error) => ({ passed: tries.length && !tries.at(-1).wrong ? tries.length : null, seconds, tries: tries.map(({ seconds: s, wrong }, i) => ({ seconds: s, why: wrong ?? (tries[i + 1] ? 'agent/claude.mjs: a short form that inFull could not write in full' : null) })), ...(error && { error: error.message.slice(0, 200) }) });
   const timed = async (work) => { const started = Date.now(); const result = await work().then((value) => ({ value }), (error) => ({ error })); return { ...result, seconds: Math.round((Date.now() - started) / 1000) }; };
 
   const result = { who };
@@ -135,9 +136,9 @@ async function all(people) {
   for (const { who, cv, letter, lies, error } of people.map((name) => results.find((r) => r.who === name))) {
     console.log(`\n${who}${error ? `  could not run: ${error}` : ''}`);
     if (cv) console.log(`  CV      ${said(cv)}${cv.fill ? `, page ${cv.fill}% full, ${cv.long} of ${cv.bullets} bullets over two lines (longest ${cv.longest} characters), ${cv.unsure} lines for them to check` : ''}`);
-    for (const { why } of cv?.tries ?? []) if (why) console.log(`          sent back: ${why.replace(/\s+/g, ' ').slice(0, 300)}`);
+    for (const { why } of cv?.tries ?? []) if (why) console.log(`          sent back: ${why.replace(/\s+/g, ' ')}`);
     if (letter) console.log(`  letter  ${said(letter)}${letter.words ? `, ${letter.words} words, ${letter.doubts} claims for them to check` : ''}`);
-    for (const { why } of letter?.tries ?? []) if (why) console.log(`          sent back: ${why.replace(/\s+/g, ' ').slice(0, 300)}`);
+    for (const { why } of letter?.tries ?? []) if (why) console.log(`          sent back: ${why.replace(/\s+/g, ' ')}`);
     if (lies) console.log(`  lies    ${lies.refused} of ${lies.of} refused${lies.base ? `  (the page itself is refused: ${lies.base.replace(/\s+/g, ' ')})` : ''}${lies.passed.map((line) => `\n          PASSED  ${line}`).join('')}`);
   }
   const drafts = results.flatMap(({ cv, letter }) => [cv, letter].filter(Boolean));
@@ -146,7 +147,7 @@ async function all(people) {
   if (drafts.length) console.log(`\n${drafts.filter((d) => d.passed === 1).length} of ${drafts.length} passed on the first try. ${long} bullets over two lines.`);
   console.log(`${refused} of ${lies} false lines refused.${process.env.TRIAL_OUT ? '' : `\nEvery draft is in ${OUT}`}`);
   // The score of a draft is the try it passed on. False lines tried on a page that Claude did not write say nothing about the prompt.
-  const draft = (made) => ({ right: made?.tries.length ? made.passed === 1 : null, scores: made?.passed ? [made.passed] : [] });
+  const draft = (made) => ({ right: made?.tries.length ? made.passed === 1 : null, scores: made?.passed ? [made.passed] : [], sent_back: made?.tries.flatMap(({ why }) => why ?? []) });
   if (keep) console.log(`\n${keep(Object.fromEntries(results.flatMap(({ who, cv, letter, lies }) => [[`${who}, CV`, draft(cv)], [`${who}, letter`, draft(letter)], [`${who}, false lines`, cv && !cv.error ? { right: lies.refused === lies.of, scores: [lies.refused] } : { right: null, scores: [] }]])))}`);
   process.exitCode = long || refused < lies || drafts.some((d) => d.error) || results.some((r) => r.error) ? 1 : 0;
 }

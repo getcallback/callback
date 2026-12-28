@@ -36,7 +36,7 @@ const { keepReply, readReply } = await import('../../agent/reply.mjs');
 const { history } = await import('../../agent/person.mjs');
 const { saveSettle } = await import('../../agent/settle.mjs');
 const { sentTest } = await import('../../agent/test-task.mjs');
-const { todayNow } = await import('../../agent/today.mjs');
+const { todayNow, visited } = await import('../../agent/today.mjs');
 const { runQueue } = await import('../../agent/work.mjs');
 const INBOX = new URL('../../web/src/lib/core/inbox-skip.mjs', import.meta.url);
 const { setInboxSkip } = existsSync(INBOX) ? await import(INBOX) : {};
@@ -151,6 +151,7 @@ test('three weeks: she decides what is hers, I do the rest, and most days need l
     let taps = 0;
     const look = async (visit = false) => todayNow({ applications: await applicationsNow(root), jobs: jobsNow(), schedule: { installed: true, time: '07:00', last: result } }, root, { visit });
     const first = await look(true);
+    visited(root, { onToday: true });
     const said = [];
 
     // Her questions first: one tap each, and one more where I need a few words.
@@ -198,7 +199,7 @@ test('three weeks: she decides what is hers, I do the rest, and most days need l
     if (mail) {
       const [company, made_, status] = mail;
       const a = (await applicationsNow(root)).filter((entry) => (company ? entry.company === company : entry.status === 'Applied' && Number(entry.n) > 100)).sort((x, y) => x.n - y.n)[0];
-      const reply = await readReply({ company: a.company, title: a.title, status: a.status, received: 'Hello Tara, here is the next step.', home: 'Asia/Kolkata', ask: async () => made_() });
+      const reply = await readReply({ company: a.company, title: a.title, status: a.status, received: 'Hello Tara, here is the next step.', ask: async () => made_() });
       saveKit(a.n, { replies: [reply] }, root);
       await keepReply(a.n, reply.at, {}, root);
       await setStatus(a.n, status);

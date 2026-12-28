@@ -38,6 +38,7 @@ test('an answer settles what it says in passing, and one unclear answer gets one
   await answerTalk(id(root, HOW_MANY.ask), { words: 'A lot more than before, and Kite is only for me' }, root, { ask: async (call) => { prompt = call.prompt; return { known: [2], follow_up: 'How many people used it before, and how many now?' }; } });
   assert.match(prompt, /<coming>\n1\. .*reports take before[^\n]*\n2\. Kite, .*: Who uses Kite\?/);
   assert.deepEqual(states(root), [[HOW_MANY.ask, 'answered'], ['How many people used it before, and how many now?', 'open'], [BEFORE.ask, 'open']]);
+  await assert.rejects(answerTalk(id(root, HOW_MANY.ask), { words: 'word '.repeat(4_001) }, root), /I can take 20,000 characters/);
   // Changed: what followed from the first answer goes with it.
   await answerTalk(id(root, HOW_MANY.ask), { words: 'About 40' }, root, { ask: heard() });
   assert.deepEqual(states(root), [[HOW_MANY.ask, 'answered'], [BEFORE.ask, 'open']]);

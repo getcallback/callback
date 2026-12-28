@@ -16,7 +16,7 @@ import { readProfile, underMinimum, wherePerson } from './person.mjs';
 import { fitScore, fitWords, WORTH_APPLYING } from './score.mjs';
 import { correctJob, isJobBoard } from './trust.mjs';
 
-const LINE = 200;
+export const LINE = 200;
 const BAD_BOARD = 2;
 const WRONG = ['closed', 'not_real', 'not_them'];
 /** What trust.mjs keeps with the job. Only one of these can be true of it. */
@@ -39,7 +39,7 @@ export function saveCorrection({ kind, line = '', company, job = null }, root = 
   const list = load(root);
   const before = list.find((entry) => (job ? sameJob(entry, job.ids) && topic(entry.kind) === topic(kind) : !entry.job && entry.kind === kind && sameCompany(entry, company)));
   const entry = {
-    id: before?.id ?? `${topic(kind)}-${job ? job.ids[0] : `${kind}-${companyFile(company)}`.replace(/\.json$/, '')}`, kind, line: line.replace(/\s+/g, ' ').trim().slice(0, LINE), at: new Date().toISOString(),
+    id: before?.id ?? `${topic(kind)}-${job ? job.ids[0] : `${kind}-${companyFile(company)}`.replace(/\.json$/, '')}`, kind, line: line.replace(/\s+/g, ' ').trim(), at: new Date().toISOString(),
     company: before?.company ?? company, job: job && { ids: job.ids, url: job.url, title: job.title, own: job.own },
   };
   if (job && ABOUT_IT.includes(kind)) correctJob(job.ids, kind, root);

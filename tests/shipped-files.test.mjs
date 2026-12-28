@@ -1,10 +1,8 @@
 // The files that everyone gets are there, and the person's own rules survive an update.
-import { readFileSync, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pass, fail, run, fileExists, ROOT } from './helpers.mjs';
-
-const readFile = (path) => readFileSync(join(ROOT, path), 'utf-8');
 
 console.log('Data contract validation');
 
@@ -25,15 +23,6 @@ for (const f of systemFiles) {
 // .gitignore does not take a file out of git that is already in it.
 const theirs = ['cv.md', 'portals.yml', 'config/profile.yml', 'modes/_profile.md', 'data/applications.md'];
 run('git', ['ls-files', '--', ...theirs]) === '' ? pass('no file of a person is in git') : fail('a file of a person is in git');
-
-console.log('Output language contract');
-
-const profileExample = readFile('config/profile.example.yml').replace(/\r\n/g, '\n');
-if (/language:\s*\n(?:\s*#.*\n)*\s*output:\s*["']?en["']?/.test(profileExample)) {
-  pass('profile.example.yml documents language.output default');
-} else {
-  fail('profile.example.yml is missing language.output default');
-}
 
 console.log('Custom instructions extension point (modes/_custom.md)');
 

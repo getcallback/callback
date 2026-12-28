@@ -1,4 +1,4 @@
-// fix-slugs must find a company block by the name the YAML parser reads, not the raw text after `name:`.
+// fix-slugs must find a company block by the name the YAML parser reads, not the raw text after `name:`, and the right one of two.
 
 import * as yaml from 'js-yaml';
 import { splitCompanyBlocks, computeFixes } from '../engine/fix-slugs.mjs';
@@ -39,4 +39,17 @@ for (const [label, nameLine] of SHAPES) {
   const expected = yaml.load(text).tracked_companies[0].name;
   if (blocks.length === 1 && blocks[0].name === expected) pass('an escaped double-quoted name matches the parser');
   else fail(`block name ${JSON.stringify(blocks[0]?.name)} != parser ${JSON.stringify(expected)}`);
+}
+
+{
+  const entry = (slug) => `  - name: Acme\n    careers_url: https://jobs.lever.co/${slug}\n`;
+  const text = `tracked_companies:\n${entry('acme')}job_boards:\n${entry('acme')}${entry('acme-labs')}`;
+  const row = { name: 'Acme', status: 'missing', ats: 'lever', slug: 'acme', suggested: { ats: 'ashby', slug: 'acme' } };
+  const changed = (list) => {
+    const { tracked_companies: one, job_boards: more } = yaml.load(computeFixes(text, [{ ...row, list }], { dateStr: '2026-10-12' }).text);
+    return [...one, ...more].map(({ careers_url: url }) => url.includes('ashbyhq')).join();
+  };
+  const got = [changed('tracked_companies'), changed('job_boards')];
+  if (got[0] === 'true,false,false' && got[1] === 'false,true,false') pass('of entries with one name, the one in the list and with the address of the row is changed');
+  else fail(`the wrong entry was changed: ${JSON.stringify(got)}`);
 }

@@ -33,6 +33,7 @@ import { boardReader, employerFinder } from './confirm.mjs';
 import { passedBecause, whatHappened } from './corrections.mjs';
 import { inventedNumber, inventedQuote } from './grounding.mjs';
 import { jobId, loadReads, savePost, saveRead } from './job-reads.mjs';
+import { ENDED } from './jobs.mjs';
 import { readText } from './kits.mjs';
 import { secondLook } from './left-out.mjs';
 import { marketRules } from './market.mjs';
@@ -143,9 +144,9 @@ export function leftToRead(root) {
   return waitingJobs(readText(path.join(root, 'data', 'pipeline.md'))).filter(({ id }) => !reads.has(id)).length;
 }
 
-/** Jobs already in the tracker that never went through the waiting list. */
-function trackedJobs(rows) {
-  return rows.map((row) => ({ url: extractCellUrl(row.url), company: row.company, title: row.role, posted: row.notes?.match(/posted: (\d{4}-\d{2}-\d{2})/)?.[1] ?? null }))
+/** Jobs already in the tracker that never went through the waiting list. One that has ended is not worth a reading. */
+export function trackedJobs(rows) {
+  return rows.filter(({ status }) => !ENDED.test(status)).map((row) => ({ url: extractCellUrl(row.url), company: row.company, title: row.role, posted: row.notes?.match(/posted: (\d{4}-\d{2}-\d{2})/)?.[1] ?? null }))
     .filter((job) => job.url).map((job) => ({ id: jobId(job.url), place: '', ...job }));
 }
 
@@ -304,10 +305,10 @@ export async function choose(jobs, { work, place, avoid = '', before = '', ...th
   return best.map((n) => jobs[n - 1]);
 }
 
-/** What one look reads: jobs already in the tracker, then the best titles. The rest stay on the waiting list, for the next look. */
+/** What one look reads: jobs already in the tracker, for at most half of it while new ones wait, then the best titles. The rest is for the next look. */
 export async function bestToRead({ tracked = [], waiting }, limit, options) {
   if (tracked.length + waiting.length <= limit) return [...tracked, ...waiting];
-  const own = tracked.slice(0, limit);
+  const own = tracked.slice(0, Math.max(Math.floor(limit / 2), limit - waiting.length));
   if (own.length === limit) return own;
   const { target_roles: roles, compensation } = readProfile();
   const newest = oneEach(waiting).sort((a, b) => String(b.posted ?? '').localeCompare(String(a.posted ?? ''))).slice(0, TITLES_IN_ALL);

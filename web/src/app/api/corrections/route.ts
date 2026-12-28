@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { agent, readApplications, readJobs } from "@/lib/agent/server";
 import type { Correction } from "@/lib/agent/types";
 import { callbackRoot } from "@/lib/callback";
+import { tooLong } from "@/lib/cv/upload.mjs";
 import { readJsonObject } from "@/lib/json-body";
 
 export const runtime = "nodejs";
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 type Job = { ids: string[]; url: string; title: string; own: boolean };
 type CorrectionsModule = {
-  JOB_KINDS: string[]; COMPANY_KINDS: string[];
+  JOB_KINDS: string[]; COMPANY_KINDS: string[]; LINE: number;
   saveCorrection(said: { kind: string; line: string; company: string; job: Job | null }, root: string): Correction;
   removeCorrection(id: string, root: string): boolean;
 };
@@ -25,9 +26,11 @@ async function jobBy(id: string): Promise<(Job & { company: string }) | null> {
 /** They say something is wrong with a job, or with a company. Saying it again with a line changes the line. */
 export async function POST(req: Request) {
   const body = await readJsonObject<{ kind?: unknown; line?: unknown; job?: unknown; company?: unknown }>(req);
-  const { JOB_KINDS, COMPANY_KINDS, saveCorrection } = await agent<CorrectionsModule>("corrections");
+  const { JOB_KINDS, COMPANY_KINDS, LINE, saveCorrection } = await agent<CorrectionsModule>("corrections");
   const kind = String(body?.kind ?? "");
   const line = typeof body?.line === "string" ? body.line : "";
+  const long = tooLong(line, LINE);
+  if (long) return NextResponse.json({ error: long }, { status: 400 });
   if (typeof body?.job === "string" && JOB_KINDS.includes(kind)) {
     const job = await jobBy(body.job);
     if (!job) return NextResponse.json({ error: "This job is no longer on your list." }, { status: 404 });

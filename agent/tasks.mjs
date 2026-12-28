@@ -454,15 +454,17 @@ const WORK = {
       pages = { at: new Date().toISOString(), warnings: stdout.trim().split('\n').slice(0, -1) }; // the last line counts the new jobs
     }
     step('Reading the new jobs', { pages });
-    await WORK.read(_, step);
+    await WORK.read(_, step, {}, { kept: { pages } });
     return { warnings: pages.warnings };
   },
   /** Every company on the three hiring systems the best startups use. Takes about an hour, and carries on where it stopped. */
   wider: (_, step) => lookWider(step),
-  /** The best of what is waiting, whoever asked: a first search can find thousands. The next look reads the next best. */
-  async read(_, step) {
-    step('Choosing the best new jobs');
-    await script('agent/read-jobs.mjs', ['--best', String(A_LOOK), '--parallel', '6'], countIn(/^(\d+)\/(\d+) /gm, (done, all) => `Read ${done} of ${all} new jobs`, step));
+  /** The best of what is waiting, whoever asked: a first search can find thousands. The next look reads the next best. One that Claude stopped goes on with what is left of its number. */
+  async read(_, step, _input, { kept }) {
+    const pages = Date.now() - Date.parse(kept?.pages?.at) < PAGES_HOLD_MS ? kept.pages : { at: new Date().toISOString() };
+    step('Choosing the best new jobs', { pages });
+    const left = A_LOOK - [...loadReads(getCallbackRoot()).values()].filter(({ at, to }) => at >= pages.at && !to).length; // `to`: the same job, read on another page
+    if (left > 0) await script('agent/read-jobs.mjs', ['--best', String(left), '--parallel', '6'], countIn(/^(\d+)\/(\d+) /gm, (done, all) => `Read ${done} of ${all} new jobs`, step));
   },
 };
 

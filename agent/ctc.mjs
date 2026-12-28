@@ -66,7 +66,7 @@ export function checkPackage(data, offer) {
 
 export async function readPackage({ company, title, offer, today = localToday(), ask = askClaude }) {
   const data = await ask({
-    task: 'evaluate', schema: PACKAGE_SCHEMA, system: `${readFileSync(PROMPT, 'utf8')}\n\n${marketRules('offer')}`,
+    task: 'offer', schema: PACKAGE_SCHEMA, system: `${readFileSync(PROMPT, 'utf8')}\n\n${marketRules('offer')}`,
     prompt: `${title} at ${whoHires(company)}. Today is ${today}.\n\n${within('offer', offer)}`,
     check: (made) => checkPackage(made, offer),
   });

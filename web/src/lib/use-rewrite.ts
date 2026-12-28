@@ -14,6 +14,12 @@ export function keptWords(name: string): Kept | null {
 export const keepWords = (name: string, kept: Kept) => localStorage.setItem(keyOf(name), JSON.stringify(kept));
 /** Another window can have put words of its own there, and those stay. */
 export const dropWords = (name: string, text: string) => { if (keptWords(name)?.text === text) localStorage.removeItem(keyOf(name)); };
+/** What they belong to has another name now, and they go along. */
+export function moveWords(name: string, to: string) {
+  const kept = keptWords(name);
+  localStorage.removeItem(keyOf(name));
+  if (kept) keepWords(to, kept);
+}
 
 /** One saved text, changed in a box with a Save button. Send `from` with it, so that nothing changed somewhere else is written over. The box opens by itself when unsaved words are in it. */
 export function useRewrite(name: string, saved: string) {

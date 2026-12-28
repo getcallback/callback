@@ -153,9 +153,10 @@ export function JobPane({ n, row, past, tracks, problem, onStart, onDebrief }: {
 }
 
 function PlanForm({ n, before, day, rounds, next, onPlan, onCancel }: { n: string; before: Planned | null; day: string | null; rounds: Round[]; next: RoundId; onPlan: (wish: Wish) => Promise<string | null>; onCancel: () => void }) {
-  const [date, setDate] = useState(day ?? "");
-  const [round, setRound] = useState<RoundId>(before?.round ?? next);
-  const [hours, setHours] = useState(String(before?.hours ?? HOURS));
+  // With the day in the name: once a company sets another one, a day typed before that is an old one.
+  const [date, setDate] = useDraft(`plan-day-${n}-${day}`, undefined, day ?? "");
+  const [round, setRound] = useDraft(`plan-round-${n}`, undefined, before?.round ?? next);
+  const [hours, setHours] = useDraft(`plan-hours-${n}`, undefined, String(before?.hours ?? HOURS));
   const [notes, setNotes] = useDraft(`plan-${n}`, undefined, before?.notes);
   const [problem, setProblem] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -164,8 +165,14 @@ function PlanForm({ n, before, day, rounds, next, onPlan, onCancel }: { n: strin
   const plan = async (event: React.FormEvent) => {
     event.preventDefault();
     setSending(true);
-    const error = await onPlan({ date, round, hours: Number(hours), notes });
-    if (!error) return setNotes(before?.notes ?? "");
+    const error = await onPlan({ date, round: round as RoundId, hours: Number(hours), notes });
+    if (!error) {
+      setDate(day ?? "");
+      setRound(before?.round ?? next);
+      setHours(String(before?.hours ?? HOURS));
+      setNotes(before?.notes ?? "");
+      return;
+    }
     setSending(false);
     setProblem(error);
   };
@@ -174,7 +181,7 @@ function PlanForm({ n, before, day, rounds, next, onPlan, onCancel }: { n: strin
       <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold">Plan my practice</h3>
       <div className="mt-3 grid gap-4 sm:grid-cols-3">
         <Field label="Day of the interview"><Input type="date" required min={today()} value={date} onChange={(event) => setDate(event.target.value)} /></Field>
-        <Field label="Round"><Select value={round} onChange={(event) => setRound(event.target.value as RoundId)}>{rounds.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
+        <Field label="Round"><Select value={round} onChange={(event) => setRound(event.target.value)}>{rounds.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
         <Field label="Hours a day"><Input type="number" required min={0.5} max={12} step={0.5} value={hours} onChange={(event) => setHours(event.target.value)} /></Field>
         <Field label="Anything you know about it" hint="Who is interviewing, the format, what the recruiter said." className="sm:col-span-3"><Textarea value={notes} onChange={(event) => setNotes(event.target.value)} className="field-sizing-content" /></Field>
       </div>
@@ -186,7 +193,7 @@ function PlanForm({ n, before, day, rounds, next, onPlan, onCancel }: { n: strin
 
 /** `enough`: they have practised, and the rest of today is for resting. `onMade`: I have written the days, so the page knows what to start with. */
 function PlanReading({ heading, initial, past, enough, onStart, onPlan, onMade, onChange }: { heading: React.Ref<HTMLHeadingElement>; initial: Planned; past: PastRow[]; enough: boolean; onStart: (round: RoundId) => Promise<void>; onPlan: (wish: Wish) => Promise<string | null>; onMade: (plan: Planned) => void; onChange: () => void }) {
-  const { session } = useSession(initial);
+  const { session, error, gone } = useSession(initial);
   useEffect(() => { if (session.plan && session.plan !== initial.plan && !session.working.plan) onMade(session); });
   const [problem, setProblem] = useState<string | null>(null);
   const { plan, working, problems, date, round, hours, notes, auto } = session;
@@ -194,11 +201,11 @@ function PlanReading({ heading, initial, past, enough, onStart, onPlan, onMade, 
     <section className="border-b border-line pb-10">
       <div className="flex items-baseline justify-between gap-6">
         <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold">Your plan</h3>
-        {!working.plan && <Button variant="ghost" size="sm" onClick={onChange}>Change it</Button>}
+        {(!working.plan || gone) && <Button variant="ghost" size="sm" onClick={onChange}>Change it</Button>}
       </div>
       {date !== today() && !enough && <p className="text-sm text-quiet">{hours} {hours === 1 ? "hour" : "hours"} a day, until {midSentence(dayWords(date))}.</p>}
-      {problem && <Note kind="problem" title={problem} className="mt-3" />}
-      {working.plan && <div role="status" className="mt-3"><p className="text-quiet">Planning your days. This takes about half a minute, and continues if you leave.</p><div className="mt-4 space-y-3"><Skeleton className="h-6 w-full" /><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /></div></div>}
+      {(error ?? problem) && <Note kind="problem" title={(error ?? problem)!} className="mt-3" />}
+      {working.plan && !gone && <div role="status" className="mt-3"><p className="text-quiet">Planning your days. This takes about half a minute, and continues if you leave.</p><div className="mt-4 space-y-3"><Skeleton className="h-6 w-full" /><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /></div></div>}
       {problems.plan && !working.plan && <div className="mt-3"><Stopped problem={problems.plan} what="I could not finish the plan." safe="" onRetry={async () => setProblem(await onPlan({ date, round, hours, notes, auto }))} /></div>}
       {plan && !working.plan && <PlanBody plan={plan} day={date} past={past} enough={enough} onStart={onStart} />}
     </section>

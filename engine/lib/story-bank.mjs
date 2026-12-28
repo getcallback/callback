@@ -34,7 +34,7 @@ const CLOSE_FENCE_RE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
  * @param {string} content
  * @returns {string[]} lines
  */
-function contentLines(content) {
+export function contentLines(content) {
   const noComments = String(content ?? '').replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ''));
   const lines = noComments.split(/\r?\n/);
   let fence = null; // the opening run, e.g. '````' — its character and length both matter
@@ -61,9 +61,9 @@ function contentLines(content) {
  *
  * @param {string} content
  * @returns {{
- *   blocks: Array<{theme: string, title: string, body: string, line: number}>,
+ *   blocks: Array<{theme: string, title: string, body: string, line: number, end: number}>,
  *   trailing: Array<{story: number, text: string}>
- * }} `line` starts at 1.
+ * }} `line` is the heading and `end` the last line, both from 1.
  */
 export function splitStoryBlocks(content) {
   const lines = contentLines(content);
@@ -84,6 +84,7 @@ export function splitStoryBlocks(content) {
         title: themeMatch ? themeMatch[2].trim() : header,
         bodyLines: [],
         line: i + 1,
+        end: i + 1,
       };
       blocks.push(current);
       segment = null;
@@ -98,6 +99,7 @@ export function splitStoryBlocks(content) {
 
     if (current) {
       current.bodyLines.push(text);
+      current.end = i + 1;
     } else if (blocks.length && text.trim()) {
       if (!segment) {
         segment = { story: blocks.length - 1, lines: [] };
@@ -117,25 +119,37 @@ function escapeRegExp(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** Where a field ends: the next label, whatever its name, or a line drawn between two stories. */
+const FIELD_END_RE = /^[ \t]*(?:[-*+>][ \t]+)?\*\*[^*]+:\*\*|^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*$/;
+
 /**
- * The value of the first `**Label:** value` line that is not empty.
+ * The first field with one of these labels that is not empty, or else the first empty one. It reaches to the next label.
  *
  * The label must start the line, after a list or quote mark at most: quoted inside another field it is not that field.
- * `[ \t]*` and not `\s*`, or an empty field would take the next line as its value.
- * @param {string} body
+ * @param {string[]} lines - of one story
  * @param {readonly string[]} labels - plain text; escaped here
- * @returns {string} '' when absent
+ * @returns {{at: number, end: number, label: string, text: string} | null} `label` as it stands there, with its mark
  */
-export function getField(body, labels) {
-  const text = String(body ?? '');
-  for (const label of labels) {
-    const re = new RegExp(`^[ \\t]*(?:[-*+>][ \\t]+)?\\*\\*${escapeRegExp(label)}:\\*\\*[ \\t]*(.+)$`, 'gm');
-    for (const hit of text.matchAll(re)) {
-      if (hit[1].trim()) return hit[1].trim();
+export function findField(lines, labels) {
+  let empty = null;
+  for (const name of labels) {
+    const re = new RegExp(`^[ \\t]*(?:[-*+>][ \\t]+)?\\*\\*${escapeRegExp(name)}:\\*\\*`);
+    for (let at = 0; at < lines.length; at++) {
+      const label = lines[at].match(re)?.[0];
+      if (!label) continue;
+      let end = at + 1;
+      while (end < lines.length && !FIELD_END_RE.test(lines[end])) end++;
+      while (end > at + 1 && !lines[end - 1].trim()) end--;
+      const field = { at, end, label, text: [lines[at].slice(label.length), ...lines.slice(at + 1, end)].join('\n').trim() };
+      if (field.text) return field;
+      empty ??= field;
     }
   }
-  return '';
+  return empty;
 }
+
+/** The text of a field, with all of its lines. '' when absent. */
+export const getField = (body, labels) => findField(String(body ?? '').split(/\r?\n/), labels)?.text ?? '';
 
 /**
  * A story has a title and an Action. Every reader uses this rule.
@@ -152,11 +166,12 @@ export function isValidStory(block) {
  */
 export function parseStories(content) {
   return splitStoryBlocks(content).blocks.filter(isValidStory).map((b) => {
-    const tagsRaw = getField(b.body, STORY_FIELDS.tags);
+    // These two are one line, so a note under the last of them is no part of it.
+    const [source, tagsRaw] = [STORY_FIELDS.source, STORY_FIELDS.tags].map((labels) => getField(b.body, labels).split('\n', 1)[0].trim());
     return {
       title:      b.title,
       theme:      b.theme,
-      source:     getField(b.body, STORY_FIELDS.source),
+      source,
       situation:  getField(b.body, STORY_FIELDS.situation),
       task:       getField(b.body, STORY_FIELDS.task),
       action:     getField(b.body, STORY_FIELDS.action),

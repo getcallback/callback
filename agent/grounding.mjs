@@ -519,11 +519,13 @@ const PAY_WORDS = /\b(?:pay|paid|salary|ctc|compensation|remuneration|per annum|
 const MAYBE_PAY = /\b(?:base|fixed|offer|package|accept)\b/i; // enough beside a whole figure such as 31,00,000
 
 // "Never go below 62k for any job" has no word for pay. It is a limit when nothing that is counted follows: "at least 62,000 users" is not one.
-const NOT_UNDER = /(?:\b(?:never|nothing|not|cannot|no|nie|niemals|nichts?|kein\w*)|n['’]t)(?: (?:to|go|going|move|sign|work|take|accept|settle|consider|want|look|at|for|any|anything|anyone|ever|jobs?|roles?|offers?|gehen?|arbeiten?|annehmen|nehmen|für|etwas|stellen?|angebote?))* (?:below|under|less than|lower than|unter|weniger als)\s+$/i;
+const NOT_UNDER = /(?:\b(?:never|nothing|(?<!\bdoes )not|cannot|no|nie|niemals|nichts?|kein\w*)|(?<!\bdoes)n['’]t)(?: (?:to|go|going|move|sign|work|take|accept|settle|consider|want|look|at|for|any|anything|anyone|ever|jobs?|roles?|offers?|gehen?|arbeiten?|annehmen|nehmen|für|etwas|stellen?|angebote?))* (?:below|under|less than|lower than|unter|weniger als)\s+$/i;
 const AT_LEAST = /(?:(?:^|\n)[\s*>•-]*|[.!?]\s+|["“]|\bI(?:['’]d| would| will| do)? (?:want|need|expect|like|ask for) |\b(?:ich (?:will|brauche|möchte|erwarte)|(?:will|brauche|möchte|erwarte) ich) )(?:at least|no less than|mindestens|wenigstens)\s+$/i;
 const LIMIT_ENDS = /^(?:\s*(?:$|[\n.,;:!?)"”–—]|- )| (?:gross|net|brutto|netto|fixed|fix|base|please|bitte|(?:a|per|pro|im) (?:year|annum|jahr)|p\.? ?a|if|unless|whatever|no matter|egal|gehen|arbeiten|annehmen|(?:for|für) (?:(?:an?|any|every|the|this|new|remote|jede[nrs]?|eine[nr]?|diese[nr]?) )*(?:jobs?|roles?|positions?|offers?|company|stelle|rolle|firma|angebot))\b)/i;
-const isLimit = (before, after) => ((NOT_UNDER.test(before) || AT_LEAST.test(before)) && LIMIT_ENDS.test(after))
-  || (/\b(?:unter|für weniger als)\s+$/i.test(before) && /^(?: (?:brutto|netto))? (?:gehe?|mache?|arbeite|nehme|komme|unterschreibe) ich\b[^.\n]*\b(?:nichts?|nie|kein\w*)\b/i.test(after));
+const isLimit = (before, after) => ((NOT_UNDER.test(before) || AT_LEAST.test(before)) && (LIMIT_ENDS.test(after) || /^ in \p{Lu}[\p{L}-]+(?: \p{Lu}[\p{L}-]+)*(?:$|[\n.,;:!?)"”])/u.test(after)))
+  || (/\b(?:below|under|unter|für weniger als)\s+$/i.test(before) && /^(?: (?:gross|brutto|netto))? (?:I (?:say no|walk away|decline)\b|(?:gehe?|mache?|arbeite|nehme|komme|unterschreibe) ich\b[^.\n]*\b(?:nichts?|nie|kein\w*)\b)/i.test(after));
+/** "Never below 62" is a limit, and "The score was not below 62" is not. */
+const LIMIT_ALONE = /(?:^|[\n.!?"“])\W*(?:never|not|nothing|nie|nicht)\b[^.!?\n]*$/i;
 const A_MONTH = '(?:jan|feb|mar|mär|apr|ma[iy]|jun|jul|aug|sep|o[ck]t|nov|de[cz])[a-zä]*\\.?';
 /** "31 March", "March 31" and "45 LPA, 30 days": a day and a notice, also in an answer about pay. */
 const isTime = (before, after) => new RegExp(`\\b${A_MONTH}\\s+$`, 'i').test(before) || new RegExp(`^(?:st|nd|rd|th|\\.)?\\s+(?:(?:of\\s+)?${A_MONTH}|(?:days?|weeks?|months?|years?|tagen?|wochen|monaten?|jahren?)\\b)`, 'i').test(after);
@@ -537,7 +539,7 @@ function payMentions(text, from = Infinity) {
     const [before, after] = [all.slice(Math.max(0, at - 80), at), all.slice(at + said.length, at + said.length + 80)];
     const near = before.slice(-40) + after.slice(0, 25);
     // "120K records" is not pay. A lakh, a crore, a currency sign or a word about pay makes it pay.
-    return currency || PAY_WORDS.test(near) || /^\W*fixed\b/i.test(after) || (low >= 100_000 && MAYBE_PAY.test(near)) || (low >= 1000 && isLimit(before, after))
+    return currency || PAY_WORDS.test(near) || /^\W*fixed\b/i.test(after) || (low >= 100_000 && MAYBE_PAY.test(near)) || ((low >= 1000 || LIMIT_ALONE.test(before)) && isLimit(before, after))
       || ((low >= from || askedPay(all.slice(all.lastIndexOf('\n', at) + 1, at))) && !(low < 100 && isTime(before, after)));
   });
 }

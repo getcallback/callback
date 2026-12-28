@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { opened, sameQuery } from "../../src/lib/opened.mjs";
+import { opened, partNamed, sameQuery } from "../../src/lib/opened.mjs";
 import { readPasted, shortName } from "../../src/lib/pasted.mjs";
 
 test("a link is a link with or without its https://, and words stay words", () => {
@@ -23,6 +23,10 @@ test("each job I am adding has a name of its own before I have read it", () => {
 
 test("an address has something open only when it names a job, a company or a part of Interviews", () => {
   assert.deepEqual(["view=stretch&q=ai", "list=all", "", "view=stretch&job=a1", "company=Acme&list=all", "application=7", "open=real&job=7"].map(opened), ["", "", "", "a1", "Acme", "7", "7 real"]);
+});
+
+test("the part an address names is found, and a bare % in it breaks nothing", () => {
+  assert.deepEqual(["", "#", "#cv", "#what%20they%20said", "#100%"].map(partNamed), ["", "", "cv", "what they said", "100%"]);
 });
 
 test("two spellings of one address are the same address", () => {

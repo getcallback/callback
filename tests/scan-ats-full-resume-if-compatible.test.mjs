@@ -1,4 +1,4 @@
-// --resume-if-compatible starts afresh when the --ats list or portals.yml changed.
+// --resume-if-compatible starts afresh when the --ats list or portals.yml changed, or the checkpoint is old.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -98,6 +98,16 @@ assertFresh(
   },
 );
 
+assertFresh(
+  '--resume-if-compatible starts fresh when the checkpoint is more than two days old',
+  {
+    ...baseCheckpoint,
+    ats: ['greenhouse'],
+    current: { name: 'greenhouse', resumeAt: 1, datasetLen: 1 },
+    savedAt: new Date(Date.now() - 49 * 3_600_000).toISOString(),
+  },
+);
+
 const matchDir = mkdtempSync(join(tmpdir(), 'ats-full-soft-match-'));
 try {
   const { preload, fetched } = prepare(matchDir);
@@ -105,6 +115,7 @@ try {
     ...baseCheckpoint,
     ats: ['greenhouse'],
     current: { name: 'greenhouse', resumeAt: 1, datasetLen: 1 },
+    savedAt: new Date(Date.now() - 47 * 3_600_000).toISOString(),
   });
   const matched = run(matchDir, preload, ['--resume-if-compatible']);
   const names = readFileSync(fetched, 'utf-8').split('\n').filter(Boolean);

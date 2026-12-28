@@ -69,7 +69,7 @@ test('a company is only told goodbye by the note that says it, and not by whatev
 });
 
 test('a reply waits for an answer until one is sent', () => {
-  const kit = { replies: [{ at: '2027-01-07T06:00:00Z', kept: 'x', answer: true }] };
+  const kit = { replies: [{ at: '2027-01-07T06:00', kept: 'x', answer: true }] };
   assert.equal(ask('Responded').purpose, 'reply');
   assert.equal(ask('Responded', { kit }).purpose, 'reply');
   assert.equal(ask('Responded', { kit, entry: { nextFollowupDate: '2027-01-11', followups: [{ date: '2027-01-08' }] } }).purpose, 'chase');
@@ -78,7 +78,7 @@ test('a reply waits for an answer until one is sent', () => {
 });
 
 test('a word from them starts the count again, and three notes with no answer are enough', () => {
-  const [thu, day] = [{ at: '2027-01-07T06:00:00Z', kept: 'x', kind: 'question', answer: false }, (...dates) => ({ nextFollowupDate: '2027-01-11', followups: dates.map((date, i) => ({ num: i + 1, date })) })];
+  const [thu, day] = [{ at: '2027-01-07T06:00', kept: 'x', kind: 'question', answer: false }, (...dates) => ({ nextFollowupDate: '2027-01-11', followups: dates.map((date, i) => ({ num: i + 1, date })) })];
   const next = (status, kit, entry) => { const { purpose, on, stop } = ask(status, { kit, entry }); return stop ? 'stop' : [purpose, on]; };
   assert.deepEqual(next('Responded', { replies: [thu] }), ['chase', '2027-01-14'], 'they need nothing now, so a week later');
   assert.equal(next('Responded', { replies: [thu] }, day('2027-01-07', '2027-01-08', '2027-01-08')), 'stop');

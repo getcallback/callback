@@ -27,15 +27,12 @@ function runWithTracker(trackerContent) {
   }
 }
 
-test('an empty tracker exits 0 with noData and a zeroed report', () => {
+test('an empty tracker exits 0 with noData and no entries', () => {
   const result = runWithTracker('# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|------|---------|------|-------|--------|-----|--------|-------|\n');
   assert.equal(result.status, 0, describeSpawn(result, `expected exit 0, got ${result.status}`));
   const json = JSON.parse(result.stdout);
   assert.equal(json.error, 'No applications found in tracker.');
   assert.equal(json.noData, true);
-  assert.equal(json.cadenceDefaults.applied_first, 7);
   assert.deepEqual(json.entries, []);
-  assert.equal(json.metadata.totalTracked, 0);
-  assert.equal(json.metadata.actionable, 0);
   assert.equal(json.cadenceConfig.applied_first, 7);
 });

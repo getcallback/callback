@@ -1,7 +1,7 @@
 /** CLI tools resolve the tracker and data paths under the data root, not the code folder. */
 
 import { pass, fail, ROOT, NODE, rmSync } from './helpers.mjs';
-import { mkdtempSync, writeFileSync, readFileSync } from 'fs';
+import { mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { execFileSync } from 'child_process';

@@ -52,6 +52,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
   const url = /^https?:/.test(application.url) ? application.url : null; // a job they pasted has no page
   const router = useRouter();
   const { find, waiting: stopped } = usePageWork(jobId, n);
+  const [since] = useState(today);
   const [prepare, redoCv, redoLetter] = [find("prepare"), find("cv"), find("letter")];
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -164,11 +165,14 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
     </ul>
   ) }] : []);
   // In their own order it never moves: the first line once it is sent, and the last one before.
-  const paste = theirs || sent || before || stage === "closed" || (stage === "offer" && !out) ? "folded" : pasteAt(application, kit, today());
-  const wrote: Part[] = paste === "top" ? [] : [{ id: "wrote", name: pasteName(company), open: paste === "open" || (reply?.status === "failed" && !theirs), body: <div className="max-w-reading"><PasteReply n={n} company={company} asked /></div> }];
+  const folded = theirs || sent || before || stage === "closed" || (stage === "offer" && !out);
+  const paste = folded ? "folded" : pasteAt(application, kit, today());
+  // On a new day it can fold up. Half a message can be in it, so what was open on the day they opened this page stays open.
+  const stays = !folded && pasteAt(application, kit, since) === "open";
+  const wrote: Part[] = paste === "top" ? [] : [{ id: "wrote", name: pasteName(company), open: paste === "open" || stays || (reply?.status === "failed" && !theirs), body: <div className="max-w-reading"><PasteReply n={n} company={company} asked /></div> }];
   const toWrite = kit?.people?.found.find((person) => person.message && !person.message.sent);
   // After they applied it opens for as long as I speak of a note, and for the day they sent one. Then it is theirs to open.
-  const writing = Boolean(application.person) || (known.length > 0 && stillNew(application.applied, today())) || kit?.people?.found.some(({ message }) => message?.sent === today());
+  const writing = Boolean(application.person) || (known.length > 0 && stillNew(application.applied, since)) || kit?.people?.found.some(({ message }) => message?.sent === today());
   const someone: Part = { id: "follow-up", name: "Who to write to", about: toWrite && (before || application.person) ? `The message to ${toWrite.name} is ready` : null, open: !before && writing, body: <KnownPeople company={company} n={n} known={known} open={Boolean(kit?.people?.found.length)}><PeoplePart application={application} kit={kit} people={people} past={past} connected={connected} known={known} /></KnownPeople> };
   const lookUp: Part[] = before ? [
     ...papers, ...(ready ? [job] : []),

@@ -1,10 +1,10 @@
-// When the next follow-up is due, whom it goes to, and what the person pinned or cleared.
+// When the next follow-up is due, and what the person pinned or cleared.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { pass, fail, warn, run, linkNodeModules, rmSync, ROOT, NODE, ownRootEnv } from './helpers.mjs';
+import { pass, fail, warn, linkNodeModules, rmSync, ROOT, NODE, ownRootEnv } from './helpers.mjs';
 import { parseDate } from '../engine/lib/parse-date.mjs';
 
 console.log('Follow-up cadence logic');
@@ -51,7 +51,7 @@ try {
   }
   let cliJson = null;
   try { cliJson = JSON.parse(cliOut.trim()); } catch { /* leave null → fail below */ }
-  if (cliJson && typeof cliJson === 'object' && ('metadata' in cliJson || 'error' in cliJson)) {
+  if (cliJson && typeof cliJson === 'object' && 'entries' in cliJson) {
     pass('CLI still executes under the import.meta.url guard (emits result JSON)');
   } else {
     fail('CLI produced no structured JSON when run directly — import.meta.url guard may be broken');
@@ -62,129 +62,10 @@ try {
   } else {
     fail(`addDays produced ${cadence.addDays(parseDate('2026-05-01'), 7)}`);
   }
-  if (cadence.daysBetween(parseDate('2026-05-01'), parseDate('2026-05-08')) === 7) {
-    pass('daysBetween counts whole days between two dates');
-  } else {
-    fail('daysBetween miscounted');
-  }
   if (parseDate('not-a-date') === null && parseDate('2026-05-01') instanceof Date) {
     pass('parseDate rejects malformed input and accepts ISO dates');
   } else {
     fail('parseDate validation wrong');
-  }
-
-  // Outreach is usually recorded as a name, so an email-only parser says "no contact".
-  {
-    const nameOnly = cadence.extractContacts('reached out to recruiter Julia Masera (LinkedIn)');
-    if (nameOnly.length === 1 && nameOnly[0].name === 'Julia Masera' && nameOnly[0].email === null) {
-      pass('extractContacts finds a name-only contact with no email on file');
-    } else {
-      fail(`extractContacts name-only got ${JSON.stringify(nameOnly)}`);
-    }
-    if (nameOnly[0] && nameOnly[0].channel === 'linkedin') {
-      pass('extractContacts carries the channel through when the notes name one');
-    } else {
-      fail(`extractContacts should report channel 'linkedin', got ${JSON.stringify(nameOnly[0])}`);
-    }
-
-    const emailed = cadence.extractContacts('Emailed Jane Doe at jane.doe@acme.com');
-    if (emailed.length === 1 && emailed[0].email === 'jane.doe@acme.com' && emailed[0].channel === 'email') {
-      pass('extractContacts still resolves an email contact (regression)');
-    } else {
-      fail(`extractContacts email-case got ${JSON.stringify(emailed)}`);
-    }
-
-    if (cadence.extractContacts('On-archetype fit; no submission yet').length === 0) {
-      pass('extractContacts reports no contact when the notes carry none');
-    } else {
-      fail('extractContacts should find nothing in notes with no outreach');
-    }
-
-    // Only a named outreach verb qualifies, or company names fill the field.
-    if (cadence.extractContacts('Strong fit for Acme Corp; Series B').length === 0) {
-      pass('extractContacts does not treat a capitalized company name as a contact');
-    } else {
-      fail(`extractContacts false-positived on a company name: ${JSON.stringify(cadence.extractContacts('Strong fit for Acme Corp; Series B'))}`);
-    }
-
-    // Two channels in one note: each contact keeps its own.
-    {
-      const two = cadence.extractContacts('Messaged recruiter Asha Beirne on LinkedIn; called hiring manager Bob Smith');
-      const asha = two.find(c => c.name === 'Asha Beirne');
-      const bob = two.find(c => c.name === 'Bob Smith');
-      if (two.length === 2 && asha && bob) {
-        pass('extractContacts finds both contacts when one note names two people');
-      } else {
-        fail(`extractContacts two-contact case got ${JSON.stringify(two)}`);
-      }
-      if (asha?.channel === 'linkedin' && bob?.channel === 'phone') {
-        pass('extractContacts derives each contact channel from its own statement, not the whole note');
-      } else {
-        fail(`per-contact channel wrong: asha=${JSON.stringify(asha?.channel)} bob=${JSON.stringify(bob?.channel)}`);
-      }
-    }
-
-    // A name and an email in one statement are one contact.
-    {
-      const merged = cadence.extractContacts('contacted Jane Doe at jane.doe@acme.com');
-      if (merged.length === 1 && merged[0].name === 'Jane Doe' && merged[0].email === 'jane.doe@acme.com') {
-        pass('extractContacts merges a name and email from the same outreach statement');
-      } else {
-        fail(`extractContacts merge-case got ${JSON.stringify(merged)}`);
-      }
-    }
-
-    {
-      const repeated = cadence.extractContacts('emailed jane.doe@acme.com; followed up jane.doe@acme.com');
-      if (repeated.length === 1) {
-        pass('extractContacts deduplicates a repeated email address');
-      } else {
-        fail(`extractContacts repeated-email got ${JSON.stringify(repeated)}`);
-      }
-      const cased = cadence.extractContacts('emailed Jane.Doe@Acme.com; then jane.doe@acme.com again');
-      if (cased.length === 1) {
-        pass('extractContacts deduplicates emails case-insensitively');
-      } else {
-        fail(`extractContacts case-variant email got ${JSON.stringify(cased)}`);
-      }
-    }
-
-    {
-      const dup = cadence.extractContacts('messaged recruiter Ryan Hill; recruiter Ryan Hill replied');
-      if (dup.length === 1 && dup[0].name === 'Ryan Hill') {
-        pass('extractContacts does not double-count a person named in two statements');
-      } else {
-        fail(`extractContacts repeated-name got ${JSON.stringify(dup)}`);
-      }
-    }
-
-    // A later statement naming both joins the two earlier records.
-    {
-      const bridged = cadence.extractContacts('recruiter Ann Lee; emailed ann.lee@acme.com; contacted Ann Lee at ann.lee@acme.com');
-      if (bridged.length === 1 && bridged[0].name === 'Ann Lee' && bridged[0].email === 'ann.lee@acme.com') {
-        pass('extractContacts coalesces name-only and email-only records once a later statement bridges them');
-      } else {
-        fail(`extractContacts late-bridge got ${JSON.stringify(bridged)}`);
-      }
-    }
-
-    {
-      const punct = cadence.extractContacts('reached out to recruiter Mary-Jane O’Brien (LinkedIn)');
-      if (punct.length === 1 && punct[0].name === 'Mary-Jane O’Brien') {
-        pass('extractContacts handles hyphenated and apostrophed names');
-      } else {
-        fail(`extractContacts punctuated-name got ${JSON.stringify(punct)}`);
-      }
-    }
-
-    {
-      const bare = cadence.extractContacts('sent CV to careers@acme.com');
-      if (bare.length === 1 && bare[0].email === 'careers@acme.com' && bare[0].name === null) {
-        pass('extractContacts keeps a bare email contact with no name');
-      } else {
-        fail(`extractContacts bare-email got ${JSON.stringify(bare)}`);
-      }
-    }
   }
 
   // parseDate() rolls an impossible date over, so it must not count as measured.
@@ -429,26 +310,11 @@ try {
 
   // CADENCE defaults: applied_first=7, max_followups=2, responded_initial=1,
   // responded_subsequent=3, interview_thankyou=1. A logged follow-up restarts the clock.
-  const urgencyCases = [
-    [['applied', 7, null, 0], 'overdue', 'applied past applied_first → overdue'],
-    [['applied', 3, null, 0], 'waiting', 'applied within window → waiting'],
-    [['applied', 30, null, 2], 'cold', 'applied at max follow-ups → cold'],
-    [['responded', 0, null, 0], 'urgent', 'responded before responded_initial → urgent'],
-    [['interview', 1, null, 0], 'overdue', 'interview past thank-you window → overdue'],
-    [['responded', 5, 1, 1], 'waiting', 'responded: logged follow-up clears overdue'],
-    [['responded', 5, 3, 1], 'overdue', 'responded: re-overdue responded_subsequent days after last touch'],
-    [['interview', 5, 0, 1], 'waiting', 'interview: logged thank-you clears overdue'],
-    [['interview', 9, 4, 1], 'overdue', 'interview: re-overdue after the subsequent cadence lapses'],
-  ];
-  for (const [args, expected, label] of urgencyCases) {
-    const got = cadence.computeUrgency(...args);
-    if (got === expected) pass(`computeUrgency: ${label}`);
-    else fail(`computeUrgency ${label}: expected ${expected}, got ${got}`);
-  }
-
   const nextCases = [
     [['applied', '2026-05-01', null, 0], '2026-05-08', 'first applied follow-up = appDate + applied_first'],
     [['applied', '2026-05-01', null, 2], null, 'cold (max follow-ups) → null'],
+    [['responded', '2026-05-01', null, 0], '2026-05-02', 'first word after an answer = appDate + responded_initial'],
+    [['responded', '2026-05-01', '2026-05-04', 1], '2026-05-07', 'responded: a logged follow-up restarts the clock'],
     [['interview', '2026-05-01', null, 0], '2026-05-02', 'interview = appDate + interview_thankyou'],
     [['interview', '2026-05-01', '2026-05-02', 1], '2026-05-05', 'interview after thank-you = lastFollowup + responded_subsequent'],
   ];
@@ -489,15 +355,15 @@ try {
     '- 2026-06-30 · Orphan Co — no app number, must be skipped',
     'random prose line, also skipped',
   ].join('\n');
-  const parsedLog = cadence.parseFollowupsContent(mixedLog);
+  const parsedLog = cadence.parseFollowups(mixedLog);
   if (parsedLog.length === 3) {
-    pass('parseFollowupsContent reads table rows + attributable bullets, skips the rest');
+    pass('parseFollowups reads table rows + attributable bullets, skips the rest');
   } else {
-    fail(`parseFollowupsContent expected 3 entries, got ${parsedLog.length}: ${JSON.stringify(parsedLog)}`);
+    fail(`parseFollowups expected 3 entries, got ${parsedLog.length}: ${JSON.stringify(parsedLog)}`);
   }
   const tableRow = parsedLog.find(f => f.num === 1);
   if (tableRow && tableRow.appNum === 42 && tableRow.channel === 'Email' && tableRow.contact === 'jane@acme.com') {
-    pass('parseFollowupsContent keeps full fidelity for table rows');
+    pass('parseFollowups keeps full fidelity for table rows');
   } else {
     fail(`table row parsed wrong: ${JSON.stringify(tableRow)}`);
   }
@@ -505,13 +371,13 @@ try {
   if (bullet && bullet.num === null && bullet.date === '2026-07-02' &&
       bullet.company === 'Intelix.AI (client TBD -- Global FS)' &&
       bullet.channel === 'Other' && bullet.notes === 'Followed up') {
-    pass('parseFollowupsContent maps bullets to channel Other with company + note split on em-dash');
+    pass('parseFollowups maps bullets to channel Other with company + note split on em-dash');
   } else {
     fail(`bullet parsed wrong: ${JSON.stringify(bullet)}`);
   }
   const noteless = parsedLog.find(f => f.appNum === 42 && f.num === null);
   if (noteless && noteless.date === '2026-07-01' && noteless.company === 'Acme' && noteless.notes === '') {
-    pass('parseFollowupsContent accepts a bullet without the trailing — note');
+    pass('parseFollowups accepts a bullet without the trailing — note');
   } else {
     fail(`noteless bullet parsed wrong: ${JSON.stringify(noteless)}`);
   }
@@ -537,10 +403,10 @@ try {
   } else {
     fail(`pin defaults/impossible handling wrong: ${JSON.stringify([pin7, pins.has(9)])}`);
   }
-  if (cadence.parseFollowupsContent(pinContent).length === 1) {
+  if (cadence.parseFollowups(pinContent).length === 1) {
     pass('pin lines are NOT counted as follow-ups');
   } else {
-    fail('pin lines leaked into parseFollowupsContent');
+    fail('pin lines leaked into parseFollowups');
   }
   const pinCases = [
     [[pin42, null], '2026-07-12', 'active with no follow-ups logged'],
@@ -591,10 +457,10 @@ try {
   } else {
     fail(`cleared parsed wrong: ${JSON.stringify([...clearedMap])}`);
   }
-  if (cadence.parseFollowupsContent(clearedContent).length === 1) {
+  if (cadence.parseFollowups(clearedContent).length === 1) {
     pass('cleared lines are NOT counted as follow-ups');
   } else {
-    fail('cleared lines leaked into parseFollowupsContent');
+    fail('cleared lines leaked into parseFollowups');
   }
   const cleared60 = clearedMap.get(60);
   const retireCases = [
@@ -618,12 +484,9 @@ try {
   ].join('\n');
   const before = cadence.analyzeFromContent(retireTracker, '');
   const after = cadence.analyzeFromContent(retireTracker, '- cleared #70 2026-08-04 — no channel');
-  if (before.metadata.actionable === 2 && after.metadata.actionable === 1 &&
-      after.metadata.retired === 1 && !after.entries.some(e => e.num === 70)) {
-    pass('analyzeFromContent: retired application leaves entries and actionable count');
-  } else {
-    fail(`retire integration wrong: ${JSON.stringify([before.metadata, after.metadata])}`);
-  }
+  const nums = [before, after].map(({ entries }) => entries.map((e) => e.num));
+  if (JSON.stringify(nums) === '[[70,71],[71]]') pass('analyzeFromContent: a retired application leaves the entries');
+  else fail(`retire integration wrong: ${JSON.stringify(nums)}`);
 } catch (e) {
   fail(`follow-up cadence module crashed: ${e.message}`);
 }

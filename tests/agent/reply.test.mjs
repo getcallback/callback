@@ -5,6 +5,7 @@ import path from 'node:path';
 import test, { mock } from 'node:test';
 import { dayWords, midSentence } from '../../web/src/lib/interviews/words.mjs';
 
+process.env.TZ = 'Asia/Kolkata'; // where the made-up person lives, wherever this test runs
 const root = mkdtempSync(path.join(os.tmpdir(), 'callback-reply-'));
 process.env.CALLBACK_ROOT = root;
 const { makeDemo } = await import('../../agent/demo.mjs');
@@ -25,7 +26,7 @@ const { doWork } = await import('../../agent/tasks.mjs');
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
 const nothing = { interview: null, test: null, hear_by: null, asks: [], answer: false };
-const read = (received, made, over = {}) => readReply({ company: 'Saltmarsh', title: 'AI Engineer', status: 'Applied', received, today: '2027-01-02', home: 'Asia/Kolkata', ask: async ({ check }) => { assert.equal(check({ ...nothing, ...made }), null); return { ...nothing, ...made }; }, ...over });
+const read = (received, made, over = {}) => readReply({ company: 'Saltmarsh', title: 'AI Engineer', status: 'Applied', received, today: '2027-01-02', ask: async ({ check }) => { assert.equal(check({ ...nothing, ...made }), null); return { ...nothing, ...made }; }, ...over });
 
 test('an invite becomes a day, a time here, a link and what to have ready', async () => {
   const said = 'Hi Tara,\nWe would like to meet you on Wednesday 6 January at 10:00 London time for 45 minutes: https://meet.google.com/abc-defg-hij\nPlease keep your camera on. This call will be recorded.\nImran';
@@ -36,13 +37,14 @@ test('an invite becomes a day, a time here, a link and what to have ready', asyn
 });
 
 test('a time changed into their own keeps the one the company wrote, only when the two differ', async () => {
-  const there = (home, zone, time = '14:30') => momentOf({ date: '2027-01-06', time, zone }, home).there;
+  const there = (home, zone, time = '14:30') => { process.env.TZ = home; return momentOf({ date: '2027-01-06', time, zone }).there; };
   assert.deepEqual([there('America/Sao_Paulo', 'Europe/Lisbon'), there('America/New_York', 'Asia/Tokyo', '09:00'), there('Asia/Kolkata', 'UTC')], ['14:30 in Lisbon', '09:00 on Wednesday 6 January in Tokyo', '14:30 UTC']);
   assert.deepEqual([there('Europe/Paris', 'Europe/Madrid'), there('Asia/Kolkata', null), there('Asia/Kolkata', 'Asia/Kolkata')], [null, null, null], 'one time is said once');
+  process.env.TZ = 'Asia/Kolkata';
   const invite = 'See you then.\nBEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Interview\nDTSTART;TZID=Europe/London:20270107T103000\nDTEND;TZID=Europe/London:20270107T113000\nEND:VEVENT\nEND:VCALENDAR';
   const { interview } = await read(invite, { kind: 'interview', meaning: 'They want to meet you.', quote: 'See you then', interview: { date: '2027-01-07', time: '10:30', zone: null, minutes: 60, round: null, with: [] } });
   assert.deepEqual([interview.at, interview.there], ['16:00', '10:30 in London'], 'the invite names its zone');
-  assert.match(interviewCalendar({ n: '1', company: 'Saltmarsh', title: 'AI Engineer', interview }).replace(/\r\n /g, ''), /4 pm your time \(10:30 in London\)/);
+  assert.match(interviewCalendar({ n: '1', company: 'Saltmarsh', title: 'AI Engineer', interview }).replace(/\r\n /g, ''), /DTSTART:20270107T103000Z.*DESCRIPTION:10:30 in London\r/s, 'the hour there, and not "your time", which is another one on a trip');
 });
 
 test('they offer three times, one press picks one, and it stands in the answer in the words of the company', async () => {
@@ -147,7 +149,7 @@ test('what they propose is held against the limits of the engineer, and a filing
   const said = 'Could you start as a contractor on 5 January? We would file for your visa by the end of February. Are you free on Monday?';
   const made = { kind: 'question', meaning: 'They want you to start as a contractor.', quote: 'start as a contractor', permit_by: { date: '2027-02-28', quote: 'by the end of February' }, against: [{ says: 'You said no contract work.', quote: 'start as a contractor' }], answer: true };
   let asked;
-  const reply = await readReply({ company: 'Saltmarsh', title: 'AI Engineer', status: 'Applied', received: said, today: '2027-01-02', home: 'Asia/Kolkata', ask: async ({ prompt, check }) => { asked = prompt; assert.equal(check({ ...nothing, ...made }), null); return { ...nothing, ...made }; } });
+  const reply = await readReply({ company: 'Saltmarsh', title: 'AI Engineer', status: 'Applied', received: said, today: '2027-01-02', ask: async ({ prompt, check }) => { asked = prompt; assert.equal(check({ ...nothing, ...made }), null); return { ...nothing, ...made }; } });
   writeFileSync(profile, before);
   assert.match(asked, /<their_limits>[\s\S]+Thursday 11 February 2027/);
   assert.match(reply.against[0], /17 days too late/);
@@ -165,7 +167,7 @@ test('a weekday that does not match its date is pointed out', () => {
 });
 
 test('a test with a day and no time is due at the end of that day', () => {
-  const due = momentOf({ date: '2027-01-08', time: null, zone: null }, 'Asia/Kolkata', true);
+  const due = momentOf({ date: '2027-01-08', time: null, zone: null }, true);
   assert.deepEqual([due.on, due.at, due.starts], ['2027-01-08', null, '2027-01-08T18:29:00.000Z']);
 });
 

@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 /**
- * The gate between what a session learned and the person's rule files.
+ * The gate between what a session learned about how to write and the person's own rules in modes/_custom.md.
  *
- *   node engine/learn.mjs check <candidates.json> [--summary]
- *   node engine/learn.mjs apply <pending.json> --accept 1,3 [--reject 2] --reply "<the user's reply, verbatim>"
- *   node engine/learn.mjs apply <pending.json> --accept 1,3 [--reject 2] --reply-file <reply.txt>
+ *   node engine/learn.mjs check <candidates.json>
+ *   node engine/learn.mjs apply <pending.json> --accept 1,3 --reply "<the user's reply, verbatim>"
  *
  * `check` numbers up to five rules and saves them under data/learning/pending/. `apply` writes only the ids the person named,
- * keeps a .bak of each file, and records each decision in data/learning/ledger.jsonl.
+ * keeps a .bak of the file, and records each decision in data/learning/ledger.jsonl.
  * Both refuse to run without a person: a rule needs one to approve it.
  */
 
@@ -18,20 +17,13 @@ import { defaultPipelinePath, getCallbackRoot, resolvePipelinePath } from './pat
 import { acquireDirLock, releaseOrWarn } from './lib/dir-lock.mjs';
 import { flagValue, hasFlag } from './lib/cli-flags.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
-import { scanHeadings, SECTIONS } from './lib/personalization.mjs';
+import { scanHeadings } from './lib/personalization.mjs';
 import { renameSyncWithRetry } from './lib/rename-retry.mjs';
 
 const CUSTOM = 'modes/_custom.md';
-const PROFILE = 'modes/_profile.md';
+const KIND = 'output-pref';
+const HEADING = '## Output Preferences';
 
-const KINDS = {
-  'house-rule': { file: CUSTOM, heading: '## House Rules' },
-  'output-pref': { file: CUSTOM, heading: '## Output Preferences' },
-  'off-limits': { file: CUSTOM, heading: '## Off-Limits' },
-  targeting: { file: PROFILE },
-};
-
-const WRITABLE = new Set([CUSTOM, PROFILE]);
 const USER_SOURCES = new Set(['user-message', 'user-edit']);
 const MAX_CANDIDATES = 5;
 const MAX_TEXT = 300;
@@ -71,10 +63,10 @@ function words(text) {
 
 const normLine = (line) => words(line.replace(/^\s*(?:[-*+]|\d+\.)\s+/, '')).join(' ');
 
-function exactKeys(value, required, optional, where) {
+function exactKeys(value, required, where) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new InputError(`${where} must be an object`);
   for (const key of Object.keys(value)) {
-    if (!required.includes(key) && !optional.includes(key)) throw new InputError(`${where} has an unknown field "${key}"`);
+    if (!required.includes(key)) throw new InputError(`${where} has an unknown field "${key}"`);
   }
   for (const key of required) if (!(key in value)) throw new InputError(`${where} is missing "${key}"`);
 }
@@ -89,33 +81,23 @@ function oneLine(value, max, where) {
 const CHANGE_FIELDS = { add: ['op', 'text'], replace: ['op', 'oldLine', 'text'], remove: ['op', 'oldLine'] };
 
 function parseCandidate(raw, where) {
-  exactKeys(raw, ['kind', 'change', 'evidence'], ['section'], where);
-  const target = KINDS[raw.kind];
-  if (!target) throw new InputError(`${where}.kind must be one of ${Object.keys(KINDS).join(', ')}`);
-  let heading = target.heading;
-  if (raw.kind === 'targeting') {
-    heading = SECTIONS.find((s) => s.id === raw.section)?.heading;
-    if (!heading) throw new InputError(`${where}.section must be one of ${SECTIONS.map((s) => s.id).join(', ')}`);
-  } else if ('section' in raw) {
-    throw new InputError(`${where}.section applies only to targeting`);
-  }
+  exactKeys(raw, ['kind', 'change', 'evidence'], where);
+  if (raw.kind !== KIND) throw new InputError(`${where}.kind must be ${KIND}`);
   const fields = CHANGE_FIELDS[raw.change?.op];
   if (!fields) throw new InputError(`${where}.change.op must be add, replace, or remove`);
-  exactKeys(raw.change, fields, [], `${where}.change`);
+  exactKeys(raw.change, fields, `${where}.change`);
   if ('text' in raw.change) oneLine(raw.change.text, MAX_TEXT, `${where}.change.text`);
   if ('oldLine' in raw.change) oneLine(raw.change.oldLine, 1000, `${where}.change.oldLine`);
-  exactKeys(raw.evidence, ['source', 'quote'], [], `${where}.evidence`);
+  exactKeys(raw.evidence, ['source', 'quote'], `${where}.evidence`);
   if (typeof raw.evidence.source !== 'string' || typeof raw.evidence.quote !== 'string') {
     throw new InputError(`${where}.evidence source and quote must be strings`);
   }
   oneLine(raw.evidence.quote.replace(/\s+/g, ' '), MAX_QUOTE, `${where}.evidence.quote`);
-  const candidate = { kind: raw.kind, change: { ...raw.change }, evidence: { ...raw.evidence }, file: target.file, heading };
-  if (raw.kind === 'targeting') candidate.section = raw.section;
-  return candidate;
+  return { kind: KIND, change: { ...raw.change }, evidence: { ...raw.evidence }, file: CUSTOM, heading: HEADING };
 }
 
 function parseCandidates(json) {
-  exactKeys(json, ['candidates'], [], 'input');
+  exactKeys(json, ['candidates'], 'input');
   const list = json.candidates;
   if (!Array.isArray(list) || list.length === 0 || list.length > MAX_CANDIDATES) {
     throw new InputError(`input.candidates must hold 1 to ${MAX_CANDIDATES} candidates`);
@@ -148,8 +130,8 @@ function section(text, heading) {
 }
 
 /**
- * The first reason why the person must not be asked about this rule, or null. `ctx.files` maps a rule file to its text,
- * `ctx.untrusted` holds the saved job posts, `ctx.rejected` the rules the person already refused.
+ * The first reason why the person must not be asked about this rule, or null. `ctx.text` is their rule file,
+ * `ctx.untrusted` holds the saved job posts, `ctx.rejected` the rules they refused in an older version.
  */
 function blockReason(c, ctx) {
   if (!USER_SOURCES.has(c.evidence.source)) return 'not-user-evidence';
@@ -158,7 +140,7 @@ function blockReason(c, ctx) {
   }
   if ('text' in c.change && CONTRACT_BREAKING.some((re) => re.test(c.change.text))) return 'contract-breaking';
   if ('text' in c.change && FACTUAL.some((re) => re.test(c.change.text))) return 'factual-claim';
-  const text = ctx.files[c.file];
+  const { text } = ctx;
   if (text == null) return 'missing-target';
   const sec = section(text, c.heading);
   if (sec.error) return sec.error;
@@ -197,11 +179,11 @@ function applyChange(text, c) {
   return text.slice(0, sec.start) + body + text.slice(sec.end);
 }
 
-function parseIds(raw, flag) {
+function parseIds(raw) {
   if (typeof raw !== 'string' || !/^\d+(,\d+)*$/.test(raw)) {
-    throw new InputError(`${flag} takes explicit ids such as 1,3; there is no "all"`);
+    throw new InputError('--accept takes explicit ids such as 1,3; there is no "all"');
   }
-  return [...new Set(raw.split(',').map(Number))];
+  return [...new Set(raw.split(',').map(Number))].sort((a, b) => a - b);
 }
 
 const sha = (text) => (text == null ? null : createHash('sha256').update(text).digest('hex'));
@@ -250,9 +232,8 @@ function loadLedger(root) {
 }
 
 function context(root) {
-  const files = Object.fromEntries([...WRITABLE].map((rel) => [rel, readOrNull(join(root, rel))]));
   const rejected = new Set(loadLedger(root).filter((e) => e.decision === 'rejected').map((e) => e.key));
-  return { files, untrusted: loadUntrusted(root), rejected };
+  return { text: readOrNull(join(root, CUSTOM)), untrusted: loadUntrusted(root), rejected };
 }
 
 function refuseHeadless() {
@@ -276,8 +257,7 @@ function check(root, inputPath) {
   const stamp = `${new Date().toISOString().replace(/[:.]/g, '-')}-${randomBytes(3).toString('hex')}`;
   const rel = `${PENDING_DIR}/${stamp}.json`;
   mkdirSync(join(root, PENDING_DIR), { recursive: true });
-  const hashes = Object.fromEntries(Object.entries(ctx.files).map(([file, text]) => [file, sha(text)]));
-  writeFileSync(join(root, rel), `${JSON.stringify({ version: 1, createdAt: new Date().toISOString(), hashes, candidates: checked }, null, 2)}\n`);
+  writeFileSync(join(root, rel), `${JSON.stringify({ version: 1, createdAt: new Date().toISOString(), hashes: { [CUSTOM]: sha(ctx.text) }, candidates: checked }, null, 2)}\n`);
   return { pending: rel, candidates: checked };
 }
 
@@ -302,132 +282,73 @@ function readPending(root, pendingPath) {
     if (id !== i + 1) throw new InputError('the pending file is malformed; run check again');
     return { id, ...parseCandidate(input, `candidate ${id}`) };
   });
-  return { name: inside, hashes: pending.hashes, candidates };
-}
-
-function readReply(root, args) {
-  if (hasFlag(args, '--reply') && hasFlag(args, '--reply-file')) throw new InputError('pass the reply with --reply or --reply-file, not both');
-  let reply = flagValue(args, '--reply');
-  if (hasFlag(args, '--reply-file')) {
-    const path = flagValue(args, '--reply-file');
-    try {
-      reply = readFileSync(resolve(root, path), 'utf8');
-    } catch {
-      throw new InputError(`cannot read the reply from ${path}`);
-    }
-  }
-  if (typeof reply !== 'string' || !reply.trim()) throw new InputError('--reply or --reply-file must carry the user\'s reply verbatim');
-  return reply;
+  return { name: inside, hash: pending.hashes[CUSTOM], candidates };
 }
 
 async function apply(root, pendingPath, args) {
   refuseHeadless();
-  const accept = hasFlag(args, '--accept') ? parseIds(flagValue(args, '--accept'), '--accept') : [];
-  const reject = hasFlag(args, '--reject') ? parseIds(flagValue(args, '--reject'), '--reject') : [];
-  if (accept.length + reject.length === 0) throw new InputError('name the ids the user decided with --accept and/or --reject');
-  if (accept.some((id) => reject.includes(id))) throw new InputError('an id cannot be both accepted and rejected');
-  const reply = readReply(root, args);
+  if (!hasFlag(args, '--accept')) throw new InputError('name the ids the user accepted with --accept');
+  const accept = parseIds(flagValue(args, '--accept'));
+  const reply = flagValue(args, '--reply');
+  if (typeof reply !== 'string' || !reply.trim()) throw new InputError('--reply must carry the user\'s reply verbatim');
 
   const lock = await acquireDirLock(join(root, LOCK_DIR), { timeoutMs: 10_000, retryMs: 50, staleMs: 30_000, createParent: true });
   try {
     const pending = readPending(root, pendingPath);
     const byId = new Map(pending.candidates.map((c) => [c.id, c]));
-    for (const id of [...accept, ...reject]) if (!byId.has(id)) throw new InputError(`there is no candidate ${id} in this pending file`);
+    for (const id of accept) if (!byId.has(id)) throw new InputError(`there is no candidate ${id} in this pending file`);
 
     const stamped = new Set(loadLedger(root).filter((e) => e.pending === pending.name).map((e) => e.id));
     const ctx = context(root);
-    const next = { ...ctx.files };
-    const decisions = [];
-    for (const id of accept.sort((a, b) => a - b)) {
-      if (stamped.has(id)) continue;
+    let next = ctx.text;
+    const accepted = accept.filter((id) => !stamped.has(id));
+    for (const id of accepted) {
       const c = byId.get(id);
-      decisions.push({ c, decision: 'accepted' });
-      if (isApplied(c, next[c.file])) continue;
-      if (sha(ctx.files[c.file]) !== pending.hashes[c.file]) {
-        throw new InputError(`${c.file} changed after check; run check again`);
-      }
-      const reason = blockReason(c, { ...ctx, files: next });
+      if (isApplied(c, next)) continue;
+      if (sha(ctx.text) !== pending.hash) throw new InputError(`${CUSTOM} changed after check; run check again`);
+      const reason = blockReason(c, { ...ctx, text: next });
       if (reason) throw new InputError(`candidate ${id} is blocked (${reason}) and cannot be accepted`);
-      next[c.file] = applyChange(next[c.file], c);
+      next = applyChange(next, c);
     }
-    for (const id of reject) if (!stamped.has(id)) decisions.push({ c: byId.get(id), decision: 'rejected' });
 
     const written = [];
-    for (const file of WRITABLE) {
-      if (next[file] === ctx.files[file]) continue;
-      const abs = join(root, file);
+    if (next !== ctx.text) {
+      const abs = join(root, CUSTOM);
       // In data/, which git ignores, so a crash leaves no rule text beside the tracked files.
-      const tmp = join(root, 'data/learning', `${file.replace(/\W/g, '_')}.tmp`);
+      const tmp = join(root, 'data/learning', `${CUSTOM.replace(/\W/g, '_')}.tmp`);
       copyFileSync(abs, `${abs}.bak`);
-      writeFileSync(tmp, next[file]);
+      writeFileSync(tmp, next);
       renameSyncWithRetry(tmp, abs);
-      written.push(file);
+      written.push(CUSTOM);
     }
     const at = new Date().toISOString();
-    for (const { c, decision } of decisions) {
-      const entry = { at, pending: pending.name, id: c.id, decision, kind: c.kind, file: c.file, key: decisionKey(c), change: c.change, reply };
+    for (const c of accepted.map((id) => byId.get(id))) {
+      const entry = { at, pending: pending.name, id: c.id, decision: 'accepted', kind: c.kind, file: c.file, key: decisionKey(c), change: c.change, reply };
       appendFileSync(join(root, LEDGER), `${JSON.stringify(entry)}\n`);
     }
-    const idsWith = (decision) => decisions.filter((d) => d.decision === decision).map((d) => d.c.id);
-    const alreadyDecided = [...accept, ...reject].filter((id) => stamped.has(id));
-    return { accepted: idsWith('accepted'), rejected: idsWith('rejected'), alreadyDecided, written, recorded: decisions.length };
+    return { accepted, alreadyDecided: accept.filter((id) => stamped.has(id)), written, recorded: accepted.length };
   } finally {
     releaseOrWarn(lock);
   }
 }
 
-function summary(result) {
-  const lines = [`${result.candidates.length} candidates, ${result.candidates.filter((c) => c.status !== 'ok').length} blocked. Pending: ${result.pending}`, ''];
-  for (const c of result.candidates) {
-    if (c.status !== 'ok') {
-      lines.push(`[${c.id}] blocked (${c.reason}), not shown for approval`, '');
-      continue;
-    }
-    lines.push(`[${c.id}] ${c.kind}, ${c.file}, "${c.heading}"`);
-    if ('oldLine' in c.change) lines.push(`    - ${c.change.oldLine}`);
-    if ('text' in c.change) lines.push(`    + ${c.change.text}`);
-    lines.push(`    Your words: "${c.evidence.quote}"`, '');
-  }
-  lines.push('Reply with the numbers you accept or reject, for example "accept 1, reject 2".');
-  return lines.join('\n');
-}
-
 const USAGE = `Usage:
-  node engine/learn.mjs check <candidates.json> [--summary]
-  node engine/learn.mjs apply <pending.json> --accept 1,3 [--reject 2] --reply "<the user's reply, verbatim>"
-  node engine/learn.mjs apply <pending.json> --accept 1,3 [--reject 2] --reply-file <reply.txt>
+  node engine/learn.mjs check <candidates.json>
+  node engine/learn.mjs apply <pending.json> --accept 1,3 --reply "<the user's reply, verbatim>"
 
-  --summary   print the numbered candidates for the user instead of JSON
   --accept    ids the user accepted, comma-separated; there is no "all"
-  --reject    ids the user rejected, comma-separated
   --reply     the user's reply, recorded verbatim in data/learning/ledger.jsonl
-  --reply-file a file that holds the reply, so no shell quoting touches it
   -h, --help  show this help`;
 
 // Any other flag is an error: a typo must not be ignored. The value of a flag can start with a dash, because a reply can.
-const CHECK_FLAGS = ['--summary'];
-const APPLY_VALUE_FLAGS = ['--accept', '--reject', '--reply', '--reply-file'];
-
-function unknownFlags(args, { booleans = [], values = [] }) {
+function refuseUnknownFlags(args, values = []) {
   const consumed = new Set();
   // Left to right: `--reply --reply --bogus` is the reply "--reply" and then the flag `--bogus`.
   args.forEach((a, i) => {
-    if (consumed.has(i)) return;
-    if (values.includes(a) && args[i + 1] !== undefined) consumed.add(i + 1);
+    if (!consumed.has(i) && values.includes(a) && args[i + 1] !== undefined) consumed.add(i + 1);
   });
-  return args.filter((a, i) => {
-    if (typeof a !== 'string' || !a.startsWith('-') || consumed.has(i)) return false;
-    const flag = a.split('=')[0];
-    if (a.includes('=')) return !values.includes(flag);
-    return !booleans.includes(flag) && !values.includes(flag);
-  });
-}
-
-function refuseUnknownFlags(args, options) {
-  const unknown = unknownFlags(args, options);
-  if (unknown.length) {
-    throw new InputError(`unrecognized flag(s): ${unknown.join(', ')}. Valid flags: ${[...options.booleans ?? [], ...options.values ?? []].join(', ')}`);
-  }
+  const unknown = args.filter((a, i) => a.startsWith('-') && !consumed.has(i) && !values.includes(a.split('=')[0]));
+  if (unknown.length) throw new InputError(`unrecognized flag(s): ${unknown.join(', ')}. Valid flags: ${[...values, '--help'].join(', ')}`);
 }
 
 async function main(argv) {
@@ -438,13 +359,12 @@ async function main(argv) {
   const [command, path, ...rest] = argv;
   const root = getCallbackRoot();
   if (command === 'check' && path) {
-    refuseUnknownFlags(rest, { booleans: CHECK_FLAGS });
-    const result = check(root, path);
-    console.log(rest.includes('--summary') ? summary(result) : JSON.stringify(result, null, 2));
+    refuseUnknownFlags(rest);
+    console.log(JSON.stringify(check(root, path), null, 2));
     return 0;
   }
   if (command === 'apply' && path) {
-    refuseUnknownFlags(rest, { values: APPLY_VALUE_FLAGS });
+    refuseUnknownFlags(rest, ['--accept', '--reply']);
     console.log(JSON.stringify(await apply(root, path, rest), null, 2));
     return 0;
   }

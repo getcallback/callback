@@ -176,7 +176,8 @@ export function InterviewsScreen(data: InterviewsData) {
           ))}
         </div>
       </div>
-      <div ref={pane} onKeyDown={(event) => escapes(event, list.current!, chosen, () => pick(null))} className={cn("relative min-h-0", !picked && "max-lg:hidden")}>
+      {/* As in every list beside what it opens (pick-list.tsx): what they write about is what they picked. */}
+      <div ref={pane} onInput={() => { if (!picked && chosen) pick(chosen); }} onKeyDown={(event) => escapes(event, list.current!, chosen, () => pick(null))} className={cn("relative min-h-0", !picked && "max-lg:hidden")}>
         {picked && (
           <div className="page-edge page-top lg:hidden"><h1 className="sr-only">Interviews</h1><button type="button" onClick={() => { pick(null); backTo(list.current!, picked); }} className={BACK}><ArrowLeft aria-hidden className="size-4" /> Interviews</button></div>
         )}

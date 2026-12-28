@@ -34,12 +34,12 @@ async function captureCandidates(frame: Frame): Promise<Cand[]> {
 
       if (itype === "radio") {
         const rname = (el as HTMLInputElement).name;
-        if (rname && seenRadio.has(rname)) continue;
-        if (rname) seenRadio.add(rname);
-        const group = Array.from(document.querySelectorAll(`input[type=radio][name="${CSS.escape(rname)}"]`));
+        if (seenRadio.has(rname)) continue;
+        seenRadio.add(rname);
+        const group = Array.from(document.querySelectorAll<HTMLInputElement>("input[type=radio]")).filter((r) => r.name === rname);
         const opts = group.map((r) => clean((document.querySelector(`label[for="${CSS.escape((r as HTMLElement).id)}"]`)?.textContent) || r.closest("label")?.textContent || (r as HTMLInputElement).value)).filter(Boolean);
         group.forEach((r) => r.setAttribute("data-co-cand", String(n)));
-        cands.push({ n, tag: "radiogroup", type: "radio", name: rname || "", placeholder, aria, req, ctx, opts });
+        cands.push({ n, tag: "radiogroup", type: "radio", name: rname, placeholder, aria, req, ctx, opts });
         n++;
         continue;
       }
@@ -100,6 +100,11 @@ export async function interpretForm(frame: Frame, title: string, ask: Ask): Prom
       const { type } = p;
       const fid = `co${fields.length}`;
       const cand = byN.get(p.n)!;
+      // Nothing says which radios without a name belong together, so they are left to the person, as in extract.ts.
+      if (cand.type === "radio" && !cand.name) {
+        fields.push({ id: fid, type: "radio", label: "", required: cand.req, options: [] });
+        return;
+      }
       const options = (p.options.length ? p.options : cand.opts).map((s) => s.trim()).filter(Boolean);
       fields.push({ id: fid, type, label: (p.label || cand.ctx || "").slice(0, 160), required: p.required || cand.req, options: options.length ? options : undefined, combobox: type === "select" && cand.tag !== "select" });
       tagMap.push({ candN: p.n, fid, type, options });

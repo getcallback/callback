@@ -143,7 +143,9 @@ async function askUntilRight({ task, system, systemFile, prompt, schema, check, 
     let result;
     try {
       const input = problem?.fix ? `${prompt}\n\n<your_last_answer>\n${JSON.stringify(problem.answer)}\n</your_last_answer>\n\nYour last answer was rejected: ${problem.fix} Fix exactly that, keep everything else as it is, and give the whole answer again.` : prompt;
-      const { code, out, err } = await whileOnline((signal) => runCli(args, input, { env: { ...claudeEnv(), CLAUDE_CODE_DISABLE_ATTACHMENTS: '1' }, timeoutMs, signal, spawnFn }), { reach });
+      // On a plan, Claude Code keeps what it sent for an hour, at 2 times the price of its tokens. Five minutes cost 1.25 times, and most of what is read again is read by then.
+      const env = { ...claudeEnv(), CLAUDE_CODE_DISABLE_ATTACHMENTS: '1', CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' };
+      const { code, out, err } = await whileOnline((signal) => runCli(args, input, { env, timeoutMs, signal, spawnFn }), { reach });
       try {
         result = JSON.parse(out);
         if (Array.isArray(result)) { // `--verbose` gives every step, and the answer last

@@ -356,9 +356,38 @@ const SPELLED_NUMBER_RE = new RegExp(
 );
 const SPELLED_FOLD_RE = /\b(four|five|six|seven|eight|nine|ten|twenty|fifty|hundred|thousand)-?fold\b/gi;
 
-/** Only for finding numbers. */
+// "1 200 000" is one number, with the space that French, Polish and others write.
+const SPACED_NUMBER_RE = /(?<![\p{L}\p{N}.,])\d{1,3}(?: \d{3})+(?!\d)/gu;
+// Million and billion in the languages of the noun lists. Not "Billion" or "billones": there it is a thousand times more.
+const FOREIGN_MAGNITUDES = new Map([
+  ...['millions', 'millionen', 'millioner', 'mio', 'millón', 'millon', 'millones', 'milhão', 'milhões', 'milione', 'milioni',
+    'miljoen', 'miljon', 'miljoner', 'milion', 'miliony', 'milionów', 'milyon', 'juta', 'mln', 'миллион', 'миллиона',
+    'миллионов', 'мільйон', 'мільйона', 'мільйони', 'мільйонів', 'млн'].map((word) => [word, 'million']),
+  ...['milliard', 'milliards', 'milliarde', 'milliarden', 'milliarder', 'mrd', 'mil millones', 'mil milhões', 'bilhão',
+    'bilhões', 'miliardo', 'miliardi', 'miljard', 'miljarder', 'miliard', 'miliardy', 'miliardów', 'mld', 'milyar', 'miliar',
+    'миллиард', 'миллиарда', 'миллиардов', 'мільярд', 'мільярда', 'мільярди', 'мільярдів', 'млрд'].map((word) => [word, 'billion']),
+]);
+const FOREIGN_MAGNITUDE_ALT = [...FOREIGN_MAGNITUDES.keys()].join('|');
+// One or two digits after a comma are never thousands: "1,2 million", "3,5k".
+const DECIMAL_COMMA_RE = new RegExp(
+  String.raw`(?<![\d.,])(\d+),(\d{1,2})(?=\s?(?:${SPELLED_MAGNITUDE_ALT}|[kmb]|${FOREIGN_MAGNITUDE_ALT})(?![\p{L}\p{N}]))`, 'giu',
+);
+const FOREIGN_AMOUNT_RE = new RegExp(
+  String.raw`(?<![\p{L}\p{N}.,])(\d[\d.]*)(?:,(\d{3}))?\s?(${FOREIGN_MAGNITUDE_ALT})(?![\p{L}\p{N}])(?:(?<=mio|mln|mrd|mld)\.(?= [\p{L}€$£]))?`, 'giu',
+);
+
+/** Only for finding numbers. "1,2 Millionen" becomes "1.2 million". "1,200 million" stays, because it can be English. */
 function spellNumbers(text) {
   return text
+    .replace(SPACED_NUMBER_RE, (number) => number.replaceAll(' ', ''))
+    .replace(DECIMAL_COMMA_RE, '$1.$2')
+    .replace(FOREIGN_AMOUNT_RE, (_, number, decimals, word) => {
+      const magnitude = FOREIGN_MAGNITUDES.get(word.toLowerCase());
+      if (!decimals) return `${number} ${magnitude}`;
+      if (word.toLowerCase() === 'millions') return `${number},${decimals} million`;
+      // "1.250 million" would read as 1250 million, so three decimals go down to the next word.
+      return `${number}${decimals} ${magnitude === 'million' ? 'thousand' : 'million'}`;
+    })
     .replace(SPELLED_FOLD_RE, (_, word) => {
       const lower = word.toLowerCase();
       const value = lower === 'hundred' ? 100 : lower === 'thousand' ? 1000 : NUMBER_WORD_VALUES.get(lower);
@@ -3066,7 +3095,9 @@ export function sourceMetricClaims(text, options) {
   for (const claim of metricClaims(spellAtsCurrency(text), options)) claims.add(claim);
   // Only for the source: in the document "3-5 engineers" makes no two claims.
   for (const claim of metricClaims(spellRanges(text), options)) claims.add(claim);
-  for (const match of metricText(text).matchAll(NUMBER_TOKEN_RE)) claims.add(bareNumberKey(match[0]));
+  // "5 M€" in a source proves "5 millions d'euros".
+  const joined = metricText(text.replace(/(\d)\s([kM])(?=\s?€)/g, '$1$2'));
+  for (const match of joined.matchAll(NUMBER_TOKEN_RE)) claims.add(bareNumberKey(match[0]));
   for (const claim of [...claims]) for (const same of sameAmounts(claim)) claims.add(same);
   return claims;
 }
@@ -3416,9 +3447,8 @@ function markdownFenceEnd(text, start, fence, quoteDepth, listIndent) {
   return text.length;
 }
 
-// An entry of cv.md with `<!-- visibility: hidden -->` right under its heading never reaches a CV. With `ask` it does only
-// when the run names it (--allow-ask=<id>), after the person agreed for this application. The id comes from the heading,
-// so a new heading ends an old approval. The entry still serves for interviews and the profile.
+// An entry of cv.md with `<!-- visibility: hidden -->` or `<!-- visibility: ask -->` right under its heading never reaches a
+// CV while the note is there. The entry still serves for interviews and the profile.
 const VISIBILITY_MARKER_RE = /^[ \t]*<!--[ \t]*visibility:[ \t]*(hidden|ask)[ \t]*-->[ \t]*$/i;
 // "C#" stays "C#": # signs at the end count only after a space.
 const ENTRY_HEADING_RE = /^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/;
@@ -3497,28 +3527,22 @@ export function withheldEntries(markdown) {
   return entries;
 }
 
-/** Always when hidden, and with `ask` unless this run names it. */
-function entryWithheld(entry, allowAsk) {
-  return entry.visibility === 'hidden' || !allowAsk.includes(entry.id);
-}
-
 /** Blanked, so the line numbers stay. */
-function maskWithheldEntries(markdown, entries, allowAsk = []) {
+function maskWithheldEntries(markdown, entries) {
   let text = String(markdown ?? '');
   for (const entry of [...entries].sort((a, b) => b.start - a.start)) {
-    if (!entryWithheld(entry, allowAsk)) continue;
     text = text.slice(0, entry.start) + blankSpan(text.slice(entry.start, entry.end)) + text.slice(entry.end);
   }
   return text;
 }
 
 /** Its text is no evidence any more and fails by itself. This finds its name, which can stand alone. */
-export function withheldEntryClaims(targetText, entries, allowAsk = []) {
+export function withheldEntryClaims(targetText, entries) {
   const plain = normalizeFact(foldPdfPunctuation(stripMarkup(targetText)));
   const seen = new Set();
   const claims = [];
   for (const entry of entries) {
-    if (!entryWithheld(entry, allowAsk) || seen.has(entry.id)) continue;
+    if (seen.has(entry.id)) continue;
     const names = withheldNames(entry.title, entry.employment);
     if (!names.length) continue;
     const named = names.some((name) => {
@@ -3530,26 +3554,6 @@ export function withheldEntryClaims(targetText, entries, allowAsk = []) {
     claims.push({ kind: entry.visibility === 'hidden' ? 'hidden' : 'ask-first', value: entry.title, id: entry.id });
   }
   return claims;
-}
-
-/**
- * Each id must name exactly one entry marked `ask`. Any other stops the run, so a typo never passes as consent.
- *
- * @param {string[]} requested - Slugged ids from --allow-ask.
- * @param {Array<{id: string, visibility: string}>} entries - Withheld entries of every source.
- * @returns {string[]} The requested ids, all of them valid.
- * @throws {Error} When an id names no entry, a hidden one, or more than one.
- */
-export function approvedAskIds(requested, entries) {
-  const problems = [];
-  for (const id of requested) {
-    const matches = entries.filter((entry) => entry.id === id);
-    if (matches.length === 0) problems.push(`--allow-ask=${id} names no ask-first entry (a typo, or a renamed heading?)`);
-    else if (matches.some((entry) => entry.visibility === 'hidden')) problems.push(`--allow-ask=${id} names a hidden entry, which no run can approve`);
-    else if (matches.length > 1) problems.push(`--allow-ask=${id} names ${matches.length} ask-first entries; rename one heading so each id names one entry`);
-  }
-  if (problems.length) throw new Error(`${problems.join('; ')}. Fix the id or the heading, never the marker`);
-  return [...requested];
 }
 
 /** The signs that sanitizeText in generate-pdf.mjs rewrites, so "Harbor–Scanner" still matches. */
@@ -3590,10 +3594,10 @@ function withheldNames(title, employment = false) {
   return first && first !== full && first.length >= 3 ? [full, first] : [full];
 }
 
-function withheldClaimAdvice({ kind, id }) {
+function withheldClaimAdvice({ kind }) {
   return kind === 'hidden'
     ? 'cv.md marks this entry hidden: it never goes in a generated document'
-    : `cv.md marks this entry ask-first: use it only after the candidate agrees for this application, then check it with verify-cv-facts.mjs --allow-ask=${id}`;
+    : 'cv.md marks this entry ask-first: it stays out until the person takes the note out of cv.md';
 }
 
 /** Without touching a comment that is shown as an example in code. */
@@ -3654,7 +3658,7 @@ function maskMarkdownComments(text) {
 
 /**
  * @param {string} targetText generated candidate-facing HTML/Markdown/text
- * @param {{ sourcePaths?: string[], configPath?: string, cwd?: string, evidence?: boolean, allowAsk?: string|string[] }} options
+ * @param {{ sourcePaths?: string[], configPath?: string, cwd?: string, evidence?: boolean }} options
  * @returns {{ verdict: 'pass'|'warn'|'block', invented: string[], unverifiableCounts: string[], unsupportedFacts: object[], advisoryFacts: object[], forbidden: string[], warnings: string[] }}
  * @throws when the config is invalid
  */
@@ -3663,23 +3667,17 @@ export function verifyFacts(targetText, {
   configPath = DEFAULT_CONFIG,
   cwd = getCallbackRoot(),
   evidence = false,
-  allowAsk = [],
 } = {}) {
-  const requestedAsk = [...new Set((Array.isArray(allowAsk) ? allowAsk : [allowAsk]).map(visibilityId).filter(Boolean))];
-  const allowedAsk = [];
   const withheld = [];
   // Read once, so the evidence names the text that was checked. What stands in a comment proves nothing, and line breaks
   // stay, so the line numbers are right.
   const sourceTexts = sourcePaths.map(path => {
     const raw = readIfExists(resolveInputPath(path, cwd));
-    if (/\.(?:md|markdown|mdown|mkd)$/i.test(path)) withheld.push(...withheldEntries(raw));
-    return raw;
-  }).map((raw, index) => {
-    if (index === 0) allowedAsk.push(...approvedAskIds(requestedAsk, withheld));
-    const path = sourcePaths[index];
     if (/\.(?:md|markdown|mdown|mkd)$/i.test(path)) {
       // An entry that is held back proves nothing either.
-      return maskMarkdownComments(maskWithheldEntries(raw, withheldEntries(raw), allowedAsk));
+      const entries = withheldEntries(raw);
+      withheld.push(...entries);
+      return maskMarkdownComments(maskWithheldEntries(raw, entries));
     }
     return /\.html?$/i.test(path) ? raw.replace(/<!--[\s\S]*?(?:-->|$)/g, blankSpan) : raw;
   });
@@ -3768,7 +3766,7 @@ export function verifyFacts(targetText, {
     ...driftFacts.filter(({ blocking }) => !blocking),
     ...skillClaims.filter(claim => !claim.blocking).filter(unsourced),
   ].filter(({ value }) => !allowedFacts.has(value));
-  const unsupportedFacts = [...withheldEntryClaims(targetText, withheld, allowedAsk), ...namedFacts, ...comparedFacts]
+  const unsupportedFacts = [...withheldEntryClaims(targetText, withheld), ...namedFacts, ...comparedFacts]
     .filter((claim, index, claims) => claims.findIndex(other => other.kind === claim.kind && other.value === claim.value) === index);
   const forbidden = config.forbidden_phrases
       .filter(Boolean)
@@ -3812,7 +3810,7 @@ export function verifyFacts(targetText, {
     coverage,
     // Not part of the verdict, but the caller must say that no phrase was checked.
     configMissing,
-    withheld: withheld.map(({ id, title, visibility }) => ({ id, title, visibility, approved: visibility === 'ask' && allowedAsk.includes(id) })),
+    withheld: withheld.map(({ id, title, visibility }) => ({ id, title, visibility })),
     ...evidenceFields,
   };
 }
@@ -3897,15 +3895,8 @@ function parseCliArgs(args) {
   let configPath = DEFAULT_CONFIG;
   let json = false;
   let help = false;
-  const allowAsk = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg.startsWith('--allow-ask=')) {
-      const ids = arg.slice('--allow-ask='.length).split(',').map((id) => id.trim()).filter(Boolean);
-      if (!ids.length) throw new Error('--allow-ask= requires an entry id');
-      allowAsk.push(...ids);
-      continue;
-    }
     if (arg === '--source' || arg === '--config') {
       const next = args[i + 1];
       if (!next || next.startsWith('-')) throw new Error(`${arg} requires a path`);
@@ -3923,11 +3914,11 @@ function parseCliArgs(args) {
       throw new Error(`unexpected extra positional argument: ${arg}`);
     }
   }
-  return { targetArg, sourcePaths, configPath, json, help, allowAsk };
+  return { targetArg, sourcePaths, configPath, json, help };
 }
 
 function usage() {
-  return `Usage: node engine/verify-cv-facts.mjs <generated-document> [--source path] [--config path] [--allow-ask=<id>[,<id>]] [--json]
+  return `Usage: node engine/verify-cv-facts.mjs <generated-document> [--source path] [--config path] [--json]
 
 Checks generated candidate-facing text for unsupported metrics and explicitly asserted
 non-metric facts (employers, titles, tools, delegated-work authorship, scope-verb
@@ -3936,11 +3927,9 @@ source bullet they restate) absent from source files.
 Default sources: cv.md and article-digest.md.
 Default config:  config/cv-facts.json (optional)
 --json also lists, under "evidence", the source line behind each claim that passed.
-A cv.md entry whose first line under its heading is <!-- visibility: hidden --> is never
-evidence, and a document that names it is blocked. <!-- visibility: ask --> works the same
-until the run names it: --allow-ask=<id>, the heading as a slug (lowercase, dashes),
-after the candidate agreed for this application. An id that names no ask-first entry,
-a hidden one, or more than one stops the check with an error.`;
+A cv.md entry whose first line under its heading is <!-- visibility: hidden --> or
+<!-- visibility: ask --> is never evidence, and a document that names it is blocked,
+until the person takes that note out of cv.md.`;
 }
 
 export function printAdvisoryFacts(facts = [], print = console.warn) {
@@ -4014,7 +4003,6 @@ export function runCli(args = process.argv.slice(2)) {
       configPath: parsed.configPath,
       cwd: process.cwd(),
       evidence: parsed.json,
-      allowAsk: parsed.allowAsk,
     });
     // On stderr, so --json stays readable, and with every verdict: "passed" would say too much.
     if (result.configMissing) {

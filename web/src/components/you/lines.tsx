@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { cn } from "@/lib/cn";
+import { useDraft } from "@/lib/use-draft";
 import type { Entry } from "@/lib/you/types";
 import { send } from "./post";
 
@@ -13,9 +14,15 @@ type Draft = Entry & { on: boolean };
 /** What is on their CV now, and what is only in their history, because the page has no place for it. */
 export type Added = { added: string[]; kept: string[]; /** How many CVs that are not sent yet it would help. Null where the page offers to write them again itself. */ cvs: number | null };
 
-/** The exact lines I would write, each to change or leave out. Only their press puts one on the CV. `talk`: they come from the talk about their work. `found`: I found them myself, and a new one goes into their history alone. */
+/** The exact lines I would write, each to change or leave out. Only their press puts one on the CV. `onNone` comes to null or false when that did not work. `talk`: they come from the talk about their work. `found`: I found them myself, and a new one goes into their history alone. */
 export function Lines({ entries, talk = false, found = false, onAdded, onNone, children }: { entries: Entry[]; talk?: boolean; found?: boolean; onAdded: (added: Added) => void; onNone: () => unknown; children?: React.ReactNode }) {
-  const [drafts, setDrafts] = useState<Draft[]>(() => entries.map((entry) => ({ ...entry, on: true })));
+  // Under the line as I proposed it, so that it finds its place again after a reload and beside other lines.
+  const [kept, keep] = useDraft(`lines-${talk ? "talk" : found ? "found" : "told"}`, undefined, "{}");
+  const changes = JSON.parse(kept) as Record<string, Partial<Draft>>;
+  const drafts: Draft[] = entries.map((entry) => ({ ...entry, on: true, ...changes[entry.entry] }));
+  const edit = (line: string, change: Partial<Draft>) => keep(JSON.stringify({ ...changes, [line]: { ...changes[line], ...change } }));
+  /** They have said yes or no to these. */
+  const settle = () => keep(JSON.stringify(Object.fromEntries(Object.entries(changes).filter(([line]) => !entries.some(({ entry }) => entry === line)))));
   const [adding, setAdding] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const picked = drafts.filter((d) => d.on);
@@ -24,17 +31,18 @@ export function Lines({ entries, talk = false, found = false, onAdded, onNone, c
     const { data, error } = await send<Added>("/api/you/add", { talk, found: found ? entries.map(({ entry }) => entry) : undefined, entries: picked.map(({ section, role, title, entry, instead }) => ({ section, role, title, entry, instead })) }, "PUT");
     setAdding(false);
     setProblem(error);
-    if (data) onAdded(data);
+    if (data) { settle(); onAdded(data); }
   };
+  const none = async () => { const left = await onNone(); if (left !== null && left !== false) settle(); };
   return (
     <>
       <p>{found ? "Nothing is added until you press the button. I keep a line under Your work, and use it in every CV I write for a job that asks for it." : "Nothing goes on your CV until you press the button."} Change any word, or take out the tick beside a line you do not want.{drafts.some(({ entry }) => entry.slice(nameIn(entry).length).includes("**")) && " The ** signs only mark bold words, so leave them as they are."}</p>
-      <ol className="rows mt-1">{drafts.map((draft, i) => <Line key={i} draft={draft} onEdit={(change) => setDrafts((all) => all.map((d, at) => (at === i ? { ...d, ...change } : d)))} />)}</ol>
+      <ol className="rows mt-1">{drafts.map((draft, i) => <Line key={i} draft={draft} onEdit={(change) => edit(entries[i].entry, change)} />)}</ol>
       {children}
       {problem && <Note kind="problem" title={problem} className="mt-4" />}
       <div className="mt-6 flex flex-wrap gap-2">
         <Button onClick={add} disabled={!picked.length || adding}>{adding ? "Adding" : !found ? "Put on my CV" : picked.length === 1 ? "Add this line" : `Add these ${picked.length} lines`}</Button>
-        <Button variant="ghost" disabled={adding} onClick={onNone}>{found ? entries.length === 1 ? "Leave it out" : "Leave them out" : "Do not add anything"}</Button>
+        <Button variant="ghost" disabled={adding} onClick={none}>{found ? entries.length === 1 ? "Leave it out" : "Leave them out" : "Do not add anything"}</Button>
       </div>
     </>
   );

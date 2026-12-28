@@ -94,7 +94,6 @@ const fold = (v) => typeof v === 'string' ? v.normalize('NFKD').replace(/\p{M}/g
 const list = (v) => Array.isArray(v) ? v.filter(x => typeof x === 'string' && x.trim()).map(fold) : [];
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const word = (s) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(s)}(?![\\p{L}\\p{N}])`, 'u');
-const has = (text, values) => values.some(v => word(v).test(text));
 
 /**
  * Whole-word match in text as a board wrote it, in any case.

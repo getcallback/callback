@@ -93,7 +93,7 @@ export function Write({ n, company, purpose, first = null, people, received = ""
   };
   const Where = <Field label="Where"><Select value={channel} onChange={(e) => setChannel(e.target.value)}>{CHANNELS.map((name) => <option key={name}>{name}</option>)}</Select></Field>;
   const To = <Field label="To"><Select value={to} onChange={(e) => setTo(e.target.value)}><option value="">{first?.name ? `${first.name}, ${KNOWN[first.how]}` : first || purpose === "reply" || purpose === "more_time" ? "Whoever wrote to you last" : "The hiring team"}</option>{first?.name && <option value={TEAM}>The hiring team</option>}{people.filter((entry) => entry.name !== first?.name).map((entry) => <option key={entry.name} value={entry.name}>{entry.name}</option>)}</Select></Field>;
-  const Mention = <Field label={purpose === "thank_you" ? "One thing you talked about" : "Anything to mention"} className="sm:col-span-2"><Input value={note} maxLength={400} onChange={(e) => setNote(e.target.value)} placeholder={purpose === "thank_you" ? "How they test each release" : undefined} /></Field>;
+  const Mention = <Field label={purpose === "thank_you" ? "One thing you talked about" : "Anything to mention"} className="sm:col-span-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={purpose === "thank_you" ? "How they test each release" : undefined} /></Field>;
   return (
     <form onSubmit={sends(draft)} className="max-w-reading space-y-4">
       {until ? <Field label="Ask for until" className="max-w-field"><Input type="date" required min={today()} value={day} onChange={(e) => setDay(e.target.value)} /></Field> : purpose === "thank_you" && Mention}

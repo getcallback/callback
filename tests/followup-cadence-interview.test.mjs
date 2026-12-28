@@ -42,22 +42,14 @@ for (const [label, value, enabled] of [
         return JSON.parse(result.stdout);
       }
       const core = run(['--input-type=module', '-e', `
-        import { computeUrgency, computeNextFollowupDate } from ${JSON.stringify(script.href)};
-        console.log(JSON.stringify([null, '2020-01-02'].map(last => ({
-          urgency: computeUrgency('interview', 10, last ? 8 : null, last ? 1 : 0),
-          date: computeNextFollowupDate('interview', '2020-01-01', last, last ? 1 : 0),
-        }))));
+        import { computeNextFollowupDate } from ${JSON.stringify(script.href)};
+        console.log(JSON.stringify([null, '2020-01-02'].map(last =>
+          computeNextFollowupDate('interview', '2020-01-01', last, last ? 1 : 0))));
       `]);
-      assert.deepEqual(core, enabled
-        ? [{ urgency: 'overdue', date: '2020-01-02' }, { urgency: 'overdue', date: '2020-01-05' }]
-        : [{ urgency: 'waiting', date: null }, { urgency: 'waiting', date: null }]);
-      // /api/followups invokes this same CLI; home consumes its due entries.
+      assert.deepEqual(core, enabled ? ['2020-01-02', '2020-01-05'] : [null, null]);
       const result = run([fileURLToPath(script), '--json']);
       assert.equal(result.cadenceConfig.interview_followups, enabled);
       assert.deepEqual(result.entries.map(e => e.num).sort(), enabled ? [1, 2, 3, 4, 5] : [3, 4, 5]);
-      assert.equal(result.metadata.totalTracked, 5);
-      assert.equal(result.metadata.actionable, enabled ? 5 : 3);
-      assert.equal(result.metadata.overdue, enabled ? 5 : 3);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

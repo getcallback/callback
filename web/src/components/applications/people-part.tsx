@@ -65,7 +65,7 @@ export function PeoplePart({ application: { n, company }, kit, people, past, con
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Their name"><Input required maxLength={100} value={other.name} onChange={(e) => setOther({ ...other, name: e.target.value })} /></Field>
             <Field label="What they do there"><Input maxLength={150} value={other.title} onChange={(e) => setOther({ ...other, title: e.target.value })} placeholder="Engineering Manager" /></Field>
-            <Field label="What you share, if anything" className="sm:col-span-2"><Input maxLength={400} value={other.note} onChange={(e) => setOther({ ...other, note: e.target.value })} placeholder="We went to the same college" /></Field>
+            <Field label="What you share, if anything" className="sm:col-span-2"><Input value={other.note} onChange={(e) => setOther({ ...other, note: e.target.value })} placeholder="We went to the same college" /></Field>
           </div>
           <Button type="submit" variant="secondary" disabled={busy}>Write it for me</Button>
         </form>
@@ -130,7 +130,7 @@ function Row({ n, company, person, busy, writing, onAsk }: { n: string; company:
           {words}
           {open && (
             <form className="mt-4 space-y-3" onSubmit={sends(write)}>
-              <Field label="Anything to mention"><Input autoFocus value={note} maxLength={400} onChange={(e) => setNote(e.target.value)} placeholder="I use your product at work" /></Field>
+              <Field label="Anything to mention"><Input autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="I use your product at work" /></Field>
               <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary" disabled={busy}>Rewrite</Button><Button variant="ghost" onClick={() => setOpen(false)}>Not now</Button></div>
             </form>
           )}

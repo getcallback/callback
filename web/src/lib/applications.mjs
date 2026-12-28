@@ -112,7 +112,7 @@ export const clock = (time) => {
   return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
 };
 
-/** A time in their own time zone. When the company wrote another one, both: "11:30 am your time (14:30 in Lisbon)". @param {string} time @param {string | null} [there] */
+/** A time in their own time zone. When it was set in another one, both: "11:30 am your time (14:30 in Lisbon)". @param {string} time @param {string | null} [there] */
 export const atWords = (time, there) => `${clock(time)}${there ? ` your time (${there})` : ""}`;
 
 /** The time of day of a moment, the same way. @param {string | Date} at */

@@ -11,7 +11,6 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { extractTrackerReportNumbers, firstLinkTarget, soleMarkdownLink, linkedReportNumbers } from '../engine/tracker-parse.mjs';
 import { findDeadReportLink } from '../engine/tracker-utils.mjs';
-import { resolveReportPath } from '../engine/followup-cadence.mjs';
 import { describeSpawn } from './helpers/describe-spawn.mjs';
 
 const CODE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -92,9 +91,4 @@ test('findDeadReportLink sees the whole parenthesised target', (t) => {
   assert.equal(findDeadReportLink(LINK, join(live.root, 'data'), live.root), null);
   const dead = fixture(t, { withFile: false });
   assert.equal(findDeadReportLink(LINK, join(dead.root, 'data'), dead.root), `../reports/${REPORT}`);
-});
-
-test('followup-cadence resolves the full report path', (t) => {
-  const f = fixture(t);
-  assert.equal(resolveReportPath(LINK, f.tracker, f.root), `reports/${REPORT}`);
 });

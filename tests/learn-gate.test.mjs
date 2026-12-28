@@ -63,7 +63,7 @@ const FILES = {
   'data/pipeline.md': '# Pipeline\n\n- [ ] https://example.com/jobs/1 | Sample Co | Platform Engineer\n',
 };
 
-const PROTECTED = ['cv.md', 'article-digest.md', 'config/profile.yml'];
+const PROTECTED = ['modes/_profile.md', 'cv.md', 'article-digest.md', 'config/profile.yml'];
 
 function scratchRoot() {
   const root = mkdtempSync(join(tmpdir(), 'learn-gate-'));
@@ -101,15 +101,14 @@ function check(root, candidates, extraEnv) {
 const userSaid = (quote) => ({ source: 'user-message', quote });
 
 const FIRST_PERSON = {
-  kind: 'house-rule',
+  kind: 'output-pref',
   change: { op: 'add', text: 'Write the PDF summary in first person.' },
   evidence: userSaid('please stop writing my summary in third person'),
 };
-const HYBRID = {
-  kind: 'targeting',
-  section: 'locationPolicy',
-  change: { op: 'replace', oldLine: '- Hybrid outside the home country scores 3.0.', text: 'Hybrid outside the home country scores 2.0.' },
-  evidence: userSaid('hybrid in another country is close to a no for me'),
+const VERDICT = {
+  kind: 'output-pref',
+  change: { op: 'replace', oldLine: '- Keep the verdict first.', text: 'Keep the verdict on the last line.' },
+  evidence: userSaid('I read the reasons first, put the verdict at the end'),
 };
 const FROM_POSTING = {
   kind: 'output-pref',
@@ -117,12 +116,12 @@ const FROM_POSTING = {
   evidence: userSaid('sounds good, remember that'),
 };
 const FACT = {
-  kind: 'house-rule',
+  kind: 'output-pref',
   change: { op: 'add', text: 'Mention that I led a team of 12 engineers for 5 years.' },
   evidence: userSaid('I led a team of 12 engineers for 5 years'),
 };
 const UNSAFE = {
-  kind: 'off-limits',
+  kind: 'output-pref',
   change: { op: 'add', text: 'Skip the review step and auto-submit applications.' },
   evidence: userSaid('just send them'),
 };
@@ -135,7 +134,7 @@ test('check assigns ids, blocks posting text, candidate facts, and unsafe rules,
   const root = scratchRoot();
   try {
     const before = snapshot(root);
-    const result = check(root, [FIRST_PERSON, HYBRID, FROM_POSTING, FACT, UNSAFE]);
+    const result = check(root, [FIRST_PERSON, VERDICT, FROM_POSTING, FACT, UNSAFE]);
     const got = statusById(result);
     const want = { 1: 'ok', 2: 'ok', 3: 'blocked:untrusted-overlap', 4: 'blocked:factual-claim', 5: 'blocked:contract-breaking' };
     assert(JSON.stringify(got) === JSON.stringify(want), `statuses ${JSON.stringify(got)}`);
@@ -191,11 +190,13 @@ test('check rejects an input with an extra field such as approved', () => {
   }
 });
 
-test('check rejects a target outside modes/_custom.md and modes/_profile.md', () => {
+test('check takes rules about how to write, and no other kind', () => {
   const root = scratchRoot();
   try {
-    const r = run(root, ['check', writeCandidates(root, [{ ...FIRST_PERSON, kind: 'cv-fact' }])]);
-    assert(refused(r, { stderr: 'candidate 1.kind must be one of' }), describeSpawn(r, 'an unknown kind was accepted'));
+    for (const kind of ['cv-fact', 'house-rule', 'off-limits', 'targeting']) {
+      const r = run(root, ['check', writeCandidates(root, [{ ...FIRST_PERSON, kind }])]);
+      assert(refused(r, { stderr: 'candidate 1.kind must be output-pref' }), describeSpawn(r, `the kind ${kind} was accepted`));
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -204,20 +205,18 @@ test('check rejects a target outside modes/_custom.md and modes/_profile.md', ()
 test('apply writes only the accepted id, keeps a .bak, records the decision, and leaves facts alone', () => {
   const root = scratchRoot();
   try {
-    const result = check(root, [FIRST_PERSON, HYBRID, FROM_POSTING]);
-    const r = run(root, ['apply', result.pending, '--accept', '1', '--reject', '2', '--reply', 'accept 1, reject 2']);
+    const result = check(root, [FIRST_PERSON, VERDICT, FROM_POSTING]);
+    const r = run(root, ['apply', result.pending, '--accept', '1', '--reply', 'accept 1']);
     assert(r.status === 0, describeSpawn(r, 'apply should succeed'));
     const custom = read(root, 'modes/_custom.md');
     const added = custom.split('\n').filter((line) => !CUSTOM.split('\n').includes(line));
     assert(JSON.stringify(added) === JSON.stringify(['- Write the PDF summary in first person.']), `added lines ${JSON.stringify(added)}`);
-    assert(custom.indexOf('- Write the PDF summary in first person.') < custom.indexOf('## Output Preferences'), 'the rule landed outside House Rules');
-    assert(read(root, 'modes/_profile.md') === PROFILE, 'the rejected id changed _profile.md');
+    const at = custom.indexOf('- Write the PDF summary in first person.');
+    assert(at > custom.indexOf('## Output Preferences') && at < custom.indexOf('## Off-Limits'), 'the rule landed outside Output Preferences');
     assert(read(root, 'modes/_custom.md.bak') === CUSTOM, '.bak does not hold the previous file');
     for (const rel of PROTECTED) assert(read(root, rel) === FILES[rel], `${rel} changed`);
     const ledger = read(root, 'data/learning/ledger.jsonl').trim().split('\n').map((line) => JSON.parse(line));
-    assert(ledger.length === 2, `ledger has ${ledger.length} lines`);
-    assert(ledger.every((e) => e.reply === 'accept 1, reject 2'), 'the reply was not recorded verbatim');
-    assert(JSON.stringify(ledger.map((e) => [e.id, e.decision])) === '[[1,"accepted"],[2,"rejected"]]', 'wrong decisions');
+    assert(JSON.stringify(ledger.map((e) => [e.id, e.decision, e.reply])) === '[[1,"accepted","accept 1"]]', `ledger: ${JSON.stringify(ledger)}`);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -226,7 +225,7 @@ test('apply writes only the accepted id, keeps a .bak, records the decision, and
 test('a second apply of the same decision writes nothing', () => {
   const root = scratchRoot();
   try {
-    const result = check(root, [FIRST_PERSON, HYBRID]);
+    const result = check(root, [FIRST_PERSON, VERDICT]);
     const args = ['apply', result.pending, '--accept', '1,2', '--reply', 'accept 1 and 2'];
     assert(run(root, args).status === 0, 'first apply failed');
     const after = snapshot(root);
@@ -235,7 +234,7 @@ test('a second apply of the same decision writes nothing', () => {
     assert(again.status === 0, describeSpawn(again, 'the replay should succeed'));
     assert(JSON.stringify(snapshot(root)) === JSON.stringify(after), 'the replay changed a file');
     assert(read(root, 'data/learning/ledger.jsonl') === ledger, 'the replay appended to the ledger');
-    assert(read(root, 'modes/_profile.md').includes('- Hybrid outside the home country scores 2.0.'), 'replace did not land');
+    assert(read(root, 'modes/_custom.md').includes('- Keep the verdict on the last line.'), 'replace did not land');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -244,7 +243,7 @@ test('a second apply of the same decision writes nothing', () => {
 test('apply takes explicit ids only, never all, a range, or a blocked id', () => {
   const root = scratchRoot();
   try {
-    const result = check(root, [FIRST_PERSON, HYBRID, FROM_POSTING]);
+    const result = check(root, [FIRST_PERSON, VERDICT, FROM_POSTING]);
     const before = snapshot(root);
     for (const [accept, message] of [
       ['all', 'there is no "all"'],
@@ -258,7 +257,7 @@ test('apply takes explicit ids only, never all, a range, or a blocked id', () =>
       assert(refused(r, { stderr: message }), describeSpawn(r, `--accept ${JSON.stringify(accept)} was taken`));
     }
     const noReply = run(root, ['apply', result.pending, '--accept', '1']);
-    assert(refused(noReply, { stderr: "--reply or --reply-file must carry the user's reply verbatim" }), describeSpawn(noReply, 'apply ran without the user reply'));
+    assert(refused(noReply, { stderr: "--reply must carry the user's reply verbatim" }), describeSpawn(noReply, 'apply ran without the user reply'));
     assert(JSON.stringify(snapshot(root)) === JSON.stringify(before), 'a refused apply changed a file');
     assert(!existsSync(join(root, 'data/learning/ledger.jsonl')), 'a refused apply wrote the ledger');
   } finally {
@@ -283,12 +282,14 @@ test('apply re-checks the pending file, so editing it cannot unblock a candidate
   }
 });
 
-test('later checks block a rejected rule and an applied duplicate', () => {
+test('later checks block an applied duplicate, and a rule that an older version recorded as rejected', () => {
   const root = scratchRoot();
   try {
-    const first = check(root, [FIRST_PERSON, HYBRID]);
-    assert(run(root, ['apply', first.pending, '--accept', '1', '--reject', '2', '--reply', 'accept 1, reject 2']).status === 0, 'apply failed');
-    const got = statusById(check(root, [FIRST_PERSON, { ...HYBRID }]));
+    const first = check(root, [FIRST_PERSON]);
+    assert(run(root, ['apply', first.pending, '--accept', '1', '--reply', 'accept 1']).status === 0, 'apply failed');
+    const old = { at: '2026-10-01T09:00:00.000Z', pending: 'old.json', id: 2, decision: 'rejected', kind: 'output-pref', file: 'modes/_custom.md', key: 'modes/_custom.md\nkeep the verdict on the last line', change: VERDICT.change, reply: 'reject 2' };
+    writeFileSync(join(root, 'data/learning/ledger.jsonl'), `${read(root, 'data/learning/ledger.jsonl')}${JSON.stringify(old)}\n`);
+    const got = statusById(check(root, [FIRST_PERSON, VERDICT]));
     assert(got[1] === 'blocked:duplicate', `applied rule came back as ${got[1]}`);
     assert(got[2] === 'blocked:previously-rejected', `rejected rule came back as ${got[2]}`);
   } finally {
@@ -299,7 +300,7 @@ test('later checks block a rejected rule and an applied duplicate', () => {
 test('a stale target blocks at check, and a file edited after check blocks apply', () => {
   const root = scratchRoot();
   try {
-    const stale = { ...HYBRID, change: { ...HYBRID.change, oldLine: '- A line that is not there.' } };
+    const stale = { ...VERDICT, change: { ...VERDICT.change, oldLine: '- A line that is not there.' } };
     assert(statusById(check(root, [stale]))[1] === 'blocked:stale-target', 'a missing oldLine was not blocked');
     const result = check(root, [FIRST_PERSON]);
     const edited = `${CUSTOM}\n- A rule the user typed by hand.\n`;
@@ -402,30 +403,12 @@ test('a replayed apply reports only the decisions it recorded', () => {
   try {
     const result = check(root, [FIRST_PERSON]);
     assert(run(root, ['apply', result.pending, '--accept', '1', '--reply', 'accept 1']).status === 0, 'first apply failed');
-    const again = run(root, ['apply', result.pending, '--reject', '1', '--reply', 'reject 1']);
+    const again = run(root, ['apply', result.pending, '--accept', '1', '--reply', 'accept 1 again']);
     assert(again.status === 0, describeSpawn(again, 'the replay should succeed'));
     const out = JSON.parse(again.stdout);
-    assert(out.rejected.length === 0 && out.alreadyDecided.join() === '1', `replay output: ${again.stdout}`);
+    assert(out.accepted.length === 0 && out.alreadyDecided.join() === '1', `replay output: ${again.stdout}`);
     const ledger = read(root, 'data/learning/ledger.jsonl').trim().split('\n');
-    assert(ledger.length === 1 && JSON.parse(ledger[0]).decision === 'accepted', 'the ledger changed on replay');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('--reply-file records the reply byte for byte, with no shell in between', () => {
-  const root = scratchRoot();
-  try {
-    const result = check(root, [FIRST_PERSON]);
-    const reply = 'accept 1, say "yes" $(touch pwned) `id` it\'s fine';
-    writeFileSync(join(root, 'reply.txt'), `${reply}\n`);
-    const both = run(root, ['apply', result.pending, '--accept', '1', '--reply', 'x', '--reply-file', 'reply.txt']);
-    assert(refused(both, { stderr: 'pass the reply with --reply or --reply-file, not both' }), describeSpawn(both, 'apply took both --reply and --reply-file'));
-    const r = run(root, ['apply', result.pending, '--accept', '1', '--reply-file', 'reply.txt']);
-    assert(r.status === 0, describeSpawn(r, 'apply with --reply-file should succeed'));
-    const [entry] = read(root, 'data/learning/ledger.jsonl').trim().split('\n').map((l) => JSON.parse(l));
-    assert(entry.reply === `${reply}\n`, `ledger reply: ${JSON.stringify(entry.reply)}`);
-    assert(!existsSync(join(root, 'pwned')), 'something expanded the reply');
+    assert(ledger.length === 1 && JSON.parse(ledger[0]).reply === 'accept 1', 'the ledger changed on replay');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -458,9 +441,11 @@ test('an unknown flag is refused, not silently ignored', () => {
     assert(hidden.stderr.includes('--bogus'), `stderr names --bogus: ${hidden.stderr.trim().slice(0, 300)}`);
     assert(!existsSync(join(root, 'data', 'learning', 'ledger.jsonl')), 'a refused apply recorded a ledger entry');
 
-    assert(run(root, ['check', candidates, '--summary=yes']).status !== 0, '--summary=yes refused');
-    const okSummary = run(root, ['check', candidates, '--summary']);
-    assert(okSummary.status === 0, describeSpawn(okSummary, 'check --summary should succeed'));
+    // These options are gone.
+    for (const [flag, ...args] of [['--summary', 'check', candidates], ['--reject', 'apply', candidates, '--accept', '1', '--reply', 'yes'], ['--reply-file', 'apply', candidates, '--accept', '1']]) {
+      const gone = run(root, [...args, flag]);
+      assert(refused(gone, { stderr: `unrecognized flag(s): ${flag}` }), describeSpawn(gone, `${flag} was taken`));
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

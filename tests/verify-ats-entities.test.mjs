@@ -1,11 +1,10 @@
-// extractVisibleText decoded four entities, and build-cv-html escapes more than
-// that: every apostrophe is &#39; and every quote &quot;. So a check that reads
-// this text saw "Master&#39;s degree" where the CV says "Master's degree".
+// build-cv-html writes every apostrophe as &#39; and every quote as &quot;. The check
+// has to read "Master's degree" where the page says "Master&#39;s degree".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractVisibleText } from '../engine/verify-ats.mjs';
+import { readPage } from '../engine/verify-ats.mjs';
 
-const reads = (cases) => { for (const [line, words] of cases) assert.equal(extractVisibleText(`<p>${line}</p>`), words, line); };
+const reads = (cases) => { for (const [line, words] of cases) assert.equal(readPage(`<p>${line}</p>`).text.trim(), words, line); };
 
 test('decimal, hex, named and quote forms decode', () => reads([
   ['Master&#39;s degree', "Master's degree"],

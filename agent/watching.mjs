@@ -81,11 +81,25 @@ export async function checkBoards({ root = getCallbackRoot(), now = new Date(), 
   return check;
 }
 
-/** Change portals.yml under the lock the scanner uses. */
-export const changeList = (root, change) => withPipelineLock(portalsFile(root), () => {
+const LISTS = ['tracked_companies', 'job_boards'];
+/** How many entries each list has, or null when the file does not load. */
+function sizes(text) {
+  try {
+    const doc = loadYaml(text);
+    return LISTS.map((list) => doc?.[list]?.length ?? 0).join();
+  } catch { return null; }
+}
+/**
+ * Change portals.yml under the lock the scanner uses. A change is made in the text, which they may have written in a way I did not expect,
+ * so one that would leave a file that does not load, or lose an entry, is not saved. `resize`: it adds or takes out entries on purpose.
+ */
+export const changeList = (root, change, { resize = false } = {}) => withPipelineLock(portalsFile(root), () => {
   const before = readFileSync(portalsFile(root), 'utf8');
   const after = change(before);
-  if (after !== before) replaceUserFile(portalsFile(root), after);
+  if (after === before) return;
+  const size = sizes(after);
+  if (size === null || (!resize && size !== sizes(before))) throw new Error('I could not change your list without damaging it, so it is as it was: open portals.yml in your Callback folder and change it there by hand.');
+  replaceUserFile(portalsFile(root), after);
 });
 
 /** Use the new page where I found one, and stop checking the others. `names`: the ones to fix; the rest are left as they are and not brought up again. */
@@ -94,7 +108,8 @@ export async function fixBoards(names, root = getCallbackRoot()) {
   const chosen = check.broken.filter(({ name }) => names.includes(name));
   await changeList(root, (before) => {
     let { text } = computeFixes(before, chosen.filter(({ kind }) => kind === 'moved').map(({ row }) => row));
-    for (const { name, kind } of chosen) if (kind !== 'moved') text = switchEntry(text, 'tracked_companies', name, false) ?? switchEntry(text, 'job_boards', name, false) ?? text;
+    // A company and a job board can share a name. A check from before I kept the list has none.
+    for (const { name, kind, row } of chosen) if (kind !== 'moved') text = (row?.list ? [row.list] : LISTS).map((list) => switchEntry(text, list, name, false)).find(Boolean) ?? text;
     return text;
   });
   saveBoardCheck({ ...check, left: [...check.left, ...check.broken.filter((entry) => !chosen.includes(entry)).map(({ name }) => name)], broken: [] }, root);
@@ -160,11 +175,11 @@ export async function watchCompanies(companies, root = getCallbackRoot()) {
     const after = insertIntoTrackedCompanies(before, more);
     if (!splicedCorrectly(after, (doc.tracked_companies?.length ?? 0) + more.length)) throw new Error("I could not add them without damaging your list, so I left it as it was.");
     return after;
-  });
+  }, { resize: true });
 }
 
 /** Take companies I added off the list again. One whose entry was changed since is switched off instead. */
 export const stopWatching = (names, root = getCallbackRoot()) => changeList(root, (before) => (loadYaml(before)?.tracked_companies ?? []).filter(({ name }) => names.includes(name)).reduce((text, entry) => {
   const mine = renderEmployer(entry);
   return text.includes(mine) ? text.replace(mine, () => '') : switchEntry(text, 'tracked_companies', entry.name, false) ?? text;
-}, before));
+}, before), { resize: true });

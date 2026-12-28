@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { tooLong } from "@/lib/cv/upload.mjs";
 import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
 import { readPay, sayMoney, tidyPay } from "@/lib/money.mjs";
@@ -11,7 +12,9 @@ import type { DetailKey, NoteKey, Notes, SearchWas } from "@/lib/you/types";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const line = (value: unknown) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 500) : "");
+/** I read each of these with every job, so a line of them stays short. */
+const LONGEST = 500, MOST = 30;
+const line = (value: unknown) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "");
 const no = (error: string) => NextResponse.json({ error }, { status: 400 });
 
 const isLink = (value: string) => /^\S+\.\S+$/.test(value) && URL.canParse(/^https?:/.test(value) ? value : `https://${value}`);
@@ -67,6 +70,8 @@ export async function POST(req: Request) {
   if (!KEYS.includes(key)) return no("I do not keep a note like that.");
   const now = readUser();
   if (!now) return NextResponse.json({ error: "Set up your profile first, on the start page." }, { status: 409 });
+  const long = [body?.value].flat().map((value) => tooLong(line(value), LONGEST)).find(Boolean);
+  if (long) return no(long);
   const other = movedOn(body?.from, now[key], body?.value);
   if (other) return NextResponse.json(other, { status: 409 });
   if (key === "years") {
@@ -81,8 +86,9 @@ export async function POST(req: Request) {
     return NextResponse.json(saveNote(key, said));
   }
   if (LISTS.includes(key)) {
-    const list = Array.isArray(body?.value) ? [...new Set(body.value.map(line).flatMap((text) => (key === "roles" ? text.split(/\s*[,;]\s*/) : text)).filter(Boolean))].slice(0, 30) : null;
+    const list = Array.isArray(body?.value) ? [...new Set(body.value.map(line).flatMap((text) => (key === "roles" ? text.split(/\s*[,;]\s*/) : text)).filter(Boolean))] : null;
     if (!list || (!list.length && key === "roles")) return no("Keep at least one, so I know what to look for.");
+    if (list.length > MOST) return no(`That is more than I can go by. Keep the ${MOST} that matter most.`);
     if (key !== "roles") return NextResponse.json(saveNote(key, list));
     const loose = tooLoose(list);
     return loose ? no(`I cannot search for “${loose}”. Write the whole job title.`) : saveWish(now, { roles: list }, listsIn(body?.back));

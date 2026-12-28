@@ -70,6 +70,12 @@ try {
     fail(`job_boards feeds should probe live via the provider layer — got ${JSON.stringify(wpRows)}`);
   }
 
+  if (withProv.results.map((r) => r.list).join() === 'tracked_companies,job_boards,job_boards') {
+    pass('each row says which list it is from');
+  } else {
+    fail(`rows name the wrong list: ${JSON.stringify(withProv.results.map((r) => r.list))}`);
+  }
+
   const boardsOnly = writeYml('boards-only.yml', `
 job_boards:
   - name: "Solo feed"

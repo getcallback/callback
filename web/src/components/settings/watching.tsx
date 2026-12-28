@@ -6,12 +6,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { send } from "@/components/you/post";
 import type { BrokenBoard } from "@/lib/agent/types";
+import { inLine } from "@/lib/unsaved.mjs";
 import type { Search, Watched } from "@/lib/you/types";
 import { BrokenBoards, LookWider, NewCompanies } from "./more-companies";
 
 const SHOWN = 10;
 /** With fewer companies than this, they should hear that my own list is thin where they live. */
 const FEW = 15;
+/** Each answer holds the whole list, so the answer to an earlier tick must not come after that to a later one. */
+const turn = inLine();
 
 export function Watching({ search, broken: loaded, onChange }: { search: Search; broken: BrokenBoard[]; onChange: (search: Search) => void }) {
   const [broken, setBroken] = useState(loaded);
@@ -42,8 +45,8 @@ function SwitchList({ title, list, entries, onChange }: { title: string; list: "
   const matches = words ? entries.filter((entry) => `${entry.name} ${entry.host}`.toLowerCase().includes(words)) : [...entries].sort((a, b) => isOn(b) - isOn(a) || a.name.localeCompare(b.name));
   const flip = async (entry: Watched) => {
     setSaving(entry.name);
-    const { data, error } = await send<Search>("/api/you/search", { list, name: entry.name, on: !entry.enabled });
-    setSaving(null);
+    const { data, error } = await turn(() => send<Search>("/api/you/search", { list, name: entry.name, on: !entry.enabled }));
+    setSaving((now) => (now === entry.name ? null : now));
     setProblem(error);
     if (data) onChange(data);
   };

@@ -9,6 +9,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { tooLong } from '../web/src/lib/cv/upload.mjs';
 import { changeHistory } from '../web/src/lib/you/history.mjs';
 import { changeNote, readNotes, setField, setLine, startFields, startWhen } from '../web/src/lib/you/notes.mjs';
 import { changeSearch, readSearch } from '../web/src/lib/you/search.mjs';
@@ -179,15 +180,15 @@ function factQuestion({ same, question, options, company }) {
 }
 /** Change the answer to one question on every form that has not gone out. */
 function onForms(root, same, edit) {
+  const asks = (q) => q.needs_you && sameQuestion(q.question) === same;
   for (const { n, stage } of loadApplications(root)) {
-    const { answers } = (stage === 'ready' && loadKit(n, root)) || {};
-    if (answers?.some((q) => q.needs_you && sameQuestion(q.question) === same)) saveKit(n, { answers: answers.map((q) => (q.needs_you && sameQuestion(q.question) === same ? edit(q) : q)) }, root);
+    if (stage === 'ready' && loadKit(n, root)?.answers?.some(asks)) saveKit(n, ({ answers = [] }) => ({ answers: answers.map((q) => (asks(q) ? edit(q) : q)) }), root);
   }
 }
 
 /** Change what is kept about a line on every CV that says it. */
 function onCvs(root, line, edit) {
-  for (const { n, cv } of allKits(root)) if (cv?.json && says(readJson(path.join(root, cv.json)), line)) saveKit(n, { cv: { ...cv, ...edit(cv) } }, root);
+  for (const { n, cv } of allKits(root)) if (cv?.json && says(readJson(path.join(root, cv.json)), line)) saveKit(n, ({ cv: now = cv }) => ({ cv: { ...now, ...edit(now) } }), root);
 }
 
 const NOT_SENT = /^(ready|looked)$/;
@@ -1125,12 +1126,15 @@ export function studyQuestion(application, root = getCallbackRoot(), day = local
 /** The screen shows curly quotes, and a form's own option may have straight ones. */
 const straight = (text) => String(text).replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
 
+const notTooLong = (words) => { const long = tooLong(words); if (long) throw new Error(long); };
+
 /** Keep an answer, and put it to use. Giving another one first takes the old one back. */
 export async function answerQuestion(id, { value, words = '' }, root = getCallbackRoot()) {
   const entry = load(root)[id];
   if (!entry) throw new Error('That question is no longer open.');
   const { q } = entry;
-  const said = KINDS[q.kind].hear?.(String(words).slice(0, 4000)) ?? String(words).replace(/\s+/g, ' ').trim().slice(0, 4000);
+  notTooLong(words);
+  const said = KINDS[q.kind].hear?.(String(words)) ?? String(words).replace(/\s+/g, ' ').trim();
   const choice = q.choices.find((other) => straight(other.value) === straight(value));
   const typed = !choice && q.words && said;
   if (typed && q.words.type === 'date' && !isDay(said)) throw new Error('Give the day.');
@@ -1202,6 +1206,7 @@ export const keepMeeting = (said, root = getCallbackRoot(), day = localToday()) 
 
 /** "I have done this", said beside a need or a doubt about one CV. It is kept like any other answer, and that CV is written again with it. */
 export async function tellOnCv({ n, need = null, doubt = null, words }, root = getCallbackRoot(), day = localToday()) {
+  notTooLong(words); // before anything is changed
   const { stage } = loadApplications(root).find((a) => a.n === String(Number(n))) ?? {};
   const { cv, company } = loadKit(n, root) ?? {};
   if (!NOT_SENT.test(stage) || !cv) throw new Error('This application is no longer waiting to be sent, so its CV stays as it is.');

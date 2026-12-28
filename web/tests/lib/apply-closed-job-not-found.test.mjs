@@ -29,6 +29,15 @@ describe("classifyEmpty reports a closed Ashby posting", () => {
     });
   }
 
+  test("a title means closed only when it says so about the job", async () => {
+    const url = "https://careers.acme.test/role/12";
+    const codes = (titles) => Promise.all(titles.map(async (title) => `${title}: ${(await classifyEmpty(pageWith(url, title, "Send us your CV."), url)).code}`));
+    const open = ["Closed-Loop Controls Engineer at Mock Robotics", "Disclosed Vulnerabilities Analyst", "Closed Captions Editor", "Removed Asset Recovery Lead", "Role: Closed-Loop Controls Engineer | Mock Robotics"];
+    const gone = ["Job not found", "This position is closed", "This job is no longer available", "Posting removed", "Not found", "404", "Page not found", "404 Not Found", "Page not found | Mock Robotics", "ML Engineer (Closed)"];
+    assert.deepEqual(await codes(open), open.map((title) => `${title}: no-form`));
+    assert.deepEqual(await codes(gone), gone.map((title) => `${title}: expired`));
+  });
+
   test("an ordinary page without the phrase is still no-form", async () => {
     const url = "https://careers.acme.test/role";
     const issue = await classifyEmpty(pageWith(url, "Acme role", "Apply for this role at Acme."), url);

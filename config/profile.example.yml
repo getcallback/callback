@@ -11,10 +11,6 @@ candidate:
   email: "jane@example.com"
   # Optional. Total years of professional experience. A number (2.5 is fine).
   # years_of_experience: 6
-  # Optional. Any other mailboxes that are also you. Follow-up contact extraction uses these to
-  # avoid reporting your own address as somebody to chase, when a tracker note happens to cite it.
-  # alternate_emails:
-  #   - "jane@previous-employer.example"
   phone: "+1-555-0123"
   location: "San Francisco, CA"
   linkedin: "linkedin.com/in/janesmith"
@@ -79,7 +75,6 @@ compensation:
 location:
   country: "United States"
   city: "San Francisco"
-  timezone: "PST"
   visa_status: "No sponsorship needed"
   # Countries/regions where you ALREADY hold work authorization (no sponsorship
   # needed there). Drives the work-authorization check of every job.
@@ -109,14 +104,10 @@ location:
 # disability:
 #   br_pcd_quota_eligible: true
 
-language:
-  # Human-facing output language for reports, tracker notes, PDFs, cover
-  # letters, outreach, and form answers. Use an ISO language code such as
-  # `en` or `zh-CN`; `zh-CN` also enables Chinese PDF typography rules.
-  output: en
-  # How hiring works where you look for work: modes/in (India), modes/at
-  # (Austria) or modes/sg (Singapore). Callback picks it from your country.
-  # modes_dir: modes/in
+# Optional. How hiring works where you look for work: modes/in (India), modes/at
+# (Austria) or modes/sg (Singapore). Callback picks it from your country.
+# language:
+#   modes_dir: modes/in
 
 # Optional. Set enabled to false to turn follow-ups off: no follow-up dates
 # are scheduled or computed, and the web app hides the Follow-ups page.

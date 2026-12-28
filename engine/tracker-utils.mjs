@@ -1,10 +1,6 @@
 /**
- * tracker-utils.mjs — shared helpers for rewriting `data/applications.md` rows.
- *
- * The tracker is a markdown table that several scripts mutate in place
- * (`merge-tracker.mjs`, `set-status.mjs`, `sync-pdf-flags.mjs`). Keeping the row-rewrite, path-resolution, locking, and
- * atomic-write logic here means a fix lands once instead of drifting between
- * copies — and every writer excludes every other writer through the same lock.
+ * What every script that writes data/applications.md shares: its paths, its lock, the write in one step, the states,
+ * and the names of companies.
  */
 
 import { readFileSync, writeFileSync, rmSync, statSync, lstatSync, existsSync, realpathSync, readlinkSync, accessSync, constants as fsConstants, chmodSync, appendFileSync, openSync, fstatSync, readSync, closeSync, copyFileSync, truncateSync } from 'fs';
@@ -12,29 +8,14 @@ import { join, dirname, basename, resolve, relative, isAbsolute, sep } from 'pat
 import { createHash, randomUUID } from 'crypto';
 import { tmpdir } from 'os';
 import { loadYaml } from './lib/yaml-document.mjs';
-// The lock protocol is engine/lib/dir-lock.mjs, shared with every other core lock.
-// This module only picks the tracker's lock directory, timing and error.
 import { acquireDirLock } from './lib/dir-lock.mjs';
-// The rename retry lives in a dependency-free module.
 import { renameSyncWithRetry } from './lib/rename-retry.mjs';
 export { renameSyncWithRetry } from './lib/rename-retry.mjs';
 import { looksLikeScoreCell, normalizeTextKey, firstLinkTarget, unwrapReportUrlToken, stripStatusDecoration } from './tracker-parse.mjs';
 
-
 /**
- * Rebuild a markdown table row from the cells produced by `line.split('|')`.
- *
- * `split('|')` yields a leading empty element (before the opening `|`) and,
- * when the row ends with a trailing `|`, a trailing empty element too. A naive
- * `slice(1, -1)` assumes that trailing empty always exists — but a row written
- * without a trailing pipe (`| 5 | … | note`, still a valid row) keeps its real
- * last cell (the notes) at the end, so `slice(1, -1)` silently drops it. Here we
- * drop the leading empty and only drop a trailing element when it is genuinely
- * empty, preserving every real cell regardless of trailing-pipe style (and
- * tolerating extra columns like a custom Location).
- *
- * @param {string[]} parts - Trimmed cells from `line.split('|').map(s => s.trim())`.
- * @returns {string} The rebuilt `| a | b | … |` row.
+ * A row from its cells. The first is the empty text before the first pipe. The last one goes only when it is empty: a
+ * row without a closing pipe ends with its notes.
  */
 export function rebuildRow(parts) {
   const cells = parts.slice(1);
@@ -43,22 +24,9 @@ export function rebuildRow(parts) {
 }
 
 /**
- * The path a Report cell's link names under `reportsRoot` — or null when there
- * is no link or the spelling walks out of the root.
- *
- * Containment, not cosmetics. The tracker is user-editable, so a Report cell is
- * untrusted input: stripping leading `../` alone still lets an embedded
- * `reports/../../..` walk out of the tree, hence the resolved-prefix assertion.
- *
- * The lexical half of containedReportTarget(), split out for the callers that
- * only compare two cells: merge-tracker's same-file identity tier resolves
- * every row for every addition, so a filesystem round trip there is a cost the
- * tier deliberately went without. One normalization for both, so the two cannot
- * drift.
- *
- * @param {string} reportField - Raw Report cell.
- * @param {string} reportsRoot - Workspace root the link is relative to.
- * @returns {string|null}
+ * The path that the link in a Report cell names under `reportsRoot`, or null. A person can edit the cell, and
+ * `reports/../../..` would lead out of the root. It does not look at the disk: merge-tracker.mjs asks it for every
+ * row of the tracker, once for each new one.
  */
 export function reportLinkPath(reportField, reportsRoot) {
   const linkTarget = firstLinkTarget(reportField);
@@ -68,53 +36,22 @@ export function reportLinkPath(reportField, reportsRoot) {
 }
 
 /**
- * containedReportTarget() — the path a Report cell links to, or null when there
- * is no link, the spelling escapes the root, or the link resolves out of it
- * through a directory link.
- *
- * reportLinkPath() settles the spelling; this adds the canonical half, because
- * `reports/` can hold a directory link (a symlink, or a Windows junction) that
- * stays inside the root as a string and points outside it once resolved. It is
- * the guard for callers that resolve a link to read or write the file; a caller
- * that only compares two cells wants reportLinkPath(), which touches nothing.
- *
- * No existence check on the target: a dead link stays a returned path, so
- * merge-tracker can compare a cell pointing at a not-yet-written report.
- *
- * @param {string} reportField - Raw Report cell.
- * @param {string} reportsRoot - Workspace root the link is relative to.
- * @returns {string|null}
+ * reportLinkPath(), and null also when a linked folder leads out of the root: for callers that open the file. The
+ * path of a report that does not exist still comes back, so that two cells can be compared.
  */
 export function containedReportTarget(reportField, reportsRoot) {
   const reportPath = reportLinkPath(reportField, reportsRoot);
   if (reportPath == null) return null;
-  // The boundary is the link's own top-level folder under the root, resolved —
-  // not the root itself. main accepts a `data/` (and so a `reports/`) folder
-  // that is a link to another disk, and resolving both sides keeps that
-  // working: the link lands where the folder does. A link nested below it that
-  // lands outside the folder it names is still refused.
+  // The limit is the first folder under the root, not the root: `reports/` itself may be a link to another disk.
   const [topLevel, ...rest] = relative(reportsRoot, reportPath).split(sep);
   const boundary = rest.length > 0 ? join(reportsRoot, topLevel) : reportsRoot;
-  // Nothing to follow when the boundary is absent, and the lexical answer is
-  // then the right one: this helper has no existence check by design, so a
-  // workspace whose `reports/` is missing still returns its dead links for
-  // merge-tracker to compare. Canonicalizing against a boundary that is not
-  // there would fail and turn every such target into null.
+  // Without that folder there is no link to follow, and the check below would turn every path into null.
   if (!existsSync(boundary)) return reportPath;
   return pathIsInsideCanonical(reportPath, boundary) ? reportPath : null;
 }
 
 /**
- * containedReportTarget() plus an is-a-file check: the report a cell links to,
- * or null when it is missing, a directory, or outside `reportsRoot`.
- *
- * existsSync alone accepts a directory, which would let a dedup tier treat two
- * cells that resolve to the same directory as report-identical without ever
- * reading a file.
- *
- * @param {string} reportField - Raw Report cell.
- * @param {string} reportsRoot - Workspace root the link is relative to.
- * @returns {string|null}
+ * containedReportTarget(), and null when no file is there. Two cells that name one folder do not name one report.
  */
 export function containedReportFile(reportField, reportsRoot) {
   const reportPath = containedReportTarget(reportField, reportsRoot);
@@ -124,33 +61,10 @@ export function containedReportFile(reportField, reportsRoot) {
 }
 
 /**
- * The posting URL a report's `**URL:**` header names, unwrapped — or '' when
- * there is no report or no header.
- *
- * merge-tracker.mjs falls back to it when a row has no URL cell. The default
- * nine-column tracker has no URL cell at all, and without this it cannot tell
- * two different openings apart.
- *
- * `[ \t]*` NOT `\s*`: `\s` matches newlines, so an empty `**URL:**` header
- * swallowed the line break and captured the NEXT header's text, minting the
- * same bogus key for every such report. Deliberately NOT anchored to line
- * start: AGENTS.md puts `**URL:**` INLINE in the header,
- * `**Score:** 4.1/5 | **URL:** https://… | **Legitimacy:** High`, which a
- * `^`-anchored pattern cannot see.
- *
- * Not validated as a URL here: a placeholder such as `**URL:** N/A` comes back
- * as-is, and url-key.mjs decides. Its postingUrlRelation() gives a placeholder
- * no key, so a guard reads it as unknown, never as a conflict; merge-tracker
- * also refuses to write one into the URL column. Keeping url-key.mjs out of
- * this module's imports is deliberate, since many fixtures copy this file
- * without it.
- *
- * Read errors propagate, as they always did in merge-tracker: a report that
- * exists and cannot be read stops the run rather than quietly reading as "no
- * URL" inside a tool that deletes rows.
- *
- * @param {string|null} reportPath - From containedReportFile().
- * @returns {string}
+ * The address after `**URL:**` in a report, or ''. A placeholder such as `N/A` comes back as it is: url-key.mjs
+ * judges it. `[ \t]*` and not `\s*`, which would go on to the next line when the address is empty. No `^`: it can
+ * stand inside a line. A report that cannot be read throws. Taken for "no address", it could cost a row in
+ * merge-tracker.mjs.
  */
 export function reportUrlToken(reportPath) {
   if (!reportPath) return '';
@@ -159,68 +73,32 @@ export function reportUrlToken(reportPath) {
 }
 
 /**
- * The rule for "this Report cell links to a report that is not on disk", for the warning of merge-tracker.mjs.
+ * The link in a Report cell when it leads to no file, else null. A cell without a link is fine: `—` means no report.
+ * A link counts from the folder of the tracker, as Markdown has it, or from the data root, as in old rows.
  *
- * The link is the first markdown `](target)` in the cell. It resolves when it
- * names a REGULAR FILE from the tracker's own directory (markdown links are
- * relative to the file holding them) or, for legacy root-relative
- * links, from the data root. A directory is not a report. A cell with no link
- * (`—`, `N/A`, empty) is the documented "no report" convention and is never
- * broken.
- *
- * "The tracker's own directory" has two answers when the tracker is a symlinked
- * file: the folder the link lives in (where an editor resolves it from) and the
- * folder of its target. Pass both, from trackerLinkDirsFor().
- *
- * @param {string} reportCell - Raw Report cell value.
- * @param {string|string[]} trackerDir - Directory (or directories) containing the tracker file.
- * @param {string} dataRoot - Data root (getCallbackRoot()).
- * @param {{onInspectionError?: Function, stat?: Function}} [options]
- * @returns {string|null} The unresolved link target, or null when there is no link,
- *   it resolves, or its targets could not be inspected conclusively.
+ * @param {string|string[]} trackerDir - From trackerLinkDirsFor(): a tracker that is itself a link has two folders.
  */
-export function findDeadReportLink(reportCell, trackerDir, dataRoot, options = {}) {
+export function findDeadReportLink(reportCell, trackerDir, dataRoot) {
   const link = firstLinkTarget(reportCell);
   if (link == null) return null;
-  const inspect = options.stat ?? statSync;
-  const errors = [];
+  let unsure = false;
   const trackerDirs = Array.isArray(trackerDir) ? trackerDir : [trackerDir];
   const candidates = [...new Set([...trackerDirs.map((dir) => join(dir, link)), join(dataRoot, link)])];
   for (const path of candidates) {
     try {
-      if (inspect(path).isFile()) return null;
+      if (statSync(path).isFile()) return null;
     } catch (err) {
-      // ENOENT/ENOTDIR prove that this candidate is absent. Permission errors,
-      // transient I/O failures and every other error do not prove that, so an
-      // explicit repair must preserve the tracker cell instead of deleting it.
-      if (err?.code !== 'ENOENT' && err?.code !== 'ENOTDIR') errors.push({ path, error: err });
+      // Only these two prove that nothing is there. After any other error nobody knows, so the link does not count as
+      // dead.
+      if (err?.code !== 'ENOENT' && err?.code !== 'ENOTDIR') unsure = true;
     }
   }
-  if (errors.length > 0) {
-    options.onInspectionError?.({ link, errors });
-    return null;
-  }
-  return link;
+  return unsure ? null : link;
 }
 
 /**
- * Normalize company names for same-company lookups across tracker scripts.
- *
- * Company names can contain spaces, punctuation, or branding variants in the
- * tracker and incoming rows. Folding them gives every consumer (merge-tracker
- * dedup, set-status/outcome row resolution, the scan blacklist) the same
- * stable company key, so a row one script would match is never missed by
- * another.
- *
- * Script-preserving via the shared normalizeTextKey(): the previous
- * `[a-z0-9]` filter DELETED every non-Latin name, so アクメ株式会社,
- * グロベックス合同会社 and Яндекс all produced `''` and compared equal to each
- * other — merge-tracker then treated applications at different companies as
- * the same row and silently overwrote one. `?` still folds to `''`,
- * which is what the cross-channel Via guard depends on.
- *
- * @param {string} name - Company name from the tracker or an input row.
- * @returns {string} Case-folded, punctuation-free, script-preserving key.
+ * The key to compare companies by, the same in every script. It keeps the letters of every script: with [a-z0-9]
+ * alone, all Japanese names were one company, and one application was written over another. `?` gives ''.
  */
 export function normalizeCompany(name) {
   return normalizeTextKey(foldCompanyText(name));
@@ -228,18 +106,11 @@ export function normalizeCompany(name) {
 
 const NATIONAL_ASSOCIATION_RE = /(?<=\b(?:bank|trust))[,\s]+(?:n\.\s?a\.?|na)[,\s]*$/i;
 
-/**
- * Drops a trailing "N.A." or "NA" after "bank" or "trust". Any other name keeps
- * it, so "Groupe NA" and "Groupe" stay two employers.
- *
- * @param {string} name
- * @returns {string}
- */
+/** Without a last "N.A." or "NA", but only after "bank" or "trust": "Groupe NA" and "Groupe" are two employers. */
 export function stripNationalAssociation(name) {
   return String(name ?? '').replace(NATIONAL_ASSOCIATION_RE, '');
 }
 
-/** NFKC plus Latin-1 accent folding, trimmed; the first step of foldCompanyText(). */
 export function foldLatin1Accents(name) {
   return String(name ?? '')
     .normalize('NFKC')
@@ -251,13 +122,8 @@ export function foldLatin1Accents(name) {
 }
 
 /**
- * The three spellings of one employer that case and punctuation folding miss:
- * a leading "The", a Latin-1 accent ("Café"), and a trailing "N.A." after bank
- * or trust ("Acme Bank, N.A."). Accents fold only inside the Latin-1 Supplement block, so ż, ė,
- * ġ, š and the other letters normalizeTextKey() keeps apart stay apart.
- *
- * @param {string} name
- * @returns {string}
+ * One employer can be written with "The" in front, with an accent ("Café"), or with "N.A." after a bank. Only the
+ * accents of Latin-1 go: ż, ė, ġ and š are letters of their own.
  */
 export function foldCompanyText(name) {
   return foldLatin1Accents(name)
@@ -265,19 +131,9 @@ export function foldCompanyText(name) {
     .replace(/^the(?:\s+|[^\p{L}\p{N}\p{Ps}]+)(?=\S)/iu, '');
 }
 
-// True legal-entity suffixes, stripped repeatedly (chained) since a name can
-// legitimately carry more than one ("Acme Holdings Inc." → "acme holdings").
-// These are unambiguous enough that removing several in a row is safe.
-//
-// Shared by invite-match.mjs's normalizeCompanyName() (which chain-strips them)
-// and companiesMatchIgnoringCorporateForm() below (which accepts them as a
-// corporate-form tail). Exported so both read one vocabulary: a private second
-// copy is exactly the identity drift an earlier change set out to remove. International
-// forms are included because a company cell may quote the employer with its
-// local legal form ("Foo, GmbH", "Foo, APC"); keep every entry a single
-// space-free word so normalizeTextKey() tokenizes it to one token the tail
-// check can match and normalizeCompanyName()'s `\s<suffix>$` anchor stays
-// literal (no regex metacharacters to escape).
+// Legal forms. A name can end in more than one ("GmbH & Co. KG"), and it is safe to take off all of them. Each is one
+// word of plain letters: names are compared word by word, and scan.mjs and invite-match.mjs put them into a pattern
+// as they are.
 export const LEGAL_SUFFIXES = [
   // US / UK
   'incorporated', 'inc', 'corporation', 'corp', 'company', 'co',
@@ -300,12 +156,8 @@ export const LEGAL_SUFFIXES = [
   'pty', 'pte', 'pvt', 'sdn', 'bhd', 'kk', 'gk',
 ];
 
-// CJK legal forms are glued to the name with no separating space
-// ("株式会社ABC", "ABC株式会社"), so they cannot live in LEGAL_SUFFIXES —
-// that list strips space-delimited tokens. Stripped at either end, chained,
-// because a name can carry both ("株式会社ABC株式会社"). The single-kanji
-// abbreviations need no entry: NFKC folds （株）to "(株)", which the
-// parenthetical strip in normalizeCompanyName() already removes.
+// These stand at a name without a space ("株式会社ABC"), so they are no words for the list above. （株）needs no entry:
+// invite-match.mjs takes out what is in brackets.
 export const CJK_LEGAL_FORMS = [
   '\u682A\u5F0F\u4F1A\u793E',   // 株式会社 (kabushiki-gaisha)
   '\u5408\u540C\u4F1A\u793E',   // 合同会社 (godo-gaisha)
@@ -314,70 +166,26 @@ export const CJK_LEGAL_FORMS = [
   '\u5408\u540D\u4F1A\u793E',   // 合名会社 (gomei-gaisha)
 ];
 
-// Generic business-descriptor words that vary between how a recruiter signs
-// an email and how the tracker recorded the company, but are common enough
-// as substantive parts of a name (e.g. "Data Solutions" vs "Data Corp") that
-// chaining their removal risks collapsing two different companies to the
-// same key. Stripped at most once, and only after legal suffixes are gone —
-// never chained with each other or with LEGAL_SUFFIXES.
+// Words that one employer can have or leave out, but that also tell two apart ("Data Solutions", "Data Corp"). So
+// invite-match.mjs takes off one at most, after the legal forms.
 export const GENERIC_DESCRIPTORS = [
   'group', 'holdings', 'technologies', 'technology', 'solutions',
   'canada', 'international',
 ];
 
-// Words that name a legal form or a generic business descriptor rather than the
-// employer. The union is safe here in a way chaining them in normalizeCompanyName
-// is not, because the prefix rule below never lets two names disagree on a
-// substantive token.
+// Both lists together are safe here, because companiesMatchIgnoringCorporateForm() takes nothing off.
 const CORPORATE_FORM_WORDS = new Set([...LEGAL_SUFFIXES, ...GENERIC_DESCRIPTORS]);
 
-// A one-token stem carries almost no identity, and a two-letter one is usually
-// an initialism that several unrelated employers share. Refusing them costs the
-// duplicate row that exists today; accepting them risks deleting a real one.
-// Exported because it doubles as the narrowest bucket width a caller can be
-// certain of: every pair companiesMatchIgnoringCorporateForm() accepts shares at
-// least this many leading characters of its normalized form (the stem length
-// floor above), and an exact normalizeCompany() match shares the whole string —
-// so grouping on the first MIN_STEM_CHARS characters can never split a pair the
-// rule would join.
-export const MIN_STEM_CHARS = 3;
+// Two letters say too little: many employers share them.
+const MIN_STEM_CHARS = 3;
 
 /**
- * True when two company cells are the same employer written with a different
- * corporate suffix ("Acme" vs "Acme Technologies Inc.").
+ * Is it one employer with another legal form ("Acme", "Acme Technologies Inc.")? The shorter name must begin the
+ * longer one, and the rest must be forms. Taking the forms off first would make "Acme Solutions" and "Acme
+ * Technologies" one employer, and a wrong match loses a row for good, while a missed one leaves a double row that the
+ * person can see. Two equal names give false: callers compare normalizeCompany() as well.
  *
- * normalizeCompany() folds case, punctuation and width but not corporate
- * forms, so a suffix variant of one employer never matches the plain name and
- * the same opening is written twice. This is the narrow rule that closes that:
- * used where the role title already matches and neither a req-number nor an
- * employer-board URL has proved the rows distinct. The exact tier above is
- * untouched — callers OR this with an exact-key comparison, because two
- * IDENTICAL names have equal token length and so return false here.
- *
- * The rule is a token PREFIX plus a corporate-form tail, not a stripped key.
- * Stripping suffixes before comparing looks equivalent and is not: it maps
- * "Acme Solutions" and "Acme Technologies" to the same "acme", which folds two
- * genuinely different employers and deletes one row. Requiring the shorter name
- * to be a prefix of the longer makes that structurally impossible, since
- * neither of those is a prefix of the other. It also means an extra token that
- * is NOT a corporate form ("Acme Robotics") still reads as a different
- * employer, which is the conservative direction: over-merging is unrecoverable
- * here (the losing line is dropped, and applications.md is
- * gitignored with no backup), while under-merging leaves a duplicate row the
- * user can already see.
- *
- * Tokens come from normalizeTextKey(name, ' ') so this shares the Unicode,
- * NFKC and Turkish dotted-I handling every other identity key uses instead of a private strip. Scripts written without spaces produce a
- * single token and never match here, so CJK corporate forms are unaffected and
- * remain an earlier change's subject.
- *
- * @param {string} a - Company cell from one side of the comparison.
- * @param {string} b - Company cell from the other side.
- * @param {Set<string>} [formWords] - Tokens that may differ. Defaults to legal
- *   suffixes plus generic descriptors. A caller that must not treat "Canada"
- *   as optional passes the legal-suffix set alone.
- * @returns {boolean} True when the two cells name the same employer under a
- *   different corporate form.
+ * @param {Set<string>} [formWords] - The words that may differ. Give LEGAL_SUFFIXES alone when "Canada" must count.
  */
 export function companiesMatchIgnoringCorporateForm(a, b, formWords = CORPORATE_FORM_WORDS) {
   const ta = normalizeTextKey(foldCompanyText(a), ' ').split(' ').filter(Boolean);
@@ -385,29 +193,7 @@ export function companiesMatchIgnoringCorporateForm(a, b, formWords = CORPORATE_
   return corporateFormTokensMatch(ta, tb, formWords);
 }
 
-/**
- * True when two already-tokenized company names match as a corporate-form pair.
- *
- * Same rule as companiesMatchIgnoringCorporateForm(). The tokens are
- * normalizeTextKey(name, ' ') split on spaces, so a caller that already built
- * them for a row can compare pairs without running that key again. Equal
- * lengths are either the exact tier's business or a genuine disagreement on a
- * substantive token. An empty stem is the blind-employer `?` marker and every
- * other punctuation-only cell, which must never match a named employer.
- *
- * A dotted initialism in the tail ("L.L.C.", "S.A.", "G.m.b.H.") tokenizes to
- * one letter per token, since normalizeTextKey() turns each dot into a
- * separator. collapseInitialisms() joins each run of single-letter tokens back
- * into one word, and the tail check applies to that word, so "Acme L.L.C."
- * matches "Acme" the way "Acme LLC" does. A run that does not spell a form
- * word ("Acme X Y" → "xy") still fails. Only the tail is collapsed: the stem
- * must still be a token-for-token prefix of the longer name.
- *
- * @param {string[]} ta - Tokens of one company cell.
- * @param {string[]} tb - Tokens of the other company cell.
- * @param {Set<string>} [formWords] - Same override as companiesMatchIgnoringCorporateForm.
- * @returns {boolean}
- */
+// A name without words is the `?` of an unnamed employer. It never matches.
 function corporateFormTokensMatch(ta, tb, formWords = CORPORATE_FORM_WORDS) {
   const [stem, full] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
   if (stem.length === 0 || stem.length === full.length) return false;
@@ -416,9 +202,7 @@ function corporateFormTokensMatch(ta, tb, formWords = CORPORATE_FORM_WORDS) {
   return collapseInitialisms(full.slice(stem.length)).every(token => formWords.has(token));
 }
 
-// Joins each run of single-character tokens into one token: ['l', 'l', 'c'] →
-// ['llc'], ['g', 'm', 'b', 'h', 'holdings'] → ['gmbh', 'holdings']. Longer
-// tokens pass through unchanged.
+// "L.L.C." arrives as three words of one letter: ['l', 'l', 'c'] becomes ['llc'].
 function collapseInitialisms(tokens) {
   const out = [];
   let run = '';
@@ -435,45 +219,13 @@ function collapseInitialisms(tokens) {
   return out;
 }
 
-/**
- * Control characters that are invisible in every rendered view of the tracker.
- *
- * C0 and DEL and C1, minus the three whitespace controls: `\t` is ordinary
- * whitespace inside a cell, and `\r`/`\n` are folded to a single space by
- * cell() before this runs — stripping any of the three would glue words
- * together instead of separating them.
- *
- * Deliberately NOT shared with the plugin token/display sanitizer, which strips
- * the same idea but a different range: it collapses all whitespace first and so
- * can take `\t`/`\r`/`\n` with the rest, which here would destroy word breaks.
- * Two ranges that must differ are two constants; only the ranges that must
- * agree are shared, which is the single export below.
- *
- */
-// eslint-disable-next-line no-control-regex
+// Characters that no view of the table shows. Without tab, \r and \n, which separate words.
 const CONTROL_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/g;
 
 /**
- * Neutralize characters that would corrupt the applications.md table.
- *
- * A literal pipe or a newline in a free-text value (company/role/location/notes)
- * would shift every later column. Replace rather than backslash-escape: older
- * versions split on the pipe of `\|` too. Additive — normal cells are unchanged; only values that
- * would already break the table get sanitized.
- *
- * Control characters get the same treatment for the same reason, and
- * here rather than in each writer: this is the one sanitizer every tracker
- * writer passes through — merge-tracker's buildRow (and so the web, which
- * dictates its rows through the same merge path), set-status's note. A guard
- * added per writer is a guard the next writer is free to reintroduce the bug
- * around. They are DELETED, not replaced with a space: the byte renders as
- * nothing in markdown, on GitHub and in the dashboard, so a substitution would
- * change text a human has already read. The asymmetry is the point — a byte
- * that costs one regex to reject costs an unrelated arithmetic discrepancy
- * much later to find, because every view of the table hides it.
- *
- * @param {*} v - Free-text value headed for a table cell.
- * @returns {string} Table-safe value.
+ * A text made safe for a cell: a pipe or a new line in it would move every cell after it. A pipe becomes "/", because
+ * older versions split at `\|` too. Invisible characters go without a space in their place, so the text still reads
+ * as it did.
  */
 export function cell(v) {
   return String(v ?? '')
@@ -483,35 +235,12 @@ export function cell(v) {
     .trim();
 }
 
-/**
- * Resolve the tracker file path for the current workspace.
- *
- * Supports both layouts: `data/applications.md` (boilerplate) and
- * `applications.md` (original root layout). The `CALLBACK_TRACKER` env var
- * overrides the path (used by tests and non-standard layouts). The result is
- * canonicalized so every script that locks or hashes the tracker path agrees
- * on one spelling.
- *
- * @param {string} rootDir - The Callback repository root.
- * @returns {string} Absolute canonical tracker path.
- */
 export { resolveTrackerPath } from './path-resolver.mjs';
 
-
 /**
- * Resolve the workspace root that owns a tracker, i.e. where `reports/` and
- * `data/` sit: the tracker's parent in the `data/applications.md` layout, and
- * the tracker's own directory in the root `applications.md` layout.
- *
- * Derive sibling paths from THIS rather than from a script's own location, so
- * that pointing `CALLBACK_TRACKER` at another workspace moves the whole set
- * together. A script that mixes the two (tracker from the env, manifest from
- * its own directory) reads one workspace and writes another — which is how the
- * merge-tracker suite came to read a developer's real `data/pdf-index.tsv`
- * while writing an isolated temp tracker.
- *
- * @param {string} trackerPath - Tracker path, typically from resolveTrackerPath().
- * @returns {string} Absolute workspace root directory.
+ * The folder with the `reports/` and `data/` of a tracker. Take paths beside the tracker from here and never from the
+ * place of a script: CALLBACK_TRACKER can name another folder, and a script would then read in one and write in the
+ * other.
  */
 export function resolveWorkspaceRoot(trackerPath) {
   const trackerDir = dirname(trackerPath);
@@ -519,39 +248,16 @@ export function resolveWorkspaceRoot(trackerPath) {
 }
 
 /**
- * Workspace root for a script started from `rootDir`, derived from the
- * *uncanonicalized* tracker path. Unlike `resolveWorkspaceRoot(resolveTrackerPath(rootDir))`,
- * this does not realpath the tracker first, so a workspace that only symlinks its
- * `data/` directory (the natural workaround) still resolves to the repo
- * rather than the symlink's target. Pointing `CALLBACK_TRACKER` at a
- * genuinely external workspace keeps moving the whole set together, since
- * the raw path is then the external tracker itself.
- *
- * The returned root is left in its lexical form, exactly as
- * `resolveWorkspaceRoot(resolveTrackerPath(rootDir))` was, so it keeps the same
- * spelling the module's containment checks compare against (they realpath both
- * sides themselves for the symlinked-ancestor case, e.g. /tmp -> /private/tmp).
- *
- * @param {string} rootDir - The Callback data root directory.
- * @returns {string} Absolute workspace root directory.
+ * The same, from the path of the tracker as it is given: the real path of a linked `data/` would lead out of the
+ * folder.
  */
 export function resolveWorkspaceRootFor(rootDir) {
   return resolveWorkspaceRoot(resolve(rawTrackerPath(rootDir)));
 }
 
 /**
- * Directories a tracker's relative links can be resolved from, for
- * findDeadReportLink(). The realpathed tracker's folder comes first, then the
- * folder of the tracker path as given, deduplicated.
- *
- * They differ when the tracker is a symlinked FILE, e.g. `data/applications.md`
- * linked into a private repo while `reports/` stays in the checkout. Editors
- * resolve `../reports/...` from the link's own folder, so checking only the
- * target's folder flagged every live link as missing. Same raw-path idea
- * as resolveWorkspaceRootFor; the lock key keeps the canonical path.
- *
- * @param {string} rootDir - The Callback data root directory.
- * @returns {string[]} One or two absolute directories.
+ * The folders that a link in the tracker can count from. They are two when the tracker is itself a link: the folder
+ * of the real file, and the folder of the link, which an editor uses.
  */
 export function trackerLinkDirsFor(rootDir) {
   const raw = resolve(rawTrackerPath(rootDir));
@@ -559,52 +265,21 @@ export function trackerLinkDirsFor(rootDir) {
 }
 
 /**
- * Resolve the PDF manifest (`data/pdf-index.tsv`) for the workspace that owns
- * a tracker. `CALLBACK_PDF_INDEX` overrides it explicitly.
- *
- * One definition for every reader, because the manifest path was previously
- * rebuilt from a literal in each script — and each picked its own base
- * directory, so `merge-tracker.mjs` derived it from the tracker while
- * `sync-pdf-flags.mjs` used its own install directory. Scripts
- * that resolve the tracker from `CALLBACK_TRACKER` then read one workspace's
- * manifest against another's tracker.
- *
- * @param {string} trackerPath - Tracker path, typically from resolveTrackerPath().
- * @returns {string} Absolute path to the PDF manifest.
+ * The list of finished PDFs that belongs to this tracker. Every reader asks here, or it takes the list of another
+ * folder.
  */
 export function resolvePdfIndexPath(trackerPath) {
   return process.env.CALLBACK_PDF_INDEX
     || join(resolveWorkspaceRoot(trackerPath), 'data', 'pdf-index.tsv');
 }
 
-/**
- * Convert the tracker path into one stable absolute spelling before hashing it.
- *
- * Equivalent tracker paths can be written in multiple ways, such as a relative
- * path from the current shell, an absolute path, or a path that travels through
- * a symlink. The lock key must be based on one canonical spelling so all
- * processes that target the same tracker also target the same lock directory.
- *
- * @param {string} path - Raw tracker path from config, env, or the default.
- * @returns {string} Absolute canonical path when the file exists, else resolved path.
- */
 import { canonicalizeTrackerPath, rawTrackerPath } from './path-resolver.mjs';
 export { canonicalizeTrackerPath };
 
 /**
- * Check whether one absolute path stays inside another directory.
+ * Compares the text of the paths only. A link on the disk can still lead out: see pathIsInsideCanonical().
  *
- * This protects recursive lock cleanup from accepting paths that escape the
- * system temp directory through `..` segments or unrelated absolute roots.
- *
- * @param {string} childPath - Candidate path to validate.
- * @param {string} parentDir - Required parent directory boundary.
- * @param {{relative: Function, isAbsolute: Function, sep: string}} [pathMod] -
- *   Path primitives to use, defaulting to the platform's own. Tests pass
- *   `path.win32` or `path.posix` to deterministically exercise one platform's
- *   separator and absolute-path rules (drive letters, UNC paths) regardless
- *   of the host OS running the suite.
- * @returns {boolean} True when childPath is inside parentDir or equal to it.
+ * @param {object} [pathMod] - `path.win32` or `path.posix`, so that a test can try the rules of the other system.
  */
 export function pathIsInside(childPath, parentDir, pathMod = { relative, isAbsolute, sep }) {
   const relativePath = pathMod.relative(parentDir, childPath);
@@ -612,14 +287,7 @@ export function pathIsInside(childPath, parentDir, pathMod = { relative, isAbsol
 }
 
 /**
- * Walk up to the nearest ancestor that exists on disk.
- *
- * `lstatSync`, not `statSync`: a symlink must count as existing in its own
- * right, so the caller canonicalizes the link itself rather than walking past
- * it to a parent that looks contained.
- *
- * @param {string} pathValue - Absolute candidate path.
- * @returns {string} The candidate, or its nearest existing ancestor.
+ * The path, or the nearest folder above it that exists. lstat, because a link that leads nowhere counts as well.
  */
 export function nearestExistingPath(pathValue) {
   let candidate = pathValue;
@@ -636,25 +304,7 @@ export function nearestExistingPath(pathValue) {
   }
 }
 
-/**
- * Check containment both lexically AND canonically (symlinks resolved).
- *
- * `pathIsInside` compares strings, which is right for a boundary that is only
- * ever about spelling (the lock-name guard) and for the injected-`pathMod`
- * tests that exercise win32/posix rules on paths that do not exist. It is NOT
- * enough for a real file: `resolve()` never follows symlinks, so an `output/`
- * containing a link to somewhere else lets a path spell itself as contained
- * while pointing outside.
- *
- * Mirrors `isWorkspaceOutputPath` in generate-pdf.mjs, which guards the far
- * lower-stakes *write* path. Lives here so a third copy is not needed; that
- * one should be migrated onto this rather than left to drift.
- *
- * @param {string} childPath - Candidate path to validate.
- * @param {string} parentDir - Required parent directory boundary.
- * @returns {boolean} True only when the path is inside both lexically and after
- *   resolving symlinks. False if canonicalization fails for any reason.
- */
+/** Is it inside by its text, and also when every link is followed? false when nobody can tell. */
 export function pathIsInsideCanonical(childPath, parentDir) {
   const parent = resolve(parentDir);
   const child = resolve(childPath);
@@ -670,18 +320,9 @@ export function pathIsInsideCanonical(childPath, parentDir) {
 }
 
 /**
- * Compute the tracker lock directory for a tracker file.
- *
- * The lock name is derived from a hash of the canonical tracker path, so every
- * writer (`merge-tracker.mjs`, `set-status.mjs`) that targets the same tracker
- * contends on the same lock. `CALLBACK_TRACKER_LOCK` exists for tests and
- * unusual local layouts, but lock directories are removed recursively, so
- * env-provided paths must be absolute, live under the OS temp directory, and
- * use the Callback lock-name prefix. Invalid values are ignored and the
- * deterministic temp-dir default is used instead.
- *
- * @param {string} appsFile - Canonical tracker path (see canonicalizeTrackerPath).
- * @returns {string} Safe lock directory path.
+ * The lock of a tracker, named after its real path, so that all who write one file meet at one lock.
+ * CALLBACK_TRACKER_LOCK is for tests. A lock is deleted with all that is in it, so only a path in the temporary
+ * folder with our name counts.
  */
 export function trackerLockDirFor(appsFile) {
   const lockKey = createHash('sha256').update(appsFile).digest('hex').slice(0, 16);
@@ -700,33 +341,14 @@ export function trackerLockDirFor(appsFile) {
 }
 
 /**
- * Acquire an exclusive filesystem lock for one tracker mutation.
+ * The lock for one change of the tracker. Hold it from the read to the write: a row that another program writes in
+ * between would be lost.
  *
- * The critical section must cover the full read/modify/write/move sequence, not
- * just the final write. Otherwise two processes can read the same old tracker
- * snapshot, compute independent updates, and let the later writer erase rows
- * written by the earlier one. The protocol (atomic directory creation, owner
- * metadata, jittered retry, stale-owner recovery, and a token-checked release
- * so one process cannot delete another process's newer lock) is
- * engine/lib/dir-lock.mjs, the same one every other core lock uses.
- *
- * @param {string} lockDir - Directory path used as the lock sentinel.
- * @param {object} [options] - Lock timing options.
- * @param {number} [options.timeoutMs=60000] - Maximum time to wait for the lock.
- * @param {number} [options.retryMs=75] - Delay between acquisition attempts.
- * @param {number} [options.staleMs=600000] - Metadata-free stale-lock threshold, floored at OWNERLESS_GRACE_MS.
- * @param {string} [options.tracker] - Tracker path recorded in owner metadata.
- * @param {Function} [options.removeLock] - Release hook for deterministic fault tests.
- * @returns {Promise<{attempts:number,waitMs:number,staleRecovered:boolean,release:Function}>}
- * Lock handle with metadata and an idempotent release method.
+ * @param {object} [options] - Times in ms, as in lib/dir-lock.mjs. `tracker` is noted in the lock. `removeLock` is
+ * for tests.
  */
 export async function acquireTrackerLock(lockDir, options = {}) {
-  // Test-only ordering signal for the cross-process writer-lock suite. It is
-  // emitted only after this process successfully creates the recover guard,
-  // and remains on disk after that short-lived directory is removed. The
-  // parent can therefore prove both contention and guard creation without
-  // sampling a sub-millisecond window. Production callers have no marker path
-  // and keep the existing lock behavior.
+  // For tests only: the file stays, and proves that this writer found the lock taken.
   const testWaitingMarker = process.env.NODE_ENV === 'test'
     ? process.env.CALLBACK_TRACKER_TEST_LOCK_WAIT_MARKER
     : undefined;
@@ -741,8 +363,7 @@ export async function acquireTrackerLock(lockDir, options = {}) {
         pid: process.pid, ppid: process.ppid, lockDir, guardCreated: true,
       }), { flag: 'wx' })
       : undefined,
-    // Tagged so callers can tell "lock is busy, retry later" apart from
-    // filesystem/configuration failures rethrown out of the acquisition loop.
+    // The code tells "busy, try again later" from a real failure.
     timeoutError: () => Object.assign(
       new Error(`Timed out waiting for tracker lock at ${lockDir}`),
       { code: 'LOCK_TIMEOUT' },
@@ -750,11 +371,7 @@ export async function acquireTrackerLock(lockDir, options = {}) {
   });
 }
 
-/**
- * Open one serialized read/replace transaction for an applications tracker.
- * Writers receive only the canonical path plus guarded read and atomic replace
- * operations, keeping the complete mutation inside one shared lock lifetime.
- */
+/** One change of the tracker, under its lock until close(). */
 export async function openTrackerTransaction(appsFile, options = {}) {
   const trackerPath = canonicalizeTrackerPath(appsFile);
   const { lockDir = trackerLockDirFor(trackerPath), ...lockOptions } = options;
@@ -796,41 +413,22 @@ export async function openTrackerTransaction(appsFile, options = {}) {
 }
 
 /**
- * Replace a tracker file atomically using a same-directory temporary file.
+ * Replaces a file in one step, so that nobody reads half of it. The temporary file is in the same folder, because a
+ * rename is one step only inside one file system.
  *
- * Writing into the same directory keeps the final rename atomic on normal
- * filesystems and avoids exposing a partially written `applications.md` to other
- * readers. The rename retries through short Windows contention (see
- * `renameSyncWithRetry`). If the write or rename ultimately fails, the temporary
- * file is cleaned up before the original error is rethrown.
- *
- * The replacement is a NEW file, so it takes the process umask rather than the
- * original's permissions. Pass `mode` to carry them over: it is applied to the
- * temporary file before the rename, so the destination is never observable with
- * wider permissions than it had.
- *
- * @param {string} path - Final file path to replace.
- * @param {string} content - Complete file content to write.
- * @param {{mode?: number}} [options] - `mode`: permission bits for the replacement.
- * @returns {void}
+ * @param {{mode?: number}} [options] - The permissions of the file. By default they stay as they were.
  */
 export function writeFileAtomic(path, content, { mode: requestedMode } = {}) {
   const tmpPath = join(dirname(path), `.${basename(path)}.${process.pid}.${Date.now()}.${randomUUID()}.tmp`);
   try {
-    // The rename replaces the file, so a fresh temp file would come back under
-    // the umask and lose a mode the user narrowed (chmod 600 on
-    // data/applications.md or data/contacts.tsv, which holds recruiters' phone
-    // numbers). Keep the mode the target already had unless the caller names
-    // one.
+    // A new file would get the usual permissions. The person can have closed this one to others: it can hold phone
+    // numbers.
     const mode = requestedMode ?? existingFileMode(path);
-    // flush: fsync before the rename, so a write error that surfaces only at
-    // sync time (ENOSPC on some filesystems), or a crash, cannot leave the
-    // rename durable and the data not.
+    // flush: a full disk can show itself only here, and after a crash the rename could be there without the text.
     if (mode === undefined) {
       writeFileSync(tmpPath, content, { flush: true });
     } else {
-      // Creation honours the umask, so it can only narrow `mode`; chmod then
-      // sets it exactly.
+      // The umask can only take away from `mode`, so chmod sets it exactly.
       writeFileSync(tmpPath, content, { mode, flush: true });
       chmodSync(tmpPath, mode);
     }
@@ -841,19 +439,7 @@ export function writeFileAtomic(path, content, { mode: requestedMode } = {}) {
   }
 }
 
-/**
- * The mode bits of the regular file at `path`, or undefined when there is no
- * file there yet, or when the path is a symlink.
- *
- * A symlink is not inherited from: the rename replaces the link itself, not
- * the file it points at, so the referent's mode says nothing about where the
- * new file lands (a 644 referent behind a private directory would come back
- * 644 in a traversable one). A link keeps the previous behaviour, the mode
- * the umask gives a new file.
- *
- * @param {string} path
- * @returns {number|undefined}
- */
+// undefined for a link as well: the rename replaces the link, and the file behind it can be in a more private folder.
 function existingFileMode(path) {
   try {
     const stat = lstatSync(path);
@@ -863,17 +449,7 @@ function existingFileMode(path) {
   }
 }
 
-/**
- * Copy `filePath` onto `filePath.bak` without exposing a partial backup.
- *
- * A direct copy onto `.bak` truncates that file first. A failure mid-copy
- * removes the previous recovery file, and a reader can observe a short one.
- * The copy lands in a sibling temp file. The rename replaces `.bak` only
- * after that copy finishes, so a failure leaves the previous backup alone.
- *
- * @param {string} filePath - The file to copy.
- * @returns {void}
- */
+/** Copies a file to `<file>.bak`. When the copy fails halfway, the backup from before is still whole. */
 export function backupFileAtomically(filePath) {
   const bak = `${filePath}.bak`;
   const tmpPath = join(dirname(bak), `.${basename(bak)}.${process.pid}.${Date.now()}.${randomUUID()}.tmp`);
@@ -887,39 +463,18 @@ export function backupFileAtomically(filePath) {
 }
 
 /**
- * Replace a hand-edited user file (cv.md, article-digest.md, portals.yml)
- * atomically, keeping what an in-place write kept.
- *
- * A bare writeFileSync truncates the file before writing it, so a crash or a
- * full disk mid-write leaves the user's only copy empty or cut short. The
- * atomic replacement is a new file, which would otherwise turn a symlinked
- * cv.md into a regular file and drop the file's permissions; writing through
- * the real path and carrying the mode over keeps both. A symlink whose target
- * does not exist yet (article-digest.md before its first entry) is followed by
- * hand, since realpathSync cannot resolve it, so the target is created.
- *
- * @param {string} path - The file to replace (may be a symlink, or not exist yet).
- * @param {string} content - Complete file content to write.
- * @returns {void}
+ * Replaces a file that the person edits, such as cv.md, in one step. A link stays a link, and the permissions stay.
  */
 export function replaceUserFile(path, content) {
   const target = userFileWriteTarget(path);
   const exists = existsSync(target);
-  // A rename only needs the directory to be writable, so it would replace a
-  // file the user made read-only. The in-place write refused; so does this
-  // (throws EACCES/EPERM).
+  // A rename asks only the folder, so it would replace a file that the person made read-only. This throws instead.
   if (exists) accessSync(target, fsConstants.W_OK);
   const mode = exists ? statSync(target).mode & 0o777 : undefined;
   writeFileAtomic(target, content, { mode });
 }
 
-/**
- * The file replaceUserFile() should write: the real path, or for a dangling
- * symlink chain the path at its end, which an in-place write would have created.
- *
- * @param {string} path
- * @returns {string}
- */
+// The file behind a link, also when it does not exist yet: realpath fails there.
 function userFileWriteTarget(path) {
   let current = canonicalizeTrackerPath(path);
   for (let hops = 0; hops < 40; hops++) {
@@ -931,37 +486,17 @@ function userFileWriteTarget(path) {
   throw new Error(`${path}: too many levels of symbolic links`);
 }
 
-/**
- * The transition ledger sits beside the tracker file, so CALLBACK_TRACKER
- * redirects (tests, custom layouts) keep it next to the tracker it describes.
- *
- * @param {string} trackerPath
- * @returns {string}
- */
+/** The log is beside the tracker, so CALLBACK_TRACKER moves both. */
 export function statusLogPath(trackerPath) {
   return join(dirname(trackerPath), 'status-log.tsv');
 }
 
 /**
- * Append whole rows to a line-oriented user file (status-log.tsv, scan-history.tsv),
- * first closing an unterminated last row.
+ * Adds whole rows to a log such as status-log.tsv. An editor can drop the last line end, and the new row would then
+ * be glued to the row before it: both are lost, and no reader says so.
  *
- * These ledgers are plain text a user may open and save by hand. An editor that
- * drops the final newline leaves the last row unterminated, and a bare
- * appendFileSync then writes the next row straight onto it: the old row's last
- * cell grows by the new row's first, and the new row never exists. Every reader
- * skips a malformed line quietly, so nothing reports the loss. Starting the
- * append on a fresh line is the rule assessment-log.mjs
- * already applies to its own file.
- *
- * Only the last byte is read. A missing or empty file needs no leading newline.
- *
- * @param {string} path - Ledger file.
- * @param {string} text - One or more complete rows, each ending in a newline.
- * @param {{rollback?: boolean}} [options] - `rollback: false` leaves the file as
- *   a failed append left it. For a file whose writers share no lock: cutting it
- *   back could remove a row another writer added meanwhile.
- * @returns {void}
+ * @param {{rollback?: boolean}} [options] - false when the writers share no lock: cutting back could take another
+ * one's row.
  */
 export function appendLedgerRows(path, text, { rollback = true } = {}) {
   let lead = '';
@@ -972,9 +507,7 @@ export function appendLedgerRows(path, text, { rollback = true } = {}) {
     fd = openSync(path, 'r');
     existed = true;
   } catch (err) {
-    // Only a missing file starts at size 0. Any other read failure, such as a
-    // ledger that is writable but not readable, must stop here. Treating it as
-    // missing would truncate the real file to empty when the append then fails.
+    // Only a missing file starts at 0. For one that cannot be read, a failed append would cut it to nothing.
     if (err?.code !== 'ENOENT') throw err;
     fd = null;
   }
@@ -991,11 +524,8 @@ export function appendLedgerRows(path, text, { rollback = true } = {}) {
       closeSync(fd);
     }
   }
-  // appendFileSync can throw after the new bytes are already in the file, for
-  // example when the close fails. The caller reports the failure and may retry,
-  // which would record the same row again. Put the file back to the size it
-  // had before this append. A truncate that itself fails is reported: hiding it
-  // would leave the caller believing the ledger was unchanged.
+  // This can throw with the text already in the file, and a second try would write the row twice. So the file goes
+  // back to the length it had, and the caller hears when that fails too.
   try {
     appendFileSync(path, lead + text, 'utf-8');
   } catch (err) {
@@ -1015,20 +545,6 @@ export function appendLedgerRows(path, text, { rollback = true } = {}) {
   }
 }
 
-/**
- * Load the canonical tracker states from `templates/states.yml`.
- *
- * states.yml is the single source of truth for the canonical states and
- * their aliases. Parsing it here (instead of hardcoding the list) means a new
- * state or alias lands in one file and every consumer follows.
- *
- * `description` and `terminal` are passed through for callers that EXPLAIN the
- * states rather than list them (set-status.mjs --help). Both default rather
- * than throw: an entry omitting them is still a usable state.
- *
- * @param {string} statesPath - Path to templates/states.yml.
- * @returns {{id:string,label:string,aliases:string[],description:string,terminal:boolean}[]} Parsed state entries.
- */
 export function loadCanonicalStates(statesPath) {
   const doc = loadYaml(readFileSync(statesPath, 'utf-8'));
   if (!doc || !Array.isArray(doc.states)) {
@@ -1044,36 +560,8 @@ export function loadCanonicalStates(statesPath) {
 }
 
 /**
- * Resolve user input to a canonical state label, strictly.
- *
- * Case-insensitive match against each state's label, id, and aliases, after
- * stripping markdown bold. Unlike merge-tracker's lenient batch normalization
- * (which defaults unknowns to "Evaluated" so a whole merge is not lost), this
- * is the strict variant for interactive/CLI use: unknown input returns null so
- * the caller can reject it before anything touches the tracker.
- *
- * @param {string} input - Raw state text from the user or a script.
- * @param {{id:string,label:string,aliases:string[]}[]} states - From loadCanonicalStates().
- * @returns {string|null} Canonical label (e.g. "Applied"), or null when unknown.
- */
-/**
- * Case-fold a status the way a HUMAN typed it, not the way JS lowercases it.
- *
- * JavaScript lowercases the Turkish dotted capital `İ` (U+0130) to `i` plus a
- * COMBINING DOT ABOVE (U+0307), and the mark survives — so `TEKLİF` becomes
- * `tekli\u0307f`, which equals no alias anyone would ever write. Turkish
- * uppercase status words are ordinary, so every all-caps Turkish row missed.
- *
- * Dropping U+0307 after an NFKC lowercase repairs it for every alias at once, rather
- * than listing the ~32 mark-bearing spellings the aliases would otherwise need
- * — a list that would also have to carry `ski\u0307p` and `hi\u0307red`, and that
- * would silently need extending on every future alias containing an `i`.
- *
- * No canonical state, label or alias legitimately contains U+0307, so this
- * cannot collapse two different states together (tests/status-turkish-uppercase.test.mjs).
- *
- * @param {*} input - Raw status text.
- * @returns {string} Lowercased, mark-folded, bold/whitespace-stripped status.
+ * A status in the form that is compared. In lower case the Turkish `İ` is `i` and a combining dot (U+0307). The dot
+ * goes, or `TEKLİF` would match no alias. No NFD before it: that would also take the dots of ż, ė and ġ.
  */
 export function foldStatusInput(input) {
   return String(input ?? '')
@@ -1081,15 +569,10 @@ export function foldStatusInput(input) {
     .trim()
     .normalize('NFKC')
     .toLowerCase()
-    // NO `NFD`, for the same structural reason normalizeTextKey documents:
-    // NFKC leaves ż, ė and ġ as SINGLE precomposed code points so this strip
-    // cannot reach their dots, while `i` + U+0307 (what lowercasing `İ`
-    // produces) has no precomposed form and stays exposed. Decomposing first
-    // looks equivalent and is not — it collapses Żubr/Zubr, Ėmė/Eme and
-    // Ġenerali/Generali, which is what 5df43e7 had to undo on the company key.
     .replace(/\u0307/gu, '');
 }
 
+/** The label of a state, found by its label, id or alias in any case, or null for a word that is none of them. */
 export function resolveCanonicalState(input, states) {
   const clean = foldStatusInput(input);
   if (!clean) return null;
@@ -1101,22 +584,15 @@ export function resolveCanonicalState(input, states) {
   return null;
 }
 
-// The bold and date a Status cell carries live in their own module: liveness-core
-// reads the same cells and the web app loads it without an npm install.
 export { stripStatusDecoration, statusTextAfterDate, statusDateInCell } from './tracker-parse.mjs';
 
 /** The state that a Status cell names, in the one word everybody compares, or the cell as it is when it names none. */
 export const readStatus = (cell, states) => resolveCanonicalState(stripStatusDecoration(cell), states) ?? String(cell ?? '').trim();
 
 /**
- * What to tell the person about a row that is not safe to write to, or null. A "|" in the company or the title moves every
- * cell after it, and a new status or score would then be written over something else. A status that nobody knows
- * is no reason: the row is safe when nothing shows that its cells moved.
- *
- * @param {object} row - From parseTrackerRow().
- * @param {{id:string,label:string,aliases:string[]}[]} states - From loadCanonicalStates().
- * @param {string} file - The tracker, for the message.
- * @returns {string|null}
+ * What to tell the person about a row that is not safe to write to, or null. A "|" in the company or the title moves
+ * every cell after it, and a new status or score would then be written over something else. A status that nobody
+ * knows is no reason: the row is safe when nothing shows that its cells moved.
  */
 export function unclearRow(row, states, file) {
   const isState = (cell) => resolveCanonicalState(stripStatusDecoration(cell), states) !== null;
@@ -1129,73 +605,31 @@ export function unclearRow(row, states, file) {
 }
 
 /**
- * A Notes cell with `entry` put first, as its own entry. set-status.mjs reads
- * Notes as "; "-separated entries (--note), so text a writer
- * moves out of another cell is joined the same way, or the note beside it can
- * no longer be found. A "—" or "-" placeholder is no note, and gives way.
- *
- * @param {*} notes - The Notes cell as it stands.
- * @param {string} entry - Text to put first.
- * @returns {string}
+ * Notes with `entry` in front. set-status.mjs reads Notes as entries with "; " between them. "—" and "-" are no
+ * notes.
  */
 export function prependNote(notes, entry) {
   const kept = String(notes ?? '').trim();
   return kept && kept !== '—' && kept !== '-' ? `${entry}; ${kept}` : entry;
 }
 
-/**
- * Whether `entry` is already a whole "; "-separated entry of a Notes cell, or
- * the whole cell. Text inside a longer entry ("sent" in "sent CV") is not.
- *
- * @param {*} notes - The Notes cell as it stands.
- * @param {string} entry - Text to look for.
- * @returns {boolean}
- */
+/** Is `entry` one whole entry of Notes? "sent" in "sent CV" is not. */
 export function hasNoteEntry(notes, entry) {
   const kept = String(notes ?? '').trim();
   return kept === entry || kept.startsWith(`${entry}; `) || kept.endsWith(`; ${entry}`) || kept.includes(`; ${entry}; `);
 }
 
-/**
- * Resolve a raw tracker status CELL to its canonical lowercase state id.
- *
- * The read-side twin of resolveCanonicalState(): scripts that bucket or compare
- * tracker rows (analyze-patterns) work in ids
- * (`interview`), not labels (`Interview`), and read cells that legacy trackers
- * left with a date appended (`Rejected 2026-06-01`). Both steps live here so no
- * reader needs its own alias table. The hand-copied ones had drifted: a
- * `Mülakat` row counted as "pending" in the pattern analysis and as an
- * unrecognized status in the sync check.
- *
- * @param {*} input - Raw status cell from applications.md.
- * @param {{id:string,label:string,aliases:string[]}[]} states - From loadCanonicalStates().
- * @returns {string|null} Canonical id (e.g. "interview"), or null when unknown.
- */
+/** The id of a state (`interview`) for a Status cell, also with a date in it (`Rejected 2026-06-01`), or null. */
 export function resolveCanonicalStateId(input, states) {
   const label = resolveCanonicalState(stripStatusDecoration(input), states);
   if (label === null) return null;
   return states.find(s => s.label === label).id.toLowerCase();
 }
 
-/**
- * Canonical process-exit codes shared by every locked, single-purpose
- * tracker-writer CLI (set-status.mjs, ...) — one source
- * so a new script cannot drift from the numbering an existing one already
- * commits to (callers/CI may depend on these exact values).
- */
+// Callers depend on these numbers.
 export const CLI_EXIT = { OK: 0, USAGE: 1, NOT_FOUND: 2, AMBIGUOUS: 3, LOCK_TIMEOUT: 4 };
 
-/**
- * Build a failWith(exitCode, code, message, extra) bound to a --json flag,
- * shared by every canonical tracker-writer CLI so the JSON-vs-human error
- * contract cannot drift between them.
- *
- * With json:true the error object goes to stdout so machine callers always
- * parse one stream; the human-readable message always goes to stderr.
- *
- * @param {boolean} json - The CLI's --json flag.
- * @returns {(exitCode: number, code: string, message: string, extra?: object) => never}
- */
+/** Ends a command with an error. With --json it is on stdout too, where a program reads. */
 export function makeCliFailWith(json) {
   return function failWith(exitCode, code, message, extra = {}) {
     if (json) {
@@ -1206,31 +640,12 @@ export function makeCliFailWith(json) {
   };
 }
 
-/**
- * Build a failUsage(message) bound to raw argv and a USAGE string, shared by
- * every canonical tracker-writer CLI so the usage-error contract cannot drift
- * between them. The copies differ only in defaultMessage.
- *
- * Print usage (plus an optional specific complaint) and exit CLI_EXIT.USAGE.
- *
- * With --json a structured usage-error payload goes to stdout (same shape as
- * failWith) so machine callers always parse one stream. failUsage can fire
- * mid-argv-parse — before flags.json is settled — so JSON mode is detected
- * from the raw argv directly. JSON must be the last thing written to stdout;
- * machine callers parse stdout as one JSON document. The human-readable
- * `❌` line always goes to stderr.
- *
- * Without --json, a specific complaint is printed to stderr only when a
- * message was given, then the USAGE text.
- *
- * @param {{argv: string[], usage: string, defaultMessage: string}} options
- * @returns {(message?: string|null) => never}
- */
+/** Ends a command with its usage. It looks for --json in argv, because the flags may not be read yet. */
 export function makeCliFailUsage({ argv, usage, defaultMessage }) {
   return function failUsage(message) {
     const msg = message ?? defaultMessage;
     if (argv.includes('--json')) {
-      // JSON must be the last thing written to stdout; machine callers parse stdout as one JSON document.
+      // Nothing else goes to stdout: a program reads all of it as one JSON document.
       console.log(JSON.stringify({ error: msg, code: 'usage' }));
       console.error(`❌ ${msg}`);
     } else {
@@ -1242,18 +657,8 @@ export function makeCliFailUsage({ argv, usage, defaultMessage }) {
 }
 
 /**
- * Acquire the shared tracker lock for a locked read-modify-write CLI,
- * routing any failure through the caller's failWith so every canonical
- * writer surfaces lock errors identically (LOCK_TIMEOUT → CLI_EXIT.LOCK_TIMEOUT,
- * anything else → CLI_EXIT.USAGE as a non-retryable config/filesystem error).
- *
- * Registers the `process.exit` release safety net these CLIs
- * rely on (failWith/failUsage/row-resolution all exit directly and skip an
- * explicit release — release() is idempotent, so both firing is fine).
- *
- * @param {string} appsFile - Canonical tracker path (resolveTrackerPath()).
- * @param {{failWith: (exitCode: number, code: string, message: string, extra?: object) => never}} options
- * @returns {Promise<{release: Function}>}
+ * The lock of the tracker for a command. Also released on exit, because failWith() ends the program without a
+ * `finally`.
  */
 export async function acquireTrackerLockForCli(appsFile, { failWith }) {
   let lock;
@@ -1265,19 +670,13 @@ export async function acquireTrackerLockForCli(appsFile, { failWith }) {
       tracker: appsFile,
     });
   } catch (err) {
-    // Exit 4 means "lock is busy — retry later" and must stay reserved for
-    // the actual timeout. Filesystem/configuration failures (EACCES on the
-    // lock dir, unwritable owner.json, …) are not retryable and fail as a
-    // config error instead.
+    // Exit code 4 means "busy, try again later", so any other failure gets another one.
     if (err?.code === 'LOCK_TIMEOUT') {
       failWith(CLI_EXIT.LOCK_TIMEOUT, 'lock-timeout', err.message);
     } else {
       failWith(CLI_EXIT.USAGE, 'lock-error', `Cannot acquire tracker lock: ${err.message}`);
     }
-    // failWith is documented (and, today, always) to exit the process — but
-    // this function is now shared, so do not let a future non-exiting failWith
-    // silently fall through to releasing/returning an undefined lock; fail
-    // loudly instead.
+    // failWith() ends the program. Should one ever return, do not go on without a lock.
     throw err;
   }
   process.once('exit', () => lock.release());

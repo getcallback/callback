@@ -99,3 +99,16 @@ test("the second of two windows gets the words of the first one back, and saves 
 test("unsaved words open their box again, unless they closed it", () => {
   assert.deepEqual([null, { text: "Two months", from: "30 days" }, { text: "Two months", from: "30 days", closed: true }].map(comesBack), [false, true, false]);
 });
+
+test("a story with a new title keeps the words that are not saved yet", async (t) => {
+  const kept = new Map();
+  t.after(() => delete globalThis.localStorage);
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: (key) => kept.delete(key) } });
+  const { keepWords, keptWords, moveWords } = await import("../../src/lib/use-rewrite.ts");
+  const words = { text: "We moved it in one night.", from: "" };
+  keepWords("story-Old-action", words);
+  moveWords("story-Old-action", "story-New-action");
+  assert.deepEqual([keptWords("story-Old-action"), keptWords("story-New-action")], [null, words]);
+  moveWords("story-New-action", "story-New-action");
+  assert.deepEqual(keptWords("story-New-action"), words, "the title came out the same");
+});

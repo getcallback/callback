@@ -48,7 +48,7 @@ export function Introduction({ view, act, busy, error, onRight, onAnother }: { v
   );
 }
 
-function CvAsRead({ view, act, busy, clash, onClash, onAnother }: { view: Meeting; act: Act; busy: boolean; /** The CV was changed in another window, and this one has edits. */ clash: boolean; onClash: (clash: boolean) => void; onAnother: () => void }) {
+export function CvAsRead({ view, act, busy, clash, onClash, onAnother }: { view: Meeting; act: Act; busy: boolean; /** The CV was changed in another window, and this one has edits. */ clash: boolean; onClash: (clash: boolean) => void; onAnother?: () => void }) {
   const { markdown, street } = view.cv!;
   const { text: kept, from, write, drop, open, setOpen } = useRewrite("first-cv", markdown);
   const fold = useRef<HTMLDetailsElement>(null);
@@ -69,7 +69,7 @@ function CvAsRead({ view, act, busy, clash, onClash, onAnother }: { view: Meetin
           : <Textarea autoFocus aria-label="Your CV" value={text} onChange={(event) => write(event.target.value)} className="mt-4 h-[60dvh] px-5 py-4 text-sm" />}
         {clash && text !== null && <Changed now={markdown} onMine={() => void save(markdown)} onOther={close} />}
         <div className="mt-4 flex flex-wrap gap-2">
-          {text === null ? <><Button variant="secondary" onClick={() => setOpen(true)}>Change something</Button><Button variant="ghost" onClick={onAnother}>{view.told ? "Change what I told you" : "Use another file"}</Button></>
+          {text === null ? <><Button variant="secondary" onClick={() => setOpen(true)}>Change something</Button>{onAnother && <Button variant="ghost" onClick={onAnother}>{view.told ? "Change what I told you" : "Use another file"}</Button>}</>
             : <><Button variant="secondary" disabled={busy || view.reading} onClick={() => save()}>Save my CV</Button><Button variant="ghost" onClick={close}>Cancel</Button></>}
         </div>
       </div>

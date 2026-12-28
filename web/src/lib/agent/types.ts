@@ -111,7 +111,7 @@ export type Application = {
   /** Its closing date has passed, or I have not opened its page for two months. */
   late: boolean; /** Why it may have closed, as a sentence. */ late_why: string | null;
   /** The next message to them and its day, or why there is none. `due` is that day, once it has come. */
-  message: NextMessage | { stop: string; out?: true } | null; due: string | null; interview_on: string | null; /** "15:30" in their own time zone. */ interview_at: string | null; /** "14:30 in Lisbon", when the company's clock says another time then. */ interview_there: string | null; interview_round: string | null;
+  message: NextMessage | { stop: string; out?: true } | null; due: string | null; interview_on: string | null; /** "15:30" in their own time zone. */ interview_at: string | null; /** "14:30 in Lisbon", when the clock where the time was set says another one then. */ interview_there: string | null; interview_round: string | null;
   /** The interview overlaps with this one. `asked`: I wrote to one of them for another time. */
   clash: { n: string; company: string; asked: boolean; say: string } | null;
   /** Who there to write to now, once they applied. */
@@ -120,8 +120,8 @@ export type Application = {
   no_answer: boolean; put_aside: string | null;
   /** Who there to write to before this one goes, once they asked me to say so. */
   write_first: { name: string; written: boolean } | null;
-  /** The times they offer, while none is picked. `theirs`: in the company's own words. `taken`: who has the user then. */
-  times: { on: string; at: string; theirs: string; taken: string | null }[] | null;
+  /** The times they offer, while none is picked. `theirs`: in the company's own words. `there`: as `interview_there`. `taken`: who has the user then. */
+  times: { on: string; at: string; theirs: string; there?: string | null; taken: string | null }[] | null;
   /** That message is written and waits to be sent. */
   drafted: boolean;
   /** A test not sent in yet. `due` is in words. */
@@ -183,7 +183,7 @@ export type Reply = {
   interview: Interview | null; test: { what: string; hand_in: string | null; on: string | null; at: string | null } | null;
   /** The first day at work they say is settled, when it is not the one I have. */ start_on?: { on: string; quote: string }; hear_by: string | null; answer_by?: string | null; answer_at?: string | null; asks: string[]; /** What in it goes against their limits, in sentences. */ against?: string[]; answer: boolean; clash: string | null; kept: string | null; /** A clear no, saved as it came. */ by_itself?: true;
 };
-export type Interview = { on: string | null; at: string | null; starts: string | null; /** As `interview_there` of an application. */ there?: string | null; minutes: number | null; link: string | null; round: string | null; round_name: string | null; with: string[]; /** Their sentences about what happens in it. Not on one read before I kept them. */ says?: string[]; notes: string[]; /** They took it off and named no new day. */ off?: boolean; /** None of the times they offered works. */ none?: boolean };
+export type Interview = { on: string | null; at: string | null; starts: string | null; /** The time zone it was set in. Not on one saved before I kept it. */ zone?: string; /** As `interview_there` of an application. */ there?: string | null; minutes: number | null; link: string | null; round: string | null; round_name: string | null; with: string[]; /** Their sentences about what happens in it. Not on one read before I kept them. */ says?: string[]; notes: string[]; /** They took it off and named no new day. */ off?: boolean; /** None of the times they offered works. */ none?: boolean };
 type TestPlan = { win: string; steps: { do: string; minutes: number }[]; leave_out: string[]; ask_first: string[]; explain: string[] };
 
 /** Their finished test against the task. `where`: the folder or address I read, `left`: what I did not read, `skipped`: lines of the task nothing here stands on. */

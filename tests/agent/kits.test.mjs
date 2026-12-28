@@ -8,6 +8,7 @@ import { claudeEnv } from '../../agent/account.mjs';
 import { fromLastTime, holdsUp, loadKit, saveKit, shareAnswer, studyDoubt, whereFound, writeWhole } from '../../agent/kits.mjs';
 import { markThese } from '../../agent/more-on-cvs.mjs';
 import { keepAsk } from '../../agent/network.mjs';
+import { answerQuestion, changeAsked } from '../../agent/questions.mjs';
 import { saveSettle } from '../../agent/settle.mjs';
 import { scanSources } from '../../agent/sources.mjs';
 import { listWork } from '../../agent/work.mjs';
@@ -99,7 +100,7 @@ test('a save that waits for its turn reads what the other one wrote, and keeps i
     const other = spawn(process.execPath, ['--input-type=module', '-e', code, new URL('../../agent/kits.mjs', import.meta.url).href, file, ready, JSON.stringify(change)], { stdio: 'inherit' });
     const over = new Promise((done) => other.on('exit', done));
     while (!existsSync(ready)) await new Promise((next) => setTimeout(next, 10));
-    save();
+    await save();
     await over;
     rmSync(ready);
     return JSON.parse(readFileSync(file, 'utf8'));
@@ -117,6 +118,18 @@ test('a save that waits for its turn reads what the other one wrote, and keeps i
   saveKit('2', { company: 'Northwind', title: 'Engineer', letter: 'Hello', cv: { json: 'output/2.json' } }, root);
   const { cv } = await during('applications/002.json', { cv: { json: 'output/2.json', review: { doubts: [] }, untrue: [{ line: other, instead: null }] } }, () => markThese([{ n: '2', line, now: null }], root));
   assert.deepEqual([cv.untrue.map((one) => one.line), cv.review], [[other, line], { doubts: [] }]);
+
+  // What they said once goes to every form and every CV, and what the other one wrote there stays.
+  const [badge, car] = [ask('Do you have a forklift badge?'), ask('Do you have a car?')];
+  const drives = { answers: [badge, { ...car, answer: 'Yes', from_you: true }] };
+  saveKit('3', { answers: [badge, car] }, root);
+  assert.deepEqual((await during('applications/003.json', drives, () => shareAnswer('1', badge.question, 'No', root))).answers.map((a) => a.answer), ['No', 'Yes']);
+  const asked = { json: 'output/2.json', new_wording: [line] };
+  saveKit('2', { answers: [badge, car], cv: asked }, root);
+  const answers = (kind, to, value) => { changeAsked(root, (state) => { state[kind] = { q: { id: kind, kind, to, choices: [{ value, say: value }], done: '' } }; }); return () => answerQuestion(kind, { value }, root); };
+  assert.deepEqual((await during('applications/002.json', drives, answers('fact', { same: 'do you have a forklift badge' }, 'No'))).answers.map((a) => a.answer), ['No', 'Yes']);
+  const { cv: read } = await during('applications/002.json', { cv: { ...asked, review: { doubts: ['Which school?'] } } }, answers('line', { line }, 'yes'));
+  assert.deepEqual([read.new_wording, read.review.doubts], [[], ['Which school?']]);
 });
 
 test('a study holds up only when it says apply and finds nothing against the job', () => {

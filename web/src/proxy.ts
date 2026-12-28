@@ -5,11 +5,13 @@ import {
   parseAllowedHosts,
   parseAllowedOrigins,
 } from "@/lib/origin-guard.mjs";
+import { noticeZone } from "@/lib/notice-zone.mjs";
 import { FOLDER_HEADER } from "@/lib/whose.mjs";
 
 // Every request passes the guard before it reaches a route, which may start a program or write the person's files, or a page,
 // which shows them. origin-guard.mjs says why, and what the two variables below open.
 export function proxy(req: NextRequest) {
+  noticeZone();
   const decision = checkRequest({
     secFetchSite: req.headers.get("sec-fetch-site"),
     origin: req.headers.get("origin"),

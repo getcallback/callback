@@ -3,7 +3,6 @@ import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { answerWords, atWords, chosen, offerWait } from '../web/src/lib/applications.mjs';
-import { lastDay } from '../web/src/lib/interviews/words.mjs';
 import { worthSaying } from '../web/src/lib/work-result.mjs';
 import { DO_TEST, FIRST, lapsed, nextStep, openOffers, stillAhead, WRITE as BUTTON } from './applications.mjs';
 import { OLD_AFTER_DAYS } from './trust.mjs';
@@ -253,13 +252,19 @@ const saveVisit = (file, seen) => { try { writeWhole(file, JSON.stringify(seen))
 
 export const daysSinceVisit = (root, day) => { const last = readJson(path.join(root, 'data', VISIT))?.last; return last ? daysFrom(last, day) : 0; };
 
-/** The day of their last visit, when it was a while ago. It stays the answer for the whole of the day they come back. */
-function lastVisit(root, day) {
+/** The last time they were away for a while. It stays until they have read on Today what passed, and for the rest of that day (`told`). */
+function lastAway(seen, day) {
+  if (seen?.last && daysFrom(seen.last, day) > AWAY_DAYS) return { from: seen.last, to: day };
+  const away = seen?.away;
+  return away && (away.told ?? day) === day && daysFrom(away.to, day) <= AWAY_DAYS ? away : undefined;
+}
+/** They are here, on any page. The browser says so, because a page is also loaded when nobody looks. `onToday`: the page that says what passed while they were away. */
+export function visited(root = getCallbackRoot(), { day = localToday(), onToday = false } = {}) {
   const file = path.join(root, 'data', VISIT);
   const seen = readJson(file);
-  if (seen?.last === day) return daysFrom(seen.before ?? day, day) > AWAY_DAYS ? seen.before : null;
-  saveVisit(file, { ...seen, last: day, before: seen?.last ?? null });
-  return seen && daysFrom(seen.last, day) > AWAY_DAYS ? seen.last : null;
+  const away = lastAway(seen, day);
+  const now = { ...seen, last: day, away: onToday && away ? { ...away, told: day } : away };
+  if (JSON.stringify(now) !== JSON.stringify(seen)) saveVisit(file, now);
 }
 
 /** The day each job was first in the list on this page. */
@@ -297,8 +302,8 @@ function datesPassed({ since, day, applications, jobs }) {
   ]).filter(([on]) => on && on >= since && on < day).sort(([a], [b]) => a.localeCompare(b)).map(([on, what]) => `${what} on ${dayWords(on)}`);
 }
 
-/** Everything that changed since `since`, in a few calm sentences: what they missed, what is new, what I got ready. `looked`: when I last looked for new jobs. */
-export function whileAway({ since, day = localToday(), applications, jobs, looked = null, resting = [] }) {
+/** Everything that changed since `since`, in a few calm sentences: what they missed, what is new, what I got ready. `back`: the day they came back. `looked`: when I last looked for new jobs. */
+export function whileAway({ since, day = localToday(), back = day, applications, jobs, looked = null, resting = [] }) {
   const after = (at) => Boolean(at) && localToday(new Date(at)) > since;
   const good = jobs.filter((job) => /^(best|applied)$/.test(job.view) && after(job.foundAt)).length;
   const ready = applications.filter((a) => a.stage === 'ready' && !a.doubt && a.date > since).length;
@@ -308,7 +313,7 @@ export function whileAway({ since, day = localToday(), applications, jobs, looke
   const owed = [...new Set(applications.filter((a) => a.owes).map((a) => a.company))];
   const missed = passed.length || gone.length || owed.length || applications.some((a) => a.wrote || lapsed(a, day));
   return {
-    title: `You were away for ${plural(daysFrom(since, day), 'day')}.${missed ? '' : ' Nothing is lost.'}`,
+    title: `You were away for ${plural(daysFrom(since, back), 'day')}.${missed ? '' : ' Nothing is lost.'}`,
     lines: [
       passed.length && `${passed.length === 1 ? 'One date' : 'These dates'} passed: ${and.format(passed)}. What you can still do is below.`,
       owed.length && `${and.format(owed)} still ${owed.length === 1 ? 'waits' : 'wait'} for your reply.`,
@@ -351,7 +356,7 @@ export function stuck({ work, last, looks, now = Date.now() }) {
 }
 
 /**
- * All of Today. The morning run, the page and the tests ask here, so they cannot disagree.
+ * All of Today. The morning run, the page and the tests ask here, so they cannot disagree. `visit`: it goes on the screen, so what is said once has been said.
  * @param {{ applications: object[], jobs: object[], schedule?: { installed: boolean, time: string, last: object | null } | null }} input
  */
 export function todayNow({ applications, jobs, schedule = null }, root = getCallbackRoot(), { visit = false, now = Date.now() } = {}) {
@@ -359,7 +364,7 @@ export function todayNow({ applications, jobs, schedule = null }, root = getCall
   const looks = schedule?.installed ? schedule.time : null;
   const signed = signedFor(applications, root);
   const screen = screenNow({ applications, jobs, looks, daily: schedule?.can ?? true, now, stood: hadTheirWeek(root, day) }, root);
-  const since = visit ? lastVisit(root, day) : null;
+  const { from: since, to: back } = lastAway(readJson(path.join(root, 'data', VISIT)), day) ?? {};
   if (visit) keepShown(root, day, screen.list, jobs);
   const aside = visit ? putAsideSince(root, day, applications) : null;
   const permit = permitDay(readProfile(root).location, { today: day, company: signed?.company });
@@ -367,7 +372,7 @@ export function todayNow({ applications, jobs, schedule = null }, root = getCall
   const { waiting: questions, resting } = questionsNow({ applications, jobs, quiet: screen.next.kind === 'quiet' }, root, day);
   if (screen.next.kind === 'quiet' && questions.length) Object.assign(screen.next, { title: `${count(questions.length, 'question')} for you, and nothing else today.`, why: 'I continue without the answer if you would rather not say.', button: null });
   return {
-    ...screen, questions, signed: signed && { n: signed.n, company: signed.company, keeps: signed.keeps }, permit: permit && { ...permit, pace }, away: since && !signed ? whileAway({ since, day, applications, jobs, looked: lookedAt(schedule?.last), resting: resting.filter((q) => daysFrom(q.shown, since) < RESTS_AFTER) }) : null,
+    ...screen, questions, signed: signed && { n: signed.n, company: signed.company, keeps: signed.keeps }, permit: permit && { ...permit, pace }, away: since && !signed ? whileAway({ since, day, back, applications, jobs, looked: lookedAt(schedule?.last), resting: resting.filter((q) => daysFrom(q.shown, since) < RESTS_AFTER) }) : null,
     stuck: signed ? null : stuck({ work: listWork(root), last: schedule?.last ?? null, looks, now }),
     // One line at a time: what can be said on any other day waits for the next one.
     aside, newer: aside ? null : newerVersion(root), copy: aside ? null : copyDue(root, day, { visit }),

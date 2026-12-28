@@ -41,6 +41,35 @@ test('one amount is the same in full, with a magnitude, and in the Indian way', 
   assert.deepEqual(auditClaims('Saved ₹12 crore.', 'Saved ₹12 lakh.').invented, ['₹12cr']);
 });
 
+test('an amount is the same in every language, and another amount is not', () => {
+  const equal = [
+    ['Traité 1,2 million de commandes par an.', 'Traité 1 200 000 commandes par an.'],
+    ['Traité 1 200 000 commandes par an.', 'Traité 1,2 million de commandes par an.'],
+    ['Servi 1,2 million de clients.', 'Servi 1 200 000 clients.'],
+    ['Budget de 5 millions d’euros.', 'Budget de 5 M€.'],
+    ['1,2 Millionen Nutzer betreut.', '1,2 Mio. Nutzer betreut.'],
+    ['1,250 Millionen Nutzer betreut.', '1.250.000 Nutzer betreut.'],
+    ['Atendí a 1,2 millones de usuarios.', 'Atendí a 1.200.000 usuarios.'],
+    ['Gestioné 3 mil millones de euros.', 'Gestioné 3.000 millones de euros.'],
+    ['Atendi 2,5 milhões de usuários.', 'Atendi 2.500.000 usuários.'],
+    ['Servito 1,5 milioni di utenti.', 'Servito 1.500.000 utenti.'],
+    ['Umsatz von 1,2 Milliarden Euro.', 'Umsatz von 1.200 Millionen Euro.'],
+    ['Reached 1.2B users.', 'Reached 1,200 million users.'],
+    ['Reached 1,2M users.', 'Reached 1.2 million users.'],
+  ];
+  for (const [target, source] of equal) assert.deepEqual(auditClaims(target, source).invented, [], `${target} | ${source}`);
+  const different = [
+    ['Traité 12 millions de commandes par an.', 'Traité 1,2 million de commandes par an.', '12m'],
+    ['Servi 1,2 million de clients.', 'Servi 120 000 clients.', '1.2m customers'],
+    ['Servi 90 000 clients.', 'Servi 10 000 clients.', '90000 customers'],
+    ['5 Millionen Nutzer betreut.', '5 Nutzer betreut.', '5m users'],
+    ['1,2 Milliarden Nutzer betreut.', '1,2 Millionen Nutzer betreut.', '1.2b users'],
+    ['Reached 1,200 million users.', 'Reached 1.2 million users.', '1200m users'],
+    ['Reached 1.2 million users.', 'Reached 1,200 million users.', '1.2m users'],
+  ];
+  for (const [target, source, claim] of different) assert.deepEqual(auditClaims(target, source).invented, [claim], `${target} | ${source}`);
+});
+
 test('decimal magnitudes fold the same way', () => {
   assert.deepEqual([...metricClaims('Served 1.5 million customers.')], ['1.5m customers']);
   assert.deepEqual(auditClaims('Served 1.5 million customers.', 'Served 1.5M customers.').invented, []);

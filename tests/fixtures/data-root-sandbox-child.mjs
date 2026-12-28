@@ -23,8 +23,8 @@ if (mode === 'report') {
   report();
 } else if (mode === 'writer') {
   // A real writer, run from the checkout with no env of its own.
-  const out = run(NODE, [join(ROOT, 'engine/assessment-log.mjs'), 'add', '--company', 'Acme-Co',
-    '--platform', 'eSkill', '--subject', 'Data-Analysis', '--threshold', '70', '--score', '85']);
+  const out = run(NODE, [join(ROOT, 'engine/assessment-log.mjs'), 'add', '--kind', 'take-home',
+    '--company', 'Acme-Co', '--platform', 'Email', '--subject', 'Data-Analysis']);
   console.log(`ADDED=${out !== null && JSON.parse(out).added === true}`);
   report();
 } else if (mode === 'nested') {

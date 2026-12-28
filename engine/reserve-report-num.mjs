@@ -238,7 +238,6 @@ export async function reserveReportNumbers(count = 1, options = {}) {
     retryMs: Number(process.env.CALLBACK_TRACKER_LOCK_RETRY_MS) || 75,
     staleMs: Number(process.env.CALLBACK_TRACKER_LOCK_STALE_MS) || 10 * 60_000,
     tracker: trackerPath,
-    ...options.lockOptions,
   });
 
   try {
@@ -299,7 +298,6 @@ export async function releaseReportNumbers(numbers, options = {}) {
     retryMs: Number(process.env.CALLBACK_TRACKER_LOCK_RETRY_MS) || 75,
     staleMs: Number(process.env.CALLBACK_TRACKER_LOCK_STALE_MS) || 10 * 60_000,
     tracker: trackerPath,
-    ...options.lockOptions,
   });
   try {
     return values.reduce(

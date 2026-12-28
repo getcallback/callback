@@ -32,6 +32,22 @@ const OPEN = [
   'Troubleshooting notes - job not found in the queue',
   // News about another job.
   'The Data Analyst position has been filled.', 'Our Data Analyst role has been filled!', 'The position of Data Analyst has been filled.', 'The data analyst vacancy has been filled.',
+  // A guess about later.
+  'If you do not hear from us within two weeks, please assume that the position has been filled.',
+  "If you don't hear from us by 1 March, you can assume this position has been filled.",
+  'Applicants who are not contacted within three weeks should assume that the vacancy has been filled.',
+  'If we do not contact you, assume that you have not been chosen and that the position has been filled.',
+  'If you do not hear back in 14 days, please consider that this role has been filled.',
+  'If you do not hear from us within ten days, the position has been filled.',
+  'Wenn Sie innerhalb von zwei Wochen nichts von uns hören, gehen Sie bitte davon aus, dass die Stelle bereits besetzt ist.',
+  'Sollten Sie keine Antwort erhalten, gehen Sie davon aus, dass diese Stelle bereits besetzt wurde.',
+  'Si no recibe respuesta en dos semanas, considere que la vacante ha sido cubierta.',
+  'Si no tienes noticias nuestras en un mes, asume que la vacante ha sido cubierta.',
+  'Sans réponse de notre part sous 15 jours, veuillez considérer que le poste est pourvu.',
+  // An earlier seat.
+  'The previous role has been filled internally and this is a second seat.',
+  'This is a second seat for the same role: the previous one has been filled.',
+  'The previous job posting has expired, so we post it again.',
 ];
 
 // One sentence at least for each language that the rules know today.
@@ -50,6 +66,20 @@ const CLOSED = [
   'Ogłoszenie wygasło', 'Pracodawca zakończył zbieranie zgłoszeń', 'Oferta archiwalna',
   'Søknadsfristen er utløpt.', 'Stillingen er besatt.',
   'Данная вакансия закрыта.', 'この求人は掲載を終了しました。', '该职位已关闭', '此職缺已額滿', 'Hết hạn nộp 01/02/2020',
+  // The same words as a guess or an earlier seat, around a notice about this job.
+  'We regret to inform you that this position has been filled.', 'Please note that the position has been filled.',
+  'You will assume the lead of a small team. This position has been filled.',
+  'You will assume the position of team lead\nThis position has been filled',
+  'Please consider applying to our other roles as this position has been filled.',
+  'If you are still looking, consider the other roles on our site: this position has been filled.',
+  'If you applied and have not heard from us, this position has been filled.',
+  'If you do not hear from us within two weeks, write to us. This position has been filled.',
+  'If you do not hear from us, write to jobs@example.com\nThis position has been filled',
+  'Thank you to all previous applicants as this position has been filled.',
+  'We hired from the previous round and the position has been filled.',
+  'Wir bedauern, Ihnen mitteilen zu müssen, dass die Stelle bereits besetzt ist.',
+  'Bitte beachten Sie, dass diese Stelle bereits besetzt wurde.',
+  'Lamentamos informarle que la vacante ha sido cubierta.', 'Tenga en cuenta que esta vacante ha sido cubierta.',
 ];
 
 for (const [reader, closes] of Object.entries(readers)) {

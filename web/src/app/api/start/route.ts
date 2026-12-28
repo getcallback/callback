@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { meeting, readMeeting } from "@/app/start/meeting";
 import type { Meeting } from "@/components/start/types";
 import { callbackRoot } from "@/lib/callback";
+import { MAX_CV_SOURCE_CHARS, tooLong } from "@/lib/cv/upload.mjs";
 import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
 import { readGiven } from "@/lib/you/document";
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 const no = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const show = async () => NextResponse.json(await readMeeting());
-const text = (value: unknown, max = 4000) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+const text = (value: unknown, max = Infinity) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 /** Shorter than this there is nothing to work from. A few plain lines are longer. */
 const SHORTEST = 120;
 
@@ -37,9 +38,11 @@ export async function POST(req: Request) {
     const saved = m.loadMeeting(root);
     if (!saved) return no("Give me your CV first.", 409);
     if (saved.done) return show();
+    const long = tooLong(body?.words) ?? tooLong(body?.said) ?? tooLong(body?.text, MAX_CV_SOURCE_CHARS);
+    if (long) return no(long);
     switch (body?.do) {
       case "retry": {
-        const failed = Object.entries((saved.problems ?? {}) as Record<string, unknown>).filter(([, problem]) => problem).map(([name]) => name);
+        const failed = m.stopped(saved);
         if (failed.length) await m.startSteps(failed, root);
         break;
       }
@@ -51,11 +54,11 @@ export async function POST(req: Request) {
         break;
       }
       case "cv": {
-        const markdown = text(body.text, 60_000);
+        const markdown = text(body.text);
         if (markdown.length < SHORTEST) return no("That is too short to be a whole CV.");
         const other = movedOn(body.from, saved.cv?.markdown, markdown);
         if (other) return NextResponse.json(other, { status: 409 });
-        await m.change((now) => ({ cv: { ...now!.cv, markdown, check: [] } }), root);
+        await m.writeCv(markdown, root);
         break;
       }
       case "agree":
@@ -88,7 +91,7 @@ export async function POST(req: Request) {
         break;
       }
       case "go":
-        await m.settle({ timezone: text(body.timezone, 60) || "UTC" }, root);
+        await m.settle({ without: body.without === true }, root);
         break;
       default:
         return no("I cannot do that right now.");

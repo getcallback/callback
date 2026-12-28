@@ -21,10 +21,7 @@ test('both warnings preserve the clean score, grade and default gate', () => {
   assert.equal(clean.score, 100);
   const result = audit(`<p>${named}</p><p>${iso}</p>`, `${email} | ☎ ${phone}`);
   assert.deepEqual(result.issues.map(i => i.id).sort(), ['contact-glyphs', 'date-format-consistency']);
-  for (const issue of result.issues) {
-    assert.equal(issue.severity, 'warning');
-    assert.equal(issue.scope, 'content');
-  }
+  for (const issue of result.issues) assert.equal(issue.severity, 'warning');
   const message = result.issues.find(i => i.id === 'date-format-consistency').message;
   assert.match(message, /Mon YYYY/);
   assert.match(message, /YYYY-MM/);

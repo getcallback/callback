@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
+import { tooLong } from "@/lib/cv/upload.mjs";
 import { interviews, openSession } from "@/lib/interviews/server";
 import type { Code } from "@/lib/interviews/types";
 import { readJsonObject } from "@/lib/json-body";
@@ -9,8 +10,7 @@ export const dynamic = "force-dynamic";
 
 type Context = { params: Promise<{ id: string }> };
 const refuse = (error: string, status = 400) => NextResponse.json({ error }, { status });
-const GONE = "This practice was deleted.";
-const LONGEST_CODE = 20_000;
+const GONE = "This one was deleted.";
 const KEPT = "What you wrote is still in the box, so copy it if you need it. Then open this page again.";
 const seconds = (value: unknown) => (typeof value === "number" && value > 0 ? Math.round(value) : null);
 
@@ -32,7 +32,8 @@ export async function POST(req: Request, { params }: Context) {
   // In a practice without stops I read their answers while they go on.
   const straight = session.kind === "practice" && session.straight;
   const busy = Boolean((session.working.feedback && !straight) || session.working.debrief);
-  const show = async (saved: Promise<typeof found>) => NextResponse.json({ session: agent.viewSession(await saved, root) });
+  // Another window can delete it at any moment.
+  const show = async (saving: Promise<typeof found | null>) => { const saved = await saving; return saved ? NextResponse.json({ session: agent.viewSession(saved, root) }) : refuse(GONE, 404); };
 
   if (body?.do === "debrief" && session.kind !== "plan" && !busy) {
     if (session.kind === "practice") {
@@ -50,7 +51,8 @@ export async function POST(req: Request, { params }: Context) {
 
   const { language, text: written } = body?.code ?? {};
   const code = typeof written === "string" && written.trim() && language && Object.hasOwn(agent.LANGUAGES, language) ? { language, text: written.trimEnd() } : null;
-  if (code && code.text.length > LONGEST_CODE) return refuse("That is more code than I can read closely at once. Send only the part that answers the question.");
+  const long = tooLong(body?.text) ?? tooLong(code?.text);
+  if (long) return refuse(long);
 
   if (body?.do === "run" && code && last?.answer === null) {
     try {
@@ -62,7 +64,7 @@ export async function POST(req: Request, { params }: Context) {
     }
   }
   if (body?.do === "answer") {
-    const text = typeof body.text === "string" ? body.text.trim().slice(0, 20_000) : "";
+    const text = typeof body.text === "string" ? body.text.trim() : "";
     if (!last) return refuse("There is no question waiting for an answer.", 409);
     if (!text && !code) return refuse(agent.roundFor(session.round, session).code ? "Write some code or say your approach first." : "Say or type an answer first.");
     await agent.saveAnswer(id, { text, seconds: seconds(body.seconds), spent: seconds(body.spent), code }, root);
@@ -80,7 +82,7 @@ export async function POST(req: Request, { params }: Context) {
   if (body?.do === "next") {
     if (last && (straight ? last.answer === null : !last.feedback && !session.problems.feedback)) return refuse("Answer this question first.", 409); // one I could not read must not hold them there
     const saved = agent.nextQuestion(id, root);
-    return (await saved).kind === "practice" && !session.next && !session.working.question ? show(agent.startSteps(id, ["question"], root)) : show(saved);
+    return (await saved)?.kind === "practice" && !session.next && !session.working.question ? show(agent.startSteps(id, ["question"], root)) : show(saved);
   }
   if (body?.do === "again" && last?.feedback) return show(agent.answerAgain(id, root));
   return refuse("I cannot do that right now.", 409);

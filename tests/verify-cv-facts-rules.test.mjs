@@ -74,7 +74,7 @@ const verdictOf = (t) => {
 const exampleCv = fileURLToPath(new URL('../templates/cv-example.md', import.meta.url));
 const backed = verifyFacts('- Reduced model deployment time to 4 hours.', { sourcePaths: [exampleCv], configPath: missingConfigPath, evidence: true });
 check('a passing claim names the source line behind it', [backed.verdict, backed.evidence], ['pass', [{
-  kind: 'metric', value: '4 hours', source: exampleCv, line: 23,
+  kind: 'metric', value: '4 hours', source: exampleCv, line: 25,
   text: '- Reduced model deployment time from 2 weeks to 4 hours with CI/CD pipeline (GitHub Actions + SageMaker)',
 }]]);
 check('links keep their line numbers for evidence',

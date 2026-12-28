@@ -256,18 +256,18 @@ export function runRejects(cmd, args, expected, opts = {}) {
  * @param {Date} [at=new Date()]
  * @returns {string}
  */
-export function utcDay(at = new Date()) {
+function utcDay(at = new Date()) {
   return at.toISOString().split('T')[0];
 }
 
 /**
- * Every UTC day from `before` to `after`, both included, also when the clock was set back in between.
+ * Every day from `before` to `after`, both included, also when the clock was set back in between.
  *
- * @param {string} before - utcDay() read before the operation.
- * @param {string} after - utcDay() read after it.
+ * @param {string} before - The day read before the operation, as `YYYY-MM-DD`.
+ * @param {string} after - The day read after it.
  * @returns {string[]} The oldest first; [] when one of the two is no date.
  */
-export function daysSpanned(before, after) {
+function daysSpanned(before, after) {
   const start = Date.parse(`${before}T00:00:00Z`);
   const end = Date.parse(`${after}T00:00:00Z`);
   if (Number.isNaN(start) || Number.isNaN(end)) return [];
@@ -281,26 +281,12 @@ export function daysSpanned(before, after) {
 }
 
 /**
- * run(), and the UTC days the child can have seen. A test that reads the day once fails when midnight falls between its
+ * run(), and the local days the child can have seen. A test that reads the day once fails when midnight falls between its
  * own look at the clock and the child's.
  *
  * @param {string} cmd
  * @param {string[]} [args=[]]
  * @param {object} [opts={}] - Passed through to run().
- * @returns {{out: string|null, days: string[]}}
- */
-export function runAcrossUtcDay(cmd, args = [], opts = {}) {
-  const before = utcDay();
-  const out = run(cmd, args, opts);
-  return { out, days: daysSpanned(before, utcDay()) };
-}
-
-/**
- * The same for a child that writes the local day (engine/lib/local-today.mjs).
- *
- * @param {string} cmd
- * @param {string[]} [args]
- * @param {object} [opts] - Passed through to run().
  * @returns {{out: string|null, days: string[]}}
  */
 export function runAcrossLocalDay(cmd, args = [], opts = {}) {
@@ -666,7 +652,7 @@ export async function captureConsoleErrors(fn) {
  * An environment for git that nothing outside the test reaches. The two files are not enough: GIT_CONFIG_COUNT adds
  * settings after every file, so it is 0, and git then reads none of its pairs. Every test takes its environment from here.
  */
-export function hermeticGitEnv(gitConfigPath, base = process.env) {
+function hermeticGitEnv(gitConfigPath, base = process.env) {
   const env = {
     ...base,
     GIT_CONFIG_COUNT: '0',

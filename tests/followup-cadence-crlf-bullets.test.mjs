@@ -44,6 +44,5 @@ test('the cadence counts CRLF bullet follow-ups', () => {
   const crlf = entry('\r\n');
   assert.equal(lf.followupCount, 2);
   assert.equal(crlf.followupCount, 2);
-  assert.equal(crlf.urgency, lf.urgency);
   assert.equal(crlf.nextFollowupDate, lf.nextFollowupDate);
 });

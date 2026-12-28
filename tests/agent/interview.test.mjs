@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { awayIn, BUSY, ClaudeLimitError } from '../../agent/claude.mjs';
 import {
-  addStory, change, answerAgain, answerScore, choosePace, editStory, finish, loadSession, loadStories, loadTarget, nextQuestion, planAhead, planId, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPlan, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
+  addStory, change, answerAgain, answerScore, choosePace, editStory, finish, listSessions, loadSession, loadStories, loadTarget, nextQuestion, planAhead, planId, removeStory, renameStory, resumeSession, roundsFor, saveAnswer, sessionScore, startPlan, startPractice, startReal, unconfirmedNumbers, viewSession, withoutUnconfirmed,
 } from '../../agent/interview.mjs';
 import { cannotRun, checkCodeFeedback, checksFor, checkTested, proveTests, UNTESTED } from '../../agent/interview-code.mjs';
 import { loadKit, saveKit } from '../../agent/kits.mjs';
@@ -59,6 +59,15 @@ test('a score is weighted, and an answer that misses the question cannot be resc
   assert.equal(sessionScore({ turns: [turn('a', 1), turn('a', 4), turn('b', 3)] }), 3.5); // the second try counts
   assert.equal(sessionScore({ turns: [] }), null);
   assert.equal(sessionScore({ turns: [turn('a', 4.5)], debrief: { move_on: 'no' } }), 2.9); // the debrief has the last word
+});
+
+test('a copy that Finder or iCloud made of a session, or a file that is none, is passed over', (t) => {
+  const root = rootWith(t);
+  const dir = path.join(root, 'data', 'interviews');
+  mkdirSync(dir, { recursive: true });
+  for (const [name, at] of [['kite-1', '2026-12-27T10:00:00Z'], ['kite-2', '2026-12-28T10:00:00Z'], ['kite-2 2', '2026-12-28T10:00:00Z']]) writeFileSync(path.join(dir, `${name}.json`), JSON.stringify({ id: name.slice(0, 6), kind: 'practice', at, job: null, turns: [] }));
+  writeFileSync(path.join(dir, 'notes.json'), '[]');
+  assert.deepEqual(listSessions(root).map(({ id }) => id), ['kite-2', 'kite-1']);
 });
 
 test('numbers said aloud count as numbers they gave', () => {
@@ -399,6 +408,29 @@ test('saving a story changes only that part, and a new one goes at the end', (t)
   assert.equal(removeStory('The search service', root), false);
   assert.deepEqual(loadStories(root).map(({ title, theme }) => [title, theme]), [['Two people I kept', 'People'], ['The bad launch', 'Failure']]);
   assert.match(readFileSync(file, 'utf8'), /^# Stories\n\n### \[People\] Two people I kept\n/);
+});
+
+test('a part of a story is all of its lines, and a changed one leaves none of the old behind', (t) => {
+  const root = rootWith(t);
+  const file = path.join(root, 'interview-prep', 'story-bank.md');
+  const action = '- **Action:** I rebuilt the index\n- with shards\n\n- with a cache\n';
+  const before = `# Stories\n\n### [Speed] Faster search\n**S (Situation):** It took 9 seconds\nand people left.\n${action}- **Result:** 9 s to 1 s\n**Provenance:** source: cv.md\n**Best for questions about:** speed\n\n---\n\nA note of mine.\n`;
+  /** The file after one save, and the story as it is read then. */
+  const save = (text, content = before) => {
+    writeFileSync(file, content);
+    assert.equal(editStory({ title: 'Faster search', part: 'action', text }, root), true);
+    return readFileSync(file, 'utf8');
+  };
+  writeFileSync(file, before);
+  const [story] = loadStories(root);
+  assert.deepEqual([story.situation, story.action, story.result, story.tags], ['It took 9 seconds\nand people left.', 'I rebuilt the index\n- with shards\n\n- with a cache', '9 s to 1 s', ['speed']]);
+  assert.equal(save(story.action), before, 'nothing changed, so not a byte of it does');
+  assert.equal(save('I replaced it.'), before.replace(action, '- **Action:** I replaced it.\n'));
+  assert.equal(save('I replaced it\n- with shards'), before.replace(action, '- **Action:** I replaced it\n- with shards\n'), 'their lines stay lines');
+  assert.equal(save('I replaced it\n**Result:** 5 s'), before.replace(action, '- **Action:** I replaced it **Result:** 5 s\n'), 'but never become another part');
+  assert.equal(save('New.', before.replaceAll('\n', '\r\n')), before.replace(action, '- **Action:** New.\n').replaceAll('\n', '\r\n'));
+  const code = '```\nindex()\n\n# later\n```\n';
+  assert.equal(save('New.', before.replace('- with shards\n', `${code}- with shards\n`)), before.replace(action, `- **Action:** New.\n${code}\n`), 'code is on no screen, so it is kept');
 });
 
 test('a coding round gives a problem, reads the code, and remembers the technique that went wrong', async (t) => {

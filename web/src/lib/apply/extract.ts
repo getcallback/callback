@@ -110,6 +110,13 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
       return !isTrap(node);
     }
 
+    // Radios and checkboxes group by name within one form only: a newsletter's "consent" box is not ours.
+    const sameForm = (a: Element, b: Element) => (a as HTMLInputElement).form === (b as HTMLInputElement).form;
+    // Radios without a name (none, or name="") belong together only by the box around them.
+    const radioBox = (radio: Element) => radio.closest('[role="radiogroup"], fieldset');
+    const sameRadios = (a: Element, b: Element) => sameForm(a, b) && (a as HTMLInputElement).name === (b as HTMLInputElement).name
+      && (!!(a as HTMLInputElement).name || radioBox(a) === radioBox(b));
+
     // Another control in this box means that its first label belongs to someone else.
     function hasOtherControl(container: Element, el: Element): boolean {
       const ownName = (el as HTMLInputElement).name;
@@ -117,6 +124,7 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
         if (node === el || !isEligibleControl(node)) continue;
         const type = ((node as HTMLInputElement).type || "").toLowerCase();
         if ((type === "radio" || type === "checkbox") && ownName && (node as HTMLInputElement).name === ownName) continue;
+        if (type === "radio" && (el as HTMLInputElement).type === "radio" && !ownName && radioBox(el) && sameRadios(el, node)) continue;
         const dummy = node.closest('[class*="select__"], .select-shell') && node.getAttribute("role") !== "combobox";
         if (dummy && el.getAttribute("role") === "combobox") continue;
         return true;
@@ -180,6 +188,20 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
       return ok(readable((el as HTMLInputElement).name)); // "": the page gives it no name
     }
 
+    // Whether radios without a name are one question. A fieldset can hold several: then a choice stands twice, there is
+    // another control, or words that are no choice stand between the choices.
+    function oneQuestion(radios: Element[], options: string[]): boolean {
+      const box = radioBox(radios[0]);
+      if (!box || new Set(options).size < radios.length) return false;
+      if (box.getAttribute("role") === "radiogroup") return true;
+      const range = document.createRange();
+      range.setStartBefore(radios[0]);
+      range.setEndAfter(radios[radios.length - 1]);
+      const between = range.cloneContents();
+      between.querySelectorAll("label[for], label:has(input)").forEach((label) => label.remove());
+      return !hasOtherControl(box, radios[0]) && !normalize(between.textContent);
+    }
+
     // The QUESTION of a radio group, NOT the first option's label: the group's own label or legend, else the first label
     // or heading near it that is not one of the options.
     function groupLabel(firstRadio: Element, options: string[]): string {
@@ -223,8 +245,6 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
     // Claude may be asked to read this form too, and it must not see them either.
     for (const node of Array.from(document.querySelectorAll("input, textarea, select"))) if (isTrap(node)) node.setAttribute("data-co-trap", "1");
 
-    // Radios and checkboxes group by name within one form only: a newsletter's "consent" box is not ours.
-    const sameForm = (a: Element, b: Element) => (a as HTMLInputElement).form === (b as HTMLInputElement).form;
     const fields: Array<Record<string, unknown>> = [];
     const seenRadio = new Set<Element>();
     const seenCheckbox = new Set<Element>();
@@ -266,8 +286,8 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
           n--;
           continue;
         }
-        const allRadios = Array.from(document.querySelectorAll(`input[type=radio][name="${CSS.escape(name)}"]`)).filter((r) => sameForm(r, el));
-        if (name) allRadios.forEach((r) => seenRadio.add(r));
+        const allRadios = Array.from(document.querySelectorAll("input[type=radio]")).filter((r) => sameRadios(r, el));
+        allRadios.forEach((r) => seenRadio.add(r));
         const allLabels = allRadios.map((r) => normalize(labelFor(r)));
         // A choice the person cannot see gets no handle.
         const group = allRadios.filter(isEligibleControl);
@@ -284,6 +304,11 @@ export async function extractForm(ctx: Page | Frame): Promise<ExtractedForm> {
           if (!full || full === rawName || (shared && value)) return value || text;
           return text || value;
         }).filter(Boolean);
+        // Without a label or choices the question is left to the person: which choice answers what would be a guess.
+        if (!name && !oneQuestion(group, options)) {
+          fields.push({ id: fid, type: "radio", label: "", required: domRequired, options: [] });
+          continue;
+        }
         // The question is found by leaving out the choices, in full. When all radios repeat one label, that label can be
         // the question, so leave out the values instead.
         const matchTexts = shared

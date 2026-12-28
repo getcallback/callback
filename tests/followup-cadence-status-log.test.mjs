@@ -71,7 +71,6 @@ function entryAfterApplying(notes, appliedOn) {
   const entry = entryAfterApplying('careers page', appliedOn);
   eq('the apply date comes from set-status --on', entry?.appliedDate, appliedOn);
   eq('the apply date is labelled as read from status-log.tsv', entry?.appDateSource, 'status-log');
-  eq('the age counts from the apply date', entry?.daysSinceApplication, 17);
   eq('the follow-up is due 7 days after the apply date', entry?.nextFollowupDate, daysAgo(10));
 }
 

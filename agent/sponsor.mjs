@@ -1,5 +1,6 @@
 /** Where they can work, and whether an employer could sponsor a work visa, from public lists that the engine reads on this computer. */
 import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -51,12 +52,11 @@ export function visaAnswers({ authorized_in: can, needs_visa_in: needs } = {}) {
   return [...cans, ...needed.filter((name) => !has(cans, name))].map((name) => ({ name, where: inWords(name), can: has(cans, name), needs: has(needed, name) })).sort((a, b) => a.where.localeCompare(b.where));
 }
 
-/** What changes in the profile once they live in another country, as [section, name, value]. What I had for the old one alone goes: their time zone, the last day of a permit, my guess that they need none, and how hiring works there. */
+/** What changes in the profile once they live in another country, as [section, name, value]. What I had for the old one alone goes: the last day of a permit, my guess that they need none, and how hiring works there. */
 export function movedTo({ location = {}, language = {} }, country) {
-  const { permit_ends: ends, permit_guessed: guessed, authorized_in: cans, timezone } = location;
+  const { permit_ends: ends, permit_guessed: guessed, authorized_in: cans } = location;
   return [
     ['location', 'country', country],
-    ...(timezone ? [['location', 'timezone', null]] : []), // from now on the clock of this computer counts
     ...(ends != null ? [['location', 'permit_ends', null]] : []),
     ...(guessed ? [['location', 'permit_guessed', false], ['location', 'authorized_in', named(cans).filter((name) => !sameCountry(name, location.country ?? ''))]] : []),
     ...(language.modes_dir && language.modes_dir === marketOf({ location }) ? [['language', 'modes_dir', 'modes']] : []),
@@ -245,6 +245,9 @@ export function ukWords({ query, verdict, skilledWorker, organisations, candidat
   if (verdict === 'licensed') {
     const { name } = organisations[0];
     const sure = same(name, query);
+    // Each route has its own rating, and only the one for a Skilled Worker counts here.
+    const ratings = organisations[0].rows.filter(({ route }) => route === 'Skilled Worker').map(({ rating }) => rating);
+    if (ratings.includes('B') && !ratings.includes('A')) return { good: false, sure, says: `${name} has a B rating on the government’s list, so it cannot sponsor anyone new for a Skilled Worker visa until it has its A rating back.`, next: `${sure ? '' : `${SAME} `}${ASK}` };
     if (skilledWorker) return { good: sure, sure, says: `${name} is on the government’s list of employers that may sponsor a Skilled Worker visa.`, next: `${sure ? 'That does not mean it will for this job.' : SAME} ${ASK}` };
     return { good: false, sure, says: `${name} may sponsor some visas, but not the Skilled Worker visa most engineering jobs need.`, next: `${sure ? '' : `${SAME} `}${ASK}` };
   }
@@ -266,22 +269,37 @@ export function usWords({ found, displayName, friendlinessTier, totals }, query)
 /** The legal names a company gives in its posts and on its site, when they are not the name it goes by. */
 export const legalNames = (company, reads, root) => [...new Set([...reads.map((read) => read?.legal_name), ...(loadResearch(company, root)?.legal_name ?? []).map(({ fact }) => fact)])].filter((name) => name && bare(name) !== bare(company));
 
+/** The American list is new once a quarter. */
+const LIST_IS_OLD_AFTER = 100 * 86_400_000;
+/** Once a day, so that a list I cannot get does not hold up every job. Where I cannot note the day, a new list would not stay either. */
+function mayAskAgain(root) {
+  const note = path.join(root, 'data', 'h1b', 'asked-again');
+  try {
+    if (existsSync(note) && readFileSync(note, 'utf8') === localToday()) return false;
+    mkdirSync(path.dirname(note), { recursive: true });
+    writeFileSync(note, localToday());
+    return true;
+  } catch { return false; }
+}
+
 /**
  * What the public list says about a company, or null when I could not get the list. The list comes to this computer the first
- * time it is needed and is searched here, so nobody learns which company it was about.
+ * time it is needed, and again when it is old, and is searched here, so nobody learns which company it was about.
  */
 export async function checkSponsor(company, country, names = [], root = getCallbackRoot(), runScript = run) {
-  const script = (file, args) => runScript(process.execPath, [path.join(CODE_ROOT, file), ...args], { env: { ...process.env, CALLBACK_ROOT: root }, maxBuffer: 32e6, timeout: 300_000 }).then(({ stdout }) => stdout, () => null);
+  const script = (file, args) => runScript(process.execPath, [path.join(CODE_ROOT, file), ...args], { env: { ...process.env, CALLBACK_ROOT: root }, maxBuffer: 32e6, timeout: 360_000 }).then(({ stdout }) => stdout, () => null);
   const look = async (name) => {
     if (country === 'UK') return JSON.parse(await script('engine/sponsor-check.mjs', ['--company', name])); // gets a new list by itself when its own is a week old
     const us = async () => { const found = JSON.parse(await script(`${H1B}/check.mjs`, [name])); return found?.error ? null : found; };
-    return await us() ?? (await script(`${H1B}/install.mjs`, []) === null ? null : us()); // no list here yet
+    const here = await us();
+    if (here && !(Date.now() - Date.parse(here.installedAt) > LIST_IS_OLD_AFTER && mayAskAgain(root))) return here;
+    return await script(`${H1B}/install.mjs`, here ? ['--force'] : []) === null ? here : await us() ?? here;
   };
   let words = null;
   for (const name of [...names, company]) {
     const found = await look(name);
     if (!found) return null;
-    words = { ...(country === 'UK' ? ukWords(found) : usWords(found, name)), at: found.register?.fetchedAt ?? null };
+    words = { ...(country === 'UK' ? ukWords(found) : usWords(found, name)), at: found.register?.fetchedAt ?? found.installedAt ?? null };
     if (words.sure) return name === company ? words : { ...words, says: `${words.says} That is the legal name I found for ${company}.` };
   }
   return words;

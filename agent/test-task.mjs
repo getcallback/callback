@@ -2,9 +2,9 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openTakeHomes, parseAssessments, resolveTimeZone } from '../engine/assessment-log.mjs';
+import { openTakeHomes, parseAssessments } from '../engine/assessment-log.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
-import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
+import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { briefOf } from '../web/src/lib/their-task.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
@@ -20,7 +20,7 @@ const log = (root, ...args) => run(process.execPath, [path.join(HERE, '..', 'eng
 /** The tests not sent in yet, by report number, each with the hours left. */
 export function openTests(root = getCallbackRoot(), now = new Date()) {
   const { rows } = parseAssessments(readText(path.join(root, 'data', 'assessments.tsv')));
-  return new Map(openTakeHomes(rows, { tz: resolveTimeZone(undefined, getProfilePath(root)).tz, now }).reverse().map((test) => [String(Number(test.reportNum)), test]));
+  return new Map(openTakeHomes(rows, { now }).reverse().map((test) => [String(Number(test.reportNum)), test]));
 }
 
 /** @param {{ what: string, hand_in: string | null, on: string | null, at: string | null, starts: string | null }} test */

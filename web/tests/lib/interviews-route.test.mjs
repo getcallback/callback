@@ -3,9 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import "../helpers/web-ts-alias-loader.mjs";
-import { change, finish, freshTurn, loadSession, nextQuestion, saveAnswer, startPractice } from "../../../agent/interview.mjs";
+import { acquireDirLock } from "../../../engine/lib/dir-lock.mjs";
+import { change, finish, freshTurn, loadSession, nextQuestion, removeSession, saveAnswer, startPractice } from "../../../agent/interview.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "co-interviews-"));
 Object.assign(process.env, { CALLBACK_ROOT: root, CALLBACK_CODE_ROOT: fileURLToPath(new URL("../../..", import.meta.url)) });
@@ -47,4 +49,17 @@ test("a second try at a question is one more try, not one more answer", async ()
   // A page reads the list once, so this is a page of its own.
   const { readInterviews } = await import("@/lib/interviews/server.ts");
   assert.equal((await readInterviews()).past.find((entry) => entry.id === id).answers, 1);
+});
+
+test("a practice deleted in another window while this one saves is said to be deleted", async () => {
+  const { POST } = await import("@/app/api/interviews/[id]/route.ts");
+  const { id } = startPractice({ round: "projects" }, root);
+  // The save waits for this lock, and the practice goes meanwhile.
+  const lock = await acquireDirLock(join(root, "data", "interviews", `${id}.json.lock`), { timeoutMs: 1_000, retryMs: 20, staleMs: 30_000 });
+  const saving = POST(new Request("http://127.0.0.1/", { method: "POST", body: JSON.stringify({ do: "pace", straight: true }) }), { params: Promise.resolve({ id }) });
+  await wait(200);
+  removeSession(id, root);
+  lock.release();
+  const res = await saving;
+  assert.deepEqual([res.status, (await res.json()).error], [404, "This one was deleted."]);
 });

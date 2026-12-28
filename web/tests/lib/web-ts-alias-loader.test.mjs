@@ -10,7 +10,6 @@ import path from "node:path";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB = path.join(HERE, "..", "..");
-const REPO_ROOT = path.join(WEB, "..");
 // A file:// URL: a Windows path starts with a drive letter, which Node reads as a URL scheme ("d:") and refuses.
 const LOADER = pathToFileURL(path.join(HERE, "..", "helpers", "web-ts-alias-loader.mjs")).href;
 

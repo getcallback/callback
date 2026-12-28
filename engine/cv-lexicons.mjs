@@ -801,7 +801,7 @@ function normalizeLanguageTag(tag) {
 
 const HTML_COMMENT_RE = /<!--[\s\S]*?(?:-->|$)/g;
 const HTML_START_TAG_RE = /<html(?:\s((?:[^>"']|"[^"]*"|'[^']*')*))?\s*\/?>/i;
-const HTML_ATTR_RE = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+export const HTML_ATTR_RE = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
 
 /**
  * The `lang` of the page as it is written, and not one that stands in an HTML comment or inside another attribute.

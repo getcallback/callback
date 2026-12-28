@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { byHand, claudeEnv, claudeFolders, isOld, notRefused, packageUpdate, setOld, tooOld, updateClaude } from '../../agent/account.mjs';
 import { askClaude, ClaudeLimitError, inParallel, plainQuotes, SIGNED_OUT } from '../../agent/claude.mjs';
+import { modelFor } from '../../agent/models.mjs';
 import { whileOnline } from '../../agent/online.mjs';
 
 function fakeCli(replies, seen = []) {
@@ -134,6 +135,20 @@ test('the model gets no tools and no project settings, and a post cannot name a 
   assert.equal(args[args.indexOf('--setting-sources') + 1], '');
   assert.ok(args.includes('--strict-mcp-config') && args.includes('--disable-slash-commands'));
   assert.equal(env.CLAUDE_CODE_DISABLE_ATTACHMENTS, '1');
+});
+
+test('every kind of question that the agent asks has its model, and an offer is read with more thought than a post', () => {
+  const folder = new URL('../../agent/', import.meta.url);
+  const asked = readdirSync(folder).filter((name) => name.endsWith('.mjs')).flatMap((name) => [...readFileSync(new URL(name, folder), 'utf8').matchAll(/\btask: '([a-z_]+)'/g)].map(([, task]) => task));
+  assert.ok(asked.includes('offer') && asked.includes('evaluate'));
+  for (const task of asked) assert.ok(modelFor(task).model, task);
+  assert.deepEqual([modelFor('evaluate').effort, modelFor('offer').effort], ['medium', 'high']);
+});
+
+test('what a call sends is kept for five minutes, not for the hour that costs more', async () => {
+  const seen = [];
+  await ask([good({})], {}, seen);
+  assert.equal(seen[0].env.CLAUDE_CODE_PROMPT_CACHE_TTL, '5m');
 });
 
 test('the system prompt is never on the command line, and its file is private and gone afterwards', async () => {
