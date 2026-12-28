@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { loadSources, refusedEntry } from '../../agent/refused.mjs';
-import { boardFacts, dueSources, placesIRead, readsAfter, scanList, scanSources } from '../../agent/sources.mjs';
+import { boardFacts, dueSources, givesLess, placesIRead, readsAfter, scanList, scanSources } from '../../agent/sources.mjs';
 import { buildStaffingAgencyFilter } from '../../engine/lib/staffing-agency-filter.mjs';
 import { loadYaml } from '../../engine/lib/yaml-document.mjs';
 import { fetchText } from '../../engine/providers/_http.mjs';
@@ -95,15 +95,14 @@ test('a place whose rules keep software out is never scanned, even from their ow
   assert.ok(drops('https://agency.example/1', both) && drops('https://careers.qualcomm.com/1', both), 'the agencies they skip stay skipped');
 });
 
-test('a board that went quiet, refused or broke off is a warning, and a small one that emptied is not', () => {
-  const before = { Acme: { day: '2026-12-23', jobs: 50 }, Tiny: { day: '2026-12-23', jobs: 2 }, Shut: { day: '2026-12-23', jobs: 9 } };
+test('a board that refused, did not answer or broke off is a warning', () => {
+  const before = { Acme: { day: '2026-12-23', jobs: 50, fails: 2 }, Shut: { day: '2026-12-23', jobs: 9 } };
   const { reads, warnings } = readsAfter({
-    board_counts: [{ company: 'Acme', jobs: 0 }, { company: 'Tiny', jobs: 0 }, { company: 'New', jobs: 7 }],
+    board_counts: [{ company: 'Acme', jobs: 0 }, { company: 'New', jobs: 7 }],
     failed_boards: [{ company: 'Shut', kind: 'rate_limited' }, { company: 'Down', kind: 'network' }, { company: 'Gone', kind: 'slug_gone' }],
     partial: [{ company: 'Big', reason: 'page-cap' }, { company: 'Long', reason: 'time-budget' }, { company: 'Half', reason: 'fetch-error' }, { company: 'Odd', reason: 'repeated-page' }, { company: 'New one', reason: 'a reason I do not know' }, { company: 'New', reason: 'rate-limited' }],
   }, before, TODAY);
   assert.deepEqual(warnings, [
-    'Acme had 50 openings on 23 December and shows none now. Its page may have changed.',
     'Shut turned software away, so I left it alone.',
     "Down did not answer. I try again next time.",
     'Gone has no job board at the address I have.',
@@ -112,7 +111,40 @@ test('a board that went quiet, refused or broke off is a warning, and a small on
     'I could read only part of New one this time.',
     'I could read only part of New this time.',
   ]);
-  assert.deepEqual(reads, { Acme: { day: TODAY, jobs: 0, whole: TODAY }, Tiny: { day: TODAY, jobs: 0, whole: TODAY }, New: { day: TODAY, jobs: 7, cut: TODAY, refused: TODAY }, Shut: { day: '2026-12-23', jobs: 9, refused: TODAY }, Down: {}, Gone: {} });
+  assert.deepEqual(reads, { Acme: { day: TODAY, jobs: [50, 0], whole: TODAY }, New: { day: TODAY, jobs: [], cut: TODAY, refused: TODAY }, Shut: { day: '2026-12-23', jobs: 9, fails: 1, refused: TODAY }, Down: { fails: 1 }, Gone: { fails: 1 } });
+});
+
+/** What is said after each of these looks at one place: a number of jobs, or null when it did not answer. */
+function saidOf(looks, more = {}) {
+  let reads = {};
+  return looks.map((jobs) => {
+    const read = [{ company: 'Other', jobs: 5 }, ...(jobs === null ? [] : [{ company: 'Acme', jobs, ...more.count }])];
+    const after = readsAfter({ board_counts: read, ...(jobs === null && { failed_boards: [{ company: 'Acme', kind: 'network' }] }), ...more.receipt }, reads, TODAY);
+    reads = after.reads;
+    return after.warnings.filter(givesLess).map((line) => line.replace(/^.* from (.*)\. You .*$/, '$1')).join();
+  });
+}
+
+test('a place that gives far fewer jobs than usual is said after two looks, and not when it is small or gives only new ones', () => {
+  assert.deepEqual(saidOf([120, 90, 130, 23, 3, 0]), ['', '', '', '', 'Acme (3, usually 120)', 'Acme (none, usually 90)']);
+  assert.deepEqual(saidOf([120, 3, 110, 3]), ['', '', '', ''], 'one odd look');
+  assert.deepEqual(saidOf([19, 0, 0]), ['', '', '']);
+  const count = { only_new: true };
+  assert.deepEqual([saidOf([300, 4, 6], { count }), saidOf([300, 0, 0], { count })], [['', '', ''], ['', '', 'Acme (none, usually 300)']]);
+  assert.deepEqual(saidOf([120, 3, 3], { receipt: { partial: [{ company: 'Acme', reason: 'fetch-error' }] } }), ['', '', ''], 'part of a board is not its number of jobs');
+  assert.deepEqual([...saidOf([50, 0, 0, 0, 0, 0])].slice(3), ['', '', ''], 'after a while the new number is the usual one');
+});
+
+test('a place that fails three times in a row is said, and a day without a connection is not a failure', () => {
+  assert.deepEqual(saidOf([50, null, null, null, null, 50, null]), ['', '', '', 'Acme (could not be read the last 3 times)', 'Acme (could not be read the last 4 times)', '', '']);
+  assert.deepEqual(saidOf([null, null, null, null], { receipt: { no_connection: true } }), ['', '', '', '']);
+  assert.deepEqual(saidOf([0, 0, 0], { receipt: { unverified_zero: ['Acme'] } }), ['', '', 'Acme (could not be read the last 3 times)']);
+});
+
+test('the places that give less are one line, the largest first', () => {
+  const before = Object.fromEntries(['Ash', 'Birch', 'Cedar', 'Elm', 'Fir'].map((name, n) => [name, { jobs: [20 + n, 20 + n, 0] }]));
+  const { warnings } = readsAfter({ board_counts: Object.keys(before).map((company) => ({ company, jobs: 0 })) }, before, TODAY);
+  assert.deepEqual(warnings, ['I get fewer jobs than before, or none, from Fir (none, usually 24), Elm (none, usually 23), Cedar (none, usually 22) and 2 more. You can switch a place off in Settings.']);
 });
 
 test('settings of an older version are one warning, with the file each one is in', () => {

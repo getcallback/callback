@@ -44,9 +44,9 @@ const MOST = 10;
 
 /** One line for each kind of work and error, the newest first. */
 function recentErrors(root) {
-  // shortcut: a log is read whole, and nothing trims it. Read only its end once one grows past what fits in memory.
-  const logged = LOGS.flatMap(([file, name]) => [...readText(path.join(root, file)).matchAll(LOGGED)].map(([, at, id, kind, said]) => ({ at, id, work: kind ? nameOf(kind) : name, error: errorIn(said) })));
-  logged.push(...[...readText(path.join(root, PAGES)).matchAll(PAGE)].map(([, at, page, said]) => ({ at, work: `The page ${page}`, error: errorIn(said) })));
+  const whole = (file) => ['.old', ''].map((end) => readText(path.join(root, file + end))).join(''); // one that got too long is put beside the new one
+  const logged = LOGS.flatMap(([file, name]) => [...whole(file).matchAll(LOGGED)].map(([, at, id, kind, said]) => ({ at, id, work: kind ? nameOf(kind) : name, error: errorIn(said) })));
+  logged.push(...[...whole(PAGES).matchAll(PAGE)].map(([, at, page, said]) => ({ at, work: `The page ${page}`, error: errorIn(said) })));
   // What waits for Claude is only in the queue, and so is what was cut off. Any other failure is in both.
   const kept = listWork(root).filter(({ id, status, stopped, startedAt }) => (status === 'waiting' || (status === 'failed' && !stopped)) && !logged.some((entry) => entry.id === id && entry.at >= startedAt))
     .map(({ kind, error, endedAt }) => ({ at: endedAt, work: nameOf(kind), error: errorIn(error) }));

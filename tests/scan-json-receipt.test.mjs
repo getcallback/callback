@@ -44,6 +44,7 @@ test('a completed keyword search is reported as scoped even without truncation',
   - name: Example keyword search
     careers_url: https://example.wd1.myworkdayjobs.com/Careers
     keywords: ["data engineer"]
+    since: "2026-12-01"
 `);
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const preload = join(root, 'fetch.mjs');
@@ -56,7 +57,7 @@ test('a completed keyword search is reported as scoped even without truncation',
   assert.equal(result.status, 0, describeSpawn(result));
   const receipt = JSON.parse(result.stdout);
   assert.deepEqual(receipt.partial, []);
-  assert.deepEqual(receipt.board_counts.map(({ company, jobs }) => [company, jobs]).sort(), [['Example keyword search', 0]]);
+  assert.deepEqual(receipt.board_counts, [{ company: 'Example keyword search', jobs: 0, only_new: true }], 'Workday stops at the last look');
   assert.deepEqual(receipt.query_scoped, [
     { company: 'Example keyword search', provider: 'workday', config: 'keywords', queries: ['data engineer'] },
   ]);

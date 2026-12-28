@@ -8,6 +8,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { claudeEnv, notRefused, setOld, setRefused } from './account.mjs';
+import { noteCall } from './claude-calls.mjs';
 import { emptied, inFull, problems } from './grounding.mjs';
 import { modelFor } from './models.mjs';
 import { NO_LINE, OFFLINE, whileOnline } from './online.mjs';
@@ -52,6 +53,8 @@ export function awayIn(text, cause) {
 }
 /** This passes, or they can put it right in one place, whatever I was doing. So work waits for it and goes on by itself. */
 export const claudeIsAway = (err) => err instanceof ClaudeLimitError || AWAY.some(([name]) => err[name]);
+/** How a call that gave no answer ended, in one word for the list of calls. */
+const endOf = (err) => (err instanceof ClaudeLimitError ? 'limit' : [...AWAY.map(([name]) => name), 'slow', 'refused'].find((name) => err[name]) ?? 'failed');
 export const whyAway = (err) => AWAY.find(([name]) => err[name])?.[1] ?? `Your Claude account is used up${err.model ? ` for ${err.model}` : ''}${err.resets ? ` until ${err.resets.replace(/(\d)([ap]m)\b/i, '$1 $2')}` : ''}.`;
 
 function isLimitMessage(text) {
@@ -145,11 +148,13 @@ async function askUntilRight({ task, system, systemFile, prompt, schema, check, 
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     if (attempt > 0 && !problem.fix) await wait(2_000 * 4 ** (attempt - 1)); // Claude may be busy. An answer that failed a check has nothing to wait for.
     let result;
+    let started = null;
+    let ended = 'answered';
     try {
       const input = problem?.fix ? `${prompt}\n\n<your_last_answer>\n${JSON.stringify(problem.answer)}\n</your_last_answer>\n\nYour last answer was rejected: ${problem.fix} Fix exactly that, keep everything else as it is, and give the whole answer again.` : prompt;
       // On a plan, Claude Code keeps what it sent for an hour, at 2 times the price of its tokens. Five minutes cost 1.25 times, and most of what is read again is read by then.
       const env = { ...claudeEnv(), CLAUDE_CODE_DISABLE_ATTACHMENTS: '1', CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' };
-      const { code, out, err } = await whileOnline((signal) => runCli(args, input, { env, timeoutMs, signal, spawnFn }), { reach });
+      const { code, out, err } = await whileOnline((signal) => { started = Date.now(); return runCli(args, input, { env, timeoutMs, signal, spawnFn }); }, { reach });
       try {
         result = JSON.parse(out);
         if (Array.isArray(result)) { // `--verbose` gives every step, and the answer last
@@ -170,13 +175,17 @@ async function askUntilRight({ task, system, systemFile, prompt, schema, check, 
       const wrong = problems(await check?.(answer, attempt, seen), attempt === 0 && retries > 0 && unsure);
       if (log) notRefused();
       if (!wrong) return answer;
+      ended = 'sent back';
       problem = new Error(`I tried ${attempt + 1} times and each draft failed one of my own checks, so I threw them away. Try again.`);
       Object.defineProperties(problem, { fix: { value: wrong }, answer: { value: answer } }); // not enumerable, so that no log prints a draft of their CV
     } catch (err) {
+      ended = endOf(err);
       if (log && err.signedOut) await setRefused();
       if (log && err.old) await setOld();
       if ((claudeIsAway(err) && !err.busy) || err.refused || err.theirs || (err.slow && problem?.slow)) throw err; // slow once can be a laptop that slept
       problem = err;
+    } finally {
+      if (log && started) noteCall({ task, model, started, ended, result });
     }
   }
   throw problem;

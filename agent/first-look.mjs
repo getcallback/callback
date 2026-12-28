@@ -2,7 +2,7 @@
  * The first search. It starts while the person is still talking, in a folder of its own (data/first-look/), because their rules and their pay are not known yet. Once they agree with
  * the notes, what it found moves into their files, the good jobs are read again by everything they said, and one application is prepared.
  */
-import { cpSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,7 @@ import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { claudeEnv } from './account.mjs';
 import { awayIn, claudeIsAway, inParallel } from './claude.mjs';
+import { CALLS } from './claude-calls.mjs';
 import { bestEmployers } from './employers.mjs';
 import { change, factsOf, loadMeeting, lookFor, placeWords, wantOf, writeSetup } from './first-meeting.mjs';
 import { loadPost, loadReads, saveRead } from './job-reads.mjs';
@@ -181,12 +182,13 @@ function ranked(root, years) {
 }
 
 /** Everything the first look found becomes theirs. */
-function carry(root) {
+export function carry(root) {
   const from = path.join(lookDir(root), 'data');
   if (!existsSync(from)) return;
   const empty = !waitingJobs(readText(path.join(root, 'data', 'pipeline.md'))).length;
   for (const name of readdirSync(from)) {
-    cpSync(path.join(from, name), path.join(root, 'data', name), { recursive: true, force: name === 'pipeline.md' && empty });
+    if (name === CALLS) appendFileSync(path.join(root, 'data', name), readText(path.join(from, name)));
+    else cpSync(path.join(from, name), path.join(root, 'data', name), { recursive: true, force: name === 'pipeline.md' && empty });
   }
 }
 

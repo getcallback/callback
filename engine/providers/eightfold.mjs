@@ -300,6 +300,8 @@ export default {
   id: 'eightfold',
   // Tenant subdomains and branded hosts share one rate limit.
   fetchConcurrencyGroup: { limit: 1 },
+  // A long board takes three minutes, and may wait five more (RATE_LIMIT_BUDGET_MS).
+  boardTimeoutMs: 15 * 60_000,
 
   detect(entry) {
     try {

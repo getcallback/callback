@@ -103,6 +103,21 @@ test('while a search runs, what waits for Opus says so, is tried when they ask, 
   assert.ok(all('done', 'find--all', 'cv--all')());
 });
 
+test('what I do by myself leaves one place free, so what they ask for begins at once', async (t) => {
+  const root = scratch(t);
+  for (const subject of ['a', 'b', 'c', 'd', 'e', 'f']) addWork({ kind: 'prepare', subject, input: { auto: true } }, root);
+  let [running, most, before] = [0, 0, null];
+  await runQueue(async ({ kind }) => {
+    if (kind === 'cv') { before = running; return; }
+    most = Math.max(most, ++running);
+    if (running === 4 && before === null) addWork({ kind: 'cv', subject: 'mine' }, root);
+    await new Promise((done) => setTimeout(done, 60));
+    running -= 1;
+  }, root, { idleMs: 1 });
+  assert.deepEqual([most, before], [4, 4]);
+  assert.ok(listWork(root).every(({ status }) => status === 'done'));
+});
+
 test('no connection, a busy Claude, no Claude Code and an old one are waited for like a used-up account, and what was read is not read again', async (t) => {
   const root = scratch(t);
   for (const said of [NO_LINE, BUSY, MISSING, OLD, OUT]) {
@@ -495,7 +510,7 @@ test('the reason for a failure is a sentence, never a raw error', () => {
 test('signing puts away all that looks for jobs, also what is running, and taking it back goes on with the same work', { skip: process.platform === 'win32' }, async (t) => {
   const root = scratch(t);
   const looking = ['morning', 'wider', 'prepare', 'cv'];
-  for (const kind of [...looking, 'message', 'settle']) addWork({ kind, subject: kind, label: `Lumen Labs: ${kind}`, input: { auto: true } }, root);
+  for (const kind of [...looking, 'message', 'settle']) addWork({ kind, subject: kind, label: `Lumen Labs: ${kind}`, input: kind === 'settle' ? null : { auto: true } }, root); // four of mine and one of theirs run at a time
   const code = `import { runQueue } from ${JSON.stringify(new URL('../../agent/work.mjs', import.meta.url).href)};
     await runQueue(async (item, step) => { step('Reading', { pages: 7 }); await new Promise((go) => setTimeout(go, 60_000)); }, ${JSON.stringify(root)}); // work.mjs`;
   spawn(process.execPath, ['--input-type=module', '-e', code], { detached: true, stdio: 'ignore' });

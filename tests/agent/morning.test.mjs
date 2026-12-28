@@ -9,7 +9,7 @@ import { awayIn, ClaudeLimitError } from '../../agent/claude.mjs';
 import { loadEmployers } from '../../agent/employers.mjs';
 import { keepEdit } from '../../agent/habits.mjs';
 import { saveKit } from '../../agent/kits.mjs';
-import { alertArgs, alertText, draftMessages, findMissingPeople, install, lastLook, launchdPlist, lookOutside, morning, online, renew, rootIn, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
+import { alertArgs, alertText, draftMessages, findMissingPeople, install, isDue, lastLook, launchdPlist, lookOutside, morning, online, renew, rootIn, schedule, systemdUnits, throughQueue, uninstall, wentQuiet } from '../../agent/morning.mjs';
 import { jobId, savePost } from '../../agent/job-reads.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
 import { isStarted, onePerCompanyFirst, prepareBest } from '../../agent/prepare-best.mjs';
@@ -56,9 +56,9 @@ test('without internet nothing else is looked for, so nothing is kept as not fou
   assert.deepEqual([await lookOutside('/nowhere', part, how), begun], [{ looked: false, closed: 0, quiet: [] }, ['Finding and reading jobs']]);
 });
 
-test('a company they follow whose jobs all went is worth a line, a busy board is not', () => {
-  const lines = ['Acme had 50 openings on 2 January and shows none now. Its page may have changed.', "Acme did not answer. I try again next time.", 'Big Feed had 900 openings on 2 January and shows none now. Its page may have changed.'];
-  assert.deepEqual([wentQuiet(lines, { tracked_companies: [{ name: 'Acme' }], job_boards: null }), wentQuiet(lines, null)], [[lines[0]], []]);
+test('the places that stopped giving jobs are worth a line, one that did not answer once is not', () => {
+  const lines = ['Acme did not answer. I try again next time.', ...readsAfter({ board_counts: [{ company: 'Big Feed', jobs: 0 }] }, { 'Big Feed': { jobs: [900, 900, 0] } }, localToday()).warnings];
+  assert.deepEqual(wentQuiet(lines, null), ['I get fewer jobs than before, or none, from Big Feed (none, usually 900). You can switch a place off in Settings.']);
 });
 
 test('a page read in part is worth a line when they added it themselves, and not when it is one of the employers on my list', () => {
@@ -96,7 +96,7 @@ test('a row of the list that cannot be read is named after the morning', async (
   writeFileSync(path.join(root, 'data', 'applications.md'), '| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|---|---|---|---|---|---|---|---|\n| 2 | 2026-01-02 | Globex | Analyst | 4.1/5 | Applied |\n');
   const { quiet } = await morning(root, { asked: true, start: () => {}, ask: async () => ({ habits: [], limits: [] }), look: async () => ({ looked: true, quiet: [] }) });
   assert.equal(quiet.length, 1);
-  assert.match(quiet[0], /^I cannot read this row of applications\.md, .*“\| 2 \| 2026-01-02 \| Globex \| Analyst \| 4\.1\/5 \| Applied \|”/);
+  assert.match(quiet[0], /^I cannot read a row of data\/applications\.md\. Row #2 is not written like the others: "\| 2 \| 2026-01-02 \| Globex \| Analyst \| 4\.1\/5 \| Applied \|"/);
 });
 
 test('messages are written the day before, and never twice', (t) => {
@@ -134,6 +134,22 @@ test('the Mac is told to run it at 7, with awkward paths escaped', () => {
   assert.match(plist, /<string>\/opt\/n\/bin:/);
   assert.match(plist, /<key>CALLBACK_ROOT<\/key><string>\/w<\/string>/);
   assert.match(plist, /<key>ProcessType<\/key><string>Interactive</);
+  assert.match(plist, /morning\.mjs<\/string><string>due<\/string><\/array>[^]*<key>RunAtLoad<\/key><true\/>/, 'and at every login, when it is still due');
+  const file = path.join(mkdtempSync(path.join(tmpdir(), 'plist-')), 'morning.plist');
+  writeFileSync(file, plist);
+  if (process.platform === 'darwin') execFileSync('plutil', ['-lint', file]);
+});
+
+test('a Mac that was off at 7 catches up at the login, once, and not on the day it was switched on after 7', () => {
+  const at = (hour, minute = 0, day = 5) => new Date(2026, 10, day, hour, minute);
+  const due = (now, { last = at(7, 40, 4), on = at(12, 0, 1) } = {}) => isDue({ last: +last, on: +on }, now);
+  assert.deepEqual([due(at(6, 30)), due(at(7)), due(at(9, 15)), due(at(23, 50))], [false, true, true, true]);
+  assert.equal(due(at(9, 15), { last: at(7, 40) }), false, 'it ran at 7');
+  assert.equal(due(at(7), { last: at(6, 50) }), true, 'they looked before 7');
+  assert.equal(due(at(9, 15), { on: at(9, 15) }), false);
+  assert.equal(due(at(7), { on: at(6, 50) }), true);
+  assert.equal(due(at(9, 15), { last: at(7, 40, 9) }), true, 'a day still to come is from a wrong clock');
+  assert.equal(isDue({ last: NaN, on: undefined }, at(9)), true, 'it never ran');
 });
 
 test('Linux is told the same, and reads the folder back whatever is in its name', (t) => {
@@ -366,6 +382,27 @@ test('nothing new is written by itself on top of six that wait to be sent, or wh
   assert.equal(await begins(3, { busy: 2 }), 1, 'what I am still writing counts');
   const press = { asked: async () => ({}) };
   assert.deepEqual([await begins(0, { visit: 3 }), await begins(0, { visit: 4 }), await begins(0, { visit: 4, ...press }), await begins(0, { visit: 4, ...press, auto: true })], [3, 0, 3, 0], 'three whole days without a visit, unless they pressed the button');
+});
+
+test('the best new job is prepared before the old ones are checked, and the morning still makes three', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data'));
+  const find = (name, score) => {
+    const url = `https://careers.${name}.com/jobs/1`;
+    savePost(jobId(url), 'Build a search box.', root);
+    appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: jobId(url), url, posted: localToday(), company: name, title: 'AI Engineer', at: new Date().toISOString(), state: 'read', score, trust: { verdict: 'verified', reasons: [] }, read: { company: name, title: 'AI Engineer', workplace: 'remote' } })}\n`);
+  };
+  for (const name of ['oldford', 'oldham', 'oldbury']) find(name, 4.9);
+  let checked;
+  const queued = () => listWork(root).map(({ label }) => label.split(':')[0]).sort();
+  const look = (_root, part, how) => lookOutside(root, async (name, work) => {
+    if (name === 'Checking they are still open') checked = queued();
+    return name === 'Finding and reading jobs' ? part(name, work) : null;
+  }, { ...how, reach: async () => true });
+  await morning(root, { look, asked: async () => { find('newton', 4.2); find('newport', 4.4); return { warnings: [] }; }, start: () => {}, ask: async () => ({ habits: [], limits: [] }) });
+  assert.deepEqual(checked, ['newport']);
+  assert.equal(queued().length, 3);
 });
 
 test('among good jobs the ones of the last week are written for first', (t) => {

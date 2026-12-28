@@ -116,7 +116,7 @@ const MAX_SPLIT_SLICES = 100;
 const SPLIT_PAGE_BUDGET_FACTOR = 5;
 
 // The time for one tenant. After it the board returns what it has, and is marked structural when the list of postings is not complete.
-// A minute less than COMPANY_TIMEOUT_MS in scan-ats-full.mjs, which aborts the board and loses all that was read.
+// A minute less than BOARD_TIMEOUT_MS in _connection-scope.mjs, after which the scan aborts the board and loses all that was read.
 export const WORKDAY_SOFT_BUDGET_MS = envLimit('CALLBACK_WORKDAY_SOFT_BUDGET_MS', 240_000);
 
 // A facet that covers less than this share of what the facets of a board usually cover does not partition it. Workday lists only
@@ -690,6 +690,9 @@ export function resolveWorkdaySearchTerms(entry) {
 /** @type {Provider} */
 export default {
   id: 'workday',
+  // A board above the limit on requests would only wait, with a place of the scan and its own time running out.
+  fetchConcurrencyGroup: { limit: WORKDAY_CONCURRENCY },
+  onlyNew: true,
 
   detect(entry) {
     const ep = resolveEndpoint(entry);
@@ -746,7 +749,7 @@ export default {
       if (!timeBudgetHit && Date.now() - startedAt >= WORKDAY_SOFT_BUDGET_MS) timeBudgetHit = true;
       return timeBudgetHit;
     };
-    // When the time of a board is up, scan-ats-full.mjs aborts it (boardScope), and every later request fails at once.
+    // When the time of a board is up, the scan aborts it (boardScope), and every later request fails at once.
     // The loops stop then, and the board says so once instead of once for each slice or posting.
     let abortLogged = false;
     const boardAborted = () => {

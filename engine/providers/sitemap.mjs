@@ -318,6 +318,8 @@ export function createSitemapProvider({ robotsGate = robotsAllows } = {}) {
 
   return {
     id: 'sitemap',
+    // A Crawl-delay of 10 s and 50 sitemaps take more than eight minutes.
+    boardTimeoutMs: 15 * 60_000,
 
     detect(entry) {
       if (entry?.provider !== 'sitemap') return null;

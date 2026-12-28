@@ -5,7 +5,8 @@ import { pass, fail, ROOT } from './helpers.mjs';
 console.log('\nscan-ats-full — resume machinery');
 
 const mod = await import(pathToFileURL(join(ROOT, 'engine/scan-ats-full.mjs')).href);
-const { parallelEach, withTimeout, datasetFingerprint } = mod;
+const { parallelEach, datasetFingerprint } = mod;
+const { withTimeout } = await import(pathToFileURL(join(ROOT, 'engine/providers/_connection-scope.mjs')).href);
 
 {
   const v = await withTimeout(Promise.resolve(42), 1_000, 'fast');

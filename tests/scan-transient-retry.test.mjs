@@ -1,21 +1,21 @@
 // A board that fails on a transient error (timeout, reset, 5xx) during the
-// concurrent sweep gets one more attempt, alone, after the sweep — the
+// concurrent sweep gets one more attempt after the sweep — the
 // contention that caused the failure is gone by then (Marvell, 2026-11-07:
 // four page-0 timeouts mid-sweep, a clean 26 s read on its own). A permanent
 // failure is not retried.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describeSpawn } from './helpers/describe-spawn.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCAN = join(ROOT, 'engine/scan.mjs');
 
-function setUp(script, boards, extra = {}) {
+function setUp(script, boards) {
   const dir = mkdtempSync(join(tmpdir(), 'co-scan-transient-'));
   mkdirSync(join(dir, 'data'), { recursive: true });
   mkdirSync(join(dir, 'config'), { recursive: true });
@@ -36,7 +36,7 @@ function setUp(script, boards, extra = {}) {
   // Without the marker file the flaky parser fails every time.
   return { dir, marker, command: [process.execPath, [SCAN, '--dry-run', '--json'], {
     cwd: dir,
-    env: { ...env, CALLBACK_ROOT: dir, CALLBACK_PORTALS: join(dir, 'portals.yml'), ...(boards === 1 && { CO_TEST_PARSER_MARKER: marker }), ...extra },
+    env: { ...env, CALLBACK_ROOT: dir, CALLBACK_PORTALS: join(dir, 'portals.yml'), ...(boards === 1 && { CO_TEST_PARSER_MARKER: marker }) },
   }] };
 }
 
@@ -48,7 +48,7 @@ function run(script, boards = 1) {
   return { dir, result, runs };
 }
 
-test('a board that failed on a transient error is retried once, alone, and its jobs count', () => {
+test('a board that failed on a transient error is retried once, and its jobs count', () => {
   const { dir, result, runs } = run('tests/fixtures/flaky-parser.mjs');
   try {
     assert.equal(result.status, 0, describeSpawn(result));
@@ -83,18 +83,47 @@ test('when every board fails there is no connection, and none is tried again', (
   }
 });
 
-test('boards that answer with an error were reached, so they are tried again', async () => {
-  const { dir, command: [node, args, options] } = setUp('tests/fixtures/flaky-parser.mjs', 10, { CO_TEST_PARSER_ERROR: 'HTTP 503' });
+/** The receipt of a scan in which nodesk.mjs and stapply.mjs read as `preload` says. */
+function scanWith(preload, portals) {
+  const dir = mkdtempSync(join(tmpdir(), 'co-scan-transient-'));
   try {
-    const scan = spawn(node, args, options);
-    let said = '';
-    scan.stderr.setEncoding('utf8').on('data', (text) => {
-      said += text;
-      if (said.includes('scan: retrying')) scan.kill(); // each of the ten would wait three seconds
-    });
-    await new Promise((resolve) => scan.on('close', resolve));
-    assert.match(said, /retrying 10 board\(s\)/);
+    writeFileSync(join(dir, 'portals.yml'), JSON.stringify(portals)); // JSON is YAML
+    const url = (name) => JSON.stringify(new URL(`../engine/providers/${name}.mjs`, import.meta.url).href);
+    writeFileSync(join(dir, 'preload.mjs'), `import nodesk from ${url('nodesk')};\nimport stapply from ${url('stapply')};\n${preload}`);
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('CALLBACK_SCAN')));
+    const result = spawnSync(process.execPath, ['--import', pathToFileURL(join(dir, 'preload.mjs')).href, SCAN, '--dry-run', '--json'], { cwd: dir, env: { ...env, CALLBACK_ROOT: dir, CALLBACK_PORTALS: join(dir, 'portals.yml') }, encoding: 'utf-8' });
+    return { said: result.stderr, receipt: JSON.parse(result.stdout || assert.fail(describeSpawn(result))) };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+test('boards that answer with an error were reached, so they are tried again, five at a time', () => {
+  const { said, receipt } = scanWith(`
+    const tried = new Set();
+    let [active, peak] = [0, 0];
+    nodesk.fetch = async ({ name }) => {
+      if (!tried.has(name)) { tried.add(name); throw Object.assign(new Error('HTTP 503'), { status: 503 }); }
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      active -= 1;
+      return [];
+    };
+    process.on('exit', () => process.stderr.write(\`\${peak} at a time\\n\`));`, { tracked_companies: Array.from({ length: 12 }, (_, n) => ({ name: `Flaky Co ${n}`, provider: 'nodesk' })) });
+  assert.match(said, /retrying 12 board\(s\)[\s\S]*\n5 at a time\n/);
+  assert.deepEqual([receipt.failed_boards, receipt.recovered_boards.length], [[], 12]);
+});
+
+test('a board that never ends is given up after its time, and the others are still read', () => {
+  // The clock jumps over a wait of five minutes or more.
+  const { said, receipt } = scanWith(`
+    const [wait, now] = [setTimeout, Date.now];
+    let ahead = 0;
+    Date.now = () => now() + ahead;
+    globalThis.setTimeout = (done, ms, ...rest) => (ms < 300_000 ? wait(done, ms, ...rest) : wait(() => { ahead += ms; done(); }, 20));
+    nodesk.fetch = async ({ name }) => (name === 'Stuck Co' ? new Promise(() => {}) : []);
+    stapply.fetch = () => new Promise(() => {});`, { tracked_companies: [{ name: 'Stuck Co', provider: 'nodesk' }, { name: 'Next Co', provider: 'nodesk' }], job_boards: [{ name: 'Open index', provider: 'stapply' }] });
+  assert.deepEqual(receipt.failed_boards.map(({ company, reason }) => [company, reason]).sort(), [['Open index', 'stapply: timed out after 1800s'], ['Stuck Co', 'nodesk: timed out after 300s']]);
+  assert.deepEqual(receipt.board_counts, [{ company: 'Next Co', jobs: 0 }]);
+  assert.doesNotMatch(said, /retrying/, 'it had its time');
 });

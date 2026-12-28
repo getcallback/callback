@@ -21,7 +21,7 @@ import { ignoredSettings, warnIgnoredSettings } from './lib/scan-settings.mjs';
 import { writeFileAtomic } from './tracker-utils.mjs';
 
 import { makeHttpCtx, fetchJson } from './providers/_http.mjs';
-import { createPaceMeter, paceMeterWaitedMs, withAbortScope } from './providers/_connection-scope.mjs';
+import { BOARD_TIMEOUT_MS, boardScope } from './providers/_connection-scope.mjs';
 import { isResolverFailure, dnsPacingStats } from './providers/_dns-cache.mjs';
 import { configureHostPacing, hostPacingStats } from './providers/_host-pacing.mjs';
 import greenhouse from './providers/greenhouse.mjs';
@@ -496,46 +496,6 @@ export function claimSweepOffer(job, seenUrls, { identityPromotableUrls = null, 
   return true;
 }
 
-// For one company, all requests together: a hang that no single timeout catches must not hold a worker for the rest of the sweep.
-const COMPANY_TIMEOUT_MS = 5 * 60_000;
-
-// On a timeout the signal stops every request of the board. Without it the board would go on in the background, retry, and keep the process alive.
-// Waiting for a slot of the host pacing does not count: a queued board must still get its own 429, which is what parks the source.
-// Each hold ends and lets a request through, so the deadline stays finite.
-export function boardScope(label, timeoutMs, fn) {
-  const controller = new AbortController();
-  const paceMeter = createPaceMeter();
-  const run = () => withTimeout(fn(), timeoutMs, label, () => controller.abort(), () => paceMeterWaitedMs(paceMeter));
-  return withAbortScope(controller.signal, run, paceMeter);
-}
-
-/**
- * `extraMs` is read each time the timer fires, and the deadline moves by it (boardScope: the time spent waiting for pacing).
- *
- * @param {Promise<any>} promise
- * @param {number} ms
- * @param {string} label
- * @param {(() => void)|null} [onTimeout]
- * @param {(() => number)|null} [extraMs]
- */
-export function withTimeout(promise, ms, label, onTimeout = null, extraMs = null) {
-  let timer;
-  const startedAt = Date.now();
-  const timeout = new Promise((_, reject) => {
-    const check = () => {
-      const remaining = startedAt + ms + (extraMs?.() ?? 0) - Date.now();
-      if (remaining > 0) {
-        timer = setTimeout(check, remaining);
-        return;
-      }
-      onTimeout?.();
-      reject(new Error(`${label}: timed out after ${Math.round(ms / 1000)}s`));
-    };
-    timer = setTimeout(check, ms);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
-
 export async function parallelEach(items, limit, fn, onItemDone = null, shouldStop = null) {
   let next = 0;
   let done = 0;
@@ -965,7 +925,7 @@ async function main() {
         if (source.stopOn429) boardUndos.push([idx, boardRestorer(deadBoards, name, deadBoard)]);
       };
       try {
-        await boardScope(`${name}/${entry.name}`, COMPANY_TIMEOUT_MS, async () => {
+        await boardScope(`${name}/${entry.name}`, BOARD_TIMEOUT_MS, async () => {
           // Most boards hold nothing the title filter wants. Where a cheap list exists, it says so first.
           if (typeof source.provider.fetchListing === 'function') {
             const listing = await source.provider.fetchListing(entry, ctx);

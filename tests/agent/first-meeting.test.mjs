@@ -9,7 +9,7 @@ import { checkAnswer, checkIntro, copy, doctorateIn, namesTitle, take } from '..
 import { bestEmployers } from '../../agent/employers.mjs';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
 import { makeDemo } from '../../agent/demo.mjs';
-import { firstOf, firstReady, hearing, look, quickPortals, saidSince, viewLook } from '../../agent/first-look.mjs';
+import { carry, firstOf, firstReady, hearing, look, quickPortals, saidSince, viewLook } from '../../agent/first-look.mjs';
 import { jobId, loadReads, saveRead } from '../../agent/job-reads.mjs';
 import { changedBy } from '../../agent/read-jobs.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
@@ -787,6 +787,16 @@ test('a first search that was stopped goes on from there, and keeps the pages it
   await saveAnswer({ id: 'work', picked: ['backend'] }, root);
   await look(() => {}, root, parts);
   assert.deepEqual(did.slice(7), ['scan with its pages', 'choose', 'read 16', 'read 2']);
+});
+
+test('what the first search found joins their files, and its calls to Claude join the list of calls', async (t) => {
+  const root = await meeting(t);
+  const dir = path.join(root, 'data', 'first-look', 'data');
+  mkdirSync(dir, { recursive: true });
+  for (const name of ['claude-calls.jsonl', 'contacts.tsv', 'scan-history.tsv']) writeFileSync(path.join(dir, name), 'search\n');
+  for (const name of ['claude-calls.jsonl', 'contacts.tsv']) writeFileSync(path.join(root, 'data', name), 'talk\n');
+  carry(root);
+  assert.deepEqual(['claude-calls.jsonl', 'contacts.tsv', 'scan-history.tsv'].map((name) => readFileSync(path.join(root, 'data', name), 'utf8')), ['talk\nsearch\n', 'talk\n', 'search\n']);
 });
 
 test('a post is read once: another place asks only for the ones it can change, and a new limit for the ones it is about', async (t) => {
