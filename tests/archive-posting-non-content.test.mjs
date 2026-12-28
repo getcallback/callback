@@ -10,7 +10,10 @@ import { join } from 'node:path';
 const tmp = mkdtempSync(join(tmpdir(), 'callback-archive-nc-'));
 process.env.CALLBACK_ROOT = tmp;
 
-const { archiveUrl } = await import('../engine/archive-posting.mjs');
+const archive = (await import('../engine/archive-posting.mjs')).archiveUrl;
+const { clearRobotsCache } = await import('../engine/robots-check.mjs');
+// Without this answer each test would ask the real site for its robots.txt.
+const archiveUrl = (browser, url, options) => archive(browser, url, { askRobots: async () => {}, ...options });
 
 function fixturePdf(text) {
   const escaped = text.replace(/[^\x20-\x7e]/g, ' ').replace(/[\\()]/g, '\\$&');
@@ -369,6 +372,21 @@ test('a 200 page titled "Just a moment..." is not treated as a challenge', async
   const bodyText = 'We are looking for a Senior Backend Engineer to join our platform team and own the checkout service end to end. Requirements: 5+ years experience.';
   const { browser, pdfCalled } = makeFakeBrowser({ bodyText, title: 'Just a moment...', httpStatus: 200 });
   await archiveUrl(browser, 'https://careers.acme.example/jobs/10', { company: 'Acme', role: 'backend-engineer' });
+  assert.equal(pdfCalled(), true);
+});
+
+test('a post that robots.txt closes is never opened, and one whose robots.txt does not answer is', async (t) => {
+  // An address in numbers, so that no name is looked up.
+  const url = 'https://93.184.216.34/jobs/closed';
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (address) => { asked.push(String(address)); return new Response('User-agent: *\nDisallow: /jobs/', { status: 200 }); });
+  await assert.rejects(archive({ newContext: () => assert.fail('a browser page was opened') }, url), /refusing to archive: robots\.txt disallows \/jobs\/closed/);
+  assert.deepEqual(asked, ['https://93.184.216.34/robots.txt']);
+
+  clearRobotsCache();
+  t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 503 }));
+  const { browser, pdfCalled } = makeFakeBrowser({ bodyText: 'We are looking for a Senior Backend Engineer to join our platform team and own the checkout service end to end. Requirements: 5+ years experience.' });
+  await archive(browser, url, { company: 'Acme' });
   assert.equal(pdfCalled(), true);
 });
 

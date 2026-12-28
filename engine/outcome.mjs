@@ -373,7 +373,7 @@ if (postingArchived && resolvedPostingPath) {
 - **Role**: ${matchedRow.role}
 - **Tracker #**: #${matchedRow.num}
 - **URL**: ${targetUrl || 'None provided'}
-- **Reason**: Live posting URL could not be reached or archived.
+- **Reason**: ${targetUrl ? 'No copy was saved. The page did not open, was no job post, or its site does not let software read it.' : 'The tracker has no link to this post.'}
 `;
   const stubDest = join(outcomeDir, 'posting_missing.md');
   if (!existsSync(stubDest)) {

@@ -711,7 +711,7 @@ export async function fetchTextWithRetry(ctx, url, opts = {}, policy = {}) {
  *
  * @param {string} url
  */
-async function keepOutOfClosed(url) {
+export async function keepOutOfClosed(url) {
   const { robotsAllows } = await import('../robots-check.mjs');
   const { code, reason } = await robotsAllows(url);
   if (code === 'robots_disallowed') throw Object.assign(new Error(`robots.txt ${reason}`), { code });

@@ -39,7 +39,7 @@ test('a posting hidden by print CSS retains its title, employer, and description
         };
       },
     };
-    const result = await archiveUrl(adapter, url, { company: 'Acme', role: 'Backend Engineer' });
+    const result = await archiveUrl(adapter, url, { company: 'Acme', role: 'Backend Engineer', askRobots: async () => {} });
     const extracted = await postingPdfText(readFileSync(join(root, 'jds', result.filename)), { expectedText: text, title: 'Backend Engineer', company: 'Acme' });
     assert.match(extracted, /Backend Engineer/);
     assert.match(extracted, /Acme/);

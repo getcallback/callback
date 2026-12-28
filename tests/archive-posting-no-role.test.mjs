@@ -22,7 +22,7 @@ function browser() {
   } };
 }
 try {
-  const result = await archiveUrl(browser(), 'https://boards.greenhouse.io/fictional/jobs/303', { company: null, role: null });
+  const result = await archiveUrl(browser(), 'https://boards.greenhouse.io/fictional/jobs/303', { company: null, role: null, askRobots: async () => {} });
   assert.equal(readFileSync(join(root, 'jds', result.filename), 'utf8'), pdf.toString('utf8'));
   pass('a capture with no role hint saves the posting');
 } catch (e) {

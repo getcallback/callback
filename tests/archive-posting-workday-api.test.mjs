@@ -10,7 +10,9 @@ import { join } from 'node:path';
 const tmp = mkdtempSync(join(tmpdir(), 'callback-archive-wd-'));
 process.env.CALLBACK_ROOT = tmp;
 
-const { archiveUrl } = await import('../engine/archive-posting.mjs');
+const archive = (await import('../engine/archive-posting.mjs')).archiveUrl;
+// Without this answer each test would ask the real site for its robots.txt.
+const archiveUrl = (browser, url, options) => archive(browser, url, { askRobots: async () => {}, ...options });
 
 const WORKDAY_URL = 'https://nshs.wd1.myworkdayjobs.com/en-US/nshs-careers/job/Manhasset-NY/Clinical-Research-Coordinator_R-12345';
 const TITLE = 'Clinical Research Coordinator';
