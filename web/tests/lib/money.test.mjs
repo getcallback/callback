@@ -174,3 +174,10 @@ test("an offer with its pay in it is told from a message that only announces one
 test("a pay figure typed in short is kept the way I write one, and more than a figure stays in their words", () => {
   assert.deepEqual(["60L", "40 LPA fixed", "60 lakh, less if it is remote", "a lot"].map((words) => tidyPay(words, { home: "INR", own: true })), ["₹60 lakh", "₹40 lakh fixed", "60 lakh, less if it is remote", "a lot"]);
 });
+
+test("a text made to keep me busy does not", () => {
+  const began = Date.now();
+  readPay(`₹20 lakh${" pa.".repeat(60)}x`);
+  assert.ok(Date.now() - began < 2000);
+  assert.equal(readPay("₹20 lakh p.a. or more", { home: "INR" }).open, true);
+});
