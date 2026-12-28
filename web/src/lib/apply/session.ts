@@ -555,8 +555,10 @@ export async function fillSession(
         gaveUp = !done;
       } else if (meta.type === "radio") {
         const r = s.frame.locator(`[data-co-field="${cssAttr(fid)}"][data-co-option="${cssAttr(value)}"]`).first();
-        const pressed = await r.getAttribute("aria-pressed").catch(() => null);
-        if (pressed !== null) {
+        const unread = meta.options?.length === 0; // its choices could not be told apart, so none is pressed
+        const pressed = unread ? null : await r.getAttribute("aria-pressed").catch(() => null);
+        if (unread) gaveUp = true;
+        else if (pressed !== null) {
           if (pressed !== "true") await r.click({ timeout: 3000 });
         } else await r.check({ timeout: 3000 }).catch(async () => {
           await r.check({ force: true }).catch(async () => {
