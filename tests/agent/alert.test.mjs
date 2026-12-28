@@ -58,6 +58,9 @@ test('an alert is read whatever holds it: a file, one forwarded inside another, 
   assert.match(words.text, /Pinhal, São Paulo\n\[link 1\]/);
   assert.ok(looksLikeAlert(words));
   assert.ok(!looksLikeAlert(mailWords({ text: `${POST} Apply at https://jobs.ashbyhq.com/fernbank/1.` })));
+  const three = [1, 2, 3].map((n) => `Engineer ${n}\nFernbank, Pune\nhttps://www.linkedin.com/jobs/view/401234567${n}`).join('\n');
+  assert.ok(looksLikeAlert(mailWords({ text: three })), 'only the jobs of it, without its end');
+  assert.ok(!looksLikeAlert(mailWords({ text: `${`${POST} `.repeat(10)}\nSimilar jobs\n${three}` })), 'a post with others under it');
 });
 
 test('what does not stand in the email is sent back, and what stays wrong is left out', async (t) => {
