@@ -18,6 +18,7 @@ const ALLOWED = {
   "app/you/loading.tsx": ["The same page, before it is there.", "w-[318px] h-[225px] h-[450px] grid-cols-[minmax(0,1fr)_318px]"],
   "components/applications/papers.tsx": ["A letter and a CV, drawn small.", "w-[13.5rem] w-[14.5rem] w-[25rem] text-[5.5px] leading-[1.7]"],
   "components/cv-page/paper.tsx": ["The line that shows where a dragged part lands on the paper.", "inset-x-[4%] h-[3px]"],
+  "components/cv-page/toolbar.tsx": ["As long as their history, and never past the end of the window.", "max-h-[50dvh]"],
   "components/start/introduction.tsx": ["Their whole CV in a frame, on any screen.", "h-[60dvh]"],
   "components/cv-page/cv-screen.tsx": ["As tall as the sheet.", "h-[calc(100dvh-1rem)]"],
   "components/ui/pick-list.tsx": ["As tall as the sheet.", "h-[calc(100dvh-1rem)]"],

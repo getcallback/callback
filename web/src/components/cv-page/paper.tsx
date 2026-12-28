@@ -7,9 +7,11 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { say } from "@/lib/keep-focus";
 import { VARIABLES, styleOf, tighter } from "@/lib/cv-page/design.mjs";
-import { addAfter, addBullet, addTo, cutAcross, format, getAt, has, isBullet, joinWithPrevious, linkable, moveItem, moveWords, pastedLines, placeOf, putIn, putLines, removeItem, runsAt, setRuns, splitBullet, textAt } from "@/lib/cv-page/edits.mjs";
+import { addAfter, addBullet, addTo, cutAcross, format, getAt, has, isBullet, joinWithPrevious, linkable, moveItem, moveWords, nthOf, pastedLines, placeOf, putIn, putLines, removeItem, runsAt, setRuns, splitBullet, textAt } from "@/lib/cv-page/edits.mjs";
+import { offPage, putBack, type Off } from "@/lib/cv-page/left-out.mjs";
 import { SHEETS, cut, lineHtml, onPage, orderOf, paperHtml, plain, runsOf, toHtml, usualName } from "@/lib/cv-page/paper.mjs";
 import { between, onOneRow, paint, shortPlace, spread } from "@/lib/cv-page/one-row.mjs";
+import { dressed, runsFrom } from "@/lib/cv-page/pasted.mjs";
 import type { Cv, CvFile, Format, Row, Run } from "@/lib/cv-page/types";
 import { useRouter } from "@/lib/use-router";
 import { caretIn, length, lineOf, pickedIn, select, selectAcross, spotAt, textLines, type Part } from "./caret";
@@ -120,12 +122,12 @@ const wordsOf = (text: string): Run[] => (text ? [{ text, bold: false, em: false
 /** What they chose beside the page. Each choice is a new one, also of the same line. `enter`: the caret goes there too. */
 export type Pick = { need: string | null; path: string | null; enter?: boolean };
 
-export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks, onLine, onChange, onUndo, onRedo, canUndo, canRedo, onSave, save, onLook, fresh }: {
+export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks, history, onLine, onChange, onUndo, onRedo, canUndo, canRedo, onSave, save, onLook, fresh }: {
   /** The CV all the others start from: longer than a page is fine there. */
   main: boolean;
   /** The most pages it may take. They are drawn as one sheet, with a line where the next one starts. */
   pages: number;
-  cv: Cv; by: ChangedBy; css: string; larger: CvFile["larger"]; smaller: CvFile["smaller"]; pick: Pick; fresh: Set<string> | null;
+  cv: Cv; by: ChangedBy; css: string; larger: CvFile["larger"]; smaller: CvFile["smaller"]; pick: Pick; fresh: Set<string> | null; history: CvFile["history"];
   /** The lines I put there in new words, for them to look at. */
   checks: string[];
   /** The line they are in, and how it is printed. */
@@ -427,6 +429,8 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const added = part === "bullet" ? addBullet(now(), active ?? "") : addTo(now(), part);
     if (added) commit(added.cv, added.item);
   };
+  const off = useMemo(() => offPage(cv, history), [cv, history]);
+  const bringBack = (one: Off) => { const put = putBack(now(), history, one); commit(put.cv, put.item); };
   /** Closer together, and no closer than it has to be. */
   const makeFit = () => {
     const before = now();
@@ -453,7 +457,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const clean = doc!.createElement("div");
     doc!.documentElement.dataset.marks = JSON.stringify(changed.marks ?? {});
     clean.innerHTML = lineHtml(path, text, getAt(changed, placeOf(path).list)?.url);
-    paint(doc!, clean);
+    paint(doc!, clean, changed.marks ? nthOf(changed, path) : 0);
     if (el.dataset.short !== undefined) Object.assign(el.dataset, { long: text, short: shortPlace(text) });
     if (clean.innerHTML !== el.innerHTML) {
       const fromEnd = length(el) - caret;
@@ -632,7 +636,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   });
   const paste = (data: DataTransfer) => {
     const own = data.getData(CLIP);
-    const pasted = own ? linesFrom(own) : pastedLines(data.getData("text/plain")).map(wordsOf);
+    const pasted = own ? linesFrom(own) : dressed(pastedLines(data.getData("text/plain")), runsFrom(data.getData("text/html")));
     const picked = pickedIn(doc!).some(({ start, end }) => start < end);
     const left = withoutPicked();
     if (!pasted.length || !left) return;
@@ -763,7 +767,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   return (
     <div className="flex min-h-0 min-w-0 flex-col">
       <div className="sticky top-0 z-20 border-b border-line bg-page px-5 py-1 md:top-2 lg:static">
-        <Toolbar now={look} canUndo={canUndo} canRedo={canRedo} canBullet={/^(?:experience|projects|more)\./.test(active ?? "")} hasSummary={onPage(cv, "summary")} canUp={Boolean(place && place.at > 0)} canDown={Boolean(place && place.at < count - 1)} canRemove={Boolean(item) && !(place?.list === "order" && orderOf(cv)[place.at] === "experience")} zoom={zoom} onUndo={onUndo} onRedo={onRedo} onFormat={act} onStep={step} onRemove={() => { if (item) remove(item); }} onAdd={add} onZoom={setZoom} />
+        <Toolbar now={look} canUndo={canUndo} canRedo={canRedo} canBullet={/^(?:experience|projects|more)\./.test(active ?? "")} hasSummary={onPage(cv, "summary")} canUp={Boolean(place && place.at > 0)} canDown={Boolean(place && place.at < count - 1)} canRemove={Boolean(item) && !(place?.list === "order" && orderOf(cv)[place.at] === "experience")} zoom={zoom} onUndo={onUndo} onRedo={onRedo} onFormat={act} onStep={step} onRemove={() => { if (item) remove(item); }} onAdd={add} off={off} onBack={bringBack} onZoom={setZoom} />
         <div className="flex items-center justify-between gap-x-6">
         <p className="flex min-h-8 min-w-24 flex-1 finger:min-h-11 flex-wrap items-center gap-x-4 text-sm">
           <span className={cn("inline-flex items-center gap-2", fit?.over && !main ? "font-semibold text-problem" : "text-ink")}>{Boolean(fit?.over) && !main && <TriangleAlert aria-hidden className="size-4" />}<span>{fits}</span></span>

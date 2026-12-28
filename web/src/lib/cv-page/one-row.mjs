@@ -112,15 +112,18 @@ export function spread(height, doc = document) {
   else style.removeProperty("--air");
 }
 
-// shortcut: two lines with the same words look the same. A line has no name of its own that outlives moving it or writing the page again.
-/** What they underlined, coloured or made larger, laid over the lines of the page. `data-marks` on the root says it: for each line, by its words, which stretches get what. @param {Document} [doc] @param {Element | null} [only] one line */
-export function paint(doc = document, only = null) {
+/** What they underlined, coloured or made larger, laid over the lines of the page. `data-marks` on the root says it: for each line, by its words, which stretches get what. A fourth number says which of the lines with these words, from the top. @param {Document} [doc] @param {Element | null} [only] one line @param {number} [nth] which of the lines with its words that one is */
+export function paint(doc = document, only = null, nth = 0) {
   const marks = JSON.parse(doc.documentElement.dataset.marks || "{}");
   if (!Object.keys(marks).length) return;
   const lines = only ? [only] : doc.querySelectorAll("h1, .header-title, .contact-row > *, .section-title, .summary-text, .competency-tag, .job-role, .job-company, .job-period, .job-context, .project-title, .project-badge, .project-desc, .project-tech, .edu-org, .edu-year, .edu-desc, .cert-title, .cert-org, .cert-year, .award-title, .award-org, .award-year, .skill-category, .skill-items, .school, .place, li");
+  const seen = new Map();
   for (const line of lines) {
     const words = line.textContent ?? "";
-    for (const [start, end, look] of Object.hasOwn(marks, words) ? marks[words] : []) {
+    const here = only ? nth : seen.get(words) ?? 0;
+    seen.set(words, here + 1);
+    for (const [start, end, look, at = here] of Object.hasOwn(marks, words) ? marks[words] : []) {
+      if (at !== here) continue;
       const texts = doc.createTreeWalker(line, 4); // text only
       const found = [];
       for (let seen = 0; texts.nextNode();) {
