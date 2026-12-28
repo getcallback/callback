@@ -327,21 +327,24 @@ function stillToDo(before, found, on) {
 }
 
 /**
- * Keep what going over a real interview showed: the day they promised to write by, what the thank-you should carry, and what the person promised them. True when a thank-you I wrote before the interview has to be written again, because it still has a gap where the talk belongs.
- * @param {{ on: string, hear_by: string | null, thank_you: string[], promised?: { what: string, by: string | null }[] }} read `on`: the day of the interview
+ * Keep what going over a real interview showed: the day they promised to write by, what the thank-you should carry, the pay they named, and what the person promised them. True when a thank-you I wrote before the interview has to be written again, because it still has a gap where the talk belongs.
+ * @param {{ on: string, hear_by: string | null, thank_you: string[], pay?: string | null, promised?: { what: string, by: string | null }[] }} read `on`: the day of the interview
  */
-export async function keepReview(n, { on, hear_by, thank_you, promised = [] }, root = getCallbackRoot()) {
+export async function keepReview(n, { on, hear_by, thank_you, pay, promised = [] }, root = getCallbackRoot()) {
   const kit = loadKit(n, root);
+  // What they said in an earlier talk stands until they name another figure.
+  const said = pay ?? (kit?.review?.on < on ? kit.review.pay : null);
+  const review = { on, thank_you, ...(said && { pay: said }) };
   const row = rowOf(n, root);
   if (!row) return false;
   // It stands until they have kept it, also once the next interview is set.
   if (promised.length || kit?.promised) saveKit(n, (now) => ({ promised: stillToDo(now.promised ?? [], promised, on) }), root);
   if (!/^interview$/i.test(standsAt(row.status, kit, localToday())) || kit?.interview_on > on || kit?.met?.on === on) {
-    if (kit && !(kit.review?.on > on)) saveKit(n, { review: { on, thank_you } }, root); // they are past it, so its promise and its thank-you are too
+    if (kit && !(kit.review?.on > on)) saveKit(n, { review }, root); // they are past it, so its promise and its thank-you are too
     return false;
   }
   if (hear_by) await waitFor(row, hear_by, root);
-  saveKit(n, { review: { on, thank_you }, ...(hear_by && { hear_by }) }, root);
+  saveKit(n, { review, ...(hear_by && { hear_by }) }, root);
   const entry = (await applicationsNow(root)).find((one) => one.n === String(Number(n)));
   const [draft] = kit?.messages ?? [];
   if (!thank_you.length || !entry?.drafted || draft.purpose !== 'thank_you' || !/\[[^\]]+\]/.test(draft.body)) return false;

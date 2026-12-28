@@ -62,7 +62,7 @@ const tooLong = ({ how }) => ([...inDigits(how).matchAll(/(\d+)[\s-]*min/gi)].so
 const REAL = shape({
   headline: text, questions: list(12, shape({ question: text, said: maybe, went: { enum: ['strong', 'fair', 'gap'] }, missing: maybe, better: orNull(suggested(10)), build: maybe }), 1),
   they_care_about: list(4, shape({ what: text, quote: maybe, use: text })), about_them: list(3, shape({ sign: text, quote: text, ask: text })),
-  next_round: list(5), do_next: list(4), promised: { ...list(3, shape({ what: text, by: { ...maybe, description: 'YYYY-MM-DD, or null when they named no day' } })), description: 'What they told the company they would send or do' }, thank_you: list(3), hear_by: { ...maybe, description: 'YYYY-MM-DD. The last day by which the company said it would write or call. A call or a round that is planned is no such promise' }, new_story: NEW_STORY,
+  next_round: list(5), do_next: list(4), promised: { ...list(3, shape({ what: text, by: { ...maybe, description: 'YYYY-MM-DD, or null when they named no day' } })), description: 'What they told the company they would send or do' }, thank_you: list(3), hear_by: { ...maybe, description: 'YYYY-MM-DD. The last day by which the company said it would write or call. A call or a round that is planned is no such promise' }, pay: { ...maybe, description: 'The pay they told the interviewer they want or would take, copied from the notes, or null when they named none' }, new_story: NEW_STORY,
 });
 const PLAN = shape({
   days: list(14, shape({ date: text, focus: text, tasks: list(5, shape({ do: text, minutes: { type: 'integer', minimum: 5, maximum: 240 }, round: { enum: [...Object.keys(ROUNDS), null] } }), 1) }), 1),
@@ -324,6 +324,10 @@ const THEIRS_TO_SAY = '[what is true of you, in your own words]';
 /** The thank-you goes out in their name, so what a point says they do, did or would do has to stand in one line of theirs. The rest is a gap for them. */
 const onlyTheirs = (point, lines) => point.replace(/\[[^\]]*\]|\byou\s+(?!(?:the|a|an|their|how|what|why|that|to|about|for|with|on|in|and|or)\b)(?:\[[^\]]*\]|[^.!?;[])*/gi, (part) => (part.startsWith('[') || lines.some((line) => !saysMore(asThem(part), line, 1)) ? part : THEIRS_TO_SAY));
 
+const NOW = /\b(?:now|current(?:ly)?|today|earn\w*|make|i(?:'m| am| was) on)\b/;
+/** Is this the pay they named themselves? What the interviewer named, and what they earn now, is not. */
+const theirAsk = (quote, told) => flat(told).split(/[.;,?!]\s|\b(?:and|but)\b(?! ?[^ a-z])/).some((part) => part.includes(flat(quote)) && !NOW.test(part) && /\b(?:i|my)\b(?!.*\b(?:she|he|they|their)\b)/.test(part.slice(0, part.indexOf(flat(quote)) + flat(quote).length)));
+
 /** "When you asked about pay, I panicked" is for us two, and never for the employer. An answer to a question about nerves may name them. */
 const NERVES = /\bI (?:(?:was|got|felt|am|had) )?(?:(?:so|very|really|just|a bit|a little) )?(?:panic\w*|nervous|nerves|scared|afraid|anxious|stressed)\b/i;
 const namesNerves = ({ question, better }) => !/\b(?:nerv|afraid|scared|anxious|stress|fear|panic|pressure)/i.test(question) && NERVES.test(says(better)) && `the better answer to "${question}" tells the employer about nerves or fear. Leave that out, and give only the answer and the reason for it.`;
@@ -334,7 +338,7 @@ function checkReal(data, { told, date, sources, given: known, backed, own, job, 
   const better = data.questions.map((q) => says(q.better)).join('\n');
   return theirs(inventedQuote([...data.they_care_about, ...data.about_them].map((x) => x.quote), told))
     ?? inventedNumber({ 'a better answer': better, 'the new story': storyWords(data.new_story), 'the thank-you': (data.thank_you ?? []).join('\n') }, withSaid(sources)) ?? bannedPhrase(`${better}\n${storyWords(data.new_story)}`, forbidden)
-    ?? problems(...(attempt < LAST_TRY ? data.questions.map(namesNerves) : []), ...(attempt ? [] : [...(data.thank_you ?? []).filter((point) => onlyTheirs(point, own) !== point).map((point) => `"${point}" in \`thank_you\` says something of them that they did not tell you, such as what the interviewer hoped to hear. Put what only they can say in square brackets.`), ...data.questions.map((q) => (q.better && q.build ? `"${q.question}" has both \`better\` and \`build\`. If ${NOT_DONE}.` : q.better && notBacked(q.better, { given: backed, question: q.question, job }))), storyProblem(data.new_story, known)]));
+    ?? problems(...(attempt < LAST_TRY ? data.questions.map(namesNerves) : []), ...(attempt ? [] : [...(data.thank_you ?? []).filter((point) => onlyTheirs(point, own) !== point).map((point) => `"${point}" in \`thank_you\` says something of them that they did not tell you, such as what the interviewer hoped to hear. Put what only they can say in square brackets.`), data.pay && !theirAsk(data.pay, told) && '`pay` must be one run of their own words from the notes, with only the figure that they asked for in it: not what they earn now, and not what the interviewer named. Null when there is none.', ...data.questions.map((q) => (q.better && q.build ? `"${q.question}" has both \`better\` and \`build\`. If ${NOT_DONE}.` : q.better && notBacked(q.better, { given: backed, question: q.question, job }))), storyProblem(data.new_story, known)]));
 }
 
 export function checkPlan(data, { from, to, minutes, sources, given: known, job }, attempt = 0) {
@@ -522,12 +526,12 @@ export function debriefReal(id, root, ask = askClaude, start = startWorker) {
     const backed = `${known}\n${sent.join('\n')}`;
     const own = [...sentences(theirPart(session.told)), ...historyLines(given(sent, root))];
     const debrief = await ask({
-      task: 'interview', schema: REAL, exact: COPIED, system: coach('real', session, root),
+      task: 'interview', schema: REAL, exact: [...COPIED, 'pay'], system: coach('real', session, root),
       prompt: `${session.round ? `The round: ${ROUNDS[session.round].name}. ` : ''}It was on ${WEEKDAY.format(new Date(`${session.date}T12:00`))} ${session.date}. What they told you:\n\n<notes>\n${session.told}\n</notes>`,
       check: (made, attempt) => checkReal(made, { told: session.told, date: session.date, sources: `${proven(root)} ${session.told} ${openFigures(session, root)}`, given: known, backed, own, job, forbidden: forbiddenPhrases(root) }, attempt) ?? problems(...made.questions.map((q) => givesAway(says(q.better), session.told, root, onPay(session, q.question)))),
     });
     const thank_you = debrief.thank_you?.map((point) => onlyTheirs(point, own));
-    if (session.job.n && await keepReview(session.job.n, { on: session.date, hear_by: debrief.hear_by, thank_you, promised: debrief.promised }, root)) start(root);
+    if (session.job.n && await keepReview(session.job.n, { on: session.date, hear_by: debrief.hear_by, thank_you, pay: debrief.pay && theirAsk(debrief.pay, session.told) ? debrief.pay : null, promised: debrief.promised }, root)) start(root);
     return () => ({ debrief: { ...debrief, thank_you, questions: debrief.questions.map((q) => ({ ...q, better: q.build || !q.better ? null : spoken(q.better, { given: backed, question: q.question, job }) })), new_story: onlyTold(debrief.new_story, known) } });
   }, root);
 }

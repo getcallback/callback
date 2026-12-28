@@ -12,6 +12,7 @@ import {
 import { cannotRun, checkCodeFeedback, checksFor, checkTested, proveTests, UNTESTED } from '../../agent/interview-code.mjs';
 import { loadKit, saveKit } from '../../agent/kits.mjs';
 import { writeMessage } from '../../agent/message.mjs';
+import { payTalk } from '../../agent/pay-range.mjs';
 import { wentOut } from '../../agent/reply.mjs';
 import { plus } from '../../agent/timeline.mjs';
 import { restWords } from '../../web/src/lib/interviews/words.mjs';
@@ -864,6 +865,27 @@ test('what the interviewer hoped to hear is not put in their mouth, and nerves a
     assert.equal(check(debrief([], '[the pay you want].'), 1), null);
     return debrief([], '[the pay you want].');
   });
+});
+
+test('the pay they named in the interview is kept for the pay page, and never what they earn now or what the interviewer named', async (t) => {
+  const root = rootWith(t);
+  tracked(root, 'Interview');
+  const day = localToday();
+  saveKit('7', { company: 'Lumen Labs', title: 'Engineer', interview_on: day, pay_range: { on: day, currency: 'EUR', figures: [], links: [] } }, root);
+  const made = (pay) => ({ headline: 'h', questions: [], they_care_about: [], about_them: [], next_round: [], do_next: [], thank_you: [], hear_by: null, pay, new_story: null });
+  const after = async (told, pay, right, date = day) => {
+    const { id } = startReal({ n: '7', company: '', date, told }, root);
+    await debriefReal(id, root, async ({ check }) => {
+      if (right) assert.equal(check(made(pay), 0), null, pay);
+      else assert.match(check(made(pay), 0), /^`pay` must be one run of their own words/, pay);
+      return made(pay);
+    });
+    return payTalk(loadKit('7', root), root).told;
+  };
+  const told = 'She asked about pay and I said I am on 51 now and I would take 58. She said the range is 55 to 63.';
+  for (const pay of ['51', '55 to 63', 'I am on 51 now and I would take 58', 'I would take 60']) assert.equal(await after(told, pay, false), null);
+  assert.equal(await after(told, 'I would take 58', true), '€58,000');
+  assert.equal(await after('They asked about queues.', null, true, plus(day, 1)), '€58,000', 'a later talk without a figure changes nothing');
 });
 
 test('a question from a real interview is offered once, and the turn keeps who reported it', async (t) => {
