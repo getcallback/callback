@@ -13,7 +13,7 @@ import { acquireDirLock, releaseOrWarn } from '../engine/lib/dir-lock.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot, getProfilePath, resolveTrackerPath, resolveTrackerPathForWrite } from '../engine/path-resolver.mjs';
 import { NEW_TRACKER_CONTENT } from '../engine/tracker-parse.mjs';
-import { homeCurrency, moneyIn, moneyOf, readPay, sayMoney } from '../web/src/lib/money.mjs';
+import { homeCurrency, likely, moneyIn, moneyOf, readPay, sayMoney } from '../web/src/lib/money.mjs';
 import { hasLeft, noSuchDay, setField, startInFull, startWhen } from '../web/src/lib/you/notes.mjs';
 import { answersFor, contactFrom, isDay, isNew, longDate, notesFor, officeWords, placeName, readForm, RIGHTS, rightWords, rulesFor, TOLD, TRACKS } from '../web/src/lib/you/start.mjs';
 import { avoidCompany } from './companies.mjs';
@@ -203,8 +203,8 @@ const figure = (amount, currency, covers) => `${sayMoney(amount, currency)}${cov
 const shares = ({ low: amount, currency, covers }, parts) => { const step = currency === 'INR' ? 1e5 : 1e3; return [...new Set(parts.map((share) => figure(Math.round((amount * share) / step) * step, currency, covers)))]; };
 /** One of my guesses, in the words I offer it with. */
 export const payGuess = (amount, country) => { const currency = homeCurrency(country); return figure(amount, currency, currency === 'INR' && 'fixed'); };
-/** My guesses at good pay are for one country, and say nothing about another. */
-export const guessesFor = (intro, country) => (sameCountry(intro.pay_in ?? intro.country ?? '', country) ? intro.pay : []);
+/** My guesses at good pay are for one country, and say nothing about another. One too small for a year was meant in lakhs or thousands. */
+export const guessesFor = (intro, country) => (sameCountry(intro.pay_in ?? intro.country ?? '', country) ? intro.pay.filter((amount) => likely(amount, amount, homeCurrency(country))) : []);
 /** Above my highest guess by more than this, the pay they ask for is one that few jobs reach. */
 const FAR_ABOVE = 1.25;
 /** Three figures at and under the pay they asked for. */
@@ -277,7 +277,7 @@ export function questionsOf(m) {
     const more = answers[q.id]?.read?.follow_up;
     // A second question about one answer, never a third. It goes when the answer has come up elsewhere since. "Is that normal?" came with an answer, and is still to be answered.
     const second = more && (answers[`${q.id}+`] || q.id === 'work' || !known[q.id] || settled(q.id, answers[q.id].read))
-      ? [{ id: `${q.id}+`, name: q.name, follows: true, ask: more.ask, why: '', box: 'In your own words', options: more.options.map((o) => pick(o)), suggested: [], needed: q.needed && !home }] : [];
+      ? [{ id: `${q.id}+`, name: q.name, follows: true, ask: more.ask, why: '', box: 'In your own words', options: more.options.filter((o) => q.id !== 'pay' || !under(o, facts.floor, base)).map((o) => pick(o)), suggested: [], needed: q.needed && !home }] : [];
     return [{ ...q, known: Boolean(!answers[q.id] && known[q.id]) }, ...second];
   });
 }

@@ -604,6 +604,21 @@ test('beside my figures the box asks for another amount, and "what is normal?" g
   assert.equal(open(root).includes('pay+'), true, 'a figure with a question still gets its answer');
 });
 
+test('nobody is offered a pay under the least they would take, in the question or in a second one', async (t) => {
+  const graduate = { ...intro, country: 'France', city: 'Lyon', cities: ['Lyon'], years: 0, employer: null, pay_in: 'France', pay: [36, 32_000, 36_000, 41_000] };
+  const root = await meeting(t, { intro: graduate, file: 'what you told me' });
+  const offered = (id = 'pay') => viewMeeting(root).questions.find((q) => q.id === id)?.options.map(({ name }) => name);
+  assert.deepEqual(offered(), ['€32,000', '€36,000', '€41,000'], 'and 36 euros is no pay for a year');
+  await saveAnswer({ id: 'pay', said: 'What is normal?' }, root);
+  await understood(root, 'pay', { follow_up: { ask: 'About 32,000 to 41,000 euros. Which do you want?', options: ['€32,000', '€36,000', '€41,000', 'I do not know yet'] } });
+  assert.deepEqual(offered('pay+'), ['€32,000', '€36,000', '€41,000', 'I do not know yet']);
+  await saveAnswer({ id: 'own1', said: 'Research, and nothing under 3,000 euros a month' }, root);
+  await understood(root, 'own1', { floor: '3,000 euros a month' });
+  assert.deepEqual([offered(), offered('pay+')], [['€36,000', '€41,000'], ['€36,000', '€41,000', 'I do not know yet']]);
+  await understood(root, 'own1', { floor: '45,000 euros' });
+  assert.deepEqual([offered(), offered('pay+')], [['€50,000', '€54,000', '€59,000'], ['I do not know yet']]);
+});
+
 test('when they can start is one tap, or a month from their CV or in their own words', async (t) => {
   const root = await meeting(t, { intro: { ...intro, start: 'June 2027' } });
   const when = () => { const { notice, start } = factsOf(loadMeeting(root)); return [notice, start]; };
