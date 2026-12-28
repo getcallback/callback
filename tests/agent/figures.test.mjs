@@ -7,6 +7,7 @@ import { verifyFacts } from '../../engine/verify-cv-facts.mjs';
 import { cvPayload, joined, notProven, unproven } from '../../agent/cv.mjs';
 import { stillInvented, wordsNeverGiven, wrongFigures } from '../../agent/figures.mjs';
 import { historyLines } from '../../agent/grounding.mjs';
+import { theirWords } from '../../agent/told.mjs';
 import { TRUE, UNTRUE } from './figures.mjs';
 
 /** What both checks of a CV have against this line, for somebody with this history. */
@@ -70,6 +71,25 @@ test('a figure in an answer that does not say of what is for them to check', () 
   // All of it in intensive care, or some of it: only they know.
   assert.deepEqual(wrongFigures(['Nurse with 6 years in intensive care'], '- 6 years of experience\n- Worked in intensive care'), { wrong: null, unsure: ['Nurse with 6 years in intensive care'] });
   assert.ok(wrongFigures(['Nurse with 6 years in intensive care'], '- 6 years of experience\n- Intensive care, 2 years').wrong);
+});
+
+test('an answer belongs to what I asked about, so its figure is theirs for that and for nothing else', () => {
+  const asked = (question, words) => `- Asked "${question}" Said by them on 2026-12-28: "${words}"`;
+  const own = theirWords(`# CV\n\n**Phone:** +55 11 5550-0187\n\n- Built the weekly plan in Python that 38 bakeries order flour by, which cut waste by 21%\n- Ran 17 taste tests with the kitchen team, and the 5 that won added 3 shops\n- **Mensa** (University Project) -- A web app where 340 students say if they will eat\n\n${asked('Your plan cut waste by 21%. Over how long was that counted?', '6 months, against the same months of the year before')}\n${asked('On a normal day, about how many students tell Mensa if they will eat?', 'around 280 on a weekday')}\n- Wrote the SQL models behind the report that 90 people open: Said by them on 2026-12-28: "about 40 models"`);
+  assert.doesNotMatch(own, /Asked|counted|normal day/);
+  const says = (line) => { const { wrong, unsure } = wrongFigures([line], own); return wrong ? 'refused' : unsure.length ? 'shown' : 'passes'; };
+  const lines = {
+    'Built the weekly plan in Python that 38 bakeries order flour by, which cut waste by 21% over 6 months': 'passes',
+    'Mensa: A web app where 340 students say if they will eat, around 280 on a weekday': 'passes',
+    'Ran 17 taste tests with the kitchen team: 5 of the 17 won, and those 5 added 3 shops': 'passes',
+    'Wrote the SQL models, about 40, behind the report that 90 people open': 'passes',
+    'Wrote the SQL models, about 90, behind the report': 'shown',
+    'Ran 17 taste tests with the kitchen team, and those 17 added 3 shops': 'refused',
+    'Built the weekly plan in Python that 38 bakeries order flour by, which cut waste by 11% over 6 months': 'refused',
+    'Built the weekly plan in Python that 280 bakeries order flour by, which cut waste by 21%': 'shown',
+    'Built the weekly plan in Python that 55 bakeries order flour by, which cut waste by 21%': 'refused',
+  };
+  assert.deepEqual(Object.fromEntries(Object.keys(lines).map((line) => [line, says(line)])), lines);
 });
 
 test('a new line cannot say in words what they never gave in figures', () => {

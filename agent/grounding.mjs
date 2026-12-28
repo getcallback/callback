@@ -448,8 +448,9 @@ export const sharedWords = (line, other, but = []) => {
 export const historyParts = (text) => String(text).split(/\n(?=#{1,6} |\*\*[^*\n]+\*\* *(?:\n|$))/);
 /** Whether one of these parts holds every number of a sentence and every word that says anything. Such a sentence only brings lines about the same work together, so there is nothing in it to check. */
 export function inOnePart(sentence, parts) {
-  const told = words(unlinked(sentence).replaceAll('**', '')).filter((word) => /\d/.test(word) || (word.length > 3 && !CARRIES.has(word)));
-  return parts.some((part) => { const known = new Set(words(unlinked(part))); const starts = new Set([...known].map(start)); return told.every((word) => (/\d/.test(word) ? known.has(word) : starts.has(start(word)) || isKnown(known, word))); });
+  const all = (text) => words(unlinked(text).replaceAll('**', '').replace(/\b(?:two|2) times\b/gi, 'twice'));
+  const told = all(sentence).filter((word) => /\d/.test(word) || (word.length > 3 && !CARRIES.has(word) && !/^(?:cases?|times?|people|person)$/.test(word)));
+  return parts.some((part) => { const known = new Set(all(part)); const starts = new Set([...known].map(start)); return told.every((word) => (/\d/.test(word) ? known.has(word) : starts.has(start(word)) || isKnown(known, word))); });
 }
 /** Whether these words stand in the source in this order, whatever the punctuation and the bold. */
 export const standsIn = (quote, source) => ` ${words(source).join(' ')} `.includes(` ${words(quote).join(' ')} `);

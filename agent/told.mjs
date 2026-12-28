@@ -3,7 +3,7 @@ import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { inTheirWords, yearsWords } from '../web/src/lib/you/start.mjs';
-import { flat, sentences } from './grounding.mjs';
+import { flat, historyLines, numbers, sentences, sharedWords } from './grounding.mjs';
 import { listSessions, loadStories, TO_CONFIRM, withoutUnconfirmed } from './interview.mjs';
 import { allKits, readJson, readText, sameQuestion } from './kits.mjs';
 import { experienceOf, hidePrivatePay, history, houseRules, noticeWords, profileSections, readProfile, whyLooking } from './person.mjs';
@@ -39,8 +39,18 @@ const inFiles = (root) => [readText(path.join(root, 'article-digest.md')).trim()
 
 /** All of it, for whoever asks next. `practice`: false where it is proof for a CV, because in a practice they also say what they would do. */
 export const everythingTold = (root = getCallbackRoot(), { practice = true } = {}) => [hidePrivatePay(inFiles(root), root), toldElsewhere(root, { practice })].filter(Boolean).join('\n');
+/** What a question of mine is about, in front of the answer: the project it names, or the line of their CV whose figure it repeats. "Your forecast cut waste by 21%. Over how long?" makes "6 months" the time of the forecast. */
+function aboutWhat(question, lines) {
+  const line = lines.find((one) => numbers(one).some((n) => !/^(?:\d|(?:19|20)\d\d)$/.test(n) && numbers(question).includes(n)) && sharedWords(question, one, ['minutes hours days weeks months years']) >= 2);
+  const name = lines.map((one) => one.match(/^- \*\*([^*:]{3,60})\*\* (?:\(|--|—)/)?.[1]).find((one) => one && ` ${flat(question).replace(/[^\p{L}\p{N} ]/gu, ' ')} `.includes(` ${flat(one)} `));
+  return line || name ? `${(line ?? name).replaceAll('**', '').replace(/^\W+/, '').replace(/[\s.;:]+$/, '')}: ` : '';
+}
 /** The same without my questions and without what they keep out, because no fact about them comes from either. Only after a plain "Yes" is the question itself what they said, and "3" says how many years only with the question that asked for them. */
-export const theirWords = (told) => told.replace(/^## Claims To Keep Out\n[\s\S]*?(?=^#{1,2} |^<|(?![\s\S]))/gm, '').replace(/^(\W*|- .+?: )Asked "(How many years\b[^"\d]*)" (?:Said by them on \S+ )?"([1-9][\d.]*)\+?(?: years?)?\.?"$/gim, '$1$3 years: $2').replace(/^(?:Asked:|- Not true of them:) .*$/gm, '').replace(/^(\W*|- .+?: )Asked ".*?" (?!"Yes\b[^"]{0,20}"$)(?=Said by them|")/gm, '$1');
+export function theirWords(told) {
+  const known = told.replace(/^## Claims To Keep Out\n[\s\S]*?(?=^#{1,2} |^<|(?![\s\S]))/gm, '').replace(/^(\W*|- .+?: )Asked "(How many years\b[^"\d]*)" (?:Said by them on \S+ )?"([1-9][\d.]*)\+?(?: years?)?\.?"$/gim, '$1$3 years: $2').replace(/^(?:Asked:|- Not true of them:) .*$/gm, '');
+  const lines = historyLines(known).filter((line) => line.startsWith('- ') && !line.includes('Asked "'));
+  return known.replace(/^(\W*|- .+?: )Asked "(.*?)" (?!"Yes\b[^"]{0,20}"$)(?=Said by them|")/gm, (_, about, question) => (/\w/.test(about) ? about : `${about}${aboutWhat(question, lines)}`));
+}
 
 /** Their history and all they told me since: what every step knows about them, and what every claim about them is checked against. A fact is good everywhere or nowhere. `stories`: false for a step that has the saved stories beside it. */
 export function knownOf(root = getCallbackRoot(), { stories = true } = {}) {

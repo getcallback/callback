@@ -254,6 +254,10 @@ test('a line that brings one project together is not theirs to check, and one th
   // The engine reads the page without its markup, which leaves a space before a comma.
   assert.deepEqual(mixed([`${one}. Kept it in step with Redux , and with sorting`, two], payload, facts), ['Kept it in step with Redux, and with sorting.', two]);
   assert.deepEqual(mixed([one], { experience: [{ bullets: [one] }], projects: [] }, facts), []);
+  const told = '## What they told me\n\n- Said by them on 2026-12-28: "the same cabin got sold two times, about 15 times a week in summer 2018. I fixed the bug. I stopped 9 of those early"';
+  const says = (line) => mixed([line], { experience: [{ bullets: [line] }], projects: [] }, told);
+  assert.deepEqual(says('Fixed a bug that sold the same cabin twice, about 15 times a week in summer 2018, and stopped 9 cases early'), []);
+  for (const lie of ['Fixed a bug that sold the same cabin twice, about 15 times a week in summer 2019', 'Fixed a payment bug that sold the same cabin twice']) assert.deepEqual(says(lie), [lie]);
 });
 
 test('a rejected claim goes back with what the history says', () => {
