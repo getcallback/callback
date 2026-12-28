@@ -139,7 +139,9 @@ test('three weeks: she decides what is hers, I do the rest, and most days need l
   for (let day = 0; day < 21; day += 1) {
     clock(day);
     alone.length = 0;
-    const result = await morning(root, { look: async () => { WORLD[day]?.(); return { closed: 0 }; }, start: () => void work(), everyMs: 5, alert: async (text) => alerts.push([day, text]), ask: async ({ prompt }) => ({ habits: [{ seen: 'You cut the first sentence of three letters.', rule: 'Start a letter with the work, not with why they are writing.', examples: [1, 2, 3].map((edit) => ({ edit, before: OPENING.trim(), after: '' })) }].filter(() => prompt.includes(OPENING.trim())) }) });
+    const working = [];
+    const result = await morning(root, { look: async () => { WORLD[day]?.(); return { closed: 0 }; }, start: () => working.push(work()), everyMs: 5, alert: async (text) => alerts.push([day, text]), ask: async ({ prompt }) => ({ habits: [{ seen: 'You cut the first sentence of three letters.', rule: 'Start a letter with the work, not with why they are writing.', examples: [1, 2, 3].map((edit) => ({ edit, before: OPENING.trim(), after: '' })) }].filter(() => prompt.includes(OPENING.trim())) }) });
+    await Promise.all(working); // it is long done when she is back in the evening
     assert.deepEqual(result.problems, [], `day ${day}`);
     const did = [...alone];
     const away = day >= AWAY[0] && day <= AWAY[1];

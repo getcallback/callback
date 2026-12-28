@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
-import { calledOff, dueWords, nextMessage, standing, whoWaits } from '../../agent/timeline.mjs';
+import { cadence, calledOff, dueWords, nextMessage, standing, whoWaits } from '../../agent/timeline.mjs';
 
 const ask = (status, over = {}) => nextMessage({ status, today: '2027-01-08', ...over });
 
@@ -101,4 +104,27 @@ test('a deadline says how long is left once it is near, and says so when it has 
   const now = new Date(2027, 0, 8, 9, 0);
   const due = (hours) => dueWords({ deadline: new Date(now.getTime() + hours * 3_600_000).toISOString(), hoursLeft: hours }, now);
   assert.deepEqual([due(-1), due(0.5), due(1), due(26), due(75), due(240), dueWords({ hoursLeft: null })], ['past its deadline', 'within the hour, today at 9:30 am', 'in 1 hour, today at 10 am', 'in 26 hours, on Saturday at 11 am', 'on Monday at 12 pm', 'on Mon 18 Jan at 9 am', 'with no deadline I know of']);
+});
+
+test('the days follow every file they come from, however often one process asks', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'callback-cadence-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const folder of ['data', 'config']) mkdirSync(path.join(root, folder));
+  const put = (name, text) => writeFileSync(path.join(root, name), text);
+  const due = async () => (await cadence(root)).get('1')?.nextFollowupDate ?? null;
+  const track = (status) => put('data/applications.md', `| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|---|---|---|---|---|---|---|---|\n| 1 | 2027-01-04 | Tin Whistle | Engineer | 4.0/5 | ${status} | — | — | — |\n`);
+  assert.equal(await due(), null, 'nothing was sent yet');
+  track('Applied');
+  assert.equal(await due(), '2027-01-11');
+  put('data/status-log.tsv', '1\t2027-01-06\tEvaluated\tApplied\tset-status\n');
+  assert.equal(await due(), '2027-01-13');
+  put('config/profile.yml', 'followup_cadence:\n  applied_first_days: 3\n');
+  assert.equal(await due(), '2027-01-09');
+  put('data/follow-ups.md', '| num | appNum | date | company | role | channel | contact | notes |\n|---|---|---|---|---|---|---|---|\n| 1 | 1 | 2027-01-10 | Tin Whistle | Engineer | Email |  |  |\n');
+  assert.equal(await due(), '2027-01-17');
+  track('Rejected');
+  assert.deepEqual([await due(), (await cadence(root)).get('1').followups.length], [null, 1], 'nothing is due, and what went out is still known');
+  track('Applied');
+  put('config/profile.yml', 'follow_ups:\n  enabled: false\n');
+  assert.equal(await due(), null, 'they switched it off');
 });

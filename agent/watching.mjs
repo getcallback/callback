@@ -18,7 +18,7 @@ import { checkedBoards, isNamedIn, loadOwners, whoseBoard } from './boards.mjs';
 import { companyKey, loadCompanies, markAvoided } from './companies.mjs';
 import { bestEmployers, loadEmployers, renderEmployer } from './employers.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
-import { oneOf, whereMostWork } from './network.mjs';
+import { firstNamed, oneOf, whereMostWork } from './network.mjs';
 import { isOnline } from './online.mjs';
 import { refusesSoftware } from './refused.mjs';
 import { run } from './run.mjs';
@@ -151,10 +151,9 @@ export async function knownCompanies(root = getCallbackRoot()) {
   const followed = oneOf(mine.map(({ name }) => name));
   const notes = await markAvoided(loadCompanies([], root), root);
   const avoided = oneOf(notes.filter(({ avoid, client }) => avoid || client).map(({ name }) => name));
-  const [want, employers] = [lookingFor(portals, root), loadEmployers()];
+  const [want, employerCalled] = [lookingFor(portals, root), firstNamed(loadEmployers(), ({ name, also = [] }) => [name, ...also])];
   return most.filter(({ name }) => !followed(name) && !avoided(name)).flatMap((company) => {
-    const is = oneOf([company.name]);
-    const employer = employers.find(({ name, also = [] }) => [name, ...also].some(is));
+    const employer = employerCalled(company.name);
     if (!employer) return [{ ...company, entries: null }];
     const entries = bestEmployers({ ...want, mine, employers: [employer] });
     return entries.length ? [{ ...company, name: employer.name, entries }] : []; // on my list, and with no jobs where they would work

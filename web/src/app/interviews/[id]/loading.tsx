@@ -1,5 +1,6 @@
 import { PaneLoading } from "@/components/interviews/pane";
+import { IfSlow } from "@/components/ui/if-slow";
 
 export default function Loading() {
-  return <PaneLoading />;
+  return <IfSlow><PaneLoading /></IfSlow>;
 }

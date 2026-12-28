@@ -15,7 +15,7 @@ import { run } from './run.mjs';
 const TIMES = 3;
 const LAST_TRY = 2; // askClaude asks three times, and after that only the wrong ones are left out
 const EMPLOYERS = { services_or_consulting: 'services and consulting companies', staffing_firm: 'staffing firms', startup: 'startups', ai_lab: 'AI labs', health_or_biotech: 'health and biotech companies', product_company: 'product companies' };
-const TITLES = ['Founding', 'Staff', 'Principal', 'Lead', 'Manager', 'Architect', 'Consultant', 'Data Scientist', 'Data Engineer', 'Data Analyst', 'Frontend', 'Full Stack', 'Junior', 'Intern'];
+const TITLES = ['Founding', 'Staff', 'Principal', 'Lead', 'Manager', 'Architect', 'Consultant', 'Data Scientist', 'Data Engineer', 'Data Analyst', 'Frontend', 'Full Stack', 'Junior', 'Intern'].map((word) => [word, new RegExp(`\\b${word.replace(' ', '[ -]?')}\\b`, 'i')]);
 
 /** What a job has that a person may be passing on it for, the narrowest first. `rule` is the line it becomes among their limits. */
 function traitsOf({ company, title, city, read }) {
@@ -26,7 +26,7 @@ function traitsOf({ company, title, city, read }) {
     ...[5, 4, 3].filter((n) => days >= n).map((n) => { const words = `${n}${n < 5 ? ' or more' : ''} days in the office`; return { id: `office-${n}`, said: `with ${words}`, rule: `No jobs with ${words}` }; }),
     ...(EMPLOYERS[read.employer_type] ? [{ id: read.employer_type, said: `at ${EMPLOYERS[read.employer_type]}`, rule: `No jobs at ${EMPLOYERS[read.employer_type]}` }] : []),
     ...(city && days ? [{ id: `city-${city}`, said: `in ${city}`, rule: `No jobs in ${city}` }] : []),
-    ...TITLES.filter((word) => new RegExp(`\\b${word.replace(' ', '[ -]?')}\\b`, 'i').test(title)).map((word) => ({ id: `title-${word}`, said: `with “${word}” in the title`, rule: `No jobs with “${word}” in the title` })),
+    ...TITLES.filter(([, re]) => re.test(title)).map(([word]) => ({ id: `title-${word}`, said: `with “${word}” in the title`, rule: `No jobs with “${word}” in the title` })),
   ];
 }
 

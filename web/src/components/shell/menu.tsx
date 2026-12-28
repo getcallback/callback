@@ -71,9 +71,9 @@ export function Menu() {
   const mark = useBlocked() || brokeOff(work).length ? MARKS.stopped : news.length ? MARKS.ready : work.some((item) => item.status === "running") ? MARKS.working : null;
   const more = useRef<HTMLDialogElement>(null);
   const router = useRouter();
-  // Back shows the page as it was. The agent may have changed it since, so read it again.
+  // Back shows the page as it was. The agent may have changed it since, so read it again. Not in the same moment, or the page waits for what is read.
   useEffect(() => {
-    const again = () => router.refresh();
+    const again = () => setTimeout(() => router.refresh());
     window.addEventListener("popstate", again);
     return () => window.removeEventListener("popstate", again);
   }, [router]);

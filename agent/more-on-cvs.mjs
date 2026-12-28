@@ -37,6 +37,7 @@ export function noteAdded(lines, root = getCallbackRoot()) {
 
 export function cvsToUpdate(root = getCallbackRoot()) {
   const more = readJson(FILE(root)) ?? {};
+  if (!Object.keys(more).length) return []; // most days, and then no list has to be read
   return waiting(root).filter(({ n }) => more[n]?.length).map(({ n, company, title }) => ({ n, company, title, lines: more[n].length }));
 }
 
