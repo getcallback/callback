@@ -80,7 +80,7 @@ export async function lastLook(): Promise<Looked | null> {
 
 // A page and its title both ask for it.
 export const readApplications = oncePerPage(async (): Promise<Application[]> => {
-  return (await agent<{ applicationsNow(root: string, jobs: AgentJob[]): Promise<Application[]> }>("applications")).applicationsNow(callbackRoot(), await readJobs());
+  return (await agent<{ listAndPutAside(root: string, jobs: AgentJob[]): Promise<Application[]> }>("no-answer")).listAndPutAside(callbackRoot(), await readJobs());
 });
 
 /** The company they signed with, for as long as the search rests because of it. */
@@ -99,7 +99,7 @@ type TodayModule = {
   newsDue(applications: Application[]): Application[];
   todayNow(input: { applications: Application[]; jobs: AgentJob[]; schedule: Schedule }, root: string, options: { visit: boolean }): {
     next: NextStep; waiting: NextStep[]; list: { job: AgentJob; href: string; todo: string | null }[]; list_is: "new" | "best" | "ready" | "near"; ready: number; questions: Question[];
-    away: { title: string; lines: string[] } | null; stuck: { title: string; why: string } | null; signed: { n: string; company: string } | null; /** The last day of their permit, when they gave me one and it is near. */ permit: { on: string; title: string; why: string } | null;
+    away: { title: string; lines: string[] } | null; /** What moved to “No answer” by itself since their last visit. */ aside: { numbers: string[]; title: string; why: string } | null; stuck: { title: string; why: string } | null; signed: { n: string; company: string } | null; /** The last day of their permit, when they gave me one and it is near. */ permit: { on: string; title: string; why: string } | null;
     /** The version of Callback that waits for them. */ newer: string | null; /** Their copy is old, or there is none. */ copy: { title: string; why: string } | null;
   };
 };

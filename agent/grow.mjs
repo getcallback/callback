@@ -15,7 +15,8 @@ import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { run } from './evaluate.mjs';
 import { jobsOf, LISTED, partsOf, plain } from './cv-text.mjs';
-import { droppedCredit, flat, historyLines, inventedLink, inventedNumber, inventedQuote, newNames, newWording, plainPauses, problems, standsIn, unknownName, unlinked } from './grounding.mjs';
+import { wordsNeverGiven } from './figures.mjs';
+import { droppedCredit, flat, historyLines, inventedLink, inventedNumber, inventedQuote, newNames, newWording, plainDigits, plainPauses, problems, standsIn, unknownName, unlinked } from './grounding.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { get } from './logos.mjs';
@@ -211,6 +212,8 @@ function blocks(cv) {
 const WORTH_ASKING = 3;
 const SHARE = /\d[\d.,]*\s*(?:%|percent\b|x\b|times\b)|\b(?:halved?|doubled|tripled|twice)\b/gi;
 const COUNTED = /(?<![\p{L}\d.-])(?!(?:19|20)\d\d\b|1\b(?![.,]\d))\d/u; // not the 3 in S3, a year, or "one of"
+/** Does a line give a number for its work? */
+export const hasFigure = (line) => COUNTED.test(inDigits(line));
 
 /** What a line is about, by the pairs of longer words in it that stand together: "table component". */
 const pairs = (line) => { const words = flat(line).split(' '); return words.slice(1).map((word, i) => [words[i], word]).filter((two) => /\p{L}$/u.test(two[0]) && two.every((word) => word.length > 4 && !/\d/.test(word))).map((two) => two.join(' ')); };
@@ -223,7 +226,7 @@ export function thinLines(cv, told = '') {
   const page = firstCv(cv);
   const lines = [...(page?.experience ?? []).flatMap((job) => job.bullets), ...(page?.projects ?? []).filter(({ description }) => description).map(({ name, description }) => `${name}: ${description}`)];
   // An answer with a figure in it, about the same work in other words, has said what came of it. So has another line of the CV that names the same thing.
-  const withFigure = (says) => says.filter((line) => COUNTED.test(inDigits(line)));
+  const withFigure = (says) => says.filter(hasFigure);
   const [results, beside] = [withFigure(told.split('\n')), withFigure(lines)];
   const answered = (line) => flat(told).includes(flat(line).replace(/[.;:,]+$/, '')) || !newWording([line], results, 0).length
     || pairs(line).some((pair) => [...results, ...beside].some((says) => says !== line && standsIn(pair, says)));
@@ -308,7 +311,7 @@ export function wrongEntries(entries, { cv, theirs, roles = rolesOf(cv) }) {
   if (open.length) return `${open.join(' and ')} is a blank they did not fill in. Write the line without it, and ask for it in \`questions\`.`;
   const own = `${theirs}\n${entries.map((e) => e.instead ?? '').join('\n')}`;
   return inventedQuote(entries.flatMap((e) => e.facts.map((f) => f.quote)), theirs)?.replace('the post', 'what they gave')
-    ?? inventedNumber(Object.fromEntries(entries.map((e) => [e.title, e.entry])), own)
+    ?? inventedNumber(Object.fromEntries(entries.map((e) => [e.title, e.entry])), own) ?? wordsNeverGiven(entries.map((e) => e.entry), own)
     ?? inventedLink(entries.map((e) => e.entry).join('\n'), own);
 }
 
@@ -412,7 +415,7 @@ export async function proposeFromAnswers(answers, root = getCallbackRoot(), ask 
           || promoted(entry, own) || hardened(entry, said) || (instead && dropped(entry, instead))
           || droppedCredit([entry], historyLines(own))
           || inventedQuote(facts.map(({ quote }) => quote), theirs)?.replace('the post', 'what they said')
-          || inventedNumber({ 'the line': entry }, theirs) || inventedLink(entry, theirs) || unknownName([entry], theirs)
+          || inventedNumber({ 'the line': entry }, theirs) || wordsNeverGiven([entry], theirs) || inventedLink(entry, theirs) || unknownName([entry], theirs)
           || (instead && made.findIndex((other) => other.instead === instead) !== i && `two entries take the place of "${instead}". Make them one.`);
       };
       const wrongStory = (story) => storyProblems([story], theirs) ?? inventedNumber({ [`the story "${story.title}"`]: storyWords(story) }, theirs);
@@ -482,8 +485,14 @@ export async function githubWork(link, cv, fetchFn = fetch) {
 
 const CV_SCHEMA = shape({ markdown: text, check: list(5) });
 
-/** A text with the years it gives in two digits written out: "Jan'22" is "Jan 2022", "03/19" is "03/2019" and "2014-18" is "2014-2018". My copy writes them so, because the programs that read its dates know no other form. */
-export const fullYears = (text) => text.replace(/(\b(\d\d)\d\d\s?[-\u2013/]\s?|['\u2019]|\b\d{1,2}[/.])(\d\d)\b/g, (_, before, century, year) => `${/^['\u2019]/.test(before) ? ' ' : before}${century ?? (Number(year) > (new Date().getFullYear() % 100) + 1 ? 19 : 20)}${year}`);
+const ERAS = { 令和: 2018, 平成: 1988, 昭和: 1925, 民國: 1911, 民国: 1911 };
+/** Years as most of the world counts them: "令和3年" is "2021年", and "2564" in a Thai text is "2021". shortcut: no Persian or Islamic years, add them when somebody has a CV with one. */
+const commonYears = (text, thai) => plainDigits(text)
+  .replace(/(令和|平成|昭和|民[國国])\s?(\d+|元)(?=\s?年)/g, (_, era, n) => String(ERAS[era] + (n === '元' ? 1 : Number(n))))
+  .replace(/(?<!\d|\d,)25\d\d(?![\d,]*\d)/g, (year) => (thai ? String(year - 543) : year));
+
+/** A text with the years it gives in two digits written out: "Jan'22" is "Jan 2022", "03/19" is "03/2019" and "2014-18" is "2014-2018". My copy writes them so, because the programs that read its dates know no other form. `thai`: whether the text it stands in is Thai. */
+export const fullYears = (text, thai = /\p{Script=Thai}/u.test(text)) => commonYears(text, thai).replace(/(\b(\d\d)\d\d\s?[-\u2013/]\s?|['\u2019]|\b\d{1,2}[/.])(\d\d)\b/g, (_, before, century, year) => `${/^['\u2019]/.test(before) ? ' ' : before}${century ?? (Number(year) > (new Date().getFullYear() % 100) + 1 ? 19 : 20)}${year}`);
 
 /** A CV in any form as cv.md. The user reads it before it is saved. `theirs`: what they told me is wrong in it. */
 export function importCv(source, ask = askClaude, theirs = '') {

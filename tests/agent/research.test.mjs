@@ -66,6 +66,17 @@ test('a wrong fact costs one more search and is then left out, and without any s
   assert.deepEqual([guessed.said.length, guessed.kept], [3, [[], [], []]]);
 });
 
+test('an employer I found nothing about is looked up again, and one I know something about is not', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'research-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let asked = 0;
+  const look = (stage) => researchCompany({ company: 'Kestrel Maps' }, { root, ask: async ({ check }) => { asked += 1; const answer = { stage, pay: [] }; check(answer, 0, seen); return answer; } });
+  await look([]);
+  await look([theirs]);
+  assert.equal(asked, 2);
+  assert.deepEqual([(await look([])).stage, asked], [[theirs], 2]);
+});
+
 test('whoever writes to the company never sees a number of its customer', async () => {
   const kit = { title: 'AI Engineer', company: 'Kestrel Maps', evaluation: { needs: [], strengths: ['You cut latency, and they need under 800 milliseconds', 'You built search'] }, research: { ai_work: [theirs, customers] } };
   let asked;

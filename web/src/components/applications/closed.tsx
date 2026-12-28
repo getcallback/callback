@@ -7,15 +7,17 @@ import { askAgent } from "@/components/job-list/use-work";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Filter } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
-import type { Application, Kit } from "@/lib/agent/types";
+import type { Application, Kit, Person } from "@/lib/agent/types";
+import { endedLate, toWhom } from "@/lib/applications.mjs";
 import { Band, send } from "./band";
+import { Send, SentToday, unsent, Write } from "./message";
 
 /** What the user can say about how it ended. `stage` is my guess at how far it got. `after`: what a no does and does not mean, and who is still in play. */
 export type Ending = { reasons: string[]; stages: string[]; stage: string; after: string };
 
 /** An application that is over: why, in one tap, and what to do with it. */
-export function Closed({ application, kit, ending }: { application: Application; kit: Kit | null; ending: Ending | null }) {
-  const { n, status, company } = application;
+export function Closed({ application, kit, people, ending }: { application: Application; kit: Kit | null; people: Person[]; ending: Ending | null }) {
+  const { n, status, company, no_answer: silent, put_aside: aside } = application;
   const router = useRouter();
   const kept = kit?.outcome && ending?.reasons.includes(kit.outcome.reason) ? kit.outcome : null;
   const [changing, setChanging] = useState(false);
@@ -33,13 +35,20 @@ export function Closed({ application, kit, ending }: { application: Application;
     setChanging(false);
     router.refresh();
   };
-  const title = no ? `${company} said no.` : "You closed this one.";
+  const draft = unsent(kit, application);
+  // Theirs to open or to leave. Nothing asks for it, here or on Today.
+  const thanks = !endedLate(status, stage) ? null
+    : draft?.purpose === "after_no" ? <Send key={draft.at} application={application} replies={kit?.replies} message={draft} people={people} main={false} />
+    : kit?.messages?.some(({ purpose }) => purpose === "after_no") ? <SentToday application={application} />
+    : <details><summary className="text-sm font-medium">Thank them and stay in touch, if you like</summary><div className="mt-4"><Write n={n} company={company} purpose="after_no" first={toWhom(kit, "after_no", application.sent.length)} people={people} received={kit?.replies?.find((reply) => reply.kind === "rejection")?.text} main={false} /></div></details>;
+  const title = no ? `${company} said no.` : silent ? `${company} did not answer.` : "You closed this one.";
   if (kept && !changing) return (
-    <Band title={title} why={<>Your reason: {(/^I /.test(kept.reason) ? "I" : kept.reason[0].toLowerCase()) + kept.reason.slice(1)}. {no && kept.stage && `It ended ${kept.stage === ending.stages[0] ? "before any call" : `after ${kept.stage.toLowerCase()}`}. `}{no && kept.reason !== ending.reasons[0] ? "We will work on that when you practise." : "I have kept what you sent."}</>}>
+    <Band title={title} why={silent ? `${aside ? "I put it aside after a month without a word." : "I have kept what you sent."} If they write, paste it under “${company} wrote to me”, and it comes back by itself.` : <>Your reason: {(/^I /.test(kept.reason) ? "I" : kept.reason[0].toLowerCase()) + kept.reason.slice(1)}. {no && kept.stage && `It ended ${kept.stage === ending.stages[0] ? "before any call" : `after ${kept.stage.toLowerCase()}`}. `}{no && kept.reason !== ending.reasons[0] ? "We will work on that when you practise." : "I have kept what you sent."}</>}>
       <div className="flex flex-wrap items-center gap-2">
         {no && kept.stage !== ending.stages[0] ? <Link href={`/interviews?open=real&job=${n}`} className={buttonVariants()}>Go over what they asked</Link> : kept.reason !== "I took another job" && <Link href="/jobs" className={buttonVariants({ variant: "secondary" })}>See your best jobs</Link>}
         <Button variant="ghost" onClick={() => setChanging(true)}>Change</Button>
       </div>
+      {thanks}
     </Band>
   );
   const why = <div role="group" aria-label="Why it ended" className="flex flex-wrap gap-2">{ending.reasons.map((reason) => <Button key={reason} variant="secondary" aria-pressed={reason === kept?.reason} onClick={() => keep(reason)}>{reason}</Button>)}</div>;
@@ -53,6 +62,7 @@ export function Closed({ application, kit, ending }: { application: Application;
           {why}
         </details>
       ) : why}
+      {thanks}
       {problem && <Note kind="problem" title={problem} />}
       {no && !changing && <Link href="/jobs" className={buttonVariants({ variant: "secondary" })}>See your best jobs</Link>}
     </Band>

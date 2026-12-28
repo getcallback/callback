@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { apart, leftOut, offerRows } from "../../src/lib/offers.mjs";
+import { apart, askAboutShares, leftOut, offerRows } from "../../src/lib/offers.mjs";
 
 const figures = (over) => ({ currency: "INR", total: null, paid: 4e6, fixed: 4e6, variable: null, stock: null, whole: 4e6, missing: 0, kept: [], month: null, variable_terms: null, once: [], stock_terms: null, start_on: null, answer_by: null, notice: null, probation: null, bond: null, place: null, leaving: null, ...over });
 const shares = (value) => ({ what: "0.15% in options", in_total: false, years: 4, first_months: 12, leaving: null, value });
@@ -10,6 +10,16 @@ test("a full year says what it leaves out, and in which money the shares are", (
   assert.equal(leftOut(figures({ stock_terms: shares({ amount: 100_000, currency: "USD" }) })), "Without the shares, which are in US dollars.");
   assert.equal(leftOut(figures({ once: [joining], stock_terms: shares(null) })), "Without what is paid once, and without the shares, because the offer gives them no value in Indian rupees.");
   assert.equal(leftOut(figures({ stock: 5e5, stock_terms: shares({ amount: 2e6, currency: "INR" }) })), null);
+});
+
+test("an offer with shares lists what it does not say, and nothing that has no sense for them", () => {
+  const ask = (over) => askAboutShares({ ...shares(null), options: true, listed: false, of_all: "0.15% of the company", price: "at ₹10 each", last_price: "₹900 in the last round", leaving: "You keep what is yours by then.", ...over }).map(({ what }) => what);
+  assert.deepEqual(ask({}), [], "it says all of it");
+  assert.deepEqual(ask({ of_all: null, price: null, years: null, first_months: null, leaving: null, last_price: null }), ["How many shares are there in all?", "What do I pay for each share?", "When do the shares become mine?", "What happens to my shares when I leave?", "What was the last price of one share?"]);
+  assert.deepEqual(ask({ first_months: null }), ["When is the first part of the shares mine?"]);
+  assert.deepEqual(ask({ options: false, price: null }), [], "nobody pays for shares they are given");
+  assert.deepEqual(ask({ listed: true, options: false, of_all: null, price: null, last_price: null }), [], "anybody can look up a company on a stock exchange");
+  assert.deepEqual([askAboutShares(null), askAboutShares({ ...shares(null), years: null })], [[], []], "no shares, or read before I looked for this");
 });
 
 test("offers beside each other compare like with like, and a row that says nothing is not drawn", () => {

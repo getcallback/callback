@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, oneEach, oraclePost, readPost, saysClosed, waitingJobs, worthAnotherTry, sortTitles, openPost, placesAbroad, readerPrompt } from '../../agent/read-jobs.mjs';
-import { fitScore, fitWords, mostAgainst, scoreChange } from '../../agent/score.mjs';
+import { bestToRead, checkRead, choose, describes, fetchPost, firstPosted, leftFor, oneEach, openPost, oraclePost, placesAbroad, readerPrompt, readPost, saysClosed, waitingJobs, worthAnotherTry, sortTitles } from '../../agent/read-jobs.mjs';
+import { fitScore, fitWords, mostAgainst, scoreChange, scoreWords } from '../../agent/score.mjs';
 import { closingWords, pastClosing } from '../../agent/trust.mjs';
 
 const fit = (n) => ({ work: n, skills: n, level: n, place: n, company: n });
@@ -17,6 +17,16 @@ test('the score is the weighted ratings, and a dealbreaker caps it', () => {
   assert.equal(fitScore({ fit: fit(5), dealbreakers: [{ what: 'PhD' }], pay_below_floor: false }), 2.5);
   assert.equal(fitScore({ fit: fit(5), dealbreakers: [], pay_below_floor: false, legitimacy: { tier: 'Suspicious' } }), 2.5, 'a scam is no match, however well it reads');
   assert.throws(() => fitScore({ fit: { ...fit(4), work: 9 }, dealbreakers: [] }), /work/);
+});
+
+test('a score says which parts made it, and nothing when they do not make it', () => {
+  const read = { fit: { work: 4, skills: 4.5, place: 3, level: 4, company: 3.5 }, dealbreakers: [], pay_below_floor: false };
+  const words = (over = {}) => scoreWords({ score: fitScore({ ...read, ...over }), read: { ...read, ...over } });
+  assert.equal(words(), 'I give five things a mark from 1 to 5, and each counts for a part of the score: the work 4 (30%), your skills 4.5 (25%), the place 3 (20%), the level 4 (15%), and the company 3.5 (10%).');
+  assert.match(words({ pay_below_floor: true }), /The pay is lower than you want, which takes off 0\.5\.$/);
+  assert.match(words({ dealbreakers: [{ what: 'PhD' }] }), /It breaks one of your rules, so it cannot be above 2\.5\.$/);
+  assert.equal(scoreWords({ score: 4.4, read }), null, 'the tracker says another score than these parts make');
+  assert.equal(scoreWords({ score: 4.4, read: null }), null);
 });
 
 test('a changed score names what moved it, and the same score says nothing', () => {
@@ -52,6 +62,9 @@ test('a reading may only quote the post and use numbers from the post or the not
   assert.equal(checkRead(read({ legal_name: 'Lumen Laboratories Corp.' }), post, '6 agents'), null, 'a legal name the post does not have is dropped later, and costs no second reading');
   assert.equal((await readPost({ company: 'Lumen Labs', title: 'Engineer' }, post, { country: 'India', system: '', notes: '6 agents', ask: async () => read({ fit: fit(4), legal_name: 'Lumen Laboratories Corp.' }) })).read.legal_name, null);
   assert.equal(checkRead(read({ no_real_opening: 'It\'s in "Pune"' }), post, '6 agents'), null);
+  const listed = (top_worry) => checkRead(read({ top_worry }), post, '6 agents', { company: 'Studio 54', title: 'Software Engineer 2', place: 'Pune', posted: '2025-10-03' });
+  assert.deepEqual(['It was posted on 3 October 2025.', 'Software Engineer 2 is a step down.', 'Studio 54 is small.'].map(listed), [null, null, null], 'what the listing says is given too');
+  assert.match(listed('It was posted on 4 October 2025.'), /number 4/);
 });
 
 test('waiting jobs: only open rows, once each, with place and date', () => {
@@ -193,6 +206,22 @@ test('a page that lost the job is closed, and one that never mentions it describ
   assert.equal(describes(`Data Scientist\n${words}`, 'Lead Data Scientist'), true);
   assert.equal(describes(`All open roles. First name. Email. ${words}`, 'AI Analyst'), false);
   assert.equal(describes('Data Scientist, Pune. Apply now', 'Data Scientist'), false);
+  assert.equal(describes(`Développeur logiciel\n${words}`, 'Développeur logiciel'), true);
+});
+
+test('a post in a language without spaces is a post, and a cookie notice in it is none', () => {
+  const japanese = '機械学習エンジニア\n株式会社サンプル地図は、地図データを扱うソフトウェアを開発しています。あなたは推薦モデルの設計、学習、評価、本番運用までを担当します。Python を使った開発経験が三年以上必要です。勤務地は東京都渋谷区、週三日出社です。応募資格は、機械学習モデルを本番環境で運用した経験と、日本語での会話力です。選考は書類、技術面接、最終面接の順に進みます。';
+  const thai = 'วิศวกรซอฟต์แวร์\nบริษัทตัวอย่างแผนที่พัฒนาซอฟต์แวร์สำหรับข้อมูลแผนที่ คุณจะออกแบบและพัฒนาระบบค้นหา ดูแลระบบที่ใช้งานจริง และทำงานร่วมกับทีมขนาดเล็กในกรุงเทพ ผู้สมัครต้องมีประสบการณ์เขียนโปรแกรมอย่างน้อยสามปี เข้าใจฐานข้อมูล และสื่อสารภาษาไทยได้ดี เราสัมภาษณ์สองรอบ รอบแรกคุยกับทีม และรอบที่สองทำโจทย์ร่วมกัน';
+  const chinese = '机器学习工程师\n示例地图公司开发处理地图数据的软件。你将负责推荐模型的设计、训练、评估和上线运行。要求三年以上开发经验，熟悉数据库，并有在生产环境中运行机器学习模型的经验。工作地点在上海，每周三天到办公室。面试包括简历筛选、技术面试和最终面试，通过后我们会在一周内给你答复。';
+  const jobs = [['機械学習エンジニア', japanese], ['วิศวกรซอฟต์แวร์', thai], ['机器学习工程师', chinese]];
+  for (const [title, post] of jobs) assert.equal(describes(post, title), true, title);
+  const cookies = [
+    '当サイトでは、利便性の向上とアクセス解析のためにクッキーを使用しています。「同意する」をクリックすると、すべてのクッキーの使用に同意したことになります。設定はいつでも変更できます。詳しくはプライバシーポリシーをご覧ください。',
+    'เว็บไซต์นี้ใช้คุกกี้เพื่อพัฒนาประสบการณ์การใช้งานของคุณ คุณสามารถศึกษารายละเอียดได้ที่นโยบายความเป็นส่วนตัว และเปลี่ยนการตั้งค่าได้ทุกเมื่อ ยอมรับทั้งหมด ตั้งค่าคุกกี้',
+    '本网站使用 Cookie 来改善您的浏览体验并分析访问量。点击“接受”即表示您同意我们使用所有 Cookie。您可以随时更改设置。详情请参阅我们的隐私政策。',
+  ];
+  for (const [i, notice] of cookies.entries()) for (const text of [notice, notice.repeat(4)]) assert.equal(describes(text, jobs[i][0]), false, text);
+  for (const [title, post] of jobs) assert.equal(describes(post.slice(0, 40), title), false, 'a title and a button are too short in any language');
 });
 
 test("the day a post was put up comes from the employer's own hiring system", async () => {

@@ -5,10 +5,11 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
 import { send } from "@/components/you/post";
+import { clock, clockAt } from "@/lib/applications.mjs";
 
 export type Schedule = { /** Whether this kind of computer can do it. */ can: boolean; installed: boolean; time: string; next: string | null; last: { at: string; found: number; good: number; closed: number; problems: string[] } | null };
 
-const when = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hour12: false });
+const when = (at: string) => `${new Date(at).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} at ${clockAt(at)}`;
 const jobs = (n: number) => `${n} ${n === 1 ? "job" : "jobs"}`;
 
 export function Morning({ schedule: loaded, signed }: { schedule: Schedule; signed: string | null }) {
@@ -27,11 +28,11 @@ export function Morning({ schedule: loaded, signed }: { schedule: Schedule; sign
   if (!schedule.can) return <p>This computer cannot start me by itself, because on Linux that needs systemd. After the first search I look when you ask, with the button on <Link href="/jobs" className="link">Jobs</Link>.</p>;
   return (
     <div className="space-y-4">
-      <p>{installed ? `Every day at ${time} I look for new jobs, read the 40 that suit you best, remove the ones that closed and get the best few ready, until six are waiting for you to send.` : `I can look for new jobs every day at ${time}, read the 40 that suit you best and get the best few ready, until six are waiting for you to send. This is off now, so after the first search I look only when you ask.`}</p>
+      <p>{installed ? `Every day at ${clock(time)} I look for new jobs, read the 40 that suit you best, remove the ones that closed and get the best few ready, until six are waiting for you to send.` : `I can look for new jobs every day at ${clock(time)}, read the 40 that suit you best and get the best few ready, until six are waiting for you to send. This is off now, so after the first search I look only when you ask.`}</p>
       {(next || last) && (
         <dl className="rows border-y border-line">
-          {next && <div className="grid items-baseline gap-x-6 sm:grid-cols-names"><dt className="text-sm text-quiet">Next</dt><dd suppressHydrationWarning>{when.format(new Date(next))}</dd></div>}
-          {last && <div className="grid items-baseline gap-x-6 sm:grid-cols-names"><dt className="text-sm text-quiet">Last time</dt><dd><span suppressHydrationWarning>{when.format(new Date(last.at))}</span><span className="block text-sm text-quiet">{last.found ? `I found ${jobs(last.found)}, ${last.good || "none"} worth your time.` : "I found nothing new."}{last.closed > 0 && ` ${jobs(last.closed)} on your list had closed.`}</span></dd></div>}
+          {next && <div className="grid items-baseline gap-x-6 sm:grid-cols-names"><dt className="text-sm text-quiet">Next</dt><dd suppressHydrationWarning>{when(next)}</dd></div>}
+          {last && <div className="grid items-baseline gap-x-6 sm:grid-cols-names"><dt className="text-sm text-quiet">Last time</dt><dd><span suppressHydrationWarning>{when(last.at)}</span><span className="block text-sm text-quiet">{last.found ? `I found ${jobs(last.found)}, ${last.good || "none"} worth your time.` : "I found nothing new."}{last.closed > 0 && ` ${jobs(last.closed)} on your list had closed.`}</span></dd></div>}
         </dl>
       )}
       {last && last.problems.length > 0 && <Note kind="problem" title="Part of it did not work last time."><ul>{last.problems.map((line) => <li key={line}>{line}</li>)}</ul></Note>}

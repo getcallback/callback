@@ -56,10 +56,10 @@ export function ApplicationsScreen({ applications, weighed, wrote, preparing }: 
       <ToPart />
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <h1 className="text-2xl font-semibold">Applications</h1>
-        <Button variant="secondary" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>A company wrote to me</Button>
+        <Button variant="secondary" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste what a company wrote</Button>
       </div>
       {pasting && (
-        <section ref={paste} aria-label="A company wrote to me" className="panel mt-6 bg-canvas">
+        <section ref={paste} aria-label="Paste what a company wrote" className="panel mt-6 bg-canvas">
           <PasteReply applications={mayWrite.map(({ n, company, title }) => ({ n, company, title }))} main asked />
         </section>
       )}
@@ -75,6 +75,7 @@ export function ApplicationsScreen({ applications, weighed, wrote, preparing }: 
             {folded ? (
               <details>
                 <summary className="text-lg font-semibold" id={`stage-${id}`}>{title} ({items.length})</summary>
+                {about && <p className="text-sm text-quiet">{about}</p>}
                 {list(items)}
               </details>
             ) : (

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { bannedPhrase, borrowedNumber, droppedCredit, employerLinks, foreignName, guessedPronoun, hidePay, inventedLink, inventedMotive, inventedNumber, inventedQuote, leakedPay, ledNobody, newNames, overclaims, plainPauses, problems, repeatedRun, sameCount, toCheck, unknownName, unknownNumber } from '../../agent/grounding.mjs';
+import { bannedPhrase, borrowedNumber, droppedCredit, employerLinks, foreignName, guessedPronoun, hidePay, inventedLink, inventedMotive, inventedNumber, inventedQuote, leakedPay, ledNobody, newNames, overclaims, plainPauses, problems, repeatedRun, sameCount, toCheck, unknownName } from '../../agent/grounding.mjs';
 import { unknownSource } from '../../agent/pitch.mjs';
 import { aboveGoal, privatePay, underMinimum } from '../../agent/person.mjs';
 
@@ -41,12 +41,30 @@ test('what is not in the sources is named, so the model can fix it', () => {
   assert.match(inventedNumber({ 'the letter': 'cut it by 40%' }, 'cut it by 30%'), /the letter uses the number 40/);
   assert.equal(inventedNumber({ x: '1,200 users since 1 March' }, '1200 people on 2027-03-01'), null);
   assert.match(inventedNumber({ x: '7 people' }, 'since 2017, 0.7'), /number 7/);
+  assert.equal(inventedNumber({ x: '1,200,000 users' }, '1.2 million users'), null);
+  assert.match(inventedNumber({ x: '500,000 users' }, 'a team of 5'), /number 500,000/);
   assert.match(unknownSource([{ fact: 'a', source: 'https://a.example/x' }], ['https://a.example']), /not one of the addresses/);
   assert.equal(unknownSource([{ fact: 'a', source: 'https://a.example' }], ['https://a.example']), null);
   assert.match(inventedQuote(['we love Rust'], 'We use Go'), /not in the post/);
   assert.equal(inventedQuote(['we’re  hiring'], "We're hiring"), null);
   assert.match(inventedLink('see https://a.example/x', 'https://b.example'), /a\.example/);
   assert.match(bannedPhrase('I am  Passionate', ['passionate']), /must never appear/);
+});
+
+test('every wrong quote is named at once, and a true one beside them is not', () => {
+  assert.equal(inventedQuote(['We use Go', 'we love Rust', null, 'we pay well', 'we love Rust'], 'We use Go'), 'the quote "we love Rust", and the quote "we pay well" is not in the post. Copy the words exactly, or use null.');
+});
+
+test('a number in the digits of another script is the same number', () => {
+  assert.equal(inventedNumber({ a: 'since 2021, 40 people' }, '٢٠٢١, ４０ 人'), null);
+  assert.match(inventedNumber({ a: 'since 2019' }, '٢٠٢١'), /number 2019/);
+  assert.match(inventedNumber({ a: '५० लोग' }, '40 people'), /number 50/);
+});
+
+test('a day that was given may be said in any form, and backs no other number', () => {
+  const says = (a) => inventedNumber({ a }, 'We use Go', ['2025-10-03', null, 'soon']);
+  assert.deepEqual(['posted on 3 October 2025', 'October 3rd, 2025', '2025-10-03', 'since 3 Oct.', 'open since October 2025'].map(says), [null, null, null, null, null]);
+  for (const [text, n] of [['3 years of Go', 3], ['30 October 2025', 30], ['October 4', 4], ['3 October 2024', 2024], ['142 people in 2025', 142]]) assert.match(says(text), new RegExp(`number ${n}\\b`), text);
 });
 
 test('every problem comes back at once, with the words around it', () => {
@@ -165,19 +183,6 @@ test('what everyone who builds software is called is not a name', () => {
 test('a month is theirs in its short and its long form, and another month is not', () => {
   assert.deepEqual(newNames('It began in February and ended in June.', 'Engineer, Feb 2023 - Jun 2024'), []);
   assert.deepEqual(newNames('It began in March, with Marketing.', 'Engineer, Feb 2023 - Present'), ['March', 'Marketing']);
-});
-
-test('a number on a CV line has to stand in their history, written either way', () => {
-  const own = 'Routed 12k tickets in 38 classes. It found 3,100 duplicates and the support team merged them.';
-  assert.equal(unknownNumber(['Routed 12,000 tickets', 'Sorted tickets into 38 classes'], own), null);
-  assert.equal(unknownNumber(['Routed 12k tickets'], 'Routed 12,000 tickets'), null);
-  assert.match(unknownNumber(['Merged around 8,100 duplicate records'], own), /"8,100" in "Merged around 8,100 duplicate records" is a number their history never gives/);
-});
-
-test('a number written the European way is read as what it says, not ten or a thousand times something else', () => {
-  assert.equal(unknownNumber(['Cut errors to 1.5%', 'Served 12,000 users'], 'Cut errors to 1,5%. It had 12 000 users.'), null);
-  for (const line of ['Cut errors to 15%', 'Served 12 users']) assert.ok(unknownNumber([line], 'Cut errors to 1,5%. It had 12 000 users.'), line);
-  assert.equal(unknownNumber(['Saved ₹12,00,000 in 2024'], 'Saved ₹12,00,000 in 2024'), null);
 });
 
 test('what others did is not theirs to open a line with, unless the line says with whom', () => {

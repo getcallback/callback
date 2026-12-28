@@ -21,5 +21,6 @@ export default async function InterviewPage({ params }: Props) {
   if (session.kind === "plan") redirect(`/interviews?application=${session.job?.n}`);
   if (session.kind === "real") return <RealScreen initial={session} roundName={held?.round.name ?? null} />;
   if (!held) notFound();
-  return <PracticeScreen initial={session} {...held} />;
+  const day = session.job?.n ? (await interviews()).loadTarget(session.job.n, callbackRoot())?.day ?? null : null;
+  return <PracticeScreen initial={session} {...held} day={day} />;
 }

@@ -22,11 +22,15 @@ const { loadJobs } = await import('../../agent/jobs.mjs');
 const { allKits, loadKit, saveKit } = await import('../../agent/kits.mjs');
 const { answerQuestion, loadAsked } = await import('../../agent/questions.mjs');
 const { askInTalk } = await import('../../agent/talk.mjs');
+const { startPlan } = await import('../../agent/interview.mjs');
+const { plus } = await import('../../agent/timeline.mjs');
+const { localToday } = await import('../../engine/lib/local-today.mjs');
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
 const idOf = (company) => loadJobs(root, { years: 5 }).find((job) => job.company === company).id;
 const quill = allKits(root).find((kit) => kit.company === 'Quillstack');
 const offer = (fixed) => ({ at: '2026-12-20T09:00:00Z', text: `We offer you ${fixed} rupees.`, says: [], checks: [], clauses: [], promised: [{ state: 'open', promise: 'A budget for books' }], pay: { currency: 'INR', fixed } });
+startPlan({ n: '4', date: plus(localToday(), 3), round: 'manager', hours: 1 }, root);
 const POST = `AI Engineer, Search\nFernbank, Remote, India\n\n${'Build the search that people at Fernbank trust, and keep it running. '.repeat(6)}`;
 
 /** What each kind of work is asked for. */
@@ -34,7 +38,7 @@ const ASKS = {
   add: ['a post', { text: POST }], prepare: [idOf('Lumen Labs')], evaluate: [idOf('Quillstack')], cv: [idOf('Quillstack'), { wish: 'Open with the search work' }], review: [idOf('Quillstack')], letter: [idOf('Quillstack'), { wish: 'Shorter' }],
   research: ['Fernbank'], pitch: ['Marrow Works'], message: ['4', { purpose: 'follow_up', channel: 'Email' }], ask: ['a friend', { company: 'Quillstack', name: 'Noor Ashby', how: 'We worked on search together in 2021.' }],
   reply: ['4', { text: 'Hi Tara, thank you for applying. Could we talk on Monday at 11:00? Best, Sana' }], test: ['9'], check: ['9', { brief: 'Build a small service that reads a receipt.', ai: 'allowed', given: 'def main():\n    return read(photo)\n'.repeat(20) }],
-  offer: ['7', { offer: 'We offer you 52 lakh rupees fixed as AI Engineer at Brindle. Please answer by Friday.' }], pay: ['4'], people: ['4', { name: 'Rhea Castellan' }], settle: ['7'], skills: ['all'], profiles: ['all'], talk: ['your work', { auto: true }], lines: ['your work'],
+  offer: ['7', { offer: 'We offer you 52 lakh rupees fixed as AI Engineer at Brindle. Please answer by Friday.' }], pay: ['4'], plan: ['4'], people: ['4', { name: 'Rhea Castellan' }], settle: ['7'], skills: ['all'], profiles: ['all'], talk: ['your work', { auto: true }], lines: ['your work'],
   work: ['your work', { picks: [`paper:${path.join(root, 'cv.md')}`] }],
 };
 /** These ask Claude nothing, or only through one of the others, or read the web first. */
@@ -77,7 +81,7 @@ test('every kind of work waits for an account that is used up, goes on by itself
   await run(...kinds);
   assert.deepEqual(all('error'), same("Claude's own safety checks stopped this one, and asking again will not change that."));
   assert.deepEqual([all('status'), all('final')], [same('failed'), same(true)]);
-  assert.equal(claude.told().length, kinds.length + 2, 'each asked once, and an offer and the courses ask for two things at the same time');
+  assert.equal(claude.told().length, kinds.length + 3, 'each asked once, an offer and the courses ask for two things at the same time, and a job is studied without the search for its employer');
 });
 
 test('Claude signed out, busy or out of reach is waited for, and answers that cannot be used end it after a few tries', async (t) => {
@@ -104,9 +108,27 @@ test('what goes on when one model is used up does not begin with that model', as
     const claude = standIn(t); // a new one each time: the second of two calls at once can still come after its work has failed
     addWork({ kind, subject: ASKS[kind][0], input: kind === 'people' ? null : ASKS[kind][1] ?? null }, root); // people: a look for them, and not only a message to one
     await runQueue(doWork, root, { idleMs: 1 });
+    // An offer and the courses ask for two things at the same time: the second one belongs to this round, also when it comes late.
+    while (claude.told().length < (/^(offer|skills)$/.test(kind) ? 2 : 1)) await new Promise((go) => setTimeout(go, 20));
     const [first] = claude.told();
     for (const [model, goesOn] of Object.entries(WITHOUT)) if (goesOn.test(kind)) assert.ok(!first.model.includes(model.toLowerCase()), `${kind} begins with ${first.model}`);
   }
+});
+
+test('a job is studied from its post when the search for its employer is refused', async (t) => {
+  quick(t);
+  const claude = standIn(t);
+  rmSync(path.join(root, 'data/research'), { recursive: true, force: true });
+  const { evaluation } = quill;
+  const nothingFrom = { quote: null, permission_quote: null, countries: [], permission: null };
+  claude.now(['refuses', 'answers'], [null, { ...evaluation, needs: [], dealbreakers: [], where: nothingFrom, fit_why: { work: 'w', skills: 's', level: 'l', place: 'p', company: 'I could not look them up.' }, pay: { stated: null, market: 'None.', ask: 'Ask for the budget.', found: null, more: null }, closes_on: null }]);
+  const { status, error } = await run('evaluate');
+  assert.deepEqual([status, error ?? null], ['done', null]);
+  const told = claude.told();
+  assert.deepEqual(told.map(({ web }) => web), [true, false]);
+  assert.match(told[1].prompt, /search for this employer did not work/);
+  assert.equal(loadKit(quill.n, root).evaluation.fit_why.company, 'I could not look them up.');
+  assert.deepEqual(loadKit(quill.n, root).research, quill.research, 'what I found before stays');
 });
 
 test('what was finished before Claude stopped is not asked for again', async (t) => {

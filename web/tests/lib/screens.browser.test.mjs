@@ -420,4 +420,27 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     }
     await wide.close();
   });
+
+  await t.test("on a phone the last no ends on the list, with what I did and Undo in sight", async () => {
+    const phone = await browser.newPage({ viewport: { width: 390, height: 420 }, hasTouch: true }); // low, so the short list of the demo scrolls
+    await phone.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    await phone.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    await phone.locator("[data-row]").last().click();
+    const title = await phone.locator("article h2").innerText();
+    await phone.getByRole("button", { name: "Not for me" }).click();
+    await phone.waitForURL((now) => !now.searchParams.has("job"));
+    await phone.waitForTimeout(500); // the browser puts the list back where it was a moment after the address
+    await phone.waitForFunction(() => {
+      const inSight = (tag, words) => [...document.querySelectorAll(tag)].some((part) => {
+        const { top, bottom } = part.getBoundingClientRect();
+        return part.textContent.includes(words) && part.checkVisibility() && top > 0 && bottom < innerHeight;
+      });
+      return inSight("p", "That was the last one.") && inSight("button", "Undo");
+    }, null, { timeout: 5_000 });
+    const saved = phone.waitForResponse((answer) => answer.request().method() === "PUT");
+    await phone.getByRole("button", { name: "Undo" }).click();
+    await phone.locator("article h2", { hasText: title }).waitFor();
+    await saved;
+    await phone.close();
+  });
 });

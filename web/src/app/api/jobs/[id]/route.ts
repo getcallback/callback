@@ -25,8 +25,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   const job = (await readJobs()).find((entry) => entry.ids.includes(id));
   if (!job) return NextResponse.json({ error: "This job is no longer on your list." }, { status: 404 });
-  const [post, company, { knownAt, othersAt }, application, { studyQuestion }] = await Promise.all([readAnyPost(job), readDesk().then(({ companies }) => findCompany(companies, job.company)), network(), job.tracked?.report ? readApplications().then((all) => all.find((entry) => entry.n === job.tracked!.report)) : undefined, questions()]);
-  return NextResponse.json({ job, post, ask: application ? typeset(studyQuestion(application, callbackRoot())) : null, client: company.client, known: knownAt(company, callbackRoot()), people: othersAt(company, callbackRoot()) });
+  const [post, company, { knownAt, othersAt }, application, { studyQuestion }, { scoreWords }] = await Promise.all([readAnyPost(job), readDesk().then(({ companies }) => findCompany(companies, job.company)), network(), job.tracked?.report ? readApplications().then((all) => all.find((entry) => entry.n === job.tracked!.report)) : undefined, questions(), agent<{ scoreWords(job: AgentJob): string | null }>("score")]);
+  return NextResponse.json({ job, post, how: scoreWords(job), ask: application ? typeset(studyQuestion(application, callbackRoot())) : null, client: company.client, known: knownAt(company, callbackRoot()), people: othersAt(company, callbackRoot()) });
 }
 
 /** Put a job the user applied to without the agent among the applications. Its status is set through /api/status, as everywhere. */
@@ -62,7 +62,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   if (!job) return NextResponse.json({ error: "This job is no longer on your list." }, { status: 404 });
   const root = callbackRoot();
   if (job.tracked?.report) {
-    const { bringBack, setStatus } = await agent<{ bringBack(root: string, report: string): Promise<unknown>; setStatus(root: string, ...args: string[]): Promise<unknown> }>("questions");
+    const { bringBack, setStatus } = await agent<{ bringBack(root: string, report: string): Promise<unknown>; setStatus(root: string, ...args: string[]): Promise<unknown> }>("status");
     await (passed ? setStatus(root, "--report", job.tracked.report, "SKIP") : bringBack(root, job.tracked.report));
     return NextResponse.json({ ok: true });
   }

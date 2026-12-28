@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { localToday } from '../../engine/lib/local-today.mjs';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'callback-outcome-'));
 process.env.CALLBACK_ROOT = root;
 const { makeDemo } = await import('../../agent/demo.mjs');
-const { loadApplications } = await import('../../agent/applications.mjs');
-const { saveKit } = await import('../../agent/kits.mjs');
-const { afterNo, fileOutcome, lessons, reasonsFor, stageReached, whyEnded } = await import('../../agent/outcome.mjs');
+const { applicationsNow, loadApplications } = await import('../../agent/applications.mjs');
+const { loadKit, saveKit } = await import('../../agent/kits.mjs');
+const { endedLate } = await import('../../web/src/lib/applications.mjs');
+const { afterNo, fileOutcome, lessons, reasonsFor, stageReached, STAGES, whyEnded } = await import('../../agent/outcome.mjs');
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
 test('how it ended is filed with Callback, leaves the status alone and comes back in practice', async () => {
@@ -42,6 +44,23 @@ test('a reason Callback has no name for is only kept', async () => {
   saveKit(entry.n, { outcome: { stage: null, reason: "It was not for me", said: null, at: '2027-01-02T00:00:00Z' } }, root);
   assert.equal(await fileOutcome(entry.n, { ...entry, status: 'Discarded' }, root), false);
   assert.deepEqual(reasonsFor('Applied'), []);
+});
+
+test('a thank-you after a no is offered only when it came late, and is never something to do', async () => {
+  assert.deepEqual([STAGES.filter((stage) => endedLate('Rejected', stage)), STAGES.filter((stage) => endedLate('Discarded', stage))], [['The later rounds', 'The last round'], []]);
+  const { n, row, company } = loadApplications(root).find((entry) => entry.status === 'Rejected');
+  const tracker = path.join(root, 'data', 'applications.md');
+  writeFileSync(tracker, readFileSync(tracker, 'utf8').replace(/\| (?:Applied|Responded|Assessment|Interview|Offer|Hired) \|/g, '| Rejected |'));
+  const now = async () => { const { due, yours, drafted, draft } = (await applicationsNow(root)).find((entry) => entry.n === n); return [due, yours, drafted, draft]; };
+  const { doWork } = await import('../../agent/tasks.mjs'); // it writes into the folder, which the first test needs empty
+  let asked;
+  await doWork({ kind: 'message', subject: n, input: { purpose: 'after_no', channel: 'Email', received: 'We chose somebody else.', ask: async ({ prompt }) => { asked = prompt; return { subject: 'Thank you', body: 'Hello,\n\nThank you for your time.' }; } } }, () => {});
+  assert.match(asked, /^Thank the company after it said no[\s\S]*<they_wrote>\nWe chose somebody else\./);
+  assert.deepEqual(await now(), [null, false, false, loadKit(n, root).messages[0].at]);
+  const log = path.join(root, 'data', 'follow-ups.md');
+  const before = existsSync(log) ? readFileSync(log, 'utf8') : '| num | appNum | date | company | role | channel | contact | notes |\n|---|---|---|---|---|---|---|---|\n';
+  writeFileSync(log, `${before.trimEnd()}\n| 900 | ${row} | ${localToday()} | ${company} | x | Email |  | Your closing note |\n`);
+  assert.deepEqual(await now(), [null, false, false, null], 'it has gone out, and nothing else has to be going on for me to know');
 });
 
 test('one they closed because they took another job is not asked about', () => {

@@ -14,6 +14,7 @@ import { companyKey, companyNamed, emptyCompany, loadCompanies } from './compani
 import { draftFiles, publishCv, toldAfter, withTold, writeCv } from './cv.mjs';
 import { claudeIsAway } from './claude.mjs';
 import { evaluateJob, run, saveReport } from './evaluate.mjs';
+import { planId } from './interview.mjs';
 import { planLearning } from './grow.mjs';
 import { keepEdit } from './habits.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
@@ -37,7 +38,7 @@ import { A_LOOK, jobReader } from './read-jobs.mjs';
 import { addWork, countIn, limitIn } from './work.mjs';
 import { refreshCvs } from './contact.mjs';
 import { findPay } from './pay-range.mjs';
-import { setStatus } from './questions.mjs';
+import { setStatus } from './status.mjs';
 import { writeProfiles } from './profiles.mjs';
 import { planFirstDays } from './settle.mjs';
 import { lookBack } from './redflags.mjs';
@@ -84,7 +85,8 @@ async function study(id, step, { again = false } = {}) {
   const kit = number ? loadKit(number) : null;
   if (kit?.evaluation && !again) return { ...kit, job, post };
   step(`Researching ${job.company || 'the job'}`);
-  const research = await researchCompany({ company: job.company, title: job.title, url: job.url });
+  // The post is read already, so a search that fails for good does not take the study with it.
+  const research = await researchCompany({ company: job.company, title: job.title, url: job.url }).catch((err) => { if (claudeIsAway(err)) throw err; return null; });
   const sponsor = await sponsorOf(job, readProfile().location);
   step('Comparing the job with your CV');
   const open = loadReads().get(job.id);
@@ -97,8 +99,8 @@ async function study(id, step, { again = false } = {}) {
   // The post did not give a last day but the web did: keep it with the job, so every list shows it.
   const seen = loadReads().get(job.id);
   if (evaluation.closes_on && seen?.read && !seen.read.closes_on) saveRead({ ...seen, read: { ...seen.read, closes_on: evaluation.closes_on } });
-  const report = await saveReport({ job, evaluation, research, post, number });
-  return { ...saveKit(report, { job_id: job.id, url: job.url, company: job.company, title: job.title, evaluation, research }), job, post };
+  const report = await saveReport({ job, evaluation, research: research ?? {}, post, number });
+  return { ...saveKit(report, { job_id: job.id, url: job.url, company: job.company, title: job.title, evaluation, ...(research && { research }) }), job, post };
 }
 
 /** The kit of a job in the tracker, or its bare facts when nothing was prepared here. */
@@ -313,6 +315,12 @@ const WORK = {
   /** What a company wrote, pasted: read it, then draft the answer. */
   async reply(n, step, input) {
     await answerReply(n, await tracked(n), step, input);
+  },
+  /** The days before their interview. */
+  async plan(n, step) {
+    step('Planning your days');
+    const { writePlan } = await import('./interview-ai.mjs'); // only here: it loads the browser that code runs in
+    await writePlan(planId(n));
   },
   async test(n, step) {
     const kit = await tracked(n);

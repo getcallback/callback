@@ -4,8 +4,8 @@ import { dayName, dayOf, howLong, daysDone } from "../../src/components/activity
 
 test("each day says what was finished, newest first", () => {
   assert.deepEqual(daysDone({ "2026-01-03": { studied: 2 }, "2026-01-04": {}, "2026-01-05": { cvs: 1, letters: 1, read: 3 } }), [
-    { day: "2026-01-05", did: "Read 3 jobs and wrote 1 CV and 1 letter." },
-    { day: "2026-01-03", did: "Read 2 jobs closely." },
+    { day: "2026-01-05", did: "I read 3 jobs and wrote 1 CV and 1 letter." },
+    { day: "2026-01-03", did: "I read 2 jobs closely." },
   ]);
   assert.deepEqual(daysDone({}), []);
 });

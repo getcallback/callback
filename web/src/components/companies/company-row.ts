@@ -9,6 +9,12 @@ export type CompanyRecord = Company & { website: string; client: boolean | "mayb
 export type Fact = { fact: string; source: string; /** Whose each number in it is, when that is not the company's own. */ figures?: { quote: string; whose: string | null }[] };
 export type Research = { at: string } & Partial<Record<"what_they_do" | "stage" | "india" | "ai_work" | "pay" | "interviews" | "good_signs" | "warnings" | "role_seen_elsewhere", Fact[]>>;
 
+/** What I say about warnings when I have none: I found none, I could not look, or I did not look. `failed`: the research stopped. */
+export const noWarning = (research: Research | null, failed: boolean) =>
+  research?.warnings ? "I looked, and found no warning that I can show you a page for."
+    : failed ? "I could not look for warnings, because the research did not finish."
+    : "I have not looked for warnings yet.";
+
 /** A job the company has not posted, proposed from what the web shows. */
 export type Pitch = { at: string; need: string; evidence: Fact[]; role: string; first_90_days: string[]; proof: string; who: string; risk: string; conviction: number; message: string; doubts?: Doubt[]; /** Something small to try on what they published. Not on one written before I looked for it. */ try_first?: { what: string; where: string } | null };
 

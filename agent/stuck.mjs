@@ -1,10 +1,11 @@
 /** At which step applications stop, counted from the furthest one each has reached. Counting only: no model is asked, and few cases say nothing. */
 import path from 'node:path';
 import { loadTrackerRows } from '../engine/company-history.mjs';
+import { resolveAppliedDate, statusLogAppliedDates } from '../engine/followup-cadence.mjs';
 import { funnelStageRank, parseStatusLogStages } from '../engine/funnel-stages.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { listSessions } from './interview.mjs';
-import { loadKit, readText } from './kits.mjs';
+import { loadKit, NO_ANSWER, readText } from './kits.mjs';
 import { STAGES, stageReached } from './outcome.mjs';
 import { daysFrom } from './timeline.mjs';
 
@@ -16,7 +17,7 @@ const [SENT, CALL, ROUNDS, OFFER] = [0, 1, 2, 3];
  */
 const STEPS = [{ from: SENT, least: 20, low: 0.05 }, { from: CALL, least: 8, low: 0.2 }, { from: ROUNDS, least: 8, low: 0.2 }];
 /** An application that heard nothing for this long is not going to. */
-const QUIET_DAYS = 30;
+export const QUIET_DAYS = 30;
 
 /**
  * @param {{ reached: number, over: boolean, unsure?: boolean }[]} applications `over`: nothing more will come of it. `unsure`: I do not know how far past the first call it went.
@@ -35,7 +36,8 @@ export function whereItStops(applications) {
 
 /** Every application that went out, with how far it got: what the tracker says now, what it said before, and what was kept with it. */
 export function howFar(root, today = localToday()) {
-  const before = Map.groupBy(parseStatusLogStages(readText(path.join(root, 'data', 'status-log.tsv'))), ({ num }) => num);
+  const log = readText(path.join(root, 'data', 'status-log.tsv'));
+  const [before, sentOn] = [Map.groupBy(parseStatusLogStages(log), ({ num }) => num), statusLogAppliedDates(log)];
   const sessions = listSessions(root);
   return loadTrackerRows(root).rows.flatMap((row) => {
     const report = row.report?.match(/\[(\d+)\]/)?.[1];
@@ -47,7 +49,15 @@ export function howFar(root, today = localToday()) {
     const stage = STAGES.indexOf(kit?.outcome?.stage ?? stageReached(kit, sessions));
     const kept = kit?.offer ? OFFER : stage > 2 ? ROUNDS : stage > 0 ? CALL : SENT;
     const reached = Math.max(kept, rank >= funnelStageRank('Offer') ? OFFER : rank > funnelStageRank('Applied') ? CALL : SENT);
-    const quiet = /^applied$/i.test(row.status) && daysFrom(row.date, today) > QUIET_DAYS;
-    return [{ reached, over: no || quiet || kit?.outcome?.reason === 'They never answered', unsure: reached === CALL && !kit?.outcome?.stage }];
+    // The row has the day I studied it, and they may have sent it weeks later.
+    const quiet = /^applied$/i.test(row.status) && daysFrom(resolveAppliedDate(row, sentOn.get(Number(row.num))).appliedDate, today) > QUIET_DAYS;
+    return [{ n: report ? String(Number(report)) : null, reached, over: no || quiet || kit?.outcome?.reason === NO_ANSWER, unsure: reached === CALL && !kit?.outcome?.stage }];
   });
+}
+
+/** Their newest applications that have run their course, when almost none of them led to a call: just as many as it takes to say so. Null when that is not so. `after`: only what was sent after that day. */
+export function silentStretch(applications, root, after = '') {
+  const far = new Map(howFar(root).map((entry) => [entry.n, entry]));
+  const sent = applications.map((a) => ({ ...a, ...far.get(a.n) })).filter((a) => a.applied > after && (a.reached > SENT || a.over)).sort((a, b) => b.applied.localeCompare(a.applied)).slice(0, STEPS[0].least);
+  return whereItStops(sent)?.at === 'sent' ? sent : null;
 }

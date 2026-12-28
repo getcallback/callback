@@ -325,17 +325,23 @@ const SPELLED_MAGNITUDES = new Map([
   ['billion', 'b'],
   ['bn', 'b'],
   ['mn', 'm'],
-  // Indian magnitudes, kept as their own suffixes rather than converted: "5
-  // crore" and "50 million" are the same amount, but folding one onto the
-  // other would make the key depend on arithmetic the rest of this file never
-  // does. Two spellings of one figure in two systems still compare unequal,
-  // which blocks rather than passes.
+  // Indian magnitudes, kept as their own suffixes: a key says a figure the way
+  // its document does. sameAmounts() makes "5 crore" back "50 million".
   ['lakh', 'l'],
   ['lakhs', 'l'],
   ['crore', 'cr'],
   ['crores', 'cr'],
 ]);
 const SPELLED_MAGNITUDE_ALT = [...SPELLED_MAGNITUDES.keys()].join('|');
+const MAGNITUDES = { '': 1, k: 1e3, l: 1e5, m: 1e6, cr: 1e7, b: 1e9 };
+
+/** The same claim with its number in each other way to write it: "50k users" and "0.05m users" for "50000 users". */
+function sameAmounts(claim) {
+  const [, before, number, suffix = '', after] = /^(\D*)(\d+(?:\.\d+)?)(k|l|m|cr|b)?(?![\p{L}\d.])(.*)$/u.exec(claim) ?? [];
+  const amount = Math.round(number * MAGNITUDES[suffix]);
+  if (!(amount >= 1000)) return [];
+  return Object.entries(MAGNITUDES).map(([other, size]) => `${before}${amount / size}${other}${after}`);
+}
 
 // These four singulars were added for counts of one, but they also appear as
 // attributive modifiers: "30 candidate interviews" counts the interviews, not
@@ -542,7 +548,7 @@ const CURRENCY_KEY_ALT = escapeAlt([...CURRENCY_SYMBOLS.keys()].sort((a, b) => b
 function canonicalMetric(raw) {
   const percent = /^(?:%(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*(?:%|percent|per\s?cent|pct))$/i.exec(raw.trim());
   if (percent) return (percent[1] ?? percent[2]).replace(',', '.') + '%';
-  const claim = normalizeClaim(raw);
+  const claim = normalizeClaim(raw.replace(/[.,]+$/, '')); // the end of its sentence
   const multiplier = /^(\d+(?:\.\d+)?) ?(?:x|×|-? ?fold)$/.exec(claim);
   if (multiplier) return `${multiplier[1]}x`;
   const unit = new RegExp(String.raw`^(\d[\d.]*)(?: ?([kmb]))? ?(${UNIT_ALT.toLowerCase()})$`).exec(claim);
@@ -577,7 +583,7 @@ const UNIT_WORDS = 'one|two|three|four|five|six|seven|eight|nine';
 const TENS_WORDS = 'twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety';
 const TEEN_WORDS = 'ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen';
 const SPELLED_NUMBER_RE = new RegExp(
-  String.raw`\b(?:(?<tens>${TENS_WORDS})(?:[-\s](?<tensUnit>${UNIT_WORDS}))?|(?<teen>${TEEN_WORDS})|(?<unit>two|three|four|five|six|seven|eight|nine)|(?<one>one)(?=\s+hundred\b))(?<hundred>\s+hundred)?\b`,
+  String.raw`\b(?![a-z]+[-\s](?:thirds|quarters\s+of)\b)(?:(?<tens>${TENS_WORDS})(?:[-\s](?<tensUnit>${UNIT_WORDS}))?|(?<teen>${TEEN_WORDS})|(?<unit>two|three|four|five|six|seven|eight|nine)|(?<one>one)(?=\s+hundred\b))(?<hundred>\s+hundred)?\b`,
   'gi',
 );
 const SPELLED_FOLD_RE = /\b(four|five|six|seven|eight|nine|ten|twenty|fifty|hundred|thousand)-?fold\b/gi;
@@ -810,6 +816,7 @@ export function stripMarkup(text, { keepLineBreaks = false, keepBlankLines = fal
 export function normalizeClaim(claim) {
   return String(claim)
     .toLowerCase()
+    .replace(/(?<![\d.,])\d{1,2}(?:,\d{2})+,\d{3}(?!\d)/g, (indian) => indian.replaceAll(',', ''))
     .replace(/(\d)[,.\s\u00a0\u202f](?=\d{3}(?!\d))/g, '$1')
     .replace(/[,\s]+/g, ' ')
     .trim();
@@ -4341,7 +4348,8 @@ function countedNounWord(head) {
  * word "open" alone, so a count the source never stated passed.
  */
 function unreadBacks(source, target) {
-  return source.number === target.number
+  const amount = ({ claim, number }) => Math.round(number * (MAGNITUDES[SPELLED_MAGNITUDES.get(claim.split(' ')[1])] ?? 1) * 1000);
+  return amount(source) === amount(target)
     && source.nouns.some(noun => target.nouns.includes(noun));
 }
 
@@ -4405,6 +4413,7 @@ export function sourceMetricClaims(text, options) {
   // spells it out; the document side is left as it was.
   for (const claim of metricClaims(spellRanges(text), options)) claims.add(claim);
   for (const match of metricText(text).matchAll(NUMBER_TOKEN_RE)) claims.add(bareNumberKey(match[0]));
+  for (const claim of [...claims]) for (const same of sameAmounts(claim)) claims.add(same);
   return claims;
 }
 

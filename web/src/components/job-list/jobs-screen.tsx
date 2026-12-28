@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/use-router";
 import { Trust } from "@/components/ui/fit";
@@ -137,21 +137,31 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed }:
   const here = { view: inAddress(view) };
   const pick = (id: string | null) => change({ ...here, job: id });
   /** The last job they passed on or put right, for as long as it can be taken back. */
-  const [last, setLast] = useState<{ row: JobRow; kind: Wrong; entry: Correction | null; /** Why it could not be taken back. */ wrong?: string } | null>(null);
+  const [last, setLast] = useState<{ row: JobRow; kind: Wrong; entry: Correction | null; /** No job came after it. */ end: boolean; /** Why it could not be taken back. */ wrong?: string } | null>(null);
+  const ended = Boolean(last?.end) && !picked;
+  // On a phone the list comes back where they left it, and what I say about the last job is at its top.
+  useEffect(() => {
+    if (!ended) return;
+    const up = () => requestAnimationFrame(() => setTimeout(() => scrollTo(0, 0))); // the browser puts them back at the end of the next frame
+    addEventListener("popstate", up, { once: true });
+    return () => removeEventListener("popstate", up);
+  }, [ended]);
   const [back, setBack] = useState<JobRow | null>(null);
   /** The job they passed on or brought back, when that did not save. */
   const [unsaved, setUnsaved] = useState<{ id: string; why: string } | null>(null);
+
+  /** The row under this one. */
+  const after = (row: JobRow): JobRow | undefined => shown[shown.findIndex((entry) => entry.id === row.id) + 1];
 
   /** Pass on a job, or take it back. */
   const pass = async (row: JobRow, done: boolean) => {
     setUnsaved(null);
     const move = (to: JobView) => { moves.current += 1; setRows((all) => all.map((entry) => (entry.id === row.id ? { ...entry, view: to } : entry))); };
-    const index = shown.findIndex((entry) => entry.id === row.id);
-    const next = shown[index + 1] ?? shown[index - 1];
+    const under = after(row);
     move(done ? "passed" : row.home);
-    setLast(done ? { row, kind: "no", entry: null } : null);
+    setLast(done ? { row, kind: "no", entry: null, end: !under } : null);
     setBack(done ? null : row);
-    change(done ? { ...here, job: picked && next ? next.id : null } : { job: row.id });
+    change(done ? { ...here, job: picked && under ? under.id : null } : { job: row.id });
     const { error } = await send(`/api/jobs/${row.id}`, { passed: done }, "PUT");
     moves.current += 1;
     if (!error) return;
@@ -176,29 +186,30 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed }:
   const say = async (row: JobRow, kind: Wrong) => {
     const { data, error } = await tell({ job: row.id }, kind);
     if (!data) return error;
-    const index = shown.findIndex((entry) => entry.id === row.id);
-    const next = shown[index + 1] ?? shown[index - 1];
-    setLast({ row, kind, entry: data });
+    const under = after(row);
+    setLast({ row, kind, entry: data, end: !under });
     setBack(null);
-    change({ ...here, job: MOVES.includes(kind) ? next?.id ?? null : row.id });
+    change({ ...here, job: MOVES.includes(kind) ? under?.id ?? null : row.id });
     void reload();
     return null;
   };
   const undo = async () => {
-    const { row, kind, entry } = last!;
+    const { row, kind, entry, end } = last!;
     const wrong = entry && (await takeBack(entry.id));
-    if (wrong) return setLast({ row, kind, entry, wrong });
+    if (wrong) return setLast({ row, kind, entry, end, wrong });
     if (kind === "no") return void pass(row, false);
     setLast(null);
     change({ job: row.id });
     void reload();
   };
-  const moved = last && (last.wrong ?? (last.kind === "no" ? `${last.row.title} at ${last.row.company} is now in Not for me.` : MOVES.includes(last.kind) ? `Saved. ${last.row.title} at ${last.row.company} is off this list.` : "Saved."));
+  const off = last && (last.kind === "no" || MOVES.includes(last.kind));
+  const moved = last && (last.wrong ?? (!off ? "Saved." : `${last.kind === "no" ? `${last.row.title} at ${last.row.company} is now in Not for me.` : `Saved. ${last.row.title} at ${last.row.company} is off this list.`}${last.end ? " That was the last one." : ""}`));
   const note = last && <PutRight key={`${last.row.id}${last.kind}`} about={{ job: last.row.id }} kind={last.kind} entry={last.entry} title={moved!} onLine={(entry) => { setLast({ ...last, entry }); void reload(); }} onUndo={undo} />;
 
   // What they put right about a job that stays on show belongs with it. The rest is about the job before this one.
-  const stays = last && last.row.id === chosen?.id && last.kind !== "no" && !MOVES.includes(last.kind);
+  const stays = last && last.row.id === chosen?.id && !off;
 
+  const next = chosen && after(chosen);
   const { label, about } = LISTS.find((list) => list.id === view)!;
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const narrowed = Boolean(query) || place !== "any";
@@ -208,6 +219,12 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed }:
   const found = shown.length || !narrowed ? [] : rows.filter((row) => matches(row, place, city, words));
   const elsewhere = LISTS.map((list) => ({ ...list, found: found.filter((row) => listOf(row.view) === list.id).length })).filter((list) => list.found);
   const sent = found.filter((row) => row.view === "applied" && row.application);
+  /** No list has what they search for. */
+  const nowhere = whole && Boolean(words.length) && !shown.length && !elsewhere.length && !sent.length;
+  const fresh = place === "new";
+  /** The best ones have their new ones under them, and so has any other list that a link or a search opened on its new ones. */
+  const newOf = fresh ? view : "best";
+  const ofAll = (n: number, on: boolean) => (on && narrowed && shown.length < n ? `${shown.length} of ${n}` : n);
   const [all, setAll] = useState<JobView[]>([]);
   /** The button is gone after this, so the keyboard goes on from the first row that was not there. */
   const showAll = (id: JobView, first: string) => {
@@ -246,24 +263,27 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed }:
         {usual !== "best" && view === usual && <p className="mt-3 text-pretty text-sm">I have no good match for you yet. These come closest, and each one says why it may not fit.</p>}
         {rows.length > 0 && <>{many && <Search aria-label="Search these jobs" placeholder="Search title, company or place" value={query} onChange={(e) => change({ ...here, q: e.target.value, job: null })} className="mt-3" />}
         <div className={cn("flex gap-1", many ? "mt-2" : "mt-3")}>
-          <Filter on aria-label="List" value={view} onChange={(e) => change({ view: inAddress(e.target.value), job: null })}>
-            {LISTS.filter((list) => list.id === "best" || list.id === view || total(list.id)).map((list) => <option key={list.id} value={list.id}>{list.label} ({list.id === view && narrowed && shown.length < total(view) ? `${shown.length} of ` : ""}{total(list.id)})</option>)}
+          <Filter on aria-label="List" value={fresh ? "new" : view} onChange={({ target: { value } }) => change({ view: inAddress(value === "new" ? newOf : value), ...((fresh || value === "new") && { place: value === "new" ? "new" : null }), job: null })}>
+            {LISTS.filter((list) => list.id === "best" || list.id === view || total(list.id)).map((list) => <Fragment key={list.id}>
+              <option value={list.id}>{list.label} ({ofAll(total(list.id), list.id === view && !fresh)})</option>
+              {many && list.id === newOf && <option value="new">{list.id === "best" ? "New best matches" : `${list.label}, new ones`}{whole && ` (${ofAll(rows.filter((row) => listOf(row.view) === newOf && row.isNew).length, fresh)})`}</option>}
+            </Fragment>)}
           </Filter>
-          {many && <Filter on={place !== "any"} aria-label="Place, or new jobs only" value={place} onChange={(e) => change({ ...here, place: e.target.value === "any" ? null : e.target.value, job: null })}>
+          {many && <Filter on={place !== "any" && !fresh} aria-label="Place" value={fresh ? "any" : place} onChange={(e) => change({ ...here, place: e.target.value === "any" ? null : e.target.value, job: null })}>
             <option value="any">Anywhere</option>
             <option value="remote">Remote</option>
             {cities.map(({ name }) => <option key={name} value={name}>{name}</option>)}
-            <hr />
-            <option value="new">New jobs</option>
           </Filter>}
         </div></>}
+        {/* On a phone what is said beside a list is not there once nothing is open. */}
+        {off && !picked && !gone && <div className="mt-3 lg:hidden">{note}</div>}
       </>}
       empty={!rows.length ? (
         <Empty title={looking ? "I am reading the first posts now." : "No jobs yet."} action={<Link href={looking ? "/activity" : "/you#want"} className={buttonVariants({ variant: looking ? "secondary" : "primary" })}>{looking ? "See what I am doing" : "See what I look for"}</Link>}>
           {looking ? "Each job shows up here as I finish it." : "Add a place or a kind of work, and I have more jobs to look at."}
         </Empty>
       ) : !whole ? !short && <p className="text-sm text-quiet">I am going through all of them.</p> : <>
-        <p className="font-semibold">{query ? `Not found in ${label}.` : place === "new" ? `Nothing new in ${label} in the last day.` : narrowed ? `None in ${label}.` : "Nothing here yet."}</p>
+        <p className="font-semibold">{query ? `Not found in ${nowhere && place === "any" ? "any of your lists" : label}.` : place === "new" ? `Nothing new in ${label} in the last day.` : narrowed ? `None in ${label}.` : "Nothing here yet."}</p>
         {(elsewhere.length > 0 || sent.length > 0) && <ul className="mt-1 text-sm">
           {elsewhere.map((list) => <li key={list.id}><button type="button" onClick={() => change({ view: inAddress(list.id), job: null })} className="link min-h-11">{list.found} in {list.label}</button></li>)}
           {sent.length > 0 && <li><Link href={sent.length === 1 ? `/applications/${sent[0].application}` : "/applications"} className="link inline-flex min-h-11 items-center">{sent.length} in Applications</Link></li>}
@@ -272,7 +292,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed }:
           ? <Button variant="secondary" size="sm" className="mt-4" onClick={() => change({ q: null, place: null })}>{query ? "Clear the search" : place === "new" ? "Show the older ones" : "Show them anywhere"}</Button>
           : <p className="mt-1 text-sm text-quiet">{about}{view === "best" && !looking && <> I can <Link href="/settings#where" className="link">look at more companies</Link>.</>}</p>}
       </>}
-      foot={<LeftOut query={search.trim()} searched={many} onPick={(id) => change({ view: null, job: id })} />}
+      foot={<LeftOut query={search.trim()} searched={many} none={nowhere} onPick={(id) => change({ view: null, job: id })} />}
       stateOf={(row) => `${opened.has(row.id) && row.id !== picked?.id} ${mixed} ${row.ids.some((id) => preparing.includes(id))}`}
       renderRow={(row) => {
         const named = row.view === "fake" || row.view === "closed" || row.view === "unread"; // its heading says what is to say
@@ -284,7 +304,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed }:
     >
       {/* On a phone the title of the list is not there while a job is open. */}
       {(picked || gone) && <h1 className="sr-only lg:hidden">Jobs</h1>}
-      {chosen && <JobDetail key={chosen.id} row={chosen} country={country} onPass={pass} onApplied={applied} unsaved={unsaved?.id === chosen.id ? unsaved.why : null} back={back?.id === chosen.id && chosen.view !== "passed" ? nameOf(listOf(chosen.view) ?? usual) : null} onSay={say} before={last && last.row.id !== chosen.id ? note : null} saved={stays ? note : null} said={last?.entry?.at} />}
+      {chosen && <JobDetail key={chosen.id} row={chosen} country={country} onPass={pass} onApplied={applied} unsaved={unsaved?.id === chosen.id ? unsaved.why : null} onNext={next ? () => pick(next.id) : null} back={back?.id === chosen.id && chosen.view !== "passed" ? nameOf(listOf(chosen.view) ?? usual) : null} onSay={say} before={last && last.row.id !== chosen.id ? note : null} saved={stays ? note : null} said={last?.entry?.at} />}
       {!chosen && last && !gone && <div className="page-edge page-top">{note}</div>}
       {gone && <div className="page-edge page-top"><Note title="This job is no longer on your list." action={<a href="#add-job" className={buttonVariants({ variant: "secondary", size: "sm" })}>Add it again</a>}>Pick another one from the list. If its post is still up, you can add it again.</Note></div>}
     </PickList>

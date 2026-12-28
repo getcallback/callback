@@ -39,7 +39,8 @@ export function BeforePart({ application, kit, ready, known, client, step, weigh
     : asked?.back && act !== "back" ? <>{asked.name ?? "The one you wrote to there"} answered. <a href="#follow-up" className="link">Read what I wrote back</a></>
     : asked?.when && act !== "none" ? <>You wrote to {asked.name ?? "someone there"} {asked.when}. {asked.wait ? `Give them until ${asked.until} before you apply.` : "This job closes before they may answer, so apply now."}</>
     : known.length > 0 && !client && /^(form|prepare)$/.test(act) ? <>{youKnow(known)}. <a href="#follow-up" className="link">Ask before you apply</a>, because many companies only count a referral that comes first.</>
-    : toWrite && !client && act === "form" ? <>Then write to {toWrite.name}{toWrite.role === "lead" ? ", who leads the team" : toWrite.role === "recruiter" ? ", who hires for them" : ""}. <a href="#follow-up" className="link">Your message is ready</a>.</> : null;
+    : toWrite && !client && act === "form" ? <>{application.write_first ? "First write to" : "Then write to"} {toWrite.name}{toWrite.role === "lead" ? ", who leads the team" : toWrite.role === "recruiter" ? ", who hires for them" : ""}. <a href="#follow-up" className="link">Your message is ready</a>.</>
+    : application.write_first && !client && act === "form" ? <>First write to {application.write_first.name}. <a href="#follow-up" className="link">I write the note</a> when you ask.</> : null;
   return (
     <div className={cn("panel relative overflow-hidden bg-canvas gap-x-4 lg:flex lg:items-center", ready && "lg:min-h-panel")}>
       <div className="relative z-10 min-w-0 max-w-sentence flex-1">

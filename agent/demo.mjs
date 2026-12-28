@@ -294,6 +294,27 @@ const TASK_PLAN = {
   leave_out: ['A screen to upload from. A command is enough.', 'Training anything of your own.'], ask_first: ['Which tax form should it fill in?', 'May I use a hosted model?'], explain: ['Why you chose those 12 receipts', 'What it does when a photo cannot be read'],
 };
 
+/** The days before her interview, planned already, so that opening it here asks Claude for nothing. */
+const planFor = ({ company, title }, number) => ({
+  id: `plan-${number}`, kind: 'plan', at: new Date().toISOString(), planned_at: new Date().toISOString(), job: { n: String(Number(number)), company, title }, date: daysAgo(-4), round: 'manager', hours: 2, notes: '', auto: true, working: {}, problems: {},
+  plan: {
+    days: [
+      { date: daysAgo(0), focus: 'The hiring manager', tasks: [{ do: 'Practise the whole round once, out loud.', minutes: 40, round: 'manager' }, { do: 'Say in one minute why you applied. Do it three times.', minutes: 10, round: null }] },
+      { date: daysAgo(-1), focus: 'Your invoice model', tasks: [{ do: 'Practise a talk about one project, and make it the invoices.', minutes: 40, round: 'projects' }] },
+      { date: daysAgo(-3), focus: 'Once more, then rest', tasks: [{ do: 'Practise the hiring manager again and work on what was weak.', minutes: 40, round: 'manager' }] },
+      { date: daysAgo(-4), focus: 'Warm up, then stop', tasks: [{ do: 'Say your first two minutes out loud, once.', minutes: 5, round: null }] },
+    ],
+    anchor: 'I built the model that reads invoices for 40 finance teams, and it asks a person about each field it is unsure of.',
+    remember: ['Answer the question first, then tell the story.', 'Say what you did yourself, and what the team did.', 'Your camera has to be on.'],
+    likely: [
+      { question: 'Why do you want to read lab reports?', open_with: 'It is my invoice work again, in a place where a mistake matters more.' },
+      { question: 'How do you know that a model is right?', open_with: 'I write the test before I touch the model.' },
+      { question: 'What do you do when it is not sure?', open_with: 'It leaves that field to a person, and says so.' },
+    ],
+    ask_them: ['Who looks at a report when the model is unsure?', 'What should be different six months after I start?'],
+  },
+});
+
 const COMPANIES = [
   ['Lumen Labs', 'Settles small insurance claims without a person', 'Remote across India', 'Series A, about 60 people', 5, 'Your last two years, at a company that only does this'],
   ['Quillstack', 'A writing tool for people who write for a living', 'Office in Bengaluru', 'Series B, about 140 people', 5, 'Search is the product, and you are a search person'],
@@ -408,6 +429,7 @@ export async function makeDemo(root, { pdfs = true } = {}) {
     }
     put(`reports/${report}`, reportMarkdown({ job, evaluation, research, post: job.post, pdf: kit.cv?.pdf ?? 'pending', date }));
     saveKit(number, kit, root);
+    if (status === 'Interview') put(`data/interviews/plan-${number}.json`, planFor(job, number));
     rows.push(`| ${i + 1} | ${date} | ${company} | ${job.title} | ${job.score.toFixed(1)}/5 | ${status} | ${kit.cv ? '✅' : '❌'} | [${number}](../reports/${report}) | ${status === 'Interview' ? `Interview booked for ${daysAgo(-4)}` : job.read.top_reason} | [post](${job.url}) |`);
   }
   put('data/agent-runs.jsonl', `${runs.map((run) => JSON.stringify(run)).join('\n')}\n`);

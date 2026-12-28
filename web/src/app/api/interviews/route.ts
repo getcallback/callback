@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
-import { kits } from "@/lib/agent/server";
-import { interviews, openSession } from "@/lib/interviews/server";
+import { kits, work } from "@/lib/agent/server";
+import { interviews } from "@/lib/interviews/server";
 import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
 
@@ -19,7 +19,21 @@ export async function GET(req: Request) {
   if (!found) return refuse("This application is no longer on your list.", 404);
   // What only the coach reads stays here.
   const { post: _post, cv: _cv, letter: _letter, doubts: _doubts, ask_first: _ask, ...target } = found;
-  return NextResponse.json({ target, plan: await openSession(agent.planId(target.n)), rounds: agent.roundsFor({ target: found }, root) });
+  return NextResponse.json({ target, plan: await planFor(target.n), rounds: agent.roundsFor({ target: found }, root) });
+}
+
+/** The plan for the day they meet. When there is none yet, it makes itself. The page is worth reading without it. */
+async function planFor(n: string) {
+  try {
+    const [agent, root] = [await interviews(), callbackRoot()];
+    const saved = agent.planAhead(n, root);
+    const plan = saved && agent.viewSession(saved, root);
+    if (plan?.working.plan) (await work()).startWorker(root);
+    return plan;
+  } catch (err) {
+    console.error("The practice was not planned:", err);
+    return null;
+  }
 }
 
 /** Start a practice round, a plan, or the debrief of a real interview. Or put right what I believe about a job's rounds. */
@@ -56,9 +70,10 @@ export async function POST(req: Request) {
       if (!n || !round) return refuse("Pick the application and the round.");
       if (!date || date < new Date().toLocaleDateString("en-CA")) return refuse("Give the day of the interview, today or later.");
       if (!(hours >= 0.5 && hours <= 12)) return refuse("Give the hours a day you have, from half an hour to 12.");
-      const { id } = agent.startPlan({ n, date, round, hours, notes: typeof body.notes === "string" ? body.notes.trim().slice(0, 4000) : "" }, root);
+      const planned = agent.startPlan({ n, date, round, hours, notes: typeof body.notes === "string" ? body.notes.trim().slice(0, 4000) : "", auto: body.auto === true }, root);
       (await kits()).saveKit(n, { interview_on: date }, root);
-      return NextResponse.json({ plan: agent.viewSession(await agent.startSteps(id, ["plan"], root), root) }, { status: 201 });
+      (await work()).startWorker(root);
+      return NextResponse.json({ plan: agent.viewSession(planned, root) }, { status: 201 });
     }
     if (body.do === "real") {
       const told = typeof body.told === "string" ? body.told.trim() : "";

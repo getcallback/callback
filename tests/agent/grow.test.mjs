@@ -425,6 +425,10 @@ Cricket, chess
 test('a year the CV gives with two digits may stand in full in my copy, and no other year may', async () => {
   const copy = (dates) => `# CV -- Asha Example\n\n## Work Experience\n\n### Paper Kite Web\n\n**Tester**\n${dates}\n\n- Tested the billing pages`;
   let check;
+  await importCv('山田花子\n株式会社サンプル\n令和3年4月 入社\nテストの自動化を担当', async (input) => { check = input.check; });
+  const joined = (year) => check({ markdown: `# CV -- 山田花子\n\n### 株式会社サンプル\n\n**テスト担当**\nApr ${year} - Present\n\n- テストの自動化を担当` });
+  assert.equal(joined(2021), null, 'the third year of Reiwa');
+  assert.match(joined(2019), /number 2019/);
   await importCv("Asha Example\nPaper Kite Web, Tester, Jan'22 \u2013 till date\nTested the billing pages\nB.E. 2014-18, 03/19 first job", async (input) => { check = input.check; });
   for (const dates of ['Jan 2022 - Present', '2014 - 2018', '03/2019 - Present']) assert.equal(check({ markdown: copy(dates) }, 1), null, dates);
   assert.match(check({ markdown: copy('Jan 2021 - Present') }, 1), /uses the number 2021/);

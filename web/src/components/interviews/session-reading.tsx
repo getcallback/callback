@@ -9,9 +9,10 @@ import { Head } from "@/components/ui/head";
 import { Note } from "@/components/ui/note";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
-import { byQuestion, dayWords, roundWords } from "@/lib/interviews/words.mjs";
+import { byQuestion, dayWords, restWords, roundWords } from "@/lib/interviews/words.mjs";
 import type { NewStory, Practice, PracticeDebrief, Real, RealDebrief, Verdict } from "@/lib/interviews/types";
 import { DeleteButton } from "./delete-button";
+import { today } from "@/components/applications/band";
 import { StoryWords } from "./story-words";
 import { Coded, Question, Stopped, WithGaps } from "./feedback";
 import { FoldRow } from "./pane";
@@ -28,9 +29,9 @@ function Title({ children }: { children: string }) {
   return <Heading className="text-lg font-semibold">{children}</Heading>;
 }
 
-/** A finished practice round or a real interview: the debrief first, then every question. */
-export function SessionReading({ session, roundName, act, error, inList = false, onDeleted }: {
-  session: Practice | Real; roundName: string | null; act: (body: Record<string, unknown>) => Promise<boolean>; error: string | null; inList?: boolean; onDeleted?: () => void;
+/** A finished practice round or a real interview: the debrief first, then every question. `day`: when they meet this company, if it is still ahead. */
+export function SessionReading({ session, day = null, roundName, act, error, inList = false, onDeleted }: {
+  session: Practice | Real; day?: string | null; roundName: string | null; act: (body: Record<string, unknown>) => Promise<boolean>; error: string | null; inList?: boolean; onDeleted?: () => void;
 }) {
   const router = useRouter();
   const [problem, setProblem] = useState<string | null>(null);
@@ -41,6 +42,8 @@ export function SessionReading({ session, roundName, act, error, inList = false,
 
   // A round that went well is behind them. The place it came from names the next one.
   const over = practice && session.debrief?.move_on === "yes";
+  // The evening before, one more round does harm, so nothing green asks for it.
+  const rest = practice && session.ended && new Date(session.ended).toLocaleDateString("en-CA") === today() ? restWords(day, true) : null;
   const again = async () => setProblem(await startPractice(router, { ...(practice ? { round: session.round } : { after: session.id }), n: job?.n ?? null, track: session.track }));
 
   return (
@@ -54,13 +57,14 @@ export function SessionReading({ session, roundName, act, error, inList = false,
           <span>{dayWords(practice ? new Date(session.at).toLocaleDateString("en-CA") : session.date)}</span>
         </>}
       >
-        {over && <Link href={job?.n ? placeOf(session) : "/interviews"} className={buttonVariants()}>Go to the next round</Link>}
-        {(session.round || job?.n) && <Button variant={over ? "secondary" : "primary"} onClick={again}>{practice ? "Practise again" : "Practise for the next round"}</Button>}
+        {over && <Link href={job?.n ? placeOf(session) : "/interviews"} className={buttonVariants({ variant: rest ? "secondary" : "primary" })}>Go to the next round</Link>}
+        {(session.round || job?.n) && <Button variant={over || rest ? "secondary" : "primary"} onClick={again}>{practice ? "Practise again" : "Practise for the next round"}</Button>}
         <DeleteButton url={`/api/interviews/${session.id}`} onDeleted={onDeleted ?? (() => router.push("/interviews"))} onProblem={setProblem} />
       </Head>
       <div className={cn("page-edge", inList ? "reading" : "pb-24 pt-6 md:pt-10")}>
         <div className="max-w-reading space-y-10">
           {(error ?? problem) && <Note kind="problem" title={(error ?? problem)!} />}
+          {rest && <Note title={rest} />}
           {working.debrief && (
             <div role="status" data-wait>
               <p className="text-quiet">{unread ? `Reading your answers, ${all - unread} of ${all} done. This takes about half a minute for each.` : practice ? "Writing down how you did. This takes about half a minute." : "Going through what happened. This takes about a minute."} It continues if you leave.</p>

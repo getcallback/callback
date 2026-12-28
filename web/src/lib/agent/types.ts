@@ -112,12 +112,16 @@ export type Application = {
   clash: { n: string; company: string; asked: boolean; say: string } | null;
   /** Who there to write to now, once they applied. */
   person: { name: string; title: string; written: boolean; after: boolean } | null;
+  /** Closed because nobody there ever answered. `put_aside`: the moment I moved it there by myself. */
+  no_answer: boolean; put_aside: string | null;
+  /** Who there to write to before this one goes, once they asked me to say so. */
+  write_first: { name: string; written: boolean } | null;
   /** The times they offer, while none is picked. `theirs`: in the company's own words. `taken`: who has the user then. */
   times: { on: string; at: string; theirs: string; taken: string | null }[] | null;
   /** That message is written and waits to be sent. */
   drafted: boolean;
   /** A test not sent in yet. `due` is in words. */
-  test: { what: string | null; due: string | null; hours_left: number | null; soon: boolean } | null;
+  test: { what: string | null; due: string | null; hours_left: number | null; on: string | null; soon: boolean } | null;
   /** They wrote, I read it, and the user has not saved it. */
   wrote: boolean;
   /** My answer to what they wrote is still to be sent. */
@@ -150,7 +154,7 @@ export type OfferFigures = {
   month: { low: number; high: number; more: number | null; assumed: string[] } | null;
   variable_terms: { promised: boolean; paid: string | null; depends_on: string | null } | null;
   once: ({ name: string; amount: number | null; currency: string | null; in_total: boolean; back_within_months: number | null; back: string | null } & Quoted)[];
-  stock_terms: { what: string; in_total: boolean; years: number | null; first_months: number | null; leaving: string | null; /** The whole grant, in the currency the offer states it in. */ value: { amount: number; currency: string } | null } | null;
+  stock_terms: { what: string; in_total: boolean; years: number | null; first_months: number | null; leaving: string | null; /** The whole grant, in the currency the offer states it in. */ value: { amount: number; currency: string } | null; /** These five are not on an offer read before I looked for them. The last three are the words of the offer, or null when it does not say. */ options?: boolean; listed?: boolean; of_all?: string | null; price?: string | null; last_price?: string | null } | null;
   start_on: string | null; answer_by: string | null; notice: ({ days: number } & Quoted) | null; probation: ({ months: number; says: string } & Quoted) | null; bond: ({ says: string } & Quoted) | null; place: string | null;
   leaving: { mine: number; last_day: string; resign_by: string | null; short_by: number } | null;
 };
@@ -167,7 +171,7 @@ export type Message = { subject: string | null; body: string; doubts?: Doubt[]; 
 export type Reply = {
   at: string; text: string; from: string | null; kind: "interview" | "test" | "offer" | "rejection" | "question" | "receipt" | "other"; /** Not on one read before I looked for it. */ scam?: boolean; /** Somebody else wrote it in their name. */ posed?: boolean; status: string | null; meaning: string; quote: string;
   interview: Interview | null; test: { what: string; hand_in: string | null; on: string | null; at: string | null } | null;
-  hear_by: string | null; answer_by?: string | null; answer_at?: string | null; asks: string[]; /** What in it goes against their limits, in sentences. */ against?: string[]; answer: boolean; clash: string | null; kept: string | null;
+  hear_by: string | null; answer_by?: string | null; answer_at?: string | null; asks: string[]; /** What in it goes against their limits, in sentences. */ against?: string[]; answer: boolean; clash: string | null; kept: string | null; /** A clear no, saved as it came. */ by_itself?: true;
 };
 export type Interview = { on: string | null; at: string | null; starts: string | null; minutes: number | null; link: string | null; round: string | null; round_name: string | null; with: string[]; notes: string[]; /** They took it off and named no new day. */ off?: boolean; /** None of the times they offered works. */ none?: boolean };
 type TestPlan = { win: string; steps: { do: string; minutes: number }[]; leave_out: string[]; ask_first: string[]; explain: string[] };
@@ -206,7 +210,7 @@ export type Kit = {
   settle?: { plan?: FirstDays };
   /** Who to write to there. `at`: when I looked, or null when they only named somebody themselves. */ people?: { at: string | null; found: Found[] };
   /** What was there before I wrote the letter and answers again. `back`: they went back to the older ones, so these are the new ones. */ letter_before?: { letter: string; answers?: { question: string; answer?: string }[]; on: string; back: boolean; /** What they asked for that nothing about them shows is true. */ left_out?: string[] };
-  messages?: Message[]; replies?: Reply[]; interview?: Interview | null; hear_by?: string | null; /** What going over the interview of that day showed. */ review?: { on: string; thank_you: string[] }; outcome?: { stage: string | null; reason: string; said: string | null; at: string };
+  messages?: Message[]; replies?: Reply[]; interview?: Interview | null; hear_by?: string | null; /** What going over the interview of that day showed. */ review?: { on: string; thank_you: string[] }; outcome?: { stage: string | null; reason: string; said: string | null; at: string; /** I moved it there after a month without a word. */ by_itself?: true };
   test?: { what: string; hand_in: string | null; on: string | null; at: string | null; plan: TestPlan | null; sent: string | null; /** All of their task, and whether they allow AI on it, as the person gave them for the check. */ brief?: string; ai?: "allowed" | "unsaid"; check?: TestCheck };
   signs?: Signs;
   offer?: {

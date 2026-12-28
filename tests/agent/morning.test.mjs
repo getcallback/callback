@@ -23,6 +23,8 @@ test('the alert is one sentence, about the most urgent thing', () => {
   assert.equal(alertText({ next: { kind: 'ready', title: 'Lumen is ready.' }, ready, newJobs }), '2 new jobs are ready for you to send, starting with Orbit.');
   assert.equal(alertText({ next: quiet, newJobs }), 'One new job is worth your time: Sol.');
   assert.equal(alertText({ next: { kind: 'ready', title: 'Lumen closes tomorrow.', closing: 'Closes tomorrow' } }), 'Lumen closes tomorrow.');
+  const waiting = [{ kind: 'ready', title: 'Kite closes on Friday.', closing: 'Closes on Friday' }, { kind: 'ready', title: 'Lumen closes today.', closing: 'Closes today' }];
+  assert.deepEqual([alertText({ next: interview, waiting, newJobs }), alertText({ next: interview, waiting, newJobs, said: [interview.title] })], [interview.title, 'Lumen closes today.'], 'what they know of on top does not hide a last day');
   for (const next of [quiet, { kind: 'ready', title: 'Lumen is ready.' }, { kind: 'follow-up', title: 'Your follow-up to Sol is ready.' }, { kind: 'person', title: 'Write to Asha at Sol.' }]) assert.equal(alertText({ next }), null, `${next.kind} can wait until they look`);
   assert.equal(alertText({ next: interview, newJobs, said: [interview.title] }), 'One new job is worth your time: Sol.', 'said once is enough');
   assert.deepEqual([alertText({ next: quiet, ready, away: true }), alertText({ next: interview, ready, away: true })], [null, interview.title], 'a break is left alone');

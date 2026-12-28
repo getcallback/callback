@@ -73,7 +73,9 @@ export function researchCompany(job, { root = getCallbackRoot(), again = false, 
 
 async function research({ company, title = '', url = '' }, { root, again, ask }) {
   const known = loadResearch(company, root);
-  if (known && !again && Date.now() - Date.parse(known.at) < FRESH_FOR_DAYS * 86_400_000) return known;
+  // A search that gave nothing may only have been down for an hour.
+  const told = known && Object.values(known).some((part) => Array.isArray(part) && part.length);
+  if (told && !again && Date.now() - Date.parse(known.at) < FRESH_FOR_DAYS * 86_400_000) return known;
   const { site, other } = mistakenFor(company, root);
   let searched = '';
   const found = await ask({

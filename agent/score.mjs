@@ -22,6 +22,18 @@ export function fitScore(read) {
   return Math.round(Math.max(1, score) * 10) / 10;
 }
 
+const PARTS = { work: 'the work', skills: 'your skills', place: 'the place', level: 'the level', company: 'the company' };
+const and = new Intl.ListFormat('en', { type: 'conjunction' });
+/** Where the score of a job comes from. Null when these parts do not make it, as with one that only the tracker has. */
+export function scoreWords({ score, read }) {
+  if (!read?.fit?.work || fitScore(read) !== score) return null;
+  return [
+    `I give five things a mark from 1 to 5, and each counts for a part of the score: ${and.format(Object.entries(WEIGHTS).map(([part, weight]) => `${PARTS[part]} ${read.fit[part]} (${Math.round(weight * 100)}%)`))}.`,
+    read.pay_below_floor && `The pay is lower than you want, which takes off ${LOW_PAY_PENALTY}.`,
+    read.dealbreakers.length > 0 && `It breaks one of your rules, so it cannot be above ${DEALBREAKER_CAP}.`,
+  ].filter(Boolean).join(' ');
+}
+
 /** What the study found on each part of the score, in a sentence that names it. An older study has only its lists, and they name what is missing and the place. */
 function named({ fit_why, needs = [], role }) {
   if (fit_why) return fit_why;

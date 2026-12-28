@@ -14,7 +14,7 @@ import { Done } from "./done";
 import { isRunning, usePageWork } from "./use-page-work";
 import { Copy, Doubts, NotSaved, patch, useSaved } from "./words";
 
-const NAMES: Record<string, string> = { reply: "Your answer", follow_up: "Your follow-up", thank_you: "Your thank-you", chase: "Asking for news", withdraw: "Withdrawing your application", more_time: "Asking for more time", sooner: "Asking them to answer faster" };
+const NAMES: Record<string, string> = { reply: "Your answer", follow_up: "Your follow-up", thank_you: "Your thank-you", chase: "Asking for news", withdraw: "Withdrawing your application", more_time: "Asking for more time", sooner: "Asking them to answer faster", after_no: "Your closing note" };
 const CHANNELS = ["Email", "LinkedIn"] as const;
 const KNOWN = { wrote: "who wrote to you", written: "whom you wrote to", found: "from the web" };
 /** The hiring team, when they would rather not write to the person I chose. */

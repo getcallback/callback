@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { awardsForRoom, buildCv, changesWork, withAwards, countedThere, inThousands, headlineProblem, cvPayload, cvSchema, factFixes, joined, largerType, mixed, movedFigures, otherNoun, overTwoLines, publishCv, roomFor, roomForMore, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withoutLines, withoutLong, withTold, workLeft, writeCv } from '../../agent/cv.mjs';
+import { awardsForRoom, buildCv, changesWork, withAwards, countedThere, headlineProblem, cvPayload, cvSchema, factFixes, joined, largerType, mixed, notProven, overTwoLines, publishCv, roomFor, roomForMore, sameNeeds, sameOpening, toldAfter, unheldTitles, unproven, unprovenVerbs, whyNoCv, withoutLines, withoutLong, withTold, workLeft, writeCv } from '../../agent/cv.mjs';
 import { sectionOrder, withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
 import { goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
@@ -190,15 +190,12 @@ test('two true lines in one are theirs to check, and a stronger verb is not', ()
   assert.equal(two('Led booking services in Go for a ferry client and handled the queue consumer for scan events', 'led'), false);
 });
 
-test('figures stay with what they measured, and a number with the noun beside it', () => {
-  const own = ['- Failover time in the yearly exercise 47 minutes -> 6 minutes', '- The month-end close runs every night'];
-  assert.match(movedFigures(['Cut the month-end close from 47 minutes to 6 minutes'], own), /puts 47 and 6 on something else/);
-  assert.equal(movedFigures(['Cut failover time from 47 minutes to 6 minutes', 'Cut build time from 9 minutes to 2'], own), null);
-  assert.equal(otherNoun('2 candidates', 'Mentored 2 juniors and interviewed frontend candidates', 'Mentored 2 juniors. Interviewed frontend candidates.'), true);
-  assert.equal(otherNoun('2 candidates', 'Hired 2 candidates', 'Mentored 2 juniors'), false);
-  const thousands = (page, theirs) => inThousands('40000 guides', page, theirs);
-  assert.deepEqual([thousands('search over 40000 help pages', 'search over 40k help pages'), thousands('search over 40000 help pages', 'search over 40k tickets'), thousands('search over 40000 help pages', 'search over 4k help pages')], [true, false, false]);
-  assert.equal(inThousands('1500 users', 'used by 1500 users', 'used by 1.5k users'), true);
+test('the engine reads a number with a noun that is not beside it, and their history settles it', () => {
+  const left = (claim, line, own) => notProven({ invented: [claim], unsupportedFacts: [] }, { experience: [{ bullets: [line] }] }, [`- ${own}`]).invented;
+  assert.deepEqual(left('2 candidates', 'Mentored 2 juniors and interviewed frontend candidates', 'Mentored 2 juniors, interviewed frontend candidates'), []);
+  assert.deepEqual(left('2 candidates', 'Hired 2 candidates', 'Mentored 2 juniors'), ['2 candidates']);
+  assert.deepEqual(left('40000 guides', 'Built search over 40,000 help pages for guides', 'Built search over 40k help pages'), []);
+  for (const own of ['Built search over 40k tickets', 'Built search over 4k help pages']) assert.deepEqual(left('40000 guides', 'Built search over 40,000 help pages for guides', own), ['40000 guides']);
 });
 
 test('a result in another currency, a share, and work on "our" system open a line as their history gives them', () => {

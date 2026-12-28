@@ -44,6 +44,12 @@ test('a level in front of a title keeps every word for that kind of work', () =>
   assert.deepEqual(words(['Backend Engineer']), ['Backend'], 'a title they took away without naming a level is still taken away');
 });
 
+test('a kind of work taken away takes its titles in the language of the country along', () => {
+  const { portals: { positive: words } } = answersFor(readForm({ name: 'Tara Quill', email: 'tara@example.com', country: 'Germany', remote: true, tracks: ['backend', 'data'], years: 5 }).want);
+  const left = keeps(followRoles(`title_filter:\n  positive: ${JSON.stringify(words)}\n  negative: []\n`, ['Backend Engineer', 'Software Engineer', 'Data Engineer', 'Data Scientist', 'Data Analyst'], ['Data Engineer', 'Data Scientist', 'Data Analyst']));
+  assert.deepEqual(['Softwareentwickler', 'Anwendungsentwickler', 'Datenanalyst'].map(left), [false, false, true]);
+});
+
 test('a title of a kind of work brings every word for it, also after it was gone for a while', () => {
   const words = (kind) => TRACKS.find(({ id }) => id === kind).titles;
   const [backend, data] = [['Backend Engineer', 'Software Engineer'], ['Data Engineer', 'Data Scientist', 'Data Analyst']];
@@ -56,12 +62,6 @@ test('a title of a kind of work brings every word for it, also after it was gone
   assert.deepEqual(inBerlin(german('data'), data, backend, data), german('data'), 'with the titles in German');
   assert.ok(inBerlin(german('backend'), backend, [...backend, 'Data Analyst']).includes('Datenanalyst'));
   assert.deepEqual(follow(['Backend'], backend, [...backend, 'Staff Backend Engineer']), ['Backend', 'Software Engineer'], 'another level is no new kind of work');
-});
-
-test('a kind of work taken away takes its titles in the language of the country along', () => {
-  const { portals: { positive: words } } = answersFor(readForm({ name: 'Tara Quill', email: 'tara@example.com', country: 'Germany', remote: true, tracks: ['backend', 'data'], years: 5 }).want);
-  const left = keeps(followRoles(`title_filter:\n  positive: ${JSON.stringify(words)}\n  negative: []\n`, ['Backend Engineer', 'Software Engineer', 'Data Engineer', 'Data Scientist', 'Data Analyst'], ['Data Engineer', 'Data Scientist', 'Data Analyst']));
-  assert.deepEqual(['Softwareentwickler', 'Anwendungsentwickler', 'Datenanalyst'].map(left), [false, false, true]);
 });
 
 test('the same titles saved again change nothing, and every one of them is looked for', () => {

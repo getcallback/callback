@@ -12,6 +12,29 @@ const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /** The address in "Noor Haddad <noor@kite.example>", or null. One that nobody reads is no address to write to. @param {string | null | undefined} from */
 export const addressIn = (from) => from?.match(/[^\s<>,;:"'()]+@[^\s<>,;:"'()]+\.[a-z]{2,}/i)?.[0].toLowerCase().replace(/^.*(?:no-?reply|do-?not-?reply|mailer-daemon|notifications?)[^@]*@.*$/, "") || null;
 
+/** What a company calls a person who speaks for them. The number of an application is a reference too. */
+const REFERENCES = /\breferences\b|\breferees?\b|\b(?:a|an|one)(?: [\w-]+)? reference\b(?! (?:number|code|id)\b)/i;
+/**
+ * The note to each person they name, once a message of the company asks for references. Null when none has, and when it is over.
+ * It says nothing about the talks, because the one who reads it may pass it on. @param {Pick<Application, "title" | "company" | "status">} application @param {Partial<Kit> | null} kit @param {string} [name] their own
+ */
+export function referenceNote({ title, company, status }, kit, name = "") {
+  if (!/^(?:Applied|Responded|Assessment|Interview|Offer)$/.test(status) || !kit?.replies?.some(({ scam, asks }) => !scam && asks?.some((ask) => REFERENCES.test(ask)))) return null;
+  return `Hi [their name],
+
+I have applied to ${company} for the role of ${title}, and I would like to name you as somebody who knows my work. Is that all right with you?
+
+If you say yes, somebody from ${company} may write to you or call you. I can send you the job post and my CV first, so you know what it is about.
+
+If you would rather not, just tell me. That is fine too.
+
+Thank you!
+${name}`.trim();
+}
+
+/** After a no in one of the last two of `STAGES` in agent/outcome.mjs they know each other, so a thank-you is worth a minute. @param {string} status @param {string} stage */
+export const endedLate = (status, stage) => status === "Rejected" && /^The (?:later rounds|last round)$/.test(stage);
+
 const MAILBOX = /\b(?:careers?|jobs?|teams?|hiring|recruit(?:ing|ment|ers?)|talent|hr|people|human resources|no-?reply|notifications?|support|admin|info|hello)\b/i;
 /** The person in "Haddad, Noor (Kite) <noor@kite.example>". Null when a mailbox, a program or the company itself wrote, and when I cannot tell. @param {string | null | undefined} from @param {string} [company] */
 export function senderIn(from, company = "") {
@@ -32,7 +55,7 @@ export function senderIn(from, company = "") {
  * @returns {{ name: string | null, title: string, how: "wrote" | "written" | "found", why?: string } | null}
  */
 export function toWhom(kit, purpose, gone = 0) {
-  if (!kit || !/^(?:follow_up|chase|withdraw|sooner)$/.test(purpose)) return null;
+  if (!kit || !/^(?:follow_up|chase|withdraw|sooner|after_no)$/.test(purpose)) return null;
   const { messages = [], company } = kit;
   const replies = kit.replies?.filter(({ scam }) => !scam) ?? [];
   const found = kit.people?.found ?? [];
@@ -45,7 +68,7 @@ export function toWhom(kit, purpose, gone = 0) {
     ?? found.filter(({ message }) => message?.sent).sort((a, b) => String(b.message?.sent).localeCompare(String(a.message?.sent)))[0]?.name;
   if (written) return { name: written, title: titleOf(written), how: "written" };
   // Once they have met somebody there, a stranger is the wrong one to ask. Without a quote nothing shows that the person works there, and a colleague has no say in it.
-  const best = purpose !== "chase" && !kit.interview_on && !kit.test && found.find(({ quote, role }) => quote && role !== "peer");
+  const best = !/^(?:chase|after_no)$/.test(purpose) && !kit.interview_on && !kit.test && found.find(({ quote, role }) => quote && role !== "peer");
   return best ? { name: best.name, title: best.title, how: "found", why: best.why } : null;
 }
 
@@ -76,6 +99,9 @@ export const clock = (time) => {
   const [h, m] = time.split(":").map(Number);
   return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
 };
+
+/** The time of day of a moment, the same way. @param {string | Date} at */
+export const clockAt = (at) => clock(new Date(at).toTimeString().slice(0, 5));
 
 /** "Tomorrow at 3:30 pm", or only the day while no time is known. @param {string} day @param {string | null} time */
 export const callWords = (day, time) => `${dayWords(day)}${time ? ` at ${clock(time)}` : ""}`;
@@ -151,6 +177,7 @@ const GROUPS = [
   { id: "looked", title: "Not ready yet" },
   { id: "unsent", title: "Nothing left to do", about: "You signed, so these can rest.", folded: true },
   { id: "weak", title: "Studied, and I would skip", folded: true },
+  { id: "silent", title: "No answer", about: "If one of them writes, it comes back by itself.", folded: true },
   { id: "closed", title: "Closed", folded: true },
 ];
 
@@ -160,6 +187,7 @@ function groupOf(entry) {
   if (signed(entry) && !wrote) return "signed";
   if (entry.signed_with && !yours) return "unsent";
   if (wrote || inPlay(entry)) return yours ? "yours" : "theirs";
+  if (entry.no_answer) return "silent";
   if (after) return "behind";
   if (stage === "looked" && ((doubt && !found && !late) || (score !== null && score < WORTH_APPLYING))) return "weak";
   if (doubt && !found && (entry.skip || (score !== null && score < WORTH_APPLYING))) return "weak";
@@ -182,11 +210,11 @@ export function rowOf(entry, today, work = null) {
   if (stage === "offer") return say(by && !signed(entry) ? by >= today ? `Answer by ${answerWords(entry, new Date(`${today}T12:00`))}` : `They wanted to hear by ${midSentence(dayWords(by))}` : waits?.since ?? null);
   const since = waits?.since ?? null;
   if (wrote) return say(since);
-  if (test) return say(test.due ? `Due ${test.due}` : since);
+  if (test) return say(test.hours_left < 0 ? "Past its deadline" : test.due ? `Due ${test.due}` : since);
   if (day && stage === "interview" && (!message || (owes && day >= today))) return say(callWords(day, time), clash ? `Overlaps with ${clash.company}` : closing);
   if (inPlay(entry) && !yours) return say(waits ? since : next);
   if (inPlay(entry)) return say(!owes && due && due < today && message && "purpose" in message && message.purpose !== "reply" ? `Due since ${midSentence(dayWords(due))}` : since);
-  if (stage === "closed") return say(next);
+  if (stage === "closed") return say(entry.no_answer ? null : next); // the group says it already
   if (late) return say(null);
   if (stage === "looked" && work) return work === "failed" ? { ...say("I stopped halfway"), act: "Try again" } : say(work === "waiting" ? "It waits for Claude" : "I am getting it ready");
   if (stage === "looked") return say(found ?? (/^(Get ready to apply|Decide: apply or skip)$/.test(next) ? null : next));

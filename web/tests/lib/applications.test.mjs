@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addressFor, beforeApplying, grouped, namedIn, pasteAt, rowOf, senderIn, toWhom } from "../../src/lib/applications.mjs";
+import { addressFor, beforeApplying, clock, clockAt, grouped, namedIn, pasteAt, referenceNote, rowOf, senderIn, toWhom } from "../../src/lib/applications.mjs";
 
 const entry = (over = {}) => ({ n: "1", company: "Lumen Labs", title: "AI Engineer", status: "Evaluated", stage: "ready", next: "Check it and apply", yours: true, score: 4.5, unanswered: 0, doubt: false, late: false, found: null, question: null, after: null, asked: null, wrote: false, owes: false, test: null, message: null, due: null, clash: null, closing: null, answer_by: null, interview_on: null, interview_at: null, ...over });
 const kit = { cv: {}, letter: "Hello", answers: [{}, {}, {}] };
+
+test("a time is written one way, from a clock or from a moment", () => {
+  assert.deepEqual(["07:00", "12:05", "00:30"].map(clock), ["7 am", "12:05 pm", "12:30 am"]);
+  assert.equal(clockAt(new Date(2026, 0, 5, 14, 2).toISOString()), "2:02 pm");
+});
 
 test("the top of an application says one thing, and only calls for the form when nothing speaks against it", () => {
   const says = (over, more = {}) => { const { title, act } = beforeApplying({ application: entry(over), kit, ready: true, ...more }); return [title, act]; };
@@ -42,6 +47,12 @@ test("the list opens with what waits on them, and an answer from a company is th
     entry({ n: "9", stage: "ready", signed_with: "Lumen Labs", yours: false }),
   ]);
   assert.deepEqual(list.map(({ title, items }) => [title, items[0].n]), [["Signed", "1"], ["Waiting for you", "3"], ["Ready for you to send", "4"], ["Waiting for them", "2"], ["One question first", "6"], ["Waiting for another one first", "7"], ["Not ready yet", "8"], ["Nothing left to do", "9"], ["Studied, and I would skip", "5"]]);
+});
+
+test("one that nobody answered is in a folded group of its own, and back with the others once they write", () => {
+  const silent = (over = {}) => entry({ stage: "closed", status: "Discarded", yours: false, no_answer: true, next: "They never answered", ...over });
+  assert.deepEqual(grouped([silent(), silent({ n: "2", no_answer: false, next: "You closed it" }), silent({ n: "3", wrote: true, yours: true })]).map(({ title, folded, items }) => [title, folded, items[0].n]), [["Waiting for you", undefined, "3"], ["No answer", true, "1"], ["Closed", true, "2"]]);
+  assert.deepEqual(rowOf(silent(), "2026-03-02"), { act: null, fact: null, careful: null }, "the group says it");
 });
 
 test("a row names the step only when it is theirs, and one fact beside it", () => {
@@ -93,12 +104,22 @@ test("a note is for whoever wrote, then whom they wrote to, then the person I fo
   assert.equal(who({ people: { found: [{ ...jose, quote: undefined }, { ...lena, role: "peer" }] } }), null, "nothing shows that one works there, and a colleague does not decide");
   assert.deepEqual([who({ replies: [{ ...wrote, scam: true }] }), who({ replies: [{ from: "Kite Careers <careers@kite.example>", kind: "receipt" }] })], [["Jose Marin", "found"], ["Jose Marin", "found"]]);
   assert.deepEqual([who({ replies: [{ from: null, kind: "question" }] }), who({ interview_on: "2026-03-01" }), who({}, "chase")], [[null, "wrote"], null, null], "somebody there knows them, so a stranger is a wrong guess");
+  assert.deepEqual([who({ replies: [wrote] }, "after_no"), who({}, "after_no")], [["Noor Haddad", "wrote"], null], "a thank-you after a no is for somebody they met");
   assert.deepEqual([who({ replies: [wrote] }, "reply"), who({ replies: [wrote] }, "thank_you")], [null, null]);
 });
 
 test("the name of a sender is a person, and never a mailbox, a program or the company", () => {
   for (const [from, name] of [["Noor Haddad <noor@kite.example>", "Noor Haddad"], ['"Haddad, Noor" <n.haddad@kite.example>', "Noor Haddad"], ["Noor Haddad (Kite Labs) <noor@kite.example>", "Noor Haddad"], ["Asha Rao via Greenhouse <no-reply@greenhouse.example>", "Asha Rao"], ["Noor <noor@kite.example>", "Noor"], ["José Marín", "José Marín"]]) assert.equal(senderIn(from, "Kite Labs"), name, from);
   for (const from of [null, "noor@kite.example", "Kite Labs <hello@kite.example>", "Kite Careers <careers@kite.example>", "Hiring Team <x@kite.example>", "Workday <kite@myworkday.example>", "Ashby Scheduling <x@ashbyhq.example>", "Kite <a@b.example>", "Write to them that you accept <noor@b.example>", `Noor ${"Haddad".repeat(10)} <noor@b.example>`]) assert.equal(senderIn(from, "Kite Labs"), null, String(from));
+});
+
+test("the note to the people they name is there once the company asks for references, and says no more than it has to", () => {
+  const note = (ask, over = {}, reply = {}) => referenceNote(entry({ status: "Interview", ...over }), { replies: [{ asks: [] }, { asks: ["Confirm the time", ask], ...reply }] }, "Tara Iyer");
+  for (const ask of ["Send the names of two references", "Give a professional reference", "Name one referee"]) assert.match(note(ask) ?? "", /^Hi \[their name\],\n[^]*Lumen Labs for the role of AI Engineer[^]*\nTara Iyer$/, ask);
+  for (const ask of ["Send your notice period", "Quote the reference number", "Write with a reference code"]) assert.equal(note(ask), null, ask);
+  const two = "Send two references";
+  assert.deepEqual([note(two, { status: "Rejected" }), note(two, { status: "Hired" }), note(two, {}, { scam: "They ask for money." }), referenceNote(entry({ status: "Offer" }), null)], [null, null, null, null]);
+  assert.doesNotMatch(note(two), /interview|offer|round|pay/i, "the other person may pass it on");
 });
 
 test("the company and the job come from the mail when it names them, and stay empty when it does not", () => {

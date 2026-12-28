@@ -22,6 +22,7 @@ const maybe = (schema) => ({ anyOf: [{ type: 'null' }, schema] });
 const number = (description) => ({ type: ['number', 'null'], description });
 const yes = (description) => ({ type: 'boolean', description });
 const quote = text('The words of the offer that say it, copied exactly, with the figure in them');
+const copied = (what) => ({ type: ['string', 'null'], description: `The words of the offer that say ${what}, copied exactly. Null when it does not say` });
 const inTotal = yes('Whether the yearly total already includes it');
 
 const PACKAGE_SCHEMA = shape({
@@ -34,7 +35,10 @@ const PACKAGE_SCHEMA = shape({
   })),
   variable: maybe(shape({ amount: number('For a year, at target. 0 when the offer says there is none'), percent_of_fixed: number('When it is stated as a share of the fixed pay'), in_total: inTotal, promised: yes('True only when the offer guarantees it'), paid: { type: ['string', 'null'], description: 'When it is paid, such as "every March"' }, depends_on: { type: ['string', 'null'], description: 'What decides how much is paid, as a phrase that follows "it depends on"' }, quote })),
   once: list(5, shape({ name: text('Such as Joining bonus'), amount: number('As stated, in the currency its quote names'), in_total: inTotal, back_within_months: number('Months in which they would have to pay it back after joining'), back: { type: ['string', 'null'], description: 'What is paid back and when, in one sentence' }, quote })),
-  stock: maybe(shape({ what: text('What it is, such as "2,000 stock options at ₹10 each"'), amount: number('The value of the whole grant, only when the offer states one, in the currency its quote names'), in_total: inTotal, years: number('Years until all of it is theirs'), first_months: number('Months until the first part is theirs'), leaving: { type: ['string', 'null'], description: 'What happens to it when they leave, in one sentence' }, quote })),
+  stock: maybe(shape({ what: text('What it is, such as "2,000 stock options at ₹10 each"'), amount: number('The value of the whole grant, only when the offer states one, in the currency its quote names'), in_total: inTotal, years: number('Years until all of it is theirs'), first_months: number('Months until the first part is theirs'), leaving: { type: ['string', 'null'], description: 'What happens to it when they leave, in one sentence' }, quote,
+    options: yes('True when they have to buy the shares, as with stock options. False when they are given them, as with stock units'), listed: yes('True only when the shares trade on a stock exchange: the offer names the exchange, a ticker or a closing price, or you know it for certain of this company'),
+    of_all: copied('how many shares the company has in all, or what part of the company these are'), price: copied('what they pay for each share'), last_price: copied('what one share was worth when it was last priced, such as in the last round of funding'),
+  })),
   salaries_a_year: { type: ['integer', 'null'], description: 'How many monthly salaries the offer pays in a year, such as 13 or 14, only when it says so' },
   start_on: { type: ['string', 'null'], description: 'The joining date as YYYY-MM-DD' },
   answer_by: { type: ['string', 'null'], description: 'The last day to accept, as YYYY-MM-DD. When the offer counts days from another date, count them on the calendar before you answer' },
@@ -55,7 +59,7 @@ export function checkPackage(data, offer) {
   const off = parts.find((part) => part.amount !== null && !isIn(part));
   const { salaries_a_year: salaries } = data;
   return problems(
-    inventedQuote([...parts, data.notice, data.probation, data.place, data.bond].filter(Boolean).map((part) => part.quote), offer)?.replace('in the post', 'in the offer'),
+    inventedQuote([...[...parts, data.notice, data.probation, data.place, data.bond].filter(Boolean).map((part) => part.quote), data.stock?.of_all, data.stock?.price, data.stock?.last_price], offer)?.replace('in the post', 'in the offer'),
     off && `the amount ${off.amount} is not in its quote "${off.quote}". Quote the words with that figure, as the offer states it, or use null.`,
     salaries && !(salaries >= 12 && salaries <= 16 && new RegExp(`(?<!\\d)${salaries}(?!\\d)|${salaries === 13 ? 'thirteenth' : 'fourteenth'}`, 'i').test(inDigits(offer))) && `\`salaries_a_year\` is ${salaries}, and the offer does not say that. Use null.`,
     [data.start_on, data.answer_by].some((day) => day && !/^\d{4}-\d\d-\d\d$/.test(day)) && '`start_on` and `answer_by` must be YYYY-MM-DD, or null.',

@@ -6,7 +6,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/use-router";
 import { BriefcaseBusiness, Building2, Ellipsis, FileText, MessageCircle, SlidersHorizontal, Sun, UserRound, type LucideIcon } from "lucide-react";
 import { IN_REACH, MENU, SETTINGS, isHere } from "@/lib/nav-destinations.mjs";
-import { isAt, worthSaying } from "@/lib/work-result.mjs";
+import { brokeOff, isAt, worthSaying } from "@/lib/work-result.mjs";
 import { cn } from "@/lib/cn";
 import { Wordmark } from "@/components/shell/wordmark";
 import { AccountStatus } from "@/components/shell/account-status";
@@ -67,7 +67,7 @@ export function Menu() {
   const work = worthSaying(useWork());
   const news = useNews();
   // Work that waits for Claude goes on by itself, so it is not a stop.
-  const mark = useBlocked() || work.some((item) => item.status === "failed" && !item.stopped) ? MARKS.stopped : news.length ? MARKS.ready : work.some((item) => item.status === "running") ? MARKS.working : null;
+  const mark = useBlocked() || brokeOff(work).length ? MARKS.stopped : news.length ? MARKS.ready : work.some((item) => item.status === "running") ? MARKS.working : null;
   const more = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   // Back shows the page as it was. The agent may have changed it since, so read it again.

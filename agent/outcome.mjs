@@ -5,14 +5,14 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { loadApplications } from './applications.mjs';
 import { whoHires } from './companies.mjs';
 import { run } from './evaluate.mjs';
-import { allKits, loadKit } from './kits.mjs';
+import { allKits, loadKit, NO_ANSWER } from './kits.mjs';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'engine/outcome.mjs');
 export const STAGES = ['No call yet', 'The first call', 'Their test', 'The later rounds', 'The last round'];
 /** Why it ended, by the status it ended in, and the engine's own name for it. Without a name it is only kept with the application. */
 const REASONS = {
   Rejected: { "They did not say": 'rejected', 'More experience': 'rejected', 'A skill I lack': 'rejected', 'How a round went': 'rejected', 'Pay': 'rejected', 'Notice period': 'rejected', 'Someone else fitted better': 'rejected' },
-  Discarded: { 'They never answered': 'no_response', 'I turned the offer down': 'offer_declined', 'I took another job': null, "It was not for me": null },
+  Discarded: { [NO_ANSWER]: 'no_response', 'I turned the offer down': 'offer_declined', 'I took another job': null, "It was not for me": null },
 };
 export const reasonsFor = (status) => Object.keys(REASONS[status] ?? {});
 /** Why it ended, as they said it. Once they told this company that they took another job, I know it, and nobody asks them. */

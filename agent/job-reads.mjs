@@ -3,7 +3,7 @@
  * The last line for a job wins. A line marked `note` only adds to the one before it. The posts themselves are kept in data/job-posts/.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { guardPosting } from '../engine/posting-guard.mjs';
@@ -19,10 +19,23 @@ export const jobId = (url) => createHash('sha256').update(normalizeUrl(url) || u
 /** A reading with a rating missing cannot be scored or shown. It counts as unread, so one damaged line does not stop the whole list. */
 const isWhole = ({ read }) => !read?.fit || Object.keys(WEIGHTS).every((part) => read.fit[part] >= 1 && read.fit[part] <= 5);
 
-export function loadReads(root) {
+/** The end of a file, from the middle of a line on. */
+function endOf(file, bytes) {
+  const open = openSync(file, 'r');
+  try {
+    const end = Buffer.alloc(Math.min(bytes, fstatSync(open).size));
+    return end.toString('utf8', 0, readSync(open, end, 0, end.length, fstatSync(open).size - end.length));
+  } finally {
+    closeSync(open);
+  }
+}
+
+/** `newest`: only the readings in so many bytes at the end, for a page that asks about the last days. */
+export function loadReads(root, { newest = null } = {}) {
+  const file = readsFile(root);
   let text;
   try {
-    text = readFileSync(readsFile(root), 'utf8');
+    text = newest ? endOf(file, newest) : readFileSync(file, 'utf8');
   } catch (err) {
     if (err.code === 'ENOENT') return new Map();
     throw err;

@@ -4,7 +4,8 @@ import type { AgentJob, Application, JobView } from "@/lib/agent/types";
 export type JobRow = Pick<AgentJob, "id" | "company" | "title" | "place" | "ageDays" | "closing" | "score" | "words" | "view" | "home" | "avoided" | "ruled" | "ids" | "url" | "seats" | "known"> & {
   /** What speaks against it, such as "Services firm". `aside`: enough to keep it off the best matches. */
   note: string | null; aside: boolean;
-  trust: AgentJob["trust"]["verdict"]; application: string | null; remote: boolean; isNew: boolean;
+  /** Null for one I could not read. */
+  pay: string | null; trust: AgentJob["trust"]["verdict"]; application: string | null; remote: boolean; isNew: boolean;
   /** The CV and letter are written. */
   ready: boolean;
   /** Its application says something else comes first: the words of that step. `skip`: my study said to leave it. */
@@ -20,7 +21,7 @@ export function toRow(job: AgentJob, applications: ReadonlyMap<string, Applicati
   const { id, ids, company, title, place, ageDays, closing, score, words, view, home, avoided, ruled, url, seats, known } = job;
   const mine = applications.get(job.tracked?.report ?? "");
   return {
-    id, ids, company, title, place, ageDays, closing: view === "applied" || view === "closed" || view === "passed" ? null : closing, score, words, view, home, avoided, ruled, url, seats, known: /^(closed|fake|passed)$/.test(view) ? [] : known, note: job.quality.note, aside: job.quality.aside, ready: mine?.stage === "ready", held: mine && (mine.doubt || mine.after) ? mine.next : null, skip: Boolean(mine?.skip), trust: job.trust.verdict, application: job.tracked?.report ?? null,
+    id, ids, company, title, place, ageDays, closing: view === "applied" || view === "closed" || view === "passed" ? null : closing, score, words, view, home, avoided, ruled, url, seats, known: /^(closed|fake|passed)$/.test(view) ? [] : known, note: job.quality.note, aside: job.quality.aside, ready: mine?.stage === "ready", held: mine && (mine.doubt || mine.after) ? mine.next : null, skip: Boolean(mine?.skip), pay: job.read && payWords(job), trust: job.trust.verdict, application: job.tracked?.report ?? null,
     remote: job.read?.workplace === "remote", isNew: isNew(job, now),
   };
 }

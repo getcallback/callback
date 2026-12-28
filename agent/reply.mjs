@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { clearNextPin, replaceNextPin } from '../engine/followup-seed.mjs';
 import { extractConstraints, isAIInterviewerPlatform } from '../engine/invite-match.mjs';
 import { findMeetingUrl, formatInZone, isValidZone, parseIcs, resolveDisplayZone, wallToInstant } from '../engine/ics-interview.mjs';
+import { inviteEvidence } from '../engine/lib/invite-evidence.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { normalizeCandidate, parseFileInput } from '../engine/paste-reply.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
@@ -18,13 +19,16 @@ import { applicationsNow } from './applications.mjs';
 import { askClaude } from './claude.mjs';
 import { whoHires } from './companies.mjs';
 import { guessedPronoun, inventedQuote, plainPauses, problems, within } from './grounding.mjs';
-import { ROUNDS } from './interview.mjs';
+import { planAhead, ROUNDS } from './interview.mjs';
 import { loadPost } from './job-reads.mjs';
-import { loadKit, saveKit } from './kits.mjs';
+import { loadKit, neverAnswered, saveKit } from './kits.mjs';
 import { TIME_GAP, writeMessage } from './message.mjs';
+import { comeBack } from './no-answer.mjs';
 import { houseRules, hidePrivatePay, profileSections, readProfile } from './person.mjs';
 import { list, shape } from './schema.mjs';
+import { postSigns } from './signs.mjs';
 import { filesLate, permitEnds, workRights } from './sponsor.mjs';
+import { setStatus } from './status.mjs';
 import { addTest } from './test-task.mjs';
 import { dayWords, workingDayAfter } from './timeline.mjs';
 import { addWork } from './work.mjs';
@@ -39,6 +43,12 @@ const messageIn = (received) => received.trim().slice(0, LONGEST_REPLY);
 /** The tracker state each kind of message leads to. A receipt changes nothing, and nothing but a no takes them back from an offer. */
 const STATUS_AFTER = Object.freeze({ interview: 'Interview', test: 'Assessment', offer: 'Offer', rejection: 'Rejected', question: 'Responded', receipt: null, other: null });
 const statusAfter = (kind, status) => ((kind !== 'rejection' && /^(offer|hired)$/i.test(status)) || (kind === 'question' && !/^(evaluated|applied)$/i.test(status)) ? null : STATUS_AFTER[kind]);
+
+/** What the quick word match may say of a no. When it sees an offer, a call or something to do, the two readings do not agree. */
+const FITS_A_NO = /^(Rejected|Unknown|Auto-confirmation)$/;
+/** A no for one role can invite them for another, and one "unfortunately" makes the quick word match call all of it a no. In the languages it knows. */
+const INVITES = /\b(?:would|['’]d) (?:like|love) to (?:talk|speak|chat|meet)\b|\b(?:are|would) you (?:be )?(?:available|free|open to)\b|\b(?:can|could|shall) we (?:have|set up|arrange|schedule|talk|speak|meet)\b|\bvous (?:rencontrer|inviter|convier|proposer un (?:premier |autre )?(?:entretien|échange))|-vous disponible|邀请|安排面试|预约|приглаша/i;
+const invites = (said) => { const { direct, strong } = inviteEvidence({ text: said }); return direct || strong > 0 || INVITES.test(said); };
 
 const text = (description) => ({ type: 'string', description });
 const maybe = (description) => ({ type: ['string', 'null'], description });
@@ -118,6 +128,10 @@ const offeredTimes = ({ times = [], zone = null } = {}, home, today) => times.ma
 /** Put the time they picked where the answer leaves room for it. */
 const withTime = (message, picked) => (picked && message.purpose === 'reply' ? { ...message, body: message.body.replaceAll(TIME_GAP, picked) } : message);
 
+const LAST_TRY = 2; // askClaude asks three times
+/** Costs that a real employer writes about too, so on these Claude has the last word. */
+const ORDINARY = /\b(?:bonus|relocation|travel|flights?|hotel|accommodation|medical|notice|settlement|if (?:you (?:leave|resign|quit)|(?:any|some)(?:one|body) asks))\b/i;
+
 const WARNINGS = {
   'no-ai': 'They say not to use AI during it.', recorded: 'It will be recorded.', 'no-recording': 'They ask you not to record it.', 'camera-required': 'Your camera has to be on.',
   'test-link': 'Try the link before the day.', 'id-required': 'Have your photo ID with you.', panel: 'More than one person will be there.',
@@ -138,17 +152,23 @@ export async function readReply({ company, title, status, received, wrong = '', 
   const { location } = readProfile();
   const limits = hidePrivatePay([profileSections(['Dealbreakers (hard no)', 'Your Location Policy']), houseRules(), workRights(location)].filter(Boolean).join('\n\n'));
   const weekday = new Date(`${today}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
+  const money = real ? null : postSigns(said, { company }).find(({ kind }) => kind === 'money')?.quote;
+  const owed = money && !ORDINARY.test(money);
   const data = await ask({
     task: 'message', schema: REPLY_SCHEMA, system: readFileSync(PROMPT, 'utf8'),
     prompt: `Today is ${weekday} ${today}. The engineer is in ${home}. They applied for ${title} at ${whoHires(company)}. The app has it down as "${status}".${evidence.length ? ` A quick word match reads it as "${type}", from: ${evidence.join('; ')}. Trust the message over that.` : ''}${wrong.trim() ? ` You read this message before and got it wrong. The engineer says: "${wrong.trim().slice(0, 400)}"` : ''}\n\n${within('they_wrote', said)}\n\n<their_limits>\n${limits}\n</their_limits>`,
-    check: (made) => checkReply(made, said),
+    check: (made, attempt = 0) => problems(checkReply(made, said), money && !made.scam && attempt < (owed ? LAST_TRY : 1)
+      && `the message asks for money: "${money}". People who pretend to hire do that, so \`scam\` is true, and \`meaning\` opens with that warning. Keep it false only for a cost that real employers name too, such as their own travel or a bonus to pay back.`),
   });
+  // A message can talk Claude out of the warning, and it cannot talk these words away.
+  if (owed && !data.scam) Object.assign(data, { scam: true, quote: money, meaning: 'They ask you for money, and that is how job scams work. Pay nothing.' });
   const scam = data.scam === true && !real; // nothing it asks for is a next step
   const against = scam ? [] : [filesLate(data.permit_by?.date, permitEnds(location)), ...(data.against ?? []).map(({ says }) => plainPauses(says))].filter(Boolean);
   const interview = data.kind === 'interview' && !scam ? { ...momentOf(data.interview ?? {}, home), off: data.interview?.off === true, times: offeredTimes(data.interview ?? {}, home, today), was: data.interview?.was ?? null, minutes: data.interview?.minutes ?? null, link: findMeetingUrl(said), ...fromInvite(said, home), round: data.interview?.round ?? null, round_name: ROUNDS[data.interview?.round]?.name ?? null, with: data.interview?.with ?? [], notes: [isAIInterviewerPlatform(said) && 'The interviewer is a program, not a person.', ...extractConstraints(said).filter((key) => key !== 'panel' || data.interview?.with.length > 1).map((key) => WARNINGS[key])].filter(Boolean) } : null;
   const test = data.kind === 'test' && !scam ? { what: data.test.what, hand_in: data.test.hand_in, ...momentOf(data.test, home, true) } : null;
+  const clear = data.kind === 'rejection' && FITS_A_NO.test(type) && !scam && !data.answer && !data.asks.length && !data.hear_by && !data.interview && !data.test && !invites(said);
   return {
-    at: new Date().toISOString(), text: said, from: letter.from || null, kind: data.kind, scam, status: scam ? null : statusAfter(data.kind, status), meaning: plainPauses(data.meaning), quote: data.quote,
+    ...(clear && { clear }), at: new Date().toISOString(), text: said, from: letter.from || null, kind: data.kind, scam, status: scam ? null : statusAfter(data.kind, status), meaning: plainPauses(data.meaning), quote: data.quote,
     interview, test, hear_by: scam ? null : data.hear_by, answer_by: scam ? null : data.answer_by ?? null, ...(!scam && data.answer_by && data.answer_at && { answer_at: data.answer_at }), asks: scam ? [] : data.asks.map(plainPauses), against, answer: data.answer && !scam, clash: scam ? null : [data.interview?.date ?? data.test?.date, ...(data.interview?.times ?? []).map(({ date }) => date)].map((day) => dayClash(day, said)).find(Boolean) ?? null, kept: null,
   };
 }
@@ -170,9 +190,11 @@ export async function answerReply(n, kit, step, { text: received, wrong, instead
   const answered = kit.messages?.some((message) => message.purpose === 'reply' && message.at >= last?.at);
   const again = last?.answer && !answered && last.text === messageIn(received) && last.at !== instead && !wrong && !real ? last : null;
   if (!again && !wrong && !real && kit.replies?.some(({ at, text: before }) => at !== instead && before === messageIn(received))) throw new Error('You pasted this message before. What I made of it is still on this page.');
+  if (neverAnswered((await here()).status, kit)) await comeBack(String(Number(n)));
   const { status, sent } = await here();
   const reply = again ?? await readReply({ company: kit.company, title: kit.title, status, received, wrong, real, ask });
   if (!again) saveKit(n, (now) => { const { replies, messages } = without(now, instead); return { company: kit.company, title: kit.title, job_id: kit.job_id, replies: [{ ...reply, logged: sent.length }, ...replies.filter(({ text: before }) => before !== reply.text)], messages }; });
+  if (reply.clear && !wrong && !real && /^(applied|responded|assessment|interview)$/i.test(status)) return saveNo(n, reply.at, status);
   if (reply.kind === 'offer' && !reply.scam) {
     // What to write back comes with reading the offer. Once I have read one, only they say that a new version replaces it.
     if (!kit.offer && holdsOffer(reply.text)) addWork({ kind: 'offer', subject: String(Number(n)), label: `${kit.company}: read the offer`, input: { offer: reply.text, promised: '' } });
@@ -213,13 +235,20 @@ export async function keepReply(n, at, { date = null, time = null, none = false 
   if (reply.test) await addTest(n, reply.test, root);
   const { on, off, was, link } = reply.interview ?? {};
   const ahead = kit.interview_on >= localToday();
-  return saveKit(n, (now) => ({
+  const saved = saveKit(n, (now) => ({
     replies: now.replies.map((entry) => (entry.at === at ? { ...reply, kept: new Date().toISOString() } : entry)),
     ...(picked && now.messages && { messages: now.messages.map((message) => (message.at > at ? withTime(message, picked.theirs) : message)) }),
     ...(none && now.messages && { messages: now.messages.filter((message) => message.purpose !== 'reply' || message.at < at) }), // it said yes
     ...(on ? { interview_on: on, interview: carriedOver(kit.interview, reply.interview) } : off && ahead && (!was || was === kit.interview_on) ? { interview_on: null, interview: null } : link && ahead && kit.interview ? { interview: { ...kit.interview, link } } : {}),
     ...(reply.hear_by || reply.status ? { hear_by: reply.hear_by } : {}), // a receipt leaves an earlier promise standing
   }), root);
+  if (on) planIt(n, root);
+  return saved;
+}
+
+/** With a day to plan for, the practice plans itself. The day is saved whatever comes of that, and opening the interview tries it too. */
+function planIt(n, root) {
+  try { planAhead(n, root); } catch (err) { console.error('The practice was not planned:', err); }
 }
 
 /**
@@ -243,11 +272,35 @@ export async function keepReview(n, { on, hear_by, thank_you }, root = getCallba
 /** The day of an interview, set or moved by hand. What I know about the call itself stays. */
 export function setInterview(n, { date, time = null }, root = getCallbackRoot()) {
   const before = loadKit(n, root)?.interview;
-  return saveKit(n, { interview_on: date, interview: date ? { minutes: null, link: null, round: null, round_name: null, with: [], notes: [], ...before, ...momentOf({ date, time, zone: null }, resolveDisplayZone().zone) } : null }, root);
+  const saved = saveKit(n, { interview_on: date, interview: date ? { minutes: null, link: null, round: null, round_name: null, with: [], notes: [], ...before, ...momentOf({ date, time, zone: null }, resolveDisplayZone().zone) } : null }, root);
+  planIt(n, root);
+  return saved;
 }
 
 /** What they say about a message I took for a scam. @param {{ scam?: boolean, posed?: boolean }} said `posed`: somebody else wrote it in the company's name */
 export const markScam = (n, at, said, root = getCallbackRoot()) => saveKit(n, ({ replies = [] }) => ({ replies: replies.map((entry) => (entry.at === at ? { ...entry, ...said, kept: entry.kept ?? new Date().toISOString() } : entry)) }), root);
+
+const keptAs = (n, at, how, root) => saveKit(n, ({ replies = [] }) => ({ replies: replies.map((entry) => (entry.at === at ? { ...entry, ...how } : entry)) }), root);
+
+/** A clear no leaves nothing to decide, so it is saved as it comes. When that fails, the page asks, as it does for any message. */
+async function saveNo(n, at, status, root = getCallbackRoot()) {
+  try {
+    await setStatus(root, '--report', String(Number(n)), 'Rejected', '--expect-status', status);
+  } catch (err) {
+    return console.error('A clear no', n, err);
+  }
+  keptAs(n, at, { kept: new Date().toISOString(), by_itself: true }, root);
+}
+
+/** "Undo" after a no I saved: it stands where it stood, and the page asks what the message is. */
+export async function undoNo(n, at, root = getCallbackRoot()) {
+  if (!loadKit(n, root)?.replies?.some((entry) => entry.at === at && entry.by_itself)) throw new Error('That message is no longer here. Paste it again.');
+  await setStatus(root, '--report', String(Number(n)), '--undo', '--expect-status', 'Rejected').catch((err) => {
+    console.error('Undo a no', n, err);
+    throw new Error('I could not take it back. Change it where it says “They said no”, at the top of this page.');
+  });
+  keptAs(n, at, { kept: null, by_itself: undefined }, root);
+}
 
 /** Take a message back off the page. */
 export const dropReply = (n, at, root = getCallbackRoot()) => saveKit(n, (kit) => without(kit, at), root);

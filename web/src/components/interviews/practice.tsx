@@ -17,11 +17,12 @@ import { FoldRow } from "./pane";
 import { RunCode, Tests } from "./run-code";
 import { SessionReading } from "./session-reading";
 import { useDictation } from "./use-dictation";
+import { STOP } from "./round-pane";
 import { placeOf } from "./start";
 import { useSession } from "./use-session";
 
-/** `languages` maps each language they can write in to its step of indent. */
-export function PracticeScreen({ initial, round, languages }: { initial: Practice; round: Round; languages: Record<string, string> }) {
+/** `languages` maps each language they can write in to its step of indent. `day`: when they meet this company, if it is still ahead. */
+export function PracticeScreen({ initial, round, languages, day }: { initial: Practice; round: Round; languages: Record<string, string>; day: string | null }) {
   // Another window can answer this question or end the practice. Words not sent yet would go with it, so the question stays until they are sent or taken out.
   const unsent = useRef(false);
   const { session, error, act } = useSession(initial, (next, now) => unsent.current && !stillOpen(now, next));
@@ -32,7 +33,7 @@ export function PracticeScreen({ initial, round, languages }: { initial: Practic
     if (ended && !was.current) window.scrollTo(0, 0);
     was.current = ended;
   }, [ended]);
-  if (session.ended) return <SessionReading session={session} roundName={round.name} act={act} error={error} />;
+  if (session.ended) return <SessionReading session={session} day={day} roundName={round.name} act={act} error={error} />;
   return <Asking session={session} round={round} languages={languages} error={error} act={act} unsent={unsent} />;
 }
 
@@ -82,8 +83,9 @@ function Asking({ session, round, languages, error, act, unsent }: { session: Pr
         back={{ href: placeOf(session), label: "Interviews" }} tile={session.job?.company} title={round.name}
         facts={<>
           {session.job && <span>{session.job.company}, {session.job.title}</span>}
-          {asked > 0 && <span>Question {asked}{last ? ", the last one" : ` of about ${round.questions}`}</span>}
-          {asked > 0 && <span className="tabular-nums">{timeWords(gone, round.minutes)}</span>}
+          {session.story && <span>Your story: {session.story}</span>}
+          <span>{asked === 0 ? `About ${round.questions} questions` : `Question ${asked}${last ? ", the last one" : ` of about ${round.questions}`}`}</span>
+          <span className="tabular-nums">{timeWords(gone, round.minutes)}</span>
           {straight && answered && <span>Feedback at the end</span>}
         </>}
       />
@@ -118,6 +120,7 @@ function Pace({ straight, onPick }: { straight: boolean; onPick: (straight: bool
       <div className="mt-1 flex flex-wrap gap-x-6 text-sm">
         {PACES.map(([value, name]) => <label key={name} className="flex min-h-11 cursor-pointer items-center gap-3"><input type="radio" name="pace" checked={straight === value} onChange={() => onPick(value)} />{name}</label>)}
       </div>
+      <p className="text-sm text-quiet">{STOP}</p>
     </fieldset>
   );
 }
@@ -213,7 +216,8 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
             <Button variant={speakFirst ? "secondary" : "primary"} onClick={answer} disabled={!ready}>{sending ? "Sending" : session.straight && last ? "Send answer and finish" : "Send answer"}</Button>
           </AnswerBox>
           <FoldRow title="Why they ask this"><p className="text-sm">{noStop(turn.tests)}.</p></FoldRow>
-          {finish && <div className="-mx-4">{finish}</div>}
+          {/* It ends the round without the words in the box, so with words there the one way on is to send them. */}
+          {finish && !typed && !dictation.listening && <div className="-mx-4">{finish}</div>}
         </> : <FoldRow title="Your answer" side={<span className="text-quiet"><Length turn={turn} /></span>}><Words turn={turn} /></FoldRow>}
         {turn.answer !== null && !feedback && (problems.feedback && !working.feedback
           ? <Stopped problem={problems.feedback} what="I could not finish reading your answer." safe="Your answer is saved." onRetry={() => act({ do: "feedback" })} onSkip={() => act({ do: last && past.some((entry) => entry.feedback) ? "debrief" : "next" })} />

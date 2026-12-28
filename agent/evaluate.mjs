@@ -97,18 +97,21 @@ export function talksOfInput({ fit_why, verdict, gaps, strengths, level_plan, pa
 }
 
 const unproven = ({ match, proof }) => match === 'strong' && !proof;
+/** The person reads `doubt` as the warning, so a suspicious employer needs one. */
+const unexplained = ({ legitimacy: { tier, doubt } }) => (tier === 'Suspicious' && !doubt ? '`legitimacy` has the tier "Suspicious" and no `doubt`. Give the strongest sign as the `doubt`, or change the tier when there is none.' : null);
 
 const researchText = (research) => Object.entries(research).filter(([, value]) => Array.isArray(value) && value.length)
   .map(([name, entries]) => `${name.replaceAll('_', ' ')}:\n${entries.map((e) => `- ${e.fact} (${e.source})`).join('\n')}`).join('\n\n');
 
-export function checkEvaluation(data, { post, about, found = '', last = false }) {
+/** `given`: what else stood in the request, such as the title and the visa record, and `days`: the days in it. */
+export function checkEvaluation(data, { post, about, found = '', last = false, given = '', days = [] }) {
   fitScore(data); // throws on a mark that is not from 1 to 5, so the study is asked for again
   return problems(
     data.closes_on && !/^\d{4}-\d{2}-\d{2}$/.test(data.closes_on) && '`closes_on` must be YYYY-MM-DD, or null.',
     inventedQuote([...data.needs.map((n) => n.quote), ...data.dealbreakers.map((d) => d.quote), data.where.quote, data.where.permission_quote], post),
     ...(last ? [] : data.needs.filter(unproven)).map((n) => `"${n.need}" has the match "strong" and no \`proof\`. Give the proof, or change the match to "partial" or "none".`),
     inventedNumber(Object.fromEntries(data.needs.filter((n) => n.proof).map((n) => [`the proof for "${n.need}"`, n.proof])), about),
-    data.fit_why && inventedNumber(Object.fromEntries(Object.entries(data.fit_why).map(([part, why]) => [`\`fit_why\` for ${part}`, why])), `${post} ${found} ${about}`),
+    data.fit_why && inventedNumber(Object.fromEntries(Object.entries(data.fit_why).map(([part, why]) => [`\`fit_why\` for ${part}`, why])), `${post} ${found} ${about} ${given}`, days),
     data.pay && inventedNumber({ '`found`': data.pay.found ?? '', '`more`': data.pay.more ?? '' }, `${post} ${found}`),
     data.pay && inventedPay({ '`stated`': data.pay.stated }, post),
     data.pay && inventedPay({ '`market`': data.pay.market }, `${post} ${found}`),
@@ -137,21 +140,23 @@ function paysTooLittle(readings, post, home) {
   return readings.length > 0 && readings.every(clear) && !post.split(/\n+|(?<=[.!?;])\s/).some(enough);
 }
 
-/** @param {{ job: { company: string, title: string, url: string, place: string, read?: { pay?: string | null, pay_below_floor?: boolean } | null, posted?: string | null }, post: string, research: object, openOn?: string | null, sponsor?: { says: string, next: string } | null }} input `openOn`: the day its page last loaded without a closing notice. `sponsor`: what a public list says about an employer that would have to sponsor them. */
+/** @param {{ job: { company: string, title: string, url: string, place: string, read?: { pay?: string | null, pay_below_floor?: boolean } | null, posted?: string | null }, post: string, research: object | null, openOn?: string | null, sponsor?: { says: string, next: string } | null }} input `research`: null when the search failed. `openOn`: the day its page last loaded without a closing notice. `sponsor`: what a public list says about an employer that would have to sponsor them. */
 export async function evaluateJob({ job, post, research, openOn = null, sponsor = null, ask = askClaude }) {
   // Writers read what comes out of here, so it never sees where they would walk away.
   const ended = lessons(undefined, false);
   const about = hidePrivatePay(`${profileSections()}\n\n# Work visas\n\n${workRights(readProfile().location)}\n\n# Their house rules\n\n${houseRules()}\n\n# Their history\n\n${knownOf()}\n\n${passedBecause()}${ended.length ? `\n\n# Why other companies said no\n\n${ended.map((why) => `- ${why}`).join('\n')}` : ''}`);
   let pay_below_floor = Boolean(job.read?.pay_below_floor);
-  const found = researchText(research);
+  const found = research ? researchText(research) : 'Your search for this employer did not work, so you know only the post. Say that you could not look it up, and never that you found nothing. That is no sign against the employer, and none for it.';
   const theirs = theirWords(about);
   const low = (study) => paysTooLittle([job.read?.pay, study.pay.stated].filter(Boolean), post, paidIn(study)); // the first reading holds what they corrected
   const visa_record = sponsor && `${sponsor.says} ${sponsor.next}`;
+  // A need whose words are still not in the post after the last try is left out, so it does not cost them the study.
+  const inPost = ({ quote }) => !inventedQuote([quote], post);
   const judged = await ask({
     task: 'evaluate', schema: EVALUATION_SCHEMA,
     system: `${readFileSync(path.join(HERE, 'prompts', 'evaluate.md'), 'utf8')}\n\n<engineer>\n${about}\n</engineer>\n\n${marketRules('study')}`,
     prompt: `${job.title} at ${whoHires(job.company)}, ${job.place}. Posted: ${job.posted ?? 'not given'}. Today: ${today()}.${openOn ? ` You opened its page on ${openOn} and saw no notice that the job is closed.` : ''}${pay_below_floor ? ' The pay it states is below what they would take.' : ''}\n\n<research>\n${found}\n</research>${visa_record ? `\n\n<visa_record>\n${visa_record}\n</visa_record>` : ''}\n\n<post>\n${post}\n</post>`,
-    check: (data, attempt) => problems(checkEvaluation(data, { post, about: theirs, found, last: attempt === 2 }), attempt < 2 && talksOfInput(data), ...(attempt > 0 ? [] : [
+    check: (data, attempt) => problems(checkEvaluation(attempt < 2 ? data : { ...data, needs: data.needs.filter(inPost) }, { post, about: theirs, found, last: attempt === 2, given: `${job.title} ${job.company} ${job.place} ${visa_record ?? ''}`, days: [job.posted, today(), openOn] }), attempt < 2 && unexplained(data), attempt < 2 && talksOfInput(data), ...(attempt > 0 ? [] : [
       // The letter is written from a proof. Whether one takes too much credit is not certain, so I ask once and then keep it.
       ...data.needs.map(({ need, proof }) => { const why = proof && tooMuchCredit(asThem(proof), theirs); return why && `in the proof for "${need}", ${why}`; }),
       // Research can find pay the post left out. The writer cannot know it is too low, so I say so once.
@@ -160,6 +165,7 @@ export async function evaluateJob({ job, post, research, openOn = null, sponsor 
   });
   // One missing proof is no reason to lose the whole study.
   judged.needs = judged.needs.map((need) => (unproven(need) ? { ...need, match: 'partial' } : need));
+  judged.needs = judged.needs.filter(inPost);
   pay_below_floor ||= low(judged) || underMinimum(judged.pay.stated);
   // A figure of theirs that is not below it, or in another currency, stays the one to give. A range that starts under it and goes well above counts.
   const { stated, more } = judged.pay;
