@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { withHttpCache, cachedText } from '../../engine/providers/_http-cache.mjs';
@@ -95,7 +96,7 @@ test('credential headers are never written to the cache file or replayed', async
 
     const files = readdirSync(dir).filter(name => /^[a-f0-9]{64}$/.test(name));
     assert.equal(files.length, 1, 'one cache file was written');
-    const onDisk = readFileSync(join(dir, files[0]), 'utf8');
+    const onDisk = gunzipSync(readFileSync(join(dir, files[0]))).toString();
     assert.doesNotMatch(onDisk, /topsecret/);
     assert.doesNotMatch(onDisk, /set-cookie|cookie|authorization/i);
     assert.match(onDisk, /x-probe/);
