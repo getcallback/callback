@@ -416,6 +416,18 @@ function direction(line, own) {
   return Math.sign(is - was) || null;
 }
 
+/** What was there before: the "paper diary" of "made a sheet in place of a paper diary" and of "before it was a paper diary". */
+const OLD_WAY = /\b(?:in place of|instead of|before(?: that)?,? it was) (?:(?:mostly|only|just|an?|the|our|my) )*(\p{L}+(?: (?!(?:that|which|with|and|in|on|for|by|where)\b)\p{L}+)?)/gu;
+/** "Replaced a paper diary with a sheet" and "Moved the news onto the site" say no more than `from`, which names the old way and what was moved. */
+function tookItsPlace(verb, line, from) {
+  const before = [...from.matchAll(OLD_WAY)].map(([, old]) => old);
+  const [, moved] = line.match(/\bmoved (?:(?:all|the|our) )*([^.;:]+?) (?:on|in)?to (?:an?|the|our) (?:\p{L}+ )?(?:(?:web)?site|app|page|sheet|form|tool|system)\b/u) ?? [];
+  return verb === 'replaced' ? before.some((old) => new RegExp(`\\breplaced (?:(?:an?|the|our) )?${old}(?!\\p{L})`, 'u').test(line)) : verb === 'moved' && before.length > 0 && Boolean(moved) && inHistory(moved.split(' '), from);
+}
+const ENDED = /^(?:fixed|solved|resolved|ended|stopped)$/;
+/** "I changed it to send less often. After that the drivers stopped complaining" says that they fixed it. */
+const THEN_IT_ENDED = /\bi (?:changed|fixed|rewrote|added|removed|replaced|moved)\b.*\b(?:after (?:that|this)|since(?: then)?|now)\b[^.;]*\b(?:stop(?:s|ped)?|no (?:more|longer)|gone|(?:not|never)(?: \p{L}+)? again)\b/u;
+
 /**
  * "Earlier p95 was 2.4 seconds, now it is 300 ms" says that they cut it, and "responsible for development of" says that they developed it. The engine knows only the words of the line and refuses both. The figures have to stand
  * in one line of theirs, as a before and an after, in the direction the new verb says, and that line shares the credit with nobody, or the new line names the same people.
@@ -423,7 +435,8 @@ function direction(line, own) {
  */
 export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   const plain = (words) => inDigits(flat(words)).replace(/(?<=\d),(?=\d)|~(?=\d)/g, '');
-  const from = own.map(plain).find((said) => sourceLine && said.includes(plain(sourceLine)));
+  // The engine reads the file, where an answer still has my question in front of it.
+  const from = own.map(plain).find((said) => sourceLine && said.includes(plain(theirWords(sourceLine))));
   // "Helped raise coverage" shares the credit itself, so what is left to prove is that coverage was raised.
   const [, next] = plain(line).match(/^helped (?:to )?(\p{L}+)/u) ?? [];
   const tookPart = /(?:^|\band )t(?:ook|ake) part in\b/.test(plain(line)) && /\b(?:participated|involved)\b/.test(from ?? '');
@@ -444,13 +457,29 @@ export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
   // "The exercise done with the SRE team", or held with them, is their "exercise with the SRE team".
   const withWhom = plain(line).match(/\b(?:done|held) (with (?:\p{L}+ ){1,2}\p{L}+)/u)?.[1];
   // "Doubled" and "halved" are figures, and stand when their history gives them for the same thing.
-  const proven = (verb) => (/^(?:doubl|tripl|quadrupl|halv)/.test(verb) && !wrongFigures([line], own.join('\n'), own).wrong) || (/^(?:done|held)$/.test(verb) && withWhom && from.includes(withWhom)) || (MOVES[verb] === 0 && (way || (moved && from.includes(moved)))) || (way && MOVES[verb] === way) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said)));
+  const proven = (verb) => (/^(?:doubl|tripl|quadrupl|halv)/.test(verb) && !wrongFigures([line], own.join('\n'), own).wrong) || (/^(?:done|held)$/.test(verb) && withWhom && from.includes(withWhom)) || (MOVES[verb] === 0 && (way || (moved && from.includes(moved)))) || (way && MOVES[verb] === way) || named(verb) || from.includes(`-${verb}`) || (MADE.test(verb) && [from, plain(sourceLine)].some((said) => MADE.test(said)))
+    || (MADE.test(from) && tookItsPlace(verb, plain(line), from)) || (ENDED.test(verb) && THEN_IT_ENDED.test(from))
+    || [...from.matchAll(/\bi (\p{L}+)\b([^.;]*)/gu)].some(([, did, what]) => did === verb && sharedWords(line, what) > 0);
   return added.filter((verb) => !(tookPart && /^t(?:ook|ake)$/.test(verb)) && !(verb === 'helped' && next ? inHistory([next], from) || [next, `${next}d`, `${next}ed`].some(proven) : proven(verb)));
 }
 
 const WITH_SOMEBODY = /\bwith (?:[\p{L}\d-]+ ){0,3}(?:friends?|colleagues?|classmates?|students?|people|others?|engineers?|developers?)\b/u;
-/** What stands under Projects is what they made, so "Built Star Log" is true of "Star Log: a web app". Not when its line has a verb of its own, or names others. */
-export const isMade = ({ sourceLine = '' }, approved) => (approved?.projects ?? []).some(({ name, description = '' }) => flat(unlinked(sourceLine)).replace(/^[-\s]+/, '').startsWith(flat(unlinked(name))) && /^(?:an?|the)\b/i.test(description) && ![NOT_ALONE, WITH_SOMEBODY].some((others) => others.test(flat(description))));
+/**
+ * What stands under Projects is what they made, so "Built Star Log" is true of "Star Log: a web app", and so is "Made for a school" on a line of the `page` under a project they made. Not when its line has another verb of its own, or names others.
+ */
+export const isMade = ({ sourceLine = '', line = '' }, approved, page = null) => (approved?.projects ?? []).some(({ name, description = '' }) => (flat(unlinked(sourceLine)).replace(/^[-\s]+/, '').startsWith(flat(unlinked(name))) || (line && (page?.projects ?? []).some((one) => nameOf(one) === nameOf({ name }) && projectLines(one).some((own) => standsIn(line, own)))))
+  && (/^(?:an?|the)\b/i.test(description) || MADE.test(flat(description))) && ![NOT_ALONE, WITH_SOMEBODY].some((others) => others.test(flat(description))));
+const NEXT_PART = /^(?:[,.;:]|and|or|of|for|with|in|on|at|to|from|by|that|which|who|while|where|since)$/;
+/** A summary joins several lines of their CV, so each verb is looked for with the thing it is about: "led a department" in "Led a department of 4 teachers". */
+export function saidOfIt(verb, line, own) {
+  const about = (text) => {
+    const [start = '', after = ''] = ` ${flat(text).replace(/^[-*\s]+/, '')}`.split(` ${verb} `);
+    const said = (after.match(/[\p{L}\p{N}-]+|[,.;:]/gu) ?? []).filter((word) => !/^(?:an?|the|my|our|\d+)$/.test(word));
+    return { first: /^(?: i)?$/.test(start), what: said.slice(0, [...said, '.'].findIndex((word) => NEXT_PART.test(word))) };
+  };
+  const { what } = about(line);
+  return what.length > 0 && own.some((other) => { const theirs = about(other); return theirs.first && what.every((word) => theirs.what.includes(word)) && !WITH_SOMEBODY.test(flat(other)); });
+}
 
 /**
  * The engine compares a line with one line of their history. When every word it misses stands in another line about the same work, two true lines may have been joined, and no rule can tell.
@@ -468,9 +497,14 @@ export function notProven(found, payload, own, approved = null) {
   const said = inDigits(plainLines(payload).join('\n'));
   const drifted = ({ kind, added }) => kind === 'drift' && added?.length;
   const facts = found.unsupportedFacts.filter((fact) => !isTheirNode(fact, own.join('\n')));
+  const isTrue = (verb, fact) => {
+    const mine = (approved?.projects ?? []).filter((project) => isMade(fact, { projects: [project] }, payload)).map((project) => `${project.name} ${project.description}`);
+    const from = own.filter((line) => fact.sourceLine && flat(line).includes(flat(theirWords(fact.sourceLine))));
+    return (mine.length > 0 && (MADE.test(verb) || tookItsPlace(verb, flat(fact.line ?? ''), flat([...from, ...mine].join('\n'))))) || (payload.summary && fact.line && standsIn(fact.line, payload.summary) && saidOfIt(verb, fact.line, own));
+  };
   return {
     invented: stillInvented(found.invented, plainLines(payload), own).filter((claim) => !countedThere(claim, own) && !sameCount(claim, said, inDigits(own.join('\n')))),
-    unsupportedFacts: facts.map((fact) => (drifted(fact) ? { ...fact, added: unprovenVerbs(fact, own).filter((verb) => !(MADE.test(verb) && isMade(fact, approved))) } : fact)).filter((fact, i) => !drifted(facts[i]) || fact.added.length),
+    unsupportedFacts: facts.map((fact) => (drifted(fact) ? { ...fact, added: unprovenVerbs(fact, own).filter((verb) => !isTrue(verb, fact)) } : fact)).filter((fact, i) => !drifted(facts[i]) || fact.added.length),
   };
 }
 

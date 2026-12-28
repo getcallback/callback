@@ -225,6 +225,8 @@ test('a line from what they said claims no more than that, keeps what the old li
   assert.match(await judge('- Helped build the React order screens', undefined, { instead: '- Built it' }), /not a line of the CV/);
   assert.equal(dropped('- Built the food app in React in a team of 3', '- We were 3 people: I built the food app in React, my friend Oskar did the database and Mina did the reports'), null, 'who did the rest does not have to be named again');
   assert.match(dropped('- Built the food app in a team of 3', '- We were 3 people: I built the food app in React for Harbour Foods, my friend Oskar did the database'), /leaves out "React" and "Harbour"/);
+  assert.equal(dropped('- **Club site** -- made a small site in React for 90 families', '- **Club site** -- made one small site'), null, '"one" before a thing is no figure');
+  assert.match(dropped('- Cut the search to a single query', '- Cut the search from 9 queries to one query'), /leaves out "9" and "1"/);
   assert.equal(hardened('- Cut an order from 10 minutes to 2', said[0].answer), null, 'these two are exact');
   assert.equal(hardened('- Used by an estimated 600 pupils', 'maybe 600 kids?'), null, 'an estimate is a rough figure');
   assert.equal(hardened('- Shared with 4 teachers', 'the technicians still use it I think, the 4 of us in physics did'), null, 'the doubt was about something else');

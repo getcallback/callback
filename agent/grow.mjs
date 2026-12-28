@@ -423,7 +423,9 @@ const lost = (line, others) => [...figures(line).filter((n) => !figures(others).
 export function dropped(entry, instead) {
   // Who did the other part does not have to be named again. That others did one is for `droppedCredit`.
   const helper = (name) => new RegExp(`\\b(?:friend|colleague|classmate|teammate|flatmate) ${name}\\b|\\b${name} (?:did|made|wrote|built|helped)\\b`, 'u').test(instead);
-  const gone = lost(instead, entry).filter((one) => /\d/.test(one) || !helper(one));
+  // "One small website" may become "a small website". "Cut to one query" gives a figure, and keeps it.
+  const line = instead.replace(/\bone (?=([\p{L}-]+))/giu, (one, thing) => (new RegExp(`\\b(?:an?|the) ${thing}(?!\\p{L})`, 'iu').test(entry) ? '' : one));
+  const gone = lost(line, entry).filter((one) => /\d/.test(one) || !helper(one));
   return gone.length ? `"${entry}" leaves out ${gone.map((one) => `"${one}"`).join(' and ')}, which the line it takes the place of has: "${instead}". Keep every figure and every name of that line.` : null;
 }
 

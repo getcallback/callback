@@ -193,6 +193,21 @@ test('what stands under Projects is what they made, when its line has no verb an
   assert.deepEqual([made('A web app in React where 60 students log the night sky'), made('Maintains a web app in React'), made('A web app in React, made with two friends'), isMade({ sourceLine: 'Star Log -- A web app' }, null)], [true, false, false, false]);
 });
 
+test('true lines in other words than theirs stay, and each one that says more is refused', () => {
+  const theirs = ['- Made a key list for the workshop in Airtable, used by the 3 technicians in place of a paper logbook that went missing', '- The office used tablets in place of a paper logbook', '- Led a choir of 30 singers', '- Taught chemistry to 90 pupils', '- My manager led a school',
+    '- Garden Map: the pump was failing at night because the timer was always on. i changed so it runs every 20 minutes. after that the neighbours stop complaining', '- Garden Map: the lamp was failing at night because the cable was old. the vendor changed it, after that the neighbours stop complaining',
+    '- Said by them on 2026-12-01: "before it was letters in the lockers mostly. we have about 90 families, most of them use it"'];
+  const site = (description) => ({ projects: [{ name: 'Site for the chess club', description }] });
+  const left = (line, i, added, { summary, description = 'made one small site with the dates and the club news' } = {}) => notProven({ invented: [], unsupportedFacts: [{ kind: 'drift', value: line, line, sourceLine: theirs[i].slice(2), added }] },
+    { summary, experience: [], projects: [{ name: 'Site for the chess club', description: 'A site', bullets: [line] }] }, theirs, site(description)).unsupportedFacts.flatMap((fact) => fact.added);
+  assert.deepEqual([left('Replaced a paper logbook with a key list in Airtable for 3 technicians', 0, ['replaced']), left('Replaced a paid key system with a key list in Airtable', 0, ['replaced']), left('Replaced a paper logbook with tablets', 1, ['replaced'], { description: 'made with two friends' })], [[], ['replaced'], ['replaced']]);
+  assert.deepEqual([left('Moved club news onto the site; before, it was mostly letters in lockers', 7, ['moved']), left('Moved club payments onto the site', 7, ['moved']), left('Moved the site to letters', 7, ['moved'])], [[], ['moved'], ['moved']]);
+  assert.deepEqual([left('Made for a club with about 90 families', 7, ['made']), left('Led a club with about 90 families', 7, ['led']), left('Made for a club with about 90 families', 7, ['made'], { description: 'made with two friends' })], [[], ['led'], ['made']]);
+  assert.deepEqual([left('Fixed the pump that was failing at night', 5, ['fixed']), left('Ended the complaints about the pump, changed the timer to every 20 minutes', 5, ['ended', 'changed']), left('Fixed the lamp that was failing at night', 6, ['fixed']), left('Designed the timer of the pump', 5, ['designed'])], [[], [], ['fixed'], ['designed']]);
+  const summary = 'Web developer. Before that, taught chemistry for 6 years, led a choir and led a school';
+  assert.deepEqual([left('Before that, taught chemistry for 6 years, led a choir', 3, ['taught', 'led'], { summary: 'Web developer. Before that, taught chemistry for 6 years, led a choir.' }), left('led a school', 4, ['led'], { summary }), left('Led a choir', 3, ['led'])], [[], ['led'], ['led']]);
+});
+
 test('two true lines in one are theirs to check, and a stronger verb is not', () => {
   const own = '- Cut the endpoint to 140 ms by removing a lock and batching writes\n- Solved 350+ problems on LeetCode\n- Helped with the launch';
   assert.equal(joined({ kind: 'drift', value: 'own the ledger; removed a lock and batched writes', added: ['removed', 'batched'] }, own), true);
