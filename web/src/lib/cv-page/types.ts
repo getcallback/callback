@@ -23,7 +23,8 @@ export type Cv = {
 export type Design = { size?: number; lines?: number; air?: number; margin?: number; name?: number; headings?: number; top?: "center"; rule?: "under" | "none"; caps?: "yes"; bullet?: "dash" | "square" | "none"; edge?: "straight"; dates?: "after"; links?: "plain"; /** The colour of headings and the headline. */ color?: string; ink?: string };
 /** Colour, size (1 is that of its line), weight, italic and underlined. */
 export type Look = { c?: string; s?: number; w?: number; i?: 1; u?: 1 };
-export type Mark = [start: number, end: number, look: Look];
+/** `nth`: which of the lines with these words, from the top of the page. Without it, all of them. */
+export type Mark = [start: number, end: number, look: Look, nth?: number];
 /** A stretch of a line that looks the same all along. */
 export type Run = { text: string; bold: boolean; em: boolean; href: string | null; look: Look | null };
 /** One change from the toolbar. */

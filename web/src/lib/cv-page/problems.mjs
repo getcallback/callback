@@ -1,6 +1,6 @@
 // The engine's fact check in the user's words: which line, and why it cannot stay. Without a `why`, or when it is `open`, it can once their history has it.
 import { factsIn, getAt, linesOf } from "./edits.mjs";
-import { plain } from "./paper.mjs";
+import { onPage, plain } from "./paper.mjs";
 import { CAN_GO } from "./your-word.mjs";
 
 const flat = (text) => plain(text).toLowerCase().replace(/[^\p{L}\p{N}%$.]+/gu, " ").trim();
@@ -18,6 +18,14 @@ const REASONS = {
   "ask-first": (value) => [`Your history says to ask before using "${value}".`, "Take it out, or change that note in your history."],
 };
 
+/** What an entry of a list cannot be without. Saving leaves out one that lacks it, so with other words in it they are asked first. @type {[string, string, string, string][]} */
+const NEEDS = [
+  ["projects", "name", "A project has no name.", "Write one, or take the project off the page."],
+  ["awards", "title", "An award or talk has no title.", "Write one, or take it off the page."],
+  ["skills", "items", "A row of skills has no skill in it.", "Write one, or take the row off the page."],
+  ["more", "lines", "Your own section has no line under its name.", "Write one, or take the section off the page."],
+];
+
 /** What a CV cannot be without, before anything is checked: the first thing they left empty. @param {import("./types").Cv} stored @param {import("./types").Cv} sent @returns {import("./types").Problem | null} */
 export function missingOn(stored, sent) {
   const empty = (text) => !plain(String(text ?? "")).trim();
@@ -25,6 +33,11 @@ export function missingOn(stored, sent) {
   if (empty(sent.candidate?.title) && !empty(stored.candidate.title)) return { path: "candidate.title", title: "There is nothing under your name.", why: "Write the job title you go by." };
   const nameless = (Array.isArray(sent.more) ? sent.more : []).findIndex(({ name, lines }) => empty(name) && lines.some((words) => !empty(words)));
   if (nameless >= 0) return { path: `more.${nameless}.name`, title: "Your own section has no name.", why: "Write one above its lines, such as “Volunteering”." };
+  const none = (value) => [value ?? ""].flat().every(empty);
+  for (const [kind, fact, title, why] of NEEDS) {
+    const at = onPage(sent, kind) || kind === "more" ? [sent[kind] ?? []].flat().findIndex((entry) => none(entry?.[fact]) && Object.entries(entry ?? {}).some(([key, value]) => key !== "id" && !none(value))) : -1;
+    if (at >= 0) return { path: `${kind}.${at}.${fact === "lines" ? (sent.more[at].lines?.length ? "lines.0" : "name") : fact}`, title, why };
+  }
   for (const { path, was, now } of factsIn(sent).entries) {
     const gone = Object.keys(now).find((fact) => empty(now[fact]) && !CAN_GO.includes(fact));
     if (gone) return { path: path.replace(/[^.]+$/, gone), title: `“${plain(was[gone])}” is gone from the page.`, why: `Write it again, or take the whole ${path.startsWith("experience") ? "job" : "entry"} off the page.` };

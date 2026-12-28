@@ -6,7 +6,7 @@ import { GripVertical, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { VARIABLES, styleOf, tighter } from "@/lib/cv-page/design.mjs";
-import { addAfter, addBullet, addTo, cutAcross, format, getAt, has, isBullet, joinWithPrevious, linkable, moveItem, moveWords, pastedLines, placeOf, putIn, putLines, removeItem, runsAt, setRuns, splitBullet, textAt } from "@/lib/cv-page/edits.mjs";
+import { addAfter, addBullet, addTo, cutAcross, format, getAt, has, isBullet, joinWithPrevious, linkable, moveItem, moveWords, nthOf, pastedLines, placeOf, putIn, putLines, removeItem, runsAt, setRuns, splitBullet, textAt } from "@/lib/cv-page/edits.mjs";
 import { SHEETS, cut, lineHtml, onPage, orderOf, paperHtml, plain, runsOf, toHtml, usualName } from "@/lib/cv-page/paper.mjs";
 import { between, onOneRow, paint, shortPlace, spread } from "@/lib/cv-page/one-row.mjs";
 import type { Cv, CvFile, Format, Row, Run } from "@/lib/cv-page/types";
@@ -437,7 +437,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const clean = doc!.createElement("div");
     doc!.documentElement.dataset.marks = JSON.stringify(changed.marks ?? {});
     clean.innerHTML = lineHtml(path, text, getAt(changed, placeOf(path).list)?.url);
-    paint(doc!, clean);
+    paint(doc!, clean, changed.marks ? nthOf(changed, path) : 0);
     if (el.dataset.short !== undefined) Object.assign(el.dataset, { long: text, short: shortPlace(text) });
     if (clean.innerHTML !== el.innerHTML) {
       const fromEnd = length(el) - caret;

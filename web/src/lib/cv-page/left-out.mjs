@@ -1,5 +1,5 @@
 // Finds the thing a "left out" note talks about, in the approved CV or cv.md, so one click can put it on the page.
-import { linesOf, overlap, projectLines } from "./edits.mjs";
+import { linesOf, overlap, projectLines, relook } from "./edits.mjs";
 import { plain } from "./paper.mjs";
 
 /** @typedef {import("./types").Cv} Cv @typedef {import("./types").Extra} Extra */
@@ -75,6 +75,11 @@ export function namedIn(what, history) {
 
 /** Put it where it belongs: its own job, its own section, or the skills row on the same subject. @param {Cv} cv @param {Extra} extra @returns {{ cv: Cv, item: string }} */
 export function putOnPage(cv, extra) {
+  const put = placed(cv, extra);
+  return { ...put, cv: relook(cv, put.cv) };
+}
+/** @param {Cv} cv @param {Extra} extra @returns {{ cv: Cv, item: string }} */
+function placed(cv, extra) {
   if (extra.list === "experience") {
     const at = cv.experience.findIndex((job) => job.role === extra.job?.role && job.dates === extra.job?.dates);
     if (at >= 0) {

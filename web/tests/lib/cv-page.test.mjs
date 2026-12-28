@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { cleanDesign, readable, styleOf, tighter } from "../../src/lib/cv-page/design.mjs";
-import { addAfter, addBullet, addTo, afterSave, byFacts, cutAcross, factsIn, format, has, joinWithPrevious, lineSaying, moveItem, moveWords, onlyListed, pastedLines, putIn, putLines, removeItem, runsAt, setRuns, splitBullet, textAt, withEdits, withoutFigure } from "../../src/lib/cv-page/edits.mjs";
+import { addAfter, addBullet, addTo, afterSave, byFacts, cutAcross, factsIn, format, has, hide, joinWithPrevious, lineSaying, moveItem, moveWords, onlyListed, pastedLines, putIn, putLines, removeItem, runsAt, setRuns, splitBullet, textAt, withEdits, withoutFigure } from "../../src/lib/cv-page/edits.mjs";
 import { historyOf, namedIn, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
 import { orderOf, paperHtml, paperText, runsOf, toHtml, toMarkdown } from "../../src/lib/cv-page/paper.mjs";
 import { between, elsewhere, shownUrl, siteText } from "../../src/lib/cv-page/one-row.mjs";
@@ -108,6 +108,23 @@ test("a look belongs to the words it was given, and goes where they go", () => {
   assert.deepEqual([typed.experience[0].bullets[0], has(typed, wait, { bold: true }), Object.values(typed.marks)], ["Cut the wait from 9 days to 2 - \"yes\"... EUR 5", false, [[[8, 12, { c: "#1d4ed8" }]]]], "a dash the keyboard put in takes no colour away");
 });
 
+test("two lines with the same words each have a look of their own, wherever they go", () => {
+  const all = (path) => [{ path, start: 0, end: 99 }];
+  const looks = (cv) => ["experience.0.company", "experience.1.company"].map((path) => runsAt(cv, path)[0].look);
+  const [blue, red] = [{ c: "#1d4ed8" }, { c: "#b42318" }];
+  const one = format(CV, all("experience.1.company"), { color: blue.c });
+  assert.deepEqual([looks(one), one.marks], [[null, blue], { "Lumen & Co": [[0, 10, blue, 1]] }]);
+  const both = format(one, all("experience.0.company"), { color: red.c });
+  assert.deepEqual(looks(both), [red, blue]);
+  assert.deepEqual(looks(moveItem(both, "experience.0", 1).cv), [blue, red], "a job that moves takes its look along");
+  assert.deepEqual(removeItem(both, "experience.0").marks, { "Lumen & Co": [[0, 10, blue]] }, "one that is left alone needs no number");
+  assert.deepEqual(looks(setRuns(both, "experience.0.company", runsOf("Lumen"))), [null, blue]);
+  assert.deepEqual(looks(withEdits(CV, JSON.parse(JSON.stringify(both)), [CV])), [red, blue], "saved as they are");
+  assert.deepEqual(looks({ ...CV, marks: { "Lumen & Co": [[0, 10, blue]] } }), [blue, blue], "a CV saved before looks as it did");
+  const twice = format({ ...CV, summary: "Used by 2 teams" }, all("projects.0.bullets.1"), { underline: true });
+  assert.deepEqual([runsAt(hide(twice, "summary"), "projects.0.bullets.1")[0].look, runsAt(hide(hide(twice, "summary"), "summary", false), "projects.0.bullets.1")[0].look], [{ u: 1 }, { u: 1 }], "a section that goes or comes back above it changes nothing");
+});
+
 test("a design is only what can be set, and can be read", () => {
   assert.deepEqual(cleanDesign({ size: 99, margin: 1, lines: "x", bullet: "dash", top: "left", rule: "}body{", color: "#ffff00", ink: "#1e3a5f", font: "Comic Sans" }), { size: 12, margin: 5, bullet: "dash", ink: "#1e3a5f" });
   assert.deepEqual([cleanDesign({ top: "left" }), cleanDesign(null), readable("#ffffff"), readable("#008080"), readable("red")], [undefined, undefined, false, true, false]);
@@ -178,6 +195,14 @@ test("what they pick can end in a section of their own", () => {
 
 test("a section of their own that has no name yet is not dropped", () => {
   assert.deepEqual(withEdits(CV, { ...CV, more: [{ id: "own1", name: "", lines: ["Rows a boat"] }, { id: "own2", name: "", lines: [""] }] }, [CV]).more, [{ id: "own1", name: "", lines: ["Rows a boat"] }]);
+});
+
+test("what a save would leave out is asked for when they wrote something in it", () => {
+  const asked = (change) => missingOn(CV, { ...CV, ...change })?.path ?? null;
+  const own = (name, lines) => asked({ more: [{ id: "own1", name, lines }] });
+  assert.deepEqual([own("Volunteering", [""]), own("Volunteering", []), own("", ["Rows a boat"]), own("", [""]), own("Volunteering", ["Rows a boat"])], ["more.0.lines.0", "more.0.name", "more.0.name", null, null]);
+  assert.deepEqual([asked({ projects: [CV.projects[1], { name: " ", description: "Counts stock" }] }), asked({ awards: [{ title: "", org: "Example Journal" }] }), asked({ skills: [{ category: "Data", items: "" }] })], ["projects.1.name", "awards.0.title", "skills.0.items"]);
+  assert.deepEqual([asked({ projects: [{ name: "", description: "" }], awards: [{ title: "", org: "" }], skills: [{ category: "", items: "" }] }), asked({ skills: undefined })], [null, null], "what they only began goes without a word");
 });
 
 test("a hidden section proves nothing, and has no line to look at", () => {
