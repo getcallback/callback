@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, hardened, importCv, leftOff, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, thinLines, whatWorked } from '../../agent/grow.mjs';
+import { countGaps, covered, findCourses, findMissing, firstCv, githubWork, hardened, importCv, leftOff, onPage, placeEntry, planProblem, proposeEntries, proposeFromAnswers, readGaps, thinLines, whatWorked } from '../../agent/grow.mjs';
 
 const CV = `# CV -- Asha Example
 
@@ -39,6 +39,22 @@ test('counts each missing skill once a job, leaving out what the CV shows and wh
   assert.equal(gaps[0].jobs[1].words, 'No Kubernetes in production');
   const ai = [job('a', 4, 'Daily use of AI coding assistants'), job('b', 4, 'Copilot or Cursor'), job('c', 4, 'Database cursors')];
   assert.deepEqual(countGaps(ai, CV).gaps.map((gap) => [gap.skill, gap.jobs.length]), [['AI coding tools', 2]]);
+});
+
+test('a skill that a company named in its no counts on its own, until a line about their work shows it', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'no-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'data', 'applications'), { recursive: true });
+  const cv = `${CV}\n## Skills\n\n- PostgreSQL, React\n`;
+  const says = (text, more = {}) => writeFileSync(path.join(root, 'data/applications/001.json'), JSON.stringify({ n: '001', company: 'Fig', title: 'React Developer', replies: [{ kind: 'rejection', kept: '2026-01-05', text, ...more }] }));
+  const named = (cvText = cv) => { writeFileSync(path.join(root, 'cv.md'), cvText); return readGaps(root, undefined, []).gaps.map(({ skill, no }) => [skill, no.company, no.words]); };
+  says('We liked your React work. For the React Developer role we chose candidates who have used PostgreSQL in production. Good luck.');
+  assert.deepEqual(named(), [['PostgreSQL', 'Fig', 'candidates who have used PostgreSQL in production']], 'their list has it, and nothing they built shows it');
+  assert.deepEqual(named(cv.replace('- Wrote tests', '- Moved the orders to PostgreSQL')), []);
+  says('We chose candidates who more closely match the React Developer role.');
+  assert.deepEqual(named(), [], 'the name of the job is no reason');
+  says('We chose people with deeper PostgreSQL knowledge.', { kept: null });
+  assert.deepEqual(named(), [], 'a no they took back');
 });
 
 test('keeps a course only when its page opens and shows its title, and asks once more for the rest', async () => {

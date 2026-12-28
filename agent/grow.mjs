@@ -19,7 +19,7 @@ import { jobsOf, LISTED, partsOf, plain } from './cv-text.mjs';
 import { wordsNeverGiven } from './figures.mjs';
 import { droppedCredit, flat, historyLines, inventedLink, inventedNumber, inventedQuote, newNames, newWording, plainDigits, plainPauses, problems, standsIn, tookCredit, unknownName, unlinked } from './grounding.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
-import { readJson, readText, writeWhole } from './kits.mjs';
+import { allKits, readJson, readText, writeWhole } from './kits.mjs';
 import { get } from './logos.mjs';
 import { experienceOf, history, isBreak, isIntern, profileSections, readProfile, yearsOfExperience, yearsWorked } from './person.mjs';
 import { trackOf } from './rounds.mjs';
@@ -70,8 +70,27 @@ export function countGaps(jobs, known, most = WORTH_NAMING) {
   };
 }
 
-export function readGaps(root = getCallbackRoot(), most, jobs = loadJobs(root, { years: yearsOfExperience() })) {
-  return countGaps(jobs.filter((job) => ['best', 'stretch'].includes(viewOf(job))), knownSkillsText(theirWords(knownOf(root)), readText(getProfilePath(root))), most);
+/** Whom a company took instead, or what it wanted more of. Praise names skills too, so the rest of a no teaches nothing. */
+const WANTED = /\b(?:candidates?|applicants?|someone|people|others|engineers?|developers?) (?:who|whose|with|that)\b[^.!?\n]*|\b(?:more|deeper|stronger|hands-on)\b[^.!?\n]*\b(?:experience|knowledge|background|skills?)\b[^.!?\n]*/gi;
+
+/** The skills that a company named in its no. One is enough, and a list of skills is no proof: only a line about their work takes it away. */
+function namedInANo(root, about) {
+  const shown = extractSkills(Object.entries(partsOf(about)).flatMap(([section, lines]) => (LISTS.test(section) ? [] : lines)).join('\n'));
+  const named = new Map();
+  for (const { n, company, title = '', replies = [], outcome } of allKits(root).reverse()) {
+    const no = replies.find(({ kind, kept, scam }) => kind === 'rejection' && kept && !scam);
+    const words = [...(no?.text.replaceAll(title || '\0', '').match(WANTED) ?? []), ...(outcome?.reason === 'A skill I lack' && outcome.said ? [outcome.said] : [])];
+    for (const said of words) for (const skill of extractSkills(said)) if (!shown.has(skill) && !named.has(skill)) named.set(skill, { n, company, words: said.trim() });
+  }
+  return named;
+}
+
+export function readGaps(root = getCallbackRoot(), most = WORTH_NAMING, jobs = loadJobs(root, { years: yearsOfExperience() })) {
+  const about = theirWords(knownOf(root));
+  const { gaps, ...rest } = countGaps(jobs.filter((job) => ['best', 'stretch'].includes(viewOf(job))), knownSkillsText(about, readText(getProfilePath(root))), Infinity);
+  const named = namedInANo(root, about);
+  const first = [...named].map(([skill, no]) => ({ jobs: [], ...gaps.find((gap) => gap.skill === skill), skill, no }));
+  return { ...rest, gaps: [...first, ...gaps.filter(({ skill }) => !named.has(skill))].slice(0, most) };
 }
 
 const engine = async (root, script, ...args) => JSON.parse((await run(process.execPath, [path.join(CODE_ROOT, 'engine', script), ...args], { env: { ...process.env, CALLBACK_ROOT: root }, maxBuffer: 32e6 })).stdout);
@@ -150,10 +169,10 @@ export function planProblem(made, names, source) {
 export async function planLearning(step = () => {}, root = getCallbackRoot()) {
   step('Counting what the jobs ask for');
   const { gaps } = readGaps(root);
-  if (!gaps.length) throw new Error('No skill is missing from more than one job that fits you, so there is nothing to plan yet.');
+  if (!gaps.length) throw new Error('No skill is missing from more than one job that fits you, and no company named one in its no, so there is nothing to plan yet.');
   step('Finding free courses and a project for each');
   const about = [profileSections(['Your Target Roles', 'Your Cross-cutting Advantage'], root), knownOf(root)].join('\n\n');
-  const prompt = gaps.map((gap) => `## ${gap.skill}: ${gap.jobs.length} jobs\n${gap.jobs.slice(0, 8).map((job) => `- ${job.title}, ${whoHires(job.company)}: ${job.words}`).join('\n')}`).join('\n\n');
+  const prompt = gaps.map((gap) => `## ${gap.skill}${gap.jobs.length ? `: ${gap.jobs.length} jobs` : ''}\n${gap.no ? `- ${whoHires(gap.no.company)} said no to them and wrote: "${gap.no.words}"\n` : ''}${gap.jobs.slice(0, 8).map((job) => `- ${job.title}, ${whoHires(job.company)}: ${job.words}`).join('\n')}`).join('\n\n');
   const names = gaps.map((gap) => gap.skill);
   const [courses, { plan }] = await Promise.all([findCourses(names), askClaude({
     task: 'learn', schema: PLAN_SCHEMA, prompt, system: `${promptText('learn.md')}\n\n<engineer>\n${about}\n</engineer>`,

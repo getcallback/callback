@@ -9,7 +9,8 @@ export type NoteKey = Exclude<keyof Notes, "doctorate">;
 export type DetailKey = keyof Details;
 
 type GapJob = { id: string; company: string; title: string; score: number | null; words: string };
-export type Gap = { skill: string; jobs: GapJob[] };
+/** `no`: a company named it when it said no. */
+export type Gap = { skill: string; jobs: GapJob[]; no?: { n: number | string; company: string; words: string } };
 export type Gaps = { gaps: Gap[]; jobs: number };
 /** Free, and its page opened when I looked. */
 type Course = { title: string; by: string; url: string; after: string };
