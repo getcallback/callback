@@ -25,7 +25,7 @@ function Tool({ name, keys, icon: Icon, can, on, act }: { name: string; keys?: s
 }
 
 /** A tool that opens a small sheet under it. What is picked on the page stays picked. */
-function Menu({ id: own, name, icon: Icon, can, on, words, children }: { id?: string; name: string; icon: LucideIcon; can: boolean; on?: boolean; words?: string; children: (close: () => void) => React.ReactNode }) {
+function Menu({ id: own, name, keys, icon: Icon, can, on, words, children }: { id?: string; name: string; keys?: string; icon: LucideIcon; can: boolean; on?: boolean; words?: string; children: (close: () => void) => React.ReactNode }) {
   const made = useId();
   const id = own ?? made;
   const button = useRef<HTMLButtonElement>(null);
@@ -34,7 +34,7 @@ function Menu({ id: own, name, icon: Icon, can, on, words, children }: { id?: st
   const from = useRef<Element | null>(null); // where they were, which is mostly the page
   return (
     <>
-      <button ref={button} type="button" popoverTarget={can ? id : undefined} aria-label={name} title={name} aria-disabled={!can} onMouseDown={(event) => event.preventDefault()} className={cn(tool, words && "flex w-auto items-center gap-1 px-2 text-sm font-medium finger:w-auto", (on || open) && "bg-wash text-link", !can && "opacity-35 hover:bg-transparent hover:text-quiet")}><Icon aria-hidden className="size-5" />{words}</button>
+      <button ref={button} type="button" popoverTarget={can ? id : undefined} aria-label={name} title={keys ? `${name} (${keys})` : name} aria-disabled={!can} onMouseDown={(event) => event.preventDefault()} className={cn(tool, words && "flex w-auto items-center gap-1 px-2 text-sm font-medium finger:w-auto", (on || open) && "bg-wash text-link", !can && "opacity-35 hover:bg-transparent hover:text-quiet")}><Icon aria-hidden className="size-5" />{words}</button>
       <div
         ref={sheet} id={id} popover="auto" className="m-0 rounded-xl bg-raised p-2 text-ink shadow-float"
         onBeforeToggle={(event) => {
@@ -73,6 +73,16 @@ function LinkSheet({ href, onSet }: { href: string | null; onSet: (href: string 
 const PARTS = [["bullet", "Bullet"], ["projects", "Project"], ["awards", "Award or talk"], ["skills", "Row of skills"], ["summary", "Summary at the top"], ["own", "Section of your own"]] as const;
 export type NewPart = (typeof PARTS)[number][0];
 
+/** The arrow keys walk the tools, and Home and End go to the first and the last. Tab goes through them too. */
+function walkTools(event: React.KeyboardEvent<HTMLElement>) {
+  const tools = [...event.currentTarget.querySelectorAll<HTMLElement>(":scope > button")];
+  const at = tools.indexOf(event.target as HTMLElement);
+  const to = ({ ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: -1 } as Record<string, number>)[event.key];
+  if (at < 0 || to === undefined || event.metaKey || event.ctrlKey || event.altKey) return;
+  event.preventDefault();
+  tools.at(to % tools.length)!.focus();
+}
+
 export function Toolbar({ now, canUndo, canRedo, canBullet, hasSummary, canUp, canDown, canRemove, zoom, onUndo, onRedo, onFormat, onStep, onRemove, onAdd, onZoom }: {
   /** Null when the caret is on no line. */
   now: Now | null; canUndo: boolean; canRedo: boolean; canBullet: boolean; hasSummary: boolean; canUp: boolean; canDown: boolean; canRemove: boolean; zoom: Zoom;
@@ -83,7 +93,7 @@ export function Toolbar({ now, canUndo, canRedo, canBullet, hasSummary, canUp, c
   const gap = <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line" />;
   const can = Boolean(now);
   return (
-    <div role="toolbar" aria-label="Edit the page" className="-mx-2 flex min-w-0 items-center overflow-x-auto">
+    <div role="toolbar" aria-label="Edit the page" onKeyDown={walkTools} className="-mx-2 flex min-w-0 items-center overflow-x-auto">
       <Tool name="Undo" keys={key("Z")} icon={Undo2} can={canUndo} act={onUndo} />
       <Tool name="Redo" keys={mac ? "⇧⌘Z" : "Ctrl+Shift+Z"} icon={Redo2} can={canRedo} act={onRedo} />
       {gap}
@@ -93,7 +103,7 @@ export function Toolbar({ now, canUndo, canRedo, canBullet, hasSummary, canUp, c
       <Menu name="Colour of the words" icon={Baseline} can={can} on={Boolean(now?.color)}>{(close) => <Colours value={now?.color ?? null} none="As the line" onPick={(color, trying) => { onFormat({ color }); if (!trying) close(); }} />}</Menu>
       <Tool name="Smaller" keys={mac ? "⇧⌘," : "Ctrl+Shift+,"} icon={AArrowDown} can={can} act={() => onFormat({ scale: 1 / 1.08 })} />
       <Tool name="Larger" keys={mac ? "⇧⌘." : "Ctrl+Shift+."} icon={AArrowUp} can={can} act={() => onFormat({ scale: 1.08 })} />
-      <Menu id="cv-link" name={`Link (${key("K")})`} icon={Link2} can={Boolean(now?.linkable)} on={Boolean(now?.href)}>{(close) => <LinkSheet href={now?.href ?? null} onSet={(href) => { onFormat({ href }); close(); }} />}</Menu>
+      <Menu id="cv-link" name="Link" keys={key("K")} icon={Link2} can={Boolean(now?.linkable)} on={Boolean(now?.href)}>{(close) => <LinkSheet href={now?.href ?? null} onSet={(href) => { onFormat({ href }); close(); }} />}</Menu>
       <Tool name="Plain again" keys={mac ? "⌘\\" : "Ctrl+\\"} icon={RemoveFormatting} can={can} act={() => onFormat({ clear: true })} />
       {gap}
       <Tool name="Move up" keys={mac ? "⌥↑" : "Alt+↑"} icon={ArrowUp} can={canUp} act={() => onStep(-1)} />

@@ -11,6 +11,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { send as post } from "@/components/you/post";
 import { StillOld } from "@/components/you/still-old";
 import { cn } from "@/lib/cn";
+import { say } from "@/lib/keep-focus";
 import { useDraft } from "@/lib/use-draft";
 import { useMac } from "@/lib/use-mac";
 import { addTo, afterSave, getAt, lineHolding, linesOf, lookOf, setAt, withEdits } from "@/lib/cv-page/edits.mjs";
@@ -89,8 +90,9 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
     setFresh(null);
     setNotice(notNew);
   }, []);
-  const undo = useCallback(() => { send({ type: "undo" }); setNotice(notNew); }, []);
-  const redo = useCallback(() => send({ type: "redo" }), []);
+  const [canUndo, canRedo] = [state.past.length > 0, state.future.length > 0];
+  const undo = useCallback(() => { say(canUndo ? "Undone." : "There is nothing to undo."); send({ type: "undo" }); setNotice(notNew); }, [canUndo]);
+  const redo = useCallback(() => { say(canRedo ? "It is back." : "There is nothing to bring back."); send({ type: "redo" }); }, [canRedo]);
 
   // Unsaved edits live in this browser until they are saved, so closing the tab loses nothing.
   const key = `callback:cv:${job?.n ?? "approved"}`;
@@ -169,6 +171,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
         setFailure(null);
         setPicked({ need: null, path: null });
         if (body.stays?.still.length || body.stays?.old.length || body.stays?.unsent) setStays(body.stays);
+        else say("Saved.");
       } else {
         setFailure(body as Failure);
         if (isWide()) setPicked({ need: null, path: (body as Failure).problems?.find((problem) => problem.path)?.path ?? null });
@@ -288,7 +291,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
         </div>
       )}
       <div className="min-h-0 flex-1 border-t border-line lg:grid lg:grid-cols-aside">
-        <Paper cv={cv} main={!job} pages={pages} by={state.by} css={file.css} larger={file.larger} smaller={file.smaller} pick={picked} checks={checkPaths} onLine={onLine} fresh={fresh} onChange={change} onUndo={undo} onRedo={redo} canUndo={state.past.length > 0} canRedo={state.future.length > 0} onSave={askSave} save={saveButton("sm")} onLook={() => { setSide("look"); requestAnimationFrame(() => document.getElementById("cv-side")?.scrollIntoView()); }} />
+        <Paper cv={cv} main={!job} pages={pages} by={state.by} css={file.css} larger={file.larger} smaller={file.smaller} pick={picked} checks={checkPaths} onLine={onLine} fresh={fresh} onChange={change} onUndo={undo} onRedo={redo} canUndo={canUndo} canRedo={canRedo} onSave={askSave} save={saveButton("sm")} onLook={() => { setSide("look"); requestAnimationFrame(() => document.getElementById("cv-side")?.scrollIntoView()); }} />
         <aside id="cv-side" aria-label="About this CV" className="min-h-0 scroll-mt-24 border-line pb-10 max-lg:border-t lg:overflow-y-auto lg:border-l">
           <div className="px-5 pt-4"><Tabs label="Beside the page" value={side} options={[["words", "Words"], ["look", "Look"]]} onChange={setSide} /></div>
           {side === "look" && <LookPanel cv={cv} main={!job} onChange={change} onAdd={() => { const own = addTo(cv, "own"); change(own.cv); setPicked({ need: null, path: own.item, enter: true }); }} />}

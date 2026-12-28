@@ -4,7 +4,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { say } from "@/lib/keep-focus";
+import { useSaid } from "@/lib/use-said";
 import { Fit } from "./fit";
 import { BACK } from "./back";
 import { Tile } from "./tile";
@@ -12,13 +12,14 @@ import { Tile } from "./tile";
 /** A list beside a reading pane, each scrolling by itself inside the sheet. */
 export const TWO_PANES = "lg:grid lg:h-[calc(100dvh-1rem)] lg:grid-cols-list";
 
-/** Arrow keys walk the list. Beside its reading pane, a row opens as they reach it. On its own, it waits for Enter. */
+/** Arrow keys walk the list, and Home and End go to its ends. Beside its reading pane, a row opens as they reach it. On its own, it waits for Enter. */
 export function walkRows(event: React.KeyboardEvent, list: HTMLElement, pane: HTMLElement, pick: (id: string) => void) {
-  const step = event.key === "ArrowDown" || event.key === "j" ? 1 : event.key === "ArrowUp" || event.key === "k" ? -1 : 0;
-  if (!step || event.metaKey || event.ctrlKey || event.altKey) return;
-  event.preventDefault();
   const rows = [...list.querySelectorAll<HTMLElement>("[data-row]")];
-  const next = rows[Math.min(rows.length - 1, Math.max(0, rows.indexOf(document.activeElement as HTMLElement) + step))];
+  const at = rows.indexOf(document.activeElement as HTMLElement);
+  const to = ({ ArrowDown: at + 1, j: at + 1, ArrowUp: at - 1, k: at - 1, Home: 0, End: rows.length - 1 } as Record<string, number>)[event.key];
+  if (to === undefined || event.metaKey || event.ctrlKey || event.altKey) return;
+  event.preventDefault();
+  const next = rows[Math.min(rows.length - 1, Math.max(0, to))];
   if (!next) return;
   next.focus({ preventScroll: true });
   next.scrollIntoView({ block: "nearest" });
@@ -55,9 +56,6 @@ export function escapes(event: React.KeyboardEvent, list: HTMLElement, id: strin
 /** How many rows are drawn at first, and how many more each time they come near the last one. */
 const STEP = 40;
 
-/** They stop typing before I say what I found. */
-const TYPED_MS = 800;
-
 /** What a row says, written again only when the row or its `state` is another one. */
 const Drawn = memo(function Drawn<Row>({ row, draw }: { row: Row; state?: string; draw: (row: Row) => React.ReactNode }) { return draw(row); }, (was, now) => was.row === now.row && was.state === now.state);
 
@@ -69,7 +67,7 @@ export function PickList<Row extends { id: string }>({ alone, label, asked = "",
   alone?: boolean;
   /** The name of the list on show. A new name starts the list again from its chosen row. */
   label: string;
-  /** What they narrow the list by. A screen reader hears how many are left when it changes. */
+  /** What they narrow the list by. When this or the list is another one, a screen reader hears how many there are. */
   asked?: string;
   /** Where the phone's back link goes, such as "Jobs". */
   back: string;
@@ -87,17 +85,10 @@ export function PickList<Row extends { id: string }>({ alone, label, asked = "",
   const list = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
   const none = useRef<HTMLDivElement>(null);
-  const left = useRef<() => string>(() => "");
-  const heard = useRef(asked);
-  useEffect(() => {
-    if (heard.current === asked) return;
-    const timer = setTimeout(() => { heard.current = asked; say(left.current()); }, TYPED_MS);
-    return () => clearTimeout(timer);
-  }, [asked]);
   const chosenRow = () => list.current?.querySelector<HTMLElement>("[aria-current=true]");
   // Thousands of rows are drawn as they come to them. The one that is open is always there.
   const rows = parts.flatMap((part) => part.rows);
-  left.current = () => (rows.length ? `${rows.length} in ${label}.` : none.current?.innerText.replace(/\.?\n+/g, ". ") ?? "");
+  useSaid(`${label} ${asked}`, () => (rows.length ? `${rows.length} in ${label}.` : none.current?.innerText.replace(/\.?\n+/g, ". ") ?? ""));
   const at = rows.findIndex((row) => row.id === chosenId);
   const [drawn, setDrawn] = useState(Math.max(at, 0) + STEP);
   if (at >= drawn) setDrawn(at + STEP);

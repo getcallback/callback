@@ -5,6 +5,7 @@ import Link from "next/link";
 import { GripVertical, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { say } from "@/lib/keep-focus";
 import { VARIABLES, styleOf, tighter } from "@/lib/cv-page/design.mjs";
 import { addAfter, addBullet, addTo, cutAcross, format, getAt, has, isBullet, joinWithPrevious, linkable, moveItem, moveWords, pastedLines, placeOf, putIn, putLines, removeItem, runsAt, setRuns, splitBullet, textAt } from "@/lib/cv-page/edits.mjs";
 import { SHEETS, cut, lineHtml, onPage, orderOf, paperHtml, plain, runsOf, toHtml, usualName } from "@/lib/cv-page/paper.mjs";
@@ -36,7 +37,8 @@ body { position: relative; width: var(--sheet); padding: var(--page-margin); ove
 [data-here]:not(:focus) { background: rgb(15 95 71 / 0.09); box-shadow: -3px 0 0 rgb(15 95 71 / 0.09), 3px 0 0 rgb(15 95 71 / 0.09); }
 [data-new] { background: rgb(15 95 71 / 0.16); }
 [data-check] { text-decoration: underline dotted #9a5b00; text-underline-offset: 3px; }
-::selection { background: #cfe6db; color: #0c2b20; }`;
+::selection { background: #cfe6db; color: #0c2b20; }
+@media (forced-colors: active) { [data-path]:focus { outline: 2px solid; } }`;
 
 const HINTS: [RegExp, string][] = [
   [/\.bullets\./, "What you did, how, and what it changed"], [/^more\.\d+\.lines/, "What is true of you"], [/^more/, "Name of the section"], [/context/, "What the company does"], [/^projects.*name/, "Project: what it is"], [/^projects/, "What it does, and the proof it works"],
@@ -44,6 +46,12 @@ const HINTS: [RegExp, string][] = [
   [/role$|title$/, "Title"], [/company/, "Company"], [/dates$|year$/, "Dates"], [/location/, "Place"], [/name/, "Your name"],
 ];
 const hintOf = (path: string) => (path.startsWith("sections.") ? usualName(path.slice(9)) : HINTS.find(([kind]) => kind.test(path))?.[1] ?? "");
+
+/** What a tool did, for whoever does not see it. The keyboard stays where it is, so nothing else says so. */
+function sayDone({ scale, color, href, clear, ...how }: Format, now: Now | null) {
+  const [name] = Object.keys(how) as ("bold" | "italic" | "underline")[];
+  say(scale ? (scale > 1 ? "Larger." : "Smaller.") : clear ? "Plain again." : color !== undefined ? (color ? "New colour." : "The colour of the line.") : href !== undefined ? (href ? "Link set." : "Link taken off.") : `${{ bold: "Bold", italic: "Italic", underline: "Underline" }[name]} ${now?.[name] ? "on" : "off"}.`);
+}
 
 const NAMES: Record<string, string> = { name: "name", title: "headline", location: "place", email: "email", phone: "phone", linkedin: "LinkedIn", github: "GitHub", portfolio: "website" };
 function nameOf(path: string, cv: Cv) {
@@ -314,6 +322,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   const move = (item: string, to: number, keep = true) => {
     const moved = moveItem(now(), item, to);
     if (!moved) return;
+    say("Moved.");
     const el = focused();
     const inside = el?.dataset.path?.startsWith(item) ? el.dataset.path.slice(item.length) : "";
     commit(moved.cv, keep ? moved.item + inside : undefined, (keep && el && caretIn(el)?.end) || 0);
@@ -325,6 +334,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const all = lines();
     const above = all[all.findIndex((el) => itemOf(el) === item) - 1]?.dataset.path;
     const first = at === 0 && list !== "order" && (getAt(next, list) as unknown[]).length > 0;
+    say("Removed.");
     commit(next, first ? `${list}.0` : above ?? `${list}.${at - 1}`, first ? 0 : Infinity);
   };
 
@@ -389,8 +399,9 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
       told = { bold: is({ bold: true }), italic: is({ italic: true }), underline: is({ underline: true }), color: run?.look?.c ?? null, href: link.href, linkable: linkable(one.path) && link.start < link.end };
     }
     setLook((was) => (JSON.stringify(was) === JSON.stringify(told) ? was : told));
+    return told;
   };
-  const act = (how: Format) => {
+  const change = (how: Format) => {
     const parts = target();
     const [one] = parts;
     if (!one) return;
@@ -399,13 +410,18 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
       const name = Object.keys(how)[0];
       const others = (coming.current?.formats ?? []).filter((format) => !(name in format));
       coming.current = { path: one.path, at: one.start, formats: coming.current && others.length < coming.current.formats.length && how.color === undefined && !how.scale ? others : [...others, how] };
-      return tellLook();
+      return;
     }
     const picked = pickedIn(doc!);
     const changed = format(now(), parts, how);
     if (picked.length === 1) return commit(changed, one.path, picked[0].start, picked[0].end);
     commit(changed);
     pickAcross(picked);
+  };
+  const act = (how: Format) => {
+    if (!target().length) return;
+    change(how);
+    sayDone(how, tellLook());
   };
   const add = (part: NewPart) => {
     const added = part === "bullet" ? addBullet(now(), active ?? "") : addTo(now(), part);
