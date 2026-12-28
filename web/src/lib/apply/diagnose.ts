@@ -225,6 +225,11 @@ export async function tryApplyTrigger(page: Page, handoffHosts?: string[]): Prom
   return false;
 }
 
+/** Does the title of a page say that the job is gone? In a sentence about it, or in a part that says nothing else, such as "404 | Mock Metals". "Closed" can also be in the name of an open job. */
+const closedInTitle = (title: string) =>
+  /\b(?:job|position|posting|role|vacancy|listing|page|applications?)(?: (?:posting|listing|is|are|was|has|have|been|now))* (?:closed|expired|filled|removed|not found)\b(?!-)|\bno longer (?:available|accepting|active|open)\b/.test(title)
+  || title.split(/[|()[\]:]|\s[–—-]\s/).some((part) => /^(?:(?:error )?404(?: error)?|(?:404 )?not found|closed|expired|removed)[.!]?$/.test(part.trim()));
+
 /** Say WHY the extraction found no form. */
 export async function classifyEmpty(page: Page, url: string, handoffHosts?: string[]): Promise<ApplyIssue> {
   const sig = await page
@@ -250,7 +255,7 @@ export async function classifyEmpty(page: Page, url: string, handoffHosts?: stri
     return { level: "block", code: "login-wall" };
   }
   // "job not found" is how Ashby shows a closed posting: its page title stays the company name.
-  if (/no longer accepting|position has been filled|posting is closed|no longer available|job (listing )?not found|this (job|position|posting) (is |has )?(closed|expired|been filled)/.test(sig.body) || /not found|no longer|removed|closed/.test(sig.t)) {
+  if (/no longer accepting|position has been filled|posting is closed|no longer available|job (listing )?not found|this (job|position|posting) (is |has )?(closed|expired|been filled)/.test(sig.body) || closedInTitle(sig.t)) {
     return { level: "block", code: "expired" };
   }
   let landedUrl = "";
