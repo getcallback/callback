@@ -59,7 +59,7 @@ export function Notes({ notes: loaded, details = false, after = {} }: { notes: N
   const once = useOnce();
   const undo = () => once(async () => {
     const { data, error } = await send<Saved>("/api/you/note", { key: saved!.key, value: saved!.before, back: saved!.searched!.was });
-    setProblem(error ?? null);
+    setProblem(error);
     if (!data) return;
     setNotes(data.notes);
     setSaved(null);
@@ -67,7 +67,7 @@ export function Notes({ notes: loaded, details = false, after = {} }: { notes: N
   });
   const save = (key: Row["key"]) => async (value: string | string[], from?: string): Promise<Refused> => {
     const { data, error, now } = await send<Saved>("/api/you/note", { key, value, from: key === "years" ? undefined : from });
-    if (!data) return { error: error!, now };
+    if (!data) return { error, now };
     setNotes(data.notes);
     setSaved({ ...data, key, before: shown(notes, key) });
     if (data.searched) router.refresh(); // the search is shown further down

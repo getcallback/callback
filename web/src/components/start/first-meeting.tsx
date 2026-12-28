@@ -87,7 +87,7 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
     const next = data ?? (now === undefined ? null : await fetch("/api/start", { cache: "no-store" }).then((res) => (res.ok ? (res.json() as Promise<View>) : null)).catch(() => null));
     moves.current += 1;
     setBusy(false);
-    setError(wrong ?? null);
+    setError(wrong);
     if (next) setView(next);
     return data ?? (now === undefined ? null : undefined);
   }, []);

@@ -9,6 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Source } from "@/components/ui/source";
 import { askAgent, useWorkItem } from "@/components/job-list/use-work";
 import { dayWords, dueRound, midSentence } from "@/lib/interviews/words.mjs";
 import { noMarkdownImages } from "@/lib/markdown-options.mjs";
@@ -59,7 +60,7 @@ export function JobPane({ n, row, past, tracks, problem, onStart, onDebrief }: {
   // One round to start with: the one they stopped in, or what their plan has for today, or the likely one.
   const due = rounds.carry_on ? null : dueRound(plan?.plan, past, today());
   const next = every.find((round) => round.id === (due ?? rounds.start.id))!;
-  const carryOn = due ? past.find((entry) => entry.kind === "practice" && !entry.done && entry.round === due)?.id : rounds.carry_on;
+  const carryOn = due ? past.find((entry) => entry.kind === "practice" && !entry.ended && entry.round === due)?.id : rounds.carry_on;
   const makePlan = async (wish: Wish) => {
     const { data, error } = await send<{ plan: Planned }>("/api/interviews", { do: "plan", n, ...wish });
     if (data) {
@@ -111,7 +112,7 @@ export function JobPane({ n, row, past, tracks, problem, onStart, onDebrief }: {
       {reports.length > 0 && (
         <section>
           <h3 className="text-lg font-semibold">What candidates and the company say</h3>
-          <ul className="rows">{reports.map((r) => <li key={r.fact}>{r.fact} <a href={r.source} target="_blank" rel="noreferrer" className="link">{new URL(r.source).hostname.replace(/^www\./, "")}</a></li>)}</ul>
+          <ul className="rows">{reports.map((r) => <li key={r.fact}>{r.fact} <Source href={r.source} /></li>)}</ul>
         </section>
       )}
       {!target.questions.length && (

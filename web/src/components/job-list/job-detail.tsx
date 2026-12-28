@@ -115,7 +115,7 @@ export function JobDetail({ row, country, onPass, onApplied, unsaved, onSay, bef
     const { data: made, error } = await send<{ n: string; row: string; status: string; report_link: string }>(`/api/jobs/${row.id}`, {});
     const wrong = made ? (await send("/api/status", { n: made.row, status: "Applied", expectStatus: made.status, expectReport: made.report_link })).error : error;
     if (made && !wrong) return onApplied(row, made.n);
-    setRefused(wrong ?? null);
+    setRefused(wrong);
     setSaving(false);
   };
 

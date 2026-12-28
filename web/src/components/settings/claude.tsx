@@ -47,7 +47,7 @@ export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: (
   }, [onCheck]);
   const signIn = async () => {
     const { error } = await send("/api/account", { signIn: true });
-    setProblem(error ?? null);
+    setProblem(error);
     setSigningIn(!error);
   };
   const install = async () => {
@@ -55,7 +55,7 @@ export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: (
     setProblem(null);
     const { error } = await send("/api/account", { install: true });
     setInstalling(false);
-    setProblem(error ?? null);
+    setProblem(error);
     if (!error) onCheck();
   };
   const active = account.accounts.find((entry) => entry.active);
@@ -110,7 +110,7 @@ export function Claude() {
     setSwitching(dir);
     const { data, error } = await send<Account>("/api/account", { dir });
     setSwitching(null);
-    setProblem(error ?? null);
+    setProblem(error);
     if (data) void ask();
   };
 

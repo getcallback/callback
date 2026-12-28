@@ -10,7 +10,7 @@ import { htmlToText } from '../engine/providers/_html-to-text.mjs';
 import { boardOfPosting, titleSimilarity } from '../engine/confirm-at-employer.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { askClaude, inParallel } from './claude.mjs';
-import { companyKey, sameCompany } from './companies.mjs';
+import { companyKey, sameCompany, whoHires } from './companies.mjs';
 import { boardReader } from './confirm.mjs';
 import { currencyIn, likely, moneyAt, moneyIn, readPay, sayMoney, sayPay } from '../web/src/lib/money.mjs';
 import { placeName } from '../web/src/lib/you/start.mjs';
@@ -56,7 +56,7 @@ export async function findPay(kit, { root = getCallbackRoot(), post = '', ask = 
   const place = !given || /\bremote\b/i.test(given) ? [given || 'a job with no place given', country && !flat(given).includes(flat(country)) && `paid in ${placeName(country)}`].filter(Boolean).join(', ') : given;
   const found = await ask({
     task: 'research', schema: PAY_SCHEMA, system: readFileSync(PROMPT, 'utf8'),
-    prompt: `Job: ${kit.title}\nEmployer: ${kit.company}\n${role?.seniority ? `Level: ${role.seniority}\n` : ''}Place: ${place}\nPost: ${kit.url}\nToday: ${localToday()}`,
+    prompt: `Job: ${kit.title}\nEmployer: ${whoHires(kit.company)}\n${role?.seniority ? `Level: ${role.seniority}\n` : ''}Place: ${place}\nPost: ${kit.url}\nToday: ${localToday()}`,
     check: (data) => (data.found.some(({ url, low, high }) => !/^https?:\/\/\S+\.\S+/.test(url) || !(low > 0) || (high !== null && high < low)) ? 'give each figure a page address, and a low that is not above its high.' : null),
   });
   const pages = new Map();

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { awayIn, BUSY, ClaudeLimitError, MISSING, OLD, OUT } from '../../agent/claude.mjs';
 import { asOneStep } from '../../agent/kits.mjs';
 import { NO_LINE } from '../../agent/online.mjs';
-import { addWork, alive, listWork, pauseWork, reasonFor, removeWork, restWork, runQueue, seePages, seeWork, stopWork, waitFor, wakeWork, watchWork, WorkBusyError } from '../../agent/work.mjs';
+import { addWork, alive, isBack, listWork, pauseWork, reasonFor, removeWork, restWork, runQueue, seePages, seeWork, stopWork, waitFor, wakeWork, watchWork, WorkBusyError } from '../../agent/work.mjs';
 
 function scratch(t) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'callback-work-'));
@@ -209,6 +209,19 @@ test('work waits until the time the account is back, and an hour when Claude nam
   for (const resets of ['later', null, 'Mar 28 at 3am']) assert.equal(waitFor(resets, now), 3_600_000, resets);
 });
 
+test('the account is back at the same moment when the time zone changes meanwhile', async (t) => {
+  const root = scratch(t);
+  const zone = process.env.TZ;
+  t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+  process.env.TZ = 'Asia/Kolkata';
+  addWork({ kind: 'cv', subject: 'a' }, root);
+  await runQueue(async () => { throw new ClaudeLimitError("You've hit your session limit · resets 5:36pm"); }, root);
+  const [item] = listWork(root);
+  const back = Date.parse(item.endedAt) + waitFor('5:36pm', new Date(item.endedAt));
+  process.env.TZ = 'America/Los_Angeles';
+  assert.deepEqual([await isBack(item, { now: () => back - 1 }), await isBack(item, { now: () => back })], [false, true]);
+});
+
 test('what is finished before a wait is there when the work goes on, and gone when it is done', async (t) => {
   const root = scratch(t);
   addWork({ kind: 'find', subject: 'all' }, root);
@@ -337,8 +350,18 @@ test('what is done goes after a month, and what they said, what failed and the l
   had('message', '2', 50, { input: { purpose: 'thank_you', auto: true } });
   had('lines', 'talk', 80, { input: null, result: { lines: ['A line that waits for a yes'] } });
   had('cv', 'a', 70, { status: 'waiting', error: OUT });
+  had('backup', 'all', 0);
   await runQueue(async () => {}, root);
-  assert.deepEqual(listWork(root).map(({ id }) => id).sort(), ['cv--a', 'lines--talk', 'message--2', 'people--3', 'people--4', 'people--5', 'reply--1', 'reply--2']);
+  assert.deepEqual(listWork(root).map(({ id }) => id).sort(), ['backup--all', 'cv--a', 'lines--talk', 'message--2', 'people--3', 'people--4', 'people--5', 'reply--1', 'reply--2']);
+});
+
+test('a clock that is far ahead when the computer starts clears nothing that was done today', async (t) => {
+  const root = scratch(t);
+  for (const subject of ['a', 'b', 'c']) addWork({ kind: 'cv', subject, input: { auto: true } }, root);
+  await runQueue(async () => {}, root, { idleMs: 5 });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 40 * 86_400_000 });
+  await runQueue(async () => {}, root);
+  assert.equal(listWork(root).length, 3);
 });
 
 test('two kinds of work on one job take turns, and work asked for late still starts', async (t) => {
@@ -466,6 +489,36 @@ test('signing puts away all that looks for jobs, also what is running, and takin
   assert.deepEqual(back.cv.input, { wish: 'Shorter' }, 'what they asked for meanwhile stays');
   wakeWork(root, { start: () => {} });
   assert.equal(listWork(root).length, 6, 'it comes back once');
+});
+
+test('what they asked for in their own words comes back beside what they asked for since, however often it was put away', async (t) => {
+  const root = scratch(t);
+  const ask = (wish) => { addWork({ kind: 'cv', subject: 'a', input: { wish } }, root); return new Promise((resolve) => setTimeout(resolve, 2)); };
+  for (const wish of ['Shorter', 'More about Kafka']) {
+    await ask(wish);
+    assert.equal(await restWork(root, { start: () => {} }), true);
+  }
+  await ask('One page');
+  wakeWork(root, { start: () => {} });
+  assert.deepEqual(listWork(root).map(({ status, input }) => [status, input.wish]).sort(), [['queued', 'More about Kafka'], ['queued', 'One page'], ['queued', 'Shorter']]);
+});
+
+test('what failed with their words in it stays when they ask for something else, and what I chose myself makes room', async (t) => {
+  const root = scratch(t);
+  const fails = async (input) => { addWork({ kind: 'reply', subject: '7', input }, root); await runQueue(async () => { throw new Error('I could not read it.'); }, root, { idleMs: 5 }); };
+  await fails({ text: 'Are you free on Monday?' });
+  await fails({ text: 'Please send your papers too.' });
+  assert.deepEqual(listWork(root).map(({ input }) => input.text).sort(), ['Are you free on Monday?', 'Please send your papers too.']);
+  addWork({ kind: 'cv', subject: 'a', input: { wish: 'Shorter', auto: true } }, root);
+  await runQueue(async () => { throw new Error('It is not one page.'); }, root, { idleMs: 5 });
+  addWork({ kind: 'cv', subject: 'a' }, root);
+  assert.equal(listWork(root).filter(({ kind }) => kind === 'cv').length, 1);
+  addWork({ kind: 'letter', subject: 'a', input: { wish: 'Shorter' } }, root);
+  await runQueue(async () => { throw new Error('It is too long.'); }, root, { idleMs: 5 });
+  addWork({ kind: 'letter', subject: 'a' }, root);
+  await restWork(root, { start: () => {} });
+  wakeWork(root, { start: () => {} });
+  assert.deepEqual(listWork(root).filter(({ kind }) => kind === 'letter').map(({ status }) => status).sort(), ['failed', 'queued'], 'and it takes no place of what I put away');
 });
 
 test('what they opened is news no longer, until it is done again', async (t) => {

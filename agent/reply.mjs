@@ -16,6 +16,7 @@ import { classifyReply, matchCandidates } from '../engine/reply-matcher.mjs';
 import { loadTrackerRows } from '../engine/company-history.mjs';
 import { applicationsNow } from './applications.mjs';
 import { askClaude } from './claude.mjs';
+import { whoHires } from './companies.mjs';
 import { guessedPronoun, inventedQuote, plainPauses, problems, within } from './grounding.mjs';
 import { ROUNDS } from './interview.mjs';
 import { loadPost } from './job-reads.mjs';
@@ -139,7 +140,7 @@ export async function readReply({ company, title, status, received, wrong = '', 
   const weekday = new Date(`${today}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
   const data = await ask({
     task: 'message', schema: REPLY_SCHEMA, system: readFileSync(PROMPT, 'utf8'),
-    prompt: `Today is ${weekday} ${today}. The engineer is in ${home}. They applied for ${title} at ${company}. The app has it down as "${status}".${evidence.length ? ` A quick word match reads it as "${type}", from: ${evidence.join('; ')}. Trust the message over that.` : ''}${wrong.trim() ? ` You read this message before and got it wrong. The engineer says: "${wrong.trim().slice(0, 400)}"` : ''}\n\n${within('they_wrote', said)}\n\n<their_limits>\n${limits}\n</their_limits>`,
+    prompt: `Today is ${weekday} ${today}. The engineer is in ${home}. They applied for ${title} at ${whoHires(company)}. The app has it down as "${status}".${evidence.length ? ` A quick word match reads it as "${type}", from: ${evidence.join('; ')}. Trust the message over that.` : ''}${wrong.trim() ? ` You read this message before and got it wrong. The engineer says: "${wrong.trim().slice(0, 400)}"` : ''}\n\n${within('they_wrote', said)}\n\n<their_limits>\n${limits}\n</their_limits>`,
     check: (made) => checkReply(made, said),
   });
   const scam = data.scam === true && !real; // nothing it asks for is a next step

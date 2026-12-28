@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { test } from "node:test";
@@ -27,6 +27,7 @@ for (const mode of ["absolute", "relative"]) {
     // write without it. This test is about which file is written, so the
     // stand-in checkout's seeder runs the write directly.
     writeFileSync(join(codeRoot, "engine/followup-seed.mjs"), "export async function withFollowupsLock(_path, fn) { return await fn(); }\n");
+    cpSync(new URL("../../../engine/lib/rename-retry.mjs", import.meta.url), join(codeRoot, "engine/lib/rename-retry.mjs"));
 
     const env = {
       CALLBACK_CODE_ROOT: codeRoot,

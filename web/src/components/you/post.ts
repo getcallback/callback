@@ -1,13 +1,13 @@
 import { STOPPED } from "@/lib/stopped";
 
-/** Send one change and get the answer, or an error sentence to show. `now`: nothing was saved, because the words are these since somebody changed them. */
-export async function send<T>(url: string, body: unknown, method = "POST"): Promise<{ data: T; error?: undefined; now?: undefined } | { data?: undefined; error: string; now?: string }> {
+/** Send something to the app and get its answer, or an error sentence to show. `now`: nothing was saved, because the words are these since somebody changed them. `failed`: said when the answer does not say why. */
+export async function send<T>(url: string, body?: unknown, method = "POST", failed = "That did not save. Try again."): Promise<{ data: T; error: null; now?: undefined } | { data: null; error: string; now?: string }> {
   try {
     const form = body instanceof FormData;
-    const res = await fetch(url, { method, body: form ? body : JSON.stringify(body), headers: form ? undefined : { "Content-Type": "application/json" } });
+    const res = await fetch(url, { method, cache: "no-store", body: form ? body : JSON.stringify(body), headers: form ? undefined : { "Content-Type": "application/json" } });
     const data = (await res.json().catch(() => null)) as (T & { error?: string; now?: string }) | null;
-    return res.ok && data ? { data } : { error: data?.error ?? "That did not save. Try again.", now: data?.now };
+    return res.ok && data ? { data, error: null } : { data: null, error: data?.error ?? failed, now: data?.now };
   } catch {
-    return { error: STOPPED };
+    return { data: null, error: STOPPED };
   }
 }

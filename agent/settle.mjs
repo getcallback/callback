@@ -9,6 +9,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { loadApplications } from './applications.mjs';
 import { askClaude } from './claude.mjs';
+import { whoHires } from './companies.mjs';
 import { goesOn } from './cv-text.mjs';
 import { bannedPhrase, inventedNumber, leakedPay, plainPauses, problems } from './grounding.mjs';
 import { listSessions, ROUNDS } from './interview.mjs';
@@ -209,7 +210,7 @@ export async function planFirstDays(n, { root = getCallbackRoot(), ask = askClau
   if (!notes.length) throw new Error('I have nothing on this job yet. Tell me about your interviews, and I will plan from those.');
   const about = knownOf(root);
   const facts = theirWords(about);
-  const prompt = `${kit.title} at ${kit.company}.\n\n<notes>\n${notes.map(({ from, note, quote }, i) => `${i + 1}. [${from}] ${note}${quote ? ` "${quote}"` : ''}`).join('\n')}\n</notes>`;
+  const prompt = `${kit.title} at ${whoHires(kit.company)}.\n\n<notes>\n${notes.map(({ from, note, quote }, i) => `${i + 1}. [${from}] ${note}${quote ? ` "${quote}"` : ''}`).join('\n')}\n</notes>`;
   const made = await ask({
     task: 'interview', schema: FIRST_DAYS_SCHEMA, prompt, system: `${readFileSync(PROMPT, 'utf8')}\n\n<engineer>\n${about}\n</engineer>`,
     check(plan) {

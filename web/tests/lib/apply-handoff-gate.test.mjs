@@ -6,36 +6,28 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { handoffDecision, screeningKind } from "../../src/lib/apply/handoff-gate.mjs";
+import { handoffAllowed, screeningKind } from "../../src/lib/apply/handoff-gate.mjs";
 
 const sponsorship = { id: "visa", type: "select", label: "Will you require visa sponsorship?", required: true };
 const salary = { id: "pay", type: "text", label: "Desired salary", required: true };
 const resume = { id: "cv", type: "file", label: "Resume/CV", required: false };
 
 function decide(over) {
-  return handoffDecision({ fields: [sponsorship], answers: { visa: "No" }, ...over });
+  return handoffAllowed({ fields: [sponsorship], answers: { visa: "No" }, ...over });
 }
 
 test("a required sponsorship answer left blank holds the employer form", () => {
-  const decision = decide({ answers: { visa: "" } });
-  assert.equal(decision.handoff, false);
-  assert.equal(decision.gaps.length, 1);
-  assert.equal(decision.gaps[0].code, "screening-empty");
-  assert.equal(decision.gaps[0].level, "warn");
-  assert.equal(
-    decision.gaps[0].message,
-    "Required sponsorship question is still empty (Will you require visa sponsorship?). Fill it on this page before the employer form opens.",
-  );
+  const allowed = decide({ answers: { visa: "" } });
+  assert.equal(allowed, false);
 });
 
 test("whitespace is still an empty sponsorship answer", () => {
-  assert.equal(decide({ answers: { visa: "  " } }).handoff, false);
+  assert.equal(decide({ answers: { visa: "  " } }), false);
 });
 
 test("a stated sponsorship answer lets the employer form open", () => {
-  const decision = decide({ answers: { visa: "No" } });
-  assert.equal(decision.handoff, true);
-  assert.deepEqual(decision.gaps, []);
+  const allowed = decide({ answers: { visa: "No" } });
+  assert.equal(allowed, true);
 });
 
 test("identity questions stay out of the gate even when they are required and empty", () => {
@@ -50,129 +42,119 @@ test("identity questions stay out of the gate even when they are required and em
   ];
   for (const label of labels) {
     assert.equal(screeningKind(label), null, label);
-    const decision = handoffDecision({
+    const allowed = handoffAllowed({
       fields: [{ id: "eeo", type: "select", label, required: true }],
       answers: { eeo: "" },
     });
-    assert.equal(decision.handoff, true, label);
+    assert.equal(allowed, true, label);
   }
 });
 
 test("salary history is not a compensation question this page fills", () => {
   for (const label of ["Salary history", "Current salary", "Previous compensation history", "Current compensation", "Previous pay", "Last compensation"]) {
     assert.equal(screeningKind(label), null, label);
-    const decision = handoffDecision({
+    const allowed = handoffAllowed({
       fields: [{ id: "hist", type: "text", label, required: true }],
       answers: { hist: "" },
     });
-    assert.equal(decision.handoff, true, label);
+    assert.equal(allowed, true, label);
   }
 });
 
 test("a required compensation answer left blank holds the employer form", () => {
-  const decision = handoffDecision({ fields: [salary], answers: { pay: "" } });
-  assert.equal(decision.handoff, false);
-  assert.match(decision.gaps[0].message, /Required compensation question is still empty \(Desired salary\)/);
+  const allowed = handoffAllowed({ fields: [salary], answers: { pay: "" } });
+  assert.equal(allowed, false);
 });
 
 test("years of experience is not invented and does not hold the form by itself", () => {
   assert.equal(screeningKind("Years of experience"), null);
-  const decision = handoffDecision({
+  const allowed = handoffAllowed({
     fields: [{ id: "yrs", type: "number", label: "Years of experience", required: true }],
     answers: { yrs: "" },
   });
-  assert.equal(decision.handoff, true);
+  assert.equal(allowed, true);
 });
 
 test("an optional screening question left blank does not hold the form", () => {
-  const decision = handoffDecision({
+  const allowed = handoffAllowed({
     fields: [{ ...sponsorship, required: false }],
     answers: { visa: "" },
   });
-  assert.equal(decision.handoff, true);
+  assert.equal(allowed, true);
 });
 
 test("a screening answer that did not land on the employer form holds the handoff", () => {
-  const decision = handoffDecision({
+  const allowed = handoffAllowed({
     fields: [salary],
     answers: { pay: "The posted range" },
     unmetLabels: ["Desired salary"],
   });
-  assert.equal(decision.handoff, false);
-  assert.equal(decision.gaps[0].code, "screening-empty");
+  assert.equal(allowed, false);
 });
 
 test("work authorization uses the same hold as sponsorship", () => {
   for (const label of ["Work authorization", "Are you authorised to work in this country?", "Are you legally authorized to work here?", "Are you eligible to work?"]) {
     assert.equal(screeningKind(label), "authorization", label);
-    const decision = handoffDecision({
+    const allowed = handoffAllowed({
       fields: [{ id: "auth", type: "select", label, required: true }],
       answers: { auth: "" },
     });
-    assert.equal(decision.handoff, false, label);
-    assert.match(decision.gaps[0].message, /Required work authorization question is still empty/);
+    assert.equal(allowed, false, label);
   }
 });
 
 test("an optional résumé with no resolved file does not hold the form", () => {
-  const decision = handoffDecision({
+  const allowed = handoffAllowed({
     fields: [resume],
     answers: {},
     cvAttached: false,
     steps: [],
   });
-  assert.equal(decision.handoff, true);
+  assert.equal(allowed, true);
 });
 
 test("a required résumé with no resolved file holds the form", () => {
-  const decision = handoffDecision({
+  const allowed = handoffAllowed({
     fields: [{ ...resume, required: true }],
     cvAttached: false,
   });
-  assert.equal(decision.handoff, false);
-  assert.equal(decision.gaps[0].code, "resume-missing");
-  assert.equal(
-    decision.gaps[0].message,
-    "No tailored CV was resolved for Resume/CV, so nothing will be attached. Open the report in another tab and choose Generate tailored CV, then retry filling here. The employer form stays on this page until a file is attached.",
-  );
+  assert.equal(allowed, false);
 });
 
 test("a claimed résumé that attached does not hold the form", () => {
-  const decision = handoffDecision({
+  const allowed = handoffAllowed({
     fields: [resume],
     cvAttached: true,
     steps: [{ fieldId: "cv", ok: true }],
   });
-  assert.equal(decision.handoff, true);
+  assert.equal(allowed, true);
 });
 
 test("a claimed résumé that failed to attach holds the form", () => {
-  const decision = handoffDecision({
+  const allowed = handoffAllowed({
     fields: [resume],
     cvAttached: true,
     steps: [{ fieldId: "cv", ok: false }],
   });
-  assert.equal(decision.handoff, false);
-  assert.match(decision.gaps[0].message, /The tailored CV did not attach to Resume\/CV/);
+  assert.equal(allowed, false);
 });
 
 test("a résumé the live form still reports empty holds the form even after an ok step", () => {
-  const decision = handoffDecision({
+  const allowed = handoffAllowed({
     fields: [{ ...resume, required: true }],
     cvAttached: true,
     steps: [{ fieldId: "cv", ok: true }],
     unmetLabels: ["Resume/CV"],
   });
-  assert.equal(decision.handoff, false);
-  assert.equal(decision.gaps.filter((gap) => gap.code === "resume-missing").length, 1);
+  assert.equal(allowed, false);
 });
 
 test("a cover letter upload is left to the person", () => {
-  const decision = handoffDecision({
+  const allowed = handoffAllowed({
     fields: [{ id: "letter", type: "file", label: "Cover letter", required: true }],
     cvAttached: false,
   });
-  assert.equal(decision.handoff, true);
+  assert.equal(allowed, true);
 });
 
 test("one unmet label holds every required field that shares it", () => {
@@ -180,16 +162,11 @@ test("one unmet label holds every required field that shares it", () => {
     { id: "visa-a", type: "select", label: "Will you require visa sponsorship?", required: true },
     { id: "visa-b", type: "select", label: "Will you require visa sponsorship?", required: true },
   ];
-  const decision = handoffDecision({
+  const allowed = handoffAllowed({
     fields,
     answers: { "visa-a": "No", "visa-b": "No" },
     unmetLabels: ["Will you require visa sponsorship?"],
   });
-  assert.equal(decision.handoff, false);
-  assert.equal(decision.gaps.length, 2);
-  assert.deepEqual(decision.gaps.map((gap) => gap.field), [
-    "Will you require visa sponsorship?",
-    "Will you require visa sponsorship?",
-  ]);
+  assert.equal(allowed, false);
 });
 

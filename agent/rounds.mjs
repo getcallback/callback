@@ -169,13 +169,14 @@ export const trackOf = (title) => TITLES.find(([, words]) => words.test(title.to
 const CRAFT = 'engineer(?:s|ing)?|software|developers?|science|scientists?|machine learning|ai|ml|sre|reliability|devops|qa|infrastructure|platform|security|data|analytics|technology';
 const NAMES_A_LEAD = /\bengineering manager\b|\b(?:head|director|vp|vice president) of\b/i;
 // A manager alone is one only of people who build: a product, project or account manager is not.
-const MAY_LEAD = new RegExp(String.raw`\b(?:head|director|vp|vice president|cto)\b|\b(?:${CRAFT}|technical|lead|(?:web|mobile|applications?) development)(?: (?:development|team))? manager\b|(?:^|[,:(|] *| [-–—] |\b(?:senior|sr\.?|group|associate) )manager\b(?!\W+(?:product|program|project|account)\b(?! engineering)).*\b(?:${CRAFT})\b`, 'i');
+// At a bank, "Assistant Vice President" and a "Vice President" at the end of a title are grades.
+const MAY_LEAD = new RegExp(String.raw`\b(?:head|director|cto)\b|(?<!(?:assistant|associate) )\b(?:vp|vice president)\b(?=\W+\w)|\b(?:${CRAFT}|technical|lead|(?:web|mobile|applications?) development)(?: (?:development|team))? manager\b|(?:^|[,:(|] *| [-–—] |\b(?:senior|sr\.?|group|associate) )manager\b(?!\W+(?:product|program|project|account)\b(?! engineering)).*\b(?:${CRAFT})\b`, 'i');
 const BUILDS = /\b(?:engineer|developer|scientist|architect)\b(?! (?:manager|team|experience|productivity|platform|relations))/i;
 /** Does this job lead people? In "Software Engineer, Secrets Manager" the manager is a product, and at a bank "Software Engineer, Vice President" is a grade. */
 const leadsPeople = (title) => NAMES_A_LEAD.test(title) || (MAY_LEAD.test(title) && !BUILDS.test(title));
 
 export function levelOf(title, years) {
-  if (/\b(intern|graduate|fresher|trainee|junior|entry.?level|new.?grad|sde.?1|sde.?i|engineer 1)\b/i.test(title)) return 'early';
+  if (/\b(intern|graduate|fresher|trainee|junior|entry.?level|new.?grad|early.?career|(?<!\b(?:senior|sr\.?) )associate (?:(?!principal|staff|lead)\w+ )?architect|sde.?1|sde.?i|engineer 1)\b/i.test(title)) return 'early';
   if (leadsPeople(title)) return 'manager';
   if (/\b((?<!technical )staff|principal|architect)\b/i.test(title)) return 'staff';
   if (/\b(senior|sr|lead|head)\b/i.test(title)) return 'senior';

@@ -61,8 +61,11 @@ export type LeftOut = { total: number; jobs: { id: string; title: string; compan
 
 export type Person = { name: string; company: string; type: string; title: string; email: string; link: string; notes: string };
 
+/** What in a text of mine they should check: words their history does not have, or a sentence that says more than `line`, their own words for that work. */
+export type Doubt = string | { claim: string; line: string };
+
 /** Somebody to write to about one job. `quote`: the words of a page that prove it. `sent`: the day they wrote to them. */
-export type Found = { name: string; title: string; role: string | null; why: string; quote?: string; source: string; profile: string | null; message?: { subject: string | null; note?: string; body: string; doubts?: string[]; at: string; sent: string | null } };
+export type Found = { name: string; title: string; role: string | null; why: string; quote?: string; source: string; profile: string | null; message?: { subject: string | null; note?: string; body: string; doubts?: Doubt[]; at: string; sent: string | null } };
 
 export type Company = {
   key: string; name: string; url: string; what: string; india: string; stage: string; segment: string; fit: number | null; why: string; watch: string;
@@ -158,7 +161,7 @@ export type Signs = { level: "none" | "caution" | "warning"; rounds: number; sig
 /** `by`: only for `sooner`, the day they have to answer the offer they have, when somebody named one. */
 type NextMessage = { purpose: "reply" | "follow_up" | "thank_you" | "chase" | "withdraw" | "sooner"; on: string; why: string; by?: string };
 
-export type Message = { subject: string | null; body: string; doubts?: string[]; purpose: string; channel: string; to: string | null; /** `to` is a name from the web, and they have never been in touch. */ found?: boolean; by?: string; at: string; /** How many messages had gone out when I wrote it. Missing on older ones. */ logged?: number };
+export type Message = { subject: string | null; body: string; doubts?: Doubt[]; purpose: string; channel: string; to: string | null; /** `to` is a name from the web, and they have never been in touch. */ found?: boolean; by?: string; at: string; /** How many messages had gone out when I wrote it. Missing on older ones. */ logged?: number };
 
 /** What a company wrote, as I read it. `kept` once the user saved what it sets. */
 export type Reply = {
@@ -199,7 +202,7 @@ export type Review = {
 export type Kit = {
   n: string; at: string; job_id: string; url: string; company: string; title: string; evaluation?: Evaluation; research?: Record<string, Fact[]>;
   cv?: { json: string; html: string; pdf: string; fill: number | null; polish: string | null; asks: { need: string; line: string | null }[]; left_out: { what: string; why: string }[]; /** What the CV does not say about a work permit, for them alone. Added when the page is shown. */ permit_note?: string | null; new_wording?: string[]; /** Lines they said are not true of them. The application waits for a CV without them. */ untrue?: { line: string; instead: string | null }[]; /** What they told me about a gap or a doubt. `done`: this CV was written with it. */ told?: { about: string; words: string; done?: boolean; gone?: boolean }[]; review?: Review };
-  interview_on?: string | null; track?: string; told_rounds?: string; letter?: string; /** Claims in it that their history does not hold. */ letter_doubts?: string[]; answers?: { question: string; answer: string; needs_you: boolean; note?: string; doubts?: string[]; from_you?: boolean; from_last?: boolean; options: string[] }[]; real_questions?: boolean; /** I have had their form open since. */ form_read?: boolean;
+  interview_on?: string | null; track?: string; told_rounds?: string; letter?: string; /** Claims in it that their history does not hold. */ letter_doubts?: Doubt[]; answers?: { question: string; answer: string; needs_you: boolean; note?: string; doubts?: Doubt[]; from_you?: boolean; from_last?: boolean; options: string[] }[]; real_questions?: boolean; /** I have had their form open since. */ form_read?: boolean;
   settle?: { plan?: FirstDays };
   /** Who to write to there. `at`: when I looked, or null when they only named somebody themselves. */ people?: { at: string | null; found: Found[] };
   /** What was there before I wrote the letter and answers again. `back`: they went back to the older ones, so these are the new ones. */ letter_before?: { letter: string; answers?: { question: string; answer?: string }[]; on: string; back: boolean; /** What they asked for that nothing about them shows is true. */ left_out?: string[] };

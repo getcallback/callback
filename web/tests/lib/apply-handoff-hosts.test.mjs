@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { handoffHostsFrom, matchHandoffHost, readHandoffHosts } from "../../src/lib/apply/handoff-hosts.mjs";
-import { unsupportedAtsMessage, unsupportedInAppAts } from "../../src/lib/apply/unsupported-ats.mjs";
+import { unsupportedInAppAts } from "../../src/lib/apply/unsupported-ats.mjs";
 
 test("handoffHostsFrom reads apply.handoff_hosts and normalizes entries", () => {
   const text = 'apply:\n  handoff_hosts: [" Gupy.io ", ".linkedin.com", "https://apply.workable.com/x", 42, "", "localhost", "a b.com"]\n';
@@ -94,9 +94,6 @@ test("readHandoffHosts surfaces a broken or unreadable profile with its path", (
 test("Apply refuses a handoff host before any browser opens", async () => {
   const hit = await unsupportedInAppAts("https://acme.gupy.io/jobs/123", { handoffHosts: ["gupy.io"] });
   assert.deepEqual(hit, { vendor: "handoff", label: "gupy.io", postingUrl: "https://acme.gupy.io/jobs/123" });
-  assert.match(unsupportedAtsMessage(hit), /apply\.handoff_hosts/);
-  assert.match(unsupportedAtsMessage(hit), /no browser was opened/);
-  assert.match(unsupportedAtsMessage(hit, true), /The window was closed\./);
 });
 
 test("unlisted hosts and the built-in refusals are unchanged", async () => {
@@ -104,5 +101,4 @@ test("unlisted hosts and the built-in refusals are unchanged", async () => {
   assert.equal(await unsupportedInAppAts("https://acme.gupy.io/jobs/1", { handoffHosts: [] }), null);
   const workday = await unsupportedInAppAts("https://acme.wd5.myworkdayjobs.com/en-US/careers/job/X_R1", { handoffHosts: ["myworkdayjobs.com"] });
   assert.equal(workday?.vendor, "workday", "a built-in vendor keeps its own refusal");
-  assert.equal(unsupportedAtsMessage("Workday"), unsupportedAtsMessage(workday));
 });

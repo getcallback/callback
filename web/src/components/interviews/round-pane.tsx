@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Filter } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
-import { dayWords, roundWords } from "@/lib/interviews/words.mjs";
+import { dayWords, pastWords } from "@/lib/interviews/words.mjs";
 import type { PastRow, Round, Start } from "@/lib/interviews/types";
 import { FoldRow, Pane, Points } from "./pane";
 import { RUNS_AS } from "./run-code";
@@ -19,7 +19,7 @@ export function RoundPane({ round, past, problem, onStart, onPick }: {
   const [write, setWrite] = useState(round.language);
   const [starting, setStarting] = useState(false);
   const mine = past.filter((entry) => entry.kind === "practice" && entry.round === round.id);
-  const unfinished = mine.find((entry) => !entry.done && entry.n === null);
+  const unfinished = mine.find((entry) => !entry.ended && entry.n === null);
   return (
     <Pane
       title={round.name}
@@ -50,7 +50,7 @@ export function RoundPane({ round, past, problem, onStart, onPick }: {
               <li key={entry.id}>
                 <button type="button" onClick={() => onPick(`past-${entry.id}`)} className="row -mx-3 flex min-h-11 w-[calc(100%+1.5rem)] items-baseline justify-between gap-6 text-left text-sm">
                   <span className="font-medium">{[entry.company, dayWords(entry.at)].filter(Boolean).join(", ")}</span>
-                  <span>{entry.done ? roundWords(entry) : "Not finished"}</span>
+                  <span>{pastWords(entry)}</span>
                 </button>
               </li>
             ))}

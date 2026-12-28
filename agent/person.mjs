@@ -126,8 +126,8 @@ export function privatePay(root = getCallbackRoot()) {
 export const theirPay = (words, currency) => { const pay = readPay(words, { home: currency || null, own: true }); return pay?.low ? pay : null; };
 
 /** Whether the most that a stated pay can mean is still under the least they would take. Two currencies are never compared. */
-export function underMinimum(stated, { minimum, currency } = readProfile().compensation ?? {}) {
-  const pay = readPay(stated);
+export function underMinimum(stated, { minimum, currency } = readProfile().compensation ?? {}, home = null) {
+  const pay = readPay(stated, { home });
   const least = pay && theirPay(minimum, currency); // most posts state no pay
   return Boolean(least && pay.currency === least.currency && pay.most < least.low);
 }

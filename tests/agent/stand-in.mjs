@@ -32,7 +32,9 @@ const FAILS = {
   busy: 'API Error: 529 overloaded_error',
   offline: 'API Error: Connection error. ENOTFOUND',
 };
-if (does === 'answers') say({ structured_output: answers[Math.min(nth, answers.length - 1)], usage: {} });
+/** With the web on, the real one also gives its steps. Here one search found all that the answer says. */
+const found = (it) => [{ type: 'user', message: { content: [{ type: 'tool_result', content: JSON.stringify(it) }] } }, { type: 'result', structured_output: it, usage: {} }];
+if (does === 'answers') { const it = answers[Math.min(nth, answers.length - 1)]; say(after('--tools') ? found(it) : { structured_output: it, usage: {} }); }
 else if (does === 'fits' && fitting) say({ structured_output: fitting, usage: {} });
 else if (does === 'made up') say({ structured_output: made(JSON.parse(after('--json-schema'))), usage: {} });
 else if (does === 'broken') say('{"structured_output": {"half');

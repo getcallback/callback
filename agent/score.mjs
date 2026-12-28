@@ -36,12 +36,12 @@ const heaviest = (study, weigh) => {
 const ROSE = { work: 'The work counts', skills: 'Your skills count', level: 'The level counts', place: 'The place counts', company: 'The company counts' };
 /** A part that went up can still have something missing in it, so its sentence never stands alone under a higher score. */
 const rose = (most, study) => most && `${ROSE[most.part]} for more now.${study.fit_why ? ` ${study.fit_why[most.part]}` : ''}`;
-const LOW_PAY = 'The pay is lower than you want.';
+export const LOW_PAY = 'The pay is lower than you want.';
 
-/** What takes the most from the score, in the words of the study. It is the catch wherever the job is shown, so the catch and the score never disagree. */
-export function mostAgainst(study) {
+/** What takes the most from the score, in the words of the study. It is the catch wherever the job is shown, so the catch and the score never disagree. `good`: a part rated this or more is no reason against. */
+export function mostAgainst(study, good = 5) {
   if (study.dealbreakers?.length) return study.dealbreakers[0].what;
-  const most = study.fit?.work ? heaviest(study, (rating) => 5 - rating) : null;
+  const most = study.fit?.work ? heaviest(study, (rating) => (rating < good ? 5 - rating : 0)) : null;
   return study.pay_below_floor && !(most?.by > LOW_PAY_PENALTY) ? LOW_PAY : most?.says ?? null;
 }
 

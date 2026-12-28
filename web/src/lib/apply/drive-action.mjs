@@ -29,9 +29,8 @@ import { CJK_IN_FORM_RX, CJK_SUBMIT_RX, IN_FORM_RX, isSubmitControl, snapshotLab
 /**
  * One planner action, as parsed from its reply.
  *
- * @typedef {{ action: string, ref?: string, text?: string, value?: string,
- *            expected?: { label?: string, group?: string, question?: string, option?: string, identity?: string },
- *            ensureChecked?: boolean }} DriveAction
+ * @typedef {{ action: string, ref?: string,
+ *            expected?: { label?: string, group?: string, question?: string, option?: string, identity?: string } }} DriveAction
  */
 
 /**
@@ -538,8 +537,7 @@ export async function executeAction(page, frame, act, actionable) {
   /** @type {import("playwright-core").ElementHandle<SVGElement | HTMLElement> | null} */
   let handle = null;
   try {
-    // Every action naming a ref is cleared before anything is done to it, not
-    // just click: `fill()` on a button throws into a fallback that clicks. The
+    // Every action naming a ref is cleared before anything is done to it. The
     // check and the action are bound to ONE element handle, because resolving
     // the selector again after the check lets the DOM hand the action a
     // different node than the one that was cleared. The element is re-read
@@ -591,55 +589,9 @@ export async function executeAction(page, frame, act, actionable) {
       note = "left blank";
       detail = "blocked a field whose label changed";
     } else if (act.action === "click" && target) {
-      // A listed choice is checked, not clicked. check() leaves a box that is
-      // already on alone. A role widget has no check(), so it is clicked only
-      // when it does not already say it is on. Anything else stays a click,
-      // which is how Next and Continue still move.
-      const nativeChoice = now.type === "radio" || now.type === "checkbox";
-      const roleChoice = now.role === "radio" || now.role === "checkbox";
-      const listedOn = act.ensureChecked && roleChoice
-        ? await target.evaluate((el) => el.getAttribute("aria-checked") === "true").catch(() => false)
-        : false;
-      if (act.ensureChecked && !nativeChoice && !roleChoice) {
-        note = "left blank";
-        detail = "check blocked on a control that is not a choice";
-      } else if (act.ensureChecked && nativeChoice) {
-        detail = `check "${label.slice(0, 40)}"`;
-        await target.scrollIntoViewIfNeeded().catch(() => {});
-        await Promise.all([page.waitForLoadState("domcontentloaded", { timeout: 8000 }).catch(() => {}), target.check({ timeout: 6000 })]);
-      } else if (listedOn) {
-        detail = `check "${label.slice(0, 40)}"`;
-      } else {
-        detail = `click "${label.slice(0, 40)}"`;
-        await target.scrollIntoViewIfNeeded().catch(() => {});
-        await Promise.all([page.waitForLoadState("domcontentloaded", { timeout: 8000 }).catch(() => {}), target.click({ timeout: 6000 })]);
-      }
-    } else if (act.action === "type" && target) {
-      const choice = now.type === "radio" || now.type === "checkbox" || now.role === "radio" || now.role === "checkbox";
-      if (choice) {
-        // fill() rejects a radio, and the fallback below would click it.
-        // That click selects the choice. Leave it blank instead.
-        note = "left blank";
-        detail = "type blocked on a choice control";
-      } else {
-        detail = `type into ${label.slice(0, 40) || ref}`;
-        // Same explicit 6s as the click branch above, for a predictable bound
-        // on this fallback's own click: session.ts sets an 8s context default
-        // (`context.setDefaultTimeout(8000)`), so this was already bounded,
-        // just two seconds looser than the action this loop otherwise treats
-        // as its click budget.
-        // The fallback inserts text instead of typing it: keyboard.type presses a real key per
-        // character, so a "\n" or "\r" in the planner's text was an Enter on a focused control,
-        // which is implicit form submission and bypassed the never-submit guard. insertText
-        // dispatches no key events, and line breaks are flattened to spaces before it.
-        await target.fill(act.text || "").catch(async () => {
-          await target.click({ timeout: 6000 });
-          await page.keyboard.insertText(String(act.text || "").replace(/[\r\n]+/g, " "));
-        });
-      }
-    } else if (act.action === "select" && target) {
-      detail = `select "${act.value}"`;
-      await target.selectOption({ label: act.value || "" }, { timeout: 6000 }).catch(() => target.selectOption(act.value || "", { timeout: 6000 }));
+      detail = `click "${label.slice(0, 40)}"`;
+      await target.scrollIntoViewIfNeeded().catch(() => {});
+      await Promise.all([page.waitForLoadState("domcontentloaded", { timeout: 8000 }).catch(() => {}), target.click({ timeout: 6000 })]);
     } else if (act.action === "scroll") {
       detail = "scroll";
       await page.evaluate(() => window.scrollBy(0, 700)).catch(() => {});

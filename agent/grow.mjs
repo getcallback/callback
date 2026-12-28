@@ -12,6 +12,7 @@ import { aggregateGaps, knownSkillsText } from '../engine/upskill.mjs';
 import { resolveTrackerPath } from '../engine/tracker-utils.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 import { askClaude } from './claude.mjs';
+import { whoHires } from './companies.mjs';
 import { run } from './evaluate.mjs';
 import { jobsOf, LISTED, partsOf, plain } from './cv-text.mjs';
 import { droppedCredit, flat, historyLines, inventedLink, inventedNumber, inventedQuote, newNames, newWording, plainPauses, problems, standsIn, unknownName, unlinked } from './grounding.mjs';
@@ -150,7 +151,7 @@ export async function planLearning(step = () => {}, root = getCallbackRoot()) {
   if (!gaps.length) throw new Error('No skill is missing from more than one job that fits you, so there is nothing to plan yet.');
   step('Finding free courses and a project for each');
   const about = [profileSections(['Your Target Roles', 'Your Cross-cutting Advantage'], root), knownOf(root)].join('\n\n');
-  const prompt = gaps.map((gap) => `## ${gap.skill}: ${gap.jobs.length} jobs\n${gap.jobs.slice(0, 8).map((job) => `- ${job.title}, ${job.company}: ${job.words}`).join('\n')}`).join('\n\n');
+  const prompt = gaps.map((gap) => `## ${gap.skill}: ${gap.jobs.length} jobs\n${gap.jobs.slice(0, 8).map((job) => `- ${job.title}, ${whoHires(job.company)}: ${job.words}`).join('\n')}`).join('\n\n');
   const names = gaps.map((gap) => gap.skill);
   const [courses, { plan }] = await Promise.all([findCourses(names), askClaude({
     task: 'learn', schema: PLAN_SCHEMA, prompt, system: `${promptText('learn.md')}\n\n<engineer>\n${about}\n</engineer>`,

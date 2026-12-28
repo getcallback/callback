@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import type { Browser, BrowserContext, Page, Frame, Response } from "playwright-core";
 import { extractForm, type ApplyField, type ExtractedForm } from "./extract";
 import { parseGreenhouse, fetchGreenhouseSchema } from "./greenhouse";
-import { statusBlock, dismissConsent, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, classifyEmpty, captchaWarning, multiStepInfo, verifyFill, LOGIN_WALL_MESSAGE, type ApplyIssue } from "./diagnose";
+import { statusBlock, dismissConsent, tryApplyTrigger, blockedAfterAction, waitForBlankPopup, dropNewTabs, classifyEmpty, captchaWarning, multiStepInfo, verifyFill, type ApplyIssue } from "./diagnose";
 import { interpretForm } from "./agent-interpret";
 import type { Ask } from "./types";
 import { handOver } from "./drive-action.mjs";
@@ -12,7 +12,8 @@ import { checkboxOptionWanted, checkboxSelections, confirmCheckbox } from "./che
 import { isResumeLabel } from "./resume-label.mjs";
 import { cvUploadFile } from "./upload-name.mjs";
 import { assertSafeApplyUrl, installApplyEgressGuard, isUnsafeApplyUrlError, isBlockedNavigation, UnsafeApplyUrlError } from "./url-guard.mjs";
-import { rootFile, unsupportedAtsMessage, unsupportedInAppAts } from "./unsupported-ats.mjs";
+import { rootFile } from "../core/code-root.mjs";
+import { unsupportedInAppAts } from "./unsupported-ats.mjs";
 import { readHandoffHosts } from "./handoff-hosts.mjs";
 
 type ApplyLaunch = { headless?: boolean; channel?: string; args?: string[] };
@@ -191,7 +192,7 @@ async function headedBrowser(): Promise<Browser> {
     try {
       nb = await chromium.launch(await withEgressFilter(BUNDLED_HEADED_LAUNCH));
     } catch {
-      throw openError({ code: "no-browser", message: "The apply feature needs Google Chrome. Install Chrome (or run: npx playwright install chromium) and try again." });
+      throw openError("no-browser");
     }
   }
   globalThis.__coHeadedBrowser = nb;
@@ -227,10 +228,10 @@ async function nudgeScroll(page: Page): Promise<void> {
 }
 
 type OpenedApplySession = { id: string; title: string; fields: ApplyField[]; issues: ApplyIssue[]; needsDrive?: boolean };
-type UnsupportedApplySession = { unsupported: { vendor: string; label: string; postingUrl: string }; message: string };
+type UnsupportedApplySession = { unsupported: { vendor: string; label: string; postingUrl: string } };
 
 /** Why a form could not be opened, with diagnose.ts's code so a page can say it in its own words. */
-const openError = ({ code, message }: { code: string; message: string }) => Object.assign(new Error(message), { code });
+const openError = (code: string) => Object.assign(new Error(code), { code });
 
 export async function openSession(url: string, onPageOpen?: () => void): Promise<OpenedApplySession | UnsupportedApplySession> {
   // Workday, iCIMS, and UKG have no in-app fill. Refuse before Chrome starts.
@@ -240,7 +241,7 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
   // instead of re-reading a file that could fail after the context exists.
   const handoffHosts = readHandoffHosts();
   const blockedAts = await unsupportedInAppAts(url, { handoffHosts });
-  if (blockedAts) return { unsupported: blockedAts, message: unsupportedAtsMessage(blockedAts) };
+  if (blockedAts) return { unsupported: blockedAts };
   // Refuse before launching any navigation, so an obviously-internal target
   // never reaches Playwright at all.
   await assertSafeApplyUrl(url);
@@ -251,10 +252,10 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
   await installApplyEgressGuard(context);
   context.setDefaultTimeout(8000); // no single action hangs the whole open/fill
   const page = await context.newPage();
-  const abort = async (issue: { code: string; message: string }): Promise<never> => {
+  const abort = async (code: string): Promise<never> => {
     await context.close().catch(() => {});
     if (SESSIONS.size === 0) scheduleIdleClose();
-    throw openError(issue);
+    throw openError(code);
   };
   // The first of these URLs that is a refused host (Workday, iCIMS, UKG or
   // apply.handoff_hosts) closes this window and becomes the refusal panel.
@@ -265,7 +266,7 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
       if (!hit) continue;
       await context.close().catch(() => {});
       if (SESSIONS.size === 0) scheduleIdleClose();
-      return { unsupported: hit, message: unsupportedAtsMessage(hit, true) };
+      return { unsupported: hit };
     }
     return null;
   };
@@ -284,14 +285,14 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
   if (landedAts) {
     await context.close().catch(() => {});
     if (SESSIONS.size === 0) scheduleIdleClose();
-    return { unsupported: landedAts, message: unsupportedAtsMessage(landedAts, true) };
+    return { unsupported: landedAts };
   }
   const sBlock = statusBlock(resp?.status(), resp ? resp.headers() : {});
-  if (sBlock) return abort(sBlock);
+  if (sBlock) return abort(sBlock.code);
   onPageOpen?.();
 
   // 2) Clear any cookie/consent overlay that hides the form (never a hard block).
-  const consentIssues = await dismissConsent(page);
+  await dismissConsent(page);
 
   // 3) Wait for real form controls to render (SPA hydrate) in ANY frame (embedded
   //    forms), then settle. More reliable than a fixed sleep.
@@ -303,7 +304,7 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
   if (settledAts) {
     await context.close().catch(() => {});
     if (SESSIONS.size === 0) scheduleIdleClose();
-    return { unsupported: settledAts, message: unsupportedAtsMessage(settledAts, true) };
+    return { unsupported: settledAts };
   }
 
   // 4) Extract from the richest frame; if nothing yet, try (a) a scroll pass to
@@ -316,7 +317,7 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
   if (embeddedAts) return embeddedAts;
   // A password box is a login wall. Stop before scroll, Apply clicks, or the
   // agent, so nothing is typed into the password field.
-  if (formHasPassword(form)) return abort({ code: "login-wall", message: LOGIN_WALL_MESSAGE });
+  if (formHasPassword(form)) return abort("login-wall");
   // "no usable form yet" = 0 fields OR only non-application fields (e.g. a search
   // box on a job-description page) — both should trigger the recovery, not just 0.
   if (!looksLikeApplicationForm(form)) {
@@ -327,7 +328,7 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
     // the login-wall message its password field would otherwise trigger.
     const moved = await refuseAt(page.url(), frame.url());
     if (moved) return moved;
-    if (formHasPassword(form)) return abort({ code: "login-wall", message: LOGIN_WALL_MESSAGE });
+    if (formHasPassword(form)) return abort("login-wall");
   }
   if (!looksLikeApplicationForm(form)) {
     const trigger = await tryApplyTrigger(page, handoffHosts);
@@ -337,7 +338,7 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
       const hit = await unsupportedInAppAts(trigger.blocked, { handoffHosts });
       await context.close().catch(() => {});
       if (SESSIONS.size === 0) scheduleIdleClose();
-      if (hit) return { unsupported: hit, message: unsupportedAtsMessage(hit, true) };
+      if (hit) return { unsupported: hit };
     } else if (trigger && typeof trigger === "object" && "followed" in trigger) {
       await Promise.race(page.frames().map((f) => f.waitForSelector(formSel, { timeout: 6_000 }).catch(() => null))).catch(() => {});
       await page.waitForTimeout(800);
@@ -348,12 +349,12 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
       if (lateAts) {
         await context.close().catch(() => {});
         if (SESSIONS.size === 0) scheduleIdleClose();
-        return { unsupported: lateAts, message: unsupportedAtsMessage(lateAts, true) };
+        return { unsupported: lateAts };
       }
       ({ frame, form } = await pickFormFrame(page));
       const followedAts = await refuseAt(page.url(), frame.url());
       if (followedAts) return followedAts;
-      if (formHasPassword(form)) return abort({ code: "login-wall", message: LOGIN_WALL_MESSAGE });
+      if (formHasPassword(form)) return abort("login-wall");
     }
   }
   // Recovering the form above (scroll, a second pickFormFrame) gives the page
@@ -377,16 +378,15 @@ export async function openSession(url: string, onPageOpen?: () => void): Promise
       SESSIONS.set(id, { id, url, title, fields: [], context, page, frame, createdAt: Date.now(), handoffHosts });
       return { id, title, fields: [], issues: [], needsDrive: true };
     }
-    return abort(why);
+    return abort(why.code);
   }
 
   // 6) Soft issues the user should know about — surfaced, never silent.
   const [cap, multi] = await Promise.all([captchaWarning(page), multiStepInfo(page)]);
-  const unlabeled = form.fields.filter((f) => !(f.label || "").trim()).length;
-  const issues: ApplyIssue[] = [...consentIssues];
+  const issues: ApplyIssue[] = [];
   if (cap) issues.push(cap);
   if (multi) issues.push(multi);
-  if (unlabeled > 0) issues.push({ level: "warn", code: "unlabeled-fields", message: `${unlabeled} field${unlabeled > 1 ? "s" : ""} could not be labelled cleanly — double-check ${unlabeled > 1 ? "them" : "it"} before submitting.` });
+  if (form.fields.some((f) => !(f.label || "").trim())) issues.push({ level: "warn", code: "unlabeled-fields" });
 
   const id = `apply-${crypto.randomUUID()}`;
   SESSIONS.set(id, { id, url, title: form.title, fields: form.fields, context, page, frame, createdAt: Date.now(), handoffHosts });
@@ -464,8 +464,8 @@ export async function finalizeDrivenSession(id: string, ask: Ask): Promise<{ tit
   s.frame = frame;
   s.fields = form.fields;
   if (form.title) s.title = form.title;
-  const issues: ApplyIssue[] = [{ level: "info", code: "ai-navigated", message: "AI navigated to reach this application form on your machine — review the fields before submitting." }];
-  if (aiInterpreted) issues.push({ level: "info", code: "ai-interpreted", message: "AI also read the fields live (uncommon layout) — give them an extra check." });
+  const issues: ApplyIssue[] = [];
+  if (aiInterpreted) issues.push({ level: "info", code: "ai-interpreted" });
   const cap = await captchaWarning(s.page);
   if (cap) issues.push(cap);
   return { title: s.title, fields: s.fields, issues };
@@ -478,7 +478,7 @@ export async function closeSession(id: string): Promise<void> {
   if (SESSIONS.size === 0) scheduleIdleClose();
 }
 
-type FillStep = { fieldId: string; label: string; ok: boolean };
+type FillStep = { fieldId: string; ok: boolean };
 
 /** True for a file field that wants the candidate's résumé/CV (vs. cover letter,
  *  portfolio, or a generic attachment we leave for the user). */
@@ -495,13 +495,11 @@ export async function fillSession(
   fieldsMeta: ApplyField[],
   cvPath?: string,
   cvUploadName?: string,
-  /** Answers to compare at read-back. Defaults to the map this call typed. */
-  readbackAnswers?: Record<string, string>,
 ): Promise<{ steps: FillStep[]; navigated: boolean; issues: ApplyIssue[] }> {
   const s = SESSIONS.get(id);
   if (!s) throw new Error("apply session not found (it may have expired)");
   if (formHasPassword({ title: s.title, url: s.url, fields: fieldsMeta }) || await pageHasPassword(s.page)) {
-    return { steps: [], navigated: false, issues: [{ level: "block", code: "login-wall", message: LOGIN_WALL_MESSAGE }] };
+    return { steps: [], navigated: false, issues: [{ level: "block", code: "login-wall" }] };
   }
   const byId = new Map(fieldsMeta.map((f) => [f.id, f]));
   const steps: FillStep[] = [];
@@ -536,7 +534,7 @@ export async function fillSession(
         // the user rather than attach the CV to an unrelated field.
         ok = false;
       }
-      steps.push({ fieldId: meta.id, label: `${meta.label || "Resume"} (CV attached)`, ok });
+      steps.push({ fieldId: meta.id, ok });
     }
   }
   const attached = cvPath ? Object.fromEntries(steps.filter((step) => step.ok).map((step) => [step.fieldId, cvUploadName || path.basename(cvPath)])) : {};
@@ -550,7 +548,7 @@ export async function fillSession(
     // human must affirmatively accept. (The planner already flags these
     // needs_confirmation; this guarantees it even if it slips.)
     if (meta.type === "checkbox" && /\b(i (have )?read|i agree|i consent|i accept|consent to|privacy notice|terms|gdpr|data protection)\b/i.test(meta.label || "")) {
-      steps.push({ fieldId: fid, label: `${meta.label} — you confirm`, ok: false });
+      steps.push({ fieldId: fid, ok: false });
       continue;
     }
     let ok = false;
@@ -668,7 +666,7 @@ export async function fillSession(
     } catch {
       ok = false;
     }
-    steps.push({ fieldId: fid, label: meta.label, ok });
+    steps.push({ fieldId: fid, ok });
   }
   const endPath = (() => {
     try {
@@ -679,8 +677,8 @@ export async function fillSession(
   })();
   // Read the real form back: did every answer actually land? any validation
   // error? — so we warn the user about silent divergence before the handoff.
-  const issues = await verifyFill(s.frame, fieldsMeta, { ...(readbackAnswers ?? answers), ...attached }).catch(() => [
-    { level: "warn" as const, code: "fill-unverified", message: "Could not read the form back, so it is not counted as pre-filled." },
+  const issues = await verifyFill(s.frame, fieldsMeta, { ...answers, ...attached }).catch(() => [
+    { level: "warn" as const, code: "fill-unverified" },
   ] as ApplyIssue[]);
   return { steps, navigated: endPath !== startPath, issues };
 }

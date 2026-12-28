@@ -6,6 +6,7 @@ import { asciiFold } from '../engine/lib/ascii-fold.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { normalizeCompany } from '../engine/tracker-utils.mjs';
 import { askClaude } from './claude.mjs';
+import { whoHires } from './companies.mjs';
 import { inventedQuote, plainPauses, problems } from './grounding.mjs';
 import { listSessions, ROUNDS } from './interview.mjs';
 import { loadKit, saveKit, writeWhole } from './kits.mjs';
@@ -40,7 +41,7 @@ export async function lookBack(n, root = getCallbackRoot(), ask = askClaude) {
   const nameOf = ({ round }) => ROUNDS[round]?.name ?? 'Interview';
   const found = await ask({
     task: 'interview', schema: SIGNS_SCHEMA, system: readFileSync(PROMPT, 'utf8'),
-    prompt: `The rounds with ${company}, first to last.\n\n${rounds.map((session, i) => `<round number="${i + 1}" kind="${nameOf(session)}" date="${session.date}">\n${session.told}\n</round>`).join('\n\n')}`,
+    prompt: `The rounds with ${whoHires(company)}, first to last.\n\n${rounds.map((session, i) => `<round number="${i + 1}" kind="${nameOf(session)}" date="${session.date}">\n${session.told}\n</round>`).join('\n\n')}`,
     check: (data) => problems(...data.signs.map((sign) => (rounds[sign.round - 1] ? inventedQuote([sign.quote], rounds[sign.round - 1].told)?.replace('in the post', `in round ${sign.round}`) : `there is no round ${sign.round}.`))),
   });
   const signs = found.signs.map((sign) => ({ ...sign, what: plainPauses(sign.what), round: `${nameOf(rounds[sign.round - 1])}, ${rounds[sign.round - 1].date}` }));

@@ -20,7 +20,7 @@ test('a number goes to the company only when the page says it of the company its
 });
 
 test('a fact with a number of somebody else says whose it is', () => {
-  const check = (fact) => checkResearch({ ai_work: [fact] });
+  const check = (fact) => checkResearch({ ai_work: [fact] }, `${source} ${theirs.figures[0].quote}. ${customers.figures[0].quote}.`);
   assert.deepEqual([check(theirs), check(customers), check({ fact: 'They write about search.', source, figures: [] })], [null, null, null]);
   assert.match(check({ ...customers, fact: 'Kestrel Maps answers in under 800 milliseconds.' }), /is about Fern Bank.*does not say so/);
   for (const page of ['their blog', 'https://www.kestrel.example (interviews)', 'https://kestrel.example/blog (interviews)', 'https://kestrel.example:x/blog']) assert.match(check({ ...theirs, source: page }), /no page address/, page);
@@ -35,22 +35,35 @@ test('a page and a quote that no search gave are refused, and what a search gave
   assert.equal(check({ fact: 'They hire in Pune.', source: 'https://kestrel.example/jobs?team=2', figures: [{ quote: 'says Kestrel Maps. It is', whose: null }] }), null, 'without www, and without the bold');
   assert.match(check({ ...theirs, source: 'https://kestrel.example/press' }), /no search result gave the page https:\/\/kestrel\.example\/press/);
   assert.match(check({ ...theirs, figures: [{ quote: 'We answer 9 million searches a day', whose: null }] }), /the quote "We answer 9 million searches a day".*is in no search result/);
-  assert.equal(check({ ...theirs, source: 'https://kestrel.example/press' }, ''), null, 'what the search said was not kept, so nothing can be compared');
+  for (const page of [`${source}?utm_source=x`, `${source}#search`, 'https://m.kestrel.example/blog', 'https://kestrel.example/jobs?team=3']) assert.equal(check({ ...theirs, source: page }), null, page);
+  assert.equal(check(theirs, ''), 'You did not search. Search first, and report only what a search gave.');
 });
 
-test('a fact that is still wrong after the last try is left out, and the rest is kept', async (t) => {
+test('a quote may leave words out or write a figure another way, and a figure of pay is one that a search gave', () => {
+  const found = `Links: [{"title":"News","url":"${source}"}] Kestrel Maps raised **$40 million** in March 2026, led by Fern Capital, and has 1,200 employees. Senior engineers report ₹35-48 LPA fixed. ケストレルの売上高は1200億円に達した。`;
+  const quoted = (quote) => checkResearch({ stage: [{ fact: 'They grow.', source, figures: [{ quote, whose: null }] }] }, found);
+  for (const quote of ['raised $40M in March 2026', 'Kestrel Maps raised $40 million … 1200 employees', 'raised $40 million [...] led by Fern Capital', '売上高は1200億円']) assert.equal(quoted(quote), null, quote);
+  for (const quote of ['raised $90M in March 2026', 'raised $40 billion', 'raised $40 million ... led by Oak Capital', '...', '']) assert.match(quoted(quote), /in no search result/, quote);
+  const pay = (fact) => checkResearch({ pay: [{ fact, source }] }, found);
+  assert.equal(pay('Senior engineers there report ₹35 to 48 lakh fixed.'), null);
+  assert.match(pay('Senior engineers there report 62 lakh fixed.'), /says 62 lakh, which is not in what you were given/);
+});
+
+test('a wrong fact costs one more search and is then left out, and without any search nothing is kept', async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'research-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const invented = { fact: 'They raised 40 million dollars.', source: 'https://news.example/kestrel', figures: [{ quote: 'raised 40 million dollars', whose: null }] };
-  const said = [];
-  const ask = async ({ check, retries }) => {
+  const study = async (company, seen) => {
+    const said = [];
     const answer = { ai_work: [theirs], stage: [invented], pay: [] };
-    for (let attempt = 0; attempt <= retries; attempt += 1) said.push(check(answer, attempt, seen));
-    return answer;
+    const { ai_work, stage, pay } = await researchCompany({ company }, { root, ask: async ({ check }) => { do said.push(check(answer, said.length, seen)); while (said.at(-1)); return answer; } });
+    return { said, kept: [ai_work, stage, pay] };
   };
-  const { ai_work, stage, pay } = await researchCompany({ company: 'Kestrel Maps' }, { root, ask });
-  assert.match(said[0], /news\.example/);
-  assert.deepEqual([said.length, said.at(-1), ai_work, stage, pay], [3, null, [theirs], [], []]);
+  const searched = await study('Kestrel Maps', seen);
+  assert.match(searched.said[0], /news\.example/);
+  assert.deepEqual([searched.said.length, searched.kept], [2, [[theirs], [], []]]);
+  const guessed = await study('Kestrel Bank', '');
+  assert.deepEqual([guessed.said.length, guessed.kept], [3, [[], [], []]]);
 });
 
 test('whoever writes to the company never sees a number of its customer', async () => {

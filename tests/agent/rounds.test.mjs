@@ -21,6 +21,13 @@ test('a job that leads people is told from one with "manager" or "lead" in its n
   assert.deepEqual(does_not.filter((title) => levelOf(title, 4) === 'manager'), []);
 });
 
+test('a grade at a bank leads nobody, and an associate or early career architect is at the start', () => {
+  assert.deepEqual(['Assistant Vice President, Software Engineering', 'Associate Vice President - Data Platform', 'Software Engineering - Vice President'].map((title) => levelOf(title, 5)), ['mid', 'mid', 'mid']);
+  assert.deepEqual(['VP Engineering', 'Vice President, Software Engineering'].map((title) => levelOf(title, 5)), ['manager', 'manager']);
+  assert.deepEqual(['Associate Solutions Architect - Early Career', 'Associate Architect', 'Early Career Software Engineer'].map((title) => levelOf(title, 0)), ['early', 'early', 'early']);
+  assert.deepEqual(['Senior Associate Solutions Architect', 'Associate Principal Architect'].map((title) => levelOf(title, 8)), ['staff', 'staff']);
+});
+
 test('a job that leads people gets a round about that, one about systems, and no round of code', () => {
   const known = { track: 'backend', level: 'manager', india: true };
   assert.deepEqual(ids(likelyRounds(known)), ['manager', 'design', 'people', 'behaviour', 'pay']);

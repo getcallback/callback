@@ -13,9 +13,8 @@ const SHOWN = new Set(["best", "stretch", "applied", "weak", "unread"]);
 
 /** The names on the list of boards every scan checks. None when portals.yml is missing or cannot be read. */
 function watchedNames(): string[] {
-  const file = portalsConfigPath(callbackRoot());
   try {
-    return watchedCompanies(loadPortalsDocument(file, file).doc).filter((entry) => entry.enabled).map((entry) => entry.name);
+    return watchedCompanies(loadPortalsDocument(portalsConfigPath(callbackRoot())).doc).filter((entry) => entry.enabled).map((entry) => entry.name);
   } catch (err) {
     if (err instanceof PortalsConfigError) return [];
     throw err;

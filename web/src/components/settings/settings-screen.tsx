@@ -14,7 +14,7 @@ import { NoSearch } from "./want";
 import { Watching } from "./watching";
 
 /** What is typed to update it and to remove it, and where. */
-export type Lines = { update: string; remove: string; place: string };
+type Lines = { update: string; remove: string; place: string };
 
 export function SettingsScreen({ search: loaded, schedule, signed, broken, copy, lines, newer }: { /** The version that waits for them. */ newer: string | null; copy: React.ReactNode; lines: Lines; broken: BrokenBoard[]; search: Search | null | { error: string }; schedule: Schedule; /** The company they signed with: I do not look then. */ signed: string | null }) {
   const [search, setSearch] = useState(loaded);

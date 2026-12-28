@@ -115,11 +115,13 @@ const inQueue = (root, step) => asOneStep(path.join(workDir(root), 'queue'), ste
 const wordsOf = (input) => JSON.stringify({ ...input, auto: undefined });
 /** I chose it myself and said nothing more, so any request about the same covers it. */
 const isBare = (input) => Boolean(input?.auto) && wordsOf(input) === '{}';
+/** What they wrote or chose with their request is in no other place. */
+const isTheirs = (input) => !input?.auto && wordsOf(input) !== '{}';
 
-/** The name of its file. What is finished makes room for the next request about the same, and nothing else does: names in another alphabet all begin alike. */
+/** The name of its file. What is finished makes room for the next request about the same, unless it failed with their words in it. Nothing else does: names in another alphabet all begin alike. */
 function freeId(kind, subject, all) {
   const first = workId(kind, subject);
-  const taken = (id) => all.some((item) => item.id === id && (LIVE.test(item.status) || !isWork(kind, subject)(item)));
+  const taken = (id) => all.some((item) => item.id === id && (LIVE.test(item.status) || (item.status === 'failed' && isTheirs(item.input)) || !isWork(kind, subject)(item)));
   let id = first;
   for (let n = 2; taken(id); n += 1) id = `${first}-${n}`;
   return id;
@@ -172,11 +174,14 @@ const KEPT_FOR_MS = 30 * 86_400_000;
  * Work that is done goes after a month, or every look at the queue takes longer than the one before. What stays: work that failed,
  * what they wrote or chose with their request, and the last one of each kind, because it says when I last did it and can hold lines that wait for a yes.
  */
-function tidy(root, now = Date.now()) {
+function tidy(root) {
   inQueue(root, () => {
     const kinds = new Set();
-    for (const { id, kind, input, endedAt } of listWork(root).filter((item) => item.status === 'done')) {
-      if (kinds.has(kind) && now - Date.parse(endedAt) > KEPT_FOR_MS && (input?.auto || wordsOf(input) === '{}')) rmSync(fileOf(id, root), { force: true });
+    const done = listWork(root).filter((item) => item.status === 'done');
+    // Counted back from the last thing I finished, because the clock can be far ahead when the computer starts.
+    const now = Math.min(Date.now(), Math.max(...done.map(({ endedAt }) => Date.parse(endedAt) || 0)));
+    for (const { id, kind, input, endedAt } of done) {
+      if (kinds.has(kind) && now - Date.parse(endedAt) > KEPT_FOR_MS && !isTheirs(input)) rmSync(fileOf(id, root), { force: true });
       kinds.add(kind);
     }
   });
@@ -232,17 +237,22 @@ export async function restWork(root, { start = startWorker } = {}) {
   if (!looking().length) return true;
   if (!await endProgram('worker', root)) return false;
   mkdirSync(restingDir(root), { recursive: true });
-  for (const { id } of looking()) renameSyncWithRetry(fileOf(id, root), path.join(restingDir(root), `${id}.json`));
+  // The time keeps it apart from work with this name that I put away before.
+  for (const { id } of looking()) renameSyncWithRetry(fileOf(id, root), path.join(restingDir(root), `${id}-${Date.now()}.json`));
   putBack(root);
   goOn(root, start);
   return true;
 }
 
-/** Go on with what was put away, from what is saved. What they asked for again meanwhile stays as it is. */
+/** Go on with what was put away, from what is saved. What they asked for again meanwhile stays as it is, and another request of theirs waits beside it. */
 export function wakeWork(root, { start = startWorker } = {}) {
   inQueue(root, () => {
-    const known = listWork(root);
-    for (const item of listIn(restingDir(root))) if (!known.some(isWork(item.kind, item.subject))) save({ ...item, id: freeId(item.kind, item.subject, listWork(root)), status: 'queued', step: null, error: null }, root);
+    for (const item of listIn(restingDir(root))) {
+      const known = listWork(root);
+      const covers = isTheirs(item.input) ? (one) => wordsOf(one.input) === wordsOf(item.input) : (one) => one.status !== 'failed';
+      if (known.filter(isWork(item.kind, item.subject)).some(covers)) continue;
+      save({ ...item, id: freeId(item.kind, item.subject, known), status: 'queued', step: null, error: null }, root);
+    }
   });
   rmSync(restingDir(root), { recursive: true, force: true });
   goOn(root, start);
@@ -320,7 +330,7 @@ export async function runQueue(doWork, root, { idleMs = 1_000 } = {}) {
     const limitOf = (item) => limits.find((why) => stops(why, item));
     // Its time has passed, or they chose another account.
     const isOver = ({ model, at, account, resets }) => account !== readAccounts(root).active || ((model || resets) && Date.now() - at >= waitFor(resets, new Date(at)));
-    const hold = (item, why) => save({ ...item, status: 'waiting', step: null, error: whyAway(why), resets: why.resets ?? null, endedAt: new Date(why.at).toISOString() }, root);
+    const hold = (item, why) => save({ ...item, status: 'waiting', step: null, error: whyAway(why), resets: why.resets ?? null, waitMs: waitFor(why.resets, new Date(why.at)), endedAt: new Date(why.at).toISOString() }, root);
     // What has not begun waits for the same reason, so no screen says that it is starting.
     const holdAll = () => { for (const item of listWork(root)) if (item.status === 'queued' && limitOf(item)) hold(item, limitOf(item)); };
     let stuck = null; // I cannot write down where the work is, so none of it begins until I can
@@ -456,15 +466,15 @@ export function waitFor(resets, now = new Date()) {
 const MINUTE_MS = 60_000;
 /**
  * Is what this waits for over? It asks Claude itself nothing. A sign-in, Claude Code, a newer one and the internet are seen as soon as they are there; for the rest there is
- * only the time. Someone Claude calls signed in and still turns away is asked for again after minutes. `held`: how often in a row it had to stop for the same.
+ * only the time, worked out when I heard it (`waitMs`), because "5:36pm" is another moment once the time zone changes. Someone Claude calls signed in and still turns away is asked for again after minutes. `held`: how often in a row it had to stop for the same.
  */
-export async function isBack({ error, resets = null, held = 1, endedAt }, { isIn = signedIn, refused = wasRefused, old = isOld, reach = isOnline, now = Date.now } = {}) {
+export async function isBack({ error, resets = null, held = 1, endedAt, waitMs = waitFor(resets, new Date(endedAt)) }, { isIn = signedIn, refused = wasRefused, old = isOld, reach = isOnline, now = Date.now } = {}) {
   const passed = now() - Date.parse(endedAt); // by the clock, because a timer stands still while the computer sleeps
   const waited = passed < 0 ? Infinity : passed; // the clock was ahead and is right again, so I cannot know how long it was
   if (error === OUT || error === MISSING) return await isIn() && (waited >= TRY_AGAIN_MS || !refused());
   if (error === OLD) return !(await old());
   if (error === NO_LINE) return waited >= (held - 1) * MINUTE_MS && await reach();
-  return waited >= (error === BUSY ? Math.min(TRY_AGAIN_MS * 2 ** (held - 1), HOUR_MS) : waitFor(resets, new Date(endedAt)));
+  return waited >= (error === BUSY ? Math.min(TRY_AGAIN_MS * 2 ** (held - 1), HOUR_MS) : waitMs);
 }
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });

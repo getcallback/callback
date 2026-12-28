@@ -11,6 +11,7 @@ import { isMainModule } from '../engine/lib/is-main-module.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { loadApplications } from './applications.mjs';
 import { askClaude, claudeIsAway } from './claude.mjs';
+import { whoHires } from './companies.mjs';
 import { asksLess, bannedPhrase, flat, guessedPronoun, inventedNumber, inventedPay, inventedQuote, leakedPay, nameIn, problems, saysNothing, sentences, withoutGaps } from './grounding.mjs';
 import { answerScore, change, freshTurn, listSessions, loadSession, loadStories, loadTarget, mark, practicePlan, ROUNDS, TO_CONFIRM, viewSession, withoutUnconfirmed } from './interview.mjs';
 import { cannotRun, checkCodeFeedback, checkProblem, checksFor, checkTested, CODE_FEEDBACK, CODE_QUESTION, graded, problemRules, proveTests, runTests, TESTED_FEEDBACK, TESTED_QUESTION, testResults, UNTESTED, withCode } from './interview-code.mjs';
@@ -81,7 +82,7 @@ function aboutJob(target, session) {
   if (!target) return `No particular job. Think of a ${TRACKS[session.track ?? 'ai'].name} engineering role at a good product company.`;
   const { research: r } = target;
   return [
-    `${target.title} at ${target.company}.`,
+    `${target.title} at ${whoHires(target.company)}.`,
     // What the company told them beats my guess at the rounds. It can also say which AI tools are allowed.
     target.told_rounds ? `<what_the_company_told_them_about_the_rounds>\n${target.told_rounds}\n</what_the_company_told_them_about_the_rounds>`
       : target.rounds.length && `Rounds to expect:\n${target.rounds.map((x) => `- ${x}`).join('\n')}`,
@@ -112,7 +113,7 @@ const onPaper = (target, root) => (target?.cv ? `<cv_for_this_job>\nThe page thi
 
 /** What one real interview showed. What to bring up next time is for them, so the interviewer does not hear it. */
 const showed = ({ round, job, date, debrief }) => [
-  `${round ? ROUNDS[round].name : 'An interview'} at ${job.company} on ${date}. They were asked:`,
+  `${round ? ROUNDS[round].name : 'An interview'} at ${whoHires(job.company)} on ${date}. They were asked:`,
   ...debrief.questions.map((q) => `- ${q.question} (went: ${q.went}${q.build ? ', work they have never done' : ''}${q.missing ? `, missing: ${q.missing}` : ''})`),
   ...debrief.they_care_about.map((x) => `- This company cares about: ${x.what}${x.quote ? ` ("${x.quote}")` : ''}`),
   ...debrief.next_round.map((q) => `- Likely to come next: ${q}`),
@@ -191,7 +192,7 @@ function couldAsk(session, { turns, told, already, target, round }, library) {
   if (session.offer || round.patterns || told || (round.one && turns.length)) return [];
   return reported({ round: session.round, track: session.track ?? 'ai', company: target?.company }, library).filter((q) => !already.some((asked) => sameQuestion(asked, q.question, Math.max))).slice(0, MOST);
 }
-const fromReal = (list) => (list.length ? `\n\n<questions_from_real_interviews>\n${list.map((q, i) => `${i + 1}. ${q.company ? `(asked at ${q.company}) ` : ''}${q.question}`).join('\n')}\n</questions_from_real_interviews>` : '');
+const fromReal = (list) => (list.length ? `\n\n<questions_from_real_interviews>\n${list.map((q, i) => `${i + 1}. ${q.company ? `(asked at ${whoHires(q.company)}) ` : ''}${q.question}`).join('\n')}\n</questions_from_real_interviews>` : '');
 const refused = (list) => (list.length ? `\n\nWhy others were turned down in this kind of round. Each is one person's account. Press where this engineer could lose it for the same reason, and never mention these people:\n${list.map((r) => `- ${r.why}`).join('\n')}` : '');
 const withReal = (schema, list) => (list.length ? shape({ ...schema.properties, real: { type: ['integer', 'null'], description: 'The number of the question from a real interview that you asked or built on, or null' } }) : schema);
 const wrongReal = ({ real: number = null }, list) => (number !== null && !list[number - 1] ? `\`real\` is ${number}, and the list goes from 1 to ${list.length}. Give the number of the question you built on, or null.` : null);
@@ -402,18 +403,19 @@ export function judgeAnswer(id, root, ask = askClaude, run = runCases) {
   }, root);
 }
 
-/** Every answer without feedback, oldest first, also one that comes while I read. One I cannot read does not hold up the rest: resolves to why the first of those stopped, or null. */
-async function judgeWaiting(id, root, ask, run) {
+/** Every answer without feedback, oldest first, also one that comes while I read. One I cannot read does not hold up the rest, and is tried again only at the end (`last`): resolves to why the first of those stopped, or null. */
+async function judgeWaiting(id, root, ask, run, last = false) {
   const unread = new Map();
   for (;;) {
     const session = loadSession(id, root);
-    const index = session.turns.findIndex((turn, i) => turn.answer !== null && !turn.feedback && !unread.has(i));
+    const index = session.turns.findIndex((turn, i) => turn.answer !== null && !turn.feedback && !unread.has(i) && (last || !turn.tried));
     if (index < 0) return unread.values().next().value ?? null;
     try {
       await change(id, await judge(session, index, root, ask, run), root);
     } catch (err) {
       if (claudeIsAway(err)) throw err;
       unread.set(index, err);
+      await change(id, ({ turns }) => ({ turns: turns.map((turn, i) => (i === index ? { ...turn, tried: true } : turn)) }), root);
     }
   }
 }
@@ -455,13 +457,13 @@ export function writeDebrief(id, root, ask = askClaude, run = runCases) {
     if (session.straight) {
       // Another process can still be reading the last answers. Two that read the same one would cost twice.
       while (viewSession(loadSession(id, root), root).working.feedback) await wait(500);
-      const unread = await judgeWaiting(id, root, ask, run);
+      const unread = await judgeWaiting(id, root, ask, run, true);
       session = loadSession(id, root);
       if (unread && !session.turns.some((t) => t.feedback)) throw unread;
     }
     const turns = session.turns.filter((t) => t.feedback);
     const { weak, last_time } = earlier(session, root);
-    const answers = numbered(turns, (t, asked, before) => `QUESTION ${asked}\nTHEM: ${withCode(t, before)}\nFEEDBACK: ${t.feedback.score} out of 5.${t.feedback.breaks ? ` The code breaks: ${t.feedback.breaks}` : ''} ${t.feedback.verdict} Fix: ${t.feedback.fix}${t.feedback.wrong ? ` Wrong: ${t.feedback.wrong}` : ''}${t.feedback.unbacked ? ` Not in their history: ${t.feedback.unbacked}` : ''}`);
+    const answers = numbered(session.turns, (t, asked, before) => (!t.feedback ? `QUESTION ${asked}\nTHEM: I could not read this answer, so leave it out.` : `QUESTION ${asked}\nTHEM: ${withCode(t, before)}\nFEEDBACK: ${t.feedback.score} out of 5.${t.feedback.breaks ? ` The code breaks: ${t.feedback.breaks}` : ''} ${t.feedback.verdict} Fix: ${t.feedback.fix}${t.feedback.wrong ? ` Wrong: ${t.feedback.wrong}` : ''}${t.feedback.unbacked ? ` Not in their history: ${t.feedback.unbacked}` : ''}`));
     const titles = storyTitles(root);
     const offered = offerWords(session, root);
     const others = session.round === 'pay' ? othersOf(session, root) : [];

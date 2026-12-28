@@ -7,14 +7,13 @@ import { askClaude } from './claude.mjs';
 import { localToday } from '../engine/lib/local-today.mjs';
 import { companyKey } from './companies.mjs';
 import { mistakenFor, researchFile } from './corrections.mjs';
-import { flat, inventedLink, inventedNumber, problems, standsIn } from './grounding.mjs';
+import { copiedFrom, flat, inventedLink, inventedNumber, inventedPay, problems } from './grounding.mjs';
 import { readJson, writeWhole } from './kits.mjs';
 import { wherePerson } from './person.mjs';
 import { list, shape } from './schema.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'research.md');
 const FRESH_FOR_DAYS = 30;
-const LAST_TRY = 2;
 
 const text = (description) => ({ type: 'string', description });
 const source = text('https address of the page, as a search result gave it');
@@ -38,22 +37,26 @@ const NO_FIGURE = /\b(?:19|20)\d\d\b|\b\d{1,2}(?:st|nd|rd|th)?(?= (?:jan|feb|mar
 /** May this fact be said to the company? Each number in it has to stand in a sentence that is about the company itself. A fact from before I asked whose a number is has none. */
 export const tellable = ({ fact, figures = [] }) => figures.every(({ whose }) => !whose) && !inventedNumber({ fact: fact.replace(NO_FIGURE, ' ') }, figures.map(({ quote }) => quote).join('\n'));
 
-/**
- * Why a fact cannot stay, or null. A page or a quote that no search gave is a guess. `seen`: the pages each search listed and what it said of them.
- * It is "" when that was not kept, and no fact is refused for that.
- */
-function wrongWith({ fact, source: page, figures = [] }, seen) {
+/** Every address of a page is the same page: with www or m before it, and with whatever a "?" or a "#" adds. */
+const pageOf = (address) => address.replace(/[?#].*$/, '').replace(/^(https?:\/\/)(?:www|m)\./i, '$1');
+
+/** Why a fact cannot stay, or null. A page or a quote that no search gave is a guess. `seen`: the pages each search listed and what it said of them, or "" without a search. */
+function wrongWith({ fact, source: page, figures = [] }, seen, part) {
   const said = fact.slice(0, 80);
   const of = figures.find(({ whose }) => whose && whose !== 'not clear' && !flat(fact).includes(flat(whose)))?.whose;
-  const guess = seen && figures.find(({ quote }) => !standsIn(quote, seen.replaceAll('\\n', ' ')))?.quote;
+  const guess = figures.find(({ quote }) => !copiedFrom(quote, seen))?.quote;
   return problems(
     !(/^https?:\/\/\S+\.\S+$/.test(page) && URL.canParse(page)) ? `"${said}" has no page address. Give its address or leave it out.`
-      : seen && inventedLink(page, seen) && `no search result gave the page ${page} for "${said}". Use the address a result gave, or leave the fact out.`,
+      : inventedLink(pageOf(page), seen) && `no search result gave the page ${page} for "${said}". Use the address a result gave, or leave the fact out.`,
     of && `a figure in "${said}" is about ${of}, and the fact does not say so. Name them in the fact.`,
-    guess && `the quote "${guess}" for "${said}" is in no search result. Copy the words exactly, or leave the fact out.`,
+    guess !== undefined && `the quote "${guess}" for "${said}" is in no search result. Copy the words exactly, or leave the fact out.`,
+    part === 'pay' && inventedPay({ [`"${said}"`]: fact }, seen), // these have no quote
   );
 }
-export const checkResearch = (data, seen = '') => problems(...Object.values(data).flat().map((entry) => wrongWith(entry, seen)));
+export function checkResearch(data, seen) {
+  if (!seen && Object.values(data).flat().length) return 'You did not search. Search first, and report only what a search gave.';
+  return problems(...Object.entries(data).flatMap(([part, all]) => all.map((entry) => wrongWith(entry, seen, part))));
+}
 
 export function loadResearch(company, root = getCallbackRoot()) {
   return companyKey(company) ? readJson(researchFile(company, root)) : null;
@@ -74,12 +77,15 @@ async function research({ company, title = '', url = '' }, { root, again, ask })
   const { site, other } = mistakenFor(company, root);
   let searched = '';
   const found = await ask({
-    task: 'research', retries: LAST_TRY, system: readFileSync(PROMPT, 'utf8').replaceAll('{country}', wherePerson(root).country || 'their own country'), schema: RESEARCH_SCHEMA,
+    task: 'research', system: readFileSync(PROMPT, 'utf8').replaceAll('{country}', wherePerson(root).country || 'their own country'), schema: RESEARCH_SCHEMA,
     prompt: `Employer: ${company}\n${title ? `Job: ${title}\n` : ''}${url ? `Post: ${url}\n` : ''}${site ? `Their own site: ${site}\n` : ''}${other ? `Not this one, which has the same name: ${other}\n` : ''}Today: ${localToday()}`,
-    check: (data, attempt, seen) => { searched = seen; return attempt < LAST_TRY ? checkResearch(data, seen) : null; },
+    check(data, attempt, seen) {
+      searched = seen.replaceAll('\\n', ' ').replaceAll('\\"', '"');
+      return attempt === 0 || (attempt === 1 && !seen) ? checkResearch(data, searched) : null; // each try is a new search of minutes
+    },
   });
-  // What is still wrong after the last try is left out, so one bad fact does not cost them the rest.
-  const kept = Object.fromEntries(Object.entries(found).map(([part, entries]) => [part, entries.filter((fact) => !wrongWith(fact, searched))]));
+  // What is still wrong is left out, so one bad fact does not cost them the rest.
+  const kept = Object.fromEntries(Object.entries(found).map(([part, entries]) => [part, entries.filter((fact) => !wrongWith(fact, searched, part))]));
   const entry = { company, at: new Date().toISOString(), ...kept };
   writeWhole(researchFile(company, root), JSON.stringify(entry, null, 1));
   return entry;

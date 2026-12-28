@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { readNotes } from '../web/src/lib/you/notes.mjs';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { askClaude } from './claude.mjs';
+import { whoHires } from './companies.mjs';
 import { reasonsToPass } from './corrections.mjs';
 import { flat, inventedNumber, sentences } from './grounding.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
@@ -209,7 +210,7 @@ export async function lookForLimits(root = getCallbackRoot(), { ask = askClaude 
   if (reasons.filter((entry) => entry.at > (seen.limits_at ?? '')).length < TIMES) return [];
   const { limits } = await ask({
     task: 'habits', schema: LIMITS_SCHEMA, system: readFileSync(LIMITS_PROMPT, 'utf8'),
-    prompt: `<their_limits>\n${readRules(root).join('\n')}\n</their_limits>\n\n<reasons>\n${reasons.map(({ line, job, company }, i) => `${i + 1}. ${job.title} at ${company}: ${line}`).join('\n')}\n</reasons>`,
+    prompt: `<their_limits>\n${readRules(root).join('\n')}\n</their_limits>\n\n<reasons>\n${reasons.map(({ line, job, company }, i) => `${i + 1}. ${job.title} at ${whoHires(company)}: ${line}`).join('\n')}\n</reasons>`,
     check: ({ limits: made }) => made.map((limit) => wrongLimit(limit, reasons)).find(Boolean) ?? null,
   });
   const found = limits.map(({ said, rule, from }) => ({ said, rule: rule.trim().replace(/\.$/, ''), jobs: [...new Set(from)].map((n) => `${reasons[n - 1].job.title} at ${reasons[n - 1].company}`) }));

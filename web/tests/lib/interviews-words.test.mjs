@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byQuestion, clock, dayWords, dueRound, gradeWords, isMissing, isNear, lastDay, noStop, notOnCv, openTitle, scoreWords, starterOf, testsWords, timeWords, trend } from '../../src/lib/interviews/words.mjs';
+import { byQuestion, clock, dayWords, dueRound, gradeWords, isMissing, isNear, lastDay, noStop, notOnCv, openTitle, pastWords, scoreWords, starterOf, stillOpen, testsWords, timeWords, trend } from '../../src/lib/interviews/words.mjs';
 
 test('a score reads as one plain word', () => {
   assert.deepEqual([4, 3.9, 3, 2.9, 2.2, 2.1].map(scoreWords), ['Strong', 'Good', 'Good', 'Fair', 'Fair', 'Weak']);
@@ -40,6 +40,18 @@ test('progress and time read as words, not as marks', () => {
   assert.deepEqual([timeWords(20, 45), timeWords(12 * 60 + 5, 45), timeWords(52 * 60, 45)], ['Usually 45 min', '12 of 45 min', '52 min, usually 45']);
 });
 
+test('a practice in a list has a grade only once somebody has read it', () => {
+  const round = (ended, done) => ({ score: done ? 3.2 : null, verdict: null, ended, done });
+  assert.deepEqual([round(null, false), round('2026-03-02', false), round('2026-03-02', true)].map(pastWords), ['Not finished', 'Not read yet', 'Good']);
+});
+
+test('words nobody has sent keep their question on the screen once another window has gone on', () => {
+  const turn = (answer) => ({ answer });
+  const shown = { ended: null, turns: [turn('a'), turn(null)] };
+  assert.equal(stillOpen(shown, shown), true);
+  for (const saved of [{ ended: null, turns: [turn('a'), turn('b')] }, { ended: null, turns: [turn('a'), turn('b'), turn(null)] }, { ended: '2026-03-02', turns: [turn('a')] }]) assert.equal(stillOpen(shown, saved), false, JSON.stringify(saved));
+});
+
 test('a second try is the same question, and keeps its number', () => {
   const turns = ['a', 'a', 'b', 'a'].map((question, id) => ({ question, id }));
   assert.deepEqual(byQuestion(turns).map((tries) => tries.map((turn) => turn.id)), [[0, 1, 3], [2]]);
@@ -65,7 +77,7 @@ test('the editor starts with the function they are asked to write, and never wit
 
 test('the round to start with is the one the plan has for today, until it is done', () => {
   const plan = { days: [{ date: '2026-03-02', tasks: [{ round: null }, { round: 'pay' }, { round: 'manager' }] }, { date: '2026-03-03', tasks: [{ round: 'depth' }] }] };
-  const tried = (round, done, at = '2026-03-02') => ({ kind: 'practice', round, at, done });
+  const tried = (round, done, day = '2026-03-02') => ({ kind: 'practice', round, ended: done ? day : null });
   assert.equal(dueRound(plan, [tried('pay', false), tried('pay', true, '2026-03-01')], '2026-03-02'), 'pay');
   assert.equal(dueRound(plan, [tried('pay', true)], '2026-03-02'), 'manager');
   assert.equal(dueRound(plan, [tried('pay', true), tried('manager', true)], '2026-03-02'), null);

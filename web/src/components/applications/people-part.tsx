@@ -39,18 +39,19 @@ export function PeoplePart({ application: { n, company }, kit, people, past, con
   const ask = async (label: string, input?: object) => setProblem(await askAgent("people", n, `${company}: ${label}`, input));
   const failed = problem ?? (work?.status === "failed" ? work.error : null);
   const looked = kit?.people?.at;
+  const named = /[\p{L}\p{N}]/u.test(company); // "?" stands for an employer that the post does not name
   return (
     <div className="max-w-reading space-y-6">
-      <p className="text-pretty text-sm text-quiet">{rows.length ? "Write to one person at a time, on the day you apply or just before. If nobody answers in three days, write to the next one." : looked ? `I looked ${onDay(looked.slice(0, 10))} and found nobody I am sure of. A wrong name would cost you more than none.` : "A short note to the right person gets your application read. I look for who leads this team and who hires for it, and I write the note."}</p>
+      <p className="text-pretty text-sm text-quiet">{rows.length ? "Write to one person at a time, on the day you apply or just before. If nobody answers in three days, write to the next one." : !named ? <>The post does not name the employer, so there is nobody I can look for. If you know who it is, <a href="#add-job" className="link">add the job again</a>: paste the text of the post, with the name of the company above it.</> : looked ? `I looked ${onDay(looked.slice(0, 10))} and found nobody I am sure of. A wrong name would cost you more than none.` : "A short note to the right person gets your application read. I look for who leads this team and who hires for it, and I write the note."}</p>
       {rows.length > 0 && <ul className="rows">{rows.slice(0, shown).map((person) => <Row key={person.name} n={n} company={company} person={person} busy={busy} writing={busy && (work?.input?.name ? same(String(work.input.name))(person) : work?.step?.endsWith(person.name) ?? false)} onAsk={ask} />)}</ul>}
       {busy && <p role="status" className="text-sm text-quiet">{work?.step ?? "I start on this in a moment"}. It takes about a minute.</p>}
       {work?.status === "waiting" && <Note title={work.error ?? "Your Claude account is used up."} action={<SwitchAccount />}>I continue with this when it is back.</Note>}
       {failed && !busy && <Note kind="problem" title={failed} />}
-      <div className={rows.length ? "-ml-3 flex flex-wrap gap-x-2" : undefined}>
+      <div className={rows.length ? "-ml-3 flex flex-wrap gap-x-2" : "empty:hidden"}>
         {rows.length > shown && <Button variant="ghost" size="sm" onClick={() => setShown(rows.length)}>Show all {rows.length}</Button>}
-        <Button variant={rows.length ? "ghost" : "secondary"} size={rows.length ? "sm" : undefined} disabled={busy} onClick={() => ask("who to write to", { again: true })}>{looked ? "Look again" : "Find who to write to"}</Button>
+        {named && <Button variant={rows.length ? "ghost" : "secondary"} size={rows.length ? "sm" : undefined} disabled={busy} onClick={() => ask("who to write to", { again: true })}>{looked ? "Look again" : "Find who to write to"}</Button>}
       </div>
-      {!known.length && (
+      {named && !known.length && (
         <section className="text-sm">
           <h3 className="text-lg font-semibold">Somebody who could refer you</h3>
           <p className="mt-1 text-pretty text-quiet">{connected ? "None of your connections works there." : <>Do you know somebody there? <Link href="/you#people" className="link">Add your LinkedIn connections</Link> once, and I check every company for you.</>}{past.length > 0 && " Somebody who was where you were often answers too. These open LinkedIn’s own search:"}</p>

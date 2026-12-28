@@ -98,14 +98,16 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed }:
   const chosen = gone || (lost && !whole) ? null : picked ?? shown.find((row) => row.id === held) ?? shown.find((row) => row.view === part) ?? shown[0] ?? null;
   const chosenId = chosen?.id ?? null;
   useEffect(() => { if (part && part !== shown[0]?.view) document.getElementById(`part-${part}`)?.scrollIntoView(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- only on arrival
+  /** The rest of the list did not come. */
+  const [short, setShort] = useState(false);
   /** How often they moved a job themselves. */
   const moves = useRef(0);
   // Next builds this screen anew when it refreshes under another address, and what they are typing here would go with it.
   const reload = useCallback(async () => {
     const before = moves.current;
     const res = await fetch("/api/jobs", { cache: "no-store" }).catch(() => null);
-    if (!res?.ok) return;
-    const now = (await res.json()) as { rows: JobRow[]; looked: Looked | null };
+    const now = res?.ok ? ((await res.json().catch(() => null)) as { rows: JobRow[]; looked: Looked | null } | null) : null;
+    if (!now) return setShort(true);
     if (before !== moves.current) return void reload(); // read before the job they just moved
     startTransition(() => { setRows(now.rows); setWhole(true); setLooked(now.looked); });
   }, []);
@@ -240,6 +242,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed }:
           </span>
         </div>
         {signed ? <div className="mt-3"><Looking {...signed} /></div> : <LookLine looking={looking} looked={looked} problem={noLook} />}
+        {short && !whole && <Note kind="problem" title="I could not load all of your jobs." action={<Button size="sm" variant="secondary" onClick={() => { setShort(false); void reload(); }}>Try again</Button>} className="mt-3" />}
         {usual !== "best" && view === usual && <p className="mt-3 text-pretty text-sm">I have no good match for you yet. These come closest, and each one says why it may not fit.</p>}
         {rows.length > 0 && <>{many && <Search aria-label="Search these jobs" placeholder="Search title, company or place" value={query} onChange={(e) => change({ ...here, q: e.target.value, job: null })} className="mt-3" />}
         <div className={cn("flex gap-1", many ? "mt-2" : "mt-3")}>
@@ -259,7 +262,7 @@ export function JobsScreen({ start, cities, country, looked: lastLook, signed }:
         <Empty title={looking ? "I am reading the first posts now." : "No jobs yet."} action={<Link href={looking ? "/activity" : "/you#want"} className={buttonVariants({ variant: looking ? "secondary" : "primary" })}>{looking ? "See what I am doing" : "See what I look for"}</Link>}>
           {looking ? "Each job shows up here as I finish it." : "Add a place or a kind of work, and I have more jobs to look at."}
         </Empty>
-      ) : !whole ? <p className="text-sm text-quiet">I am going through all of them.</p> : <>
+      ) : !whole ? !short && <p className="text-sm text-quiet">I am going through all of them.</p> : <>
         <p className="font-semibold">{query ? `Not found in ${label}.` : place === "new" ? `Nothing new in ${label} in the last day.` : narrowed ? `None in ${label}.` : "Nothing here yet."}</p>
         {(elsewhere.length > 0 || sent.length > 0) && <ul className="mt-1 text-sm">
           {elsewhere.map((list) => <li key={list.id}><button type="button" onClick={() => change({ view: inAddress(list.id), job: null })} className="link min-h-11">{list.found} in {list.label}</button></li>)}

@@ -30,7 +30,7 @@ export const MOVES: readonly Wrong[] = ["closed", "not_real", "not_them"];
 
 type About = { job: string } | { company: string };
 export const tell = (about: About, kind: string, line = "") => send<Correction>("/api/corrections", { ...about, kind, line });
-export const takeBack = async (id: string) => (await send("/api/corrections", { id }, "DELETE")).error ?? null;
+export const takeBack = async (id: string) => (await send("/api/corrections", { id }, "DELETE")).error;
 
 /** At the end of what they read: a quiet button, and once pressed, what can be wrong. On a job I call closed or fake, that can be me. `onSay` gives back an error sentence, or null. */
 export function SomethingWrong({ company = false, view, onSay }: { company?: boolean; view?: JobView; onSay: (kind: Wrong) => Promise<string | null> }) {
@@ -77,7 +77,7 @@ export function PutRight({ about, kind, entry, title, onLine, onUndo }: { about:
     event.preventDefault();
     setState("saving");
     const { data, error } = await tell(about, kind, line);
-    setProblem(error ?? null);
+    setProblem(error);
     setState(data ? "saved" : "open");
     if (data) { onLine(data); setLine(""); }
   };

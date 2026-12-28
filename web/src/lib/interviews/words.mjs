@@ -55,6 +55,9 @@ const VERDICTS = { yes: "Ready", close: "Almost ready", no: "Not ready" };
 /** How a whole round went: what its debrief said, or how good the answers were when there is no debrief. @param {{ score: number | null, verdict: string | null }} round */
 export const roundWords = ({ score, verdict }) => VERDICTS[/** @type {"yes" | "close" | "no"} */ (verdict)] ?? scoreWords(score ?? 0);
 
+/** The same for one in a list, which can be open still, or over with answers I have not read. @param {{ score: number | null, verdict: string | null, ended: string | null, done: boolean }} round */
+export const pastWords = (round) => (round.done ? roundWords(round) : round.ended ? "Not read yet" : "Not finished");
+
 /** The last few tries at a round, oldest first: "Not ready, then nearly ready". @param {{ score: number | null, verdict: string | null }[]} rounds */
 export const trend = (rounds) => rounds.slice(-3).map((round, i) => (i ? roundWords(round).toLowerCase() : roundWords(round))).join(", then ");
 
@@ -70,13 +73,19 @@ export function byQuestion(turns) {
 }
 
 /**
+ * Is the question on the screen still open in what was saved since? Another window can have answered it, or ended the practice.
+ * @param {{ turns: unknown[] }} shown @param {{ ended: string | null, turns: { answer: string | null }[] }} saved
+ */
+export const stillOpen = (shown, saved) => !saved.ended && saved.turns[shown.turns.length - 1]?.answer === null;
+
+/**
  * The round their plan has for this day that they have not finished on it yet.
  * @template {string} R
  * @param {{ days: { date: string, tasks: { round: R | null }[] }[] } | null | undefined} plan
- * @param {{ kind: string, round: string | null, at: string, done: boolean }[]} past @param {string} day
+ * @param {{ kind: string, round: string | null, ended: string | null }[]} past @param {string} day
  */
 export function dueRound(plan, past, day) {
-  const done = past.filter((entry) => entry.kind === "practice" && entry.done && entry.at === day).map(({ round }) => round);
+  const done = past.filter((entry) => entry.kind === "practice" && entry.ended === day).map(({ round }) => round);
   return plan?.days.find(({ date }) => date === day)?.tasks.find(({ round }) => round && !done.includes(round))?.round ?? null;
 }
 

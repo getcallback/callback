@@ -277,8 +277,8 @@ function processIsAlive(pid) {
   }
 }
 
-/** Clocks are set right in the first moments after a start, so a lock from about then counts as one from after it. */
-const START_MARGIN_MS = 60_000;
+/** The two clocks can be a few seconds apart, so a lock from about the start counts as one from after it. A longer margin would keep what a quick restart left behind. */
+const START_MARGIN_MS = 5_000;
 
 /**
  * A lock from before the computer started has no owner any more: its number now belongs to another program.

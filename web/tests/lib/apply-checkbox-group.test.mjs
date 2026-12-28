@@ -86,7 +86,7 @@ test("a checkbox group keeps the legend, and one consent box stays alone", async
       const readback = await verifyFill(page.mainFrame(), form.fields, { [benefits.id]: "Dental" });
       assert.equal(readback.some((issue) => issue.code === "fill-mismatch"), false);
       const wrong = await verifyFill(page.mainFrame(), form.fields, { [benefits.id]: "Health" });
-      assert.equal(wrong.some((issue) => issue.code === "fill-mismatch" && /benefits/i.test(issue.message)), true);
+      assert.equal(wrong.some((issue) => issue.code === "fill-mismatch" && issue.labels.some((label) => /benefits/i.test(label))), true);
       const perksFilled = await fillSession(id, { [perks.id]: "health" }, form.fields);
       assert.equal(perksFilled.steps.find((s) => s.fieldId === perks.id)?.ok, true);
       assert.equal(await page.locator('input[name="perks"][value="health"]').isChecked(), true);

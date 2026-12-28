@@ -22,7 +22,7 @@ function Rewrite({ question: { id, words }, onSaved }: { question: Question; onS
     setSaving(true);
     const { error } = await send("/api/questions", { id, value: "", words: typed });
     setSaving(false);
-    setProblem(error ?? null);
+    setProblem(error);
     if (error) return;
     setTyped(words!.value!);
     onSaved();

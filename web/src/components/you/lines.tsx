@@ -23,7 +23,7 @@ export function Lines({ entries, talk = false, found = false, onAdded, onNone, c
     setAdding(true);
     const { data, error } = await send<Added>("/api/you/add", { talk, found: found ? entries.map(({ entry }) => entry) : undefined, entries: picked.map(({ section, role, title, entry, instead }) => ({ section, role, title, entry, instead })) }, "PUT");
     setAdding(false);
-    setProblem(error ?? null);
+    setProblem(error);
     if (data) onAdded(data);
   };
   return (

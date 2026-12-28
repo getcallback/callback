@@ -8,7 +8,7 @@ import { statusName } from "@/lib/statuses.mjs";
 import { useAddress } from "@/lib/use-address";
 import { useOnce } from "@/lib/use-once";
 import { useTitle } from "@/lib/use-title";
-import { dayWords, isMissing, openTitle, roundWords } from "@/lib/interviews/words.mjs";
+import { dayWords, isMissing, openTitle, pastWords, roundWords } from "@/lib/interviews/words.mjs";
 import type { JobRow, PastRow, RoundSet, Start, Story, Tracks } from "@/lib/interviews/types";
 import { callWords } from "@/components/applications/band";
 import { JobPane } from "./job-pane";
@@ -52,12 +52,12 @@ type InterviewsData = { rounds: RoundSet; tracks: Tracks; jobs: JobRow[]; past: 
 
 function groupsOf(view: View, { rounds, jobs: all, past, stories, plan }: Omit<InterviewsData, "tracks">): Group[] {
   const jobs = all.filter((job) => !job.closed);
-  const stopped = (n: string | null) => past.filter((entry) => entry.kind === "practice" && !entry.done && entry.n === n);
+  const stopped = (n: string | null) => past.filter((entry) => entry.kind === "practice" && !entry.ended && entry.n === n);
   const jobRow = (job: JobRow): Row => ({ key: `job-${job.n}`, tile: job.company, title: job.title, sub: job.company, side: job.date ? callWords(job.date, job.time) : job.booked ? statusName(job.status) : stopped(job.n).length ? "Continue" : undefined });
   if (view === "past") {
     const row = (entry: PastRow): Row => ({
       key: `past-${entry.id}`, title: entry.title, sub: [entry.company, dayWords(entry.at)].filter(Boolean).join(", "),
-      side: !entry.done ? (entry.kind === "real" ? "Not read yet" : "Not finished") : entry.kind === "real" ? undefined : roundWords(entry),
+      side: entry.kind === "real" && entry.done ? undefined : pastWords(entry),
     });
     return [
       { title: "Real interviews", rows: [{ key: "real", title: "Go over what they asked", sub: "Tell me how it went. I will find the gaps." }, ...past.filter((p) => p.kind === "real").map(row)] },

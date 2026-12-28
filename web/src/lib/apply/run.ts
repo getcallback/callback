@@ -7,7 +7,7 @@ import { readApplyProfile } from "./blank-unknown.mjs";
 import { classifyEmpty } from "./diagnose";
 import { driveSession } from "./drive";
 import { armSubmitBlock, releaseSubmitBlock, SUBMIT_WORDING } from "./drive-action.mjs";
-import { handoffDecision } from "./handoff-gate.mjs";
+import { handoffAllowed } from "./handoff-gate.mjs";
 import type { ApplyIssue } from "./issue";
 import { answerIndex, copyList, fillValues, fitted, matchByMeaning, matchFields, stillAsked, unwritten, withWritten } from "./match-answers.mjs";
 import { isResumeLabel } from "./resume-label.mjs";
@@ -240,8 +240,7 @@ async function fill(run: Run & { sessionId: string }, n: string) {
   if (navigated) state.notes.push("moved");
   if (issues.some((issue) => issue.code === "validation")) state.notes.push("validation");
 
-  const { handoff } = handoffDecision({ fields, answers: values, cvAttached: Boolean(cvPath), steps, unmetLabels: [...empty] });
-  if (handoff) await handOver(run);
+  if (handoffAllowed({ fields, answers: values, cvAttached: Boolean(cvPath), steps, unmetLabels: [...empty] })) await handOver(run);
   await leaveOutUnasked(run, n);
   state.phase = "filled";
 }

@@ -10,13 +10,9 @@
  * withPipelineLock, which the app loads at request time, so it writes under the
  * same lock as the scanner.
  */
-import {
-  closeSync, existsSync, fchmodSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync,
-  renameSync, statSync, unlinkSync, writeFileSync,
-} from "node:fs";
-import { dirname } from "node:path";
-import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { sectionKind } from "./pipeline-sections.mjs";
+import { atomicWrite } from "./safe-write.ts";
 
 const MAX_URL_LEN = 2048;
 const CHECKBOX_LINE = /^(\s*-\s*)\[([ xX])\](.*)$/;
@@ -155,46 +151,6 @@ export function applyInboxSkip(text, url, done) {
     matched,
     changed,
   };
-}
-
-function isIgnorableDirectoryFsyncError(err) {
-  return ["EINVAL", "ENOTSUP", "ENOSYS", ...(process.platform === "win32" ? ["EPERM", "EACCES"] : [])].includes(err?.code);
-}
-
-// Replace the file the way scan.mjs atomicWriteFile writes pipeline.md: a
-// symlink is followed, so the link stays a link and its target is what
-// changes; the temp file sits beside that target, keeps its mode, and is
-// fsynced before the rename, then the directory is fsynced.
-function atomicWrite(file, content) {
-  const fileStat = lstatSync(file, { throwIfNoEntry: false });
-  const target = fileStat?.isSymbolicLink() ? realpathSync(file) : file;
-  const tmp = `${target}.tmp-${process.pid}-${randomUUID()}`;
-  let fd = null;
-  let dirFd = null;
-  try {
-    const mode = existsSync(target) ? statSync(target).mode & 0o7777 : null;
-    fd = openSync(tmp, "wx", 0o600);
-    if (mode !== null) fchmodSync(fd, mode);
-    writeFileSync(fd, content, "utf8");
-    fsyncSync(fd);
-    closeSync(fd);
-    fd = null;
-    renameSync(tmp, target);
-    try {
-      dirFd = openSync(dirname(target), "r");
-      fsyncSync(dirFd);
-    } catch (err) {
-      if (!isIgnorableDirectoryFsyncError(err)) throw err;
-    } finally {
-      if (dirFd !== null) closeSync(dirFd);
-      dirFd = null;
-    }
-  } catch (err) {
-    if (fd !== null) closeSync(fd);
-    if (dirFd !== null) closeSync(dirFd);
-    try { unlinkSync(tmp); } catch { /* best effort */ }
-    throw err;
-  }
 }
 
 /**

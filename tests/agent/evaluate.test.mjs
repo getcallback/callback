@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -41,6 +41,8 @@ test('a second role at one company takes a line of its own when no link tells th
   assert.deepEqual(lines(), [[first, 'Machine Learning Engineer', 'Applied'], [second, 'Senior Machine Learning Engineer', 'Evaluated']].sort());
   await recordJob({ job: pasted('Sr. Machine Learning Engineer', 'fern-again'), post: 'A post.' }, root);
   assert.equal(lines().length, 2, 'the same title in another spelling is the same job');
+  await recordTalk({ company: 'Fern & Co', title: 'Senior Machine Learning Engineer' }, root);
+  assert.deepEqual(lines().map(([, , status]) => status), ['Applied', 'Applied'], 'a company writes to people who applied, also when I only studied the job');
 });
 
 test('a post that names no employer is in the list with a question mark, and a second one does not take its line', async () => {
@@ -92,9 +94,43 @@ test('"Apply" under 4.0 becomes "Consider" with the marks as they were given, an
   const under = await study({});
   assert.deepEqual([under.score, under.decision, under.fit], [3.9, 'Consider', fit]);
   assert.equal(under.verdict, 'I would apply to better matches first. They want four years of Go, and I found none in your history.');
+  const level = 'It is one level below yours.';
+  assert.match((await study({ fit: { work: 4, skills: 4, level: 3, place: 4, company: 4 }, fit_why: { ...fit_why, level } })).verdict, /first\. It is one level below yours\.$/, 'a part that is good enough is no reason against');
   const skipped = await study({ decision: 'Skip' });
   const good = await study({ fit: { ...fit, skills: 4 } });
   assert.deepEqual([skipped.decision, skipped.verdict, good.score, good.decision, good.verdict], ['Skip', made.verdict, 4, 'Apply', made.verdict]);
+});
+
+test('a hard no is "Skip" whatever Claude says, and only a pay I am sure of counts as one', async (t) => {
+  const file = path.join(root, 'config', 'profile.yml');
+  const before = readFileSync(file, 'utf8');
+  t.after(() => writeFileSync(file, before));
+  const home = (minimum, currency) => writeFileSync(file, JSON.stringify({ candidate: { full_name: 'Ines Falk' }, location: { country: 'India', authorized_in: ['India'] }, compensation: { minimum, currency } }));
+  const five = { work: 5, skills: 5, level: 4, place: 5, company: 5 };
+  const study = async (changes, { pay = null, read = null, beside = '' } = {}) => {
+    const answer = { fit: five, needs: [], dealbreakers: [], decision: 'Consider', verdict: 'The work fits.', closes_on: null, where: { quote: null, permission_quote: null, countries: ['India'], permission: null }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, gaps: [], strengths: [], level_plan: '', risks: [], ask_first: [], ask_you: null, pay: { stated: pay, market: 'Not known.', ask: 'Ask for their budget.', found: null, more: null }, ...changes };
+    const { decision, verdict } = await evaluateJob({ job: { company: 'Sol', title: 'Engineer', url: 'https://sol.example', place: 'Pune', read }, post: `Berlin. We do not sponsor visas. ${pay ?? ''}\n${beside}`, research: {}, ask: async ({ check }) => { check(answer, 0, ''); return answer; } });
+    return `${decision}: ${verdict}`;
+  };
+  const [low, kept] = ['Skip: Skip it. The pay is lower than you want.', 'Consider: The work fits.'];
+  home('₹30 lakh', 'INR');
+  assert.equal(await study({ decision: 'Apply', where: { quote: 'Berlin', permission_quote: 'We do not sponsor visas', countries: ['Germany'], permission: 'refused' } }), 'Skip: Skip it. You would need a work visa through them, and the post rules that out.');
+  assert.equal(await study({ dealbreakers: [{ what: 'It asks for six days a week', quote: null }] }), 'Skip: Skip it. It asks for six days a week.');
+  assert.deepEqual([await study({ decision: 'Apply' }, { pay: '₹13 to 16 lakh fixed' }), await study({ decision: 'Research first' }, { pay: '₹1,50,000 per month' })], [low, low]);
+  assert.equal(await study({ decision: 'Skip', verdict: 'Skip it: themes are not your work.' }, { pay: '₹13 lakh' }), 'Skip: Skip it: themes are not your work.');
+  assert.equal(await study({}, { pay: '₹13 lakh', read: { pay: '₹45 lakh', pay_below_floor: false } }), kept, 'they told me what it really pays');
+  for (const pay of ['From ₹20 lakh', '₹20 lakh and up', '₹16 to 32 lakh', '$20,000', '₹20,000, period not given', '₹20 lakh fixed plus ₹20 lakh stock']) assert.equal(await study({}, { pay }), kept, pay);
+  home('$120,000', 'USD');
+  assert.equal(await study({}, { pay: '$80,000 to $110,000 base, OTE $200,000' }), kept, 'the total can be enough');
+  assert.equal(await study({}, { pay: '$80,000 to $110,000 base', beside: 'With the bonus you can reach $200,000.' }), kept, 'also when nobody copied it');
+  assert.equal(await study({}, { pay: '$80,000 to $110,000 base', beside: 'We raised $40 million.' }), low);
+});
+
+test('a "strong" that still has no proof on the last try becomes "partial", and the study is kept', async () => {
+  const answer = { fit: { work: 5, skills: 5, level: 5, place: 5, company: 5 }, needs: [{ need: 'Go', quote: 'you know Go', match: 'strong', proof: null }], dealbreakers: [], decision: 'Apply', verdict: 'Apply.', closes_on: null, where: { quote: null, permission_quote: null, countries: [], permission: null }, legitimacy: { tier: 'High Confidence', signals: [], doubt: null }, gaps: [], strengths: [], level_plan: '', risks: [], ask_first: [], ask_you: null, pay: { stated: null, market: 'Not known.', ask: 'Ask for their budget.', found: null, more: null } };
+  const said = [];
+  const { needs } = await evaluateJob({ job: { company: 'Sol', title: 'Engineer', url: 'https://sol.example', place: 'Pune' }, post: 'You know Go.', research: {}, ask: async ({ check }) => { for (const attempt of [0, 1, 2]) said.push(Boolean(check(answer, attempt, ''))); return answer; } });
+  assert.deepEqual([said, needs[0].match], [[true, true, false], 'partial']);
 });
 
 test('a study that talks about its own request is sent back, and the same words about their work are not', () => {

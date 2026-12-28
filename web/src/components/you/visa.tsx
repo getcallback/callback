@@ -48,7 +48,7 @@ export function VisaFacts({ visas: loaded }: { visas: VisaAnswer[] }) {
     setBusy(true);
     const { data, error } = await send<{ visas: VisaAnswer[] }>("/api/you/visa", change, "PUT");
     setBusy(false);
-    setProblem(error ?? null);
+    setProblem(error);
     setSaved(Boolean(data));
     if (!data) return;
     setVisas(data.visas);
@@ -125,7 +125,7 @@ export function VisaPart({ company, need }: { company: string; need: Omit<Visa, 
     setBusy(true);
     const { data, error } = await send<{ visa: Visa | null }>(url, { country: visa!.name, right }, "PUT");
     setBusy(false);
-    setProblem(error ?? null);
+    setProblem(error);
     if (!data) return;
     setSaid({ ...visa!, ...RIGHTS.find(({ id }) => id === right)!, name: visa!.name });
     setVisa(data.visa);

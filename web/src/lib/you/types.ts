@@ -1,3 +1,4 @@
+import type { Doubt } from "@/lib/agent/types";
 import type { NewStory } from "@/lib/interviews/types";
 import type { Paper, Repo } from "./found.mjs";
 
@@ -23,7 +24,7 @@ export type Outcomes = { stops: Stops; scores: "separating" | "flat" | "inverted
 
 export type Entry = { section: string; role: string | null; title: string; entry: string; /** The line of the CV it takes the place of. */ instead?: string | null; facts: { fact: string; quote: string }[] };
 /** One I found by looking myself. `from`: what I read it in. */
-export type FoundEntry = Entry & { from: string };
+type FoundEntry = Entry & { from: string };
 /** What I found in their repositories and folders, and what I found out when they told me something. `left`: what I could not read. `cvs`: written, not sent, and for a job that asks for what they added. */
 export type Found = {
   reading: boolean; step: string | null; problem: { limit: boolean; message: string } | null; /** How many questions the last look left me with. */ asked: number; entries: FoundEntry[]; stories: NewStory[]; left: { id: string; name: string; why: string }[]; seen: number;
@@ -42,7 +43,7 @@ export type TalkView = { questions: TalkQuestion[]; planning: boolean; writing: 
 /** A message to someone they know. `how` is how they know each other, "" when they do not really. `sent`: the day they sent it. */
 /** `step`: which message it is. `last`: the one that went out before it. `follows`: what can come after the last one that went out, and whether it is time for a reminder. */
 export type Ask = {
-  step: "view" | "hello" | "talk" | "ask" | "thanks"; reminder?: boolean; message: string; forward: string | null; doubts?: string[]; how: string; said?: string; n?: string | null; at: string; sent: string | null;
+  step: "view" | "hello" | "talk" | "ask" | "thanks"; reminder?: boolean; message: string; forward: string | null; doubts?: Doubt[]; how: string; said?: string; n?: string | null; at: string; sent: string | null;
   last: { sent: string } | null; follows: { then: string; remind: boolean } | null;
 };
 /** `can`: "refer" does the same kind of work, "hire" works in hiring. `old`: they may not have been in touch for years. */

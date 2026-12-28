@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Head } from "@/components/ui/head";
 import { Note } from "@/components/ui/note";
 import { Skeleton } from "@/components/ui/skeleton";
-import { byQuestion, noStop, starterOf, testsWords, timeWords } from "@/lib/interviews/words.mjs";
+import { byQuestion, noStop, starterOf, stillOpen, testsWords, timeWords } from "@/lib/interviews/words.mjs";
 import type { Practice, Round, Turn } from "@/lib/interviews/types";
 import { useDraft } from "@/lib/use-draft";
 import { say } from "@/lib/keep-focus";
@@ -22,7 +22,9 @@ import { useSession } from "./use-session";
 
 /** `languages` maps each language they can write in to its step of indent. */
 export function PracticeScreen({ initial, round, languages }: { initial: Practice; round: Round; languages: Record<string, string> }) {
-  const { session, error, act } = useSession(initial);
+  // Another window can answer this question or end the practice. Words not sent yet would go with it, so the question stays until they are sent or taken out.
+  const unsent = useRef(false);
+  const { session, error, act } = useSession(initial, (next, now) => unsent.current && !stillOpen(now, next));
   // How they did starts at the top, and a browser that keeps its place would show the end of it.
   const ended = Boolean(session.ended);
   const was = useRef(ended);
@@ -31,7 +33,7 @@ export function PracticeScreen({ initial, round, languages }: { initial: Practic
     was.current = ended;
   }, [ended]);
   if (session.ended) return <SessionReading session={session} roundName={round.name} act={act} error={error} />;
-  return <Asking session={session} round={round} languages={languages} error={error} act={act} />;
+  return <Asking session={session} round={round} languages={languages} error={error} act={act} unsent={unsent} />;
 }
 
 type Act = (body: Record<string, unknown>) => Promise<boolean>;
@@ -49,7 +51,7 @@ function useSpent(name: string, counting: boolean) {
   return [latest.current, () => write("")] as const;
 }
 
-function Asking({ session, round, languages, error, act }: { session: Practice; round: Round; languages: Record<string, string>; error: string | null; act: Act }) {
+function Asking({ session, round, languages, error, act, unsent }: { session: Practice; round: Round; languages: Record<string, string>; error: string | null; act: Act; unsent: React.RefObject<boolean> }) {
   const { turns, problems } = session;
   const current = turns.at(-1) ?? null;
   const past = turns.slice(0, -1);
@@ -100,7 +102,7 @@ function Asking({ session, round, languages, error, act }: { session: Practice; 
               ? <Stopped problem={problems.question} what="I could not think of a question." safe="Everything so far is saved." onRetry={() => act({ do: "next" })} />
               : <Thinking>{turns.length ? "Thinking of the next question. This takes about 10 seconds." : round.code ? "Writing a problem for you. This takes about a minute." : session.job ? `Reading the ${session.job.company} post and your CV. This takes about 10 seconds.` : "Reading your CV. This takes about 10 seconds."}{!answered && <span className="sr-only"> Until your first answer you can choose when you get feedback, just before this.</span>}</Thinking>}
             {finish && <div className="-mx-4 mt-6">{finish}</div>}
-          </> : <Current key={turns.length} turn={current} past={past} round={round} languages={languages} spent={spent} onSent={clearSpent} session={session} act={act} last={last} finish={finish} />}
+          </> : <Current key={turns.length} turn={current} past={past} round={round} languages={languages} spent={spent} onSent={clearSpent} session={session} act={act} last={last} finish={finish} unsent={unsent} />}
         </div>
       </div></div>
     </article>
@@ -129,8 +131,8 @@ function Thinking({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Current({ turn, past, round, languages, spent, onSent, session, act, last, finish }: {
-  turn: Turn; past: Turn[]; round: Round; languages: Record<string, string>; spent: number; onSent: () => void; session: Practice; act: Act; last: boolean; finish: React.ReactNode;
+function Current({ turn, past, round, languages, spent, onSent, session, act, last, finish, unsent }: {
+  turn: Turn; past: Turn[]; round: Round; languages: Record<string, string>; spent: number; onSent: () => void; session: Practice; act: Act; last: boolean; finish: React.ReactNode; unsent: React.RefObject<boolean>;
 }) {
   const { id, working, problems } = session;
   const [text, write] = useDraft(`answer-${id}`);
@@ -145,6 +147,9 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
   // Code they were given and never touched is not their answer.
   const written = round.code && code.trim() && (theirs !== undefined || code !== given);
   const ready = Boolean(text.trim() || written) && !sending;
+  /** Theirs, and nowhere but here. The code a follow-up starts from has been sent already. */
+  const typed = turn.answer === null && Boolean(text.trim() || (round.code && code !== given));
+  useEffect(() => { unsent.current = typed; return () => { unsent.current = false; }; });
   const dictation = useDictation(write);
   // One green button: say something, then send it.
   const speakFirst = dictation.supported && !round.code && !text.trim();
@@ -154,7 +159,7 @@ function Current({ turn, past, round, languages, spent, onSent, session, act, la
     dictation.finish();
     setSending(true);
     const { seconds } = dictation;
-    if (await act({ do: "answer", text, seconds: seconds || null, spent, code: written ? { language, text: code } : null })) {
+    if (await act({ do: "answer", at: past.length, text, seconds: seconds || null, spent, code: written ? { language, text: code } : null })) {
       write("");
       writeCode(given);
       onSent();

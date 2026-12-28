@@ -25,6 +25,10 @@ function codes(issues) {
   return issues.map((issue) => issue.code);
 }
 
+function labels(issues, code) {
+  return issues.find((issue) => issue.code === code)?.labels ?? [];
+}
+
 test("a combobox display matches the answer the fill step would click", async () => {
   const { comboboxDisplayMatches, verifyFill } = await import("../../src/lib/apply/diagnose.ts");
   assert.equal(comboboxDisplayMatches("Springfield, IL", "Springfield"), true);
@@ -39,7 +43,7 @@ test("a combobox display matches the answer the fill step would click", async ()
         mismatches: [],
         requiredEmpty: [],
         unverified: [],
-        valErrors: [],
+        flagged: false,
         comboboxes: [
           { label: "Office", intended: "Springfield", actual: "Springfield, IL", required: true },
         ],
@@ -55,7 +59,7 @@ test("a combobox display matches the answer the fill step would click", async ()
     mismatches: [],
     requiredEmpty: [],
     unverified: [],
-    valErrors: [],
+    flagged: false,
     comboboxes: [
       { label: "Office", intended: "Springfield", actual: "Chicago, IL", required: true },
       { label: "Site", intended: "", actual: "", required: true },
@@ -66,9 +70,9 @@ test("a combobox display matches the answer the fill step would click", async ()
     { id: "site", type: "select", label: "Site", required: true, combobox: true },
   ], { office: "Springfield" });
   assert.ok(codes(missed).includes("fill-mismatch"), JSON.stringify(missed));
-  assert.match(missed.find((issue) => issue.code === "fill-mismatch").message, /Office/);
+  assert.ok(labels(missed, "fill-mismatch").includes("Office"));
   assert.ok(codes(missed).includes("required-empty"), JSON.stringify(missed));
-  assert.match(missed.find((issue) => issue.code === "required-empty").message, /Site/);
+  assert.ok(labels(missed, "required-empty").includes("Site"));
 });
 
 test("a required select with a blank value is empty whatever its label says", async () => {
@@ -98,7 +102,7 @@ test("a required select with a blank value is empty whatever its label says", as
   const fields = [{ id: "region", type: "select", label: "Region", required: true }];
   const blank = await verifyFill(frame, fields, {});
   assert.ok(codes(blank).includes("required-empty"), JSON.stringify(blank));
-  assert.match(blank.find((issue) => issue.code === "required-empty").message, /Region/);
+  assert.ok(labels(blank, "required-empty").includes("Region"));
 
   select.value = "--";
   option.value = "--";
@@ -126,7 +130,7 @@ test("a failed read-back names the fields it could not see", async () => {
     { id: "name", type: "text", label: "First name", required: true },
   ], { name: "Fixture" });
   assert.deepEqual(codes(issues), ["fill-unverified"]);
-  assert.match(issues[0].message, /First name/);
+  assert.deepEqual(issues[0].labels, ["First name"]);
 });
 
 test("a failed read-back with no fields is still unverified", async () => {
@@ -134,7 +138,6 @@ test("a failed read-back with no fields is still unverified", async () => {
   const frame = { evaluate() { return Promise.reject(new Error("read-back failed")); } };
   const issues = await verifyFill(frame, [], {});
   assert.deepEqual(codes(issues), ["fill-unverified"]);
-  assert.match(issues[0].message, /not counted as pre-filled/);
 });
 
 test("a wrong radio and an unread combobox are not a successful read-back", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST }, async (t) => {
@@ -163,7 +166,7 @@ test("a wrong radio and an unread combobox are not a successful read-back", { sk
     office: "Springfield, IL",
   });
   assert.ok(codes(wrong).includes("fill-mismatch"), JSON.stringify(wrong));
-  assert.match(wrong.find((issue) => issue.code === "fill-mismatch").message, /visa sponsorship/);
+  assert.ok(labels(wrong, "fill-mismatch").some((label) => label.includes("visa sponsorship")));
   assert.ok(codes(wrong).includes("fill-unverified"), JSON.stringify(wrong));
 
   await page.locator("#wrong").evaluate((form) => { form.remove(); });
@@ -196,8 +199,8 @@ test("a wrong radio and an unread combobox are not a successful read-back", { sk
     office: "Springfield",
   });
   assert.ok(codes(otherCity).includes("fill-mismatch"), JSON.stringify(otherCity));
-  assert.match(otherCity.find((issue) => issue.code === "fill-mismatch").message, /Office/);
-  assert.equal(otherCity.find((issue) => issue.code === "fill-unverified")?.message.includes("Preferred site") ?? false, false);
+  assert.ok(labels(otherCity, "fill-mismatch").includes("Office"));
+  assert.equal(labels(otherCity, "fill-unverified").includes("Preferred site"), false);
 
   await page.locator("#word").evaluate((form) => { form.remove(); });
   await page.locator("#gaps").evaluate((form) => { form.hidden = false; });
@@ -214,12 +217,12 @@ test("a wrong radio and an unread combobox are not a successful read-back", { sk
     site: "",
   });
   assert.ok(codes(gaps).includes("fill-unverified"), JSON.stringify(gaps));
-  assert.match(gaps.find((issue) => issue.code === "fill-unverified").message, /Nickname/);
-  assert.equal(gaps.find((issue) => issue.code === "fill-unverified").message.includes("Resume"), false);
+  assert.ok(labels(gaps, "fill-unverified").includes("Nickname"));
+  assert.equal(labels(gaps, "fill-unverified").includes("Resume"), false);
   assert.ok(codes(gaps).includes("required-empty"), JSON.stringify(gaps));
-  assert.match(gaps.find((issue) => issue.code === "required-empty").message, /Terms/);
-  assert.match(gaps.find((issue) => issue.code === "required-empty").message, /Site/);
-  assert.match(gaps.find((issue) => issue.code === "required-empty").message, /Region/);
+  assert.ok(labels(gaps, "required-empty").includes("Terms"));
+  assert.ok(labels(gaps, "required-empty").includes("Site"));
+  assert.ok(labels(gaps, "required-empty").includes("Region"));
 });
 
 async function documentUnhide(page) {

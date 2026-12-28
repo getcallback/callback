@@ -51,7 +51,7 @@ for (const exactFails of [false, true]) {
           uploads.push({ selector, file });
         } }),
       }),
-      evaluate: async () => ({ mismatches: [], requiredEmpty: [], valErrors: [] }),
+      evaluate: async () => ({ mismatches: [], requiredEmpty: [], flagged: false }),
     };
     const page = { screenshot: async () => Buffer.from("fixture"), frames: () => [frame] };
     const result = await withSession(frame, page, (id) => fillSession(id, {}, [cover, resume], "/fixture/cv.pdf"));
@@ -78,7 +78,7 @@ test("CV upload carries the display name and leaves the file on disk as it was",
       count: async () => 0,
       first: () => ({ setInputFiles: async (file) => { uploads.push({ selector, file }); } }),
     }),
-    evaluate: async () => ({ mismatches: [], requiredEmpty: [], valErrors: [] }),
+    evaluate: async () => ({ mismatches: [], requiredEmpty: [], flagged: false }),
   };
   const page = { screenshot: async () => Buffer.from("fixture"), frames: () => [frame] };
   const result = await withSession(frame, page, (id) => fillSession(id, {}, [resume], onDisk, "Jane-Doe-Data-Engineer-CV.pdf"));
@@ -100,7 +100,7 @@ test("CV upload without a display name still sends the path", async () => {
       count: async () => 0,
       first: () => ({ setInputFiles: async (file) => { uploads.push(file); } }),
     }),
-    evaluate: async () => ({ mismatches: [], requiredEmpty: [], valErrors: [] }),
+    evaluate: async () => ({ mismatches: [], requiredEmpty: [], flagged: false }),
   };
   const page = { screenshot: async () => Buffer.from("fixture"), frames: () => [frame] };
   await withSession(frame, page, (id) => fillSession(id, {}, [resume], "/fixture/cv.pdf"));

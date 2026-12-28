@@ -41,17 +41,6 @@ const { openSession } = await import("../../src/lib/apply/session.ts");
 const { classifyEmpty, tryApplyTrigger } = await import("../../src/lib/apply/diagnose.ts");
 const { unsupportedInAppAts } = await import("../../src/lib/apply/unsupported-ats.mjs");
 
-const MESSAGE = {
-  Workday: "This posting is on Workday. Callback cannot fill Workday, iCIMS, or UKG forms in the app, so no browser was opened.",
-  iCIMS: "This posting is on iCIMS. Callback cannot fill Workday, iCIMS, or UKG forms in the app, so no browser was opened.",
-  UKG: "This posting is on UKG. Callback cannot fill Workday, iCIMS, or UKG forms in the app, so no browser was opened.",
-};
-const CLOSED = {
-  Workday: "This posting is on Workday. Callback cannot fill Workday, iCIMS, or UKG forms in the app. The window was closed.",
-  iCIMS: "This posting is on iCIMS. Callback cannot fill Workday, iCIMS, or UKG forms in the app. The window was closed.",
-  UKG: "This posting is on UKG. Callback cannot fill Workday, iCIMS, or UKG forms in the app. The window was closed.",
-};
-
 const BLOCKED = [
   ["https://acme.wd1.myworkdayjobs.com/en-US/External/job/Role", "workday", "Workday"],
   ["https://tenant.wd1.myworkdaysite.com/site", "workday", "Workday"],
@@ -116,18 +105,16 @@ describe("openSession refuses blocked ATS hosts before Chrome", { concurrency: 1
       assert.equal(result.unsupported.vendor, vendor);
       assert.equal(result.unsupported.label, label);
       assert.equal(result.unsupported.postingUrl, url);
-      assert.equal(result.message, MESSAGE[label]);
     });
   }
 });
 
 describe("classifyEmpty uses the same refusal when no form is present", () => {
   for (const [url, vendor, label] of BLOCKED) {
-    test(`${vendor} is a block with the shared message`, async () => {
+    test(`${vendor} is a block`, async () => {
       const issue = await classifyEmpty(quietPage(), url);
       assert.equal(issue.level, "block");
       assert.equal(issue.code, vendor);
-      assert.equal(issue.message, CLOSED[label]);
     });
   }
 
@@ -139,13 +126,11 @@ describe("classifyEmpty uses the same refusal when no form is present", () => {
   test("a redirect onto Workday is the ATS block", async () => {
     const issue = await classifyEmpty(quietPage("https://acme.wd1.myworkdayjobs.com/en-US/External/job/Role"), "https://careers.acme.test/role");
     assert.equal(issue.code, "workday");
-    assert.equal(issue.message, CLOSED.Workday);
   });
 
   test("a Workday jobs index is the ATS block, not a listing page", async () => {
     const issue = await classifyEmpty(quietPage(), "https://acme.wd1.myworkdayjobs.com/jobs");
     assert.equal(issue.code, "workday");
-    assert.equal(issue.message, CLOSED.Workday);
   });
 
   for (const url of ["https://boards.greenhouse.io/acme/jobs/123", "https://jobs.lever.co/acme/role", "https://jobs.ashbyhq.com/acme/role"]) {
@@ -343,7 +328,6 @@ describe("openSession closes a career page whose Apply link is a blocked ATS", {
       assert.equal(result.unsupported.vendor, vendor);
       assert.equal(result.unsupported.label, label);
       assert.equal(result.unsupported.postingUrl, href);
-      assert.equal(result.message, CLOSED[label]);
     });
   }
 
@@ -359,7 +343,6 @@ describe("openSession closes a career page whose Apply link is a blocked ATS", {
     assert.deepEqual(closed, [true]);
     assert.equal(result.unsupported.vendor, "workday");
     assert.equal(result.unsupported.postingUrl, landed);
-    assert.equal(result.message, CLOSED.Workday);
   });
 
   test("an Apply click that opens an iCIMS popup is refused", async () => {
@@ -373,7 +356,6 @@ describe("openSession closes a career page whose Apply link is a blocked ATS", {
     assert.deepEqual(closed, [true]);
     assert.equal(result.unsupported.vendor, "icims");
     assert.equal(result.unsupported.postingUrl, popup);
-    assert.equal(result.message, CLOSED.iCIMS);
   });
 
   test("a Workday tab that was already open does not refuse Apply", async () => {
@@ -403,7 +385,6 @@ describe("openSession closes a career page whose Apply link is a blocked ATS", {
     assert.equal(result.id, undefined);
     assert.equal(result.unsupported.vendor, "workday");
     assert.equal(result.unsupported.postingUrl, landed);
-    assert.equal(result.message, CLOSED.Workday);
   });
 
   test("a generic apply link that reaches Workday during the form wait is refused", async () => {
@@ -422,7 +403,6 @@ describe("openSession closes a career page whose Apply link is a blocked ATS", {
     assert.equal(result.id, undefined);
     assert.equal(result.unsupported.vendor, "workday");
     assert.equal(result.unsupported.postingUrl, landed);
-    assert.equal(result.message, CLOSED.Workday);
   });
 
   test("an Apply click whose popup is still blank after the form wait and then lands on iCIMS is refused", async () => {
@@ -439,7 +419,6 @@ describe("openSession closes a career page whose Apply link is a blocked ATS", {
     assert.equal(result.id, undefined);
     assert.equal(result.unsupported.vendor, "icims");
     assert.equal(result.unsupported.postingUrl, popup);
-    assert.equal(result.message, CLOSED.iCIMS);
   });
 
   test("an Apply click whose popup is blank at the first look and lands on iCIMS later is refused", async () => {
@@ -456,7 +435,6 @@ describe("openSession closes a career page whose Apply link is a blocked ATS", {
     assert.equal(result.id, undefined);
     assert.equal(result.unsupported.vendor, "icims");
     assert.equal(result.unsupported.postingUrl, popup);
-    assert.equal(result.message, CLOSED.iCIMS);
   });
 
   test("an Apply click that opens an iCIMS popup after the click is refused", async () => {
@@ -473,7 +451,6 @@ describe("openSession closes a career page whose Apply link is a blocked ATS", {
     assert.deepEqual(closed, [true]);
     assert.equal(result.unsupported.vendor, "icims");
     assert.equal(result.unsupported.postingUrl, popup);
-    assert.equal(result.message, CLOSED.iCIMS);
   });
 });
 

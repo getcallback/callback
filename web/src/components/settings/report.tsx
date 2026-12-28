@@ -14,7 +14,7 @@ export function Report() {
     setCopied(false);
     setProblem(null);
     const asked = send<{ text: string }>("/api/report", undefined, "GET");
-    const wrong = await copyText(asked.then(({ data, error }) => data?.text ?? Promise.reject(new Error(error))));
+    const wrong = await copyText(asked.then(({ data, error }) => data?.text ?? Promise.reject(new Error(error!))));
     const { data, error } = await asked;
     setText(data?.text ?? null);
     setProblem(error ?? wrong);
