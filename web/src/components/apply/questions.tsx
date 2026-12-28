@@ -114,6 +114,7 @@ export function QuestionField({ question: q, save, missing, focus }: { question:
           )}
         </Field>
       )}
+      <Doubts caution={q.caution} />
       {clash && <Changed now={q.value} onMine={() => { setClash(false); change(text, true); }} onOther={() => { setClash(false); dropWords(words, text); setText(q.value); }} />}
       {q.suggestion && !text && (
         <div className="mt-3 border-l-2 border-line pl-4 text-sm text-quiet">
@@ -129,7 +130,7 @@ export function QuestionField({ question: q, save, missing, focus }: { question:
 const shown = (q: ApplyQuestion) => (q.type === "checkbox" && !q.options.length ? (q.value === "yes" ? "Ticked" : "Not ticked") : q.value);
 const FROM = { profile: "From your profile", letter: "Your letter", you: "You wrote this", kit: "" };
 
-export function Row({ id, label, value, note, doubts, action }: { id?: string; label: string; value?: string; note?: string; doubts?: ApplyQuestion["doubts"]; action?: React.ReactNode }) {
+export function Row({ id, label, value, note, doubts, caution, action }: { id?: string; label: string; value?: string; note?: string; doubts?: ApplyQuestion["doubts"]; caution?: string; action?: React.ReactNode }) {
   return (
     <li id={id} className="scroll-mt-24 py-4 first:pt-0 last:pb-0">
       <div className="flex items-baseline justify-between gap-6">
@@ -138,7 +139,7 @@ export function Row({ id, label, value, note, doubts, action }: { id?: string; l
       </div>
       {value && <p className={quoted}>{value}</p>}
       {note && <p className="mt-1 text-xs text-quiet">{note}</p>}
-      <Doubts claims={doubts} />
+      <Doubts claims={doubts} caution={caution} />
     </li>
   );
 }
@@ -155,7 +156,7 @@ export function AnswerRow({ question: q, save }: { question: ApplyQuestion; save
     );
   }
   return (
-    <Row id={`answer-${q.id}`} label={spoken(q.label)} value={shown(q) || "Left blank"} doubts={q.doubts} note={q.matched ? `From your answer to “${q.matched}”` : q.from === "profile" && q.note ? q.note : FROM[q.from ?? "kit"]}
+    <Row id={`answer-${q.id}`} label={spoken(q.label)} value={shown(q) || "Left blank"} doubts={q.doubts} caution={q.caution} note={q.matched ? `From your answer to “${q.matched}”` : q.from === "profile" && q.note ? q.note : FROM[q.from ?? "kit"]}
       action={<Button variant="ghost" size="sm" className="-my-2 -mr-3" aria-label={`Change: ${spoken(q.label)}`} onClick={() => setOpen(true)}>Change</Button>} />
   );
 }

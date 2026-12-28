@@ -189,7 +189,7 @@ export function matchFields({ fields: read, kit, profile, asks = null, today = n
 
     const saved = answers[answerIndex(answers, fields, field)];
     const typed = saved?.from_you ? fitted(field, saved.answer) : null;
-    if (saved?.from_you && (typed || !saved.answer)) return { ...question, value: typed ?? "", from: "you", yours: !typed };
+    if (saved?.from_you && (typed || !saved.answer)) return { ...question, value: typed ?? "", from: "you", yours: !typed, ...(saved.caution && { caution: saved.caution }) };
     if (aboutAi || isAiDirectedField(field)) return { ...question, why: aboutAi ? "ai_rule" : "ai" };
 
     const category = classifyApplyQuestion(field);

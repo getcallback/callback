@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import "../helpers/web-ts-alias-loader.mjs";
 import { makeDemo } from "../../../agent/demo.mjs";
 import { loadKit, saveKit } from "../../../agent/kits.mjs";
+import { matchFields } from "../../src/lib/apply/match-answers.mjs";
 
 process.chdir(fileURLToPath(new URL("../..", import.meta.url))); // the app finds the agent from the folder it runs in
 
@@ -35,6 +36,23 @@ test("when the check fails, the words are saved and the earlier doubts that stil
   assert.deepEqual([letter, doubts, answer.answer, answer.doubts], ["Hello. I\u2019d led 70 people at Fernway.", [stays], "I cut costs by 95% there.", [goes]]);
   assert.equal(logged.callCount(), 2);
   assert.doesNotMatch(JSON.stringify(logged.calls.map(({ arguments: said }) => said)), /Fernway|95/);
+});
+
+test("the least they would take is saved as they typed it, with one calm line that goes when they change it", async (t) => {
+  const root = path.join(mkdtempSync(path.join(tmpdir(), "callback-least-")), "files");
+  t.after(() => rmSync(path.dirname(root), { recursive: true, force: true }));
+  await makeDemo(root, { pdfs: false });
+  process.env.CALLBACK_ROOT = root;
+  writeFileSync(path.join(root, "config", "profile.yml"), 'compensation:\n  target_range: "€50,000"\n  currency: EUR\n  minimum: "€42,000"\n');
+  const question = "What pay do you expect?";
+  saveKit("1", { answers: [{ question, answer: "", options: [], needs_you: true }] }, root);
+  const { PATCH } = await import("../../src/app/api/applications/[n]/route.ts");
+  const typed = async (answer) => { await PATCH(new Request("http://127.0.0.1/", { method: "PATCH", body: JSON.stringify({ question, answer }) }), { params: Promise.resolve({ n: "1" }) }); return loadKit("1", root).answers[0]; };
+  const { answer, caution } = await typed("42.000 euros");
+  assert.deepEqual([answer, caution], ["42.000 euros", "This is the least you would take. They will read it."]);
+  const [again] = matchFields({ fields: [{ id: "1", type: "text", label: question }], kit: loadKit("1", root), profile: {} });
+  assert.deepEqual([again.value, again.caution], [answer, caution], "the form says it too");
+  assert.equal((await typed("50.000 euros")).caution, undefined);
 });
 
 test("what they typed is never cut: too much of it is refused with how much I can take", async (t) => {

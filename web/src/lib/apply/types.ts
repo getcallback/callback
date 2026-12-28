@@ -12,6 +12,8 @@ export type ApplyQuestion = {
   note?: string;
   /** What in it I cannot find in their history. */
   doubts?: Doubt[];
+  /** What they typed gives away pay they keep to themselves. */
+  caution?: string;
   /** The form cannot be filled without it. */
   must?: boolean;
   by_hand?: "file" | "consent";

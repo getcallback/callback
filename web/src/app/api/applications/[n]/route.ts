@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
-import { agent, habits, kits, questions, readApplications, readPost } from "@/lib/agent/server";
+import { agent, givesAway, habits, kits, questions, readApplications, readPost } from "@/lib/agent/server";
 import type { Doubt, Kit } from "@/lib/agent/types";
 import { stillStand } from "@/lib/applications.mjs";
 import { isDay } from "@/lib/you/start.mjs";
@@ -71,8 +71,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ n: str
     if (!asked.needs_you) keepEdit({ key: `${kit.n}:${question}`, what: "an answer on a form", company: kit.company, before: asked.answer, after: answer }, callbackRoot());
     saveKit(n, ({ answers = [] }) => ({ answers: answers.map((a) => (a.question === question ? { ...a, answer, from_you: true, from_last: undefined } : a)) }), callbackRoot());
     markAgain(n, callbackRoot());
-    const found = await doubts(answer, kit, asked.doubts, question);
-    saveKit(n, ({ answers = [] }) => ({ answers: answers.map((a) => (a.question === question && a.answer === answer ? { ...a, doubts: found } : a)) }), callbackRoot());
+    const [found, caution] = await Promise.all([doubts(answer, kit, asked.doubts, question), givesAway(question, answer)]);
+    saveKit(n, ({ answers = [] }) => ({ answers: answers.map((a) => (a.question === question && a.answer === answer ? { ...a, doubts: found, caution } : a)) }), callbackRoot());
     if (answer && asked.needs_you) {
       shareAnswer(n, question, answer, callbackRoot());
       (await questions()).toldOnForm({ ...asked, company: kit.company, answer }, callbackRoot());

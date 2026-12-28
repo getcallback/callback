@@ -7,7 +7,7 @@ import { writeAnswers } from '../../agent/application.mjs';
 import { writeAsk } from '../../agent/ask.mjs';
 import { emptyCompany } from '../../agent/companies.mjs';
 import { evaluateJob } from '../../agent/evaluate.mjs';
-import { asksTerms, choiceWithoutProof, claimsWithoutProof, leansOn, letterHtml, shortCompany } from '../../agent/letter.mjs';
+import { asksTerms, choiceWithoutProof, claimsWithoutProof, givesAway, leansOn, letterHtml, shortCompany } from '../../agent/letter.mjs';
 import { writeMessage } from '../../agent/message.mjs';
 import { loadAsks, saveConnections } from '../../agent/network.mjs';
 import { writePitch } from '../../agent/pitch.mjs';
@@ -36,6 +36,19 @@ test('what they typed about their own pay, notice and hours is not doubted, and 
   assert.deepEqual(await typed('When can we call you?', '14:30 for me, which is 09:00 in Lisbon.'), []);
   assert.deepEqual(await typed('Tell us about your best work.', 'I am looking for ₹62L.'), [], 'the pay they want, written another way');
   assert.deepEqual(await typed('Tell us about your best work.', 'I saved the company ₹90 lakh.'), ['₹90 lakh']);
+});
+
+test('pay they keep to themselves gets a calm line when they type it into a form, and the pay they ask for gets none', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-keeps-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const folder of ['config', 'data/applications']) mkdirSync(path.join(root, folder), { recursive: true });
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'compensation:\n  target_range: "$185,000 base"\n  currency: USD\n  minimum: "$165,000"\n');
+  writeFileSync(path.join(root, 'data', 'applications', '001.json'), JSON.stringify({ n: '1', at: '2026-01-01', answers: [{ question: 'What is your current salary?', answer: '$150,000', from_you: true, options: [] }] }));
+  const says = (question, answer) => givesAway(question, answer, root);
+  const [least, kept] = ['This is the least you would take. They will read it.', 'This is pay you keep to yourself, such as what you earn now. They will read it.'];
+  assert.deepEqual([says('What pay do you expect?', '165000'), says('What pay do you expect?', '$165k to $190k'), says('Anything else?', 'I would accept $165,000.')], [least, least, least]);
+  assert.equal(says('What pay do you expect?', '$150,000'), kept);
+  assert.deepEqual([says('What pay do you expect?', '$185,000'), says('What is your current salary?', '$150,000'), says('Tell us about your best work.', 'It served 165,000 people.')], [null, null, null]);
 });
 
 test('a letter shows the pages behind what it says about the company, each once', () => {
