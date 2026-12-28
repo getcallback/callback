@@ -59,7 +59,7 @@ const OFFER_DEBRIEF = shape({ ...debriefParts, work_on: list(3, shape({ what: te
 const REAL = shape({
   headline: text, questions: list(12, shape({ question: text, said: maybe, went: { enum: ['strong', 'fair', 'gap'] }, missing: maybe, better: orNull(suggested(10)), build: maybe }), 1),
   they_care_about: list(4, shape({ what: text, quote: maybe, use: text })), about_them: list(3, shape({ sign: text, quote: text, ask: text })),
-  next_round: list(5), do_next: list(4), thank_you: list(3), hear_by: { ...maybe, description: 'YYYY-MM-DD. The last day by which the company said it would write or call. A call or a round that is planned is no such promise' }, new_story: NEW_STORY,
+  next_round: list(5), do_next: list(4), promised: { ...list(3, shape({ what: text, by: { ...maybe, description: 'YYYY-MM-DD, or null when they named no day' } })), description: 'What they told the company they would send or do' }, thank_you: list(3), hear_by: { ...maybe, description: 'YYYY-MM-DD. The last day by which the company said it would write or call. A call or a round that is planned is no such promise' }, new_story: NEW_STORY,
 });
 const PLAN = shape({
   days: list(14, shape({ date: text, focus: text, tasks: list(5, shape({ do: text, minutes: { type: 'integer', minimum: 5, maximum: 240 }, round: { enum: [...Object.keys(ROUNDS), null] } }), 1) }), 1),
@@ -317,6 +317,7 @@ export function checkDebrief(data, { sources, told, backed = told, asked, job, t
 
 function checkReal(data, { told, date, sources, given: known, backed, job, forbidden }, attempt = 0) {
   if (data.hear_by && (!isDay(data.hear_by) || data.hear_by < date)) return `\`hear_by\` must be a real day from ${date} on, written like ${date}, or null.`;
+  if (data.promised?.some(({ by }) => by && (!isDay(by) || by < date))) return `\`by\` in \`promised\` must be a real day from ${date} on, written like ${date}, or null.`;
   const better = data.questions.map((q) => says(q.better)).join('\n');
   return theirs(inventedQuote([...data.they_care_about, ...data.about_them].map((x) => x.quote), told))
     ?? inventedNumber({ 'a better answer': better, 'the new story': storyWords(data.new_story), 'the thank-you': (data.thank_you ?? []).join('\n') }, withSaid(sources)) ?? bannedPhrase(`${better}\n${storyWords(data.new_story)}`, forbidden)
@@ -509,7 +510,7 @@ export function debriefReal(id, root, ask = askClaude, start = startWorker) {
       prompt: `${session.round ? `The round: ${ROUNDS[session.round].name}. ` : ''}It was on ${WEEKDAY.format(new Date(`${session.date}T12:00`))} ${session.date}. What they told you:\n\n<notes>\n${session.told}\n</notes>`,
       check: (made, attempt) => checkReal(made, { told: session.told, date: session.date, sources: `${proven(root)} ${session.told} ${openFigures(session, root)}`, given: known, backed, job, forbidden: forbiddenPhrases(root) }, attempt) ?? problems(...made.questions.map((q) => givesAway(says(q.better), session.told, root, onPay(session, q.question)))),
     });
-    if (session.job.n && await keepReview(session.job.n, { on: session.date, hear_by: debrief.hear_by, thank_you: debrief.thank_you }, root)) start(root);
+    if (session.job.n && await keepReview(session.job.n, { on: session.date, hear_by: debrief.hear_by, thank_you: debrief.thank_you, promised: debrief.promised }, root)) start(root);
     return () => ({ debrief: { ...debrief, questions: debrief.questions.map((q) => ({ ...q, better: q.build || !q.better ? null : spoken(q.better, { given: backed, question: q.question, job }) })), new_story: onlyTold(debrief.new_story, known) } });
   }, root);
 }

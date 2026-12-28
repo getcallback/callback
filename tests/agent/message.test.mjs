@@ -28,6 +28,8 @@ test('a note asking for news knows what happened, and never has a gap in it', as
   Object.assign(job, { review: { on: '2026-01-05', thank_you: ['You promised to send the design note.'] } });
   assert.match((await asked('thank_you', 'Hello Mina,\n\nThank you.'))[0], /The thank-you carries:\n- You promised to send the design note\./);
   assert.doesNotMatch((await asked('chase', 'Hello,'))[0], /thank-you carries/, 'only the thank-you says it');
+  Object.assign(job, { interview: { on: job.interview_on, with: ['Ilse Brandt', 'Tomasz Wrona'] } });
+  assert.match((await asked('thank_you', 'Hello Ilse and Tomasz,\n\nThank you.'))[0], /To: Ilse Brandt and Tomasz Wrona, who held the interview\. Greet them by name\./);
   assert.equal((await asked('thank_you', 'Hello Mina,\n\nThank you. I can talk on [Tuesday 29 or Thursday 31, and the times].'))[1], null, 'a gap claims nothing');
   assert.match((await asked('after_no', 'Hello [name],\n\nThank you for the time you gave me.'))[1], /gap in brackets/);
 });

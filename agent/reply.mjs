@@ -67,7 +67,7 @@ const REPLY_SCHEMA = shape({
     off: { type: 'boolean', description: 'They take a call off that was set before, or have to move it, and name no new time yet' },
     was: maybe('YYYY-MM-DD. The day of the call they take off, when the message names it'),
     times: { ...list(8, shape({ date: text('YYYY-MM-DD'), time: text('HH:MM, 24 hours') })), description: 'Every start time they offer when the engineer can choose from several, in their time zone. Empty when one time is set, when they name only a part of a day, and when they send a page to choose on' },
-    minutes: { type: ['integer', 'null'] }, round: { enum: [...Object.keys(ROUNDS).filter((round) => round !== 'full'), null], description: `The closest kind of round, or null when the message gives no clue. ${Object.entries(ROUNDS).filter(([id]) => id !== 'full').map(([id, { name }]) => `${id}: ${name}`).join('. ')}` }, with: { type: 'array', maxItems: 5, items: text('The name of someone who will be there, as written') },
+    minutes: { type: ['integer', 'null'] }, round: { enum: [...Object.keys(ROUNDS).filter((round) => round !== 'full'), null], description: `The closest kind of round, or null when the message gives no clue. ${Object.entries(ROUNDS).filter(([id]) => id !== 'full').map(([id, { name }]) => `${id}: ${name}`).join('. ')}` }, with: { type: 'array', maxItems: 5, items: text('The name of a person who will be there, as written. An AI that asks the questions is none') },
     says: { ...list(6, text('One sentence, copied exactly')), description: 'Each sentence that says what will happen in it or what to get ready for it, in their order. None about pay, and none that only gives the day or the place. Empty when the message does not say' },
   }),
   test: orNull('A task or online test to do alone, also beside a call in the same message. Questions to answer on video are an interview, and no test. Null when the message only speaks of one they sent before', { what: text('What they have to do, in one sentence'), ...WHEN, hand_in: { enum: ['link', 'file', 'video', null], description: 'What they send back, when it is said' } }),
@@ -316,13 +316,15 @@ async function unkeep(n, kit, { at, stood, test, hear_by, interview }, root) {
 }
 
 /**
- * Keep what going over a real interview showed: the day they promised to write by, and what the thank-you should carry. True when a thank-you I wrote before the interview has to be written again, because it still has a gap where the talk belongs.
- * @param {{ on: string, hear_by: string | null, thank_you: string[] }} read `on`: the day of the interview
+ * Keep what going over a real interview showed: the day they promised to write by, what the thank-you should carry, and what the person promised them. True when a thank-you I wrote before the interview has to be written again, because it still has a gap where the talk belongs.
+ * @param {{ on: string, hear_by: string | null, thank_you: string[], promised?: { what: string, by: string | null }[] }} read `on`: the day of the interview
  */
-export async function keepReview(n, { on, hear_by, thank_you }, root = getCallbackRoot()) {
+export async function keepReview(n, { on, hear_by, thank_you, promised = [] }, root = getCallbackRoot()) {
   const kit = loadKit(n, root);
   const row = rowOf(n, root);
   if (!row) return false;
+  // It stands until they have kept it, also once the next interview is set.
+  if (promised.length || kit?.promised) saveKit(n, (now) => ({ promised: [...(now.promised ?? []).filter((one) => one.on !== on), ...promised.map((one) => ({ ...one, on, done: null }))] }), root);
   if (!/^interview$/i.test(standsAt(row.status, kit, localToday())) || kit?.interview_on > on || kit?.met?.on === on) {
     if (kit && !(kit.review?.on > on)) saveKit(n, { review: { on, thank_you } }, root); // they are past it, so its promise and its thank-you are too
     return false;
@@ -335,6 +337,9 @@ export async function keepReview(n, { on, hear_by, thank_you }, root = getCallba
   addWork({ kind: 'message', subject: entry.n, label: `${entry.company}: message`, input: { purpose: 'thank_you', channel: draft.channel, auto: true } }, root);
   return true;
 }
+
+/** They kept a promise, or say that they have not after all. */
+export const keptPromise = (n, what, done, root = getCallbackRoot()) => saveKit(n, ({ promised = [] }) => ({ promised: promised.map((one) => (one.what === what ? { ...one, done: done ? localToday() : null } : one)) }), root);
 
 /** The day of an interview, set or moved by hand. What I know about the call itself stays. A day still to come, after one they had, is the next one. */
 export function setInterview(n, { date, time = null }, root = getCallbackRoot()) {

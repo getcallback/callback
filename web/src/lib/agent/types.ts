@@ -88,6 +88,8 @@ export type Application = {
   score: number | null; words: string | null; rescored: Rescored; stage: Stage; next: string; has_cv: boolean; unanswered: number;
   /** The next move is the user's. */
   yours: boolean;
+  /** What they promised the company and have not done yet. */
+  promised: NonNullable<Kit["promised"]>;
   /** The study said to wait or to skip it. */
   doubt: boolean;
   /** The full study said to leave this one. */
@@ -221,7 +223,7 @@ export type Kit = {
   settle?: { plan?: FirstDays };
   /** Who to write to there. `at`: when I looked, or null when they only named somebody themselves. */ people?: { at: string | null; found: Found[] };
   /** What was there before I wrote the letter and answers again. `back`: they went back to the older ones, so these are the new ones. */ letter_before?: { letter: string; answers?: { question: string; answer?: string }[]; on: string; back: boolean; /** What they asked for that nothing about them shows is true. */ left_out?: string[] };
-  messages?: Message[]; replies?: Reply[]; interview?: Interview | null; /** The interview they had before that one. */ met?: { on: string; round: string | null; round_name: string | null; with: string[] } | null; hear_by?: string | null; /** What going over the interview of that day showed. */ review?: { on: string; thank_you: string[] }; outcome?: { stage: string | null; reason: string; said: string | null; at: string; /** I moved it there after a month without a word. */ by_itself?: true };
+  messages?: Message[]; replies?: Reply[]; interview?: Interview | null; /** The interview they had before that one. */ met?: { on: string; round: string | null; round_name: string | null; with: string[] } | null; hear_by?: string | null; /** What going over the interview of that day showed. */ review?: { on: string; thank_you: string[] }; /** What they told a company they would send or do. It stays until `done`, the day they did. */ promised?: { what: string; by: string | null; on: string; done: string | null }[]; outcome?: { stage: string | null; reason: string; said: string | null; at: string; /** I moved it there after a month without a word. */ by_itself?: true };
   test?: { what: string; hand_in: string | null; on: string | null; at: string | null; plan: TestPlan | null; sent: string | null; /** All of their task, and whether they allow AI on it, as the person gave them for the check. */ brief?: string; ai?: "allowed" | "unsaid"; check?: TestCheck };
   signs?: Signs;
   offer?: {

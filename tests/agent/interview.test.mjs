@@ -800,14 +800,16 @@ test('going over a real interview keeps the day they promised, and writes a than
   const later = new Date(Date.now() + 9 * 86_400_000).toLocaleDateString('en-CA');
   saveKit('7', { company: 'Lumen Labs', title: 'Engineer', interview_on: day, messages: [{ at: new Date().toISOString(), purpose: 'thank_you', channel: 'Email', body: 'Hello,\n\nThank you. I liked [one thing you talked about].' }] }, root);
   const { id } = startReal({ n: '7', company: '', round: 'manager', date: day, told: 'They asked about search. I promised to send the design note.' }, root);
-  const debrief = { headline: 'It went well.', questions: [{ question: 'How does search work?', said: null, went: 'fair', missing: null, better: null }], they_care_about: [], about_them: [], next_round: [], do_next: ['Send the design note'], thank_you: ['You promised to send the design note.'], hear_by: later, new_story: null };
+  const debrief = { headline: 'It went well.', questions: [{ question: 'How does search work?', said: null, went: 'fair', missing: null, better: null }], they_care_about: [], about_them: [], next_round: [], do_next: ['Send the design note'], thank_you: ['You promised to send the design note.'], hear_by: later, new_story: null, promised: [{ what: 'Send the design note', by: later }] };
   const wrong = [];
   let started = 0;
-  await debriefReal(id, root, async ({ check }) => { wrong.push(check(debrief), check({ ...debrief, hear_by: '2020-01-01' })); return debrief; }, () => { started += 1; });
+  await debriefReal(id, root, async ({ check }) => { wrong.push(check(debrief), check({ ...debrief, hear_by: '2020-01-01' }), check({ ...debrief, promised: [{ what: 'Send it', by: '2020-01-01' }] })); return debrief; }, () => { started += 1; });
   assert.equal(wrong[0], null);
   assert.match(wrong[1], /`hear_by` must be a real day from/);
+  assert.match(wrong[2], /`by` in `promised` must be a real day from/);
   const kit = loadKit('7', root);
   assert.deepEqual([kit.hear_by, kit.review], [later, { on: day, thank_you: debrief.thank_you }]);
+  assert.deepEqual(kit.promised, [{ what: 'Send the design note', by: later, on: day, done: null }]);
   assert.match(readFileSync(path.join(root, 'data', 'follow-ups.md'), 'utf8'), /next #1 /);
   assert.deepEqual([listWork(root).map(({ kind, subject, input }) => [kind, subject, input.purpose]), started], [[['message', '7', 'thank_you']], 1]);
 });

@@ -51,6 +51,30 @@ function NextDay({ n }: { n: string }) {
   return open ? <DayForm n={n} day="" at="" onSaved={() => setOpen(false)} /> : <button type="button" onClick={() => setOpen(true)} className="link min-h-11 text-sm">We agreed on a day to talk</button>;
 }
 
+/** What they told the company they would send or do. Only they know when it is done, so it stays until they say so. */
+function Promised({ application: { n, company, promised } }: { application: Application }) {
+  const router = useRouter();
+  const [problem, setProblem] = useState<string | null>(null);
+  const done = async (what: string) => {
+    const wrong = await send(`/api/applications/${n}`, "PATCH", { promised: what, done: true });
+    setProblem(wrong);
+    if (!wrong) router.refresh();
+  };
+  return (
+    <Band title={`What you promised ${company}`}>
+      <ul className="rows">
+        {promised.map(({ what, by }) => (
+          <li key={what} className="flex items-baseline justify-between gap-6">
+            <div className="min-w-0"><p className="break-words">{what}</p>{by && <p className="text-sm text-quiet">You said by {onDay(by).replace(/^on /, "")}.</p>}</div>
+            <Button size="sm" variant="secondary" aria-label={`Done: ${what}`} onClick={() => done(what)}>Done</Button>
+          </li>
+        ))}
+      </ul>
+      {problem && <Note kind="problem" title={problem} />}
+    </Band>
+  );
+}
+
 /** An interview that is coming: when, who, and getting ready for it. */
 function Coming({ application, kit, practice, planned, main }: { application: Application; kit: Kit | null; practice: string | null; planned: boolean; main: boolean }) {
   const { n, company, interview_on: day, clash } = application;
@@ -116,12 +140,15 @@ export function NextPart({ application, kit, people, practice, planned }: { appl
       {now.purpose === "chase" && named}
     </Band>
   );
+  const owed = application.promised.length > 0 && <Promised application={application} />;
+  const noteFirst = Boolean(answer || coming || test || (now && now.purpose !== "chase"));
   const comes = coming && <Coming application={application} kit={kit} practice={practice} planned={planned} main={meeting || (!first && (!test || Boolean(later)))} />;
 
   return (
     <div className="space-y-6">
       {!meeting && first}
       {later && comes}
+      {!noteFirst && owed}
       {thanks && !application.test!.soon && note}
       {kit && test ? <TestPart application={application} kit={kit} test={test} main={!first && !later && !(thanks && !application.test!.soon)} beside={(!first && ask && <>{ask}{comes}</>) || (!later && comes) || (thanks && application.test!.soon && note)} />
         : coming ? comes
@@ -130,8 +157,10 @@ export function NextPart({ application, kit, people, practice, planned }: { appl
         : note ? note
         : message && "stop" in message ? <Band title={`Wait for ${company}.`} why={message.stop}>{goOver}{named}</Band>
         : person ? <Band title={`Now ${company} has to answer.`} why={<>Only {person.written ? "the" : "a"} message to {person.name} is left for you. <a href="#follow-up" className="link">{person.written ? "Read your message and send it" : "See who it is"}</a></>} />
-        : <Band title={waiting && !goOver ? waitFor(message.on, company) : `Now ${company} has to answer.`} why={waiting ? (kit?.hear_by ? message.why : `If they do not answer by ${goOver ? onDay(message.on).replace(/^on /, "") : "then"}, I will help you write a short note.`) : "I will tell you when it is time to write."}>{goOver}{named}</Band>}
+        : <Band title={owed ? `After that, ${company} has to answer.` : waiting && !goOver ? waitFor(message.on, company) : `Now ${company} has to answer.`} why={waiting ? (kit?.hear_by ? message.why : `If they do not answer by ${goOver ? onDay(message.on).replace(/^on /, "") : "then"}, I will help you write a short note.`) : "I will tell you when it is time to write."}>{goOver}{named}</Band>}
       {meeting && first}
+      {noteFirst && owed}
+      {kit?.promised?.filter(({ done }) => done === today()).map(({ what }) => <Done key={what} title={`Done: ${what}`} path={`/api/applications/${n}`} method="PATCH" body={{ promised: what, done: false }} />)}
       {kit?.test?.sent === today() && <Done title="You sent the test in." path={`/api/applications/${n}/test`} />}
       {!now && !answer && <SentToday application={application} />}
     </div>

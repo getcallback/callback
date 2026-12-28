@@ -146,6 +146,11 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   steps.push(...meetings.filter((a) => !pressing.includes(a)).flatMap(meet));
   const alone = settled.filter((a) => !a.test && !meeting(a) && (a.owes || (a.due && FIRST.test(a.message.purpose) && !lapsed(a, localToday(new Date(now))))));
   steps.push(...alone.map((a) => (a.owes ? answer(a) : write(a))), ...tests.filter((a) => !hasty.includes(a) && !meetings.includes(a)).flatMap((a) => withAnswer(a, doTest(a))), ...(many ? [] : news.map(write)));
+  // The note they owe goes first, because it says that this is coming.
+  for (const a of settled.filter((one) => one.promised?.length && !(one.owes || (one.due && FIRST.test(one.message.purpose))))) {
+    const by = a.promised.map((one) => one.by).filter(Boolean).sort()[0];
+    steps.push(step('promise', `You promised ${a.company} something${by ? ` ${by < localToday(new Date(now)) ? `by ${dayWords(by)}, and that day has gone` : `by ${when(by).replace(/^on /, '')}`}` : ''}.`, a.promised.map(({ what }) => (/[.!?]$/.test(what) ? what : `${what}.`)).join(' '), 'See what you promised', `/applications/${a.n}#next`, a.company, which(a, by ? `Promised by ${dayWords(by)}` : 'Something you promised')));
+  }
   // One at a time, and the next comes once this one is sent.
   const { company, title, n, person } = applications.find((entry) => entry.person) ?? {};
   if (person) steps.push(step('person', `Write to ${person.name} at ${company}.`, `${person.after ? 'The first person has not answered. ' : ''}You applied for ${title}, and a short note to the right person gets it read. ${person.written ? 'I wrote it.' : 'I write it when you ask.'}`, person.written ? 'Read your message and send it' : 'See who it is', `/applications/${n}#follow-up`, company, [`A note to ${person.name}`, person.title].filter(Boolean).join(', ')));
