@@ -198,10 +198,16 @@ export function isCountryKeyword(value) {
  * @param {unknown} value
  */
 export function canonicalCountryName(value) {
-  if (!isCountryKeyword(value)) return '';
+  const code = countryCodeOf(value);
+  return code && countryName(code);
+}
+
+/** Its two-letter code in use today ("Germany" -> "DE", never the old "DD"), or ''.
+ * @param {unknown} value
+ */
+export function countryCodeOf(value) {
   const name = countryValue(fold(value));
-  const found = [...COUNTRY_NAMES, ...COUNTRY_ALIASES].find(country => country.name === name);
-  return found ? countryName(found.code) : '';
+  return [...COUNTRY_NAMES, ...COUNTRY_ALIASES].find(country => isAssignedCountryCode(country.code) && country.name === name)?.code ?? '';
 }
 
 // "Remote" says nothing about where, so location text is read against the home countries of the person's lists: "Remote (Hong

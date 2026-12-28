@@ -17,6 +17,7 @@ import { fromTheirFiles, notASite } from '../engine/lib/scan-settings.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { resolveAtsApi } from '../engine/liveness-api.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
+import { countryCodeOf } from '../engine/providers/_country.mjs';
 import { makeHttpCtx } from '../engine/providers/_http.mjs';
 import { decodeEntities } from '../engine/providers/_html-entities.mjs';
 import { isJobPosting } from '../engine/providers/_json-ld.mjs';
@@ -40,8 +41,14 @@ const daysBetween = (from, to) => (from ? Math.abs(Math.round((Date.parse(to) - 
 /** One that turned us away is left alone for a few days. */
 const rests = (read, today) => daysBetween(read?.refused, today) < REST_AFTER_REFUSAL;
 
+/** Where a feed looks for someone who lives there. A site refuses a country it does not know, so without a known one it is the jobs open to everybody. */
+function atHome({ country: _, ...read }, country) {
+  const code = countryCodeOf(country.replace(/^the /i, ''));
+  return code ? { ...read, country: code } : { ...read, worldwide: true };
+}
 /** The feeds that can have a job for someone who lives there. */
-const feedsFor = (country, { sources }) => sources.filter((feed) => !feed.country || feed.country.toLowerCase() === country.toLowerCase());
+const feedsFor = (country, { sources }) => sources.filter((feed) => !feed.country || feed.country.toLowerCase() === country.toLowerCase())
+  .map((feed) => (feed.read?.country === 'home' ? { ...feed, read: atHome(feed.read, country) } : feed));
 
 /** The sources to read today, best first. */
 export function dueSources(today, reads = {}, country = '', list = loadSources()) {
