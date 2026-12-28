@@ -408,7 +408,7 @@ export function hardened(entry, theirs) {
     const own = said.split(/(?<=[.!?;])\s+|\n+/).filter((part) => new RegExp(`(?<![\\d.])${n.replace('.', '\\.')}(?![\\d])`).test(part));
     return own.length && own.every((part) => roughAt(part, n.replace('.', '\\.'))) && !roughAt(line, n.replace('.', '\\.'));
   });
-  return bad ? `they gave ${bad} as a rough figure, and your line gives it as an exact one: "${entry}". Write "about ${bad}", or the words they used.` : null;
+  return bad ? `they gave ${bad} as a rough figure, and your line gives it as an exact one: "${entry}". Write "about ${bad}" right before what it counts and with no "the" in front, or the words they used.` : null;
 }
 
 /** Words that make someone the one in charge, or the only one. They have to come from the person. */
