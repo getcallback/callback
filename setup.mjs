@@ -22,7 +22,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { validateFlags } from './engine/lib/cli-flags.mjs';
-import { appFile, commandLine, forgetWindows, installLine, LOGIN_SHORTCUT, MAC, makeApp, MORNING, moveFolder, npmCommand, OPENER, OURS, PORT, readShortcut, SERVICE, serverPid, setupState, short, startServer, stopServer, WIN, withFolders, words } from './engine/lib/computer.mjs';
+import { appFile, commandLine, forgetWindows, hasChrome, installLine, LOGIN_SHORTCUT, MAC, makeApp, MORNING, moveFolder, npmCommand, OPENER, OURS, PORT, readShortcut, SERVICE, serverPid, setupState, short, startServer, stopServer, WIN, withFolders, words } from './engine/lib/computer.mjs';
 import { isMainModule } from './engine/lib/is-main-module.mjs';
 import { nodeFloor } from './engine/lib/node-floor.mjs';
 import { newestIn, RELEASES } from './engine/lib/releases.mjs';
@@ -38,6 +38,8 @@ const COPIES = path.join(OURS, 'copies');
 const SELF = path.join(HERE, 'setup.mjs');
 const PLAYWRIGHT = path.join(HERE, 'node_modules', 'playwright', 'cli.js');
 const COMPUTER = MAC ? 'Mac' : 'computer';
+/** GB, measured on a Mac: 1.2 with Google Chrome there, 1.6 without. */
+const NEEDS = 2;
 
 const args = process.argv.slice(2);
 const has = (flag) => args.includes(flag);
@@ -63,13 +65,14 @@ function remember(facts) {
   renameSyncWithRetry(`${STATE}.new`, STATE);
 }
 
+const stopped = () => `Stopped. To carry on later: ${AGAIN}`;
 /** Enter means yes. With nobody there to answer it means no, because every question is about something outside this folder. */
 function ask(question) {
   if (has('--yes')) return Promise.resolve(true);
   if (!process.stdin.isTTY) return Promise.resolve(false);
   const reader = createInterface({ input: process.stdin, output: process.stdout });
   return new Promise((resolve, reject) => {
-    reader.on('SIGINT', () => { reader.close(); say(); reject(new Stop(`Stopped. To carry on later: ${AGAIN}`)); });
+    reader.on('SIGINT', () => { reader.close(); say(); reject(new Stop(stopped())); });
     reader.question(`${question} [Y/n] `, (answer) => { reader.close(); resolve(!/^\s*n/i.test(answer)); });
   });
 }
@@ -83,31 +86,48 @@ export function whatToDo(printed, again = has('--back') ? `${AGAIN} --back` : ha
   return `Run it once more: ${again}\nIf it stops here again, the reason is at the end of ${log}. Open an issue with those lines and we will fix it.`;
 }
 
-let stepping = null;
-/** One long job behind one line that counts the seconds. Everything the tools print goes to the log. */
-function step([doing, done], about, command, argv) {
-  const started = Date.now();
-  const took = () => `${Math.round((Date.now() - started) / 1000)}s`;
-  const draw = () => process.stdout.write(`\r\x1b[K    ${doing}, ${about}  ${took()}`);
-  const ticking = process.stdout.isTTY ? setInterval(draw, 1000) : null;
-  if (ticking) draw(); else say(`    ${doing}, ${about}`);
-  let printed = '';
-  toLog(`\n[${new Date().toISOString()}] ${command} ${argv.join(' ')}\n`);
+/** What runs now. It can be two: the browser comes while the app is built. */
+const working = new Set();
+let cut = false;
+const endSteps = () => { cut = true; for (const child of working) child.kill('SIGKILL'); };
+/** Everything it prints goes to the log, and what it printed last comes back: as the answer, or as the message of the error. `apart`: into the log in one piece at the end, because something else writes there meanwhile. */
+function run(command, argv, { more = {}, apart = false } = {}) {
+  let printed = `\n[${new Date().toISOString()}] ${command} ${argv.join(' ')}\n`;
+  if (!apart) toLog(printed);
   return new Promise((resolve, reject) => {
-    const child = stepping = spawn(command, argv, { cwd: HERE, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(command, argv, { cwd: HERE, env: { ...env, ...more }, stdio: ['ignore', 'pipe', 'pipe'] });
+    working.add(child);
     for (const stream of [child.stdout, child.stderr]) {
-      stream.on('data', (chunk) => { toLog(chunk); printed = (printed + chunk).slice(-20_000); });
+      stream.on('data', (chunk) => { if (!apart) toLog(chunk); printed = (printed + chunk).slice(-20_000); });
     }
     const finish = (failed) => {
-      clearInterval(ticking);
-      if (ticking) process.stdout.write('\r\x1b[K');
-      say(failed ? `  ✗ ${doing}` : `  ✓ ${done}  ${took()}`);
-      if (failed) reject(new Stop(whatToDo(`${printed}${failed}`))); else resolve(printed);
+      working.delete(child);
+      if (apart) toLog(printed);
+      if (failed) reject(new Error(`${printed}${failed}`)); else resolve(printed);
     };
     child.on('error', (err) => finish(err.message));
     child.on('close', (code) => finish(code === 0 ? '' : ` exit ${code}`));
   });
 }
+
+/** One long job behind one line that counts the seconds. */
+async function show([doing, done], about, job) {
+  const started = Date.now();
+  const took = () => `${Math.round((Date.now() - started) / 1000)}s`;
+  const draw = () => process.stdout.write(`\r\x1b[K    ${doing}, ${about}  ${took()}`);
+  const ticking = process.stdout.isTTY ? setInterval(draw, 1000) : null;
+  if (ticking) draw(); else say(`    ${doing}, ${about}`);
+  const end = (line) => { clearInterval(ticking); if (ticking) process.stdout.write('\r\x1b[K'); say(line); };
+  try {
+    const printed = await job;
+    end(`  ✓ ${done}  ${took()}`);
+    return printed;
+  } catch (err) {
+    end(`  ✗ ${doing}`);
+    throw new Stop(cut ? stopped() : whatToDo(err.message));
+  }
+}
+const step = (words, about, command, argv) => show(words, about, run(command, argv));
 
 function service(...argv) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [SERVICE, ...argv], { cwd: HERE, env, encoding: 'utf8' });
@@ -207,17 +227,25 @@ async function getClaude() {
   return signedIn() ? null : `One thing is left: sign in to Claude. Callback has a button for that${existsSync(path.join(await personalFolder(), 'cv.md')) ? ' in Settings' : ' on its first page'}.`;
 }
 
+/** Google Chrome fills in the forms, where it is. Then the smaller part of Chromium that draws the PDFs is enough, and 200 MB less to download. */
+export const browserParts = (chrome = hasChrome()) => ['install', ...(chrome ? ['--only-shell'] : []), 'chromium'];
 /** The line that gets that browser. The download can be what failed. PowerShell takes a path in quotes for a program only after `&`, and Playwright gets system libraries only with apt. */
 export const browserLine = (node = process.execPath, windows = WIN, apt = existsSync('/usr/bin/apt-get')) => `${windows && /\s/.test(node) ? '& ' : ''}${short(node)} ${short(PLAYWRIGHT)} install ${apt ? '--with-deps ' : ''}chromium`;
 
-const canDraw = () => step(['Checking that it can make a PDF', 'It can make a PDF'], 'a few seconds', process.execPath, ['--input-type=module', '-e', "import { chromium } from 'playwright'; await (await chromium.launch()).close();"]);
+const DRAWS = ['--input-type=module', '-e', "import { chromium } from 'playwright'; await (await chromium.launch()).close();"];
+/** A download that breaks off is tried once more. */
+async function getBrowser() {
+  const get = () => run(process.execPath, [PLAYWRIGHT, ...browserParts()], { apart: true });
+  await get().catch((err) => { if (cut) throw err; return get(); });
+  return run(process.execPath, DRAWS, { apart: true });
+}
 
 /** A fresh Ubuntu, which is what WSL gives, lacks libraries the browser that draws the PDFs needs. */
 async function getLibraries(problem) {
-  if (MAC || WIN || !process.stdin.isTTY || !await ask('Making a PDF needs a few system libraries this computer lacks. May I install them? It asks for your password.')) throw problem;
+  if (cut || MAC || WIN || !process.stdin.isTTY || !await ask('Making a PDF needs a few system libraries this computer lacks. May I install them? It asks for your password.')) throw problem;
   if (spawnSync('sudo', ['-v'], { stdio: 'inherit' }).status !== 0) throw problem;
   await step(['Installing the libraries', 'Installed the libraries'], 'about a minute', 'sudo', [process.execPath, PLAYWRIGHT, 'install-deps', 'chromium']);
-  await canDraw();
+  await step(['Checking that it can make a PDF', 'It can make a PDF'], 'a few seconds', process.execPath, DRAWS);
 }
 
 let gitSaid = '';
@@ -237,9 +265,8 @@ const KEPT = path.join(OURS, 'before');
 /** Windows does not remove what a virus scanner, or an npm that is still stopping, has open. That is over in a moment. */
 const FIRMLY = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 };
 const keptAs = (part) => path.join(KEPT, part.replace('/', '-'));
-let cut = false;
 /** Ctrl+C or a closed window ends the step that is running, and what worked is put back before this ends too. */
-const holdOn = () => { for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => { cut = true; stepping?.kill('SIGKILL'); }); };
+const holdOn = () => { for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, endSteps); };
 
 /** Work that runs would lose the parts it needs, and it goes on when the app is gone. What it was on is saved, and begins again once the app is back. */
 async function endWork() {
@@ -409,7 +436,7 @@ async function failing(pages, mine) {
   const failed = [];
   for (const page of pages) {
     const before = written();
-    await fetch(`http://127.0.0.1:${state.port}${page}`, { signal: AbortSignal.timeout(30_000) }).then((answer) => answer.text()).catch(() => {}); // a slow one is no reason to go back
+    await fetch(`http://127.0.0.1:${state.port ?? PORT}${page}`, { signal: AbortSignal.timeout(30_000) }).then((answer) => answer.text()).catch(() => {}); // a slow one is no reason to go back
     if (written() > before) failed.push(page);
   }
   return failed;
@@ -427,7 +454,8 @@ async function install() {
   if (has('--update') || has('--back')) {
     const wasRunning = running();
     const pages = [...MENU, SETTINGS].map(({ href }) => href);
-    const bad = wasRunning ? await failing(pages, mine) : pages;
+    // The one that starts at login writes no number down, so the port says whether it runs.
+    const bad = await whoAnswers(`http://127.0.0.1:${state.port ?? PORT}`, HERE) === 'ours' ? await failing(pages, mine) : pages;
     remember({ worked: pages.filter((page) => !bad.includes(page)) });
     await (has('--back') ? getPrevious() : getNewest());
     holdOn();
@@ -447,6 +475,12 @@ async function install() {
   for (const folder of [HERE, mine]) chmodSync(folder, 0o700);
 
   // Everything that needs the person comes first, so they can walk away after it.
+  const first = !state.port;
+  const { statfsSync } = await import('node:fs'); // an old Node has none
+  const { bavail, bsize } = statfsSync(HERE);
+  const room = (bavail * bsize) / 1e9;
+  // Asked and not refused: a Mac makes room by itself for more than it says.
+  if (first && room < NEEDS && process.stdin.isTTY && !await ask(`This ${COMPUTER} has ${room.toFixed(1)} GB free, and Callback needs about ${NEEDS}. Go on all the same?`)) throw new Stop(`Stopped. When there is more room, run: ${AGAIN}`);
   const claudeNote = await getClaude();
   if (claudeNote) notes.push(claudeNote);
 
@@ -468,14 +502,20 @@ async function install() {
   }
 
   if (state.before) env.PLAYWRIGHT_SKIP_BROWSER_GC = '1'; // the version before may need its own browser again
-  if (dry) env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = '1'; // it goes into a folder other programs share
   if (!dry) await endWork();
   if (WIN) await stopRunning(); // it has files open, and Windows moves none of those
   setAside(state.before ? PARTS : PARTS.slice(0, 1)); // the same version keeps its build
-  await step(['Getting the parts Callback is built from', 'Got the parts'], 'about a minute', ...npmCommand('ci', '--no-audit', '--no-fund'));
-  await step(['Building the app', 'Built the app'], 'about a minute', process.execPath, [SERVICE, 'prepare']);
+  await show(['Getting the parts Callback is built from', 'Got the parts'], first ? 'about 30 MB' : 'a few seconds', run(...npmCommand('ci', '--no-audit', '--no-fund'), { more: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' } }));
+  // It comes while the app is built: one mostly waits for the internet, and the other for the computer.
+  const browser = dry ? null : getBrowser();
+  browser?.catch(() => {}); // looked at below
+  await step(['Getting the rest and building the app', 'Built the app'], first ? 'about 120 MB' : 'about a minute', process.execPath, [SERVICE, 'prepare']).catch((err) => { endSteps(); throw err; });
+  let draws = false;
   if (dry) say('  Would download the Chromium browser that draws PDFs, unless it is there already');
-  else await canDraw().catch(getLibraries).catch(() => notes.push(`Callback cannot make PDFs yet, because the browser that draws them does not start. Run: ${browserLine()}`));
+  else await show(['Getting ready to make PDFs', 'It can make a PDF'], first ? `about ${hasChrome() ? 120 : 330} MB` : 'a few seconds', browser).catch(getLibraries).then(() => { draws = true; }, (err) => {
+    if (cut) throw err;
+    notes.push(`Callback cannot make PDFs yet, because the browser that draws them is not here or does not start. When you are online, run: ${browserLine()}`);
+  });
 
   const { port: hadPort = PORT, app: hadApp } = state;
   const isService = login === 'ours' && !dry;
@@ -511,6 +551,8 @@ async function install() {
   remember({ before: null, spent: true, worked: null, ...(before && { previous: before }) });
   try { dropKept(); } catch (err) { toLog(`\n${err.stack}\n`); } // the new version works, so a file that is still locked waits for the next run
   if (before) bringAlong(before);
+  // While it was not sure which version stays, Playwright kept the browsers of both. Asked again, it removes the one that nothing uses now.
+  if (before && draws) await run(process.execPath, [PLAYWRIGHT, ...browserParts()], { more: { PLAYWRIGHT_SKIP_BROWSER_GC: '' } }).catch(() => {});
 
   // Only now: the window accepts this version, and not the one before it, which would be back if this one had not started.
   if (wantsApp && dry) say(`  Would put a Callback app at ${short(app)}`);
@@ -630,7 +672,7 @@ async function main() {
     process.exitCode = spawnSync(process.execPath, [SELF, ...args], { stdio: 'inherit' }).status ?? 1;
     return;
   }
-  say(state.port ? `\nChecking Callback in ${short(HERE)}\n` : `\nSetting up Callback in ${short(HERE)}. It takes a few minutes, mostly downloads. One of them is the Chromium browser, which goes into the folder Playwright shares between programs.\n`);
+  say(state.port ? `\nChecking Callback in ${short(HERE)}\n` : `\nSetting up Callback in ${short(HERE)}. It downloads about ${hasChrome() ? 270 : 480} MB and takes a few minutes, longer on a slow connection. The Chromium browser goes into the folder Playwright shares between programs.\n`);
   remember({ by: process.pid });
   await install().catch((err) => {
     putBack();

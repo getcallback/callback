@@ -12,6 +12,24 @@ is in [`docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md) ("How a job goes
 through it"). Mirror an existing module of the same shape — see the table
 in section 4.
 
+## The short way
+
+A reader needs no browser, no Claude and nothing in `web/`. The rest of this file is long because boards break in many ways: read the parts that the checklist at the end sends you to.
+
+1. Look in [SUPPORTED_JOB_BOARDS.md](../../docs/SUPPORTED_JOB_BOARDS.md) whether it is there already, and below whether it may be read.
+2. Get the few parts it needs, in your own copy of the code: `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci`
+3. Copy the reader that is most like it, with its test. `breezy.mjs` and `tests/providers/breezy.test.mjs` are short: one public address for each employer, and one request for all its jobs. Section 4 names others.
+4. Try it on one real board. Nothing is saved, and none of your own files are read:
+
+   ```bash
+   mkdir ~/callback-try
+   printf 'tracked_companies:\n  - name: Acme\n    careers_url: https://acme.breezy.hr\n' > ~/callback-try/portals.yml
+   CALLBACK_ROOT=~/callback-try node engine/scan.mjs --company Acme --dry-run
+   ```
+
+5. Run its test: `node tests/test-all.mjs --only providers/breezy`
+6. Add its row to `docs/SUPPORTED_JOB_BOARDS.md`, and go through the checklist in section 5.
+
 ## Before the code: is the source eligible?
 
 A working provider is not enough: whether a source may be read is decided on

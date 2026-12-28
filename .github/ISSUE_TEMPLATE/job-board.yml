@@ -3,7 +3,7 @@ description: Callback cannot read the jobs of a company or a board that hires so
 body:
   - type: markdown
     attributes:
-      value: "Issues are public. Callback reads a site only when the site allows software to read it. To write the reader yourself, start at [ADDING_A_PROVIDER.md](https://github.com/getcallback/callback/blob/main/engine/providers/ADDING_A_PROVIDER.md)."
+      value: "Issues are public. Callback reads a site only when the site allows software to read it. To write the reader yourself, start at [ADDING_A_PROVIDER.md](https://github.com/getcallback/callback/blob/main/engine/providers/ADDING_A_PROVIDER.md#the-short-way)."
   - type: input
     id: link
     attributes:

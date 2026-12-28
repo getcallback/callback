@@ -36,6 +36,11 @@ export function withFolders(env, first, last = []) {
 /** npm is a script. Windows starts only programs, so there Node runs the npm that came with it. */
 export const npmCommand = (...args) => (WIN ? [process.execPath, [path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'), ...args]] : ['npm', args]);
 
+/** Whether Google Chrome is where Playwright looks for it. */
+export const hasChrome = (isThere = existsSync) => (MAC ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
+  : WIN ? ['LOCALAPPDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)'].map((name) => process.env[name]).filter(Boolean).map((folder) => path.join(folder, 'Google', 'Chrome', 'Application', 'chrome.exe'))
+    : ['/opt/google/chrome/chrome']).some((file) => isThere(file));
+
 const asked = new Map();
 /** What the program with this number was started with, or '' when there is none. Numbers are used again, so nothing is waited for or ended on its number alone. */
 export function commandLine(pid) {
