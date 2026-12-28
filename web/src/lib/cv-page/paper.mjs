@@ -1,5 +1,4 @@
-// The CV as the browser draws it, so typing shows at once what will print. build-cv-html.mjs and
-// generate-pdf.mjs are the real renderer; web/tests/lib/cv-page.test.mjs holds this copy to their output.
+// The CV as the browser draws it, so typing shows at once what will print. build-cv-html.mjs and generate-pdf.mjs are the real renderer, and web/tests/lib/cv-page.test.mjs holds this copy to their output.
 
 /** Sheet sizes in CSS px, 96 to the inch. */
 export const SHEETS = { a4: { width: (210 / 25.4) * 96, height: (297 / 25.4) * 96 }, letter: { width: 816, height: 1056 } };
@@ -92,7 +91,6 @@ export function toMarkdown(runs) {
 
 export const plain = (markdown) => runsOf(toHtml(markdown)).map((run) => run.text).join("");
 
-/** Cut runs at a character. */
 function cut(runs, at) {
   const left = [], right = [];
   let seen = 0;

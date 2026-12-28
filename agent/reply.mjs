@@ -1,7 +1,4 @@
-/**
- * What a company wrote back: what it means, the status it suggests, and the days it sets. The engine's own
- * readers find the invite, the meeting link and the conditions; Claude says what the words mean.
- */
+/** What a company wrote back: what it means, the status it suggests, and the days it sets. The engine's own readers find the invite, the meeting link and the conditions; Claude says what the words mean. */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -320,8 +317,7 @@ async function unkeep(n, kit, { at, stood, test, hear_by, interview }, root) {
 }
 
 /**
- * Keep what going over a real interview showed: the day they promised to write by, and what the thank-you should carry.
- * True when a thank-you I wrote before the interview has to be written again, because it still has a gap where the talk belongs.
+ * Keep what going over a real interview showed: the day they promised to write by, and what the thank-you should carry. True when a thank-you I wrote before the interview has to be written again, because it still has a gap where the talk belongs.
  * @param {{ on: string, hear_by: string | null, thank_you: string[] }} read `on`: the day of the interview
  */
 export async function keepReview(n, { on, hear_by, thank_you }, root = getCallbackRoot()) {
@@ -379,7 +375,6 @@ export async function undoReply(n, at, root = getCallbackRoot()) {
   keptAs(n, at, { kept: null, by_itself: undefined }, root);
 }
 
-/** Take a message back off the page. */
 export const dropReply = (n, at, root = getCallbackRoot()) => saveKit(n, (kit) => without(kit, at), root);
 
 /** The interview as a calendar file, or null while it has no time. The same id each time, so a moved interview moves. */

@@ -43,17 +43,14 @@ const jobName = (job) => `${job.role}, ${job.company}`;
 
 const text = { type: 'string' };
 
-/**
- * What they told me beside this CV, as a change to ask the writer for, with whatever else they asked. `done`: the writer has had it, and it stays to be shown beside its gap.
- * `gone`: they took it back after that.
- */
+/** What they told me beside this CV, as a change to ask the writer for, with whatever else they asked. `done`: the writer has had it, and it stays to be shown beside its gap. `gone`: they took it back after that. */
 export const withTold = (told, wish) => [...told.map(({ about, words, gone }) => (gone
   ? `About "${about}" they told me "${words}", and they have taken that back. Take out whatever on the page rests on it.`
   : `Nothing on the page showed this: "${about}". They have just told me: "${words}". It is in their history now. Put it on the page where that work belongs, as a sentence of its own that stays close to their words and claims no more.`)), wish].filter(Boolean).join('\n') || null;
 
 /**
- * The same list once a CV was written with `had`. What they said in the meantime still waits, and what they took back in the meantime has to come out.
- * `asks`: the needs on the new page. It words the same need in another way, and what they told me stays beside it, or I would ask again.
+ * The same list once a CV was written with `had`: what they said in the meantime still waits, and what they took back in the meantime has to come out.
+ * `asks`: the needs on the new page. One can be worded in another way there, and what they told me moves with it, or I would ask again.
  */
 export const toldAfter = (now, had, asks = []) => {
   const beside = (said) => (asks.some(({ need }) => need === said.about) ? said : { ...said, about: asks.find(({ need }) => !saysMore(said.about, need, 1) && !saysMore(need, said.about, 1))?.need ?? said.about });
@@ -113,10 +110,7 @@ export const headlineProblem = (headline, approved) => headlineFault(headline, a
 const JOB = /^(?:(?!(?:an?|the|to|of|for|by|in|as)\b)[\p{L}\d+#.-]+ ){0,3}(?:engineer|developer|programmer|scientist|analyst|designer|researcher|architect|manager)$/u;
 /** The jobs a summary opens with: "Teacher turned software developer who" has one of a kind that is hired here. */
 const openingTitles = (summary) => flat(summary ?? '').split(/[.:;](?:\s|$)|\b(?:who|whose|with|that)\b/)[0].split(/,|\/|&|\b(?:and|turned)\b/).map((part) => part.trim().replace(/^(?:an?|the) /, '')).filter((part) => JOB.test(part) && !titlesIn(part).length);
-/**
- * The titles a page claims outside its headline that nothing in `known` has. "Senior engineer" is a fair short form of "Senior Software Engineer".
- * A summary opens as a headline does, on a title they have held in one of their `jobs`.
- */
+/** The titles a page claims outside its headline that nothing in `known` has. "Senior engineer" is a fair short form of "Senior Software Engineer". A summary has to open on a title they have held in one of their `jobs`. */
 export function unheldTitles(cv, known, jobs = cv.experience) {
   const roles = jobs.filter((job) => !isBreak(job) && !isIntern(job)).map((job) => flat(job.role));
   const isHeld = (title) => roles.some((role) => title.split(' ').every((word) => role.split(/[\s,/()|-]+/).includes(word)) || (title.includes(role.replace(/\s*[(,|].*/, '')) && (title.match(RANK) ?? []).every((rank) => role.includes(rank))));
@@ -148,8 +142,10 @@ const nameOf = (item) => flat(unlinked(item.name ?? item.title));
 /** Its name as their own CV has it, so a link they put on it is not lost when a page is written. */
 const asTheirs = (items, key, theirs = []) => items.map((item) => ({ ...item, [key]: theirs.find((own) => nameOf(own) === nameOf(item))?.[key] ?? item[key] }));
 
-/** The writer's choices laid over the facts it is not allowed to change. A line copied from their history is written in full here: `inFull` leaves a copy alone. Jobs in an order that hides newer work are put newest first, because no employer reads a page that does. */
-/** `permit`: see permitWords. `order`: see sectionOrder. */
+/**
+ * The writer's choices laid over the facts it is not allowed to change. A line copied from their history is written in full here, because `inFull` leaves a copy alone. Jobs in an order that hides newer work are put newest first, because no employer reads a page that does.
+ * `permit`: see permitWords. `order`: see sectionOrder.
+ */
 export function cvPayload(approved, written, { permit = null, order } = {}) {
   return {
     ...approved, order,
@@ -194,8 +190,8 @@ const theirs = (message) => Object.assign(new Error(message), { theirs: true });
 const refusedWords = (wrong, facts) => [...new Set(facts ? [...facts.invented, ...facts.unsupportedFacts.map(({ value }) => value), ...facts.forbidden] : [...wrong.matchAll(/"([^"\n]{2,})"/g)].map(([, words]) => words))];
 
 /**
- * The same page without the lines that hold these words, and with each of those lines in `left_out`. The headline becomes the title they
- * hold or held last, and a job that loses every line gets one back from their own CV, because a job that is gone looks like years without one.
+ * The same page without the lines that hold these words, and with each of those lines in `left_out`. The headline becomes the title they hold or held last,
+ * and a job that loses every line gets one back from their own CV, because a job that is gone looks like years without one.
  */
 export function withoutLines(written, words, approved) {
   const plain = (text) => flat(text ?? '').replace(/(?<=\d),(?=\d)/g, '');
@@ -228,7 +224,6 @@ export function withoutLines(written, words, approved) {
   };
 }
 
-/** A page without a single job of theirs, when they have some to show. */
 export const lostJobs = (payload, approved) => (approved.experience.some((job) => !isBreak(job) && job.bullets.length) && payload.experience.every(isBreak) ? 'the page has none of their jobs. Under experience, give the jobs in their history their lines.' : null);
 /** What they read when the summary of their history is not on the page. */
 export const noSummary = ({ payload, data }, own) => (!payload.summary && ownSummary(own) && !data.left_out.some(({ what }) => /summary/i.test(what)) ? [{ what: 'Your summary', why: 'The top of the page already says what you do, so I kept the room for your work. Ask for it back, and it goes there.' }] : []);
@@ -316,9 +311,8 @@ function direction(line, from) {
 }
 
 /**
- * "Earlier p95 was 2.4 seconds, now it is 300 ms" says that they cut p95 from 2.4 seconds to 300 ms, and "responsible for development of" says that they
- * developed it. The engine knows only the words of the line, so it refuses both, and the page would have to open with "Responsible for". The figures have
- * to stand in one line of theirs, as a before and an after, in the direction the new verb says, and that line shares the credit with nobody, or the new line names the same people.
+ * "Earlier p95 was 2.4 seconds, now it is 300 ms" says that they cut it, and "responsible for development of" says that they developed it. The engine knows only the words of the line and refuses both. The figures have to stand
+ * in one line of theirs, as a before and an after, in the direction the new verb says, and that line shares the credit with nobody, or the new line names the same people.
  * @returns {string[]} the verbs their line does not prove
  */
 export function unprovenVerbs({ line = '', sourceLine = '', added = [] }, own) {
@@ -351,8 +345,8 @@ const WITH_SOMEBODY = /\bwith (?:[\p{L}\d-]+ ){0,3}(?:friends?|colleagues?|class
 export const isMade = ({ sourceLine = '' }, approved) => (approved?.projects ?? []).some(({ name, description = '' }) => flat(unlinked(sourceLine)).replace(/^[-\s]+/, '').startsWith(flat(unlinked(name))) && /^(?:an?|the)\b/i.test(description) && ![NOT_ALONE, WITH_SOMEBODY].some((others) => others.test(flat(description))));
 
 /**
- * The engine compares a line with one line of their history. When every word it misses stands in another line about the same work, two true lines may
- * have been joined: no rule can tell. A verb from a line about other work proves nothing: "led" of the weekly calls does not make "Led the backend engineers" open.
+ * The engine compares a line with one line of their history. When every word it misses stands in another line about the same work, two true lines may have been joined, and no rule can tell.
+ * A verb from a line about other work proves nothing: "led" of the weekly calls does not make "Led the backend engineers" open.
  */
 export const joined = ({ kind, value, line, added }, own) => {
   if (kind !== 'drift' && kind !== 'tool') return false;
@@ -442,7 +436,6 @@ export async function buildCv(payload, { json, html, pdf }, most = pagesOf(), vo
   return { polish: polish || null, fill, unsure };
 }
 
-/** Their two files, as the engine takes them. */
 export const theirFiles = (root = getCallbackRoot()) => ['cv.md', 'article-digest.md'].map((file) => path.join(root, file)).filter(existsSync);
 
 /** What the fact check has against a rendered page, claim by claim. `verdict` is "block" when it cannot be used. `sources`: files to check against instead of their history alone. */
@@ -532,8 +525,8 @@ export function sameOpening(lines) {
   return often.length ? `Opening words: ${often.map(([verb, some]) => `${some.length} lines open with "${verb}"`).join(', and ')}. Two may. Open the others with what changed ("Cut", "Raised", "Replaced"), or with another verb that their history gives that work.` : null;
 }
 /**
- * What is worth another try on a page that passed every check, or null. Room is, when it shows and when the `more` things the writer left out for
- * room alone, at two lines each, could fill it. A line that ends on one word is mended on the way, and is no reason of its own: nobody turns a person down for it.
+ * What is worth another try on a page that passed every check, or null. Room is, when it shows and when the `more` things left out for room alone, at two lines each, could fill it.
+ * A line that ends on one word is mended on the way, and is no reason of its own: nobody turns a person down for it.
  */
 export const workLeft = ({ polish, fill }, more) => {
   const asked = more && (fill > 100 || (fill < FULL && fill + (more * 200) / LINES.a4 >= FULL)) ? polish : polish?.replace(/Page fill:.*?(?=Line check|$)/s, '');
@@ -584,7 +577,6 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
       system: [readFileSync(path.join(HERE, 'prompts', 'write-cv.md'), 'utf8'), `<design_rules>\n${designRules()}\n</design_rules>`,
         `<their_rules>\n${mayHaveLeft()}${hidePrivatePay(`${houseRules()}\n\n${profileSections(['Claims To Keep Out', 'Your Adaptive Framing'])}`)}${neverSay()}\n</their_rules>`,
         `<their_history>\n${known}\n</their_history>`, `<approved_cv>\n${JSON.stringify(approved)}\n</approved_cv>`].join('\n\n'),
-      // The long material first, and what to do with it last.
       prompt: `<post>\n${post}\n</post>\n\n<evaluation>\n${JSON.stringify({ cv_plan, needs, keywords, level_plan })}\n</evaluation>${now ? `\n\n<cv_now>\n${JSON.stringify(now)}\n</cv_now>` : ''}\n\nWrite the CV for ${job.title} at ${whoHires(job.company)}.\n\n${pages > 1 ? `${TWO_PAGES}\n\nThe two pages have` : 'The page has'} room for ${room} printed lines of bullets, projects, skill rows, awards and certificates together. A bullet or a project of up to 130 characters is one line and a longer one is two. Every other row is one. Add them up row by row in your thinking before you answer: over ${room} the page runs over and is sent back, and under ${Math.round(room * 0.85)} it has room that strong proof for this job should fill, when their history has any left. A bullet over ${THIRD_LINE} characters prints on three lines and is sent back, so write ${BULLET} or fewer.${!wish ? '' : byThem ? `\n\nThe engineer asked for this change: ${wish}${now ? '\nStart from <cv_now>, which holds their own edits. Change only what they asked for.' : ''}` : `\n\n${wish}\nThe engineer has seen none of this, so \`left_out\` and \`not_done\` never say that they asked for it.${now ? '\nStart from <cv_now>. Change only what a doubt is about, and keep the first bullet of each job first unless a doubt names it.' : ''}`}`,
       check: async (data, attempt) => {
         step(attempt ? `Fixing the CV, try ${attempt + 1}` : 'Checking the CV');

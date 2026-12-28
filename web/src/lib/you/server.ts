@@ -190,7 +190,6 @@ export async function readVisas(): Promise<VisaAnswer[]> {
   return all.map((row) => (row.where === lives?.where ? { ...row, home: true, guessed: readLocation()?.permit_guessed === true, ends: permitEnds(readLocation()) ?? "" } : row));
 }
 
-/** Keep how they may work in one country. It can be changed the same way. */
 export async function saveVisa(country: string, right: string) {
   return savePlace((await sponsor()).answerVisa(readLocation(), country, right));
 }
@@ -266,10 +265,7 @@ export async function savePortals(change: { titles?: string[]; places?: string[]
 
 type WishesModule = { followRoles(source: string, before: string[], after: string[], location?: Location): string; followPlaces(source: string, before: string, after: string, home?: string): string; placesPicked(before: string, after: string, root: string): { city: string; work_in: string[]; taken_out?: string[] } };
 
-/**
- * Make the search follow the titles or the places they want now, before that is saved. Gives what it looks for from then on, what it stopped looking for,
- * and the lists as they were (`was`), or null when there is no search I can read. With `back`, those lists come back as they were.
- */
+/** Make the search follow the titles or the places they want now, before that is saved. Null when there is no search I can read. With `back`, the lists come back as they were. */
 export async function followWish(now: Notes, change: { roles: string[] } | { places: string }, back?: SearchWas): Promise<Searched | null> {
   const search = await readPortals();
   if (!search || "error" in search) return null;

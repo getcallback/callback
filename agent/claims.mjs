@@ -1,7 +1,6 @@
 /**
- * One set of checks for every text that goes out under their name: a letter, an answer, a message, a note, a pitch, a profile, the reply to an
- * offer and the lines of a CV. What code knows to be wrong goes back to whoever wrote it (`untrue`). What only the person can settle is shown
- * to them beside the text (`toSettle`). A rule that cannot tell shows and does not refuse.
+ * One set of checks for every text that goes out under their name, and for the lines of a CV. What code knows to be wrong goes back to whoever wrote it (`untrue`).
+ * What only the person can settle is shown to them beside the text (`toSettle`). A rule that cannot tell shows and does not refuse.
  */
 import { extractSkills } from '../engine/skill-extract.mjs';
 import { inDigits, moneyIn } from '../web/src/lib/money.mjs';
@@ -213,9 +212,8 @@ const BY_PART = [holdings, titleAbove, (part, known) => tooLong(part, known) || 
 /** "The role asks for a team lead, which I was for years" says it of them too. */
 const ASKED = /^\W*(?:you|your (?:post|team)|the (?:post|role|job|position)) (?:\p{L}+ )?(?:asks?|asked|wants?|needs?|looks?|calls?|mentions?|names?|says|lists?|describes?)(?: for)? (.{3,150}?),? (?:(?:which|and that)(?: is (?:what|who))?|and|as) I (?:am|was|hold|have|did)(?: done| been| one)?(?=\W*$|,| (?:for|at|since)\b)/iu;
 /**
- * What a text claims that their history does not hold. Each rule says why, when it is wrong for sure, or only true, when it is theirs to settle. `own`: what is known about them. `said`: that, and what the two have
- * settled in this conversation. `given`: the post and the research, or null for a page about nobody else. What only stands there may be said of the company and never proves anything about them. `asMine` turns a text
- * that speaks to them into their own words.
+ * What a text claims that their history does not hold. Each rule says why, when it is wrong for sure, or only true, when it is theirs to settle. `own`: what is known about them. `said`: that, and what the two have settled in this conversation.
+ * `given`: the post and the research, which never prove anything about them, or null for a page about nobody else. `asMine` turns a text that speaks to them into their own words.
  */
 function claimed(text, { own, said = own, given = null, company = '', to = '', typed = '', offer = false, asked = false, root, cv = approvedCv(root) }, asMine = String) {
   const jobs = (cv?.experience ?? []).filter((job) => !isBreak(job));

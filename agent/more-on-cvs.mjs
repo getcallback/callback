@@ -34,7 +34,6 @@ export function noteAdded(lines, root = getCallbackRoot()) {
   writeWhole(FILE(root), JSON.stringify(more, null, 1));
 }
 
-/** The ones that still wait to be sent. */
 export function cvsToUpdate(root = getCallbackRoot()) {
   const more = readJson(FILE(root)) ?? {};
   return waiting(root).filter(({ n }) => more[n]?.length).map(({ n, company, title }) => ({ n, company, title, lines: more[n].length }));
@@ -157,9 +156,8 @@ function inNewWords(line, { old, to, has }) {
 const unsent = ({ stage, status }) => NOT_SENT.test(stage) || /^(?:evaluated|skip)$/i.test(status);
 
 /**
- * They put something right in their history. What still says it the old way: a line of what they do best, a CV that is not sent, and its letter and answers.
- * A CV that says it for sure is marked (`untrue`), so it goes on no form until it is written again. The other lines are theirs to press for. Asked twice, it finds the same.
- * One for a job that is closed is shown nowhere, so there I mark all of it: the job can open again.
+ * What still says something the old way after they put it right in their history: a line of what they do best, a CV that is not sent, and its letter and answers. Asked twice, it finds the same.
+ * A CV that says it for sure is marked (`untrue`), so it goes on no form until it is written again. The other lines are theirs to press for. A CV for a closed job is shown nowhere, so there I mark all of it: the job can open again.
  * @param {string} before cv.md as it was @param {string} after as it is now
  * @returns {{ n: string | null, job: string | null, company: string | null, line: string, now: string | null, sure: boolean }[]} `n`: the application, or null for what they do best. `now`: what is true
  */

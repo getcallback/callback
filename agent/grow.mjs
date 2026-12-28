@@ -50,7 +50,7 @@ export const TOPICS = {
 const WORTH_NAMING = 3;
 
 /**
- * The skills most of these jobs ask for and `known` does not show, each once under the engine's own name for it. No model is asked.
+ * The skills most of these jobs ask for and `known` does not show, each once under the engine's own name for it.
  * @param {{ id: string, company: string, title: string, score: number | null, read: { missing: string[] } }[]} jobs the open jobs that fit
  */
 export function countGaps(jobs, known, most = WORTH_NAMING) {
@@ -74,12 +74,11 @@ export function readGaps(root = getCallbackRoot(), most, jobs = loadJobs(root, {
   return countGaps(jobs.filter((job) => ['best', 'stretch'].includes(viewOf(job))), knownSkillsText(theirWords(knownOf(root)), readText(getProfilePath(root))), most);
 }
 
-/** One of the engine's reports on the tracker, as JSON. */
 const engine = async (root, script, ...args) => JSON.parse((await run(process.execPath, [path.join(CODE_ROOT, 'engine', script), ...args], { env: { ...process.env, CALLBACK_ROOT: root }, maxBuffer: 32e6 })).stdout);
 
 /**
- * What the outcomes show, or null before anything was sent. `stops`: the step where most stop. For the rest the engine decides
- * when there is enough to compare: five finished applications in each of two score ranges, or twenty sent for one kind of job.
+ * What the outcomes show, or null before anything was sent. `stops`: the step where most stop.
+ * For the rest the engine decides when there is enough to compare: five finished applications in each of two score ranges, or twenty sent for one kind of job.
  */
 export async function whatWorked(root = getCallbackRoot()) {
   const stops = existsSync(resolveTrackerPath(root)) ? whereItStops(howFar(root)) : null;
@@ -214,15 +213,14 @@ function blocks(cv) {
 const WORTH_ASKING = 3;
 const SHARE = /\d[\d.,]*\s*(?:%|percent\b|x\b|times\b)|\b(?:halved?|doubled|tripled|twice)\b/gi;
 const COUNTED = /(?<![\p{L}\d.-])(?!(?:19|20)\d\d\b|1\b(?![.,]\d))\d/u; // not the 3 in S3, a year, or "one of"
-/** Does a line give a number for its work? */
 export const hasFigure = (line) => COUNTED.test(inDigits(line));
 
 /** What a line is about, by the pairs of longer words in it that stand together: "table component". */
 const pairs = (line) => { const words = flat(line).split(' '); return words.slice(1).map((word, i) => [words[i], word]).filter((two) => /\p{L}$/u.test(two[0]) && two.every((word) => word.length > 4 && !/\d/.test(word))).map((two) => two.join(' ')); };
 
 /**
- * The lines of a CV that would be stronger with a fact only they have, first line first. `open`: "changed" when the line
- * names no result in figures, "measured" when it gives a percentage and nothing to weigh it by. `told`: every answer they gave.
+ * The lines of a CV that would be stronger with a fact only they have, first line first. `told`: every answer they gave.
+ * `open`: "changed" when the line names no result in figures, "measured" when it gives a percentage and nothing to weigh it by.
  */
 export function thinLines(cv, told = '') {
   const page = firstCv(cv);
@@ -262,9 +260,8 @@ export function jobPutRight(before = [], after) {
 }
 
 /**
- * The approved CV with what an entry brought to cv.md, in the job and beside the line it stands beside there. What they wrote on that page themselves stays.
- * The same page comes back when it has no place for the entry, such as a job they took off it, or a line in place of one they have put in other words there.
- * The company, title, place and dates of a job they put right in cv.md follow, where the page still has the old ones.
+ * The approved CV with what an entry brought to cv.md, in the job and beside the line it stands beside there. What they wrote on that page themselves stays, and the same page comes back when it has no place for the entry:
+ * they took that job off it, or put the line it replaces in other words. The company, title, place and dates of a job they put right in cv.md follow, where the page still has the old ones.
  */
 export function onPage(page, was, now) {
   const [old, fresh] = [firstCv(was), firstCv(now)];
@@ -342,10 +339,8 @@ export function wrongEntries(entries, { cv, theirs, roles = rolesOf(cv) }) {
 }
 
 /**
- * What a new project, paper, talk or document would add to the CV. Proposes only: the caller asks the user before writing.
- * `wanted`: what open jobs ask for and the CV does not show, when I am the one looking for what is missing.
- * `source`: the part of `given` that a line may take its facts from, when not all of it is theirs.
- * `pages`: what an employer sees first of the projects the CV names.
+ * What a new project, paper, talk or document would add to the CV. Proposes only: the caller asks the user before writing. `wanted`: what open jobs ask for and the CV does not show, when I look for what is missing.
+ * `source`: the part of `given` that a line may take its facts from, when not all of it is theirs. `pages`: what an employer sees first of the projects the CV names.
  */
 export async function proposeEntries({ given, from, wanted = null, source = given, pages = [] }, root = getCallbackRoot(), ask = askClaude) {
   const cv = readFileSync(path.join(root, 'cv.md'), 'utf8');
@@ -418,8 +413,7 @@ const LINES_SCHEMA = shape({ entries: list(8, shape({
 })), stories: list(3, STORY) });
 
 /**
- * New lines from what they answered about their work, most of them in the place of a line that says less. Proposes only.
- * The questions are mine, so no fact may come from one.
+ * New lines from what they answered about their work, most of them in the place of a line that says less. Proposes only. The questions are mine, so no fact may come from one.
  * @param {{ question: string, answer: string, work?: string | null, line?: string | null }[]} answers `line`: the line of their CV that I asked about
  */
 export async function proposeFromAnswers(answers, root = getCallbackRoot(), ask = askClaude) {
@@ -468,8 +462,8 @@ const FIRST_SCREEN = 1500;
 const OTHERS = 8;
 
 /**
- * What their public GitHub shows and the CV does not name: their own projects, newest first, and pull requests other people's projects merged.
- * No sign-in. Forks are left out: they prove nothing about who wrote them. `pages`: the top of the page of each project the CV does name.
+ * What their public GitHub shows and the CV does not name: their own projects, newest first, and pull requests other people's projects merged. No sign-in.
+ * Forks are left out: they prove nothing about who wrote them. `pages`: the top of the page of each project the CV does name.
  */
 export async function githubWork(link, cv, fetchFn = fetch) {
   const user = normalizeGithubUser(link);
@@ -552,9 +546,7 @@ export const DOUBTS_SELF = /^\W*(?:(?:but|and|so|well|honestly|to be honest)\b[\
 /** The name of a section and nothing else, such as "Training and certificates". My copy has its own names for them, and what stood under one is looked for line by line. */
 const SECTION = /^(?:(?:about|academics?|accomplishments?|achievements?|additional|and|awards?|background|career|certificat(?:es?|ions?)|competenc(?:e|es|ies)|contact|core|courses?|details|education|employment|expertise|experience|history|hobbies|honou?rs?|information|interests?|key|languages?|licen[cs]es?|me|objective|other|patents?|personal|professional|profile|projects?|publications?|qualifications?|references?|relevant|selected|skills?|summary|talks|technical|technolog(?:y|ies)|tools|trainings?|volunteering|work)(?:[\s,/&:]+|$))+$/i;
 
-/**
- * What of theirs my copy of their CV lost, in words for them. `said`: what they are told about it already.
- */
+/** What of theirs my copy of their CV lost, in words for them. `said`: what they are told about it already. */
 export function leftOff(source, markdown, said = []) {
   const missing = (from, into) => newWording(from.split('\n').map((line) => line.replace(/^[\s•*-]+/, '')).filter((line) => /\p{Ll}/u.test(line) && !line.startsWith('#') && !SECTION.test(line.trim()) && /\s/.test(line.trim())), [into, ...said], 1).filter((line) => !DOUBTS_SELF.test(line) && !ownPermit(line));
   const quoted = (lines) => lines.map((line) => `“${line.length > 120 ? `${line.slice(0, 117)}...` : line}”`).join(', ');
@@ -591,9 +583,9 @@ const topOf = (parts) => plain((parts[Object.keys(parts).find((name) => /summary
 /** What they say about themselves at the top of their history. Empty when there is only a title, or nothing. */
 export const ownSummary = (cv) => { const words = topOf(partsOf(cv)); return isTitle(words) ? '' : words; };
 
-/** cv.md, in the layout of import-cv.md, as the CV every other one is written from. Null when no job or project can be read out of it. */
 /** What they made outside a job stands with their projects on the page, whatever its section is called. */
 const MADE = /project|experiment|case.?stud/i;
+/** cv.md, in the layout of import-cv.md, as the CV every other one is written from. Null when no job or project can be read out of it. */
 export function firstCv(cv) {
   const parts = partsOf(cv);
   const named = (re) => Object.keys(parts).filter((name) => re.test(name));
@@ -631,9 +623,8 @@ export function yearsOn({ experience = [] }) {
 }
 
 /**
- * The sections of a new CV from top to bottom, for who they are now. Someone new to work opens on what they studied, unless they
- * have worked for years in another job, which are not in their years of experience. A researcher has papers right after the jobs.
- * Papers share a list with awards, so the name of that section tells them apart.
+ * The sections of a new CV from top to bottom, for who they are now. Someone new to work opens on what they studied, unless they have worked for years in another job, which their years of experience leave out.
+ * A researcher has papers right after the jobs. Papers share a list with awards, so the name of that section tells them apart.
  */
 export function sectionOrder(cv, profile = readProfile()) {
   const them = experienceOf(profile);
