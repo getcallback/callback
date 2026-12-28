@@ -5,10 +5,11 @@
  * Nothing here stops a change that is saved: a failure is a warning and a result, never an error.
  */
 
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, realpathSync } from 'node:fs';
 import { join, dirname, resolve, sep, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawn } from 'node:child_process';
+import { getCallbackRoot } from '../path-resolver.mjs';
 import { extractTrackerReportNumbers, firstLinkTarget } from '../tracker-parse.mjs';
 import { resolveWorkspaceRoot, appendLedgerRows, statusLogPath } from '../tracker-utils.mjs';
 import { hasEmbeddedJdArchive } from '../check-jd-archive.mjs';
@@ -42,14 +43,16 @@ export function appendStatusTransition(trackerPath, { num, date, from, to, sourc
 }
 
 /**
- * The follow-ups next to the tracker, or the file that CALLBACK_FOLLOWUPS names. The default of followup-seed.mjs would be
- * the wrong file when CALLBACK_TRACKER points elsewhere.
+ * The file that CALLBACK_FOLLOWUPS names, or `follow-ups.md` in the `data` folder, where all others read it, also with an
+ * old tracker in the main folder. Next to a tracker that CALLBACK_TRACKER has elsewhere.
  *
  * @param {string} trackerPath
  * @returns {string}
  */
 function followupsPathFor(trackerPath) {
-  return process.env.CALLBACK_FOLLOWUPS || join(dirname(trackerPath), 'follow-ups.md');
+  const folder = dirname(trackerPath);
+  const isMain = realpathSync(folder) === realpathSync(getCallbackRoot());
+  return process.env.CALLBACK_FOLLOWUPS || join(folder, isMain ? 'data' : '', 'follow-ups.md');
 }
 
 /**

@@ -34,13 +34,14 @@ function fixture() {
     const role = process.env.DISCOVERY_WRITER;
     // The pipeline lock follows the real file. /var and /private/var are the
     // same directory on macOS, and mkdir is called with the real spelling.
-    let canonicalLock = portals + '.lock';
-    try { canonicalLock = fs.realpathSync(portals) + '.lock'; } catch { /* the path is already the one mkdir will use */ }
+    let canonical = portals;
+    try { canonical = fs.realpathSync(portals); } catch { /* the path is already the one mkdir will use */ }
+    const canonicalLock = canonical + '.lock';
     const write = fs.writeFileSync;
     const rename = fs.renameSync;
     const mkdir = fs.mkdirSync;
     fs.writeFileSync = function(file, ...args) {
-      if (role === 'first' && String(file).startsWith(portals + '.tmp-')) {
+      if (role === 'first' && /[\\\\/]\\.portals\\.yml\\.[^\\\\/]*\\.tmp$/.test(String(file))) {
         write(portals + '.paused', 'ready');
         const deadline = Date.now() + 10000;
         while (!fs.existsSync(portals + '.resume')) {
@@ -52,7 +53,7 @@ function fixture() {
     };
     fs.renameSync = function(from, to) {
       const result = rename.call(this, from, to);
-      if (role === 'second' && String(to) === portals) write(portals + '.second-written', 'ready');
+      if (role === 'second' && String(to) === canonical) write(portals + '.second-written', 'ready');
       return result;
     };
     fs.mkdirSync = function(file, ...args) {

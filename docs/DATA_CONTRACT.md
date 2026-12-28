@@ -41,7 +41,7 @@ What you wrote, and what Callback found or made for you. The same list, as code,
 | `data/learning/*` | What Callback learned from your corrections: the rules you accepted and refused |
 | `data/templates/*` | Your own CV designs, named `cv-template.{name}.html`. The app uses its own design. `templates/README.md` shows how to print a CV with one of these |
 | `data/*` | Everything else Callback keeps about your search, one file per subject |
-| `applications.md`, `status-log.tsv`, `follow-ups.md` in the main folder | The tracker and the two files beside it, when yours is there and not in `data/` |
+| `applications.md`, `status-log.tsv` in the main folder | The tracker and the file beside it, when yours is there and not in `data/` |
 | `reports/*` | The full reading of each job |
 | `batch/tracker-additions/*.tsv` | New tracker rows that wait for `engine/merge-tracker.mjs` |
 | `output/*` | The CVs and letters made for you, named `{NNN}-{company-slug}-{kind}-{candidate-slug}-{YYYY-MM-DD}[-{variant}].{ext}` (`engine/lib/output-names.mjs`). Working files go in `output/diagnostics/` |

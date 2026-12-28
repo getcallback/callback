@@ -5,7 +5,7 @@
  * What was said is kept as it was said. The facts are worked out from it here, each time they are
  * needed. When they agree with the last page, `settle` hands everything to the engine's own files.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startApart } from '../engine/lib/computer.mjs';
@@ -433,9 +433,7 @@ const marketIn = (country) => marketOf({ location: { country } });
 const EMPTY_LIST = '# Pipeline — Pending URLs\n\n## Pending\n\n## Processed\n';
 const putNew = (root, file, text) => {
   const full = path.join(root, file);
-  if (existsSync(full)) return;
-  mkdirSync(path.dirname(full), { recursive: true });
-  writeFileSync(full, text, { flag: 'wx' });
+  if (!existsSync(full)) writeWhole(full, text); // half of one, after a full disk, would stay for good
 };
 
 /** The facts in the shape both writers take. @returns {{ want?: object, error?: string }} */

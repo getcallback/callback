@@ -12,11 +12,10 @@
  * It asks live services. CALLBACK_PORTALS points it at another portals file for a test.
  */
 
-import { readFileSync, existsSync, writeFileSync, rmSync } from 'fs';
-import { randomUUID } from 'crypto';
+import { readFileSync, existsSync } from 'fs';
 import { join, resolve } from 'path';
 import { loadYaml } from './lib/yaml-document.mjs';
-import { renameSyncWithRetry } from './tracker-utils.mjs';
+import { replaceUserFile } from './tracker-utils.mjs';
 import { withPipelineLock } from './pipeline-lock.mjs';
 
 import { makeHttpCtx, isRefusedRedirectError } from './providers/_http.mjs';
@@ -795,15 +794,8 @@ async function main() {
       const current = readFileSync(PORTALS_PATH, 'utf-8');
       const next = insertIntoTrackedCompanies(current, snippets);
       if (splicedCorrectly(next, existingEntries.length + fresh.length)) {
-        // A new file with a random name, then a rename: the person's file is never half written.
-        const tmpPath = `${PORTALS_PATH}.tmp-${process.pid}-${randomUUID()}`;
-        try {
-          writeFileSync(tmpPath, next, { encoding: 'utf-8', flag: 'wx' });
-          renameSyncWithRetry(tmpPath, PORTALS_PATH);
-          written = true;
-        } finally {
-          rmSync(tmpPath, { force: true });
-        }
+        replaceUserFile(PORTALS_PATH, next);
+        written = true;
       } else {
         // Changing lines does not cover every way to write this block. Then the file stays as it is and the
         // person gets the entries to paste.

@@ -1,6 +1,6 @@
 /** Everything prepared for one application, in data/applications/<report number>.json, and the way every file of ours is read and written. setup.mjs needs this before the parts are here, so it may import nothing from node_modules. */
 import { randomUUID } from 'node:crypto';
-import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DirLockTimeoutError, releaseOrWarn, tryAcquireDirLockSync } from '../engine/lib/dir-lock.mjs';
 import { renameSyncWithRetry } from '../engine/lib/rename-retry.mjs';
@@ -65,7 +65,8 @@ export const whyUnsaved = (err) => (!isUnsaved(err) ? null : /^E(NOSPC|DQUOT)$/.
 const toldPlainly = (err) => { err.message = whyUnsaved(err) ?? err.message; return err; };
 
 /** Write a file of ours whole or not at all. The app and the worker can both be saving. @param {string | Buffer} content */
-export function writeWhole(file, content) {
+export function writeWhole(named, content) {
+  const file = existsSync(named) ? realpathSync(named) : named; // they can keep a file elsewhere and have a link to it here
   const temp = `${file}.${randomUUID()}.tmp`;
   try {
     mkdirSync(path.dirname(file), { recursive: true });

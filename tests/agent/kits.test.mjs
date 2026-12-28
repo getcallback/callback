@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -212,4 +212,15 @@ test('a file that many ask for is read again only when it changed, and nobody ca
   assert.equal(looks, 5);
   rmSync(file);
   assert.equal(look(), null);
+});
+
+test('a file they keep elsewhere, with a link to it here, is written there', { skip: process.platform === 'win32' && 'a link needs a right that few have on Windows' }, (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'linked-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'synced'));
+  const [real, link] = [path.join(root, 'synced', 'cv.md'), path.join(root, 'cv.md')];
+  writeFileSync(real, 'old');
+  symlinkSync(real, link);
+  writeWhole(link, 'new');
+  assert.deepEqual([readFileSync(real, 'utf8'), readlinkSync(link), readdirSync(root).length + readdirSync(path.dirname(real)).length], ['new', real, 3]);
 });
