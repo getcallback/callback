@@ -454,6 +454,14 @@ const FRENCH_CONDITION_CLAUSE = new RegExp(
   String.raw`\b(?:si|s'il|lorsque|lorsqu'\s*\p{L}+|quand|des que|une fois que|apres que|avant que|jusqu'a ce que|au cas ou|dans le cas ou|des lors que) (?:[^\s.,;:!?…|•·]+ ){0,9}[^\s.,;:!?…|•·]+$`, 'iu',
 );
 const FRENCH_MATCH_START = /^(?:(?:cette|ce|le|les) |l')?(?:offre|poste|annonce|candidatures|recrutement)\b/i;
+// Not about this job today: a guess about later ("If you do not hear from us, please assume that the position has been filled")
+// and an earlier seat ("the previous role has been filled"). "Consider that" can also mean "note that", so it needs its "if".
+const GUESS_OR_EARLIER_SEAT = [
+  /\b(?:assume|presume|davon aus, dass)(?: [^\s.,;:!?…|•·]+){1,14}$/i,
+  /\b(?:if|should|si|en caso|sans)\b[^.!?;\n]*(?:\bconsider that|\b(?:asum|consider|entiend)\w+ que|(?:\bnot|n't) hear)\b[^.!?;\n]*$/i,
+  // "Thank you to all previous applicants as this position has been filled" is a notice: "this" and "the" start it.
+  /\b(?:previous|former)(?: (?!(?:this|that|the|our)\b)[^\s.,;:!?…|•·]+){1,9}$/i,
+];
 const DIRECT_CONDITION = new RegExp(String.raw`${CONDITION_MARKER.source} (?:the |this )?$`, 'iu');
 
 // "etter" opens the clause only right before the deadline noun. "Sorter etter søknadsfrist Stillingen er besatt" is a sort
@@ -491,7 +499,7 @@ function opensTimeOrConditionClause(lines, match) {
   const raw = lines.slice(match.index, end);
   const within = CLOSED_ON_BREAK.test(raw) ? raw.replace(/\n/g, ' ') : raw;
   const clauseText = before + within;
-  if (TIME_OR_CONDITION_CLAUSE.test(clauseText)) return true;
+  if (TIME_OR_CONDITION_CLAUSE.test(clauseText) || firstMatch(GUESS_OR_EARLIER_SEAT, clauseText)) return true;
   // A paragraph break can stand inside a French condition ("Si le poste" / blank line / "est pourvu"), so its breaks are closed up.
   // Only in its own sentence: "Contactez-nous si besoin" above "Cette offre a expire" is no condition.
   if (FRENCH_MATCH_START.test(match[0])
