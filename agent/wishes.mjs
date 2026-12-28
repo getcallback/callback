@@ -185,7 +185,7 @@ export function outOfPlace(root) {
   const { cities } = wherePerson(root);
   const words = String(compensation?.location_flexibility ?? '');
   const office = words.replace(NO_OFFICE, ' ').replace(REMOTE_FROM, ' ');
-  const remote = REMOTE.test(words) && !office.replace(ONLY_REMOTE, '');
+  const remote = REMOTE.test(words) && !office.split(ONLY_REMOTE).join('');
   const clear = cities.length > 0 && !ANY_PLACE.test(office) && !placesIn(office).some((place) => codesOf(place).size);
   const gone = clear ? [location?.taken_out ?? []].flat() : [];
   return ({ city, read }) => {

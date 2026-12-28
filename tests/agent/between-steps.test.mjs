@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, mock, test } from 'node:test';
 
+process.env.TZ = 'Asia/Kolkata'; // where the made-up person lives, wherever this test runs
+
 /** Day 0 is a Monday. The clock only runs forward from the real one. */
 const start = new Date();
 start.setDate(start.getDate() + ((8 - start.getDay()) % 7 || 7));
