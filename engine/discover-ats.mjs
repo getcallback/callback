@@ -1,30 +1,15 @@
 #!/usr/bin/env node
 /**
- * discover-ats.mjs — Company-list → scannable ATS board resolver for Callback
+ * Finds the job board of each company in a list, by asking the public job APIs that engine/providers/
+ * reads. A company is found when its board exists and lists at least one job; the others are reported.
+ * Without --write nothing is written: the new entries are only shown.
  *
- * Takes a list of companies and resolves each to a scannable ATS board by
- * probing the public JSON APIs Callback already supports (see VENDOR_ORDER)
- * via the existing engine/providers/ layer — zero LLM tokens, zero auth. A company
- * "resolves" when a vendor's board exists AND currently lists ≥1 job.
- *
- * portals.yml is a USER-LAYER file, so by DEFAULT this command is preview-only:
- * it prints the entries it WOULD add (pendingEntries) and writes nothing. Pass
- * --write to explicitly opt in to appending them to portals.yml `tracked_companies`
- * (a text splice that preserves the file's comments and formatting; deduped;
- * idempotent; atomic temp-then-rename). Companies that do not resolve —
- * JS-rendered portals, non-standard slugs, or Workday without a hint — are
- * flagged for manual follow-up instead of being silently dropped.
- *
- * Input: a YAML file `companies: [{name, slug?, website?}]` (via --in), and/or
- * bare company names as positional CLI args.
- *
- * Run: node engine/discover-ats.mjs --in companies.yml            (preview — writes nothing)
- *      node engine/discover-ats.mjs --in companies.yml --write    (opt in: append to portals.yml)
+ * Run: node engine/discover-ats.mjs --in companies.yml            (preview, writes nothing)
+ *      node engine/discover-ats.mjs --in companies.yml --write    (adds them to portals.yml)
  *      node engine/discover-ats.mjs Stripe Ramp Mollie            (bare names)
  *      node engine/discover-ats.mjs --in companies.yml --vendors gh,ashby
  *
- * Probing hits live third-party APIs, so honor CALLBACK_PORTALS to point at a
- * scratch portals file during tests/experiments.
+ * It asks live services. CALLBACK_PORTALS points it at another portals file for a test.
  */
 
 import { readFileSync, existsSync, writeFileSync, rmSync } from 'fs';
@@ -53,36 +38,14 @@ const DATA_ROOT = getCallbackRoot();
 const PORTALS_PATH = process.env.CALLBACK_PORTALS || join(DATA_ROOT, 'portals.yml');
 const BLACKLIST_PATH = process.env.CALLBACK_BLACKLIST || join(DATA_ROOT, 'data', 'blacklist.md');
 
-// Safe charset for a slug that will be interpolated into an ATS URL. Consistent
-// with the SLUG_RE guard in scan-ats-full.mjs — a
-// tampered or malformed input can never inject unexpected characters into a URL.
-// Mixed case is intentional: Ashby boards are case-sensitive (AlephAlpha, DeepL).
-// Defined in engine/lib/ats-board-url.mjs next to the URL builders it guards.
-
-// Bounded concurrency for live probes — lower than scan-ats-full.mjs's 20
-// because Ashby's provider holds a ~30s connection per board.
+// Low, because Ashby's provider holds a connection for about 30 seconds for each board.
 const DEFAULT_CONCURRENCY = 8;
 
-// Vendor probe registry. buildUrl(slug) produces a careers_url in the exact
-// shape each provider's detect() recognizes, so the probe reuses the real scan
-// path — a board we confirm here is exactly one scan.mjs can later read.
-//
-// Greenhouse/Ashby/Lever resolve from a single slug. Workday is different: it
-// needs <tenant>.<instance>.myworkdayjobs.com/<site> — three coordinates, only
-// one of which (tenant ≈ slug) is derivable from a name. The site name in
-// particular is unguessable (e.g. "NVIDIAExternalCareerSite" vs
-// "External_Career_Site"), so a name alone cannot resolve a Workday board. It
-// resolves from a Workday hint instead (see resolveWorkday): a full careers URL,
-// or an explicit {tenant, site[, instance]} block — with a bounded instance
-// auto-probe when the instance is the only missing coordinate.
-// `host` pins the hostname buildCandidateUrls asserts against. Vendors that put
-// the company in a SUBDOMAIN have a slug-dependent host, so they supply
-// `hostFor(slug)` instead of a constant; `buildCandidateUrls` prefers it when
-// present. Those hosts are matched lowercase-only by their providers, so their
-// buildUrl lowercases the slug rather than emitting a URL the provider would
-// then reject (Ashby is the reason slugs are not lowercased globally: its boards
-// are case-sensitive). The buildUrl functions live in engine/lib/ats-board-url.mjs, so
-// every program builds the same canonical URL.
+// buildUrl gives the address that the provider's detect() knows, so a board found here is one that
+// scan.mjs can read. `host` is the host that address must have; a vendor with the company in the
+// subdomain has `hostFor(slug)` instead, in lowercase, because its provider accepts nothing else.
+// Slugs are not lowercased everywhere: Ashby's boards are case-sensitive.
+// Workday is missing: it needs tenant, instance and site, and a name does not give the site.
 const lower = (s) => String(s).toLowerCase();
 const B = BOARD_URL_BUILDERS;
 
@@ -91,28 +54,17 @@ const VENDORS = {
   ashby: { id: 'ashby',      provider: ashby,      host: 'jobs.ashbyhq.com',        buildUrl: B.ashby },
   lever: { id: 'lever',      provider: lever,      host: 'jobs.lever.co',           buildUrl: B.lever },
 
-  // Long tail, probed only after the three above miss (see VENDOR_ORDER).
+  // Asked only after the three above found nothing.
   workable:        { id: 'workable',        provider: workable,        host: 'apply.workable.com',          buildUrl: B.workable },
   join:            { id: 'join',            provider: joinProvider,            host: 'join.com',                    buildUrl: B.join },
   recruitee:       { id: 'recruitee',       provider: recruitee,       hostFor: (s) => `${lower(s)}.recruitee.com`,  buildUrl: B.recruitee },
   breezy:          { id: 'breezy',          provider: breezy,          hostFor: (s) => `${lower(s)}.breezy.hr`,      buildUrl: B.breezy },
 };
-// Slug-resolvable vendors, probed in order for each company (first match wins).
-// Probe order is also a cost decision. resolveCompany probes candidates in this
-// order and returns on the FIRST match, so a resolvable company pays only for the
-// vendors ahead of its own: one probe on Greenhouse, two on Ashby, three on
-// Lever. Keeping the three highest-hit-rate vendors first therefore leaves every
-// company they can resolve costing exactly what it did before this list grew, and
-// the long tail is paid for only by a company none of the three could resolve.
-// A company on no supported board is the case that got more expensive: it now
-// probes every vendor before giving up, which is the honest price of the extra
-// coverage.
+// The first match wins, so the three vendors that match most often stand first and most companies cost
+// one to three requests.
 const VENDOR_ORDER = ['gh', 'ashby', 'lever', 'workable', 'recruitee', 'breezy', 'join'];
 
-// Workday instance subdomains, most common first. Used only when the user gives
-// a tenant + site but no instance: we try each `<tenant>.<inst>.myworkdayjobs.com`
-// CXS endpoint and stop at the first that returns jobs. Bounded and ordered so a
-// probe is cheap and polite (a handful of requests, not a brute-force sweep).
+// Workday's instances, most common first, for a hint that names tenant and site only.
 const WORKDAY_INSTANCES = ['wd1', 'wd2', 'wd3', 'wd5', 'wd10', 'wd12', 'wd101', 'wd103'];
 
 const USAGE = `Usage:
@@ -144,12 +96,8 @@ Input YAML shape:
     - name: Salesforce
       workday: { tenant: salesforce, site: External_Career_Site }`;
 
-// ── Pure functions (exported for tests) ──────────────────────────────
-
 /**
- * Derive a URL-safe slug from a company name.
- * Lowercases — so camelCase Ashby boards (AlephAlpha, DeepL) need an explicit
- * `slug` in the input; a derived slug will miss them.
+ * Lowercase, so an Ashby board like DeepL needs an explicit `slug` in the input.
  * @param {string} name
  * @returns {string}
  */
@@ -161,10 +109,8 @@ export function deriveSlug(name) {
 }
 
 /**
- * Parse the company list from an input YAML string and/or bare CLI names.
- * Never throws on malformed YAML — returns a warning instead. Drops entries
- * with no usable name; dedupes by lowercased name (input file wins over CLI).
- *
+ * The companies from the input file and the command line. The first entry of a name wins, the file before
+ * the command line. Broken YAML gives a warning and does not throw.
  * @param {string} rawYaml   Contents of the --in file, or '' when none given.
  * @param {string[]} [cliNames]  Bare positional company names.
  * @returns {{companies: {name:string, slug?:string, website?:string, workday?:string|object}[], warnings: string[]}}
@@ -185,14 +131,12 @@ export function parseCompanyInput(rawYaml, cliNames = []) {
       return;
     }
     const key = name.toLowerCase();
-    if (byName.has(key)) return; // first occurrence wins
+    if (byName.has(key)) return;
     /** @type {{name:string, slug?:string, website?:string, workday?:string|object}} */
     const entry = { name };
     if (typeof raw.slug === 'string' && raw.slug.trim()) entry.slug = raw.slug.trim();
     if (typeof raw.website === 'string' && raw.website.trim()) entry.website = raw.website.trim();
-    // Workday hint: a full careers URL (string) or a {tenant, site, instance?}
-    // object. parseWorkdayHint validates the contents downstream. Warn on a
-    // present-but-wrong-typed value (e.g. a number) so it is not dropped silently.
+    // A careers URL or {tenant, site, instance?}, checked by parseWorkdayHint. Another type gives a warning.
     if (typeof raw.workday === 'string' && raw.workday.trim()) entry.workday = raw.workday.trim();
     else if (raw.workday && typeof raw.workday === 'object' && !Array.isArray(raw.workday)) entry.workday = raw.workday;
     else if (raw.workday !== undefined && raw.workday !== null && raw.workday !== '') {
@@ -215,7 +159,7 @@ export function parseCompanyInput(rawYaml, cliNames = []) {
       warnings.push('input: expected a top-level `companies:` list (or a bare YAML list)');
     }
     for (const item of list || []) {
-      // Allow bare strings in the list too: `- Adyen`.
+      // A bare `- Adyen` is fine too.
       add(typeof item === 'string' ? { name: item } : item, 'input');
     }
   }
@@ -228,13 +172,9 @@ export function parseCompanyInput(rawYaml, cliNames = []) {
 }
 
 /**
- * Build the candidate {vendor, slug, careers_url} probes for one company.
- * SLUG_RE is enforced before every interpolation — the SSRF choke point.
- * A vendor whose slug fails the guard is skipped (recorded in `skipped`).
- * A vendor that CANNOT represent this slug at all — the URL is well-formed and
- * on the right host, but the provider's own contract rejects its shape — is
- * recorded in `unsupported` and never becomes a candidate (see below).
- *
+ * The addresses to try for one company. SLUG_RE is checked before a slug goes into any address, so an
+ * input cannot choose the host. `skipped` lists vendors that failed this, `unsupported` those whose
+ * provider does not accept the shape of the slug.
  * @param {{name:string, slug?:string}} company
  * @param {string[]} [vendors]  Subset of VENDOR_ORDER.
  * @returns {{candidates: {vendor:string, slug:string, careers_url:string}[], skipped: string[], unsupported: string[]}}
@@ -252,39 +192,17 @@ export function buildCandidateUrls(company, vendors = VENDOR_ORDER) {
       continue;
     }
     const careers_url = cfg.buildUrl(slug);
-    // Defense-in-depth: re-parse the URL we just built and confirm its hostname
-    // is EXACTLY the intended ATS host before it is ever probed — never trust the
-    // string by shape alone. SLUG_RE already forbids '/', '@', etc., so a slug
-    // cannot smuggle in a host; this assertion makes that guarantee explicit and
-    // survives any future change to buildUrl. (Mirrors each provider's own
-    // new URL(...).hostname allowlist check.)
+    // A second guard: the host must be exactly the one we meant, whatever buildUrl does later.
     let host;
     try { host = new URL(careers_url).hostname; } catch { host = null; }
-    // Subdomain vendors derive their host from the slug, so the expected value is
-    // computed the same way rather than being a constant. The assertion itself is
-    // unchanged: whatever we are about to probe must be EXACTLY the host we meant.
     const expected = cfg.hostFor ? cfg.hostFor(slug) : cfg.host;
     if (host !== expected) {
       skipped.push(vendor);
       continue;
     }
-    // Last gate, and the only one that knows each vendor's REAL slug contract:
-    // ask the provider itself whether it can derive an API URL from this URL.
-    // detect() is pure and local (a URL parse, no network, no side effects).
-    //
-    // The host assertion above cannot catch this: `expected` is built by the same
-    // concatenation as the URL, so for a subdomain vendor a dotted slug like
-    // `foo.bar` yields host === expected === `foo.bar.breezy.hr` and sails
-    // through — the suffix is always appended, so nothing escapes the vendor
-    // domain (no SSRF), but that host cannot exist. Every subdomain provider
-    // pins a SINGLE tenant label (`^[a-z0-9][a-z0-9-]*\.breezy\.hr$`), and
-    // several path vendors have their own slug shape too, so their detect()
-    // returns null. Left in, such a candidate is recorded as a probe ERROR
-    // ("no API URL derivable") indistinguishable from a transient network
-    // failure, which drags resolveCompany's reason to "board status unknown —
-    // re-run" and invites a retry that can never succeed. Deriving the rule from
-    // the provider rather than re-declaring a slug regex here means the
-    // discovery guard and the provider contract cannot drift apart.
+    // The provider knows which slugs it accepts. `foo.bar.breezy.hr` passes the check of the host but cannot
+    // exist: asked anyway, it fails like a broken network and the person is told to run again for nothing.
+    // detect() only reads the address, it asks no server.
     if (!cfg.provider.detect({ name: company.name, careers_url })) {
       unsupported.push(vendor);
       continue;
@@ -294,23 +212,15 @@ export function buildCandidateUrls(company, vendors = VENDOR_ORDER) {
   return { candidates, skipped, unsupported };
 }
 
-// Coordinate token guard — tenant/instance/site segments interpolated into a
-// Workday host/path. Workday site names contain letters, digits, `_` and `-`
-// (e.g. NVIDIAExternalCareerSite, External_Career_Site); instances are wdNN.
+// Workday's site names hold letters, digits, `_` and `-`; an instance is wdNN.
 const WORKDAY_SEGMENT_RE = /^[A-Za-z0-9_-]+$/;
 
 /**
- * Extract Workday coordinates {tenant, instance?, site} from a company's hints.
- * Accepts, in priority order:
- *   1. A full Workday URL in `workday`, `careers_url`, or `website`, either as a
- *      careers page or as the CXS endpoint it resolves to:
- *      https://<tenant>.<instance>.myworkdayjobs.com[/<locale>]/<site>[/...]
- *      https://<tenant>.<instance>.myworkdayjobs.com/wday/cxs/<tenant>/<site>[/jobs]
- *   2. An explicit object `workday: { tenant, site, instance? }`.
- * Returns null when no Workday coordinates are present. `instance` may be null
- * (caller then auto-probes WORKDAY_INSTANCES). Every returned segment is
- * guaranteed to pass WORKDAY_SEGMENT_RE.
- *
+ * Tenant, instance and site of a Workday board, from `workday: {tenant, site, instance?}` or from an
+ * address in `workday`, `careers_url` or `website`:
+ *   https://<tenant>.<instance>.myworkdayjobs.com[/<locale>]/<site>[/...]
+ *   https://<tenant>.<instance>.myworkdayjobs.com/wday/cxs/<tenant>/<site>[/jobs]
+ * Null when there is none. Without an instance the caller tries WORKDAY_INSTANCES.
  * @param {{name?:string, workday?:string|object, careers_url?:string, website?:string}} company
  * @returns {{tenant:string, instance:string|null, site:string}|null}
  */
@@ -318,7 +228,6 @@ export function parseWorkdayHint(company) {
   if (!company || typeof company !== 'object') return null;
   const clean = (v) => (typeof v === 'string' && WORKDAY_SEGMENT_RE.test(v) ? v : null);
 
-  // 1. Explicit object form.
   if (company.workday && typeof company.workday === 'object' && !Array.isArray(company.workday)) {
     const tenant = clean(company.workday.tenant);
     const site = clean(company.workday.site);
@@ -326,8 +235,6 @@ export function parseWorkdayHint(company) {
     if (tenant && site) return { tenant, instance: instance || null, site };
   }
 
-  // 2. URL form — parse through new URL so scheme/userinfo/trailing-dot/case
-  // variations are checked reliably before extracting tenant/instance/site.
   const urlCandidates = [company.workday, company.careers_url, company.website]
     .filter((v) => typeof v === 'string');
   for (const raw of urlCandidates) {
@@ -354,10 +261,7 @@ export function parseWorkdayHint(company) {
 }
 
 /**
- * Build the candidate Workday careers_url list for a hint. When the instance is
- * known, that is the single candidate; when it is null, expand across
- * WORKDAY_INSTANCES so the caller can probe for the live one.
- *
+ * The addresses to try: one when the instance is known, else one for each of WORKDAY_INSTANCES.
  * @param {{tenant:string, instance:string|null, site:string}} coords
  * @returns {{careers_url:string, instance:string}[]}
  */
@@ -372,8 +276,7 @@ export function buildWorkdayCandidates(coords) {
 const YAML_LITERAL_RE = /^(?:true|false|yes|no|on|off|null|~|\.inf|[+-]\.inf|\.nan|[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|0x[0-9a-f]+|0o[0-7]+)$/i;
 
 /**
- * Quote and escape a YAML scalar when needed so user/API values can never split
- * YAML lines via control characters, inject sibling keys, or coerce into booleans/numbers.
+ * Quotes a value when YAML could read it as something else: a second key, another line, a boolean or a number.
  * @param {string} value
  * @returns {string}
  */
@@ -398,8 +301,7 @@ export function yamlScalar(value) {
 
 function yamlSafeInlineValue(value) {
   const s = String(value ?? '');
-  // Keep clean URLs/identifiers unquoted verbatim while quoting anything with
-  // whitespace, control characters, comments (#), or leading YAML syntax chars.
+  // Clean addresses stay without quotes.
   if (!s || /[\s#"'{}\[\]\x00-\x1f\x7f-\x9f]/.test(s) || /^[-?:,*!&|>%@`]/.test(s)) {
     return yamlScalar(s);
   }
@@ -407,13 +309,8 @@ function yamlSafeInlineValue(value) {
 }
 
 /**
- * Render one resolved match as a portals.yml tracked_companies entry snippet.
- * Leads with a newline so it slots cleanly against surrounding entries. Only
- * Greenhouse gets an `api:` line (matching every GH entry in the shipped file).
- * Workday gets an explicit `provider: workday` line — its detect() keys off the
- * myworkdayjobs.com host, but pinning it is unambiguous and matches how
- * provider-specific entries are written elsewhere in portals.yml.
- *
+ * One found board as an entry for portals.yml, with a line break first. Only Greenhouse gets `api:`, as in
+ * the shipped file. Workday gets an explicit `provider:`.
  * @param {{name:string, careers_url:string, api?:string, provider?:string, notes?:string}} match
  * @returns {string}
  */
@@ -424,16 +321,13 @@ export function renderPortalEntry(match) {
   if (match.provider) lines.push(`    provider: ${yamlSafeInlineValue(match.provider)}`);
   lines.push(`    enabled: true`);
   if (match.notes) lines.push(`    notes: ${yamlScalar(match.notes)}`);
-  // A comment, not a key: portals.yml still parses to the same fields, but the
-  // user sees the prompt next to the entry when they open the file.
+  // A comment and not a key: the person sees it next to the entry, and the file reads the same.
   if (match.smallBoard) lines.push(`    # verify: ${smallBoardDetail(match.jobCount)}`);
   return '\n' + lines.join('\n') + '\n';
 }
 
 /**
- * Flag resolved boards that list few postings. Purely advisory: it adds a
- * `smallBoard: true` field and never changes what resolves.
- *
+ * Marks boards with few jobs, as advice only.
  * @param {any[]} resolved
  * @returns {any[]} the same array, entries mutated in place
  */
@@ -444,17 +338,12 @@ export function flagSmallBoards(resolved) {
   return resolved;
 }
 
-/** Normalize a careers_url/api for dedupe comparison: lowercase, strip trailing slash. */
 function normalizeUrl(u) {
   return String(u || '').trim().toLowerCase().replace(/\/+$/, '');
 }
 
 /**
- * Split resolved matches into {fresh, duplicates} against the tracker's existing
- * entries. A match is a duplicate if its lowercased name OR its normalized
- * careers_url/api already appears. Also self-dedupes within `fresh` (two input
- * companies resolving to the same board).
- *
+ * Splits the found boards into new ones and ones that portals.yml or an earlier match has, by name or by address.
  * @param {{name:string, careers_url:string, api?:string}[]} matches
  * @param {any[]} existingEntries  Parsed portals.yml tracked_companies (or []).
  * @returns {{fresh: any[], duplicates: any[]}}
@@ -488,52 +377,39 @@ export function dedupeAgainstPortals(matches, existingEntries) {
 }
 
 /**
- * Splice rendered entry snippets into the tracked_companies block of a
- * portals.yml text, preserving every other byte (comments, other blocks,
- * ordering). Never re-serializes the document.
- *
+ * Puts the entries into the tracked_companies block and leaves every other byte as it is.
  * @param {string} fileText   Current portals.yml contents.
  * @param {string[]} snippets  Output of renderPortalEntry(), one per entry.
  * @returns {string}
  */
 export function insertIntoTrackedCompanies(fileText, snippets) {
   if (!snippets.length) return fileText;
-  // The splice and the snippets work on "\n". A portals.yml saved with CRLF
-  // (Windows editors) would get LF lines in the middle, so splice it as LF and
-  // give the CRLF back, as fix-slugs does. A file that already mixes
-  // the two is left as it is.
+  // The entries end lines with "\n", so a CRLF file is changed as LF and gets its CRLF back. A file that
+  // mixes the two stays as it is.
   if (/\r\n/.test(fileText) && !/(?<!\r)\n/.test(fileText)) {
     return insertIntoTrackedCompanies(fileText.replace(/\r\n/g, '\n'), snippets).replace(/\n/g, '\r\n');
   }
   let block = snippets.join('');
 
-  // The header line as a user can legitimately write it: bare, with a trailing
-  // comment, or as an empty flow list (`tracked_companies: []`). The last two
-  // used to miss this match, so a SECOND `tracked_companies:` key was appended
-  // to the file, which no YAML parser accepts.
+  // People also write a comment after the key, or an empty list (`tracked_companies: []`). Missing those
+  // would add a second key, which no YAML parser accepts.
   const header = fileText.match(/^tracked_companies:[ \t]*(?:\[[ \t]*\][ \t]*)?(?:#[^\n]*)?$/m);
   if (!header) {
-    // No block at all — append a fresh one at EOF.
+    // No block yet, so it goes to the end of the file.
     const sep = fileText.endsWith('\n') ? '\n' : '\n\n';
     return `${fileText}${sep}tracked_companies:${block}`;
   }
 
-  // An empty flow list becomes the block form; its trailing comment stays.
+  // An empty list becomes a block; its comment stays.
   const headerText = header[0].replace(/^(tracked_companies:)[ \t]*\[[ \t]*\]/, '$1');
-  const headerEnd = header.index + header[0].length; // index of the newline after the header
+  const headerEnd = header.index + header[0].length; // the line break after the key
   const rest = fileText.slice(headerEnd);
-  // Find the block's end: the next top-level key (a line starting with a
-  // non-space, non-# char and containing a colon). Comments and indented lines
-  // stay in-block. `m` anchors ^ to line starts; the leading \n keeps us from
-  // matching the header line itself. A list item written at column 0 (`- name:`,
-  // valid YAML and what some YAML emitters produce) is part of the block, not a
-  // key, so a line that starts a sequence entry is never the boundary.
+  // The block ends at the next key that starts a line. An entry can also start a line (`- name:` without
+  // indentation), so a "-" never ends it.
   const boundary = rest.match(/\n(?!-(?:[ \t]|\r?\n|$))[^\s#][^\n]*:/);
   const blockEnd = boundary ? headerEnd + boundary.index : fileText.length;
 
-  // Match the indentation of the entries already there: our snippets are
-  // indented for the template's two-space style, and a sequence whose entries
-  // sit at two different indents is not valid YAML.
+  // Entries at two different indentations are no valid YAML, so ours follow the ones already there.
   const firstItem = fileText.slice(headerEnd, blockEnd).match(/\n([ ]*)-[ \t]/);
   if (firstItem && firstItem[1].length !== 2) {
     const shift = firstItem[1].length - 2;
@@ -544,8 +420,7 @@ export function insertIntoTrackedCompanies(fileText, snippets) {
 
   let before = fileText.slice(0, header.index) + headerText + fileText.slice(headerEnd, blockEnd);
   const after = fileText.slice(blockEnd);
-  // Trim trailing blank lines that belong to the block so our leading-newline
-  // snippets do not stack extra blank lines before the next key.
+  // Our entries begin with a line break, so empty lines at the end of the block go.
   const bodyStart = header.index + headerText.length;
   before = before.replace(/\n[ \t]*(?=\n*$)/g, (m2, off) => (off >= bodyStart ? '\n' : m2));
 
@@ -553,11 +428,8 @@ export function insertIntoTrackedCompanies(fileText, snippets) {
 }
 
 /**
- * Whether a spliced portals.yml text still parses and carries exactly the
- * expected number of tracked_companies entries. The text splice above works on
- * lines, not on the YAML, so --write checks its own output before replacing the
- * user's file.
- *
+ * Whether the changed text still parses and has the expected number of entries. The change above works on
+ * lines and not on YAML, so it is checked before the person's file is replaced.
  * @param {string} text
  * @param {number} expectedCount
  * @returns {boolean}
@@ -571,12 +443,7 @@ export function splicedCorrectly(text, expectedCount) {
   }
 }
 
-// ── Network functions (separated from pure logic) ──
-
-/**
- * Probe a single vendor candidate for one company.
- * @returns {Promise<{status:'match'|'empty'|'error', jobCount:number, error?:string}>}
- */
+/** @returns {Promise<{status:'match'|'empty'|'error', jobCount:number, error?:string}>} */
 async function probeVendor(company, candidate, ctx) {
   const cfg = VENDORS[candidate.vendor];
   const entry = { name: company.name, careers_url: candidate.careers_url };
@@ -590,18 +457,10 @@ async function probeVendor(company, candidate, ctx) {
   } catch (err) {
     /** @type {any} */
     const out = { status: 'error', jobCount: 0, error: err?.message || String(err) };
-    // _http.mjs attaches the numeric status to the thrown error; keeping it is
-    // what lets the caller tell a definitive 404 from a transient 5xx instead of
-    // re-parsing the message text.
+    // The caller tells "not there" (404) from "try again" (5xx) by this number.
     if (Number.isInteger(err?.status)) out.httpStatus = err.status;
-    // A refused redirect has no status at all: it is a bare `TypeError: fetch
-    // failed`, and the vendor's actual answer lives one level down in
-    // err.cause. Recording only err.message discarded that answer, so a
-    // tenant that does not exist, answered with a 302 to the vendor's own
-    // site instead of a 404, reached the user as the single word
-    // "fetch failed" under advice to re-run it. Same reasoning as the
-    // httpStatus line above: keep the discriminator on the object rather than
-    // re-parsing prose downstream.
+    // A refused redirect has no status, only "fetch failed"; what the vendor answered is in err.cause. Some
+    // vendors answer for an unknown company with a redirect to their own site.
     if (isRefusedRedirectError(err)) {
       out.refusedRedirect = true;
       out.error = `${out.error} (${err.cause.message})`;
@@ -611,13 +470,8 @@ async function probeVendor(company, candidate, ctx) {
 }
 
 /**
- * Whether a probe failure ESTABLISHES that no board exists.
- *
- * 404 and 410 are answers: the vendor was reached and said the board is not
- * there. Everything else — 5xx, a timeout, DNS, a rejected redirect, or a
- * candidate whose API URL could not even be derived — leaves the question open,
- * because nothing ever answered it.
- *
+ * Whether the failure proves that there is no board. Only 404 and 410 do. After a 5xx, a timeout or a
+ * refused redirect the question is still open.
  * @param {{httpStatus?: number}} probeError
  * @returns {boolean}
  */
@@ -626,12 +480,7 @@ function isDefinitiveAbsence(probeError) {
 }
 
 /**
- * Resolve a Workday board from parsed coordinates. Probes each candidate host
- * (one, when the instance is known; a bounded list otherwise) via the real
- * engine/providers/workday.mjs fetch, capped to a single CXS page (ctx.maxPages: 1 —
- * the provider honors this as a live-probe). First host that returns ≥1 job
- * wins.
- *
+ * Asks each possible Workday host for one page of jobs. The first with a job wins.
  * @returns {Promise<{resolved:any}|{status:'empty'|'error', tried:string[], careers_url?:string, detail?:string}>}
  */
 export async function resolveWorkday(company, coords, ctx) {
@@ -661,16 +510,11 @@ export async function resolveWorkday(company, coords, ctx) {
           },
         };
       }
-      // Remember the FIRST host that was confirmed live-but-empty, so the
-      // reported emptyBoards URL is one we actually probed (not always wd1).
+      // The first host that answered without jobs, so the report names an address that was really asked.
       if (!emptyUrl) emptyUrl = candidate.careers_url;
     } catch (err) {
       lastError = err?.message || String(err);
-      // The file's second `.fetch(` site, and workday.mjs passes
-      // redirect:'error' too — so a Workday host that redirects arrives here as
-      // the same bare "fetch failed" probeVendor used to report. Keeping the
-      // cause costs nothing and stops the two error paths from describing the
-      // same failure differently.
+      // As in probeVendor: the cause says that the host redirects.
       if (isRefusedRedirectError(err)) {
         lastError = `${lastError} (${err.cause.message})`;
         lastRefusedRedirect = true;
@@ -684,11 +528,7 @@ export async function resolveWorkday(company, coords, ctx) {
     : { status: 'error', tried, detail: lastError, refusedRedirect: lastRefusedRedirect };
 }
 
-/**
- * Resolve one company: probe slug vendors in VENDOR_ORDER (first with ≥1 job
- * wins), then — if unresolved and Workday coordinates are present/requested —
- * probe Workday. Returns either a resolved record or an unresolved record.
- */
+/** Asks the vendors in order, then Workday when there is a hint. The first board with a job wins. */
 export async function resolveCompany(company, { vendors = VENDOR_ORDER, ctx, includeWorkday = true } = {}) {
   const { candidates, skipped, unsupported } = buildCandidateUrls(company, vendors);
   const triedVendors = [];
@@ -723,85 +563,50 @@ export async function resolveCompany(company, { vendors = VENDOR_ORDER, ctx, inc
     }
   }
 
-  // Workday: only when a coordinate hint is present (a name alone cannot resolve
-  // a Workday site). Confirmed live via the real workday provider.
+  // A name alone cannot find a Workday site.
   const coords = includeWorkday ? parseWorkdayHint(company) : null;
   if (coords) {
     triedVendors.push('workday');
     const wd = await resolveWorkday(company, coords, ctx);
     if (wd.resolved) return { resolved: wd.resolved };
     if (wd.status === 'empty') {
-      // Use the host resolveWorkday actually confirmed empty, not always wd1.
+      // The host that really answered, not always wd1.
       emptyBoards.push({ vendor: 'workday', careers_url: wd.careers_url });
     } else if (wd.detail) {
       /** @type {any} */
       const wdEntry = { vendor: 'workday', error: wd.detail };
-      // Carried so errors[] describes a Workday refusal the same way it
-      // describes any other. It cannot reach the reason ladder — the
-      // refused-redirect branch is guarded by !coords and a Workday probe only
-      // runs WITH coords — but a machine reading errors[] should not have to
-      // know that.
+      // Only so that errors[] describes this failure like any other.
       if (wd.refusedRedirect) wdEntry.refusedRedirect = true;
       errors.push(wdEntry);
     }
   }
 
-  // A Workday hint was supplied (via any field parseWorkdayHint reads) but
-  // produced no usable coords — i.e. it was malformed/rejected. Distinct from
-  // "no hint at all", so the message can tell the user to fix their input
-  // rather than suggesting they add one. `includeWorkday` gates this the same
-  // way the probe above is gated.
+  // A hint that could not be read: the message says to correct it, not to add one.
   const workdayHintProvided = includeWorkday
     && (typeof company.workday === 'string' ? !!company.workday.trim()
       : (company.workday && typeof company.workday === 'object'));
-  // A failure is SETTLED when the vendor answered and re-running the identical
-  // probe cannot produce a different answer. Two ways that happens, and they
-  // mean different things:
-  //
-  //   - a definitive 404/410 — the board is not there;
-  //   - a refused redirect — the vendor pointed us off-tenant, which says "not
-  //     this slug", NOT "no board": the same company can have a board under
-  //     another slug, so calling that absence would be as wrong as calling it
-  //     transient.
-  //
-  // Both are settled, so neither should advise re-running the same probe; only
-  // the first establishes absence, which is why refusedRedirect gets its own
-  // verdict below instead of joining isDefinitiveAbsence().
+  // Asking again cannot change the answer: a 404 or 410 says that the board is not there, a refused
+  // redirect says "not this slug". The second does not prove that there is no board, so it gets its own message.
   const isSettled = (e) => isDefinitiveAbsence(e) || e.refusedRedirect === true;
   const reason = emptyBoards.length
     ? 'board(s) found but currently list 0 jobs — re-run later or force-add manually'
-    // Every probe errored and nothing was confirmed absent or empty — do not
-    // claim "no board found", the status is unknown.
-    //
-    // Unless every failure was SETTLED. A 404 from Greenhouse/Ashby/Lever is
-    // an answer, not a hiccup: the board is not there and re-running will say so
-    // again. Advising a retry in that case erased the difference between "this
-    // company has no board" and "the network hiccuped", which is exactly the
-    // pair a user pruning portals.yml has to tell apart. One transient
-    // failure among them is enough to leave the question open — that vendor
-    // never answered, so absence is not established.
+    // One failure that can pass leaves the question open, so say "unknown" and not "no board".
     : (errors.length && !coords && !errors.every(isSettled))
       ? 'probe error(s) occurred — board status unknown, see errors[] and re-run'
-      // Settled, but by a redirect rather than a 404: the actionable fix is the
-      // slug, not a retry and not a Workday hint.
+      // A redirect: the slug is the thing to correct.
       : (errors.length && !coords && errors.some((e) => e.refusedRedirect))
         ? 'vendor(s) redirected off-tenant ('
           + errors.filter((e) => e.refusedRedirect).map((e) => e.vendor).join(', ')
           + ') — the slug is wrong, or no board exists under it. The same probe '
           + 'will redirect again, so set an explicit `slug` and re-run.'
-        // A hint was given but rejected by parseWorkdayHint (bad chars, missing
-        // tenant/site): tell the user to fix it, not to add one.
         : (workdayHintProvided && !coords)
           ? 'Workday hint given but rejected (invalid/missing tenant or site) — check the `workday` field and re-run'
           : coords
             ? 'Workday coordinates given but no live board with open jobs found at the probed host(s).'
-            // Nothing was probeable: every vendor's own contract rejected this
-            // slug's shape, so no board was ruled out — say that, rather than
-            // implying we looked and found nothing.
+            // Nothing was asked, so do not say that no board was found.
             : (!candidates.length && unsupported.length)
               ? `slug "${company.slug || deriveSlug(company.name)}" is not a valid board slug for any probed vendor `
                 + `(${unsupported.join(', ')}) — nothing was probed; fix the \`slug\` field and re-run.`
-              // VENDOR_ORDER covers eleven vendors now, so name none of them here.
               : 'no supported ATS board found. If this company uses Workday, add a hint — '
                 + 'a full careers URL (workday: https://<tenant>.wd<N>.myworkdayjobs.com/<site>) or '
                 + 'workday: {tenant, site} — and re-run; discover-ats will confirm and add it.';
@@ -809,8 +614,7 @@ export async function resolveCompany(company, { vendors = VENDOR_ORDER, ctx, inc
   /** @type {any} */
   const unresolved = { name: company.name, triedVendors, reason };
   if (skipped.length) unresolved.skippedUnsafeSlug = skipped;
-  // Well-formed URL on the right host, but the vendor's own slug contract
-  // rejects its shape — reported separately so it is not read as a probe failure.
+  // Kept apart, so it does not read as a failed request.
   if (unsupported.length) unresolved.unsupportedSlugShape = unsupported;
   if (emptyBoards.length) unresolved.emptyBoards = emptyBoards;
   if (errors.length) unresolved.errors = errors;
@@ -819,14 +623,9 @@ export async function resolveCompany(company, { vendors = VENDOR_ORDER, ctx, inc
 }
 
 /**
- * Split companies on the user's do-not-apply list (data/blacklist.md) away from
- * the rest, using scan.mjs's own findBlacklistEntry so discovery and scanning
- * agree on what is blacklisted. Before probing, a company is checked by name and
- * by every URL it carries (a Workday URL hint AND `website`: either one can be
- * the host a domain-scope entry names); after probing, `urlsOf` lets the caller
- * re-check a resolved board's careers_url. A blacklisted company is never
- * written to portals.yml: scan.mjs would drop every posting from it anyway.
- *
+ * Takes out the companies on the person's do-not-apply list, by the rule of scan.mjs, which would drop
+ * their jobs anyway. Before the search this checks the name, `website` and a Workday address; after it,
+ * `urlsOf` gives the address of the board that was found.
  * @returns {{allowed:any[], blacklisted:{name:string, entry:string, reason:string}[]}}
  */
 export function partitionBlacklisted(companies, blacklist, urlsOf = (c) => [typeof c.workday === 'string' ? c.workday : null, c.website]) {
@@ -845,17 +644,12 @@ export function partitionBlacklisted(companies, blacklist, urlsOf = (c) => [type
   return { allowed, blacklisted };
 }
 
-/**
- * The input format documents a bare `website: mollie.com`, which `new URL()`
- * inside findBlacklistEntry rejects, so a scheme-less value would never reach a
- * domain-scope entry. Give it one; a value that already has a scheme is kept.
- */
+/** Input may be a bare `mollie.com`, which `new URL()` rejects, so it gets a scheme here. */
 function asBlacklistUrl(value) {
   const v = String(value).trim();
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : `https://${v}`;
 }
 
-/** Bounded-concurrency map. */
 async function parallelEach(items, limit, fn) {
   let i = 0;
   async function worker() {
@@ -867,10 +661,7 @@ async function parallelEach(items, limit, fn) {
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
 }
 
-/**
- * Probe every company (bounded concurrency) and split into resolved/unresolved.
- * @returns {Promise<{resolved:any[], unresolved:any[]}>}
- */
+/** @returns {Promise<{resolved:any[], unresolved:any[]}>} */
 async function runDiscovery(companies, { vendors = VENDOR_ORDER, ctx, concurrency = DEFAULT_CONCURRENCY, includeWorkday = true } = {}) {
   const results = new Array(companies.length);
   const httpCtx = ctx || makeHttpCtx();
@@ -886,10 +677,6 @@ async function runDiscovery(companies, { vendors = VENDOR_ORDER, ctx, concurrenc
   return { resolved, unresolved };
 }
 
-// ── CLI arg parsing ──────────────────────────────────────────────────
-
-// --write is the explicit opt-in to modify portals.yml (a user-layer file);
-// without it the run is preview-only.
 const KNOWN_FLAGS = ['--in', '--vendors', '--write', '--help', '-h'];
 const VALUE_FLAGS = ['--in', '--vendors'];
 
@@ -922,10 +709,7 @@ function parseArgs(argv) {
     return kv ? kv.split('=').slice(1).join('=') : null;
   };
 
-  // --vendors accepts the slug vendors (gh/ashby/lever) plus `workday` as a
-  // toggle. Workday only fires when a company carries a coordinate hint; listing
-  // it here alongside slug vendors lets a user scope a run to Workday alone
-  // (--vendors workday) or drop it (--vendors gh,ashby,lever).
+  // `workday` is a switch: it runs only for a company with a hint, so a run can be for Workday alone.
   const vendorsArg = valueOf('--vendors');
   const requested = vendorsArg
     ? vendorsArg.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
@@ -939,20 +723,17 @@ function parseArgs(argv) {
   const vendors = requested.filter((v) => VENDORS[v]);
   const includeWorkday = requested.includes('workday');
 
-  // Positional args (not flags, not a consumed flag value) are company names.
+  // What is no flag and no value of a flag is a company's name.
   const names = args.filter((a, idx) => !a.startsWith('-') && !consumedValueIndices.has(idx));
 
   return {
     inPath: valueOf('--in'),
     vendors,
     includeWorkday,
-    // Preview by default; only --write may touch portals.yml.
     write: args.includes('--write'),
     names,
   };
 }
-
-// ── Main ──────────────────────────────────────────────────────────────
 
 async function main() {
   const opts = parseArgs(process.argv);
@@ -970,8 +751,7 @@ async function main() {
   const { companies, warnings } = parseCompanyInput(rawYaml, opts.names);
 
   if (companies.length === 0) {
-    // Emit the same metadata shape as the normal path, so a consumer reading previewOnly/portalsPath on a
-    // zero-company run gets the documented envelope, not undefined fields.
+    // The same shape as a full run, so a reader finds every field.
     const out = {
       metadata: {
         resolved: 0, unresolved: 0, duplicatesSkipped: 0, blacklistedSkipped: 0, fresh: 0, freshWritten: 0,
@@ -987,18 +767,14 @@ async function main() {
   const pre = partitionBlacklisted(companies, blacklist);
   const discovered = await runDiscovery(pre.allowed, { vendors: opts.vendors, includeWorkday: opts.includeWorkday });
   const unresolved = discovered.unresolved;
-  // A resolved board's host can hit a domain-scope entry the name did not
-  // (e.g. a company listed under a different name on a blacklisted host).
+  // A blacklist entry can name the host of the board that was found, while the company's name differs.
   const post = partitionBlacklisted(discovered.resolved, blacklist, (r) => [r.careers_url]);
   const resolved = post.allowed;
   const blacklisted = [...pre.blacklisted, ...post.blacklisted];
-  // Advisory only: resolution and exit codes are unchanged.
   flagSmallBoards(resolved);
 
-  // Hold the portals lock across dedupe and replacement so concurrent
-  // --write runs merge their discoveries instead of overwriting each other.
+  // Locked from the comparison to the replacement, so two runs with --write do not overwrite each other.
   const updatePortals = () => {
-    // Dedupe resolved matches against the existing tracker.
     let existingEntries = [];
     if (existsSync(PORTALS_PATH)) {
       try {
@@ -1011,17 +787,13 @@ async function main() {
     const { fresh, duplicates } = dedupeAgainstPortals(resolved, existingEntries);
     const snippets = fresh.map(renderPortalEntry);
 
-    // Data-contract rule: portals.yml is a USER-LAYER file and is NEVER written
-    // unless the user explicitly opts in with --write. The default is preview —
-    // we print the entries we WOULD add and touch nothing. This mirrors how the
-    // rest of Callback treats user files (see docs/DATA_CONTRACT.md).
+    // portals.yml is the person's file: only --write changes it.
     let written = false;
     if (opts.write && fresh.length && existsSync(PORTALS_PATH)) {
       const current = readFileSync(PORTALS_PATH, 'utf-8');
       const next = insertIntoTrackedCompanies(current, snippets);
       if (splicedCorrectly(next, existingEntries.length + fresh.length)) {
-        // Write-to-temp-then-rename: exclusive UUID temp on the same filesystem
-        // prevents predictable-path races and ensures cleanup on failure.
+        // A new file with a random name, then a rename: the person's file is never half written.
         const tmpPath = `${PORTALS_PATH}.tmp-${process.pid}-${randomUUID()}`;
         try {
           writeFileSync(tmpPath, next, { encoding: 'utf-8', flag: 'wx' });
@@ -1031,9 +803,8 @@ async function main() {
           rmSync(tmpPath, { force: true });
         }
       } else {
-        // A text splice cannot cover every way tracked_companies can be written.
-        // Rather than leave a portals.yml the scanner cannot parse, keep the file
-        // as it is and print the entries for the user to paste.
+        // Changing lines does not cover every way to write this block. Then the file stays as it is and the
+        // person gets the entries to paste.
         warnings.push(`--write skipped — splicing into ${PORTALS_PATH} would not leave it as valid YAML with ${existingEntries.length + fresh.length} tracked_companies entries; the file is unchanged and the entries are shown in pendingEntries to add by hand`);
       }
     } else if (opts.write && fresh.length && !existsSync(PORTALS_PATH)) {
@@ -1061,23 +832,16 @@ async function main() {
   };
 
   const out = { metadata, resolved, unresolved, blacklisted };
-  // Show the would-be YAML whenever we did not write it (preview, or --write
-  // that could not find the file), so the user can paste it manually.
+  // Not written, so show the entries to paste.
   if (!written) out.pendingEntries = snippets.join('');
   console.log(JSON.stringify(out, null, 2));
-  // No process.exit(0) here: main() returns, and the process exits 0 once the
-  // event loop drains. On Windows, Node 24 aborts when process.exit() runs right
-  // after a request (nodejs/node#56645): it prints a libuv assertion and exits
-  // with a crash code instead of 0, the crash reported earlier. Measured
-  // 2026-11-08 on Node 24.14.1: a run that resolved one board, or found
-  // none, aborted 4 times out of 4. The exits
-  // earlier in main() run before any request, so they keep process.exit().
+  // No process.exit() after a request: on Windows, Node 24 then aborts with a crash code (nodejs/node#56645).
+  // The exits further up run before any request.
 }
 
-// --- Run (CLI only; guarded so the module is safely importable for tests) ---
 if (isMainModule(import.meta.url)) {
   main().catch((err) => {
     console.error(`discover-ats: ${err?.stack || err?.message || err}`);
-    process.exitCode = 1; // not process.exit(1), for the reason given at the end of main()
+    process.exitCode = 1; // not process.exit(1), see the end of main()
   });
 }

@@ -1,31 +1,10 @@
 /**
- * invite-match.mjs: when two spellings name the same company, and what an invite says about the interview.
- *
- * normalizeCompanyName() and companySimilarity() compare a name from an email, a job post or a spreadsheet
- * with the names in the tracker. isAIInterviewerPlatform() and extractConstraints() read an invite for the
- * things a person has to know before the day. They only report what the text says.
+ * Whether two spellings name the same company, and what an interview invite asks of the person. It only
+ * reports what the text says.
  */
 
 import { LEGAL_SUFFIXES, GENERIC_DESCRIPTORS, CJK_LEGAL_FORMS, foldCompanyText, foldLatin1Accents, stripNationalAssociation } from './tracker-utils.mjs';
 
-/**
- * Normalize a company name for matching: lowercase, strip punctuation and
- * parentheticals, collapse whitespace, chain-strip trailing legal-entity
- * suffixes (so "Acme Technologies Inc." reduces to "acme technologies"),
- * then strip at most one trailing generic descriptor word. Deliberately
- * stricter than normalizeCompany in tracker-utils.mjs (which only lowercases
- * and strips punctuation): invite emails quote company names more loosely
- * than tracker rows quote each other, so matching across the two sources
- * needs the extra suffix-stripping that same-source dedup does not.
- *
- * Generic descriptors are deliberately stripped only once (not chained) and
- * only after legal suffixes, so two distinct companies that happen to both
- * end in a generic word (e.g. "Data Solutions" vs "Data Corp") do not
- * collapse to the same "data" key — see issue discussion.
- *
- * @param {string} name
- * @returns {string}
- */
 const CJK_PAREN_FORMS = [
   ['(株)', '株式会社'],
   ['(有)', '有限会社'],
@@ -34,10 +13,7 @@ const CJK_PAREN_FORMS = [
   ['(名)', '合名会社'],
 ];
 
-/**
- * Strip CJK legal-entity forms only from the leading/trailing edges of an
- * already normalized key, recording any stripped forms in `collected`.
- */
+/** Takes CJK legal forms off both ends and adds them to `collected`. */
 export function stripCjkEdgeForms(rawKey, collected = null) {
   let key = String(rawKey ?? '').trim();
   let changed = true;
@@ -61,22 +37,17 @@ export function stripCjkEdgeForms(rawKey, collected = null) {
   return key;
 }
 
-// Each dotted initialism as written ("s.a.", "n.a.s.a.", "g.m.b.h."), its
-// letters joined. The dots say which letters belong together, and the key
-// loses them: by the strip loop every dot is a space.
+// Initials with dots ("s.a.", "g.m.b.h."), each group joined. Later every dot is a space, and nobody can
+// tell which letters belong together.
 const DOTTED_GROUP_RE = /(?<![\p{L}\p{N}])(?:\p{L}\.)+\p{L}?(?![\p{L}\p{N}])/gu;
 
 function dottedGroups(text) {
   return [...text.matchAll(DOTTED_GROUP_RE)].map((match) => match[0].replace(/\./g, ''));
 }
 
-// The key without a dotted legal form at its end, or the key itself. A dotted
-// form reaches the strip loop as single letters ("acme s a"). It is stripped
-// only as whole groups from the end, the longest first: "Plan B S.A." keeps its
-// undotted "b", "Acme S.A.S." strips "sas" rather than "as", and "Acme
-// N.A.S.A." keeps every letter, since "nasa" spells no form and "S.A." is only
-// part of its group. A name made only of initials ("S.A.S.", "G.m.b.H.") is a
-// name, not a form, and stays.
+// Takes a legal form with dots off the end, as whole groups and the longest first: "Acme S.A.S." loses
+// "sas" and not "as", "Plan B S.A." keeps its "b", and "Acme N.A.S.A." keeps all. A name of initials
+// only ("S.A.S.") stays.
 function stripDottedForm(key, groups) {
   const tokens = key.split(' ');
   if (tokens.every((token) => [...token].length === 1)) return key;
@@ -99,19 +70,15 @@ function stripDottedForm(key, groups) {
 function stripEdgeFormsAndCollect(name) {
   const folded = foldCompanyText(name);
   const articleFolded = /^the(?:\s+|[^\p{L}\p{N}\p{Ps}]+)(?=\S)/iu.test(foldLatin1Accents(name));
-  // Folding "The" off "The (US)" leaves only a parenthetical, which the strip
-  // below empties; keep the original so a bare "The" keeps a non-empty key.
+  // "The (US)" would become empty, so then the original stays.
   const pre = (folded.replace(/\([^)]*\)/g, '').trim() ? folded : String(name ?? ''))
-    // NFKC before folding so full-width and half-width spellings of the same
-    // name compare equal, matching the shared normalizeTextKey() contract.
+    // Full-width and half-width letters are the same name.
     .normalize('NFKC')
     .toLowerCase()
     .trim();
 
   const cjkForms = [];
-  // Capture edge parenthesized CJK legal abbreviations (e.g. "ABC（株）" / "（株）ABC")
-  // before removing parentheticals so 株式会社 stays distinguishable from bare names
-  // without misclassifying interior parentheticals inside a name.
+  // Before the brackets go: ABC（株） is 株式会社 and not a bare name.
   for (const [abbr, full] of CJK_PAREN_FORMS) {
     if (pre.startsWith(abbr) || pre.endsWith(abbr)) cjkForms.push(full);
   }
@@ -120,21 +87,13 @@ function stripEdgeFormsAndCollect(name) {
   const groups = dottedGroups(unparenthesized);
   let key = unparenthesized
     .replace(/&/g, ' and ')
-    // Letters and digits of ANY script, not just [a-z0-9]: the Latin-only
-    // class DELETED every non-Latin name, so アクメ株式会社 and Яндекс both
-    // produced '' and matched nothing. Combining marks are kept for the same reason normalizeTextKey
-    // keeps them: Indic matras have no precomposed form.
+    // Letters of every script, or アクメ and Яндекс become ''. Marks too: Indian vowel signs have no other form.
     .replace(/[^\p{L}\p{M}\p{N} ]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
-  // Legal forms strip from the two ENDS of the key, never from the middle:
-  // "Foo 株式会社 Bar" names a company that has the form inside it, and dropping
-  // it made that key equal to "Foo Bar". A CJK form glues to the name without a
-  // space ("アクメ株式会社"), so it is anchored at ^ or $ with optional spaces
-  // rather than matched as a trailing token. CJK forms and Latin suffixes share
-  // one loop, so a mixed name ("Acme 株式会社 Inc", "株式会社ABC Co") strips
-  // whichever end form is exposed next until none is left.
+  // Legal forms go from the two ends only: "Foo 株式会社 Bar" is not "Foo Bar". One loop for both kinds,
+  // because taking one off can uncover the next ("Acme 株式会社 Inc").
   let changed = true;
   let dottedStripped = false;
   while (changed) {
@@ -152,23 +111,20 @@ function stripEdgeFormsAndCollect(name) {
         changed = true;
       }
     }
-    // The dotted spelling of a form, once per name. companiesMatchIgnoringCorporateForm()
-    // joins the whole dotted tail into one word through collapseInitialisms(),
-    // so "Acme S.A. S.A." ("sasa") is no form there, and it is not stripped
-    // down to "acme" here either.
+    // Only once: companiesMatchIgnoringCorporateForm() does not read "Acme S.A. S.A." as "acme" either.
     const undotted = dottedStripped ? key : stripDottedForm(key, groups);
     if (undotted !== key) {
       key = undotted;
       dottedStripped = true;
       changed = true;
     }
-    // A legal form can expose "N.A." (already punctuation-folded to "n a").
+    // "N.A." after a bank's name, which can stand at the end only now.
     const afterNa = key.replace(/(?<=\b(?:bank|trust))\s+(?:n a|na)$/, '');
     if (afterNa !== key) {
       key = afterNa;
       changed = true;
     }
-    // A CJK edge form can expose a leading "The".
+    // A CJK form in front can hide a "The".
     const afterThe = cjkStripped || !articleFolded ? key.replace(/^the\s+(?=\S)/, '') : key;
     if (afterThe !== key) {
       key = afterThe;
@@ -176,8 +132,7 @@ function stripEdgeFormsAndCollect(name) {
     }
   }
 
-  // Legal-form removal left a name that was only "The" plus a form: keep
-  // the bare article, as before folding existed, so the key is not empty.
+  // Only "The" and a legal form were there: keep "the", so the key is not empty.
   if (articleFolded && (!key || LEGAL_SUFFIXES.includes(key))) key = 'the';
 
   for (const word of GENERIC_DESCRIPTORS) {
@@ -195,38 +150,35 @@ function stripEdgeFormsAndCollect(name) {
   };
 }
 
+/**
+ * A company name for comparing an invite with the tracker: lowercase, without punctuation, brackets and
+ * legal forms ("Acme Technologies Inc." gives "acme technologies"). Looser than normalizeCompany in
+ * tracker-utils.mjs, because emails write names freely. A general last word goes only once, after the
+ * legal forms.
+ * @param {string} name
+ * @returns {string}
+ */
 export function normalizeCompanyName(name) {
   return stripEdgeFormsAndCollect(name).key;
 }
 
 /**
- * Canonical key of explicit CJK edge legal forms on `name` (e.g. '株式会社',
- * '合同会社'), or null when none are present. Used so 株式会社 and 合同会社
- * are never merged as the same legal entity while bare names still match either.
+ * The CJK legal forms at the ends of a name, or null. 株式会社 and 合同会社 are two companies, while a name
+ * without a form matches either.
  */
 export function extractCjkLegalForms(name) {
   return stripEdgeFormsAndCollect(name).cjkFormKey;
 }
 
-// --- What an invite says about the interview ---
-
-// Each pattern needs a proper host boundary: an optional scheme and one
-// subdomain label ahead of the host, a real boundary character (or the start)
-// before that, and an optional port with a path, query, fragment or space (or
-// the end) after it. So a lookalike host (`notalex.com`), an email address
-// (`support@alex.com`), a path (`https://example.com/alex.com`) and a query
-// value (`?next=alex.com`) do not count.
+// A link to this host, not a lookalike (`notalex.com`), an email address, or a part of another address
+// (`https://example.com/alex.com`, `?next=alex.com`).
 const hostLink = (host) => new RegExp(`(?:^|[^\\w@./?=&#-])(?:https?:\\/\\/)?(?:[\\w-]+\\.)?${host}(?::\\d{1,5})?(?:[/?#\\s]|$)`, 'i');
 const HUMAN_CALL_LINKS = ['zoom\\.us', 'teams\\.(?:microsoft|live)\\.com', 'meet\\.google\\.com'].map(hostLink);
 const AI_INTERVIEWER_LINK = hostLink('alex\\.com');
 
 /**
- * Whether the candidate will talk to a program and not to a person. True only
- * for a link to Alex, whose interviews are led by AI. Alex also sends invites
- * for rounds with people, so an invite that carries a Zoom, Teams or Meet link
- * too answers false. HireVue is left out: recorded, human and AI interviews all
- * share one host there, and naming one of them would be a guess.
- *
+ * Whether the person will talk to a program: true for a link to Alex without a Zoom, Teams or Meet link,
+ * because Alex also invites to talks with people. HireVue uses one host for all kinds, so it is left out.
  * @param {string} text - Raw pasted invite/scheduling text.
  * @returns {boolean}
  */
@@ -235,8 +187,7 @@ export function isAIInterviewerPlatform(text) {
   return AI_INTERVIEWER_LINK.test(text) && !HUMAN_CALL_LINKS.some((link) => link.test(text));
 }
 
-// Phrase matching only (zero-token, no network). Each detector is deliberately
-// narrow: a condition is reported only when the invite says it.
+// Narrow on purpose: only what the invite says.
 
 const NAME = "[\\p{Lu}][\\p{L}'.-]*(?:\\s+[\\p{Lu}][\\p{L}'.-]*){0,3}";
 const DASH = "\\s*[-\\u2013\\u2014,]\\s*";
@@ -245,7 +196,7 @@ const PANEL_LINE = new RegExp(`\\bwith\\s+(${NAME}${DASH}[^\\n]+)`, 'u');
 const PANEL_SPLIT = new RegExp(`\\s+and\\s+(?=${NAME}${DASH})`, 'u');
 
 const CONSTRAINT_DETECTORS = [
-  // The prohibition must sit in the same sentence as the AI-tool mention.
+  // The ban must stand in the same sentence as the tool.
   { key: 'no-ai', test: t => /\b(?:ai|artificial intelligence|chatgpt|copilot|generative)\b[^.\n]{0,120}\b(?:not (?:be )?(?:permitted|allowed)|(?<!\bnot\s)(?<!n't\s)(?<!\bno longer\s)(?:prohibited|forbidden)|not be used)\b/i.test(t)
       || /\b(?:not (?:be )?(?:permitted|allowed)|prohibited|forbidden|may not use|do not use|must not use)\b[^.\n]{0,80}\b(?:ai|artificial intelligence|chatgpt|copilot)\b/i.test(t) },
   { key: 'recorded', test: t => /\b(?:will|may) be (?:audio[- ]?|video[- ]?)?recorded\b|\bwe (?:will|may) record\b|\bthis (?:interview|call|session|meeting) is (?:being )?recorded\b/i.test(t) },
@@ -255,8 +206,7 @@ const CONSTRAINT_DETECTORS = [
   { key: 'id-required', test: t => /\b(?:photo |government[- ]issued |valid )?(?:id|identification)\b[^.\n]{0,40}\b(?:(?<!\bnot\s)(?<!n't\s)(?<!\bno longer\s)required|must|will be (?:checked|verified|requested))\b|\b(?:bring|have|present|show)\b[^.\n]{0,40}\b(?:photo id|government[- ]issued id|identification)\b/i.test(t) },
 ];
 
-// Untitled list: "with Jordan Reyes and Sam Ito" / "with A B, C D and E F".
-// Product and platform words are not interviewers.
+// "with Jordan Reyes and Sam Ito", without titles. Names of products are no people.
 const PANEL_UNTITLED = new RegExp(`\\bwith\\s+(${NAME}(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+|\\s*&\\s*)${NAME}(?:(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+|\\s*&\\s*)${NAME})*)`, 'u');
 const NOT_A_PERSON = /\b(?:teams|zoom|google|meet|microsoft|webex|skype|outlook|calendar|link|phone|video|camera|team|hr|recruiter|us|me)\b/i;
 function namesPanel(text) {
@@ -267,9 +217,7 @@ function namesPanel(text) {
 }
 
 /**
- * The conditions an invite sets, in a fixed order: no-ai, recorded, no-recording,
- * camera-required, test-link, id-required, panel (more than one interviewer).
- *
+ * What the invite asks, in the order of CONSTRAINT_DETECTORS, then `panel` (more than one interviewer).
  * @param {string} text
  * @returns {string[]}
  */

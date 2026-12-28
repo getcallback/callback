@@ -1,89 +1,41 @@
 /**
- * pipeline-md.mjs — the one parser for data/pipeline.md.
- *
- * The inbox is a checklist, one posting per line:
+ * The one reader of data/pipeline.md, so all programs agree on what is a posting and what is finished.
+ * One posting per line:
  *
  *   - [ ] {url} | {company} | {role} [| {location}] [| {compensation}] [| label: …]*
  *
- * There are six line shapes, and only the one
- * `appendToPipeline` writes leads with the URL. The others lead with a report
- * number (`#NNN`), a report link (`[NNN](reports/…)`), a pre-screen marker
- * (`#--`), or a strikethrough (`~~…~~`).
- * A cached-JD row carries `local:jds/{file}.md` where the URL would be.
- *
- * Every reader of the file parses rows here, so two scripts cannot disagree on
- * which line is a posting, where its URL sits, or which rows are finished.
- * A URL comes back without the markdown escapes scan.mjs writes into it.
- * The path comes from `resolvePipelinePath` in path-resolver.mjs.
+ * A line can also start with a report number (`#NNN`), a link to a report (`[NNN](reports/…)`), `#--`
+ * (sorted out before the evaluation) or a strikethrough (`~~…~~`, expired). A saved posting has
+ * `local:jds/{file}.md` in place of the address. An address comes back without markdown escapes.
  */
 
 import { sectionKind } from './pipeline-sections.mjs';
 
 /**
- * The leading checkbox of an entry.
- *
- * Only ` `, `x` and `X` are recognized. `- [!]` marks a URL that could not be
- * fetched, which is not evidence a posting was surfaced.
- *
- * Anchored, because the URL it guards is then matched anywhere in the entry: a
- * hand-written note that happens to contain checkbox syntax mid-sentence and a
- * link would otherwise seed that link and silently bury a live posting. Any
- * leading whitespace (a no-break space or a BOM included) is tolerated and
- * reported as `indented`.
+ * `- [!]` does not count: that posting could not be fetched. Only at the start of a line, because a note
+ * can hold a checkbox and a link too.
  */
 const CHECKBOX_RE = /^(\s*)- \[([ xX])\]\s+/;
 
 /**
- * A labeled trailing segment, as written by `formatPipelineOffer` in scan.mjs
- * (`posted:`, `note:`), or left by an older version (`trust:`, `yrs:`, `rank:`).
- *
- * Labeled segments are appended after the positional columns, so one slides into
- * the location column whenever an offer has neither a location nor a
- * compensation. Used only to reject such a cell as a location.
- *
- * The label set is an ALLOW-LIST. "Any word followed by a colon" does not
- * separate metadata from locations: `Remote: EMEA` / `Remote: Southeast US` are
- * ordinary location values, and reading one as metadata drops it to the bare
- * wildcard key, which then suppresses every city-specific variant of the same
- * role. `score:` is deliberately absent: nothing writes it. Extend this list only alongside a writer that emits the
- * label.
+ * A cell with a label (scan.mjs writes `posted:` and `note:`, older versions wrote the others). Without a
+ * location such a cell stands in its place and must not be read as one. A fixed list, because
+ * `Remote: EMEA` is a real location.
  */
 const LABELED_SEGMENT_RE = /^(?:posted|trust|yrs|note|rank):\s/iu;
 
-/**
- * The `~~…~~` wrapper an expired entry is written with.
- *
- * Matched only at the start of the entry body. `~` is a legal URL character and
- * a `note:` column may carry its own strikethrough, so a line-wide search both
- * truncates real URLs and strips live entries of their pair.
- */
+/** Only at the start: `~` is allowed in an address, and a note can have its own strikethrough. */
 const STRIKETHROUGH_RE = /^~~([\s\S]*?)~~/;
 
-/**
- * A URL inside an entry.
- *
- * Terminates on whitespace and `|` only. `|` cannot appear unencoded in a URL
- * and is this format's cell separator; `~` and `)` must not terminate it, or
- * `~user` paths and parenthesised region suffixes are truncated, and a
- * truncated URL both stops deduping and seeds a bare-origin key.
- *
- * `local:` refs are not matched here; see LOCAL_JD_REF.
- */
+/** Ends only at whitespace and `|`, which separates cells: `~` and `)` can belong to the address. */
 const URL_RE = /https?:\/\/[^\s|]+/;
 
-/**
- * A cached-JD reference in place of the posting URL. Only this exact shape
- * counts: any other non-http(s) cell is not a reference.
- */
+/** A saved posting. Any other cell that is no address is not a reference. */
 export const LOCAL_JD_REF = /^local:jds\/[A-Za-z0-9._-]+\.md$/;
 
 /**
- * Parse one line of pipeline.md.
- *
- * The body is whatever follows the checkbox, unwrapped when the entry is struck
- * out, so every caller sees the same cell sequence either way. An unclosed
- * wrapper still reads as expired: the opening `~~` is the marker.
- *
+ * One line. `body` is what follows the checkbox, without the strikethrough. An opening `~~` alone also
+ * means expired.
  * @param {string} line - One raw line (a trailing `\r` is tolerated).
  * @returns {{indented: boolean, checked: boolean, expired: boolean, body: string, cells: string[]}|null}
  *   Null when the line is not an entry.
@@ -109,8 +61,7 @@ export function parsePipelineEntry(line) {
 }
 
 /**
- * The http(s) URL of an entry, wherever it sits. An expired entry still has one.
- *
+ * The address of an entry, wherever it stands. An expired entry has one too.
  * @param {ReturnType<typeof parsePipelineEntry>} entry
  * @returns {string|null}
  */
@@ -120,12 +71,8 @@ export function entryUrl(entry) {
 }
 
 /**
- * A cell without the markdown escapes scan.mjs writes into it (`\\`, `\[`,
- * `\]`; `sanitizeMarkdownField`, `sanitizePipelineUrl`), for a reader that
- * matches it against the text the scanner saw. Left in a URL, they name another
- * page, since a URL parser reads `\` as `/`, and give the row a dedup key the
- * posting never has. The `|` → `/` swap in a text cell cannot be undone.
- *
+ * A cell without the escapes scan.mjs writes (`\\`, `\[`, `\]`). In an address they would name another
+ * page, because a URL parser reads `\` as `/`.
  * @param {unknown} value
  * @returns {string}
  */
@@ -134,8 +81,6 @@ function unescapeMarkdownField(value) {
 }
 
 /**
- * The `local:jds/…` cell of an entry, or null.
- *
  * @param {ReturnType<typeof parsePipelineEntry>} entry
  * @returns {string|null}
  */
@@ -144,29 +89,14 @@ export function entryLocalRef(entry) {
 }
 
 /**
- * The posting an entry names: its URL (or local ref) and the company, role and
- * location cells after it.
+ * The posting of an entry. Company and role are the two cells after the address, wherever that stands.
+ * Null for:
+ * - an indented line: one role hides every posting that shares it, so this stays strict;
+ * - an expired entry: a dead posting must not hide a live one in another city;
+ * - a `#--` entry, whose next cell is the reason and not a company.
  *
- * Company and role are the two cells *after* the URL cell, not cells 1 and 2,
- * since most documented shapes do not lead with the URL. Three shapes yield
- * nothing:
- *
- * - **Indented lines.** One role key suppresses every posting that shares it, so
- *   this stays as strict as the `^- \[` anchor it replaced.
- * - **Expired entries** (`~~…~~`). Strikethrough records the state scan-history
- *   records as `skipped_expired`; seeding a dead posting's role key would let a
- *   dead SF URL bury a live NY req.
- * - **Pre-screen discards** (`#-- | {url} | skipped (…)`). The cell after the
- *   URL is a discard reason, not a company.
- *
- * `location` is the third cell after the URL only in the URL-first shape that
- * `appendToPipeline` writes, and only when that cell is not a labeled segment.
- * A report-led processed entry puts the score there. Otherwise it is `''`
- * (location unknown), which `companyRoleDedupKey` reads as "matches every city".
- *
- * The URL comes back unescaped, like {@link entryUrl}'s; company, role and
- * location come back as written (see {@link unescapeMarkdownField}).
- *
+ * `location` is known only when the address comes first; after a report number that cell is the score.
+ * '' means unknown, which companyRoleDedupKey reads as every city. Only the address is unescaped.
  * @param {ReturnType<typeof parsePipelineEntry>} entry
  * @returns {{url: string, company: string, role: string, location: string}|null}
  */
@@ -182,14 +112,8 @@ export function entryPosting(entry) {
 }
 
 /**
- * The section a heading line leaves the reader in.
- *
- * Heading depth decides what a heading does. `##` opens a section (Pending,
- * Processed, or one this file does not know, `null`); a deeper heading is a
- * subdivision inside the current section; a shallower one (`#`) outranks a
- * section and ends it. Section names are the localized pairs in
- * pipeline-sections.mjs.
- *
+ * The section after this line. `##` starts one (null when its name is unknown), a deeper heading stays in
+ * it, a `#` ends it.
  * @param {string} line
  * @param {'pending'|'processed'|null} current
  * @returns {'pending'|'processed'|null}
@@ -201,12 +125,7 @@ function sectionAfter(line, current) {
 }
 
 /**
- * Every entry of a pipeline.md text, in file order.
- *
- * `finished` is true for a checked row and for any row under the Processed
- * heading: no queue entry is left to duplicate. An open row anywhere else is
- * still actionable.
- *
+ * Every entry in file order. `finished`: ticked, or under the Processed heading.
  * @param {string} text
  * @returns {Array<ReturnType<typeof parsePipelineEntry> & {index: number, line: string, section: 'pending'|'processed'|null, finished: boolean}>}
  */

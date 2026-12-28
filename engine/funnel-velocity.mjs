@@ -1,32 +1,16 @@
 /**
- * funnel-velocity.mjs — reads the transition ledger, data/status-log.tsv
- *
- * Transition ledger (written by set-status.mjs, never edited in place):
+ * Reads data/status-log.tsv, the log of status changes. Lines are only added, never changed:
  *   {tracker#}\t{YYYY-MM-DD}\t{from}\t{to}\t{source}\t{note}
- *   - from may be "-" (unknown prior state)
- *   - to "-" retracts the row's latest observation
- *   - source "correction" replaces an earlier same-(num,to) observation
- *   - log path = sibling of the active tracker file (sandbox-safe for tests)
+ * `from` can be "-" (unknown). A `to` of "-" takes back the row's last line. The source "correction"
+ * replaces an earlier line with the same number and `to`. The log lies next to the tracker.
  */
 
 import { resolveCanonicalState } from './tracker-utils.mjs';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-// `web` sits alongside `set-status` because it is the same class of event: a
-// status change made in the web app is recorded as the user makes it, not
-// reconstructed afterwards. Only the door differs.
-// `reply-watch` is the same class, and only older logs carry it: the user
-// confirmed the update at that moment.
-// `dedup-tracker`, which an older version wrote, is the opposite class: the kept row of a duplicate pair takes
-// over the removed row's more advanced status, and that transition was found
-// at dedup time, not observed then.
-// `close-stale`, also from an older version, is the same class: it moved a long-silent Applied
-// row to Discarded in bulk, dated the day it ran. That is when the silence was
-// declared, not when anything happened, so it must not read as a hop.
+// Older versions wrote `reply-watch`, `dedup-tracker` and `close-stale`; old logs still have them.
 const VALID_SOURCES = new Set(['set-status', 'web', 'correction', 'backfill', 'manual', 'reply-watch', 'dedup-tracker', 'close-stale']);
-// Sources whose dates are trusted for day-math. backfill/manual/dedup-tracker/close-stale
-// are parsed and counted but excluded: they are reconstructed after the fact,
-// not observed.
+// Seen on the day itself, so their dates count for lengths of time. The others were worked out later.
 const DAY_MATH_SOURCES = new Set(['set-status', 'web', 'correction', 'reply-watch']);
 
 function parseISODate(s) {
@@ -35,8 +19,6 @@ function parseISODate(s) {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-// --- Ledger parsing ---
-// line: {tracker#}\t{YYYY-MM-DD}\t{from}\t{to}\t{source}\t{note}
 export function parseStatusLog(content, states) {
   const observations = [];
   const unparseable = [];
@@ -57,7 +39,7 @@ export function parseStatusLog(content, states) {
     if (toRaw !== '-' && !to) { unparseable.push({ line: i + 1, raw: t, reason: `unknown to-state "${toRaw}"` }); continue; }
     if (!VALID_SOURCES.has(source)) {
       unknownSources.push({ line: i + 1, num, source });
-      // Parsed but never fed to day-math; still visible in dataQuality.
+      // Kept, but its date does not count.
       observations.push({ num, date, from, to, source, note, dayMath: false });
       continue;
     }
@@ -67,17 +49,9 @@ export function parseStatusLog(content, states) {
 }
 
 /**
- * Replay observations in file order, one timeline per tracker#, applying the
- * ledger's edit rules:
- *   - later `correction` with same (num, to) replaces the earlier observation's
- *     date (the fix for "agent logged the wrong day")
- *   - `to: "-"` retracts the row's latest surviving observation (the fix for
- *     "that transition never happened")
- *   - otherwise observations accumulate in file order
- *
- * File order is what a retraction pops, so the last entry is the change a new
- * retraction line would remove (set-status.mjs --undo reads it).
- *
+ * One list for each tracker number, in the order of the file. A `correction` replaces the date of the
+ * earlier line with the same `to`, and a `to` of "-" removes the last line that is left: set-status.mjs
+ * --undo reads that one.
  * @returns Map num -> [{from, to, date, source, dayMath}]
  */
 export function replayObservations(observations) {
@@ -96,11 +70,8 @@ export function replayObservations(observations) {
 }
 
 /**
- * Fold observations into one timeline per tracker#: replayObservations(), then
- * sorted by date so hop math sees event order, not entry order (--on
- * backdating makes file order unreliable, so dates may be non-monotonic in the
- * log). Stable sort keeps same-day catch-up entries in entry order.
- *
+ * The same lists by date, because a line can be added later with an earlier day. Lines of one day keep
+ * their order.
  * @returns Map num -> [{from, to, date, source, dayMath}]
  */
 export function foldObservations(observations) {

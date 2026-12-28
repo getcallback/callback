@@ -1,94 +1,37 @@
-// title-keywords.mjs — one definition of how a `title_filter` keyword matches a
-// job title, imported by every path that filters titles.
-//
-// It lives in its own module because a script that needs it cannot always
-// import scan.mjs: scan.mjs creates data/ at import time.
-//
-// The repo has already paid for a mirror once: tests/profile-keywords-parity
-// exists because web/ carries a copy of the keyword logic and the copy was
-// wrong. A second copy of THIS logic would repeat that, so there is one.
+// How a `title_filter` keyword matches a job title, for everything that filters titles. Not in scan.mjs,
+// because that makes data/ when it is imported.
 
-// Opt-in whole-word matching for a keyword too long to get it automatically.
-// Chosen over widening the 2-3 char rule to every single-word keyword, because
-// the right-hand boundary is exactly what a NEGATIVE usually wants to keep:
-// "crypto" is meant to catch "Cryptocurrency" and "fellows" to catch
-// "Fellowship", and anchoring the whole list would silently stop both. So the
-// list says which entries want it, one entry at a time.
-//
-// The prefix cannot collide with a real keyword: a job title never contains a
-// colon-suffixed "word", and an entry is one keyword, not a sentence.
+// `word:agent` matches the whole word only. Each entry asks for it, because a negative like "crypto" is
+// often meant to catch "Cryptocurrency" too.
 const WORD_PREFIX = 'word:';
 
-// `stem:` is the other half of the same question, and it exists because the two
-// halves are NOT the same setting seen from two sides.
-//
-// `word:agent` says "agent, and nothing longer" — it rejects Agentforce.
-// `stem:agent` says "a word that STARTS with agent" — it keeps Agentforce and
-// Agentic, and drops Reagents, where the keyword lands mid-word.
-// A bare `agent`, today's default, keeps all three.
-//
-// So a plain substring is not "the loose option"; it is two loosenesses at once,
-// and only one of them is usually wanted. `stem:` lets an entry ask for the one
-// it means. Under today's substring default that is already a narrowing rather
-// than a no-op: it is what separates Agentforce from Reagents.
+// `stem:agent` matches a word that starts with it: Agentforce and Agentic, but not Reagents. A bare
+// `agent` matches all three.
 const STEM_PREFIX = 'stem:';
 
 function escapeForRegExp(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// One definition of "inside a word", used by BOTH branches below. Anything else
-// reintroduces, inside this module, exactly the drift the module exists to
-// prevent: the acronym branch used ASCII \b while the `word:` branch had been
-// made Unicode-aware, so `vp` still matched inside an accented word.
-//
-// String.raw, not a plain template literal: `\p` is not a recognised string
-// escape, so an ordinary template drops the backslash and the class degenerates
-// to the literal characters p, {, L, } — no error, and the anchor is simply off.
-//
-// Han, Hiragana, Katakana and Hangul are letters to \p{L}, but those scripts
-// glue a Latin acronym straight onto the next word ("AI全栈工程师", "AIエンジニア",
-// "AI엔지니어" — all "AI engineer"), so a CJK character next to a keyword is a
-// word EDGE, not a continuation: `ai` must match them exactly as it matches
-// "AI Engineer".
+// What counts as inside a word. Not \b, which knows ASCII only: `vp` would match inside an accented word.
+// Chinese, Japanese and Korean letters are an edge, because they follow a Latin word without a space
+// ("AI全栈工程师"). String.raw, or `\p` loses its backslash and the check is off without an error.
 const WORD_CHAR = String.raw`(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])[\p{L}\p{M}\p{N}_])`;
 const anchoredPattern = (body) => new RegExp(`(?<!${WORD_CHAR})${body}(?!${WORD_CHAR})`, 'u');
-// Same left boundary, no right one: the keyword must start a word, and the word
-// may continue past it.
+// The keyword must start a word, which may go on after it.
 const stemPattern = (body) => new RegExp(`(?<!${WORD_CHAR})${body}`, 'u');
 
-// `word:` and `stem:` mean the same thing wherever a keyword list is matched
-// against text, so their handling lives here once rather than being copied into
-// each compiler — the drift this module exists to prevent. Returns a matcher
-// when `kw` carries a recognised prefix, or null when it is an ordinary keyword
-// the caller compiles its own way (the title filter auto-anchors short
-// acronyms and falls back to substring; the content filter goes straight to
-// substring).
-//
-// Explicit alphanumeric lookarounds rather than \b, because \b's meaning
-// depends on the characters at the keyword's own edges: for `word:c++` a
-// trailing \b would sit after "+" and assert the opposite of the intent.
-// WORD_CHAR rather than [a-z0-9_]: an ASCII-only lookaround treats every
-// accented letter as a separator, so `word:intern` matched inside "preintern"
-// spelled with an accent and vetoed exactly the international titles this
-// prefix exists to protect. \p{M} covers combining marks, so a decomposed "é"
-// does not split a word either.
+// A matcher for a keyword with `word:` or `stem:`, or null when it has neither.
 function compilePrefixedKeyword(kw) {
   if (kw.startsWith(WORD_PREFIX)) {
     const bare = kw.slice(WORD_PREFIX.length).trim();
-    // A bare `word:` is a config typo. Matching NOTHING is the safe reading: as
-    // a positive it simply contributes no match, while the alternative — an
-    // empty pattern matching everything — would veto an entire scan from one
-    // stray colon. Same trade as the "C++" note on scan.mjs's AND_SEPARATOR:
-    // prefer a silent drop of one entry over a silent flood.
+    // An empty `word:` matches nothing. If it matched everything, one stray colon would reject a whole scan.
     if (!bare) return () => false;
     const re = anchoredPattern(escapeForRegExp(bare));
     return (lower) => re.test(lower);
   }
   if (kw.startsWith(STEM_PREFIX)) {
     const bare = kw.slice(STEM_PREFIX.length).trim();
-    // Same reading as a bare `word:`: a stray prefix with nothing after it is a
-    // typo, and matching nothing is the safe half of that trade.
     if (!bare) return () => false;
     const re = stemPattern(escapeForRegExp(bare));
     return (lower) => re.test(lower);
@@ -96,64 +39,38 @@ function compilePrefixedKeyword(kw) {
   return null;
 }
 
-/**
- * Compile a lowercased keyword into a matcher.
- *
- * Short all-letter acronyms (2-3 chars: cfo, coo, sdr, bdr, gsi…) match on WORD
- * BOUNDARIES so "COO" does not match "Coordinator". A `word:` prefix asks for
- * the same treatment explicitly, at any length: `word:intern` rejects
- * "Operations Intern" and leaves "Internal Tools" and "International
- * Partnerships Manager" alone. Multi-word phrases and keywords containing
- * non-letters (".NET", "SAP ", "L&D") keep fast, permissive substring matching.
- *
- * @param {string} kw - already trimmed and lowercased.
- * @returns {(lower: string) => boolean}
- */
-// Fold diacritics so a keyword and a title compare equal regardless of accents.
-// Spanish/Portuguese boards routinely publish titles in UPPERCASE WITHOUT
-// accents ("TECNICO CONTROL DE PRODUCCION") while portals.yml is written with
-// them ("Producción"); with toLowerCase() alone they never match, and every
-// such posting is silently counted as filtered_title. BOTH sides are folded,
-// so the comparison stays symmetric.
-// Not engine/lib/ascii-fold.mjs: that one deletes everything outside [a-z0-9]
-// (spaces, ".NET", "L&D"), and here those characters are part of the keyword.
+// Takes the accents off keyword and title: many Spanish and Portuguese boards write titles in capitals
+// without accents. Not engine/lib/ascii-fold.mjs, which also drops spaces, ".NET" and "L&D".
 function foldAccents(s) {
   return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
-// Lowercase, fold accents and collapse whitespace runs. Boards ship titles
-// with no-break spaces and doubled spaces ("Product\u00a0Manager"), and a
-// multi-word keyword is a substring test, so without the collapse the
-// positive "product manager" missed and the negative "sales engineer" let
-// the posting through.
+// Also turns no-break and double spaces into one, or "product manager" misses "Product\u00a0Manager".
 export function foldTitle(s) {
   return foldAccents(String(s ?? '').toLowerCase()).replace(/\s+/g, ' ');
 }
 
+/**
+ * A matcher for one keyword. Two or three letters match as a whole word, so "coo" does not match
+ * "Coordinator". Everything else matches as part of the title.
+ * @param {string} kw - already trimmed and lowercased.
+ * @returns {(lower: string) => boolean}
+ */
 export function compileKeyword(kw) {
   const prefixed = compilePrefixedKeyword(kw);
   if (prefixed) return prefixed;
   if (/^[a-z]{2,3}$/.test(kw)) {
-    // The same boundary as above, not \b: \b is ASCII-only, so "vp" matched
-    // inside an accented word while `word:vp` did not. Two spellings of one
-    // rule in one file is the drift this module was extracted to end.
     const re = anchoredPattern(kw);
     return (lower) => re.test(lower);
   }
   return (lower) => lower.includes(kw);
 }
 
-// A negative entry may name exceptions: "alert unless manager | director".
-// The entry vetoes a title only when none of the exception terms is present,
-// so "Alert Tuning Manager" passes while "AML Alert Analyst" is still dropped.
-// Each side keeps compileKeyword's rule (`word:`, `stem:`, short acronyms).
-// An old build reads the whole entry as one substring that no title contains,
-// so the entry fails open there rather than vetoing too much.
+// "alert unless manager | director" rejects a title with "alert" only when neither exception is in it.
 const UNLESS_SEPARATOR = /\s+unless\s+/;
 
 /**
- * Compile one `title_filter.negative` entry into a matcher.
- *
+ * A matcher for one `title_filter.negative` entry.
  * @param {string} kw - already trimmed and lowercased.
  * @returns {(lower: string) => boolean} true when the entry vetoes the title.
  */
@@ -166,55 +83,21 @@ function compileNegativeKeyword(kw) {
   return (lower) => veto(lower) && !exceptions.some(m => m(lower));
 }
 
-// An AND-group: " + " (whitespace-delimited) between terms means EVERY term
-// must appear in the title, in any order. `title_filter.positive` is otherwise
-// matched by compileKeyword — a plain substring, EXCEPT for a 2-3 letter
-// keyword ("AI", "ML", "VP") or a `word:`-prefixed one, both of which are
-// anchored so they cannot hit inside another word. Either way an entry
-// expresses one exact spelling and nothing else, and real titles vary in
-// separator and word order:
-//
-//   "Director of Engineering" misses  Director - Software Engineering
-//                                     Director Engineering (Mobile Platform)
-//                                     Senior Director, Platform Engineering
-//
-// The combinations are {level} x {, - of none} x {optional domain word}: no
-// hand-maintained list of literal spellings converges, and every miss is
-// silent — the summary reports one "filtered by title" count that cannot tell
-// a well-tuned filter from a leaking one.
-//
-// The separator REQUIRES surrounding whitespace on purpose. A bare split('+')
-// would turn the perfectly ordinary keyword "C++" into "c", which matches
-// almost every title — trading a silent drop for a silent flood.
-// Exported because a caller that must reason about the TERMS of a group — the
-// dead-positive guard in tests/title-filter-word-prefix.test.mjs — has to split
-// them exactly as this file does, and a second copy of the rule is the drift
-// this module was extracted to end.
+// "director + engineering" matches when every term is in the title, in any order, because titles differ
+// in order and separators ("Director - Software Engineering", "Senior Director, Platform Engineering").
+// The spaces around "+" are required, or "C++" would become "c" and match nearly every title.
 export const AND_SEPARATOR = /\s+\+\s+/;
 
 /**
- * Compile one `positive` entry into a matcher.
- *
- * Entries without " + " keep their exact previous behaviour, so existing
- * configs are unaffected.
- *
+ * A matcher for one `positive` entry.
  * @param {string} keyword - already trimmed and lowercased.
  * @returns {(lower: string) => boolean}
  */
 export function compilePositiveKeyword(keyword) {
-  // Each term keeps compileKeyword's own rule, so a short term like "vp" is
-  // still matched on a word boundary and cannot hit "vp" inside another word.
   return compileAndGroup(keyword, compileKeyword);
 }
 
-// The " + " split, separated from the per-term rule because there are now two
-// kinds of keyword that share the group syntax and disagree only about how a
-// single term matches: a `title_filter.positive` entry (compileKeyword) and a
-// `domain_filter` entry (compileDomainKeyword, below). Reimplementing the split
-// for the second one is the drift this module exists to prevent, and leaving it
-// out is worse than it looks: a user who learned " + " on title_filter and
-// tried it on domain_filter would get an entry that silently never matches,
-// which in a board gate costs an entire board rather than one row.
+// The " + " of `title_filter.positive` and `domain_filter`, which differ only in how one term matches.
 function compileAndGroup(keyword, compileTerm) {
   if (!AND_SEPARATOR.test(keyword)) return compileTerm(keyword);
   const terms = keyword.split(AND_SEPARATOR).map(t => t.trim()).filter(Boolean);
@@ -223,10 +106,7 @@ function compileAndGroup(keyword, compileTerm) {
   return (lower) => matchers.every(m => m(lower));
 }
 
-// Normalize defensively: a malformed keyword list (a null, numeric, or
-// otherwise non-string entry in the YAML) must not crash the scan via
-// k.toLowerCase(). Shared by both builders below — a second copy is how a
-// null entry ends up crashing one scanner and not the other.
+// An entry that is no text (null, a number) must not stop the scan.
 function normalizeKeywords(arr, compile) {
   return (Array.isArray(arr) ? arr : [])
     .filter(k => typeof k === 'string')
@@ -236,40 +116,9 @@ function normalizeKeywords(arr, compile) {
 }
 
 /**
- * Compile one `domain_filter` entry into a matcher.
- *
- * A domain keyword answers a different question from a title keyword — "is this
- * employer in my industry" rather than "is this the right role" — and it is
- * read at a different granularity: the board gate in scan-ats-full.mjs decides
- * a whole catalogue on one match. The default differs for that reason.
- *
- * A plain entry here means `word:`. Measured over 546 reverse-sweep postings on
- * 249 boards, a plain substring admitted 32 boards of which 28 were junk, and
- * 25 of those came from `defi` landing inside a longer word. What the junk has
- * in common is that the domain term STARTS that word, so only the right-hand
- * anchor closes it:
- *
- *   defi   -> Deficiência, Defiance, Software Defined, Product Definition
- *   solana -> Solanaceae          crypto -> Cryptography
- *
- * `stem:` reaches exactly one of those (Indefinido, where the term lands
- * mid-word) and is the wrong default here, notwithstanding the "a domain list
- * is a list of stems by nature" reasoning on an earlier change that this corrects: the
- * 4/7 split re-measured earlier is the same finding from the title side.
- *
- * The asymmetry is what settles it. A false positive admits an entire
- * catalogue while a false negative costs one board, and the run summary counts
- * skipped boards, so the loose direction is the one that fails silently.
- *
- * `word:` charges for that, and the charge is a real one: it drops "Digital
- * AssetS", "Smart ContractS" and "CryptoCURRENCY", which are genuine finds
- * rather than noise. An entry that needs a longer form asks for it with
- * `stem:`, one entry at a time, the way `title_filter` asks for the opposite —
- * and `stem:digital asset` carries no junk risk, because no unrelated word
- * begins with it. Both prefixes are honoured here, so the vocabulary a user
- * learned on title_filter is the same one; only which end of it is free
- * changes.
- *
+ * A matcher for one `domain_filter` entry. Without a prefix it means `word:`, because one match lets in a
+ * whole board: `defi` as part of a word also matches "Deficiência" and "Defiance". The price is that
+ * "digital asset" misses "Digital Assets"; `stem:digital asset` finds both.
  * @param {string} kw - already trimmed and lowercased.
  * @returns {(lower: string) => boolean}
  */
@@ -279,25 +128,13 @@ function compileDomainKeyword(kw) {
 
 function compileDomainTerm(term) {
   if (term.startsWith(WORD_PREFIX) || term.startsWith(STEM_PREFIX)) return compileKeyword(term);
-  // Delegated rather than pattern-matched here on purpose: what `word:` MEANS
-  // is defined once, above, including the lookarounds that make it Unicode-safe
-  // (the whole reason "Deficiência" is a case this has to get right). This is a
-  // statement about which default a domain keyword gets, not a second
-  // implementation of the anchor. It also subsumes the 2-3 letter acronym rule
-  // — `evm` and `dao` were already anchored, and now agree with everything else
-  // rather than being an exception a reader has to hold.
   return compileKeyword(WORD_PREFIX + term);
 }
 
 /**
- * Indices of `domain_filter` entries with a bare `word:` or `stem:` prefix,
- * alone or as one term of an AND-group (`solana + word:`).
- *
- * Such a term is nonblank, so normalization keeps it, but it compiles to a
- * matcher that never fires: the gate stays ON and drops every complete board.
- * scan-ats-full.mjs refuses to start on
- * them, and the definition lives here, beside the prefixes it is about.
- *
+ * The positions of `domain_filter` entries with an empty `word:` or `stem:`, alone or in a group
+ * (`solana + word:`). Such an entry never matches and would drop every board, so scan-ats-full.mjs
+ * refuses to start.
  * @param {unknown} domainKeywords - the raw `domain_filter` value from portals.yml.
  * @returns {number[]}
  */
@@ -310,15 +147,8 @@ export function barePrefixDomainKeywords(domainKeywords) {
 }
 
 /**
- * Compile a `domain_filter` list into one predicate, or null when the feature
- * is off.
- *
- * Null rather than an always-true predicate: the gate is opt-in, and
- * "no domain_filter configured" has to be distinguishable from "configured and
- * everything matches" — the caller reports the gate in its run summary only
- * when it actually ran, and an always-true predicate would make a config typo
- * look like a working gate that happened to admit every board.
- *
+ * One test for a whole `domain_filter`, or null when there is none: the caller reports the filter only
+ * when it ran.
  * @param {unknown} domainKeywords - the raw `domain_filter` value from portals.yml.
  * @returns {((title: string) => boolean) | null}
  */
@@ -326,43 +156,24 @@ export function buildDomainFilter(domainKeywords) {
   const matchers = normalizeKeywords(domainKeywords, compileDomainKeyword);
   if (matchers.length === 0) return null;
   return (title) => {
-    // Folded like the keywords, so an accented posting still matches.
     const lower = foldTitle(title);
     return matchers.some(m => m(lower));
   };
 }
 
 /**
- * Compile a whole `title_filter` into one predicate.
- *
- * This lives here, rather than in scan.mjs beside its main caller, because
- * scan.mjs creates data/ at import time. There used
- * to be a second implementation, and the two had drifted in three separate
- * ways: an empty positive list meant "accept everything" here and "reject
- * everything" there, AND-groups worked only here, and a non-string YAML entry
- * was dropped here but coerced into a real keyword there. One shared predicate
- * removes the class rather than those three instances.
- *
+ * One test for a whole `title_filter`.
  * @param {{positive?: unknown, negative?: unknown}} [titleFilter]
  * @returns {(title: string) => boolean}
  */
 export function buildTitleFilter(titleFilter) {
-  // AND-groups are a POSITIVE-side feature only. On the negative side an entry
-  // is a veto, and " + " there would read as "reject when both appear", which
-  // is a different and much easier thing to write as two entries.
+  // " + " works on the positive side only: a negative entry rejects by itself.
   const positive = normalizeKeywords(titleFilter?.positive, compilePositiveKeyword);
   const negative = normalizeKeywords(titleFilter?.negative, compileNegativeKeyword);
 
   return (title) => {
-    // String(), not `title || ''`: openrouter-runner used String(title ?? '')
-    // before both paths were merged here, and scan.mjs threw on a truthy
-    // non-string. Consolidating on scan.mjs's version would have carried that
-    // throw onto a path that never had it, where it aborts jobs.filter and
-    // drops a whole company's results for one malformed title.
     const lower = foldTitle(title);
-    // An empty positive list is "no positive constraint", not "match nothing":
-    // a negative-only title_filter is a legitimate config that rejects a few
-    // roles and keeps the rest.
+    // No positive entries means no limit, not "match nothing": a filter may only reject.
     const hasPositive = positive.length === 0 || positive.some(m => m(lower));
     const hasNegative = negative.some(m => m(lower));
     return hasPositive && !hasNegative;

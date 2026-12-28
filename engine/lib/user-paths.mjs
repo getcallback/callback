@@ -1,6 +1,6 @@
 /**
- * What in the data root is the user's own: a backup copies it, an update never writes over it
- * (DATA_CONTRACT.md). A path that ends in "/" is a whole folder.
+ * The person's own files: a backup copies them, an update never writes over them (docs/DATA_CONTRACT.md).
+ * A path that ends in "/" is a whole folder.
  */
 export const USER_PATHS = [
   '.callback-web/',

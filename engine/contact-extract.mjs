@@ -1,7 +1,4 @@
-/**
- * contact-extract.mjs: saves a person in data/contacts.tsv. contacts.mjs says
- * what is in that file.
- */
+/** Saves a person in data/contacts.tsv. contacts.mjs says what is in that file. */
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,8 +6,7 @@ import { writeFileAtomic } from './tracker-utils.mjs';
 import { withPipelineLock } from './pipeline-lock.mjs';
 import { escapeFormulaCell, unescapeFormulaCell } from './lib/tsv-formula-escape.mjs';
 
-/** One TSV cell must never contain a tab or newline — either would shift or
- * split the row. Exported for direct unit testing. */
+/** A tab or a line break in a cell would break the row. */
 export function sanitizeCell(value) {
   const cell = String(value ?? '').replace(/[\t\r\n]+/g, ' ').trim();
   return escapeFormulaCell(cell);
@@ -29,11 +25,8 @@ function contactRowIndex(lines, contact) {
 }
 
 /**
- * Create or update one contact row in data/contacts.tsv. Existing contacts are
- * matched by case-insensitive name + company. Empty incoming optional fields preserve saved details.
- *
- * Exported for direct unit testing. Returns the file's total data-row count
- * after the write.
+ * Adds a contact, or changes the one with the same name and company. An empty field keeps what was saved.
+ * Returns the number of rows.
  */
 export async function appendContact(contact, contactsPath) {
   if (!sanitizeCell(contact.name)) throw new Error('Contact name is required');

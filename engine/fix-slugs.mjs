@@ -1,40 +1,18 @@
 /**
- * fix-slugs.mjs — write verify-portals.mjs's suggested ATS slug fixes back
- * into portals.yml.
+ * Writes the board addresses that verify-portals.mjs suggests into portals.yml. Only companies whose board
+ * is `missing` and that have a suggestion are changed, and only Greenhouse, Ashby and Lever have those.
  *
- * verify-portals.mjs already probes every tracked company's ATS slug. Its
- * "tier 1" fast path is hardcoded to the three ATSes whose board URL carries a
- * parseable slug — Greenhouse, Ashby, Lever — and for a failing entry it
- * cross-probes slug variants across those three, attaching
- * `suggested: { ats, slug }` when one resolves (see discoverAlternates() in
- * verify-portals.mjs). Any other host is a provider-plugin (tier 2) entry and
- * never gets a `suggested`, so this script only ever rewrites Greenhouse / Ashby
- * / Lever slugs. That tool is read-only — this is the write side: it reuses the
- * SAME probe/suggestion logic (no re-implementation, no HTML scraping, no
- * hardcoded company list) and patches the matching `tracked_companies` entry in
- * portals.yml.
- *
- * Only entries verify-portals classifies as `missing` AND carries a
- * `suggested` alternate for are touched. Live/empty entries and genuinely
- * unresolved entries (no suggestion found) are left completely alone.
- *
- * The file is edited as text (line-level surgery inside the matching
- * company's block), not via full YAML parse+dump — portals.yml is full of
- * hand-written comments and documentation blocks that a `yaml.dump()`
- * round-trip would silently discard.
+ * The file is changed as text and not through a YAML parser, which would drop the person's comments.
  */
 
 import { localToday } from './lib/local-today.mjs';
 
-/** Matches a `tracked_companies` list-item start line: `  - name: Foo`. */
+/** `  - name: Foo` */
 const NAME_LINE_RE = /^([ \t]*)-\s*name:\s*(.+?)\s*$/;
 
 /**
- * The value of a `name:` scalar as the YAML parser reads it. verify-portals
- * reports a company under its parsed name, so a block keyed by the raw text
- * (`"Foo Bar"`, `Foo Bar   # London`) never matched its result and the fix was
- * dropped without a word.
- *
+ * The name as a YAML parser reads it, without quotes or a comment after it. verify-portals reports a
+ * company under that name.
  * @param {string} raw - Everything after `name:` on the line.
  * @returns {string}
  */
@@ -46,18 +24,13 @@ function nameScalar(raw) {
   }
   m = text.match(/^'((?:[^']|'')*)'\s*(?:#.*)?$/);
   if (m) return m[1].replace(/''/g, "'");
-  // Plain scalar: a comment starts at whitespace followed by #.
+  // A comment starts at whitespace and a #.
   const hash = text.search(/\s#/);
   return (hash === -1 ? text : text.slice(0, hash)).trim();
 }
 
 /**
- * Split a portals.yml's raw text into per-company blocks, keyed by the exact
- * `name:` value, so a fix can be applied with plain line edits instead of a
- * full YAML re-serialization (which would drop every comment in the file).
- * Commented-out example entries (`# - name: ...`) never match — the regex
- * requires the line to start with `-` after only whitespace.
- *
+ * The lines of each company. An example that is commented out (`# - name: ...`) does not match.
  * @param {string} text - Raw portals.yml contents.
  * @returns {{lines: string[], blocks: Array<{name: string, indent: string, startLine: number, endLine: number}>}}
  */
@@ -82,7 +55,6 @@ export function splitCompanyBlocks(text) {
   return { lines, blocks };
 }
 
-/** Build the replacement careers_url/api pair for a resolved {ats, slug}. */
 function resolvedUrls({ ats, slug, eu }) {
   if (ats === 'greenhouse') {
     return {
@@ -93,18 +65,13 @@ function resolvedUrls({ ats, slug, eu }) {
   if (ats === 'ashby') {
     return { careersUrl: `https://jobs.ashbyhq.com/${slug}`, api: null };
   }
-  // lever
   return {
     careersUrl: `https://jobs.${eu ? 'eu.' : ''}lever.co/${slug}`,
     api: null,
   };
 }
 
-/**
- * Find an existing `field: value` line within a block's line range.
- *
- * @returns {number} Line index, or -1 if the field is not present in the block.
- */
+/** @returns {number} Line index, or -1 if the field is not present in the block. */
 function findFieldLine(lines, startLine, endLine, fieldIndent, field) {
   const re = new RegExp(`^${fieldIndent}${field}:\\s*(.*)$`);
   for (let i = startLine; i < endLine; i++) {
@@ -113,33 +80,20 @@ function findFieldLine(lines, startLine, endLine, fieldIndent, field) {
   return -1;
 }
 
-/** Escape a plain-scalar string so it is safe to wrap in a double-quoted YAML scalar. */
 function escapeForDoubleQuoted(str) {
   return str.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
 /**
- * Append a migration note to an existing `notes:` field, without corrupting
- * the surrounding YAML — handles three shapes:
- *
- *   1. Block scalar (`notes: |` / `notes: >`, with optional chomping
- *      indicator and explicit indentation digit): the header must NOT be
- *      rewritten as a plain scalar (that would silently truncate/garble any
- *      multi-line content). Instead, the note is appended as a new
- *      continuation line at the scalar's own content indentation.
- *   2. Double-quoted plain scalar (`notes: "..."`): the existing escaped
- *      content is reused as-is (already valid inside a `"..."` scalar) and
- *      the note is appended before the closing quote.
- *   3. Single-quoted or unquoted plain scalar: any embedded quote/backslash
- *      characters are escaped before the value is re-wrapped in double
- *      quotes, so an embedded `"` (or a single-quoted `''` YAML escape)
- *      cannot break the rewritten line.
+ * Adds a note to an existing `notes:` field. A block (`notes: |`) gets one more line at its own
+ * indentation, because rewriting its first line would break the rest. A value on one line is put in
+ * double quotes, and what is already in double quotes is used as it stands.
  *
  * @param {string[]} lines - Full file, split by line (mutated).
- * @param {{indent: string, startLine: number, endLine: number}} block - Mutated in place (endLine grows on insert).
+ * @param {{indent: string, startLine: number, endLine: number}} block - Its endLine grows when a line is added.
  * @param {number} notesLine - Line index of the existing `notes:` field.
  * @param {string} fieldIndent - Indentation of fields inside this block.
- * @param {string} note - The migration note text to append (no quoting needed — built from ats/slug/date).
+ * @param {string} note - Made of vendor, slug and date, so it needs no quotes.
  */
 function appendNote(lines, block, notesLine, fieldIndent, note) {
   const keyIdx = lines[notesLine].indexOf('notes:');
@@ -147,9 +101,7 @@ function appendNote(lines, block, notesLine, fieldIndent, note) {
 
   const blockScalarMatch = afterKey.match(/^([|>])[-+]?\d*\s*(#.*)?$/);
   if (blockScalarMatch) {
-    // Walk the scalar's continuation lines to find their indentation and the
-    // insertion point (first line at/under the field's own indent, or the
-    // end of the block, ends the scalar).
+    // The block ends at the first line that is not indented further than the field.
     let contentIndent = null;
     let insertAt = notesLine + 1;
     for (let i = notesLine + 1; i < block.endLine; i++) {
@@ -159,7 +111,7 @@ function appendNote(lines, block, notesLine, fieldIndent, note) {
         continue;
       }
       const lineIndent = line.match(/^[ \t]*/)[0];
-      if (lineIndent.length <= fieldIndent.length) break; // dedent — scalar ended
+      if (lineIndent.length <= fieldIndent.length) break;
       contentIndent = lineIndent;
       insertAt = i + 1;
     }
@@ -169,11 +121,8 @@ function appendNote(lines, block, notesLine, fieldIndent, note) {
     return;
   }
 
-  // A trailing inline comment must be split off BEFORE the quote-type check —
-  // otherwise a quoted value followed by `# comment` does not end with the
-  // closing quote character and falls through to the unquoted branch, which
-  // escapes the comment text itself into the value instead of leaving it as
-  // a real YAML comment.
+  // The comment comes off first, or a quoted value with a comment looks unquoted and the comment
+  // becomes part of it.
   const doubleQuotedRe = /^"((?:[^"\\]|\\.)*)"[ \t]*(#.*)?$/;
   const singleQuotedRe = /^'((?:[^']|'')*)'[ \t]*(#.*)?$/;
 
@@ -182,21 +131,15 @@ function appendNote(lines, block, notesLine, fieldIndent, note) {
   const dq = afterKey.match(doubleQuotedRe);
   const sq = !dq && afterKey.match(singleQuotedRe);
   if (dq) {
-    // Already double-quoted: the content between the quotes is already valid
-    // double-quoted-scalar text (any embedded `"`/`\` is already escaped) —
-    // reuse it verbatim rather than re-escaping already-escaped sequences.
+    // Already escaped.
     inner = dq[1];
     comment = dq[2] || '';
   } else if (sq) {
-    // Single-quoted YAML escapes a literal `'` as `''` — undo that, then
-    // escape for the double-quoted scalar we are about to produce.
+    // YAML writes a single quote in single quotes as ''.
     inner = escapeForDoubleQuoted(sq[1].replace(/''/g, "'"));
     comment = sq[2] || '';
   } else {
-    // Unquoted plain scalar — may itself contain unescaped `"` or `\`
-    // characters that would break a naive re-wrap, and may carry its own
-    // trailing `# comment` (a YAML comment must start at the line or be
-    // preceded by whitespace, so scan for the first such `#`).
+    // A comment starts at a # at the beginning or after whitespace.
     let hashIdx = -1;
     for (let i = 0; i < afterKey.length; i++) {
       if (afterKey[i] === '#' && (i === 0 || /\s/.test(afterKey[i - 1]))) {
@@ -212,8 +155,6 @@ function appendNote(lines, block, notesLine, fieldIndent, note) {
 }
 
 /**
- * Apply one resolved suggestion to a company's block in-place (mutates `lines`).
- *
  * @param {string[]} lines - Full file, split by line (mutated).
  * @param {{name: string, indent: string, startLine: number, endLine: number}} block
  * @param {{ats: string, slug: string, eu?: boolean}} suggested - The new ATS/slug.
@@ -247,8 +188,7 @@ function applyFix(lines, block, suggested, oldAts, dateStr) {
       insertAfter += 1;
     }
   } else if (apiLine !== -1) {
-    // Migrating away from Greenhouse — a stale `api:` field would point at a
-    // dead boards-api.greenhouse.io endpoint the scanner would still try.
+    // Not Greenhouse any more: the scanner would still ask the old `api:` address.
     lines.splice(apiLine, 1);
     block.endLine -= 1;
   }
@@ -266,43 +206,27 @@ function applyFix(lines, block, suggested, oldAts, dateStr) {
 }
 
 /**
- * Compute the set of fixes to apply from a verify-portals run, and (unless
- * dryRun) write them into the raw text.
- *
+ * The changed text and what was changed. It writes no file.
  * @param {string} rawText - Current portals.yml contents.
  * @param {Array<object>} results - verifyCompanies()/verifyPortalsFile() rows.
  * @param {{dryRun?: boolean, dateStr?: string}} [opts]
  * @returns {{text: string, fixes: Array<{name: string, oldAts: string, newAts: string, careersUrlOld: string, careersUrlNew: string}>}}
  */
 export function computeFixes(rawText, results, { dateStr = localToday() } = {}) {
-  // A CRLF file keeps its "\r" on every line after split('\n'), so the field
-  // regexes (`.*$`) never match and a fix left the old careers_url/api lines in
-  // place beside the new ones. Edit on LF and restore the original line ending.
+  // The patterns do not match a line that ends in "\r", so edit with LF and put the CRLF back.
   const eol = rawText.includes('\r\n') ? '\r\n' : '\n';
   const { lines, blocks } = splitCompanyBlocks(eol === '\n' ? rawText : rawText.replace(/\r\n/g, '\n'));
   const blocksByName = new Map(blocks.map((b) => [b.name, b]));
 
-  // Pair each resolvable result with its block first, WITHOUT applying any
-  // edits yet. Line insertions/removals inside one block shift the absolute
-  // line numbers of every block further down the file — if we applied fixes
-  // in `results` order (which has no relation to file position), fixing an
-  // earlier-in-file company first could invalidate the startLine/endLine of
-  // a later-in-file company still waiting to be processed (or vice versa).
-  // Processing strictly bottom-to-top (highest startLine first) guarantees
-  // every edit only ever shifts lines that are BELOW it, so a block still
-  // pending above the current edit point never has its recorded position
-  // invalidated by a fix applied further down.
+  // From the last block to the first: a change moves only the lines below it, so the line numbers of the
+  // blocks that are still to do stay right.
   const pending = [];
   for (const r of results) {
-    // `suggested` must carry a writable ats/slug. A result can now also carry
-    // `suggested.rejectedAlternate` — a live board the identity gate refused — and
-    // that is reporting only. Without this guard a rejected-only result would pass
-    // the truthiness check below and applyFix would write `undefined/undefined`
-    // into portals.yml.
+    // A suggestion can hold only `rejectedAlternate`, a board that was refused. That is for the report.
     if (r.status !== 'missing' || !r.suggested) continue;
     if (!r.suggested.ats || !r.suggested.slug) continue;
     const block = blocksByName.get(r.name);
-    if (!block) continue; // name mismatch — leave untouched rather than guess
+    if (!block) continue; // another name: leave it alone and do not guess
     pending.push({ r, block });
   }
   pending.sort((a, b) => b.block.startLine - a.block.startLine);
@@ -319,8 +243,7 @@ export function computeFixes(rawText, results, { dateStr = localToday() } = {}) 
     });
   }
 
-  // Report fixes back in the caller's original `results` order (diff output
-  // should read like the verify-portals run, not our bottom-to-top processing order).
+  // In the order of the report, not from last to first.
   const fixes = results.map((r) => fixesByName.get(r.name)).filter(Boolean);
 
   return { text: lines.join(eol), fixes };

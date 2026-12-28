@@ -1,17 +1,11 @@
-/**
- * validate-portals.mjs — the settings portals.yml can have at its top level,
- * and the check scan.mjs makes for a misspelled one before it reads a board.
- */
+/** The top-level settings of portals.yml, and the check for a misspelled one before a scan. */
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-// Settings a scan actually reads. A key outside this list is left alone: people
-// keep private notes in the same file, and those must not fail a scan. A key
-// one or two edits from a real setting is different. `tracked_companys` is not
-// `tracked_companies`, so the company list is read as missing, the scan reports
-// zero companies, and the process exits 0.
+// Any other key is fine, because people keep notes there. Only one that is nearly a setting is not:
+// with `tracked_companys` a scan finds no company and says nothing.
 const PORTAL_TOP_LEVEL_KEYS = [
   'title_filter',
   'title_filter_full',
@@ -24,7 +18,6 @@ const PORTAL_TOP_LEVEL_KEYS = [
   'host_pacing',
 ];
 
-/** Edit distance, capped: turns "unknown key" into "did you mean". */
 function nearestKey(key, candidates, maxDistance) {
   let best = null;
   let bestD = Infinity;
