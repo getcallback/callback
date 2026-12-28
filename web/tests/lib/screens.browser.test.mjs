@@ -439,6 +439,16 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await page.close();
   });
 
+  await t.test("once Callback has stopped, a press moves no line at the top", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/", url).href, { waitUntil: "networkidle" });
+    await page.context().setOffline(true);
+    await page.locator("aside nav a", { hasText: "Applications" }).click({ noWaitAfter: true });
+    await page.locator("aside [data-said]").waitFor();
+    await page.locator('.route-bar[data-state="idle"]').waitFor({ state: "attached", timeout: 1_000 });
+    await page.close();
+  });
+
   await t.test("on a phone Back in the same moment as the tap still shows the list", async () => {
     const phone = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true });
     for (const list of ["/jobs", "/companies?list=all", "/interviews"]) {
