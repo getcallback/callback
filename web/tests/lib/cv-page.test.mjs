@@ -10,7 +10,7 @@ import { addAfter, addBullet, addTo, afterSave, byFacts, cutAcross, factsIn, for
 import { historyOf, inBold, namedIn, offPage, putBack, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
 import { orderOf, paperHtml, paperText, runsOf, toHtml, toMarkdown } from "../../src/lib/cv-page/paper.mjs";
 import { between, elsewhere, shownUrl, siteText } from "../../src/lib/cv-page/one-row.mjs";
-import { dressed } from "../../src/lib/cv-page/pasted.mjs";
+import { dressed, runsFrom } from "../../src/lib/cv-page/pasted.mjs";
 import { inWords, missingOn } from "../../src/lib/cv-page/problems.mjs";
 import { factPutRight, rightAt, saidBefore } from "../../src/lib/cv-page/your-word.mjs";
 import { firstCv } from "../../../agent/grow.mjs";
@@ -170,6 +170,14 @@ test("what they paste keeps its bold, its italics and its links, and nothing els
   assert.deepEqual(lines.map(toMarkdown), ["Cut the **slow part** of it", "Wrote [a guide](https://example.com/g) and _ran_ it", "Not in the page"]);
   const put = putIn(CV, "experience.0.company", 0, 5, [run("Lyra", { bold: true, href: "https://example.com" })]);
   assert.deepEqual([put.experience[0].company, put.marks], ["Lyra & Co", { "Lyra & Co": [[0, 4, { w: 700 }]] }], "the name of a company stays plain in the file, with its look beside it");
+});
+
+test("the bold, italics and links of a page elsewhere are read, and nothing else", () => {
+  const read = (html) => runsFrom(html).filter(({ text }) => text.trim()).map(({ text, bold, em, href }) => [text.trim(), bold && "bold", em && "italic", href].filter(Boolean).join(" ")).join(", ");
+  assert.equal(read('<meta charset="utf-8"><b style="font-weight:normal" id="docs-internal-guid-1"><span style="font-weight:400;color:#f00;font-size:40pt">Cut it</span><span style="font-weight:700"> by half</span></b>'), "Cut it, by half bold", "Google Docs");
+  assert.equal(read(`<style>p{color:red}</style><p class=MsoNormal><b><span style='font-family:"Arial"'>Led</span></b> <i>two</i><br> teams<o:p></o:p><script>window.ran = 1</script></p>`), "Led bold, two italic, teams", "Word");
+  assert.equal(read('<a href="https://example.com/a?b=1&amp;c=2" onclick="x()"><strong>R&amp;D</strong></a> <a href="javascript:x()">there</a><img src="https://example.com/x.png" onerror="x()"> and'), "R&D bold https://example.com/a?b=1&c=2, there, and", "a web page");
+  assert.equal(read("<b>One <i>two</b> three</i> 3 < 4 &#99999999;"), "One bold, two bold italic, three, 3, 4 &#99999999;", "a page that is not well made");
 });
 
 test("whole lines pasted before a line do not run into it", () => {

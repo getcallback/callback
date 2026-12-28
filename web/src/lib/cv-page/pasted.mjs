@@ -1,26 +1,46 @@
 // What comes with words they copied from Word or a web page: bold, italics and links. Nothing else is taken, so no colour, size or script from outside reaches the page.
+import { decode } from "./paper.mjs";
 
 /** @typedef {import("./types").Run} Run */
 
-/** The words of a page elsewhere as stretches that look the same. The page is only read: a document made this way loads nothing and runs nothing. This one needs a browser. @param {string} html @returns {Run[]} */
+/** These hold nothing, so nothing closes them. */
+const EMPTY = /^(?:area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/;
+
+/** No real page has so many tags inside each other. The words after that come without their looks. */
+const DEEPEST = 500;
+
+/** The words of a page elsewhere as stretches that look the same. It is read as text and never made into a page, so nothing in it can load or run. @param {string} html @returns {Run[]} */
 export function runsFrom(html) {
-  const doc = new DOMParser().parseFromString(html, "text/html");
-  const texts = doc.createTreeWalker(doc.body, 4); // text only
-  /** The nearest thing around the words that says so. Google Docs puts all of a copy in a <b> that says it is not bold. */
-  const is = (/** @type {Element | null} */ el, /** @type {"fontWeight" | "fontStyle"} */ style, /** @type {RegExp} */ yes, /** @type {RegExp} */ tags) => {
-    for (; el; el = el.parentElement) {
-      const said = /** @type {HTMLElement} */ (el).style?.[style];
-      if (said) return yes.test(said);
-      if (tags.test(el.tagName)) return true;
-    }
-    return false;
-  };
+  /** @type {Run[]} */
   const runs = [];
-  while (texts.nextNode()) {
-    const el = texts.currentNode.parentElement;
-    if (!el || el.closest("style, script")) continue;
-    const href = el.closest("a[href]")?.getAttribute("href") ?? "";
-    runs.push({ text: texts.currentNode.textContent ?? "", bold: is(el, "fontWeight", /^(?:bold|bolder|[6-9]00)$/, /^(?:B|STRONG)$/), em: is(el, "fontStyle", /^(?:italic|oblique)/, /^(?:I|EM)$/), href: /^https?:\/\//i.test(href) ? href : null, look: null });
+  /** What is open around the words, the innermost last. The nearest that says bold or not bold is right: Google Docs puts all of a copy in a <b> that says it is not bold. */
+  const open = [{ tag: "", bold: false, em: false, href: /** @type {string | null} */ (null), unseen: false }];
+  for (const [part] of html.matchAll(/<[^<>]*>|[^<]+/g)) {
+    const around = open[open.length - 1];
+    if (part[0] !== "<") {
+      if (!around.unseen) runs.push({ text: decode(part), bold: around.bold, em: around.em, href: around.href, look: null });
+      continue;
+    }
+    const tag = /^<\/?([a-z][\w:-]*)/i.exec(part)?.[1].toLowerCase();
+    if (!tag || EMPTY.test(tag)) continue;
+    if (open.length > DEEPEST) return runs;
+    if (part[1] === "/") {
+      const at = open.findLastIndex((one) => one.tag === tag);
+      if (at > 0) open.length = at;
+      continue;
+    }
+    const said = (/** @type {string} */ name) => { const found = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(part); return decode(found?.[1] ?? found?.[2] ?? "").trim(); };
+    const css = said("style");
+    const weight = /(?:^|;)\s*font-weight\s*:\s*([\w-]+)/i.exec(css)?.[1].toLowerCase();
+    const slant = /(?:^|;)\s*font-style\s*:\s*([\w-]+)/i.exec(css)?.[1].toLowerCase();
+    const href = tag === "a" ? said("href") : "";
+    open.push({
+      tag,
+      bold: weight ? /^(?:bold|bolder|[6-9]00)$/.test(weight) : /^(?:b|strong)$/.test(tag) || around.bold,
+      em: slant ? /^(?:italic|oblique)$/.test(slant) : /^(?:i|em)$/.test(tag) || around.em,
+      href: href ? (/^https?:\/\//i.test(href) ? href : null) : around.href,
+      unseen: around.unseen || /^(?:style|script|title|xml)$/.test(tag),
+    });
   }
   return runs;
 }

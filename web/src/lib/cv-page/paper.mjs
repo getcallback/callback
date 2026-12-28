@@ -45,8 +45,9 @@ export function toHtml(markdown) {
     .join("").replace(/\u0000(\d+)\u0000/g, (_, n) => links[Number(n)]);
 }
 
-const decode = (text) => text.replace(/&(?:#(\d+)|#x([\da-f]+)|(amp|lt|gt|quot|apos|nbsp));/gi, (_, dec, hex, name) => (
-  dec ? String.fromCodePoint(Number(dec)) : hex ? String.fromCodePoint(Number.parseInt(hex, 16)) : { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " }[name.toLowerCase()]
+/** A number that no character has stays as it was written. */
+export const decode = (text) => text.replace(/&(?:#(\d+)|#x([\da-f]+)|(amp|lt|gt|quot|apos|nbsp));/gi, (all, dec, hex, name) => (
+  dec || hex ? (Number(dec ?? `0x${hex}`) <= 0x10ffff ? String.fromCodePoint(Number(dec ?? `0x${hex}`)) : all) : { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " }[name.toLowerCase()]
 ));
 
 /**
