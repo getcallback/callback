@@ -4,7 +4,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { projectLines } from '../web/src/lib/cv-page/edits.mjs';
 import { fullWords } from './full-words.mjs';
 import { flat, historyLines, knownNumbers, newWording, numbers, plainNumber, problems, sentences, sharedWords, unlinked } from './grounding.mjs';
-import { readJson, readText, saveKit } from './kits.mjs';
+import { cvOf, readJson, readText, saveKit } from './kits.mjs';
 
 /** A CV's lines about their work, as they read on the page. A summary speaks of several pieces of work, so each of its sentences is a line. */
 export const plainLines = (cv) => [...sentences((cv.summary ?? '').replaceAll('**', '')), ...cv.experience.flatMap((job) => job.bullets), ...(cv.projects ?? []).flatMap((project) => projectLines(project).map((line, i) => (i ? line : `${project.name}: ${line}`)))].map((line) => line.replaceAll('**', ''));
@@ -26,7 +26,7 @@ export const untrueLines = (root = getCallbackRoot()) => Object.values(readJson(
 export const untrueOn = (cv, root) => untrueLines(root).filter(({ line }) => says(cv, line));
 /** They changed the page, the letter or an answer by hand. What was marked and still stands on one of them stays marked, and the rest is done. */
 export const markAgain = (n, root = getCallbackRoot()) => saveKit(n, (kit) => {
-  const cv = kit.cv?.json && readJson(path.join(root, kit.cv.json));
+  const cv = cvOf(kit, root);
   if (!cv) return {};
   const said = untrueOn(cv, root);
   const words = [kit.letter ?? '', ...(kit.answers ?? []).filter((a) => !a.from_you).map((a) => a.answer ?? '')];

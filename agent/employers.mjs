@@ -21,6 +21,8 @@ import { companyKey } from './companies.mjs';
 import { writeWhole } from './kits.mjs';
 
 const HERE = import.meta.dirname;
+/** The ones whose own careers page I cannot read or may not read, each with the reason. The rest of that file had no job for an engineer on the day I looked. */
+export const loadUnread = () => JSON.parse(readFileSync(path.join(HERE, 'employers', 'no-board.json'), 'utf8')).filter(({ reason }) => /cannot read|not allow software/.test(reason));
 export const loadEmployers = () => JSON.parse(readFileSync(path.join(HERE, 'employers', 'list.json'), 'utf8'));
 
 /** The names a city goes by in job posts. An employer's cities use the first. */

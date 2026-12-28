@@ -7,6 +7,7 @@ const company = (/** @type {string} */ name) => `/companies?company=${encodeURIC
 /** @param {Pick<Item, "kind" | "subject" | "result">} item @returns {[href: string, label: string] | null} */
 export function resultOf({ kind, subject, result }) {
   if (result?.report) return [`/applications/${result.report}`, "Open the application"];
+  if (kind === "alert") return ["/jobs/alerts", "See the jobs"];
   if (result?.job) return [`/jobs?job=${result.job}`, "See the job"];
   if (kind === "ask") return [company(String(result?.company)), "Read the message"];
   if (/^(research|pitch)$/.test(kind)) return [company(subject), "See what I found"];
@@ -39,6 +40,7 @@ export const isLook = ({ kind, status }) => /^(morning|find|read|look|first)$/.t
 
 /** What they asked for and Today says nowhere else. An application, a message and an offer are steps there already. @type {Record<string, (company: string, result: Record<string, unknown>) => string>} */
 const READY = {
+  alert: (_, { jobs, added }) => (jobs ? `I read your job alert. It names ${jobs === 1 ? "1 job" : `${jobs} jobs`}, and ${added || "none"} ${Number(added) > 1 ? "are" : "is"} new on your list.` : "I read the email you gave me, and found no jobs in it."),
   add: (_, result) => (result?.name ? `I read the job you added: ${result.name}.` : "I read the job you added."), evaluate: (at, { score, was }) => (!was ? `I studied the job at ${at}.` : `I weighed the job at ${at} again, and ${was === score ? `it stays at ${Number(score).toFixed(1)}` : `it went from ${Number(was).toFixed(1)} to ${Number(score).toFixed(1)}`}.`), research: (at) => `I read about ${at}.`, pitch: (at) => `The job you could propose to ${at} is written.`,
   cv: (at, { kept }) => (kept ? `I wrote your CV for ${at} again. The new one did not read better, so the one you had stays.` : `Your new CV for ${at} is ready.`), review: (at) => `I read your CV as the hiring manager at ${at} would.`, letter: (at) => `Your new letter and answers for ${at} are ready.`,
   test: (at) => `The plan for the test from ${at} is ready.`, check: (at) => `I compared your work with the task from ${at}.`, skills: () => "I found what to learn next.", lines: (_, { lines, stories }) => (lines?.length ? "New lines for your CV wait for your yes." : stories ? "A new story for your interviews waits for your yes." : "I saved what you told me. It gave no new line for your CV."), profiles: () => "Your profiles for other sites are written.",

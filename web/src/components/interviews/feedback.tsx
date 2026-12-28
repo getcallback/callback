@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Note } from "@/components/ui/note";
+import { Source } from "@/components/ui/source";
 import { clock, gradeWords, noStop, scoreWords, testsWords } from "@/lib/interviews/words.mjs";
 import type { CodeFeedback, Feedback, Problem, Reported, Turn } from "@/lib/interviews/types";
 import { CodeLines } from "./code-box";
@@ -43,11 +44,12 @@ export function WithGaps({ text }: { text: string }) {
 
 export const FeedbackBody = ({ turn }: { turn: Turn }) => turn.feedback && ("works" in turn.feedback ? <CodeReading feedback={turn.feedback} turn={turn} /> : <SpokenReading feedback={turn.feedback} />);
 
-/** Who asked this question before, and who says so. */
+/** Where a question comes from: what is said of interviews at this company, or a question that somebody was asked, and the page that says so. */
 export function WhereFrom({ real: { question, company, source, url, built } }: { real: Reported }) {
+  if (!source) return <p className="break-words text-sm text-quiet">I ask this because of what is said about interviews there: &ldquo;{noStop(question)}&rdquo;. <Source href={url} /></p>;
   const says = <a href={url} target="_blank" rel="noreferrer" className="link">{source}</a>;
   return (
-    <p className="text-sm text-quiet">
+    <p className="break-words text-sm text-quiet">
       {company ? <>{built ? "Built on one asked" : "Asked"} at {company}, says {says}</> : <>{built ? "Built on one from" : "From"} a list of questions for this round, by {says}</>}
       {built ? <>: &ldquo;{noStop(question)}&rdquo;.</> : "."}
     </p>

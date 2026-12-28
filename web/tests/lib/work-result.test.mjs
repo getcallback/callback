@@ -16,6 +16,9 @@ test("what I finished for them is news until they open it, and what I did by mys
   assert.match(newsIn([done("cv", { subject: "0123456789ab", result: { kept: true } })], now)[0].say, /did not read better, so the one you had stays/);
   const [none, some] = [[], [{}]].map((lines) => newsIn([done("lines", { result: { lines } })], now)[0]);
   assert.deepEqual([/no new line/.test(none.say), some.href], [true, "/you/talk"]);
+  const alert = (result) => { const [{ say, href }] = newsIn([done("alert", { subject: "0123456789ab", result })], now); return [say, href]; };
+  assert.deepEqual(alert({ jobs: 9, added: 2 }), ["I read your job alert. It names 9 jobs, and 2 are new on your list.", "/jobs/alerts"]);
+  assert.match(alert({ jobs: 0, added: 0 })[0], /found no jobs in it/);
   assert.deepEqual(newsIn([added, { ...plan, seen: true }], now).map(({ key }) => key), ["add--x"]);
 });
 

@@ -200,21 +200,31 @@ const wrongAboutOthers = (told, aloud, others) => others.length > 0 && problems(
 );
 
 const MOST = 14;
-/** The reported questions the interviewer may ask now. Later in a round on one problem, in a round on one story, and on a call about an offer, there is no room for another. */
+/**
+ * What people report of real interviews at this company, from my look at it, and then the questions of the library, without what this round has used.
+ * Later in a round on one problem, in a round on one story, and on a call about an offer, there is no room for them.
+ */
 function couldAsk(session, { turns, told, already, target, round }, library) {
   if (session.offer || round.patterns || told || (round.one && turns.length)) return [];
-  return reported({ round: session.round, track: session.track ?? 'ai', company: target?.company }, library).filter((q) => !already.some((asked) => sameQuestion(asked, q.question, Math.max))).slice(0, MOST);
+  const here = (target?.research?.interviews ?? []).filter(({ fact }) => !session.turns.some(({ real }) => real?.question === fact)).map(({ fact, source }) => ({ question: fact, url: source }));
+  const asked = reported({ round: session.round, track: session.track ?? 'ai', company: target?.company }, library).filter((q) => !already.some((one) => sameQuestion(one, q.question, Math.max)));
+  return [...here, ...asked.slice(0, MOST)];
 }
-const fromReal = (list) => (list.length ? `\n\n<questions_from_real_interviews>\n${list.map((q, i) => `${i + 1}. ${q.company ? `(asked at ${whoHires(q.company)}) ` : ''}${q.question}`).join('\n')}\n</questions_from_real_interviews>` : '');
+const listed = (list, name, from, words) => (list.length ? `\n\n<${name}>\n${list.map((one, i) => `${from + i}. ${words(one)}`).join('\n')}\n</${name}>` : '');
+function fromReal(list) {
+  const here = list.filter(({ source }) => !source);
+  return listed(here, 'reports_of_real_interviews_here', 1, ({ question }) => question)
+    + listed(list.slice(here.length), 'questions_from_real_interviews', here.length + 1, ({ question, company }) => `${company ? `(asked at ${whoHires(company)}) ` : ''}${question}`);
+}
 const refused = (list) => (list.length ? `\n\nWhy others were turned down in this kind of round. Each is one person's account. Press where this engineer could lose it for the same reason, and never mention these people:\n${list.map((r) => `- ${r.why}`).join('\n')}` : '');
-const withReal = (schema, list) => (list.length ? shape({ ...schema.properties, real: { type: ['integer', 'null'], description: 'The number of the question from a real interview that you asked or built on, or null' } }) : schema);
-const wrongReal = ({ real: number = null }, list) => (number !== null && !list[number - 1] ? `\`real\` is ${number}, and the list goes from 1 to ${list.length}. Give the number of the question you built on, or null.` : null);
-/** What the screen says about where a question came from. `built`: the interviewer changed it. */
-const whereFrom = ({ real: number, question }, list) => {
+const withReal = (schema, list) => (list.length ? shape({ ...schema.properties, real: { type: ['integer', 'null'], description: 'The number of the report or the question from a real interview that your question comes from, or null' } }) : schema);
+const wrongReal = ({ real: number = null }, list) => (number !== null && !list[number - 1] ? `\`real\` is ${number}, and the list goes from 1 to ${list.length}. Give the number that your question comes from, or null.` : null);
+/** What the screen says about where a question came from. `built`: the interviewer changed a question that somebody was asked. */
+function whereFrom({ real: number, question }, list) {
   if (!number) return null;
-  const { question: original, company, source, url } = list[number - 1];
-  return { question: original, company, source, url, built: !sameQuestion(original, question, Math.max) };
-};
+  const from = list[number - 1];
+  return from.source ? { question: from.question, company: from.company, source: from.source, url: from.url, built: !sameQuestion(from.question, question, Math.max) } : from;
+}
 
 export function checkQuestion(data, { asked, followUps, one }) {
   if (data.question.split(/\s+/).length > (one && !asked.length ? 110 : 60)) return 'the question is too long to say out loud. Use under 45 words.';

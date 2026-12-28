@@ -42,6 +42,7 @@ export const KINDS = Object.freeze({
   read: 'Read the new jobs',
   wider: 'Look at more companies',
   add: 'Add a job',
+  alert: 'Read a job alert',
   reread: 'Read a job I left out',
   prepare: 'Get an application ready',
   evaluate: 'Study the job',
@@ -82,7 +83,7 @@ export const countIn = (line, say, step) => (text) => {
 const WITHOUT_CLAUDE = /^(outcome|contact|backup|restore)$/;
 /** What goes on when only this model is used up. A kind in neither needs both. The message that `people` ends with still waits for Opus, and what `morning` learns last is left for the next one. */
 export const WITHOUT = {
-  Opus: /^(look|morning|find|read|reread|wider|add|people|research|pay)$/,
+  Opus: /^(look|morning|find|read|reread|wider|add|alert|people|research|pay)$/,
   Sonnet: /^(cv|review|letter|message|ask|reply|plan|test|check|offer|reason|weigh|settle|profiles|talk|lines|work)$/,
 };
 /** What goes on once they have signed: what others wait for, the new start, and their own files. The rest looks for jobs or gets one ready. */
@@ -252,7 +253,7 @@ export async function restWork(root, { start = startWorker } = {}) {
 }
 
 /** Work on one post. After this many days the post may be gone, and the search finds what is still open. */
-const OF_A_POST = /^(first|look|add|read|reread|prepare|evaluate|cv|review|letter|research|people|pitch|pay)$/;
+const OF_A_POST = /^(first|look|add|alert|read|reread|prepare|evaluate|cv|review|letter|research|people|pitch|pay)$/;
 const STILL_FRESH = 30;
 const tooOld = ({ kind, addedAt }) => OF_A_POST.test(kind) && Date.now() - Date.parse(addedAt) > STILL_FRESH * 86_400_000;
 
