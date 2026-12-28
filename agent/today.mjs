@@ -84,7 +84,7 @@ export function today({ applications, jobs, looks = null, daily = true, now = Da
   const when = (day) => ({ [localToday(new Date(now))]: 'today', [tomorrow]: 'tomorrow' })[day] ?? `on ${dayWords(day)}`;
   const meets = (a) => `${when(a.interview_on)}${a.interview_at ? ` at ${atWords(a.interview_at, a.interview_there)}` : ''}`;
   const at = (stage) => applications.filter((entry) => entry.stage === stage);
-  const offers = at('offer').filter((entry) => !/hired/i.test(entry.status) && !entry.wrote && !entry.due && !entry.scam);
+  const offers = at('offer').filter((entry) => !/hired/i.test(entry.status) && !entry.wrote && !entry.due && !entry.scam && !(entry.signed_with && entry.keeps));
   /** What was sent about an offer, once it is the company's turn. It has nothing for them to do until its last day, so it goes under what does. */
   const answered = (a) => (a.offer ? offerWait(a, new Date(now)) : null);
   // The day is in the title, so an offer I spoke of before is spoken of again when its day comes.

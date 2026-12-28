@@ -83,8 +83,8 @@ const turn = ({ wrote, owes, test, stage, yours, due, message, ahead }) => (wrot
 /** An offer they can lose by waiting, with their answer or with a test, comes before one with more time, and one whose day has gone, or that names none, comes last. */
 const runsOut = ({ status, answer_by: by, test }, today) => (/hired/i.test(status) ? '9' : [by, test?.on].filter((day) => day >= today).sort()[0] ?? '9');
 
-/** The offers that still stand, without the one of `except`: not signed, not turned down, and their day has not gone. */
-export const openOffers = (applications, except = null, today = localToday()) => applications.filter((a) => a.n !== except && /^offer$/i.test(a.status) && !a.scam && !(a.answer_by < today));
+/** The offers that still stand, without the one of `except`: not signed, not turned down, and their day has not gone. Where they work now hears a no with their resignation, so once they signed elsewhere its offer rests. */
+export const openOffers = (applications, except = null, today = localToday()) => applications.filter((a) => a.n !== except && /^offer$/i.test(a.status) && !a.scam && !(a.answer_by < today) && !(a.signed_with && a.keeps));
 
 /** Is today's interview behind them? Without a time, not before the evening: a thank-you for a talk they have not had reads badly. */
 const isOver = ({ interview, interview_on: day }, now = new Date()) => (interview?.on === day && interview?.starts ? now >= Date.parse(interview.starts) + (interview.minutes ?? 60) * 60_000 : now.getHours() > 17);

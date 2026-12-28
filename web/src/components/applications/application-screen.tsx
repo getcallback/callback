@@ -15,7 +15,7 @@ import type { Known } from "@/lib/you/types";
 import { doubtsOnce, pasteAt, pasteName, stillNew, unnamed, WORTH_APPLYING } from "@/lib/applications.mjs";
 import { STATUSES, statusName } from "@/lib/statuses.mjs";
 import { whyNotSaved } from "@/lib/stopped";
-import { Busy, today } from "./band";
+import { Band, Busy, today } from "./band";
 import { BeforePart } from "./before-part";
 import { AnswersPart, Copy, LetterPart } from "./words";
 import { CvPart } from "./cv-part";
@@ -242,6 +242,7 @@ export function ApplicationScreen({ application, kit, past, connected, people, c
           <div hidden={reading}>{theirs ? theirs
             : before ? <BeforePart application={application} kit={kit} ready={ready} known={known.some(({ draft }) => draft?.sent || draft?.last) ? [] : known.map(({ name }) => name)} client={client} step={busy ? busy.step ?? "" : null} weighing={weighing} asks={askFirst && Boolean(ask)} away={away ? away.error ?? "Your Claude account is used up." : null} failed={failed ? failed.error ?? "Something went wrong." : null} final={Boolean(failed?.final)} problem={problem} saving={saving} onPrepare={getReady} onSkip={() => setStatus("SKIP")} />
             : sent ? <SentPart company={company} seen={justApplied === "seen"} person={application.person} until={application.message && "on" in application.message ? application.message.on : null} blank={unanswered} next={upNext} saving={saving} onUndo={undoStatus} />
+            : stage === "offer" && !out && application.signed_with && keeps ? <Band title={`You are leaving ${company}, so its offer can rest.`} why={unnamed(`You signed with ${application.signed_with}. ${company} hears that with your resignation, and this offer needs no other answer.`)} />
             : stage === "offer" && !out ? settling ? <Settle n={n} settling={settling} /> : (
               <div className="space-y-10">
                 {kit?.test?.sent === today() && <Done title="You sent the test in." path={`/api/applications/${n}/test`} />}

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { GIVE_THEM } from "../../../agent/network.mjs";
 import { plus } from "../../../agent/timeline.mjs";
-import { addressFor, beforeApplying, doubtsOnce, clock, clockAt, grouped, namedIn, pasteAt, pasteName, referenceNote, rowOf, senderIn, stillNew, toWhom, unnamed } from "../../src/lib/applications.mjs";
+import { addressFor, beforeApplying, doubtsOnce, clock, clockAt, grouped, namedIn, pasteAt, pasteName, referenceNote, rowOf, senderIn, stillNew, toWhom, underOffers, unnamed } from "../../src/lib/applications.mjs";
 
 const entry = (over = {}) => ({ n: "1", company: "Lumen Labs", title: "AI Engineer", status: "Evaluated", stage: "ready", next: "Check it and apply", yours: true, score: 4.5, unanswered: 0, doubt: false, late: false, found: null, question: null, after: null, asked: null, wrote: false, owes: false, test: null, message: null, due: null, clash: null, closing: null, answer_by: null, interview_on: null, interview_at: null, ...over });
 const kit = { cv: {}, letter: "Hello", answers: [{}, {}, {}] };
@@ -34,6 +34,16 @@ test("the top of an application says one thing, and only calls for the form when
   assert.deepEqual(says({ asked: { name: "Noor", back: false, when: "on Friday", until: "Monday", wait: false } }), ["Your application to Lumen Labs is ready.", "form"], "the job closes before Noor may answer");
   assert.deepEqual(says({ signed_with: "Orbit", late: true }), ["You signed with Orbit.", "none"], "nothing calls for the form any more");
   assert.deepEqual(says({ late: true, doubt: true }), ["Lumen Labs may have closed.", "post"]);
+});
+
+test("the offers stay beside each other while they wait for a word from the companies", () => {
+  const offer = (over) => entry({ status: "Offer", stage: "offer", offer: {}, ...over });
+  const under = (...entries) => underOffers(grouped(entries));
+  assert.equal(under(offer({ yours: true }), offer({ n: "2", yours: true })), "yours");
+  assert.equal(under(offer({ yours: false }), offer({ n: "2", yours: false })), "theirs", "both replies have gone out");
+  assert.equal(under(offer({ yours: true }), offer({ n: "2", yours: false })), "theirs", "after the last row with an offer in it");
+  assert.equal(under(offer({ status: "Hired", yours: false }), offer({ n: "2", yours: false, signed_with: "Orbit" })), "signed");
+  assert.equal(under(entry({ status: "Applied", stage: "applied", yours: false })), undefined);
 });
 
 test("before it is ready there is one button, and none while I am at work or Claude is away", () => {

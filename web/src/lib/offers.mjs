@@ -89,7 +89,7 @@ export function offerRows(offers, today = new Date()) {
     ["Fixed pay, a year", ({ offer: { figures: f, now } }) => say(f.fixed && money(f.fixed, f.currency), insideFixed(f), now?.pay && `You earn ${now.pay} now`)],
     ["In a full year", ({ offer: { figures: f } }) => say(f.sure && money(f.sure, f.currency), Boolean(f.variable) && (f.unsure ? `${money(f.unsure, f.currency)} more is variable, and not certain` : `${money(f.variable, f.currency)} of it is variable, and guaranteed`), paidOnce(f), f.stock_terms && !sharesCount(f) && "Without the shares")],
     ["Shares", ({ offer: { figures: f } }) => say(sharesWorth(f.stock_terms) ?? f.stock_terms?.what, Boolean(f.stock_terms?.value && f.stock_terms.first_months) && `The first part after ${months(/** @type {number} */ (f.stock_terms?.first_months))}`), "None named"],
-    ["Answer by", ({ answer_by: by }) => say(by && capital(lastDay(by, today)))],
+    ["Answer by", ({ answer_by: by, signed_with: signed, keeps }) => (signed && keeps ? say("You do not have to answer") : say(by && capital(lastDay(by, today))))],
     [FIRST_DAY, ({ keeps, offer: { figures: f } }) => (keeps ? say("You work there already", f.start_on && `What they offer starts on ${longDay(f.start_on)}`) : firstDay(f))],
     ["Where you work", ({ offer: { figures: f } }) => say(f.place?.match(/^.*?[^.](?=\.(?:\s|$)|$)/)?.[0])],
     ["Notice to leave them", ({ offer: { figures: f } }) => say(f.notice && `${f.notice.days} days`)],

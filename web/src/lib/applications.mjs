@@ -252,6 +252,9 @@ function groupOf(entry) {
 export const grouped = (applications) => GROUPS.map((group) => ({ ...group, items: applications.filter((entry) => groupOf(entry) === group.id) })).filter(({ items }) => items.length)
   .map((group) => (group.id === "signed" && group.items.every(({ keeps }) => keeps) ? { ...group, title: "Where you stay" } : group));
 
+/** The group that the offers beside each other come under: the last one with an offer in it that I have read. @param {ReturnType<typeof grouped>} groups */
+export const underOffers = (groups) => groups.findLast(({ id, items }) => /^(signed|yours|theirs)$/.test(id) && items.some(({ stage, offer }) => stage === "offer" && offer))?.id;
+
 /**
  * One row: what they do next, only when it is their turn, then the one fact that matters for it. `careful`: a day that runs out, or a clash.
  * @param {Application} entry @param {string} today @param {string | null} [work] where getting it ready stands, when I am at it or stopped halfway @returns {{ act: string | null, fact: string | null, careful: string | null }}

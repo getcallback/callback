@@ -10,7 +10,7 @@ process.env.CALLBACK_ROOT = root;
 mock.timers.enable({ apis: ['Date'], now: new Date('2027-01-05T10:00') });
 const { saveSettle, settling } = await import('../../agent/settle.mjs');
 const { loadKit, saveKit } = await import('../../agent/kits.mjs');
-const { loadApplications } = await import('../../agent/applications.mjs');
+const { loadApplications, openOffers } = await import('../../agent/applications.mjs');
 const { screenNow, todayNow, whileAway } = await import('../../agent/today.mjs');
 const { answerQuestion, openQuestions, questionsNow, takeBack } = await import('../../agent/questions.mjs');
 const { addWork, listWork, restWork, wakeWork } = await import('../../agent/work.mjs');
@@ -117,6 +117,11 @@ test('the company they work for makes an offer too, and they stay: the others he
 
   ends('Offer', 'Applied');
   assert.deepEqual(openQuestions({ applications: list(), jobs: [] }, root).filter(({ id }) => id.startsWith('sooner')), [], 'and none is told that another company made them an offer');
+
+  ends('Offer', 'Hired');
+  const leaving = screenNow({ applications: list(), jobs: [], looks: '07:00' }, root);
+  assert.deepEqual([leaving.next, ...leaving.waiting].map(({ company }) => company).filter((company) => company === 'Kitebird Labs'), [], 'they leave, so its offer waits for no answer');
+  assert.deepEqual(openOffers(list()), []);
 
   ends('Hired', 'Offer');
   const screen = todayNow({ applications: list(), jobs: [], schedule: null }, root);

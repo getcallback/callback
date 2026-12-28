@@ -9,7 +9,7 @@ import { Empty } from "@/components/ui/note";
 import { Tile } from "@/components/ui/tile";
 import { ToPart } from "@/components/ui/to-part";
 import type { Application, Weighed } from "@/lib/agent/types";
-import { grouped, rowOf, unnamed } from "@/lib/applications.mjs";
+import { grouped, rowOf, underOffers, unnamed } from "@/lib/applications.mjs";
 import { today } from "./band";
 import { CompareOffers } from "./compare-offers";
 import { PasteReply } from "./paste-reply";
@@ -48,8 +48,7 @@ export function ApplicationsScreen({ applications, weighed, wrote, office, prepa
   const groups = grouped(applications);
   const making = preparing.filter(({ status }) => status !== "failed").map(({ company }) => company);
   const list = (items: Application[]) => <ul className="-mx-3 mt-1">{items.map((entry) => <Row key={entry.n} entry={entry} work={preparing.find(({ job }) => job === entry.job_id)?.status} />)}</ul>;
-  // The offers they weigh come right after the rows they are in.
-  const under = groups.findLast(({ id }) => id === "signed" || id === "yours")?.id;
+  const under = underOffers(groups);
   return (
     <div className="page-edge page-top pb-24"><div className="max-w-page">
       <KeepPlace />
