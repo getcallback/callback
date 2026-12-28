@@ -4,7 +4,7 @@ The question is between <question> tags and the answer between <answer> tags. Th
 
 Take down only what they said. Everything they left out is null or empty: a guess would be acted on as if they had said it. Most answers fill one or two of these.
 
-- `work`: the kinds of work they asked for, from the list. `own`: work that is none of those kinds, as a job title, with three to six words or phrases such job titles contain.
+- `work`: the kinds of work they asked for, from the list. `titles`: every job title they named for what they want, as such a job is posted ("data analyst or analytics engineer" is "Data Analyst" and "Analytics Engineer"), and none they did not name. `own`: work that is none of those kinds, as a job title, with three to six words or phrases such job titles contain.
 - `remote`: true when they would work remotely, false when they said they do not want to, null when they did not say. `remote_from`: the countries they would do that remote work from, when it is not, or not only, the one they live in now ("remote, but from Lisbon, not from here" is Portugal). Otherwise empty.
 - `places`: each city or country they would work from an office in. `name` is its usual English name, `quote` the words they used for it. "Anywhere in Germany" is Germany.
 - `office_days`: the most days a week they would go to an office, when they gave a limit ("up to 2 days in the office" is 2, "less than 3" is 2). Five days is no limit, so null. Do not write it into `rules` too.

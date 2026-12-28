@@ -150,5 +150,6 @@ test("notice and years are read the way people write them", () => {
   assert.deepEqual(["", "soon", "2 years", "20 months", "-5", "in a way", "No idea yet"].map(noticeDays), [null, null, null, null, null, null, null]);
   for (const said of ["Laid off", "I was laid off two months ago", "not working", "I am between jobs", "no job now", "unemployed", "I can start right away", "I have already left"]) assert.equal(noticeDays(said), 0, said);
   assert.deepEqual(["5", "5.5 yrs", "five", "6+ years", "1 year", "0"].map(yearsOf), [5, 5.5, 5, 6, 1, 0]);
-  assert.deepEqual(["", "many", "61", "-1", "5 months"].map(yearsOf), [null, null, null, null, null]);
+  assert.deepEqual(["", "many", "61", "-1"].map(yearsOf), [null, null, null, null]);
+  assert.deepEqual(["5 months", "9 months", "18 months"].map(yearsOf), [0.42, 0.75, 1.5]);
 });

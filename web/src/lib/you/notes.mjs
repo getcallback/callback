@@ -99,9 +99,10 @@ export function startFields(said, before) {
   const more = when === null ? "" : startInFull(String(said));
   return { ...(typeof when === "number" ? { notice_period_days: when, start_from: more } : { notice_period_days: (before === 0 && !stillThere(String(said))) || left ? 0 : "", start_from: more || (when ?? "") }), ...(left && { left_company: true }) };
 }
-/** The years someone means by "5.5 yrs", "five" or "6+", or null. @param {string} said */
+/** The years someone means by "5.5 yrs", "five", "6+" or "9 months", or null. @param {string} said */
 export function yearsOf(said) {
-  const years = Number(inDigits(said).match(/^(\d+(?:\.\d+)?)\+?(?: ?(?:years?|yrs?))?(?: of experience)?$/i)?.[1] ?? NaN);
+  const [, count = NaN, months] = inDigits(said).match(/^(\d+(?:\.\d+)?)\+?(?: ?(?:years?|yrs?|(months?)))?(?: of experience)?$/i) ?? [];
+  const years = months ? Math.round((Number(count) * 100) / 12) / 100 : Number(count);
   return years <= 60 ? years : null;
 }
 

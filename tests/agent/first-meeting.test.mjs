@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { loadYaml } from '../../engine/lib/yaml-document.mjs';
 import { yearsWords } from '../../web/src/lib/you/start.mjs';
-import { checkAnswer, checkIntro, copy, doctorateIn, take } from '../../agent/first-ai.mjs';
+import { checkAnswer, checkIntro, copy, doctorateIn, namesTitle, take } from '../../agent/first-ai.mjs';
 import { bestEmployers } from '../../agent/employers.mjs';
 import { ClaudeLimitError } from '../../agent/claude.mjs';
 import { makeDemo } from '../../agent/demo.mjs';
@@ -14,7 +14,7 @@ import { jobId, saveRead } from '../../agent/job-reads.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
 import { saveKit } from '../../agent/kits.mjs';
 import { begin, change, factsOf, loadMeeting, lookFor, resumeMeeting, saveAnswer, settle, stopped, viewMeeting, wantOf, writeCv } from '../../agent/first-meeting.mjs';
-import { noticeWords, privatePay, whyLooking, yearsWorked } from '../../agent/person.mjs';
+import { earnsNow, noticeWords, privatePay, whyLooking, yearsWorked } from '../../agent/person.mjs';
 import { answerQuestion, takeBack, told } from '../../agent/questions.mjs';
 import { permitToAsk } from '../../agent/sponsor.mjs';
 import { viewTalk } from '../../agent/talk.mjs';
@@ -33,7 +33,7 @@ const intro = {
   questions: [{ kind: 'more', name: 'More of', ask: 'What do you want more of?', why: 'I look for it.', options: ['More ownership', 'Research'] }, { kind: 'proof', name: 'The scrap result', ask: 'What was that worth in a year?', about: 'Cut scrap by 12%', why: 'It makes the line stronger.', options: [] }],
 };
 const bestNames = new Set(bestEmployers({ country: 'India', remote: true }).map(({ name }) => name));
-const NOTHING = { work: [], own: null, remote: null, remote_from: [], places: [], office_days: null, country: null, goal: null, floor: null, current: null, rules: [], avoid: [], notice: null, start: null, permit_ends: null, note: '', follow_up: null };
+const NOTHING = { work: [], titles: [], own: null, remote: null, remote_from: [], places: [], office_days: null, country: null, goal: null, floor: null, current: null, rules: [], avoid: [], notice: null, start: null, permit_ends: null, note: '', follow_up: null };
 
 async function meeting(t, changes = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'first-'));
@@ -371,7 +371,7 @@ test('whoever reads an answer knows what they said to the questions before it', 
   const root = await meeting(t);
   await saveAnswer({ id: 'pay', said: '28 LPA fixed' }, root);
   assert.deepEqual(await saveAnswer({ id: 'lowest', said: 'depends, what do you think?' }, root), ['answer:lowest']);
-  const read = { work: [], own: null, remote: null, remote_from: [], places: [], office_days: null, country: null, goal: null, floor: null, current: null, rules: [], avoid: [], notice: null, start: null, permit_ends: null, note: 'Depends on the company', follow_up: null };
+  const read = { work: [], titles: [], own: null, remote: null, remote_from: [], places: [], office_days: null, country: null, goal: null, floor: null, current: null, rules: [], avoid: [], notice: null, start: null, permit_ends: null, note: 'Depends on the company', follow_up: null };
   writeFileSync(path.join(root, 'claude'), `#!/bin/sh\n/bin/cat > "${path.join(root, 'asked.txt')}"\nprintf %s '${JSON.stringify({ structured_output: read })}'\n`);
   chmodSync(path.join(root, 'claude'), 0o755);
   Object.assign(process.env, { PATH: root, HTTPS_PROXY: 'http://proxy.example', CALLBACK_ROOT: root });
@@ -418,6 +418,8 @@ test('everything goes to the files Callback reads, marked with who said it, and 
   const read = (file) => readFileSync(path.join(root, file), 'utf8');
   const profile = loadYaml(read('config/profile.yml'));
   assert.equal(profile.compensation.target_range, '₹45 lakh');
+  assert.equal(earnsNow(root), '₹28 lakh', 'what they told me when we met is not asked for again, and stays private');
+  assert.ok(privatePay(root).length > 0);
   assert.equal(profile.cover_letter.notice_period_days, 60);
   assert.equal(profile.language.modes_dir, 'modes/in');
   assert.deepEqual([profile.location.authorized_in, profile.location.needs_visa_in, profile.location.permit_guessed], [['India'], [], true], 'nobody said it, so You says where it came from');
@@ -485,7 +487,7 @@ test('years of doctoral research are work, they are named, and nobody with a doc
   const phd = { what: 'doctorate', dates: 'Aug 2021 - present', from: '2021-08', to: null, share: null };
   const internship = { what: 'job', dates: '', from: '2020-01', to: '2020-12', share: 0.5 };
   assert.deepEqual([yearsWorked([phd], now), yearsWorked([internship], now), yearsWorked([phd, { ...internship, from: '2022-01', to: '2022-12' }], now)], [5, 0.5, 5], 'half of a week counts half, and a month never counts twice');
-  assert.deepEqual([doctorateIn([internship]), doctorateIn([{ ...phd, dates: '2024', from: '2024', to: '2024' }])], [null, 0.3]);
+  assert.deepEqual([doctorateIn([internship]), doctorateIn([{ ...phd, dates: '2024', from: '2024', to: '2024' }])], [null, 0.33]);
   const root = await meeting(t, { intro: { ...intro, years: 5, doctorate: 5 } });
   await saveAnswer({ id: 'work', picked: ['research'] }, root);
   for (const id of ['where', 'own1', 'pay', 'never']) await saveAnswer({ id, skipped: true }, root);
@@ -495,7 +497,7 @@ test('years of doctoral research are work, they are named, and nobody with a doc
   assert.match(read('modes/_profile.md'), /5 years of doctoral research\. .*A junior, trainee or fresher job is below their level/);
   assert.equal(loadYaml(read('config/profile.yml')).candidate.doctoral_years, 5);
   assert.deepEqual([[7, 5], [3, 5], [0, 0], [6, null], [null, null]].map(([years, doctorate]) => yearsWords({ years, doctorate })), ['7 years of experience, 5 of them in doctoral research', '3 years of experience and 5 years of doctoral research', '0 years of experience and a doctorate', '6 years of experience', 'years not given']);
-  assert.deepEqual([0.8, 0.02].map((years) => yearsWords({ years })), ['10 months of experience', '1 month of experience']);
+  assert.deepEqual([0.8, 0.02, 1.5, yearsWorked([{ dates: '', from: '2026-03', to: null }], now)].map((years) => yearsWords({ years })), ['10 months of experience', '1 month of experience', '18 months of experience', '9 months of experience'], 'under two years it is months, and March to the end of November is nine');
 });
 
 test('the pay example is one of the figures beside it, and "what is normal?" gets an answer from what I know', async (t) => {
@@ -679,8 +681,14 @@ test('years of experience are counted from the dates, each month once, and never
   assert.equal(yearsWorked([job('2016-08', '2019-06'), job('2019-07', '2021-06'), job('2022-03', null)], now), 9, 'nine years and eight months, with a break between');
   assert.equal(yearsWorked([job('2020-01', '2022-12'), job('2021-01', '2022-12')], now), 3, 'two jobs at once');
   assert.equal(yearsWorked([job('2017-01', null)], now), 9, 'the month that runs is not over yet');
-  assert.deepEqual([yearsWorked([job('2025-06', null)], now), yearsWorked([job('2023', '2026')], now), yearsWorked([job(null, null, '2 months')], now), yearsWorked([], now)], [1.5, 3, 0.1, 0]);
-  assert.deepEqual([yearsWorked([job(null, null, '1 yr 6 mos')], now), yearsWorked([job('2022', '2022', '2022 - 2022')], now)], [1.5, 0.3], 'the way LinkedIn writes it, and a stay inside one year');
+  assert.deepEqual([yearsWorked([job('2025-06', null)], now), yearsWorked([job('2023', '2026')], now), yearsWorked([job(null, null, '2 months')], now), yearsWorked([], now)], [1.5, 3, 0.17, 0]);
+  assert.deepEqual([yearsWorked([job(null, null, '1 yr 6 mos')], now), yearsWorked([job('2022', '2022', '2022 - 2022')], now)], [1.5, 0.33], 'the way LinkedIn writes it, and a stay inside one year');
+});
+
+test('a job title they named is kept, and one they did not name is not', () => {
+  const kept = (said, ...titles) => titles.filter((title) => namesTitle(title, said));
+  assert.deepEqual(kept('staff only, platform or infra. full stack is fine', 'Staff Infrastructure Engineer', 'Full-Stack Engineer', 'Staff Manager', 'Data Engineer'), ['Staff Infrastructure Engineer', 'Full-Stack Engineer']);
+  assert.deepEqual(kept('data analyst, both is good', 'Data Analyst', 'Data Engineer', 'Analytics Engineer'), ['Data Analyst']);
 });
 
 test('a note is held to what they said', () => {

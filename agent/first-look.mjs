@@ -118,7 +118,7 @@ async function lookOnce(want, root, step, { script = runIn(lookDir(root), root),
     const found = oneEach(waitingJobs(readText(list)));
     stage(root, 'choose', { found: found.length });
     step(`Choosing the best of ${found.length} openings`);
-    const chosen = found.length ? await pick(found, { work: setup.want.tracks.map((track) => track.name).join(', '), place: placeWords(facts), years: facts.years, doctorate: facts.doctorate }) : [];
+    const chosen = found.length ? await pick(found, { work: [setup.want.tracks.map((track) => track.name).join(', '), ...facts.wish.map(({ words }) => `In their own words: "${words}"`)].join('. '), working: setup.want.working, place: placeWords(facts), years: facts.years, doctorate: facts.doctorate }) : [];
     // The rest stay on the list, for the full search to read.
     writeWhole(list, pipelineOf([...chosen, ...found.filter((job) => !chosen.includes(job))]));
     picked = chosen.length;

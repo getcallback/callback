@@ -98,6 +98,9 @@ const list = (/** @type {unknown} */ value) => (Array.isArray(value) ? [...new S
 const said = (/** @type {unknown} */ value) => (Array.isArray(value) ? value.flatMap((entry) => (entry?.words ? [{ words: text(entry.words, Infinity), on: text(entry.on, 10), ask: text(entry.ask) }] : [])) : []);
 const days = (/** @type {unknown} */ value) => (typeof value === "number" && value >= 0 && value <= 365 ? Math.round(value) : null);
 
+/** Does this kind of work have the title they named? Each word of an entry starts a word of it. @param {{ titles: string[] }} track @param {string} title */
+const has = ({ titles }, title) => titles.some((entry) => entry.split(" + ").every((part) => ` ${title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")}`.includes(` ${part.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")}`)));
+
 /**
  * The form as it is used below, or what is missing from it.
  * @param {Record<string, any>} form
@@ -109,10 +112,15 @@ export function readForm(form) {
     tracks: list(form.tracks).flatMap((id) => TRACKS.filter((track) => track.id === id)), years: Number(form.years), /** How many of them were doctoral research. Null without a doctorate. */ doctorate: typeof form.doctorate === "number" ? form.doctorate : null, goal: text(form.goal), payWords: text(form.payWords, 300), floor: text(form.floor), office: days(form.office),
     // Worded like the ones habits.mjs adds, so a job is held to it in the same way.
     rules: [...list(form.rules), ...(form.office ? [`No jobs with ${form.office + 1} or more days in the office`] : [])],
-    current: text(form.current), notice: days(form.notice), start: text(form.start), leaving: said(form.leaving), more: said(form.more), companies: said(form.companies), place: said(form.place), proof: text(form.proof, 500), corrected: said(form.corrected),
+    current: text(form.current), /** Do they have a job now? */ working: form.working === true, notice: days(form.notice), start: text(form.start), leaving: said(form.leaving), more: said(form.more), companies: said(form.companies), place: said(form.place), proof: text(form.proof, 500), corrected: said(form.corrected),
   };
   // Work outside the eight kinds, in their own words.
   if (form.own?.role) want.tracks.push({ id: "own", name: text(form.own.role), about: text(form.own.role), roles: [text(form.own.role)], titles: list(form.own.titles).length ? list(form.own.titles) : [text(form.own.role)] });
+  // The titles they named themselves say it better than the ones I have for that kind of work. One of no kind I know is looked for by its own name.
+  const named = list(form.titles);
+  want.tracks = want.tracks.map((track) => { const theirs = named.filter((title) => has(track, title)); return theirs.length ? { ...track, roles: theirs } : track; });
+  const others = named.filter((title) => !want.tracks.some((track) => has(track, title)));
+  if (others.length) want.tracks.unshift({ id: "named", name: others.join(", "), about: "In their own words", roles: others, titles: others });
   if (!want.tracks.length) return { error: "Pick at least one kind of work." };
   if (!want.name) return { error: "Tell me your name." };
   if (!/^\S+@\S+\.\S+$/.test(want.email)) return { error: "That email address does not look right." };
@@ -136,7 +144,7 @@ export const isNew = ({ years, doctorate = null }) => years !== null && years < 
 export function yearsWords({ years, doctorate = null }) {
   if (years === null) return `years not given${doctorate === null ? "" : ", and a doctorate"}`;
   const count = (/** @type {number} */ all, /** @type {string} */ what) => {
-    const [n, unit] = all > 0 && all < 1 ? [Math.max(1, Math.round(all * 12)), "month"] : [all, "year"];
+    const [n, unit] = all < 2 && !Number.isInteger(all) ? [Math.max(1, Math.round(all * 12)), "month"] : [all, "year"];
     return `${n} ${unit}${n === 1 ? "" : "s"} of ${what}`;
   };
   if (!doctorate) return `${count(years, "experience")}${doctorate === null ? "" : " and a doctorate"}`;
@@ -148,11 +156,14 @@ const FIRST_JOBS = [
   ...["Junior", "Graduate", "Trainee", "Fresher", "Entry"].flatMap((level) => ["Software", "Engineer", "Developer"].map((work) => `${level} + ${work}`)),
   "New Grad", "Associate Software", "Associate Engineer", "Associate Developer", "word:Software Engineer I", "word:Software Engineer 1", "word:SDE I", "word:SDE 1", "word:SDE-1",
 ];
+/** For somebody who has had no job yet. The template leaves internships out for everybody else. */
+const INTERNSHIPS = ["word:Intern", "Internship"].flatMap((level) => ["Software", "Engineer", "Developer"].map((work) => `${level} + ${work}`));
+const isFirstJob = (/** @type {Want} */ want) => isNew(want) && !want.working;
 const NO_PAY = "Not decided yet";
 
 /** What onboard-write.mjs takes. @param {Want} want */
 export function answersFor(want) {
-  const roles = want.tracks.flatMap((track) => track.roles);
+  const roles = [...new Set(want.tracks.flatMap((track) => track.roles))];
   return {
     candidate: { full_name: want.name, email: want.email, location: want.location || [want.cities[0], want.country].filter(Boolean).join(", "), phone: want.phone, linkedin: want.linkedin, github: want.github, portfolio_url: want.portfolio, years_of_experience: want.years },
     target_roles: roles,
@@ -162,7 +173,7 @@ export function answersFor(want) {
     // The strongest proof in the introduction they agreed with.
     narrative: { exit_story: want.leaving.map(({ words }) => words).join(" "), superpowers: want.proof ? [want.proof] : [] },
     archetypes: want.tracks.map((track, i) => ({ name: track.roles[0], level: "", fit: i === 0 ? "primary" : "secondary" })),
-    portals: { positive: [...new Set([...want.tracks.flatMap((track) => track.titles), ...localTitles(want.tracks, [want.country, ...Object.keys(want.permits)]), ...(isNew(want) ? FIRST_JOBS : [])])], countries: [...new Set([...landsOf(want).filter((name) => name === want.country), ...want.from])], cities: want.cities, remote_regions: want.remote ? ["Worldwide", "Global"] : [] },
+    portals: { positive: [...new Set([...want.tracks.flatMap((track) => track.titles), ...localTitles(want.tracks, [want.country, ...Object.keys(want.permits)]), ...(isNew(want) ? FIRST_JOBS : []), ...(isFirstJob(want) ? INTERNSHIPS : [])])], countries: [...new Set([...landsOf(want).filter((name) => name === want.country), ...want.from])], cities: want.cities, remote_regions: want.remote ? ["Worldwide", "Global"] : [] },
   };
 }
 
@@ -183,7 +194,7 @@ export function notesFor(want) {
 - Closed to people living in ${from}: score **1.0**.${landsOf(want).includes(want.country) ? "" : `\n- A job in ${want.country}: score **2.0**. They live there now, and picked only places in other countries.`}`;
   const tracks = want.tracks.map((track) => `| **${track.roles.join(" / ")}** | ${track.about} |`).join("\n");
   const pay = [`- **Target:** ${want.goal || NO_PAY}.`, want.payWords ? `- **In their own words:** "${want.payWords}" Ask for the figure that is for this kind of job.` : "", want.floor ? `- **Walk-away:** ${want.floor}. Never tell an employer that.` : "", want.current ? `- **Current pay:** ${want.current}. Private: never tell an employer.` : "", "- **Pay not stated** is not a mark against a job. Keep it and ask."].filter(Boolean).join("\n");
-  const level = isNew(want) ? `${experience(want)}. A junior, graduate, trainee or fresher job is exactly what they look for, so never pass one over for that. A job that asks for two years or more is a stretch.`
+  const level = isNew(want) ? `${experience(want)}. A junior, graduate, trainee or fresher job is exactly what they look for, so never pass one over for that.${isFirstJob(want) ? " They have no job yet, so a paid internship is worth it too, after the jobs that stay." : ""} A job that asks for two years or more is a stretch.`
     : want.doctorate !== null ? `${experience(want)}. A research or applied science job counts a doctorate in full, and a post that asks for a PhD or for years of work means them too. Another employer may count only a part of it: such a job is a fit when the work is, and I say what those years were. A junior, trainee or fresher job is below their level, unless it is for people with a new PhD.`
     : `${experience(want)}. A job that asks for up to one year more is a natural fit. Two or more is a stretch.`;
   const profile = `# What the agent knows about ${want.name}

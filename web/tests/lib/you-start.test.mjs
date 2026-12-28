@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { normalizeAnswers } from "../../../engine/onboard-write.mjs";
+import { readFileSync } from "node:fs";
+import { loadYaml } from "../../../engine/lib/yaml-document.mjs";
+import { buildPortals, normalizeAnswers } from "../../../engine/onboard-write.mjs";
 import { buildTitleFilter } from "../../../engine/title-keywords.mjs";
 import { homeCurrency, readPay, sayMoney } from "../../src/lib/money.mjs";
 import { answersFor, contactFrom, localTitles, notesFor, readForm, tidyLink, TRACKS } from "../../src/lib/you/start.mjs";
@@ -55,6 +57,34 @@ test("reads pay the way people write it, and says it back their way", () => {
   assert.deepEqual([kept.low, again.low, again.words], [38_000, 38_000, "38.000 €"], "the marks they typed stay, and the figure is the same");
   for (const said of ["a good salary", "100 an hour", "", "₹2 lakh in hand a month", "25000"]) assert.ok(!typed(said, "India")?.low, said);
   for (const [amount, currency] of [[4_500_000, "INR"], [12_345_000, "INR"], [28_000, "EUR"], [145_500, "USD"], [140_000, "CHF"], [240_000, "PLN"], [650_000, "SEK"], [120_000, "SGD"], [180_000, "BRL"]]) assert.equal(readPay(sayMoney(amount, currency)).low, amount, sayMoney(amount, currency));
+});
+
+test("the job titles they named themselves come first, in the profile and in the search", () => {
+  const read = (titles, tracks = ["data"], rest = {}) => readForm({ ...form, tracks, titles, ...rest }).want;
+  const data = answersFor(read(["Data Analyst", "Analytics Engineer"]));
+  assert.deepEqual(data.target_roles, ["Data Analyst", "Analytics Engineer"], "not the titles I have for that kind of work");
+  const odd = answersFor(read(["Data Analyst", "Geospatial Scientist"]));
+  assert.deepEqual(odd.target_roles, ["Geospatial Scientist", "Data Analyst"]);
+  assert.ok(odd.portals.positive.includes("Geospatial Scientist"), "a title of no kind I know is looked for by its own name");
+  assert.deepEqual(answersFor(read([])).target_roles, TRACKS.find(({ id }) => id === "data").roles);
+  assert.deepEqual(answersFor(read(["Geospatial Scientist"], [])).target_roles, ["Geospatial Scientist"], "and is enough without a box");
+});
+
+test("internships are in the search of somebody without a job yet, and of nobody else", () => {
+  const template = readFileSync(new URL("../../../templates/portals.example.yml", import.meta.url), "utf8");
+  const search = (rest) => {
+    const { want } = readForm({ ...form, tracks: ["backend"], years: 0.5, ...rest });
+    return { fits: buildTitleFilter(loadYaml(buildPortals(template, normalizeAnswers(answersFor(want)))).title_filter), notes: notesFor(want).profile + notesFor(want).brief };
+  };
+  const first = search({});
+  for (const title of ["Software Engineering Intern", "Backend Developer Internship"]) assert.ok(first.fits(title), title);
+  assert.ok(!first.fits("Marketing Intern"));
+  assert.match(first.notes, /paid internship is worth it too/);
+  for (const rest of [{ working: true }, { years: 4 }]) {
+    const other = search(rest);
+    assert.ok(!other.fits("Software Engineering Intern"), JSON.stringify(rest));
+    assert.doesNotMatch(other.notes, /internship/);
+  }
 });
 
 test("what they said is kept with its day, what they did not say is not made up, and a new graduate is not passed over", () => {

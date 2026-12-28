@@ -50,7 +50,7 @@ const INTRO_SCHEMA = shape({
   questions: list(2, shape({ kind: { enum: Object.keys(KINDS) }, name: text, ask: text, why: text, about: maybe, options: list(4) }), 2),
 });
 const ANSWER_SCHEMA = shape({
-  work: list(8, track), own: OWN, remote: { type: ['boolean', 'null'] }, remote_from: list(3), places: list(8, shape({ name: text, quote: text, country: { type: 'string', description: 'The country it is in, by its usual English name' } })), office_days: { type: ['integer', 'null'], minimum: 1, maximum: 4 }, country: maybe,
+  work: list(8, track), titles: list(6), own: OWN, remote: { type: ['boolean', 'null'] }, remote_from: list(3), places: list(8, shape({ name: text, quote: text, country: { type: 'string', description: 'The country it is in, by its usual English name' } })), office_days: { type: ['integer', 'null'], minimum: 1, maximum: 4 }, country: maybe,
   goal: maybe, floor: maybe, current: maybe, rules: list(8), avoid: list(8), notice: { type: ['integer', 'null'], minimum: 0, maximum: 365 }, start: maybe, permit_ends: orNull(DAY),
   note: text, follow_up: orNull(shape({ ask: text, options: list(4) })),
 });
@@ -100,6 +100,9 @@ const COMMON_NAMES = { GB: /\b(?:UK|U\.K|Britain|England|Scotland|Wales|Northern
 const namesCountry = (said, country) => [...codesOf(country)].some((code) => COMMON_NAMES[code]?.test(said) || LANGUAGES.some((language) => says(said, new Intl.DisplayNames(language, { type: 'region' }).of(code))));
 const namesLength = (said) => LANGUAGES.some((language) => ['day', 'week', 'month'].some((unit) => [1, 2, 3, 5].some((n) => says(said, new Intl.NumberFormat(language, { style: 'unit', unit, unitDisplay: 'long' }).formatToParts(n).find(({ type }) => type === 'unit')?.value ?? ''))));
 const COUNTS = { 2: 'zwei deux dos dois duas twee dwa दो 二日 两天 兩天', 3: 'drei trois tres três drie trzy तीन 三日 三天', 4: 'vier quatre cuatro quatro quattro cztery चार 四日 四天' };
+
+/** Did they name this job title? "Platform or infra" is a Platform Engineer and an Infrastructure Engineer, and "data analyst" is no Data Engineer. @param {string} title @param {string} said */
+export const namesTitle = (title, said) => flat(title).split(/[\s/-]+/).every((word) => (word === 'engineer' && !/analyst|scientist|developer/i.test(said)) || flat(said).split(/[^\p{L}\p{N}+#.]+|\.(?!\p{L})/u).some((theirs) => theirs === word || (theirs.length > 3 && word.startsWith(theirs))));
 
 /** Is every place, day and figure in the notes one they really gave? */
 export function checkAnswer(read, said, country, { today = localToday(), known = '' } = {}) {
@@ -174,7 +177,7 @@ async function understand(id, root) {
   const { places, ...rest } = read;
   const saved = await change((now) => (now.answers[id]?.at === answer.at
     // A second question is asked once: the answer to it is taken as it is.
-    ? { answers: { ...now.answers, [id]: { ...now.answers[id], read: { ...rest, notice: rest.notice && (namedNotice(answer.said) ?? rest.notice), cities: places.map(({ name }) => name), countries: [...new Set(places.map((place) => place.country))], follow_up: question.follows ? null : rest.follow_up } } } } : null), root);
+    ? { answers: { ...now.answers, [id]: { ...now.answers[id], read: { ...rest, titles: rest.titles.filter((title) => namesTitle(title, answer.said)), notice: rest.notice && (namedNotice(answer.said) ?? rest.notice), cities: places.map(({ name }) => name), countries: [...new Set(places.map((place) => place.country))], follow_up: question.follows ? null : rest.follow_up } } } } : null), root);
   startLooking(saved, root);
 }
 

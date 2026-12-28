@@ -150,7 +150,7 @@ export function factsOf(m) {
   const all = (key) => [...new Set(Object.keys(answers).flatMap((id) => said(id)?.[key] ?? []))];
 
   const country = details.country || first('where', (a) => a.country)?.country || intro?.country || '';
-  const work = first('work', (a) => a.work?.length || a.own);
+  const work = first('work', (a) => a.work?.length || a.own || a.titles?.length);
   // Asked, and still no place to go by: remote, or an office where they live. The last page shows it.
   const where = first('where', (a) => a.remote === true || a.cities?.length) ?? (answers.where && !waitsForMore(answers, 'where') ? { remote: said('where')?.remote !== false, cities: [intro?.abroad?.country, intro?.city].filter(Boolean).slice(0, 1) } : null);
   // Every country they would work in, with what they said about a permit there. Without an answer it is null, and never guessed.
@@ -184,7 +184,7 @@ export function factsOf(m) {
   const left = Boolean(when.left) || when.notice === 0; // no job to leave, so no notice either
   return {
     contact, country, years: details.years ?? intro?.years ?? null, doctorate: intro?.doctorate ?? null,
-    tracks: work?.work ?? [], own: work?.own ?? null, remote: where?.remote === true, from, base, cities: where?.cities ?? [], permits, office: first('where', (a) => a.office_days)?.office_days ?? null,
+    tracks: work?.work ?? [], titles: work?.titles ?? [], own: work?.own ?? null, remote: where?.remote === true, from, base, cities: where?.cities ?? [], permits, office: first('where', (a) => a.office_days)?.office_days ?? null,
     dayTold, permitEnds: /^(?:open|tied|need)$/.test(permits[country]) ? answers[`permit:${country}`]?.ends ?? dayTold?.on ?? null : null,
     goal, payWords, floor, current: details.current ? payIn(details.current, country)?.words ?? details.current : pay('', 'current', country),
     rules: all('rules'), avoid: all('avoid'), left, notice: when.notice ?? (left ? 0 : null), start: when.start || '',
@@ -424,7 +424,7 @@ export function wantOf(m) {
   const later = (facts.left || !m.intro?.employer) && facts.notice > 0 && (facts.notice === 30 ? '1 month after you sign' : `${facts.notice} days after you sign`);
   return readForm({
     name: contact.full_name, email: contact.email, phone: contact.phone, linkedin: contact.linkedin, github: contact.github, portfolio: contact.portfolio_url, location: contact.location,
-    country: facts.country, permits: facts.permits, permitEnds: facts.permitEnds, cities: facts.cities, remote: facts.remote, from: facts.from, base: facts.base, tracks: facts.tracks, own: facts.own, years: facts.years ?? '', doctorate: facts.doctorate,
+    country: facts.country, permits: facts.permits, permitEnds: facts.permitEnds, cities: facts.cities, remote: facts.remote, from: facts.from, base: facts.base, tracks: facts.tracks, titles: facts.titles, own: facts.own, working: Boolean(m.intro?.employer) && !facts.left, years: facts.years ?? '', doctorate: facts.doctorate,
     goal: facts.goal, payWords: facts.payWords, floor: facts.floor, current: facts.current, notice: facts.left ? 0 : later ? null : facts.notice, start: facts.start || later, office: facts.office, rules: facts.rules,
     more: [...facts.wish, ...told.more], companies: told.companies, place: facts.place, proof: m.intro?.proof, corrected: corrections(m, facts.country),
   });
@@ -515,6 +515,6 @@ export function startLooking(m, root = getCallbackRoot()) {
 /** What a search needs, as one line that changes when the search has to. Null while something is missing. */
 export function lookFor(m) {
   if (!m.answers?.work) return null;
-  const { tracks, own, remote, from, cities, country } = factsOf(m);
-  return (tracks.length || own) && country && (remote || cities.length) ? JSON.stringify([tracks, own?.role ?? null, remote, cities, country, from]) : null;
+  const { tracks, titles, own, remote, from, cities, country } = factsOf(m);
+  return (tracks.length || own || titles.length) && country && (remote || cities.length) ? JSON.stringify([tracks, own?.role ?? null, remote, cities, country, from, titles]) : null;
 }

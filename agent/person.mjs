@@ -40,7 +40,7 @@ export function yearsWorked(jobs, now = new Date()) {
     for (let month = from ? monthOf(from) : end; month < end; month += 1) worked.set(month, Math.min(1, (worked.get(month) ?? 0) + part));
   }
   const months = Math.round([...worked.values()].reduce((sum, part) => sum + part, undated) * 100) / 100;
-  return months < 24 ? Math.floor((months * 10) / 12) / 10 : Math.floor(months / 12);
+  return months < 24 ? Math.round((months * 100) / 12) / 100 : Math.floor(months / 12); // under two years `yearsWords` says the months, so they have to come back whole
 }
 
 /** Two pages are offered from here on. With fewer years the second page has nothing to add. */
@@ -147,10 +147,11 @@ export function privatePay(root = getCallbackRoot()) {
 /** What they want or need, as an amount for a year, or null when there is none I am sure of. `currency`: theirs, for a figure without one. */
 export const theirPay = (words, currency) => { const pay = readPay(words, { home: currency || null, own: true }); return pay?.low ? pay : null; };
 
-/** What they told me they earn now, for a page that only they read. Null when nobody asked, or when two answers do not agree. */
+/** What they told me they earn now, on a form or when we met, for a page that only they read. Null when nobody asked, or when two answers do not agree. */
 export function earnsNow(root = getCallbackRoot()) {
   const { currency } = readProfile(root).compensation ?? {};
   const told = askedTheirPay(root).filter(([question]) => /\b(?:current|present|now|today|aktuell|derzeit)/i.test(question)).flatMap(([, words]) => theirPay(words, currency) ?? []);
+  if (!told.length) return profileSections(['Your Comp Targets'], root).match(/^- \*\*Current pay:\*\* (.+?)\. Private/m)?.[1] ?? null;
   return new Set(told.map(({ low, currency: money }) => `${low} ${money}`)).size === 1 ? told[0].words : null;
 }
 
