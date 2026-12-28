@@ -4,11 +4,14 @@ import { OLD_AFTER_DAYS } from './trust.mjs';
 const VERY_OLD_DAYS = 180;
 const FRESH_DAYS = 7;
 const COMPANY_THEY_WANT = 4;
+/** Put up in the last week. One without a date is not. */
+export const isFresh = ({ ageDays }) => ageDays !== null && ageDays <= FRESH_DAYS;
 
 const has = (kind) => ({ signs }) => signs?.some((sign) => sign.kind === kind);
 /** Against a job: how much it weighs, the words on its row, and whether it leaves the best matches. */
 const AGAINST = [
   { when: ({ visa, read }) => visa && read?.permit_says === 'refuses', down: 0.6, aside: true, note: 'Limits who may work there' },
+  { when: ({ visa, read }) => visa && read && read.permit_says !== 'helps', down: 0.2, note: null }, // the row already names the visa
   { when: ({ read }) => read?.pay_below_floor, down: 0.6, aside: true, note: 'Below your lowest pay' },
   { when: has('pool'), down: 1, aside: true, note: 'Collects CVs' },
   { when: has('recruiter'), down: 0.6, aside: true, note: 'Recruiter’s ad' },
@@ -30,6 +33,6 @@ export const isAboveSenior = (words) => /\b(?:(?<!technical |chief of )staff|pri
 export function quality(job, wanted, above = false) {
   const against = AGAINST.filter(({ when }) => when(job));
   const notes = [...new Set(against.map(({ note }) => note).filter(Boolean))];
-  const up = [job.read?.pay, job.ageDays !== null && job.ageDays <= FRESH_DAYS, wanted >= COMPANY_THEY_WANT, job.known?.length].filter(Boolean).length;
+  const up = [job.read?.pay, isFresh(job), wanted >= COMPANY_THEY_WANT, job.known?.length].filter(Boolean).length;
   return { order: Math.round(((job.score ?? 0) - against.reduce((sum, { down }) => sum + down, 0)) * 10) / 10, up, level: above && isAboveSenior(job.title) ? 1 : 0, aside: against.some(({ aside }) => aside), note: notes[0] ?? null };
 }

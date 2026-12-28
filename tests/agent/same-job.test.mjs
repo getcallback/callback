@@ -72,6 +72,9 @@ test('of two jobs that fit the same, the better one leads and the reason is said
   assert.equal(viewOf({ ...job(), tracked: null, state: 'read', quality: quality(job({ signs: [{ kind: 'pool' }] }), null) }), 'weak');
   const refuses = job({}, { permit_says: 'refuses' });
   assert.deepEqual([quality({ ...refuses, visa: { name: 'Canada' } }, null).aside, quality(refuses, null).aside], [true, false], 'a limit counts only for someone who needs a sponsor there');
+  const silent = { ...job(), visa: { name: 'Canada' } };
+  const helps = { ...job({ trust: { verdict: 'check' } }, { permit_says: 'helps' }), visa: silent.visa };
+  assert.ok(quality(helps, null).order > quality(silent, null).order && quality(silent, null).order < quality(job(), null).order, 'who needs a visa sees the post that offers it before a silent one');
   assert.equal(quality(job(), null).note, null);
   const [knows, nobody] = [['Noor Ashby'], []].map((known) => quality({ ...job(), known }, null));
   assert.deepEqual([knows.up - nobody.up, knows.order], [1, nobody.order], 'someone they know there decides between equals only');

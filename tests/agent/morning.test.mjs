@@ -368,6 +368,17 @@ test('nothing new is written by itself on top of six that wait to be sent, or wh
   assert.deepEqual([await begins(0, { visit: 3 }), await begins(0, { visit: 4 }), await begins(0, { visit: 4, ...press }), await begins(0, { visit: 4, ...press, auto: true })], [3, 0, 3, 0], 'three whole days without a visit, unless they pressed the button');
 });
 
+test('among good jobs the ones of the last week are written for first', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const [days, score] of [[20, 4.9], [2, 4.1], [6, 4.3]]) {
+    const url = `https://careers.harbour${score * 10}.com/jobs/1`;
+    savePost(jobId(url), 'Build a search box.', root);
+    appendFileSync(path.join(root, 'data', 'job-reads.jsonl'), `${JSON.stringify({ id: jobId(url), url, posted: new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10), company: `Harbour ${score * 10}`, title: 'AI Engineer', at: new Date().toISOString(), state: 'read', score, trust: { verdict: 'verified', reasons: [] }, read: { company: `Harbour ${score * 10}`, title: 'AI Engineer', workplace: 'remote' } })}\n`);
+  }
+  assert.deepEqual(prepareBest({ root, start: () => {} }).map(({ score }) => score), [4.3, 4.1, 4.9]);
+});
+
 test('a job that failed for good makes room for the next one, until its post changes or they ask for it', async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'morning-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
