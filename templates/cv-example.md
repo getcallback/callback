@@ -12,6 +12,8 @@ Full-stack AI engineer with 6 years building production ML systems. Led the ML p
 
 ## Work Experience
 
+<!-- To keep an entry out of every CV, put a comment that says only "visibility: hidden" or "visibility: ask" right under its heading. The entry stays out until you take that comment away. -->
+
 ### TechFin Corp -- Austin, TX
 
 **Senior ML Engineer / ML Platform Lead**

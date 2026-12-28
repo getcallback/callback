@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { approvedAskIds, verifyFacts, withheldEntries, withheldEntryClaims, visibilityId } from '../engine/verify-cv-facts.mjs';
+import { verifyFacts, withheldEntries, withheldEntryClaims, visibilityId } from '../engine/verify-cv-facts.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -39,8 +39,8 @@ function withSources(fn) {
   try {
     writeFileSync(join(dir, 'cv.md'), CV);
     writeFileSync(join(dir, 'cv-facts.json'), JSON.stringify({ allow_metrics: [], allow_facts: [], forbidden_phrases: [] }));
-    return fn((target, extra = {}) => verifyFacts(target, {
-      sourcePaths: [join(dir, 'cv.md')], configPath: join(dir, 'cv-facts.json'), ...extra,
+    return fn((target) => verifyFacts(target, {
+      sourcePaths: [join(dir, 'cv.md')], configPath: join(dir, 'cv-facts.json'),
     }), dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -67,7 +67,7 @@ test('a visible entry passes as before', () => {
   withSources((check) => {
     const result = check(ul('Built a weather dashboard in React used by 1,200 people'));
     assert.equal(result.verdict, 'pass', JSON.stringify(result));
-    assert.deepEqual(result.withheld.map(({ id, approved }) => [id, approved]), [['harbor-scanner', false], ['pantry-jar', false]]);
+    assert.deepEqual(result.withheld.map(({ id, visibility }) => [id, visibility]), [['harbor-scanner', 'hidden'], ['pantry-jar', 'ask']]);
   });
 });
 
@@ -82,24 +82,15 @@ test('a hidden entry is no evidence, and naming it blocks', () => {
   });
 });
 
-test('an ask-first entry blocks until the run names it', () => {
-  withSources((check) => {
+test('an ask-first entry blocks until the person takes the note out', () => {
+  withSources((check, dir) => {
     const target = ul('Pantry Jar: built an IoT pantry jar on an ESP32 that tracks 3 sensors');
     const blocked = check(target);
     assert.equal(blocked.verdict, 'block');
     assert.ok(kinds(blocked).includes('ask-first:Pantry Jar'));
-    const approved = check(target, { allowAsk: ['pantry-jar'] });
-    assert.equal(approved.unsupportedFacts.some(({ kind }) => kind === 'ask-first'), false, JSON.stringify(approved.unsupportedFacts));
-    assert.equal(approved.invented.length, 0, JSON.stringify(approved.invented));
-    assert.equal(approved.withheld.find((e) => e.id === 'pantry-jar').approved, true);
-  });
-});
-
-test('approving an ask-first entry never approves a hidden one', () => {
-  withSources((check) => {
-    assert.throws(() => check(ul('Harbor Scanner'), { allowAsk: ['harbor-scanner'] }), /--allow-ask=harbor-scanner names a hidden entry/);
-    const result = check(ul('Harbor Scanner'), { allowAsk: ['pantry-jar'] });
-    assert.ok(kinds(result).includes('hidden:Harbor Scanner'));
+    writeFileSync(join(dir, 'cv.md'), CV.replace('<!-- visibility: ask -->\n', ''));
+    const open = check(target);
+    assert.deepEqual([open.unsupportedFacts.filter(({ kind }) => kind === 'ask-first'), open.invented], [[], []]);
   });
 });
 
@@ -131,20 +122,6 @@ test('a # line inside a fenced code block is not a heading', () => {
   assert.deepEqual(withheldEntries(md), []);
   const tilde = '~~~\n## Fake\n~~~\n## Real\n<!-- visibility: ask -->\n';
   assert.deepEqual(withheldEntries(tilde).map((e) => e.id), ['real']);
-});
-
-test('an --allow-ask id that names nothing, a hidden entry, or two entries stops the check with an error', () => {
-  withSources((check) => {
-    const target = ul('Built a weather dashboard in React used by 1,200 people');
-    assert.throws(() => check(target, { allowAsk: ['pantry-jr'] }), /--allow-ask=pantry-jr names no ask-first entry/);
-    assert.throws(() => check(target, { allowAsk: ['harbor-scanner'] }), /names a hidden entry/);
-    assert.throws(() => check(target, { allowAsk: ['pantry-jar', 'pantry-jr', 'harbr'] }), (err) => /pantry-jr/.test(err.message) && /harbr/.test(err.message) && !/=pantry-jar /.test(err.message));
-    assert.equal(check(target, { allowAsk: ['pantry-jar'] }).verdict, 'pass');
-  });
-  const twice = [{ id: 'jar', visibility: 'ask' }, { id: 'jar', visibility: 'ask' }];
-  assert.throws(() => approvedAskIds(['jar'], twice), /names 2 ask-first entries/);
-  assert.deepEqual(approvedAskIds(['jar'], [{ id: 'jar', visibility: 'ask' }]), ['jar']);
-  assert.deepEqual(approvedAskIds([], []), []);
 });
 
 test('a fence inside an HTML comment does not hide the headings after it', () => {
@@ -261,10 +238,9 @@ test('a backtick line with a backtick in its info string is not a fence', () => 
 test('a heading written as a code span is matched by its contents', () => {
   const md = '### `Harbor Scanner`\n<!-- visibility: hidden -->\n### ``Pantry `Jar` ``\n<!-- visibility: ask -->\n### A ` lone tick\n<!-- visibility: hidden -->\n';
   const entries = withheldEntries(md);
-  const idsOf = (text, allowAsk = []) => withheldEntryClaims(ul(text), entries, allowAsk).map((c) => c.id);
+  const idsOf = (text) => withheldEntryClaims(ul(text), entries).map((c) => c.id);
   assert.deepEqual(idsOf('Built Harbor Scanner'), [entries[0].id]);
   assert.deepEqual(idsOf('Built Pantry `Jar`'), [entries[1].id]);
-  assert.deepEqual(idsOf('Built Pantry `Jar`', [entries[1].id]), []);
   assert.deepEqual(idsOf('A ` lone tick'), [entries[2].id]);
   assert.deepEqual(idsOf('Built Harbor'), []);
   assert.equal(entries[0].title, '`Harbor Scanner`');
@@ -273,7 +249,7 @@ test('a heading written as a code span is matched by its contents', () => {
 test('a code span keeps a space on one side only, as CommonMark shows it', () => {
   const md = '### `Harbor `Scanner\n<!-- visibility: hidden -->\n### `` Pantry Jar ``\n<!-- visibility: hidden -->\n';
   const entries = withheldEntries(md);
-  const idsOf = (text) => withheldEntryClaims(ul(text), entries, []).map((c) => c.id);
+  const idsOf = (text) => withheldEntryClaims(ul(text), entries).map((c) => c.id);
   assert.deepEqual(idsOf('Built Harbor Scanner'), [entries[0].id]);
   assert.deepEqual(idsOf('Built HarborScanner'), []);
   assert.deepEqual(idsOf('Built Pantry Jar'), [entries[1].id]);
@@ -286,8 +262,7 @@ test('non-Latin and symbol-only headings get a usable id', () => {
   assert.equal(visibilityId('★★★'), visibilityId('★★★'));
   withSources((check, dir) => {
     writeFileSync(join(dir, 'cv.md'), '### 项目\n<!-- visibility: ask -->\n- 一个项目\n');
-    const result = check(ul('项目'), { allowAsk: ['项目'] });
-    assert.equal(result.withheld[0].approved, true, JSON.stringify(result.withheld));
+    assert.deepEqual(kinds(check(ul('项目'))), ['ask-first:项目']);
   });
 });
 
@@ -296,23 +271,16 @@ test('visibilityId slugs a heading', () => {
   assert.equal(visibilityId('Café Ölund'), 'cafe-olund');
 });
 
-test('the CLI takes --allow-ask', () => {
+test('the command says what to do with an ask-first entry, and refuses the option that is gone', () => {
   withSources((_, dir) => {
     const target = join(dir, 'cv.html');
     writeFileSync(target, ul('Pantry Jar: built an IoT pantry jar on an ESP32 that tracks 3 sensors'));
     const args = [join(ROOT, 'engine/verify-cv-facts.mjs'), target, '--source', join(dir, 'cv.md'), '--config', join(dir, 'cv-facts.json')];
     const blocked = spawnSync(process.execPath, args, { encoding: 'utf-8' });
     assert.equal(blocked.status, 1);
-    assert.match(blocked.stderr, /--allow-ask=pantry-jar/);
-    const allowed = spawnSync(process.execPath, [...args, '--allow-ask=pantry-jar'], { encoding: 'utf-8' });
-    assert.equal(allowed.status, 0, allowed.stderr);
-    const typo = spawnSync(process.execPath, [...args, '--allow-ask=pantry-jr'], { encoding: 'utf-8' });
-    assert.equal(typo.status, 1);
-    assert.match(typo.stderr, /ERROR: --allow-ask=pantry-jr names no ask-first entry/);
-    const typoJson = spawnSync(process.execPath, [...args, '--allow-ask=pantry-jr', '--json'], { encoding: 'utf-8' });
-    assert.equal(typoJson.status, 1);
-    const parsed = JSON.parse(typoJson.stdout);
-    assert.equal(parsed.verdict, 'block');
-    assert.match(parsed.errors.join('\n'), /--allow-ask=pantry-jr/);
+    assert.match(blocked.stderr, /stays out until the person takes the note out of cv\.md/);
+    const gone = spawnSync(process.execPath, [...args, '--allow-ask=pantry-jar'], { encoding: 'utf-8' });
+    assert.equal(gone.status, 1);
+    assert.match(gone.stderr, /unknown option: --allow-ask/);
   });
 });
