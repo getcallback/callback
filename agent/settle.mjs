@@ -14,7 +14,7 @@ import { bannedPhrase, inventedNumber, leakedPay, plainPauses, problems } from '
 import { listSessions, ROUNDS } from './interview.mjs';
 import { loadReads } from './job-reads.mjs';
 import { loadKit, saveKit } from './kits.mjs';
-import { leavingRules, ruleCountry, RULED, RULES_CHECKED, startingRules } from './leaving-rules.mjs';
+import { leavingRules, ruleCountry, RULED, startingRules } from './leaving-rules.mjs';
 import { approvedCv, isBreak, privatePay, readProfile, wherePerson } from './person.mjs';
 import { knownOf, theirWords } from './told.mjs';
 import { shape } from './schema.mjs';
@@ -44,18 +44,24 @@ function yearsThere({ dates }, today) {
   return Number.isNaN(from) ? null : (Date.parse(today) - from) / (365.25 * DAY);
 }
 
+/** Where a notice of months ends with a month, by the pages in NOTICE of leaving-rules.mjs. */
+const TO_MONTH_END = new Set(['austria', 'netherlands', 'norway', 'poland', 'switzerland']);
+/** Where the law counts a notice in days, or most contracts do. Elsewhere 90 days stand for three months, because I ask for the notice in days. */
+const IN_DAYS = new Set(['brazil', 'india', 'portugal']);
 /**
  * The last day of a notice given on `day`. In Germany it ends on the 15th or at the end of a month.
- * shortcut: a contract that counts another way, or a German one still in probation, is corrected by hand on the page.
+ * shortcut: a contract that counts another way, or one still in probation, is corrected by hand on the page.
  */
 export function lastDay(country, day, days) {
-  if (country !== 'germany') return plus(day, country === 'united kingdom' ? Math.max(days, 7) : days);
-  if (days <= 28) {
+  if (country === 'germany' && days <= 28) {
     const free = plus(day, 28);
     return Number(free.slice(8)) <= 15 ? `${free.slice(0, 8)}15` : monthEnd(free);
   }
+  const months = Math.round(days / 30);
   // Months count from the day the company gets it (BGB, sections 187 and 188): three from 1 July are over after 1 October.
-  return monthEnd(day, Math.round(days / 30));
+  if (country === 'germany' || (TO_MONTH_END.has(country) && days >= 28)) return monthEnd(day, months);
+  if (country && !IN_DAYS.has(country) && days >= 30 && days % 30 === 0) return monthsOn(day, months);
+  return plus(day, country === 'united kingdom' ? Math.max(days, 7) : days);
 }
 
 /** In Germany they register as looking for work three months before the end, or within three days of knowing the end when that is nearer (SGB III, section 38). */
@@ -79,8 +85,11 @@ export function dates({ country, today, days, start, resigned = null, agreed = n
 /** Said with every letter of resignation, because the offer to stay comes in that same talk. */
 const IF_THEY_ASK = 'They may offer you more to stay. Decide before the talk what you would say, and give no answer in the room.';
 
+/** The first line of the reply to the offer, which has the name of whoever sent it. */
+const GREETING = /^(?:hi|hello|dear) [^\n,]{1,60},(?=\s*\n)/i;
+
 /** The letters, in plain templates: nothing in them can be made up, and none says where they are going. */
-function letters({ country, now, company, name, dates: { last_day: last, gap }, start, resigned }) {
+function letters({ country, now, company, name, dates: { last_day: last, gap }, start, resigned, hello }) {
   const manager = '[your manager’s name]';
   const german = country === 'germany';
   const india = country === 'india';
@@ -89,7 +98,7 @@ function letters({ country, now, company, name, dates: { last_day: last, gap }, 
   return [
     gap !== null && gap < 0 && {
       id: 'start', to: company, name: `Ask ${company} for a later start`, subject: `My start date`, note: resigned ? 'Send it today, so they know the day you can come.' : 'Send this one before you resign, so the new date is agreed first.',
-      body: `Hi [the person who sent your offer],\n\nI am looking forward to joining. My notice where I am now runs until ${fullDay(last)}, so I cannot be with you on ${fullDay(start)}.\n\nCould we move my start to ${fullDay(workingDayAfter(last))}? I will also ask to leave earlier, and tell you as soon as I know.\n\n${name}`,
+      body: `${hello ?? 'Hi [the person who sent your offer],'}\n\nI am looking forward to joining. My notice where I am now runs until ${fullDay(last)}, so I cannot be with you on ${fullDay(start)}.\n\nCould we move my start to ${fullDay(workingDayAfter(last))}? I will also ask to leave earlier, and tell you as soon as I know.\n\n${name}`,
     },
     !resigned && {
       id: 'resign', to: now.company, name: 'Your resignation', subject: german ? null : `Resignation, ${name}`,
@@ -155,12 +164,12 @@ export function settling(n, company, root = getCallbackRoot(), today = localToda
   const months = kit.offer?.package?.probation?.months;
   return {
     company, now, country: place, start_on: start, notice_days: days, stage, ...when, resigned_on: saved.resigned_on ?? null, looking: saved.looking === true, done: saved.done ?? [], plan: saved.plan ?? null,
-    letters: now && stage !== 'start' ? letters({ country, now, company, name, dates: begun ? { ...when, gap: null } : when, start, resigned: saved.resigned_on }) : [], // nobody asks for a later start once that day has come
+    letters: now && stage !== 'start' ? letters({ country, now, company, name, dates: begun ? { ...when, gap: null } : when, start, resigned: saved.resigned_on, hello: kit.offer?.reply?.match(GREETING)?.[0] }) : [], // nobody asks for a later start once that day has come
     // No day to resign holds while one of these can still fall through. A yes on the phone is not signed either.
     wait: `Do not resign while a signature, a background check or ${visa ? 'your' : 'a'} visa is still open.${when.resign_by ? ` If that takes longer${visa ? ` than ${dayOf(when.resign_by)}` : ''}, ask ${company} for a later start.` : ''}`, visa,
     probation_ends: start && months ? monthsOn(start, months) : null,
     papers: [...(now ? rules.papers.filter(({ when: at }) => at !== 'new') : []), ...startingRules(there, country, { company, now, years: null })],
-    careful: now ? [...(visa && there !== country ? [{ what: `You told me that you need a visa to work in ${visa}. Ask ${company} on which day you will have it, and resign after that.`, link: null }] : []), ...rules.careful] : [], checked: rules.known ? RULES_CHECKED : null,
+    careful: now ? [...(visa && there !== country ? [{ what: `You told me that you need a visa to work in ${visa}. Ask ${company} on which day you will have it, and resign after that.`, link: null }] : []), ...rules.careful] : [], checked: rules.checked,
     interviews: listSessions(root).filter((session) => session.kind === 'real' && session.job?.n === String(Number(n)) && session.debrief).length,
   };
 }

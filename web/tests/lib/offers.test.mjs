@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { againstNow, apart, askAboutShares, leftOut, offerRows, sayYes } from "../../src/lib/offers.mjs";
+import { againstNow, apart, askAboutShares, dayOff, leftOut, offerRows, sayYes } from "../../src/lib/offers.mjs";
 
 const figures = (over) => ({ currency: "INR", total: null, paid: 4e6, fixed: 4e6, variable: null, stock: null, whole: 4e6, sure: 4e6, unsure: 0, missing: 0, kept: [], month: null, variable_terms: null, once: [], stock_terms: null, start_on: null, answer_by: null, notice: null, probation: null, bond: null, place: null, leaving: null, ...over });
 const shares = (value) => ({ what: "0.15% in options", in_total: false, years: 4, first_months: 12, leaving: null, value });
@@ -32,6 +32,10 @@ test("the first day stands beside the others with whether they can make it", () 
     "1 April. You can make it if you resign by 1 March", "1 April", "You work there already. What they offer starts on 1 April",
   ]);
   assert.equal(day(entry(null, { offer: { not_written: 0, figures: figures({}) } })), undefined, "no offer names a day");
+});
+
+test("a first day when nobody may be there is said", () => {
+  assert.deepEqual(["2027-05-01", "2027-02-28", "2029-05-01", "2027-01-01", "2027-06-01"].map(dayOff), ["a Saturday", "a Sunday", "a holiday in many countries", "a holiday in many countries", null]);
 });
 
 test("a yes names the first day only when their notice is over by then", () => {

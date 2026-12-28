@@ -16,7 +16,7 @@ import { addressFor, answerWords, offerWait, unnamed } from "@/lib/applications.
 import { MAX_CV_SOURCE_CHARS, TOO_LONG } from "@/lib/cv/upload.mjs";
 import { isNear, lastDay } from "@/lib/interviews/words.mjs";
 import { holdsOffer, money, moneyName } from "@/lib/money.mjs";
-import { againstNow, askAboutShares, leftOut, longDay, monthly, sayNo, sayYes, sharesCount } from "@/lib/offers.mjs";
+import { againstNow, askAboutShares, dayOff, leftOut, longDay, monthly, sayNo, sayYes, sharesCount } from "@/lib/offers.mjs";
 import { useDraft } from "@/lib/use-draft";
 import { Band, Busy, send } from "./band";
 import type { PayNotes } from "./application-screen";
@@ -120,6 +120,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
     ...(missing && total ? [{ what: `The parts do not add up to ${money(total.amount, currency)}`, why: missing > 0 ? `What they list comes to ${money(missing, currency)} less. ${abroad ? `The rest may be the shares, which they state in ${moneyName(abroad.currency)}. Ask how much of the total they are.` : "Ask what the rest is."}` : `What they list comes to ${money(-missing, currency)} more. Ask which figure is right.`, state: "Ask them" }] : []),
     ...(leaving?.short_by ? [{ what: "They want you before you can leave", why: `If you resign today, your last day is ${longDay(leaving.last_day)}. They want you on ${leaving.short_by === 1 ? "that same day" : `${longDay(figures.start_on!)}, ${leaving.short_by - 1} ${leaving.short_by === 2 ? "day" : "days"} before it`}. Ask ${company} to move the start or pay for the buyout, and ask your employer if they allow one.`, state: "Ask both" }] : []),
     ...(leaving?.resign_by && !leaving.short_by && answer && leaving.resign_by < answer ? [{ what: "The start is close to the day you answer", why: `You have to give ${leaving.mine} days of notice, so a start on ${longDay(figures.start_on!)} means that you resign by ${longDay(leaving.resign_by)}. Ask ${company} for a start that is at least ${leaving.mine} days after you sign.`, state: "Ask them" }] : []),
+    ...(!keeps && figures.start_on && dayOff(figures.start_on) ? [{ what: `The first day is ${dayOff(figures.start_on)}`, why: `Ask ${company} on which day they expect you, and whether your pay counts from ${longDay(figures.start_on)}.`, state: "Ask them" }] : []),
     ...[...(offer.settle ?? []), ...askAboutShares(figures.stock_terms)].map((item) => ({ ...item, state: "Ask them" })),
   ];
   const { changes } = application.offer;

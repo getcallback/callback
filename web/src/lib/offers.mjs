@@ -9,6 +9,11 @@ import { money, moneyName } from "./money.mjs";
 const and = new Intl.ListFormat("en", { type: "conjunction" });
 /** "30 December", with the year when it is another one and far away. @param {string} day */
 export const longDay = (day) => new Date(`${day}T00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: day.startsWith(`${new Date().getFullYear()}`) || Math.abs(Date.parse(day) - Date.now()) < 180 * 86_400_000 ? undefined : "numeric" });
+/** What keeps people away from work on that day, or null. A contract can begin on it all the same. @param {string} day */
+export function dayOff(day) {
+  const name = new Date(`${day}T00:00`).toLocaleDateString("en-GB", { weekday: "long" });
+  return name.startsWith("S") ? `a ${name}` : /-0(?:1|5)-01$/.test(day) ? "a holiday in many countries" : null;
+}
 /** @param {number} n */
 export const months = (n) => (n % 12 === 0 ? `${n / 12} ${n === 12 ? "year" : "years"}` : `${n} ${n === 1 ? "month" : "months"}`);
 const rupees = (/** @type {number} */ amount) => `₹${(Math.round(amount / 1000) * 1000).toLocaleString("en-IN")}`;
