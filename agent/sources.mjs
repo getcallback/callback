@@ -27,7 +27,7 @@ import { isAggregatorUrl } from '../engine/url-key.mjs';
 import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { wherePerson } from './person.mjs';
-import { KEEP_OUT, loadSources, refusesSoftware } from './refused.mjs';
+import { KEEP_OUT, loadSources, refusedEntry, refusesSoftware } from './refused.mjs';
 import { sayWhy } from './work.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -48,11 +48,6 @@ export function dueSources(today, reads = {}, country = '', list = loadSources()
   return feedsFor(country, list)
     .filter(({ name, every }) => daysBetween(reads[name]?.day, today) >= every && !rests(reads[name], today))
     .sort((a, b) => b.quality - a.quality);
-}
-
-/** Whether an entry of portals.yml points at a place whose rules keep software out. */
-export function refusedEntry({ name, provider, careers_url, api }, { refused } = loadSources()) {
-  return Boolean(refusesSoftware(careers_url) || refusesSoftware(api)) || refused.some((no) => no.name === name || (no.provider && no.provider === provider));
 }
 
 /** The person's portals.yml with the due feeds added, and without the places that refuse software. A feed they already list, on or off, stays as they set it. */

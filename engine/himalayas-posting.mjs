@@ -5,6 +5,7 @@
  */
 import { stripMarkup } from './lib/jd-parse.mjs';
 import { resolveHimalayasPosting } from './lib/himalayas-url.mjs';
+import { DEFAULT_USER_AGENT } from './user-agent.mjs';
 
 export { resolveHimalayasPosting };
 
@@ -66,7 +67,7 @@ export async function retrieveHimalayasPosting(originalUrl, { fetchFn = globalTh
   const fail = code => ({ ...evidence(identity, null, metadata), publisherStatus: 'unknown', code });
   try {
     const response = await fetchFn(identity.apiUrl, { method: 'GET', redirect: 'error',
-      headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) });
+      headers: { Accept: 'application/json', 'User-Agent': DEFAULT_USER_AGENT }, signal: AbortSignal.timeout(timeoutMs) });
     if (response.url && response.url !== identity.apiUrl) {
       await response.body?.cancel();
       return fail('response_url_mismatch');

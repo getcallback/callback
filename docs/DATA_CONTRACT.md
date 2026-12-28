@@ -21,7 +21,6 @@ What you wrote, and what Callback found or made for you. The same list, as code,
 | `data/applications.md` | Your tracker: one row per job, with its score and status |
 | `data/pipeline.md` | The jobs found and not read yet |
 | `data/follow-ups.md` | When you followed up, and with whom |
-| `data/active-interviews.md` | The interview processes that are running |
 | `data/scan-history.tsv` | Every post a scan has seen, one row each. Columns are only ever added at the end, so an older row may have fewer; `engine/lib/scan-history-columns.mjs` has the order. A cell that would run as a spreadsheet formula is stored with one extra leading `'`, which `parseScanHistoryLine` removes |
 | `data/dead-boards.tsv` | Boards that gave three 404 answers in a row. They are tried again after 30 days; safe to delete |
 | `data/cache/*` | Answers kept to save a second request. Safe to delete |

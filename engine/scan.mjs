@@ -13,6 +13,7 @@
  *   node engine/scan.mjs --help           # print the usage and exit
  */
 
+import { loadSources, refusedEntry } from '../agent/refused.mjs';
 import { countryKeywordCodes, countryName, countrySlot, homeCountryCodes, isCountryKeyword, isRemoteAtHome, knownCity, namesHome, namesPlaceOutsideHome, placeCountryCodes, withUsStateComma, withoutCityCountryCode, withoutForeignRegionCode } from './providers/_country.mjs';
 import {
   closeSync,
@@ -1962,6 +1963,8 @@ async function main() {
 
   const targets = [];
   const skipped = [];
+  const refused = [];
+  const sources = loadSources();
   let boardCount = 0;
   let companyFilterMatched = filterCompanyRaw == null;
   const resolveErrors = [];
@@ -1988,6 +1991,10 @@ async function main() {
         && !companiesMatchIgnoringCorporateForm(entry.name, filterCompanyRaw, legalSuffixes)) continue;
       if (filterCompanyRaw != null) companyFilterMatched = true;
       if (entry.enabled === false) continue;
+      if (refusedEntry(entry, sources)) {
+        refused.push(entry.name);
+        continue;
+      }
       // Only a real `false` turns an entry off. "false" as text and YAML's old `no` keep it in the run, so say which company it is.
       if (entry.enabled !== undefined && typeof entry.enabled !== 'boolean') {
         enabledWarnings.push(
@@ -2013,6 +2020,7 @@ async function main() {
 
   resolveEntries(companies);
   resolveEntries(boards, { isBoard: true });
+  if (refused.length > 0) console.error(`I do not read these, because their sites keep software out: ${refused.join(', ')}.`);
 
   if (filterCompanyRaw != null && !companyFilterMatched) {
     console.error(`Error: no tracked company matches "${filterCompanyRaw}"`);
@@ -2398,7 +2406,8 @@ async function main() {
 }
 
 if (isMainModule(import.meta.url)) {
-  main().catch(err => {
+  // The agent loads this list ahead of the scan (KEEP_OUT in agent/refused.mjs). A person who starts it by hand does not.
+  import('../agent/keep-out.mjs').then(() => main()).catch(err => {
     console.error('Fatal:', err.message);
     process.exitCode = 1;
   });

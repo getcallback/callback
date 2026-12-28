@@ -22,6 +22,11 @@ export function refusesSoftware(url) {
   return false;
 }
 
+/** Whether an entry of portals.yml points at a place whose rules keep software out. */
+export function refusedEntry({ name, provider, careers_url, api }, { refused } = loadSources()) {
+  return Boolean(refusesSoftware(careers_url) || refusesSoftware(api)) || refused.some((no) => no.name === name || (no.provider && no.provider === provider));
+}
+
 /** Whether the site's own robots.txt closes this address to everyone. One that is missing or does not answer closes nothing. */
 export const closedToRobots = async (url) => (await robotsAllows(url)).code === 'robots_disallowed';
 

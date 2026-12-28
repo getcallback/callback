@@ -6,7 +6,7 @@ How Callback is put together. [DATA_CONTRACT.md](DATA_CONTRACT.md) says which fi
 
 - **Everything stays on the person's computer.** There is no Callback account, and nothing of theirs on a server of ours. What leaves is the text Claude has to read, sent through the person's own Claude account, and the requests to job boards.
 - **The person decides.** Callback finds, reads, weighs, writes and fills in. It never sends an application.
-- **Callback says who it is.** Every request it makes by itself carries its own name (`engine/user-agent.mjs`). When a site refuses it or asks for a bot check, it stops there and the person gets the link.
+- **Callback says who it is.** Every request it makes by itself carries its own name (`engine/user-agent.mjs`). The programs it starts, such as git and npm, go by theirs. When a site refuses it or asks for a bot check, it stops there and the person gets the link.
 - **Claude reads and writes. Code makes the decisions that must not be wrong:** the score, whether a post can be trusted, whether every number, quote and link in a draft is in the person's own history or, about the job, in the post.
 - **The files are the truth.** `cv.md`, `data/applications.md`, `reports/` and the rest are plain text that a person can read, copy and compare. There is no database.
 

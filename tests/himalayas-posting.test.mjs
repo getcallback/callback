@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { resolveHimalayasPosting, classifyHimalayasPosting, retrieveHimalayasPosting } from '../engine/himalayas-posting.mjs';
+import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 
 // Public API field/status shapes verified 2026-11-04 against the official docs
 // and single-job endpoint. All company, role text and IDs below are fictional.
@@ -37,7 +38,7 @@ test('one anonymous documented GET retains exact identity, full description and 
   assert.equal(calls[0].url, endpoint);
   assert.equal(calls[0].options.redirect, 'error');
   assert.equal(calls[0].options.method, 'GET');
-  assert.deepEqual(calls[0].options.headers, { Accept: 'application/json' });
+  assert.deepEqual(calls[0].options.headers, { Accept: 'application/json', 'User-Agent': DEFAULT_USER_AGENT });
   assert.equal(result.publisherStatus, 'open');
   assert.equal(result.originalUrl, source);
   assert.deepEqual(result.job, fixture.job);
