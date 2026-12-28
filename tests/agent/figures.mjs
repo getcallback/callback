@@ -180,6 +180,7 @@ export const UNTRUE = [
   [FOLDERS, 'Cut the cleaning of addresses from 2 days to 2 minutes'],
   [STOPS.replace('to 1', 'to 3'), 'Cut lost parcels from 4 a month to 1 by adding contract tests between 5 depots'],
   [STOPS, 'Cut lost parcels from 5 a month to 1 by adding contract tests between 4 depots'],
+  [STOPS, 'Cut lost parcels from 4 a month to 5 by adding contract tests between 1 depots'],
   [TEACHER, 'Raised the share of pupils with top marks from 48% to 67% in 9 years'],
   [TEACHER, 'Ran the sale of tickets for 9 years'],
   [BOT, 'Built the claims bot of an insurer that lets 87% of claims go through alone, measured on all claims over five months'],

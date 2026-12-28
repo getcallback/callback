@@ -221,7 +221,7 @@ function proofs(line, own) {
     const elsewhere = told ? { said, why: 'unsure', by: told.one } : { said, why: 'elsewhere', from: top[0].part.line };
     const nouns = Math.max(...right.map(({ one }) => shares(said, one)));
     // Another figure that the line gives too, with its own noun, is no rival of this one.
-    const placed = (one) => said.alone && figures.some((other) => other !== said && !other.which && near(other.value, one.value) && (shares(other, one) > 0 || !one.nouns.length));
+    const placed = (one) => said.alone && figures.some((other) => other !== said && !other.which && !other.pair === !one.pair && near(other.value, one.value) && (shares(other, one) > 0 || !one.nouns.length));
     const rivals = others.filter(({ one }) => !placed(one) && !(said.years && said.lasted === 'for' && (!one.years || CHANGED.has(one.lasted))) && (said.kind !== 'count' || shares(said, one) > 0 || (!said.nouns.length && !one.nouns.length)));
     const meant = (part, by) => !right.some((one) => one.part === part) && weight(part) > best * by;
     const apart = rivals.some(({ part }) => meant(part, 1.2));
@@ -242,7 +242,7 @@ function proofs(line, own) {
     // In "web developer who taught physics for 9 years" the years are those of the teacher.
     const [did, mine] = [first.one.who ?? '', line].map((text) => new Set(flat(text).match(/\p{L}[\p{L}\p{N}+#]*/gu)?.filter((word) => !LINK.test(word) && !CARRIES.has(word)).map(start)));
     // "Models in dbt, about 90" where the 90 are people: what theirs counts has to stand on the line, and not with a figure of its own. A team counts people.
-    const counts = said.alone && said.kind === 'count' && !said.pair && first.one.nouns.length;
+    const counts = said.alone && said.kind === 'count' && !said.pair && (said.crew || first.one.nouns.length);
     const other = counts && ((said.crew ? !first.one.crew && !first.one.nouns.some((noun) => CREW.test(noun)) : !first.one.nouns.some((noun) => words.has(noun))) || figures.some((one) => one !== said && near(one.value, said.value) && shares(one, first.one) > 0));
     const open = apart || other || (said.lasted === 'for' && CHANGED.has(first.one.lasted)) || (did.size && ![...did].some((word) => mine.has(word))) || (said.kind === 'count' && !nouns && said.nouns.length && first.one.nouns.length) || own.some((part) => meant(part, 2));
     return { said, by: first.one, ...(open && { why: 'unsure' }) };

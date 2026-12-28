@@ -102,6 +102,12 @@ test('two true lines in one keep each figure with its own words, and "was 0" is 
   assert.deepEqual(stillInvented(['3 applications'], ['Took loan applications with no human edit from 3 to 87%'], own), ['3 applications']);
 });
 
+test('the size of a team is not the number of those who use what it made', () => {
+  const own = '# CV\n\n- **Mensa** (University Project) -- A web app where 340 students say if they will eat, around 280 on a weekday. We were 3 people in the team, and I made the backend';
+  const open = (size) => wrongFigures([`Mensa: Made the backend in a team of ${size}, for a web app where 340 students say if they will eat, around 280 on a weekday`], own).unsure.length;
+  assert.deepEqual([open(3), open(280)], [0, 1]);
+});
+
 test('a new line cannot say in words what they never gave in figures', () => {
   assert.match(wordsNeverGiven(['- Cut the wait at the clinic by half'], 'It went down by 20%'), /gives 50%, a figure their history never gives/);
   for (const line of ['- Halved the wait at the clinic', '- Cut the wait at the clinic by 40%']) assert.equal(wordsNeverGiven([line], 'It went from 10 days to 5'), null, line);
