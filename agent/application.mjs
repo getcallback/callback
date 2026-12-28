@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localToday } from '../engine/lib/local-today.mjs';
+import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { untrue } from './claims.mjs';
 import { askClaude } from './claude.mjs';
 import { sameCompany, whoHires } from './companies.mjs';

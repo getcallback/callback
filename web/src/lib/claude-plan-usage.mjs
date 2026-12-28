@@ -87,7 +87,7 @@ async function run(bin, { exec = execFile, env = process.env } = {}) {
       child?.stdin?.end();
     });
   } finally {
-    await fsPromises.rm(cwd, { recursive: true, force: true }).catch(() => {});
+    await fsPromises.rm(cwd, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
   }
 }
 

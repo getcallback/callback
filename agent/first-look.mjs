@@ -80,7 +80,7 @@ const pipelineOf = (jobs) => `# Pipeline — Pending URLs\n\n## Pending\n\n${job
 function clearLook(dir) {
   const all = (folder) => (existsSync(folder) ? readdirSync(folder) : []).map((name) => path.join(folder, name));
   const stay = ['data', 'data/cache', 'data/job-posts'].map((name) => path.join(dir, name));
-  for (const file of [...all(dir), ...all(stay[0])]) if (!stay.includes(file)) rmSync(file, { recursive: true, force: true });
+  for (const file of [...all(dir), ...all(stay[0])]) if (!stay.includes(file)) rmSync(file, { recursive: true, force: true, maxRetries: 5 });
 }
 
 /** From here up a place cannot fit much better, whatever other place they name. */
@@ -253,7 +253,7 @@ export async function firstJob(step = () => {}, root = getCallbackRoot()) {
     if (!readJson(progressFile(root))?.carried) {
       carry(root);
       stage(root, 'again', { carried: true });
-      rmSync(path.join(lookDir(root), 'data'), { recursive: true, force: true }); // theirs now, and the pages it kept are big
+      rmSync(path.join(lookDir(root), 'data'), { recursive: true, force: true, maxRetries: 5 }); // theirs now, and the pages it kept are big
     }
     // Their logos, for the page that shows them. A job without one shows its initial.
     // Reading about the employer of the best one begins now, and its study waits for what is left of it.

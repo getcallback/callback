@@ -19,7 +19,7 @@ export function copyBeforeUpdate(root, base, version) {
   const name = `${new Date().toLocaleDateString('en-CA')} ${version}`;
   const [folder, half] = [path.join(base, name), path.join(base, 'half')];
   // What a try that was cut off left could fill the disk for every later one.
-  rmSync(half, { recursive: true, force: true });
+  rmSync(half, { recursive: true, force: true, maxRetries: 5 });
   const left = [];
   // Tried again on the same day: the first copy is from before the new version could touch anything.
   if (existsSync(folder)) return { folder, left };
@@ -51,10 +51,10 @@ export function copyBeforeUpdate(root, base, version) {
     writeFileSync(path.join(half, 'How to bring this back.txt'), `This is a copy of what Callback kept for you, from before an update.\n\nTo bring a file back, close Callback and put the file in the same place in ${root}\n`);
     renameSyncWithRetry(half, folder); // only a whole copy gets its name
   } finally {
-    rmSync(half, { recursive: true, force: true });
+    rmSync(half, { recursive: true, force: true, maxRetries: 5 });
   }
   const others = readdirSync(base).filter((one) => /^\d{4}-\d\d-\d\d /.test(one) && one !== name);
   const before = others.filter((one) => !one.endsWith(` ${version}`)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1);
-  for (const one of others) if (one !== before) rmSync(path.join(base, one), { recursive: true, force: true });
+  for (const one of others) if (one !== before) rmSync(path.join(base, one), { recursive: true, force: true, maxRetries: 5 });
   return { folder, left };
 }

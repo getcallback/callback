@@ -39,6 +39,6 @@ export async function POST(req: Request) {
     if (body?.write === true && !metadata.written && !metadata.duplicatesSkipped) return NextResponse.json({ error: "I found its job board but could not save it to your watch list. Try again." }, { status: 500 });
     return NextResponse.json({ board: resolved[0] ? { url: resolved[0].careers_url, jobs: resolved[0].jobCount } : null, watched: metadata.written || metadata.duplicatesSkipped > 0 });
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
