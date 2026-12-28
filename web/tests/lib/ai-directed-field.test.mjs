@@ -1,13 +1,5 @@
-// isAiDirectedField / guardAiDirectedAnswers keep the /apply planner from
-// answering a question the employer addressed to an AI filling the form. The planner's prompt asks for the same thing, but a prompt rule can
-// slip; this guard runs on the parsed answers in apply/prefill/route.ts, so the
-// field reaches the review step empty and flagged whatever the planner wrote.
-//
-// The negatives matter as much as the positives: questions ABOUT AI ("Describe
-// a project where you used AI") are ordinary questions for the candidate, and
-// clearing them would cost the candidate a drafted answer for nothing.
-//
-// Run:  node --test tests/lib/ai-directed-field.test.mjs
+// A question the employer addressed to an AI reaches the person empty and flagged, whatever the planner wrote. A question about
+// AI ("Describe a project where you used AI") is an ordinary one, and clearing it would cost a drafted answer.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

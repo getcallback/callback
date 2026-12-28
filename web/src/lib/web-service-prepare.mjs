@@ -1,32 +1,13 @@
-// web-service-prepare.mjs — decides whether the dashboard service has to install
-// dependencies and rebuild before it starts, and does so only when it has to.
+// Installs the dependencies and builds before the login service starts, but only when something changed: both together take
+// minutes, and the service starts after every reboot and crash.
 //
-// A login service starts the dashboard after every reboot and after every crash.
-// Running `npm ci && npm run build` each time costs about three minutes before the
-// page answers, so each step is skipped when what it depends on is unchanged:
-//
-//   install  — web/package-lock.json and the Node runtime (a Node upgrade can change
-//              what a native dependency was built against). Stamp: inside
-//              node_modules, which `npm ci` deletes first, so an interrupted install
-//              leaves no stamp and the next start repeats it.
-//   build    — the install stamp plus the state of the checkout (the commit and any
-//              uncommitted change). Stamp: inside the build directory, which
-//              `next build` empties first, so a failed build leaves no stamp either.
-//              A fresh install always rebuilds.
-//
-// The build is keyed on the whole checkout, not just web/, because the app imports
-// modules from engine/ and agent/; a pull that touches only docs costs one rebuild
-// at the next start, which is the safe side of that trade.
-//
-// Every OS access is an argument, so web/tests/lib/web-service-prepare.test.mjs runs
-// this without npm, git or a network.
+// Each step leaves a stamp in the folder that its own command empties first, so one that was cut off leaves none and runs again.
+// The build depends on the whole checkout, because the app imports from engine/ and agent/.
 
 import crypto from "node:crypto";
 import path from "node:path";
 
-// After a failed install or build, the process waits this long before exiting, so a
-// service manager that restarts on exit retries every few minutes instead of
-// rebuilding every RESTART_SECONDS.
+// A service manager that restarts on exit then retries every few minutes, not every RESTART_SECONDS.
 export const FAILURE_BACKOFF_MS = 5 * 60 * 1000;
 
 const INSTALL_STAMP = path.join("node_modules", ".callback-service-install");
@@ -51,36 +32,25 @@ function digest(...parts) {
 }
 
 /**
- * A fingerprint of the checkout. The commit and `git status` / `git diff HEAD` cover
- * tracked and uncommitted changes; without git (a downloaded archive) the sources'
- * paths, sizes and modification times stand in.
+ * A fingerprint of the checkout, from git. A downloaded archive has none, so there `walk` stands in.
  *
  * @param {{ git: (args: string[]) => string | null, walk: () => string }} deps
- *   git: stdout of `git <args>` in the checkout, or null when it is not a repository
- *   or git is missing
+ *   git: stdout of `git <args>`, or null when it is not a repository or git is missing
  */
 export function sourceFingerprint({ git, walk, untracked = () => "" }) {
   const head = git(["rev-parse", "HEAD"]);
   if (head === null) return digest("files", walk());
-  // `status` names an untracked file but not its contents, and `diff HEAD` skips it, so an
-  // edit to a new file needs its own signature.
+  // `status` names a file that is not tracked but not what is in it, and `diff HEAD` skips it.
   return digest("git", head.trim(), git(["status", "--porcelain"]) ?? "", git(["diff", "HEAD"]) ?? "", untracked());
 }
 
 /**
- * Paths, sizes and mtimes of the sources the build can depend on: everything under
- * web/ except installed packages and build output, plus engine/, which the app
- * imports from. The user-layer folders at the repository root (data/,
- * reports/, ...) are not visited, so a scan cannot trigger a rebuild.
- *
- * The recursion is the repository's shared walker, passed in: it refuses to descend
- * into a nested checkout, which a hand-rolled walk here would have to reimplement
- * (tests/walk-tree.test.mjs bans that).
+ * Paths, sizes and times of web/ and engine/. The person's own folders are left out, so a scan cannot cause a build.
  *
  * @param {object} input
  * @param {typeof import("node:fs")} input.fs
  * @param {(root: string, options: { skip: (entry: import("node:fs").Dirent) => boolean }) => string[]} input.walkTree
- *   walkTree from engine/lib/walk-tree.mjs
+ *   from engine/lib/walk-tree.mjs: it does not go into a nested checkout, and tests/walk-tree.test.mjs allows no other walk
  * @param {string} input.repoRoot
  */
 export function walkSignature({ fs, walkTree, repoRoot }) {
@@ -99,11 +69,7 @@ export function walkSignature({ fs, walkTree, repoRoot }) {
     .join("\n");
 }
 
-/**
- * Size and mtime of every untracked, non-ignored file git reports, for the fingerprint.
- *
- * @param {{ fs: typeof import("node:fs"), git: (args: string[]) => string | null, repoRoot: string }} input
- */
+/** @param {{ fs: typeof import("node:fs"), git: (args: string[]) => string | null, repoRoot: string }} input */
 export function untrackedSignature({ fs, git, repoRoot }) {
   const listed = git(["ls-files", "--others", "--exclude-standard", "-z"]);
   if (!listed) return "";
@@ -136,16 +102,13 @@ function writeStamp(fs, file, value) {
 }
 
 /**
- * Install and build only if needed.
- *
  * @param {object} input
  * @param {string} input.webDir
  * @param {string} input.runtime  node version, platform and architecture in one string
- * @param {Record<string, string | undefined>} input.env  BUILD_DIST relocates the build directory
+ * @param {Record<string, string | undefined>} input.env  BUILD_DIST moves the build directory
  * @param {typeof import("node:fs")} input.fs
- * @param {() => string} input.fingerprint  the checkout's current fingerprint
- * @param {(args: string[]) => number | null} input.runNpm  runs npm with the given
- *   arguments in webDir, returning its exit status
+ * @param {() => string} input.fingerprint
+ * @param {(args: string[]) => number | null} input.runNpm  runs npm in webDir and returns its exit status
  * @param {(line: string) => void} input.log
  * @returns {{ installed: boolean, built: boolean }}
  * @throws {PrepareError} when npm exits non-zero

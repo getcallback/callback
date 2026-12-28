@@ -1,13 +1,5 @@
-// atomicWrite in src/lib/core/safe-write.ts, the one way the app replaces a file
-// of the user's, when the last step does not go well.
-//
-// It writes a temp file next to the file and renames it into place, so the temp
-// file is a copy of what is about to become cv.md or config/profile.yml. Windows
-// refuses that rename while any other program has the file open, and a full or
-// read-only disk refuses it for good. A wait of a moment has to save the words,
-// and a failure must leave the old file, no copy, and an error that says why.
-//
-// Run (from web/, as `npm test` does):  node --test tests/lib/safe-write-temp-cleanup.test.mjs
+// atomicWrite (src/lib/core/safe-write.ts) writes a copy next to the file and renames it into place. Windows refuses the rename
+// while another program has the file open, and a full disk refuses it for good. A failure must leave the old file and no copy.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

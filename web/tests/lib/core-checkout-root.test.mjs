@@ -5,17 +5,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { listTree } from "../../../engine/lib/walk-tree.mjs";
 
-// callbackRoot() is the DATA root. Now it honors CALLBACK_ROOT,
-// CALLBACK_DATA_DIR and the `.callback-data` marker, so in a split layout it
-// points at a directory holding cv.md / data/ / reports/ — and no scripts, system
-// modes, templates or engine/lib/. Anything that RUNS or READS system files must resolve
-// against resolveCodeRoot() (core/code-root.mjs) instead. When they were conflated, a split-layout
-// install read as data-only: Explore showed "Discovery needs the full toolkit",
-// and Doctor, Follow-ups and Portals verify quietly reported themselves
-// unavailable, because every existsSync(rootScript(...)) looked in the data dir.
-//
-// Source-reading assertions, in the style of config-form-persist-wiring.test.mjs:
-// callback.ts imports through the "@/..." alias, so it cannot be loaded here.
+// callbackRoot() is the person's data, which can lie in a folder with no code at all. What runs or reads a file of Callback
+// itself must start from resolveCodeRoot(), or half the app reports itself as not installed.
+// callback.ts cannot be imported here, so this reads the source.
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "../../src");
 const read = (rel) => readFileSync(join(SRC, rel), "utf8");
@@ -35,8 +27,7 @@ test("callbackRoot derives the data root from the same checkout base", () => {
   assert.match(body, /resolveDataRoot\(resolveCodeRoot\(process\.cwd\(\), process\.env\)/);
 });
 
-// A path that only exists in the code checkout, joined onto the data root.
-// modes/_profile.md is the one user-layer file under modes/, so it is allowed.
+// A path of the code, joined onto the data root. modes/_profile.md is the person's own file under modes/.
 const SYSTEM_PATH_ON_DATA_ROOT = [
   /(?:callbackRoot\(\)|\broot)\s*,\s*"[^"]+\.mjs"/,
   /(?:callbackRoot\(\)|\broot)\s*,\s*"(?:templates|lib)"/,
@@ -54,9 +45,7 @@ test("no system file (script, template, system mode, example config) is read fro
   assert.deepEqual(offenders, [], `system paths must use resolveCodeRoot():\n${offenders.join("\n")}`);
 });
 
-// `callbackRoot()` ends in `)`, which has no word boundary before `,` or `}` —
-// so the call and the bare `root` variable are separate alternatives and only the
-// variable gets a trailing \b.
+// `callbackRoot()` ends in `)`, where there is no word boundary, so only the variable has a \b after it.
 const DATA_ROOT_CWD = /cwd:\s*(?:callbackRoot\(\)|root\b)/;
 
 test("the cwd check detects both forbidden forms", () => {

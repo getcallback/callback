@@ -1,26 +1,10 @@
-// The one guarantee this system makes that a candidate cannot check for
-// themselves: legal, visa, work-authorization, salary and demographic questions
-// are never auto-answered.
-//
-// Before this module, that guarantee was a single bullet in the planner prompt
-// plus a needs_confirmation flag on the reply. Both are the planner agreeing to
-// refuse. A planner that instead returns a fluent, confident, entirely invented
-// sentence about the candidate's immigration status sets needs_confirmation
-// false, and the value was used: typed into a real employer's form, or stored
-// on the report and re-read before the next application.
-//
-// So the assertions here are about a value never reaching a field at all. They
-// are deliberately lopsided: the false-positive cases cost one answer the
-// candidate types themselves, the false-negative case is a fabricated visa
-// answer sent to an employer.
-//
-// Run:  node --test tests/lib/sensitive-questions.test.mjs
+// Legal, visa, salary and demographic questions are never answered automatically, and the person cannot check that for themselves.
+// The cases lean one way on purpose: one refusal too many costs an answer they type, one too few sends an invented visa answer.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isSensitiveQuestion, sensitiveCategory, SENSITIVE_PATTERNS, asksPresentPay } from "../../src/lib/apply/sensitive-questions.mjs";
 
-/** Real phrasings, taken from the shapes application forms actually use. */
 const MUST_REFUSE = [
   ["visa", "Will you now or in the future require sponsorship for employment visa status?"],
   ["visa", "Are you a citizen of the United Kingdom?"],
@@ -48,12 +32,10 @@ const MUST_REFUSE = [
   ["legal", "Are you bound by a non-compete agreement?"],
   ["consent", "I agree to the privacy policy and terms of service."],
   ["consent", "I consent to the processing of my data under GDPR."],
-  // A bare "Terms *" checkbox, which the apply flow's original consent regex
-  // caught with a bare `terms`. This category has to stay a superset of it.
+  // The consent category has to keep the bare word "terms".
   ["consent", "Terms *"],
 ];
 
-/** Ordinary free-text questions. Answering these is the whole point. */
 const MUST_ALLOW = [
   "Describe a workflow you have meaningfully changed using AI. Under 150 words.",
   "Why do you want to work here?",
@@ -61,9 +43,7 @@ const MUST_ALLOW = [
   "Tell us about a time you disagreed with a decision and what you did.",
   "How do you approach code review on a team of eight?",
   "What would your first 90 days look like?",
-  // "in terms of" is ordinary English and must not be read as a consent label,
-  // even though the consent category has to keep the bare word "terms" to cover
-  // a checkbox labelled only "Terms *".
+  // Ordinary English, although "terms" alone is a consent label.
   "In terms of impact, what are you proudest of?",
   "How do you think about trade-offs in terms of cost and speed?",
 ];
@@ -91,26 +71,20 @@ test("matching ignores case and punctuation around the phrase", () => {
 });
 
 test("a whole word is required, so an innocent substring is not a refusal", () => {
-  // The cost of getting this wrong is not symmetric with a miss, but a predicate
-  // that fires on any question containing "sex" inside "sexagenarian" or "nda"
-  // inside "agenda" would refuse most of the form and teach the user to ignore
-  // the label.
+  // "nda" in "agenda" would refuse most of a form and teach the person to ignore the label.
   assert.equal(sensitiveCategory("What is on the agenda for your first week?"), null);
   assert.equal(sensitiveCategory("Describe how you manage a large backlog."), null);
   assert.equal(sensitiveCategory("How do you leverage telemetry?"), null);
 });
 
 test("no pattern carries the g flag", () => {
-  // A `g` regex keeps `lastIndex` between .test() calls. Shared at module scope,
-  // that makes the guard match every OTHER question - silently, intermittently,
-  // and only in the direction that lets a sensitive question through.
+  // A `g` regex keeps `lastIndex` between .test() calls, so a shared one would let every other question through.
   for (const { category, pattern } of SENSITIVE_PATTERNS) {
     assert.equal(pattern.global, false, `${category} pattern must not be global`);
   }
 });
 
 test("the predicate is stable across repeated calls on the same question", () => {
-  // The regression the test above guards against, stated as behaviour.
   const q = "Will you now or in the future require visa sponsorship?";
   for (let i = 0; i < 5; i += 1) assert.equal(isSensitiveQuestion(q), true, `call ${i + 1}`);
 });
@@ -127,8 +101,6 @@ test("a form's own names for a privacy notice are a consent", () => {
 });
 
 test("plural pay wording is refused the same as the singular", () => {
-  // "expectation" ends in a word character, so a pattern that
-  // only carries the singular misses the phrasing forms actually use.
   for (const question of [
     "What are your salary expectations?",
     "What are your pay expectations?",

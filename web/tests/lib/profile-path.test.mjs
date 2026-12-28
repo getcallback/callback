@@ -1,7 +1,4 @@
-// The web's copy of the core's getProfilePath() (engine/path-resolver.mjs). Its first argument is the data root, and a
-// relative override starts there, not at the cwd. tests/web-profile-path-parity.test.mjs compares the two.
-//
-// Run:  node --test tests/lib/profile-path.test.mjs
+// The web's copy of getProfilePath() in engine/path-resolver.mjs. tests/web-profile-path-parity.test.mjs compares the two.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -40,11 +37,7 @@ test("reads process.env by default", () => {
   }
 });
 
-// A relative CALLBACK_PROFILE resolves like the core's sibling lane variables
-// (CALLBACK_PORTALS, CALLBACK_PIPELINE, CALLBACK_SCAN_HISTORY): against the
-// cwd the core CLI runs in. The web's own cwd is <checkout>/web, one directory too
-// deep, while the core scripts it spawns run with cwd = the root it passes, so the
-// base here is the `root` argument, never process.cwd().
+// A relative CALLBACK_PROFILE starts at the root, as in the core. The web itself runs in <checkout>/web, one folder too deep.
 import fs from "node:fs";
 import os from "node:os";
 

@@ -7,43 +7,24 @@ import type { Ask } from "./types";
 
 export type { DriveStep };
 
-// ─────────────────────────────────────────────────────────────────────────────
-// AGENTIC DRIVE LOOP — the backend gets "as intelligent as Claude Code + Playwright":
-// observe (ref-tagged snapshot) → the LLM picks ONE action → WE execute it on OUR
-// headed session → observe again → adapt. We orchestrate the loop and execute every action ourselves, so:
-//   • NEVER-SUBMIT is by CONSTRUCTION for the planner's action vocabulary — it has
-//     no "submit", a submit/apply-final control is listed with no ref so it cannot
-//     be named, and we re-check the element before every action that names one.
-//     A page can still turn an allowed control into the submit button after that
-//     check, or submit from its handler, so the page's own form submission is
-//     blocked from each action until the page navigates or the drive ends. What
-//     that does NOT construct away is listed on armSubmitBlock. The human submits
-//     every path this loop does cover.
-//   • everything stays in OUR session.
-// It only reaches the form. Filling is done by code (session.ts), so Claude has
-// no action that types anything.
-// ─────────────────────────────────────────────────────────────────────────────
+// The drive loop: a snapshot with a name (ref) for each control → Claude picks one action → it is done here → a new snapshot.
+// It only reaches the form. Filling is done by code (session.ts).
+//
+// It never submits. Claude has no action for that, a submit control is listed with no ref, and the element is checked again
+// before each action. A page can still turn a control into the submit button after the check, or submit from a handler, so
+// its form submission is blocked until the drive ends. armSubmitBlock lists what that cannot stop.
 
-// unsupported: the page moved onto a refused host (Workday, iCIMS, UKG or
-// apply.handoff_hosts); the drive stopped there and its window is closed.
+// unsupported: the page moved to a refused host (Workday, iCIMS, UKG or apply.handoff_hosts). Its window is closed.
 type DriveResult = { reached: boolean; turns: number; reason: string; steps: DriveStep[]; unsupported?: { vendor: string; label: string; postingUrl: string } };
 
-/** Controls tagged per turn. The planner reads every one of them. */
+/** Claude reads every one of them, each turn. */
 const MAX_REFS = 70;
 
-/** Ref-tagged snapshot of the interactive page (a browser_snapshot-style view the
- *  LLM reasons over). Tags data-co-ref on each element so actions are unambiguous.
- *  A submit control is listed WITHOUT a ref: the planner can see that it exists
- *  and stop, but it has no name for it, so no action can address it. `actionable`
- *  is the set of refs it may use, which every ref-bearing action is held to. */
+/** The controls of the page, each tagged with data-co-ref. A submit control is listed without a ref: Claude sees it and stops,
+ *  but no action can address it. `actionable` is the set of refs an action may use. */
 async function snapshot(frame: Frame): Promise<{ text: string; actionable: Set<string>; controls: Map<string, { kind: string; label: string; group: string; question: string; option: string; identity: string }> }> {
-  // A fresh prefix per snapshot. The guarantee is structural, not statistical:
-  // every existing `data-co-ref` is stripped before this turn's are written, so
-  // only the current epoch's refs exist on the page, and `actionable` is built
-  // from that same pass. A ref from the previous turn names an attribute that no
-  // longer exists anywhere, so neither the actionable check nor the selector can
-  // find it. Numbering from e0 each turn would hand the same name to a different
-  // element across turns, and both lookups would have accepted it.
+  // A new prefix for each snapshot, with the old refs taken off. Counting from e0 each turn would give one name to two
+  // elements across turns, and both checks would accept it.
   const epoch = `e${Math.random().toString(36).slice(2, 8)}`;
   const tagged = await frame.evaluate(
     ({ prefix, max }) => {
@@ -64,9 +45,7 @@ async function snapshot(frame: Frame): Promise<{ text: string; actionable: Set<s
   const actionable = new Set<string>();
   const controls = new Map<string, { kind: string; label: string; group: string; question: string; option: string; identity: string }>();
   if (!tagged) return { text: "", actionable, controls };
-  // One handle per candidate, read through the same extractor the action path
-  // uses. Handles rather than one `$$eval` so there is a single copy of the
-  // rule; the reads are issued together and the handles released straight after.
+  // Handles, not one `$$eval`, so the snapshot and the action read a control through the same factsOf.
   const handles = await frame.$$(`[data-co-ref^="${epoch}-"]`);
   const els = await Promise.all(handles.map((h) => h.evaluate(factsOf, null).catch(() => null)));
   await Promise.all(handles.map((h) => h.dispose().catch(() => {})));
@@ -116,19 +95,18 @@ export async function driveSession(page: Page, ...rest: DriveArgs): Promise<Driv
   try {
     result = await driveLoop(run, page, ...rest);
   } finally {
-    // The human submits from this page next, so the block never outlives the drive.
+    // The person submits from this page next.
     late = await endDrive(page, run);
   }
   if (late) {
     const s = lateStop(result.turns);
     result.steps.push(s);
   }
-  // Checked once here, after every way out of the loop and after the cleanup: a
-  // drive that lost the page has no result to finalize, whatever it last saw.
+  // Checked after every way out and after the cleanup: a drive that lost the page has no result to finalize.
   return run.ended ? { ...result, reached: false, reason: "ended" } : result;
 }
 
-/** A submission stopped after the step behind it was reported: a step of its own. */
+/** Stopped after the step behind it was reported. */
 const lateStop = (turn: number): DriveStep => ({ turn, action: "stopped", detail: "a late form submission", note: "stopped the page from submitting the form (the human submits)", refusal: "submit-control" });
 
 type DriveArgs = Parameters<typeof driveLoop> extends [DriveRun, Page, ...infer Rest] ? Rest : never;
@@ -142,15 +120,13 @@ async function driveLoop(
   refused: () => Promise<{ vendor: string; label: string; postingUrl: string } | null>,
 ): Promise<DriveResult> {
   const steps: DriveStep[] = [];
-  // A page on a refused host is never driven: checked before the first step,
-  // before each later one (the last action may have navigated), and at the end.
+  // Checked before each step, because the last action may have gone to another page, and at the end.
   const stopIfRefused = async (turns: number): Promise<DriveResult | null> => {
     const hit = await refused();
     return hit ? { reached: false, turns, reason: "unsupported", steps, unsupported: hit } : null;
   };
-  // Handed to the human, or taken over by a newer drive on the same page.
+  // Handed to the person, or taken over by a newer drive on the same page.
   const ended = (turns: number): DriveResult => ({ reached: false, turns, reason: "ended", steps });
-  // Steps the planner has been told about.
   let told = 0;
 
   for (let turn = 1; turn <= budget; turn++) {
@@ -158,10 +134,9 @@ async function driveLoop(
     if (refusedNow) return refusedNow;
     if (run.ended) return ended(turn - 1);
     if (await isFormReady().catch(() => false)) return { reached: true, turns: turn - 1, reason: "form-reached", steps };
-    await dropNewTabs(page); // any "Apply" link/popup navigates in OUR tab, not a new one
+    await dropNewTabs(page); // an "Apply" link opens in this tab, not in a new one
     const frame = page.mainFrame();
-    // A handler can validate first and submit after its step was reported. The stop
-    // is a step of its own then. The page's count belongs to the drive that has the page.
+    // A handler can check first and submit after its step was reported. The page's count belongs to the drive that has the page.
     if (turn > 1 && !run.ended && (await takeLateStops(frame))) steps.push(lateStop(turn - 1));
     const stopped = steps.slice(told).some((s) => s.refusal === "submit-control");
     told = steps.length;
@@ -184,9 +159,7 @@ ${snap.text}
     if (act.action === "stop") return { reached: true, turns: turn, reason: "agent-reached", steps };
     if (act.action === "stuck") return { reached: false, turns: turn, reason: act.reason || "stuck", steps };
 
-    // NEVER submit. The executor, and the guard it applies to every action naming
-    // a ref, live in drive-action.mjs so a test can drive them: nothing here acts
-    // on an element directly.
+    // The guard is in executeAction (drive-action.mjs). Nothing here acts on an element.
     const control = act.ref ? snap.controls.get(act.ref) : undefined;
     if (control) act.expected = { label: control.label, group: control.group, question: control.question, option: control.option, identity: control.identity };
     if (run.ended) return ended(turn - 1);

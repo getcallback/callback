@@ -5,17 +5,8 @@ import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
 
 const CORE_CLI_TIMEOUT_MS = 30_000;
 
-// The CLI waits a full minute for the tracker lock by default, which is right
-// for a batch run and wrong for an HTTP request: the browser would hang and
-// then get killed by the timeout above — reported as a crash — instead of the
-// 503 the contended case should produce. Bounding the child's wait below our
-// own kill timeout lets its exit-4 path actually fire, so a busy tracker comes
-// back as "retry shortly" in a few seconds.
-//
-// An operator's own value is honored only while it stays under the ceiling.
-// Above it the two settings contradict each other — the child would still be
-// waiting when we kill it — and the result is not a longer wait but the loss of
-// the lock-timeout signal entirely.
+// The CLI waits a full minute for the tracker lock, and the timeout above would end it first and report a crash. With a shorter
+// wait it exits with 4, and the person hears "try again". A longer wait set by hand is cut for the same reason.
 const LOCK_WAIT_DEFAULT_MS = 10_000;
 const LOCK_WAIT_CEILING_MS = CORE_CLI_TIMEOUT_MS - 5_000;
 
@@ -38,16 +29,11 @@ export function runCoreCli(script: string, args: string[]): Promise<CliResult> {
         cwd: resolveCodeRoot(process.cwd(), process.env),
         timeout: CORE_CLI_TIMEOUT_MS,
         env: { ...coreProfileEnv(callbackRoot()), ...boundedLockWait() },
-        // windowsHide: a stale inherited console
-        // kills every child with 0xC0000142 on Windows; never inherit one.
+        // On Windows a console taken over from a closed parent kills every child with 0xC0000142.
         windowsHide: true,
       },
       (err, stdout, stderr) => {
-        // execFile reports three different things through one error object: a
-        // non-zero exit, a kill (our timeout), and a failure to spawn at all.
-        // They map to different HTTP statuses, and a killed child carries no
-        // numeric exit code — indistinguishable from a spawn failure unless
-        // `killed` is checked first.
+        // A killed child has no exit code, so without a look at `killed` it reads as one that did not start.
         const e = err as (NodeJS.ErrnoException & { killed?: boolean }) | null;
         const timedOut = e?.killed === true;
         const code = typeof e?.code === "number" ? e.code : e ? -1 : 0;

@@ -1,11 +1,7 @@
 /**
- * Which boxes a checkbox-group answer is asking for.
- *
- * An answer that equals one option stays one option, even when that label
- * contains a comma. Several options are read from the front of the answer,
- * longest option first, so "Sales, Marketing, Engineering" can mean the
- * option "Sales, Marketing" plus "Engineering". A piece that matches nothing
- * is kept, and the fill reports that the group was not completed.
+ * Which boxes an answer asks for. An answer that equals one option is that option, comma or not. Otherwise options are read
+ * from the front, longest first: "Sales, Marketing, Engineering" can be "Sales, Marketing" and "Engineering". A piece that
+ * matches nothing is kept, and the fill then reports the group as not completed.
  *
  * @param {string} value
  * @param {string[]} options
@@ -54,9 +50,7 @@ export function checkboxSelections(value, options) {
 }
 
 /**
- * Whether this box is one of the requested options.
- * A 160-character cut can leave a trailing space on the live option.
- * The selections are already tidied.
+ * The live option can end in a space where its text was cut at 160 characters. `wanted` is tidied already.
  *
  * @param {string[]} wanted
  * @param {string} option
@@ -68,12 +62,8 @@ export function checkboxOptionWanted(wanted, option) {
 }
 
 /**
- * Whether the checkbox ended in the requested state.
- *
- * The first setChecked attempt resolves only when Playwright saw that state.
- * After it throws, a second attempt is forced and the box is read. A failed
- * read is null. null is not an unchecked box, so a deselection whose state
- * cannot be read does not count as done.
+ * Whether the checkbox ended in the requested state. A box that cannot be read is not an unchecked box, so taking its tick
+ * off does not count as done then.
  *
  * @param {(want: boolean, options: {timeout?: number, force?: boolean}) => Promise<void>} setChecked
  * @param {(options: {timeout?: number}) => Promise<boolean>} isChecked
@@ -88,7 +78,7 @@ export async function confirmCheckbox(setChecked, isChecked, want) {
     try {
       await setChecked(want, { force: true, timeout: 1000 });
     } catch {
-      // The forced attempt failed too. The read below decides the result.
+      // The read below decides.
     }
     let seen = null;
     try {

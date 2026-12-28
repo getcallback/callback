@@ -1,9 +1,5 @@
-// web-service-ops.mjs — install, uninstall, stop, restart and status of the dashboard as a
-// login service, on macOS (launchd) and Linux (systemd --user).
-//
-// Every OS access arrives in `ctx`, so web/tests/lib/web-service-ops.test.mjs drives
-// both platforms from one machine with a recording `run`. The definitions
-// themselves are in web-service.mjs.
+// Install, uninstall, stop, restart and status of the login service, on macOS (launchd) and Linux (systemd --user).
+// The definitions are in web-service.mjs. Every OS access arrives in `ctx`, so a test drives both platforms on one machine:
 //
 // ctx: {
 //   platform, home, xdgConfigHome, uid, isRoot, execPath, webDir, env, logPath,
@@ -31,7 +27,6 @@ function describe(result) {
   return (result.stderr || result.stdout || `exit ${result.status}`).trim();
 }
 
-/** Everything install needs to know, computed without touching anything. */
 function plan(ctx) {
   const { platform, webDir, fs, env } = ctx;
   if (!PLATFORMS.includes(platform)) throw unsupported(platform);
@@ -57,10 +52,7 @@ function plan(ctx) {
   return { file, text };
 }
 
-/**
- * Install the service for the current user and start it. Re-running replaces the
- * previous definition. With `dryRun`, prints the definition and changes nothing.
- */
+/** Also replaces an older definition. With `dryRun` it only prints the definition. */
 export async function installService(ctx, { dryRun = false } = {}) {
   const { platform, fs, out } = ctx;
   const { file, text } = plan(ctx);
@@ -128,13 +120,12 @@ function installSystemd(ctx, file, text) {
   out('To start it at boot instead of at login, run once: loginctl enable-linger "$USER"');
 }
 
-// A stop command may fail because there was nothing to stop; any other failure means the
-// service may still be running, so the definition must stay for another attempt.
+// Any other failure can mean that the service still runs, so its definition has to stay for another attempt.
 function stoppedOrAbsent(result, absentCodes, absentText) {
   return result.status === 0 || absentCodes.includes(result.status) || absentText.test(`${result.stderr}\n${result.stdout}`);
 }
 
-/** Stop and remove the service. Keeps the log. */
+/** Keeps the log. */
 export function uninstallService(ctx) {
   const { platform, fs, run, out } = ctx;
   if (!PLATFORMS.includes(platform)) throw unsupported(platform);
@@ -160,7 +151,7 @@ export function uninstallService(ctx) {
   }
 }
 
-/** Stop it for now, and wait until it has. The definition stays, so the next login or a restart brings it back. */
+/** Waits until it has stopped. The definition stays, so the next login or a restart brings it back. */
 export async function stopService(ctx) {
   const { platform, run, sleep } = ctx;
   if (!PLATFORMS.includes(platform)) throw unsupported(platform);
@@ -174,10 +165,7 @@ export async function stopService(ctx) {
   for (let i = 0; i < 25 && run("launchctl", ["print", job]).status === 0; i++) await sleep(1000);
 }
 
-/**
- * Restart the service, which re-runs the install and build check: this is how a
- * `git pull` reaches the running dashboard. One that was stopped is started.
- */
+/** Runs the check for install and build again, so this is how a `git pull` reaches the app. One that was stopped is started. */
 export function restartService(ctx) {
   const { platform, fs, run, out } = ctx;
   if (!PLATFORMS.includes(platform)) throw unsupported(platform);
@@ -195,7 +183,7 @@ export function restartService(ctx) {
   out("Restarted. If the code changed since the last start, it is rebuilding first.");
 }
 
-/** Print the platform's own account of the service. Returns whether it is installed. */
+/** Returns whether it is installed. */
 export function serviceStatus(ctx) {
   const { platform, run, out } = ctx;
   if (!PLATFORMS.includes(platform)) throw unsupported(platform);
@@ -207,7 +195,7 @@ export function serviceStatus(ctx) {
     absent = result.status === 113 || /could not find|not found/i.test(result.stderr);
   } else {
     result = run("systemctl", ["--user", "status", "--no-pager", SERVICE.systemdUnit]);
-    // status exits 3 for a unit that exists but is inactive; only "not found" (4) means absent.
+    // 3: the unit is there but inactive. Only 4 (not found) means absent.
     if (result.status === 3) result = { ...result, status: 0 };
     absent = result.status === 4 || /could not be found|not-found/i.test(result.stderr);
   }

@@ -1,22 +1,7 @@
 #!/usr/bin/env node
-// tests/browser-suites.mjs — runs the tests/lib/*.browser.test.mjs suites, each
-// against a web server of its own on disposable data.
-//
-// `npm test` discovers those suites too, and there they skip: each needs a
-// running server's URL in an env var, and nothing set one, so they ran on no CI
-// job. For every suite this creates the data root it needs, starts
-// the BUILT app (`node server.mjs start`, so run `npm run build` first) on a free
-// loopback port with CALLBACK_ROOT pointed at it, runs the suite with its vars
-// set, and stops the server. One server per suite because several write to
-// their data root, and a later suite must not see an earlier one's edits.
-//
-// A suite skipping here is a failure, never a pass: CALLBACK_REQUIRE_WEB_SERVER=1
-// makes a missing var throw (tests/helpers/live-server.mjs), and the runner also
-// fails on any skipped or todo test the reporter counts. A browser suite missing
-// from SUITES fails the run too, so a new one cannot be left out silently.
-//
-// The suites launch Chrome with `channel: "chrome"` (Google Chrome, not
-// Playwright's bundled Chromium); GitHub's ubuntu-latest image ships it.
+// Runs the tests/lib/*.browser.test.mjs suites against the built app (`npm run build` first), each on a server and a data root of
+// its own, because several write to their root. A skipped test, or a suite missing from SUITES, fails the run.
+// The suites need Google Chrome, not Playwright's Chromium.
 //
 //   node tests/browser-suites.mjs                 # every suite
 //   node tests/browser-suites.mjs screens         # suites whose name contains it
@@ -35,21 +20,17 @@ const LIB = path.join(WEB, "tests", "lib");
 const FIXTURES = path.join(WEB, "tests", "fixtures");
 const READY_TIMEOUT_MS = 90_000;
 
-// The suites refuse a data root outside os.tmpdir(), comparing it with the
-// root's realpath. On macOS TMPDIR is a /var symlink into /private/var, so the
-// children get the resolved path or every root would look like it escaped.
+// The suites refuse a data root outside os.tmpdir() by its realpath, and on macOS TMPDIR is a symlink.
 process.env.TMPDIR = fs.realpathSync(os.tmpdir());
 
-// suite → its URL var, its data-root var (when it reads the root itself), and
-// the script in tests/fixtures that makes the root.
+// suite → its URL var, its data-root var (when it reads the root itself), and the script in tests/fixtures that makes the root.
 const SUITES = {
   screens: { url: "SCREENS_TEST_URL", root: "SCREENS_TEST_ROOT", fixture: "demo" },
   "apply-drive-submit-block": { url: "APPLY_DRIVE_BLOCK_TEST_URL", fixture: "blank" },
   "proxy-gate": { url: "PROXY_GATE_TEST_URL", fixture: "blank" },
 };
 
-// Every var any suite reads, so a value from the caller's shell cannot point a
-// suite at some other server.
+// Cleared for every suite, so a value from the caller's shell cannot point one at another server.
 const SUITE_VARS = Object.values(SUITES).flatMap((s) => [s.url, s.root].filter(Boolean));
 
 function freePort() {
@@ -71,15 +52,12 @@ function makeRoot(fixture) {
 
 const WINDOWS = process.platform === "win32";
 
-// detached, so the server and the next process server.mjs spawns share a
-// process group that stop() can signal in one call. Not on Windows: there
-// detached gives the child a console window of its own, one per suite, and
-// there is no process group to signal; stop() kills the tree instead.
+// Detached, so the server and the next process it starts share a process group that stop() can signal. On Windows that would
+// open a console window per suite, and there is no process group.
 function startServer(root, port, log) {
   const env = { ...process.env, CALLBACK_ROOT: root, NEXT_TELEMETRY_DISABLED: "1", PATH: `${path.join(root, "bin")}${path.delimiter}${process.env.PATH}` };
   for (const name of ["CALLBACK_DATA_DIR", "CALLBACK_TRACKER", ...SUITE_VARS]) delete env[name];
-  // Empty, not deleted: Next fills a missing key from web/.env.local, and an
-  // allowlist there would let proxy-gate's foreign requests through.
+  // Empty, not deleted: Next fills a missing key from web/.env.local, and an allowlist there would let foreign requests through.
   env.CALLBACK_ALLOWED_ORIGINS = "";
   env.CALLBACK_WEB_ALLOWED_HOSTS = "";
   const child = spawn(process.execPath, ["server.mjs", "start", "-p", String(port)], {
@@ -105,9 +83,7 @@ async function waitReady(url, server) {
   throw new Error(`server did not answer ${url} within ${READY_TIMEOUT_MS / 1000}s`);
 }
 
-// A negative pid (the process group) is POSIX only. On Windows that kill
-// throws, the server and its next child kept running after every suite, so
-// taskkill /T ends the tree from the server's pid down.
+// A negative pid (the process group) is POSIX only.
 async function stop(server) {
   if (WINDOWS) {
     if (server.child.exitCode !== null || server.child.signalCode !== null) return;
@@ -121,7 +97,6 @@ async function stop(server) {
   clearTimeout(timer);
 }
 
-// Echoes the suite's output and returns it, so the summary counts can be read.
 function runSuite(file, env) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ["--experimental-strip-types", "--test", "--test-reporter=spec", file], {
@@ -131,8 +106,7 @@ function runSuite(file, env) {
     for (const stream of [child.stdout, child.stderr]) {
       stream.on("data", (chunk) => { out += chunk; process.stdout.write(chunk); });
     }
-    // close, not exit: exit can fire before the last of stdout arrives, and
-    // the summary counts are read from the end of it.
+    // close, not exit: exit can fire before the last of stdout arrives, where the summary counts are.
     child.once("close", (code) => resolve({ code, out }));
   });
 }
@@ -162,10 +136,7 @@ if (selected.length === 0) {
   process.exit(1);
 }
 
-// One run of one suite on a fresh data root and server. Returns null when it
-// passed, else what went wrong and whether a second run could change that: a
-// suite that skips or runs nothing does so every time, so only a failing exit
-// or a server that would not start is retried.
+// Null when it passed, else what went wrong and whether a second run could change that.
 async function attempt(name) {
   const suite = SUITES[name];
   const file = path.join("tests", "lib", `${name}.browser.test.mjs`);
@@ -182,8 +153,7 @@ async function attempt(name) {
     server = startServer(root, port, log);
     fs.closeSync(log);
     await waitReady(url, server);
-    // FORCE_COLOR=0: an inherited FORCE_COLOR colors the reporter's summary
-    // lines, and count() would then find no tests.
+    // An inherited FORCE_COLOR colors the summary lines, and count() would find no tests.
     const env = { ...process.env, [REQUIRE_WEB_SERVER_ENV]: "1", FORCE_COLOR: "0" };
     for (const name of SUITE_VARS) delete env[name];
     env[suite.url] = url;
@@ -192,8 +162,7 @@ async function attempt(name) {
     const tests = count(out, "tests");
     const skipped = count(out, "skipped");
     const todo = count(out, "todo");
-    // Skips first: a run that both skipped and failed must not be cleared by a
-    // clean retry.
+    // Skips first: a second run must not clear a run that both skipped and failed.
     if (skipped > 0 || todo > 0) problem = { message: `${skipped ?? "?"} skipped, ${todo ?? "?"} todo — a skip here is a failure`, retryable: false };
     else if (code !== 0) problem = { message: `exited ${code}`, retryable: true };
     else if (!tests) problem = { message: "ran no tests", retryable: false };
@@ -211,11 +180,8 @@ async function attempt(name) {
   return problem;
 }
 
-// A failing suite gets one more run, on a new root and server, because some
-// pages intermittently render a second copy of their content, which
-// trips Playwright's strict mode in a suite that is otherwise green. A suite
-// that fails twice fails the run, and one that passes only on the second try
-// is named in the summary and, on GitHub Actions, as a warning annotation.
+// A failing suite gets one more run, because some pages now and then render a second copy of their content, which trips
+// Playwright's strict mode. A suite that passes only then is named in the summary.
 const failures = [];
 const flaky = [];
 for (const name of selected) {

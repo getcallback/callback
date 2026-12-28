@@ -1,10 +1,7 @@
-/**
- * Reads the Report cell of a tracker row, by the same rules as tracker-parse.mjs.
- */
+/** Reads the Report cell of a tracker row, by the same rules as tracker-parse.mjs. */
 
 /**
- * Undo the destination escapes tracker-parse.mjs undoes. A backslash before
- * `\`, `(`, `)`, `<`, `>`, or a space is the escape. Anything else stays.
+ * A backslash escapes `\`, `(`, `)`, `<`, `>` and a space. Before anything else it stays.
  * @param {string} text
  * @returns {string}
  */
@@ -13,9 +10,8 @@ function unescapeDestination(text) {
 }
 
 /**
- * Markdown link destination, same rules as tracker-parse.mjs
- * `markdownLinkDestination`. Balanced parentheses stay in the URL. A space
- * at depth 0 ends it. An angle-bracket destination runs to the closing `>`.
+ * As `markdownLinkDestination` in tracker-parse.mjs: balanced parentheses stay in the URL, a space outside them ends it, and
+ * one in angle brackets runs to the closing `>`.
  * @param {string} raw
  * @returns {string|null}
  */
@@ -48,10 +44,7 @@ function linkDestination(raw) {
 }
 
 /**
- * Every markdown link in a tracker cell, in order, with its span in `value`
- * (`end` exclusive). The walk matches tracker-parse.mjs `scanMarkdownLinks`:
- * the label ends at an unescaped `]`, the destination ends at the matching
- * `)`, and a `\` skips the next character.
+ * Every link in a cell, with its place in `value` (`end` exclusive), as `scanMarkdownLinks` in tracker-parse.mjs finds them.
  * @param {string} value
  * @returns {{target: string, start: number, end: number}[]}
  */
@@ -98,9 +91,7 @@ function markdownLinks(value) {
 }
 
 /**
- * The target of a tracker cell that is exactly one markdown link, trimmed, with
- * nothing around it; null for no link, two links, or text beside the link.
- * Same result as tracker-parse.mjs `soleMarkdownLink`.
+ * The target of a cell that is one link and nothing else, else null. As `soleMarkdownLink` in tracker-parse.mjs.
  * @param {string | null | undefined} cell
  * @returns {string|null}
  */

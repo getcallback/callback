@@ -2,9 +2,7 @@ import { pathToFileURL } from "node:url";
 import { rootFile } from "../core/code-root.mjs";
 import { matchHandoffHost, readHandoffHosts } from "./handoff-hosts.mjs";
 
-// Server-only. The host table stays in ats-vendor.mjs, and the sites that keep
-// software out in agent/refused.mjs. A static import of either is outside the
-// web bundle root, so this loads them at runtime.
+// Server-only. engine/ats-vendor.mjs and agent/refused.mjs are outside the web bundle root, so they are loaded at run time.
 
 /** @type {Promise<{ atsVendorOf: (url: unknown) => string | null, refusesSoftware: (url: string) => string | false }> | null} */
 let rules = null;
@@ -31,9 +29,8 @@ function loadRules() {
 }
 
 /**
- * Workday, iCIMS and UKG, the sites whose rules keep software out
- * (agent/sources.yml), and any host the user listed in config/profile.yml →
- * apply.handoff_hosts (handoff-hosts.mjs).
+ * Workday, iCIMS and UKG, the sites whose rules keep software out (agent/sources.yml), and the person's own
+ * apply.handoff_hosts in config/profile.yml.
  *
  * @param {unknown} url
  * @param {{ handoffHosts?: string[] }} [opts] Hosts to use instead of the profile's (tests).

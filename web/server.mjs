@@ -1,13 +1,6 @@
 #!/usr/bin/env node
-// server.mjs — starts the dashboard on the interface bind-host.mjs chooses.
-//
-// A thin shell on purpose: every decision lives in src/lib/bind-host.mjs, which
-// is pure and unit-tested, so this file only resolves next, reports what is
-// about to be exposed, and forwards the child's exit status. See that module and
-// origin-guard.mjs's header for why the bind is the access control.
-//
-// Imports nothing outside web/: this tree is excluded from the core's packaging
-// and coverage contracts, so engine/lib/cli-flags.mjs and engine/lib/is-main-module.mjs are out of reach by design.
+// Starts the app on the interface that src/lib/bind-host.mjs chooses. The bind is the access control: see origin-guard.mjs.
+// It imports nothing outside web/, which the packaging of the core leaves out.
 
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -35,24 +28,16 @@ if (!plan.ok) {
   process.exit(1);
 }
 
-// Reported before next is resolved: a user whose install is broken should still
-// learn their run would have been network-reachable, and the engine's tests run
-// without web/node_modules, so anything below the resolve is untestable there.
+// Said before next is resolved: with a broken install the person should still learn it, and the engine's tests have no web/node_modules.
 if (plan.hostFlagSupplied) {
-  // No bind was injected, so next resolves the flag itself and this process does
-  // not know the answer. Saying "may be" is the whole point: the alternative is
-  // reimplementing commander here and asserting a bind that could be wrong, which
-  // is how this launcher once announced loopback while every interface was open.
+  // next reads the flag itself, so this process does not know the answer: "may be" is all it can honestly say.
   console.error(
     "Callback: -H/--hostname supplied, so next chooses the bind — this run may be " +
       "reachable from your network.",
   );
   if (plan.grantsNoNewHost) {
-    // The one combination with no honest reading: an open port whose Host filter
-    // names nobody it could not already serve on loopback. It refuses LAN clients
-    // that identify themselves truthfully and admits any that spell
-    // `Host: localhost`. A list of only loopback spellings counts as naming
-    // nobody, which is why this asks what the list grants rather than its length.
+    // An open port whose Host filter names nobody new refuses honest LAN clients and admits any that say `Host: localhost`.
+    // A list of only loopback names counts as naming nobody.
     console.error(
       "Callback: CALLBACK_WEB_ALLOWED_HOSTS names no host beyond loopback, so if that " +
         "flag opens the socket the request guard will refuse honest clients on this interface " +
@@ -74,9 +59,7 @@ if (plan.hostFlagSupplied) {
   console.error(`Callback: binding ${plan.bindHost} — loopback only.`);
 }
 
-// next's declared entry, not the private dist path: node_modules/.bin/next is a
-// .cmd on Windows that spawn() cannot exec without a shell, and a shell would
-// reparse every forwarded argument.
+// next's declared entry: node_modules/.bin/next is a .cmd on Windows, which needs a shell, and a shell would read every argument again.
 let nextEntry;
 try {
   const manifest = requireHere.resolve("next/package.json");
@@ -90,16 +73,9 @@ try {
   process.exit(1);
 }
 
-// cwd is pinned to this file's directory rather than inherited: callback.ts
-// resolves the checkout as `resolve(process.cwd(), "..")`, so a run started from
-// the repo root would otherwise read the repo's PARENT as the engine's root.
-//
-// spawnSync because the child runs until Ctrl-C and this process has nothing to
-// do meanwhile. The terminal delivers SIGINT to the whole foreground group, so
-// next shuts itself down; re-signalling it from here would only double up.
-//
-// NEXT_TELEMETRY_DISABLED in the env, not next.config.mjs alone: `next dev`'s
-// parent CLI process records its session event without ever loading the config.
+// cwd is fixed, because callback.ts takes the folder above it for the checkout.
+// spawnSync: the terminal sends Ctrl-C to the whole foreground group, so next stops by itself.
+// NEXT_TELEMETRY_DISABLED is set here too, because the parent process of `next dev` reports without loading next.config.mjs.
 const webDir = dirname(fileURLToPath(import.meta.url));
 
 const result = spawnSync(process.execPath, [nextEntry, ...plan.argv], {
@@ -112,6 +88,5 @@ if (result.error) {
   console.error(`Could not start next: ${result.error.message}`);
   process.exit(1);
 }
-// A signalled child reports status null. Exiting 128+signal keeps a SIGTERM
-// distinguishable from a startup failure.
+// A signalled child reports null. 128+signal keeps a SIGTERM apart from a failed start.
 process.exit(result.signal ? 128 + (os.constants.signals[result.signal] ?? 0) : result.status ?? 1);

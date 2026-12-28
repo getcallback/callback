@@ -1,14 +1,9 @@
 #!/usr/bin/env node
-// web-service.mjs — run the dashboard as a login service of the current user.
+// Callback as a login service of the current user: a LaunchAgent on macOS, a systemd user unit on Linux, a shortcut in the
+// Startup folder on Windows.
 //
 //   node web/scripts/web-service.mjs install [--dry-run]
 //   node web/scripts/web-service.mjs prepare | uninstall | stop | restart | status
-//
-// macOS gets a launchd LaunchAgent, Linux a systemd user unit, Windows a shortcut in the Startup folder. All run `run` below,
-// which installs dependencies and builds only when the lockfile, the Node runtime or the checkout changed (see
-// src/lib/web-service-prepare.mjs) and then starts `server.mjs start`, so the
-// loopback-only default bind and CALLBACK_WEB_ALLOWED_HOSTS behave exactly as they
-// do for `npm start`.
 
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -116,7 +111,7 @@ function prepare({ env, stdio, log }) {
   });
 }
 
-// Whether an install or update is going on, or was cut off, by a power cut say. The parts are then half there.
+// An install or update is going on, or was cut off. The parts are then half there.
 function unfinished() {
   try {
     return Boolean(JSON.parse(fs.readFileSync(path.join(repoRoot, ".callback", "setup.json"), "utf8")).by);
@@ -125,7 +120,7 @@ function unfinished() {
   }
 }
 
-// The service entry point. Not meant to be typed by hand: the service manager runs it.
+// The service manager runs this, not a person.
 async function runService(argv) {
   const env = forNpm({ ...process.env, ...parseRunArgs(argv) });
 

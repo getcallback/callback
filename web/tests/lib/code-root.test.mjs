@@ -14,8 +14,7 @@ test("CALLBACK_CODE_ROOT (absolute) wins over the cwd fallback", () => {
 });
 
 test("relative CALLBACK_CODE_ROOT resolves against the injected cwd", () => {
-  // Not this process's cwd: `npm test` runs from web/, where resolving against
-  // process.cwd() gives the same answer and would hide the wrong base.
+  // `npm test` runs in web/, where process.cwd() would give the same answer and hide a wrong base.
   const web = path.join(os.tmpdir(), "code-root-cwd", "web");
   assert.notEqual(web, process.cwd());
   assert.equal(
@@ -45,22 +44,17 @@ test("blank CALLBACK_CODE_ROOT falls back like an unset var", () => {
   assert.equal(resolveCodeRoot(web, { CALLBACK_CODE_ROOT: "  " }), CORE);
 });
 
-// ── rootScript(), the composition the routes call ────────────────────────────
-//
-// The helpers above kept passing while rootScript() joined their absolute result
-// onto the checkout again (`<checkout>/<checkout>/set-status.mjs`), so it is tested
-// here as a route runs it: real process.cwd() and process.env. It lives in
-// callback.ts, reached through the shared @/ alias hook.
+// rootScript() as a route calls it, with the real process.cwd() and process.env: it must not join an absolute path onto the
+// checkout again.
 const skipTs = !process.features?.typescript && "this Node cannot import callback.ts (no type stripping)";
 const { rootScript } = skipTs ? {} : await import("@/lib/callback");
 
 function tmpdir(prefix) {
-  // realpath: macOS symlinks /var → /private/var, and process.cwd() reports the
-  // resolved spelling after chdir.
+  // realpath: /var is a link to /private/var on macOS, and process.cwd() gives the resolved name.
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
-/** A checkout holding web/ and one root script, the layout rootScript() expects. */
+/** The layout rootScript() expects. */
 function fakeCheckout() {
   const root = tmpdir("code-root-checkout-");
   for (const dir of ["web", "engine"]) fs.mkdirSync(path.join(root, dir));
@@ -68,7 +62,6 @@ function fakeCheckout() {
   return root;
 }
 
-/** rootScript("engine/set-status") as a route calls it: from `cwd`, with only `env` set. */
 function rootScriptFrom(cwd, env) {
   const keys = ["CALLBACK_CODE_ROOT", "CALLBACK_ROOT", "CALLBACK_DATA_DIR"];
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
@@ -97,7 +90,6 @@ test("rootScript: the absolute script path is returned once, not joined onto the
   const checkout = fakeCheckout();
   const script = rootScriptFrom(path.join(checkout, "web"), {});
   assert.ok(path.isAbsolute(script), script);
-  // The check a route makes before it spawns anything.
   assert.ok(fs.existsSync(script), `expected an existing script, got ${script}`);
 });
 

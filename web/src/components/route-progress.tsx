@@ -9,19 +9,13 @@ type ProgressState = "idle" | "loading" | "done";
 
 const START_EVENT = "callback:route-progress:start";
 
-/** Start the navigation indicator before a route transition begins. */
 function startRouteProgress() {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent(START_EVENT));
   }
 }
 
-/**
- * App Router does not expose the old router event API. This small client
- * indicator listens for internal link clicks and completes when the committed
- * pathname or query string changes, while route-level `loading.tsx` supplies
- * the detailed skeleton underneath it.
- */
+/** The App Router has no event for the start of a move, so this listens for clicks on links and ends when the address changes. */
 export function RouteProgress() {
   useEffect(keepFocus, []);
   /** The last thing said. It goes after a while, so that nobody comes across it later. */
@@ -47,7 +41,7 @@ export function RouteProgress() {
       window.clearTimeout(safetyTimer.current);
       setState("loading");
       setSaid("");
-      // Same-route clicks and cancelled navigations must not leave a bar stuck.
+      // A click to the same page or a cancelled move must not leave the bar standing.
       safetyTimer.current = window.setTimeout(() => setState("idle"), 8000);
     };
 

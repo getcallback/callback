@@ -1,13 +1,5 @@
-// Tests for findCorePackage() / linkCorePackage(), which put a core dependency
-// within reach of a core module copied into a throwaway directory.
-//
-// The case that matters is a git worktree: no node_modules of its own, with the
-// packages one or more directories up, where Node finds them for every real
-// import. cv-template.test.mjs linked `<core>/node_modules` directly, so in a
-// worktree the link dangled and four of its five cases failed on the base
-// template while the code they test was fine.
-//
-// Run:  node --test tests/lib/core-package.test.mjs
+// findCorePackage() and linkCorePackage() bring a package within reach of a core module copied to another folder.
+// The case that matters is a git worktree: it has no node_modules of its own, and the packages are one or more folders up.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -17,7 +9,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { findCorePackage, linkCorePackage } from "../helpers/core-package.mjs";
 
-/** A temp directory tree; `install` writes a package under `<dir>/node_modules`. */
+/** `install` writes a package under `<dir>/node_modules`. */
 function tree(t) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "core-package-")));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -70,15 +62,13 @@ test("findCorePackage: null when the package is installed nowhere above", (t) =>
 test("findCorePackage: never looks for node_modules/node_modules", (t) => {
   const { install, dir } = tree(t);
   const installed = install("main", "demo");
-  // Starting inside node_modules, Node skips `node_modules/node_modules/demo`
-  // and finds the package beside the directory it started in.
+  // From inside node_modules, Node skips `node_modules/node_modules/demo` and finds the package beside it.
   assert.equal(findCorePackage("demo", dir("main/node_modules")), installed);
 });
 
 test("linkCorePackage: a module copied out of a worktree can import the package", async (t) => {
   const { install, dir } = tree(t);
-  // The package has a dependency of its own, installed beside it. It must come
-  // along without being linked, which is why one package is enough.
+  // The dependency beside the package comes along without a link of its own.
   install("main", "demo-dep", "export default 'from the dependency';");
   install("main", "demo", "import dep from 'demo-dep'; export default dep;");
   const worktree = dir("main/.claude/worktrees/wt");
@@ -91,9 +81,7 @@ test("linkCorePackage: a module copied out of a worktree can import the package"
   assert.equal(mod.default, "from the dependency");
 });
 
-// The copy path, forced. Where no link can be made the package is copied, and a
-// copy resolves from the sandbox, where the package's own dependency is not. A
-// copy of the package alone therefore failed to load.
+// Where no link can be made the package is copied, and a copy does not find its own dependencies unless they come too.
 const refuseToLink = () => {
   throw Object.assign(new Error("EPERM: operation not permitted, symlink"), { code: "EPERM" });
 };
@@ -117,7 +105,6 @@ test("linkCorePackage: when linking is refused, the copied package still loads i
 
 test("linkCorePackage: the copy follows a dependency chain, and a cycle does not hang it", async (t) => {
   const { install, dir } = tree(t);
-  // a -> b -> c, and c -> a closes the loop.
   install("main", "c", "export default 'c';", { a: "*" });
   install("main", "b", "import c from 'c'; export default 'b>' + c;", { c: "*" });
   install("main", "a", "import b from 'b'; export default 'a>' + b;", { b: "*" });
@@ -132,8 +119,7 @@ test("linkCorePackage: the copy follows a dependency chain, and a cycle does not
 
 test("linkCorePackage: the copy brings an installed peer dependency too", async (t) => {
   const { install, dir } = tree(t);
-  // A peer is imported like any other dependency and installed beside the
-  // package, but declared under peerDependencies, not dependencies.
+  // A peer is installed beside the package too, but declared under peerDependencies.
   install("main", "demo-peer", "export default 'from the peer';");
   install("main", "demo", "import peer from 'demo-peer'; export default peer;", {}, { "demo-peer": "*" });
   const sandbox = dir("elsewhere/sandbox");

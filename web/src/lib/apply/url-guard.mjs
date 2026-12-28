@@ -2,13 +2,8 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-// Apply-session SSRF guard. Reuses liveness-browser.mjs (rejectPrivateOrInvalid +
-// validateUrlSecurity) rather than forking a second allowlist.
-//
-// Loaded at runtime with turbopackIgnore: a static specifier of
-// ../../../../liveness-browser.mjs sits outside web/'s turbopack.root, and
-// Next 16 cannot resolve that parent path without moving the root (which
-// reintroduces the two-lockfile Windows RAM loop in next.config.mjs).
+// Keeps the Apply window off private addresses, with the check of engine/liveness-browser.mjs and no second list.
+// That file is loaded at run time (turbopackIgnore): it lies outside turbopack.root, and moving the root brings the loop of next.config.mjs.
 
 export const APPLY_URL_BLOCKED_MESSAGE = "This application URL is not allowed";
 
@@ -41,7 +36,7 @@ function coreGuardHref() {
   try {
     candidates.push(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", ".."));
   } catch {
-    /* bundled: import.meta.url may not map to source */
+    /* bundled: import.meta.url may not be the source file */
   }
   let cwd = process.cwd();
   for (let i = 0; i < 5; i++) {
@@ -59,17 +54,14 @@ function coreGuardHref() {
 
 function loadCoreGuard() {
   if (!coreGuard) {
-    // Magic comment: leave this import as a runtime Node ESM load. A fully
-    // dynamic import() without it fails `next build` (Cannot resolve <dynamic>).
+    // Without the marks in this import, `next build` fails (Cannot resolve <dynamic>).
     coreGuard = import(/* webpackIgnore: true */ /* turbopackIgnore: true */ coreGuardHref());
   }
   return coreGuard;
 }
 
 /**
- * Both layers of the shared egress guard. Throws UnsafeApplyUrlError (never the
- * core reason string, which names the blocked host/IP) so callers can return a
- * generic 4xx.
+ * Throws UnsafeApplyUrlError and never the reason of the guard, which names the blocked host or IP.
  *
  * @param {string} url
  */
@@ -79,7 +71,7 @@ export async function assertSafeApplyUrl(url) {
   try {
     await validateUrlSecurity(url);
   } catch (err) {
-    // NXDOMAIN is a dead public host, not an SSRF hit — let Playwright fail later.
+    // A name that does not resolve is a dead public host. Playwright fails on it later.
     if (err && typeof err === "object" && "livenessCode" in err && err.livenessCode === "dns_no_addresses") {
       return;
     }
@@ -88,8 +80,7 @@ export async function assertSafeApplyUrl(url) {
 }
 
 /**
- * `rejectPrivateOrInvalid` allows only http(s). WebSocket URLs are the same
- * host with a different scheme, so map ws/wss before the shared classifier.
+ * `rejectPrivateOrInvalid` allows only http(s), and a WebSocket has the same host under another scheme.
  *
  * @param {string} url
  */
@@ -100,18 +91,11 @@ function httpUrlForGuard(url) {
 }
 
 /**
- * Context-wide route interceptor (main document, subresources and WebSockets).
- * Same host check as archive-posting.mjs / liveness-browser.mjs.
+ * Checks every request and WebSocket of the window. It does not see redirects, because Playwright calls a route handler only
+ * for the first URL: those are for the egress filter that session.ts starts the browser with (engine/lib/egress-proxy.mjs).
  *
- * It does NOT see redirect hops: Playwright calls a route handler only for the
- * first URL of a redirected request. Those hops are refused by the egress filter
- * session.ts launches the browser with (engine/lib/egress-proxy.mjs), which sees every
- * connection the browser opens.
- *
- * Playwright does not send WebSocket handshakes through `context.route()`.
- * Close without `connectToServer` when the guard refuses the host. An allowed
- * socket keeps Playwright's default forwarding. Do not install `onMessage`:
- * that disables forwarding.
+ * WebSocket handshakes do not pass `context.route()`. An allowed socket keeps Playwright's own forwarding, which an
+ * `onMessage` handler would turn off.
  *
  * @param {{
  *   route: (pattern: string, handler: (route: { request: () => { url: () => string }, abort: (code?: string) => unknown, continue: () => unknown }) => unknown) => Promise<unknown>,

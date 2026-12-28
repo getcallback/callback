@@ -1,8 +1,6 @@
 /**
- * Content-Disposition for a served file. Header values must be ByteStrings,
- * so a raw "cv-łukasz-….pdf" makes `new Response` throw. The quoted
- * `filename` is an ASCII fallback; `filename*` carries the real name
- * (RFC 6266).
+ * A header takes bytes only, so a raw "cv-łukasz-….pdf" makes `new Response` throw. `filename` is an ASCII fallback and
+ * `filename*` has the real name (RFC 6266).
  *
  * @param {"inline" | "attachment"} type
  * @param {string} filename

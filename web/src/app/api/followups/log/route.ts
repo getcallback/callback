@@ -39,8 +39,7 @@ export async function POST(req: Request) {
   const company = cell(body.company, 80);
   if (!company) return Response.json({ error: "company required" }, { status: 400 });
 
-  // Type-check before .trim(): a non-string (number, boolean, object,
-  // array) would otherwise throw a TypeError and surface as a 500.
+  // Anything but a string would throw in .trim() and answer 500.
   if (body.channel != null && typeof body.channel !== "string") {
     return Response.json({ error: "channel must be a string" }, { status: 400 });
   }

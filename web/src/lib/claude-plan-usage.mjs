@@ -6,12 +6,11 @@ import fsPromises from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-// The CLI takes ~5s to start on a loaded machine; leave room for a slow one.
+// The CLI can take several seconds to start on a busy computer.
 const TIMEOUT_MS = 30_000;
 
 /**
- * Parse the text `/usage` prints. Returns null unless a session or week line
- * is found.
+ * What `/usage` prints. Null unless a session or week line is found.
  * @param {string} text
  * @returns {{ rows: { label: string, percent: number, resets: string | null }[] } | null}
  */
@@ -35,9 +34,9 @@ export function limitsHere(limits) {
 }
 
 /**
- * The binaries the Claude desktop app bundles, newest version first (macOS
- * layout: ~/Library/Application Support/Claude/claude-code/<version>/<hash>/claude.app/Contents/MacOS/claude).
- * Finding `claude` itself is the caller's job: findBin() in clis.ts.
+ * The binaries the Claude desktop app brings, newest version first, on macOS:
+ * ~/Library/Application Support/Claude/claude-code/<version>/<hash>/claude.app/Contents/MacOS/claude
+ * findBin() in clis.ts finds `claude` itself.
  */
 export async function desktopBinaries({ fs = fsPromises, home = os.homedir() } = {}) {
   const out = [];
@@ -67,14 +66,10 @@ export async function desktopBinaries({ fs = fsPromises, home = os.homedir() } =
   return out;
 }
 
-// This starts Claude directly: `/usage` is answered
-// locally by the CLI and runs no prompt, no model and no tools, so there is
-// nothing to fence.
+// Started directly, with nothing to fence: `/usage` runs no prompt, no model and no tools.
 async function run(bin, { exec = execFile, env = process.env } = {}) {
-  // A private (0700) directory, not the shared tmpdir: the CLI reads project
-  // settings from its working directory, and another local user must not be
-  // able to plant them there. It also keeps the run out of any real project's
-  // context and transcripts.
+  // A private folder (0700): the CLI reads project settings from where it runs, and another user of this computer could plant
+  // them in the shared temp folder. It also keeps the run out of a real project's transcripts.
   const cwd = await fsPromises.mkdtemp(path.join(os.tmpdir(), "callback-usage-"));
   try {
     return await new Promise((resolve, reject) => {
@@ -82,15 +77,13 @@ async function run(bin, { exec = execFile, env = process.env } = {}) {
         bin,
         [
           "-p", "/usage", "--output-format", "json",
-          // user settings only, and no user hooks: a SessionStart hook would
-          // otherwise fire on every cache refresh for a command that makes no model turn.
+          // No hooks: a SessionStart hook would run at every refresh.
           "--setting-sources", "user", "--settings", '{"disableAllHooks":true}',
         ],
         { timeout: TIMEOUT_MS, maxBuffer: 1 << 20, cwd, windowsHide: true, env: { ...env, NO_COLOR: "1" } },
         (err, stdout) => (err ? reject(err) : resolve(stdout)),
       );
-      // execFile leaves stdin an open pipe, and the CLI then waits 3s for piped
-      // input before answering. Nothing is piped here, so close it.
+      // The CLI waits 3 s for input while stdin is open.
       child?.stdin?.end();
     });
   } finally {
@@ -98,10 +91,7 @@ async function run(bin, { exec = execFile, env = process.env } = {}) {
   }
 }
 
-/**
- * Ask the Claude CLI for plan usage, trying each candidate path in order.
- * Resolves to the parsed rows, or null when no binary answers or the output is not recognised (API-key users, for one).
- */
+/** Tries each candidate in order. Null when none answers or the output is not known, as with an API key. */
 export async function readPlanUsage({ candidates, exec, env } = {}) {
   for (const bin of candidates ?? (await desktopBinaries())) {
     try {
