@@ -175,6 +175,7 @@ function careerPageLandingOn(landsOn, closed, onGoto) {
   };
   const page = {
     url: () => current,
+    isClosed: () => false,
     context: () => context,
     goto: async () => {
       onGoto();
@@ -262,6 +263,7 @@ function careerPageMovingOnScroll(movesTo, closed, fields = APPLICATION_FIELDS, 
   };
   const page = {
     url: () => current,
+    isClosed: () => false,
     context: () => context,
     goto: async (href) => {
       current = href;
@@ -385,6 +387,7 @@ function careerPageEmbedding(frameUrl, closed, { pageFields = [], frameFields = 
   };
   const page = {
     url: () => current,
+    isClosed: () => false,
     context: () => context,
     goto: async (href) => {
       current = href;

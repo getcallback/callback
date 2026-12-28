@@ -214,6 +214,7 @@ function careerPage(careerUrl, blockedHref, closed, options = {}) {
   };
   const page = {
     url: () => current,
+    isClosed: () => false,
     context: () => context,
     goto: async (href) => {
       if (options.redirectOn && href === options.redirectOn) {
