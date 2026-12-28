@@ -97,9 +97,9 @@
 
 ## AI-use disclosure (optional)
 
-<!-- Enable this in config/profile.yml with ai_disclosure.enabled: true.
-     Leave ai_disclosure.wording blank for the standard wording, or put your
-     own wording there. Use the note only if these statements are true for you:
+<!-- Callback adds no such note by itself. To have one in your letters, write
+     that as a rule below this comment, with the wording. For example, and only
+     if these statements are true for you:
 
      I use AI to search for and evaluate postings and to tailor applications.
      I ground the material in my actual experience, review every application
