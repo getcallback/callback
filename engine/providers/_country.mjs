@@ -141,78 +141,14 @@ const COUNTRY_ALIASES = [
     BR: 'brasilien|brasil|bresil|brasile|brazilie|brazylia',
   }).flatMap(([code, names]) => names.split('|').map((name) => [code, name])),
 ].map(([code, name]) => ({ code, name, match: word(name) }));
-// "franca" is France in Portuguese, but "lingua franca" names no country: it counts as a label of its own, never in running text.
-const PROSE_AMBIGUOUS_ALIASES = new Set(['franca']);
-const PROSE_PLACES = [...COUNTRY_NAMES, ...COUNTRY_ALIASES.filter(c => !PROSE_AMBIGUOUS_ALIASES.has(c.name))];
-const PROSE_WORD_CODES = new Set(['in', 'as', 'at', 'be', 'is', 'it', 'no', 'so', 'to', 'do', 'me', 'my', 'am']);
 const USPS_STATE_CODES = new Set(['al', 'ak', 'az', 'ar', 'ca', 'co', 'ct', 'de', 'fl', 'ga', 'hi', 'id', 'il', 'in', 'ia', 'ks', 'ky', 'la', 'me', 'md', 'ma', 'mi', 'mn', 'ms', 'mo', 'mt', 'ne', 'nv', 'nh', 'nj', 'nm', 'ny', 'nc', 'nd', 'oh', 'ok', 'or', 'pa', 'ri', 'sc', 'sd', 'tn', 'tx', 'ut', 'vt', 'va', 'wa', 'wv', 'wi', 'wy']);
 const US_COUNTRY_PLACE_TOKENS = new Set(['us', 'usa', 'u.s.', 'u.s.a.', 'united states', 'united states of america']);
-const WORKPLACE_PLACE_WORDS = new Set(['remote', 'hybrid', 'onsite', 'on', 'site', 'in', 'office', 'based', 'work', 'from', 'home', 'anywhere', 'global', 'worldwide']);
-const cityWords = (head) => head.replace(/[-–—:|/]+/g, ' ').split(/\s+/).filter(word => word && !WORKPLACE_PLACE_WORDS.has(word));
-const regionLabel = (head) => /^(?:eu|europe|asia|africa|emea|apac|latam|(?:north|south|latin) america)$/.test(cityWords(head).join(' '));
-// A slash or dash with spaces also separates places: "San Francisco, CA / Seattle, WA", "Remote - Austin, TX - Denver, CO".
-// Without spaces it stands inside one ("Winston-Salem, NC"). A piece that is only a country belongs to the place before
-// it: "Berlin - Germany (Hybrid)", "Remote - DE".
-const SPACED_PLACE_SEPARATOR = /(\s[/\u2013\u2014-]\s)/;
 const countryOnlyPiece = (piece) => {
   const text = fold(piece).replace(/(\S)\s*\([^()]*\)\s*$/, '$1').replace(/^\(|\)$/g, '').trim();
   if (!text) return false;
   if (US_COUNTRY_PLACE_TOKENS.has(text)) return true;
   if ([...COUNTRY_NAMES, ...COUNTRY_ALIASES].some(country => country.name === text)) return true;
   return /^[a-z]{2,3}$/.test(text) && Boolean(fold(countryNameFromIso(text)));
-};
-const splitPlaces = (text) => {
-  const places = [];
-  for (const chunk of text.split(/[;·|]/)) {
-    const parts = chunk.split(SPACED_PLACE_SEPARATOR);
-    let current = parts[0];
-    for (let i = 1; i < parts.length; i += 2) {
-      if (countryOnlyPiece(parts[i + 1])) current += parts[i] + parts[i + 1];
-      else {
-        places.push(current);
-        current = parts[i + 1];
-      }
-    }
-    places.push(current);
-  }
-  return places;
-};
-const trailingUspsCode = (head) => {
-  const match = /(?:^|[^\p{L}\p{M}\p{N}])([a-z]{2})$/u.exec(head);
-  return match && USPS_STATE_CODES.has(match[1]) ? match[1] : '';
-};
-// The codes that are a US state here: in "City, ST", and before a US token. "Remote Europe, DE", "City, Region, CC" and "Remote - DE" stay countries.
-const uspsStateCodesBeatingIso = (text) => {
-  const ignore = new Set();
-  for (const raw of splitPlaces(text)) {
-    const place = raw.trim();
-    if (!place) continue;
-    const parts = place.split(',').map(part => part.trim()).filter(Boolean);
-    const last = parts.at(-1) || '';
-    if (parts.length >= 2 && US_COUNTRY_PLACE_TOKENS.has(last)) {
-      const code = trailingUspsCode(parts.at(-2));
-      if (code) ignore.add(code);
-      continue;
-    }
-    if (parts.length >= 3 && /^[a-z]{2}$/.test(last)) {
-      if (USPS_STATE_CODES.has(last) && parts.at(-2) === last) ignore.add(last);
-      continue;
-    }
-    if (parts.length === 2 && USPS_STATE_CODES.has(last)) {
-      const headCode = trailingUspsCode(parts[0]);
-      if (headCode && headCode === parts[0]) {
-        ignore.add(headCode);
-        ignore.add(last);
-      } else if (cityWords(parts[0]).length && !regionLabel(parts[0])) ignore.add(last);
-      continue;
-    }
-    if (parts.length === 1 && !/-\s*[a-z]{2,3}$/.test(place)) {
-      const code = trailingUspsCode(place);
-      const head = place.slice(0, place.length - code.length);
-      if (code && code !== place && cityWords(head).length && !regionLabel(head)) ignore.add(code);
-    }
-  }
-  return ignore;
 };
 // Remote work in German, Spanish, French, Italian, Portuguese, Dutch, Swedish and Polish, without accents.
 // "à distance" is left out, because without its accent it reads as English.
@@ -229,42 +165,7 @@ const stripWorkMode = (text) => text.replace(WORK_MODE_PHRASE, ' ').replace(/\s+
 const NOT_REMOTE = new RegExp(String.raw`\b(?:non|not|no|nao|sem|nicht|kein|keine|ohne|sin|sans|senza|niet|geen|zonder|inte|utan|nie|bez)[^a-z]*(?:remote|${REMOTE_LOCAL})\b`);
 const OFFICE = new RegExp(String.raw`\b(?:${OFFICE_WORDS})\b`);
 
-// The short words of a city before its state are no country codes: the "St" of "St Louis, MO".
-const cityHeadIsoTokens = (segment) => {
-  const place = segment.replace(/\s*\(hybrid\)\s*$/, '').trim();
-  const parts = place.split(',').map(part => part.trim()).filter(Boolean);
-  const last = parts.at(-1) || '';
-  if (parts.length !== 2 || !USPS_STATE_CODES.has(last)) return new Set();
-  if (!cityWords(parts[0]).length || regionLabel(parts[0])) return new Set();
-  const headCode = trailingUspsCode(parts[0]);
-  if (headCode && headCode === parts[0]) return new Set();
-  const tokens = new Set();
-  for (const token of parts[0].split(/[,;/|()\s-]+/)) {
-    if (/^[a-z]{2,3}$/.test(token)) tokens.add(token);
-  }
-  return tokens;
-};
-const countries = (text, codes = false, prose = false) => {
-  const found = new Set((prose ? PROSE_PLACES : [...COUNTRY_NAMES, ...COUNTRY_ALIASES]).filter(c => c.match.test(text)).map(c => c.code));
-  if (codes) {
-    for (const raw of splitPlaces(text)) {
-      const segment = raw.trim();
-      if (!segment) continue;
-      const stateCodes = uspsStateCodesBeatingIso(withoutTrailingHybrid(segment));
-      const cityTokens = cityHeadIsoTokens(segment);
-      for (const token of stripWorkMode(segment).split(/[,;/|()\s-]+/)) {
-        if (stateCodes.has(token) || cityTokens.has(token)) continue;
-        if (/^[a-z]{2,3}$/.test(token) && !PROSE_WORD_CODES.has(token)) {
-          const name = fold(countryNameFromIso(token));
-          const c = COUNTRY_NAMES.find(c => c.name === name);
-          if (c) found.add(c.code);
-        }
-      }
-    }
-  }
-  return found;
-};
-const withoutTrailingHybrid = (segment) => segment.replace(/\s*\(hybrid\)\s*$/, '');
+const countries = (text) => new Set([...COUNTRY_NAMES, ...COUNTRY_ALIASES].filter(c => c.match.test(text)).map(c => c.code));
 const isoCountryCode = (token) => {
   const name = fold(countryNameFromIso(token));
   return COUNTRY_NAMES.find(country => country.name === name)?.code || '';
