@@ -16,6 +16,7 @@ import { foundFor, inPlay, knownAt } from "@/lib/calls.mjs";
 import { MAX_CV_SOURCE_CHARS, TOO_LONG } from "@/lib/cv/upload.mjs";
 import { draftKey, useDraft } from "@/lib/use-draft";
 import { focusHere } from "@/lib/use-opener";
+import { useSaid } from "@/lib/use-said";
 import { startPage } from "./paste-reply";
 
 /** `told`: they gave this company that figure already. `now`: what to say when they ask what the person earns. `earns`: what the form of this company has on that. */
@@ -63,6 +64,8 @@ export function CallScreen({ applications, about, pay, notice, why, away, asks, 
   const listed = said || chosen ? found : inPlay(applications);
   const who = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (picked !== about && document.activeElement === document.body) focusHere(who.current); }, [picked, about]);
+  const stand = useRef<HTMLElement>(null);
+  useSaid(`${said} ${chosen?.n}`, () => (who.current?.parentElement ?? stand.current)!.innerText);
   const own = chosen?.pay ?? pay;
   return (
     <div className="page-edge page-top pb-24"><div className="max-w-page">
@@ -79,7 +82,7 @@ export function CallScreen({ applications, about, pay, notice, why, away, asks, 
       )}
       <div className="mt-10 grid gap-x-12 gap-y-10 lg:grid-cols-aside">
         <div className="min-w-0 space-y-10">
-          <section aria-live="polite" aria-label="Where you stand with them" className="empty:mb-0">
+          <section ref={stand} aria-label="Where you stand with them" className="empty:mb-0">
             {chosen ? <Stands entry={chosen} name={who} /> : said.length > 1 ? <p className="text-lg"><span className="font-semibold">I do not know {said} yet.</span> You have not applied there with me. What you can say is the same.</p> : null}
           </section>
           <section aria-labelledby="say">

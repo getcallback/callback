@@ -86,8 +86,8 @@ export function ClaudeSetup({ account, onCheck }: { account: Account; onCheck: (
       {account.refused && <p>If that does not help, look at the plan of this account. The free one does not include Claude Code. <Price /></p>}
       {problem && <p role="alert" className="text-sm font-medium text-problem">{problem}</p>}
       {signingIn && (
-        <div role="status" className="space-y-3 text-sm text-quiet">
-          <p>Claude&rsquo;s own page is open in your browser. Sign in there, and I continue by myself. If no page opened, run this in {account.by_hand.place}:</p>
+        <div className="space-y-3 text-sm text-quiet">
+          <p data-said>Claude&rsquo;s own page is open in your browser. Sign in there, and I continue by myself. If no page opened, run this in {account.by_hand.place}:</p>
           <Command>{account.by_hand.signIn}</Command>
         </div>
       )}

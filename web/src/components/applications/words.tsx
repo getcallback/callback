@@ -139,10 +139,10 @@ export function Doubts({ claims: all = [], caution }: { claims?: Doubt[]; cautio
   if (!claims.length && !caution) return null;
   const missing = claims.filter((doubt) => typeof doubt === "string");
   return (
-    <div role="status" className="mt-2 space-y-1 text-sm text-careful">
-      {caution && <p>{caution}</p>}
-      {missing.length > 0 && <p>I cannot find {missing.map((claim) => `“${claim}”`).join(", ")} in your history. Check it before you use it.</p>}
-      {claims.map((doubt) => typeof doubt !== "string" && <p key={doubt.claim}>“{doubt.claim}” may claim more than your history says: “{doubt.line}”. Check it before you use it.</p>)}
+    <div className="mt-2 space-y-1 text-sm text-careful">
+      {caution && <p data-said>{caution}</p>}
+      {missing.length > 0 && <p key={missing.join()} data-said>I cannot find {missing.map((claim) => `“${claim}”`).join(", ")} in your history. Check it before you use it.</p>}
+      {claims.map((doubt) => typeof doubt !== "string" && <p key={doubt.claim} data-said>“{doubt.claim}” may claim more than your history says: “{doubt.line}”. Check it before you use it.</p>)}
     </div>
   );
 }
@@ -172,7 +172,7 @@ const grow = "field-sizing-content";
 
 /** Why nothing can be typed here, and for how long. `behind`: another piece of work for this job is done first. */
 type Lock = "now" | "behind" | null;
-const Locked = ({ lock }: { lock: Lock }) => <p role="status" className="mb-4 text-sm font-medium">{lock === "behind" ? "I write the letter and the answers again as soon as your CV is done, as you asked. You can change them in about two minutes." : "I am writing the letter and the answers again, as you asked. You can change them in about half a minute."}</p>;
+const Locked = ({ lock }: { lock: Lock }) => <p data-said className="mb-4 text-sm font-medium">{lock === "behind" ? "I write the letter and the answers again as soon as your CV is done, as you asked. You can change them in about two minutes." : "I am writing the letter and the answers again, as you asked. You can change them in about half a minute."}</p>;
 
 export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sources }: { n: string; kit: Kit; letter: string; jobId: string | null; company: string; locked: Lock; /** The employer has it, so it stays as it went. */ sent: boolean; sources: Fact[] }) {
   const saved = useSaved(`letter-${n}`, letter, (words, from) => patch(n, { letter: words, from }));
@@ -186,7 +186,7 @@ export function LetterPart({ n, kit, letter, jobId, company, locked, sent, sourc
     <div className="max-w-reading">
       {locked ? <Locked lock={locked} /> : !sent && <Rewritten n={n} kit={kit} />}
       {!letter && kit.letter_unasked && !sent && <p className="mb-4">Their form has no place for a letter, so I wrote none. If you want one all the same, ask for it below.</p>}
-      <Textarea aria-label="Letter" readOnly={locked !== null || sent} value={text} onChange={(e) => change(e.target.value)} onBlur={flush} className={`${grow} min-h-64 border-line px-5 py-4 read-only:bg-fill`} />
+      <Textarea aria-label="Letter" readOnly={locked !== null || sent} value={text} onChange={(e) => change(e.target.value)} onBlur={flush} className={`${grow} min-h-64 px-5 py-4 read-only:border-line read-only:bg-fill`} />
       {text.trim() && <div className="mt-2 flex items-center gap-6"><Copy text={text} what="the letter" /><a href={`/api/applications/${n}/file?letter`} target="_blank" rel="noreferrer" className="link-alone text-sm">Open as a PDF</a></div>}
       <NotSaved of={saved} />
       {!sent && permit && text.includes(permit) && <p className="mt-2 text-sm">{permitAdded(permit, kit.evaluation?.where)} You can take it out here.</p>}

@@ -52,11 +52,18 @@ test("a slow save of older words never lands on top of newer ones", async () => 
 
 test("edits on an earlier CV are kept beside the new ones", () => {
   const [first, second] = [{ lang: "en" }, { lang: "de" }];
-  assert.deepEqual(openKept(null, "2"), { cv: null, older: [] });
-  assert.deepEqual(openKept({ version: "2", cv: first }, "2"), { cv: first, older: [] });
-  assert.deepEqual(openKept({ version: "1", cv: first }, "2"), { cv: null, older: [first] });
-  assert.deepEqual(openKept({ version: "2", cv: second, older: [first] }, "2"), { cv: second, older: [first] });
-  assert.deepEqual(openKept({ version: "2", cv: second, older: [first] }, "3"), { cv: null, older: [second, first] });
+  assert.deepEqual(openKept([], "2"), { cv: null, older: [] });
+  assert.deepEqual(openKept([{ version: "2", cv: first }], "2"), { cv: first, older: [] });
+  assert.deepEqual(openKept([{ version: "1", cv: first }], "2"), { cv: null, older: [first] });
+  assert.deepEqual(openKept([{ version: "2", cv: second, older: [first] }], "2"), { cv: second, older: [first] });
+  assert.deepEqual(openKept([{ version: "2", cv: second, older: [first] }], "3"), { cv: null, older: [second, first] });
+});
+
+test("edits of two windows are both kept, the newest on the page", () => {
+  const [first, second, third] = [{ lang: "en" }, { lang: "de" }, { lang: "fr" }];
+  assert.deepEqual(openKept([{ version: "2", at: 1, cv: first }, { version: "2", at: 3, cv: second }, null], "2"), { cv: second, older: [first] });
+  assert.deepEqual(openKept([{ version: "1", at: 5, cv: third }, { version: "2", at: 3, cv: second, older: [first] }], "2"), { cv: second, older: [third, first] }, "the newest one can be for a CV that was saved since");
+  assert.deepEqual(openKept([{ version: "2", at: 1, cv: first }, { version: "2", at: 2, cv: { ...first } }], "2"), { cv: first, older: [] }, "the same edits in both are one");
 });
 
 test("words changed somewhere else are never written over unseen, and the same words are no change", () => {

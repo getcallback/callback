@@ -91,12 +91,12 @@ export function QuestionField({ question: q, save, missing, focus }: { question:
             const picked = checkboxSelections(text, q.options);
             return (
               <label key={option} className="flex min-h-11 items-center gap-3 text-base">
-                <input type="checkbox" className={box} checked={picked.includes(option)} {...control} onChange={(e) => change(q.options.filter((one) => (one === option ? e.target.checked : picked.includes(one))).join(", "), true)} />
+                <input type="checkbox" className={box} checked={picked.includes(option)} aria-describedby={error && `${name}-wrong`} {...control} onChange={(e) => change(q.options.filter((one) => (one === option ? e.target.checked : picked.includes(one))).join(", "), true)} />
                 {option}
               </label>
             );
           })}
-          {error && <p role={alert} className="text-xs font-medium text-problem">{error}</p>}
+          {error && <p id={`${name}-wrong`} role={alert} className="text-xs font-medium text-problem">{error}</p>}
         </fieldset>
       ) : q.type === "checkbox" ? (
         <label className="flex min-h-11 items-start gap-3 text-base">

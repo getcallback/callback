@@ -19,11 +19,14 @@ export type Cv = {
   design?: Design;
   /** What they gave a line beyond bold and a link, by the words of that line. */ marks?: Record<string, Mark[]>;
 };
+/** What their history says of their work and studies, as it can stand on a page. */
+export type History = Pick<Cv, "experience" | "projects" | "education" | "certifications" | "awards">;
 /** How the whole page looks where it is not as usual: see AMOUNTS and CHOICES in design.mjs. */
 export type Design = { size?: number; lines?: number; air?: number; margin?: number; name?: number; headings?: number; top?: "center"; rule?: "under" | "none"; caps?: "yes"; bullet?: "dash" | "square" | "none"; edge?: "straight"; dates?: "after"; links?: "plain"; /** The colour of headings and the headline. */ color?: string; ink?: string };
 /** Colour, size (1 is that of its line), weight, italic and underlined. */
 export type Look = { c?: string; s?: number; w?: number; i?: 1; u?: 1 };
-export type Mark = [start: number, end: number, look: Look];
+/** `nth`: which of the lines with these words, from the top of the page. Without it, all of them. */
+export type Mark = [start: number, end: number, look: Look, nth?: number];
 /** A stretch of a line that looks the same all along. */
 export type Run = { text: string; bold: boolean; em: boolean; href: string | null; look: Look | null };
 /** One change from the toolbar. */
@@ -41,4 +44,4 @@ export type LeftOut = { what: string; why: string; extra: Extra | null };
 export type Problem = { path: string | null; title: string; why: string; /** It can stay once their history says it. */ open?: boolean; /** What the line said before they changed it. */ before?: string };
 /** What stays as it was after their own CV is saved: `still`, lines of their history with the old words, `old`, what else says it the old way once their history does not, and how many CVs are written and not sent. */
 export type Stays = { still: { was: string; text: string }[]; old: Old[]; unsent: number };
-export type CvFile = { cv: Cv; version: string; css: string; /** The look of a page with less than `under` percent on it. */ larger: { under: number; style: Record<string, string> } | null; /** The smaller type it was printed in, which it keeps while it does not fit in today's. */ smaller: Record<string, string> | null; hasPdf: boolean; /** The most pages it may take. */ pages: number; /** They have the years for two pages, so the choice is theirs. */ mayChoose: boolean };
+export type CvFile = { cv: Cv; version: string; css: string; /** The look of a page with less than `under` percent on it. */ larger: { under: number; style: Record<string, string> } | null; /** The smaller type it was printed in, which it keeps while it does not fit in today's. */ smaller: Record<string, string> | null; hasPdf: boolean; /** The most pages it may take. */ pages: number; /** They have the years for two pages, so the choice is theirs. */ mayChoose: boolean; history: History };

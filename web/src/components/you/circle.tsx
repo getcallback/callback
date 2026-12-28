@@ -123,7 +123,7 @@ function Row({ person, work, wait }: { person: Friend; work?: Work; wait: string
           {!busy && !firstReady && <Button size="sm" variant="ghost" aria-label={`Change what you said about ${name}`} onClick={() => setOpen("about")}>Change</Button>}
         </span>}
       </div>
-      {busy && <p role="status" className="mt-2 text-sm text-quiet"><Takes seconds={30} /></p>}
+      {busy && <p data-said data-wait className="mt-2 text-sm text-quiet"><Takes seconds={30} /></p>}
       {colleague && !draft?.sent && <p className="mt-2 text-sm text-careful">You work at the same company now. Write only if you trust them to keep it to themselves.</p>}
       {job && !busy && (!draft || draft.sent) && <p className="mt-2 text-sm">There is a good job for you at {company}. <Link href={`/companies?company=${encodeURIComponent(company)}`} className="link">Ask them about that one</Link></p>}
       {open === "about" && !busy && (

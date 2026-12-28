@@ -5,10 +5,13 @@ import Link from "next/link";
 import { GripVertical, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { say } from "@/lib/keep-focus";
 import { VARIABLES, styleOf, tighter } from "@/lib/cv-page/design.mjs";
-import { addAfter, addBullet, addTo, cutAcross, format, getAt, has, isBullet, joinWithPrevious, linkable, moveItem, moveWords, pastedLines, placeOf, putIn, putLines, removeItem, runsAt, setRuns, splitBullet, textAt } from "@/lib/cv-page/edits.mjs";
+import { addAfter, addBullet, addTo, cutAcross, format, getAt, has, isBullet, joinWithPrevious, linkable, moveItem, moveWords, nthOf, pastedLines, placeOf, putIn, putLines, removeItem, runsAt, setRuns, splitBullet, textAt } from "@/lib/cv-page/edits.mjs";
+import { offPage, putBack, type Off } from "@/lib/cv-page/left-out.mjs";
 import { SHEETS, cut, lineHtml, onPage, orderOf, paperHtml, plain, runsOf, toHtml, usualName } from "@/lib/cv-page/paper.mjs";
 import { between, onOneRow, paint, shortPlace, spread } from "@/lib/cv-page/one-row.mjs";
+import { dressed, runsFrom } from "@/lib/cv-page/pasted.mjs";
 import type { Cv, CvFile, Format, Row, Run } from "@/lib/cv-page/types";
 import { useRouter } from "@/lib/use-router";
 import { caretIn, length, lineOf, pickedIn, select, selectAcross, spotAt, textLines, type Part } from "./caret";
@@ -36,7 +39,8 @@ body { position: relative; width: var(--sheet); padding: var(--page-margin); ove
 [data-here]:not(:focus) { background: rgb(15 95 71 / 0.09); box-shadow: -3px 0 0 rgb(15 95 71 / 0.09), 3px 0 0 rgb(15 95 71 / 0.09); }
 [data-new] { background: rgb(15 95 71 / 0.16); }
 [data-check] { text-decoration: underline dotted #9a5b00; text-underline-offset: 3px; }
-::selection { background: #cfe6db; color: #0c2b20; }`;
+::selection { background: #cfe6db; color: #0c2b20; }
+@media (forced-colors: active) { [data-path]:focus { outline: 2px solid; } }`;
 
 const HINTS: [RegExp, string][] = [
   [/\.bullets\./, "What you did, how, and what it changed"], [/^more\.\d+\.lines/, "What is true of you"], [/^more/, "Name of the section"], [/context/, "What the company does"], [/^projects.*name/, "Project: what it is"], [/^projects/, "What it does, and the proof it works"],
@@ -44,6 +48,12 @@ const HINTS: [RegExp, string][] = [
   [/role$|title$/, "Title"], [/company/, "Company"], [/dates$|year$/, "Dates"], [/location/, "Place"], [/name/, "Your name"],
 ];
 const hintOf = (path: string) => (path.startsWith("sections.") ? usualName(path.slice(9)) : HINTS.find(([kind]) => kind.test(path))?.[1] ?? "");
+
+/** What a tool did, for whoever does not see it. The keyboard stays where it is, so nothing else says so. */
+function sayDone({ scale, color, href, clear, ...how }: Format, now: Now | null) {
+  const [name] = Object.keys(how) as ("bold" | "italic" | "underline")[];
+  say(scale ? (scale > 1 ? "Larger." : "Smaller.") : clear ? "Plain again." : color !== undefined ? (color ? "New colour." : "The colour of the line.") : href !== undefined ? (href ? "Link set." : "Link taken off.") : `${{ bold: "Bold", italic: "Italic", underline: "Underline" }[name]} ${now?.[name] ? "on" : "off"}.`);
+}
 
 const NAMES: Record<string, string> = { name: "name", title: "headline", location: "place", email: "email", phone: "phone", linkedin: "LinkedIn", github: "GitHub", portfolio: "website" };
 function nameOf(path: string, cv: Cv) {
@@ -112,12 +122,12 @@ const wordsOf = (text: string): Run[] => (text ? [{ text, bold: false, em: false
 /** What they chose beside the page. Each choice is a new one, also of the same line. `enter`: the caret goes there too. */
 export type Pick = { need: string | null; path: string | null; enter?: boolean };
 
-export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks, onLine, onChange, onUndo, onRedo, canUndo, canRedo, onSave, save, onLook, fresh }: {
+export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks, history, onLine, onChange, onUndo, onRedo, canUndo, canRedo, onSave, save, onLook, fresh }: {
   /** The CV all the others start from: longer than a page is fine there. */
   main: boolean;
   /** The most pages it may take. They are drawn as one sheet, with a line where the next one starts. */
   pages: number;
-  cv: Cv; by: ChangedBy; css: string; larger: CvFile["larger"]; smaller: CvFile["smaller"]; pick: Pick; fresh: Set<string> | null;
+  cv: Cv; by: ChangedBy; css: string; larger: CvFile["larger"]; smaller: CvFile["smaller"]; pick: Pick; fresh: Set<string> | null; history: CvFile["history"];
   /** The lines I put there in new words, for them to look at. */
   checks: string[];
   /** The line they are in, and how it is printed. */
@@ -314,6 +324,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   const move = (item: string, to: number, keep = true) => {
     const moved = moveItem(now(), item, to);
     if (!moved) return;
+    say("Moved.");
     const el = focused();
     const inside = el?.dataset.path?.startsWith(item) ? el.dataset.path.slice(item.length) : "";
     commit(moved.cv, keep ? moved.item + inside : undefined, (keep && el && caretIn(el)?.end) || 0);
@@ -325,6 +336,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const all = lines();
     const above = all[all.findIndex((el) => itemOf(el) === item) - 1]?.dataset.path;
     const first = at === 0 && list !== "order" && (getAt(next, list) as unknown[]).length > 0;
+    say("Removed.");
     commit(next, first ? `${list}.0` : above ?? `${list}.${at - 1}`, first ? 0 : Infinity);
   };
 
@@ -389,8 +401,9 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
       told = { bold: is({ bold: true }), italic: is({ italic: true }), underline: is({ underline: true }), color: run?.look?.c ?? null, href: link.href, linkable: linkable(one.path) && link.start < link.end };
     }
     setLook((was) => (JSON.stringify(was) === JSON.stringify(told) ? was : told));
+    return told;
   };
-  const act = (how: Format) => {
+  const change = (how: Format) => {
     const parts = target();
     const [one] = parts;
     if (!one) return;
@@ -399,7 +412,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
       const name = Object.keys(how)[0];
       const others = (coming.current?.formats ?? []).filter((format) => !(name in format));
       coming.current = { path: one.path, at: one.start, formats: coming.current && others.length < coming.current.formats.length && how.color === undefined && !how.scale ? others : [...others, how] };
-      return tellLook();
+      return;
     }
     const picked = pickedIn(doc!);
     const changed = format(now(), parts, how);
@@ -407,10 +420,17 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     commit(changed);
     pickAcross(picked);
   };
+  const act = (how: Format) => {
+    if (!target().length) return;
+    change(how);
+    sayDone(how, tellLook());
+  };
   const add = (part: NewPart) => {
     const added = part === "bullet" ? addBullet(now(), active ?? "") : addTo(now(), part);
     if (added) commit(added.cv, added.item);
   };
+  const off = useMemo(() => offPage(cv, history), [cv, history]);
+  const bringBack = (one: Off) => { const put = putBack(now(), history, one); commit(put.cv, put.item); };
   /** Closer together, and no closer than it has to be. */
   const makeFit = () => {
     const before = now();
@@ -437,7 +457,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
     const clean = doc!.createElement("div");
     doc!.documentElement.dataset.marks = JSON.stringify(changed.marks ?? {});
     clean.innerHTML = lineHtml(path, text, getAt(changed, placeOf(path).list)?.url);
-    paint(doc!, clean);
+    paint(doc!, clean, changed.marks ? nthOf(changed, path) : 0);
     if (el.dataset.short !== undefined) Object.assign(el.dataset, { long: text, short: shortPlace(text) });
     if (clean.innerHTML !== el.innerHTML) {
       const fromEnd = length(el) - caret;
@@ -616,7 +636,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   });
   const paste = (data: DataTransfer) => {
     const own = data.getData(CLIP);
-    const pasted = own ? linesFrom(own) : pastedLines(data.getData("text/plain")).map(wordsOf);
+    const pasted = own ? linesFrom(own) : dressed(pastedLines(data.getData("text/plain")), runsFrom(data.getData("text/html")));
     const picked = pickedIn(doc!).some(({ start, end }) => start < end);
     const left = withoutPicked();
     if (!pasted.length || !left) return;
@@ -747,7 +767,7 @@ export function Paper({ cv, main, pages, by, css, larger, smaller, pick, checks,
   return (
     <div className="flex min-h-0 min-w-0 flex-col">
       <div className="sticky top-0 z-20 border-b border-line bg-page px-5 py-1 md:top-2 lg:static">
-        <Toolbar now={look} canUndo={canUndo} canRedo={canRedo} canBullet={/^(?:experience|projects|more)\./.test(active ?? "")} hasSummary={onPage(cv, "summary")} canUp={Boolean(place && place.at > 0)} canDown={Boolean(place && place.at < count - 1)} canRemove={Boolean(item) && !(place?.list === "order" && orderOf(cv)[place.at] === "experience")} zoom={zoom} onUndo={onUndo} onRedo={onRedo} onFormat={act} onStep={step} onRemove={() => { if (item) remove(item); }} onAdd={add} onZoom={setZoom} />
+        <Toolbar now={look} canUndo={canUndo} canRedo={canRedo} canBullet={/^(?:experience|projects|more)\./.test(active ?? "")} hasSummary={onPage(cv, "summary")} canUp={Boolean(place && place.at > 0)} canDown={Boolean(place && place.at < count - 1)} canRemove={Boolean(item) && !(place?.list === "order" && orderOf(cv)[place.at] === "experience")} zoom={zoom} onUndo={onUndo} onRedo={onRedo} onFormat={act} onStep={step} onRemove={() => { if (item) remove(item); }} onAdd={add} off={off} onBack={bringBack} onZoom={setZoom} />
         <div className="flex items-center justify-between gap-x-6">
         <p className="flex min-h-8 min-w-24 flex-1 finger:min-h-11 flex-wrap items-center gap-x-4 text-sm">
           <span className={cn("inline-flex items-center gap-2", fit?.over && !main ? "font-semibold text-problem" : "text-ink")}>{Boolean(fit?.over) && !main && <TriangleAlert aria-hidden className="size-4" />}<span>{fits}</span></span>

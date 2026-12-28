@@ -37,7 +37,7 @@ export function Learn({ at, gaps: { gaps, jobs }, plan }: { at: string; gaps: Ga
         {gaps.map((gap, i) => <Skill key={gap.skill} gap={gap} advice={adviceFor(gap)} open={planned && i === 0} />)}
       </div>
       {failed && !busy && <Note kind="problem" title={failed} className="mt-4" action={work?.status === "waiting" && <SwitchAccount />} />}
-      {busy ? <p role="status" className="mt-4 text-sm text-quiet">{work?.step ?? "Starting"}. This takes a few minutes, and you can leave the page.</p>
+      {busy ? <p data-said data-wait className="mt-4 text-sm text-quiet">{work?.step ?? "Starting"}. This takes a few minutes, and you can leave the page.</p>
         : planned ? <p className="mt-4 text-sm text-quiet">{gaps.some((gap) => adviceFor(gap)?.course) ? `I opened each course on ${longDay(plan!.at)} to check that it is there.` : "I found no free course I could open."} <Press type="button" onClick={look} className="link">Look again</Press></p>
           : <Button variant="secondary" className="mt-4" onClick={look}>Find a free course and a project for each</Button>}
     </div>

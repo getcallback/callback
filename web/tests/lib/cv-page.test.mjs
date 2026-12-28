@@ -6,12 +6,14 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { cleanDesign, readable, styleOf, tighter } from "../../src/lib/cv-page/design.mjs";
-import { addAfter, addBullet, addTo, afterSave, byFacts, cutAcross, factsIn, format, has, joinWithPrevious, lineSaying, moveItem, moveWords, onlyListed, pastedLines, putIn, putLines, removeItem, runsAt, setRuns, splitBullet, textAt, withEdits, withoutFigure } from "../../src/lib/cv-page/edits.mjs";
-import { historyOf, namedIn, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
+import { addAfter, addBullet, addTo, afterSave, byFacts, cutAcross, factsIn, format, has, hide, joinWithPrevious, lineSaying, moveItem, moveWords, onlyListed, pastedLines, putIn, putLines, removeItem, runsAt, setRuns, splitBullet, strangerOn, textAt, withEdits, withoutFigure } from "../../src/lib/cv-page/edits.mjs";
+import { historyOf, inBold, namedIn, offPage, putBack, putOnPage, standing } from "../../src/lib/cv-page/left-out.mjs";
 import { orderOf, paperHtml, paperText, runsOf, toHtml, toMarkdown } from "../../src/lib/cv-page/paper.mjs";
 import { between, elsewhere, shownUrl, siteText } from "../../src/lib/cv-page/one-row.mjs";
+import { dressed, runsFrom } from "../../src/lib/cv-page/pasted.mjs";
 import { inWords, missingOn } from "../../src/lib/cv-page/problems.mjs";
 import { factPutRight, rightAt, saidBefore } from "../../src/lib/cv-page/your-word.mjs";
+import { firstCv } from "../../../agent/grow.mjs";
 import { normalizeTextForATS } from "../../../engine/generate-pdf.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -70,6 +72,7 @@ test("a link is as short as people say it, and a job says its place only when th
 test("a line survives being shown and read back", () => {
   for (const text of ["Built **a timetable tool** in R&D for \"us\"", "**[Kite](https://example.com/k?a=1&b=2)** and _more_", "Plain", ""]) assert.equal(toMarkdown(runsOf(toHtml(text))), text);
   assert.equal(toMarkdown(runsOf("Built <b>a</b><strong> tool</strong>&nbsp;<br>now")), "Built **a tool** now");
+  assert.deepEqual(["2 ** 3 is <b>eight</b>", "**Cut** the <b>wait</b>", "Two ** alone"].map((html) => toMarkdown(runsOf(html))), ["2 * 3 is **eight**", "**Cut** the **wait**", "Two ** alone"], "stars they type do not turn the bold of the line inside out");
   assert.equal(toMarkdown(runsOf("Shipped <em>twice </em>a<em> </em>year")), "Shipped _twice_ a year", "with a space inside, the marks of italics would be signs on the page");
 });
 
@@ -108,6 +111,23 @@ test("a look belongs to the words it was given, and goes where they go", () => {
   assert.deepEqual([typed.experience[0].bullets[0], has(typed, wait, { bold: true }), Object.values(typed.marks)], ["Cut the wait from 9 days to 2 - \"yes\"... EUR 5", false, [[[8, 12, { c: "#1d4ed8" }]]]], "a dash the keyboard put in takes no colour away");
 });
 
+test("two lines with the same words each have a look of their own, wherever they go", () => {
+  const all = (path) => [{ path, start: 0, end: 99 }];
+  const looks = (cv) => ["experience.0.company", "experience.1.company"].map((path) => runsAt(cv, path)[0].look);
+  const [blue, red] = [{ c: "#1d4ed8" }, { c: "#b42318" }];
+  const one = format(CV, all("experience.1.company"), { color: blue.c });
+  assert.deepEqual([looks(one), one.marks], [[null, blue], { "Lumen & Co": [[0, 10, blue, 1]] }]);
+  const both = format(one, all("experience.0.company"), { color: red.c });
+  assert.deepEqual(looks(both), [red, blue]);
+  assert.deepEqual(looks(moveItem(both, "experience.0", 1).cv), [blue, red], "a job that moves takes its look along");
+  assert.deepEqual(removeItem(both, "experience.0").marks, { "Lumen & Co": [[0, 10, blue]] }, "one that is left alone needs no number");
+  assert.deepEqual(looks(setRuns(both, "experience.0.company", runsOf("Lumen"))), [null, blue]);
+  assert.deepEqual(looks(withEdits(CV, JSON.parse(JSON.stringify(both)), [CV])), [red, blue], "saved as they are");
+  assert.deepEqual(looks({ ...CV, marks: { "Lumen & Co": [[0, 10, blue]] } }), [blue, blue], "a CV saved before looks as it did");
+  const twice = format({ ...CV, summary: "Used by 2 teams" }, all("projects.0.bullets.1"), { underline: true });
+  assert.deepEqual([runsAt(hide(twice, "summary"), "projects.0.bullets.1")[0].look, runsAt(hide(hide(twice, "summary"), "summary", false), "projects.0.bullets.1")[0].look], [{ u: 1 }, { u: 1 }], "a section that goes or comes back above it changes nothing");
+});
+
 test("a design is only what can be set, and can be read", () => {
   assert.deepEqual(cleanDesign({ size: 99, margin: 1, lines: "x", bullet: "dash", top: "left", rule: "}body{", color: "#ffff00", ink: "#1e3a5f", font: "Comic Sans" }), { size: 12, margin: 5, bullet: "dash", ink: "#1e3a5f" });
   assert.deepEqual([cleanDesign({ top: "left" }), cleanDesign(null), readable("#ffffff"), readable("#008080"), readable("red")], [undefined, undefined, false, true, false]);
@@ -140,6 +160,24 @@ test("a list from Word or a web page comes without its marks", () => {
   assert.deepEqual(pastedLines("§\tBuilt a tool\n§ 15a InsO: 12 cases"), ["Built a tool", "§ 15a InsO: 12 cases"], "Word has it as a mark, and a law has it too");
   const theirs = ["3. Platz im Wettbewerb", "-40% waste", "on time", "C) is a language"];
   assert.deepEqual(pastedLines(theirs.join("\n")), theirs);
+});
+
+test("what they paste keeps its bold, its italics and its links, and nothing else", () => {
+  const run = (text, more) => ({ text, bold: false, em: false, href: null, look: null, ...more });
+  // As Word sends it: the mark of the list and other spaces are among the words.
+  const page = [run("\u00b7"), run("\u00a0\u00a0 "), run("Cut the "), run("slow", { bold: true }), run(" part", { bold: true }), run("\n of it\n\n"), run("\u00b7"), run("Wrote "), run("a guide", { href: "https://example.com/g" }), run(" and "), run("ran", { em: true }), run(" it")];
+  const lines = dressed(pastedLines("\u00b7\tCut the slow part of it\n\u00b7\tWrote a guide and ran it\nNot in the page"), page);
+  assert.deepEqual(lines.map(toMarkdown), ["Cut the **slow part** of it", "Wrote [a guide](https://example.com/g) and _ran_ it", "Not in the page"]);
+  const put = putIn(CV, "experience.0.company", 0, 5, [run("Lyra", { bold: true, href: "https://example.com" })]);
+  assert.deepEqual([put.experience[0].company, put.marks], ["Lyra & Co", { "Lyra & Co": [[0, 4, { w: 700 }]] }], "the name of a company stays plain in the file, with its look beside it");
+});
+
+test("the bold, italics and links of a page elsewhere are read, and nothing else", () => {
+  const read = (html) => runsFrom(html).filter(({ text }) => text.trim()).map(({ text, bold, em, href }) => [text.trim(), bold && "bold", em && "italic", href].filter(Boolean).join(" ")).join(", ");
+  assert.equal(read('<meta charset="utf-8"><b style="font-weight:normal" id="docs-internal-guid-1"><span style="font-weight:400;color:#f00;font-size:40pt">Cut it</span><span style="font-weight:700"> by half</span></b>'), "Cut it, by half bold", "Google Docs");
+  assert.equal(read(`<style>p{color:red}</style><p class=MsoNormal><b><span style='font-family:"Arial"'>Led</span></b> <i>two</i><br> teams<o:p></o:p><script>window.ran = 1</script></p>`), "Led bold, two italic, teams", "Word");
+  assert.equal(read('<a href="https://example.com/a?b=1&amp;c=2" onclick="x()"><strong>R&amp;D</strong></a> <a href="javascript:x()">there</a><img src="https://example.com/x.png" onerror="x()"> and'), "R&D bold https://example.com/a?b=1&c=2, there, and", "a web page");
+  assert.equal(read("<b>One <i>two</b> three</i> 3 < 4 &#99999999;"), "One bold, two bold italic, three, 3, 4 &#99999999;", "a page that is not well made");
 });
 
 test("whole lines pasted before a line do not run into it", () => {
@@ -178,6 +216,14 @@ test("what they pick can end in a section of their own", () => {
 
 test("a section of their own that has no name yet is not dropped", () => {
   assert.deepEqual(withEdits(CV, { ...CV, more: [{ id: "own1", name: "", lines: ["Rows a boat"] }, { id: "own2", name: "", lines: [""] }] }, [CV]).more, [{ id: "own1", name: "", lines: ["Rows a boat"] }]);
+});
+
+test("what a save would leave out is asked for when they wrote something in it", () => {
+  const asked = (change) => missingOn(CV, { ...CV, ...change })?.path ?? null;
+  const own = (name, lines) => asked({ more: [{ id: "own1", name, lines }] });
+  assert.deepEqual([own("Volunteering", [""]), own("Volunteering", []), own("", ["Rows a boat"]), own("", [""]), own("Volunteering", ["Rows a boat"])], ["more.0.lines.0", "more.0.name", "more.0.name", null, null]);
+  assert.deepEqual([asked({ projects: [CV.projects[1], { name: " ", description: "Counts stock" }] }), asked({ awards: [{ title: "", org: "Example Journal" }] }), asked({ skills: [{ category: "Data", items: "" }] })], ["projects.1.name", "awards.0.title", "skills.0.items"]);
+  assert.deepEqual([asked({ projects: [{ name: "", description: "" }], awards: [{ title: "", org: "" }], skills: [{ category: "", items: "" }] }), asked({ skills: undefined })], [null, null], "what they only began goes without a word");
 });
 
 test("a hidden section proves nothing, and has no line to look at", () => {
@@ -318,6 +364,24 @@ test("what was left out goes back where it belongs", () => {
   assert.equal(standing(CV, "Redact, hides rider names", redact), "off");
   assert.equal(standing(putOnPage(CV, redact).cv, "Redact, hides rider names", redact), "on");
   assert.equal(standing(CV, "Speed of the timetable checker", null), "detail");
+});
+
+test("a job or a project they took off comes back from their history, in its place and in bold", () => {
+  const markdown = HISTORY.replace("in 12 languages", "in **12 languages**").replace("Plans a week in 3 taps.", "Plans a week in **3 taps**").replace("- Moved 40", "- Moved **40**").replace(/ \[Link\]\(https:\/\/example.com\/g\)/, "").replace("Mar 2023 - Present", "Mar 2023 – Present");
+  const history = inBold(markdown, firstCv(markdown));
+  const page = { ...CV, projects: [{ name: "Glider: Tiny Planner", badge: "2025", description: "x" }], experience: [CV.experience[1]], certifications: [], hidden: ["projects"] };
+  assert.deepEqual(offPage(page, history).map(({ list, name, about }) => [list, name, about]), [["experience", "Senior Engineer", "Lumen & Co, Mar 2023 – Present"], ["certifications", "Cloud Basics Link", ""]]);
+  const [job] = offPage(page, history);
+  const { cv, item } = putBack(page, history, job);
+  assert.deepEqual([item, cv.experience.map(({ role }) => role), cv.experience[0].bullets], ["experience.0", ["Senior Engineer", "Engineer"], ["Shipped Redact, a tool that hides rider names in **12 languages**."]]);
+  const none = { ...page, projects: [], experience: [{ role: "", company: "", dates: "", bullets: [""] }] };
+  const [first, second, project] = offPage(none, history);
+  assert.deepEqual(putBack(putBack(none, history, second).cv, history, first).cv.experience.map(({ role }) => role), ["Senior Engineer", "Engineer"], "the empty place of a job goes");
+  assert.deepEqual([putBack(none, history, project).cv.projects[0].description, putBack(none, history, project).cv.hidden], ["Plans a week in **3 taps**", []], "and its section shows");
+  assert.deepEqual([offPage(CV, { experience: [] }), offPage(CV, { ...CV, experience: [{ ...CV.experience[1], dates: "2020 - 2023" }] })], [[], []], "a job with its dates written in another way is on the page");
+  // Undo after a save that took the job off: the file does not have it any more.
+  const undone = { ...page, experience: [{ ...CV.experience[0] }, CV.experience[1]] };
+  assert.deepEqual([strangerOn(page, undone, [page])?.path, strangerOn(page, undone, [history, page]), withEdits(page, undone, [history, page]).experience.length], ["experience.0.role", null, 2]);
 });
 
 test("a line that a CV cannot be without is asked for by its name, and a place or a year may go", () => {

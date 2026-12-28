@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowDown, ArrowUp, Eye, EyeOff } from "lucide-react";
+import { ArrowDown, ArrowUp, Eye, EyeOff, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs } from "@/components/ui/tabs";
 import { AMOUNTS } from "@/lib/cv-page/design.mjs";
-import { moveItem } from "@/lib/cv-page/edits.mjs";
+import { hide, moveItem, removeItem } from "@/lib/cv-page/edits.mjs";
 import { onPage, orderOf, usualName } from "@/lib/cv-page/paper.mjs";
 import type { Cv, Design } from "@/lib/cv-page/types";
 import { Colours } from "./colours";
@@ -95,8 +95,10 @@ export function LookPanel({ cv, main, onChange, onAdd }: { cv: Cv; /** The CV al
               <span className={shown ? "min-w-0 flex-1 truncate" : "min-w-0 flex-1 truncate text-quiet line-through"}>{name}</span>
               {at >= 0 && <button type="button" aria-label={`Move ${name} up`} aria-disabled={!to(-1)} onClick={() => to(-1) && move(-1)} className={small}><ArrowUp aria-hidden className="size-4" /></button>}
               {at >= 0 && <button type="button" aria-label={`Move ${name} down`} aria-disabled={!to(1)} onClick={() => to(1) && move(1)} className={small}><ArrowDown aria-hidden className="size-4" /></button>}
-              {/* A CV has their work on it. */}
-              <button type="button" aria-label={`${shown ? "Hide" : "Show"} ${name}`} title={shown ? "Hide" : "Show"} aria-disabled={key === "experience"} onClick={() => key !== "experience" && onChange({ ...cv, hidden: shown ? [...(cv.hidden ?? []), key] : cv.hidden?.filter((one) => one !== key) })} className={small}>{shown ? <Eye aria-hidden className="size-4" /> : <EyeOff aria-hidden className="size-4" />}</button>
+              {/* A section of theirs goes with its lines: what prints a CV can only hide ours. */}
+              {shown && cv.more?.some(({ id }) => id === key) ? <button type="button" aria-label={`Remove ${name}`} title="Remove" onClick={() => onChange(removeItem(cv, `order.${at}`))} className={small}><Trash2 aria-hidden className="size-4" /></button>
+                /* A CV has their work on it. */
+                : <button type="button" aria-label={`${shown ? "Hide" : "Show"} ${name}`} title={shown ? "Hide" : "Show"} aria-disabled={key === "experience"} onClick={() => key !== "experience" && onChange(hide(cv, key, shown))} className={small}>{shown ? <Eye aria-hidden className="size-4" /> : <EyeOff aria-hidden className="size-4" />}</button>}
             </li>
           );
         })}

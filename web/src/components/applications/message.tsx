@@ -57,7 +57,7 @@ export function Send({ application, replies, message, people, main = true, name 
   };
   return (
     <div className="rounded-2xl bg-page px-5 py-4 shadow-ring">
-      <Written message={message}><Textarea aria-label="Your message" value={text} onChange={(e) => change(e.target.value)} onBlur={flush} className="field-sizing-content mt-3 min-h-24 border-line" /></Written>
+      <Written message={message}><Textarea aria-label="Your message" value={text} onChange={(e) => change(e.target.value)} onBlur={flush} className="field-sizing-content mt-3 min-h-24" /></Written>
       <Doubts claims={message.doubts?.filter((doubt) => text.includes(typeof doubt === "string" ? doubt : doubt.claim))} />
       <NotSaved of={saved} />
       {problem && <Note className="mt-4" kind="problem" title={problem} />}

@@ -96,7 +96,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
           {(problem ?? (work?.status === "failed" ? work.error : null)) && <Note kind="problem" title={problem ?? work?.error ?? ""} />}
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" variant={main ? "primary" : "secondary"} disabled={opening}>{opening ? "Opening the file" : "Read it for me"}</Button>
-            <Button variant="secondary" disabled={opening} onClick={() => file.current?.click()}>Choose a file</Button>
+            <Button variant="secondary" disabled={opening} aria-label="Choose a file with the offer" onClick={() => file.current?.click()}>Choose a file</Button>
             {offer && <Button variant="ghost" onClick={() => setAgain(false)}>Keep the last one</Button>}
             <input ref={file} type="file" aria-label="The offer they sent" accept=".pdf,.docx,.eml,.txt,.md" className="hidden" onChange={(e) => { void take(e.target.files?.[0]); e.target.value = ""; }} />
           </div>
@@ -182,7 +182,7 @@ export function OfferPart({ application, kit, work, pay: mine, named, backing, s
           <h3 className="text-lg font-semibold">{waiting && !newer && !writing ? unnamed(`You are waiting for ${company}`) : application.test ? "Your reply about the offer" : "Your reply to them"}</h3>
           {soon && <p className="mt-1 max-w-sentence text-sm font-medium">Send the note above first. This one can wait for their answer.</p>}
           {newer ? <div className="mt-3"><Send key={newer.at} application={application} replies={kit.replies} message={newer} people={people} main={main && !soon} /></div>
-            : writing ? <p role="status" className="mt-1 text-quiet">I am writing it now. It takes about half a minute.</p>
+            : writing ? <p data-said data-wait className="mt-1 text-quiet">I am writing it now. It takes about half a minute.</p>
             : waiting ? <div className="mt-1 space-y-3"><p className="max-w-sentence text-quiet">{unnamed(`When ${company} answers`)}, <a href="#wrote" className="link">paste it here</a>. I tell you what it means and write your next reply.</p><SentToday application={application} /></div>
             : answered ? <div className="mt-3"><Write n={n} company={company} purpose="reply" people={people} received={kit.replies?.find((reply) => reply.kept && reply.answer && !reply.test)?.text} main={main && !soon} /></div>
             : <>

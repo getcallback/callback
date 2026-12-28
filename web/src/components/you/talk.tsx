@@ -79,7 +79,7 @@ export function TalkScreen({ initial }: { initial: TalkView }) {
       <Room>
         <Title>{open.length ? "Good. We go on whenever you like." : "Thank you. That is all I wanted to ask."}</Title>
         {added && <div className="mt-6"><AddedNote added={added} /></div>}
-        <p role="status" className="mt-3 text-pretty text-quiet">I am writing lines for your CV from what you told me. This takes about a minute. You can close this page: they will wait for you on Today.</p>
+        <p data-said data-wait className="mt-3 text-pretty text-quiet">I am writing lines for your CV from what you told me. This takes about a minute. You can close this page: they will wait for you on Today.</p>
         {goOn && <div className="mt-6">{goOn}</div>}
       </Room>
     );

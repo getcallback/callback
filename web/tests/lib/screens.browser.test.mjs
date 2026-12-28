@@ -26,6 +26,7 @@ function problems({ phone }) {
   if (h1.length !== 1) found.push(`${h1.length} main headings`);
   if (!document.querySelector('meta[name="darkreader-lock"]')) found.push("Dark Reader is not told to leave the page alone, so it changes the icons before React reads them");
   headings.forEach((el, i) => { if (i && el.tagName[1] - headings[i - 1].tagName[1] > 1) found.push(`a level of headings is left out before ${words(el)}`); });
+  for (const el of document.querySelectorAll("aside, nav")) if (el.checkVisibility() && !el.getAttribute("aria-label") && !el.getAttribute("aria-labelledby")) found.push(`a part of the page without a name: ${words(el)}`);
   if (document.documentElement.scrollWidth > innerWidth) found.push(`${document.documentElement.scrollWidth - innerWidth}px too wide`);
   // While a page streams in, React holds the arriving half in a hidden block for a moment.
   const ids = [...document.querySelectorAll("[id]")].filter((el) => !el.closest("[hidden]")).map((el) => el.id);
@@ -384,6 +385,80 @@ test("every screen works in light, in dark and on a phone", { skip: liveServerSk
     await show("");
     await page.waitForTimeout(200);
     assert.match(await on(), /^BODY/);
+    await page.close();
+  });
+
+  /** What is said from now on, each time it is another text. */
+  const listen = (page) => page.evaluate(() => {
+    window.said = [];
+    new MutationObserver(() => { const now = [...document.querySelectorAll("[role=status].sr-only")].map((el) => el.textContent.trim()).filter(Boolean).join(" "); if (now && now !== window.said.at(-1)) window.said.push(now); }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  const said = (page, words) => page.waitForFunction((words) => window.said.some((one) => one.includes(words)), words, { timeout: 5_000 }).then(() => page.evaluate(() => window.said.splice(0)));
+
+  await t.test("a field is read by its name, then its hint, and its microphone says where the words go", async () => {
+    const page = await browser.newPage();
+    await page.addInitScript(() => { window.SpeechRecognition = class {}; }); // so that there is a microphone to press; nothing listens
+    await page.goto(new URL("/applications?wrote", url).href, { waitUntil: "networkidle" });
+    const field = page.getByRole("textbox", { name: "What they wrote", exact: true });
+    await field.waitFor();
+    assert.match(await field.evaluate((el) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent).join(" ")), /\w+ \w+/, "the hint is what describes it");
+    await page.goto(new URL("/applications/call", url).href, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Speak instead of typing: Your notes", exact: true }).waitFor();
+    await page.close();
+  });
+
+  await t.test("Home and End go to the ends of a list, and another list says how long it is", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/jobs", url).href, { waitUntil: "networkidle" });
+    const at = () => page.evaluate(() => { const rows = [...document.querySelectorAll("[data-row]")]; return [rows.indexOf(document.activeElement), rows.length - 1]; });
+    await page.locator("[data-row]").nth(1).focus();
+    await page.keyboard.press("End");
+    const [last, end] = await at();
+    assert.equal(last, end);
+    await page.keyboard.press("Home");
+    assert.equal((await at())[0], 0);
+    await listen(page);
+    const list = page.getByRole("combobox", { name: "List" });
+    const { value, label } = await list.evaluate((el) => { const other = [...el.options].find((one) => !one.selected && one.value !== "new"); return { value: other.value, label: other.label.replace(/ \(.*/, "") }; });
+    await list.selectOption(value);
+    assert.equal((await said(page, label)).length, 1);
+    await page.close();
+  });
+
+  await t.test("on a call, who it is is said once they stop typing, and not for every letter", async () => {
+    const page = await browser.newPage();
+    await page.goto(new URL("/applications/call", url).href, { waitUntil: "networkidle" });
+    await listen(page);
+    await page.getByRole("searchbox", { name: "Which company?" }).pressSequentially("Zebra Co", { delay: 60 });
+    assert.equal((await said(page, "Zebra Co")).length, 1);
+    assert.equal(await page.locator("main [aria-live=polite]").count(), 0, "nothing else says it at each letter");
+    await page.close();
+  });
+
+  await t.test("the arrows walk the tools over the CV, and what a tool did is said", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(new URL("/you/cv", url).href, { waitUntil: "networkidle" });
+    await page.frameLocator("iframe").locator("[data-path]").nth(4).click();
+    await listen(page);
+    await page.getByRole("button", { name: "Bold", exact: true }).focus();
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Italic");
+    await page.keyboard.press("End");
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Undo", "and round to the first");
+    await page.getByRole("button", { name: "Bold", exact: true }).press("Enter");
+    assert.match((await said(page, "Bold")).join(), /Bold (on|off)\./);
+    await page.close();
+  });
+
+  await t.test("in the colours of the computer a button has an edge, and what is chosen and ticked shows", async () => {
+    const page = await browser.newPage({ forcedColors: "active" });
+    await page.goto(new URL("/interviews", url).href, { waitUntil: "networkidle" });
+    const edge = (name) => page.getByRole("button", { name, exact: true }).evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth));
+    assert.ok(await edge("Past") >= 1);
+    assert.ok(await edge("Practise") > await edge("Past"), "the one that is chosen");
+    await page.goto(new URL("/settings", url).href, { waitUntil: "networkidle" });
+    assert.equal(await page.locator("input[type=checkbox]").first().evaluate((el) => getComputedStyle(el).appearance), "auto");
     await page.close();
   });
 

@@ -20,7 +20,7 @@ export function CvPart({ n, kit, cv, jobId, company, open }: { n: string; kit: K
       </Link>
       <div className="min-w-0 max-w-sentence space-y-6 text-sm">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          {open && <Link href={`/applications/${n}/cv`} className={buttonVariants({ variant: "secondary" })}>Edit</Link>}
+          {open && <Link href={`/applications/${n}/cv`} aria-label="Edit your CV" className={buttonVariants({ variant: "secondary" })}>Edit</Link>}
           <a href={file} target="_blank" rel="noreferrer" className={LINK}>Open the PDF</a>
           <a href={`${file}?download`} className={LINK}>Download</a>
         </div>

@@ -131,12 +131,12 @@ function Now({ s, save, onNoJob, children }: { s: Settling; save: Save; onNoJob:
   );
 }
 
-const Letter = ({ letter: { note, subject, body } }: { letter: Settling["letters"][number] }) => (
+const Letter = ({ letter: { to, note, subject, body } }: { letter: Settling["letters"][number] }) => (
   <>
     <p className="text-sm text-quiet">A draft for you to send. Fill in what is in brackets. {note}</p>
     {subject && <p className="mt-4 text-sm"><span className="text-quiet">Subject </span>{subject}</p>}
     <p className="mt-3 whitespace-pre-line break-words">{body}</p>
-    <Copy text={body} what="the letter" />
+    <Copy text={body} what={`the letter to ${to}`} />
   </>
 );
 
@@ -158,8 +158,8 @@ function Papers({ s, save, dates }: { s: Settling; save: Save; dates: boolean })
           <li key={id}>
             {by && <h3 className={cn("mb-1 text-sm font-semibold", !isDone(id) && by <= today() && "text-careful")}>{by < today() ? `The day was ${longDay(by)}` : `By ${longDay(by)}`}</h3>}
             <label className="flex cursor-pointer gap-3">
-              <input type="checkbox" checked={isDone(id)} onChange={(e) => tick(id, e.target.checked)} className="mt-1" />
-              <span className="min-w-0"><span className={isDone(id) ? "text-quiet line-through" : "font-medium"}>{what}</span><span className="block text-sm text-quiet">{why}</span></span>
+              <input type="checkbox" aria-label={what} aria-describedby={`why-${id}`} checked={isDone(id)} onChange={(e) => tick(id, e.target.checked)} className="mt-1" />
+              <span className="min-w-0"><span className={isDone(id) ? "text-quiet line-through" : "font-medium"}>{what}</span><span id={`why-${id}`} className="block text-sm text-quiet">{why}</span></span>
             </label>
             {link && <p className="pl-8 text-sm"><RuleLink link={link} /></p>}
             {id === "check" && dates && <p className="pl-8 text-sm"><a href="#dates" className="link">See your dates, job by job</a></p>}

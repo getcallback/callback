@@ -68,7 +68,7 @@ export function YourWork({ initial, hasGithub, folders, open }: { initial: Found
       {found ? (
         <Section id="found" title={view.reading ? "I am looking through your work" : lines.length ? `I found ${many(view.entries.length, "line")} for your CV` : view.problem ? "I have not finished looking" : view.stories.length ? `I found ${many(view.stories.length, "story", "stories")} for your interviews` : "What I could not read"}>
           <div className="max-w-reading">
-            {view.reading && <p role="status" className="text-quiet"><span className="animate-breathe">{view.step ?? "I start in a moment"}.</span> This takes a minute or two. You can close this page: what I find waits here, and Today says so.</p>}
+            {view.reading && <p data-said data-wait className="text-quiet"><span className="animate-breathe">{view.step ?? "I start in a moment"}.</span> This takes a minute or two. You can close this page: what I find waits here, and Today says so.</p>}
             {view.problem && <Note kind={view.problem.limit ? "plain" : "problem"} title={view.problem.message} action={view.problem.limit ? <SwitchAccount /> : <Button size="sm" variant="secondary" onClick={() => act({ do: "again" })}>Try again</Button>}>{view.problem.limit && `I go on by myself ${whenBack(view.problem.message)}. `}What I have read stays read.</Note>}
             {!view.reading && lines.length > 0 && (
               <>
@@ -84,7 +84,7 @@ export function YourWork({ initial, hasGithub, folders, open }: { initial: Found
                   {view.stories.map((story) => (
                     <li key={story.title}>
                       <details>
-                        <summary className="font-medium wrap-anywhere">{story.title} <span className="font-normal text-quiet">{story.theme}</span></summary>
+                        <summary className="font-medium wrap-anywhere">{story.title}<span className="sr-only">, </span> <span className="font-normal text-quiet">{story.theme}</span></summary>
                         <StoryWords story={story} />
                       </details>
                       <div className="mt-2 flex flex-wrap gap-2">

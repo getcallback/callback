@@ -45,8 +45,9 @@ export function AnswerBox({ label, describedBy, placeholder, value, onChange, di
       </div>
       {problem && <p role="alert" className="mt-3 text-sm font-medium text-problem">{problem}</p>}
       {/* Under the buttons, so that Stop is where Speak was. */}
-      {listening && way === "getting" ? <p role="status" className="mt-3 text-sm font-medium">One moment. {where}</p>
-        : listening && <p role="status" className="mt-3 text-sm font-medium">Listening. Take your time, pauses are fine. <span className="tabular-nums" aria-hidden>{clock(seconds)}</span></p>}
+      <p role="status" className={listening ? "mt-3 text-sm font-medium" : undefined}>
+        {listening && (way === "getting" ? <>One moment. {where}</> : <>Listening. Take your time, pauses are fine. <span className="tabular-nums" aria-hidden>{clock(seconds)}</span></>)}
+      </p>
       {note && supported && where && !listening && !problem && <p className="mt-3 text-xs text-quiet">{where}</p>}
     </div>
   );

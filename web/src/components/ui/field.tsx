@@ -11,43 +11,49 @@ const waits = ({ disabled, onChange }: React.SelectHTMLAttributes<HTMLSelectElem
 
 const control = "press w-full rounded-xl border border-edge bg-page px-3 text-base text-ink placeholder:text-quiet hover:border-quiet focus-visible:border-accent focus-visible:outline-4 focus-visible:outline-offset-0 focus-visible:outline-accent/20 disabled:opacity-60 aria-disabled:opacity-60 aria-invalid:border-problem";
 
-/** The words that name what is in a field. The microphone of a box is inside its label too, and would become part of the name. */
-const Named = createContext<string | undefined>(undefined);
+/** What stands around a control. Its label alone names it: a hint, an error or a button inside the same label would make a name of many lines. */
+const Around = createContext<{ label: string; /** The ids of the label, and of the error and the hint. */ name: string; about?: string; wrong: boolean } | null>(null);
 
-/** `empty`: the error is only that nothing is there. The keyboard goes to the field itself, which says it with its name, so it is not said on its own as well. */
+type Said = Pick<React.AriaAttributes, "aria-label" | "aria-describedby" | "aria-invalid">;
+/** The name of a control in a field, then what is wrong with it, then its hint. What the control says for itself goes first. */
+function useAround(own: Said): React.AriaAttributes {
+  const field = useContext(Around);
+  if (!field) return {};
+  return { "aria-labelledby": own["aria-label"] ? undefined : field.name, "aria-describedby": [own["aria-describedby"], field.about].filter(Boolean).join(" ") || undefined, "aria-invalid": own["aria-invalid"] ?? field.wrong };
+}
+
+/** `empty`: the error is only that nothing is there. The keyboard goes to the field itself, which says it, so it is not said on its own as well. */
 export function Field({ label, hint, error, empty, children, className }: { label: string; hint?: string; error?: string; empty?: boolean; children: React.ReactNode; className?: string }) {
   const id = useId();
   return (
     <label className={cn("block", className)}>
-      <span id={id} className="block">
-        <span className="block text-sm font-medium">{label}</span>
-        {hint && <span className="block text-xs text-quiet">{hint}</span>}
-      </span>
-      <Named value={error ? `${id} ${id}error` : id}><span className="mt-2 block">{children}</span></Named>
+      <span id={id} className="block text-sm font-medium">{label}</span>
+      {hint && <span id={`${id}hint`} className="block text-xs text-quiet">{hint}</span>}
+      <Around value={{ label, name: id, about: [error && `${id}error`, hint && `${id}hint`].filter(Boolean).join(" "), wrong: Boolean(error) }}><span className="mt-2 block">{children}</span></Around>
       {error && <span id={`${id}error`} role={empty ? undefined : "alert"} className="mt-1 block text-xs font-medium text-problem">{error}</span>}
     </label>
   );
 }
 
 export function Input({ className, ...props }: React.ComponentProps<"input">) {
-  return <input className={cn(control, "h-11", className)} {...props} />;
+  return <input className={cn(control, "h-11", className)} {...props} {...useAround(props)} />;
 }
 
 /** They can speak in it. `mic` is off where text is pasted, and where the page has a larger button for it. */
 export function Textarea({ className, mic = true, onBlur, ...props }: React.ComponentProps<"textarea"> & { mic?: boolean }) {
-  const named = useContext(Named);
+  const around = useContext(Around);
   const dictation = useDictation();
   const { finish } = dictation;
   const shut = Boolean(props.readOnly || props.disabled);
   // The button goes away then, so the microphone must not stay open.
   useEffect(() => { if (shut) finish(); }, [shut, finish]);
-  const box = <textarea ref={dictation.box} aria-labelledby={props["aria-label"] ? undefined : named} onBlur={onBlur} className={cn(control, "block min-h-24 resize-y py-3 data-listening:border-problem! data-listening:outline-problem/20!", className, mic && !props.readOnly && "pr-12")} data-listening={dictation.listening || undefined} {...props} />;
+  const box = <textarea ref={dictation.box} onBlur={onBlur} className={cn(control, "block min-h-24 resize-y py-3 data-listening:border-problem! data-listening:outline-problem/20!", className, mic && !props.readOnly && "pr-12")} data-listening={dictation.listening || undefined} {...props} {...useAround(props)} />;
   if (!mic) return box;
   return (
     // They went on to something else, so it stops. Another window in front is not that: the keyboard comes back to the box.
     <span className="group relative block" onBlur={(event) => { if (dictation.listening && document.activeElement !== dictation.box.current && !event.currentTarget.contains(event.relatedTarget)) dictation.stop(); }}>
       {box}
-      {dictation.supported && !shut && <Microphone {...dictation} />}
+      {dictation.supported && !shut && <Microphone {...dictation} into={props["aria-label"] ?? around?.label} />}
     </span>
   );
 }
@@ -55,7 +61,7 @@ export function Textarea({ className, mic = true, onBlur, ...props }: React.Comp
 export function Select({ className, disabled, onChange, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <span className="relative block">
-      <select className={cn(control, "h-11 cursor-pointer appearance-none truncate pr-10", className)} {...props} {...waits({ disabled, onChange })} />
+      <select className={cn(control, "h-11 cursor-pointer appearance-none truncate pr-10", className)} {...props} {...useAround(props)} {...waits({ disabled, onChange })} />
       <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-quiet" />
     </span>
   );

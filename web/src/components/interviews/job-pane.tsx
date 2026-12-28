@@ -206,7 +206,7 @@ function PlanReading({ heading, initial, past, enough, onStart, onPlan, onMade, 
       </div>
       {date !== today() && !enough && <p className="text-sm text-quiet">{hours} {hours === 1 ? "hour" : "hours"} a day, until {midSentence(dayWords(date))}.</p>}
       {(error ?? problem) && <Note kind="problem" title={(error ?? problem)!} className="mt-3" />}
-      {working.plan && !gone && <div role="status" className="mt-3"><p className="text-quiet">Planning your days. This takes about half a minute, and continues if you leave.</p><div className="mt-4 space-y-3"><Skeleton className="h-6 w-full" /><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /></div></div>}
+      {working.plan && !gone && <div data-said data-wait className="mt-3"><p className="text-quiet">Planning your days. This takes about half a minute, and continues if you leave.</p><div className="mt-4 space-y-3"><Skeleton className="h-6 w-full" /><Skeleton className="h-6 w-4/5" /><Skeleton className="h-6 w-3/5" /></div></div>}
       {problems.plan && !working.plan && <div className="mt-3"><Stopped problem={problems.plan} what="I could not finish the plan." safe="" onRetry={async () => setProblem(await onPlan({ date, round, hours, notes, auto }))} /></div>}
       {plan && !working.plan && <PlanBody plan={plan} day={date} past={past} enough={enough} onStart={onStart} />}
     </section>

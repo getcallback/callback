@@ -72,7 +72,7 @@ export function SessionReading({ session, day = null, roundName, act, error, gon
           {/* It is there before the wait and after it, so a screen reader hears that the wait is over. */}
           <p role="status" className="sr-only">{session.debrief && !working.debrief ? "How you did is on this page now." : ""}</p>
           {working.debrief && !gone && (
-            <div role="status" data-wait>
+            <div data-said data-wait>
               <p className="text-quiet">{unread ? `Reading your answers, ${all - unread} of ${all} done. This takes about half a minute for each.` : practice ? "Writing down how you did. This takes about half a minute." : "Going through what happened. This takes about a minute."} It continues if you leave.</p>
               <div className="mt-4 space-y-3"><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-4/5" /><Skeleton className="h-40 w-full" /></div>
             </div>

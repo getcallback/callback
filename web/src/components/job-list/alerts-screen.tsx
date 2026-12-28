@@ -63,7 +63,7 @@ function Alert({ at, alert: { id, from, unread, jobs, work: first } }: { at: str
   return (
     <div className="space-y-10">
       <div className="space-y-4 empty:hidden">
-        {live && <div role="status"><p className="font-medium">{step ?? "I start with it as soon as I finish what I am doing"}.</p><p className="text-sm text-quiet">You can leave this page and I will continue.</p></div>}
+        {live && <div data-said data-wait><p className="font-medium">{step ?? "I start with it as soon as I finish what I am doing"}.</p><p className="text-sm text-quiet">You can leave this page and I will continue.</p></div>}
         {waiting && <Note title={work!.error!} action={<SwitchAccount />}>I go on with this alert {whenBack(work!.error)}.</Note>}
         {!live && !waiting && (failed ? <Note kind="problem" title="I did not get to the end of this alert." action={<Button size="sm" variant="secondary" onClick={read}>Try again</Button>}>{failed}</Note>
           : open && <Note title="I am not done with this alert." action={<Button size="sm" variant="secondary" onClick={read}>Go on</Button>}>What I found so far is saved.</Note>)}

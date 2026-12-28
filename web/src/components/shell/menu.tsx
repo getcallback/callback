@@ -108,7 +108,7 @@ export function Menu() {
   return (
     <>
       <Suspense fallback={null}><Opened /></Suspense>
-      <aside className="sticky top-0 z-40 hidden h-dvh w-[14rem] shrink-0 flex-col overflow-y-auto md:flex print:hidden">
+      <aside aria-label="Menu" className="sticky top-0 z-40 hidden h-dvh w-[14rem] shrink-0 flex-col overflow-y-auto md:flex print:hidden">
         <Link href="/" aria-label="Callback, go to Today" className="press ml-5 mt-5 w-fit hover:opacity-70"><Wordmark /></Link>
         <nav aria-label="Main" className="mt-6 space-y-1 px-3">{MENU.map((item) => <Tab key={item.href} {...item} />)}</nav>
         {/* The first two come and go, so they stand where nothing is above them to move. */}
