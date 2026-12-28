@@ -40,7 +40,7 @@ import {
 } from './tracker-utils.mjs';
 import { getCallbackRoot, resolveTrackerPathForWrite } from './path-resolver.mjs';
 import {
-  claimStatusActivity, appendStatusTransition, statusLogPath, isFollowupMissing, seedFollowupOnApplied, restoreFollowupPins, retractFollowupOnUndo, archiveJdOnInterview,
+  appendStatusTransition, statusLogPath, isFollowupMissing, seedFollowupOnApplied, restoreFollowupPins, retractFollowupOnUndo, archiveJdOnInterview,
 } from './lib/status-hooks.mjs';
 import { parseStatusLog, replayObservations } from './funnel-velocity.mjs';
 
@@ -515,9 +515,6 @@ const note = flags.note != null
   ? cell(separator === '\t' ? flags.note.replace(/\t/g, ' ') : flags.note)
   : null;
 
-// Only a warning when another session works on the same row. It never stops the change.
-const releaseActivityClaim = claimStatusActivity(target, `set-status → ${newStatus}`);
-
 let statusChanged = false;
 let noteChanged = false;
 let cellAppliedDate = '';
@@ -688,7 +685,6 @@ try {
   }
 } finally {
   lock.release();
-  releaseActivityClaim();
 }
 
 const changed = statusChanged || noteChanged;

@@ -55,7 +55,7 @@ try {
     'engine/path-resolver.mjs', 'engine/tracker-utils.mjs', 'engine/tracker-parse.mjs', 'engine/tracker-aliases.json',
     'engine/set-status.mjs', 'engine/funnel-velocity.mjs',
     'engine/followup-cadence.mjs', 'engine/role-matcher.mjs',
-    'engine/session-activity.mjs', 'engine/check-jd-archive.mjs', 'engine/jd-capture.mjs', 'templates/states.yml',
+    'engine/check-jd-archive.mjs', 'engine/jd-capture.mjs', 'templates/states.yml',
     'web/src/lib/core/tracker-files.mjs', 'web/src/lib/core/code-root.mjs',
   ]) {
     mkdirSync(dirname(join(code, file)), { recursive: true });

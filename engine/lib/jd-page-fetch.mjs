@@ -232,7 +232,7 @@ const VISIBLE_SCAN_CAP = 1_000_000;
  * The text that a reader of the page sees. One pass with indexOf, because a lazy pattern takes far too long on a hostile
  * page (millions of `<`, or a `<script` that never ends).
  */
-function visibleText(html) {
+export function visibleText(html) {
   const src = String(html).slice(0, VISIBLE_SCAN_CAP);
   const lower = asciiLower(src);
   const out = [];
@@ -444,70 +444,6 @@ function skipElement(src, lower, name, open, from, scan) {
 }
 
 /**
- * Calls `onTag(name, isClose, lt, gt)` for each tag that a reader could see, until it returns `true`.
- */
-function walkVisibleTags(src, lower, onTag) {
-  const scan = newScan(src);
-  let i = 0;
-  let nextGt = -2;
-  while (i < src.length) {
-    const lt = src.indexOf('<', i);
-    if (lt === -1) return;
-    if (src.startsWith('<!--', lt)) {
-      const end = src.indexOf('-->', lt + 4);
-      i = end === -1 ? src.length : end + 3;
-      continue;
-    }
-    const m = /^<(\/?)([a-z][^\s/>]*)/.exec(lower.slice(lt, lt + 24));
-    if (nextGt !== -1 && nextGt <= lt) nextGt = src.indexOf('>', lt + 1);
-    const gt = m && !m[1] ? openerEnd(src, lt, nextGt) : nextGt;
-    if (!m || gt === -1) { i = lt + 1; continue; }
-    const name = m[2];
-    if (!m[1] && SKIP_ELEMENTS.has(name)) { i = skipElement(src, lower, name, lt, gt + 1, scan); continue; }
-    if (!m[1] && isHiddenOpen(lower, lt, gt, name)) {
-      const end = skipSubtree(src, lower, name, lt, gt + 1, scan);
-      i = end === -1 ? gt + 1 : end;
-      continue;
-    }
-    if (onTag(name, Boolean(m[1]), lt, gt)) return;
-    i = gt + 1;
-  }
-}
-
-/**
- * The visible `<tag>` elements, as offsets. `close` is -1 when nothing closes it.
- */
-function visibleElements(src, lower, tag) {
-  const found = [];
-  const stack = [];
-  walkVisibleTags(src, lower, (name, isClose, lt) => {
-    if (name !== tag) return false;
-    if (!isClose) { const el = { open: lt, close: -1 }; found.push(el); stack.push(el); return false; }
-    const el = stack.pop();
-    if (el) el.close = lt;
-    return false;
-  });
-  return found;
-}
-
-/**
- * The one visible <main> or <article>, to leave out menus and footers. Without exactly one it is the whole page. `capped`:
- * the page was longer than what is read.
- */
-function mainRegion(html) {
-  const full = String(html);
-  const capped = full.length > VISIBLE_SCAN_CAP;
-  const src = full.slice(0, VISIBLE_SCAN_CAP).replace(/^\s*<!doctype[^>]*>/i, '');
-  const lower = asciiLower(src);
-  for (const tag of ['main', 'article']) {
-    const els = visibleElements(src, lower, tag);
-    if (els.length !== 1 || els[0].close === -1) continue;
-    return { region: src.slice(els[0].open, els[0].close), capped };
-  }
-  return { region: src, capped };
-}
-
-/**
  * Did the request end on the page that was asked for? If not, another job would lend its text to this one.
  *
  * A forward that only puts something before the path is the same page (/jobs/<id> to /careers-home/jobs/<id>, or /en_US),
@@ -642,14 +578,14 @@ export function markCappedAtsText(text, cap) {
 }
 
 /**
+ * The job in the structured data of a page. Its visible text alone is not enough, because an unknown page can be a list or an empty shell.
+ *
  * @param {string} url
  * @param {number} [textCap]
  * @param {number} [timeoutMs]
- * @param {{visibleFallback?: boolean}} [opts] visibleFallback: without structured data, return the visible text when it is
- *   long enough. Off by default, because an unknown page can be a list or an empty shell.
- * @returns {Promise<{url: string, title: string, text: string, method: string, closed?: boolean, evidence?: string, ambiguous?: boolean}|{refused: number}|null>}
+ * @returns {Promise<{url: string, title: string, text: string, method: string, closed?: boolean, evidence?: string}|{refused: number}|null>}
  */
-export async function fetchJdFromPage(url, textCap = 20_000, timeoutMs = 15_000, opts = {}) {
+export async function fetchJdFromPage(url, textCap = 20_000, timeoutMs = 15_000) {
   const page = await fetchHtml(url, timeoutMs);
   if (!page || page.refused) return page;
   if (page.finalUrl && !sameDocument(url, page.finalUrl)) return null;
@@ -658,20 +594,7 @@ export async function fetchJdFromPage(url, textCap = 20_000, timeoutMs = 15_000,
   if (!found) {
     // On a page with several postings the banner may belong to another one.
     const only = ambiguous ? null : visibleClosureEvidence(page.html, url, page.finalUrl);
-    if (only) return { url, title: '', text: '', method: 'visible-closure', closed: true, evidence: only };
-    // Said as such, or the caller would read the same page in a browser and score the list as one job.
-    if (opts.visibleFallback && ambiguous) return { url, title: '', text: '', method: 'ambiguous-page', ambiguous: true };
-    if (opts.visibleFallback) {
-      const { region, capped } = mainRegion(page.html);
-      const text = visibleText(region).replace(/[ \t]*\n[ \t\n]*/g, '\n').trim();
-      if (wordCount(text) >= MIN_PAGE_JD_WORDS) {
-        // Only a part was read, so the text says so.
-        const body = capJdText(text, textCap);
-        const partial = capped && !body.endsWith(TRUNCATION_NOTICE(textCap));
-        return { url, title: '', text: partial ? `${body}\n\n${TRUNCATION_NOTICE(VISIBLE_SCAN_CAP)}` : body, method: 'visible-text' };
-      }
-    }
-    return null;
+    return only ? { url, title: '', text: '', method: 'visible-closure', closed: true, evidence: only } : null;
   }
   if (found.closed) return { url, title: '', text: '', method: found.method, closed: true, evidence: found.evidence };
   const visibleClosure = visibleClosureEvidence(page.html, url, page.finalUrl, new Date(), found);

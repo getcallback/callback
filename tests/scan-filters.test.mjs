@@ -90,7 +90,7 @@ try {
 
     if (
       pageIsPastWindow([{ postedAt: stale }], null) === false &&
-      // Some tenants send no dates at all, and includeUndated keeps them.
+      // Some tenants send no dates at all, and their jobs are kept.
       pageIsPastWindow([undated, undated], floor) === false &&
       pageIsPastWindow([{ postedAt: fresh }, undated], floor) === false &&
       // Known limit: stale dated postings stop the paging even with undated ones beside them.

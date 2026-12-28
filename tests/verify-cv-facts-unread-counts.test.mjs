@@ -211,22 +211,13 @@ test('a shared modifier does not back an unread count; the counted noun does', (
   assert.equal(verifyFacts('<p>Shipped 25 legacy plugin.</p>', plural).verdict, 'pass');
 });
 
-test('a plan in the answers supports its unread count, and a past claim does not', (t) => {
+test('a count in a plan needs a source like any other', (t) => {
   const opts = fileSources(t, {
     'cv.md': '# Jane Doe\n\n- Maintains 25 plugins for good.\n- Led a team of 25 developers.\n',
   });
-  const letter = (sentence) => `<p>Led a team of 25 developers.</p><p>${sentence}</p>`;
-  const planTexts = ['I will publish 3 plugins.'];
-  assert.equal(verifyFacts(letter('I will publish 3 plugins.'), { ...opts, planTexts }).verdict, 'pass');
-  const absent = verifyFacts(letter('I will publish 3 plugins.'), opts);
-  assert.equal(absent.verdict, 'block');
-  assert.deepEqual(absent.invented, ['3 plugins']);
-  const wrongNumber = verifyFacts(letter('I will publish 4 plugins.'), { ...opts, planTexts });
-  assert.equal(wrongNumber.verdict, 'block');
-  assert.deepEqual(wrongNumber.invented, ['4 plugins']);
-  const past = verifyFacts(letter('I published 3 plugins.'), { ...opts, planTexts: ['I published 3 plugins.'] });
-  assert.equal(past.verdict, 'block');
-  assert.deepEqual(past.invented, ['3 plugins']);
+  const { verdict, invented } = verifyFacts('<p>Led a team of 25 developers.</p><p>I will publish 3 plugins.</p>', opts);
+  assert.equal(verdict, 'block');
+  assert.deepEqual(invented, ['3 plugins']);
 });
 
 test('a spelled-out count is normalized on the unread path too', (t) => {
@@ -292,18 +283,6 @@ test('singular and plural are the same word when a phrase is brought into compar
   const inflated = verifyFacts('<p>Built 33 plugins.</p>', opts);
   assert.equal(inflated.verdict, 'block');
   assert.deepEqual(inflated.invented, ['33 plugins']);
-});
-
-test('a forward marker licenses only the counts that come after it', (t) => {
-  // A bare "and" does not split a clause, so a plan marker counts only when it stands before the count.
-  const opts = fileSources(t, {
-    'cv.md': '# Jane Doe\n\n- Published 25 plugins.\n- Led a team of 25 developers.\n',
-  });
-  const planTexts = ['I will publish 3 plugins.'];
-  const past = verifyFacts('<p>Led a team of 25 developers.</p><p>I published 3 plugins and will publish more.</p>', { ...opts, planTexts });
-  assert.equal(past.verdict, 'block');
-  assert.deepEqual(past.invented, ['3 plugins']);
-  assert.equal(verifyFacts('<p>Led a team of 25 developers.</p><p>I will publish 3 plugins.</p>', { ...opts, planTexts }).verdict, 'pass');
 });
 
 test('a colon label is not a ratio: Published: 33 plugins still blocks', (t) => {

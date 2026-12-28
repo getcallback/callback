@@ -703,15 +703,16 @@ for (const [label, detailImpl] of [
   else fail(`"5 Locations· Remote" resolved to ${JSON.stringify(job?.location)}`);
 }
 
-// A place that could not be read is not known, which is not the same as a wrong place.
+// After a refusal nothing more is asked, and the summary names it and not the cap.
 {
   let detailRequests = 0;
   const { result: jobs, errors } = await captureConsoleErrors(() => workday.fetch(ENTRY, mkCtx(async (url) => {
     if (url.endsWith('/jobs')) {
       return {
-        total: 3,
+        total: 4,
         jobPostings: [
           { title: 'AML Analyst', externalPath: '/job/McLean-VA/AML-Analyst_R1', postedOn: 'Posted Today', locationsText: '4 Locations' },
+          { title: 'Teller', externalPath: '/job/Bend-OR/Teller_R6', postedOn: 'Posted Today', locationsText: '2 Locations' },
           { title: 'Model Risk Lead', externalPath: '/job/Plano-TX/Model-Risk-Lead_R2', postedOn: 'Posted Today', locationsText: 'Multiple Locations' },
           { title: 'Writer', externalPath: '/job/Austin-TX/Writer_R3', postedOn: 'Posted Today', locationsText: 'USA - Austin, TX' },
         ],
@@ -722,17 +723,13 @@ for (const [label, detailImpl] of [
     err.status = 403;
     throw err;
   })));
-  const byTitle = (t) => jobs.find((j) => j.title === t);
-  if (byTitle('AML Analyst')?.locationUnresolved === true && byTitle('AML Analyst').location === '4 Locations'
-      && byTitle('Model Risk Lead')?.locationUnresolved === true
-      && byTitle('Writer')?.locationUnresolved === undefined) {
-    pass('failed detail fetches flag multi-location postings unresolved and leave resolved ones alone');
-  } else {
-    fail(`unresolved flags wrong: ${JSON.stringify(jobs.map((j) => [j.title, j.location, j.locationUnresolved]))}`);
-  }
+  if (jobs.map((j) => j.location).join(' | ') === '4 Locations | 2 Locations | Multiple Locations | USA - Austin, TX') pass('a refused detail fetch leaves every location as the list has it');
+  else fail(`locations after a refusal: ${JSON.stringify(jobs.map((j) => [j.title, j.location]))}`);
+  if (errors.some((e) => String(e).includes('1 left unresolved by the refusal of the site (HTTP 403)'))) pass('the summary says that the site refused');
+  else fail(`the summary names another cause: ${JSON.stringify(errors)}`);
   if (errors.some((e) => typeof e === 'string' && e.includes('status 403'))) pass('the detail-fetch failure is logged with its status');
   else fail(`no status in the failure log: ${JSON.stringify(errors)}`);
-  if (detailRequests === 1) pass('"Multiple Locations" costs no detail request');
+  if (detailRequests === 1) pass('a refusal ends the detail requests');
   else fail(`expected 1 detail request, got ${detailRequests}`);
 }
 
@@ -752,11 +749,6 @@ for (const [label, detailImpl] of [
     err.status = 404;
     throw err;
   })));
-  const byTitle = (t) => jobs.find((j) => j.title === t);
-  if (byTitle('Remote Analyst')?.location === '5 Locations · Remote' && byTitle('Remote Analyst').locationUnresolved === true
-      && byTitle('Remote Writer')?.location === 'Austin · Remote' && byTitle('Remote Writer').locationUnresolved === undefined) {
-    pass('a failed "5 Locations · Remote" posting is flagged unresolved and "Austin · Remote" is not');
-  } else {
-    fail(`Remote-tagged unresolved flags wrong: ${JSON.stringify(jobs.map((j) => [j.title, j.location, j.locationUnresolved]))}`);
-  }
+  if (jobs.map((j) => j.location).join(' | ') === '5 Locations · Remote | Austin · Remote') pass('a failed "5 Locations · Remote" posting keeps its count and its Remote');
+  else fail(`Remote-tagged locations wrong: ${JSON.stringify(jobs.map((j) => [j.title, j.location]))}`);
 }

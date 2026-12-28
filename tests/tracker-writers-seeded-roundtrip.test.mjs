@@ -227,7 +227,6 @@ function runSetStatus(sandbox, args) {
       env: {
         ...process.env,
         CALLBACK_ROOT: sandbox.root,
-        CALLBACK_ACTIVITY_DIR: join(sandbox.root, '.callback-locks', 'active'),
         CALLBACK_TRACKER: sandbox.appsFile,
         CALLBACK_TRACKER_LOCK: sandbox.lockDir,
       },
