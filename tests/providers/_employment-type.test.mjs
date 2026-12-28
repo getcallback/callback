@@ -1,10 +1,5 @@
-// tests/providers/_employment-type.test.mjs — the shared employment-type
-// normalizer (engine/providers/_employment-type.mjs).
-//
-// The raw strings below are the values each source actually sends, read from
-// its public feed or API on 2026-11-10: Himalayas `employmentType`, We Work
-// Remotely `<type>`, Remotive `job_type`, Ashby `employmentType`, Lever
-// `categories.commitment`.
+// _employment-type.mjs. The raw strings are what each source sends (Himalayas, We Work Remotely, Remotive,
+// Ashby, Lever).
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -94,12 +89,9 @@ check('a negated type is not read as that type', [
   ['Not a contract role', undefined],
   ['Not part-time', undefined],
   ['Without freelancers', undefined],
-  // the negation covers only the term it precedes; another stated type still counts
   ['Full-time, non-contract', 'full_time'],
   ['Part-time, not temporary', 'part_time'],
-  // "no" that negates nothing next to the type is not a negation
   ['Contract, no relocation', 'contract'],
-  // the plural nouns a negated label uses also count when not negated
   ['Contractors', 'contract'],
   ['Freelancers', 'contract'],
 ]);

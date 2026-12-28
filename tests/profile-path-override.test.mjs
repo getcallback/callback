@@ -1,20 +1,5 @@
-// tests/profile-path-override.test.mjs — CALLBACK_PROFILE is honored by every
-// reader of config/profile.yml, through one resolver.
-//
-// The override wins over the data root. The expression that implements it was
-// once copied by hand into nine core modules (two of them with a working-directory fallback), and most other readers built the data-root path on their own and
-// never looked at the variable. `scan.mjs` followed the named profile while
-// the evaluators that ran next read a different one.
-//
-// Scope: the .mjs modules at the repo root and under engine/lib/, engine/providers/ and scripts/.
-// The web app has its own helper and test, and batch/batch-runner.sh and the mode
-// prompts that tell an agent to read config/profile.yml are not covered here.
-//
-// Two layers, because each catches a different way to get this wrong:
-//   1. getProfilePath() itself: the precedence, in one place.
-//   2. A scan of the tracked sources: a hand-built profile path is the defect
-//      class, so a new one fails here instead of surviving until someone notices
-//      two files disagree.
+// Every reader of config/profile.yml honors CALLBACK_PROFILE through getProfilePath(): a hand-built profile
+// path fails here. web/ and batch/ are not covered.
 import { pass, fail, rmSync, ROOT } from './helpers.mjs';
 import { trackedFiles } from './helpers/mjs-files.mjs';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'fs';
@@ -43,7 +28,6 @@ function restoreEnv() {
 }
 
 try {
-  // ── 1. getProfilePath() ────────────────────────────────────────────────────
   const resolverUrl = pathToFileURL(join(ROOT, 'engine/path-resolver.mjs')).href;
   const { getProfilePath, hasProfileOverride, getCallbackRoot } = await import(resolverUrl);
 
@@ -69,8 +53,7 @@ try {
       ? pass('getProfilePath() trims the override')
       : fail(`getProfilePath() did not trim the override: got ${JSON.stringify(getProfilePath())}`);
 
-    // A relative override resolves against the working directory, as the sibling
-    // lane variables (CALLBACK_PORTALS, CALLBACK_PIPELINE, CALLBACK_SCAN_HISTORY)
+    // A relative override resolves against the working directory, as the other lane variables do.
     // do. docs/SCRIPTS.md sets them together as relative paths.
     const cwdBefore = process.cwd();
     try {
@@ -91,8 +74,6 @@ try {
       process.chdir(cwdBefore);
     }
 
-    // generate-pdf has to tell "an override is set" from "no override" without
-    // comparing paths, since an override may name the data-root profile itself.
     delete process.env.CALLBACK_PROFILE;
     const flags = [];
     for (const v of [undefined, '', '   ', dataRootProfile, namedProfile]) {
@@ -111,8 +92,7 @@ try {
         : fail(`getProfilePath() read an override of ${JSON.stringify(blank)} as a path: got ${getProfilePath()}`);
     }
 
-    // A caller that names its own root has said which workspace it means; the
-    // environment must not redirect it (generate-pdf's outputRoot).
+    // A caller that names its root must not be redirected (generate-pdf's outputRoot).
     process.env.CALLBACK_PROFILE = namedProfile;
     const explicitRoot = join(scratch, 'explicit-root');
     getProfilePath(explicitRoot) === join(explicitRoot, 'config', 'profile.yml')
@@ -121,9 +101,7 @@ try {
   }
   restoreEnv();
 
-  // ── 2. no hand-built profile path outside the resolver ─────────────────────
-  // web/ resolves its own root and carries its own helper; this scan is the
-  // core's. career-profile.mjs reads data/career-profile.yml, a different file.
+  // web/ has its own helper. career-profile.mjs reads data/career-profile.yml, a different file.
   const EXEMPT = new Set(['engine/path-resolver.mjs']);
   const HAND_BUILT = [
     /(?<!delete\s)process\.env\.CALLBACK_PROFILE(?!\s*=[^=])/,   // a read; deleting it is not a path
@@ -146,7 +124,6 @@ try {
     if (hits.length) flagged.set(rel, hits);
   }
 
-  // Counted so a scan that read nothing cannot pass as a scan that found nothing.
   sources.length > 100
     ? pass(`scanned ${sources.length} tracked core sources for a hand-built profile path`)
     : fail(`profile-path scan read only ${sources.length} sources; the file listing is broken, not the code`);

@@ -79,11 +79,7 @@ if (generatePdfScript.includes('--allow-reorder')) {
 try {
   const { validateCvSectionOrder } = await import(pathToFileURL(join(ROOT, 'engine/generate-pdf.mjs')).href);
   const cvMarkdown = '# Education\ntext\n# Work Experience\ntext\n# Projects\ntext';
-  // Education first, then Projects, then Experience last: diverges from cv.md
-  // (which puts Education before Experience before Projects) AND from the
-  // canonical tailoring order (which puts Experience before Projects before
-  // Education) — genuinely scrambled rather than the one documented reorder,
-  // which this guard lets through.
+  // Scrambled for real, not the one reorder that the guard lets through.
   const reorderedHtml = '<div class="section-title">Education</div>'
     + '<div class="section-title">Projects</div>'
     + '<div class="section-title">Experience</div>';
@@ -121,9 +117,7 @@ try {
 }
 try {
   const { workspaceRelativeManifestPath, injectPrintPageCss } = await import(pathToFileURL(join(ROOT, 'engine/generate-pdf.mjs')).href);
-  // Relative to the workspace, which is the data root: the checkout only when
-  // nothing points the root elsewhere, and the suite does. A path under
-  // output/, which is where a tailored CV's source HTML lives.
+  // Relative to the data root, which the suite points away from the checkout.
   const manifestRoot = getCallbackRoot();
   const insideHtmlPath = join(manifestRoot, 'output', 'cv-template.html');
   const outsideHtmlPath = join(dirname(manifestRoot), 'outside-cv-template.html');

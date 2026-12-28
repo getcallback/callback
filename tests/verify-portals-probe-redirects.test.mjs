@@ -1,12 +1,4 @@
-// verify-portals — the portal probes follow a redirect only one checked hop
-// at a time.
-//
-// `_http.mjs` refuses redirects by default, and the probes are the one caller
-// that still follows them, because a moved board answers with a 3xx. Following
-// with redirect:'follow' left every hop after the first unchecked: the IP guard
-// validates a hostname when it resolves, and a literal address is dialled
-// without a lookup at all. These cases drive the real probe against a stubbed
-// fetch, so the redirect mode each request was made with is visible.
+// verify-portals follows redirects one checked hop at a time: with redirect:'follow' later hops skip the IP guard.
 
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -20,10 +12,8 @@ const OLD = 'https://boards-api.greenhouse.io/v1/boards/old-slug/jobs';
 const NEW = 'https://boards-api.greenhouse.io/v1/boards/new-slug/jobs';
 
 /**
- * Run one probe against a stubbed fetch; returns the probe result and the
- * requests made. Under redirect:'follow' the stub follows an http(s) Location
- * itself, as a real fetch does, so a probe that still asked for that would
- * show every hop it was taken to.
+ * One probe against a stubbed fetch. Under redirect:'follow' the stub follows Location itself, as fetch
+ * does, so such a probe shows every hop.
  */
 async function probeWith(respond) {
   const realFetch = globalThis.fetch;

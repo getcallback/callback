@@ -1,32 +1,5 @@
-// tests/tracker-writers-data-root.test.mjs — the tracker WRITERS resolve the
-// tracker against the user's data root (an earlier change's family, completing another).
-//
-// An earlier change fixed the analysis scripts, which only read. These two write:
-//
-//   set-status.mjs:103    const CALLBACK = dirname(fileURLToPath(import.meta.url));
-//   set-status.mjs:263    const APPS_FILE  = resolveTrackerPath(CALLBACK);
-//   mark-pdf-ready.mjs:45 / :105   the same pair
-//
-// The constant reads as the project root and holds the CODE root, so
-// getCallbackRoot() — the only thing that honours CALLBACK_ROOT,
-// CALLBACK_DATA_DIR and the .callback-data marker — was never consulted.
-//
-// set-status.mjs is the one that matters: AGENTS.md calls it "the canonical
-// (locked, validated, atomic) write path", the tracker Pipeline Integrity rules
-// say status changes go through it and NOT through hand edits, and an earlier change
-// converged the web layer's /api/status onto it. So on any configured data root
-// the single supported way to change a status answered
-//
-//     No tracker found at <CHECKOUT>/applications.md
-//
-// naming a file the user never configured, while their real tracker sat
-// untouched.
-//
-// Each check runs with the data root and the cwd pointed at DIFFERENT
-// directories — from the data root the two resolutions agree and the bug is
-// invisible.
-//
-// Run:  node --test tests/tracker-writers-data-root.test.mjs
+// The two tracker writers, set-status.mjs and mark-pdf-ready.mjs, find the tracker under the user's data root,
+// not the code root. The data root and the cwd differ here, or the two answers would agree.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -62,16 +35,8 @@ const cleanup = (f) => {
 function run(script, args, f) {
   const r = spawnSync(process.execPath, [join(ROOT, script), ...args], {
     cwd: f.decoyCwd, encoding: 'utf-8', timeout: 60_000,
-    // CALLBACK_TRACKER is cleared too, and that is not belt-and-braces.
-    // path-resolver.mjs ranks it ABOVE the resolved root, so on a machine where
-    // a developer has it exported these spawns ignore f.dataRoot entirely and
-    // operate on whatever tracker it names — and these are the WRITERS. Left
-    // inherited, running this file rewrites that tracker's row 1 from Applied
-    // to Rejected and appends a note. A change about writers finding the wrong
-    // root must not ship a test that writes to the wrong root.
-    //
-    // CI never exports it, so this is invisible there and only ever bites a
-    // contributor running the suite locally.
+    // CALLBACK_TRACKER outranks the data root: inherited from a developer's shell, these writers would change
+    // their real tracker.
     env: {
       ...process.env,
       CALLBACK_ROOT: f.dataRoot,
@@ -95,8 +60,7 @@ test('set-status writes to the configured tracker, not the checkout', () => {
 });
 
 test('and the status-log lands beside that tracker', () => {
-  // data/status-log.tsv is the tracker's sibling ledger. A writer that finds the
-  // tracker but logs elsewhere would split the record in two.
+  // A writer that logs elsewhere would split the record.
   const f = fixture();
   try {
     run('engine/set-status.mjs', ['1', 'Interview'], f);
@@ -116,9 +80,6 @@ test('nothing is written into the directory it was launched from', () => {
 });
 
 test('outcome.mjs finds the configured tracker too', () => {
-  // It shells out to set-status.mjs, so both halves have to resolve: the parent
-  // to locate the tracker, and the child to write it. The child inherits
-  // CALLBACK_ROOT through the environment.
   const f = fixture();
   try {
     const r = run('engine/outcome.mjs', ['1', 'rejected'], f);
@@ -128,29 +89,22 @@ test('outcome.mjs finds the configured tracker too', () => {
 });
 
 test('templates/states.yml still resolves from the CODE root', () => {
-  // The other half of set-status's split. states.yml ships with the code and is
-  // NOT in a user's data root, so a blanket move to DATA_ROOT would break every
-  // status validation — the check this script exists to perform.
+  // states.yml ships with the code and is not in the data root.
   const f = fixture();
   try {
     const r = run('engine/set-status.mjs', ['1', 'NotACanonicalState', '--json'], f);
     assert.doesNotMatch(r.all, /states\.yml/i, `states.yml was reported missing:\n${r.all.slice(0, 400)}`);
-    // It must still REJECT the bogus state, which it can only do by having read
-    // the template.
     assert.match(r.all, /invalid|unknown|not a canonical|canonical/i, `the state was not validated:\n${r.all.slice(0, 400)}`);
   } finally { cleanup(f); }
 });
 
 test('no tracker writer resolves the tracker from its own directory', () => {
-  // Structural, and scoped to the WRITERS because a wrong path there loses data
-  // rather than just reporting nothing. Same spirit as an earlier change's check 6.
+  // Only the writers: a wrong path there loses data.
   const offenders = [];
   for (const file of readdirSync(join(ROOT, 'engine')).filter((f) => f.endsWith('.mjs'))) {
     const src = readFileSync(join(ROOT, 'engine', file), 'utf-8');
-    // Every call, and any identifier: reply-watch.mjs passed `__dirname`
-    // straight in and slipped past an uppercase-only, first-match pattern.
+    // Every call and any identifier, `__dirname` included.
     for (const [, arg] of src.matchAll(/resolveTrackerPath\(\s*([A-Za-z_]\w*|process\.cwd\(\))\s*\)/g)) {
-      // process.cwd() is the other wrong root.
       if (arg === 'process.cwd()') {
         offenders.push(`${file}: resolveTrackerPath(process.cwd())`);
         continue;

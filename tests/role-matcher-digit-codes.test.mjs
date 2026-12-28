@@ -1,11 +1,4 @@
-// tests/role-matcher-digit-codes.test.mjs — a code that mixes capitals and
-// digits on each side is two openings, not one.
-//
-// extractShortAcronyms read only all-letter codes ("DNB", "FSI"), and roleTokens
-// drops every word of three characters or fewer, so "Process Developer - P2P"
-// and "Process Developer - R2R" tokenized identically, scored a perfect Jaccard
-// ratio and merge-tracker folded the second requisition into the first row.
-// The same held for network generations (4G, 5G) and support tiers (L2, L3).
+// Codes that mix letters and digits (P2P and R2R, 4G and 5G, L2 and L3) keep two openings apart.
 import { pass, fail, ROOT } from './helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';

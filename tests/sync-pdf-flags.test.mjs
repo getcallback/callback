@@ -1,5 +1,3 @@
-// tests/sync-pdf-flags.test.mjs — regression coverage for syncing tracker PDF flags.
-
 import { pass, fail, warn, NODE, ROOT } from './helpers.mjs';
 import { join } from 'path';
 import { execFileSync, spawnSync } from 'child_process';
@@ -37,9 +35,7 @@ function runSync() {
     writeFileSync(tracker, TRACKER_HEADER);
     writeFileSync(pdfIndex, PDF_MANIFEST);
 
-    // Every pdf the manifest names must exist, 4-massive included. A row is only
-    // PDF-ready when its file is on disk, so leaving that one out would let the
-    // "4-draft is not a report number" case pass for the wrong reason.
+    // Every PDF the manifest names must exist, or "4-draft is not a report number" passes for the wrong reason.
     mkdirSync(join(work, 'output'), { recursive: true });
     for (const pdf of ['1-acme-cv.pdf', '2-globex-cv.pdf', '3-initech-cv.pdf', '4-massive-cv.pdf']) {
       writeFileSync(join(work, 'output', pdf), '%PDF-1.4\n');
@@ -146,22 +142,7 @@ try {
   }
 }
 
-// ── A deleted PDF leaves a stale manifest row that re-asserts ✅ ───────
-//
-// sync-pdf-flags.mjs:64-68 keeps only the report number when it parses
-// data/pdf-index.tsv and throws the pdf path away, so from that point it cannot
-// tell a live artifact from a deleted one. The decision at :108 degenerates to
-// "is this report number mentioned in the manifest", and the only write is a
-// monotonic ✅ at :110-118.
-//
-// Nothing removes a row from the manifest either. generate-pdf.mjs:1240-1244 evicts a row
-// only on RE-generation, so `rm output/*.pdf` leaves every row standing. That is
-// why neither half is fixable alone: correcting the tracker cell by hand is
-// reverted on the next run by the row that outlived its file.
-//
-// Scope, per the maintainer in the issue thread: the kind-agnostic half only.
-// Writing ❌ when no CV-kind row exists is unsayable until this was fixed gives the
-// manifest a kind-aware key, and is deliberately a follow-on.
+// ── A deleted PDF leaves its manifest row, which must not bring ✅ back ──
 console.log('\nsync-pdf-flags.mjs — a deleted PDF leaves a stale manifest row');
 
 {
@@ -171,8 +152,6 @@ console.log('\nsync-pdf-flags.mjs — a deleted PDF leaves a stale manifest row'
     const pdfIndex = join(work, 'pdf-index.tsv');
     mkdirSync(join(work, 'output'), { recursive: true });
 
-    // Report 1's PDF is on disk. Report 2's is not: the file was deleted and
-    // the operator corrected the tracker cell to ❌ by hand.
     writeFileSync(join(work, 'output', '1-acme-cv.pdf'), '%PDF-1.4\n');
 
     writeFileSync(tracker, [
@@ -202,8 +181,7 @@ console.log('\nsync-pdf-flags.mjs — a deleted PDF leaves a stale manifest row'
     const rows = readFileSync(tracker, 'utf-8').split('\n');
     const rowOf = (n) => rows.find((l) => l.startsWith(`| ${n} |`)) || '';
 
-    // Positive control. Without it a script that simply stopped writing would
-    // satisfy the assertion below while doing nothing.
+    // Control: a script that stopped writing would pass the check below.
     if (rowOf(1).includes('✅')) {
       pass('a manifest row whose PDF is on disk still flips the tracker cell to ✅');
     } else {
@@ -220,12 +198,7 @@ console.log('\nsync-pdf-flags.mjs — a deleted PDF leaves a stale manifest row'
   }
 }
 
-// ── Which manifest rows count as a generated CV ────────────────────────
-//
-// The decision lives in livePdfIndex (find.mjs), shared with merge-tracker.mjs.
-// These cases run the real script, so they also pin what the helper cannot see
-// for itself: that this script calls it, parses the manifest with the
-// kind-aware parser, and resolves paths under the root generate-pdf.mjs wrote
+// These run the real script, so they also pin that it uses livePdfIndex with generate-pdf.mjs's root.
 // them for rather than the root of the canonical tracker path.
 console.log('\nsync-pdf-flags.mjs — which manifest rows count as a generated CV');
 
@@ -247,8 +220,6 @@ const PDF_HEADER = '# report\tpdf\thtml\tformat\tdate\tkind';
     const tracker = join(work, 'applications.md');
     const pdfIndex = join(work, 'pdf-index.tsv');
     mkdirSync(join(work, 'output'), { recursive: true });
-    // Both files are on disk. Report 5 has only a cover letter in the manifest,
-    // report 6 has a CV. The PDF column describes the CV.
     writeFileSync(join(work, 'output', '5-acme-cover.pdf'), '%PDF-1.4\n');
     writeFileSync(join(work, 'output', '6-globex-cv.pdf'), '%PDF-1.4\n');
     writeFileSync(tracker, TRACKER_FOR(ROW(5, 'Acme', '❌'), ROW(6, 'Globex', '❌')));
@@ -283,9 +254,7 @@ const PDF_HEADER = '# report\tpdf\thtml\tformat\tdate\tkind';
 }
 
 {
-  // data/ symlinked out of the repo, the natural workaround. The
-  // tracker and manifest are reached through the link; the PDF sits in the
-  // repo's own output/, which is where generate-pdf.mjs wrote it.
+  // data/ linked out of the repo, while the PDF sits in the repo's output/.
   const parent = mkdtempSync(join(tmpdir(), 'cops-sync-symlinked-data-'));
   try {
     const repo = join(parent, 'repo');
@@ -348,8 +317,6 @@ const PDF_HEADER = '# report\tpdf\thtml\tformat\tdate\tkind';
 }
 
 {
-  // The old inline parse counted a row that named no file, because it had
-  // nothing to check. A row with no pdf names nothing that could be on disk.
   const work = mkdtempSync(join(tmpdir(), 'cops-sync-no-pdf-column-'));
   try {
     const tracker = join(work, 'applications.md');
@@ -382,7 +349,6 @@ if (process.platform === 'win32') {
     const pdfIndex = join(work, 'pdf-index.tsv');
     mkdirSync(join(work, 'output'), { recursive: true });
     writeFileSync(join(work, 'output', '1-acme-cv.pdf'), '%PDF-1.4\n');
-    // A link to itself fails stat with ELOOP: neither present nor provably absent.
     symlinkSync('loop.pdf', join(work, 'output', 'loop.pdf'));
     writeFileSync(tracker, TRACKER_FOR(ROW(1, 'Acme', '❌'), ROW(2, 'Globex', '❌')));
     writeFileSync(pdfIndex, [

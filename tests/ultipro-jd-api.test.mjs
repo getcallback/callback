@@ -1,6 +1,4 @@
-// Offline UltiPro (UKG Pro Recruiting) JD coverage. No browser or real board:
-// fetch is stubbed, and the detail pages are built the way UKG's own page
-// embeds the posting record, or taken from the anonymized page fixtures.
+// Offline UltiPro (UKG Pro) job descriptions, built as UKG's own page embeds the record.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -80,10 +78,8 @@ test('pay reads only as the page shows it', () => {
   const text = (over) => normalizeUltiproJob(page(record(over)), ID, DETAIL).text;
   const range = { PayRangeMinimum: '22.71', PayRangeMaximum: '29.53' };
   assert.match(text({ PayRangeVisible: true, PayRange: range }), /\nJob category: Store\nPay range: 22\.71 to 29\.53 USD\nPosted: /);
-  // The page hides a range it is not asked to show, and says "Not specified" for one without both ends.
   assert.doesNotMatch(text({ PayRangeVisible: false, PayRange: range }), /Pay range/);
   assert.doesNotMatch(text({ PayRangeVisible: true, PayRange: { PayRangeMinimum: '22.71', PayRangeMaximum: null } }), /Pay range/);
-  // A single amount is shown whenever the record has one.
   assert.match(text({ Salaried: true, CompensationAmount: { Code: 'USD', Value: '58682.00' } }), /\nJob category: Store\nSalary: 58682\.00 USD per year\nPosted: /);
   assert.match(text({ Salaried: false, CompensationAmount: { Code: 'USD', Value: '17.50' } }), /\nPay: 17\.50 USD\n/);
   assert.doesNotMatch(text({ CompensationAmount: { Code: 'USD', Value: null } }), /Salary|Pay:/);
@@ -131,7 +127,6 @@ test('the qualifications read between the header and the description, required b
     '- Experience (preferred): Military, Security, Airline experience',
     '- License or certification (required): Drivers - Non CDL',
   ].join('\n')}\n\n${BODY}`);
-  // compactText cuts the tail, so a long description cannot push them out.
   const long = normalizeUltiproJob(page(record({
     LicenseAndCertificationCriteria: [{ Required: true, LicenseAndCertificationName: 'Drivers - Non CDL' }],
     Description: `<p>${'word '.repeat(5000)}</p>`,
@@ -174,8 +169,7 @@ test('fetchJdViaKnownApi makes one request for the posting page, asking for HTML
   assert.ok(JD_TEXT_API_ATS.has('ultipro'));
   assert.deepEqual(Object.keys(JD_FETCHERS).sort(), [...JD_TEXT_API_ATS].sort());
   const calls = [];
-  // UKG reads the id in any case and answers with its lower-case id; the rung
-  // requests the lower-case id and drops the other query parameters.
+  // UKG reads the id in any case and answers in lower case.
   const shared = `${DETAIL.replace(ID, ID.toUpperCase())}&source=LinkedIn`;
   const jd = await mocked(async (url, opts) => {
     calls.push({ url: String(url), accept: opts.headers.accept, redirect: opts.redirect });

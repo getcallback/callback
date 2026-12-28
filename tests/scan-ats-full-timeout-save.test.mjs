@@ -1,7 +1,4 @@
-// A scheduled full sweep can run past its time limit. The scanner's --json
-// SIGTERM handler used to print a partial result and exit 0 without appending
-// the roles it already kept, and without a checkpoint the next run could
-// continue. This drives that stop with a stubbed board list and no network.
+// A sweep stopped by SIGTERM at its time limit keeps the roles it found and writes a checkpoint.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir, platform } from 'node:os';
@@ -9,8 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pass, fail, rmSync, ROOT, NODE } from './helpers.mjs';
 
-// child.kill('SIGTERM') is TerminateProcess on Windows, so the handler never
-// runs there. The save is proved where the signal is delivered.
+// On Windows child.kill('SIGTERM') is TerminateProcess: the handler never runs.
 const signalReachesHandler = platform() !== 'win32';
 
 const FIRST = 'https://jobs.example/sandbox-co-0/jobs/1';
@@ -25,7 +21,6 @@ function urlCount(text, raw) {
     try {
       if (new URL(match[0]).href === want.href) count += 1;
     } catch {
-      // The match is not a URL.
     }
   }
   return count;
@@ -114,7 +109,6 @@ function stopSweep(dir, preload, extraArgs) {
     const stop = () => {
       if (killed) return;
       killed = true;
-      // Give the sweep time to finish that turn, then stop the process.
       setTimeout(() => child.kill('SIGTERM'), 100);
     };
     child.stderr.on('data', (buf) => {

@@ -1,4 +1,3 @@
-// tests/backup.test.mjs — backup.mjs: destination discovery, exclusions, copy.
 import { pass, fail, NODE, ROOT } from './helpers.mjs';
 import { spawnSync } from 'child_process';
 import { join } from 'path';
@@ -9,7 +8,6 @@ import assert from 'node:assert/strict';
 
 console.log('\nbackup.mjs — back up the User Layer to a drive or folder');
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'co-backup-')));
-// An ambient override would change which template variants count as yours.
 const ambientProfile = process.env.CALLBACK_PROFILE;
 delete process.env.CALLBACK_PROFILE;
 try {
@@ -19,14 +17,13 @@ try {
     writeFileSync(join(base, rel), text);
   };
 
-  // Exclusions: secrets, third-party PII, caches, lock/temp files.
   for (const rel of ['.env', 'data/.env', 'data/cache/http/a', '.DS_Store', 'data/x.lock', 'data/y.part']) {
     assert.equal(b.isExcluded(rel), true, rel);
   }
   for (const rel of ['cv.md', 'data/applications.md', 'data/cacheable.md', 'reports/001-a.md']) {
     assert.equal(b.isExcluded(rel), false, rel);
   }
-  // The LinkedIn export holds other people's contact details: opt-in only.
+  // Other people's contact details: opt in only.
   assert.equal(b.isExcluded('data/Connections.csv'), true);
   assert.equal(b.isExcluded('data/connections.csv'), true);
   assert.equal(b.isExcluded('Data/CONNECTIONS.CSV'), true);
@@ -36,18 +33,15 @@ try {
   assert.equal(b.isExcluded('output/Contacts.VCF'), true);
   assert.equal(b.isExcluded('output/contacts.vcf', { includeContacts: true }), false);
   assert.equal(b.isExcluded('output/caller-id.vcf'), true);
-  // Copies of a contact file go with it (and are included with it); unrelated copies are not held back.
   for (const f of ['data/contacts.tsv.bak', 'data/Connections.csv.orig', 'output/contacts.vcf.bak', 'data/.contacts.tsv.bak', 'data/.Connections.csv', 'output/.contacts.vcf', 'output/.vcf']) {
     assert.equal(b.isExcluded(f), true, f);
     assert.equal(b.isExcluded(f, { includeContacts: true }), false, `${f} with --include-contacts`);
   }
-  // Editor swap/autosave files are never copied, even with --include-contacts.
   for (const f of ['data/.contacts.tsv.swp', 'data/.reply-candidates.json.swo', 'data/#contacts.tsv#', 'data/.contacts.tsv.swn', 'data/.#contacts.tsv', 'data/contacts.tsv.swm']) {
     assert.equal(b.isExcluded(f), true, f);
     assert.equal(b.isExcluded(f, { includeContacts: true }), true, `${f} with --include-contacts`);
   }
   assert.equal(b.isExcluded('data/applications.md.bak'), false);
-  // Editor temp files are never copied, for any file; secrets keep their editor copies out too.
   for (const f of ['data/.applications.md.swp', 'data/#applications.md#', 'data/.#applications.md', 'data/..env.swp', 'data/#.env#', 'data/.env.bak', 'data/.env~', 'cv.md~']) {
     assert.equal(b.isExcluded(f), true, f);
     assert.equal(b.isExcluded(f, { includeContacts: true }), true, `${f} with --include-contacts`);
@@ -65,7 +59,6 @@ try {
   assert.equal(b.isExcluded('data/Connections.csv', { includeContacts: true }), false);
   pass('excludes secrets, caches, lock/temp files and the LinkedIn export unless asked');
 
-  // The file list is USER_PATHS (engine/lib/user-paths.mjs), not a second copy.
   const listed = b.backupPaths(tmp);
   for (const p of ['cv.md', 'data', 'reports', '.callback-web', 'config/profile.yml', 'config/privacy.yml']) {
     assert.ok(listed.includes(p), `backs up ${p}`);
@@ -73,7 +66,6 @@ try {
   assert.ok(!listed.some((p) => p.endsWith('/')), 'no trailing slashes');
   pass('file list comes from USER_PATHS');
 
-  // Destination discovery, on a fake home.
   const home = join(tmp, 'home');
   const cloud = join(home, 'Library', 'CloudStorage');
   const opts = { home, platform: 'darwin', env: {}, provider: 'google-drive' };
@@ -101,20 +93,17 @@ try {
   assert.equal(b.resolveDestination({ ...opts, env: { CALLBACK_BACKUP_DIR: join(tmp, 'env') } }).dest, join(tmp, 'env'));
   pass('--dest beats CALLBACK_BACKUP_DIR beats drive discovery; other providers work');
 
-  // Refuses a destination inside the data it backs up.
   const root = join(tmp, 'root');
   mkdirSync(root, { recursive: true });
   assert.throws(() => b.assertSafeDestination(join(root, 'out', 'bk'), root, join(tmp, 'code')), /inside/);
   assert.throws(() => b.assertSafeDestination(root, root, join(tmp, 'code')), /inside/);
   b.assertSafeDestination(join(tmp, 'elsewhere'), root, join(tmp, 'code'));
   assert.throws(() => b.assertSafeDestination(tmp, root, join(tmp, 'code')), /contains/);
-  // A case-different spelling of the data root is the same folder on a case-insensitive volume.
   if (existsSync(root.toUpperCase()) && root.toUpperCase() !== root) {
     assert.throws(() => b.assertSafeDestination(join(root.toUpperCase(), 'out', 'bk'), root, join(tmp, 'code')), /inside/);
   }
   pass('refuses a destination inside the data root');
 
-  // Copy: whole files, exclusions honoured, unchanged skipped, nothing deleted.
   put(root, 'cv.md', 'cv');
   const sourceCv = join(root, 'cv.md');
   const destCv = join(tmp, 'backup', 'callback', 'cv.md');
@@ -132,7 +121,6 @@ try {
   const dest = join(tmp, 'backup', 'callback');
   mkdirSync(join(tmp, 'backup'));
 
-  // The exported API refuses contact files bound for a synced folder too, not only the CLI.
   const apiHome = join(tmp, 'api-home');
   mkdirSync(join(apiHome, 'Dropbox'), { recursive: true });
   const savedHome = process.env.HOME;
@@ -145,7 +133,7 @@ try {
     assert.equal(existsSync(syncedDest), false);
     assert.doesNotThrow(() => b.runBackup({ dataRoot: root, dest: syncedDest, dryRun: true }));
   } finally {
-    // Assigning undefined would store the string "undefined", so delete when unset.
+    // Assigning undefined would store the string "undefined".
     for (const [key, value] of [['HOME', savedHome], ['USERPROFILE', savedProfile]]) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -175,7 +163,6 @@ try {
   assert.equal(second.copied, 0);
   assert.equal(second.unchanged, 4);
 
-  // Same-size edits within the timestamp tolerance must still be backed up.
   const closeMtime = new Date(originalMtime.getTime() + 500);
   put(root, 'cv.md', 'CV');
   utimesSync(sourceCv, closeMtime, closeMtime);
@@ -202,17 +189,14 @@ try {
   assert.throws(() => b.runBackup({ dataRoot: root, dest: tmp }), /contains/);
   pass('runBackup itself rejects a destination that overlaps the data root');
 
-  // Nothing found: reported, not a silent success; no manifest written.
   const empty = join(tmp, 'empty-root');
   mkdirSync(empty);
   const none = b.runBackup({ dataRoot: empty, dest: join(tmp, 'backup', 'empty') });
   assert.equal(none.found, 0);
   assert.equal(existsSync(join(tmp, 'backup', 'empty', b.MANIFEST_NAME)), false);
-  // A run of only unchanged files is not "nothing found".
   assert.equal(b.runBackup({ dataRoot: root, dest, includeContacts: true }).found, 6);
   pass('a run that finds nothing says so; unchanged files still count as found');
 
-  // A symlinked parent can lead out of the data root: skipped.
   const linked = join(tmp, 'linked-root');
   const outside = join(tmp, 'outside');
   put(outside, 'profile.yml', 'private');
@@ -228,7 +212,6 @@ try {
     pass('skips a symlinked parent folder (skipped: cannot create symlinks here)');
   }
 
-  // A symlinked folder inside the destination must not be written through.
   if (canLink) {
     const srcRoot = join(tmp, 'sym-src');
     put(srcRoot, 'cv.md', 'cv');
@@ -244,7 +227,6 @@ try {
     pass('does not write through a symlinked folder in the destination');
   }
 
-  // One unreadable file is a failure entry; the rest of the run carries on.
   if (process.platform !== 'win32' && process.getuid?.() !== 0) {
     const bad = join(tmp, 'bad-root');
     put(bad, 'cv.md', 'cv');
@@ -257,7 +239,6 @@ try {
     assert.equal(partial.failed[0].path, join('data', 'locked.md'));
     assert.equal(partial.copied, 2);
 
-    // One unreadable folder is a failure entry too; the other files still back up.
     const lockedDir = join(tmp, 'locked-dir-root');
     put(lockedDir, 'cv.md', 'cv');
     put(lockedDir, 'output/ok.md', 'ok');
@@ -273,7 +254,6 @@ try {
     assert.equal(dirRun.failed[0].path, join('output', 'private'));
     assert.equal(existsSync(join(tmp, 'backup', 'locked-dir', 'output', 'ok.md')), true);
 
-    // An entry under an unreadable parent folder is reported, not dropped.
     const lockedParent = join(tmp, 'locked-parent-root');
     put(lockedParent, 'cv.md', 'cv');
     put(lockedParent, 'config/profile.yml', 'x: 1\n');
@@ -286,7 +266,6 @@ try {
     }
     assert.equal(parentRun.failed.some((f) => f.path.startsWith('config')), true);
 
-    // An unreadable templates/ folder is a failure, not a silent omission.
     const lockedTpl = join(tmp, 'locked-tpl-root');
     put(lockedTpl, 'cv.md', 'cv');
     put(lockedTpl, 'templates/cv-jane-acme.html', 'generated');
@@ -302,11 +281,8 @@ try {
     pass('an I/O error on one file does not abort the run');
   }
 
-  // A missing first component directly under a root must keep its full name.
   assert.equal(b.canonical(join(process.platform === 'win32' ? process.cwd().slice(0, 3) : '/', 'callback-no-such-dir', 'x')).endsWith(join('callback-no-such-dir', 'x')), true);
 
-  // templates/ holds shipped files and yours: only generated CVs/covers and the
-  // configured variant are backed up.
   const tplRoot = join(tmp, 'tpl-root');
   put(tplRoot, 'cv.md', 'cv');
   put(tplRoot, 'config/profile.yml', 'cv:\n  template: mine\n');
@@ -329,7 +305,6 @@ try {
   );
   assert.equal(tplRun.failed.length, 0);
 
-  // A variant selected only by the CALLBACK_PROFILE override is yours too.
   const ovRoot = join(tmp, 'ov-root');
   put(ovRoot, 'cv.md', 'cv');
   put(ovRoot, 'config/profile.yml', 'cv:\n  template: standard\n');
@@ -341,14 +316,11 @@ try {
   process.env.CALLBACK_PROFILE = overrideProfile;
   try {
     const ovRun = b.runBackup({ dataRoot: ovRoot, dest: join(tmp, 'backup', 'ov') });
-    // The active profile lives outside the data root, so the run says it was not copied.
     assert.ok(ovRun.warnings.some((w) => w.includes('CALLBACK_PROFILE') && w.includes('not copied')));
   } finally {
     if (savedOverride === undefined) delete process.env.CALLBACK_PROFILE;
     else process.env.CALLBACK_PROFILE = savedOverride;
   }
-  // Without an override, a profile elsewhere (the process-wide data root) is not consulted,
-  // even when that profile selects the variant.
   const noOvRoot = join(tmp, 'no-ov-root');
   put(noOvRoot, 'cv.md', 'cv');
   put(noOvRoot, 'templates/cv-template.mine.html', 'not selected here');
@@ -369,7 +341,6 @@ try {
   const ovHas = (f) => existsSync(join(tmp, 'backup', 'ov', 'templates', f));
   assert.deepEqual(['cv-template.mine.html', 'cv-template.other.html'].map(ovHas), [true, false]);
 
-  // An inline-mapping profile selects a variant too (same reader as the resolver).
   const inlRoot = join(tmp, 'inl-root');
   put(inlRoot, 'cv.md', 'cv');
   put(inlRoot, 'config/profile.yml', 'cv: { template: mine }\n');
@@ -378,17 +349,14 @@ try {
   assert.equal(existsSync(join(tmp, 'backup', 'inl', 'templates', 'cv-template.mine.html')), true);
   assert.equal(inlRun.failed.length, 0);
 
-  // A profile that cannot be parsed is a reported failure, not a warning.
   const badProf = join(tmp, 'badprof-root');
   put(badProf, 'cv.md', 'cv');
   put(badProf, 'config/profile.yml', 'cv: [unclosed\n');
   const badRun = b.runBackup({ dataRoot: badProf, dest: join(tmp, 'backup', 'badprof') });
   assert.equal(badRun.failed.some((f) => f.path.endsWith('profile.yml')), true);
 
-  // A destination that holds the checkout is refused when the data root is elsewhere.
   assert.throws(() => b.assertSafeDestination(join(tmp, 'co-parent'), join(tmp, 'dr'), join(tmp, 'co-parent', 'checkout')), /contains/);
 
-  // CLI: JSON result and exit codes, against the fixture root.
   const env = { ...process.env, CALLBACK_ROOT: root, CALLBACK_BACKUP_DIR: '' };
   const cli = (...args) => spawnSync(NODE, ['engine/backup.mjs', ...args], { cwd: ROOT, env, encoding: 'utf8' });
   const ok = cli('--dest', join(tmp, 'backup', 'cli'), '--json');
@@ -400,16 +368,13 @@ try {
   assert.equal(cli('--dest', join(root, 'bk'), '--quiet').status, 2);
   assert.equal(cli('--dryrun').status, 2);
   assert.equal(cli('--dest').status, 2);
-  // Nothing chosen: no default drive.
   const noDest = cli('--json');
   assert.equal(noDest.status, 2);
   assert.match(JSON.parse(noDest.stdout).error, /No backup destination chosen/);
-  // A destination that cannot be created is a JSON error, not a stack trace.
   put(tmp, 'a-file', 'x');
   const blocked = cli('--dest', join(tmp, 'a-file', 'sub'), '--json');
   assert.equal(blocked.status, 2);
   assert.equal(JSON.parse(blocked.stdout).ok, false);
-  // An empty data root is exit 1 with a message.
   const emptyRun = spawnSync(NODE, ['engine/backup.mjs', '--dest', join(tmp, 'backup', 'e2')], {
     cwd: ROOT, env: { ...env, CALLBACK_ROOT: empty }, encoding: 'utf8',
   });
@@ -418,7 +383,6 @@ try {
   const combo = cli('--provider', 'google-drive', '--include-contacts', '--json');
   assert.equal(combo.status, 2);
   assert.match(JSON.parse(combo.stdout).error, /cannot be combined/);
-  // --dest inside a sync folder is refused with --include-contacts too.
   const fakeHome = join(tmp, 'home');
   mkdirSync(join(fakeHome, 'Dropbox', 'Backups'), { recursive: true });
   const homeEnv = { ...env, HOME: fakeHome, USERPROFILE: fakeHome };
@@ -430,12 +394,10 @@ try {
   const mixedCase = spawnSync(NODE, ['engine/backup.mjs', '--dest', join(fakeHome, 'dropbox', 'Backups', 'callback'), '--include-contacts', '--json'], { cwd: ROOT, env: homeEnv, encoding: 'utf8' });
   assert.equal(mixedCase.status, 2);
   assert.match(JSON.parse(mixedCase.stdout).error, /inside dropbox/);
-  // Without the flag the same destination is fine, and a non-synced one is fine with it.
   const syncedOk = spawnSync(NODE, ['engine/backup.mjs', '--dest', syncedDest, '--json'], { cwd: ROOT, env: homeEnv, encoding: 'utf8' });
   assert.equal(syncedOk.status, 0);
   const localOk = spawnSync(NODE, ['engine/backup.mjs', '--dest', join(tmp, 'backup', 'local-contacts'), '--include-contacts', '--json'], { cwd: ROOT, env: homeEnv, encoding: 'utf8' });
   assert.equal(localOk.status, 0);
-  // A fresh drive with no Backups/ folder yet works with --provider.
   const freshHome = join(tmp, 'fresh-home');
   mkdirSync(join(freshHome, 'Dropbox'), { recursive: true });
   const fresh = spawnSync(NODE, ['engine/backup.mjs', '--provider', 'dropbox', '--json'], { cwd: ROOT, env: { ...env, HOME: freshHome, USERPROFILE: freshHome }, encoding: 'utf8' });

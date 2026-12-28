@@ -1,13 +1,5 @@
-// tests/reply-matcher-french-replies.test.mjs: classifyReply() reads a reply
-// written in French.
-//
-// Its keyword lists held English and Chinese only, so a French rejection ("nous
-// ne donnerons pas suite à votre candidature"), receipt, interview invite or
-// offer came out Unknown / Needs Review, and reply-watch proposed no tracker
-// update. Two French receipt habits must not read as an answer: "sans réponse
-// de notre part sous 15 jours, considérez que votre candidature n'a pas été
-// retenue" and "si votre profil correspond, nous vous contacterons pour un
-// entretien" describe what may happen later.
+// classifyReply() reads French. Sentences about what may happen later ("sans réponse sous 15 jours", "si votre
+// profil correspond") are not an answer.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyReply } from '../engine/reply-matcher.mjs';
@@ -112,7 +104,6 @@ test('an abbreviation does not end the conditional sentence', () => {
 
 test('a condition in a later clause does not suspend an invitation before it', () => {
   assert.equal(type('Votre candidature', 'Nous avons bien reçu votre candidature. Nous souhaitons vous proposer un entretien téléphonique jeudi, et nous vous recontacterons si vous avez une question.'), 'Interview');
-  // A condition that governs the invitation still does, before or after it.
   assert.equal(type('Votre candidature', 'Nous avons bien reçu votre candidature. Nous vous contacterons pour organiser un entretien si votre profil correspond.'), 'Auto-confirmation');
 });
 

@@ -1,15 +1,5 @@
-// tests/postinstall-script.test.mjs — pins package.json's postinstall script
-// away from Playwright's --with-deps flag.
-//
-// --with-deps shells out to the host's system package manager to install
-// Chromium's OS-level libraries. Playwright only ships that logic for
-// Debian/Ubuntu; on any other Linux distro (Fedora, Arch, ...) it falls back
-// to an apt-get invocation that does not exist there, and `npm install`
-// fails with exit code 127 on every non-Debian/Ubuntu machine. The `||`
-// retry in the original script does not help: both sides run the identical
-// failing command, so it can never recover from a deterministic
-// "apt-get: command not found", only from a transient one (a flaky
-// Chromium binary download, which the flagless form still guards against).
+// postinstall must not use Playwright's --with-deps: outside Debian and Ubuntu it runs an apt-get that is not
+// there, and `npm install` fails.
 
 import { execSync, spawnSync } from 'child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync, chmodSync } from 'fs';
@@ -40,13 +30,8 @@ if (postinstall.includes('playwright install chromium')) {
   fail(`postinstall no longer installs chromium: ${postinstall}`);
 }
 
-// PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD is Playwright's own "do not download
-// browsers" switch, but an explicit `playwright install` ignores it. The NixOS
-// dev shell (flake.nix) sets it and points PLAYWRIGHT_BROWSERS_PATH at the
-// read-only Nix store, where the installer cannot take its lock file: it
-// retried silently for about 10 minutes per attempt, so `npm install` hung for
-// about 20 and then failed. The script must skip the install when the variable
-// is truthy, and run it otherwise. `npx` is stubbed, so nothing downloads.
+// An explicit `playwright install` ignores PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD. On NixOS the store is read only
+// and the install hangs, so the script must skip it. `npx` is stubbed.
 console.log('\n📦 package.json postinstall — honors PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD');
 
 const stubDir = mkdtempSync(join(tmpdir(), 'co-postinstall-'));
@@ -85,11 +70,7 @@ try {
   rmSync(stubDir, { recursive: true, force: true });
 }
 
-// Chromium is needed for PDF generation and browser checks, not for the rest
-// of Callback, so a failed download must not fail `npm install`: offline,
-// behind a proxy, or with the CDN down, the dependencies are already in place
-// and only the browser is missing. The script tries twice, then warns and
-// exits 0. Here `npx` is stubbed to fail, so nothing downloads.
+// A failed Chromium download (offline, proxy) must not fail `npm install`.
 console.log('\n📦 package.json postinstall — a failed Chromium download does not fail npm install');
 
 const failDir = mkdtempSync(join(tmpdir(), 'co-postinstall-fail-'));
@@ -101,9 +82,7 @@ try {
 
   const env = { ...process.env, PATH: `${failDir}${delimiter}${process.env.PATH}` };
   delete env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD;
-  // Run the script in the platform shell, as npm does, and read both of its
-  // streams. Appending `2>&1` to the command redirected only its last `||`
-  // step, so stderr from the steps before it never reached `output`.
+  // `2>&1` on the command would redirect only its last `||` step, so both streams are read.
   const run = spawnSync(postinstall, { cwd: ROOT, env, encoding: 'utf-8', shell: true });
   const output = (run.stdout ?? '') + (run.stderr ?? '');
   if (run.status === 0) {

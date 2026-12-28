@@ -1,11 +1,5 @@
-// engine/lib/jd-page-fetch.mjs — recovering a JD from the posting page's own JSON-LD
-// when no ATS API covers the host (Phenom and bespoke career sites).
-//
-// Context: a live Robert Half posting came back from the web app as "Needs
-// review". Its page is a Phenom shell: ~270 characters of visible text, with the
-// whole 7 KB JD in an `application/ld+json` JobPosting whose description is
-// entity-ESCAPED HTML. A text conversion that drops <script> content sees only
-// the shell. Every case below is offline: fetch and DNS are stubbed.
+// jd-page-fetch.mjs reads a job description from the page's own JSON-LD when no job board API covers the host.
+// Fetch and DNS are stubbed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as awaitedModule from '../engine/lib/jd-page-fetch.mjs';
@@ -331,7 +325,6 @@ test('an unrelated expired posting on the page is not reported as the requested 
   assert.equal(jdOf(page(`<p>${BODY}</p>`, { extraLd: [expired] }), NOW), null, 'ambiguous expiry must be a miss, not a closure');
 });
 
-// Otherwise-identical, description-less postings that differ in exactly one field.
 const sameButFor = (field, value) => {
   const base = { '@type': 'JobPosting', title: 'Engineer', hiringOrganization: { name: 'A' }, jobLocation: { address: { addressLocality: 'Paris' } } };
   return jdOf(page('<p>Short teaser.</p>', {
@@ -454,8 +447,7 @@ test('a job URL that redirects to a different page is a miss, not that page\'s p
   } finally { net.restore(); }
 });
 
-// A board that moves its postings under a path prefix (a Jibe host sends /jobs/<id> to
-// /careers-home/jobs/<id>; a locale redirect adds /en_US) still serves the requested posting.
+// A board that moves postings under a path prefix (a Jibe /careers-home, a locale /en_US) still serves the same one.
 test('a redirect that only adds a path prefix and keeps the job id is the same posting', async () => {
   const cases = [
     ['https://careers.example.com/jobs/abc123', 'https://careers.example.com/careers-home/jobs/abc123'],
@@ -726,7 +718,6 @@ test('a job id carried in the URL fragment tells two jobs apart', () => {
   const { inspectPage } = awaitedModule;
   assert.equal(inspectPage(ld('https://careers.example.com/careers#/job/2'), Date.now(), 'https://careers.example.com/careers#/job/1').found, null);
   assert.ok(inspectPage(ld('https://careers.example.com/careers#/job/1'), Date.now(), 'https://careers.example.com/careers#/job/1').found);
-  // a query inside the fragment counts too
   assert.equal(inspectPage(ld('https://careers.example.com/careers#/job?jobId=2'), Date.now(), 'https://careers.example.com/careers#/job?jobId=1').found, null);
 });
 
@@ -738,8 +729,7 @@ test('a malformed copy that differs only in whitespace does not make the page am
   assert.ok(out);
 });
 
-// When the headless worker's WebFetch is intercepted, the platform needs its own
-// read of a plain server-rendered page. Opt-in only: the default stays structured-data-only.
+// A plain server rendered page can be read too, only on request.
 const PLAIN = `<html><body><nav>Home Careers Login</nav><main><h1>Staff Engineer</h1><p>${BODY}</p></main></body></html>`;
 
 test('fetchJdFromPage ignores visible text unless visibleFallback is asked for', async () => {
@@ -776,7 +766,6 @@ test('fetchJdFromPage visibleFallback says a page with several postings is ambig
     assert.ok(jd, 'an explicit answer, not a plain miss');
     assert.equal(jd.ambiguous, true);
     assert.equal(jd.text, '');
-    // Without the opt-in the contract is unchanged: a plain miss.
     assert.equal(await fetchJdFromPage('https://careers.example.com/job/1'), null);
   } finally { net.restore(); }
 });
@@ -868,7 +857,6 @@ test('fetchJdFromPage visibleFallback reads the whole opening tag: a ">" inside 
     assert.doesNotMatch(jd.text, /QUOTEDHIDDEN|QUOTEDNONE/);
     assert.match(jd.text, /Visible closing line/);
   } finally { net.restore(); }
-  // Hidden text that clears the word floor must not become the JD.
   const hiddenBody = `<html><body><main><h1>Engineer</h1><div title="a > b" hidden>${BODY}</div><p>Loading</p></main></body></html>`;
   const net2 = stubNetwork(() => html(hiddenBody));
   try {

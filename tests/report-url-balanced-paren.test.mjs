@@ -1,12 +1,6 @@
 #!/usr/bin/env node
 /**
- * A report **URL:** token whose path ends in a parenthesised segment
- * (`…/eng-(remote)`) keeps its closing `)`. Only a `)` with no `(` partner in
- * the token is wrapping punctuation. Cutting a balanced one gave the report a
- * different URL key from the same posting's URL carried verbatim in a TSV, so a
- * re-evaluation added a second tracker row for one posting.
- *
- * Run: node tests/test-all.mjs --only report-url-balanced-paren
+ * A `)` with its `(` belongs to a report's URL; cut off, one posting gets two keys and two tracker rows.
  */
 
 import { execFileSync } from 'child_process';
@@ -21,7 +15,6 @@ console.log('\nReport URL token unwrap (balanced parentheses)');
 const PAREN = 'https://careers.example.test/jobs/7/eng-(remote)';
 
 const cases = [
-  // balanced: the `)` belongs to the URL
   [PAREN, PAREN],
   [`${PAREN},`, PAREN],
   [`${PAREN}.`, PAREN],
@@ -29,14 +22,12 @@ const cases = [
   [`<${PAREN}>`, PAREN],
   [`<${PAREN}>,`, PAREN],
   ['https://example.test/wiki/Foo_(bar)_(baz)', 'https://example.test/wiki/Foo_(bar)_(baz)'],
-  // unbalanced: the `)` closes a paren wrapping the URL
   [`${PAREN})`, PAREN],
   [`${PAREN}).`, PAREN],
   [`<${PAREN}>).`, PAREN],
   ['https://careers.example.test/jobs/7)', 'https://careers.example.test/jobs/7'],
   ['https://careers.example.test/jobs/7).', 'https://careers.example.test/jobs/7'],
   ['https://careers.example.test/jobs/7)),;', 'https://careers.example.test/jobs/7'],
-  // an unclosed `(` is not stripped or completed
   ['https://careers.example.test/jobs/7/eng-(remote', 'https://careers.example.test/jobs/7/eng-(remote'],
   ['https://careers.example.test/jobs/7/eng-(remote,', 'https://careers.example.test/jobs/7/eng-(remote'],
 ];
@@ -71,13 +62,11 @@ for (const [input, expected] of cases) {
     };
     const merge = () => execFileSync(NODE, [join(ROOT, 'engine/merge-tracker.mjs')], { cwd: ROOT, encoding: 'utf8', env, timeout: 30000 });
 
-    // First evaluation: no url field, so the key comes from the report header.
     writeFileSync(
       join(work, 'adds/001-acme.tsv'),
       ADDITION_LABELS + '1\t2026-10-01\tAcme\tEngineer\tEvaluated\t4.0/5\t❌\t[1](reports/001-acme-2026-10-01.md)\tfirst\n',
     );
     merge();
-    // Re-evaluation of the same posting, URL carried verbatim in the TSV.
     writeFileSync(
       join(work, 'adds/002-acme.tsv'),
       ADDITION_LABELS + `2\t2026-10-02\tAcme\tEngineer\tEvaluated\t4.2/5\t❌\t[2](reports/002-acme-2026-10-02.md)\tsecond\t${PAREN}\n`,

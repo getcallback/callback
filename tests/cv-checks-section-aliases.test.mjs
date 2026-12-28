@@ -1,17 +1,5 @@
-// tests/cv-checks-section-aliases.test.mjs — the cv.md checks read every
-// Experience and Skills title the PDF build reads.
-//
-// generate-pdf.mjs's SECTION_ALIASES maps German, French, Dutch, Danish,
-// Norwegian, Russian, Ukrainian, Japanese, Korean, Turkish, Vietnamese,
-// Indonesian, Hindi and Arabic titles to `experience` and `skills`, but
-// engine/lib/cv-markdown.mjs and jd-skill-gap.mjs kept their own lists, which knew
-// English, Spanish, Chinese, Polish, Portuguese and Italian only. A cv.md whose
-// Experience section is "## Berufserfahrung" rendered as Experience, while the
-// checks found no jobs in it.
-// jd-skill-gap never filled "already in Skills section" under "## Kenntnisse".
-//
-// The table now lives in engine/lib/cv-section-aliases.mjs and the checks read it, so
-// these tests walk the table itself: a title added there is covered here.
+// The cv.md checks read every Experience and Skills title the PDF build reads: the table of
+// cv-section-aliases.mjs is walked, so a new title is covered.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SECTION_ALIAS_ENTRIES, aliasSectionKey } from '../engine/lib/cv-section-aliases.mjs';
@@ -65,8 +53,6 @@ for (const lang of LANGUAGES) {
   });
 }
 
-// generate-pdf.mjs's sectionKey() strips emphasis markers before its lookup,
-// so an italic title is the same section there and here.
 test('an emphasized title reads as the plain one, as in the PDF build', () => {
   for (const heading of ['*Kenntnisse*', '_Kenntnisse_', '`Kenntnisse`']) {
     assert.equal(sectionKey(heading), 'skills', heading);

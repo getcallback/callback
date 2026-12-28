@@ -11,11 +11,8 @@ console.log('Path resolution layer and overrides');
 try {
   const { getCallbackRoot } = await import(pathToFileURL(join(ROOT, 'engine/path-resolver.mjs')).href);
 
-  // 1. The default, with nothing set, is checked in step 6 below, against a
-  //    copy of the resolver: asked of this checkout it is the marker's target
-  //    for anyone who has a .callback-data file, and failed for them.
+  // 1. The default is checked in step 6, against a copy: this checkout may have a .callback-data marker.
   try {
-    // 2. CALLBACK_ROOT should override the resolved path
     const testOverridePath = join(ROOT, 'test-override-path');
     process.env.CALLBACK_ROOT = testOverridePath;
     const overriddenRoot = getCallbackRoot();
@@ -26,7 +23,6 @@ try {
     }
     process.env.CALLBACK_ROOT = '';
 
-    // 3. CALLBACK_DATA_DIR should override the resolved path
     process.env.CALLBACK_DATA_DIR = testOverridePath;
     const overriddenDataDirRoot = getCallbackRoot();
     if (overriddenDataDirRoot === testOverridePath) {
@@ -35,29 +31,18 @@ try {
       fail(`getCallbackRoot() returned ${overriddenDataDirRoot}, expected ${testOverridePath}`);
     }
   } finally {
-    // Back to the data root of this test. Deleting the variables would leave
-    // the steps below with the files of the person who runs it.
+    // Deleting the variables instead would give the steps below the files of the person who runs them.
     pinSandboxDataRoot();
   }
 
-  // 5. Test .callback-data marker file resolution
-  //
-  // Against a copy of path-resolver.mjs, never the checkout's own marker. The
-  // resolver looks for the marker beside itself, so a copy in a scratch
-  // directory reads a scratch marker. This used to write the repo-root marker
-  // and put the developer's back afterwards, inside a `catch {}`: an
-  // interrupted or failed restore left every script resolving to a temp
-  // directory that no longer existed, and said nothing.
-  // realpathSync: the copy locates itself through import.meta.url, which Node
-  // gives as a real path, and macOS's temp directory is a symlink.
+  // 5. The .callback-data marker is read beside the resolver, so a copy is used and the checkout's marker is never
+  // written. realpathSync: macOS's temporary directory is a symlink.
   const tempMarkerCode = realpathSync(mkdtempSync(join(tmpdir(), 'co-temp-marker-code-')));
   const tempMarkerRoot = mkdtempSync(join(tmpdir(), 'co-temp-marker-data-'));
   try {
     mkdirSync(join(tempMarkerCode, 'engine'));
     copyFileSync(join(ROOT, 'engine/path-resolver.mjs'), join(tempMarkerCode, 'engine/path-resolver.mjs'));
     const { getCallbackRoot: getRootWithMarker } = await import(pathToFileURL(join(tempMarkerCode, 'engine/path-resolver.mjs')).href);
-    // The marker, and the default behind it, only apply when neither variable
-    // is set.
     delete process.env.CALLBACK_ROOT;
     delete process.env.CALLBACK_DATA_DIR;
     const defaultRoot = getRootWithMarker();
@@ -80,7 +65,6 @@ try {
     rmSync(tempMarkerRoot, { recursive: true, force: true });
   }
 
-  // 6. Test resolveTrackerPathForWrite
   const { resolveTrackerPathForWrite: getWriteTracker } = await import(pathToFileURL(join(ROOT, 'engine/path-resolver.mjs')).href + '?cachebust=' + Date.now());
   const expectedWritePath = join(ROOT, 'data/applications.md');
   const actualWritePath = getWriteTracker(ROOT);

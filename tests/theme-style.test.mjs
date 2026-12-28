@@ -1,5 +1,4 @@
-// tests/theme-style.test.mjs — unit coverage for the dynamic PDF theming helper: token parsing, style-block building/sanitizing, HTML injection, and a
-// guard that the shipped templates actually read the variables with defaults.
+// PDF theming from the profile, and that the shipped templates read its variables.
 import { pass, fail, ROOT } from './helpers.mjs';
 import { SHIPPED_DESIGNS } from './helpers/shipped-designs.mjs';
 import { join, relative } from 'path';
@@ -14,7 +13,6 @@ try {
     styleTokensFrom, readStyleTokens, readLockedSections, buildThemeStyleBlock, injectThemeStyle,
   } = await import(pathToFileURL(join(ROOT, 'engine/theme-style.mjs')).href);
 
-  // styleTokensFrom: recognized keys → css vars; ignore unknown/non-string/missing
   const t = styleTokensFrom({ accent_color: '#2563eb', secondary_color: '#111827', tag_color: '#0e7490', tag_bg: '#ecfeff', tag_border: '#a5f3fc', font_family: 'Outfit, sans-serif', font_size: '10pt', margin: '0.5in', job_break_inside: 'avoid', project_break_inside: 'avoid', nope: 'x', font_weight: 700 });
   if (t['--accent-color'] === '#2563eb' && t['--secondary-color'] === '#111827'
       && t['--tag-color'] === '#0e7490' && t['--tag-bg'] === '#ecfeff' && t['--tag-border'] === '#a5f3fc'
@@ -31,7 +29,6 @@ try {
     fail('styleTokensFrom should return {} for null/non-object/array');
   }
 
-  // readStyleTokens & readLockedSections: from a profile file; missing file handling
   const dir = mkdtempSync(join(tmpdir(), 'callback-theme-'));
   try {
     const p = join(dir, 'profile.yml');
@@ -41,18 +38,15 @@ try {
     else fail(`readStyleTokens => ${JSON.stringify(rt)}`);
     if (Object.keys(readStyleTokens(join(dir, 'nope.yml'))).length === 0) pass('readStyleTokens returns {} for a missing profile');
     else fail('readStyleTokens should return {} for a missing profile');
-    // profile without a style block
     const p2 = join(dir, 'nostyle.yml'); writeFileSync(p2, 'candidate:\n  full_name: X\n');
     if (Object.keys(readStyleTokens(p2)).length === 0) pass('readStyleTokens returns {} when there is no style block');
     else fail('readStyleTokens should return {} without a style block');
-    // secondary_color round-trips through readStyleTokens the same way accent_color does
     const p3 = join(dir, 'secondary.yml');
     writeFileSync(p3, 'candidate:\n  full_name: X\nstyle:\n  secondary_color: "#111827"\n');
     const rt3 = readStyleTokens(p3);
     if (rt3['--secondary-color'] === '#111827' && Object.keys(rt3).length === 1) pass('readStyleTokens reads secondary_color from a profile file');
     else fail(`readStyleTokens secondary_color => ${JSON.stringify(rt3)}`);
 
-    // readLockedSections helper tests
     if (Array.isArray(readLockedSections(join(dir, 'nope.yml'))) && readLockedSections(join(dir, 'nope.yml')).length === 0) {
       pass('readLockedSections returns empty array for non-existent file');
     } else {
@@ -76,7 +70,6 @@ try {
       fail(`readLockedSections unexpected single string result: ${JSON.stringify(loadedSingle)}`);
     }
 
-    // Reject unsupported cv.locked_sections types (review requirement)
     const pBadType = join(dir, 'profile-bad-type.yml');
     writeFileSync(pBadType, 'cv:\n  locked_sections: true\n', 'utf-8');
     let threwBool = false;
@@ -99,7 +92,6 @@ try {
     rmSync(dir, { recursive: true, force: true });
   }
 
-  // buildThemeStyleBlock: empty → ''; builds :root; sanitizes control chars
   if (buildThemeStyleBlock({}) === '' && buildThemeStyleBlock(null) === '') pass('buildThemeStyleBlock returns "" for no tokens');
   else fail('buildThemeStyleBlock should return "" for no tokens');
   const block = buildThemeStyleBlock({ '--accent-color': '#2563eb', '--font-size': '10pt' });
@@ -108,7 +100,6 @@ try {
   } else {
     fail(`buildThemeStyleBlock => ${block}`);
   }
-  // a value trying to break out of the rule / tag is dropped
   const evil = buildThemeStyleBlock({ '--accent-color': 'red; } body{display:none} <script>', '--font-size': '10pt' });
   if (!evil.includes('<script>') && !evil.includes('display:none') && evil.includes('--font-size: 10pt;') && !evil.includes('--accent-color')) {
     pass('buildThemeStyleBlock drops values containing CSS/HTML control chars (injection-safe)');
@@ -116,7 +107,6 @@ try {
     fail(`buildThemeStyleBlock injection => ${evil}`);
   }
 
-  // injectThemeStyle: no-op without tokens; inserts before </head>; prepends when no head
   const html = '<html><head><style>body{}</style></head><body>x</body></html>';
   if (injectThemeStyle(html, {}) === html) pass('injectThemeStyle is a no-op with no tokens (byte-identical)');
   else fail('injectThemeStyle should be a no-op with no tokens');
@@ -130,10 +120,6 @@ try {
   if (noHead.startsWith('<style id="callback-dynamic-theme"')) pass('injectThemeStyle prepends the block when there is no </head>');
   else fail(`injectThemeStyle no-head => ${noHead}`);
 
-  // secondary_color round-trips through buildThemeStyleBlock/injectThemeStyle
-  // the same way accent_color does (the CV template's second, previously
-  // un-themed hardcoded color — see issue for the "purple cannot be
-  // recolored via style:" bug this token fixes).
   const secondaryBlock = buildThemeStyleBlock({ '--secondary-color': '#111827' });
   if (secondaryBlock.includes('id="callback-dynamic-theme"') && secondaryBlock.includes('--secondary-color: #111827;')) {
     pass('buildThemeStyleBlock emits a :root block for --secondary-color');
@@ -147,7 +133,6 @@ try {
     fail(`injectThemeStyle secondary_color => ${secondaryInjected}`);
   }
 
-  // Template guard: shipped templates read the vars with :root defaults, no circular refs
   for (const tpl of ['templates/cv-template.html']) {
     const src = readFileSync(join(ROOT, tpl), 'utf-8');
     const hasRoot = /:root\s*\{[^}]*--accent-color:[^}]*--font-family:[^}]*--font-size:[^}]*--page-margin:/s.test(src);
@@ -157,10 +142,7 @@ try {
     else fail(`${tpl}: hasRoot=${hasRoot} usesVars=${usesVars} circular=${circular}`);
   }
 
-  // Template guard (this fix): cv-template.html's second, previously hardcoded
-  // color (hsl(270, 70%, 45%), used for company/institution names and the
-  // header gradient's second stop) is now themeable via --secondary-color,
-  // with no leftover hardcoded occurrences and no circular var() default.
+  // --secondary-color themes what was a hardcoded colour in cv-template.html.
   for (const tpl of ['templates/cv-template.html']) {
     const src = readFileSync(join(ROOT, tpl), 'utf-8');
     const hasRoot = /:root\s*\{[^}]*--secondary-color:\s*hsl\(270, 70%, 45%\);/s.test(src);
@@ -174,43 +156,20 @@ try {
     }
   }
 
-  // Template contract (for roles, and the sibling token for projects):
-  // every shipped template keeps ITS OWN current pagination behavior as the
-  // effective default, so an opt-in token changes nobody's layout. A role and a
-  // project may both split across a page break (auto).
-  //
-  // Both places that carry a default are pinned: the :root token default, which
-  // is what actually resolves in the templates that declare one, and the rule's
-  // var() fallback, the only default in the templates that do not. The modern and
-  // legacy properties are checked separately with a property boundary, so
-  // `page-break-inside:` can never satisfy the `break-inside:` check, and the
-  // legacy alias must come first: declared last it wins the cascade and turns
-  // any keyword it does not accept (avoid-page) into auto. A token may be
-  // declared on :root only. On body or anything inside it, a declaration would
-  // beat the profile override, which arrives as a later :root block; :root-only
-  // also keeps a single place to read the default.
-  //
-  // Parameterized over the tokens rather than copied per token: the subtle parts
-  // (legacy-first ordering, :root-only, alias rejection, exact match on the root
-  // declaration) must not drift between two tokens making the same promise about
-  // different entries.
+  // Each shipped template keeps its own page break behaviour unless a profile sets the token. The default is
+  // checked on :root and in the var() fallback. It may be declared on :root only, or it would beat the profile's
+  // later :root block. The legacy property comes first: last, it wins and turns avoid-page into auto.
   {
-    // Innermost `selector { body }` rules of every <style> block, with
-    // comments stripped (they hold braces and token names) and {{PLACEHOLDER}}s
-    // neutralized as template-page-breaks.test.mjs does, since a placeholder's
-    // braces would hide its whole rule. An @media wrapper yields its inner rules.
+    // Comments go first and {{PLACEHOLDER}}s are neutralized: their braces would break the rule split.
     const cssRules = (src) => [...[...src.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)]
       .map((m) => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/\{\{[^{}]*\}\}/g, 'PLACEHOLDER')
       .matchAll(/([^{}]+)\{([^{}]*)\}/g)]
       .map(([, selector, body]) => ({ selector: selector.trim(), body }));
-    // CSS property names are ASCII case-insensitive.
     const declRe = (prop) => new RegExp(`(?:^|[\\s;{])${prop}\\s*:\\s*([^;}]+)`, 'gi');
     const declValues = (body, prop) => [...body.matchAll(declRe(prop))].map((m) => m[1].replace(/\s+/g, ' ').trim());
     const declIndex = (body, prop) => body.search(declRe(prop));
-    // A rule targets `.cls` when the subject compound of any selector in its
-    // list carries the class: `.job`, `div.job`, `.job:last-child`,
-    // `:is(.job, .x)`, but not `.job li` or `.job-company`.
+    // `.cls` must be on the subject of a selector: `.job:last-child` counts, `.job li` does not.
     const selectorList = (sel) => sel.split(/,(?![^()]*\))/).map((s) => s.trim());
     const subject = (s) => s.replace(/\([^()]*\)/g, (m) => m.replace(/[\s>+~]/g, '')).split(/\s*[\s>+~]\s*/).pop();
     const targets = (sel, cls) => selectorList(sel).some((s) => new RegExp(`\\.${cls}(?![\\w-])`).test(subject(s)));
@@ -218,7 +177,6 @@ try {
     const ROOT_DECLARED = {
       'templates/cv-template.html': true,
     };
-    // [effective default, declared on :root]
     const withDefaults = (defaults) => Object.fromEntries(
       Object.entries(ROOT_DECLARED).map(([tpl, root]) => [tpl, [defaults[tpl], root]]));
     const ALL_AUTO = Object.fromEntries(Object.keys(ROOT_DECLARED).map((t) => [t, 'auto']));
@@ -262,7 +220,6 @@ try {
           return [varVal, false];
         }
       } catch {
-        // unreadable or invalid file
       }
       return null;
     };
@@ -283,7 +240,6 @@ try {
       });
       const tokenDecls = rules.flatMap((r) => declValues(r.body, targetTok.cssVar).map((v) => `${r.selector} => ${v}`));
       const readsToken = (vals) => vals.length > 0 && vals.every((v) => v.replace(/\s/g, '') === want.replace(/\s/g, ''));
-      // Exact rather than `every`: a :root block the parse lost must fail, not pass on an empty list.
       const rootDefaultOk = JSON.stringify(tokenDecls) === JSON.stringify(declaresRoot ? [`:root => ${value}`] : []);
       if (readsToken(modern) && readsToken(legacy) && !aliases.length && legacyFirst && rootDefaultOk) {
         pass(`${tpl}: .${targetTok.cls} page-break-inside then break-inside read ${targetTok.cssVar} with its own default (${value})${declaresRoot ? ', matching its :root default' : ''}`);
@@ -299,8 +255,6 @@ try {
         else fail(`${tok.key}: ${v} => ${block}`);
       }
 
-      // A new shipped template must declare its default here, or the opt-in would ship
-      // dead in it (template-page-breaks.test.mjs discovers templates the same way).
       const discovered = SHIPPED_DESIGNS
         .map((t) => relative(ROOT, t.path).replace(/\\/g, '/'));
       const contracts = new Map(Object.entries(tok.expected));
@@ -316,8 +270,6 @@ try {
     }
   }
 
-  // Regression: localized CJK font stacks must honor the profile
-  // --font-family override while keeping their curated fallbacks active after it.
   {
     const tplSrc = readFileSync(join(ROOT, 'templates/cv-template.html'), 'utf-8');
 
@@ -341,9 +293,6 @@ try {
     }
   }
 
-  // Regression: the Korean locale must honor profile.style.font_family on the
-  // body and the prominent heading/contact surfaces. A duplicate selector or a
-  // fixed-only stack silently defeats the dynamic theme block.
   {
     const koSrc = readFileSync(join(ROOT, 'templates/cv-template.html'), 'utf-8');
     const koBody = koSrc.match(/html\[lang="ko"\]\s+body\s*\{[^}]*\}/s)?.[0] || '';
@@ -358,18 +307,11 @@ try {
     }
   }
 
-  // Regression (+ review): the Traditional Chinese
-  // block was the last CJK block on a fixed-only stack, with duplicated `body`
-  // and `.skill-category` selectors. It now uses the ATS-template idiom —
-  // `var(--font-family)` first (profile override / Latin :root default), then
-  // the curated TC faces in the font list, then `sans-serif`. The faces must
-  // NOT sit in `var(--font-family, …)`'s fallback slot: :root always defines
-  // --font-family, so that slot never resolves and the TC stack would be dead.
+  // The TC faces go after var(--font-family), not in its fallback slot: :root always defines it.
   {
     const src = readFileSync(join(ROOT, 'templates/cv-template.html'), 'utf-8');
     const body = src.match(/html\[lang="zh-TW"\]\s+body[^{]*\{[^}]*\}/s)?.[0] || '';
     const headings = src.match(/html\[lang="zh-TW"\]\s+\.header h1,[\s\S]*?\{[^}]*\}/)?.[0] || '';
-    // token first, then the TC faces, terminal sans-serif — not the dead-slot form
     const wants = (s) => /font-family:\s*var\(--font-family\),\s*'PingFang TC'[\s\S]*'Source Han Sans TC',\s*sans-serif;/.test(s);
     const deadSlot = /html\[lang="zh-TW"\][\s\S]*?font-family:\s*var\(--font-family,\s*'/.test(src);
     const dupBody = /html\[lang="zh-TW"\]\s+body\s*,\s*html\[lang="zh-TW"\]\s+body\b/.test(src);
@@ -382,12 +324,8 @@ try {
     }
   }
 
-  // Regression: the Arabic block was on a fixed-only stack,
-  // so an Arabic CV ignored profile.style.font_family. It cannot lead with
-  // var(--font-family) like the CJK blocks: that always resolves, and its Latin
-  // default carries Arabic glyphs, so it would displace Segoe UI / Tahoma for
-  // every Arabic CV. It reads --font-family-override instead, which the theme
-  // block declares only when the profile sets font_family.
+  // Arabic cannot lead with var(--font-family): its Latin default has Arabic glyphs and would displace
+  // Segoe UI and Tahoma. It reads --font-family-override, declared only when the profile sets font_family.
   {
     const arStack = "'Segoe UI', Tahoma, Arial, sans-serif";
     const withFont = buildThemeStyleBlock({ '--font-family': 'Amiri, serif', '--font-size': '10pt' });
@@ -404,8 +342,6 @@ try {
     const body = src.match(/html\[lang="ar"\]\s+body\s*\{[^}]*\}/s)?.[0] || '';
     const headings = src.match(/html\[lang="ar"\]\s+\.header h1,[\s\S]*?\{[^}]*\}/)?.[0] || '';
     const wants = (s) => s.includes(`font-family: var(--font-family-override, 'Segoe UI'), ${arStack};`);
-    // With no override, var() takes its fallback, so the stack the browser sees
-    // is the one shipped before this change (Segoe UI listed twice is harmless).
     const resolvedNoOverride = (s) => s.match(/font-family:\s*([^;]+);/)?.[1]
       .replace(/var\(--font-family-override,\s*('[^']+')\)/, '$1');
     const unchanged = resolvedNoOverride(body) === `'Segoe UI', ${arStack}` && resolvedNoOverride(headings) === `'Segoe UI', ${arStack}`;
@@ -416,13 +352,7 @@ try {
     }
   }
 
-  // Regression (post-review): injectPrintPageCss's @page rule used to
-  // hardcode `margin: 0.6in`, which — injected last, right before </head> — won
-  // the CSS cascade over the template's own `@page { margin: var(--page-margin) }`
-  // and the theme override, silently making style.margin ineffective. Compose
-  // the two injectors exactly as renderHtmlToPdf does and assert the page-setup
-  // rule now reads the SAME variable (with 0.6in only as the final fallback), so
-  // a --page-margin override earlier in <head> is what actually wins.
+  // The injected @page rule comes last, so it must read --page-margin or it beats the profile's style.margin.
   {
     const { injectPrintPageCss } = await import(pathToFileURL(join(ROOT, 'engine/generate-pdf.mjs')).href);
     const tplSrc = readFileSync(join(ROOT, 'templates/cv-template.html'), 'utf-8');
@@ -437,12 +367,7 @@ try {
       fail(`page-margin cascade order/value wrong: root=${rootDefaultIdx} override=${overrideIdx} pageSetup=${pageSetupIdx} usesVar=${pageSetupUsesVar}`);
     }
   }
-  // The competency-tag palette was three hardcoded literals, so a profile could
-  // recolor the accents and then had nowhere to go for the tags — and a template
-  // edit is reverted by every update. Two things must hold: the
-  // template still READS each token (an unreferenced var makes an override inert),
-  // and each :root default is byte-identical to the literal it replaced (or every
-  // existing CV silently changes color).
+  // The templates must read each tag colour token, and each default must equal the old literal.
   {
     const DEFAULTS = {
       '--tag-color':  'hsl(187, 74%, 28%)',

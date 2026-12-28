@@ -1,4 +1,3 @@
-// tests/providers/adp-workforcenow.test.mjs
 import assert from 'node:assert/strict';
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
@@ -18,16 +17,12 @@ try {
     buildPostingUrl,
   } = mod;
 
-  // Fictional fixture tenant — cid/ccId shaped like the real (GUID + numeric)
-  // form so URL parsing exercises the real pattern without a real company.
   const CID = '11111111-2222-3333-4444-555555555555';
   const CCID = '19000101_000001';
   const CAREERS_URL = `https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=${CID}&ccId=${CCID}`;
 
   if (adp.id === 'adp-workforcenow') pass('adp-workforcenow.id is "adp-workforcenow"');
   else fail(`adp-workforcenow.id is ${JSON.stringify(adp.id)}`);
-
-  // ── detect() ────────────────────────────────────────────────────────────
 
   const hit = adp.detect({ name: 'ExampleCo', careers_url: CAREERS_URL });
   if (hit && hit.url.includes(`cid=${CID}`) && hit.url.includes(`ccId=${CCID}`) && hit.url.startsWith('https://workforcenow.adp.com/mascsr/default/careercenter/public/events/staffing/v1/job-requisitions')) {
@@ -36,20 +31,15 @@ try {
     fail(`adp-workforcenow.detect() returned ${JSON.stringify(hit)}`);
   }
 
-  // ccId order-independence — query params may appear in either order.
   const hitReordered = adp.detect({ name: 'ExampleCo', careers_url: `https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?ccId=${CCID}&cid=${CID}` });
   if (hitReordered) pass('adp-workforcenow.detect() accepts cid/ccId in either query order');
   else fail('adp-workforcenow.detect() should accept cid/ccId in either order');
 
-  // entry.api takes precedence, same convention as workday/greenhouse/ashby.
   const hitApi = adp.detect({ name: 'ExampleCo', careers_url: 'https://example.com/careers', api: CAREERS_URL });
   if (hitApi) pass('adp-workforcenow.detect() honors api: over a non-ADP careers_url');
   else fail('adp-workforcenow.detect() should honor api: over careers_url');
 
-  // lang propagation — tenants whose career center is configured for a
-  // non-en_US locale return totalNumber 0 when lang/locale are missing or
-  // mismatched (verified live 2026-11-07 on three en_CA tenants), so the
-  // careers_url's lang must reach the list URL, defaulting to en_US.
+  // A board set to another locale returns totalNumber 0 without its lang, so careers_url's lang must reach the list URL.
   const hitLang = adp.detect({ name: 'ExampleCo', careers_url: `${CAREERS_URL}&lang=en_CA` });
   if (hitLang && hitLang.url.includes('lang=en_CA') && hitLang.url.includes('locale=en_CA')) {
     pass('adp-workforcenow.detect() propagates careers_url lang into the list URL');
@@ -62,16 +52,13 @@ try {
     fail(`adp-workforcenow.detect() should default lang to en_US, returned ${JSON.stringify(hit)}`);
   }
 
-  // api without lang + careers_url with lang for the SAME tenant: the
-  // careers_url lang must win over the en_US default — an api entry alone
-  // would silently pin an en_CA board to en_US and read totalNumber 0.
+  // careers_url's lang for the same tenant beats the en_US default of an api entry.
   const hitApiNoLang = adp.detect({ name: 'ExampleCo', api: CAREERS_URL, careers_url: `${CAREERS_URL}&lang=en_CA` });
   if (hitApiNoLang && hitApiNoLang.url.includes('lang=en_CA')) {
     pass('adp-workforcenow.detect() inherits same-tenant careers_url lang when api omits it');
   } else {
     fail(`adp-workforcenow.detect() should inherit careers_url lang, returned ${JSON.stringify(hitApiNoLang)}`);
   }
-  // A DIFFERENT tenant's careers_url lang is never inherited.
   const hitOtherTenant = adp.detect({ name: 'ExampleCo', api: CAREERS_URL, careers_url: `https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=other-cid&ccId=999&lang=fr_CA` });
   if (hitOtherTenant && hitOtherTenant.url.includes('lang=en_US') && !hitOtherTenant.url.includes('fr_CA')) {
     pass('adp-workforcenow.detect() keeps en_US when careers_url is a different tenant');
@@ -79,7 +66,6 @@ try {
     fail(`adp-workforcenow.detect() should not inherit another tenant's lang, returned ${JSON.stringify(hitOtherTenant)}`);
   }
 
-  // Missing cid or ccId → null, not a throw.
   if (adp.detect({ name: 'X', careers_url: 'https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=only-cid' }) === null) {
     pass('adp-workforcenow.detect() returns null when ccId is missing');
   } else {
@@ -91,7 +77,6 @@ try {
     fail('adp-workforcenow.detect() should return null when cid is missing');
   }
 
-  // Untrusted / spoofed hosts.
   if (adp.detect({ name: 'X', careers_url: `https://evil.com/workforcenow.adp.com/mdf/recruitment/recruitment.html?cid=${CID}&ccId=${CCID}` }) === null) {
     pass('adp-workforcenow.detect() rejects path-spoofed host');
   } else {
@@ -108,7 +93,6 @@ try {
     fail('adp-workforcenow.detect() should reject non-HTTPS');
   }
 
-  // Malformed / non-string / missing careers_url — never throws.
   try {
     const r1 = adp.detect({ name: 'X', careers_url: 'not a url' });
     const r2 = adp.detect({ name: 'X', careers_url: null });
@@ -122,8 +106,6 @@ try {
   } catch (e) {
     fail(`adp-workforcenow.detect() should never throw, got: ${e.message}`);
   }
-
-  // ── extractExternalJobId ────────────────────────────────────────────────
 
   const cfgWithExternal = {
     stringFields: [
@@ -141,8 +123,6 @@ try {
   } else {
     fail('extractExternalJobId() should return null when absent');
   }
-
-  // ── buildPostingUrl — canonical URL + missing-ExternalJobID fallback ────
 
   const urlWithExternal = buildPostingUrl(CID, CCID, '9200947568911_1', '2026-1234');
   if (
@@ -187,8 +167,6 @@ try {
     fail('buildPostingUrl() should return null for malformed-surrogate query values');
   }
 
-  // ── extractPostedAt ──────────────────────────────────────────────────────
-
   if (extractPostedAt({ postDate: '2026-07-01' }) === Date.parse('2026-07-01')) {
     pass('extractPostedAt() reads job.postDate directly');
   } else {
@@ -207,8 +185,6 @@ try {
   } else {
     fail('extractPostedAt() should return undefined, not NaN, for junk dates');
   }
-
-  // ── extractLocation ──────────────────────────────────────────────────────
 
   const locNameCode = { requisitionLocations: [{ nameCode: { shortName: 'Toronto, ON' } }] };
   if (extractLocation(locNameCode) === 'Toronto, ON') pass('extractLocation() uses nameCode.shortName');
@@ -238,8 +214,6 @@ try {
   } else {
     fail('extractLocation() should return "" for no locations');
   }
-
-  // ── extractSalary ────────────────────────────────────────────────────────
 
   const payGrade = { payGradeRange: { minimumRate: { amountValue: 50000, currencyCode: 'CAD' }, maximumRate: { amountValue: 70000, currencyCode: 'CAD' } } };
   const salaryStruct = extractSalary(payGrade);
@@ -295,8 +269,6 @@ try {
   assert.equal(gradeWithText(25, 42, '$25.00 To $42.00 Hourly'), null);
   assert.deepEqual(gradeWithText(140000, 160000, '140000.00 to 160000.00 (USD) Annually'), { min: 140000, max: 160000, currency: 'USD' });
   pass('extractSalary() reads no annual salary from an hourly payGradeRange');
-
-  // ── parseListPage ────────────────────────────────────────────────────────
 
   const cfg = { cid: CID, ccId: CCID, companyName: 'ExampleCo' };
 
@@ -366,14 +338,12 @@ try {
     fail(`parseListPage() row 0 fields wrong: ${JSON.stringify(parsed.jobs[0])}`);
   }
 
-  // ── fetch() — pagination, $skip advancing by rows returned, dedup ────────
-
   const fullPage = (start) => Array.from({ length: 20 }, (_, i) => mkJob(`item-${start + i}`, `Job ${start + i}`, `ext-${start + i}`));
   {
     const seenSkips = [];
     const pages = [
       { jobRequisitions: fullPage(1), meta: { totalNumber: 25 } },
-      // Page 2 repeats the last id of page 1 (server-side overlap) — must dedup.
+      // Page 2 repeats page 1's last id: it must be merged.
       { jobRequisitions: [mkJob('item-20', 'Job 20 dup', 'ext-20'), ...fullPage(21).slice(0, 5)], meta: { totalNumber: 25 } },
     ];
     let call = 0;
@@ -404,12 +374,7 @@ try {
   }
 
   {
-    // Same-tenant api+careers_url where only careers_url carries lang: the
-    // resolved en_CA must reach EVERY request the provider makes — first list
-    // page, the next page, and each detail call — as both lang and locale.
-    // detect() only proves the list URL it builds, so a builder that dropped
-    // one of the two params (or the detail URL entirely) would pass that test
-    // and still read an empty en_CA board in production.
+    // The resolved lang must reach every request, list and detail, as both lang and locale.
     const seen = [];
     const listPages = [
       { jobRequisitions: fullPage(1), meta: { totalNumber: 22 } },
@@ -448,8 +413,6 @@ try {
   }
 
   {
-    // The provider's own page ceiling must apply even when the feed never
-    // becomes empty and reports more rows than the ceiling can cover.
     let calls = 0;
     const mockCtx = {
       sleep: async () => {},
@@ -473,19 +436,13 @@ try {
     else fail(`adp-workforcenow later page failure: ${jobs.length} jobs, ${JSON.stringify(jobs.truncated)}`);
   }
 
-  // Hitting the page-count ceiling before meta.totalNumber is reached must
-  // mark the result incomplete (a console warning + the adpTruncated tag),
-  // not silently "done" — a 2000-posting sweep of a 3000-posting tenant is
-  // otherwise indistinguishable from a complete one.
+  // A sweep that stops at the page cap must not look complete.
   {
     let calls = 0;
     const mockCtx = {
       sleep: async () => {},
       fetchJson: async () => {
         calls++;
-        // Every page is a full 20-row page and meta.totalNumber is far beyond
-        // what max_pages will ever reach — pagination can only stop by
-        // hitting the cap.
         return { jobRequisitions: fullPage(calls * 20 - 19), meta: { totalNumber: 999999 } };
       },
     };
@@ -505,9 +462,7 @@ try {
     }
   }
 
-  // Same cap-exhaustion case, but the tenant never exposes meta.totalNumber
-  // at all — the `total !== null` gate on the old completion check must not
-  // silently swallow this signal too.
+  // The same without meta.totalNumber.
   {
     let calls = 0;
     const mockCtx = {
@@ -533,8 +488,7 @@ try {
     }
   }
 
-  // A full page at the cap is incomplete even if a source-reported total says
-  // it is complete; only a short or empty page proves that the board ended.
+  // Only a short or empty page proves the board ended, whatever total it reports.
   {
     const mockCtx = {
       sleep: async () => {},
@@ -545,20 +499,13 @@ try {
     else fail('adp-workforcenow.fetch() should tag a full page at the cap as potentially truncated');
   }
 
-  // A short final page (fewer rows than PAGE_SIZE) landing exactly on the
-  // last allowed iteration is itself evidence the board ended naturally —
-  // even with no meta.totalNumber to compare against, it must NOT be tagged
-  // adpTruncated.
+  // A short page on the last allowed pass means the board ended: not truncated.
   {
     let calls = 0;
     const mockCtx = {
       sleep: async () => {},
       fetchJson: async () => {
         calls++;
-        // Page 1 is a full page; page 2 (the last allowed, max_pages: 2) is
-        // short — the board legitimately ended there, not the cap cutting
-        // it off. No meta at all, so the old total-based signal could not
-        // have caught this either.
         if (calls === 1) return { jobRequisitions: fullPage(1) };
         return { jobRequisitions: fullPage(21).slice(0, 5) };
       },
@@ -579,8 +526,6 @@ try {
     }
   }
 
-  // A page that comes back empty (not just short) stops pagination — the
-  // infinite-loop guard for a malformed/empty response, independent of totals.
   {
     let calls = 0;
     const mockCtx = {
@@ -598,11 +543,7 @@ try {
     }
   }
 
-  // ── malformed / error responses are NOT silently treated as zero jobs ────
-
   {
-    // Recognizably-wrong shape: no jobRequisitions array AND no meta at all —
-    // must throw, not report an empty board forever.
     const mockCtx = { sleep: async () => {}, fetchJson: async () => ({ unexpectedShape: true }) };
     let threw = false;
     try {
@@ -615,7 +556,6 @@ try {
   }
 
   {
-    // 429 that retries cannot clear must propagate, not resolve to [].
     const mockCtx = {
       sleep: async () => {},
       fetchJson: async () => {
@@ -635,7 +575,6 @@ try {
   }
 
   {
-    // 5xx, same requirement.
     const mockCtx = {
       sleep: async () => {},
       fetchJson: async () => {
@@ -655,8 +594,6 @@ try {
   }
 
   {
-    // A non-JSON body surfaces as ctx.fetchJson itself rejecting (mirrors how
-    // fetchJson/res.json() behaves on a malformed body) — must propagate.
     const mockCtx = { sleep: async () => {}, fetchJson: async () => { throw new SyntaxError('Unexpected token < in JSON'); } };
     let threw = false;
     try {
@@ -667,8 +604,6 @@ try {
     if (threw) pass('adp-workforcenow.fetch() propagates a non-JSON/parse failure, does not silently return []');
     else fail('adp-workforcenow.fetch() should propagate a JSON parse failure');
   }
-
-  // ── redirect:'error' on every request ────────────────────────────────────
 
   {
     const seenOpts = [];
@@ -688,10 +623,6 @@ try {
   }
 
   {
-    // Same guard, but exercised on the detail-fetch path (fetchDetails: true
-    // with a matching posting) — the earlier test's empty list page meant no
-    // /job-requisitions/{id} detail request was ever made, so the provider's
-    // detail loop passing redirect:'error' was unverified.
     const seenOpts = [];
     const mockCtx = {
       sleep: async () => {},
@@ -709,8 +640,6 @@ try {
     }
   }
 
-  // ── ctx.maxPages — health-probe cooperation ──────────────────────────────
-
   {
     let calls = 0;
     const mockCtx = {
@@ -725,8 +654,6 @@ try {
     if (calls === 1) pass('adp-workforcenow.fetch() honors ctx.maxPages, stopping after one page during a health probe');
     else fail(`adp-workforcenow.fetch() made ${calls} calls under ctx.maxPages: 1, expected 1`);
   }
-
-  // ── fetchDetails opt-in — requisitionDescription enrichment ─────────────
 
   {
     const listCtx = {
@@ -750,7 +677,6 @@ try {
   }
 
   {
-    // Without fetchDetails, no per-job detail request is made at all.
     let detailCalls = 0;
     const listCtx = {
       sleep: async () => {},
@@ -768,7 +694,6 @@ try {
   }
 
   {
-    // fetchDetails is skipped entirely during a health probe (ctx.maxPages set).
     let detailCalls = 0;
     const probeCtx = {
       sleep: async () => {},
@@ -813,7 +738,7 @@ try {
   }
 
   {
-    // A detail-fetch failure is enrichment-only — the listing result survives.
+    // A failed detail fetch must not lose the listing.
     const listCtx = {
       sleep: async () => {},
       fetchJson: async (url) => {

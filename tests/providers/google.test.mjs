@@ -1,4 +1,3 @@
-// tests/providers/google.test.mjs — google provider contract.
 import { pass, fail, ROOT } from '../helpers.mjs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
@@ -24,14 +23,12 @@ try {
   if (typeof provider.fetch === 'function') pass('google.fetch() is callable');
   else fail('google.fetch() is not a function');
 
-  // A ctx that records each request. A no-op sleep keeps retry backoff instant.
   const recordingCtx = (respond) => {
     const calls = [];
     const fetchText = async (url, opts = {}) => { const call = { url, opts, n: calls.length }; calls.push(call); return respond(call); };
     return { calls, ctx: { transport: 'http', sleep: async () => {}, fetchText, fetchJson: async () => { throw new Error('google must not call fetchJson'); } } };
   };
 
-  // ── feed mode: one GET of the public jobs/feed.xml ──
   {
     const { parseFeed, feedMatchesLocation } = mod;
     const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -40,7 +37,6 @@ try {
       + `<url>https://careers.google.com/jobs/results/${id}-x/</url><employer>${employer}</employer>`
       + `<locations>${places.map(([c, s, k]) => `<location><city>${c}</city>${s ? `<state>${s}</state>` : '<state/>'}<country>${k}</country></location>`).join('')}</locations></job>`;
     const wrap = (jobs) => `<?xml version="1.0" encoding="UTF-8"?><jobs><updated>2026-11-30T00:00:00Z</updated>${jobs.join('')}</jobs>`;
-    // The fetch path enforces the 1000-posting floor, so pad with filler postings.
     const filler = Array.from({ length: 1000 }, (_, i) => feedJob({ id: String(1000 + i), title: `Filler ${i}`, places: [['Tokyo', '', 'Japan']] }));
     const FEED_ENTRY = { name: 'Google', google: { location: 'United States' } };
     const feedXml = wrap([
@@ -86,7 +82,6 @@ try {
       ? pass('feed mode leaves out postings outside the location')
       : fail('feed location leak');
 
-    // location: other places; an unset location is the provider's "United States" default.
     const uk = await provider.fetch({ name: 'Google', google: { location: 'United Kingdom' } }, recordingCtx(() => feedXml).ctx);
     uk.map((j) => j.externalId).join(',') === '111,222'
       ? pass('feed location aliases United Kingdom to the feed\'s "UK"')
@@ -106,14 +101,12 @@ try {
       ? pass('feedMatchesLocation matches country, state, city and the full line')
       : fail('feedMatchesLocation wrong');
 
-    // robots.txt closes the result pages, so an entry written for them reads the feed as well.
     const old = recordingCtx(() => feedXml);
     await provider.fetch({ name: 'Google', google: { full_board: true, queries: ['x'] }, max_pages: 5 }, old.ctx);
     old.calls.length === 1 && old.calls[0].url.endsWith('/feed.xml')
       ? pass('an entry with queries or full_board makes the one feed request and no page walk')
       : fail(`old entry: ${old.calls.map((c) => c.url)}`);
 
-    // Fail loudly, never a silent empty board.
     const guard = async (xml, re, label) => {
       let thrown = null;
       try { await provider.fetch(FEED_ENTRY, recordingCtx(() => xml).ctx); } catch (e) { thrown = e; }
@@ -127,7 +120,6 @@ try {
       ? pass('parseFeed honours a lower minJobs for unit use')
       : fail('parseFeed minJobs');
 
-    // Malformed nesting must not pair one posting's id with another's title.
     const nested = wrap([feedJob({ id: '5', title: 'Five' })]).replace('</jobs>',
       '<job><jobid>999</jobid><job><jobid>111</jobid><title>Engineer</title></job></jobs>');
     let nestErr = null;
@@ -140,11 +132,11 @@ try {
     extraClose && /malformed feed/.test(extraClose.message)
       ? pass('feed with a stray </job> throws')
       : fail(`feed stray close: ${extraClose?.message}`);
-    // The same break inside an otherwise full-size feed passes the 1000-posting floor, so only the nesting check can catch it.
+    // A full-size feed passes the 1000 floor, so only the nesting check can catch this.
     await guard(feedXml.replace('</jobs>', '<job><jobid>999</jobid><job><jobid>111</jobid><title>Engineer</title></job></jobs>'),
       /malformed feed/, 'a missing </job> in a full-size feed is caught by the nesting check, not the floor');
 
-    // Rows carry the posting identity, the id kept as a string (ids exceed 2^53).
+    // Posting ids exceed 2^53, so they stay strings.
     const bigId = '133119160782594758';
     const idJobs = await provider.fetch(FEED_ENTRY, recordingCtx(() => wrap([feedJob({ id: bigId, title: 'Big' }), ...filler])).ctx);
     JSON.stringify(idJobs[0]?.listingIdentity) === JSON.stringify({ ats_provider: 'google', board_slug: 'google', posting_id: bigId })
@@ -152,7 +144,6 @@ try {
       ? pass('feed rows carry listingIdentity with the string posting id, and keep externalId')
       : fail(`feed listingIdentity: ${JSON.stringify(idJobs[0])}`);
 
-    // A padded jobid keeps the row (URL dedup) but never gets a posting identity.
     const padded = await provider.fetch(FEED_ENTRY, recordingCtx(() => wrap([
       feedJob({ id: `  ${bigId}  `, title: 'Padded' }), feedJob({ id: '777', title: 'Clean' }), ...filler])).ctx);
     const pRow = padded.find((j) => j.title === 'Padded');
@@ -162,7 +153,6 @@ try {
       ? pass('a padded jobid keeps its row and URL but gets no listingIdentity; a clean id still does')
       : fail(`padded identity: ${JSON.stringify([pRow, cRow])}`);
 
-    // Probe and failure: one request, rejection propagates unwrapped.
     const probe = recordingCtx(() => feedXml);
     await provider.fetch(FEED_ENTRY, { ...probe.ctx, maxPages: 1 });
     probe.calls.length === 1 ? pass('feed under ctx.maxPages makes one request') : fail(`feed probe: ${probe.calls.length}`);

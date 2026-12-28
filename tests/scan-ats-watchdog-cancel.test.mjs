@@ -1,13 +1,5 @@
-// A board's per-company watchdog must CANCEL the board, not just stop
-// waiting on it. Before this, a timed-out board kept paginating in the
-// background — issuing requests and 4-attempt retries — so the process outlived its own summary.
-//
-// These exercise the carrier (the board's AbortController rides in the
-// abort scope), the watchdog→abort link in boardScope(), and the
-// two fetch-layer effects: a retry storm stops once the board is aborted, and a
-// timed-out board issues no further network requests.
-//
-// Run:  node --test tests/scan-ats-watchdog-cancel.test.mjs
+// A board's watchdog must cancel the board, not only stop waiting on it: a timed out board must send no more
+// requests or retries.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -47,8 +39,6 @@ test('boardScope aborts the board signal when the watchdog fires', async () => {
 test('boardScope does not count a host-pacing wait against the board budget', async () => {
   const { configureHostPacing, resetHostPacing } = await import('../engine/providers/_host-pacing.mjs');
   const { currentPaceMeter, paceMeterWaitedMs } = await import('../engine/providers/_connection-scope.mjs');
-  // 60 ms between requests, real clock. Requests sent before the board fill
-  // the queue, so the board's own request waits longer than its 50 ms budget.
   configureHostPacing({ workday: { requests_per_minute: 1000 } });
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response('{"total":0,"jobPostings":[]}', { status: 200, headers: { 'content-type': 'application/json' } });
@@ -75,8 +65,6 @@ test('boardScope does not count a host-pacing wait against the board budget', as
 });
 
 test('a retry storm stops the moment the board is aborted', async () => {
-  // A retryable error (no .status) would normally be retried `retries` times.
-  // Once the board's watchdog has aborted, the abort is terminal: one attempt.
   const controller = new AbortController();
   let calls = 0;
   const ctx = {
@@ -97,8 +85,7 @@ test('a retry storm stops the moment the board is aborted', async () => {
 });
 
 test('the shared HTTP layer folds the board signal into the request it sends', async () => {
-  // Guards the combine in fetchInContext itself: the request fetch() receives
-  // must carry the board's abort, not only this request's own timeout. Stub the
+  // fetch() must get the board's abort signal as well as the request's own timeout.
   // transport so no network is touched and capture the signal it is handed.
   const realFetch = globalThis.fetch;
   let seenSignal = null;
@@ -120,8 +107,6 @@ test('the shared HTTP layer folds the board signal into the request it sends', a
 });
 
 test('abortableSleep resolves on abort and propagates a rejecting clock', async () => {
-  // Resolves early when the signal aborts mid-sleep — under a deadline, so a
-  // regression that waited out the 10s timer fails here instead of passing slow.
   const c1 = new AbortController();
   const p1 = abortableSleep(10_000, undefined, c1.signal);
   c1.abort();
@@ -130,7 +115,6 @@ test('abortableSleep resolves on abort and propagates a rejecting clock', async 
   );
   await Promise.race([p1, deadline]);
 
-  // A rejecting clock propagates (not an unhandled rejection, not a hang).
   const c2 = new AbortController();
   const boom = new Error('clock failed');
   await assert.rejects(
@@ -143,8 +127,6 @@ test('a timed-out board issues no further network requests', async () => {
   let network = 0; // requests that actually reach the "network"
   const ctx = {
     fetchJson: async () => {
-      // A scoped request folds the board signal into its own: once the board is
-      // aborted it rejects before leaving, so it never counts as network.
       if (currentAbortSignal()?.aborted) {
         const err = new Error('The operation was aborted.');
         err.name = 'AbortError';
@@ -159,8 +141,6 @@ test('a timed-out board issues no further network requests', async () => {
 
   let networkAtWatchdog = -1;
   await boardScope('workday/fake', 70, async () => {
-    // A provider that does NOT check the signal itself, like today's loops: it
-    // walks a bounded set of facet slices, catching each slice's failure.
     for (let slice = 0; slice < 50; slice += 1) {
       try {
         await fetchJsonWithRetry(ctx, `https://example.test/${slice}`, {}, { retries: 4 });
@@ -172,7 +152,6 @@ test('a timed-out board issues no further network requests', async () => {
     networkAtWatchdog = network;
   });
 
-  // Let every abandoned slice run; each must abort before the network now.
   await new Promise((r) => setTimeout(r, 200));
   assert.ok(networkAtWatchdog >= 1, 'the board reached the network before the watchdog');
   assert.equal(network, networkAtWatchdog, 'no network request after the watchdog fired');

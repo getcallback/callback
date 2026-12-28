@@ -1,19 +1,5 @@
-// tests/scan-filtered-offers-recorded.test.mjs — what `title_filter`,
-// `location_filter` and `max_posting_age_days` remove has to leave a trace in
-// scan-history.tsv.
-//
-// They once wrote nothing, so the only evidence they ran was a counter printed
-// once and never stored. A filter that is slightly too tight is then
-// indistinguishable from a portal that had nothing to offer, in the run's own
-// output and in every later analysis over the history file.
-//
-// The rows are deliberately WEIGHTLESS for dedup, which is the half that is
-// easy to get wrong. Every other skipped status describes the posting - a dead
-// URL stays dead - so pinning it spares a later scan the work. These two
-// describe the user's config, and `location_filter` / `max_posting_age_days`
-// are thresholds they edit: a row written under the old threshold must not
-// suppress the same posting under the new one. Recording a drop in order to
-// make it permanent would be worse than not recording it.
+// What title_filter, location_filter and max_posting_age_days remove is recorded in scan-history.tsv. Those rows
+// carry no weight for dedup: the user edits these settings, so a row must not hold a posting back afterwards.
 import { pass, fail, ROOT, NODE } from './helpers.mjs';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, mkdirSync } from 'fs';
 import { tmpdir } from 'os';
@@ -43,9 +29,7 @@ tracked_companies:
       script: tests/fixtures/location-split-board.mjs
 `;
 
-// Cleared before each spawn so an ambient override cannot redirect the scan at
-// the suite runner's own data (the reasoning is spelled out in
-// tests/scan-output-paths.test.mjs).
+// Cleared so an ambient override cannot point the scan at real data.
 const SCANNER_PATH_VARS = [
   'CALLBACK_PORTALS',
   'CALLBACK_PROFILE',
@@ -75,7 +59,6 @@ function runScan(dir, portals, args = []) {
   });
 }
 
-/** scan-history rows as `{url, status}`, header skipped. */
 function historyRows(dir) {
   const file = join(dir, 'data', 'scan-history.tsv');
   if (!existsSync(file)) return [];
@@ -101,7 +84,6 @@ function pipelineUrls(markdown) {
 const IN_RANGE = 'https://boards.example.com/fixture/2001';
 const BLOCKED = 'https://boards.example.com/fixture/2002';
 
-// 1. A real scan over a board with one blocked posting.
 {
   const { dir, portals } = makeLane();
   try {
@@ -122,7 +104,6 @@ const BLOCKED = 'https://boards.example.com/fixture/2002';
       fail(`in-range posting recorded as ${kept ? kept.status : 'nothing'}, want added`);
     }
 
-    // Recording is not admitting: the posting must stay out of the inbox.
     const pipeline = existsSync(join(dir, 'data', 'pipeline.md'))
       ? readFileSync(join(dir, 'data', 'pipeline.md'), 'utf-8')
       : '';
@@ -139,9 +120,7 @@ const BLOCKED = 'https://boards.example.com/fixture/2002';
   }
 }
 
-// 1b. A second scan over the same board records nothing new. The cut runs
-// before dedup and its rows pin nothing, so without a guard every scan
-// appended the same skipped_location row again.
+// The cut runs before dedup and its rows pin nothing, so a second scan could add the same row again.
 {
   const { dir, portals } = makeLane();
   try {
@@ -160,7 +139,6 @@ const BLOCKED = 'https://boards.example.com/fixture/2002';
   }
 }
 
-/** The offers of one bucket that a history with this text does not have yet. */
 function unrecorded(offers, status, history) {
   const dir = mkdtempSync(join(tmpdir(), 'scan-unrecorded-'));
   try {
@@ -169,7 +147,6 @@ function unrecorded(offers, status, history) {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-// 1c. One row per URL and status, nothing more.
 {
   const header = 'url\tfirst_seen\tportal\ttitle\tcompany\tstatus\n';
   const history = header + [
@@ -191,8 +168,7 @@ function unrecorded(offers, status, history) {
   }
 }
 
-// 1d. A skipped_no_apply_control row pins nothing, so a later --verify scan
-// drops the same posting again. That repeat must not append a second row.
+// A skipped_no_apply_control row pins nothing either.
 {
   const header = 'url\tfirst_seen\tportal\ttitle\tcompany\tstatus\n';
   const history = header + 'https://a.example.com/4\t2026-09-01\tp\tRole\tCo\tskipped_no_apply_control\n';
@@ -205,10 +181,6 @@ function unrecorded(offers, status, history) {
   }
 }
 
-// 1e. The title cut. Same board, but the filter now matches only the
-// Manager title, so the Analyst posting is rejected on title before the
-// location cut ever sees it. It has to be recorded as skipped_title, with the
-// company it came from, and only once across scans.
 {
   const TITLE_PORTALS = PORTALS.replace('"Strategic Finance"', '"Manager"');
   const { dir, portals } = makeLane(TITLE_PORTALS);
@@ -240,8 +212,6 @@ function unrecorded(offers, status, history) {
   }
 }
 
-// 1f. Widening title_filter hands the posting back: the skipped_title row from
-// the narrow filter must not pin the URL once a keyword matches it.
 {
   const TITLE_PORTALS = PORTALS.replace('"Strategic Finance"', '"Manager"');
   const WIDE_PORTALS = PORTALS.replace('"Strategic Finance"', '"Manager"\n    - "Analyst"')
@@ -264,7 +234,6 @@ function unrecorded(offers, status, history) {
   }
 }
 
-// 2. --dry-run writes nothing, the same as every other history write.
 {
   const { dir, portals } = makeLane();
   try {
@@ -281,8 +250,6 @@ function unrecorded(offers, status, history) {
   }
 }
 
-// 3. The rows carry no dedup weight. A threshold the user widens has to hand
-//    the posting back; a posting-level rejection still stays pinned.
 {
   const HEADER = 'url\tfirst_seen\tportal\ttitle\tcompany\tstatus\tlocation';
   const LOC = 'https://boards.example.com/fixture/3001';
@@ -320,8 +287,6 @@ function unrecorded(offers, status, history) {
     fail('skipped_expired stopped pinning, which re-verifies dead URLs on every scan');
   }
 
-  // The company+role key seeds from `added` rows alone, so a dropped role must
-  // not bury a sibling posting of the same title.
   const roles = collectSeenCompanyRoles({ scanHistoryText });
   if (roles.size === 0) {
     pass('no company+role key is seeded from a config-rejected row');

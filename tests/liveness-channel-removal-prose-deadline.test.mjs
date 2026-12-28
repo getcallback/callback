@@ -1,17 +1,5 @@
-// tests/liveness-channel-removal-prose-deadline.test.mjs — review round 4 on
-// A channel-qualified removal notice is not a closed posting, and a
-// related-jobs phrase in ordinary prose must not hide the posting's own
-// deadline.
-//
-// HARD_EXPIRED_PATTERNS runs before the apply-control check, so "This posting
-// was removed from Indeed; applications remain open here" read as expired and
-// the scan wrote the live posting to scan-history as skipped_expired.
-// And genericDeadlinePassed cut the scan at the first "similar jobs", even
-// mid-sentence, so a posting that mentioned similar jobs before its own
-// "Application deadline: ..." kept a passed deadline from closing it. The
-// labelled read only applies where the page offers no apply control.
-//
-// Run:  node --test tests/liveness-channel-removal-prose-deadline.test.mjs
+// "Removed from Indeed, apply here" is not a closed posting, and "similar jobs" in prose must not hide the
+// posting's own deadline.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -42,7 +30,6 @@ test('an unqualified removal or closure still reads as expired', () => {
     'This listing is closed',
     'This vacancy has been filled',
     'This posting is expired',
-    // A date reading is genuine closure copy, not a channel notice.
     'This posting was closed on 10 June 2020',
   ]) {
     const v = classify(text, []);
@@ -55,12 +42,10 @@ test('a related-jobs phrase in prose does not hide the posting deadline', () => 
     'Unlike similar jobs, this one closes soon.\nApplication deadline: 10 June 2020',
     'We also hire for similar jobs across teams.\nClosing date: 10 June 2020',
   ]) {
-    // No apply control: the labelled date is the only evidence there is.
     const v = classify(text, []);
     assert.equal(v.result, 'expired', text);
     assert.equal(v.code, 'deadline_passed', text);
-    // With a live Apply control the same date no longer closes the posting:
-    // the labelled read sits below the apply-control check.
+    // With an Apply control the date no longer closes the posting.
     assert.equal(classify(text).result, 'active', text);
   }
 });

@@ -1,8 +1,4 @@
-// tests/h1b-data-root.test.mjs — the cache and the index of the H-1B check
-// belong to the data root, not to the checkout: on a split install
-// (CALLBACK_ROOT or the .callback-data marker) every other writer uses it too.
-//
-// Run:  node --test tests/h1b-data-root.test.mjs
+// The H-1B check's cache and index belong to the data root, not the checkout.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -70,12 +66,9 @@ test('a split install keeps reading an index that is still inside the checkout',
     mkdirSync(dirname(checkoutCopy), { recursive: true });
     writeFileSync(checkoutCopy, 'installed');
 
-    // Nothing at the data root yet: the copy the user already installed under
-    // the checkout is the one to read.
+    // A copy already installed under the checkout is read until the data root has one.
     assert.equal(preferredIndexPath(dataRootCopy, checkoutCopy), checkoutCopy);
 
-    // Once the data-root copy exists it wins, so a new install lands where a
-    // split root expects it.
     mkdirSync(dirname(dataRootCopy), { recursive: true });
     writeFileSync(dataRootCopy, 'reinstalled');
     assert.equal(preferredIndexPath(dataRootCopy, checkoutCopy), dataRootCopy);

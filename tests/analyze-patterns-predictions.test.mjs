@@ -1,5 +1,3 @@
-// Predicted skip reasons and recorded reasons describe different events. Keep
-// their populations separate, and never turn an absent forecast into a verdict.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -69,7 +67,6 @@ check('labels outside the vocabulary are listed as other with their spelling and
   assert.deepEqual(other.reasons.find(row => row.reason === 'visa'), { reason: 'visa', frequency: 2 });
   assert.equal(other.reasons.find(row => row.reason === 'visa_unconfirmed').frequency, 1);
   assert.equal(other.reasons.find(row => row.reason === 'équipe trop petite').frequency, 1);
-  // No synonym guessing: a near-miss of a canonical id stays other.
   assert.equal(other.reasons.find(row => row.reason === 'salary_too_low_unconfirmed').frequency, 1);
 });
 
@@ -89,7 +86,6 @@ check('a canonical id followed by a colon and a note counts as that id', () => {
   assert.deepEqual(other.reasons.map(row => row.reason).sort(), [
     ': geo_restriction', 'note about geo_restriction: x', 'salary_too_low_unconfirmed: asked hr', 'visa: no sponsorship',
   ]);
-  // Without a vocabulary nothing is cut: the whole label is listed as written.
   const blind = buildPredictedDiscardReasonSignals([input[0]], null);
   assert.deepEqual(blind.predictedDiscardReasonStats, []);
   assert.equal(blind.predictedDiscardReasonOther.reasons.length, 2);
@@ -114,9 +110,7 @@ check('recorded-reason coverage honors the existing outcome eligibility and coun
   assert.equal(result.discardReasonCoverage.entriesWithPredictions, 1);
 });
 
-// Exercise report parsing, JSON publication and the human summary through the
-// real CLI. Two tracker rows intentionally link the same report: these counts
-// describe tracker entries, not unique report files.
+// Two tracker rows link one report: the counts are of tracker entries.
 const work = mkdtempSync(join(tmpdir(), 'cops-pattern-predictions-'));
 mkdirSync(join(work, 'data'));
 mkdirSync(join(work, 'reports'));
@@ -190,8 +184,6 @@ try {
     for (const [file, content] of files) assert.equal(readFileSync(file, 'utf8'), content);
   });
 
-  // Removing only prediction data must not alter the existing output surface,
-  // including filter recommendations. The new series is an observation only.
   for (const [file, content] of files) {
     if (dirname(file) !== join(work, 'reports')) continue;
     writeFileSync(file, content.replace(/"discard_reasons":(?:\[[^\n]*\]|"[^"]*")/, '"unused_predictions":null'));

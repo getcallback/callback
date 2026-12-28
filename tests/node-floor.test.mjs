@@ -1,15 +1,5 @@
-// tests/node-floor.test.mjs
-//
-// The project's Node floor (engine/lib/node-floor.mjs) and every place that restates
-// it. The floor was declared as 18 for months after CI stopped running 18: a
-// Renovate bump moved the "Node 18" syntax step to 24 (647ab019) and nothing
-// noticed, so `engines` promised compatibility no job checked. Later the
-// floor sat at 22.13 while undici 8 required 22.19, and CI ran the suite only
-// on Node 24, so nothing caught it.
-//
-// These pin the verdict (whose failing branch cannot be reached on
-// a machine running a current Node) and make each restatement fail loudly if it
-// drifts from NODE_MIN.
+// Every place that restates the Node floor (engine/lib/node-floor.mjs) must match NODE_MIN. The failing verdict
+// cannot be reached on a current Node, so it is tested here.
 
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -23,7 +13,6 @@ console.log('\n🔎 Node floor (one number, every restatement in step)');
 const ok = (cond, msg) => (cond ? pass(msg) : fail(msg));
 const floor = NODE_MIN.split('.').slice(0, 2).join('.');
 
-// ── The verdict ──────────────────────────────────────────────────────
 {
   ok(NODE_MIN === '22.19.0', 'the floor is 22.19.0, the first 22.x that undici 8 supports');
 
@@ -34,7 +23,6 @@ const floor = NODE_MIN.split('.').slice(0, 2).join('.');
     ok(Array.isArray(r.fix) && r.fix.length >= 1, '  and it offers a fix');
   }
 
-  // 23.0–23.3 are older than 22.19 though they sort above it.
   ok(NODE_MIN_23 === '23.4.0', 'the 23.x floor is 23.4.0');
   for (const v of ['23.0.0', '23.3.0']) {
     const r = nodeFloor(v);
@@ -55,20 +43,16 @@ const floor = NODE_MIN.split('.').slice(0, 2).join('.');
   }
 }
 
-// ── Every restatement matches ────────────────────────────────────────
 {
   const engines = (rel) => JSON.parse(readFileSync(join(ROOT, rel), 'utf8')).engines?.node;
   const got = engines('package.json');
   ok(got === NODE_ENGINES, `package.json engines.node is "${NODE_ENGINES}" (found ${JSON.stringify(got)})`);
 
-  // web/ kept its own ">=22.6.0" for weeks now raised the floor, because
-  // nothing here checked it. It states the full NODE_ENGINES range, 23.0–23.3
-  // gap included.
+  // web/package.json states the full NODE_ENGINES range.
   const webGot = engines('web/package.json');
   ok(webGot === NODE_ENGINES, `web/package.json engines.node is "${NODE_ENGINES}" (found ${JSON.stringify(webGot)})`);
 
-  // The lockfile's root entry restates engines too. Only `npm install`
-  // regenerates it, so a hand edit to web/package.json can leave it behind.
+  // Only `npm install` rewrites the lockfile's copy.
   const lock = JSON.parse(readFileSync(join(ROOT, 'web', 'package-lock.json'), 'utf8'));
   const lockGot = lock.packages?.['']?.engines?.node;
   ok(lockGot === NODE_ENGINES, `web/package-lock.json root engines.node is "${NODE_ENGINES}" (found ${JSON.stringify(lockGot)})`);

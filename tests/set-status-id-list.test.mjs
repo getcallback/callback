@@ -1,9 +1,4 @@
-// tests/set-status-id-list.test.mjs — `set-status 14,78 Applied` is a list of
-// tracker numbers, not a company name. The CLI updates one row. A list must
-// exit 1 and print one command per number, and it must not say the company
-// was missing.
-//
-// Run: node --test tests/set-status-id-list.test.mjs
+// `set-status 14,78 Applied` is a list of numbers, not a company name: exit 1 with one command per number.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -123,8 +118,7 @@ describe('set-status rejects a list of tracker numbers', () => {
   test('a legal suffix is not treated as a list of ids', () => {
     const sb = sandbox();
     try {
-      // "Acme, Inc." is a company name. It matches the Acme row once the
-      // legal suffix is dropped, so the answer names that row.
+      // "Acme, Inc." is a company name, not a list.
       const result = spawn(sb, ['Acme, Inc.', 'Applied']);
       assert.equal(result.status, 0, result.stderr);
       assert.doesNotMatch(result.stderr, /one command per/);

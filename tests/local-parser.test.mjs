@@ -36,9 +36,6 @@ if (fileExists('engine/providers/local-parser.mjs')) {
   fail('local-parser provider module is missing');
 }
 
-// pipeline.md location column (B1): formatPipelineOffer appends location as a
-// 4th pipe-delimited column when present, and degrades to the original 3-column
-// form when the ATS exposes no location.
 try {
   const { formatPipelineOffer, formatCompensation } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
   const withLoc = formatPipelineOffer({ url: 'https://x/1', company: 'Acme', title: 'SA', location: 'Remote (US)' });
@@ -56,9 +53,7 @@ try {
     fail(`scan.mjs formatPipelineOffer location column wrong: "${withLoc}" / "${noLoc}" / "${blankLoc}" / "${nonStringLoc}"`);
   }
 
-  // pipeline.md compensation column (B3): formatCompensation renders the parsed
-  // {min,max,currency} salary; formatPipelineOffer appends it as the 5th column,
-  // forcing the (possibly empty) location cell so comp stays positionally 5th.
+  // The location cell is forced, even empty, so that compensation stays the 5th column.
   const compRange = formatCompensation({ min: 180000, max: 220000, currency: 'USD' });
   const compSingle = formatCompensation({ min: 150000, max: 150000, currency: 'usd' });
   const compNone = formatCompensation(null);
@@ -78,10 +73,6 @@ try {
     fail(`scan.mjs compensation column wrong: "${compRange}" / "${compSingle}" / "${compNone}" / "${compZeroMin}" / "${withComp}" / "${compNoLoc}"`);
   }
 
-  // pipeline.md optional note: formatPipelineOffer preserves an optional
-  // free-text ranking signal as a labeled `| note: {text}` segment. It rides on
-  // any row shape, an absent/empty note is byte-identical to today's output, and
-  // the note is sanitized like every other field (a `|` cannot inject a column).
   const noteFull = formatPipelineOffer({ url: 'https://x/6', company: 'Acme', title: 'AI Eng', location: 'Remote', salary: { min: 180000, max: 220000, currency: 'USD' }, note: 'curated shortlist' });
   const noteBare = formatPipelineOffer({ url: 'https://x/7', company: 'Acme', title: 'PM', note: 'Top pick' });
   const noteAbsent = formatPipelineOffer({ url: 'https://x/8', company: 'Acme', title: 'PM' });
@@ -109,10 +100,7 @@ const priorPipelineEnv = process.env.CALLBACK_PIPELINE;
 try {
   fixtureRoot = mkdtempSync(join(tmpdir(), 'callback-missing-pipeline-'));
   process.env.CALLBACK_ROOT = fixtureRoot;
-  // CALLBACK_PIPELINE outranks the root pinned above, and scan.mjs also loads
-  // .env at import, so a developer's own value received this fixture row. An
-  // empty value keeps the default path (PIPELINE_PATH reads it with ||), and
-  // .env never overwrites a variable that is already set.
+  // A developer's CALLBACK_PIPELINE, also from .env, would receive this fixture row. Empty keeps the default path.
   process.env.CALLBACK_PIPELINE = '';
   const { appendToPipeline } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href + '?cachebust=' + Date.now());
   try {
@@ -154,19 +142,13 @@ try {
     mkdirSync(join(fixtureRoot, 'data'), { recursive: true });
     process.chdir(fixtureRoot);
     const pipelinePath = join(fixtureRoot, 'data', 'pipeline.md');
-    // Hold the exact lock appendToPipeline() takes, then confirm it genuinely
-    // blocks on it (times out) rather than racing straight through to its
-    // read-modify-write. The env overrides keep this assertion in the
-    // milliseconds range instead of waiting out the module's real default.
     prevTimeout = process.env.CALLBACK_PIPELINE_LOCK_TIMEOUT_MS;
     prevRetry = process.env.CALLBACK_PIPELINE_LOCK_RETRY_MS;
     process.env.CALLBACK_PIPELINE_LOCK_TIMEOUT_MS = '200';
     process.env.CALLBACK_PIPELINE_LOCK_RETRY_MS = '20';
     const held = await acquirePipelineLock(pipelinePath);
     try {
-      // Explicit fixture path: appendToPipeline's default is anchored to
-      // CALLBACK_ROOT at module load, so the chdir above no longer aims it
-      // at this fixture the way the old cwd-relative default did.
+      // An explicit path: the default is fixed to CALLBACK_ROOT at module load, so chdir does not move it.
       await appendToPipeline(
         [{ url: 'https://jobs.example.com/1', company: 'Acme', title: 'Engineer' }],
         { pipelinePath },
@@ -190,10 +172,6 @@ try {
   fail(`pipeline-lock.mjs sharing test crashed: ${err.message}`);
 }
 
-// URL dedup normalization: a cosmetic query-suffix variant of an
-// already-processed URL (locale/tracking params, trailing slash, case) must
-// still dedup against the bare form, while an identity-bearing param (e.g.
-// Greenhouse's gh_jid) must NOT be stripped.
 try {
   const { normalizeUrlForDedup, seenJobKey } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
 
@@ -216,10 +194,7 @@ try {
     fail(`scan.mjs normalizeUrlForDedup wrong: withLang=${normalizeUrlForDedup(withLang)} withTrailingSlash=${normalizeUrlForDedup(withTrailingSlash)} withUtm=${normalizeUrlForDedup(withUtm)} ghJid=${normalizeUrlForDedup(ghJid)} malformed=${normalizeUrlForDedup(malformed)}`);
   }
 
-  // Path casing: scan.mjs and scan-ats-full.mjs can reach the identical Workday
-  // posting via different path casing (curated portals.yml entry vs. reverse-ATS
-  // dataset). A case-sensitive key files them as two roles and pipeline.md gets
-  // a duplicate, so the path is lowercased.
+  // The same Workday posting can arrive with different path casing.
   const wdMixed = 'https://Kyndryl.wd5.myworkdayjobs.com/KyndrylProfessionalCareers/job/Network-Engineer_R-64949';
   const wdLower = 'https://kyndryl.wd5.myworkdayjobs.com/kyndrylprofessionalcareers/job/network-engineer_r-64949';
   if (normalizeUrlForDedup(wdMixed) === normalizeUrlForDedup(wdLower)) {
@@ -228,7 +203,6 @@ try {
     fail(`normalizeUrlForDedup left a case-only duplicate: ${normalizeUrlForDedup(wdMixed)} vs ${normalizeUrlForDedup(wdLower)}`);
   }
 
-  // ...but query values stay case-sensitive: they can be identity-bearing.
   if (normalizeUrlForDedup('https://boards.greenhouse.io/acme/jobs/9?gh_jid=AbC').includes('gh_jid=AbC')) {
     pass('normalizeUrlForDedup preserves query-value casing (identity-bearing params)');
   } else {
@@ -246,9 +220,7 @@ try {
     );
     process.chdir(fixtureRoot);
     const { loadSeenUrls } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
-    // Explicit fixture paths: scan.mjs's defaults are anchored to
-    // CALLBACK_ROOT (frozen at module load), so the chdir above no longer
-    // retargets them the way the old cwd-relative string defaults allowed.
+    // Explicit paths: the defaults are fixed to CALLBACK_ROOT at module load.
     const { seen } = loadSeenUrls({
       scanHistoryPath: join(fixtureRoot, 'data', 'scan-history.tsv'),
       pipelinePath: join(fixtureRoot, 'data', 'pipeline.md'),
@@ -260,9 +232,6 @@ try {
       fail(`scan.mjs loadSeenUrls did not dedup query-suffix variant: has(bare)=${seen.has(seenJobKey(bare))} has(withLang)=${seen.has(seenJobKey(withLang))}`);
     }
 
-    // Same dedupUrl-once pattern the loops of scan.mjs and
-    // scan-ats-full use: a job re-fetched under either URL variant of an already-seen
-    // history row must be counted as a dupe (never re-added to seenUrls).
     let dupeCount = 0;
     let newCount = 0;
     for (const jobUrl of [bare, withLang, withTrailingSlash]) {
@@ -287,10 +256,6 @@ try {
   fail(`scan.mjs normalizeUrlForDedup test crashed: ${err.message}`);
 }
 
-// Company blacklist: data/blacklist.md is the user's do-not-apply
-// list. parseBlacklist keys rows by the shared normalizeCompany() so matching
-// is case- and punctuation-insensitive; loadBlacklist on an absent file is a
-// no-op (empty Map — the scan filter never fires).
 try {
   const { parseBlacklist, loadBlacklist, findBlacklistEntry } = await import(pathToFileURL(join(ROOT, 'engine/scan.mjs')).href);
   const bl = parseBlacklist([
@@ -313,8 +278,6 @@ try {
     fail(`scan.mjs parseBlacklist wrong: size=${bl.size} keys=${[...bl.keys()].join(',')}`);
   }
 
-  // Normalization tier: the same key the tracker writers use, so an ATS feed
-  // variant ("ACME-CORP", "acme corp") hits the "Acme Corp." row.
   const { normalizeCompany } = await import(pathToFileURL(join(ROOT, 'engine/tracker-utils.mjs')).href);
   if (bl.get(normalizeCompany('ACME-CORP')) === exact && bl.get(normalizeCompany('acme corp')) === exact) {
     pass('scan.mjs blacklist matching is case/punctuation-insensitive via shared normalizeCompany');
@@ -355,7 +318,6 @@ try {
   fail(`scan.mjs blacklist tests crashed: ${err.message}`);
 }
 
-// Blacklist wiring: skips are counted.
 if (
   scanScript.includes('findBlacklistEntry(blacklist') &&
   scanScript.includes('totalFilteredBlacklist')
@@ -383,9 +345,7 @@ if (!fileExists('scripts/parsers/cohere_jobs.py')) {
   fail('Cohere parser example is still bundled as a runtime script');
 }
 
-// templates/portals.example.yml is copied verbatim by new users — its local-parser
-// example must point the script at a gitignored path, not the Git-tracked
-// scripts/parsers/ (see docs/local-parser-cookbook.md).
+// New users copy this file, so its local-parser example must point at a gitignored path.
 const portalExample = readFile('templates/portals.example.yml');
 if (
   portalExample.includes('script: local/example-js-company-jobs.js') &&
@@ -397,7 +357,6 @@ if (
   fail('portals example local-parser script is under the Git-tracked scripts/parsers/');
 }
 
-// Security hardening: command allowlist, in-repo script containment, careers_url/company validation.
 try {
   const localParser = (await import(pathToFileURL(join(ROOT, 'engine/providers/local-parser.mjs')).href)).default;
 
@@ -459,7 +418,6 @@ try {
   fail(`local-parser hardening tests crashed: ${e.message}`);
 }
 
-// Reverse-scan SSRF guard: a constructed careers_url must resolve to the ATS's own host.
 try {
   const { entryOnHost } = await import(pathToFileURL(join(ROOT, 'engine/scan-ats-full.mjs')).href);
   const canonical = entryOnHost('acme', 'https://jobs.lever.co/acme', (h) => h === 'jobs.lever.co');
@@ -473,7 +431,6 @@ try {
   fail(`scan-ats-full host-guard test crashed: ${e.message}`);
 }
 
-// Reverse-scan date gate.
 try {
   const { classifyPostingDate } = await import(pathToFileURL(join(ROOT, 'engine/scan-ats-full.mjs')).href);
   const cutoff = 1_000_000;
@@ -488,8 +445,6 @@ try {
   fail(`scan-ats-full date-gate test crashed: ${e.message}`);
 }
 
-// Reverse-scan blacklist gate: scan-ats-full must share scan.mjs's
-// user-owned do-not-apply semantics.
 try {
   const { filterBlacklistedOffers } = await import(pathToFileURL(join(ROOT, 'engine/scan-ats-full.mjs')).href);
   const blacklist = new Map([

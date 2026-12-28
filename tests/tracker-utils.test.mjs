@@ -1,10 +1,4 @@
-/**
- * Focused unit coverage for the shared tracker helpers.
- *
- * These helpers are consumed by several tracker writers, so the tests stay
- * on the current tracker-utils module rather than introducing a parallel
- * tracker-core abstraction that can drift from main.
- */
+// The shared tracker helpers.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -39,27 +33,18 @@ test('cell neutralizes table-breaking characters without changing ordinary text'
   assert.equal(cell('Senior Engineer'), 'Senior Engineer');
 });
 
-// Asserted on the sanitizer itself, never through a writer. cell() is the one
-// chokepoint every tracker writer passes through — merge-tracker's buildRow for
-// company/role/location/notes/url (and so the web, which dictates rows through
-// the same merge path), set-status for its note. Testing a caller instead would
-// leave the guard un-asserted the moment a new writer is added; testing the
+// cell() is what every tracker writer passes through, so it is tested directly.
 // chokepoint means a new writer inherits it or bypasses cell() visibly.
 test('cell strips invisible control characters', () => {
-  // The realistic path: a role title copied out of a rendered posting carries a
-  // C0 byte. It is invisible in markdown, on GitHub and in the web dashboard,
-  // and it shifts or truncates the positional `split('|')` parse downstream.
+  // A role title copied from a rendered page can carry an invisible C0 byte that shifts the columns.
   assert.equal(cell('Senior\x01 Engineer'), 'Senior Engineer');
   assert.equal(cell('Head\x7f of Growth'), 'Head of Growth');
   assert.equal(cell('Zeta\x9dCorp'), 'ZetaCorp');
   assert.equal(cell('\x00\x1b'), '');
 
-  // Deleted, not replaced with a space: the byte renders as nothing, so a
-  // replacement would change the text a human already sees.
+  // Deleted, not replaced: the byte shows as nothing.
   assert.equal(cell('Data\x0cEngineer'), 'DataEngineer');
 
-  // Whitespace that legitimately separates words is left alone — a tab is
-  // ordinary whitespace in a cell, and a newline still folds to one space.
   assert.equal(cell('Staff\tEngineer'), 'Staff\tEngineer');
   assert.equal(cell('Acme\r\nRemote'), 'Acme Remote');
 });
@@ -113,28 +98,18 @@ test('resolveWorkspaceRootFor keeps a symlinked data/ inside the repo', () => {
     mkdirSync(repo, { recursive: true });
     mkdirSync(join(external, 'data'), { recursive: true });
     writeFileSync(join(external, 'data', 'applications.md'), '# tracker\n');
-    // The natural workaround: symlink only data/ out of the repo.
-    // On Windows a directory symlink needs a privilege a non-elevated shell
-    // lacks (EPERM), so link with a junction there, as an earlier change did for the plugin
-    // suite. realpathSync resolves a junction the same way, which is all the
-    // assertions below depend on. A junction target has to be absolute.
+    // Only data/ linked out of the repo. Windows needs a junction, with an absolute target.
     if (process.platform === 'win32') symlinkSync(join(external, 'data'), join(repo, 'data'), 'junction');
     else symlinkSync(join('..', 'external', 'data'), join(repo, 'data'));
 
     const canonicalRepo = realpathSync(repo);
     const canonicalExternal = realpathSync(external);
 
-    // Deriving from the canonical tracker path realpaths through the symlink and
-    // lands outside the repo: the bug.
     assert.equal(realpathSync(resolveWorkspaceRoot(resolveTrackerPath(repo))), canonicalExternal);
 
-    // resolveWorkspaceRootFor derives from the uncanonicalized path and stays in
-    // the repo, where cv.md and config/ actually live.
     assert.equal(realpathSync(resolveWorkspaceRootFor(repo)), canonicalRepo);
     assert.notEqual(realpathSync(resolveWorkspaceRootFor(repo)), canonicalExternal);
 
-    // An explicitly external CALLBACK_TRACKER still moves the whole set
-    // together, so the workspace follows the env var out of the repo.
     process.env.CALLBACK_TRACKER = join(external, 'data', 'applications.md');
     assert.equal(realpathSync(resolveWorkspaceRootFor(repo)), canonicalExternal);
   } finally {
@@ -152,23 +127,14 @@ test('containedReportTarget refuses a report link that travels through a directo
     mkdirSync(outside, { recursive: true });
     writeFileSync(join(root, 'reports', 'ok.md'), '# ok\n');
     writeFileSync(join(outside, 'stolen.md'), '# outside\n');
-    // A directory link under reports/ is inside the root lexically and outside
-    // it after resolution, which is the shape the prefix test alone accepted.
-    // Windows needs a junction (a directory symlink needs a privilege a
-    // non-elevated shell lacks); realpathSync follows both, which is all this
-    // test depends on.
+    // A link under reports/ is inside the root as text and outside once resolved.
     if (process.platform === 'win32') symlinkSync(outside, join(root, 'reports', 'evil'), 'junction');
-    // A relative target resolves against the link's own directory, so the link
-    // at repo/reports/evil has to climb two levels to reach the sibling of repo.
     else symlinkSync(join('..', '..', 'outside'), join(root, 'reports', 'evil'));
 
     assert.equal(realpathSync(join(root, 'reports', 'evil', 'stolen.md')), realpathSync(join(outside, 'stolen.md')));
 
-    // A plain link under the root is still accepted, so the fix does not
-    // refuse ordinary report links.
     assert.equal(containedReportTarget('[7](reports/ok.md)', root), join(root, 'reports', 'ok.md'));
 
-    // The linked one resolves outside the root and must be refused.
     assert.equal(containedReportTarget('[7](reports/evil/stolen.md)', root), null);
   } finally {
     rmSync(parent, { recursive: true, force: true });
@@ -182,9 +148,7 @@ test('containedReportTarget keeps a reports/ folder that is itself a link workin
     mkdirSync(root, { recursive: true });
     mkdirSync(join(elsewhere, 'reports'), { recursive: true });
     writeFileSync(join(elsewhere, 'reports', 'ok.md'), '# ok\n');
-    // main accepts a data/ folder that is itself a link to another disk, so the
-    // same shape over the whole reports/ folder has to keep working: the
-    // boundary is that linked folder, resolved, not the repo above it.
+    // The whole reports/ folder may be a link: the boundary is where it resolves.
     if (process.platform === 'win32') symlinkSync(join(elsewhere, 'reports'), join(root, 'reports'), 'junction');
     else symlinkSync(join(elsewhere, 'reports'), join(root, 'reports'));
 
@@ -198,9 +162,7 @@ test('containedReportTarget returns a dead target when there is no reports/ fold
   const root = join(parent, 'repo');
   try {
     mkdirSync(root, { recursive: true });
-    // No reports/ directory at all. The helper has no existence check by
-    // design — merge-tracker compares two cells without reading either file —
-    // so the lexical answer stands instead of collapsing to null.
+    // No reports/ at all: the text answer stands, as merge-tracker compares cells without the files.
     assert.equal(containedReportTarget('[7](reports/missing.md)', root), join(root, 'reports', 'missing.md'));
   } finally {
     rmSync(parent, { recursive: true, force: true });

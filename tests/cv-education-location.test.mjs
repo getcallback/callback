@@ -1,10 +1,4 @@
-// tests/cv-education-location.test.mjs — an education entry's optional `location`
-// renders on the CV, as an experience entry's `location` already does. It was
-// dropped, and the key validator warned "unrecognised key location" on every render.
-//
-// End-to-end through the real builder because build-cv-html.mjs exports nothing.
-// Covers both render paths: the shipped section partial (templates/sections/) and
-// the built-in builder (a template copy with no sections/ dir beside it).
+// An education entry's `location` is printed, through both the section partial and the built-in builder.
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, cpSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
@@ -29,8 +23,6 @@ const BASE = {
 
 const dir = mkdtempSync(join(tmpdir(), 'cv-edu-loc-'));
 
-// Build PAYLOAD through the template at templateArg (or the default) and return
-// { html, stderr }, or null when the build failed (already reported).
 function build(label, payload, templateArg) {
   const input = join(dir, `${label}.json`);
   const output = join(dir, `${label}.html`);
@@ -50,8 +42,6 @@ function build(label, payload, templateArg) {
   return { html: readFileSync(output, 'utf-8'), stdout };
 }
 
-// A copy of the default template with no sections/ dir beside it, so
-// loadSectionPartials() finds nothing and the built-in builder runs.
 function templateWithoutPartials() {
   const noPartialDir = join(dir, 'no-partials');
   mkdirSync(noPartialDir, { recursive: true });
@@ -61,7 +51,6 @@ function templateWithoutPartials() {
 }
 
 try {
-  // 1 — the schema now lists `location` as a known education key.
   if (ENTRY_FIELD_SPECS.education.known.includes('location')) {
     pass('schema: html education known keys include "location"');
   } else {
@@ -79,11 +68,9 @@ try {
       } else {
         fail(`${label}: edu-location not rendered for the entry with a location`);
       }
-      // The second entry has no location — exactly one .edu-location in the doc.
       const count = (present.html.match(/class="edu-location"/g) || []).length;
       if (count === 1) pass(`${label}: only the entry with a location gets an edu-location div`);
       else fail(`${label}: expected 1 edu-location div, found ${count}`);
-      // An earlier change validator must not warn about `location` now that it is known.
       if (/unrecognised key.*location/i.test(present.stdout)) {
         fail(`${label}: validator still warns about the education location key`);
       } else {
@@ -103,9 +90,7 @@ try {
       }
     }
 
-    // The location value must reach the page as text, never as markup — the
-    // builder routes it through escapeHtml() in both paths, and only this
-    // assertion keeps a future refactor from dropping that call for this field.
+    // The value must reach the page as text, never as markup.
     const injected = build(`${label}-escape`, {
       ...BASE,
       education: [{ title: 'B.S. Computer Science', org: 'State University', location: '<script>alert(1)</script>', year: '2020' }],

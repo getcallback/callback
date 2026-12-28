@@ -1,8 +1,4 @@
-// An addition that arrives after a newer evaluation of the same posting does
-// not put its older score, date and report back on the row. An addition the
-// row already holds (a run killed after the tracker write, before the TSVs
-// moved to merged/) leaves the row unchanged instead of adding a false
-// `Re-eval` marker.
+// A late or repeated addition must not put an older score, date and report back on the row, or add a false `Re-eval`.
 import { pass, fail } from './helpers.mjs';
 import { describeSpawn, exitedNonZero } from './helpers/describe-spawn.mjs';
 import { extractCellUrl, extractReqNumber } from '../engine/tracker-parse.mjs';
@@ -50,8 +46,7 @@ function runMerge(env, { killAfterTrackerWrite = false, args = [] } = {}) {
   };
   delete childEnv.CALLBACK_DATA_DIR;
   delete childEnv.CALLBACK_CODE_ROOT;
-  // Kill the process the moment the tracker's replacing rename lands, before
-  // any TSV moves to merged/: the window a crash or a closed laptop leaves.
+  // Kill the process as the tracker's rename lands, before any TSV moves to merged/.
   const pre = [];
   if (killAfterTrackerWrite) {
     const stop = join(env.base, 'stop.cjs');
@@ -82,7 +77,6 @@ function archived(env) {
   const dir = join(env.addDir, 'merged');
   return existsSync(dir) ? readdirSync(dir) : [];
 }
-/** Put a TSV that a previous run archived back where a merge looks, as a killed run leaves it. */
 function unarchive(env, name) {
   renameSync(join(env.addDir, 'merged', name), join(env.addDir, name));
 }
@@ -115,8 +109,7 @@ ok('two evaluations in one run: the newer one stays on the row whichever file so
   const env = makeEnv();
   try {
     writeTracker(env, []);
-    // A batch offer id sorts before a report number, so the newer evaluation's
-    // file (3) is merged before the older one's (412).
+    // A batch offer id sorts before a report number, so the newer file (3) is merged before the older (412).
     addTsv(env, '3.tsv', { num: 9, date: '2026-12-09', score: '4.2/5', report: 9 });
     addTsv(env, '412-fixture-co.tsv', { num: 5, date: '2026-12-05', score: '3.0/5', report: 5 });
     const run = runMerge(env);
@@ -212,7 +205,6 @@ ok('replaying an update keeps the row, including a status and note set-status wr
     writeTracker(env, [reportRow(5, '2026-12-05', '4.2/5', 5)]);
     addTsv(env, '9-fixture-co.tsv', { num: 9, date: '2026-12-09', score: '3.0/5', report: 9 });
     assert.equal(runMerge(env).status, 0);
-    // The user applies before the replay; set-status joins its note with "; ".
     runSetStatus(env, ['--report', '9', 'Applied', '--note', 'Applied 2026-12-10']);
     const applied = readFileSync(env.tracker, 'utf-8');
     assert.match(cells(rows(env)[0]).notes, /; Applied 2026-12-10/);
@@ -276,8 +268,7 @@ ok('when merged/ cannot be created, the next run does not add a false Re-eval ma
   try {
     writeTracker(env, []);
     addTsv(env, '7-fixture-co.tsv', { num: 7, date: '2026-12-07', score: '4.0/5', report: 7 });
-    // A plain file where the archive directory goes: the tracker is written,
-    // then creating merged/ fails and the TSV stays pending.
+    // A plain file where merged/ goes: the tracker is written, then the move fails.
     writeFileSync(join(env.addDir, 'merged'), 'not a directory');
     const first = runMerge(env);
     assert.ok(exitedNonZero(first), describeSpawn(first, 'the run should fail when merged/ cannot be created'));
@@ -348,7 +339,6 @@ for (const [name, [seed, change]] of Object.entries(crashCases)) {
       addTsv(env, '2.tsv', { num: 2, date: '2026-12-01', score: '4.4/5', report: 2, notes: 'Remote', ...change });
       const killed = runMerge(env, { killAfterTrackerWrite: true });
       assert.match(killed.stdout, /KILLED$/, describeSpawn(killed, 'the merge should be killed after the tracker write'));
-      // Windows reports no signal for a process that kills itself: it exits 1.
       if (process.platform === 'win32') assert.equal(killed.status, 1, describeSpawn(killed));
       else assert.equal(killed.signal, 'SIGKILL', describeSpawn(killed));
       assert.ok(existsSync(join(env.addDir, '2.tsv')), 'the TSV should still be pending');
@@ -406,7 +396,6 @@ ok('a replay that brings an aggregator URL joins its sighting after a trailing L
     assert.match(row, /jobs\.lever\.co\/fixture-co/);
     assert.match(notes, /Location: Remote \(US\); Also listed at /);
     assert.doesNotMatch(notes, /Re-eval/);
-    // The same TSV once more: the sighting is already recorded.
     const once = readFileSync(env.tracker, 'utf-8');
     renameSync(join(env.addDir, 'merged', '7-again.tsv'), join(env.addDir, '7-again.tsv'));
     const third = runMerge(env);
@@ -526,7 +515,6 @@ ok('an older evaluation of a pasted JD keeps its JD reference and req number on 
     assert.equal(extractReqNumber(row.notes), 'R4455', `the row reads another req number: ${row.notes}`);
     assert.doesNotMatch(row.notes, /job-1234\.md\. job-1234|first pass|Re-eval/);
     assert.match(run.output, /its notes, other than what identifies the posting, were not written to #9/);
-    // The same TSV again records nothing more.
     const once = readFileSync(env.tracker, 'utf-8');
     unarchive(env, '9-fixture-co.tsv');
     assert.equal(runMerge(env).status, 0);

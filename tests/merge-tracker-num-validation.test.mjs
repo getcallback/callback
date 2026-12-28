@@ -1,17 +1,5 @@
-// tests/merge-tracker-num-validation.test.mjs — an addition's tracker number
-// must be a whole positive integer, separated by tabs or in a table row.
-//
-// `parseInt` stops at the first character that cannot continue a number, so
-// `17oops` and `17.5` both became 17 and the row merged under a tracker number
-// the file never claimed. The downstream `isNaN || === 0` guard could not catch
-// it: by then the value is a perfectly valid-looking number.
-//
-// The other half of this suite is the regression the obvious fix causes.
-// `reserve-report-num.mjs` returns a zero-padded 3-digit string (`padStart(3,
-// '0')`), and both the batch prompt and web/src/lib/run-prompts.mjs hand that
-// straight to the `num` cell — so `035` is the canonical shape of every report
-// under 100. A `/[1-9]\d*$/` validator rejects it and silently drops those
-// evaluations, which is strictly worse than the bug being fixed.
+// A tracker number must be a whole positive integer (parseInt reads "17.5" as 17). A zero padded "035", as
+// reserve-report-num.mjs writes it, must still be accepted.
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
@@ -32,13 +20,11 @@ const D = '2026-09-04';
 const HEADER = 'num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport\tnotes';
 const cells = (n) => [n, D, 'Acme', 'Engineer', 'Evaluated', '4.0/5', '❌', `[${n}](reports/${n}-acme-${D}.md)`, 'note'];
 
-/** Render one addition file in each shape the parser reads. */
 const shapes = {
   tabs: (n) => `${HEADER}\n${cells(n).join('\t')}\n`,
   pipes: (n) => `| ${HEADER.replaceAll('\t', ' | ')} |\n| ${cells(n).join(' | ')} |\n`,
 };
 
-/** Merge one addition and report the tracker row that landed, if any. */
 function mergeOne(shape, num) {
   const work = mkdtempSync(join(tmpdir(), 'cops-num-'));
   try {
@@ -61,7 +47,6 @@ function mergeOne(shape, num) {
   }
 }
 
-// A cell that is not a whole positive integer must be refused, not truncated.
 const REJECT = ['17oops', '17.5', '1e3', '-3', '0', '000', 'N/A', '', ' ', '4 2', '0x11', '+7', '17,5'];
 
 for (const shape of Object.keys(shapes)) {
@@ -72,7 +57,6 @@ for (const shape of Object.keys(shapes)) {
   }
 }
 
-// The canonical zero-padded form must keep working on every path.
 for (const shape of Object.keys(shapes)) {
   for (const [text, want] of [['035', '35'], ['007', '7'], ['42', '42'], ['100', '100']]) {
     const { row, out } = mergeOne(shape, text);

@@ -1,11 +1,5 @@
-// tests/merge-tracker-rejects-headerless.test.mjs: merge-tracker.mjs refuses an
-// addition without column labels.
-//
-// `—` is both a score sentinel and the Discarded status, so a discarded,
-// never-scored row carries `—` in both cells and no content rule can order
-// them. With labels the columns resolve by NAME, and there is no such case.
-//
-// Run:  node --test tests/merge-tracker-rejects-headerless.test.mjs
+// merge-tracker.mjs refuses an addition without column labels: `—` is both a score and a status, so content
+// cannot order such a row.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,14 +22,12 @@ const headerless = (n) =>
   `${n}\t${D}\tAcme\tEngineer\tEvaluated\t4.0/5\t❌\t[${n}](reports/${n}-acme-${D}.md)\tnote\n`;
 const headedCells = (n) =>
   `num\tdate\tcompany\trole\tstatus\tscore\tpdf\treport\tnotes\n${n}\t${D}\tAcme\tEngineer\tEvaluated\t4.0/5\t❌\t[${n}](reports/${n}-acme-${D}.md)\tnote\n`;
-// A row copied from the tracker itself.
 const headerlessPipe = (n) =>
   `| ${n} | ${D} | Acme | Engineer | 4.0/5 | Evaluated | ❌ | [${n}](reports/${n}-acme-${D}.md) | note |\n`;
 
 const rowOf = (text) =>
   text.split('\n').find((l) => /^\|\s*\d/.test(l));
 
-/** Spawn merge-tracker on one addition file; return {row, code, out}. */
 function mergeOne(content) {
   const work = mkdtempSync(join(tmpdir(), 'cops-headerless-'));
   try {
@@ -49,12 +41,7 @@ function mergeOne(content) {
       timeout: 30000,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: ownRootEnv({
-        // Pin the child's data root at the fixture and blank the inherited
-        // overrides. ownRootEnv() clears CALLBACK_DATA_DIR
-        // but not CALLBACK_PDF_INDEX, and
-        // resolvePdfIndexPath() prefers that variable, so it has to be cleared
-        // here too or a developer's exported manifest would be read and written
-        // during the run.
+        // ownRootEnv() does not clear CALLBACK_PDF_INDEX: a developer's manifest would be read and written.
         CALLBACK_ROOT: work,
         CALLBACK_TRACKER: tracker,
         CALLBACK_ADDITIONS: adds,
@@ -67,9 +54,7 @@ function mergeOne(content) {
       row: rowOf(readFileSync(tracker, 'utf-8')) ?? null,
       code: res.status ?? -1,
       out: String(res.stdout ?? '') + String(res.stderr ?? ''),
-      // A refused addition is SKIPPED, not consumed: it must still be on disk so
-      // the re-run the warning asks for finds it. Captured before the
-      // fixture cleanup, since the directory goes away in the finally block.
+      // A refused addition must stay on disk for the next run.
       additionKept: existsSync(join(adds, 'a.tsv')),
     };
   } finally {
@@ -87,10 +72,7 @@ test('a headerless TSV is refused, and the warning names every label', () => {
     /headerless/i,
     `expected a headerless warning, got: ${out.trim().split('\n').pop()}`,
   );
-  // The label list names the optional columns too: a row that carries
-  // via/location/url and is re-headed with the nine core labels only would leave
-  // the extra cell unlabelled, and parseHeadedAddition reads by label, so the
-  // value would be dropped. The warning has to say so.
+  // The warning must name the optional columns too, or their values are dropped.
   const warningLine = out.split('\n').find((l) => /headerless tracker-addition refused/.test(l)) ?? '';
   for (const label of ['via', 'location', 'url']) {
     assert.ok(

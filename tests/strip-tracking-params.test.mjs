@@ -1,13 +1,4 @@
-// tests/strip-tracking-params.test.mjs — pipeline rows carry no click tracking.
-//
-// stripTrackingParams (url-key.mjs) drops the TRACKING_PARAMS names and a
-// `source`/`src`/`ref` whose value names a referral channel, and leaves every
-// other part of the URL as written. formatPipelineOffer (scan.mjs) applies it,
-// so a scanned row is written without them. Dedup must not notice: the
-// stripped and unstripped spellings share one canonicalJobKey and one
-// normalizeUrl key wherever they shared one before.
-//
-// Run:  node --test tests/strip-tracking-params.test.mjs
+// stripTrackingParams drops click tracking from pipeline rows and leaves dedup keys as they were.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
