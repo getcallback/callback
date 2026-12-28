@@ -53,7 +53,7 @@ export default async function YouPage() {
         <section aria-labelledby="your-cv" className="min-w-0 lg:col-start-2 lg:row-start-1 lg:w-[318px]">
           <div className="flex items-baseline justify-between gap-6 sm:max-lg:max-w-[318px]">
             <h2 id="your-cv" className="text-lg font-semibold">Your CV</h2>
-            {approved && <Link href="/you/cv" className="link-alone text-sm">Edit</Link>}
+            {approved && <Link href="/you/cv" aria-label="Edit your CV" className="link-alone text-sm">Edit</Link>}
           </div>
           {approved ? (
             // A4 is 794px wide. This is the page at 40%, and on a phone only its top half.

@@ -60,13 +60,13 @@ function Line({ draft, onEdit }: { draft: Draft; onEdit: (change: Partial<Draft>
     <li>
       <label className="flex gap-3 font-semibold">
         <input type="checkbox" checked={draft.on} onChange={(e) => onEdit({ on: e.target.checked })} className="mt-1" />
-        <span className={cn("min-w-0", !draft.on && "opacity-55")}>{draft.title} <span className="font-normal text-quiet">goes under {title ? `${project ?? title}, ${place.split(" -- ")[0]}` : draft.section}</span></span>
+        <span className={cn("min-w-0", !draft.on && "opacity-55")}>{draft.title}<span className="sr-only">, </span> <span className="font-normal text-quiet">goes under {title ? `${project ?? title}, ${place.split(" -- ")[0]}` : draft.section}</span></span>
       </label>
       <div className={cn("pl-8", !draft.on && "opacity-55")}>
         {draft.instead && <p className="mt-2 text-sm text-quiet">Your CV says now: {draft.instead.slice(nameIn(draft.instead).length).replaceAll("**", "")}</p>}
         <Textarea aria-label={`The ${draft.instead ? "new line" : "lines"} for ${draft.title}`} value={draft.entry.slice(kept.length)} disabled={!draft.on} onChange={(e) => onEdit({ entry: kept + e.target.value })} rows={Math.min(12, Math.ceil(draft.entry.length / 62) + draft.entry.split("\n").length)} className="mt-2 min-h-0 field-sizing-content text-sm" />
         <details className="mt-1 text-sm">
-          <summary className="font-medium text-link">Where each fact came from</summary>
+          <summary className="font-medium text-link">Where each fact came from<span className="sr-only">, for {draft.title}</span></summary>
           <ul className="space-y-2">{draft.facts.map((fact) => <li key={fact.fact}>{fact.fact}<q className="block border-l-2 border-line pl-4 text-quiet">{fact.quote}</q></li>)}</ul>
         </details>
       </div>

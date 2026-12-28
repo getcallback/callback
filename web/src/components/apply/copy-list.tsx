@@ -55,8 +55,8 @@ export function CopyList({ groups }: { groups: CopyGroup[] }) {
                     <div key={cell.label} className="min-w-0 flex-1">
                       {cell.value ? (
                         <button type="button" ref={(el) => { buttons.current[at] = el; }} className="row block w-full text-left finger:min-h-11" aria-current={at === last || undefined} onClick={() => void copy(at)} onKeyDown={(event) => event.repeat && event.preventDefault()}>
-                          <span className="flex items-baseline justify-between gap-3 text-xs text-quiet"><span className="min-w-0 wrap-anywhere">{spoken(cell.label)}</span>{mark && <span className={at === last || mark === "Next" ? "font-semibold text-accent" : undefined}>{mark}</span>}</span>
-                          <span className={cn("whitespace-pre-line text-sm wrap-anywhere", cell.long ? "line-clamp-3" : "block")}><span data-value>{cell.value}</span>{cell.also && <span className="ml-2 text-quiet">{cell.also}</span>}</span>
+                          <span className="flex items-baseline justify-between gap-3 text-xs text-quiet"><span className="min-w-0 wrap-anywhere"><span className="sr-only">Copy </span>{spoken(cell.label)}</span>{mark && <span className={at === last || mark === "Next" ? "font-semibold text-accent" : undefined}>{mark}</span>}</span>
+                          <span className={cn("whitespace-pre-line text-sm wrap-anywhere", cell.long ? "line-clamp-3" : "block")}><span data-value>{cell.value}</span>{cell.also && <><span className="sr-only">, </span><span className="ml-2 text-quiet">{cell.also}</span></>}</span>
                         </button>
                       ) : (
                         <div className="px-3 py-2"><p className="text-xs text-quiet wrap-anywhere">{spoken(cell.label)}</p><p className="text-sm">{cell.note ?? "Only you can answer this one."}</p></div>
