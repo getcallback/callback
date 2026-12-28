@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { agent, readApplications } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
-import { MAX_CV_UPLOAD_BYTES, TOO_LARGE } from "@/lib/cv/upload.mjs";
+import { MAX_CV_SOURCE_CHARS, MAX_CV_UPLOAD_BYTES, TOO_LARGE, TOO_LONG } from "@/lib/cv/upload.mjs";
 import { readBytesUpTo } from "@/lib/json-body";
 import { readGiven } from "@/lib/you/document";
 
@@ -27,6 +27,7 @@ export async function POST(req: Request) {
     text = read.given;
   }
   if (!text.trim()) return NextResponse.json({ error: "There are no words in it that I can read. Paste them instead." }, { status: 400 });
+  if (text.trim().length > MAX_CV_SOURCE_CHARS) return NextResponse.json({ error: TOO_LONG }, { status: 400 });
   const [{ whoWrote, fromWhereTheyWork }, applications] = await Promise.all([agent<{ whoWrote(text: string, applications: unknown[]): string[]; fromWhereTheyWork(text: string, root: string): { company: string; title: string } | null }>("reply"), readApplications()]);
   const whose = whoWrote(text, applications);
   return NextResponse.json({ text: text.trim(), whose, now: whose.length ? null : fromWhereTheyWork(text, callbackRoot()) });

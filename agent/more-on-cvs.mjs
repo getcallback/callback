@@ -203,10 +203,10 @@ export function stillOld(before, after, root = getCallbackRoot()) {
 /** Mark these lines of `stillOld` too: they pressed for them, or nobody was shown them. */
 export function markThese(old, root = getCallbackRoot()) {
   for (const { n } of old.length ? loadApplications(root).filter(unsent) : []) {
+    const more = ({ untrue }) => old.filter((one) => one.n === n && !untrue?.some(({ line }) => line === one.line)).map(({ line, now }) => ({ line, instead: now }));
     const { cv } = loadKit(n, root) ?? {};
-    const more = old.filter((one) => one.n === n && !cv?.untrue?.some(({ line }) => line === one.line)).map(({ line, now }) => ({ line, instead: now }));
-    if (!cv || !more.length) continue;
-    saveKit(n, { cv: { ...cv, untrue: [...(cv.untrue ?? []), ...more] } }, root);
+    if (!cv || !more(cv).length) continue;
+    saveKit(n, (kit) => ({ cv: { ...kit.cv, untrue: [...(kit.cv.untrue ?? []), ...more(kit.cv)] } }), root);
     markAgain(n, root); // only what still stands there
   }
 }

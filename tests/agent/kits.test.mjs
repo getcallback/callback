@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { claudeEnv } from '../../agent/account.mjs';
 import { fromLastTime, holdsUp, loadKit, saveKit, shareAnswer, studyDoubt, whereFound, writeWhole } from '../../agent/kits.mjs';
+import { markThese } from '../../agent/more-on-cvs.mjs';
+import { keepAsk } from '../../agent/network.mjs';
+import { saveSettle } from '../../agent/settle.mjs';
 import { scanSources } from '../../agent/sources.mjs';
 import { listWork } from '../../agent/work.mjs';
 
@@ -82,6 +85,38 @@ test('the app and the worker saving at the same moment lose nothing of each othe
   assert.equal(Object.keys(loadKit('1', root)).filter((key) => /^(app|worker)\d+$/.test(key)).length, 120);
   assert.equal(new Set(loadKit('1', root).messages).size, 120, 'a list both of them add to keeps every entry');
   assert.deepEqual(readdirSync(path.join(root, 'data/applications')), ['001.json']);
+});
+
+test('a save that waits for its turn reads what the other one wrote, and keeps it', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'kits-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const ready = path.join(root, 'ready');
+  /** Another process has read the file and writes `change` a moment later. In between, `save` starts here. */
+  const during = async (name, change, save) => {
+    const file = path.join(root, 'data', name);
+    const code = `const [, kits, file, ready, change] = process.argv; const { asOneStep, readJson, writeWhole } = await import(kits);
+      asOneStep(file, () => { const now = readJson(file); writeWhole(ready, ''); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500); writeWhole(file, JSON.stringify(Object.assign(now, JSON.parse(change)))); });`;
+    const other = spawn(process.execPath, ['--input-type=module', '-e', code, new URL('../../agent/kits.mjs', import.meta.url).href, file, ready, JSON.stringify(change)], { stdio: 'inherit' });
+    const over = new Promise((done) => other.on('exit', done));
+    while (!existsSync(ready)) await new Promise((next) => setTimeout(next, 10));
+    save();
+    await over;
+    rmSync(ready);
+    return JSON.parse(readFileSync(file, 'utf8'));
+  };
+  saveKit('1', { settle: { done: ['letters'] } }, root);
+  const { settle } = await during('applications/001.json', { settle: { done: ['letters'], plan: { proof: 'It works' } } }, () => saveSettle('1', { done: { id: 'pf', on: true } }, root));
+  assert.deepEqual(settle, { done: ['letters', 'pf'], plan: { proof: 'It works' } });
+
+  keepAsk('noor, a', { sent: null }, root);
+  assert.deepEqual(Object.keys(await during('referrals.json', { 'imran, b': { sent: null } }, () => keepAsk('mira, c', { sent: null }, root))), ['noor, a', 'imran, b', 'mira, c']);
+
+  const [line, other] = ['Taught physics to 150 pupils', 'Ran the school library'];
+  writeWhole(path.join(root, 'output', '2.json'), JSON.stringify({ experience: [{ company: 'Fernway', role: 'Teacher', bullets: [line, other] }], skills: [] }));
+  writeFileSync(path.join(root, 'data', 'applications.md'), '# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|------|---------|------|-------|--------|-----|--------|-------|-----|\n| 1 | 2027-01-02 | Northwind | Engineer | 4.5/5 | Evaluated | ❌ | [002](../reports/002.md) | x | [post](https://jobs.example.com/2) |\n');
+  saveKit('2', { company: 'Northwind', title: 'Engineer', letter: 'Hello', cv: { json: 'output/2.json' } }, root);
+  const { cv } = await during('applications/002.json', { cv: { json: 'output/2.json', review: { doubts: [] }, untrue: [{ line: other, instead: null }] } }, () => markThese([{ n: '2', line, now: null }], root));
+  assert.deepEqual([cv.untrue.map((one) => one.line), cv.review], [[other, line], { doubts: [] }]);
 });
 
 test('a study holds up only when it says apply and finds nothing against the job', () => {

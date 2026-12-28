@@ -31,12 +31,11 @@ import { addTest, dropTest } from './test-task.mjs';
 import { dayWords, invitations, standsAt, workingDayAfter } from './timeline.mjs';
 import { addWork } from './work.mjs';
 import { addressIn, atWords } from '../web/src/lib/applications.mjs';
+import { MAX_CV_SOURCE_CHARS, TOO_LONG } from '../web/src/lib/cv/upload.mjs';
 import { holdsOffer } from '../web/src/lib/money.mjs';
 import { isDay } from '../web/src/lib/you/start.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'reply.md');
-const LONGEST_REPLY = 20_000;
-const messageIn = (received) => received.trim().slice(0, LONGEST_REPLY);
 
 /** The tracker state each kind of message leads to. A receipt changes nothing, and nothing but a no takes them back from an offer. A question after a no opens it again, and after their own goodbye it does not. */
 const STATUS_AFTER = Object.freeze({ interview: 'Interview', test: 'Assessment', offer: 'Offer', rejection: 'Rejected', question: 'Responded', receipt: null, other: null });
@@ -178,7 +177,7 @@ function fromInvite(said, home, zone = null) {
 
 /** @param {{ company: string, title: string, status: string, received: string, wrong?: string, real?: boolean, kit?: object | null, today?: string, home?: string, ask?: typeof askClaude }} input `wrong`: what I got wrong when I read it before, in their words. `real`: they say it is no scam, and they decide. `kit`: the test and the talk I know of already */
 export async function readReply({ company, title, status, received, wrong = '', real = false, kit = null, today = localToday(), home = resolveDisplayZone().zone, ask = askClaude }) {
-  const said = messageIn(received);
+  const said = received.trim();
   const letter = normalizeCandidate(parseFileInput(said));
   const { type, evidence } = classifyReply(letter);
   const { location } = readProfile();
@@ -220,14 +219,15 @@ const without = ({ replies = [], messages = [] }, at) => ({ replies: replies.fil
  */
 export async function answerReply(n, kit, step, { text: received, wrong, instead, real }, ask = askClaude) {
   if (!received?.trim()) throw new Error('Paste what they wrote first.');
+  if (received.trim().length > MAX_CV_SOURCE_CHARS) throw new Error(TOO_LONG);
   if (real) markScam(n, instead, { scam: false }); // their word holds, even when I cannot read it again now
   step('Reading what they wrote');
   const here = async () => (await applicationsNow()).find((entry) => entry.n === String(Number(n)));
   // I was stopped after I read it: what I read is on the page already, and only the answer is missing.
   const [last] = kit.replies ?? [];
   const answered = kit.messages?.some((message) => message.purpose === 'reply' && message.at >= last?.at);
-  const again = last?.answer && !answered && last.text === messageIn(received) && last.at !== instead && !wrong && !real ? last : null;
-  if (!again && !wrong && !real && kit.replies?.some(({ at, text: before }) => at !== instead && before === messageIn(received))) throw new Error('You pasted this message before. What I made of it is still on this page.');
+  const again = last?.answer && !answered && last.text === received.trim() && last.at !== instead && !wrong && !real ? last : null;
+  if (!again && !wrong && !real && kit.replies?.some(({ at, text: before }) => at !== instead && before === received.trim())) throw new Error('You pasted this message before. What I made of it is still on this page.');
   if (neverAnswered((await here()).status, kit)) await comeBack(String(Number(n)));
   const { status, sent } = await here();
   const reply = again ?? await readReply({ company: kit.company, title: kit.title, status, received, wrong, real, kit, ask });

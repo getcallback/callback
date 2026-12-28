@@ -60,6 +60,13 @@ test("a change touches one thing, and the rest of the file stays to the letter",
   assert.equal(changeHistory(CV, " ", "- y"), null);
 });
 
+test("a file saved on Windows can be changed like any other", () => {
+  const saved = CV.replaceAll("\n", "\r\n");
+  const [{ items: [job] }] = readHistory(saved);
+  assert.equal(changeHistory(saved, job.text, job.text.replace("the reports", "the bills")), CV.replace("the reports", "the bills"));
+  assert.equal(changeHistory(saved, job.text, ""), changeHistory(CV, job.text, ""));
+});
+
 test("the job of a CV is found in the history, also when its date is an older one", () => {
   const twice = CV.replace("### Fernway -- Pune\n\n**Intern**\n2022 - 2023", "### Northwind -- Pune\n\n**Engineer**\n2022 - 2023");
   const find = (cv, job) => findJob(readHistory(cv), job)?.text.split("\n").slice(2, 4).join(" ");

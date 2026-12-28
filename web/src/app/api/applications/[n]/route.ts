@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
 import { agent, habits, kits, questions, readApplications, readPost } from "@/lib/agent/server";
 import type { Doubt, Kit } from "@/lib/agent/types";
+import { stillStand } from "@/lib/applications.mjs";
 import { isDay } from "@/lib/you/start.mjs";
 import { readJsonObject } from "@/lib/json-body";
 import { movedOn } from "@/lib/kept-words.mjs";
@@ -9,11 +10,17 @@ import { movedOn } from "@/lib/kept-words.mjs";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Claims in the user's own words that their history does not hold. Without the check, the words are still saved. `question`: the one on the form that this answers. */
-async function doubts(text: string, kit: Kit, question = ""): Promise<Doubt[]> {
-  const post = kit.job_id ? await readPost(kit.job_id) : null;
-  const { asksTerms, claimsWithoutProof } = await agent<{ asksTerms(question: string): boolean; claimsWithoutProof(text: string, about: { kit: Kit; post: string; said: string }, root: string): Promise<Doubt[]> }>("letter");
-  return claimsWithoutProof(text, { kit, post: post ?? "", said: asksTerms(question) ? text : "" }, callbackRoot()).catch(() => []);
+/** Claims in the user's own words that their history does not hold. `before`: what the last check found. When this one fails, the words are saved all the same, and what was found in those that still stand stays. `question`: the one on the form that this answers. */
+async function doubts(text: string, kit: Kit, before: Doubt[] = [], question = ""): Promise<Doubt[]> {
+  try {
+    const post = kit.job_id ? await readPost(kit.job_id) : null;
+    const { asksTerms, claimsWithoutProof } = await agent<{ asksTerms(question: string): boolean; claimsWithoutProof(text: string, about: { kit: Kit; post: string; said: string }, root: string): Promise<Doubt[]> }>("letter");
+    return await claimsWithoutProof(text, { kit, post: post ?? "", said: asksTerms(question) ? text : "" }, callbackRoot());
+  } catch (err) {
+    // Its message can quote their words, so only its name goes in the log.
+    console.error("The check of what they typed failed:", (err as Error).name, (err as NodeJS.ErrnoException).code ?? "");
+    return stillStand(before, text);
+  }
 }
 
 /** Save what the user changed in the letter, one answer, a message not sent yet, or the day of the interview, or say that they wrote to `person`. `from`: the words their window started from. `swap`: bring back what was there before I wrote it again. `lever`: leave their other offer out of the reply. */
@@ -54,7 +61,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ n: str
     if (kit.letter) keepEdit({ key: `${kit.n}:letter`, what: "a cover letter", company: kit.company, before: kit.letter, after: body.letter }, callbackRoot());
     saveKit(n, { letter: body.letter }, callbackRoot());
     markAgain(n, callbackRoot());
-    saveKit(n, { letter_doubts: await doubts(body.letter, kit) }, callbackRoot());
+    saveKit(n, { letter_doubts: await doubts(body.letter, kit, kit.letter_doubts) }, callbackRoot());
   } else if (typeof body?.question === "string" && typeof body.answer === "string" && kit.answers?.some((a) => a.question === body.question)) {
     const { question, answer } = body as { question: string; answer: string };
     const asked = kit.answers.find((a) => a.question === question)!;
@@ -63,7 +70,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ n: str
     if (!asked.needs_you) keepEdit({ key: `${kit.n}:${question}`, what: "an answer on a form", company: kit.company, before: asked.answer, after: answer }, callbackRoot());
     saveKit(n, ({ answers = [] }) => ({ answers: answers.map((a) => (a.question === question ? { ...a, answer, from_you: true, from_last: undefined } : a)) }), callbackRoot());
     markAgain(n, callbackRoot());
-    const found = await doubts(answer, kit, question);
+    const found = await doubts(answer, kit, asked.doubts, question);
     saveKit(n, ({ answers = [] }) => ({ answers: answers.map((a) => (a.question === question && a.answer === answer ? { ...a, doubts: found } : a)) }), callbackRoot());
     if (answer && asked.needs_you) {
       shareAnswer(n, question, answer, callbackRoot());

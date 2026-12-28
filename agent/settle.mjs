@@ -193,16 +193,18 @@ export function itTook(applications, root = getCallbackRoot()) {
 
 /** @param {{ resigned_on?: string | null, last_day?: string | null, start_on?: string | null, looking?: boolean, done?: { id: string, on: boolean } }} change */
 export function saveSettle(n, change, root = getCallbackRoot()) {
-  const settle = { ...loadKit(n, root)?.settle };
-  for (const key of ['resigned_on', 'last_day', 'start_on']) {
-    if (change[key] === undefined) continue;
-    if (change[key] !== null && !isDay(change[key])) throw new Error('Give the day as a date.');
-    settle[key] = change[key];
-  }
-  if (change.resigned_on === null) settle.last_day = null;
-  if (change.looking !== undefined) settle.looking = change.looking;
-  if (change.done) settle.done = [...new Set([...(settle.done ?? []).filter((id) => id !== change.done.id), ...(change.done.on ? [String(change.done.id).slice(0, 40)] : [])])];
-  return saveKit(n, { settle }, root);
+  return saveKit(n, (kit) => {
+    const settle = { ...kit.settle };
+    for (const key of ['resigned_on', 'last_day', 'start_on']) {
+      if (change[key] === undefined) continue;
+      if (change[key] !== null && !isDay(change[key])) throw new Error('Give the day as a date.');
+      settle[key] = change[key];
+    }
+    if (change.resigned_on === null) settle.last_day = null;
+    if (change.looking !== undefined) settle.looking = change.looking;
+    if (change.done) settle.done = [...new Set([...(settle.done ?? []).filter((id) => id !== change.done.id), ...(change.done.on ? [String(change.done.id).slice(0, 40)] : [])])];
+    return { settle };
+  }, root);
 }
 
 const text = (description) => ({ type: 'string', description });

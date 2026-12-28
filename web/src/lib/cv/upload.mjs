@@ -12,7 +12,9 @@ export const CV_UPLOAD_ACCEPT = [".pdf", ".tex", ".md", ".markdown", ".txt", ".d
 /** 10,000,000 bytes and not 10 MiB: Next cuts a request off at 10 MiB (proxyClientMaxBodySize), and the form around the file needs room. */
 export const MAX_CV_UPLOAD_BYTES = 10_000_000;
 export const TOO_LARGE = "That file is too large. Use one under 10 MB.";
+/** The most I read at once, of a CV and of what a company wrote. */
 export const MAX_CV_SOURCE_CHARS = 60_000;
+export const TOO_LONG = "That is too much to read at once. Give me only the part that matters.";
 
 /** @param {{name: string, size: number}} file */
 export function cvUploadError(file) {

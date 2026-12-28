@@ -6,7 +6,7 @@ import { localToday } from '../engine/lib/local-today.mjs';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { loadCompanies, loadNameBook } from './companies.mjs';
 import { goesOn, jobsOf } from './cv-text.mjs';
-import { readJson, readText, writeWhole } from './kits.mjs';
+import { asOneStep, readJson, readText, writeWhole } from './kits.mjs';
 import { approvedCv, noNotice, readProfile } from './person.mjs';
 import { plus } from './timeline.mjs';
 
@@ -163,7 +163,7 @@ const LONG_AGO = 2 * 365;
 
 const asksFile = (root) => file(root, 'referrals.json');
 export const loadAsks = (root) => readJson(asksFile(root)) ?? {};
-export const keepAsk = (id, draft, root) => writeWhole(asksFile(root), JSON.stringify({ ...loadAsks(root), [id]: draft }, null, 1));
+export const keepAsk = (id, draft, root) => asOneStep(asksFile(root), () => writeWhole(asksFile(root), JSON.stringify({ ...loadAsks(root), [id]: draft }, null, 1)));
 /** Merck in the job and MSD in the notes are one place, so a draft is kept under the company's key. */
 export const idOf = (name, company, root) => `${personKey(name)}, ${loadNameBook(root)(company)}`;
 /** The company's key in the id of a draft. */

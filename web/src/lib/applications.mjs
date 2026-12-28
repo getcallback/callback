@@ -140,13 +140,18 @@ export function offerWait({ waits, answer_by: by, answer_at }, today = new Date(
 /** What I put in their papers about where they may work, and why. @param {string} said @param {{ permission?: string | null } | undefined} where from the study of the job */
 export const permitAdded = (said, where) => `I added “${said}”. You told me so, and ${where?.permission ? "the post speaks of work permits" : "this job is not where you live"}.`;
 
+/** The words a doubt is about, without marks or capitals. @param {string | { claim: string }} doubt */
+const wordsOf = (doubt) => ` ${(typeof doubt === "string" ? doubt : doubt.claim).toLowerCase().replace(/(?:[^\p{L}\p{N}%.,]|[.,](?!\d))+/gu, " ").trim()} `;
+
+/** The doubts whose words still stand in a text. @template {string | { claim: string }} T @param {T[]} claims @param {string} text @returns {T[]} */
+export const stillStand = (claims, text) => claims.filter((doubt) => wordsOf(text).includes(wordsOf(doubt)));
+
 /**
  * The doubts to show. The same figure stands alone and in the sentence around it, and they check it once, in the sentence.
  * @template {string | { claim: string }} T @param {T[]} claims @returns {T[]}
  */
 export function doubtsOnce(claims) {
-  const said = (/** @type {string | { claim: string }} */ doubt) => ` ${(typeof doubt === "string" ? doubt : doubt.claim).toLowerCase().replace(/(?:[^\p{L}\p{N}%.,]|[.,](?!\d))+/gu, " ").trim()} `;
-  return claims.filter((doubt) => typeof doubt !== "string" || !claims.some((other) => said(other).length > said(doubt).length && said(other).includes(said(doubt))));
+  return claims.filter((doubt) => typeof doubt !== "string" || !claims.some((other) => wordsOf(other).length > wordsOf(doubt).length && wordsOf(other).includes(wordsOf(doubt))));
 }
 
 /** The CV, the letter and the answers I wrote, and what to do with them. @param {Kit | null} kit @param {number} unanswered */

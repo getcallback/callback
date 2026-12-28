@@ -30,7 +30,7 @@ function itemOf(text) {
 
 /** @param {string} cv @returns {Part[]} */
 export function readHistory(cv) {
-  return cv.split(/^(?=## )/m).filter((part) => part.startsWith("## ")).flatMap((part) => {
+  return cv.replace(/\r\n/g, "\n").split(/^(?=## )/m).filter((part) => part.startsWith("## ")).flatMap((part) => {
     const [heading, ...lines] = part.split("\n");
     const at = starts(lines);
     const items = at.map((from, i) => itemOf(lines.slice(from, at[i + 1]).join("\n").trimEnd()));
