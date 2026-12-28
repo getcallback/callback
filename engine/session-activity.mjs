@@ -1,34 +1,5 @@
-/**
- * session-activity.mjs - advisory "another session may already be on this"
- * signal for concurrent Callback sessions.
- *
- * reserve-report-num.mjs already makes report-number allocation collision-SAFE
- * (two sessions can never claim the same number) via O_CREAT|O_EXCL sentinel
- * files. But nothing makes a session collision-AWARE: two sessions can each
- * independently pick up the same tracker row / report / URL and do fully
- * redundant (or conflicting) work, with the collision only surfacing after
- * the fact when merge-tracker.mjs or a status write has to reconcile it.
- * An earlier change was exactly this: two sessions evaluated the same report and
- * each wrote a batch/tracker-additions/*.tsv for it under a differently
- * spelled company name, so the report-number match (which requires the
- * company to also agree) missed it and a duplicate row got appended.
- *
- * This module is deliberately advisory, not a hard lock: it never blocks or
- * refuses an operation, and it never replaces the correctness-critical locks
- * (acquireTrackerLock, reserve-report-num.mjs's atomic slot claims). Its only
- * job is to let a caller ask "is anyone already active on this key?" before
- * starting work, and to answer honestly, so a session can choose to warn the
- * user instead of silently duplicating work another session already started.
- * The TTL is a ceiling on advisory claims even while their recorded PID is
- * alive: a PID can be reused after its original process exits. This can expire
- * a genuinely long-running claim, which is acceptable for a warning-only
- * signal; correctness-critical work must continue to use its own hard lock.
- *
- * Sentinels live at {activityDir}/{sha1(key)}.json rather than being named
- * from the key directly, so an arbitrary key (a full URL, a company+role
- * string) never has to be filesystem-safe. The stored payload keeps the
- * original key for a human-readable message.
- */
+// Tells one session that another may already work on the same job, so that the person is warned before the work is done twice.
+// It only warns and never blocks: what must not go wrong has a real lock (acquireTrackerLock, reserve-report-num.mjs).
 
 import { mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs';
 import { createHash, randomUUID } from 'crypto';
@@ -46,6 +17,7 @@ function activityDirFor(options = {}) {
   return dir;
 }
 
+// A key can be a whole address, which is no file name.
 function keyFingerprint(key) {
   return createHash('sha1').update(String(key)).digest('hex');
 }
@@ -75,10 +47,7 @@ function processIsAlive(pid) {
 
 function isStale(entry, path, ttlMs) {
   if (!entry) return true;
-  // PID liveness cannot establish process identity: after the original owner
-  // exits, its PID may be reused and keep an advisory claim alive forever.
-  // TTL is therefore a ceiling over liveness, as well as the fallback when
-  // there is no usable PID.
+  // The age counts even while the process number is alive: another process can have the number by now.
   try {
     if (Date.now() - statSync(path).mtimeMs > ttlMs) return true;
   } catch {
@@ -92,9 +61,7 @@ function isStale(entry, path, ttlMs) {
 }
 
 /**
- * Claim `key` as active. Never blocks: if another live claim already exists,
- * returns it instead of throwing, so the caller can decide how to proceed
- * (this is advisory, not a hard lock — see module header).
+ * Marks `key` as being worked on, or gives the claim that is already there.
  *
  * @returns {{claimed: boolean, owner: object|null, token: string|null}}
  */
@@ -108,7 +75,6 @@ export function claimActivity(key, options = {}) {
     return { claimed: false, owner: existing, token: null };
   }
   if (existing) {
-    // Stale (dead pid or past TTL) — safe to reclaim.
     try { unlinkSync(path); } catch (err) { if (err?.code !== 'ENOENT') throw err; }
   }
 
@@ -126,13 +92,12 @@ export function claimActivity(key, options = {}) {
     return { claimed: true, owner: entry, token };
   } catch (err) {
     if (err?.code !== 'EEXIST') throw err;
-    // Lost the race to another session claiming the same key at the same
-    // instant — report their claim rather than erroring.
+    // Another session claimed it at the same moment.
     return { claimed: false, owner: readSentinel(path), token: null };
   }
 }
 
-/** Release a claim this caller owns (matched by token, unless force: true). */
+/** Needs the token of the claim, or `force: true`. */
 export function releaseActivity(key, options = {}) {
   const activityDir = activityDirFor(options);
   const path = sentinelPath(activityDir, key);
@@ -149,7 +114,6 @@ export function releaseActivity(key, options = {}) {
   }
 }
 
-/** Human-readable advisory line for the owner of a claim that was refused, or null if none. */
 export function describeActiveOwner(owner) {
   if (!owner) return null;
   const started = owner.claimed_at ? new Date(owner.claimed_at) : null;

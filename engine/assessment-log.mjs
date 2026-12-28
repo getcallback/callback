@@ -1,30 +1,7 @@
 #!/usr/bin/env node
 /**
- * assessment-log.mjs — Skills-assessment event logger (eSkill, HackerRank, Criteria, ...)
- *
- * "Received a skills assessment" is its own pipeline event — not Applied /
- * Interview / Rejected — so it gets logged structurally instead of buried in
- * free-text notes. Each event is an append-only observation, never mutated:
- *   { date, company, report#, platform, subject, threshold, score, stale_note }
- *
- * The staleness signal is candidate-observed and self-reported (e.g. "test
- * content references Adobe Acrobat 9, a 2008-era version") — an empty
- * stale_note means no staleness was observed, not that the bank is current.
- *
- * Log lives in data/assessments.tsv (user layer, append-only, created on first
- * `add`). Threshold/score are percentages; both optional — vendors often hide
- * the threshold, and some platforms never reveal the score.
- *
- * Take-home / demo-recording assignments share the file as an optional
- * `kind` (default skills-test) plus trailing columns 9-14:
- *   kind, deadline, deliverable, requirements_url, submitted_at, proof
- * Rows from before this change have 8 or fewer cells and parse as skills-test.
- * The log stays append-only: recording a submission appends a second row for the
- * same company+report#+subject (`submit`), and the newest non-empty value wins
- * when the rows are folded. Nothing is ever submitted by this tool.
- *
- * Future work (out of scope here): fold per-vendor staleness rates into
- * analyze-patterns.mjs the way ATS channel yield is analyzed today.
+ * The log of tests that an employer sent (HackerRank, a task to do at home), in data/assessments.tsv. Rows are only ever added:
+ * `submit` writes a second row for the same task, and the newest value that is not empty counts. It sends nothing to anybody.
  *
  * Run: node engine/assessment-log.mjs add --company <name> [--report <num>] \
  *        --platform <vendor> --subject <topic> [--threshold <pct>] \
@@ -68,8 +45,7 @@ const HEADER_COMMENT = [
   '# optional trailing cells: \\t{kind}\\t{deadline}\\t{deliverable}\\t{requirements_url}\\t{submitted_at}\\t{proof}  (kind: skills-test|take-home)',
 ].join('\n');
 
-// --- Percent parsing ---
-// Tolerant: "70", "70%", "70.5 %" all parse; blank/-/? -> null (unknown, not zero).
+// Empty, "-" and "?" give null: not known is not zero.
 export function parsePct(raw) {
   const s = String(raw ?? '').trim().replace(/%\s*$/, '').trim();
   if (!s || s === '-' || s === '?' || /^(n\/?a|null)$/i.test(s)) return null;
@@ -77,10 +53,7 @@ export function parsePct(raw) {
   return Number.isFinite(n) ? n : null;
 }
 
-// --- Log parsing (TSV) ---
-// line: {YYYY-MM-DD}\t{company}\t{report#|-}\t{platform}\t{subject}\t{threshold|-}\t{score|-}\t{stale_note}
-// Optional trailing cells may be absent entirely (hand-written rows) — parsing
-// stays tolerant; only date+company+platform+subject are structurally required.
+// The columns are in HEADER_COMMENT. A row written by hand or an old one can end after the subject.
 export function parseAssessments(content) {
   const rows = [];
   const malformed = [];
@@ -114,20 +87,17 @@ export function parseAssessments(content) {
   return { rows, malformed };
 }
 
-// --- Aggregation ---
 export function summarize(rows, malformed = []) {
   const byPlatform = {};
   let staleFlagged = 0;
   for (const r of rows) {
-    // Take-home assignments have no threshold/score; counting them would pad
-    // every platform's "unknown outcome" tally. openTakeHomes reads them.
+    // A task to do at home has no score and would only count as "not known". openTakeHomes reads those.
     if (r.kind === 'take-home') continue;
     byPlatform[r.platform] ??= { count: 0, staleFlagged: 0, passed: 0, failed: 0, unknownOutcome: 0 };
     const agg = byPlatform[r.platform];
     agg.count += 1;
     if (r.staleNote) { agg.staleFlagged += 1; staleFlagged += 1; }
-    // Pass/fail only when BOTH threshold and score are known — a lone score
-    // with a hidden threshold proves nothing either way.
+    // A score without its threshold says nothing: vendors often hide the threshold.
     if (r.threshold !== null && r.score !== null) {
       if (r.score >= r.threshold) agg.passed += 1; else agg.failed += 1;
     } else {
@@ -147,7 +117,6 @@ export function summarize(rows, malformed = []) {
   };
 }
 
-// --- Append (`add` subcommand) ---
 export function buildRow(fields, today, { existingDeadline } = {}) {
   const req = (name) => {
     const v = String(fields[name] ?? '').trim();
@@ -177,9 +146,9 @@ export function buildRow(fields, today, { existingDeadline } = {}) {
     if (tail.some(v => v !== '-')) {
       throw new Error('--deadline/--deliverable/--requirements-url/--submitted-at/--proof need --kind take-home');
     }
-    return base.join('\t'); // byte-identical to the earlier format
+    return base.join('\t');
   }
-  // submit may carry a deadline accepted by an older writer, but cannot replace it.
+  // `submit` carries the deadline along, and an older version accepted other forms of it.
   if (tail[0] !== '-' && tail[0] !== existingDeadline && !isOffsetDateTime(tail[0])) {
     throw new Error(`--deadline must be an ISO date-time with the sender's UTC offset or Z (e.g. 2026-11-02T17:00:00-08:00), got "${tail[0]}"`);
   }
@@ -192,9 +161,7 @@ export function buildRow(fields, today, { existingDeadline } = {}) {
   return [...base, kind, ...tail].join('\t');
 }
 
-// --- Take-home deadlines ---
-// Strict calendar and clock validation: Date.parse accepts or silently rolls over
-// values such as 2026-02-30 and offsets like +99:99, so check the fields explicitly.
+// Each field is checked, because Date.parse takes 2026-02-30 and an offset of +99:99.
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const OFFSET_DATETIME_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|([+-])(\d{2}):?(\d{2}))$/;
 const LOCAL_DATETIME_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?$/;
@@ -207,19 +174,16 @@ function validClock(h, min, s) {
   return h >= 0 && h <= 23 && min >= 0 && min <= 59 && (s === undefined || (s >= 0 && s <= 59));
 }
 
-/** YYYY-MM-DD that is a real calendar date. */
 export function isIsoDate(v) {
   const m = typeof v === 'string' ? DATE_RE.exec(v) : null;
   return !!m && validCalendarDate(+m[1], +m[2], +m[3]);
 }
 
-/** YYYY-MM-DDTHH:MM[:SS] with a real date and clock, no offset. */
 export function isLocalDateTime(v) {
   const m = typeof v === 'string' ? LOCAL_DATETIME_RE.exec(v) : null;
   return !!m && validCalendarDate(+m[1], +m[2], +m[3]) && validClock(+m[4], +m[5], m[6] === undefined ? undefined : +m[6]);
 }
 
-/** Date-time with Z or a +/-HH:MM offset (hours 0-14, minutes 0-59). */
 export function isOffsetDateTime(v) {
   const m = typeof v === 'string' ? OFFSET_DATETIME_RE.exec(v) : null;
   if (!m) return false;
@@ -235,9 +199,8 @@ function isValidTimeZone(tz) {
   try { new Intl.DateTimeFormat('en-CA', { timeZone: tz }); return true; } catch { return false; }
 }
 
-// Zone precedence: --tz, then config/profile.yml location.timezone (only if it is
-// an Area/City IANA name — the example profile ships an abbreviation like "PST", which is
-// ambiguous and is ignored), then the machine's zone.
+// The zone given, then the one in config/profile.yml, then the computer's. "PST" in the profile can mean several zones,
+// so only a name like America/Toronto counts there.
 export function resolveTimeZone(flagTz, profilePath = getProfilePath()) {
   if (flagTz) {
     if (!isValidTimeZone(flagTz)) throw new Error(`--tz "${flagTz}" is not a valid IANA timezone (e.g. America/Toronto)`);
@@ -262,11 +225,9 @@ export function formatInZone(iso, tz) {
   return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute} ${parts.timeZoneName}`;
 }
 
-// Report 042 and report 42 are the same report, so padding is not part of the key.
+// Report 042 and report 42 are one report.
 const takeHomeKey = (r) => [r.company, String(r.reportNum ?? '').replace(/^0+(?=\d+$)/, ''), r.subject].join('\u0000').toLowerCase();
 
-// Fold append-only rows into one current record per assignment
-// (company + report# + subject); a later non-empty value overrides an earlier one.
 function foldTakeHomes(rows) {
   const byKey = new Map();
   for (const r of rows) {
@@ -281,9 +242,7 @@ function foldTakeHomes(rows) {
   return [...byKey.values()];
 }
 
-// Open (unsubmitted) take-homes, soonest deadline first. Rows without a
-// readable deadline follow the dated rows in their original order.
-// warn = due within WARN_HOURS and not submitted; overdue = deadline passed.
+// The tasks that are not handed in, the soonest first, and those without a readable deadline at the end.
 export function openTakeHomes(rows, { tz, now = new Date() }) {
   const open = foldTakeHomes(rows).filter(r => !r.submittedAt).map(row => {
     const time = row.deadline ? Date.parse(row.deadline) : NaN;
@@ -309,15 +268,11 @@ export function openTakeHomes(rows, { tz, now = new Date() }) {
 function addEntry(args, mode = 'add') {
   const fields = {};
   for (let i = 0; i < args.length; i++) {
-    // Both spellings: `--company Acme` and `--company=Acme`. The `=` form is
-    // self-contained, so it must not consume the next argument.
     const m = args[i].match(/^--(company|report|platform|subject|threshold|score|stale|kind|deadline|deliverable|requirements-url|submitted-at|proof)(?:=([\s\S]*))?$/);
     if (m) {
       if (m[2] !== undefined) fields[m[1]] = m[2];
       else {
-        // A value flag followed by another flag has no operand. Taking that flag
-        // as the value wrote it into the append-only log and dropped its own
-        // value (`--stale --threshold 70` stored "--threshold" as the stale note).
+        // `--stale --threshold 70` must not store "--threshold" as the note.
         if (args[i + 1] === undefined || args[i + 1].startsWith('--')) {
           console.error(`assessment-log: --${m[1]} requires a value.`);
           console.error(USAGE);
@@ -327,17 +282,13 @@ function addEntry(args, mode = 'add') {
       }
     }
   }
-  // LOCAL day: this is the date written into the appended assessments.tsv row,
-  // and the UTC day stamped a user record with a day that had not happened yet
-  // for anyone west of Greenwich.
+  // The day where the person is: west of Greenwich the UTC day can be tomorrow.
   const today = localToday();
   let row;
   let existingDeadline;
   try {
     if (mode === 'submit') {
-      // Append-only: record a submission as a NEW row for an existing take-home,
-      // never by rewriting the original. Platform/deadline/etc. come from the
-      // folded earlier rows; this command submits nothing anywhere.
+      // A new row, with what the earlier rows of the task say.
       if (!String(fields['submitted-at'] ?? '').trim()) throw new Error('--submitted-at is required');
       const existing = existsSync(LOG_PATH) ? parseAssessments(readFileSync(LOG_PATH, 'utf-8')).rows : [];
       const want = takeHomeKey({ company: String(fields.company ?? '').trim(), reportNum: String(fields.report ?? '').trim() || null, subject: String(fields.subject ?? '').trim() });
@@ -356,13 +307,12 @@ function addEntry(args, mode = 'add') {
     console.error(USAGE);
     process.exit(1);
   }
-  // Append-only: existing rows are never rewritten. Create with header comment on first use.
   mkdirSync(dirname(LOG_PATH), { recursive: true });
   let prefix;
   let eol = '\n';
   if (existsSync(LOG_PATH)) {
     const existing = readFileSync(LOG_PATH, 'utf-8');
-    // A CRLF log gets CRLF rows, so an added row does not leave a bare LF among them.
+    // A file with Windows line ends keeps them in every row.
     if (existing.includes('\r\n')) eol = '\r\n';
     prefix = existing.endsWith('\n') || existing === '' ? '' : eol;
   } else {
@@ -380,9 +330,7 @@ function main() {
     process.exit(0);
   }
 
-  // Values passed to the add subcommand remain positional data even when they
-  // start with a dash (for example an explicitly unknown "-" percentage).
-  // Only a leading-dash argument outside those value slots is a CLI flag.
+  // A value can start with a dash ("-" for a percentage that is not known), and is then no flag.
   const valueFlags = args[0] === 'add' || args[0] === 'submit' ? ADD_VALUE_FLAGS : [];
   const consumedValueIndices = new Set();
   if (valueFlags.length) {
@@ -394,10 +342,7 @@ function main() {
   }
 
   const validFlags = [...KNOWN_FLAGS, ...valueFlags];
-  // A `--flag=value` token names the part before '='; it is valid only for a
-  // value-taking flag (a boolean like --help with '=...' stays unknown), and it
-  // is self-contained so nothing marks the next index consumed. Same reading
-  // engine/lib/cli-flags.mjs's validateFlags() gives.
+  // `--flag=value` is right only for a flag that takes a value, as in validateFlags() of engine/lib/cli-flags.mjs.
   const unknownFlags = args.filter((arg, index) => {
     if (!arg.startsWith('-') || consumedValueIndices.has(index)) return false;
     const flag = arg.split('=')[0];

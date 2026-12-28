@@ -1,20 +1,6 @@
-/**
- * location-normalize.mjs — one canonical form for a posting's location string.
- *
- * Providers write one place many ways ("Austin, TX", "Austin, Texas, United
- * States", "Austin, TX 78701"). Per place, the canonical form is:
- *   - US:        "City, ST"
- *   - elsewhere: "City, Country"
- *   - remote:    "Remote (US)", "Remote (Germany)", "Remote"
- *   - count:     "Multiple Locations" for "3 Locations"
- * Several places join with "; ". A hybrid or on-site marker is returned as
- * `workMode` and left out of the text, as is a trailing remote marker on a
- * place narrower than a country.
- *
- * A place this module cannot read with certainty keeps its own spelling. No
- * city is guessed into a state or a country, and no city alias is rewritten.
- * Pure and idempotent.
- */
+// One spelling for a place that job boards write in many ways ("Austin, Texas, United States", "Austin, TX 78701"):
+// "City, ST" in the US, "City, Country" elsewhere, "Remote (Germany)", "Multiple Locations", several joined with "; ".
+// A place that cannot be read with certainty keeps its own spelling: no state or country is guessed from a city.
 
 import { canonicalCountryName } from '../providers/_country.mjs';
 import { US_METRO_SPEC } from './us-metros.mjs';
@@ -92,23 +78,18 @@ for (const line of US_METRO_SPEC.trim().split('\n')) {
 const PLACE_SEPARATOR = /\s*[;|\u00b7]\s*/u;
 const MULTIPLE = /^(?:\d+\+? locations|multiple locations)$/i;
 const ZIP = /\s+\d{5}(?:-\d{4})?$/;
-// Only a place that is nothing but the marker and a region, so "Remote Sensing
-// Lab, Boston" and "Austin or Remote" are left alone.
-// The words boards print for a remote, hybrid or on-site role in German,
-// Spanish, French, Italian, Portuguese, Dutch, Swedish and Polish, next to the
-// English ones. They only mark the work mode: the place text keeps its own rules.
+// The words for remote, hybrid and on-site in English, German, Spanish, French, Italian, Portuguese, Dutch, Swedish and Polish.
 const REMOTE_WORD = String.raw`remote|work from home|remoto|trabajo remoto|trabalho remoto|home[ -]?office|telearbeit|t[eé]l[eé]travail|teletrabajo|teletrabalho|à distance|lavoro da remoto|da remoto|thuiswerk|op afstand|distansarbete|hemarbete|p[aå] distans|praca zdalna|zdalnie`;
-// "Fully remote", "100% Remote", "Full remote", "100% remoto" say the same as "Remote".
 const REMOTE_LEAD = String.raw`(?:(?:fully|full|completely|entirely|totally|totalmente|completamente|100\s?%)[ -]+)?`;
 const HYBRID_WORD = String.raw`hybrid|hybride|h[ií]brido|ibrido|hybrydowa|hybrydowo|hybridarbete`;
 const ONSITE_WORD = String.raw`on[- ]?site|in[- ]?office|vor ort|presencial|sur site|sur place|pr[eé]sentiel|in sede|in presenza|op locatie|p[aå] plats|stacjonarnie`;
 
+// Only a place that is the word and a region: "Remote Sensing Lab, Boston" and "Austin or Remote" stay as they are.
 const REMOTE = new RegExp(String.raw`^${REMOTE_LEAD}(?:${REMOTE_WORD})(?:(?:\s*[-,:(\u2013\u2014]\s*|\s+in\s+|\s+)(.*?)\)?)?$`, 'iu');
 const REMOTE_MODE = new RegExp(String.raw`^${REMOTE_LEAD}(?:${REMOTE_WORD})(?:$|\s*[-,:(\u2013\u2014])`, 'iu');
 const MODE_ONLY = new RegExp(String.raw`^(?:(${HYBRID_WORD})|${ONSITE_WORD})$`, 'iu');
 const REMOTE_SUFFIX = new RegExp(String.raw`\s*(?:\(|-\s+|,\s*)${REMOTE_LEAD}(?:${REMOTE_WORD})\)?$`, 'iu');
-// A marker in front of the place ("Hybrid - Austin, TX"). Remote is left out: "Remote - Austin, TX"
-// does not say the work is in Austin.
+// "Hybrid - Austin, TX". Not for remote: "Remote - Austin, TX" does not say that the work is in Austin.
 const MODE_PREFIX = new RegExp(String.raw`^(${HYBRID_WORD}|${ONSITE_WORD})\s*(?:[-:\u2013\u2014])\s+(?=\S)`, 'iu');
 const BARE_ZIP = /^\d{5}(?:-\d{4})?$/;
 const MODE_SUFFIX = new RegExp(String.raw`\s*(?:\(|-\s+|,\s*)(${HYBRID_WORD}|${ONSITE_WORD})\)?$`, 'iu');
@@ -118,13 +99,11 @@ const IS_HYBRID = new RegExp(String.raw`^(?:${HYBRID_WORD})$`, 'iu');
 function stateCode(value) {
   const lower = value.toLowerCase();
   if (STATE_BY_NAME.has(lower)) return STATE_BY_NAME.get(lower).toUpperCase();
-  // The District of Columbia is also written with its dots.
   if (/^D\.C\.?$/.test(value)) return 'DC';
   return /^[A-Z]{2}$/.test(value) && STATE_CODES.has(lower) ? value : '';
 }
 
-// A two-letter code after a city is more often a region than a country: "SK" is
-// Saskatchewan, "SA" South Australia, "PE" Pernambuco. Only US and UK are safe.
+// Two letters after a city are more often a region than a country ("SK" is Saskatchewan). Only US and UK are safe.
 const namedCountry = (value) => (/^[a-z]{2}$/i.test(value) && !/^(?:us|uk)$/i.test(value) ? '' : canonicalCountryName(value));
 
 function canonicalRemote(region) {
@@ -146,16 +125,13 @@ function canonicalPlace(place) {
   if (parts.at(-1).toLowerCase() === 'georgia') return place;
 
   if (parts.length === 3) {
-    // "Austin, TX, 78701": the ZIP code in a part of its own. A two-letter
-    // region that is also a country code ("Berlin, DE, 10115") does not say
-    // which one it is, so it stays as written.
+    // "Austin, TX, 78701". In "Berlin, DE, 10115" the letters can be a state or a country, so it stays as written.
     if (BARE_ZIP.test(parts[2])) {
       const zipState = stateCode(region);
       return zipState && !canonicalCountryName(region) ? `${city}, ${zipState}` : place;
     }
     const last = parts[2].replace(ZIP, '');
-    // A two-letter code that is also a state ("Cook County, IL", "Karnataka,
-    // IN") does not say which one it is.
+    // The same here: "IN" is Indiana and India.
     const country = STATE_CODES.has(last.toLowerCase()) ? '' : canonicalCountryName(last);
     if (!country) return place;
     if (country !== 'United States') return `${city}, ${country}`;
@@ -172,8 +148,7 @@ function canonicalPlace(place) {
 
 /**
  * @param {unknown} raw Provider location string.
- * @returns {{location: string, workMode: ''|'remote'|'hybrid'|'onsite', metro: string}}
- *   `metro` is the metro of each US place, "; "-joined, '' when none is known.
+ * @returns {{location: string, workMode: ''|'remote'|'hybrid'|'onsite', metro: string}} `metro` only for US places.
  */
 export function normalizeLocation(raw) {
   if (typeof raw !== 'string') return { location: '', workMode: '', metro: '' };
@@ -182,9 +157,7 @@ export function normalizeLocation(raw) {
   let workMode = '';
   let remote = false;
   for (const segment of collapse(raw).split(PLACE_SEPARATOR)) {
-    // Strip every repeated marker ("Hybrid - Hybrid - Austin, TX"), keeping the
-    // first for the mode. Remote is left out: "Remote - Austin, TX" does not say
-    // the work is in Austin.
+    // Every mark counts, in front, behind or alone ("On-site - Austin, TX (Hybrid)"), and hybrid wins over on-site.
     let prefix = null;
     let body = segment;
     const prefixes = [];
@@ -193,24 +166,16 @@ export function normalizeLocation(raw) {
       prefixes.push(p);
       body = body.slice(p[0].length);
     }
-    // Every marker counts: a leading mode and a trailing one can both be
-    // present ("On-site - Austin, TX (Hybrid)"), and hybrid keeps its
-    // precedence over on-site.
     const mode = segment.match(MODE_ONLY) ?? prefix ?? body.match(MODE_SUFFIX);
     const trailing = body.match(MODE_SUFFIX);
-    // A mode-only body after the prefix ("On-site - Hybrid") is a marker too.
     const bodyMode = body.match(MODE_ONLY);
-    // Every repeated marker counts, so "On-site - Hybrid - Austin, TX" and
-    // "On-site - Hybrid" resolve the same way.
     const markers = [mode, trailing, bodyMode, ...prefixes];
     if (markers.some(Boolean)) {
       const hybrid = markers.some((m) => m && IS_HYBRID.test(m[1] ?? ''));
       workMode = hybrid ? 'hybrid' : (workMode || 'onsite');
     }
     const unmarked = MODE_ONLY.test(body) ? '' : body.replace(MODE_SUFFIX, '').trim();
-    // One marker can hide another: "Madrid (Híbrido) - Remoto" only shows its
-    // hybrid marker once the remote suffix is off, so every trailing marker is
-    // read off the end until none is left.
+    // One mark can hide another: "Madrid (Híbrido) - Remoto" shows the first only when the second is off.
     let text = unmarked;
     let remoteHere = false;
     for (;;) {

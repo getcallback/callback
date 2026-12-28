@@ -1,23 +1,7 @@
 /**
- * confirm-at-employer.mjs — find a job board's listing at the employer, zero tokens.
- *
- * It uses the public addresses of the hiring systems (engine/providers/, discover-ats.mjs):
- *
- *   1. No employer name → `unidentified`: never guess.
- *   2. Find the employer's board: `tracked_companies` in portals.yml, then ATS links
- *      of the same company already in data/scan-history.tsv, then slug probing over
- *      the discover-ats vendors (plus Personio). No board → `no_board`.
- *   3. List every board found and match the title:
- *      - the same title (gender tags dropped, `Sr.` → `senior`), the only near
- *        title (token Dice ≥ 0.8) when both have three words or more, or the
- *        only board title that contains ours or is contained in it (three
- *        content words or more) → `found` with `match` saying which; it is a
- *        candidate the agent compares with the listing;
- *      - otherwise → `board_without_role` with the three nearest titles.
- *        `complete: false` when a board was read only in part or was found by
- *        slug probing alone: then the absence is not established.
- *
- * Read-only: it writes nothing.
+ * Looks for a job from a job board at the employer itself, through the public addresses of the hiring systems. The verdict is
+ * `unidentified` (no employer named, never guessed), `no_board`, `found` (a candidate that is still compared with the post) or
+ * `board_without_role`, where `complete: false` means that the job may still be there.
  */
 
 import { fileURLToPath } from 'node:url';
@@ -36,11 +20,8 @@ import { boardTruncation, markTruncated } from './lib/board-truncation.mjs';
 
 const TITLE_MATCH = 0.8;
 
-// ── Title matching ─────────────────────────────────────────────────────
-// role-matcher.mjs is built for tracker dedup and never matches on baseline
-// words alone ("Senior Product Manager" vs "Sr. Product Manager" is false
-// there). On one employer's board that is exactly the match we need, so the
-// comparison here is a plain token Dice over the same title on both sides.
+// Not role-matcher.mjs, which never matches on common words alone: "Senior Product Manager" and "Sr. Product Manager"
+// are two jobs in the tracker, but one job on the board of one employer.
 const GENDER_TAG = /\((?:[^)]*\b(?:m|w|f|d|x|all|gn|div)\b[^)]*)\)/gi;
 const SYNONYMS = { sr: 'senior', snr: 'senior', jr: 'junior', mgr: 'manager' };
 const STOP = new Set(['m', 'w', 'f', 'd', 'x', 'gn', 'all', 'genders', 'and', 'und', 'the', 'of', 'for', 'in', 'a', 'an', 'at', 'with', 'mit']);
@@ -52,7 +33,7 @@ export function titleTokens(title) {
     .split(/\s+/).map((w) => SYNONYMS[w] || w).filter((w) => w && !STOP.has(w));
 }
 
-/** Title similarity 0..1 (Dice coefficient over distinct tokens). */
+/** From 0 to 1: the part of the words that both titles share. */
 export function titleSimilarity(a, b) {
   const A = new Set(titleTokens(a)), B = new Set(titleTokens(b));
   if (!A.size || !B.size) return 0;
@@ -61,14 +42,12 @@ export function titleSimilarity(a, b) {
   return (2 * shared) / (A.size + B.size);
 }
 
-/** One title fully contains the other, and the shorter one has at least three words. */
 export function titleContains(a, b) {
   const A = new Set(titleTokens(a)), B = new Set(titleTokens(b));
   const [small, large] = A.size <= B.size ? [A, B] : [B, A];
   return small.size >= 3 && [...small].every((w) => large.has(w));
 }
 
-// ── Boards ─────────────────────────────────────────────────────────────
 const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch { return ''; } };
 const SUBDOMAIN_BOARD_HOSTS = {
   'recruitee.com': 'recruitee',
@@ -76,30 +55,21 @@ const SUBDOMAIN_BOARD_HOSTS = {
 };
 const SUBDOMAIN_BOARD_RE = /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.(recruitee\.com|breezy\.hr)$/;
 const NON_TENANT_SUBDOMAINS = new Set(['www', 'app', 'api']);
-// ATSs with no rule here whose posting links the scanner's history-seed rule
-// (engine/lib/board-of-link.mjs) reduces to the board itself: one URL per board, in a
-// form the vendor's provider reads as that board. A vendor whose seed keeps the
-// posting's own path, or names another board, stays out: a known board stops
-// the slug probes.
+// Vendors for which engine/lib/board-of-link.mjs turns the link of a job into its board. One that gives something else stays out:
+// a board taken for known stops the search for the right one.
 const HISTORY_SEED_VENDORS = new Set([
   'applicantpro', 'csod', 'gem', 'homerun', 'inhire', 'jazzhr', 'jobvite',
   'keka', 'oraclecloud', 'polymer', 'teamtailor', 'trakstar',
 ]);
 
-// An Ashby board id may hold a space or another character outside the
-// registry's slug set (jobs.ashbyhq.com/Acme%20Labs/<id>), which buildBoardUrl
-// refuses. engine/providers/ashby.mjs reads the board from the careers URL's first
-// path segment as written, percent-encoding included, so the board URL keeps
-// the posting's segment unchanged.
+// The name of an Ashby board can hold a space (jobs.ashbyhq.com/Acme%20Labs/<id>), which buildBoardUrl refuses.
+// engine/providers/ashby.mjs reads it as it is written, so it stays unchanged.
 function ashbyBoardUrl(org) {
   try { if (!decodeURIComponent(org).trim()) return ''; } catch { return ''; }
   return `https://jobs.ashbyhq.com/${org}`;
 }
 
-/**
- * The careers URL of the board a posting URL belongs to, or '' when the URL is
- * not a posting on a board the providers can list.
- */
+/** The board that the address of a job belongs to, or '' when no provider can list it. */
 export function boardOfPosting(url) {
   const api = resolveAtsApi(url);
   const host = hostOf(url);
@@ -132,15 +102,12 @@ export function boardOfPosting(url) {
   if (host === 'join.com' && seg[0] === 'companies' && seg[1]) return buildBoardUrl({ ats: 'join', board: seg[1] }) || '';
   if (/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.jobs\.personio\.(de|com)$/.test(host)) return `https://${host}`;
   const vendor = atsVendorOf(url);
-  // An InRecruiting board is one language's career page: /en/career lists the
-  // English postings. A posting names its language (/jobs/<slug>/en/), which
-  // the history seed drops, and the provider reads a bare host as /it/career.
+  // InRecruiting has one board for each language (/en/career), and the provider reads a bare host as the Italian one.
   if (vendor === 'inrecruiting') {
     const tenant = resolveInrecruitingTenant({ careers_url: url });
     return tenant ? `${tenant.origin}/${tenant.lang}/career` : '';
   }
-  // An Oracle posting names its site (…/sites/<site>/job/<id>). Without one,
-  // the provider falls back to the site CX_1, which can be another board.
+  // Without a site in the address the provider takes CX_1, which can be another board.
   if (vendor === 'oraclecloud') {
     const sites = seg.indexOf('sites');
     if (sites === -1 || !seg[sites + 1]) return '';
@@ -153,11 +120,7 @@ export function boardOfPosting(url) {
 const LEGAL = /(?:[\s,]+(?:GmbH(?:\s*&\s*Co\.?\s*KG)?|mbH|AG|SE|KGaA|KG|Inc\.?|Ltd\.?|LLC|B\.V\.|S\.A\.|Holding|Group))+\s*$/i;
 const companyKey = (c) => normalizeCompany(String(c || '').replace(GENDER_TAG, ' ').trim().replace(LEGAL, '')) || '';
 
-/**
- * Boards the user's own data already ties to this company: portals.yml, then scan history.
- * Pass the history as `historyPath` to stream it (a long-running history is
- * hundreds of MB), or as `historyText`.
- */
+/** The boards of this company in portals.yml and the scan history. Give `historyPath` for a real history: it can be hundreds of MB. */
 export function knownBoards(company, { portalsText = '', historyText = '', historyPath = '' } = {}) {
   const key = companyKey(company);
   if (!key) return [];
@@ -180,7 +143,6 @@ export function knownBoards(company, { portalsText = '', historyText = '', histo
   return [...out];
 }
 
-/** Slugs to probe for a company name: hyphenated and joined, legal suffixes dropped. */
 export function companySlugs(company) {
   const base = String(company || '').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim().replace(LEGAL, '');
   // deriveSlug keeps ASCII only: fold accents first, so "Café" probes "cafe", not "caf".
@@ -188,7 +150,6 @@ export function companySlugs(company) {
   return [...new Set([slug, slug.replace(/-/g, '')])].filter((s) => s && s.length >= 3);
 }
 
-/** Probe candidates for a company: the discover-ats vendors, then Personio. */
 function probeCandidates(company) {
   const out = [];
   for (const slug of companySlugs(company)) {
@@ -198,15 +159,8 @@ function probeCandidates(company) {
   return [...new Set(out)];
 }
 
-/**
- * Default board lister: the provider that reads that board, through engine/providers/.
- * The whole board is read (the provider's own page limit, no probe cap); a
- * board the provider read only in part keeps its engine/lib/board-truncation.mjs mark.
- * null means the board did not answer; [] is an answered, empty board.
- */
-// The Greenhouse provider reads a body without a jobs array as an empty board,
-// which suits a scan. Here an empty board is evidence (board_without_role), so a
-// malformed board response is refused before the provider sees it.
+// The Greenhouse provider takes an answer without a jobs array for an empty board. Here an empty board is proof that the job is
+// not there, so such an answer is refused first.
 const GREENHOUSE_JOBS = /^https:\/\/boards-api(?:\.eu)?\.greenhouse\.io\/v1\/boards\/[^/]+\/jobs(?:[/?]|$)/;
 function strictCtx(ctx) {
   if (typeof ctx?.fetchJson !== 'function') return ctx;
@@ -217,6 +171,7 @@ function strictCtx(ctx) {
   } };
 }
 
+/** Reads a board to its end. null: the board did not answer. []: it answered and is empty. */
 export function makeBoardLister(httpCtx = makeHttpCtx()) {
   let providers = null;
   const ctx = strictCtx(httpCtx);
@@ -235,7 +190,6 @@ export function makeBoardLister(httpCtx = makeHttpCtx()) {
   };
 }
 
-// ── The confirmation ───────────────────────────────────────────────────
 const unknownEmployer = (c) => !c || c === '?' || /^(confidential|undisclosed|unknown|vertraulich|anonym)/i.test(c);
 
 /**
@@ -253,11 +207,9 @@ export async function confirmAtEmployer(posting, deps = {}) {
   const title = String(posting?.title || '').trim();
   const out = (o) => ({ employerUrl: '', board: '', match: '', complete: false, near: [], evidence: '', ...o });
 
-  // 1. No employer to look for.
   if (unknownEmployer(company)) return out({ verdict: 'unidentified', evidence: 'the posting does not name the employer' });
 
-  // 2. The employer's boards: known boards first; with none, every probe candidate that answers.
-  // A board known from the user's own data is the employer's; a slug match alone is not proof of that.
+  // A board from the person's own data is the employer's. One found by guessing the name may be another company's.
   const lists = new Map();
   const boards = knownBoards(company, { portalsText, historyText, historyPath }).map((url) => ({ url, source: 'known' }));
   if (!boards.length) {
@@ -269,7 +221,6 @@ export async function confirmAtEmployer(posting, deps = {}) {
   }
   if (!boards.length) return out({ verdict: 'no_board', evidence: `no ATS board found for "${company}"` });
 
-  // 3. Match the title across the boards.
   const jobs = [];
   const read = [];
   let complete = boards.every((b) => b.source === 'known');
@@ -282,9 +233,8 @@ export async function confirmAtEmployer(posting, deps = {}) {
   }
   if (!read.length) return out({ verdict: 'no_board', evidence: `the board did not answer: ${boards[0].url}` });
   jobs.sort((a, b) => b.s - a.s);
-  // An exact title (the same role listed per location counts once) is found. A near or containing title
-  // is found only when it is the one such title and both titles have three words or more: "Product
-  // Manager" vs "Product Manager - Realtime" is a guess, not a match.
+  // A near title counts only when it is the only one and both have three words or more: "Product Manager" for
+  // "Product Manager - Realtime" would be a guess. One job listed for several places counts once.
   const key = (j) => titleTokens(j.title).join(' ');
   const sole = (list) => (list.length && new Set(list.map(key)).size === 1 ? list[0] : null);
   const words = (t) => new Set(titleTokens(t)).size;

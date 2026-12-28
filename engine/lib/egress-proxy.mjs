@@ -1,34 +1,10 @@
-// engine/lib/egress-proxy.mjs — the egress filter every Chromium launch that loads
-// third-party pages goes through.
+// Every browser that opens a stranger's page goes through this proxy, so that no page can reach the person's own network.
+// Playwright's route() sees only the first address of a redirect, so a public page could lead on to http://169.254.169.254/.
+// The proxy sees every connection. It looks the name up, refuses it when any answer is not public, and dials exactly the
+// addresses it checked, so that a name cannot answer one thing to the check and another to the browser.
 //
-// WHY A PROXY. The route() guards (archive-posting.mjs
-// installEgressGuard, the apply session's installApplyEgressGuard) only ever see the FIRST url of a redirected request.
-// Playwright documents it: the handler "will only be called for the first url if
-// the response is a redirect". A public page that answered 302 to
-// http://169.254.169.254/ was loaded, and every hop after the first was invisible
-// to the guard. Those guards also resolve a name separately from Chromium, so a
-// name that answers public to the guard and private to the browser got through.
-//
-// A browser launched with --proxy-server hands every http(s) and ws(s)
-// connection to the proxy: the first request, each redirect hop, subresources
-// and service workers alike. This proxy is the one place that sees all of them.
-// It resolves the name itself, refuses when any answer is not a public address
-// (engine/providers/_ip-guard.mjs isBlockedAddress, the same list the provider layer
-// uses), and dials exactly the addresses it checked, so nothing can change
-// between the check and the connection.
-//
-// Playwright already sends loopback through a configured proxy (it adds
-// `<-loopback>` to Chromium's bypass list); egressLaunchOptions sets that rule
-// itself, so PLAYWRIGHT_DISABLE_FORCED_CHROMIUM_PROXIED_LOOPBACK cannot turn it
-// off.
-//
-// A PROXY THE USER ALREADY HAS. Chromium on Linux honours http_proxy and
-// https_proxy, and sandboxed agent environments route all egress through one.
-// When such a proxy applies to the destination, the connection is opened
-// through it. Literal private addresses are still refused here. A name is
-// still checked when it resolves locally. A name that does not resolve locally
-// is left to that proxy, which resolves it: the same trust rule as
-// engine/providers/_http.mjs under CALLBACK_TRUST_PROXY_EGRESS.
+// When the person has a proxy of their own, the connection goes through it. A private address is still refused, and a name
+// that cannot be looked up here is left to that proxy (as CALLBACK_TRUST_PROXY_EGRESS in engine/providers/_http.mjs).
 
 import dns from 'node:dns';
 import http from 'node:http';
@@ -41,14 +17,12 @@ const DNS_TTL_MS = 30_000;          // same TTL as engine/providers/_dns-cache.m
 const CONNECT_TIMEOUT_MS = 15_000;
 const MAX_REFUSALS_KEPT = 100;
 
-// Headers that describe one hop, never the end-to-end message (RFC 9110 §7.6.1),
-// plus the proxy-addressed ones Chromium sends to us and no origin should see.
+// Headers for one hop only (RFC 9110 §7.6.1), and those that Chromium sends to a proxy and no site should see.
 const HOP_BY_HOP = new Set([
   'connection', 'keep-alive', 'proxy-connection', 'proxy-authorization',
   'proxy-authenticate', 'te', 'trailer', 'transfer-encoding', 'upgrade',
 ]);
 
-/** Lowercase, strip IPv6 brackets and a trailing FQDN dot. */
 export function normalizeHost(rawHost) {
   let h = String(rawHost ?? '').trim().toLowerCase();
   h = h.replace(/\.+$/, '');
@@ -56,11 +30,7 @@ export function normalizeHost(rawHost) {
   return h;
 }
 
-// Names that never mean a public site: this machine (localhost and
-// *.localhost, RFC 6761 §6.3, which Chromium answers itself without DNS) or a
-// private network (mDNS .local, RFC 6762; .home.arpa, RFC 8375; .internal,
-// reserved by ICANN for private use). Refused by name, before any lookup:
-// whatever they resolve to belongs to someone's private network.
+// These names never mean a public site (RFC 6761, 6762 and 8375, and .internal by ICANN), so they are refused without a lookup.
 const PRIVATE_USE_SUFFIXES = ['.localhost', '.local', '.internal', '.home.arpa'];
 
 /** @param {string} host - Normalized host (see normalizeHost). */
@@ -75,12 +45,11 @@ async function lookupAll(host) {
 }
 
 /**
- * Decide whether a destination may be dialled.
+ * Whether a connection may be opened.
  *
  * @param {string} hostname - Host as it appears in the URL or CONNECT line.
  * @param {{ resolve?: (host: string) => Promise<string[]>, allowUnresolved?: boolean }} [opts]
- *   `allowUnresolved`: an upstream proxy resolves the name, so a name that does
- *   not resolve here is not a refusal.
+ *   `allowUnresolved`: the person's own proxy looks the name up.
  * @returns {Promise<{ ok: true, host: string, addresses: string[] } | { ok: false, host: string, reason: string, sinkhole?: boolean, unresolved?: boolean }>}
  */
 export async function vetDestination(hostname, { resolve = lookupAll, allowUnresolved = false } = {}) {
@@ -103,10 +72,8 @@ export async function vetDestination(hostname, { resolve = lookupAll, allowUnres
     if (allowUnresolved) return { ok: true, host, addresses: [] };
     return { ok: false, host, reason: `${host} resolves to no address`, unresolved: true };
   }
-  // Any non-public answer refuses the name, the rule validateUrlSecurity in
-  // liveness-browser.mjs applies: a name that answers both ways is the shape of
-  // DNS rebinding, and a DNS filter's 0.0.0.0 next to a public address is the
-  // user's own filter saying no.
+  // One answer that is not public is enough: a name that answers both ways is how DNS rebinding looks, and 0.0.0.0 is the
+  // person's own DNS filter saying no.
   const blocked = addresses.filter((a) => isBlockedAddress(a));
   if (blocked.length > 0) {
     return {
@@ -119,9 +86,7 @@ export async function vetDestination(hostname, { resolve = lookupAll, allowUnres
   return { ok: true, host, addresses };
 }
 
-// A name's verdict is kept for DNS_TTL_MS so a page with forty requests to one
-// host costs one lookup. Only successful verdicts are kept: a refusal is cheap
-// to repeat and must not outlive a fixed DNS record.
+// One lookup for the many requests of a page. A refusal is not kept, so that it ends when the DNS record is mended.
 function cachedVetter(resolve) {
   const cache = new Map();
   return async (host, allowUnresolved) => {
@@ -135,8 +100,7 @@ function cachedVetter(resolve) {
   };
 }
 
-// A lookup that hands net.connect the addresses already checked, so the socket
-// dials exactly those and never asks DNS again.
+// Gives net.connect the addresses already checked, so it never asks DNS again.
 function pinnedLookup(addresses) {
   const entries = addresses.map((address) => ({ address, family: net.isIP(address) }));
   return (_hostname, options, callback) => {
@@ -164,15 +128,11 @@ function noProxyMatches(host, port, noProxy) {
 }
 
 /**
- * The user's own proxy for a destination, from the environment, or null.
- * Only http:// and https:// proxies can carry the tunnel; any other scheme
- * (socks5://) is not used. A proxy URL with credentials must use https://
- * unless the proxy is on loopback, the rule engine/providers/_http.mjs applies: the
- * credentials would otherwise cross the network in clear text. Such a URL
- * throws, and the connection is refused rather than sent without the proxy.
+ * The person's own proxy for this host, from the environment, or null. Only http and https proxies can carry the tunnel, so
+ * socks5:// is not used.
  *
  * @param {'http:' | 'https:'} protocol - http: for a plain request, https: for a CONNECT tunnel.
- * @throws {Error} When the proxy URL carries credentials over plain http to a non-loopback host.
+ * @throws {Error} When a password would cross the network in clear text: the connection is refused, not sent without the proxy.
  */
 export function upstreamProxyFor(protocol, host, port, env = process.env) {
   const pick = (...names) => names.map((n) => env[n]).find((v) => v != null && String(v).trim() !== '');
@@ -199,7 +159,7 @@ export function upstreamProxyFor(protocol, host, port, env = process.env) {
 
 function proxyAuthHeader(upstream) {
   if (!upstream.username && !upstream.password) return null;
-  // A literal % that is not an escape ("pa%ss") is kept as typed: decoding it throws.
+  // Decoding throws on a password with a % of its own ("pa%ss").
   const decode = (part) => { try { return decodeURIComponent(part); } catch { return part; } };
   const creds = `${decode(upstream.username)}:${decode(upstream.password)}`;
   return `Basic ${Buffer.from(creds).toString('base64')}`;
@@ -213,8 +173,6 @@ function dialDirect(host, port, addresses) {
   return net.connect({ host, port, lookup: pinnedLookup(addresses), autoSelectFamily: true });
 }
 
-// Open a CONNECT tunnel to host:port through the user's proxy and resolve with
-// the raw socket once the proxy answers 200.
 function dialThroughUpstream(upstream, host, port) {
   return new Promise((resolve, reject) => {
     const upHost = normalizeHost(upstream.hostname);
@@ -282,16 +240,14 @@ function endToEndHeaders(headers) {
 }
 
 /**
- * Start a filtering proxy on 127.0.0.1 with an ephemeral port.
+ * Starts the proxy on 127.0.0.1, on a free port.
  *
  * @param {{
  *   resolve?: (host: string) => Promise<string[]>,
  *   vet?: (host: string, allowUnresolved: boolean, port: number) => Promise<any>,
  *   env?: Record<string, string | undefined>,
  *   warn?: (message: string) => void,
- * }} [opts] - `resolve` and `vet` are test seams (DNS answers; the whole verdict,
- *   so a test can let one loopback server stand in for a public site);
- *   `env` supplies the user's proxy settings.
+ * }} [opts] - `resolve` and `vet` are for tests, so that a local server can stand for a public site.
  * @returns {Promise<{ server: string, port: number, refusals: Array<{ host: string, port: number, reason: string, at: number }>, close: () => Promise<void> }>}
  */
 export async function startEgressProxy({ resolve = lookupAll, vet = cachedVetter(resolve), env = process.env, warn = (m) => console.warn(m) } = {}) {
@@ -301,9 +257,7 @@ export async function startEgressProxy({ resolve = lookupAll, vet = cachedVetter
   const refuse = (host, port, verdict) => {
     refusals.push({ host, port, reason: verdict.reason, at: Date.now() });
     if (refusals.length > MAX_REFUSALS_KEPT) refusals.shift();
-    // A DNS filter's sinkhole and a name that does not exist are the user's own
-    // network at work, and a page full of blocked trackers would otherwise print
-    // a line per tracker. A private address is a finding: it says so, once.
+    // No line for each tracker that the person's DNS filter stops. A private address is told, once.
     if (verdict.sinkhole || verdict.unresolved || warned.has(host)) return;
     warned.add(host);
     warn(`[egress] refused a browser connection to ${authority(host, port)}: ${verdict.reason}`);
@@ -334,8 +288,7 @@ export async function startEgressProxy({ resolve = lookupAll, vet = cachedVetter
     const verdict = await vet(host, Boolean(upstream), port);
     if (!verdict.ok) {
       refuse(host, port, verdict);
-      // No response at all, so no caller reads a refusal page as the posting:
-      // the hop fails like any connection that never answered.
+      // No answer at all, or the page of a refusal could be read as the job post.
       req.socket.destroy();
       return;
     }
@@ -411,8 +364,7 @@ export async function startEgressProxy({ resolve = lookupAll, vet = cachedVetter
     splice(clientSocket, remote);
   });
 
-  // Chromium carries WebSockets through CONNECT; a plain-HTTP upgrade is not a
-  // request it makes, so nothing is forwarded for one.
+  // Chromium sends WebSockets through CONNECT, so it never asks for this.
   server.on('upgrade', (_req, socket) => socket.destroy());
   server.on('clientError', (_err, socket) => socket.destroy());
 
@@ -420,8 +372,7 @@ export async function startEgressProxy({ resolve = lookupAll, vet = cachedVetter
     server.once('error', rejectListen);
     server.listen(0, '127.0.0.1', () => { server.off('error', rejectListen); resolveListen(); });
   });
-  // The browser holds the proxy open while it runs; the proxy must not hold the
-  // process open once the browser is gone.
+  // The proxy must not keep the process alive when the browser is gone.
   server.unref();
   const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
   return {
@@ -437,7 +388,7 @@ export async function startEgressProxy({ resolve = lookupAll, vet = cachedVetter
 
 let shared = null;
 
-/** The process-wide egress proxy, started on first use. */
+/** One proxy for the whole process. */
 function sharedEgressProxy() {
   if (!shared) {
     shared = startEgressProxy().catch((err) => {
@@ -449,13 +400,12 @@ function sharedEgressProxy() {
 }
 
 /**
- * Playwright launch options that send all of the browser's traffic through the
- * egress filter. A caller that already set `proxy` keeps it: a deliberate
- * choice wins, the rule browserLaunchOptions applies to executablePath.
+ * Launch options for Playwright with this proxy. A `proxy` that the caller already set stays. `<-loopback>` sends addresses of
+ * this computer through the proxy too, also when PLAYWRIGHT_DISABLE_FORCED_CHROMIUM_PROXIED_LOOPBACK is set.
  *
  * @template {Record<string, any>} T
  * @param {T} [options]
- * @param {{ proxy?: Promise<{ server: string }> | { server: string } }} [seam] - Test seam: the proxy to use.
+ * @param {{ proxy?: Promise<{ server: string }> | { server: string } }} [seam] - For tests: the proxy to use.
  * @returns {Promise<T & { proxy: { server: string, bypass: string } }>}
  */
 export async function egressLaunchOptions(options = /** @type {any} */ ({}), seam = {}) {

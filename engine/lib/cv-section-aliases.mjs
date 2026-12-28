@@ -1,28 +1,7 @@
-// engine/lib/cv-section-aliases.mjs — the section-title table: every heading spelling
-// the CV tooling reads as a canonical section (experience, skills, education…).
-//
-// generate-pdf.mjs reads it to order and select a rendered CV's sections
-// (sectionKey(), cv.sections). The cv.md checks read it too:
-// engine/lib/cv-markdown.mjs's isExperienceHeading().
-// It lived inside generate-pdf.mjs, so each of those kept its own copy of the
-// names, and each copy fell behind as languages were added here: a cv.md whose
-// Experience section is "## Berufserfahrung" rendered as Experience while the
-// checks found no Experience section. One table, read by all of them, keeps
-// a title the PDF build understands from going unread by the checks.
-//
-// No imports and no side effects, so a script or a test sandbox can load it
-// without generate-pdf.mjs's own dependencies.
+// The headings of a CV in every language, for the PDF (generate-pdf.mjs) and for the checks of cv.md (engine/lib/cv-markdown.mjs).
+// One table for both: a heading that only one of them knows is a section that the other does not see.
 
-/**
- * Strip diacritics so a heading is recognized regardless of how it was typed.
- *
- * Rendered Polish headings are not always spelled with their diacritics —
- * "Wykształcenie" and "Wyksztalcenie" both occur in already-generated CVs.
- * NFD splits most Polish letters into a base plus a combining mark we drop;
- * ł (U+0142) has no canonical decomposition, so it needs its own pass.
- *
- * Only used for alias lookup — display titles keep their diacritics.
- */
+/** Only to look a heading up: people write "Wyksztalcenie" too. NFD does not take ł apart, so it has a step of its own. */
 export function foldDiacritics(text) {
   return text
     .normalize('NFD')
@@ -31,26 +10,11 @@ export function foldDiacritics(text) {
 }
 
 /**
- * Heading spelling -> canonical section key.
- *
- * Polish (modes/pl) and Chinese (modes/zh-TW, modes/zh) are here because without
- * these aliases the rendered non-English titles match nothing derived from the
- * English cv.md: validateCvSectionOrder() finds fewer than two comparable
- * sections and silently returns, leaving the section-order guard disabled on
- * every CV rendered in those modes, and cv.sections resolves no block at all.
- *
- * Keys are folded on construction so authored diacritics match stripped input.
- * Exported, with foldDiacritics(), for tests/cv-checks-section-aliases.test.mjs,
- * which checks that no two entries fold to the same key.
+ * A heading and its section. For a language that is not here, cv.sections and the check of the order do nothing. No two entries may
+ * be the same without their accents, so one that another language already has is left out.
  */
 export const SECTION_ALIAS_ENTRIES = [
-  // Japanese (modes/ja) and Korean (modes/ko) — the same failure as the blocks
-  // below: no title in either resolved here, so cv.sections matched no section of
-  // such a CV and the order guard compared raw titles. The skills and
-  // career-history terms are the ones in the two READMEs (スキル, 職務経歴; 역량,
-  // 기술 역량, 경력); the rest are each section's everyday headings. Japanese kanji
-  // differ from the Chinese block's code points (学歴 is not 學歷), so nothing
-  // here collides with it.
+  // Japanese and Korean
   ['職務要約', 'summary'],
   ['要約', 'summary'],
   ['プロフィール', 'summary'],
@@ -106,7 +70,7 @@ export const SECTION_ALIAS_ENTRIES = [
   ['기술 스택', 'skills'],
   ['관심사', 'interests'],
   ['취미', 'interests'],
-  // English — cv.md is the source of truth and is written in English.
+  // English
   ['summary', 'summary'],
   ['professional summary', 'summary'],
   ['competencies', 'competencies'],
@@ -130,11 +94,7 @@ export const SECTION_ALIAS_ENTRIES = [
   ['skills', 'skills'],
   ['technical skills', 'skills'],
   ['interests', 'interests'],
-  // German (modes/de, modes/at) — the same failure as the blocks below: no
-  // German title resolved here, so cv.sections matched no section of a German
-  // CV and the order guard compared raw titles. "Berufserfahrung" and
-  // "Werdegang" are the career-history terms; the rest are
-  // each section's everyday headings. Umlauts fold through foldDiacritics.
+  // German
   ['zusammenfassung', 'summary'],
   ['profil', 'summary'],
   ['kurzprofil', 'summary'],
@@ -171,9 +131,7 @@ export const SECTION_ALIAS_ENTRIES = [
   ['it-kenntnisse', 'skills'],
   ['interessen', 'interests'],
   ['hobbys', 'interests'],
-  // Polish — the usual vocabulary, plus the word-order
-  // variants that turn up in practice (both "Kompetencje kluczowe" and
-  // "Kluczowe kompetencje" are used for the same section).
+  // Polish
   ['podsumowanie', 'summary'],
   ['podsumowanie zawodowe', 'summary'],
   ['profil zawodowy', 'summary'],
@@ -197,15 +155,9 @@ export const SECTION_ALIAS_ENTRIES = [
   ['nagrody i wyróżnienia', 'awards'],
   ['umiejętności', 'skills'],
   ['umiejętności techniczne', 'skills'],
-  // French (modes/fr) — the same failure as the blocks around it: no French
-  // title resolved here, so cv.sections matched no section of a French CV and
-  // the order guard compared raw titles. A bare "Compétences" is the key-skills
-  // block and "Compétences techniques" the skills list, as the Spanish and
-  // Portuguese blocks read their own words. "Expérience" and "Éducation" fold
-  // to the English keys and already resolve, so they are not repeated.
+  // French. "Compétences" alone is the block of key skills, "Compétences techniques" the list of skills, as in Spanish and Italian.
   ['résumé', 'summary'],
   ['résumé professionnel', 'summary'],
-  // "Profil" is in the German block above.
   ['profil professionnel', 'summary'],
   ['à propos', 'summary'],
   ['à propos de moi', 'summary'],
@@ -215,8 +167,6 @@ export const SECTION_ALIAS_ENTRIES = [
   ['compétences principales', 'competencies'],
   ['expérience professionnelle', 'experience'],
   ['expériences professionnelles', 'experience'],
-  // The bare plural is as common as the singular on a French CV ("##
-  // Expériences"); without it the CV checks found no Experience section.
   ['expériences', 'experience'],
   ['parcours professionnel', 'experience'],
   ['projets', 'projects'],
@@ -235,20 +185,12 @@ export const SECTION_ALIAS_ENTRIES = [
   ['connaissances techniques', 'skills'],
   ["centres d'intérêt", 'interests'],
   ["centres d'intérêts", 'interests'],
-  // The same heading with the typographic apostrophe (U+2019), which word
-  // processors and generated CVs write; foldDiacritics keeps it as is.
+  // With the apostrophe that word processors write (U+2019)
   ['centres d’intérêt', 'interests'],
   ['centres d’intérêts', 'interests'],
   ['intérêts', 'interests'],
   ['loisirs', 'interests'],
-  // Hindi — the same failure as the blocks around it: no Hindi title
-  // resolved here, so cv.sections matched no section of a CV written in Hindi, and the order
-  // guard compared raw titles. "कौशल" and "करियर इतिहास" are the skills and
-  // career-history terms in its glossary; the rest are each section's everyday
-  // headings. Plurals are listed in both the anusvara spelling (दक्षताएं,
-  // रुचियां) and the chandrabindu one (दक्षताएँ, रुचियाँ), and "प्रोफ़ाइल" with
-  // and without the nukta: both are in common use, and foldDiacritics folds
-  // neither onto the other.
+  // Hindi. Many words are common in two spellings (दक्षताएं and दक्षताएँ), and foldDiacritics does not make them one.
   ['सारांश', 'summary'],
   ['पेशेवर सारांश', 'summary'],
   ['व्यावसायिक सारांश', 'summary'],
@@ -289,14 +231,7 @@ export const SECTION_ALIAS_ENTRIES = [
   ['रुचियां', 'interests'],
   ['रुचियाँ', 'interests'],
   ['शौक', 'interests'],
-  // Spanish — the same failure again: with no entries here, a Spanish CV
-  // rendered in the canonical order (Experiencia before Formación)
-  // was rejected against a cv.md listing Formación first, and --allow-reorder was
-  // the only way through. The vocabulary is what generated Spanish CVs render
-  // (Perfil Profesional, Competencias Clave, Experiencia Profesional, Formación,
-  // Certificaciones, Habilidades) plus each section's everyday synonyms. Keys are
-  // folded through foldDiacritics below, so accented and unaccented spellings
-  // both resolve.
+  // Spanish
   ['perfil', 'summary'],
   ['perfil profesional', 'summary'],
   ['resumen', 'summary'],
@@ -326,14 +261,8 @@ export const SECTION_ALIAS_ENTRIES = [
   ['conocimientos técnicos', 'skills'],
   ['herramientas e idiomas', 'skills'],
   ['intereses', 'interests'],
-  // Turkish (modes/tr) — the same failure as the blocks around it: no Turkish
-  // title resolved here, so cv.sections matched no section of a Turkish CV and
-  // the order guard compared raw titles. "Beceriler" and "İş deneyimi" are the
-  // skills and career-history terms; the rest are each
-  // section's everyday headings. Lower-casing turns "İ" into "i" plus a dot that
-  // foldDiacritics drops, so "İş" folds to "is"; the dotless "ı" stays as written.
+  // Turkish
   ['özet', 'summary'],
-  // "Profil" is in the German block above.
   ['profesyonel özet', 'summary'],
   ['kariyer özeti', 'summary'],
   ['hakkımda', 'summary'],
@@ -355,13 +284,7 @@ export const SECTION_ALIAS_ENTRIES = [
   ['yetenekler', 'skills'],
   ['ilgi alanları', 'interests'],
   ['hobiler', 'interests'],
-  // Vietnamese (modes/vi) — the same failure as the blocks around it: no
-  // Vietnamese title resolved here, so cv.sections matched no section of a
-  // Vietnamese CV and the order guard compared raw titles. "Kỹ năng" and "Lịch sử
-  // nghề nghiệp" are the skills and career-history terms;
-  // the rest are each section's everyday headings. foldDiacritics drops the tone
-  // and vowel marks on both sides of the lookup; "đ" has no decomposition and
-  // stays as written.
+  // Vietnamese
   ['tóm tắt', 'summary'],
   ['tóm tắt bản thân', 'summary'],
   ['giới thiệu bản thân', 'summary'],
@@ -386,11 +309,7 @@ export const SECTION_ALIAS_ENTRIES = [
   ['kỹ năng chuyên môn', 'skills'],
   ['kỹ năng kỹ thuật', 'skills'],
   ['sở thích', 'interests'],
-  // Italian (modes/it) — the same failure as the blocks around it: no Italian
-  // title resolved here, so cv.sections matched no section of an Italian CV and
-  // the order guard compared raw titles. A bare "Competenze" is the key-skills
-  // block and "Competenze tecniche" the skills list, as the Spanish block reads
-  // its own words.
+  // Italian
   ['profilo', 'summary'],
   ['profilo professionale', 'summary'],
   ['sommario', 'summary'],
@@ -421,14 +340,7 @@ export const SECTION_ALIAS_ENTRIES = [
   ['conoscenze tecniche', 'skills'],
   ['capacità tecniche', 'skills'],
   ['interessi', 'interests'],
-  // Danish (modes/da) and Norwegian Bokmål (modes/nb) — the same failure as the
-  // blocks around them: no title in either resolved here, so cv.sections matched
-  // no section of such a CV and the order guard compared raw titles. The skills
-  // and career-history terms are the ones in the two READMEs (Kompetencer,
-  // Karriereforløb, Erhvervserfaring; Kompetanse, Arbeidserfaring, Yrkeserfaring);
-  // the rest are each section's everyday headings, listed once where the two
-  // languages share a spelling (Erfaring, Priser, Interesser).
-  // "Profil" is in the German block and "Resumé" folds to the French "résumé", both above.
+  // Danish and Norwegian
   ['sammenfatning', 'summary'],
   ['om mig', 'summary'],
   ['sammendrag', 'summary'],
@@ -461,11 +373,7 @@ export const SECTION_ALIAS_ENTRIES = [
   ['tekniske ferdigheter', 'skills'],
   ['interesser', 'interests'],
   ['fritidsinteresser', 'interests'],
-  // Indonesian (modes/id) — the same failure as the blocks around it: no
-  // Indonesian title resolved here, so cv.sections matched no section of an
-  // Indonesian CV and the order guard compared raw titles. "Keahlian",
-  // "Kompetensi" and "Riwayat karier" are the skills and career-history terms; the rest are each section's everyday headings.
-  // "Profil" is already in the German block above.
+  // Indonesian
   ['ringkasan', 'summary'],
   ['ringkasan profesional', 'summary'],
   ['tentang saya', 'summary'],
@@ -490,12 +398,7 @@ export const SECTION_ALIAS_ENTRIES = [
   ['keterampilan teknis', 'skills'],
   ['minat', 'interests'],
   ['hobi', 'interests'],
-  // Chinese — the same failure the Polish block above fixes, for the two Chinese
-  // markets: Traditional and Simplified. Both
-  // scripts are listed against every key because a CV written in either renders
-  // through this one alias table. These are the usual headings and the everyday
-  // synonyms of each — the titles have no single canonical spelling because they come from
-  // a user-supplied `sections` override, not from DEFAULT_SECTION_TITLES.
+  // Chinese, traditional and simplified
   ['專業摘要', 'summary'],
   ['专业摘要', 'summary'],
   ['摘要', 'summary'],
@@ -552,11 +455,7 @@ export const SECTION_ALIAS_ENTRIES = [
   ['技术栈', 'skills'],
   ['興趣', 'interests'],
   ['兴趣', 'interests'],
-  // Arabic (modes/ar) — the same failure as the blocks around it: no Arabic
-  // title resolved here, so cv.sections matched no section of an Arabic CV and
-  // the order guard compared raw titles. "مهارات" and "التاريخ المهني" /
-  // "الخبرات المهنية" are the skills and career-history terms; the rest are each section's everyday headings, with and
-  // without the definite article where both are common.
+  // Arabic, with and without the article where both are common
   ['ملخص', 'summary'],
   ['الملخص', 'summary'],
   ['ملخص مهني', 'summary'],
@@ -585,10 +484,7 @@ export const SECTION_ALIAS_ENTRIES = [
   ['المهارات التقنية', 'skills'],
   ['الاهتمامات', 'interests'],
   ['الهوايات', 'interests'],
-  // Dutch (modes/nl) — the same failure as the blocks around it: no Dutch title
-  // resolved here, so cv.sections matched no section of a Dutch CV and the
-  // order guard compared raw titles. "Interesses" folds to the Portuguese key
-  // below and already resolves, so it is not repeated.
+  // Dutch
   ['profiel', 'summary'],
   ['persoonlijk profiel', 'summary'],
   ['samenvatting', 'summary'],
@@ -612,14 +508,8 @@ export const SECTION_ALIAS_ENTRIES = [
   ['technische vaardigheden', 'skills'],
   ['kennis en vaardigheden', 'skills'],
   ["hobby's", 'interests'],
-  // With the typographic apostrophe (U+2019), which foldDiacritics keeps.
   ['hobby’s', 'interests'],
-  // Portuguese (pt-BR / pt-PT) — the same failure as Spanish above: modes/pt/
-  // ships a Portuguese market set, but no Portuguese title resolved here, so
-  // cv.sections matched no section of a Portuguese CV and the order guard fell
-  // back to comparing raw titles. Titles that fold to a Spanish spelling
-  // (competências, experiência, habilidades, perfil, certificados, prêmios)
-  // already resolve through the Spanish block and are not repeated.
+  // Portuguese
   ['resumo', 'summary'],
   ['resumo profissional', 'summary'],
   ['perfil profissional', 'summary'],
@@ -635,7 +525,6 @@ export const SECTION_ALIAS_ENTRIES = [
   ['projetos selecionados', 'projects'],
   ['formação', 'education'],
   ['formação acadêmica', 'education'],
-  // "Formação académica" (pt-PT) folds to the key above.
   ['educação', 'education'],
   ['escolaridade', 'education'],
   ['certificações', 'certifications'],
@@ -644,12 +533,7 @@ export const SECTION_ALIAS_ENTRIES = [
   ['competências técnicas', 'skills'],
   ['conhecimentos técnicos', 'skills'],
   ['interesses', 'interests'],
-  // Russian (modes/ru) and Ukrainian (modes/ua) — the same failure as the blocks
-  // above: no title in either resolved here, so cv.sections matched no section
-  // of such a CV and the order guard compared raw titles. The skills and
-  // career-history terms are the ones in the two READMEs (Навыки, Опыт работы;
-  // Навички, Досвід роботи); the rest are each section's everyday headings.
-  // foldDiacritics turns й into и and ї into і on both sides of the lookup.
+  // Russian and Ukrainian
   ['о себе', 'summary'],
   ['обо мне', 'summary'],
   ['профиль', 'summary'],
@@ -688,12 +572,7 @@ export const SECTION_ALIAS_ENTRIES = [
 export const SECTION_ALIASES = new Map(SECTION_ALIAS_ENTRIES.map(([alias, key]) => [foldDiacritics(alias), key]));
 
 /**
- * The canonical section key for a heading title, or null when the table has
- * no entry for it. Emphasis markers (`*`, `_`, backticks, `~`), case, runs of
- * whitespace and diacritics are ignored, the same folding generate-pdf.mjs's
- * sectionKey() applies, so `## *Kenntnisse*` is Skills here as it is in the
- * PDF build. The title must otherwise match an entry whole, so
- * "Doświadczenie projektowe" is not Experience.
+ * The section of a heading, or null. It folds the text as sectionKey() in generate-pdf.mjs does, and the whole heading must match.
  *
  * @param {string} title heading text
  * @returns {string|null}

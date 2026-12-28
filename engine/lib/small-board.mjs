@@ -1,17 +1,9 @@
-/**
- * small-board.mjs — the shared notion of a "small" ATS board.
- *
- * A resolved board that lists only a handful of postings is often the wrong
- * one (a vendor demo tenant, or a regional sub-board that is not the
- * company's main one). discover-ats.mjs flags it.
- */
+// A job board with only a few postings is often the wrong one: a demo of the vendor, or a regional part of the company's board.
 
 /** Boards at or under this many postings are worth a second look, not an error. */
 const SMALL_BOARD_JOBS = 5;
 
 /**
- * Whether a posting count counts as a small board.
- *
  * @param {number} count
  * @returns {boolean}
  */
@@ -20,7 +12,6 @@ export function isSmallBoard(count) {
 }
 
 /**
- * The one-line explanation shown next to a small board.
  * @param {number} count
  * @returns {string}
  */
