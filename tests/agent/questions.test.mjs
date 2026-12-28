@@ -78,6 +78,7 @@ test('every kind of question can be answered and taken back, and changes the rea
     const q = await show('fact:notice-period');
     assert.equal((await open()).some((other) => /disability/i.test(other.what)), false, 'who they are stays on the form');
     await assert.rejects(answerQuestion(q.id, { value: 'typed', words: '  ' }, root), /Write something/);
+    await assert.rejects(answerQuestion(q.id, { value: 'typed', words: 'x'.repeat(20_001) }, root), /too much to read at once.* I can take 20,000 characters/);
     const { answer } = await answerQuestion(q.id, { value: '60 days' }, root);
     assert.match(answer.done, /every form/);
     assert.deepEqual([loadKit(ready.n, root).answers[0].answer, readProfile(root).cover_letter.notice_period_days], ['60 days', 60]);

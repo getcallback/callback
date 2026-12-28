@@ -28,7 +28,7 @@ export function Answers({ question: { id, choices, words, what }, onAnswer, onCa
     setProblem(null);
     const { data, error } = await send<Asked>("/api/questions", { id, value, words: said });
     setSaving(false);
-    if (data) { setTyped(""); onAnswer(data.answer!); }
+    if (data) { setTyped(words?.value ?? ""); onAnswer(data.answer!); }
     else setProblem(error);
   };
   return (
@@ -49,7 +49,7 @@ export function Answers({ question: { id, choices, words, what }, onAnswer, onCa
       ) : open ? (
         <form className="flex max-w-sentence flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void give(open.value, typed); }}>
           <Field label={open.label} className="min-w-40 flex-1 max-sm:min-w-full">{open.date ? <Input value={typed} onChange={(event) => setTyped(event.target.value)} type="date" required autoFocus={choices.length > 0} />
-            : <Textarea rows={1} value={typed} onChange={(event) => setTyped(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} required maxLength={4000} autoFocus={choices.length > 0} className="field-sizing-content min-h-11" />}</Field>
+            : <Textarea rows={1} value={typed} onChange={(event) => setTyped(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} required autoFocus={choices.length > 0} className="field-sizing-content min-h-11" />}</Field>
           <Button type="submit" variant="secondary" className="min-h-11" disabled={saving}>{saving ? "Saving" : "Save"}</Button>
           {choices.length > 0 && <Button variant="ghost" className="min-h-11" onClick={() => setOpen(null)}>Back</Button>}
         </form>

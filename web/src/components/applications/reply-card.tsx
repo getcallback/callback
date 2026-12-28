@@ -124,7 +124,7 @@ export function ReplyCard({ n, company, keeps, reply, clash, times, status, firs
   if (fixing) return (
     <Band title="Tell me what is wrong.">
       <form onSubmit={sends(again)} className="space-y-4">
-        <Field label="What is wrong"><Input value={wrong} onChange={(event) => setWrong(event.target.value)} autoFocus maxLength={400} placeholder="The call is on Thursday, not Tuesday" /></Field>
+        <Field label="What is wrong"><Input value={wrong} onChange={(event) => setWrong(event.target.value)} autoFocus placeholder="The call is on Thursday, not Tuesday" /></Field>
         <Field label={unnamed(`What ${company} wrote`)} hint="If part of it is missing, paste it again."><Textarea value={text} onChange={(event) => setText(event.target.value)} required className="field-sizing-content max-h-64 min-h-24" /></Field>
         {failed && <Note kind="problem" title={failed} />}
         <div className="flex flex-wrap items-center gap-2">

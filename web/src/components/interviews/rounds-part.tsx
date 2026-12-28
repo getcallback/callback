@@ -20,7 +20,7 @@ import { send } from "./use-session";
 export function RoundsPart({ target, rounds, tracks, past, onStart, onChanged }: {
   target: Target; rounds: RoundSet; tracks: Tracks; past: PastRow[]; onStart: (round: RoundId) => void; onChanged: () => Promise<void>;
 }) {
-  const words = useRewrite(`rounds-${target.company}`, target.told_rounds);
+  const words = useRewrite(`rounds-${target.n}`, target.told_rounds);
   const { open: telling, setOpen: setTelling } = words;
   const tell = useOpener(telling);
   const [problem, setProblem] = useState<string | null>(null);
@@ -108,7 +108,7 @@ function Tell({ words: { text, from, write, drop }, told, track: before, tracks,
   return (
     <form className="mt-3 space-y-4" onKeyDown={(event) => { if (event.key === "Escape") onClose(); }} onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <Field label={unnamed(`What ${company} told you about the rounds`)} hint="Paste their message or list them. I will go by this. Leave it empty to go back to my guess.">
-        <Textarea autoFocus maxLength={4000} value={text} onChange={(event) => write(event.target.value)} className="field-sizing-content" />
+        <Textarea autoFocus value={text} onChange={(event) => write(event.target.value)} className="field-sizing-content" />
       </Field>
       <Field label="Kind of work" className="max-w-field"><Select value={track} onChange={(event) => setTrack(event.target.value)}>{Object.entries(tracks).map(([id, { name }]) => <option key={id} value={id}>{name}</option>)}</Select></Field>
       {now !== undefined && <Changed now={now} onMine={() => void save(now)} onOther={() => { drop(); onOther(); }} />}

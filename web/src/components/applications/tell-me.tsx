@@ -46,7 +46,7 @@ export function TellMe({ n, about, as, told = [] }: { n: string; about: string; 
   return (
     <form onSubmit={(event) => { event.preventDefault(); void save(); }} onKeyDown={(event) => { if (event.key === "Escape") close(); }} className="mt-3 w-full">
       <Field label="What did you do, where, and what changed because of it?" hint="One sentence, as it was. No number is needed, and an interviewer may ask about it." error={problem && problem.now === undefined ? problem.error : undefined}>
-        <Textarea name="words" required rows={2} maxLength={500} autoFocus value={words} onChange={(event) => write(event.target.value)} className="min-h-0" />
+        <Textarea name="words" required rows={2} autoFocus value={words} onChange={(event) => write(event.target.value)} className="min-h-0" />
       </Field>
       {problem?.now !== undefined && <Changed now={problem.now} onMine={() => void save(problem.now)} onOther={done} />}
       <div className="mt-3 flex flex-wrap gap-2">

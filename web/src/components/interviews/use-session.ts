@@ -15,9 +15,11 @@ const pace = ({ working, problems }: Session) => (Object.values(working).some(Bo
 export function useSession<S extends Session>(initial: S, stay?: (next: S, now: S) => boolean) {
   const [session, setSession] = useState(initial);
   const [error, setError] = useState<string | null>(null);
+  // Deleted in another window, so there is nothing to look for.
+  const [gone, setGone] = useState(false);
   // An older read that lands after a newer move would put the screen back a step.
   const moves = useRef(0);
-  const every = pace(session);
+  const every = gone ? null : pace(session);
   const { id } = session;
   const waits = useRef(stay);
   useEffect(() => { waits.current = stay; });
@@ -25,7 +27,8 @@ export function useSession<S extends Session>(initial: S, stay?: (next: S, now: 
     if (!every) return;
     const timer = setInterval(async () => {
       const move = moves.current;
-      const { data } = await send<{ session: S }>(`/api/interviews/${id}`, undefined, "GET");
+      const { data, error: wrong, gone: deleted } = await send<{ session: S }>(`/api/interviews/${id}`, undefined, "GET");
+      if (deleted) { setGone(true); setError(wrong); }
       if (data && move === moves.current) setSession((now) => (waits.current?.(data.session, now) ? now : data.session));
     }, every);
     return () => clearInterval(timer);
@@ -36,11 +39,12 @@ export function useSession<S extends Session>(initial: S, stay?: (next: S, now: 
   const act = useCallback(async (body: Record<string, unknown>) => (await once(async () => {
     moves.current += 1;
     setError(null);
-    const { data, error: wrong } = await send<{ session: S }>(`/api/interviews/${id}`, body);
+    const { data, error: wrong, gone: deleted } = await send<{ session: S }>(`/api/interviews/${id}`, body);
     moves.current += 1;
+    if (deleted) setGone(true);
     if (data) setSession(data.session);
     else setError(wrong);
     return !wrong;
   })) ?? false, [id, once]);
-  return { session, error, act, setSession };
+  return { session, error, gone, act };
 }

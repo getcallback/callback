@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
+import { tooLong } from "@/lib/cv/upload.mjs";
 import { agent as agentModule, kits, work } from "@/lib/agent/server";
 import { interviews } from "@/lib/interviews/server";
 import { readJsonObject } from "@/lib/json-body";
@@ -9,6 +10,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const refuse = (error: string, status = 400) => NextResponse.json({ error }, { status });
+/** What they remember of a whole interview, or the text of its recording. */
+const LONGEST_TOLD = 120_000;
 const DAY = /^\d{4}-\d\d-\d\d$/;
 
 /** Everything known about one application's interviews, and the plan made for it. */
@@ -40,6 +43,8 @@ async function planFor(n: string) {
 export async function POST(req: Request) {
   const body = await readJsonObject<Record<string, unknown>>(req);
   if (!body) return refuse("Only part of it arrived. Try again.");
+  const long = tooLong(body.told_rounds) ?? tooLong(body.notes) ?? tooLong(body.told, LONGEST_TOLD);
+  if (long) return refuse(long);
   const root = callbackRoot();
   const agent = await interviews();
   const n = typeof body.n === "string" && /^\d{1,6}$/.test(body.n) ? body.n : null;
@@ -58,7 +63,7 @@ export async function POST(req: Request) {
     if (body.do === "correct") {
       const target = n && agent.loadTarget(n, root);
       if (!target) return refuse("This application is no longer on your list.", 404);
-      const told = typeof body.told_rounds === "string" ? body.told_rounds.trim().slice(0, 4000) : null;
+      const told = typeof body.told_rounds === "string" ? body.told_rounds.trim() : null;
       const other = told !== null && movedOn(body.from, target.told_rounds, told);
       if (other) return NextResponse.json(other, { status: 409 });
       if (told && !agent.roundsIn(told, target.track).length) return refuse("I could not find a round I know in that. Name them, such as online test, coding, system design.");
@@ -70,7 +75,7 @@ export async function POST(req: Request) {
       if (!n || !round) return refuse("Pick the application and the round.");
       if (!date || date < new Date().toLocaleDateString("en-CA")) return refuse("Give the day of the interview, today or later.");
       if (!(hours >= 0.5 && hours <= 12)) return refuse("Give the hours a day you have, from half an hour to 12.");
-      const planned = agent.startPlan({ n, date, round, hours, notes: typeof body.notes === "string" ? body.notes.trim().slice(0, 4000) : "", auto: body.auto === true }, root);
+      const planned = agent.startPlan({ n, date, round, hours, notes: typeof body.notes === "string" ? body.notes.trim() : "", auto: body.auto === true }, root);
       if ((await kits()).loadKit(n, root)?.interview_on !== date) (await agentModule<{ setInterview(n: string, when: { date: string }, root: string): unknown }>("reply")).setInterview(n, { date }, root);
       (await work()).startWorker(root);
       return NextResponse.json({ plan: agent.viewSession(planned, root) }, { status: 201 });
@@ -78,7 +83,6 @@ export async function POST(req: Request) {
     if (body.do === "real") {
       const told = typeof body.told === "string" ? body.told.trim() : "";
       if (told.split(/\s+/).length < 15) return refuse("Tell me a bit more: what they asked, and what you said.");
-      if (told.length > 120_000) return refuse("That is longer than I can read at once. Leave out the small talk.");
       if (!date) return refuse("Give the day it happened.");
       const { id } = agent.startReal({ n, company: typeof body.company === "string" ? body.company.slice(0, 120) : "", round, date, told }, root);
       await agent.startSteps(id, ["debrief"], root);

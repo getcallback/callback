@@ -29,7 +29,7 @@ function Rewrite({ question: { id, words }, onSaved }: { question: Question; onS
   };
   return (
     <form className="max-w-sentence" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      <Field label={words!.label} error={problem ?? undefined}><Textarea autoFocus required maxLength={4000} value={typed} onChange={(event) => setTyped(event.target.value)} className="field-sizing-content" /></Field>
+      <Field label={words!.label} error={problem ?? undefined}><Textarea autoFocus required value={typed} onChange={(event) => setTyped(event.target.value)} className="field-sizing-content" /></Field>
       <Button type="submit" variant="secondary" className="mt-2" disabled={saving}>{saving ? "Saving" : "Save"}</Button>
     </form>
   );

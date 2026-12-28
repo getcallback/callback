@@ -118,7 +118,7 @@ function Row({ person, company, n, onSent }: { person: Known; company: string; n
       {open === "how" && !busy && (
         <form onSubmit={sends((form) => ask({ how, last: new FormData(form).get("last") }))} onKeyDown={(event) => { if (event.key === "Escape") close(); }} className="mt-4 space-y-3">
           <Field label={`How do you know ${name.split(" ")[0]}?`} hint="Leave it empty if you have never really talked. Then I ask about the work, not for a referral.">
-            <Input autoFocus value={how} maxLength={300} onChange={(e) => setHow(e.target.value)} placeholder="We worked on the same team for two years" />
+            <Input autoFocus value={how} onChange={(e) => setHow(e.target.value)} placeholder="We worked on the same team for two years" />
           </Field>
           {old && how.trim() && (
             <fieldset className="flex flex-wrap items-center gap-x-6 text-sm">
@@ -132,7 +132,7 @@ function Row({ person, company, n, onSent }: { person: Known; company: string; n
       {open === "said" && !busy && (
         <form onSubmit={sends(() => ask({ said }))} onKeyDown={(event) => { if (event.key === "Escape") close(); }} className="mt-4 space-y-3">
           <Field label={`What did ${name.split(" ")[0]} say?`} hint="Paste it, or say it in a line. I write your next message from it.">
-            <Textarea autoFocus required value={said} maxLength={4000} onChange={(e) => setSaid(e.target.value)} />
+            <Textarea autoFocus required value={said} onChange={(e) => setSaid(e.target.value)} />
           </Field>
           <div className="flex flex-wrap gap-2"><Button type="submit" variant="secondary">Write it for me</Button><Button variant="ghost" onClick={close}>Not now</Button></div>
         </form>

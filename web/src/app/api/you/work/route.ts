@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { work } from "@/lib/agent/server";
 import { callbackRoot } from "@/lib/callback";
+import { MAX_CV_SOURCE_CHARS, tooLong } from "@/lib/cv/upload.mjs";
 import { interviews } from "@/lib/interviews/server";
 import { readJsonObject } from "@/lib/json-body";
 import { CHANGED } from "@/lib/kept-words.mjs";
@@ -14,7 +15,7 @@ export const maxDuration = 600;
 
 const show = async (more: object = {}) => NextResponse.json({ ...(await readFound()), ...more });
 const no = (error: string, status = 400) => NextResponse.json({ error }, { status });
-const words = (value: unknown, most = 4000) => (typeof value === "string" ? value.slice(0, most) : "");
+const words = (value: unknown) => (typeof value === "string" ? value : "");
 const all = (value: unknown) => (Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : []);
 
 export const GET = () => show();
@@ -60,7 +61,7 @@ export async function POST(req: Request) {
         return show({ busy: (await moreOnCvs()).updateCvs(all(body.numbers), root) });
       case "right": {
         // What they do best in the new words they saw, and the CVs written again without the old ones.
-        const best = new Map((Array.isArray(body.best) ? body.best : []).map(({ line, now } = {}) => [words(line), words(now, 500).trim()]));
+        const best = new Map((Array.isArray(body.best) ? body.best : []).map(({ line, now } = {}) => [words(line), words(now).trim()]));
         if (best.size) saveNote("strengths", [...new Set((readUser()?.strengths ?? []).map((line) => best.get(line) ?? line))].filter(Boolean));
         const { markThese, writeMarked } = await moreOnCvs();
         markThese((Array.isArray(body.lines) ? body.lines : []).map(({ n, line, now } = {}) => ({ n: words(n), line: words(line), now: words(now) || null })), root);
@@ -81,8 +82,10 @@ export async function POST(req: Request) {
 /** Change one thing in their history, or take it out when no words are left. The CV they approved follows, and `still` is what it says that their history does not say any more. So do the CVs that have not gone out: `cvs` are printed again, and `old` is what still says it the old way. */
 async function change(req: Request, taken: boolean) {
   const body = await readJsonObject<{ part?: unknown; title?: unknown; was?: unknown; text?: unknown }>(req);
-  const [was, text] = [words(body?.was, 40_000), taken ? "" : words(body?.text, 40_000)];
+  const [was, text] = [words(body?.was), taken ? "" : words(body?.text)];
   if (!was || (!taken && !text.trim())) return no("Write something first, or press Delete to take it out.");
+  const long = tooLong(text, MAX_CV_SOURCE_CHARS);
+  if (long) return no(long);
   // Loaded first: two changes at once would both read the same history while they wait for this.
   const [{ afterEdit }, { noteAdded, stillOld }] = await Promise.all([grow(), moreOnCvs()]);
   const cv = readOwn(inRoot("cv.md")) ?? "";

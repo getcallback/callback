@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
+import { MAX_CV_SOURCE_CHARS, tooLong } from "@/lib/cv/upload.mjs";
 import { work } from "@/lib/agent/server";
 import { readJsonObject } from "@/lib/json-body";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/** What they type for the work. What they paste for it is measured where it is read. On the page of a CV the wish brings that whole CV along. */
+const TYPED = ["wish", "note", "wrong", "how", "said"];
 
 export async function GET() {
   const { cannotSave, listWork } = await work();
@@ -17,6 +21,8 @@ export async function POST(req: Request) {
   if (typeof body?.kind !== "string" || !KINDS[body.kind] || typeof body.subject !== "string" || !body.subject.trim()) {
     return NextResponse.json({ error: "Say what to do and which job or company it is for." }, { status: 400 });
   }
+  const long = TYPED.map((key) => tooLong((body.input as Record<string, unknown> | null | undefined)?.[key], key === "wish" ? MAX_CV_SOURCE_CHARS : undefined)).find(Boolean);
+  if (long) return NextResponse.json({ error: long }, { status: 400 });
   const root = callbackRoot();
   try {
     const item = addWork({ kind: body.kind, subject: body.subject, label: typeof body.label === "string" ? body.label.slice(0, 200) : undefined, input: body.input }, root);

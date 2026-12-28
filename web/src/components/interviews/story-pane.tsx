@@ -13,7 +13,7 @@ import { isMissing, notOnCv } from "@/lib/interviews/words.mjs";
 import type { Round, Story } from "@/lib/interviews/types";
 import { noMarkdownImages } from "@/lib/markdown-options.mjs";
 import { useOpener } from "@/lib/use-opener";
-import { useRewrite } from "@/lib/use-rewrite";
+import { moveWords, useRewrite } from "@/lib/use-rewrite";
 import { DeleteButton } from "./delete-button";
 import { Pane } from "./pane";
 import { STOP } from "./round-pane";
@@ -27,6 +27,7 @@ const PARTS = [
   ["reflection", "What you learned", "What would you do differently now?"],
 ] as const;
 type Part = (typeof PARTS)[number][0];
+const wordsOf = (title: string, part: Part) => `story-${title}-${part}`;
 
 /** `round`: the one they tell it in. `onMoved`: the title it has now, or null once it is deleted. */
 export function StoryPane({ story, round, problem, onStart, onMoved }: { story: Story; round: Round; problem: string | null; onStart: () => Promise<void>; onMoved: (title: string | null) => void }) {
@@ -65,8 +66,11 @@ function Rename({ title, onClose, onMoved }: { title: string; onClose: () => voi
     if (text.trim() === title) return onClose();
     setSaving(true);
     const { data, error } = await send<{ title: string }>("/api/interviews/stories", { title, part: "title", text });
-    // The story opens again under its new title, so this stays as it is until then.
-    if (data) return onMoved(data.title);
+    if (data) {
+      for (const [part] of PARTS) moveWords(wordsOf(title, part), wordsOf(data.title, part));
+      // The story opens again under its new title, so this stays as it is until then.
+      return onMoved(data.title);
+    }
     setSaving(false);
     setProblem(error);
   };
@@ -82,7 +86,7 @@ function StoryPart({ story, part, name, ask }: { story: Story; part: Part; name:
   const router = useRouter();
   const missing = isMissing(story[part]);
   const saved = missing ? "" : story[part];
-  const { text, from, write, drop, open: editing, setOpen: setEditing } = useRewrite(`story-${story.title}-${part}`, saved);
+  const { text, from, write, drop, open: editing, setOpen: setEditing } = useRewrite(wordsOf(story.title, part), saved);
   const [state, setState] = useState<{ saving: boolean; problem: string | null; now?: string }>({ saving: false, problem: null });
   const edit = useOpener(editing);
   const done = () => { drop(); setEditing(false); setState({ saving: false, problem: null }); router.refresh(); };

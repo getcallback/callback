@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { callbackRoot } from "@/lib/callback";
+import { tooLong } from "@/lib/cv/upload.mjs";
 import { interviews } from "@/lib/interviews/server";
 import type { NewStory } from "@/lib/interviews/types";
 import { isMissing } from "@/lib/interviews/words.mjs";
@@ -28,9 +29,9 @@ export async function POST(req: Request) {
     const title = agent.addStory(story as NewStory, source || "Interview practice", root);
     return title ? NextResponse.json({ title }) : NextResponse.json({ error: `${TAKEN} Give that one another title first.` }, { status: 409 });
   }
-  if (typeof body?.title !== "string" || typeof body.part !== "string" || typeof body.text !== "string" || !body.text.trim() || body.text.length > MAX) {
-    return NextResponse.json({ error: "Write something first, under 2,000 characters." }, { status: 400 });
-  }
+  const long = tooLong(body?.text, MAX);
+  if (long) return NextResponse.json({ error: long }, { status: 400 });
+  if (typeof body?.title !== "string" || typeof body.part !== "string" || typeof body.text !== "string" || !body.text.trim()) return NextResponse.json({ error: "Write something first." }, { status: 400 });
   if (body.part === "title") {
     const title = agent.renameStory(body.title, body.text, root);
     if (title) return NextResponse.json({ title });

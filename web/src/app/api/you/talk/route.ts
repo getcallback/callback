@@ -19,7 +19,7 @@ export async function POST(req: Request) {
   try {
     switch (body?.do) {
       case "answer": // with no words it is "skip"
-        await t.answerTalk(String(body.id), { words: typeof body.words === "string" ? body.words.slice(0, 4000) : "" }, root);
+        await t.answerTalk(String(body.id), { words: typeof body.words === "string" ? body.words : "" }, root);
         t.finishTalk(root);
         break;
       case "stop":

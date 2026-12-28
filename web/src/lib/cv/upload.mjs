@@ -14,7 +14,12 @@ export const MAX_CV_UPLOAD_BYTES = 10_000_000;
 export const TOO_LARGE = "That file is too large. Use one under 10 MB.";
 /** The most I read at once, of a CV and of what a company wrote. */
 export const MAX_CV_SOURCE_CHARS = 60_000;
-export const TOO_LONG = "That is too much to read at once. Give me only the part that matters.";
+/** The most I take of what they say or type themselves: over 20 minutes of talking. */
+const MAX_SAID_CHARS = 20_000;
+const tooMuch = (/** @type {number} */ most) => `That is too much to read at once. Give me only the part that matters. I can take ${most.toLocaleString("en-US")} characters.`;
+export const TOO_LONG = tooMuch(MAX_CV_SOURCE_CHARS);
+/** Why I cannot take these words, or null. They are never cut, because nobody would see what is missing. @param {unknown} words */
+export const tooLong = (words, most = MAX_SAID_CHARS) => (typeof words === "string" && words.trim().length > most ? tooMuch(most) : null);
 
 /** @param {{name: string, size: number}} file */
 export function cvUploadError(file) {

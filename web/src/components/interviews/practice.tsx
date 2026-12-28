@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Head } from "@/components/ui/head";
 import { Note } from "@/components/ui/note";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -27,7 +28,7 @@ import { useSession } from "./use-session";
 export function PracticeScreen({ initial, round, languages, day }: { initial: Practice; round: Round; languages: Record<string, string>; day: string | null }) {
   // Another window can answer this question or end the practice. Words not sent yet would go with it, so the question stays until they are sent or taken out.
   const unsent = useRef(false);
-  const { session, error, act } = useSession(initial, (next, now) => unsent.current && !stillOpen(now, next));
+  const { session, error, gone, act } = useSession(initial, (next, now) => unsent.current && !stillOpen(now, next));
   // How they did starts at the top, and a browser that keeps its place would show the end of it.
   const ended = Boolean(session.ended);
   const was = useRef(ended);
@@ -35,8 +36,8 @@ export function PracticeScreen({ initial, round, languages, day }: { initial: Pr
     if (ended && !was.current) window.scrollTo(0, 0);
     was.current = ended;
   }, [ended]);
-  if (session.ended) return <SessionReading session={session} day={day} roundName={round.name} act={act} error={error} />;
-  return <Asking session={session} round={round} languages={languages} error={error} act={act} unsent={unsent} />;
+  if (session.ended) return <SessionReading session={session} day={day} roundName={round.name} act={act} error={error} gone={gone} />;
+  return <Asking session={session} round={round} languages={languages} error={error} deleted={gone} act={act} unsent={unsent} />;
 }
 
 type Act = (body: Record<string, unknown>) => Promise<boolean>;
@@ -54,7 +55,7 @@ function useSpent(name: string, counting: boolean) {
   return [latest.current, () => write("")] as const;
 }
 
-function Asking({ session, round, languages, error, act, unsent }: { session: Practice; round: Round; languages: Record<string, string>; error: string | null; act: Act; unsent: React.RefObject<boolean> }) {
+function Asking({ session, round, languages, error, deleted, act, unsent }: { session: Practice; round: Round; languages: Record<string, string>; error: string | null; deleted: boolean; act: Act; unsent: React.RefObject<boolean> }) {
   const { turns, problems } = session;
   const current = turns.at(-1) ?? null;
   const past = turns.slice(0, -1);
@@ -99,9 +100,10 @@ function Asking({ session, round, languages, error, act, unsent }: { session: Pr
           </ol>
         </>}
         <div ref={here} className="pt-6 md:pt-10">
-          {error && <Note kind="problem" title={error} className="mb-6" />}
-          {!answered && <Pace straight={straight} onPick={(next) => act({ do: "pace", straight: next })} />}
-          {waiting || !current ? <>
+          {error && <Note kind="problem" title={error} action={deleted && <Link href={placeOf(session)} className={buttonVariants({ variant: "secondary", size: "sm" })}>Back to Interviews</Link>} className="mb-6" />}
+          {!answered && !deleted && <Pace straight={straight} onPick={(next) => act({ do: "pace", straight: next })} />}
+          {/* Nothing more comes to a deleted one. Only words they have not sent yet stay in reach. */}
+          {deleted && (waiting || current?.answer !== null) ? null : waiting || !current ? <>
             {problems.question
               ? <Stopped problem={problems.question} what="I could not think of a question." safe="Everything so far is saved." onRetry={() => act({ do: "next" })} />
               : <Thinking>{turns.length ? "Thinking of the next question." : round.code ? "Writing a problem for you." : session.job ? session.job.company === "?" ? "Reading the post and your CV." : `Reading the ${session.job.company} post and your CV.` : "Reading your CV."} <Takes seconds={!turns.length && round.code ? 60 : 10} />{!answered && <span className="sr-only"> Until your first answer you can choose when you get feedback, just before this.</span>}</Thinking>}

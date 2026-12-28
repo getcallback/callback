@@ -95,7 +95,7 @@ export function contactFrom(cv) {
 const text = (/** @type {unknown} */ value, max = 200) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
 const list = (/** @type {unknown} */ value) => (Array.isArray(value) ? [...new Set(value.map((entry) => text(entry)).filter(Boolean))].slice(0, 20) : []);
 /** What someone said, with the day they said it and what they were asked. @typedef {{ words: string, on: string, ask: string }} Said */
-const said = (/** @type {unknown} */ value) => (Array.isArray(value) ? value.flatMap((entry) => (entry?.words ? [{ words: text(entry.words, 2000), on: text(entry.on, 10), ask: text(entry.ask) }] : [])) : []);
+const said = (/** @type {unknown} */ value) => (Array.isArray(value) ? value.flatMap((entry) => (entry?.words ? [{ words: text(entry.words, Infinity), on: text(entry.on, 10), ask: text(entry.ask) }] : [])) : []);
 const days = (/** @type {unknown} */ value) => (typeof value === "number" && value >= 0 && value <= 365 ? Math.round(value) : null);
 
 /**
