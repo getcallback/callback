@@ -126,7 +126,7 @@ async function cv({ n, job, post, evaluation, cv: made }, step, asked, mine = fa
   const before = file ? readText(file) : '';
   const history = historyNow();
   const now = wish && before ? JSON.parse(before) : null;
-  const written = await writeCv({ number: n, job, post, evaluation, step, wish, asked: mine ? null : asked, byThem: Boolean(wish) && !(mine && wish === asked), now, asks: made?.asks, stillWanted: () => !file || readText(file) === before });
+  const written = await writeCv({ number: n, job, post, evaluation, step, wish, asked: mine ? null : asked, byThem: Boolean(wish) && !(mine && wish === asked), now, was: now && made.html ? path.join(getCallbackRoot(), made.html) : null, asks: made?.asks, stillWanted: () => !file || readText(file) === before });
   if (!written) return false;
   if (made?.untrue?.length) await letterWithout(made.untrue, { ...loadKit(n), n, job, post, evaluation, cv: written }, step);
   // What was said about a page stands for as long as the page does.

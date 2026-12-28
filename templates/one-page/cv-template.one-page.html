@@ -34,7 +34,7 @@ sections: all
     /* Every other size is in em, so style.font_size scales the whole page. */
     --font-size: 9.2pt;
     --page-margin: 0.38in;
-    --air: 1; /* how far things stand apart. agent/cv.mjs doubles it on a page with little on it, which would look cut off */
+    --air: 1; /* how far things stand apart. `spread` in web/src/lib/cv-page/one-row.mjs raises it on a page with room, which would look cut off */
     --job-break-inside: auto;
     --project-break-inside: auto;
   }
@@ -99,6 +99,11 @@ sections: all
   }
 
   .contact-row > * { white-space: nowrap; }
+
+  /* What stands at the end of the headline and not in the row: onOneRow in web/src/lib/cv-page/one-row.mjs decides. */
+  .contact-row { position: relative; }
+  .contact-row > .up { position: absolute; right: 0; bottom: calc(100% + 0.07in); }
+  .contact-row > .up::after, .contact-row > :has(+ .up)::after { content: none !important; }
   .contact-row a { border-bottom: 0; }
 
   /* Generated on the item BEFORE it, with a no-break space, so a wrap cannot

@@ -101,7 +101,7 @@ export async function refreshCvs(step, root = getCallbackRoot(), only = null) {
     const before = readFileSync(files.json, 'utf8');
     const draft = draftFiles(root);
     try {
-      const { wrong, needs } = await buildCv(cv, draft, most);
+      const { wrong, needs } = await buildCv(cv, draft, most, '', files.html);
       // Someone who edited this CV in the meantime keeps their edit, and it is printed on the next turn.
       if (readFileSync(files.json, 'utf8') !== before) continue;
       if (wrong && n) saveKit(n, (kit) => ({ cv: { ...kit.cv, untrue } }), root);

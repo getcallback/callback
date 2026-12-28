@@ -13,9 +13,10 @@ const base = realpathSync(mkdtempSync(join(outputRoot, 'fact-gate-workspace-test
 const code = join(base, 'code');       // the checkout, and the data root
 const workspace = join(base, 'ext');   // where CALLBACK_TRACKER points
 mkdirSync(join(code, 'engine', 'lib'), { recursive: true });
+mkdirSync(join(code, 'web/src/lib/cv-page'), { recursive: true });
 const script = join(code, 'engine/generate-pdf.mjs');
 for (const file of [
-  'engine/generate-pdf.mjs', 'engine/verify-cv-facts.mjs', 'engine/cv-lexicons.mjs', 'engine/cv-voice.mjs', 'engine/theme-style.mjs', 'engine/cv-experience-order.mjs',
+  'web/src/lib/cv-page/one-row.mjs', 'engine/generate-pdf.mjs', 'engine/verify-cv-facts.mjs', 'engine/cv-lexicons.mjs', 'engine/cv-voice.mjs', 'engine/theme-style.mjs', 'engine/cv-experience-order.mjs',
   'engine/tracker-utils.mjs', 'engine/tracker-parse.mjs', 'engine/tracker-aliases.json', 'engine/pipeline-lock.mjs',
   'engine/cv-sections-core.mjs', 'engine/path-resolver.mjs',
 ]) copyFileSync(join(ROOT, file), join(code, file));

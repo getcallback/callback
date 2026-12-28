@@ -9,7 +9,8 @@ import { pass, fail, warn, NODE, ROOT, toolUnavailable } from './helpers.mjs';
 
 console.log('\nOne-page template — clean text, one page, and the line check');
 
-const { findLineProblems, injectPrintPageCss, inlineLocalFonts, measurePageFill, normalizeTextForATS } =
+const { onOneRow, spread } = await import('../web/src/lib/cv-page/one-row.mjs');
+const { findLineProblems, layOutAsPrinted, injectPrintPageCss, inlineLocalFonts, measurePageFill, normalizeTextForATS } =
   await import(pathToFileURL(join(ROOT, 'engine/generate-pdf.mjs')).href);
 const TEMPLATE = join(ROOT, 'templates', 'one-page', 'cv-template.one-page.html');
 
@@ -98,6 +99,57 @@ try {
         check(words('-raw') >= words('-layout') - 2, `${format}: a reader that goes by the gaps keeps the words apart`, [words('-raw'), words('-layout')]);
       }
     }
+
+    // The contact details take one row, whatever is in them, and the right to work stands beside the headline.
+    const header = async (candidate) => {
+      writeFileSync(input, JSON.stringify({ ...PAYLOAD, candidate: { ...PAYLOAD.candidate, ...candidate } }));
+      execFileSync(NODE, ['engine/build-cv-html.mjs', input, output, TEMPLATE], { cwd: ROOT, stdio: 'pipe' });
+      const page = await browser.newPage();
+      try {
+        await page.setContent(await inlineLocalFonts(injectPrintPageCss(readFileSync(output, 'utf-8'), 'a4')));
+        await page.evaluate(() => document.fonts.ready);
+        await layOutAsPrinted(page, 'a4');
+        // The editor measures again and again. Before its type has loaded the row can be too long, and later it fits.
+        await page.evaluate(() => { document.querySelector('.contact-row').style.width = '20%'; });
+        await page.evaluate(onOneRow);
+        await page.evaluate(() => { document.querySelector('.contact-row').style.width = ''; });
+        await page.evaluate(onOneRow);
+        return await page.evaluate(() => {
+          const top = (el) => Math.round(el.getBoundingClientRect().bottom);
+          const [items, permit] = [[...document.querySelectorAll('.contact-row > :not(.permit, .up)')], document.querySelector('.permit')];
+          return { rows: new Set(items.map(top)).size, place: document.querySelector('[data-short]').textContent, beside: permit && Math.abs(top(permit) - top(document.querySelector('.header-title'))) < 6, size: document.querySelector('.contact-row').style.fontSize };
+        });
+      } finally {
+        await page.close();
+      }
+    };
+    const LONG = { phone: '+49 170 5550 100', email: 'jane.alexandra.smith@example.com', github: { url: 'https://github.com/janealexandrasmith' }, portfolio: { url: 'https://janealexandrasmith.example.com' }, location: 'Frankfurt am Main, Germany (moving to Berlin)' };
+    const [usual, long] = [await header({ permit: 'Authorized to work in Canada' }), await header(LONG)];
+    check(usual.rows === 1 && usual.place === 'Toronto, Canada' && usual.beside && !usual.size, 'a short contact row keeps its city and its type, with the permit beside the headline', usual);
+    check(long.rows === 1 && long.place === 'Germany (moving to Berlin)', 'a long contact row stays one row: the city goes, the place moves up, the type gets smaller', long);
+
+    // A page with room lets its lines stand apart, and one that is full stays as it was.
+    const airOf = async (jobs) => {
+      writeFileSync(input, JSON.stringify({ ...PAYLOAD, experience: jobs, projects: [], awards: [] }));
+      execFileSync(NODE, ['engine/build-cv-html.mjs', input, output, TEMPLATE], { cwd: ROOT, stdio: 'pipe' });
+      const page = await browser.newPage();
+      try {
+        await page.setContent(await inlineLocalFonts(injectPrintPageCss(readFileSync(output, 'utf-8'), 'a4')));
+        await page.evaluate(() => document.fonts.ready);
+        const height = await layOutAsPrinted(page, 'a4');
+        const before = await measurePageFill(page, 'a4');
+        await page.evaluate(spread, height);
+        const pdf = Buffer.from(await page.pdf({ preferCSSPageSize: true }));
+        return { before, after: await measurePageFill(page, 'a4'), pages: (pdf.toString('latin1').match(/\/Type\s*\/Page(?!s)/g) || []).length };
+      } finally {
+        await page.close();
+      }
+    };
+    const job = (n) => ({ ...PAYLOAD.experience[0], context: '', bullets: Array(n).fill(BULLET) });
+    const [little, more, full] = [await airOf([job(5)]), await airOf([job(6), job(6)]), await airOf([job(14), job(14)])];
+    check(little.after > little.before * 1.2 && little.after < 0.95 && little.pages === 1, 'a page with little on it stands further apart', little);
+    check(more.after > 0.88 && more.after < 0.95 && more.pages === 1, 'a page with some room ends near the foot of the paper', more);
+    check(Math.abs(full.after - full.before) < 0.001, 'a full page stays as it was', full);
 
     const li = (text) => `<ul><li>${text}</li></ul>`;
     const flaws = [

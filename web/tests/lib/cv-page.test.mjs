@@ -166,6 +166,11 @@ test("a failed check names the line and the reason", () => {
   assert.deepEqual([headline, title.path, title.title], [{ path: "candidate.title", title: "It names no title.", why: "Start with Engineer." }, "experience.1.bullets.0", 'Your history does not say that you were "sole owner".']);
 });
 
+test("a place with a hyphen stays one word of its row", () => {
+  const html = paperHtml({ ...CV, candidate: { ...CV.candidate, location: "Dili, Timor-Leste" } });
+  assert.match(html, /<span data-short="Timor-Leste">Dili, /);
+});
+
 test("a line of their work that cannot change on the page leads to the job it is about", () => {
   const [, header] = paperHtml(CV).match(/class="job-header"[^>]* data-to="([^"]+)"/);
   const to = new URL(header.replaceAll("&amp;", "&"), "http://127.0.0.1");

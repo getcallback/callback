@@ -11,6 +11,7 @@ import { readFile, writeFile, stat, mkdir } from 'fs/promises';
 import { existsSync, readFileSync, realpathSync } from 'fs';
 import { resolve, dirname, basename, join, extname, isAbsolute } from 'path';
 import { fileURLToPath } from 'url';
+import { shortPlace, shownUrl } from '../web/src/lib/cv-page/one-row.mjs';
 import { loadYaml } from './lib/yaml-document.mjs';
 import { stripEmptySections } from './cv-sections-core.mjs';
 import { getCallbackRoot, getProfilePath } from './path-resolver.mjs';
@@ -591,22 +592,23 @@ function buildContactRow(candidate) {
     items.push(`<a href="${sanitizeUrl('mailto:' + c.email)}">${escapeHtml(c.email)}</a>`);
   }
   if (c.linkedin && c.linkedin.url) {
-    items.push(`<a href="${sanitizeUrl(c.linkedin.url)}">${escapeHtml(c.linkedin.display || c.linkedin.url)}</a>`);
+    items.push(`<a href="${sanitizeUrl(c.linkedin.url)}">${escapeHtml(c.linkedin.display || shownUrl(c.linkedin.url))}</a>`);
   }
   if (c.github && c.github.url) {
     const githubHref = sanitizeUrl(c.github.url);
     if (githubHref) {
-      items.push(`<a href="${githubHref}">${escapeHtml(c.github.display || c.github.url)}</a>`);
+      items.push(`<a href="${githubHref}">${escapeHtml(c.github.display || shownUrl(c.github.url))}</a>`);
     }
   }
   if (c.portfolio && c.portfolio.url) {
-    items.push(`<a href="${sanitizeUrl(c.portfolio.url)}">${escapeHtml(c.portfolio.display || c.portfolio.url)}</a>`);
+    items.push(`<a href="${sanitizeUrl(c.portfolio.url)}">${escapeHtml(c.portfolio.display || shownUrl(c.portfolio.url))}</a>`);
   }
   if (c.location) {
-    items.push(`<span>${escapeHtml(c.location)}</span>`);
+    // The printer puts the short one there when the row does not fit on one line.
+    items.push(`<span data-short="${escapeHtml(shortPlace(c.location))}">${escapeHtml(c.location)}</span>`);
   }
   if (c.permit) {
-    items.push(`<span>${escapeHtml(c.permit)}</span>`);
+    items.push(`<span class="permit">${escapeHtml(c.permit)}</span>`);
   }
   // CSS draws the separators. As elements of their own they could wrap to the start of a line.
   return `<div class="contact-row">\n      ${items.join('\n      ')}\n    </div>`;

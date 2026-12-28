@@ -255,7 +255,7 @@ export function CvScreen({ file, job }: { file: CvFile; job: ForJob | null }) {
         </div>
       )}
       <div className={cn("min-h-0 flex-1 border-t border-line lg:grid", job && "lg:grid-cols-aside")}>
-        <Paper cv={cv} main={!job} pages={pages} by={state.by} css={file.css} larger={file.larger} shown={picked.path} fresh={fresh} onChange={change} onUndo={undo} onRedo={redo} canUndo={state.past.length > 0} canRedo={state.future.length > 0} onSave={askSave} save={saveButton("sm")} />
+        <Paper cv={cv} main={!job} pages={pages} by={state.by} css={file.css} larger={file.larger} smaller={file.smaller} shown={picked.path} fresh={fresh} onChange={change} onUndo={undo} onRedo={redo} canUndo={state.past.length > 0} canRedo={state.future.length > 0} onSave={askSave} save={saveButton("sm")} />
         {job && (
           <aside aria-label="About this CV" className="min-h-0 border-line pb-10 max-lg:border-t lg:overflow-y-auto lg:border-l">
             <SidePanel cv={cv} dirty={dirty} jobId={job.jobId} company={job.company} asks={job.asks} leftOut={job.leftOut} picked={picked.need} onPick={(need, path) => setPicked({ need, path })} onChange={(next, item) => { change(next); setPicked({ need: null, path: item }); }} />

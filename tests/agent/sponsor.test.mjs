@@ -274,6 +274,17 @@ test('beside their city stands where they said they will move, only when the job
   assert.deepEqual([at(will, 'Berlin', ['Germany']), at(will, 'Remote', ['Brazil']), at('I would like to move to Lisbon', 'Lisbon', ['Portugal']), at('I will not move to Lisbon', 'Lisbon', ['Portugal']), at(`${will}. No, I am not moving to Lisbon`, 'Lisbon', ['Portugal']), at('I moved the data to Lisbon', 'Lisbon', ['Portugal'])], Array(6).fill(''));
 });
 
+test('of several cities the top of a CV names the one in the post, and otherwise only the country', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cities-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'config'));
+  writeFileSync(path.join(root, 'config', 'profile.yml'), 'location:\n  country: "Brazil"\n  city: "Lisbon and Porto"\n');
+  const at = (home, quote) => placeFor(home, { quote, countries: [] }, root);
+  assert.deepEqual(['Recife', 'Office in Natal, Brazil', 'Remote', ''].map((quote) => at('Recife & Natal, Brazil', quote)), ['Recife, Brazil', 'Natal, Brazil', 'Brazil', 'Brazil']);
+  assert.deepEqual([at('Recife, Brazil', 'Remote'), at('Brazil', 'Remote'), at('Recife or Natal, Pernambuco, Brazil', 'Remote'), placeFor('Recife / Natal, Brazil', undefined, root)], ['Recife, Brazil', 'Brazil', 'Brazil', 'Brazil'], 'one city stays');
+  assert.deepEqual(['Newcastle, Tyne and Wear, UK', 'Trinidad and Tobago', 'San Francisco or Oakland, CA', 'Lisbon and Porto'].map((home) => at(home, 'Remote')), ['Newcastle, Tyne and Wear, UK', 'Trinidad and Tobago', 'San Francisco, CA', 'Lisbon']);
+});
+
 test('words about their permit go on the page only when they ask for them there', () => {
   for (const line of ['I will move to Lisbon as soon as I have the job and the visa, about 3 months', 'I can start once I get a work permit', 'I need the visa first']) assert.ok(ownPermit(line), line);
   for (const line of ['Built the form that people use when they need a visa', 'I have Visa payments behind me', 'I need the build to pass']) assert.equal(ownPermit(line), null, line);
