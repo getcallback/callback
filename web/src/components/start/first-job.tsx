@@ -8,7 +8,7 @@ import { Facts, Verdict } from "@/components/ui/facts";
 import { Note } from "@/components/ui/note";
 import { Tile } from "@/components/ui/tile";
 import { cn } from "@/lib/cn";
-import { doing, some } from "./looking";
+import { doing, kept, some } from "./looking";
 import { Quick } from "./quick";
 import { Sheet } from "./sheet";
 import { Steps } from "./steps";
@@ -23,7 +23,7 @@ function stepsOf(look: Look) {
   const past = (name: string) => ORDER.indexOf(stage ?? "search") > ORDER.indexOf(name);
   const worth = good && `${some(good, "looks", "look")} worth your time`;
   const steps: { words: React.ReactNode; done: boolean }[] = [{ words: past("search") ? `Found ${some(found, "opening", "openings")} by their title and place` : "Going through employers’ own job boards", done: past("search") }];
-  if (past("search")) steps.push({ words: past("read") ? `Read ${some(read, "post", "posts")}: ${worth || "none is good enough yet"}` : stage === "choose" ? "Choosing the best of them to read" : `Reading the best ${chosen}`, done: past("read") });
+  if (past("search")) steps.push({ words: past("read") ? `Read ${some(read, "post", "posts")}: ${worth || "none fits you well yet"}` : stage === "choose" ? "Choosing the best of them to read" : `Reading the best ${chosen}`, done: past("read") });
   if (past("read")) steps.push({ words: past("again") ? "Checked the good ones against your limits and pay" : "Checking the good ones against your limits and pay", done: past("again") });
   if (past("again")) {
     const names = preparing.map(({ company }) => company);
@@ -58,10 +58,10 @@ function Working({ look }: { look: Look }) {
   const { stopped } = look;
   return (
     <>
-      <Title>{!stopped ? "I am getting your first job ready" : !stopped.limit ? "I had to stop" : stopped.message.includes("internet") ? "I am waiting for your connection" : "I am waiting for Claude"}</Title>
-      {stopped ? <Stopped stopped={stopped} again={["first", "first job", "Get your first job ready"]}>{stopped.limit ? "What I found so far is saved. You can close this page and leave the computer on. The job will be on Today." : `What I found so far is saved${stopped.final ? "" : ", and I go on from there"}.`}</Stopped> : (
+      <Title>{!stopped ? "I am getting your first application ready" : !stopped.limit ? "I had to stop" : stopped.message.includes("internet") ? "I am waiting for your connection" : "I am waiting for Claude"}</Title>
+      {stopped ? <Stopped stopped={stopped} again={["first", "first job", "Your first application"]}>{stopped.limit ? "What I found so far is saved. You can close this page and leave the computer on. It will be on Today." : kept("What I found so far", stopped)}</Stopped> : (
         <>
-          <p className="mt-3 text-pretty text-quiet">This takes five to ten minutes, or longer when the first job I study is not good enough. You can close this page and leave the computer on. The job will be on Today.</p>
+          <p className="mt-3 text-pretty text-quiet">This takes five to ten minutes, or longer when the first job I study is not good enough. You can close this page and leave the computer on. It will be on Today.</p>
           <Quick />
         </>
       )}
@@ -85,6 +85,7 @@ function Job({ first, look }: { first: First; look: Look }) {
   const good = ready || unfinished;
   const done = Boolean(cv && letter);
   const halted = doing ? null : stopped;
+  const here = n ? `/applications/${n}` : `/jobs?job=${id}`;
   if (!good && others.view === "best" && others.count > 0) {
     return (
       <>
@@ -96,24 +97,24 @@ function Job({ first, look }: { first: First; look: Look }) {
   }
   return (
     <>
-      {good ? <p className="text-quiet">I read {some(read, "post", "posts")}. This is the one I would start with.</p> : (
+      {good ? <p className="text-pretty text-quiet">{done && !doing && !halted && "Your first application is ready. "}I read {some(read, "post", "posts")}. This is the one I would start with.</p> : (
         <>
-          <Title>Nothing is good enough yet</Title>
-          <p className="mt-3 max-w-sentence text-pretty text-quiet">{looked ? `I studied the best of the ${read} posts I read, and none is good enough.` : `I read ${some(read, "post", "posts")} and I would not send you to any of them.`} {looking && "I am looking further now, and what I find shows up in Jobs. "}This one came closest.</p>
+          <Title>Nothing fits you well yet</Title>
+          <p className="mt-3 max-w-sentence text-pretty text-quiet">{read === 1 ? "I read 1 post, and it does not fit you well enough." : looked ? `I studied the best of the ${read} posts I read, and none fits you well enough.` : `I read ${read} posts and I would not send you to any of them.`} {looking && "I am looking further now, and what I find shows up in Jobs. "}{read !== 1 && "This one came closest."}</p>
         </>
       )}
       <div className={cn("flex items-start gap-4", good ? "mt-4" : "mt-6")}>
         <Tile name={company} className="size-11 rounded-xl text-lg md:size-14 md:rounded-2xl md:text-2xl" />
         <div className="min-w-0">
-          {good ? <Title>{title}</Title> : <h2 className="text-pretty text-lg font-semibold">{title}</h2>}
+          {good ? <Title>{title}</Title> : <h2 className="text-pretty text-lg font-semibold"><Link href={here} className="link">{title}</Link></h2>}
           <p className="text-quiet">{company}</p>
         </div>
       </div>
       <Facts className="mt-6 sm:grid-cols-names" facts={[["Place", place || "Not stated"], ["Pay", pay]]} />
-      {halted && <Stopped stopped={halted} again={["prepare", id, `${company}: application`]}>{halted.limit ? "What I have so far is saved. You can close this page and leave the computer on." : `What I have so far is saved${halted.final ? "" : ", and I go on from there"}.`}</Stopped>}
-      <div className="mt-6 flex flex-wrap gap-2">
-        {good && <Link href={n ? `/applications/${n}` : `/jobs?job=${id}`} className={buttonVariants({ variant: doing || halted ? "secondary" : "primary" })}>{done ? "Check it and apply" : n ? "Open the application" : "Open the job"}</Link>}
-        {others.count > 0 ? <Link href={`/jobs?view=${others.view}`} className={buttonVariants({ variant: good ? "secondary" : "primary", className: good ? "max-md:bg-transparent max-md:px-2 max-md:text-link" : undefined })}>See {others.view === "best" ? some(others.count, "other good job", "other good jobs") : `${others.count} more that ${others.count === 1 ? "comes" : "come"} close`}</Link> : !good && <Link href="/you#want" className={buttonVariants()}>Change what I look for</Link>}
+      {halted && <Stopped stopped={halted} again={["prepare", id, `${company}: application`]}>{halted.limit ? "What I have so far is saved. You can close this page and leave the computer on." : kept("What I have so far", halted)}</Stopped>}
+      <div className="mt-6 flex flex-wrap gap-2 max-md:gap-x-4">
+        {good && <Link href={here} className={buttonVariants({ variant: doing || halted ? "secondary" : "primary" })}>{done ? "Check it and apply" : n ? "Open the application" : "Open the job"}</Link>}
+        {others.count > 0 ? <Link href={`/jobs?view=${others.view}`} className={buttonVariants({ variant: good ? "secondary" : "primary", className: good ? "max-md:bg-transparent max-md:px-0 max-md:text-link" : undefined })}>See {others.view === "best" ? some(others.count, "other good job", "other good jobs") : `${others.count} more that ${others.count === 1 ? "comes" : "come"} close`}</Link> : !good && <Link href="/you#want" className={buttonVariants()}>Change what I look for</Link>}
       </div>
       {ready && <p className="mt-4 max-w-sentence text-pretty text-sm text-quiet">{study?.checked && `${real(study, url)} `}Nothing goes to {company} until you send it.</p>}
       <div className="mt-6"><Verdict good={good && why ? ["Why it fits you", why] : undefined} catch={worry ? [good ? "Why it may not fit" : "Why it does not fit", worry] : undefined} /></div>

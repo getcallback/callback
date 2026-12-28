@@ -20,14 +20,20 @@ keep(JSON.stringify({ model: after('--model'), system: readFileSync(after('--sys
 const does = plan[Math.min(nth, plan.length - 1)];
 /** The right shape, and nothing in it is true. */
 const made = (s) => s.anyOf ? made(s.anyOf.at(0)) : s.enum ? s.enum[0] : ({ object: () => Object.fromEntries(Object.entries(s.properties ?? {}).map(([key, one]) => [key, made(one)])), array: () => Array.from({ length: s.minItems || 1 }, () => made(s.items ?? {})), number: () => s.minimum ?? 1, integer: () => s.minimum ?? 1, boolean: () => true })[[s.type].flat()[0]]?.() ?? 'Raised 987654 things by 4321%';
+const { properties } = JSON.parse(after('--json-schema'));
+/** Of the answers of the test, the one to this very question. Two can ask at once, so their order says nothing. */
+const fitting = answers.find((one) => Object.keys(one).every((key) => key in properties));
+const REFUSES = 'This request appears to violate our Usage Policy.';
 const FAILS = {
-  refuses: 'This request appears to violate our Usage Policy.',
+  refuses: REFUSES,
+  fits: REFUSES,
   limit: "You've hit your session limit · resets 3:30am (Asia/Kolkata)",
   'signed out': 'Not logged in · Please run /login',
   busy: 'API Error: 529 overloaded_error',
   offline: 'API Error: Connection error. ENOTFOUND',
 };
 if (does === 'answers') say({ structured_output: answers[Math.min(nth, answers.length - 1)], usage: {} });
+else if (does === 'fits' && fitting) say({ structured_output: fitting, usage: {} });
 else if (does === 'made up') say({ structured_output: made(JSON.parse(after('--json-schema'))), usage: {} });
 else if (does === 'broken') say('{"structured_output": {"half');
 else if (does === 'nothing') process.exit(1);

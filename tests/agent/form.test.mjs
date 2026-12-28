@@ -68,6 +68,28 @@ test('more answers are held to the same rules as the first ones', async () => {
   assert.match(asked.prompt, /1\. Used agents\? \[options: Yes \| No\]/);
 });
 
+test('an answer that cannot pass is left to them, and takes neither the letter nor the other answers with it', async () => {
+  const { writeAnswers, writeApplication } = await import('../../agent/application.mjs');
+  const evaluation = { needs: [], gaps: [], strengths: [] };
+  /** As the real one asks: again and again, and what the last check lets through is the answer. */
+  const asks = (tries, answer) => async ({ check }) => { let wrong; for (let attempt = 0; attempt < tries; attempt += 1) { wrong = check(answer, attempt); if (!wrong) return answer; } throw new Error(wrong); };
+  const kit = { company: 'Acme', title: 'Engineer', letter: 'A letter.', evaluation };
+  const place = { question: 'Which place suits you?', options: ['Yes, I enjoy a fast-paced environment', 'A calm one'] };
+  const [suits] = await writeAnswers({ kit, post: '', questions: [place], ask: asks(1, { answers: [{ question: 'x', answer: place.options[0], needs_you: false }] }) });
+  assert.equal(suits.answer, place.options[0], 'a choice is in the words of the form');
+
+  const questions = [{ question: 'Why us?', options: [], maxLength: 10 }, { question: 'Used agents?', options: ['Yes', 'No'] }, { question: 'What suits you?', options: [] }];
+  const written = [{ answer: 'You read contracts.', needs_you: false }, { answer: 'No', needs_you: false }, { answer: 'A fast-paced place.', needs_you: false }];
+  const answers = await writeAnswers({ kit, post: '', questions, ask: asks(3, { answers: structuredClone(written) }) });
+  assert.deepEqual(answers.map(({ answer, needs_you: theirs, note }) => [answer, theirs, Boolean(note)]), [['', true, true], ['No', false, false], ['', true, true]]);
+
+  const job = { url: 'https://wellfound.com/jobs/1', title: 'Engineer', company: 'Acme', place: 'Pune' };
+  const { questions: usual } = await formQuestions(job.url);
+  const made = await writeApplication({ job, post: '', evaluation, research: {}, ask: asks(4, { letter: 'Hello.', answers: usual.map((_, i) => ({ answer: i ? '' : 'A fast-paced place.', needs_you: Boolean(i) })) }) });
+  assert.deepEqual([made.letter.startsWith('Hello.'), made.answers[0].answer, made.answers[0].needs_you], [true, '', true]);
+  await assert.rejects(writeApplication({ job, post: '', evaluation, research: {}, ask: asks(4, { letter: 'A fast-paced place.', answers: usual.map(() => ({ answer: '', needs_you: true })) }) }), /fast-paced/, 'a letter that cannot pass is no letter');
+});
+
 test('how often they would come to an office is theirs to say, unless their notes give a number of days', async () => {
   const { checkApplication } = await import('../../agent/application.mjs');
   const check = (question, own, answer = { answer: 'Yes', needs_you: false }) => checkApplication({ letter: '', answers: [answer] }, { questions: [{ question, options: [] }], sources: `${own} ${question}`, own, forbidden: [] });

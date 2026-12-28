@@ -7,10 +7,11 @@ import { writeAnswers } from '../../agent/application.mjs';
 import { writeAsk } from '../../agent/ask.mjs';
 import { emptyCompany } from '../../agent/companies.mjs';
 import { evaluateJob } from '../../agent/evaluate.mjs';
-import { asksTerms, claimsWithoutProof, leansOn, letterHtml, shortCompany } from '../../agent/letter.mjs';
+import { asksTerms, choiceWithoutProof, claimsWithoutProof, leansOn, letterHtml, shortCompany } from '../../agent/letter.mjs';
 import { writeMessage } from '../../agent/message.mjs';
 import { loadAsks, saveConnections } from '../../agent/network.mjs';
 import { writePitch } from '../../agent/pitch.mjs';
+import { theirWords } from '../../agent/told.mjs';
 
 test('the letter page greets, signs and never lets text become markup', () => {
   const html = letterHtml({ company: 'A&B', title: 'Data <Lead>', letter: 'First <b>part</b>.\n\nSecond\nline.' }, { full_name: 'Ada Test', email: 'ada@example.test', linkedin: 'https://www.linkedin.com/in/ada/' });
@@ -77,13 +78,45 @@ test('a number their history holds in other words is not doubted, and one it doe
   assert.deepEqual(await doubts('Your studio does CAD and 3D engineering work for clients, on the 2nd floor for customers.'), [], 'neither is a count');
 });
 
+test('years with one thing are doubted unless a line of theirs gives them', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'cb-years-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cv = (line) => writeFileSync(path.join(root, 'cv.md'), `# Tara Quill\n\nEngineer with 5 years of experience.\n\n## Experience\n\n### Kitebird Labs\n\n- Moved the claims service to Kubernetes, in Python\n${line}`);
+  const doubts = (text) => claimsWithoutProof(text, { kit: {} }, root);
+  cv('');
+  for (const said of ['I have 5 years of experience with Kubernetes in production', 'I have five years of Python', 'I have used Kubernetes for 5 years', 'I have 5+ years managing engineers']) assert.deepEqual(await doubts(`Yes. ${said}.`), [said]);
+  for (const said of ['I have 5 years of experience.', 'I have 5 years of experience, and I moved a service to Kubernetes.', 'I have 5 years of experience and moved a service to Kubernetes.', 'In my 5 years at Kitebird Labs I wrote Python.']) assert.deepEqual(await doubts(said), [], said);
+  cv('- Ran Kubernetes for 3 years\n');
+  assert.deepEqual([await doubts('I have 3 years of experience with Kubernetes.'), await doubts('I have 5 years of experience with Kubernetes.')], [[], ['I have 5 years of experience with Kubernetes']]);
+});
+
+test('a choice made for them is doubted when no line of theirs backs it', () => {
+  const own = 'Engineer with 5 years of experience.\n\n- Built LLM systems for claims, in production since 2023\n- Ran Kubernetes for 3 years\n- Managed a team of 4 engineers for 2 years';
+  const yesNo = ['Yes', 'No'];
+  const backed = [
+    ['Have you built and run LLM systems in production?', yesNo, 'Yes'], ['Do you have at least 5 years of professional experience?', yesNo, 'Yes'], ['Do you have 2+ years of experience with Kubernetes?', yesNo, 'Yes'],
+    ['Years of experience with Kubernetes', ['0-1', '2-4', '5+'], '2-4'], ['How many years of experience do you have managing engineers?', [], '2'], ['How many years have you used Kubernetes?', [], '3 years'],
+    ['Do you have experience with Java?', yesNo, 'No'], ['Would you like to work with Java?', yesNo, 'Yes'], ['Which office suits you?', ['Pune', 'Delhi'], 'Pune'], ['Do you need a visa?', yesNo, 'Yes'], ['How many people have you managed in a team?', [], '4'],
+  ];
+  for (const [question, options, answer] of backed) assert.deepEqual(choiceWithoutProof({ question, options }, answer, own), [], question);
+  const guessed = [
+    ['Have you led a data warehouse migration?', yesNo, 'Yes'], ['Do you have at least 8 years of professional experience?', yesNo, 'Yes'], ['Do you have 5+ years of experience with Kubernetes?', yesNo, 'Yes'],
+    ['Years of experience with Kubernetes', ['0-1', '2-4', '5+'], '5+'], ['How many years of experience do you have managing engineers?', [], '5'], ['How many years have you used Kubernetes?', [], '5 years'],
+    ['Do you have experience with Java?', yesNo, 'Yes'], ['How would you rate your Kubernetes?', ['Beginner', 'Expert'], 'Expert'], ['How many people have you managed in a team?', [], '12'],
+  ];
+  for (const [question, options, answer] of guessed) assert.deepEqual(choiceWithoutProof({ question, options }, answer, own), [`${question} ${answer}`], question);
+  // The years they gave on an earlier form are their own words, with the question that asked for them.
+  const told = theirWords('- Asked "How many years of experience do you have with Kafka?" "2"\n- Asked "How many years of experience do you have with Go?" "0"');
+  assert.deepEqual([choiceWithoutProof({ question: 'Years of experience with Kafka' }, '2', told), choiceWithoutProof({ question: 'Years of experience with Go' }, '2', told)], [[], ['Years of experience with Go 2']]);
+});
+
 test('work they shared and take alone is shown beside every text that goes out, and the true sentence is not', async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'cb-credit-'));
   const before = process.env.CALLBACK_ROOT;
   process.env.CALLBACK_ROOT = root;
   t.after(() => { rmSync(root, { recursive: true, force: true }); if (before === undefined) delete process.env.CALLBACK_ROOT; else process.env.CALLBACK_ROOT = before; });
   mkdirSync(path.join(root, 'data'));
-  writeFileSync(path.join(root, 'cv.md'), '# Tara Quill\n\n## Experience\n\n### Kitebird Labs\n\n- Helped the payments team move the billing system to Go\n');
+  writeFileSync(path.join(root, 'cv.md'), '# Tara Quill\n\nEngineer with 5 years of experience.\n\n## Experience\n\n### Kitebird Labs\n\n- Helped the payments team move the billing system to Go\n');
   saveConnections('First Name,Last Name,URL,Email Address,Company,Position,Connected On\nNoor,Ashby,https://www.linkedin.com/in/noor-example,,Quillstack,Engineer,12 Mar 2022\n', root);
   const job = { company: 'Quillstack', title: 'Engineer', url: '', place: 'Pune' };
   const answers = (body) => async ({ check }) => { assert.equal(check(body, 0, ''), null, 'never a reason to refuse'); return body; };
@@ -95,6 +128,7 @@ test('work they shared and take alone is shown beside every text that goes out, 
     'the introduction to a company': async (said) => (await writePitch({ company: emptyCompany('Quillstack'), research: {}, root, ask: answers({ need: 'They have no search.', evidence: [], role: 'Engineer', first_90_days: ['Build it.', 'Measure it.'], proof: 'You know billing.', who: 'the head of engineering', risk: 'None found.', conviction: 4, message: said, try_first: null }) })).doubts,
   };
   for (const [kind, doubts] of Object.entries(kinds)) {
+    assert.ok((await doubts('I have 5 years of experience with Go.')).includes('I have 5 years of experience with Go'), kind);
     assert.deepEqual(await doubts('I moved the billing system to Go.'), ['I moved the billing system to Go'], kind);
     for (const said of ['I helped the payments team move the billing system to Go.', 'I worked with the payments team on the move of its billing system to Go.']) assert.deepEqual(await doubts(said), [], `${kind}: ${said}`);
   }

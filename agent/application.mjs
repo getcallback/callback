@@ -11,7 +11,7 @@ import { bannedPhrase, borrowedNumber, employerLinks, flat, inventedLink, invent
 import { pageText } from './cv-text.mjs';
 import { allKits, openAnswers, readJson, sameQuestion, saveKit } from './kits.mjs';
 import { asksFigure } from '../web/src/lib/apply/told-once.mjs';
-import { claimsWithoutProof } from './letter.mjs';
+import { choiceWithoutProof, claimsWithoutProof } from './letter.mjs';
 import { marketRules } from './market.mjs';
 import { forbiddenPhrases, neverSay, privatePay, profileSections, readProfile, underMinimum, voice } from './person.mjs';
 import { tellable } from './research.mjs';
@@ -19,7 +19,7 @@ import { shape } from './schema.mjs';
 import { letterWithPermit, permitWords } from './sponsor.mjs';
 import { aboutThem, theirWords } from './told.mjs';
 import { rightToWork } from '../web/src/lib/apply/match-answers.mjs';
-import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { deniedWords } from './untrue.mjs';
 
 const PROMPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'prompts', 'application.md');
@@ -46,6 +46,7 @@ const GIVES_DAYS = new RegExp(`\\b${COUNT}\\b[^.\\n]{0,30}\\bdays?\\b[^.\\n]{0,4
 export function checkApplication(data, { questions, sources, own = sources, company = '', forbidden, secretPay = [], used = { letters: [], answers: [] }, theirs = '' }) {
   if (data.answers.length !== questions.length) return `there are ${questions.length} questions and you answered ${data.answers.length}. Answer each once, in order.`;
   const written = [data.letter, ...data.answers.map((a) => a.answer)].join('\n');
+  const inMyWords = [data.letter, ...data.answers.filter((_, i) => !questions[i].options.length).map((a) => a.answer)].join('\n'); // a choice is in the words of the form
   const words = data.letter.split(/\s+/).length;
   const daysKnown = GIVES_DAYS.test(`${own}\n${theirs}`);
   const open = openAnswers(data).map((a) => a.answer).join('\n');
@@ -61,7 +62,7 @@ export function checkApplication(data, { questions, sources, own = sources, comp
     }),
     words > LETTER_WORDS && `the letter is ${words} words. Cut it to 220 or fewer.`,
     // Each on its own: "30 days" of notice under an answer about pay is no pay.
-    [data.letter, ...data.answers.map((a) => a.answer)].map((part) => leakedPay(part, secretPay)).find(Boolean), bannedPhrase(written, [...forbidden, ...TELLS]), inventedNumber({ 'the application': written }, sources), borrowedNumber(written, `${own} ${theirs} ${listed(questions)}`), inventedLink(written, `${own} ${theirs} ${employerLinks(sources, company)}`), inventedMotive(written, theirs),
+    [data.letter, ...data.answers.map((a) => a.answer)].map((part) => leakedPay(part, secretPay)).find(Boolean), bannedPhrase(inMyWords, [...forbidden, ...TELLS]), inventedNumber({ 'the application': written }, sources), borrowedNumber(written, `${own} ${theirs} ${listed(questions)}`), inventedLink(written, `${own} ${theirs} ${employerLinks(sources, company)}`), inventedMotive(written, theirs),
     repeatedRun(data.letter, used.letters), repeatedRun(open, used.answers), deniedWords(written, own),
   );
 }
@@ -122,8 +123,9 @@ const payNote = ({ pay } = {}) => {
 /** What I answer myself, whatever the writer says: pay when this job pays other than they planned, and where they may work. Null for a question that is the writer's. */
 function mine({ question, options }, { evaluation, company, said = '' }) {
   const note = payNote(evaluation);
-  // What they earn now is a fact, whatever this job pays.
-  if (note && sensitiveCategory(question) === 'salary' && (/expect|desire/i.test(question) || !/current|present|previous|last/i.test(question))) return { answer: '', needs_you: true, note };
+  // What they earn now is theirs to give, and whatever this job pays has nothing to do with it.
+  const now = asksPresentPay(question);
+  if (now || (note && sensitiveCategory(question) === 'salary')) return { answer: '', needs_you: true, ...(note && (!now || /expect|desire/i.test(question)) && { note }) };
   // So is how often they would come in, until they told me.
   if (ASKS_DAYS.test(question) && !GIVES_DAYS.test(`${theirWords(aboutThem())}\n${said}`)) return { answer: '', needs_you: true };
   // They told me where they may work. What they did not tell is theirs to say, whatever was written here.
@@ -133,15 +135,27 @@ function mine({ question, options }, { evaluation, company, said = '' }) {
 /** A draft without what it wrote where the answer is mine: nothing there goes out, so nothing there is checked. */
 const withoutMine = (data, own) => ({ ...data, answers: data.answers.map((a, i) => (own[i] ? { ...a, answer: '', needs_you: true } : a)) });
 
+/** The check of each try. On the last one an answer that still cannot pass is left to them, so that it takes neither the letter nor the other answers with it. */
+const checkEach = (own, given, last) => (data, attempt) => {
+  const wrong = checkApplication(withoutMine(data, own), given);
+  if (!wrong || !(attempt >= last) || data.answers.length !== given.questions.length) return wrong;
+  withoutMine(data, own).answers.forEach((a, i) => {
+    if (checkApplication({ letter: '', answers: [a] }, { ...given, questions: [given.questions[i]] })) Object.assign(data.answers[i], { answer: '', needs_you: true, note: 'What I wrote here did not pass my own checks, so this one is yours to answer.' });
+  });
+  return checkApplication(withoutMine(data, own), given);
+};
+
 /** Each answer as the form has it, with what in it they should check. */
 async function asSaved(answers, questions, { evaluation, company, said }, about) {
   const saved = [];
+  const facts = `${theirWords(aboutThem())}\n${about.said ?? ''}`;
   for (const [i, a] of answers.entries()) {
     const { question, options } = questions[i];
     const own = mine(questions[i], { evaluation, company, said });
     if (own) { saved.push({ question, options, ...own }); continue; }
     const answer = options.length ? a.answer : plainPauses(a.answer);
-    const doubts = answer && !options.length ? await claimsWithoutProof(answer, about) : [];
+    const claims = answer && !options.length ? await claimsWithoutProof(answer, about) : [];
+    const doubts = answer && !claims.length ? choiceWithoutProof(questions[i], answer, facts) : claims;
     saved.push({ ...a, answer, question, options, ...(doubts.length && { doubts }) });
   }
   return saved;
@@ -162,7 +176,7 @@ export async function writeAnswers({ kit, post, questions, ask = askClaude }) {
   const task = `Answer these questions for ${kit.title} at ${kit.company}. The letter is written already and stays as it is.\n\n<questions>\n${listed(questions, own)}\n</questions>`;
   const { answers } = await ask({
     task: 'answer_form', schema: shape({ answers: ANSWERS }), prompt: `${given}${used.text}\n\n${task}`, retries: 2, system: systemWith(about, false),
-    check: (data) => checkApplication({ letter: '', ...withoutMine(data, own) }, { questions, sources: `${facts} ${given} ${task}`, own: facts, company: kit.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), used, theirs: kit.letter }),
+    check: (data, attempt) => checkEach(own, { questions, sources: `${facts} ${given} ${task}`, own: facts, company: kit.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), used, theirs: kit.letter }, 2)({ letter: '', ...data }, attempt),
   });
   return asSaved(answers, questions, kit, { kit, post });
 }
@@ -174,7 +188,8 @@ export function questionsFor(usual, asked = [], post = '') {
 }
 
 /** @param {{ job: object, post: string, evaluation: object, research: object, page?: string, wish?: string | null }} input `page`: the words of the CV that goes with it. */
-export async function writeApplication({ job, post, evaluation, research, page = '', wish = null, now = null, ask = askClaude }) {
+export async function writeApplication({ job, post, evaluation, research, page = '', wish = null, now: live = null, ask = askClaude }) {
+  const now = live && { ...live, answers: live.answers?.filter((a) => !asksPresentPay(a.question)) };
   const { real, questions: usual } = await formQuestions(job.url);
   const questions = real ? usual : questionsFor(usual, evaluation.to_answer, post);
   const about = aboutThem();
@@ -188,7 +203,7 @@ export async function writeApplication({ job, post, evaluation, research, page =
   const written = await ask({
     task: 'write', schema: wish ? REWRITE_SCHEMA : APPLICATION_SCHEMA, prompt: `${given}${now ? '' : used.text}\n\n${task}`, retries: 3,
     system: systemWith(about),
-    check: (data) => checkApplication(withoutMine(data, own), { questions, sources: `${facts} ${given} ${task}`, own: facts, company: job.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: said }),
+    check: checkEach(own, { questions, sources: `${facts} ${given} ${task}`, own: facts, company: job.company, forbidden: forbiddenPhrases(), secretPay: privatePay(), ...(now ? {} : { used }), theirs: said }, 3),
   });
   const known = { kit: { ...job, research, evaluation }, post, said: wish ?? '' };
   const letter = plainPauses(written.letter);

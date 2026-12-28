@@ -41,6 +41,19 @@ test("personal, legal and pay questions stay with the user unless the profile st
   assert.equal(q["Years of experience"].value, "6");
 });
 
+test("years with one thing wait for them, with what I prepared beside it", () => {
+  const [years, java] = ["How many years of experience do you have with Kubernetes?", "Have you built systems in Java?"];
+  const answers = [{ question: years, answer: "1", needs_you: false, options: [] }, { question: java, answer: "Yes", needs_you: false, options: ["Yes", "No"], doubts: [`${java} Yes`] }];
+  const list = { type: "select", options: ["Yes", "No"] };
+  const q = match([field(years), field("How many years of experience do you have?"), field(java, list)], { kit: { ...kit, answers } });
+  assert.deepEqual([q[years].value, q[years].suggestion, q[years].yours], ["", "1", true]);
+  assert.equal(q["How many years of experience do you have?"].value, "6");
+  assert.deepEqual([q[java].value, q[java].suggestion], ["", "Yes"], "a choice that nothing of theirs shows");
+  assert.deepEqual(fillValues({ questions: Object.values(q), profile }), { "How many years of experience do you have?": "6" });
+  const [written] = withWritten([{ ...field(java, list), options: ["Yes", "No"] }], [{ id: java }], [answers[1]]);
+  assert.deepEqual([written.value, written.suggestion], [undefined, "Yes"]);
+});
+
 test("whether they need a visa is said only for a country they told me about", () => {
   const answer = (label, location) => matchFields({ fields: [field(label, { type: "radio", options: ["Yes", "No"], required: true })], kit, profile: { ...profile, location: { ...profile.location, ...location } } })[0];
   const abroad = { needs_sponsorship: true, needs_visa_in: ["Farland"] };

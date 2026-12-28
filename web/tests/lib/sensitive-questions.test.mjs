@@ -18,7 +18,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isSensitiveQuestion, sensitiveCategory, SENSITIVE_PATTERNS } from "../../src/lib/apply/sensitive-questions.mjs";
+import { isSensitiveQuestion, sensitiveCategory, SENSITIVE_PATTERNS, asksPresentPay } from "../../src/lib/apply/sensitive-questions.mjs";
 
 /** Real phrasings, taken from the shapes application forms actually use. */
 const MUST_REFUSE = [
@@ -138,4 +138,192 @@ test("plural pay wording is refused the same as the singular", () => {
   ]) {
     assert.equal(sensitiveCategory(question), "salary", `must never be drafted: ${question}`);
   }
+});
+
+test("what they earn now is known in every way a form asks for it, and what they want is not that", () => {
+  for (const question of `
+Current CTC
+Current C.T.C.
+Current CTC (in LPA)
+CCTC
+What is your CCTC?
+What is your current CTC and expected CTC?
+Present CTC
+Current annual CTC (fixed + variable)
+What is your current package?
+Current package in lakhs
+What is your package now?
+What is your package?
+Current in-hand salary
+What is your current in hand?
+What is your monthly in-hand?
+In-hand salary per month
+In hand (monthly)
+Take-home pay
+What is your current take home?
+Last drawn salary
+Last drawn CTC
+Last drawn
+Salary last drawn
+What salary are you drawing at present?
+What are you currently drawing?
+Current fixed
+Current fixed pay
+What is your current fixed and variable?
+Fixed pay
+Current variable
+Current LPA
+How many LPA do you currently earn?
+What was the hike in your last job? Last hike %
+What do you earn now?
+How much do you earn?
+How much do you currently make?
+What do you make today?
+How much are you paid?
+How much are you being paid currently?
+What are you currently paid?
+What are you making?
+What are you making now?
+What are you on at the moment?
+What are you currently on?
+Tell us what you earn
+Please share what you're currently making
+Current salary
+What is your salary?
+What's your salary at the moment?
+Current base salary
+Current base
+Base salary (current)
+Current base + bonus
+Current total compensation
+Current TC
+Current OTE
+Current comp
+What was your last bonus?
+What is your current hourly rate?
+Current rate
+Current day rate
+Salary history
+Pay history
+Please list your previous salaries
+Most recent salary
+Ending salary
+Final salary at your last job
+What did you earn in your last job?
+What was your pay at your previous employer?
+What was your compensation in your most recent role?
+Current remuneration
+Present remuneration package
+Current pay
+Current gross pay
+Gross salary now
+Package (current)
+How much unvested equity do you have?
+Current equity
+Upload your last 3 payslips
+Salary slips of the past three months
+Your current income
+Aktuelles Gehalt
+Derzeitiges Jahresgehalt (brutto)
+Was verdienen Sie derzeit?
+Wie viel verdienen Sie aktuell?
+Bisheriges Gehalt
+Letztes Bruttogehalt
+Ihr aktuelles Gehalt und Ihre Gehaltsvorstellung
+Wie hoch ist Ihre derzeitige Vergütung?
+Current & expected CTC
+Current/expected package
+Existing in-hand and expected in-hand
+Current CTC / Expected CTC / Notice period
+Are you currently earning more than 20 LPA?
+What is your annual CTC?
+Your current gross
+What was your last salary (monthly, take-home)?
+Gross annual salary (present employer)
+How much were you paid in your last role?
+What do you get paid now?
+What are you taking home now?
+What is your present salary, and what do you expect?`.trim().split("\n")) {
+    assert.ok(asksPresentPay(question), question);
+    assert.equal(sensitiveCategory(question), "salary", `must never be drafted: ${question}`);
+  }
+  for (const question of `
+Expected CTC
+ECTC
+What is your expected CTC?
+Expected CTC in LPA
+Expected fixed pay
+Expected in-hand salary
+What are your salary expectations?
+What is your expected salary?
+What is your desired base salary?
+What salary are you looking for?
+What would you like to earn?
+How much do you want to earn?
+How much do you expect to earn?
+What is your minimum acceptable salary?
+What is your target compensation?
+Does our salary range of 20 to 30 LPA work for you?
+What is your salary range?
+Desired pay
+Desired starting salary
+Rate expectations
+What is your rate expectation?
+How do you rate your current English?
+How would you rate your current Python skills?
+Describe your current code base
+What is your current base location?
+Current location
+Current notice period
+What is your current role?
+Current company
+Current job title
+Which package manager do you use?
+Do you currently maintain an npm package?
+Do you have any offers in hand?
+In hand offers
+How many offers do you have in hand?
+What projects do you currently have in hand?
+Are you happy to do a take-home test?
+Tell us about your last take-home exercise
+What do you make of our product?
+What did you make with it in your last job?
+Do you need relocation pay?
+Do you have experience with payment systems?
+How did you pay down technical debt?
+What is your current visa status?
+When was your last promotion?
+How do you make sure your current work is tested?
+How long is your present commute?
+What is the net effect of your last project?
+What fixed the last outage you worked on?
+What was the last variable you optimised?
+What are you currently working on?
+What did you ship recently?
+Have you earned any certifications?
+Do you draw on data when you decide?
+Are you currently making a career change?
+Gehaltsvorstellung
+Wunschgehalt
+What is your expected package?
+Expected take-home
+Please give your expected fixed and variable
+What pay do you expect?
+What pay range would you accept?
+Preferred salary (in INR)
+How do you pay attention to detail?
+What is your current level of English?
+What did your last project earn the company?
+How do you keep current with the net security field?
+Current status
+What was the most recent thing you made?
+Which base image did your last service use?
+Was möchten Sie verdienen?
+Ihre Gehaltsvorstellungen (brutto)
+Wann war Ihr letzter Arbeitstag?
+Aktueller Arbeitgeber
+Why are you leaving your current job?
+What drew you to us?
+How much notice do you have to give?
+What is your current gross weight limit?`.trim().split("\n")) assert.ok(!asksPresentPay(question), question);
 });

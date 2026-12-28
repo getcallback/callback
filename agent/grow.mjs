@@ -14,7 +14,7 @@ import { DEFAULT_USER_AGENT } from '../engine/user-agent.mjs';
 import { askClaude } from './claude.mjs';
 import { run } from './evaluate.mjs';
 import { jobsOf, LISTED, partsOf, plain } from './cv-text.mjs';
-import { droppedCredit, flat, historyLines, inventedLink, inventedNumber, inventedQuote, newNames, newWording, plainPauses, standsIn, unknownName, unlinked } from './grounding.mjs';
+import { droppedCredit, flat, historyLines, inventedLink, inventedNumber, inventedQuote, newNames, newWording, plainPauses, problems, standsIn, unknownName, unlinked } from './grounding.mjs';
 import { loadJobs, viewOf } from './jobs.mjs';
 import { readJson, readText, writeWhole } from './kits.mjs';
 import { get } from './logos.mjs';
@@ -399,11 +399,11 @@ export async function proposeFromAnswers(answers, root = getCallbackRoot(), ask 
   const { entries, stories = [] } = await ask({
     task: 'message', schema: LINES_SCHEMA, exact: ['instead', 'section', 'role', 'quote'], system: promptText('talk-lines.md'),
     prompt: `Sections on the CV: ${sections.join('; ')}\nJobs on the CV:\n${roles.map((role) => `- ${role}`).join('\n') || '- none'}\n\n<cv>\n${cv}\n</cv>\n\n<answers>\n${answers.map(({ question, answer, work, line }, i) => `${i + 1}. ${[work && `About: ${work}`, line && `The line on the CV: ${line}`, `I asked: ${question}`, `They answered: ${answer}`].filter(Boolean).join('\n')}`).join('\n\n')}\n</answers>`,
-    check: ({ entries: made, stories: tales = [] }) => {
-      for (const { entry, instead, role, facts, about } of made) {
+    check: ({ entries: made, stories: tales = [] }, attempt) => {
+      const wrongLine = ({ entry, instead, role, facts, about }, i) => {
         const own = `${instead ?? ''}\n${answers.filter((one) => one.line && one.line === answers[about - 1]?.line || one.work === answers[about - 1]?.work).map((one) => one.answer).join('\n')}`;
         const long = unlinked(entry).replaceAll('**', '').replace(/^[-*]\s+/, '').length;
-        const wrong = (entry.match(BLANKS) && `"${entry}" has a blank in square brackets. Write the line without that part.`)
+        return (entry.match(BLANKS) && `"${entry}" has a blank in square brackets. Write the line without that part.`)
           || (instead && !lines.includes(instead) && `"${instead}" is not a line of the CV. Copy the line exactly, with its "- " and its bold marks, or use null.`)
           || (role && !roles.includes(role) && `"${role}" is not one of the jobs on the CV. Copy one from the list exactly, or use null.`)
           || (entry.trim().includes('\n') && `"${entry}" is more than one line. Give one line for each entry.`)
@@ -411,11 +411,17 @@ export async function proposeFromAnswers(answers, root = getCallbackRoot(), ask 
           || promoted(entry, own) || hardened(entry, said) || (instead && dropped(entry, instead))
           || droppedCredit([entry], historyLines(own))
           || inventedQuote(facts.map(({ quote }) => quote), theirs)?.replace('the post', 'what they said')
-          || inventedNumber({ 'the line': entry }, theirs) || inventedLink(entry, theirs) || unknownName([entry], theirs);
-        if (wrong) return wrong;
-      }
-      const twice = made.find(({ instead }, i) => instead && made.findIndex((other) => other.instead === instead) !== i);
-      return twice ? `two entries take the place of "${twice.instead}". Make them one.` : storyProblems(tales, theirs) ?? inventedNumber(Object.fromEntries(tales.map((story) => [`the story "${story.title}"`, storyWords(story)])), theirs);
+          || inventedNumber({ 'the line': entry }, theirs) || inventedLink(entry, theirs) || unknownName([entry], theirs)
+          || (instead && made.findIndex((other) => other.instead === instead) !== i && `two entries take the place of "${instead}". Make them one.`);
+      };
+      const wrongStory = (story) => storyProblems([story], theirs) ?? inventedNumber({ [`the story "${story.title}"`]: storyWords(story) }, theirs);
+      const wrong = problems(...made.map(wrongLine), ...tales.map(wrongStory));
+      // On the last try the ones that cannot pass are left out, and take none of the others with them.
+      const [right, told] = [made.filter((line, i) => !wrongLine(line, i)), tales.filter((story) => !wrongStory(story))];
+      if (!wrong || !(attempt >= 2) || !(right.length + told.length)) return wrong;
+      made.splice(0, Infinity, ...right);
+      tales.splice(0, Infinity, ...told);
+      return null;
     },
   });
   return { entries: entries.map(({ about, ...entry }) => ({ ...entry, entry: plainPauses(entry.entry).trim() })).filter(({ entry, instead }) => flat(entry) !== flat(instead ?? '') && !flat(cv).includes(flat(entry))), stories };

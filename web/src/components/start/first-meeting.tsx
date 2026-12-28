@@ -11,7 +11,7 @@ import { cn } from "@/lib/cn";
 import { useDraft } from "@/lib/use-draft";
 import type { Copy } from "@/lib/you/types";
 import { FirstJob } from "./first-job";
-import { GiveCv, Reading } from "./give-cv";
+import { GiveCv, PROMISE, Reading } from "./give-cv";
 import { Introduction } from "./introduction";
 import { Plan } from "./plan";
 import { Talk } from "./talk";
@@ -107,7 +107,7 @@ export function FirstMeeting({ initial, claude, copies }: { initial: View; claud
     return (
       <Room>
         <Title>{!account.installed ? "First, get Claude Code" : account.old ? "First, update Claude Code" : "First, sign in to Claude"}</Title>
-        {!("questions" in view) && <p className="mt-3 max-w-sentence text-pretty text-lg text-quiet">Then give me your CV. I will read it, ask you a few questions, and come back with one real job, ready to apply to.</p>}
+        {!("questions" in view) && <p className="mt-3 max-w-sentence text-pretty text-lg text-quiet">Then give me your CV and answer a few questions. {PROMISE}</p>}
         <div className="mt-6"><ClaudeSetup account={account} onCheck={() => setChecked(checked + 1)} /></div>
       </Room>
     );

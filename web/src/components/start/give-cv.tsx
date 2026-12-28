@@ -12,6 +12,9 @@ import { Steps } from "./steps";
 import { Title } from "./title";
 import type { Meeting } from "./types";
 
+/** What comes back, and who sends it. */
+export const PROMISE = "I come back with one real job, and a CV and letter written for it. Nothing goes to an employer until you send it.";
+
 type Told = { name: string; words: string };
 
 export function GiveCv({ found, own, busy, error, told, onTold, onGive, onExisting, onCancel }: { found: boolean; /** They started without a CV. */ own: boolean; busy: boolean; error: string | null; told: Told; onTold: (told: Told) => void; onGive: (cv: File | string, own?: boolean) => void; onExisting: () => void; onCancel?: () => void }) {
@@ -33,7 +36,7 @@ export function GiveCv({ found, own, busy, error, told, onTold, onGive, onExisti
     return (
       <>
         <Title>I found your CV</Title>
-        <p className="mt-3 max-w-sentence text-pretty text-lg text-quiet">It is here from before. I will read it, ask you a few questions, and come back with one real job, ready to apply to.</p>
+        <p className="mt-3 max-w-sentence text-pretty text-lg text-quiet">It is here from before. I will read it and ask you a few questions. Then {PROMISE}</p>
         <Button className="mt-6" disabled={busy} onClick={onExisting}>{busy ? "Opening it" : "Start with this CV"}</Button>
         {problem}
       </>
@@ -42,7 +45,7 @@ export function GiveCv({ found, own, busy, error, told, onTold, onGive, onExisti
   return (
     <>
       <Title>Time to find your next job</Title>
-      <p className="mt-3 max-w-sentence text-pretty text-lg text-quiet">{way === "tell" ? "No CV is fine. Tell me what you have done, and I will write a first one from it. Then I" : "Give me your CV. I will read it,"} ask you a few questions, and come back with one real job, ready to apply to. It takes a few minutes of your time.</p>
+      <p className="mt-3 max-w-sentence text-pretty text-lg text-quiet">{way === "tell" ? "No CV is fine. Tell me what you have done, and I will write a first one from it. Then answer a few questions, and" : "Give me your CV and answer a few questions."} {PROMISE} It takes a few minutes of your time, and about ten of mine.</p>
       {way === "tell" ? (
         <form className="mt-10 space-y-4" onSubmit={(event) => { event.preventDefault(); setWrong(null); onGive(`${told.name.trim()}\n\n${told.words.trim()}`, true); }}>
           <Field label="Your name" className="max-w-field"><Input autoFocus autoComplete="name" required value={told.name} disabled={busy} onChange={(event) => onTold({ ...told, name: event.target.value })} /></Field>

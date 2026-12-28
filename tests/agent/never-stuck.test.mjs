@@ -144,6 +144,31 @@ test('a CV that would get them called is not written again by itself, its doubts
   assert.match(claude.told()[0].prompt, /The best line is buried\. Put it first\./);
 });
 
+test('one part that fails takes no finished part with it, and is all that another try asks for', async (t) => {
+  quick(t);
+  const claude = standIn(t);
+  const [, input] = ASKS.offer;
+  const read = { summary: 'They offer you a job.', clauses: [], promised: [], reply: 'Thank you.', settle: [], questions_for_them: [], lawyer_questions: [] };
+  const parts = { currency: 'INR', total: null, lines: [], variable: null, once: [], stock: null, salaries_a_year: null, start_on: null, answer_by: null, notice: null, probation: null, place: null, bond: null };
+  const offered = () => loadKit('7', root).offer;
+  const before = offered()?.at;
+  claude.now('fits', [read]);
+  await assert.rejects(doWork({ kind: 'offer', subject: '7', input }, () => {}));
+  assert.equal(offered()?.at, before, 'half an offer is not shown');
+  claude.now('fits', [parts]);
+  await doWork({ kind: 'offer', subject: '7', input }, () => {}); // the look back at the interviews fails too
+  assert.equal(claude.told().filter(({ prompt }) => /<offer>/.test(prompt)).length, 1, 'the half that was read is not asked for again');
+  assert.deepEqual([offered().summary, loadKit('7', root).offer_halves], [read.summary, undefined]);
+
+  // The page and the letter are there, and only the reading as the hiring manager fails.
+  const file = 'data/cv-approved.json';
+  saveKit(quill.n, { cv: { json: file, html: file, pdf: file, told: [] }, letter: 'Hello' }, root);
+  claude.now('refuses');
+  assert.deepEqual(await doWork({ kind: 'prepare', subject: idOf('Quillstack') }, () => {}), { report: String(Number(quill.n)) });
+  claude.now('limit');
+  await assert.rejects(doWork({ kind: 'prepare', subject: idOf('Quillstack') }, () => {}), 'Claude out of reach is waited for');
+});
+
 test('a worker that is killed in the middle is noticed, and the work goes on without anybody asking', { skip: process.platform === 'win32' }, async (t) => {
   const claude = standIn(t);
   const until = async (is) => { for (let i = 0; i < 400; i += 1) { if (is()) return; await new Promise((done) => { setTimeout(done, 25); }); } assert.fail(`it stays ${JSON.stringify(itemOf('research'))}`); };

@@ -33,7 +33,7 @@ type TalkModule = {
   viewTalk(root: string): TalkView; startTalk(root: string, options?: { again?: boolean }): void;
   answerTalk(id: string, answer: { words?: string }, root: string): Promise<void>;
   askInTalk(questions: { ask: string; line: string | null; kind: "changed" }[], root: string, options: { next: boolean }): void;
-  notNow(root: string): void; startLines(root: string): void; finishTalk(root: string): void; settleLines(root: string): void;
+  startLines(root: string): void; finishTalk(root: string): void; settleLines(root: string): void;
 };
 export const talk = () => agent<TalkModule>("talk");
 

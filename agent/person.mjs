@@ -5,9 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { getCallbackRoot, getProfilePath } from '../engine/path-resolver.mjs';
 import { loadYaml } from '../engine/lib/yaml-document.mjs';
 import { canonicalCountryName, homeCountryCodes } from '../engine/providers/_country.mjs';
-import { moneyIn, readPay } from '../web/src/lib/money.mjs';
-import { hidePay } from './grounding.mjs';
-import { readJson, readText } from './kits.mjs';
+import { asksPresentPay } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { inDigits, moneyIn, readPay } from '../web/src/lib/money.mjs';
+import { hidePay, sentences } from './grounding.mjs';
+import { allKits, readJson, readText } from './kits.mjs';
 
 export const readProfile = (root) => loadYaml(readText(getProfilePath(root))) ?? {};
 /** Where they live and would go to work: "Leeds and York" is two cities. */
@@ -94,16 +95,31 @@ export function approvedCv(root = getCallbackRoot()) {
   return cv && withContact(cv, root);
 }
 
+const THEIR_PAY = /\b(?:underpaid|paid|pay|salary|ctc|package|lpa|in-hand|take-home|compensation|wages?|hike|increment|earn(?:ing|ed)?)\b|\bI(?: am|['’]m)? (?:(?:only|just|still|now|currently) )*(?:get|getting|make|making|draw|drawing|on|at)\b/i;
+/** "18 LPA, with 2 variable": the 2 alone can mean anything. */
+const clearAmounts = (words) => moneyIn(inDigits(words)).filter(({ bare, low }) => !bare || low >= 10_000);
+/** What they earn now or earned before, as they told it on any form, to a question of mine or as a reason to leave. */
+export function whatTheyEarn(root = getCallbackRoot()) {
+  const notes = ['modes/_profile.md', 'article-digest.md'].map((file) => readText(path.join(root, file))).join('\n');
+  const answers = [
+    ...allKits(root).flatMap((kit) => kit.answers ?? []).map(({ question, answer }) => [question, answer]),
+    ...Object.values(readJson(path.join(root, 'data', 'questions.json')) ?? {}).map(({ q, answer }) => [`${q?.what ?? ''} ${q?.quote ?? ''}`, answer?.words || answer?.say]),
+    ...[...notes.matchAll(/Asked "([^"\n]+)" (?:Said by them on \S+ )?"([^"\n]*)"/g)].map(([, question, words]) => [question, words]),
+  ].filter(([question, words]) => words && asksPresentPay(question)).map(([, words]) => words);
+  const reasons = sentences(profileSections(['Your Exit Narrative'], root)).filter((sentence) => THEIR_PAY.test(sentence));
+  return [...answers.flatMap((words) => { const clear = clearAmounts(words); return clear.length ? clear : moneyIn(inDigits(words)).slice(0, 1); }), ...reasons.flatMap(clearAmounts)].flatMap(({ could }) => could);
+}
+
 /**
- * Pay an employer must never read, as plain numbers: where they would walk away, and what they
- * would settle for. A figure they also ask for in the open is no secret.
+ * Pay an employer must never read, as plain numbers: where they would walk away, what they would
+ * settle for, and what they earn now. A figure they also ask for in the open is no secret.
  */
 export function privatePay(root = getCallbackRoot()) {
   const { compensation: { minimum, target_range: goal } = {} } = readProfile(root);
-  const said = [...readText(path.join(root, 'modes', '_profile.md')).matchAll(/(?:walk-away|never below|\baccept|say yes to|settle for|\bcurrent (?:ctc|pay|salary|package))[^\d$₹€£\n]{0,40}([$₹€£]?\s?\d[^\n]{0,32})/gi)];
+  const said = [...readText(path.join(root, 'modes', '_profile.md')).matchAll(/(?:walk-away|never below|\baccept|say yes to|settle for|\b(?:current|present|last|previous)(?: drawn| fixed| annual| base)? (?:ctc|pay|salary|package|in-hand|take-home|compensation))[^\d$₹€£\n]{0,40}([$₹€£]?\s?\d[^\n]{0,32})/gi)];
   const could = (words, most) => moneyIn(words ?? '').slice(0, most).flatMap((one) => one.could);
   const open = could(goal);
-  return [...new Set([...could(minimum), ...said.flatMap((match) => could(match[1], 1))])].filter((n) => !open.includes(n));
+  return [...new Set([...could(minimum), ...said.flatMap((match) => could(match[1], 1)), ...whatTheyEarn(root)])].filter((n) => !open.includes(n));
 }
 
 /** What they want or need, as an amount for a year, or null when there is none I am sure of. `currency`: theirs, for a figure without one. */

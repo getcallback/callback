@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 import { getCallbackRoot } from '../engine/path-resolver.mjs';
-import { sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
+import { asksPresentPay, sensitiveCategory } from '../web/src/lib/apply/sensitive-questions.mjs';
 import { inTheirWords, yearsWords } from '../web/src/lib/you/start.mjs';
 import { flat, sentences } from './grounding.mjs';
 import { listSessions, loadStories, TO_CONFIRM, withoutUnconfirmed } from './interview.mjs';
@@ -33,7 +33,7 @@ export function toldElsewhere(root = getCallbackRoot(), { practice = false, stor
   const practised = !practice ? [] : listSessions(root).flatMap((session) => session.turns ?? []).filter((turn) => turn.answer && !turn.code).slice(0, PRACTISED).map((turn) => ({ ask: `In an interview practice: ${turn.question}`, said: turn.answer.slice(0, LONG) }));
   // One of a few words, such as "Yes", says something only beside its question.
   const said = new Map([...forms.values(), ...asked, ...stories, ...practised].map((one) => [flat(one.ask), one]));
-  const more = [...said.values()].filter(({ said }) => said.split(/\s+/).length < 4 || !known.includes(flat(said)));
+  const more = [...said.values()].filter(({ ask, said }) => !asksPresentPay(ask) && (said.split(/\s+/).length < 4 || !known.includes(flat(said))));
   return hidePrivatePay(more.map(({ ask, said }) => `- ${inTheirWords([{ ask, words: said.replace(/\s+/g, ' '), on: null }])}`).join('\n'), root);
 }
 
@@ -45,8 +45,8 @@ const inFiles = (root) => [readText(path.join(root, 'article-digest.md')).trim()
 
 /** All of it, for whoever asks next. `practice`: false where it is proof for a CV, because in a practice they also say what they would do. */
 export const everythingTold = (root = getCallbackRoot(), { practice = true } = {}) => [hidePrivatePay(inFiles(root), root), toldElsewhere(root, { practice })].filter(Boolean).join('\n');
-/** The same without my questions, because no fact about them comes from one. Only after a plain "Yes" is the question itself what they said. */
-export const theirWords = (told) => told.replace(/^(?:Asked:|- Not true of them:) .*$/gm, '').replace(/^(\W*|- .+?: )Asked ".*?" (?!"Yes\b[^"]{0,20}"$)(?=Said by them|")/gm, '$1');
+/** The same without my questions, because no fact about them comes from one. Only after a plain "Yes" is the question itself what they said, and "3" says how many years only with the question that asked for them. */
+export const theirWords = (told) => told.replace(/^(\W*|- .+?: )Asked "(How many years\b[^"\d]*)" (?:Said by them on \S+ )?"([1-9][\d.]*)\+?(?: years?)?\.?"$/gim, '$1$3 years: $2').replace(/^(?:Asked:|- Not true of them:) .*$/gm, '').replace(/^(\W*|- .+?: )Asked ".*?" (?!"Yes\b[^"]{0,20}"$)(?=Said by them|")/gm, '$1');
 
 /**
  * Their history and all they told me since, wherever that was: what every step knows about them, and what every claim about them is checked against.

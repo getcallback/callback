@@ -99,6 +99,43 @@ export const SENSITIVE_PATTERNS = [
   },
 ];
 
+const PAY = String.raw`(?:salar(?:y|ies)|ctc|cost to company|compensation|remuneration|wages?|lpa|stipend|day rate|hourly rate)`;
+/** Words that mean pay only beside "current", or with "at your last job". */
+const PART_OF_PAY = String.raw`(?:package|fixed|variable|base|basic|bonus|gross|net|comp|tc|ote|rate|pay|income|earnings|equity|esops?|allowances?|hike|increment)`;
+const IN_HAND = String.raw`(?:in[- ]?hand|take[- ]?home)\b(?! (?:test|task|assign|exerc|project|challenge|cod|interview|work))`;
+const NOW = String.raw`(?:current(?:ly)?|curr|present(?:ly)?|existing|previous(?:ly)?|prior|former(?:ly)?|latest|last|past|(?:most )?recent(?:ly)?)`;
+/** What they want to earn is another question. */
+const WANTED = /\b(?:expect\w*|desire[ds]?|want|target\w*|ideal|prefer\w*|hop(?:e|ing)|looking|seeking|ask(?:ing)?|requir\w*|minimum|range|accept\w*|negotiab\w*|proposed|offer(?:s|ed|ing)?|would|like)\b/;
+const PAY_NOW = [
+  new RegExp(String.raw`\b${PAY}\b[^]*\b(?:${NOW}|now|today|at (?:the|this) moment|history|draw(?:n|ing)|drew|(?<!\b(?:to|would) )earn\w*|making)\b|\b(?:${NOW}|now|today|at (?:the|this) moment|draw(?:n|ing)|drew|(?<!\b(?:to|would) )earn\w*|making)\b[^]*\b${PAY}\b`),
+  new RegExp(String.raw`\b${NOW}[\s(&/]+(?:(?:expected|drawn|annual|yearly|monthly|total|average|cash|job|and|fixed|variable|base|basic|gross|net)[\s(+&/-]+)*${PART_OF_PAY}\b(?=\s*(?:$|[^\w\s]|(?:and|or|in|per|with|at|before|after|including|excluding|components?|amount|figure|structure|pay|percent\w*|package|is|was|from|for|as)\b))`),
+  new RegExp(String.raw`\b${NOW} (?:(?:monthly|annual|net|fixed) )*${IN_HAND}`),
+  /\b(?:package|fixed|pay|income|bonus|earnings|comp)\b[^.?!]{0,20}(?:\b(?:now|currently|today|at (?:the|this) moment|at present|history)\b|\((?:current|present|last|existing)\)|\b(?:at|in|from|with) your (?:current|present|last|previous|prior|existing|most recent) (?:\w+ )?(?:job|role|employer|company|position|organi[sz]ation|work)\b)/,
+  /\b(?:how much|what)(?: money)? (?:do|did|are|were|have) you (?:(?:currently|presently|now|actually|usually|being|been|get|getting|take|taking) )*(?:earn(?:ed|ing)?|ma(?:k(?:e|ing)|de)(?! (?:of|use|sure|with|from|for|a|an|the)\b)|paid|draw(?:n|ing)?|drew|home|on (?:now|today|currently|at (?:the|this) moment))\b|\bwhat are you (?:currently|presently|now) on\b/,
+  /\b(?:what|how much) you(?:'re| are| were)? (?:(?:currently|presently|now|being) )*(?:earn(?:ed|ing)?|paid|draw(?:n|ing)?|make(?! \w))\b|\b(?:currently|presently|now) (?:earn(?:ing)?|drawing|(?:being |getting )?paid|making(?=\s*(?:$|[^\w\s]|per\b)))/,
+  /\blast drawn\b|\bcctc\b|\b(?:pay|salary|wage) ?(?:slips?|stubs?)\b|\bunvested\b/,
+  // What they are paid in Germany, where the word for it is part of a longer one.
+  /(?:aktuell|derzeit|jetzig|bisherig|letzt|momentan|gegenwärtig|heutig|zuletzt|vorherig|früher)[^]*(?:gehalt|vergütung|einkommen|lohn|bezüge|verdienst)(?![\p{L}])|(?:gehalt|vergütung|einkommen|lohn|bezüge|verdienst)(?![\p{L}])[^]*(?:aktuell|derzeit|bisherig|letzt|momentan|gegenwärtig|zuletzt)|\b(?:was|wie ?viel)\b(?![^.?!]*(?:möcht|woll|würd))[^.?!]{0,20}\bverdien/u,
+];
+/** Asked with none of the words for what they want, these too mean the pay they have. */
+const PAY_THEY_HAVE = [
+  new RegExp(String.raw`\bwhat(?:'s| is| was) your (?:[\w-]+ ){0,2}(?:${PAY}|package|pay|income|earnings)\b`),
+  new RegExp(String.raw`\b(?:final|ending|leaving|starting) (?:${PAY}|pay)\b`),
+  /\b(?:fixed|variable) (?:and variable )?(?:pay|salary|ctc|components?|compensation|package)\b/,
+  new RegExp(String.raw`(?:^\W*|\b(?:your|monthly|annual|net|fixed|salary|pay|ctc|amount|total) )${IN_HAND}`),
+  /\b(?:in[- ]?hand|take[- ]?home) (?:salary|pay|ctc|amount|compensation|monthly|per month)\b/,
+];
+
+/**
+ * Whether a question asks what they earn now or earned before. That is theirs to give, to one employer at a time: it goes into no note and no
+ * text that I write, and on another form it waits for them. The words of India, the US, the UK and Germany.
+ * @param {string} text
+ */
+export function asksPresentPay(text) {
+  const q = String(text ?? "").toLowerCase().replace(/[’‘]/g, "'").replace(/\b(?:[a-z]\.){2,}/g, (short) => `${short.replaceAll(".", "")} `).replace(/\s+/g, " ");
+  return PAY_NOW.some((way) => way.test(q)) || (!WANTED.test(q) && PAY_THEY_HAVE.some((way) => way.test(q)));
+}
+
 /**
  * Which sensitive category a question or field label falls into, if any.
  *
@@ -111,7 +148,7 @@ export function sensitiveCategory(text) {
   for (const { category, pattern } of SENSITIVE_PATTERNS) {
     if (pattern.test(s)) return category;
   }
-  return null;
+  return asksPresentPay(s) ? "salary" : null;
 }
 
 /**

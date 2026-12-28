@@ -211,7 +211,7 @@ const LEAVE_OUT = 'Leave it out';
 /** Why the talk is worth their ten minutes, in one breath. */
 const WHY_TALK = 'Employers look for what changed because of you. Your CV does not say it everywhere, and only you know it.';
 /** They said "not now" to the talk, and not long ago. */
-export const refused = (state) => Object.values(state).some(({ q, answer }) => q?.kind === 'ten' && answer && daysFrom(localToday(new Date(answer.at)), localToday()) < NOT_NOW);
+const refused = (state) => Object.values(state).some(({ q, answer }) => q?.kind === 'ten' && answer && daysFrom(localToday(new Date(answer.at)), localToday()) < NOT_NOW);
 /** The first meeting ended so few days ago that nothing which can wait is asked. */
 const justMet = (root) => {
   const met = readJson(path.join(root, 'data', 'first-meeting.json'));

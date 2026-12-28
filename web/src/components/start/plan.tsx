@@ -26,7 +26,7 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
   const [going, setGoing] = useState(false);
   const about = useRef<HTMLDetailsElement>(null);
   /** What I could not find comes first, where nobody can miss it. It stays there while they fill it in, and is only wrong once they go on without it. */
-  const [incomplete] = useState(missing.length > 0);
+  const [incomplete] = useState(missing.length ? "A few details I could not find on your CV" : !facts.contact.phone && "Your CV gives no phone number");
   const [tried, setTried] = useState(false);
   // Leaving a field saves it. Pressing the main button is leaving a field too, so it waits for that, and goes nowhere without it.
   const [details] = useState(() => unsaved((change) => act({ do: "details", ...change }).then(Boolean)));
@@ -61,12 +61,12 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
   const failed = questions.find((q) => q.problem);
   const looking = progress(look);
   const who = (
-    <details ref={about} open={incomplete || undefined} className={cn("border-line [&_:is(summary,input)]:scroll-mb-40", incomplete ? "mt-6 border-b" : "border-y")}>
-      <summary className="press py-3 text-sm font-medium hover:text-link">{incomplete ? "A few details I could not find on your CV" : `Your name, ${facts.contact.phone ? "email, phone" : "email"} and ${yearsWords({ years: facts.years ?? 0, doctorate: facts.doctorate })}, as employers will see them${facts.contact.phone ? "" : ". Your CV gives no phone number"}`}</summary>
+    <details ref={about} open={Boolean(incomplete) || undefined} className={cn("border-line [&_:is(summary,input)]:scroll-mb-40", incomplete ? "mt-6 border-b" : "border-y")}>
+      <summary className="press py-3 text-sm font-medium hover:text-link">{incomplete || `Your name, ${facts.contact.phone ? "email, phone" : "email"} and ${yearsWords({ years: facts.years ?? 0, doctorate: facts.doctorate })}, as employers will see them`}</summary>
       <div className="grid gap-x-4 gap-y-4 pb-6 pt-1 sm:grid-cols-2">
         {field("name", "Name", facts.contact.full_name, (value) => ({ contact: { full_name: value } }), { autoComplete: "name" })}
         {field("email", "Email", facts.contact.email, (value) => ({ contact: { email: value } }), { type: "email", autoComplete: "email" })}
-        {field("phone", "Phone", facts.contact.phone, (value) => ({ contact: { phone: value } }), { type: "tel", autoComplete: "tel" })}
+        {field("phone", "Phone (optional)", facts.contact.phone, (value) => ({ contact: { phone: value } }), { type: "tel", autoComplete: "tel" })}
         {field("country", "Country you live in", facts.country, (value) => ({ country: value }), { autoComplete: "country-name" })}
         {field("years", "Years of experience", facts.years === null ? "" : String(facts.years), (value) => ({ years: value === "" ? null : Number(value) }), { inputMode: "decimal", hint: facts.doctorate ? "The years of your doctorate are counted in it" : undefined })}
         {/* Only to put right what I heard. Nobody is asked for it here. */}
@@ -90,7 +90,7 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
             ) : (
               <button type="button" data-row={q.id} onClick={() => setOpen(q.id)} className="row -mx-3 grid w-[calc(100%+1.5rem)] grid-cols-ends items-baseline gap-x-6 py-3 text-left sm:grid-cols-[10rem_minmax(0,1fr)_auto]">
                 <span className="text-sm text-quiet max-sm:col-span-2">{q.name}</span>
-                <span className="min-w-0"><span className="block text-pretty break-words"><Noted q={q} /></span>{WHO_SEES[q.id] && /\d/.test(q.words) && <span className="block text-xs text-quiet">{WHO_SEES[q.id]}</span>}</span>
+                <span className="min-w-0"><span className="block text-pretty break-words"><Noted q={q} /></span>{WHO_SEES[q.id] && /\d/.test(q.words) && <span className="block text-xs text-quiet">{WHO_SEES[q.id]}</span>}{q.known && q.id.startsWith("permit:") && <span className="block text-xs text-quiet">I took this from your CV and where you live. Change it if it is wrong.</span>}</span>
                 <span className="text-sm text-quiet">Change</span>
               </button>
             )}
@@ -101,7 +101,7 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
       {error && !stuck && <Note kind="problem" title={error} className="mt-6" />}
       {failed && !error && <Note kind={failed.limit ? "plain" : "problem"} title={`I could not read your answer about “${failed.name}”. ${failed.problem}`} className="mt-6" action={!failed.final && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act({ do: "retry" })}>{failed.limit ? "Try now" : "Try again"}</Button>} />}
       <div className="sticky bottom-0 mt-3 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-6 before:bg-linear-to-t before:from-page before:to-transparent flex flex-wrap items-center gap-x-4 gap-y-2 bg-page py-4 md:bottom-2">
-        <Button disabled={going || pending} onClick={() => void go()}>{going ? "Starting" : pending ? "Saving your answer" : "Yes, get my first job ready"}</Button>
+        <Button disabled={going || pending} onClick={() => void go()}>{going ? "Starting" : pending ? "Saving your answer" : "Yes, get my first application ready"}</Button>
         {looking && <p className="min-w-0 flex-1 basis-64 text-sm text-quiet">{looking}</p>}
       </div>
     </>
