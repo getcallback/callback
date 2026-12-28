@@ -18,9 +18,9 @@ import type { Meeting } from "./types";
 
 const WHO_SEES: Record<string, string> = { pay: "I write this when an application asks", lowest: "I never write this in an application" };
 
-/** Everything I will act on, on one page. Any line opens where it stands. */
-export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy: boolean; error: string | null }) {
-  const { questions, facts, missing, look, behind } = view;
+/** Everything I will act on, on one page. Any line opens where it stands. Back goes to the introduction, where their CV is. */
+export function Plan({ view, act, busy, error, onStart }: { view: Meeting; act: Act; busy: boolean; error: string | null; onStart: () => void }) {
+  const { questions, facts, jobs, missing, look, behind } = view;
   const [open, setOpen] = useState<string | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const close = () => { backTo(list.current!, open!); setOpen(null); };
@@ -28,6 +28,8 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
   const about = useRef<HTMLDetailsElement>(null);
   /** What I could not find comes first, where nobody can miss it. It stays there while they fill it in, and is only wrong once they go on without it. */
   const [incomplete] = useState(missing.length ? (view.told ? "A few details you have not given me" : "A few details I could not find on your CV") : !facts.contact.phone && (view.told ? "You gave me no phone number" : "Your CV gives no phone number"));
+  /** The jobs without dates. A field stays when it is filled in, for a second thought. */
+  const [undated] = useState(() => jobs.flatMap(({ dates }, i) => (dates ? [] : [i])));
   const [tried, setTried] = useState(false);
   // Leaving a field saves it. Pressing the main button is leaving a field too, so it waits for that, and goes nowhere without it.
   const [details] = useState(() => unsaved((change) => act({ do: "details", ...change }).then(Boolean)));
@@ -78,6 +80,7 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
         {field("phone", "Phone (optional)", facts.contact.phone, (value) => ({ contact: { phone: value } }), { type: "tel", autoComplete: "tel" })}
         {field("country", "Country you live in", facts.country, (value) => ({ country: value }), { autoComplete: "country-name" })}
         {field("years", "Years of experience", facts.years === null ? "" : String(facts.years), (value) => ({ years: value === "" ? null : Number(value) }), { inputMode: "decimal", hint: `Paid work in software, data or research${facts.doctorate ? ", with the years of your doctorate" : ""}. Other jobs stay on your CV` })}
+        {undated.map((i) => jobs[i] && <div key={i} className="contents">{field(`dates-${i}`, `When were you at ${jobs[i].company}?`, jobs[i].dates, (dates) => ({ do: "dates", company: jobs[i].company, role: jobs[i].role, was: jobs[i].dates, dates }), { hint: `As ${jobs[i].role}. The years are enough, such as “2020 - 2022”` })}</div>)}
         {/* Only to put right what I heard. Nobody is asked for it here. */}
         {facts.current && field("current", "What you earn now, or earned last", facts.current, (value) => ({ current: value }), { hint: "Private. I never write it in an application" })}
       </div>
@@ -85,6 +88,8 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
   );
   return (
     <>
+      {/* Not off while something saves: leaving a field saves it, and this press is what leaves it. */}
+      <div className="-ml-3 mb-3"><Button size="sm" variant="ghost" disabled={going} onClick={onStart}>Back</Button></div>
       <Title key={String(waits)}>{waits ? "One moment, I am reading your answer" : "Is all of this right?"}</Title>
       {behind && (behind.working ? <Note title="I am putting what you corrected into your CV. It takes up to a minute." className="mt-6" />
         : <Note kind={behind.problem?.limit ? "plain" : "problem"} title="I have not put what you corrected into your CV yet." className="mt-6" action={!behind.problem?.final && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>{behind.problem?.limit ? "Try now" : "Try again"}</Button>}>
@@ -115,7 +120,8 @@ export function Plan({ view, act, busy, error }: { view: Meeting; act: Act; busy
       {error && !stuck && !clash && <Note kind="problem" title={error} className="mt-6" />}
       {failed && !error && <Note kind={failed.limit ? "plain" : "problem"} title={`I could not read your answer about “${failed.name}”. ${failed.problem}`} className="mt-6" action={!failed.final && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>{failed.limit ? "Try now" : "Try again"}</Button>} />}
       <div className="sticky bottom-0 mt-3 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-6 before:bg-linear-to-t before:from-page before:to-transparent flex flex-wrap items-center gap-x-4 gap-y-2 bg-page py-4 md:bottom-2">
-        {behind && !behind.working && !pending && !going ? <Button variant="secondary" disabled={busy} onClick={() => go(true)}>Go on without my correction</Button>
+        {/* An open answer has its own button. Going on over it would lose what they are writing there. */}
+        {open !== null ? null : behind && !behind.working && !pending && !going ? <Button variant="secondary" disabled={busy} onClick={() => go(true)}>Go on without my correction</Button>
           : <Button disabled={going || pending || Boolean(behind)} onClick={() => go()}>{going ? "Starting" : pending ? "Saving your answer" : "Yes, get my first application ready"}</Button>}
         {looking && <p className="min-w-0 flex-1 basis-64 text-sm text-quiet">{looking}</p>}
       </div>

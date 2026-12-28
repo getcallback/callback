@@ -26,6 +26,7 @@ export type Meeting = {
   moment: "reading" | "introduction" | "talk" | "plan" | "job"; file: string | null; /** They have no CV, and said what they did. */ told: boolean; count: number; copied: boolean; introduced: boolean; reading: boolean; problem: Stopped | null; /** Something they corrected is not in the CV yet, with what stopped it. */ behind: { working: boolean; problem: Stopped | null } | null;
   cv: { markdown: string; /** What I say when I leave their street out. */ street: string | null } | null; intro: { text: string; proof: string; /** What I could not work out. */ unsure: string[] } | null;
   questions: Question[]; facts: { contact: { full_name: string; email: string; phone: string }; country: string; years: number | null; /** How many of them were a doctorate. Null without one. */ doctorate: number | null; current: string };
+  /** The jobs on their CV. `missing` calls one without dates "dates-" and its place in this list. */ jobs: { company: string; role: string; dates: string }[];
   missing: string[]; look: Look; first: First | null; nothing: boolean;
 };
 /** `found`: there is a CV here from before. */

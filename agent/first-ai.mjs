@@ -202,5 +202,8 @@ export async function take(name, root = getCallbackRoot()) {
 if (isMainModule(import.meta.url)) {
   const names = process.argv.slice(2);
   validateFlags(names, ['--help'], 'Usage: node agent/first-ai.mjs copy|introduce|answer:<question>...');
-  await Promise.all(names.map((name) => take(name)));
+  // An answer is understood beside what their CV says, so that comes first.
+  const answers = names.filter((name) => name.startsWith('answer:'));
+  await Promise.all(names.filter((name) => !answers.includes(name)).map((name) => take(name)));
+  await Promise.all(answers.map((name) => take(name)));
 }

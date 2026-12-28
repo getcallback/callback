@@ -23,6 +23,10 @@ export function Introduction({ view, act, busy, error, onRight, onAnother }: { v
   const [clash, setClash] = useState(false);
   const wrong = clash ? view.problem?.message : error ?? view.problem?.message;
   const intro = view.intro!;
+  /** They answered, and I could not put it in yet, so nothing is asked again. */
+  const kept = view.behind !== null && !view.reading;
+  const asks = intro.unsure.length > 0 && !kept;
+  const { limit } = (!error && !clash && view.problem) || { limit: false };
   const fix = async () => { if (words.trim() && !busy && await act({ do: "fix", words })) setWords(""); };
   return (
     <>
@@ -31,18 +35,18 @@ export function Introduction({ view, act, busy, error, onRight, onAnother }: { v
         <p className="mt-3 text-pretty text-lg leading-relaxed">{intro.text}</p>
         <dl className="mt-6 space-y-4">
           <div><dt className="text-sm font-semibold">Your strongest proof</dt><dd className="text-pretty">{intro.proof}</dd></div>
-          {intro.unsure.length > 0 && <div><dt className="text-sm font-semibold">What I would ask you</dt>{intro.unsure.map((doubt) => <dd key={doubt} className="text-pretty [&+dd]:mt-2">{doubt}</dd>)}</div>}
+          {asks && <div><dt className="text-sm font-semibold">What I would ask you</dt>{intro.unsure.map((doubt) => <dd key={doubt} className="text-pretty [&+dd]:mt-2">{doubt}</dd>)}</div>}
         </dl>
       </div>
       {view.reading ? <p data-said className="mt-6 text-sm text-quiet">I am putting that in, here and in your CV. It takes up to a minute.</p> : (
         <div className="mt-4">
           {/* One button: with nothing written all of it is right, and with words there is something to put right. */}
-          <Say label={intro.unsure.length ? "Your answer, or what I should change" : "What I should change"} placeholder={intro.unsure.length ? "Your answer, or what I should change" : "If something is wrong, say it here"} value={words} onChange={setWords} onSend={() => void fix()}>
-            {(finish) => words.trim() ? <Button disabled={busy} onClick={() => { finish(); return fix(); }}>Save this</Button> : <Button variant={intro.unsure.length ? "secondary" : "primary"} disabled={busy} onClick={() => { finish(); return onRight(); }}>{intro.unsure.length ? "Go on without an answer" : "That is right"}</Button>}
+          <Say label={asks ? "Your answer, or what I should change" : "What I should change"} placeholder={asks ? "Your answer, or what I should change" : "If something is wrong, say it here"} value={words} onChange={setWords} onSend={() => void fix()}>
+            {(finish) => words.trim() ? <Button disabled={busy} onClick={() => { finish(); return fix(); }}>Save this</Button> : <Button variant={asks ? "secondary" : "primary"} disabled={busy} onClick={() => { finish(); return onRight(); }}>{asks ? "Go on without an answer" : kept ? "Go on" : "That is right"}</Button>}
           </Say>
         </div>
       )}
-      {wrong && <Note kind="problem" title={wrong} className="mt-4" action={view.problem && !view.problem.final && !error ? <Button size="sm" variant="secondary" onClick={() => act({ do: "retry" })}>Try again</Button> : undefined} />}
+      {wrong && <Note kind={limit ? "plain" : "problem"} title={wrong} className="mt-4" action={view.problem && !view.problem.final && !error ? <Button size="sm" variant="secondary" onClick={() => act({ do: "retry" })}>{limit ? "Try now" : "Try again"}</Button> : undefined}>{kept && !error && !clash && "What you wrote is saved, and you can go on meanwhile."}</Note>}
       <CvAsRead view={view} act={act} busy={busy} clash={clash} onClash={setClash} onAnother={onAnother} />
     </>
   );

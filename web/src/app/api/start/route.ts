@@ -90,6 +90,9 @@ export async function POST(req: Request) {
         m.startLooking(m.loadMeeting(root), root);
         break;
       }
+      case "dates":
+        await m.dateJob({ company: text(body.company), role: text(body.role), was: text(body.was) }, text(body.dates, 80), root);
+        break;
       case "go":
         await m.settle({ without: body.without === true }, root);
         break;

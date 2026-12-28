@@ -48,8 +48,8 @@ test("PDF text extraction preserves CV names, dates and metrics", { skip: skipPd
   for (const fact of ["Alex Example", "2021-2026", "25%"]) assert.ok(text.includes(fact), text);
 });
 
-test("a file with nothing to read says so, and says to paste the text", { skip: skipPdf }, async () => {
-  await assert.rejects(fileText(cvPdf([]), "scan.pdf"), /a picture.*Paste the text instead/);
+test("a file with nothing to read says so, and what to do instead", { skip: skipPdf }, async () => {
+  await assert.rejects(fileText(cvPdf([]), "scan.pdf"), /a picture.*or tell me what is on it\.$/, "a scan has no text to paste");
   for (const name of ["broken.pdf", "broken.docx"]) await assert.rejects(fileText(new TextEncoder().encode("This is not one"), name), /could not read that file. Paste the text instead/);
   await assert.rejects(fileText(cvPdf().slice(0, 300), "cut-short.pdf"), /Paste the text instead/);
 });
@@ -72,9 +72,8 @@ test("upload validation accepts PDF and TeX and rejects empty, oversized and uns
   }
   assert.match(cvUploadError({ name: "resume.pdf", size: 0 }), /empty/);
   assert.equal(cvUploadError({ name: "resume.tex", size: MAX_CV_UPLOAD_BYTES + 1 }), TOO_LARGE);
-  const instead = "Choose a PDF or a Word file, or paste the text.";
-  for (const name of ["cv.png", "IMG_1.HEIC", "scan.jpeg"]) assert.equal(cvUploadError({ name, size: 100 }), `That file is a picture. ${instead}`, name);
-  assert.equal(cvUploadError({ name: "resume.exe", size: 100 }), `I cannot read that kind of file. ${instead}`);
+  for (const name of ["cv.png", "IMG_1.HEIC", "scan.jpeg"]) assert.equal(cvUploadError({ name, size: 100 }), "That file is a picture. Choose a PDF or a Word file, or tell me what is on it.", name);
+  assert.equal(cvUploadError({ name: "resume.exe", size: 100 }), "I cannot read that kind of file. Choose a PDF or a Word file, or paste the text.");
   // A format people do send gets its own way out.
   for (const name of ["resume.doc", "Resume.RTF", "resume.odt", "resume.pages"]) {
     assert.match(cvUploadError({ name, size: 100 }), /(?:Save it as \.docx or PDF|Export to PDF or Word), or paste the text\.$/, name);

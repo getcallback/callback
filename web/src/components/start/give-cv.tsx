@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Note } from "@/components/ui/note";
@@ -18,10 +18,14 @@ export const PROMISE = "I come back with one real job, and a CV and letter writt
 
 type Told = { name: string; words: string };
 
-export function GiveCv({ found, own, busy, error, told, onTold, onGive, onExisting, onCancel }: { found: boolean; /** They started without a CV. */ own: boolean; busy: boolean; error: string | null; told: Told; onTold: (told: Told) => void; onGive: (cv: File | string, own?: boolean) => void; onExisting: () => void; onCancel?: () => void }) {
+export function GiveCv({ found, own, busy, error, told, onTold, onGive, onExisting, onCancel }: { found: boolean; /** They started without a CV, or have written some of it here. */ own: boolean; busy: boolean; error: string | null; told: Told; onTold: (told: Told) => void; onGive: (cv: File | string, own?: boolean) => void; onExisting: () => void; onCancel?: () => void }) {
   const [over, setOver] = useState(false);
   const [way, setWay] = useState<"file" | "paste" | "tell">(own ? "tell" : "file");
   const [text, setText] = useDraft("first-cv");
+  // Whoever comes back to words they had not sent finds them open.
+  const pasted = text.trim() !== "" && !onCancel;
+  useEffect(() => { if (own) setWay("tell"); }, [own]);
+  useEffect(() => { if (pasted) setWay((now) => (now === "file" ? "paste" : now)); }, [pasted]);
   const [wrong, setWrong] = useState<string | null>(null);
   /** They went another way since, so what went wrong before is over. */
   const [past, setPast] = useState(false);
@@ -35,7 +39,9 @@ export function GiveCv({ found, own, busy, error, told, onTold, onGive, onExisti
   };
   const to = (next: typeof way) => { setWrong(null); setPast(true); setWay(next); };
   const said = wrong ?? (past ? null : error);
-  const instead = way === "file" ? <Button size="sm" variant="secondary" onClick={() => to("paste")}>Paste the text instead</Button> : way === "paste" ? <Button size="sm" variant="secondary" onClick={() => to("tell")}>Tell me instead</Button> : undefined;
+  /** Where the button beside a problem leads. A picture has no text that they could paste. */
+  const out = way === "file" && !/ is a picture\b/.test(said ?? "") ? "paste" : "tell";
+  const instead = way !== "tell" && <Button size="sm" variant="secondary" onClick={() => to(out)}>{out === "paste" ? "Paste the text instead" : "Tell me instead"}</Button>;
   const problem = said && <Note kind="problem" title={said} className="mt-4" action={found ? undefined : instead} />;
   if (found) {
     return (
@@ -81,7 +87,7 @@ export function GiveCv({ found, own, busy, error, told, onTold, onGive, onExisti
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-sm">
         <p className="text-quiet">It is saved on this computer. I send the text to Claude to read it, and to nobody else.</p>
         <span className="flex flex-wrap gap-x-6">
-          {way === "file" && !said && <button type="button" className="link min-h-11" onClick={() => to("paste")}>Paste the text instead</button>}
+          {way === "file" && !(said && out === "paste") && <button type="button" className="link min-h-11" onClick={() => to("paste")}>Paste the text instead</button>}
           {way === "file" && <button type="button" className="link min-h-11" onClick={() => to("tell")}>I do not have a CV</button>}
           {onCancel && <button type="button" className="link min-h-11" onClick={onCancel}>Keep the one you gave me</button>}
         </span>
@@ -107,7 +113,7 @@ export function Reading({ view, act, busy, onAnother }: { view: Meeting; act: Ac
           <Note kind={view.problem.limit ? "plain" : "problem"} title={view.problem.message} className="mt-4" action={view.problem.limit && <Button size="sm" variant="secondary" disabled={busy} onClick={() => act({ do: "retry" })}>Try now</Button>}>{view.problem.limit && `${/used up/.test(view.problem.message) ? "You pay nothing more. " : ""}What you gave me is saved. You can close this page and come back later.`}</Note>
           {!view.problem.limit && <div className="mt-4 flex flex-wrap gap-2">
             {view.problem.more ? <Button onClick={() => onAnother("tell")}>Tell me more</Button> : !view.problem.final && <Button disabled={busy} onClick={() => act({ do: "retry" })}>Try again</Button>}
-            {!(told && view.problem.more) && <Button variant="ghost" onClick={() => onAnother("file")}>{told ? "Change what I told you" : "Use another file"}</Button>}
+            {!(told && view.problem.more) && <Button variant={view.problem.final ? "primary" : "ghost"} onClick={() => onAnother("file")}>{told ? "Change what I told you" : "Use another file"}</Button>}
           </div>}
         </>
       ) : <p role="status" className="mt-3 text-pretty text-quiet"><Takes seconds={20} /></p>}

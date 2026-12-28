@@ -320,7 +320,7 @@ const ONLY_THEY = [
   [/The (?:employment-dates|education) "([^"]+)"/, ([, said]) => `Your CV says "${said}", and cv.md does not say that any more. Make the two say the same, then try again.`],
 ];
 const onlyThey = (wrong, payload) => ONLY_THEY.map(([said, say]) => { const found = wrong.match(said); return found && say(found, payload); }).find(Boolean) ?? null;
-/** Stops the tries at once: another draft would fail the same way, and each one costs them. */
+/** Stops the tries at once: another draft would fail the same way, and so would a CV for another job (`firstReady`). Each one costs them. */
 const theirs = (message) => Object.assign(new Error(message), { theirs: true });
 
 /** The words a check refused, as they stand on the page: a claim it found, or what its message quotes. */
@@ -876,7 +876,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
       },
     }).catch(async (err) => {
       // A page that passed every fact check and only wanted polish beats no page at all.
-      if (!built) throw stop && err.fix ? theirs(stop) : err;
+      if (!built) throw stop && err.fix ? new Error(stop) : err;
       await buildCv(built.payload, draft, pages, '', was);
     });
     if (!stillWanted()) return null;

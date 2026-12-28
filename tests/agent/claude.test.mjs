@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { byHand, claudeEnv, claudeFolders, isOld, notRefused, packageUpdate, setOld, tooOld, updateClaude } from '../../agent/account.mjs';
-import { askClaude, ClaudeLimitError, inParallel, plainQuotes, SIGNED_OUT } from '../../agent/claude.mjs';
+import { askClaude, awayIn, ClaudeLimitError, inParallel, plainQuotes, SIGNED_OUT, whyAway } from '../../agent/claude.mjs';
 import { modelFor } from '../../agent/models.mjs';
 import { whileOnline } from '../../agent/online.mjs';
 
@@ -126,6 +126,8 @@ test('a model that is gone, or an option that is gone, asks for a newer Callback
     await assert.rejects(ask([{ is_error: true, result }, good({})], {}, seen), (err) => err.behind && err.message.startsWith('Callback has to be updated. The Settings page says how.'), result);
     assert.equal(seen.length, 1);
   }
+  // Work that waits says it in fewer words, and those have to say where to update it too.
+  assert.equal(whyAway(awayIn('Callback has to be updated.')), 'Callback has to be updated. The Settings page says how.');
 });
 
 test('short forms are written out, and one that can mean two things goes back once', async () => {
