@@ -13,7 +13,7 @@ import { firstOf, firstReady, hearing, look, quickPortals, viewLook } from '../.
 import { jobId, saveRead } from '../../agent/job-reads.mjs';
 import { loadJobs } from '../../agent/jobs.mjs';
 import { saveKit } from '../../agent/kits.mjs';
-import { begin, change, factsOf, loadMeeting, lookFor, resumeMeeting, saveAnswer, settle, viewMeeting, wantOf } from '../../agent/first-meeting.mjs';
+import { begin, change, factsOf, loadMeeting, lookFor, resumeMeeting, saveAnswer, settle, stopped, viewMeeting, wantOf, writeCv } from '../../agent/first-meeting.mjs';
 import { noticeWords, privatePay, whyLooking, yearsWorked } from '../../agent/person.mjs';
 import { answerQuestion, takeBack, told } from '../../agent/questions.mjs';
 import { permitToAsk } from '../../agent/sponsor.mjs';
@@ -116,6 +116,38 @@ test('what they put right goes into the CV every other CV is made from', async (
   await change((m) => ({ fixes: [...m.fixes, { words: 'Physics', asked: ['What did you study?'] }] }), root);
   await copy(root, ask);
   assert.match(asked[1].prompt, /<their_words>\nYou asked: What did you study\?\nThey said: Physics\n<\/their_words>/, 'a correction is made once, so it cannot undo a later change');
+});
+
+test('nobody goes on with a CV that lacks what they corrected without knowing it, and nobody is stuck there', async (t) => {
+  const corrected = async (problem) => {
+    const root = await meeting(t, { fixes: [{ words: 'I started in 2019, and it was 21%.' }], problems: { copy: problem } });
+    for (const [id, value] of [['work', 'ai'], ['where', 'remote']]) await saveAnswer({ id, picked: [value] }, root);
+    return root;
+  };
+  const cv = (root) => readFileSync(path.join(root, 'cv.md'), 'utf8');
+  const go = (root, without) => settle({ start: () => {}, without }, root);
+  const refused = { limit: false, final: true, message: 'I stopped.' };
+
+  const waits = await corrected({ limit: true, message: 'Claude is away.', at: new Date().toISOString() });
+  assert.deepEqual([viewMeeting(waits).behind, stopped(loadMeeting(waits))], [{ working: false, problem: loadMeeting(waits).problems.copy }, ['copy']]);
+  await assert.rejects(go(waits), /have not put what you corrected/);
+  await writeCv(CV.replace('Cut scrap', 'Led the work that cut scrap'), waits);
+  await copy(waits, async ({ prompt }) => ({ markdown: prompt.match(/<cv>\n([\s\S]*?)\n<\/cv>/)[1].replace('12%', '21%'), check: [] }));
+  assert.equal(viewMeeting(waits).behind, null);
+  await go(waits);
+  assert.match(cv(waits), /Led the work that cut scrap by 21%/, 'Claude came back');
+
+  const byHand = await corrected(refused);
+  await writeCv(CV.replace('12%', '21%'), byHand);
+  await copy(byHand, () => assert.fail('a new copy would undo what they wrote'));
+  assert.deepEqual([viewMeeting(byHand).behind, viewMeeting(byHand).problem], [null, null]);
+  await go(byHand);
+  assert.match(cv(byHand), /scrap by 21%/);
+
+  const without = await corrected(refused);
+  await assert.rejects(go(without), /have not put what you corrected/);
+  await go(without, true);
+  assert.match(cv(without), /scrap by 12%/, 'their own choice');
 });
 
 test('a new CV takes over from the one I was still reading', { skip: process.platform === 'win32' }, async (t) => {

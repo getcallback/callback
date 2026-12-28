@@ -338,6 +338,22 @@ export async function saveAnswer({ id, skipped = false, from, ...given }, root =
 
 const COPY = ['copy', 'introduce'];
 
+/** Is something they corrected not in the CV yet? `fixed` counts what is (first-ai.mjs). */
+const isBehind = ({ cv, fixes }) => fixes.length > (cv?.fixed ?? 0);
+
+/** The steps to take again when they ask for it. */
+export function stopped(m) {
+  const { working, problems } = viewSession(m);
+  return [...new Set([...Object.keys(problems).filter((name) => problems[name]), ...(m.cv && isBehind(m) && !working.copy ? ['copy'] : [])])];
+}
+
+/** The CV as they changed it by hand. On the last page, where I say so, that also settles a correction I could not put in. One I still put in goes into this text. */
+export const writeCv = (markdown, root = getCallbackRoot()) => change((m) => {
+  const { working, problems } = viewSession(m);
+  const settled = m.agreed && !working.copy && !problems.copy?.limit;
+  return { cv: { ...m.cv, markdown, check: [], ...(settled && { fixed: m.fixes.length }) }, ...(settled && { working: { ...m.working, copy: null }, problems: { ...m.problems, copy: null } }) };
+}, root);
+
 /** Where the meeting is, for the screen. */
 export function viewMeeting(root = getCallbackRoot()) {
   const m = loadMeeting(root);
@@ -356,7 +372,7 @@ export function viewMeeting(root = getCallbackRoot()) {
   const missing = [!facts.contact.full_name && 'name', !/^\S+@\S+\.\S+$/.test(facts.contact.email) && 'email', !facts.country && 'country', facts.years === null && 'years'].filter(Boolean);
   return {
     moment, first: m.first, file: m.file, count: m.words, copied: Boolean(m.cv), introduced: Boolean(m.intro),
-    reading, problem: COPY.map((step) => problems[step]).find(Boolean) ?? null,
+    reading, problem: COPY.map((step) => problems[step]).find(Boolean) ?? null, behind: m.cv && isBehind(m) ? { working: working.copy ?? false, problem: problems.copy ?? null } : null,
     cv: m.cv && { markdown: m.cv.markdown, street: withoutStreet(m, facts) }, intro: m.intro && { text: m.intro.text, proof: m.intro.proof, unsure: doubtsOf(m) }, questions,
     facts: { contact: facts.contact, country: facts.country, years: facts.years, doctorate: facts.doctorate, current: facts.current }, missing,
   };
@@ -428,11 +444,12 @@ export async function writeSetup(root, m, want) {
 /** What they put right about themselves on the last page goes on the CV too. */
 const theirCv = (m) => Object.entries({ location: factsOf(m).contact.location, ...m.details?.contact }).reduce((text, [key, value]) => inHistory(text, key === 'full_name' ? 'name' : key, value), m.cv.markdown);
 
-/** They agree with the last page: hand everything to the files the engine reads, and go and find the job. */
-export async function settle({ timezone = 'UTC', start = startWorker } = {}, root = getCallbackRoot()) {
+/** They agree with the last page: hand everything to the files the engine reads, and go and find the job. `without`: they go on without a correction that is not in their CV. */
+export async function settle({ timezone = 'UTC', start = startWorker, without = false } = {}, root = getCallbackRoot()) {
   const said = loadMeeting(root);
   if (!said?.cv || !said.agreed) throw new Error('Give me your CV first.');
   if (said.done) return said;
+  if (isBehind(said) && !without) throw Object.assign(new Error('I have not put what you corrected into your CV yet.'), { now: null }); // `now`: the page looks again
   const m = { ...said, cv: { ...said.cv, markdown: theirCv(said) } };
   const { want, error } = wantOf(m, timezone);
   if (!want) throw new Error(error);

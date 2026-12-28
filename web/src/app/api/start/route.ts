@@ -39,7 +39,7 @@ export async function POST(req: Request) {
     if (saved.done) return show();
     switch (body?.do) {
       case "retry": {
-        const failed = Object.entries((saved.problems ?? {}) as Record<string, unknown>).filter(([, problem]) => problem).map(([name]) => name);
+        const failed = m.stopped(saved);
         if (failed.length) await m.startSteps(failed, root);
         break;
       }
@@ -55,7 +55,7 @@ export async function POST(req: Request) {
         if (markdown.length < SHORTEST) return no("That is too short to be a whole CV.");
         const other = movedOn(body.from, saved.cv?.markdown, markdown);
         if (other) return NextResponse.json(other, { status: 409 });
-        await m.change((now) => ({ cv: { ...now!.cv, markdown, check: [] } }), root);
+        await m.writeCv(markdown, root);
         break;
       }
       case "agree":
@@ -88,7 +88,7 @@ export async function POST(req: Request) {
         break;
       }
       case "go":
-        await m.settle({ timezone: text(body.timezone, 60) || "UTC" }, root);
+        await m.settle({ timezone: text(body.timezone, 60) || "UTC", without: body.without === true }, root);
         break;
       default:
         return no("I cannot do that right now.");

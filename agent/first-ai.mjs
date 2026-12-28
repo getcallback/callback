@@ -131,6 +131,7 @@ export async function copy(root, ask = askClaude) {
   const { source, fixes, cv: before } = loadMeeting(root);
   // What they put right since the last copy. It goes into that copy, which may hold changes they made by hand.
   const theirs = before ? theirWords(fixes.slice(before.fixed ?? 0)) : '';
+  if (before && !theirs) return; // they put it in by hand meanwhile, and a new copy would undo that
   // A cv.md in our own layout is a copy already.
   const made = theirs ? await importCv(before.markdown, ask, theirs) : /^# CV -- \S/.test(source) && firstCv(source) ? { markdown: source, check: [] } : await importCv(source, ask);
   const cv = { ...made, fixed: fixes.length, check: [...made.check, ...leftOff(theirs ? made.markdown : source, made.markdown, made.check)] };
