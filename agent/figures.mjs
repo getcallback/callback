@@ -16,9 +16,17 @@ export const scaleOf = (unit = '') => SCALE[unit] ?? SCALE[unit.replace(/s$/, ''
 
 const MANY = { dozens: 24, hundreds: 200, thousands: 2000, millions: 2e6, billions: 2e9 };
 const TIMES = { doubl: 2, tripl: 3, quadrupl: 4 };
+const FOLDS = 'two three four five six seven eight nine ten'.split(' ');
 const CHANGE = 'less|fewer|lower|faster|slower|quicker|more|higher|cheaper|shorter|smaller|larger|bigger|better';
+const MOVE = 'reduction|increase|improvement|drop|decrease|growth|rise|cut';
 /** "By a third" and "a third of" are parts. "A third party" and "one release a quarter" are none. */
 const part = (words) => new RegExp(`(?<=\\b(?:by|to|than|over|under|nearly|almost|about|around|roughly) )(?:${words})\\b(?!-| part)|(?<!\\b(?:first|second|latter|other) )\\b(?:${words})(?= (?:of|${CHANGE})\\b)`, 'gi');
+/** Words that end the name of what is counted. */
+const LINK = /^(?:an?|the|and|or|but|in|on|at|for|to|from|by|with|without|across|over|under|per|each|every|which|that|who|as|after|before|while|then|since|during|using|via|into|within|between|of|was|were|is|are|now|against|it|its|our|their|his|her|all|has|had|have|not)$/;
+/** "Reduced threefold" and "by a fifth" are sizes. "A twofold approach", "joined by a fifth engineer" and "read by a tenth of the team" are none: there a noun or "of" comes next. */
+const ALONE = `(?!-| of\\b)(?= ?(?:$|[^\\s\\p{L}\\p{N}]|(?:${LINK.source.slice(1, -1)}|when|because|compared|thanks|last|this|year|month|overall|worldwide|\\p{L}+ly)\\b))`;
+const FOLD = new RegExp(`\\b(${FOLDS.join('|')}|several|many)[ -]?fold(?:(?= (?:(?:${CHANGE}|${MOVE}|gain|jump|boost|decline)|[\\p{L}-]+ (?:increase|reduction|improvement|growth|decrease))\\b)|(?<!\\b(?:is|are|was|were|be|been) \\S+)${ALONE})`, 'giu');
+const step = (words) => new RegExp(`(?<=\\bby (?:(?:nearly|almost|about|around|roughly|over|under|at least|up to|(?:more|less) than) )?)${words}${ALONE}|\\b${words}(?= (?:${CHANGE})\\b)`, 'giu');
 /** The same text with every number in figures. "≈" stands before a part or a multiple said in words, and "≳" before a word that only says "many". */
 const spelled = (text) => inDigits(unlinked(text).replaceAll('**', '').replace(/\bsub-(?=\d)/gi, 'under ').replace(/\breqs?\/s(?:ec)?\b|\brps\b/gi, 'requests/s')
   .replace(/\b(tens|hundreds) of thousands\b(?: of\b)?/gi, (_, many) => (/^t/i.test(many) ? '≳20000' : '≳200000'))
@@ -29,6 +37,8 @@ const spelled = (text) => inDigits(unlinked(text).replaceAll('**', '').replace(/
   .replace(/\b(doubl|tripl|quadrupl)(?:ed|ing)\b(?! (?:down|as)\b)|\b(doubl|tripl)e(?= (?:the|our|their|its)\b)|\btwice(?= (?:as|the)\b)/gi, (_, done, two) => `≈${TIMES[(done ?? two ?? 'doubl').toLowerCase()]}x`)
   .replace(/\bhalv(?:ed|ing)\b|\b(?:by|in) half\b/gi, 'by ≈50%').replace(/\bhalf an? (?=(?:second|minute|hour|day|year)\b)/gi, '0.5 ')
   .replace(/(?<!\b(?:first|second|latter|other) )\bhalf(?= (?:the|as)\b)/gi, '≈50%').replace(part('half'), '≈50%')
+  .replace(FOLD, (_, many) => (FOLDS.includes(many.toLowerCase()) ? `≈${FOLDS.indexOf(many.toLowerCase()) + 2}-fold` : '≳3-fold'))
+  .replace(step('an? order of magnitude'), '≈10-fold').replace(step('a[ -]fifth'), '≈20%').replace(step('a[ -]tenth'), '≈10%')
   .replace(part('(?:a|one) third'), '≈33.3%').replace(part('two[ -]thirds'), '≈66.7%').replace(part('(?:a|one) quarter'), '≈25%').replace(part('three[ -]quarters'), '≈75%'))
   .replace(/\b(\d+) dozen\b/gi, (_, n) => n * 12).replace(/\b(\d+) and a half\b/gi, '$1.5')
   .replace(/(\d)(?=(?:[-–]| to )\d[\d.,]*\s?%)/g, '$1%').replace(/\b(\d+) ?h(?:ours?|rs?)? (?:and )?(\d+) ?m(?:in(?:ute)?s?)?\b/gi, (_, hours, minutes) => `${hours * 60 + Number(minutes)} minutes`);
@@ -44,8 +54,6 @@ const TOKEN = new RegExp([
 /** What stands before a figure and says that it is not the exact one. */
 const BOUNDS = [['nearly', /\b(?:nearly|almost|close to|approaching|just (?:under|below|short of|shy of))$/], ['least', /\b(?:at least|a minimum of|upwards of)$/], ['over', /\b(?:over|above|more than|exceeding)$/],
   ['most', /\b(?:up to|at most|a maximum of)$/], ['under', /\b(?:under|below|less than|fewer than|within)$/], ['about', /(?:\b(?:about|around|roughly|approximately|approx\.?|some|circa)|~)$/]];
-/** Words that end the name of what is counted. */
-const LINK = /^(?:an?|the|and|or|but|in|on|at|for|to|from|by|with|without|across|over|under|per|each|every|which|that|who|as|after|before|while|then|since|during|using|via|into|within|between|of|was|were|is|are|now|against|it|its|our|their|his|her|all|has|had|have|not)$/;
 const PERIODS = { hourly: 'hour', daily: 'day', nightly: 'day', weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year', annual: 'year', annually: 'year' };
 const PERIOD = /^(?:second|sec|minute|min|hour|day|week|month|quarter|year)$/;
 /** The numbers of a level, a release or a rule say which one it is. */
@@ -100,7 +108,7 @@ export function read(text) {
       currency: kind === 'money' ? moneyIn(token[0])[0]?.currency : null, years: /^y/i.test(time ?? ''), across: kind === 'count' && /\bover$/i.test(front), alone: loose && !nouns.length, scaled: Boolean(scale), joined: /^-\p{L}/u.test(tail) && !time,
       per: tail.match(/^(?:\s+[\p{L}-]+){0,4}?\s*(?:\b(?:per|an?|each|every)\s+|\/\s?)(second|sec|s|minute|min|hour|day|week|month|quarter|year)\b/iu)?.[1].toLowerCase().replace(/^(?:s|sec|min)$/, (short) => (short === 'min' ? 'minute' : 'second')) ?? null,
       role: /^(?:\s+[\p{L}-]+){0,3}\s*(?:->|→)/u.test(tail) || /\b(?:from|(?:was|were)(?: taking| at)?|against|versus|vs\.?|instead of)$|\b(?:before (?:this|that|it)|earlier)\b[^.,;]{0,30}$/i.test(rest) || /^[^.;\d]{0,30}\bnow\b/i.test(tail) ? 'from' : /(?:\b(?:to|now(?: (?:it )?(?:is|takes?|at))?)|->|→)$|\bafter (?:this|that|it)\b[^.,;]{0,20}$/i.test(rest) ? 'to'
-        : /\b(?:by|down|up)$/i.test(rest) || new RegExp(`^\\s*(?:${CHANGE}|down|up|reduction|increase|improvement|drop|decrease|growth|rise|cut)\\b`, 'i').test(tail) ? 'by' : null,
+        : /\b(?:by|down|up)$/i.test(rest) || new RegExp(`^\\s*(?:${CHANGE}|down|up|${MOVE})\\b`, 'i').test(tail) ? 'by' : null,
     });
   });
   // "From 50 to 12 minutes" and "5 minutes against 95": a number alone takes the unit and the noun of the one it is held against.
@@ -137,9 +145,9 @@ function readHistory(lines) {
 }
 
 const near = (a, b, by = 1e-6) => Math.abs(a - b) <= by * Math.max(1, Math.abs(b));
-/** A change that a line gives by its two ends, for "halved" and "doubled": from 10 days to 5 is 50% less. A figure worked out from them stays a sum nobody gave. */
-const changes = ({ figures }) => figures.filter((one) => one.was && one.value)
-  .map((one) => ({ ...one, role: 'by', ...(one.value < one.was ? { kind: '%', value: (1 - one.value / one.was) * 100 } : { kind: 'x', value: one.value / one.was }) }));
+/** A change that a line gives by its two ends, for "halved" and "doubled": from 10 days to 5 is 50% less, and "twofold" less. A figure worked out from them stays a sum nobody gave. */
+const changes = ({ figures }, fold) => figures.filter((one) => one.was && one.value)
+  .map((one) => ({ ...one, role: 'by', ...(one.value < one.was && !fold ? { kind: '%', value: (1 - one.value / one.was) * 100 } : { kind: 'x', value: Math.max(one.value / one.was, one.was / one.value) }) }));
 
 /** Whether what a line says is true when the history gives `own`: the same number, or a rounder one that claims less. */
 function holds(said, own) {
@@ -185,7 +193,7 @@ function proofs(line, own) {
       const theirs = new Map([...part.words.keys()].map((word) => [word, 1 / far(part.words, one)(word)]));
       return about.reduce((sum, [word, mine]) => sum + mine * (theirs.get(word) ?? 0), 0) / Math.hypot(...theirs.values());
     };
-    const all = own.flatMap((part) => [...part.figures.filter(({ which }) => !which), ...(said.words ? changes(part) : [])].filter((one) => one.kind === said.kind).map((one) => ({ part, one, true: holds(said, one) })));
+    const all = own.flatMap((part) => [...part.figures.filter(({ which }) => !which), ...(said.words ? changes(part, said.said.endsWith('fold')) : [])].filter((one) => one.kind === said.kind).map((one) => ({ part, one, true: holds(said, one) })));
     const [right, others] = [all.filter(({ one, true: holds }) => holds && fits(said, one) && (near(said.value, one.value) || said.kind !== 'count' || shares(said, one) > 0)), all.filter((one) => !one.true)];
     const abroad = own.find((part) => part.foreign && part.figures.some(({ n, value }) => Number(n) === Number(said.n) || value === said.value));
     if (abroad) return { said, by: { said: said.said, n: said.n, kind: said.kind, nouns: said.nouns } };

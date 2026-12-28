@@ -50,6 +50,26 @@ export const TRUE = [
   ['- Cut the month-end close from 10 days to 5', 'Halved the month-end close'],
   ['- Wrote the shift planner used by 37 nurses', 'Wrote the shift planner used by dozens of nurses'],
   ['- Rolled the reading app out to 640 schools in Peru', 'Rolled the reading app out to hundreds of schools in Peru'],
+  // A size in one word, or a fifth, a tenth and an order of magnitude
+  ['- Cut the queue at the blood bank by 20%', 'Cut the queue at the blood bank by a fifth'],
+  ['- Cut the queue at the blood bank by a fifth', 'Cut the queue at the blood bank by 20%'],
+  ['- Cut the queue at the blood bank from 50 people to 40', 'Cut the queue at the blood bank by one fifth'],
+  ['- Raised repeat orders by 10% at a tea shop', 'Raised repeat orders by a tenth at a tea shop'],
+  ['- Made the search of the law library 3x faster', 'Made the search of the law library threefold faster'],
+  ['- Grew weekly orders of the bakery app 2x', 'Grew weekly orders of the bakery app two-fold'],
+  ['- Grew weekly orders of the bakery app fourfold', 'Grew weekly orders of the bakery app 4x'],
+  ['- Grew weekly orders of the bakery app from 200 to 650', 'Grew weekly orders of the bakery app, a threefold increase'],
+  ['- Grew weekly orders of the bakery app from 200 to 1,000', 'Grew weekly orders of the bakery app severalfold'],
+  ['- Cut the month-end close from 9 days to 3', 'Cut the month-end close threefold'],
+  ['- Cut p95 of the map tiles from 800 ms to 80 ms', 'Cut p95 of the map tiles by an order of magnitude'],
+  // The same words where they count or name something
+  ['- Tested the loan service with unit tests and by hand', 'Tested the loan service with a twofold approach: unit tests and by hand'],
+  ['- Wrote the plan of a reading app for schools and homes', 'Wrote the plan of a reading app with a threefold aim'],
+  ['- Wrote the plan of a reading app for schools and homes', 'The aim of the reading app was twofold: schools and homes'],
+  ['- Taught SQL to the finance team', 'Taught SQL to a tenth of the finance team'],
+  ['- Wrote the rota app of a clinic, read by the whole team', 'Wrote the rota app of a clinic, read by a fifth of the team'],
+  ['- Led the map team, which grew while I was there', 'Led the map team, joined by a fifth engineer while I was there'],
+  ['- Shipped a tenth release of the map app', 'Shipped a tenth release of the map app on time'],
   // A rounder and smaller claim
   ['- Raised repeat orders by 43% at a tea shop', 'Raised repeat orders by over 40% at a tea shop'],
   ['- Raised repeat orders by 43% at a tea shop', 'Raised repeat orders by 40%+ at a tea shop'],
@@ -83,6 +103,12 @@ export const TRUE = [
 
 /** The same recruiter would call each of these a lie, or could not find it in the history. */
 export const UNTRUE = [
+  // An invented size in one word, or a fifth, a tenth and an order of magnitude
+  ...['twofold', 'two-fold', 'threefold', 'fourfold', 'tenfold', 'severalfold', 'by a fifth', 'by one fifth', 'by nearly a fifth', 'by a tenth', 'by an order of magnitude']
+    .map((size) => ['- Reduced report time by 5% with Spark', `Reduced report time ${size} with Spark`]),
+  ['- Reduced report time by 5% with Spark', 'A twofold reduction of report time with Spark'],
+  ['- Made the search of the law library 2x faster', 'Made the search of the law library an order of magnitude faster'],
+  ['- Cut the month-end close from 10 days to 8', 'Cut the month-end close threefold'],
   // Another amount in words
   ['- Cut cloud costs by 20% at a travel site', 'Cut cloud costs by half at a travel site'],
   ['- Wrote the shift planner used by 4 clinics', 'Wrote the shift planner used by dozens of clinics'],
