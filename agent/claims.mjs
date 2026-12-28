@@ -116,17 +116,20 @@ const ALONE = /\bI (?!(?:\p{L}+ )?(?:learn|taught|stud))[^.;]{0,80}\b(?:alone|by
 const READERS = '(?:people|persons?|students?|pupils?|teachers?|nurses?|graduates?|customers?|users?)';
 /** Who only uses a thing made it with nobody: "600 students installed it", "used by 90 people", "an app for 40 nurses". */
 const ONLY_USE = new RegExp(String.raw`\b${READERS} (?:\p{Ll}+ )?(?:(?:installed|downloaded|opened?|uses?|used|visited|read) (?:it|this|that|the (?:app|site|page|tool|website|service|system))|says? (?:if|when|what|that)|search(?:ed)? for)\b|\b(?:used|opened|installed|downloaded|visited|read) by (?:[\p{L}\d,.+]+ ){0,3}${READERS}\b|\b(?:app|site|page|tool|website|service|system) for (?:[\p{L}\d,.+]+ ){0,3}${READERS}\b|\b(?:shows|tells|lets) (?:\p{Ll}+ )?${READERS}\b|\bso (?:that )?(?:the |\d+ )?${READERS}\b|\b(?:whatsapp|telegram|chat) group\b`, 'giu');
+/** Who made it with them, in a line on work that they say they made alone: "with a friend", "we were 3 people". A "student app" is no such word. */
+const HELPED = new RegExp(String.raw`\b(?:with|and) (?:[\p{L}\d-]+ ){0,3}${PEOPLE.source}(?! (?:app|site|page|portal|tool)s?\b)|\b(?:we|our|teams?|squad|together|colleagues?|classmates?)\b`, 'iu');
 const BY_ONE = /\b(?:alone|by myself|on my own|single-?handed(?:ly)?)\b/i;
 /** "I wrote it alone", of work that a line of theirs shares with others. A sentence on another project is about that one, and where they say themselves that they made this one alone, only a sentence on it can say otherwise. */
-function notAlone(part, { lines, projects }) {
+function notAlone(part, { lines, projects, named }) {
   if (!ALONE.test(part)) return false;
   const namedIn = (text) => projects.filter((name) => nameIn(name).test(text));
-  const mine = namedIn(part);
+  // An answer that names one project is about that one all through.
+  const mine = namedIn(part).length || named.length !== 1 ? namedIn(part) : named;
   // What comes after "MessMate is a web app." is about MessMate until another one is named.
   const told = lines.flatMap((line) => { let about = []; return sentences(line).map((said) => { const here = namedIn(said); about = here.length ? here : about; return { line, said, about }; }); });
   const theirs = mine.length > 0 && mine.every((name) => told.some(({ said, about }) => about.includes(name) && BY_ONE.test(said)));
   const onThis = (about) => about.some((name) => mine.includes(name));
-  return told.some(({ line, said, about }) => PEOPLE.test(said.replace(ONLY_USE, ' ')) && (onThis(about) || ((!mine.length || (!theirs && !about.length)) && sharedWords(part, line) > 0)));
+  return told.some(({ line, said, about }) => (theirs ? HELPED : PEOPLE).test(said.replace(ONLY_USE, ' ')) && (onThis(about) || ((!mine.length || (!theirs && !about.length)) && sharedWords(part, line) > 0)));
 }
 
 const LEARNS = /\b(?:beginner|basics?|(?:am|been|still|now|currently|started) learning|learning (?:now|it|at home)|new to|studying)\b|^\W*(?:learning|exploring)\b/i;
@@ -230,9 +233,10 @@ const ASKED = /^\W*(?:you|your (?:post|team)|the (?:post|role|job|position)) (?:
  */
 function claimed(text, { own, said = own, given = null, company = '', to = '', typed = '', offer = false, asked = false, root, cv = approvedCv(root) }, asMine = String) {
   const jobs = (cv?.experience ?? []).filter((job) => !isBreak(job));
+  const projects = (cv?.projects ?? []).map(({ name }) => name);
   const lines = [...historyLines(own).filter((line) => !/^#/.test(line)), ...(cv?.certifications ?? []).map(({ title }) => `Certificate: ${title}`), ...(cv?.awards ?? []).map(({ title, org }) => `Award: ${title}, ${org ?? ''}`), ...jobs.filter((job) => job.company && jobs.some((other) => other.company === job.company && other.role !== job.role)).map((job) => `Promoted at ${job.company}`)];
   // I cannot read a history in another language, so there nothing is wrong for sure.
-  const known = { cv, own, said, given, company, to: `${company} ${to}`, typed, offer, asked, root, jobs, lines, studied: (cv?.education ?? []).map((one) => Object.values(one).join(' ')), foreign: foreignLines(lines).length > lines.length / 2, leads: LED_TEAM.test(own), learned: onlyLearned(lines), projects: (cv?.projects ?? []).map(({ name }) => name) };
+  const known = { cv, own, said, given, company, to: `${company} ${to}`, typed, offer, asked, root, jobs, lines, studied: (cv?.education ?? []).map((one) => Object.values(one).join(' ')), foreign: foreignLines(lines).length > lines.length / 2, leads: LED_TEAM.test(own), learned: onlyLearned(lines), projects, named: projects.filter((name) => nameIn(name).test(text)) };
   const byPart = (part) => BY_PART.flatMap((check) => check(part, known)).filter(Boolean);
   return sentences(text).flatMap((sentence) => {
     const mine = fullWords(asMine(sentence));

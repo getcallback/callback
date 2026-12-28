@@ -102,6 +102,13 @@ test('two true lines in one keep each figure with its own words, and "was 0" is 
   assert.deepEqual(stillInvented(['3 applications'], ['Took loan applications with no human edit from 3 to 87%'], own), ['3 applications']);
 });
 
+test('"600 students installed it, and about 200 used it" counts 200 students', () => {
+  const own = ['An Android app that shows 11 buses on a map. 600 students installed it, and about 200 used it in a college week'];
+  assert.deepEqual(stillInvented(['200 students'], ['About 200 students used it in a college week'], own), []);
+  assert.match(wrongFigures(['About 200 students installed it'], own.join('\n')).wrong, /puts 200 on something else/);
+  assert.deepEqual(stillInvented(['200 buses'], ['An app for about 200 buses in a college week'], own), ['200 buses']);
+});
+
 test('two lengths of time in one line each stay with their own words', () => {
   const own = '# CV\n\n- **Mensa** (University Project) -- A web app where 340 students say if they will eat. Waste went from 46 to 19 kg a day over 8 weeks, against 1 week before';
   const says = (when) => Boolean(wrongFigures([`Mensa: Built a web app where students say if they will eat. Waste went from 46 to 19 kg a day ${when}`], own).wrong);

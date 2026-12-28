@@ -102,12 +102,12 @@ export function read(text) {
     const nouns = [];
     for (let next = i + 1; kind === 'count' && next < tokens.length && nouns.length < 4; next += 1) {
       const { word: noun } = tokens[next].groups;
-      if (!noun || LINK.test(noun.toLowerCase()) || (isPast(noun.toLowerCase()) && !tokens[next + 1]?.groups.word)) break; // "5 of the 17 won"
+      if (!noun || LINK.test(noun.toLowerCase()) || (isPast(noun.toLowerCase()) && /^(?:it|them)?$/i.test(tokens[next + 1]?.groups.word ?? ''))) break; // "5 of the 17 won", "600 installed it"
       if (!PERIODS[noun.toLowerCase()]) nouns.push(...noun.toLowerCase().split('-').map(start));
     }
     const tail = all.slice(token.index + token[0].length);
     figures.push({
-      said: token[0].trim(), n: plainNumber(n), kind, at, nouns, words: Boolean(mark), many: mark === '≳', bound: mark === '≳' ? 'least' : plus ? 'least' : bound ?? (mark ? 'part' : null),
+      said: token[0].trim(), n: plainNumber(n), kind, at, nouns, did: all.slice(token.index + token[0].length).match(/^\s+(\p{L}+) (?:it|them)\b/iu)?.[1], words: Boolean(mark), many: mark === '≳', bound: mark === '≳' ? 'least' : plus ? 'least' : bound ?? (mark ? 'part' : null),
       size: (scale ? scaleOf(scale.trim().toLowerCase()) ?? 1 : 1) * (time ? secondsIn(time.toLowerCase()) : bytes ? 1000 ** ' KMGTP'.indexOf(bytes) : 1), value: kind === '%' && !share ? value * 100 : value,
       currency: kind === 'money' ? moneyIn(token[0])[0]?.currency : null, years: /^y/i.test(time ?? ''), lasted: lead.match(/\b(for|in|over)(?: (?:about|around|over|nearly|almost|more than|the (?:last|past)))?\s+$/i)?.[1].toLowerCase(), who: /^y/i.test(time ?? '') ? rest.match(/.*\b(?:who|which|that|where)\b([^.;:]*)$/is)?.[1] : null, across: kind === 'count' && /\bover$/i.test(front), back: /\bof (?:the|those|these)$/i.test(rest), crew: /\b(?:team|group|squad|crew) of$/i.test(rest), alone: loose && !nouns.length, scaled: Boolean(scale), joined: /^-\p{L}/u.test(tail) && !time,
       per: tail.match(/^(?:\s+[\p{L}-]+){0,4}?\s*(?:\b(?:per|an?|each|every)\s+|\/\s?)(second|sec|s|minute|min|hour|day|week|month|quarter|year)\b/iu)?.[1].toLowerCase().replace(/^(?:s|sec|min)$/, (short) => (short === 'min' ? 'minute' : 'second')) ?? null,
@@ -120,6 +120,8 @@ export function read(text) {
   counted.forEach((one, i) => {
     const [last, next] = [counted[i - 1], counted[i + 1]];
     const other = one.role === 'from' ? (next?.role === 'to' ? one.alone && !next.alone && next : one.alone && last) : one.role === 'to' && one.alone && last;
+    // "600 students installed it, and about 200 used it": those are students too.
+    if (one.alone && one.kind === 'count' && last?.kind === 'count' && one.did && Number(one.n) <= last.value) one.nouns = last.nouns;
     if (other && !(one.kind === '%' && other.kind === 'count')) Object.assign(one, { kind: other.kind, nouns: other.nouns, years: other.years, per: one.per ?? other.per, value: Number(one.n), size: one.scaled ? one.size : other.kind === 'time' || other.kind === 'bytes' || (other === next && Number(one.n) < 1000) ? other.size : 1 });
   });
   for (const one of counted) one.value *= one.size;
@@ -237,7 +239,7 @@ function proofs(line, own) {
     if (!best) return elsewhere;
     // "Over 8 weeks, against 1 week before" has two lengths of time. The words right before or after one say which is meant.
     const same = (part, one) => said.kind === 'time' && inTheirWords(line, said, part.line, one);
-    const first = top.find(({ part, one }) => same(part, one) || !rivals.some((other) => other.part === part && !unlike(said, other.one) && (same(part, other.one) || (shares(said, other.one) >= shares(said, one) && inPlace(part, other.one) > inPlace(part, one) * 1.1))));
+    const first = top.find(({ part, one }) => same(part, one) || (one.did && shares(said, one) > 0 && ` ${flat(line)} `.includes(` ${flat(one.did)} `)) || !rivals.some((other) => other.part === part && !unlike(said, other.one) && (same(part, other.one) || (shares(said, other.one) >= shares(said, one) && inPlace(part, other.one) > inPlace(part, one) * 1.1))));
     if (!first) return elsewhere;
     // "The yearly bill" is not the monthly one.
     const when = said.per ? (first.one.per ? [] : [said.per]) : first.part.periods.size ? [...periods] : [];
@@ -250,7 +252,7 @@ function proofs(line, own) {
     const counts = said.alone && said.kind === 'count' && !said.pair && (said.crew || first.one.nouns.length);
     const other = counts && ((said.crew ? !first.one.crew && !first.one.nouns.some((noun) => CREW.test(noun)) : !first.one.nouns.some((noun) => words.has(noun))) || figures.some((one) => one !== said && near(one.value, said.value) && shares(one, first.one) > 0));
     const open = apart || other || (said.lasted === 'for' && CHANGED.has(first.one.lasted)) || (did.size && ![...did].some((word) => mine.has(word))) || (said.kind === 'count' && !nouns && said.nouns.length && first.one.nouns.length) || own.some((part) => meant(part, 2));
-    return { said, by: first.one, ...(open && { why: 'unsure' }) };
+    return { said, by: first.one, counts: nouns > 0, ...(open && { why: 'unsure' }) };
   }
 }
 
@@ -261,7 +263,7 @@ export function stillInvented(invented, lines, history) {
   return invented.filter((claim) => {
     const [one] = read(claim).figures;
     const same = one ? found.filter(({ said }) => (said.kind === one.kind && near(said.value, one.value)) || (!said.value && !one.value) || ((one.alone || one.which) && said.n === one.said)) : [];
-    return !same.length || same.some(({ said, by, why }) => (why && why !== 'unsure') || (said.kind === 'count' && said.value > 0 && said.nouns.length > 0 && !shares(said, by))); // "was 0" names nothing, and is no bigger with a name
+    return !same.length || same.some(({ said, by, counts, why }) => (why && why !== 'unsure') || (said.kind === 'count' && said.value > 0 && said.nouns.length > 0 && !shares(said, by) && !(counts && !by.nouns.length))); // "was 0" names nothing, and is no bigger with a name
   });
 }
 

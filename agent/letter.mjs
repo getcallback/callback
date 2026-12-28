@@ -13,7 +13,7 @@ import { factProblems, theirFiles } from './cv.mjs';
 import { stillInvented, wrongFigures } from './figures.mjs';
 import { flat, historyLines, inventedPay, isTheirNode, leakedPay, numbers, sameCount, saysMore, sentences, thingsIn, yearsGiven, yearsIn } from './grounding.mjs';
 import { loadKit } from './kits.mjs';
-import { paperFor, privatePay, readProfile } from './person.mjs';
+import { approvedCv, paperFor, privatePay, readProfile } from './person.mjs';
 import { permitWords } from './sponsor.mjs';
 import { aboutThem, theirWords } from './told.mjs';
 import { tellable } from './research.mjs';
@@ -75,7 +75,9 @@ export async function claimsWithoutProof(text, { kit, post = '', said = '' }, ro
     const claims = invented.flatMap((claim) => { const [, n] = claim.match(/^(\d[\d,]*)\. /) ?? []; return !n ? [claim] : new RegExp(`(?<![\\d.,])${n}(?![\\d.,]*\\d)`).test(inDigits(own)) ? [] : [n]; });
     const [lines, history] = [sentences(text), historyLines(own)];
     const { unsure } = wrongFigures(lines, own, history);
-    const proven = (claim) => !stillInvented([claim], lines, history).length && !unsure.some((line) => numbers(inDigits(line)).includes(numbers(claim)[0]));
+    // "My two projects" counts what stands on their CV.
+    const myProjects = (claim) => /^\d+ projects?$/.test(claim) && Number.parseInt(claim, 10) <= (approvedCv(root)?.projects ?? []).length;
+    const proven = (claim) => myProjects(claim) || !stillInvented([claim], lines, history).length && !unsure.some((line) => numbers(inDigits(line)).includes(numbers(claim)[0]));
     const counted = claims.filter((claim) => !isTheirs(claim) && !proven(claim) && !sameCount(claim, inDigits(text), inDigits(own)) && !byDates(claim, text, root));
     // The fact check says "₹90l" for "₹90 lakh". They see their own words.
     const asWritten = (claim) => { const [sum] = moneyIn(claim); return (sum && !sum.bare && moneyIn(text).find(({ low, high }) => low === sum.low && high === sum.high)?.said) || claim; };

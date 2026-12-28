@@ -98,6 +98,10 @@ test('who only uses a thing did not make it, and what they say of one project is
   assert.deepEqual(doubts('I made LanternBus alone, an Android app that shows 11 buses on a map.'), []);
   assert.deepEqual(doubts('LanternBus, the Android app I made alone in the summer, shows students where their bus is.'), []);
   for (const said of ['I made PlatePlan alone, a web app in React', 'I made LanternBus and PlatePlan alone', 'I built the React app by myself']) assert.deepEqual(doubts(`${said}.`), [said], said);
+  // A "student app" is no student who helped, and an answer that names one project is about that one all through.
+  const more = own.replace('600 students installed it.', '600 students installed it, and about 200 used it in a week. The phone of the driver sends its place, and the student app is listening there.');
+  assert.deepEqual(doubts('I made LanternBus alone, an Android app that shows 11 buses on a map.', more), []);
+  assert.deepEqual(doubts('LanternBus lost its map in the first week. I made the app alone, in Kotlin.', more), []);
   const helped = own.replace('I did it alone in the summer', 'I built it with two classmates');
   assert.deepEqual(doubts('I made LanternBus alone.', helped), ['I made LanternBus alone'], 'the 600 students do not hide the two classmates');
 });
