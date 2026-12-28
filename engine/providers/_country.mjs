@@ -10,7 +10,7 @@
 // location-normalize.mjs imports this module too. Its table is read only
 // inside functions (usStateName below), so either module can load first.
 import { USPS_STATES } from '../lib/location-normalize.mjs';
-import { locationNameVariants } from './_location-names.mjs';
+import { locationNameVariants, placeName } from './_location-names.mjs';
 
 const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
 
@@ -387,7 +387,7 @@ PLACE_ALIASES.push(
   }).flatMap(([code, names]) => names.split('|').map((name) => [code, name])),
 );
 const AMBIGUOUS_CITIES = [['GB', 'london'], ['FR', 'paris'], ['IE', 'dublin'], ['DE', 'berlin'], ['GB', 'manchester'], ['GB', 'birmingham'], ['GB', 'cambridge'], ['AU', 'perth'], ['AU CA', 'victoria'], ['AT', 'vienna'], ['IT', 'rome'], ['RU', 'moscow'], ['PE', 'lima'], ['EG', 'cairo'], ['GR', 'athens']]
-  .map(([codes, name]) => ({ codes: codes.split(' '), match: word(name) }));
+  .map(([codes, name]) => ({ name, codes: codes.split(' '), match: word(name) }));
 const PLACES = [...COUNTRY_NAMES, ...COUNTRY_ALIASES].map(c => ({ codes: [c.code], match: c.match }))
   .concat(PLACE_ALIASES.map(([code, name]) => ({ codes: [code], match: word(name) })));
 // A country's well-known cities in every spelling boards print, as a pattern:
@@ -401,6 +401,16 @@ const CITY_BEFORE_OWN_CODE = new Map([...new Set(PLACE_ALIASES.map(([code]) => c
   const own = `(?:\\s*,\\s*|\\s+)${code.toLowerCase()}(?![\\p{L}\\p{N}])`;
   return [code, new RegExp(`(?<![\\p{L}\\p{N}])(${cities})(?:${own})+`, 'gu')];
 }));
+
+// Each well-known city under every spelling. `alone` says that the bare name can only be this one: "Berlin" can be in Connecticut.
+// Victoria is left out, because it is also a state.
+const CITY_BY_NAME = new Map([
+  ...PLACE_ALIASES.map(([code, name]) => ({ code, name, alone: true })),
+  ...AMBIGUOUS_CITIES.filter(({ codes }) => codes.length === 1).map(({ name, codes: [code] }) => ({ code, name, alone: false })),
+].flatMap(({ code, name, alone }) => locationNameVariants(name).map((spelling) => [fold(spelling), Object.freeze({ code, name: fold(placeName(name)), alone })])));
+
+/** The well-known city with this name, in any spelling. */
+export const knownCity = (name) => CITY_BY_NAME.get(fold(name));
 
 /**
  * The location without a two-letter code that is the country of the well-known

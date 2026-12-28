@@ -61,6 +61,9 @@ const LOCATION_NAME_GROUPS = Object.freeze([
   ['hanover', 'hannover'],
   ['bruges', 'brügge', 'brugge', 'brujas', 'bruges'],
   ['antwerp', 'antwerpen', 'amberes', 'anvers', 'anversa', 'antuérpia', 'antuerpia'],
+  // the new name and the old one
+  ['bengaluru', 'bangalore'],
+  ['gurugram', 'gurgaon'],
   // work arrangement: the generic "remote" allow token
   ['remote', 'homeoffice', 'home office', 'home-office', 'telearbeit', 'remoto', 'teletrabajo', 'teletrabalho', 'trabajo remoto', 'trabalho remoto', 'télétravail', 'teletravail', 'à distance', 'a distance', 'lavoro da remoto', 'da remoto', 'thuiswerk', 'thuiswerken', 'op afstand', 'distansarbete', 'hemarbete', 'på distans', 'pa distans', 'praca zdalna', 'zdalnie'],
 ]);
@@ -90,6 +93,9 @@ export function locationNameVariants(keyword) {
   if (!group) return [keyword];
   return [keyword, ...group.filter((n) => n !== key)];
 }
+
+/** The one name that all spellings of a place share, or the place as it is written. */
+export const placeName = (place) => GROUP_BY_NAME.get(place.trim().toLowerCase())?.[0] ?? place;
 
 // A remote marker in a title, in the languages above. A bare word is not
 // enough ("Remoto" can start "Remoto Sensing" is English only because

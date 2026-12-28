@@ -1229,8 +1229,8 @@ export default {
       // FETCH_ERROR must NOT produce the "raise max_pages" advice: that knob
       // does nothing for a tenant that died on a rate limit rather than hit the cap.
       let stopReason = STOP_REASON.COMPLETE;
-      // By its filter a country comes newest first, so an old page ends the read. By its name it comes in no order.
-      const place = searchText && sinceMs !== null && pagesToFetch > 1 ? placeFilter(facets, searchText) : null;
+      // By its filter a country comes newest first, so an old page ends the read, and a read that breaks off has the new jobs. By its name it comes in no order.
+      const place = searchText && pagesToFetch > 1 ? placeFilter(facets, searchText) : null;
       if (place && !Object.keys(place).some((key) => appliedFacets[key])) {
         await sleep(INTER_PAGE_DELAY_MS, ctx);
         try {

@@ -104,7 +104,7 @@ test('a board that went quiet, refused or broke off is a warning, and a small on
     'I could read only part of New one this time.',
     'I could read only part of New this time.',
   ]);
-  assert.deepEqual(reads, { Acme: { day: TODAY, jobs: 0, whole: TODAY }, Tiny: { day: TODAY, jobs: 0, whole: TODAY }, New: { day: TODAY, jobs: 7, refused: TODAY }, Shut: { day: '2026-12-23', jobs: 9, refused: TODAY }, Down: {}, Gone: {} });
+  assert.deepEqual(reads, { Acme: { day: TODAY, jobs: 0, whole: TODAY }, Tiny: { day: TODAY, jobs: 0, whole: TODAY }, New: { day: TODAY, jobs: 7, cut: TODAY, refused: TODAY }, Shut: { day: '2026-12-23', jobs: 9, refused: TODAY }, Down: {}, Gone: {} });
 });
 
 test('settings of an older version are one warning, with the file each one is in', () => {
@@ -170,6 +170,24 @@ test('each place is looked at back to the last time it was read to its end, and 
     assert.ok(names.includes('NoDesk'), 'also in a feed that was read today');
     assert.deepEqual(await look('2026-12-22'), ['2026-12-08', 'all'], 'until it was read once');
   }
+});
+
+test('a board that breaks off each time is asked for its new jobs, and for all of it again after two weeks', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'sources-'));
+  mkdirSync(path.join(root, 'data'));
+  writeFileSync(path.join(root, 'portals.yml'), 'tracked_companies:\n  - name: Lumenfield\n');
+  const look = async (today, breaksOff) => {
+    let since;
+    await scanSources({ root, today, scan: async (_root, file) => {
+      since = loadYaml(readFileSync(file, 'utf8')).tracked_companies[0].since ?? 'all';
+      return { scanned: 1, added: 0, board_counts: [{ company: 'Lumenfield', jobs: 40 }], partial: breaksOff && since === 'all' ? [{ company: 'Lumenfield', reason: 'fetch-error' }] : [] };
+    } });
+    return since;
+  };
+  const looks = [];
+  for (const day of ['01', '02', '03', '14', '15', '16', '17']) looks.push(await look(`2026-11-${day}`, true));
+  assert.deepEqual(looks, ['all', 'all', '2026-10-20', '2026-10-31', 'all', 'all', '2026-11-03']);
+  assert.deepEqual([await look('2026-11-28', true), await look('2026-11-29'), await look('2026-11-30')], ['2026-11-14', 'all', '2026-11-16'], 'and once it was read to its end, as any other');
 });
 
 test('a job that was never seen is not dropped for its age, up to the oldest the person wants', () => {

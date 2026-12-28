@@ -10,7 +10,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { execFileSync } from 'child_process';
-import { companyRoleDedupKey, collectSeenCompanyRoles, loadDedupSnapshot } from '../engine/scan.mjs';
+import { companyRoleDedupKey, collectSeenCompanyRoles, loadDedupSnapshot, matchesSeenCompanyRole } from '../engine/scan.mjs';
 
 console.log('\nscan.mjs — two cities are two jobs');
 
@@ -127,10 +127,35 @@ const BARE = companyRoleDedupKey(CO, ROLE);
   // "," is the delimiter INSIDE a place, never between two. Splitting on it
   // would shatter every ordinary location and make "London, UK" and
   // "Dublin, UK" share the fragment `uk`.
-  if (key('London, UK') !== key('Dublin, UK') && key('London, UK') === 'anthropic::staff software engineer inference@@london uk') {
+  if (key('London, UK') !== key('Dublin, UK') && key('London, UK') === 'anthropic::staff software engineer inference@@london united kingdom') {
     pass('"," is not treated as a separator — an ordinary "City, Country" stays one place');
   } else {
     fail(`comma handling wrong: ${key('London, UK')} / ${key('Dublin, UK')}`);
+  }
+}
+
+// ── 3b2. One place in two spellings is one place ───────────────────────────
+// A job put up again, or on another board, often spells its city another way. The same name in another country stays another place.
+{
+  const key = loc => companyRoleDedupKey('Lumenfield', 'Data Engineer', loc);
+  const ONE = [
+    ['Bengaluru, India', 'Bangalore', 'Bengaluru, Karnataka, India', 'Bangalore, KA, IN', 'Bengaluru, IN'],
+    ['Munich, Germany', 'München', 'Muenchen, Bayern, Deutschland'],
+    ['Berlin, Germany', 'Berlin, Berlin, Deutschland'],
+    ['Austin, TX', 'Austin, Texas, United States'],
+    ['Pune, India; Gurgaon, India', 'Gurugram | Pune, Maharashtra, India'],
+  ];
+  for (const same of ONE) {
+    if (new Set(same.map(key)).size === 1) pass(`one place: ${same.join(' = ')}`);
+    else fail(`one place in ${same.length} spellings gave ${JSON.stringify(same.map(key))}`);
+  }
+  const TWO = [
+    ['Hyderabad, India', 'Hyderabad, Pakistan'], ['Melbourne, Australia', 'Melbourne, FL'], ['Warsaw, Poland', 'Warsaw, IN'], ['Berlin, Germany', 'Berlin, CT'],
+    ['Berlin, Germany', 'Berlin'], ['Bengaluru, India', 'Bengaluru, Hyderabad, India'], ['Munich, Germany', 'Munich, Berlin, Germany'], ['Bengaluru, India', 'Remote, India'], ['2 Locations', '3 Locations'],
+  ];
+  for (const [a, b] of TWO) {
+    if (key(a) !== key(b)) pass(`two places: ${a} and ${b}`);
+    else fail(`${a} and ${b} gave one key: ${key(a)}`);
   }
 }
 
@@ -189,6 +214,29 @@ const BARE = companyRoleDedupKey(CO, ROLE);
     else fail(`location-less tracker row did not seed the wildcard — got [${[...seen].join(', ')}]`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── 6b. A job that was only read or skipped holds its own place ─────────────
+// Nothing was sent, so the same title in another city is another job. From the application on it holds every city.
+{
+  const LINK = 'https://boards.greenhouse.io/lumenfield/jobs/1';
+  const comesBack = (status, place, { link = LINK, was = 'Bengaluru, India' } = {}) => {
+    const applicationsText = `| # | Date | Company | Role | Score | Status | PDF | Report | Notes | URL |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2026-07-19 | Lumenfield | Data Engineer | 4.5/5 | ${status} | ✅ | — | — | ${link} |\n`;
+    const scanHistoryText = `${HISTORY_HEADER}\n${LINK}\t2026-07-18\tgreenhouse\tData Engineer\tLumenfield\tadded\t${was}\n`;
+    const seen = collectSeenCompanyRoles({ applicationsText, scanHistoryText }, { today: '2026-07-20' });
+    return !matchesSeenCompanyRole({ key: companyRoleDedupKey('Lumenfield', 'Data Engineer', place), baseKey: companyRoleDedupKey('Lumenfield', 'Data Engineer'), seen, requisitions: new Map(), locatedRequisitions: new Map() }, []);
+  };
+  const CASES = [
+    ...['Evaluated', 'SKIP'].flatMap((status) => [[status, 'Hyderabad, India', {}, true], [status, 'Bangalore', {}, false]]),
+    ...['Applied', 'Interview', 'Rejected', 'Discarded'].map((status) => [status, 'Hyderabad, India', {}, false]),
+    ['Evaluated', 'Hyderabad, India', { was: '' }, false],
+    ['Evaluated', 'Hyderabad, India', { link: 'https://jobs.example.com/lumenfield/7' }, false],
+  ];
+  for (const [status, place, how, want] of CASES) {
+    const label = `${status} in Bengaluru, then a post in ${place}${Object.keys(how).length ? ', the first place not known' : ''}`;
+    if (comesBack(status, place, how) === want) pass(`${label}: ${want ? 'a new job' : 'the same job'}`);
+    else fail(`${label}: expected ${want ? 'a new job' : 'the same job'}`);
   }
 }
 

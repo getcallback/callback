@@ -92,7 +92,7 @@ test('the scan keeps one title in two cities, and the same job on two boards is 
     return { name, careers_url: `https://${host}`, parser: { command: 'node', script: `local/${name}.mjs` } };
   };
   writeFileSync(path.join(root, 'portals.yml'), JSON.stringify({ title_filter: { positive: ['Backend Engineer'] }, tracked_companies: [
-    board('own', 'careers.acme.example', [['R10001', 'Bengaluru, India'], ['R10002', 'Hyderabad, India']]), board('other', 'jobs.example.org', [['7', 'Bangalore']]),
+    board('own', 'careers.acme.example', [['R10001', 'Bengaluru, India'], ['R10002', 'Hyderabad, India']]), board('other', 'jobs.example.org', [['7', 'Bengaluru, Karnataka']]),
   ] }));
   const scan = () => { execFileSync(process.execPath, [path.join(import.meta.dirname, '../../engine/scan.mjs')], { cwd: root, env: { ...process.env, CALLBACK_ROOT: root, CALLBACK_PORTALS: path.join(root, 'portals.yml') }, stdio: 'ignore' }); return readFileSync(path.join(root, 'data/pipeline.md'), 'utf8').match(/(?<=https:\/\/)\S+/g); };
   const found = scan();

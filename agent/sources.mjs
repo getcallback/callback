@@ -95,17 +95,25 @@ export const partOf = (company) => `I could read only part of ${company} this ti
 export const OLD_SETTINGS = 'I do not use some of your settings any more.';
 const turnedAway = (kind) => kind === 'auth' || kind === 'rate_limited';
 
+const SHORTEST_LOOK = 14;
+const lately = (day, today) => daysBetween(day, today) < SHORTEST_LOOK;
+/** One that was never read to its end and broke off twice. Until two weeks after the first time (`cut`), I ask only for its new jobs. */
+const onlyNew = (read, today) => Boolean(read && !read.whole && read.cut !== read.day && lately(read.cut, today));
+
 /** What this scan learned about each place, and what the person should hear about. */
 export function readsAfter(receipt, before, today) {
   const reads = { ...before };
   const warnings = [];
   // The next look at one of these starts where the last whole one did, so that no day is left out.
-  const cut = new Set([...(receipt.partial ?? []).filter(({ reason }) => !AS_PLANNED.test(reason)).map(({ company }) => company), ...receipt.unverified_zero ?? []]);
+  const cut = new Set((receipt.partial ?? []).filter(({ reason }) => !AS_PLANNED.test(reason)).map(({ company }) => company));
+  const unread = new Set([...cut, ...receipt.unverified_zero ?? []]);
   for (const { company, jobs } of receipt.board_counts ?? []) {
     const last = before[company];
-    const whole = cut.has(company) ? last?.whole : today;
+    const short = onlyNew(last, today);
+    const whole = unread.has(company) || short ? last?.whole : today;
+    const broke = (short || cut.has(company)) && (lately(last?.cut, today) ? last.cut : today);
     if (!jobs && last?.jobs >= WENT_QUIET_FROM) warnings.push(`${company} had ${last.jobs} openings on ${dayWords(last.day)} and shows none now. Its page may have changed.`);
-    reads[company] = { day: today, jobs, ...(whole && { whole }) };
+    reads[company] = { day: today, jobs, ...(whole ? { whole } : broke && { cut: broke }) };
   }
   for (const { company, kind } of receipt.failed_boards ?? []) {
     const refused = turnedAway(kind);
@@ -145,7 +153,6 @@ function runScan(root, portalsFile) {
 
 /** Where the reads file keeps what the last look was for. The scan passes over a place without a name, so none can be called this. */
 const LAST_LOOK = '';
-const SHORTEST_LOOK = 14;
 const daysBefore = (day, days) => new Date(Date.parse(day) - days * 86_400_000).toISOString().slice(0, 10);
 
 /** What the search looks for, as one short mark. Another mark means they changed their titles, places or companies. */
@@ -157,10 +164,13 @@ export async function scanSources({ root = getCallbackRoot(), today = new Date()
   const portals = loadYaml(readText(path.join(root, 'portals.yml'))) ?? {};
   const mark = lookedFor(portals);
   const same = kept[LAST_LOOK]?.mark === mark;
-  const before = same ? kept : Object.fromEntries(Object.entries(kept).map(([name, { whole: _, ...read }]) => [name, read]));
+  const before = same ? kept : Object.fromEntries(Object.entries(kept).map(([name, { whole: _, cut: _cut, ...read }]) => [name, read]));
   const all = scanList(portals, dueSources(today, same ? before : {}, wherePerson(root).country));
   // One day more, because that look was somewhere in the middle of its day.
-  const since = ({ name }) => before[name]?.whole && { since: [daysBefore(today, SHORTEST_LOOK), daysBefore(before[name].whole, 1)].sort()[0] };
+  const since = ({ name }) => {
+    const from = before[name]?.whole ?? (onlyNew(before[name], today) && before[name].cut);
+    return from && { since: [daysBefore(today, SHORTEST_LOOK), daysBefore(from, 1)].sort()[0] };
+  };
   const awake = (entries) => entries.filter(({ name }) => !rests(before[name], today)).map((entry) => ({ ...entry, ...since(entry) }));
   const list = { ...all, ...(all.tracked_companies && { tracked_companies: awake(all.tracked_companies) }), job_boards: awake(all.job_boards) };
   const receipt = await scan(root, listFile('scan-list.yml', list, root));

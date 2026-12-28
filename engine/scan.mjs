@@ -28,7 +28,7 @@
  *   node engine/scan.mjs --help                       # print this usage block and exit
  */
 
-import { countryKeywordCodes, countrySlot, homeCountryCodes, isCountryKeyword, isRemoteAtHome, namesHome, namesPlaceOutsideHome, placeCountryCodes, withUsStateComma, withoutCityCountryCode, withoutForeignRegionCode } from './providers/_country.mjs';
+import { countryKeywordCodes, countryName, countrySlot, homeCountryCodes, isCountryKeyword, isRemoteAtHome, knownCity, namesHome, namesPlaceOutsideHome, placeCountryCodes, withUsStateComma, withoutCityCountryCode, withoutForeignRegionCode } from './providers/_country.mjs';
 import {
   closeSync,
   existsSync,
@@ -96,7 +96,7 @@ const parseYaml = loadYaml;
 // ── Config ──────────────────────────────────────────────────────────
 import { resolveTrackerPath } from './path-resolver.mjs';
 import { applyEntryResponseCap } from './lib/entry-response-cap.mjs';
-import { locationNameVariants, localizedTitleSignalsRemote } from './providers/_location-names.mjs';
+import { locationNameVariants, localizedTitleSignalsRemote, placeName } from './providers/_location-names.mjs';
 import { applyEntryTimeout } from './lib/entry-timeout.mjs';
 import { boardTruncation } from './lib/board-truncation.mjs';
 import { LOCAL_JD_REF, entryLocalRef, entryPosting, entryUrl, pipelineEntries } from './lib/pipeline-md.mjs';
@@ -913,6 +913,8 @@ function stillSameJob(day, today = localToday()) {
 }
 /** Nothing is under way in these, so they age like a job that waits. agent/jobs.mjs has the same rule. */
 const NOT_UNDER_WAY = new Set(['Evaluated', 'Rejected', 'Discarded', 'SKIP', 'Hired']);
+/** Nothing was sent for these, so they say nothing about the same title in another city. */
+const NEVER_SENT = new Set(['Evaluated', 'SKIP']);
 
 // Query params that carry no identity information for a job posting. Safe to
 // strip when computing the URL-shaped dedup key. An allowlist on purpose:
@@ -1326,6 +1328,18 @@ export function normalizeRoleForDedup(role) {
  */
 const LOCATION_LIST_SEPARATOR_RE = /\s*(?:[;|\u00b7/]|\bor\b)\s*/iu;
 
+/** One place under one name: "Bangalore", "Bengaluru, India" and "Bengaluru, Karnataka, India" are one, "Hyderabad, Pakistan" and "Hyderabad, India" are two. */
+function placeForDedup(place) {
+  const cities = place.split(',').map(knownCity).filter(Boolean);
+  if (new Set(cities.map(({ name }) => name)).size > 1) return place; // "Bengaluru, Hyderabad, India"
+  const { location, workMode } = place.includes(',') ? normalizeLocation(place) : { location: place };
+  if (workMode) return place;
+  const [city, ...rest] = location.split(', ');
+  const known = knownCity(city);
+  const own = known?.alone && (!rest.length || rest.at(-1) === countryName(known.code) || placeCountryCodes(location).includes(known.code));
+  return own ? known.name : [placeName(city), ...rest].join(' ');
+}
+
 /**
  * Normalize a posting location into a dedupe-key component.
  *
@@ -1345,9 +1359,7 @@ const LOCATION_LIST_SEPARATOR_RE = /\s*(?:[;|\u00b7/]|\bor\b)\s*/iu;
  * the key depend on WHICH places a posting names and not on the order it names
  * them in, and deduplicating it absorbs the boards that repeat a city.
  *
- * A single-place value is unaffected: it splits into one segment and joins back
- * to exactly the string this function returned before, so keys already seeded
- * from single-place rows keep matching.
+ * Two spellings of one place give one key, see {@link placeForDedup}.
  *
  * @param {unknown} location - Raw location label from a provider or a data file.
  * @returns {string} Normalized location key, or '' when unknown.
@@ -1356,7 +1368,7 @@ export function normalizeLocationForDedup(location) {
   if (typeof location !== 'string') return '';
   const places = new Set();
   for (const segment of location.split(LOCATION_LIST_SEPARATOR_RE)) {
-    const place = normalizeTextKey(segment, ' ');
+    const place = normalizeTextKey(placeForDedup(segment), ' ');
     if (place) places.add(place);
   }
   // `+` cannot appear inside a component: normalizeTextKey keeps only letters,
@@ -1658,13 +1670,18 @@ export function collectSeenCompanyRoles(sources = {}, { requisitionsByBase = nul
   //
   // `row.location` is present only when the user's tracker actually has a
   // Location column; the default layout has none, so an applied role seeds the
-  // wildcard and no city variant of it can resurface.
+  // wildcard and no city variant of it can resurface. A job that was only read
+  // or skipped holds its own place, which scan-history knows by its link.
+  const rows = scanHistoryRows(scanHistoryText, historyRows);
+  const placeByUrl = new Map(rows.filter((row) => row.url && row.location).map((row) => [seenJobKey(row.url.trim()), row.location]));
   const tracked = new Set();
   const states = loadCanonicalStates(path.join(CODE_ROOT, 'templates', 'states.yml'));
   for (const row of trackerRoleRows(applicationsText)) {
-    if (NOT_UNDER_WAY.has(resolveCanonicalState(stripStatusDecoration(row.status), states)) && !stillSameJob(row.date, today)) continue;
-    tracked.add(postingAttributeKey(row.url));
-    add(row.company, row.role, row.location,
+    const status = resolveCanonicalState(stripStatusDecoration(row.status), states);
+    if (NOT_UNDER_WAY.has(status) && !stillSameJob(row.date, today)) continue;
+    const urlKey = postingAttributeKey(row.url);
+    tracked.add(urlKey);
+    add(row.company, row.role, row.location || (NEVER_SENT.has(status) ? placeByUrl.get(urlKey) : ''),
       requisitionIdsForDedup({ url: row.url, text: row.notes, requisitionId: attributesFor(row.url).requisitionId }));
   }
 
@@ -1676,7 +1693,6 @@ export function collectSeenCompanyRoles(sources = {}, { requisitionsByBase = nul
   // scan-history is append-only, so row order is time order. An `added` row
   // whose URL a later `skipped_expired` row records is a posting that has since
   // closed, and it seeds nothing.
-  const rows = scanHistoryRows(scanHistoryText, historyRows);
   const lastExpiredAt = new Map();
   rows.forEach((row, i) => {
     if (row.url && row.status === 'skipped_expired') lastExpiredAt.set(seenJobKey(row.url.trim()), i);
