@@ -6,7 +6,7 @@ export type Cv = {
   lang?: string; page_format?: "a4" | "letter"; sections?: Record<string, string>; /** The sections from top to bottom, as sectionOrder chose them when it was written. */ order?: string[]; summary?: string; competencies?: string[]; consent?: string;
   candidate: { name: string; title?: string; phone?: string; email?: string; location?: string; linkedin?: Site; github?: Site; portfolio?: Site; /** That they may work where this job is, in the words of permitWords. */ permit?: string };
   experience: { company: string; role: string; location?: string; dates: string; context?: string; bullets: string[] }[];
-  projects?: { name: string; badge?: string; description?: string; tech?: string }[];
+  projects?: { name: string; badge?: string; description?: string; bullets?: string[]; tech?: string }[];
   education?: { title: string; org?: string; location?: string; year?: string; description?: string }[];
   certifications?: { title: string; org?: string; year?: string; url?: string }[];
   awards?: { title: string; org?: string; year?: string; url?: string }[];

@@ -1,5 +1,5 @@
 // Finds the thing a "left out" note talks about, in the approved CV or cv.md, so one click can put it on the page.
-import { linesOf, overlap } from "./edits.mjs";
+import { linesOf, overlap, projectLines } from "./edits.mjs";
 import { plain } from "./paper.mjs";
 
 /** @typedef {import("./types").Cv} Cv @typedef {import("./types").Extra} Extra */
@@ -23,7 +23,7 @@ function readBullet(kind, text, job) {
   return { entry: { name: `${url ? `[${tool}](${url})` : tool}${what.length ? `: ${what.join(": ")}` : ""}`, ...(date ? { badge: date } : {}), description: about } };
 }
 
-const textOf = (kind, entry) => (typeof entry === "string" ? entry : [entry.name, entry.title, entry.description, entry.category, entry.items, kind === "awards" ? entry.org : ""].filter(Boolean).join(" "));
+const textOf = (kind, entry) => (typeof entry === "string" ? entry : [entry.name, entry.title, ...projectLines(entry), entry.category, entry.items, kind === "awards" ? entry.org : ""].filter(Boolean).join(" "));
 
 /** Everything in their history that could go on a CV. @param {string} markdown cv.md @param {Cv} approved @returns {Extra[]} */
 export function historyOf(markdown, approved) {

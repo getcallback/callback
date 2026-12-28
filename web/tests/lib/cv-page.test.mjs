@@ -22,7 +22,7 @@ const CV = {
     { company: "Lumen & Co", role: "Senior Engineer", location: "India", dates: "Mar 2023 - Present", context: "A 40-person rail company.", bullets: ["Built a **timetable checker** that cut review from **3 days to 2 hours**; “quoted” – it's R&D {live}.", "Ran evals → 97% recall… with [Harness](https://example.com/a_(b)?x=1&y=2) · daily"] },
     { company: "Lumen & Co", role: "Engineer", dates: "Aug 2020 - Feb 2023", bullets: ["Shipped `snake_case_name` and _one_ search-and-rank service for €2M."] },
   ],
-  projects: [{ name: "[Kite](https://example.com/kite): Fast Builds", badge: "2026 - Present", description: "**70 builds** a day." }, { name: "Plain Tool", description: "No date." }],
+  projects: [{ name: "[Kite](https://example.com/kite): Fast Builds", badge: "2026 - Present", description: "**70 builds** a day.", bullets: ["Chose a queue over a timer, so **no build waits**", "Used by 2 teams"] }, { name: "Plain Tool", description: "No date." }],
   education: [{ title: "BSc in Physics", org: "Pune University", year: "2018 - 2021", description: "First in class." }],
   certifications: [{ title: "ML Basics", url: "https://example.com/ml" }, { title: "SQL", org: "Acme", year: "2024" }],
   awards: [{ title: "[A Paper](https://example.com/p)", org: "Example Journal" }, { title: "Won 1st of 9 teams" }],
@@ -74,6 +74,8 @@ test("items move, go and come back, and a job always has a line to click", () =>
   assert.equal(moveItem(CV, "projects.0", -1), null);
   assert.equal(moveItem(CV, "projects.0", 1).cv.projects[1].badge, "2026 - Present");
   assert.deepEqual(removeItem(CV, "experience.1.bullets.0").experience[1].bullets, [""]);
+  const [one, none] = [removeItem(CV, "projects.0.bullets.0"), removeItem(removeItem(CV, "projects.0.bullets.0"), "projects.0.bullets.0")];
+  assert.deepEqual([one.projects[0].bullets, none.projects[0].bullets, addAfter(CV, "projects.0.bullets.1").cv.projects[0].bullets.length], [["Used by 2 teams"], [], 3]);
   assert.equal(addAfter(CV, "certifications.0"), null);
   assert.deepEqual(addAfter(CV, "awards.0").cv.awards[1], { title: "", org: "" });
 });
@@ -95,7 +97,7 @@ test("saving never changes a job, a date, contact details or education, and drop
   assert.equal(saved.experience[0].location, "India");
   assert.equal(saved.experience[0].bullets.length, 3);
   assert.deepEqual(saved.certifications, [CV.certifications[1]]);
-  assert.equal(saved.projects.length, 2);
+  assert.deepEqual(saved.projects, CV.projects);
   const summed = (summary) => withEdits(CV, { ...CV, summary }, [CV]);
   assert.deepEqual([summed(" Teaches  **Python** ").summary, "summary" in summed(" "), "summary" in saved], ["Teaches **Python**", false, false]);
 });

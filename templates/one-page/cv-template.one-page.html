@@ -175,12 +175,12 @@ sections: all
 
   .job-context { --max-lines: 1; margin-top: 0.012in; }
 
-  .job ul {
+  .job ul, .project ul {
     margin-top: 0.035in;
     padding-inline-start: 0.2in;
   }
 
-  .job li {
+  .job li, .project li {
     --max-lines: 2;
     margin-top: calc(0.031in * var(--air));
     padding-inline-start: 0.025in;
@@ -211,7 +211,7 @@ sections: all
   .cv-consent:empty { display: none; }
 
   /* === PAGE BREAK CONTROL (an overflow draft still has to read well) === */
-  .header, .edu-item, .award-item, .skill-item, .job li, .project-desc {
+  .header, .edu-item, .award-item, .skill-item, .job li, .project li, .project-desc {
     break-inside: avoid;
     page-break-inside: avoid;
   }

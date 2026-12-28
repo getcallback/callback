@@ -11,7 +11,10 @@
                    Text is description, or else the bullets. With no description
                    and 2+ bullets, the block repeats once per bullet, the way
                    experience renders one <li> per bullet; a single bullet fills
-                   one block. Bullets are ignored when description is present.
+                   one block.
+    BULLETS_BLOCK — conditional: a list with BULLETS, one <li> per bullet, when
+                   there is a description as well. A pack without this block
+                   gets the bullets behind the description instead.
     TECH_BLOCK   — conditional: tech div when tech is present; omitted otherwise
 
   Template packs: edit tag names, class names, and field order freely inside the ENTRY zone.
@@ -20,9 +23,13 @@
 <div class="project">
   <div class="project-title">{{NAME}}{{BADGE_BLOCK}}</div>
   {{DESC_BLOCK}}
+  {{BULLETS_BLOCK}}
   {{TECH_BLOCK}}
 </div>
 <!--BADGE_BLOCK--><span class="project-badge">{{BADGE}}</span><!--/BADGE_BLOCK-->
 <!--DESC_BLOCK--><div class="project-desc">{{DESC}}</div><!--/DESC_BLOCK-->
+<!--BULLETS_BLOCK--><ul>
+    {{BULLETS}}
+  </ul><!--/BULLETS_BLOCK-->
 <!--TECH_BLOCK--><div class="project-tech">{{TECH}}</div><!--/TECH_BLOCK-->
 <!--/ENTRY-->

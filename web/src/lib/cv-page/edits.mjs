@@ -22,7 +22,7 @@ export function placeOf(item) {
   return { list: item.slice(0, dot), at: Number(item.slice(dot + 1)) };
 }
 
-const isBullet = (item) => /^experience\.\d+\.bullets\.\d+$/.test(item);
+const isBullet = (item) => /^(?:experience|projects)\.\d+\.bullets\.\d+$/.test(item);
 const EMPTY = { projects: { name: "", description: "" }, awards: { title: "", org: "" }, skills: { category: "", items: "" }, competencies: "" };
 
 /** @param {Cv} cv @returns {{ cv: Cv, item: string } | null} null when it is already at the end */
@@ -39,7 +39,7 @@ export function moveItem(cv, item, to) {
 export function removeItem(cv, item) {
   const { list, at } = placeOf(item);
   const next = getAt(cv, list).filter((_, n) => n !== at);
-  return setAt(cv, list, next.length || !isBullet(item) ? next : [""]);
+  return setAt(cv, list, next.length || !/^experience\.\d+\.bullets$/.test(list) ? next : [""]);
 }
 
 /** @param {Cv} cv @param {string} item @param {unknown} [value] empty unless given @returns {{ cv: Cv, item: string } | null} */
@@ -75,11 +75,14 @@ export function linesOf(cv) {
   add("summary");
   cv.competencies?.forEach((_, n) => add(`competencies.${n}`));
   cv.experience.forEach((job, n) => { add(`experience.${n}.context`); job.bullets.forEach((_, b) => add(`experience.${n}.bullets.${b}`)); });
-  cv.projects?.forEach((_, n) => { add(`projects.${n}.name`); add(`projects.${n}.description`); add(`projects.${n}.tech`); });
+  cv.projects?.forEach((project, n) => { add(`projects.${n}.name`); add(`projects.${n}.description`); project.bullets?.forEach((_, b) => add(`projects.${n}.bullets.${b}`)); add(`projects.${n}.tech`); });
   cv.awards?.forEach((_, n) => { add(`awards.${n}.title`); add(`awards.${n}.org`); });
   cv.skills?.forEach((_, n) => { add(`skills.${n}.category`); add(`skills.${n}.items`); });
   return lines;
 }
+
+/** What a project was: the line under its name, and its bullets. @param {{ description?: string, bullets?: string[] }} project @returns {string[]} */
+export const projectLines = ({ description, bullets = [] }) => [description ?? "", ...bullets].filter(Boolean);
 
 const words = (text) => new Set((plain(text).toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}.+#%]*/gu) ?? []).map((word) => word.replace(/\.+$/, "")).filter((word) => word.length > 3 || /\d/.test(word)));
 
@@ -109,6 +112,7 @@ export function byFacts(cv, quote) {
 
 export const tidy = (text) => String(text ?? "").replace(/\*\*(\s*)([^*]*?)(\s*)\*\*/g, (_, before, inner, after) => (inner ? `${before}**${inner}**${after}` : before || after)).replace(/\s+/g, " ").trim();
 const tidyAll = (entry, keys) => Object.fromEntries(keys.map((key) => [key, tidy(entry[key])]).filter(([, value]) => value));
+const tidyBullets = ({ bullets }) => (Array.isArray(bullets) ? bullets : []).slice(0, 40).map(tidy).filter(Boolean);
 const jobKey = (job) => [job.company, job.role, job.dates].join("|");
 const list = (value) => (Array.isArray(value) ? value.slice(0, 40).filter((entry) => entry && typeof entry === "object") : []);
 
@@ -131,7 +135,7 @@ export function withEdits(stored, sent, known) {
     return closest && unnamed.splice(unnamed.indexOf(closest), 1)[0];
   };
   const experience = list(sent.experience).map((job) => [job, onDisk(job)]).filter(([, found]) => found).map(([job, { context, ...facts }]) => {
-    return { ...facts, ...tidyAll(job, ["context"]), bullets: (Array.isArray(job.bullets) ? job.bullets : []).slice(0, 40).map(tidy).filter(Boolean) };
+    return { ...facts, ...tidyAll(job, ["context"]), bullets: tidyBullets(job) };
   });
   return {
     ...rest,
@@ -139,7 +143,7 @@ export function withEdits(stored, sent, known) {
     ...(tidy(sent.summary) ? { summary: tidy(sent.summary) } : {}),
     ...(competencies ? { competencies: (Array.isArray(sent.competencies) ? sent.competencies : []).map(tidy).filter(Boolean) } : {}),
     experience,
-    projects: list(sent.projects).map((project) => tidyAll(project, ["name", "badge", "description", "tech"])).filter((project) => project.name),
+    projects: list(sent.projects).map((project) => ({ ...tidyAll(project, ["name", "badge", "description", "tech"]), ...(tidyBullets(project).length && { bullets: tidyBullets(project) }) })).filter((project) => project.name),
     skills: list(sent.skills).map((row) => tidyAll(row, ["category", "items"])).filter((row) => row.items),
     awards: list(sent.awards).map((award) => tidyAll(award, ["title", "org", "year", "url"])).filter((award) => award.title),
     certifications: list(sent.certifications).map((cert) => certificates.get(cert.title)).filter(Boolean),

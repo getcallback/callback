@@ -12,7 +12,7 @@ import { getCallbackRoot } from '../engine/path-resolver.mjs';
 import { withPipelineLock } from '../engine/pipeline-lock.mjs';
 import { injectThemeStyle, readStyleTokens } from '../engine/theme-style.mjs';
 import { resolvePdfIndexPath, writeFileAtomic } from '../engine/tracker-utils.mjs';
-import { byFacts, lineSaying } from '../web/src/lib/cv-page/edits.mjs';
+import { byFacts, lineSaying, projectLines } from '../web/src/lib/cv-page/edits.mjs';
 import { askClaude } from './claude.mjs';
 import { onPage, plainSkills, RANK, titlesIn, unheldDegree } from './claims.mjs';
 import { whoHires } from './companies.mjs';
@@ -68,14 +68,17 @@ export const changesWork = (approved, title) => {
   return Boolean(last) && (!kindOf(last.role) || kindOf(last.role) !== kindOf(title));
 };
 
-/** @param {string[]} needs what an earlier page for this job was already held to. The next one is held to the same. `summary`: whether the page may have one */
-export function cvSchema(approved, needs = [], wish = null, summary = false) {
+/** Whether their jobs fill so little of a page that the projects have to carry it, and may say more than one thing each. */
+const restsOnProjects = ({ experience, projects = [] }) => experience.flatMap((job) => job.bullets).length <= 8 && projects.length > 0;
+/** @param {string[]} needs what an earlier page for this job was already held to. The next one is held to the same. `summary`: whether the page may have one. `points`: whether a project may have bullets */
+export function cvSchema(approved, needs = [], wish = null, summary = false, points = restsOnProjects(approved)) {
   const jobs = approved.experience.filter((job) => !isBreak(job));
   return shape({
     headline: text,
     ...(summary && { summary: { type: ['string', 'null'], description: 'When they ask for a summary, or for words about them at the top of the page, it goes here, and one in <cv_now> stays. If neither: null when the headline and the first bullets already show work of the kind this job is, which is usual. Only when the jobs they had are another kind of work, such as a teacher who applies as a developer: a title they have held and what they did there, then what they have done that this job needs. Two or three plain sentences from their history, each about one piece of work and each held to it like a bullet, with no wish and no praise. At most 330 characters. With its heading it takes five of the printed lines' } }),
     experience: list(jobs.length, shape({ job: jobs.length ? { enum: jobs.map(jobName) } : text, bullets: list(10) })),
-    projects: list(5, shape({ name: { ...text, description: 'Its name exactly as their history has it, with nothing added' }, badge: text, description: text })),
+    projects: list(5, shape({ name: { ...text, description: 'Its name exactly as their history has it, with nothing added' }, badge: text, description: { ...text, description: 'What it is, what they did in it and what came of it, in one or two printed lines' },
+      ...(points && { bullets: { ...list(3), description: 'Up to three more lines for a project that is among their best proof: a decision they took and why, what went wrong and how they solved it, who uses it and how that is known. Each stands under the description, says something new and is held to their history like a bullet of a job. Empty for a small project' } }) })),
     skills: list(7, shape({ category: text, items: { ...text, description: 'Separated by " | "' } })),
     awards: list(6, shape({ title: text, org: text })),
     certifications: list(5, shape({ title: text, url: text })),
@@ -228,8 +231,9 @@ export function unproven(payload, approved, facts, post = '') {
 }
 
 const nameOf = (item) => flat(unlinked(item.name ?? item.title));
-/** Its name as their own CV has it, so a link they put on it is not lost when a page is written. */
-const asTheirs = (items, key, theirs = []) => items.map((item) => ({ ...item, [key]: theirs.find((own) => nameOf(own) === nameOf(item))?.[key] ?? item[key] }));
+const LINKED = /\]\(/;
+/** Its name as their own CV has it, so a link they put on it is not lost when a page is written. One without a link takes the one that the writer found in their history. */
+const asTheirs = (items, key, theirs = []) => items.map((item) => { const own = theirs.find((one) => nameOf(one) === nameOf(item))?.[key]; return { ...item, [key]: own && (LINKED.test(own) || !LINKED.test(item[key])) ? own : item[key] }; });
 
 /**
  * The writer's choices laid over the facts it is not allowed to change. A line copied from their history is written in full here, because `inFull` leaves a copy alone. Jobs in an order that hides newer work are put newest first, because no employer reads a page that does.
@@ -241,7 +245,7 @@ export function cvPayload(approved, written, { permit = null, order } = {}) {
     candidate: { ...approved.candidate, title: written.headline, ...(permit && { permit }) },
     ...(written.summary && { summary: fullWords(written.summary) }),
     experience: newestFirst(approved.experience, (job) => job.dates).map((job) => ({ ...job, bullets: (written.experience.find((w) => w.job === jobName(job))?.bullets ?? []).map(fullWords) })).filter((job) => job.bullets.length || isBreak(job)),
-    projects: asTheirs(written.projects, 'name', approved.projects).map((project) => ({ ...project, description: fullWords(project.description) })),
+    projects: asTheirs(written.projects, 'name', approved.projects).map((project) => ({ ...project, description: fullWords(project.description), ...(project.bullets && { bullets: project.bullets.map(fullWords) }) })),
     // The section is called Skills already.
     skills: written.skills.map((group) => (/^skills$/i.test(group.category) ? { ...group, category: '' } : group)), awards: asTheirs(written.awards, 'title', approved.awards), certifications: asTheirs(written.certifications, 'title', approved.certifications),
   };
@@ -285,7 +289,7 @@ const refusedWords = (wrong, facts) => [...new Set(facts ? [...facts.invented, .
 export function withoutLines(written, words, approved) {
   const plain = (text) => flat(text ?? '').replace(/(?<=\d),(?=\d)/g, '');
   const whole = (word) => new RegExp(`(?<![\\p{L}\\p{N}])(?<!\\d\\.)${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])(?!\\.\\d)`, 'u');
-  const all = [written.headline, written.summary, ...written.experience.flatMap((job) => job.bullets), ...written.projects.flatMap((one) => [one.name, one.badge, one.description]), ...written.awards.flatMap((one) => [one.title, one.org]),
+  const all = [written.headline, written.summary, ...written.experience.flatMap((job) => job.bullets), ...written.projects.flatMap((one) => [one.name, one.badge, ...projectLines(one)]), ...written.awards.flatMap((one) => [one.title, one.org]),
     ...written.certifications.map((one) => one.title), ...written.skills.flatMap((group) => group.items.split(' | ')), ...written.asks.map((ask) => ask.line)].map(plain);
   // The checks say a figure in their own way ("94772 users"). So a line goes for the claim word for word. Only when no line has it, for its figure beside its words, and then for its figure alone.
   const refused = words.map((said) => {
@@ -307,7 +311,7 @@ export function withoutLines(written, words, approved) {
       const bullets = kept(job.bullets, (line) => [line]);
       return { ...job, bullets: bullets.length || !job.bullets.length ? bullets : (approved.experience.find((one) => jobName(one) === job.job)?.bullets ?? []).filter((line) => !wrongIn(line)).slice(0, 1) };
     }),
-    projects: kept(written.projects, own(['name', 'badge', 'description']), (one) => one.name), awards: kept(written.awards, own(['title', 'org']), (one) => one.title), certifications: kept(written.certifications, own(['title']), (one) => one.title),
+    projects: kept(written.projects, own(['name', 'badge', 'description']), (one) => one.name).map((one) => (one.bullets ? { ...one, bullets: kept(one.bullets, (line) => [line]) } : one)), awards: kept(written.awards, own(['title', 'org']), (one) => one.title), certifications: kept(written.certifications, own(['title']), (one) => one.title),
     skills: written.skills.map((group) => ({ ...group, items: kept(group.items.split(' | '), (item) => [item]).join(' | ') })).filter((group) => group.items),
     asks: written.asks.map((ask) => (wrongIn(ask.line) ? { ...ask, line: null } : ask)), left_out: [...gone, ...(written.left_out ?? [])],
   };
@@ -575,16 +579,16 @@ export function overTwoLines(polish, data) {
   const key = (words) => flat(unlinked(fullWords(words)).replaceAll('**', '')).replace(/[^\p{L}\p{N}]/gu, '');
   const named = [...(polish ?? '').matchAll(/Line check: "(.+?)…?" runs to \d+ lines \(limit ([23])\)/g)].map(([, start, limit]) => [key(start), limit]);
   const over = (limit) => (line) => named.some(([start, most]) => most === limit && key(line).startsWith(start));
-  return [...[data.summary ?? ''].filter(over('3')), ...[...data.experience.flatMap((job) => job.bullets), ...data.projects.map((project) => project.description)].filter(over('2'))];
+  return [...[data.summary ?? ''].filter(over('3')), ...[...data.experience.flatMap((job) => job.bullets), ...data.projects.flatMap(projectLines)].filter(over('2'))];
 }
 /** The same draft without them, each in `left_out`. A job keeps its only line: years with nothing under them look worse than a long line. */
 export const withoutLong = (data, long) => ({
   ...data, ...(long.includes(data.summary) && { summary: null }), experience: data.experience.map((job) => ({ ...job, bullets: job.bullets.filter((line) => !long.includes(line) || job.bullets.every((own) => long.includes(own))) })),
-  projects: data.projects.filter((project) => !long.includes(project.description)),
+  projects: data.projects.filter((project) => !long.includes(project.description)).map((project) => (project.bullets ? { ...project, bullets: project.bullets.filter((line) => !long.includes(line)) } : project)),
   left_out: [...long.filter((line) => line !== data.summary).map((line) => ({ what: line.replaceAll('**', ''), why: 'It ran to three lines on the page, and I could not say it in two.', for_room: false })), ...(data.left_out ?? [])],
 });
 
-const FULL = 85;
+const [FULL, HALF_EMPTY] = [85, 60];
 /** What an entry of `left_out` names, such as "Titanic" and "78%". */
 const namedIn = ({ what }) => what.replace(/^\P{L}*\p{L}+/u, '').match(/\p{Lu}[\p{L}\p{N}]+|\d[\d.,]*%?/gu) ?? [];
 const isAward = (entry, award) => { const [names, said] = [namedIn(entry), flat(`${unlinked(award.title)} ${award.org ?? ''}`)]; return said.includes(flat(entry.what)) || (names.length > 0 && names.every((name) => said.includes(flat(name)))); };
@@ -604,7 +608,7 @@ export function roomForMore(from, written, fill) {
   let lines = Math.floor(((97 - fill) * LINES.a4) / 100);
   const named = new Set(written.projects.map(nameOf));
   return fill >= 92 ? [] : from.filter((project) => {
-    const takes = 1 + Math.ceil(unlinked(project.description).length / 125);
+    const takes = 1 + projectLines(project).reduce((sum, line) => sum + Math.ceil(unlinked(line).length / 125), 0);
     const weak = weakIn(written).some(({ what }) => flat(what).includes(nameOf(project).split(':')[0]));
     return !named.has(nameOf(project)) && !weak && takes <= lines && (lines -= takes) >= 0;
   });
@@ -616,11 +620,11 @@ export function sameOpening(lines) {
   return often.length ? `Opening words: ${often.map(([verb, some]) => `${some.length} lines open with "${verb}"`).join(', and ')}. Two may. Open the others with what changed ("Cut", "Raised", "Replaced"), or with another verb that their history gives that work.` : null;
 }
 /**
- * What is worth another try on a page that passed every check, or null. Room is, when it shows and when the `more` things left out for room alone, at two lines each, could fill it.
+ * What is worth another try on a page that passed every check, or null. Room is, when it shows and when the `more` things left out for room alone, at two lines each, could fill it. A half-empty page is, for any one of them.
  * A line that ends on one word is mended on the way, and is no reason of its own: nobody turns a person down for it.
  */
 export const workLeft = ({ polish, fill }, more) => {
-  const asked = more && (fill > 100 || (fill < FULL && fill + (more * 200) / LINES.a4 >= FULL)) ? polish : polish?.replace(/Page fill:.*?(?=Line check|$)/s, '');
+  const asked = more && (fill > 100 || fill < HALF_EMPTY || (fill < FULL && fill + (more * 200) / LINES.a4 >= FULL)) ? polish : polish?.replace(/Page fill:.*?(?=Line check|$)/s, '');
   return asked && !/^(?:\s*Line check: (?:(?!Line check).)* ends on a line holding only a word or two)*\s*$/s.test(asked) ? asked : null;
 };
 
@@ -646,7 +650,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
   let built = null, toldOfRoom = Boolean(now), stop = null;
   // What they asked for is theirs to decide. On a page I change myself, only what fell off it may come back.
   const [spare, spareAwards] = [(byThem ? null : (now ?? approved).projects) ?? [], (byThem ? null : (now ?? approved).awards) ?? []];
-  const theirOwn = new Set([now?.summary, ...(now?.experience ?? []).flatMap((job) => job.bullets), ...(now?.projects ?? []).map((project) => project.description)]);
+  const theirOwn = new Set([now?.summary, ...(now?.experience ?? []).flatMap((job) => job.bullets), ...(now?.projects ?? []).flatMap(projectLines)]);
   const room = roomFor(approved, pages);
   const { line: permit } = permitWords(evaluation.where, readProfile().location);
   // A page that is only changed keeps the order they know.
@@ -657,7 +661,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
     const loose = inventedLink(JSON.stringify([payload.projects, payload.awards, payload.certifications]).replaceAll('\\"', '"'), `${facts} ${JSON.stringify(approved)}`);
     const secret = leakedPay(JSON.stringify(payload), privatePay());
     const { wrong: claims, fresh } = unproven(payload, approved, facts, post);
-    const plea = byThem && permitTold(wish) ? null : [data.headline, data.summary, ...data.experience.flatMap((job) => job.bullets), ...data.projects.map((project) => project.description)].find((line) => !theirOwn.has(line) && ownPermit(line));
+    const plea = byThem && permitTold(wish) ? null : [data.headline, data.summary, ...data.experience.flatMap((job) => job.bullets), ...data.projects.flatMap(projectLines)].find((line) => !theirOwn.has(line) && ownPermit(line));
     const refused = problems(loose, secret, claims, deniedClaim(payload, fresh), lostJobs(payload, approved), plea && `"${plea}" is about their own permit. When an employer hears of that is theirs to decide, so leave it out, and out of \`left_out\`. A line about work they did opens with the verb of that work.`);
     // Both, whatever the first one says: a fault that is only named on the next try costs a try.
     const result = await buildCv(payload, draft);
@@ -665,7 +669,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
   };
   try {
     await ask({
-      task: 'write', schema: cvSchema(approved, asks.map(({ need }) => need), wish, byThem || Boolean(now?.summary) || changesWork(approved, job.title)), retries: TRIES - 1,
+      task: 'write', schema: cvSchema(approved, asks.map(({ need }) => need), wish, byThem || Boolean(now?.summary) || changesWork(approved, job.title), now?.projects?.some(({ bullets }) => bullets?.length) || undefined), retries: TRIES - 1,
       system: [readFileSync(path.join(HERE, 'prompts', 'write-cv.md'), 'utf8'), `<design_rules>\n${designRules()}\n</design_rules>`,
         `<their_rules>\n${mayHaveLeft()}${hidePrivatePay(`${houseRules()}\n\n${profileSections(['Claims To Keep Out', 'Your Adaptive Framing'])}`)}${neverSay()}\n</their_rules>`,
         `<their_history>\n${known}\n</their_history>`, `<approved_cv>\n${JSON.stringify(approved)}\n</approved_cv>`].join('\n\n'),
@@ -703,7 +707,7 @@ export async function writeCv({ number, job, post, evaluation, step = () => {}, 
           return { ...page, projects: [...page.projects, ...more], left_out: page.left_out.filter(({ what }) => !back.has(flat(what.split(':')[0]))) };
         });
         built = { ...result, fresh: [...new Set([...result.fresh, ...result.unsure])] };
-        const polish = [workLeft(result, toldOfRoom ? 0 : result.data.left_out.filter((one) => one.for_room).length || Number(result.fill > 100)), sameOpening(result.data.experience.flatMap((job) => job.bullets).filter((line) => !theirOwn.has(line)))].filter(Boolean).join(' ');
+        const polish = [workLeft(result, toldOfRoom ? 0 : result.data.left_out.filter((one) => one.for_room || (result.fill < HALF_EMPTY && !one.weak)).length || Number(result.fill > 100)), sameOpening([...result.data.experience, ...result.data.projects].flatMap((one) => one.bullets ?? []).filter((line) => !theirOwn.has(line)))].filter(Boolean).join(' ');
         toldOfRoom ||= /Page fill:/.test(result.polish ?? '');
         return polish && attempt < TRIES_FOR_POLISH - 1 ? `the page needs a little work: ${polish}` : null;
       },

@@ -7,7 +7,7 @@ import { resolveCodeRoot } from "@/lib/core/code-root.mjs";
 import { agent, engine, habits, kits, questions, readApplications } from "@/lib/agent/server";
 import { inRoot, moreOnCvs, printAgain, readOwn, sponsor } from "@/lib/you/server";
 import { historyOf, namedIn } from "./left-out.mjs";
-import { getAt, linesOf as pageLines, tidy, withEdits } from "./edits.mjs";
+import { getAt, linesOf as pageLines, projectLines, tidy, withEdits } from "./edits.mjs";
 import { inWords } from "./problems.mjs";
 import { rightAt, saidBefore } from "./your-word.mjs";
 import type { Cv, CvFile, LeftOut, Problem, Stays } from "./types";
@@ -88,7 +88,7 @@ export async function withSources(notes: { what: string; why: string }[], cv: Cv
 }
 
 /** The lines a person rewrites on a CV: its summary, its bullets and what each project was. */
-const linesOf = (cv: Cv) => [cv.summary, ...cv.experience.flatMap((job) => job.bullets), ...(cv.projects ?? []).map((project) => project.description)].filter(Boolean).join("\n");
+const linesOf = (cv: Cv) => [cv.summary, ...cv.experience.flatMap((job) => job.bullets), ...(cv.projects ?? []).flatMap(projectLines)].filter(Boolean).join("\n");
 
 type Saved = { version: string; fill: number | null; stays?: Stays } | { status: number; error: string; stale?: boolean; problems?: Problem[]; /** The lines I would save if they say that these are true. */ vouch?: string[] };
 

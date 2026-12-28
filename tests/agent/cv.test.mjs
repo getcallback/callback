@@ -7,6 +7,7 @@ import { awardsForRoom, buildCv, changesWork, withAwards, countedThere, headline
 import { sectionOrder, withDates } from '../../agent/grow.mjs';
 import { approvedCv, pagesFor, pagesOf } from '../../agent/person.mjs';
 import { goesOn, jobsOf, pageText } from '../../agent/cv-text.mjs';
+import { plainLines } from '../../agent/untrue.mjs';
 
 const approved = {
   candidate: { name: 'Asha Rao', title: 'AI Engineer' }, education: [{ title: 'BSc' }],
@@ -459,6 +460,7 @@ test('a page is written again for the room on it only when the room shows and so
   const polish = 'Page fill: 70% of the page is used. Line check: one line ends in a single word.';
   assert.equal(workLeft({ polish, fill: 70 }, 5), polish);
   assert.equal(workLeft({ polish, fill: 70 }, 3), 'Line check: one line ends in a single word.', 'three more bullets do not fill it');
+  assert.deepEqual([workLeft({ polish, fill: 42 }, 1), workLeft({ polish, fill: 42 }, 0)], [polish, 'Line check: one line ends in a single word.'], 'on a half-empty page anything helps');
   assert.equal(workLeft({ polish, fill: 89 }, 5), 'Line check: one line ends in a single word.');
   assert.equal(workLeft({ polish, fill: 70 }, 0), 'Line check: one line ends in a single word.');
   assert.equal(workLeft({ polish: 'Page fill: 88% of the page is used.', fill: 88 }, 5), null);
@@ -513,4 +515,20 @@ test('a job that goes on is known by every way people write it', () => {
     assert.ok(goesOn(dates), dates);
   }
   assert.ok(!goesOn('2019 - 2021') && !goesOn('2 months') && !goesOn(''));
+});
+
+test('where the jobs fill little of the page, a project has bullets, and each is held to what a bullet of a job is', () => {
+  const job = (n) => ({ company: 'Kite', role: 'Intern', dates: '2025', bullets: Array(n).fill('Fixed the search') });
+  const tide = { name: 'Tide Tables', badge: '', description: 'Draws the tides of 70 years' };
+  const offered = (jobs, projects = [tide], more = []) => 'bullets' in cvSchema({ experience: jobs, projects }, [], null, false, ...more).properties.projects.items.properties;
+  assert.deepEqual([offered([]), offered([job(8)]), offered([job(9)]), offered([job(9)], [tide], [true]), offered([], [])], [true, true, false, true, false]);
+  const data = { headline: 'Intern', experience: [], projects: [{ ...tide, bullets: ['Read 41 harbours by hand', 'Chose a map over a list'] }], awards: [], certifications: [], skills: [], asks: [], left_out: [] };
+  const page = cvPayload({ candidate: {}, experience: [], projects: [tide] }, data);
+  assert.deepEqual(plainLines(page), ['Tide Tables: Draws the tides of 70 years', 'Read 41 harbours by hand', 'Chose a map over a list']);
+  assert.match(pageText(page), /^Tide Tables: Draws the tides of 70 years\n- Read 41 harbours by hand\n- Chose/m);
+  const kept = ({ projects: [{ bullets }] }) => bullets;
+  assert.deepEqual(kept(withoutLines(data, ['41'], { experience: [], candidate: {} })), ['Chose a map over a list'], 'the line goes and the project stays');
+  assert.deepEqual(kept(withoutLong(data, overTwoLines('Line check: "Chose a map…" runs to 3 lines (limit 2)', data))), ['Read 41 harbours by hand']);
+  const named = (own) => cvPayload({ candidate: {}, experience: [], projects: [{ ...tide, name: own }] }, { ...data, projects: [{ ...tide, name: '[Tide Tables](https://example.com/found)' }] }).projects[0].name;
+  assert.deepEqual([named('Tide Tables'), named('[Tide Tables](https://example.com/own)')], ['[Tide Tables](https://example.com/found)', '[Tide Tables](https://example.com/own)'], 'an address found in their history stays, and their own link wins');
 });
