@@ -260,6 +260,23 @@ describe("with a real form", { skip: !process.env.APPLY_UPLOAD_BROWSER_TEST, con
     assert.equal((await post({ do: "show" })).state.shown, true);
   });
 
+  test("a form that is handed over after they left the page stays open", async (t) => {
+    await post({ do: "open" });
+    const now = await until("ready");
+    for (const q of now.questions.filter((one) => one.must && !one.value)) await post({ do: "answer", id: q.id, value: q.options[0] ?? "1" });
+    const wait = setTimeout;
+    let left = false;
+    t.mock.method(globalThis, "setTimeout", (fn, ms, ...rest) => (ms === 20_000 ? wait(() => { left = true; fn(); }, 4_000) : wait(fn, ms, ...rest)));
+    await post({ do: "fill" });
+    await post({ do: "leave" });
+    const form = globalThis.__coApplySessions.get("local");
+    while (!form.handedOff && !page.isClosed()) await new Promise((resolve) => { wait(resolve, 50); });
+    assert.equal(left, false, "it was handed over within the time to come back");
+    await new Promise((resolve) => { wait(resolve, 4_200); });
+    assert.equal(page.isClosed(), false);
+    assert.equal((await state()).shown, true);
+  });
+
   test("closing the form's window is noticed", async () => {
     await post({ do: "open" });
     await until("ready");

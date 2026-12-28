@@ -266,8 +266,8 @@ async function fill(run: Run & { sessionId: string }, n: string) {
   if (navigated) state.notes.push("moved");
   if (issues.some((issue) => issue.code === "validation")) state.notes.push("validation");
 
+  await leaveOutUnasked(run, n); // before the window is theirs: if this fails, the form is closed
   if (handoffAllowed({ fields, answers: values, cvAttached: Boolean(cvPath), steps, unmetLabels: [...empty] })) await handOver(run);
-  await leaveOutUnasked(run, n);
   state.phase = "filled";
 }
 
@@ -279,6 +279,7 @@ export async function showApply(n: string) {
 }
 
 async function handOver(run: Run & { sessionId: string }) {
+  clearTimeout(run.leaving); // they left this page while I filled in the form, and the form is theirs now
   const session = getSession(run.sessionId);
   // From here on Submit is the user's to press. Opening the form can have blocked the page around the form's own frame.
   if (session) await Promise.all(session.page.frames().map((frame) => releaseSubmitBlock(frame)));

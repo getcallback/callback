@@ -199,7 +199,7 @@ function scheduleIdleClose() {
 
 function prune() {
   const now = Date.now();
-  for (const [id, s] of SESSIONS) if (shouldPruneSession(s, now)) void closeSession(id);
+  for (const [id, s] of SESSIONS) if (s.page.isClosed() || shouldPruneSession(s, now)) void closeSession(id); // a window they closed themselves leaves its browser behind
 }
 
 /** Some forms render their fields only once scrolled into view. Scroll down in steps, then back to the top. */
