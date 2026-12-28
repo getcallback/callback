@@ -33,6 +33,13 @@ test('the page of job boards names every refused provider, with the reason the l
   for (const { name, provider, why } of named) assert.ok(page.includes(`| ${name} | \`${provider}\` | ${why} |`), `docs/SUPPORTED_JOB_BOARDS.md does not say this about ${name}: ${why}`);
 });
 
+test('the page of job boards can be read: no row is a page of its own, and each name leads to its details', () => {
+  const page = readFileSync(path.join(import.meta.dirname, '..', '..', 'docs', 'SUPPORTED_JOB_BOARDS.md'), 'utf8');
+  const at = new Set([...page.matchAll(/^#+ (.+)$/gm)].map(([, title]) => title.toLowerCase().replace(/[^\w\- ]/g, '').replaceAll(' ', '-')));
+  assert.deepEqual([...page.matchAll(/\]\(#([^)]+)\)/g)].map(([, to]) => to).filter((to) => !at.has(to)), []);
+  assert.deepEqual(page.split('\n').filter((line) => line.startsWith('|') && line.length > 320).map((line) => line.slice(0, 40)), []);
+});
+
 test('the best source comes first, one read today waits, and one that refused rests', () => {
   const list = { sources: [{ name: 'Feed', every: 1, quality: 2 }, { name: 'Employer', every: 3, quality: 5 }, { name: 'Thread', every: 3, quality: 4 }] };
   const due = (reads) => dueSources(TODAY, reads, 'India', list).map((source) => source.name);

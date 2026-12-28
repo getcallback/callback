@@ -1,72 +1,421 @@
 # Supported Job Boards
 
-Callback scans job sources through provider modules in `engine/providers/`. Each
-non-helper `*.mjs` file maps to one supported source. Files prefixed with `_`
-are shared helpers and are not loaded as providers.
+Callback reads job boards with one reader for each kind, in `engine/providers/`. A file there whose name
+starts with `_` is shared code and no reader.
 
-| Board | Type (API / Atom / RSS / parser) | Notes |
+**How to use this page.** The table says which addresses a reader knows by itself: put that address in
+`careers_url`, and nothing else is needed. The names under it lead to the details: what a reader does on a
+large board, what it cannot see, and which settings it takes.
+
+**What holds for all of them**
+
+- Every board is public. No reader signs in or needs a key.
+- *Pages* is how many pages of a board are read. `max_pages` in the entry changes it, up to the number after "at most".
+- *Fails* means that the scan names the board as not read. It is never taken for a board without jobs.
+- *Partial* means that the scan keeps what it read, and says that the board was not read to its end.
+- `provider:` in an entry chooses the reader, for a board whose address does not say it.
+
+| Board | Read as | Found by |
 | --- | --- | --- |
-| a16z speedrun talent network | API | Board-wide aggregator for the a16z speedrun + wider a16z portfolio (~200 startups). Auto-detects `speedrun-talent-network.com` URLs and reads the public zero-auth `/api/v1/jobs` JSON feed (OpenAPI at `/api/v1/openapi.json`); paginates `?page=N` (0-indexed) up to `max_pages` (default 6). Optional `q:` (or `keywords:`) runs the feed's server-side full-text search with synonym expansion. Optional `a16z_speedrun_talent.filters` is a map of the feed's own filter parameters (`scope`, `fn`, `wp`, `sen`, `posted`, `comp`, `sort` and the other documented ones), sent on every page, so the feed returns only the roles asked for; an unknown name or an invalid value is an error before any request. Optional `a16z_speedrun_talent.fetchDetails: true` reads each job's detail (`/api/v1/jobs/<id>`, one request per job, five at a time, off by default, skipped by the weekly check) and, when the job applies on the employer's own page, takes that page as the job `url`; `detailLimit` (default 25, maximum 200) caps the detail requests per scan. `salary` comes from the job's annual pay band (`comp_period` year, or null, which the feed defines as annual); hourly, monthly, weekly and daily bands set none. Unannounced roles arrive pre-masked as "Stealth". Operated by the a16z speedrun program's talent team (provenance: the site links a16z.com's privacy/terms/disclosures). Configure with `provider: a16z-speedrun-talent`. |
-| ADP Recruiting Management (myjobs) | API | Auto-detects `myjobs.adp.com/{site}/cx/...` career sites (an Angular SPA; `{site}` is the first path segment, e.g. `apply` for ADP's own) and reads the public no-auth `job-requisitions` API on the same host. The API needs the tenant's `orgoid` header, which is resolved from the site slug through `/public/staffing/v1/career-site/{site}` and cached; set `adpMyjobs: { orgoid: ... }` to supply it explicitly. Pages with `$top`/`$skip` (200/page, `limit`/`offset` are ignored by the API), up to `max_pages` (default 100). Every request sends an explicit `Accept-Language: en-US`, because the API silently returns zero rows for Node's default `*`. Rows with no title (talent-pool pseudo-requisitions) are dropped. The list payload carries no date. Not the same product as ADP Workforce Now. |
-| ADP Workforce Now | API | Auto-detects `workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=...&ccId=...` recruitment pages and reads the public no-auth `job-requisitions` staffing API. Paginates a one-based `$skip` row offset (20/page), advancing by rows actually returned and stopping at a short or empty page, up to `max_pages` (default 100). Posting URLs use the API's `ExternalJobID` when present, falling back to the internal `itemID`. They keep the `lang` of the board, because a board in another language answers nothing without it. |
-| ApplicantPro (isolved Talent Acquisition) | API | Single-employer tenants at `<tenant>.applicantpro.com`. Auto-detects the tenant root, `/jobs/`, a posting page, or a `www.applicantpro.com/openings/<tenant>/…` link. The listing page is a client-side Vue app, so this reads the public JSON the page itself calls (`/core/jobs/<domainId>`, not disallowed by `robots.txt`): one request returns the whole open inventory (title, location, posting date, annual pay range). The numeric `domainId` comes from the tenant's `/jobs/` page and is cached between scans (or pinned with `applicantpro: { domainId }`), so a scan is two requests, one once cached. `validThrough` and `employmentType` are unreliable on this platform and are never read. One entry per tenant subdomain; there is no tenant discovery. |
-| Ashby | API | Auto-detects `https://jobs.ashbyhq.com/<slug>` boards and uses Ashby's public posting API. Opt-in `ashby: { embed: true }` reads the board from the embed page instead (`jobs.ashbyhq.com/<slug>?embed=js`, the page Ashby's own embed script loads on every careers site that embeds a board), for companies that turned the posting API off: it answers 404 while the board stays live. Opt-in because a 404 usually means a dead or mistyped slug, which should stay a loud error. The embed source takes its slug from `careers_url`, or from `ashby: { board: <slug> }` when the careers URL is not a jobs.ashbyhq.com one. Its payload carries no description or publish date, and compensation only as a display string (`compensationTierSummary`, e.g. `£90K – £105K • Offers Equity`), which is not parsed into a salary: a bare `$` does not name a currency. The posting API returns the whole board, every description inline, in one document with no paging, so it is read with its own 64 MB body limit (`ASHBY_MAX_BYTES`) rather than the shared 10 MB one. A board whose posting-API response exceeds even that is read from the same embed listing automatically, with no opt-in, so it degrades to postings without descriptions or publish dates instead of failing; the 404 case above still needs `ashby: { embed: true }`. Each posting's `employmentType` is read, from either source. |
-| Atlassian | Parser | Single-company provider for Atlassian's own careers site (iCIMS-backed). The server-rendered jobs page (`/company/careers/all-jobs`) embeds every open posting in its page composition JSON (the `careersGallery` component), so one request covers the board. Auto-detects the `www.atlassian.com` host with a `careers` path. Posting URLs are the site's own `/company/careers/details/<id>` pages. Such a page stays online after the posting closes, so the liveness check looks for the id in the jobs page instead. The listing has no date, so no `postedAt` is emitted. A page without the composition or the gallery fails with a named error instead of reading as an empty board. |
-| Avature | Parser | Auto-detects `<tenant>.avature.net` career sites and parses the public server-rendered job list (`/careers/SearchJobs?jobOffset=N`, 6 results/page). A branded custom domain that proxies Avature needs `provider: avature` + `api:` pointing at the Avature origin. A tenant without `SearchJobs` that lists postings per country (`/careers/JobOpeningsSpain`) is read from the full listing URL you give, in `api:` with `provider: avature` (or in `careers_url` without `api:`): that country's postings, with the row's own location kept. A bare origin in `api:` is requested as `/careers/SearchJobs`, which these tenants do not have. A later page that still fails transiently after retries keeps the postings already read and is tagged partial; a first-page failure, a non-transient one (403, a challenge, a refused redirect), a 200 page with no postings that lacks the listing toolbar in its markup (a bot-wall, login or error page, on any page; a class named only inside a script or a comment does not count) and any failure during the weekly check throw instead. Paginates up to `max_pages` (default 50, cap 200); a walk that the cap stops on a full page is tagged partial and warns (at the 200-page cap the warning says the provider ceiling is the limit). |
-| Breezy HR | API | Auto-detects `<tenant>.breezy.hr` boards and reads the public JSON position feed. |
-| CareerPuck | API | Auto-detects `https://app.careerpuck.com/job-board/<permalink>` boards, any path under the board, a `/job/<id>` posting link included. The board page is a client-side app with no postings in its HTML, so this reads the public no-auth JSON the page itself loads, `https://api.careerpuck.com/v1/public/job-boards/<permalink>`, which lists every posting in one response (no pagination; the authenticated `/v1/employers/...` routes are never used). An unknown permalink is HTTP 404 and fails the entry by name; `jobs: []` is an empty board. Rows whose `status` is not `public` are skipped. Posting URLs are the row's `applyUrl` (the employer's own application link on its upstream ATS) when it is an https URL, else the row's `publicUrl` on `app.careerpuck.com`; `applyUrl` is stored and never fetched. The row's `language` is passed through. `requisitionId` is set only when the row's own `requisitionId` field is non-empty. |
-| Comeet / Spark Hire Recruit | API | Uses Comeet's public careers API. Set `careers_url` to the Comeet-hosted careers page (`https://www.comeet.com/jobs/<slug>/<uid>`, or any posting under it): the provider reads the careers-api token that page carries and keeps it for 30 days. Or give the full API URL with `api:`. A careers page on the company's own domain is not detected. Prefers a valid HTTPS active posting URL, falling back to a valid HTTPS Comeet-hosted URL when the active URL is unusable. |
-| Cornerstone OnDemand | API | Reads hosted CSOD career sites (`<tenant>.csod.com/ux/ats/careersite/...`). The search API wants a bearer token, but the career-site home page embeds an anonymous JWT (no login), so each fetch bootstraps that token then pages the public search API. Point `careers_url` at the csod.com URL (or set `provider: csod`). |
-| Darwinbox | API | Auto-detects `https://<tenant>.darwinbox.in/ms/candidatev2/<companyId>/careers/...` and `https://<tenant>.darwinbox.com/...` career sites (an HR/ATS platform used by many large employers in India) and POSTs to the zero-auth `/ms/candidateapi/job/alljobs` JSON endpoint on the same host, paginated at 50 rows per page. The company id in the URL is required (`main` on most tenants, a tenant-specific id on others) because a tenant asked with the wrong id answers with an empty success, so a bare tenant host is not claimed. Annual salary figures are read when a posting states them. `max_pages` sets the page cap (default 20, maximum 200). |
-| Deel | Parser | Auto-detects `https://jobs.deel.com/<slug>` tenant boards (the multi-tenant job board Klarna and others publish on) and reads the server-rendered landing page. The page ships the board's whole inventory in its Next.js flight payload, so one request returns every posting's title, locations, remote/hybrid/on-site arrangement, and created and published timestamps; no per-posting request is made and the disallowed `/api/` and `/application` paths are never touched. `postedAt` prefers the publication timestamp and falls back to `createdAt`. Compensation is not mapped: the payload carries amounts with no pay interval, so annualizing would be a guess. A tenant that serves its careers from its own site answers with a redirect (Deel itself 301s to `www.deel.com/careers/`); the provider refuses redirects and reports that by name. |
-| Eightfold AI | API | Auto-detects `<tenant>.eightfold.ai` career sites and reads the public zero-auth `/api/apply/v2/jobs` per-tenant endpoint. `domain` is optional (the server infers it from the tenant host) but is forwarded when the entry sets `domain:`, since multi-brand tenants scope their board by it. **The server caps a page at 10 rows regardless of the requested `num`**, so a large board costs `count`/10 requests; `max_pages` (default 200) bounds the loop. A branded host (`careers.<company>.com`) is not matched by pattern — point `careers_url`/`api` at the `eightfold.ai` host, or, for a tenant that serves the API only from its own domain, name that host exactly in `eightfold_host:` (one bare hostname; still https-only and checked by the private-address guard). A large tenant's full walk can hit a 429 partway, so an entry may opt in to server-side search instead: `eightfold: { queries: ["data engineer"], location: "United States" }` runs one walk per query (with `location` on each, if set), dedupes postings by id across queries, applies `max_pages` per query, and reports the board as read through keyword queries (`queryScope`). A 429, a failed request or a page cap inside any query marks the board partial, with the reason (`rate-limited`, `fetch-error` or `page-cap`) in its `truncated` marker. A 429 before any page has been read fails the board; a 429 after one has, even an empty page, returns the partial board and skips the remaining queries, since the host is throttling. After any other failure the next query still runs, and the board fails only when every query failed on its first page. With no `queries` the full walk is unchanged, and `location` alone is not sent (a warning says so). A malformed block (not a mapping, an unknown key, non-string, null or only blank `queries`, a non-string or null `location`) is a config error. |
-| Gem | API | Auto-detects `https://jobs.gem.com/<boardId>` SPA boards via Gem's public GraphQL endpoint. For the documented REST Job Board API, pin the exact discovered `api: https://api.gem.com/job_board/v0/<vanity_path>/job_posts/`; it is unauthenticated, read-only, and accepts no guessed company slug. |
-| Google | XML | Google Careers through Google's own public `jobs/feed.xml`, explicit-config via `google: { feed: true }`: one request (about 17 MB) for the whole board, with `postedAt`. The feed is global; `google: { location }` filters it on this computer (`United States` matches the feed's `USA`, `United Kingdom` matches `UK`). Rows use the id-only URL (`.../results/<jobid>`) and the employer the feed names (Google, Google DeepMind, YouTube). A body that is not the jobs feed, has no closing `</jobs>`, or parses to fewer than 1,000 postings is an error, never an empty board. The results pages are not read: `google.com/robots.txt` closes them. |
-| Greenhouse | API | Handles explicit `api:` URLs and auto-detects public Greenhouse board URLs for the boards API. A board too large to read with `content=true` is read as the plain list, without descriptions. On such a board, a title-matched posting whose location is only a work model ("Remote", "Hybrid") gets its city from its own single-job record when there are no more than 25 of them, and from the board's `/offices` otherwise or when no title filter applies. |
-| Hacker News (Who is hiring?) | API | Finds the current monthly "Ask HN: Who is hiring?" thread via the Algolia HN search API and parses top-level comments as postings (the pipe-delimited "Company \| Role \| Location \| URL" convention is extracted defensively; free-form comments keep the first line as title). Configure with `provider: hackernews` in a `job_boards:` entry. |
-| HiBob | API | Careers sites hosted by HiBob's "Bob" hiring module. Auto-detects any URL on `https://<tenant>.careers.hibob.com`, including a `/jobs/<uuid>` or `/jobs/<uuid>/apply` link, and reads the tenant's public JSON job list in one request (no pagination), with date, language, site, remote flag, description and an annual pay range when the posting states one. Posting URLs are `https://<tenant>.careers.hibob.com/jobs/<uuid>`. |
-| Himalayas | API | Reads the board-wide `https://himalayas.app/jobs/api?limit=20` JSON remote-jobs feed by default, following opaque `nextCursor` tokens up to `max_pages` (default 10, max 50); warns if the cap truncates the feed. When any optional server-side search filter (`q`, `country`, `worldwide`, `exclude_worldwide`, `seniority`, `employment_type`, `company`, `timezone`, `sort`) is configured on the entry, queries `https://himalayas.app/jobs/api/search` instead and walks 1-based `page` parameters up to `max_pages` (deduplicating across pages). Each posting's `employmentType` is read. The feed's date is the last update, so it only says how old a posting is at least. Configure with `provider: himalayas` in a `job_boards:` entry. |
-| HireHive | API | Auto-detects `<tenant>.hirehive.com` boards, including a posting link in either form (`/<title-slug>-<id>` or `/job/<number>/<title-slug>`), and reads the tenant's public zero-auth jobs API, which carries the description, language, published date and any annual salary. Paginates 100 postings per page up to `max_pages` (default 20, max 100). Job URLs are the posting pages the API names. |
-| Homerun | Atom | Auto-detects `<slug>.homerun.co` careers sites (any path) and `https://feed.homerun.co/<slug>`, and reads the tenant's public zero-auth Atom feed on `feed.homerun.co` in one request. For a branded careers domain, set `api:` to the `https://feed.homerun.co/<slug>` feed the careers page links. Carries the description, and an annual salary when the posting states one; location is passed through as the tenant wrote it. An unknown slug fails with a named "no such tenant" error. |
-| IBM Careers | API | Posts to IBM's public careers search API and supports optional IBM facet filters in the portal entry. Paginates 30 postings per page up to `max_pages` (default 20, hard cap 300), pacing pages and retrying through the shared helpers. Reads the newest postings first, so a page cap drops the oldest. |
-| InHire | API | Brazilian ATS, one `<tenant>.inhire.app` career page per employer; auto-detected from that host (HTTPS-only, look-alike hosts and InHire's own `api`/`www`/`files` subdomains rejected). Reads the public zero-auth `api.inhire.app/job-posts/public/pages` list with the tenant in the `X-Tenant` header, one request per entry, no pagination. The list carries title, location and workplace type but no date or description, so neither is set. Only `published` postings are returned. An unknown tenant, or an employer that left InHire, fails with a named "tenant not found" 404. |
-| InRecruiting (Zucchetti) | Parser | Auto-detects `<tenant>.intervieweb.it` careers URLs (the `/it/career` page, a `/jobs/...` posting link, or the bare host; `/en/career` etc. selects the UI language) and parses the tenant's public server-rendered career page, 15 postings per page. Further pages come from the same guest POST the page's own pager issues (`/app.php?...module=newcareer`, with the page's `section` token), up to `max_pages` (default 40, max 200). Widely used by Italian employers. Cards carry no publish date, so `postedAt` is omitted. |
-| JazzHR | Parser | Auto-detects public `*.applytojob.com` career pages at either the bare tenant host or `/apply`, commonly branded with `Powered by JazzHR`. Reads the server-rendered listing cards, which carry no date. |
-| Jobicy | API | Reads the board-wide `https://jobicy.com/api/v2/remote-jobs` JSON feed (remote-jobs aggregator), a 7-day window served newest first, 100 postings a page: follows each page's `nextCursor` until the feed says it has no more (1,358 postings over 14 pages when measured on 2026-11-05), up to `max_pages` (default 25, max 100), with a warning when the cap cuts it short. Optional `geo:` (a slug from `?get=locations`, e.g. `latam`, `argentina`, `europe`), `industry:` (a slug from `?get=industries`, e.g. `engineering`, `data-science`) and `tag:` (a keyword matched against the job title) are sent as Jobicy's own server-side filters; a slug the API does not know fails the entry with Jobicy's error, which names the list to pick from. Configure with `provider: jobicy` in a `job_boards:` entry. |
-| Jobvite | API | Auto-detects `https://jobs.jobvite.com/<slug>` boards and reads the public XML feed at `app.jobvite.com/CompanyJobs/Xml.aspx?c=<companyEId>`. The feed keys on an opaque `companyEId`, not the vanity slug, so set `company_eid:` alongside `careers_url:` to skip a request per scan; without it the provider scrapes the eId off the board page first. A tenant with no usable `careers_url` can skip the slug entirely with `provider: jobvite` + `api:` pointing at the feed URL — the eId is read from its `?c=` parameter. The feed inlines every full job description (1.9 MB for a large tenant) and `app.jobvite.com` answers `429 Retry-After: 30` from the second request onward, so fetches use an extended timeout and honour the retry header. A tenant with no open roles is reported as an empty board, not an error. |
-| join.com | API | Auto-detects `join.com/companies/<slug>` careers pages and reads the public zero-auth GraphQL job list the page itself uses (`join.com/candidate-api/graphql`), 100 postings per request up to `max_pages` (default 50, max 200); a warning is logged if the cap truncates a board. Posting URLs carry join's numeric job id (`join.com/companies/<slug>/<id>`), which stays the same when a posting is republished. The list includes the full description and the creation date. A rate-limit refusal is retried with backoff, and a changed response shape is reported as an error rather than an empty board. |
-| Keka | API | Auto-detects `https://<tenant>.keka.com` career pages (an HR/ATS platform common among mid-size Indian employers; `www.keka.com` and the vendor's own subdomains are not claimed). One zero-auth request: the `/careers/api/jobs/default/active` JSON array, which lists every open posting in one response (no pagination). Posting URLs are `<tenant>.keka.com/careers/jobdetails/<id>`; `postedAt` and `description` come from the same payload. A tenant that does not exist (302 to `TenantNotFound.html`) is an error, not an empty board. Configure by pointing `careers_url` at the tenant. |
-| Kula | RSS | Auto-detects `https://careers.kula.ai/<slug>` career sites (the board itself, or any page under it) and reads the tenant's public RSS feed `careers.kula.ai/<slug>/feed`, because the board page carries its jobs only inside a Next.js payload. One request per board: items carry the employment type, workplace type, offices and base salary (the `job:` namespace), so no per-posting detail request is made. Tenants that list one item per office are merged into one posting per job id, with every office in `location`. Job URLs are `careers.kula.ai/<slug>/<id>`, which Kula redirects to the canonical posting page. Salary is read only for the YEARLY, QUARTERLY, MONTHLY, WEEKLY, DAILY and HOURLY intervals and only when the figures look like pay for that interval (BI_WEEKLY and SEMI_MONTHLY are skipped: tenants file annual amounts under them). A body that is not an RSS feed, or a feed none of whose items links to the tenant's board, throws instead of reading as an empty board; a feed past 20,000 items is cut and reported as partial. An unknown slug is HTTP 404 and fails the entry by name. |
-| Lever | API | Auto-detects `https://jobs.(eu.)?lever.co/<slug>` boards and uses Lever's public postings endpoint. A posting whose `workplaceType` is `remote` gets `Remote` added to its location (`Oslo; Remote`) unless a place already says Remote, so a `location_filter` with Remote in `allow` can keep it. A matching `block` or `block_hard` entry still rejects it, since both are checked before `allow`. Hybrid and onsite stay city-only. Each posting's `categories.commitment` is read as its employment type (free text per employer; `Permanent` is left unknown). |
-| Local parser | Parser | Runs an in-repo parser command from `portals.yml`. Use this for stable SSR or HTML pages that need a custom extractor. |
-| Manatal | API | Auto-detects `https://(www.)careers-page.com/<slug>` boards and reads Manatal's public zero-auth Career Page API (`api.manatal.com/open/v3/career-page/<slug>/jobs/`, 100 postings per page, default 50 pages, raise with `max_pages`). The list carries the employment type but no posting date. A posting flagged `is_remote` gets `Remote` added to its location. Custom `<slug>.careers-page.com` subdomains are not auto-detected. |
-| MyNextHire | API | Auto-detects `https://<tenant>.mynexthire.com` career pages (used by Indian employers such as ShareChat, Amagi and Angel One). One zero-auth request, the same POST to `/employer/careers/reqlist/get` the career page makes, returns every open posting (no pagination). `postedAt` is the day the opening was approved. A tenant that does not exist (417) or has left (402) is an error, not an empty board. |
-| NoDesk | RSS | Reads the public `https://nodesk.co/remote-jobs/index.xml` feed and parses it in-process. Configure with `provider: nodesk`. |
-| Oracle Recruiting Cloud (ORC) | API | Auto-detects `<tenant>.fa[.<region>][.ocs].oraclecloud.com` careers URLs (e.g. BNY Mellon, American Express) and reads the public zero-auth `recruitingCEJobRequisitions` REST API. Paginates by offset to the board's reported `TotalJobsCount` (up to 100 pages / ~20,000 jobs), or 25 pages / ~5,000 jobs when the tenant reports no total; an entry's `max_pages` overrides either; pagination is driven by returned list length and `TotalJobsCount`, not the unreliable `hasMore` flag some tenants always report `false`. A tenant that serves ORC only on its own domain (e.g. Dell, `enterpriseplatform.dell.com`) is not matched by pattern: name that host exactly in `oracle_host:` (one bare hostname; still https-only and checked by the private-address guard), as with Eightfold's `eightfold_host:`. |
-| Paycom | API | Auto-detects `www.paycomonline.net/v4/ats/web.php/portal/<client-key>/…` career pages (any path under the portal, including a posting link), or set `provider: paycom` with `client_key`. Reads the anonymous token the public career page issues, then the portal's own job-search API in one request of up to 200 postings, warning when a tenant reports more. Location is the posting's location text; the API's description is a teaser, so none is kept, and no posting date is read (verified live 2026-11 on two tenants). |
-| Personio | Parser | Auto-detects `<slug>.jobs.personio.de` or `.com` hosts and parses the posting list embedded in the server-rendered careers page, which names each posting's languages; falls back to the public XML jobs feed, then to the careers page's job links for tenants that have disabled the feed, and warns when the page links jobs its payload does not list (a changed page build). Each posting comes back in its own default language, with `?language=<code>` on its URL; a `?language=<code>` on `careers_url` asks for that language instead wherever a posting has it. When the careers page only embeds the Personio tenant as an iframe (common for companies using a branded careers URL), pin the tenant explicitly with `personio: <slug>` on the entry. The careers-page payload and the XML feed give the employment type from the same values: each posting's `employment_type_slug` and `schedule_slug` (the labels beside them are translated; the slugs are not), and the feed's `<employmentType>` and `<schedule>`. An employment type that names no hours, such as `permanent` or `working_student`, leaves the schedule to decide; `trainee` (an apprenticeship) and a `full-or-part-time` schedule give no type. Postings from the job-links fallback carry no type. |
-| Phenom People | API | Not auto-detected — every tenant runs on its own branded domain (e.g. `careers.allianz.com`), so select with an explicit `provider: phenom`. Posts to the public, no-auth `/widgets` CareerConnect endpoint on that branded host; paginates via offset up to `max_pages` (default 20, 100 results/page, max 300), warning if a tenant's postings exceed the cap. |
-| Polymer | API | Auto-detects `https://jobs.polymer.co/<slug>` and `https://api.polymer.co/v1/hire/organizations/<slug>/jobs`. Reads the public no-auth Hire jobs API (`?page=N`). The server ignores `per_page`, `meta.total` can stay at 1 on a multi-job board, and a page past the end returns `items: []` while `meta.is_last` is false and `meta.next_page` is set. The walk stops on an empty page, a repeated page, `is_last: true`, or a `meta.count` that covers the rows already seen. Up to `max_pages` (default 20, max 100). Posting URLs stay on `jobs.polymer.co`. The list has no description, and `salary_pretty` is free text so salary is left unset. An unknown slug is HTTP 422 and fails the entry. |
-| Recruitee | API | Auto-detects `<slug>.recruitee.com` boards and uses the public per-tenant offers API. The offer list carries the posting body (`description` and `requirements`), the publish date and the salary, so no per-job request is made; a salary is annualized from its stated period and left out when the period is missing. Each offer comes back in its default language, read from the offer's translations, with `?lang=<code>` on its URL, or from its top-level fields with no language when no translation matches them; a `?lang=<code>` on `careers_url` asks for that language instead wherever an offer has it. Each offer's `employment_type_code` is read as its employment type (a fixed term counts as temporary). |
-| Remote (remote.com) | API | Single-company provider for Remote, the employer-of-record company, on its own ATS at `apply.remote.com`. Auto-detects any `https://apply.remote.com` URL and reads the public, undocumented `https://apply.remote.com/api/public/jobs` endpoint the board's own page client calls: one request returns the whole board, with no pagination. Postings closed to applications (`accepting_applications: false` or `status: closed`) are left out. The location keeps Remote's region codes and spells each known one out (`EMEA, NORAM` → `Remote · EMEA (Europe, Middle East & Africa) / NORAM (North America)`), so a `location_filter` written with either the codes or the region names matches. `postedAt` comes from `opened_at`. `salary` comes from `pay.rows` (per year) when a posting has exactly one row; a posting with a row per region gets none, because the right row depends on the candidate's region. No description: the list carries only each posting's opening paragraph. Not to be confused with the remote-work boards RemoteOK, Remotive and Remotli. |
-| RemoteOK | API | Reads the board-wide `https://remoteok.com/api` JSON feed; scanner filters decide which rows are relevant. `salary` comes from `salary_min` and `salary_max` (USD per year) when either is above 0. |
-| SAP SuccessFactors | Parser | Reads SF Recruiting Marketing (RMK) career sites — branded boards like `jobs.zf.com`, `jobs.schaeffler.com` — via the public no-auth `/tile-search-results/?startrow=N` HTML fragment. `*.successfactors.eu`/`.com`, `*.jobs2web.com` and the sites SAP hosts at `<tenant>.jobs.hr.cloud.sap` (one tenant label) are detected from the URL. Without a locale that fragment lists only the tenant's default-locale postings, so after it the provider also reads every locale the `/search/` language switcher lists (`&locale=xx_XX`) and dedups by posting id; `max_pages` bounds each of those reads and `max_jobs` the whole board. Branded hosts carry no "successfactors" string, so select with `provider: successfactors` + `api:` the board origin. Defaults read up to 40 tile pages per read (RMK) or 100 pages per locale (CSB) and 1000 postings; when a cap stops the read with more postings available the provider warns on stderr, naming the entry (CSB also reports N of M per locale). Opt in per entry with `max_pages` (RMK up to 400, floored at the default 40, so a lower value does not reduce RMK requests; CSB up to 500 per locale, honors lower values, and applies the limit per sweep: each locale is read in up to two sweeps, so `max_pages: 5` can mean 10 page requests per locale) and `max_jobs` (up to 10000); the per-entry ceilings keep the requests bounded per host. The configured host must be a named https host: credentials, ports, bare IPs, IPv6 literals and `localhost`/`.internal`-style names are refused before any request. That check is on the hostname only and does not resolve DNS; private resolved addresses are blocked by the shared DNS guard, which `CALLBACK_NO_DNS_CACHE=1` disables. |
-| Sitemap (employer careers site) | XML | Generic, explicit-only (`provider: sitemap`) reader for an employer's own careers-site job sitemap ([sitemaps.org](https://www.sitemaps.org/protocol.html) `<urlset>` or `<sitemapindex>`), for employers with no public ATS API or whose ATS API host disallows crawlers (e.g. Arm, Zalando). Configure `sitemap: { url, job_path }`: `job_path` is a regex over each `<loc>` path with a required `(?<slug>)` group (the title) and optional `(?<posting_id>)` (two addresses with the same one are one posting) or `(?<req_id>)` (→ `requisitionId`). Every sitemap URL is checked against the site's `robots.txt` (RFC 9309, via `engine/robots-check.mjs`) before it is fetched, and a disallowed sitemap is a named error. Child sitemaps and job URLs must be on the sitemap's host; an index is followed one level (`max_sitemaps`, default 50, max 1000; `index_filter` picks job children); the protocol's 50,000-URL / 50 MB per-file limits are enforced. `<lastmod>` is not used as a publication date. The pages of the postings are not read, so a row has no location. Every cap that drops rows prints a warning naming the knob. Gzipped sitemaps are not supported. An empty or non-sitemap response, a sitemap whose URLs match no `job_path`, or a sitemap index with no usable or readable child (including an index that lists none), throws instead of reading as an empty board. |
-| softgarden | Parser | Reads the hosted softgarden job widgets at `<tenant>.softgarden.io/<lang>/widgets/jobs` — a server-rendered page listing every posting (no auth, no JS, no pagination). Select with `provider: softgarden`. |
-| Stapply (open job index) | API | Board-wide index of the job boards of 100+ hiring systems, rebuilt daily and public domain (CC0, `kalil0321/ats-scrapers`). Explicit-only: `provider: stapply`; optional `systems:` (default: the 37 that carry software and AI jobs). Reads only the title, place and date columns of each `storage.stapply.ai/jobs/v1/<system>/jobs.parquet` with byte ranges, about 120 MB in all, and keeps rows with a wanted title inside the scan's date window (60 days without one). Rows link to the employer's own posting; undated and stale ones are left out. A system that cannot be read is reported as a partial read. |
-| Taleez | API | French ATS. Auto-detects `<tenant>.taleez.com` careers sites and reads the public zero-auth `/api/careez` site JSON, whose `jobs` array is the full list of published postings (no pagination). Job links point at the posting page on `taleez.com/apply/<slug>`; the ISO country code is spelled out (`FR` → `France`) and `Remote` is appended when a posting's `remote` flag is set. `postedAt` is the posting's `creationDate` (what its page's JSON-LD reports as `datePosted`), not `publishDate`, which Taleez bumps on every re-publication. |
-| TalentLink (Lumesse / Cornerstone) | API | Auto-detects `<tenant>.recruitmentplatform.com` career pages (any site path or page). An employer page embedding the widget needs `provider: talentlink`. Reads the site id from the page, then the public FO jobs API that page calls, 100 postings per request up to `max_pages` (default 20). A vendor apply-form link (`<tenant>.recruitmentplatform.com/syndicated/...?id=<site id>` or `.../apply-app/...?jobId=<site id>-<n>`) names the site id directly: it is also auto-detected, no page is read, and postings link to the vendor's apply form. The older syndicated job list is not supported. |
-| Taleo Enterprise Edition | API | Auto-detects `*.taleo.net/careersection/<section>/jobsearch.ftl` public career sections and replays the anonymous `POST /careersection/rest/jobboard/searchjobs` request. Dynamic columns, pagination, and canonical detail URLs are normalized without login, browser automation, or LLM calls. A board cut short by `max_pages` (default 100) is reported as partial. Taleo Business Edition (`tre.taleo.net`) uses a separate form flow and is not included here. |
-| Teamtailor | RSS | Auto-detects `<slug>.teamtailor.com` career sites and reads the public zero-auth `/jobs.rss` per-tenant feed. The feed serves 100 postings per request, so it is walked with `?offset=` in steps of 100 until a short page, up to `max_pages` (default 20, cap 100); a board cut short by that ceiling, by a later page that fails or is not a complete RSS feed, by a server that ignores `?offset=` or by the walk's own time budget (4 minutes at the default 10 s request timeout and shorter when `CALLBACK_HTTP_TIMEOUT_MS` raises it, with no retries once a retrying page could outlast it, so the walk ends inside the sweep's 5-minute per-board limit and the pages already read are returned, not lost) is marked partial and warns. A failure on the first page, or a first page that is not a complete RSS feed, is an error, not a partial board. For a branded careers domain, set `provider: teamtailor` and it reads `/jobs.rss` off that host. Job links may point at a branded custom domain; location is the `tt:city`/`tt:country` of every `tt:location` the posting lists, each place once, joined with ` · `, with `Remote` added when its `remoteStatus` is remote (`fully` or `temporary`), so a remote posting with no place reads `Remote`. |
-| Trakstar Hire | API | Auto-detects `https://<client>.hire.trakstar.com` and the legacy `https://<client>.recruiterbox.com` host. Reads the public no-auth Frontend API `https://jsapi.recruiterbox.com/v1/openings?client_name=<client>` at 100 openings per page (`limit` and `offset`) up to `max_pages` (default 20, max 50). Stops on a short page, an empty page, a repeated page, or `meta.total` (also read as `total_count`). An unknown client is HTTP 400 and fails the entry. Description is taken from the list when the opening has one. `close_date` is not a posted date, and the list does not include `created_on`, so jobs have no `postedAt`. Posting URLs stay on the client's own board host. |
-| UKG Pro / UltiPro Recruiting | API | Auto-detects `{host}/{tenant}/JobBoard/{boardId}/` public board URLs across UKG's several recruiting hosts (`recruiting.ultipro.ca`, `recruiting.ultipro.com`, `recruiting2`/`recruiting3.ultipro.com`, matched by pattern, not a fixed host — preserves whichever host the tenant's board actually uses) and posts to the public no-auth `JobBoardView/LoadSearchResults` API. Paginates a `Top`/`Skip` row offset (50/page) up to `max_pages` (default 100), stopping at the response's own `totalCount`, a short page, or an empty page; the safety cap is independent of `totalCount` and a tenant truncated by it is flagged, not reported as complete. |
-| UKG Ready | API | Auto-detects `https://secure<N>.saashr.com/ta/<company>.careers` career pages (UKG Ready, formerly Kronos Workforce Ready; any query string, a `?ShowJob=<id>` link included) and reads the public no-auth `/ta/rest/ui/recruitment/companies/%7C<company>/job-requisitions` JSON the page itself calls, at 100 postings per page up to `max_pages` (default 20, max 100). `offset` is a 1-based page number there. Stops on a short page, an empty page, or a repeated page; `_paging.total` is reported but does not end the walk, so a board that fills its last page costs one extra request. When `max_pages` ends the walk on a full page, the board is flagged partial, which means completeness is unverified, not that postings were missed. There is no posting date. An unknown company answers HTTP 410 and fails the entry. |
-| Varbi | RSS | Auto-detects HTTPS `<tenant>.varbi.com` URLs in `tracked_companies:` and reads the tenant's public `/what:rssfeed/` feed in one request. The channel title supplies the employer label when available. Jobs include the original same-tenant posting URL and the publication date when valid. The feed has no location, so strict location filtering drops these jobs. |
-| We Work Remotely | RSS | Reads the public `https://weworkremotely.com/remote-jobs.rss` feed and parses it in-process. Each item's `<type>` is read as its employment type. |
-| Workable | API | Auto-detects `https://apply.workable.com/<slug>` and reads the public no-auth widget API (`/api/v1/widget/accounts/<slug>?details=true`), which returns the account's full posting list in one request; falls back to the older, 30-row-capped markdown feed (`/<slug>/jobs.md`) only if that request fails for another reason than a refusal (401, 403, 429), which ends the read. Requests retry server errors with backoff and are serialized process-wide against the host. Both paths read the employment type: the widget's `employment_type` and the markdown fallback's Type column. Workable states an internship in the experience level (`experience`), so that field decides for those rows; the markdown fallback has no such column. `Other` and an empty value stay unknown. |
-| Workday | API | Auto-detects `<tenant>.<instance>.myworkdayjobs.com[/<locale>]/<site>` careers URLs and posts to the public CXS jobs endpoint. Paginates via offset up to `max_pages` (default 100) and warns if a tenant's postings exceed the cap. A tenant that answers with a refusal or a challenge is reported as not read, and is not asked again in that run. |
-| Working Nomads | API | Reads the board-wide `https://www.workingnomads.com/api/exposed_jobs/` JSON feed, then applies scanner filters. |
-| Zoho Recruit | Parser | Auto-detects any `<tenant>.zohorecruit.<tld>` URL (`com`, `ca`, `eu`, `in`, `com.au`, `jp`, `sa`, `com.cn`) and reads the tenant's whole board from its server-rendered `/jobs/Careers` page in one request, whatever path the URL carries. For a board on the employer's own domain (`careers.example.com`), add `provider: zoho-recruit`. Postings the site shows as filled are skipped. A tenant with only the legacy `/recruit/Portal.na` career site is not supported and fails with a named error. |
+| [a16z speedrun talent network](#a16z-speedrun-talent-network) | API | `speedrun-talent-network.com`, or `provider: a16z-speedrun-talent` |
+| [ADP Recruiting Management (myjobs)](#adp-recruiting-management-myjobs) | API | `myjobs.adp.com/{site}/cx/...` |
+| [ADP Workforce Now](#adp-workforce-now) | API | `workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=...&ccId=...` |
+| [ApplicantPro (isolved Talent Acquisition)](#applicantpro-isolved-talent-acquisition) | API | `<tenant>.applicantpro.com` |
+| [Ashby](#ashby) | API | `https://jobs.ashbyhq.com/<slug>` |
+| [Atlassian](#atlassian) | Parser | `www.atlassian.com`, with `careers` in the path |
+| [Avature](#avature) | Parser | `<tenant>.avature.net` |
+| Breezy HR | API | `<tenant>.breezy.hr`. Reads the public JSON list of positions |
+| [CareerPuck](#careerpuck) | API | `https://app.careerpuck.com/job-board/<permalink>` |
+| [Comeet / Spark Hire Recruit](#comeet--spark-hire-recruit) | API | `https://www.comeet.com/jobs/<slug>/<uid>` |
+| [Cornerstone OnDemand](#cornerstone-ondemand) | API | `<tenant>.csod.com/ux/ats/careersite/...`, or `provider: csod` |
+| [Darwinbox](#darwinbox) | API | `https://<tenant>.darwinbox.in/ms/candidatev2/<companyId>/careers/...`, or the same on `darwinbox.com` |
+| [Deel](#deel) | Parser | `https://jobs.deel.com/<slug>` |
+| [Eightfold AI](#eightfold-ai) | API | `<tenant>.eightfold.ai` |
+| [Gem](#gem) | API | `https://jobs.gem.com/<boardId>` |
+| [Google](#google) | XML | `google: { feed: true }` in the entry |
+| [Greenhouse](#greenhouse) | API | Public Greenhouse boards, or their address in `api:` |
+| [Hacker News (Who is hiring?)](#hacker-news-who-is-hiring) | API | `provider: hackernews` under `job_boards:` |
+| [HiBob](#hibob) | API | `https://<tenant>.careers.hibob.com` |
+| [Himalayas](#himalayas) | API | `provider: himalayas` under `job_boards:` |
+| [HireHive](#hirehive) | API | `<tenant>.hirehive.com` |
+| [Homerun](#homerun) | Atom | `<slug>.homerun.co` or `https://feed.homerun.co/<slug>` |
+| [IBM Careers](#ibm-careers) | API | `provider: ibm` |
+| [InHire](#inhire) | API | `<tenant>.inhire.app` |
+| [InRecruiting (Zucchetti)](#inrecruiting-zucchetti) | Parser | `<tenant>.intervieweb.it` |
+| [JazzHR](#jazzhr) | Parser | `*.applytojob.com` |
+| [Jobicy](#jobicy) | API | `provider: jobicy` under `job_boards:` |
+| [Jobvite](#jobvite) | API | `https://jobs.jobvite.com/<slug>` |
+| [join.com](#joincom) | API | `join.com/companies/<slug>` |
+| [Keka](#keka) | API | `https://<tenant>.keka.com` |
+| [Kula](#kula) | RSS | `https://careers.kula.ai/<slug>` |
+| [Lever](#lever) | API | `https://jobs.lever.co/<slug>` or `https://jobs.eu.lever.co/<slug>` |
+| Local parser | Parser | A script of your own, named in `portals.yml`. For a steady HTML page that needs one: see [local-parser-cookbook.md](local-parser-cookbook.md) |
+| [Manatal](#manatal) | API | `https://careers-page.com/<slug>`, also with `www.` |
+| [MyNextHire](#mynexthire) | API | `https://<tenant>.mynexthire.com` |
+| NoDesk | RSS | `provider: nodesk`. Reads `https://nodesk.co/remote-jobs/index.xml` |
+| [Oracle Recruiting Cloud (ORC)](#oracle-recruiting-cloud-orc) | API | `<tenant>.fa[.<region>][.ocs].oraclecloud.com` |
+| [Paycom](#paycom) | API | `www.paycomonline.net/v4/ats/web.php/portal/<client-key>/...` |
+| [Personio](#personio) | Parser | `<slug>.jobs.personio.de` or `.com` |
+| [Phenom People](#phenom-people) | API | `provider: phenom` |
+| [Polymer](#polymer) | API | `https://jobs.polymer.co/<slug>` or `https://api.polymer.co/v1/hire/organizations/<slug>/jobs` |
+| [Recruitee](#recruitee) | API | `<slug>.recruitee.com` |
+| [Remote (remote.com)](#remote-remotecom) | API | `https://apply.remote.com` |
+| RemoteOK | API | Reads the whole feed at `https://remoteok.com/api`, and your filters choose from it. The salary comes from `salary_min` and `salary_max`, in USD a year, when either is above 0 |
+| [SAP SuccessFactors](#sap-successfactors) | Parser | `*.successfactors.eu` or `.com`, `*.jobs2web.com`, `<tenant>.jobs.hr.cloud.sap` |
+| [Sitemap (employer careers site)](#sitemap-employer-careers-site) | XML | `provider: sitemap` |
+| [softgarden](#softgarden) | Parser | `provider: softgarden` |
+| [Stapply (open job index)](#stapply-open-job-index) | API | `provider: stapply` |
+| [Taleez](#taleez) | API | `<tenant>.taleez.com` |
+| [TalentLink (Lumesse / Cornerstone)](#talentlink-lumesse--cornerstone) | API | `<tenant>.recruitmentplatform.com` |
+| [Taleo Enterprise Edition](#taleo-enterprise-edition) | API | `*.taleo.net/careersection/<section>/jobsearch.ftl` |
+| [Teamtailor](#teamtailor) | RSS | `<slug>.teamtailor.com` |
+| [Trakstar Hire](#trakstar-hire) | API | `https://<client>.hire.trakstar.com`, or the older `https://<client>.recruiterbox.com` |
+| [UKG Pro / UltiPro Recruiting](#ukg-pro--ultipro-recruiting) | API | `{host}/{tenant}/JobBoard/{boardId}/` |
+| [UKG Ready](#ukg-ready) | API | `https://secure<N>.saashr.com/ta/<company>.careers` |
+| [Varbi](#varbi) | RSS | `https://<tenant>.varbi.com`, under `tracked_companies:` |
+| We Work Remotely | RSS | Reads `https://weworkremotely.com/remote-jobs.rss`. The `<type>` of an item is its employment type |
+| [Workable](#workable) | API | `https://apply.workable.com/<slug>` |
+| [Workday](#workday) | API | `<tenant>.<instance>.myworkdayjobs.com[/<locale>]/<site>` |
+| Working Nomads | API | Reads the whole feed at `https://www.workingnomads.com/api/exposed_jobs/`, and your filters choose from it |
+| [Zoho Recruit](#zoho-recruit) | Parser | `<tenant>.zohorecruit.<tld>` |
+
+## Details
+
+### a16z speedrun talent network
+
+The jobs of the a16z speedrun program and the wider a16z portfolio, about 200 start-ups. The talent team of the program runs the site, and it links the privacy page, terms and disclosures of a16z.com.
+
+- Reads the JSON feed `/api/v1/jobs` (described at `/api/v1/openapi.json`), with `?page=N` from 0. Pages: 6.
+- `q:` or `keywords:` searches on the site itself, which also finds words that mean the same.
+- `a16z_speedrun_talent.filters` holds the filters of the feed itself, such as `scope`, `fn`, `wp`, `sen`, `posted`, `comp` and `sort`. They go with every page, so only the roles asked for come back. A name or a value that the feed does not know fails before anything is asked.
+- `a16z_speedrun_talent.fetchDetails: true` also reads `/api/v1/jobs/<id>`, one request for each job, five at a time. When a job is applied for on the page of the employer, that page becomes its `url`. It is off by default, and the weekly check skips it. `detailLimit` is how many are read in a scan: 25, at most 200.
+- `salary` comes from the pay band for a year (`comp_period` is year, or null, which the feed says means a year). A band for an hour, a day, a week or a month gives none.
+- A role that is not announced yet comes as "Stealth".
+
+### ADP Recruiting Management (myjobs)
+
+Not the same product as ADP Workforce Now.
+
+- `{site}` is the first part of the path, such as `apply` for ADP's own. The page itself is built in the browser, so this reads the `job-requisitions` API on the same host.
+- That API wants the `orgoid` of the employer in a header. It is looked up from the site at `/public/staffing/v1/career-site/{site}` and kept. `adpMyjobs: { orgoid: ... }` gives it directly.
+- Pages: 100, with 200 jobs each. They are asked for with `$top` and `$skip`: the API ignores `limit` and `offset`.
+- Each request says `Accept-Language: en-US`, because for the `*` that Node sends the API answers with no jobs and no error.
+- A row without a title is a talent pool, and is left out. The list has no date.
+
+### ADP Workforce Now
+
+- Reads the `job-requisitions` staffing API. Pages: 100, with 20 jobs each. `$skip` counts rows from 1 and moves on by the rows that came. A short or empty page is the last one.
+- The link to a job uses `ExternalJobID`, or else the internal `itemID`. It keeps the `lang` of the board, because a board in another language answers nothing without it.
+
+### ApplicantPro (isolved Talent Acquisition)
+
+- One entry for each employer. Its address can be the bare host, `/jobs/`, a job, or a `www.applicantpro.com/openings/<tenant>/...` link. Callback cannot find employers here by itself.
+- The page is built in the browser, so this reads the JSON it loads, `/core/jobs/<domainId>`, which `robots.txt` leaves open. One request brings all open jobs, with title, place, date and yearly pay.
+- The number `domainId` comes from the `/jobs/` page and is kept, so a scan is two requests, and later one. `applicantpro: { domainId }` gives it directly.
+- `validThrough` and `employmentType` cannot be trusted here, and are never read.
+
+### Ashby
+
+- Reads the public posting API. It sends the whole board with every description in one answer, so this reader takes up to 64 MB (`ASHBY_MAX_BYTES`) where the others take 10 MB.
+- A company can switch that API off. It then answers 404 while the board goes on. `ashby: { embed: true }` reads such a board from the page that careers sites embed, `jobs.ashbyhq.com/<slug>?embed=js`. It is not automatic, because a 404 mostly means a dead or mistyped name, and that should fail.
+- The embedded page takes the name from `careers_url`, or from `ashby: { board: <slug> }` when that is another site. It has no description and no date. Its pay is one text (`compensationTierSummary`), such as `£90K – £105K • Offers Equity`, and is not read as a salary: a bare `$` does not name a currency.
+- A board of more than 64 MB is read from the embedded page by itself, without descriptions and dates.
+- The employment type is read from both.
+
+### Atlassian
+
+- Atlassian's own site, which runs on iCIMS. The page `/company/careers/all-jobs` has every open job in its own data (`careersGallery`), so one request is enough. A page without that data fails.
+- A job links to `/company/careers/details/<id>`. That page stays online after the job has closed, so whether a job is open is looked up in the list. The list has no date.
+
+### Avature
+
+- Reads the list `/careers/SearchJobs?jobOffset=N`, 6 jobs a page. Pages: 50, at most 200. Some employers count with another word than `jobOffset`. That is found out by itself, and `offset_param:` names it when it is not.
+- An own domain in front of Avature needs `provider: avature`, and in `api:` the address at Avature.
+- Some employers have no `SearchJobs` and a list for each country, such as `/careers/JobOpeningsSpain`. Give the full address of that list, in `api:` with `provider: avature`, or in `careers_url` without `api:`. It brings the jobs of that country, each with its own place. A bare host in `api:` is asked for `/careers/SearchJobs`, which these employers do not have.
+- Partial: a later page that still fails for a passing reason after more tries, and a board that goes on after the last page it may read. The warning says when that was the 200 of the reader itself.
+- Fails: the first page; a refusal of any page (403, a bot check, a redirect that is not followed); a page that answers 200 with neither jobs nor the toolbar of the list, such as a bot check, a sign-in or an error page (a name that stands only in a script or a comment does not count); and any fault during the weekly check.
+
+### CareerPuck
+
+- Any page of the board will do, also a `/job/<id>` link. The page is built in the browser, so this reads what it loads, `https://api.careerpuck.com/v1/public/job-boards/<permalink>`. One answer has every job. The `/v1/employers/...` addresses need a sign-in and are never used.
+- An unknown name is a 404 and fails. `jobs: []` is a board without jobs. A row whose `status` is not `public` is left out.
+- A job links to its `applyUrl`, the page of the employer's own system, when that is an https address, and else to its `publicUrl` on `app.careerpuck.com`. `applyUrl` is kept and never opened.
+- `language` is kept as it is. `requisitionId` is set only when the row has one.
+
+### Comeet / Spark Hire Recruit
+
+- `careers_url` is the careers page at Comeet, or any job under it. The page carries the key for the public careers API, and Callback keeps it for 30 days. Or give the full address of the API in `api:`.
+- A careers page on the company's own domain is not recognised.
+- A job links to its active page when that is a valid https address, and else to its page at Comeet.
+
+### Cornerstone OnDemand
+
+- `careers_url` has to be the address at csod.com. The search API wants a token. The home page of the careers site has one for everybody, without a sign-in, so each read takes that first and then goes through the pages.
+
+### Darwinbox
+
+- Many large employers in India use it. Reads `/ms/candidateapi/job/alljobs` on the same host, 50 jobs a page. Pages: 20, at most 200.
+- The company id in the address is needed: `main` for most, another one for some. Asked with the wrong id, the site answers "no jobs" without an error. So a bare host is not accepted.
+- A yearly salary is read when a job states one.
+
+### Deel
+
+- Klarna and others have their board here. The page has the whole board in its own data, so one request brings every job with title, places, remote, hybrid or on-site, and dates. No job is asked for by itself, and the closed `/api/` and `/application` are never touched.
+- The date is the one of publication, or else `createdAt`.
+- No pay is read: the amounts come without the period they are for, and a guess would be wrong.
+- A company that has its careers page elsewhere answers with a redirect (Deel itself goes to `www.deel.com/careers/`). It is not followed, and the scan says so.
+
+### Eightfold AI
+
+- Reads `/api/apply/v2/jobs`. **A page has 10 jobs, whatever is asked for**, so a large board takes many requests. Pages: 200.
+- `domain:` is optional and is passed on: an employer with several brands sorts its board by it.
+- A branded host such as `careers.<company>.com` is not recognised. Put the `eightfold.ai` host in `careers_url` or `api`. When the API is only on the employer's own domain, name that host in `eightfold_host:`: one bare host name, https only, and private addresses are refused.
+- A very large board can answer 429 before its end. `eightfold: { queries: ["data engineer"], location: "United States" }` searches on the site instead: each query has its own pages, with `location` when that is set, and a job found twice counts once. The scan says that the board was read through these words (`queryScope`).
+- Partial: a 429 (`rate-limited`), a failed request (`fetch-error`) or the last page it may read (`page-cap`) in any query. After a 429 the other queries are not asked, because the site is slowing everybody down. After another fault they are.
+- Fails: a 429 before any page was read, and a board where every query failed on its first page.
+- `location` without `queries` is not sent, and a warning says so. Fails before anything is asked: a block that is no mapping, an unknown key, `queries` that are null, blank or no text, and a `location` that is null or no text.
+
+### Gem
+
+- Reads the board through the public GraphQL address of Gem.
+- For the documented Job Board API instead, put its exact address in `api:`, `https://api.gem.com/job_board/v0/<vanity_path>/job_posts/`. It needs no key and only reads. A guessed name is not accepted.
+
+### Google
+
+- Reads Google's own `jobs/feed.xml`, about 17 MB in one request, with dates. The results pages are not read, because `google.com/robots.txt` closes them.
+- The feed is for the whole world. `google: { location }` filters it on this computer: `United States` also matches `USA`, and `United Kingdom` matches `UK`.
+- A job links to `.../results/<jobid>`, and has the employer that the feed names: Google, Google DeepMind or YouTube.
+- Fails: an answer that is not that feed, that has no closing `</jobs>`, or that has fewer than 1,000 jobs.
+
+### Greenhouse
+
+- A board that is too large to read with `content=true` is read as the plain list, without descriptions.
+- On such a board, a job with a wanted title whose place is only "Remote" or "Hybrid" gets its city from its own record when there are no more than 25 of them. With more, or without a title filter, it comes from the `/offices` of the board.
+
+### Hacker News (Who is hiring?)
+
+- Finds the thread of this month with the search of Algolia, and reads the comments at the top level as jobs. "Company | Role | Location | URL" is taken apart. A comment in free words keeps its first line as the title.
+
+### HiBob
+
+- Any page of the site will do, also `/jobs/<uuid>` and `/jobs/<uuid>/apply`. One request brings all jobs, with date, language, site, remote or not, description, and yearly pay when a job states it.
+- A job links to `https://<tenant>.careers.hibob.com/jobs/<uuid>`.
+
+### Himalayas
+
+- Reads the feed of remote jobs, `https://himalayas.app/jobs/api?limit=20`, and follows its `nextCursor`. Pages: 10, at most 50, with a warning when there was more.
+- With any of `q`, `country`, `worldwide`, `exclude_worldwide`, `seniority`, `employment_type`, `company`, `timezone` or `sort` in the entry it searches at `https://himalayas.app/jobs/api/search` instead, with `page` from 1, and a job found twice counts once.
+- The employment type is read. The date is the one of the last change, so a job is at least that old.
+
+### HireHive
+
+- The address can also be a job, as `/<title-slug>-<id>` or `/job/<number>/<title-slug>`. Pages: 20, at most 100, with 100 jobs each.
+- Jobs come with description, language, date and any yearly salary, and link to the page that the API names.
+
+### Homerun
+
+- Reads the Atom feed at `feed.homerun.co` in one request. For a careers page on its own domain, put the `https://feed.homerun.co/<slug>` that the page links to in `api:`.
+- Jobs come with the description, and a yearly salary when one is stated. The place is as the employer wrote it. An unknown name fails with "no such tenant".
+
+### IBM Careers
+
+- Reads IBM's public search API, 30 jobs a page. Pages: 20, at most 300, with a pause between them and more tries when one fails. The newest come first, so a limit leaves out the oldest.
+- `ibm: { country, categories }` are the filters of IBM's own search, such as `country: Germany` and `categories: ["Software Engineering"]`.
+
+### InHire
+
+- A Brazilian system with one page for each employer. Only https addresses of that host are recognised, never one that looks like it, nor InHire's own `api`, `www` and `files`.
+- Reads `api.inhire.app/job-posts/public/pages` with the employer in the header `X-Tenant`. One request brings the title, place, and remote or on-site of each job, but no date and no description. Only `published` jobs are taken.
+- An unknown employer, or one that has left InHire, is a 404 and fails with "tenant not found".
+
+### InRecruiting (Zucchetti)
+
+- Many employers in Italy use it. The address can be `/it/career`, a `/jobs/...` link or the bare host. `/en/career` and the like choose the language of the page.
+- Reads the careers page, 15 jobs a page. The next pages come the way its own buttons get them (`/app.php?...module=newcareer`, with the `section` of the page). Pages: 40, at most 200. There is no date.
+
+### JazzHR
+
+- The bare host or `/apply`. The page often says `Powered by JazzHR`. Reads the list on the page, which has no date.
+
+### Jobicy
+
+- Reads the feed of remote jobs, `https://jobicy.com/api/v2/remote-jobs`: the last 7 days, newest first, 100 a page, following `nextCursor` to the end. On 2026-11-05 that was 1,358 jobs on 14 pages. Pages: 25, at most 100, with a warning when there was more.
+- `geo:` (from `?get=locations`, such as `latam`, `argentina`, `europe`), `industry:` (from `?get=industries`, such as `engineering`, `data-science`) and `tag:` (a word in the title) filter on the site. One that the site does not know fails, with its own message, which names the list to choose from.
+
+### Jobvite
+
+- Reads the XML feed `app.jobvite.com/CompanyJobs/Xml.aspx?c=<companyEId>`. That id is not the name in the address. Without `company_eid:` beside `careers_url:` it is read from the page of the board first, one request more for each scan.
+- An employer without a usable `careers_url`: `provider: jobvite`, and the address of the feed in `api:`. The id is read from its `?c=`.
+- The feed has every description in it (1.9 MB for a large employer), and the site answers `429 Retry-After: 30` from the second request on. So this reader waits longer than the others, and as long as the site asks.
+- An employer without open jobs is a board without jobs and no fault.
+
+### join.com
+
+- Reads the list that the page itself loads (`join.com/candidate-api/graphql`), 100 jobs a request. Pages: 50, at most 200, with a warning when there was more.
+- A job links to `join.com/companies/<slug>/<id>`. Its number stays the same when the job is published again. The number of the company is looked up once and kept, and `company_id:` gives it directly. The full description and the date of creation are in the list.
+- When it is asked to slow down it waits and tries again. An answer of another shape fails.
+
+### Keka
+
+- Common among mid-size employers in India. `www.keka.com` and Keka's own other hosts are not taken for an employer.
+- Reads `/careers/api/jobs/default/active`, which has every open job in one answer, with date and description. A job links to `<tenant>.keka.com/careers/jobdetails/<id>`.
+- An employer that does not exist (a 302 to `TenantNotFound.html`) fails.
+
+### Kula
+
+- Any page of the board will do. Reads the RSS feed `careers.kula.ai/<slug>/feed`, because the page has its jobs only in the data of Next.js. One request brings each job with employment type, remote or on-site, offices and base salary (`job:`).
+- Some employers list a job once for each office. Those become one job, with every office in `location`. A job links to `careers.kula.ai/<slug>/<id>`, which Kula sends on to its page.
+- Salary is read for YEARLY, QUARTERLY, MONTHLY, WEEKLY, DAILY and HOURLY, when the figures look like pay for that time. BI_WEEKLY and SEMI_MONTHLY are left out, because employers put yearly amounts there.
+- Fails: an answer that is no RSS feed, a feed in which nothing links to this board, and an unknown name (404). A feed of more than 20,000 items is cut, and is partial.
+
+### Lever
+
+- Reads the public postings API. A job whose `workplaceType` is `remote` gets `Remote` added to its place, as in `Oslo; Remote`, unless it says so already. So a `location_filter` with Remote in `allow` can keep it. A `block` or `block_hard` that matches still wins, because both come before `allow`. Hybrid and on-site jobs keep only the city.
+- `categories.commitment` is the employment type. Each employer writes it in its own words, and `Permanent` counts as unknown.
+
+### Manatal
+
+- Reads `api.manatal.com/open/v3/career-page/<slug>/jobs/`, 100 jobs a page. Pages: 50. `<slug>.careers-page.com` is not recognised.
+- The employment type is in the list, a date is not. A job with `is_remote` gets `Remote` added to its place.
+
+### MyNextHire
+
+- Employers in India such as ShareChat, Amagi and Angel One use it. One request, the same as the page makes (a POST to `/employer/careers/reqlist/get`), brings every open job. The date is the day the opening was approved.
+- An employer that does not exist (417) or has left (402) fails.
+
+### Oracle Recruiting Cloud (ORC)
+
+- BNY Mellon and American Express use it. Reads the REST API `recruitingCEJobRequisitions` up to the `TotalJobsCount` of the board. Pages: 100, about 20,000 jobs, or 25, about 5,000, when the board gives no total. `max_pages` changes either.
+- Where to stop comes from the length of the list and the total. `hasMore` is not used, because some boards always say `false`.
+- An employer that has it only on its own domain, such as Dell (`enterpriseplatform.dell.com`), is not recognised. Name that host in `oracle_host:`: one bare host name, https only, and private addresses are refused.
+
+### Paycom
+
+- Any page under the portal will do, also a job. Or `provider: paycom` with `client_key`.
+- Takes the token that the page gives to everybody, then asks the job search of the portal for up to 200 jobs in one request, and warns when an employer has more.
+- The place is the text of the job. What the API calls a description is only its beginning, so none is kept. No date is read (looked at on two employers in 2026-11).
+
+### Personio
+
+- Reads the list in the careers page, which says in which languages each job is written. When an employer has none there it reads the XML feed, and when that is switched off the links to jobs on the page. It warns when the page links jobs that are not in its list, because the page has changed then.
+- A job comes in its own first language, with `?language=<code>` in its link. `?language=<code>` in `careers_url` asks for that language wherever a job has it.
+- When the page of a company only shows Personio in a frame, name it: `personio: <slug>`.
+- The employment type comes from `employment_type_slug` and `schedule_slug` of the page, or `<employmentType>` and `<schedule>` of the feed, which are the same values. (The words beside the slugs are translated, the slugs are not.) A type that names no hours, such as `permanent` or `working_student`, leaves it to the schedule. `trainee`, an apprenticeship, and `full-or-part-time` give no type. Jobs from the links have none.
+
+### Phenom People
+
+- Every employer has it on a domain of its own, such as `careers.allianz.com`, so it is never recognised by its address. Reads `/widgets` on that host, 100 jobs a page. Pages: 20, at most 300, with a warning when there was more.
+
+### Polymer
+
+- Reads the public jobs API with `?page=N`. Pages: 20, at most 100. The site ignores `per_page`, `meta.total` can say 1 on a board with more jobs, and a page after the end can still say that another one follows (`is_last` is false, and `next_page` is set). So it stops at an empty page, at one it has seen, at `is_last: true`, or when `meta.count` is reached.
+- A job links to `jobs.polymer.co`. The list has no description, and `salary_pretty` is free text, so no salary is read. An unknown name is a 422 and fails.
+
+### Recruitee
+
+- Reads the offers of the employer. The list has the text (`description` and `requirements`), the date and the salary, so no job is asked for by itself. A salary is turned into a yearly one, and left out when its period is missing.
+- A job comes in its first language with `?lang=<code>` in its link, or without a language when none of its translations matches. `?lang=<code>` in `careers_url` asks for that language wherever a job has it.
+- `employment_type_code` is the employment type. A fixed term counts as temporary.
+
+### Remote (remote.com)
+
+The company Remote and its own jobs. Not RemoteOK, Remotive or Remotli, which are boards of remote work.
+
+- Reads `https://apply.remote.com/api/public/jobs`, which the page itself uses and nobody has documented. One request brings the whole board. A job that takes no applications (`accepting_applications: false` or `status: closed`) is left out.
+- The place keeps the regions of Remote and spells out the known ones: `EMEA, NORAM` becomes `Remote · EMEA (Europe, Middle East & Africa) / NORAM (North America)`. So a `location_filter` can use either.
+- The date is `opened_at`. `salary` comes from `pay.rows`, for a year, when a job has exactly one row. With a row for each region it has none, because the right one depends on where you live.
+- No description: the list has only the first paragraph.
+
+### SAP SuccessFactors
+
+- Reads careers sites of Recruiting Marketing (RMK), also under a name of their own such as `jobs.zf.com` and `jobs.schaeffler.com`, through `/tile-search-results/?startrow=N`. A site with its own name does not say SuccessFactors anywhere, so it needs `provider: successfactors`, and its address in `api:`.
+- That list has only the jobs in the first language of the employer. So every language in the switch of the `/search/` page is read too (`&locale=xx_XX`), and a job found twice counts once.
+- RMK: 40 pages for each of those reads. `max_pages` can raise it to 400, and a lower number changes nothing.
+- CSB (Career Site Builder), the newer kind: read when RMK has no jobs, or at once with `sfVariant: csb`. 100 pages for each language, at most 500, and a lower number counts. Each language is read up to twice, so `max_pages: 5` can mean 10 requests for a language.
+- `max_jobs` is for the whole board: 1000, at most 10000. When a limit ends the read before the board does, a warning names the entry, and for CSB how many of how many jobs were read in each language.
+- The host has to be an https name. One with a user name or a port, a bare address (IPv6 too), and names such as `localhost` or `.internal` are refused before anything is asked. That looks at the name only. A name that leads to a private address is stopped by the guard that all readers share, which `CALLBACK_NO_DNS_CACHE=1` switches off.
+
+### Sitemap (employer careers site)
+
+For an employer without a public API, or whose API closes itself to software, such as Arm and Zalando. It reads the list of pages that the site publishes for search engines, a [sitemap](https://www.sitemaps.org/protocol.html) (`<urlset>` or `<sitemapindex>`).
+
+- `sitemap: { url, job_path }`. `job_path` is a regular expression for the path of each `<loc>`. It needs the group `(?<slug>)`, which becomes the title. `(?<posting_id>)` is optional: two addresses with the same one are one job. So is `(?<req_id>)`, which becomes `requisitionId`.
+- The `robots.txt` of the site is asked before each sitemap (RFC 9309, `engine/robots-check.mjs`). A closed one fails.
+- Sitemaps and jobs have to be on the host of the first one. An index is followed one level deep: `max_sitemaps` is 50, at most 1000, and `index_filter` chooses the ones with jobs. A file can have 50,000 addresses and 50 MB, as the protocol says. Every limit that leaves something out gives a warning with the name of its setting.
+- The pages of the jobs are not read, so a job has no place. `<lastmod>` is not taken for its date. Packed sitemaps (gzip) cannot be read.
+- Fails: an empty answer or one that is no sitemap, a sitemap in which nothing matches `job_path`, and an index without one sitemap that can be used and read, also when it lists none.
+
+### softgarden
+
+- Reads `<tenant>.softgarden.io/<lang>/widgets/jobs`, one page with every job.
+
+### Stapply (open job index)
+
+- One index of the boards of more than 100 hiring systems, built again every day and free for everybody (CC0, `kalil0321/ats-scrapers`).
+- `systems:` chooses among them. Without it, the 37 with software and AI jobs are read.
+- Of each `storage.stapply.ai/jobs/v1/<system>/jobs.parquet` only the columns with title, place and date are read, about 90 MB in all. A job stays when its title is wanted and its date is in the days the scan looks at (60 when there are none). One without a date, or marked as old, is left out.
+- A job links to the page of the employer. A system that cannot be read makes the board partial.
+
+### Taleez
+
+- A French system. Reads `/api/careez`, whose `jobs` are all published jobs. A job links to `taleez.com/apply/<slug>`.
+- The country code is spelled out (`FR` becomes `France`), and `Remote` is added when a job says so.
+- The date is `creationDate`, which is also what the page of the job says. `publishDate` changes each time a job is published again.
+
+### TalentLink (Lumesse / Cornerstone)
+
+- Any page of the site will do. A page of the employer that shows the list inside itself needs `provider: talentlink`.
+- Reads the id of the site from the page, then the public jobs API it uses, 100 jobs a request. Pages: 20.
+- A link to an application form names the id itself: `<tenant>.recruitmentplatform.com/syndicated/...?id=<site id>` or `.../apply-app/...?jobId=<site id>-<n>`. It is recognised too, no page is read, and jobs link to the form. The older list for other sites (syndicated) cannot be read.
+
+### Taleo Enterprise Edition
+
+- Asks what the search page asks without a sign-in, a POST to `/careersection/rest/jobboard/searchjobs`. It copes with columns that differ between employers, and needs no browser and no Claude. Pages: 100, and more makes it partial.
+- Taleo Business Edition (`tre.taleo.net`) works in another way and cannot be read.
+
+### Teamtailor
+
+- Reads `/jobs.rss`, 100 jobs a request, with `?offset=` until a short page. Pages: 20, at most 100. For a careers page on its own domain, `provider: teamtailor` reads `/jobs.rss` there.
+- Partial, with a warning: a board with more pages than that, a later page that fails or is no whole RSS feed, a site that ignores `?offset=`, and a read that takes too long. That time is 4 minutes, and less when `CALLBACK_HTTP_TIMEOUT_MS` is above its usual 10 seconds. Near its end nothing is tried twice, so it is over before the 5 minutes a scan gives one board, and what was read is not lost.
+- Fails: a first page that fails or is no whole RSS feed.
+- A job can link to the employer's own domain. Its place is every `tt:city` and `tt:country` it lists, each once, with ` · ` between them. `Remote` is added when `remoteStatus` is `fully` or `temporary`, so a remote job without a place says `Remote`.
+
+### Trakstar Hire
+
+- Reads `https://jsapi.recruiterbox.com/v1/openings?client_name=<client>`, 100 jobs a page with `limit` and `offset`. Pages: 20, at most 50. It stops at a short or empty page, at one it has seen, or at `meta.total` (also `total_count`).
+- An unknown employer is a 400 and fails. The description is taken from the list when it is there. A job has no date: `close_date` is another day, and the list has no `created_on`. It links to the board of the employer.
+
+### UKG Pro / UltiPro Recruiting
+
+- UKG has several hosts: `recruiting.ultipro.ca`, `recruiting.ultipro.com`, `recruiting2.ultipro.com`, `recruiting3.ultipro.com`. Each is recognised by its pattern, and the one of the employer is kept.
+- Asks `JobBoardView/LoadSearchResults`, 50 jobs a page with `Top` and `Skip`. Pages: 100. It stops at `totalCount`, or at a short or empty page. The limit of pages does not depend on `totalCount`, and a board it cuts is partial.
+
+### UKG Ready
+
+- Once called Kronos Workforce Ready. Anything after the `?` is fine, also `?ShowJob=<id>`.
+- Reads what the page loads, `/ta/rest/ui/recruitment/companies/%7C<company>/job-requisitions`, 100 jobs a page. Pages: 20, at most 100. `offset` is the number of the page there, from 1. It stops at a short or empty page, or at one it has seen. `_paging.total` does not end it, so a board whose last page is full costs one request more.
+- When the limit of pages ends on a full page the board is partial. That means "maybe not all", and not that jobs were missed. There is no date. An unknown company is a 410 and fails.
+
+### Varbi
+
+- Reads the feed `/what:rssfeed/` in one request. Its title gives the name of the employer when it has one. A job has its own page there, and its date when that is valid.
+- The feed has no place. A strict location filter therefore leaves these jobs out.
+
+### Workable
+
+- Reads `/api/v1/widget/accounts/<slug>?details=true`, all jobs in one request. If that fails it reads the older list `/<slug>/jobs.md`, which ends at 30 jobs. A refusal (401, 403, 429) ends the read at once.
+- A fault of the server is tried again after a pause, and only one request at a time goes to this host.
+- The employment type is `employment_type`, or the column Type of the older list. Workable writes an internship into `experience`, so there that field decides. The older list does not have it. `Other` and an empty value count as unknown.
+
+### Workday
+
+- Reads the public jobs address of the site (CXS). Pages: 100, with a warning when an employer has more. An employer that refuses, or answers with a bot check, counts as not read and is not asked again in that run.
+
+### Zoho Recruit
+
+- `<tld>` can be `com`, `ca`, `eu`, `in`, `com.au`, `jp`, `sa` or `com.cn`. Whatever page the address names, the whole board is read from `/jobs/Careers` in one request.
+- A board on the employer's own domain, such as `careers.example.com`, needs `provider: zoho-recruit`.
+- A job that the site shows as filled is left out. An employer that has only the older `/recruit/Portal.na` fails.
 
 ## Evaluated, not supported
 
@@ -114,6 +463,6 @@ LinkedIn, Naukri and Indeed.
 | Goldman Sachs | `goldman` | robots.txt closes the careers site. |
 
 When adding a new provider, add a new non-helper module under `engine/providers/` and
-update this table in the same change — see
+add its row to the table above in the same change, with a part under Details when there is more to say. See
 [Adding a provider](../engine/providers/ADDING_A_PROVIDER.md) for the full
 requirements.
