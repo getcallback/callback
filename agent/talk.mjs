@@ -40,9 +40,9 @@ const inTalk = (state) => Object.values(state).filter(({ turn }) => turn).sort((
 /** A line of the CV as somebody reads it: "Kite: A small thing". */
 const asRead = (line) => plain(line).replace(/^[-*•]\s+/, '').replace(/(?: \([^)]*\))? -- /, ': ');
 
-/** One entry of the talk. What changed because of one line of their CV is kept with that line. */
+/** One entry of the talk. An answer is kept with the line of their CV it is about, so that a CV may say both in one sentence. Not who used it and what their part was: a line with an answer is not asked for its result any more. */
 const entryFor = ({ ask, work = null, line: exact = null, kind = null, quick = false }, line = exact && asRead(exact)) => ({
-  q: { kind: 'talk', id: `talk:${slug(ask)}`, by: null, company: '', href: '/you/talk', what: ask, ...(line && { quote: line }), work, why: 'I asked in our talk about your work.', choices: [{ value: 'none', say: 'I do not know' }], words: { label: 'Your answer', type: 'text' }, otherwise: 'I leave it out.', done: 'It is in your history, and I use it whenever I write for you.', to: { ask, line: kind === 'changed' ? line : null } },
+  q: { kind: 'talk', id: `talk:${slug(ask)}`, by: null, company: '', href: '/you/talk', what: ask, ...(line && { quote: line }), work, why: 'I asked in our talk about your work.', choices: [{ value: 'none', say: 'I do not know' }], words: { label: 'Your answer', type: 'text' }, otherwise: 'I leave it out.', done: 'It is in your history, and I use it whenever I write for you.', to: { ask, line: /^(?:who|part)$/.test(kind) ? null : line } },
   ...(quick && { quick: true }),
 });
 

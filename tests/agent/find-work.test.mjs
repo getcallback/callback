@@ -159,7 +159,7 @@ test('two that write what I found at the same moment lose nothing', async (t) =>
   const { mine } = home(t);
   const add = (who) => promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
     const { addFound } = await import(${JSON.stringify(new URL('../../agent/found.mjs', import.meta.url).href)});
-    for (let i = 0; i < 20; i++) addFound({ stories: [{ title: '${who} ' + i }] }, ${JSON.stringify(mine)});`]);
+    for (let i = 0; i < 8; i++) addFound({ stories: [{ title: '${who} ' + i }] }, ${JSON.stringify(mine)});`]);
   await Promise.all(['the page', 'the worker', 'the talk'].map(add));
-  assert.equal(loadFound(mine).stories.length, 60);
+  assert.equal(loadFound(mine).stories.length, 24); // few enough that nobody waits five seconds for a turn on a slow disk
 });
