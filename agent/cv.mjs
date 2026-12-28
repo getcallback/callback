@@ -142,7 +142,7 @@ function allLanguages() {
   const codes = ['yue', ...Array.from({ length: 676 }, (_, i) => String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26)))].filter((code) => english.of(code));
   tongues = codes.map((code) => {
     const name = english.of(code);
-    const names = [name, ALSO_CALLED[name], namesIn(code).of(code), ...others.map((other) => other.of(code))].filter(Boolean).map((one) => one.replace(/[()]/g, '\\$&'));
+    const names = [name, ALSO_CALLED[name], namesIn(code).of(code), ...others.map((other) => other.of(code))].filter(Boolean).map((one) => one.replace(/[\\()]/g, '\\$&'));
     return { name, named: new RegExp(`(?<!\\p{Script=Latin})(?:${[...new Set(names)].join('|')})(?!\\p{Script=Latin})`, 'iu') };
   });
   return tongues;
