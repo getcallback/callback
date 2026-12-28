@@ -1,0 +1,30 @@
+name: Start again
+
+# GitHub has few free Macs. When none of them takes a job for fifteen minutes, GitHub stops it, and a check is red although nothing is broken.
+# This starts that one job again. It never touches a job that failed, or one that a newer push stopped.
+on:
+  workflow_run:
+    workflows: [Test]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  start-again:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 6
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          for job in $(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" --jq '.jobs[] | select(.conclusion == "cancelled") | .id'); do
+            if gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message' | grep --quiet 'not acquired by Runner'; then
+              gh run rerun "$RUN" --job "$job"
+              break # the run goes on now, and what is still missing at its end gets its turn then
+            fi
+          done
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
